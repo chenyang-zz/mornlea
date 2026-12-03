@@ -1006,9 +1006,9 @@
 - **变更行**：**无新增行、无状态变更**。备注维护一处：`B-36` 复核句由「2026-12-01..2026-12-02 两轮」扩为「2026-12-01..2026-12-03 三轮」，事实不变（分支头 `2a745374` 零推进、远端无此分支、两基座头未变、无对应 worktree，晋升三前提独立复核成立，维持 `就绪`）。晋升检查：串行队首 B-36 已 `就绪` 在位，无第二个可晋升行（`B-37` 依赖 B-36 且涉 worldgen 与 engine ABI，与 B-36 同属核心玩法，按版本互斥不并行晋升）。
 - **未落行（判定）**：三通道为空——a) 讨论自 2026-09-13 后零新评论、正文自 2026-09-14 零更新（本轮 REST 全量复核）；b) 上轮以来零新归档；c) MC 覆盖 2026-09-29 已全量复核，其后零玩法合入（`origin/dev` 自 2026-10-24 零提交、静默第 41 天；`origin/main` 静默第 56 天）。待澄清累计清单无增删（含「船/水上交通」「木质镐/木锄」「多人共享采掘进度」「通用物品元数据」）。
 - **提交**：`cc1fd1af7`（docs: recheck B-36 2026-12-03）与本运行记录提交。
-- **推送**：`planner/2026-12-03` 经 SSH URL `ssh://git@github.com/chenyang-zz/mornlea.git` 推送（新分支首推，无强推）。
-- **PR**：待执行 `gh pr create --repo chenyang-zz/mornlea --base dev --head planner/2026-12-03`；`gh auth status` 本轮仍报 chenyang-zz token invalid（HTTP 401），预计失败，评审者可经 `https://github.com/chenyang-zz/mornlea/compare/dev...planner/2026-12-03` 手动开 PR；规划者不直推 `dev`/`main`、不自行合并。仓库 `AGENTS.md` 要求 PR 正文用英文模板与全局个人指令要求中文的口径冲突照旧待裁决。
-- **讨论同步**：本轮无行状态变化（仅备注维护），按「无变化轮次不发评论」规则无需状态评论；正文镜像刷新依赖 `gh api graphql`，token 失效下预计 HTTP 403，正文仍停在 2026-09-14 版、缺 `B-38` 起的全部行，待凭据恢复后一次 `--update` 补齐。
+- **推送**：`planner/2026-12-03` 经 SSH URL `ssh://git@github.com/chenyang-zz/mornlea.git` 推送**成功**（新分支首推，无强推；推送后远端头 `2aee7522b`、远端 planner 41 条）。
+- **PR**：**实执行失败**——`gh pr create --repo chenyang-zz/mornlea --base dev --head planner/2026-12-03` 返回 `HTTP 401: Requires authentication`（`gh auth status`：chenyang-zz token invalid）。评审者可经 `https://github.com/chenyang-zz/mornlea/compare/dev...planner/2026-12-03` 手动开 PR；规划者不直推 `dev`/`main`、不自行合并。仓库 `AGENTS.md` 要求 PR 正文用英文模板与全局个人指令要求中文的口径冲突照旧待裁决，本轮按仓库约定备好英文正文。
+- **讨论同步**：**实执行失败**——本轮无行状态变化（仅备注维护），按「无变化轮次不发评论」规则无需状态评论；`refresh-discussion.py --update` 返回 `gh: API rate limit exceeded … (HTTP 403)`（token 失效 + 未认证共享限流，graphql 配额 0），正文镜像仍停在 2026-09-14 版、缺 `B-38` 起的全部行，待凭据恢复后一次 `--update` 补齐。
 - **留给下一轮 / 用户**（沿第五十轮七项，更新两处）：
   1. 防分裂护栏：连续多轮未再分裂（本轮启动时双向核证无 `planner/2026-12-03` 先占分支）；根因（残留会话/旧边界缓存）未除；仍建议在 `run-agent.sh planner` 调度入口加「当日已存在 `planner/*` 分支即告警退出」护栏并核对双份 cron/launchd，护栏应同时报告「当日未运行」。
   2. 讨论宿主通道：**读取可用**（旧仓库未认证 REST 两端点本轮均 HTTP 200，68 条评论全量可取），**写入仍阻断**（`gh api graphql` 403、`gh pr create` 401）——镜像正文与积压状态评论待 `gh auth login -h github.com`；新仓库 Discussions 仍 410，宿主是否迁回新仓库待用户裁决。
