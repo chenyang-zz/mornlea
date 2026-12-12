@@ -18,7 +18,7 @@
 
 ## Local entry points
 
-- `make rust` builds the native libraries. `make rust-check` checks the workspace.
+- `make rust` builds the native libraries.
 - Run a focused crate suite with `cd packages/engine && cargo test -p mornlea_engine --locked` or replace the package name with the affected crate.
 - Run foundation contracts with `rustup run 1.97.1 cargo test --manifest-path packages/engine/Cargo.toml -p mornlea_domain -p mornlea_protocol -p mornlea_storage --test runtime_contract --locked`.
 - See [the runtime target](../../docs/architecture-target.md) for ownership direction and [engineering standards](../../instructions/engineering.md) for tests.

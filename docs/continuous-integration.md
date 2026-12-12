@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-12.1
+doc_revision: 2026-12-12.2
 language: en
 counterpart: continuous-integration.zh.md
 ---
@@ -8,16 +8,10 @@ counterpart: continuous-integration.zh.md
 
 Run `make install-hooks` once in each clone. Git stores `core.hooksPath=scripts/ci` in that repository. The installer refuses to replace custom hooks. Check the result with `git config --local --get core.hooksPath`. To undo this installation, unset that value with `git config --local --unset core.hooksPath` while it still points to `scripts/ci`.
 
-The [pre-commit hook](../scripts/ci/pre-commit) checks whitespace and builds a temporary checkout from the Git index. Partial commits include only the selected changes. A failed check, changed index or generated change to a tracked file stops the commit. The hook removes its checkout on exit. Unstaged edits stay in place.
+The [pre-commit hook](../scripts/ci/pre-commit) formats changed files in a temporary checkout of the Git index. It runs `rustfmt` on staged `.rs` files and `ruff format` on staged `.py` and `.pyi` files, respecting project exclusions. Rust uses the engine toolchain. Godot and its scripts use the Godot Ruff lock. Other Python files use the Agent Ruff lock.
 
-Run `make local-check` to exercise the same [commands](../scripts/ci/local-check.sh) in your current checkout. For an exact rehearsal of a partial commit, run `scripts/ci/pre-commit`. There are no GitHub Actions workflows. The existing `ci-*` targets are local commands. Dependency downloads may require a network connection. Keep a full Git history for the pinned previous-server compatibility tests.
+The hook only formats files and checks staged whitespace. It runs no builds or tests. Formatting errors, whitespace errors, or concurrent changes to the index block the commit. Running `scripts/ci/pre-commit` directly also applies formatting.
 
-## Coverage
+The hook updates the working copy only for files without unstaged edits. If you pass paths to `git commit` and formatting changes them, the hook updates those files and stops. Repeat the same command to commit them.
 
-- `make ci-preflight` checks tools, formatting, OpenSpec, agent-hook tests, comments, package inventory and static audits. The native asset generator runs after the Rust libraries are available.
-- `make ci-frontend` installs locked pnpm dependencies and checks types, tests and the committed build. `make ci-rust-quality` checks formatting, Clippy, workspace tests and migration fixtures.
-- macOS builds and verifies the native libraries, packages the desktop binaries and notices, runs vet and race tests across all five Go modules, and exercises the server, Agent and client integrations. The live eight-session probe runs outside the race detector.
-- Linux amd64 builds and verifies the server bundle, checks the supported Go packages, runs the server and remaining Linux race suites and exercises the server and Agent integrations.
-- Every host checks the Godot project, generated assets and rollback boundaries. Changes to the Godot input paths on Apple Silicon also exercise the pinned editor, embedded Python, native build, headless smoke test and offline exported runtime. Other hosts report that runtime as unverified.
-
-Native manifests identify the temporary commit and host platform. Save the failed command and platform when reporting a problem. A successful run covers only the platform that ran it.
+Follow the [repository test policy](../AGENTS.md#never-run-full-test-suites). Run only [focused tests](notes/test-quickstart.md) for the affected code. Never run full test suites.

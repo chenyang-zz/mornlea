@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.3
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -14,12 +14,12 @@ Run from the repository root. Go packages that link native libraries need `make 
 | --- | --- |
 | Storage | `go test -race ./packages/server/storage/...` |
 | Changed Go packages and dependents | `make test-race-changed` |
-| All Go modules | `make test-race` |
-| Rust workspace | `make rust-check` |
+| Go physics | `go test ./packages/shared/physics` |
+| Rust protocol crate | `cd packages/engine && cargo test -p mornlea_protocol --locked` |
 | WebView | `make frontend-check` |
 | Python companion | `make companion-agent-check` |
 | Go and Python integration | `make companion-agent-integration` |
-| Architecture and documentation | `make archcheck` |
+| Commit formatting | `uv run --project packages/audit --locked pytest packages/audit/tests/test_commit_formatting.py` |
 
 Select the three companion process and cross-language cases with `go test ./packages/server/server -run 'CrossLanguage|CompanionAgent.*Integration'`.
 

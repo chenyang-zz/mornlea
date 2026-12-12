@@ -1,34 +1,81 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-git diff --cached --check
 tree=$(git write-tree)
-root=$(git rev-parse --show-toplevel)
+commit_index=${GIT_INDEX_FILE:-}
 objects=$(git rev-parse --path-format=absolute --git-path objects)
-parent=$(git rev-parse --verify -q HEAD || true)
 candidate=$(mktemp -d "$(cd "${TMPDIR:-/tmp}" && pwd -P)/mornlea-commit.XXXXXX")
 trap 'rm -rf -- "$candidate"' EXIT
 
+git diff --cached --no-renames --diff-filter=AMT --name-only -z \
+    -- '*.rs' '*.py' '*.pyi' > "$candidate/sources"
+if [[ ! -s "$candidate/sources" ]]; then
+    git diff --cached --check
+    exit 0
+fi
+
+parent=$(git rev-parse --verify -q HEAD || git hash-object -t tree /dev/null)
 (
-    # Partial commits supply a temporary index. Never let Git in the validation
-    # checkout inherit the caller's index or worktree.
+    # Partial commits supply a temporary index. Keep the formatter checkout independent.
     unset $(git rev-parse --local-env-vars)
-    git init -q --template= "$candidate"
-    cd "$candidate"
+    unset UV_PROJECT_ENVIRONMENT
+    git init -q --template= "$candidate/repo"
+    cd "$candidate/repo"
     printf '%s\n' "$objects" > .git/objects/info/alternates
-    export MORNLEA_VALIDATION_BASE="${parent:-$(git hash-object -t tree /dev/null)}"
-    set -- "$tree"
-    if [[ -n "$parent" ]]; then
-        set -- "$@" -p "$parent"
+    git read-tree -u --reset "$tree"
+    rust=() python=() godot=()
+    while IFS= read -r -d '' file; do
+        [[ -f "$file" && ! -L "$file" ]] || continue
+        case "$file" in
+            *.rs) rust+=("$PWD/$file") ;;
+            apps/mornlea-godot/*|scripts/godot/*) godot+=("./$file") ;;
+            *) python+=("./$file") ;;
+        esac
+    done < "$candidate/sources"
+    if (( ${#rust[@]} )); then
+        (cd packages/engine && rustfmt --edition 2024 --config skip_children=true "${rust[@]}")
     fi
-    CI_CANDIDATE_SHA=$(git -c user.name=Mornlea -c user.email=local@example.invalid commit-tree "$@" -m "chore(dev): validate staged changes")
-    export CI_CANDIDATE_SHA
-    git checkout --quiet --detach "$CI_CANDIDATE_SHA"
-    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/packages/engine/target/cargo}"
-    make local-check
-    git diff --exit-code HEAD --
+    if (( ${#python[@]} )); then
+        uv run --locked --only-dev --project packages/agent ruff format --force-exclude "${python[@]}"
+    fi
+    if (( ${#godot[@]} )); then
+        uv run --locked --only-dev --project apps/mornlea-godot ruff format --force-exclude "${godot[@]}"
+    fi
+
+    git --literal-pathspecs add -u --pathspec-from-file="$candidate/sources" --pathspec-file-nul
+    git diff --cached --check "$parent"
+    git diff --cached --binary --no-renames --no-textconv --src-prefix=a/ --dst-prefix=b/ "$tree" > "$candidate/format.patch"
+    git diff --cached --name-only -z "$tree" > "$candidate/formatted"
+    git write-tree > "$candidate/tree"
 )
-if [[ "$(git write-tree)" != "$tree" ]]; then
-    echo "Staged files changed during validation. Review the index and commit again." >&2
-    exit 1
+
+check_index() {
+    if [[ "$(git write-tree)" != "$1" ]]; then
+        echo "Staged files changed during formatting. Review the index and commit again." >&2
+        exit 1
+    fi
+}
+
+check_index "$tree"
+if [[ -s "$candidate/format.patch" ]]; then
+    # Git installs a separate, pre-hook index after a path-only commit.
+    if [[ "$commit_index" == */next-index-*.lock ]]; then
+        git apply --index --whitespace=nowarn "$candidate/format.patch"
+        echo "Formatted the selected paths. Repeat the same commit to include the formatting." >&2
+        exit 1
+    fi
+    clean=()
+    while IFS= read -r -d '' file; do
+        unstaged=$(git --literal-pathspecs diff --name-only -- "$file")
+        if [[ -z "$unstaged" ]]; then
+            clean+=("$file")
+        fi
+    done < "$candidate/formatted"
+    git apply --cached --whitespace=nowarn "$candidate/format.patch"
+    formatted=$(<"$candidate/tree")
+    check_index "$formatted"
+    if (( ${#clean[@]} )); then
+        git --literal-pathspecs diff --binary --no-textconv --src-prefix=a/ --dst-prefix=b/ "$tree" "$formatted" -- "${clean[@]}" |
+            git apply --whitespace=nowarn
+    fi
 fi

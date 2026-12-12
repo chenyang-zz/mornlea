@@ -33,7 +33,7 @@ GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./pa
 .PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check frontend-check frontend-visual-check frontend-visual-update dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-target-check godot-entity-check godot-environment-check godot-hud-check godot-disconnect-check godot-smoke godot-terrain-check godot-capability-check godot-playable-smoke godot-visual-evidence godot-visual-compare godot-benchmark
 .PHONY: ci-rust-quality ci-frontend ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
-.PHONY: install-hooks local-check vet
+.PHONY: install-hooks vet
 install-hooks:
 	@set -e; current=$$(git config --get core.hooksPath || :); \
 	if [ "$$current" = scripts/ci ]; then exit 0; fi; \
@@ -47,9 +47,6 @@ install-hooks:
 vet:
 	for module in $(GO_TEST_MODULES); do $(GO) vet $$module/... || exit 1; done
 
-local-check:
-	scripts/ci/local-check.sh
-
 run test test-multiplayer bench-multiplayer visual-check visual-update: rust
 build: rust
 test-race: rust
@@ -60,13 +57,8 @@ help:
 		'  make run              运行游戏，可通过 ARGS 传递参数' \
 		'  make build            构建 bin/mornlea、bin/mornlea-server 与同目录 Rust dylib' \
 		'  make build-linux-server 构建 Linux amd64 专服与同目录 Rust .so' \
-		'  make test             运行全部测试(按 go.work 五模块逐一循环)' \
-		'  make test-race        使用 race detector 运行全部测试(五模块循环,语义与单模块仓库一致)' \
-		'  make test-race-short   race detector 快速冒烟(五模块循环 + `-short` 跳过重型测试)' \
 		'  make test-race-changed 只对改动包及其反向依赖跑 race(T1 层;RACE_BASE=ref 换基线)' \
-		'  make install-hooks    Enable staged checks in this clone' \
-		'  make local-check      Run host checks in the current checkout' \
-		'  make dev-check        迭代期快检:gofmt/五模块 vet+短测试与 Rust 静态检查' \
+		'  make install-hooks    Enable staged formatting and whitespace checks' \
 		'  make ci-preflight     检查本地工具、代码规范和包分区' \
 		'  make ci-rust-quality  Run pinned Rust formatting, lint, and unit gates' \
 		'  make ci-frontend      Run the frozen frontend dependency and validation gates' \
@@ -85,7 +77,6 @@ help:
 		'  make archcheck        验证依赖闭包与无图形服务端边界' \
 		'  make comment-language-check 验证英文源码注释迁移基线只能下降' \
 		'  make rust             构建固定版本的 Rust cdylib' \
-		'  make rust-check       运行 Rust 格式、clippy 与单测' \
 		'  make frontend-check   菜单 WebView 前端门禁(冻结安装+typecheck+vitest+构建+dist 一致)' \
 		'  make companion-agent-check 运行伙伴 Agent locked 安装、格式、静态检查、类型检查与 Python 单测' \
 		'  make companion-agent-integration 运行无外网 Go/Python 伙伴 Agent 真进程合同' \
@@ -179,8 +170,6 @@ test:
 test-race:
 	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -race || exit 1; done
 
-# test-race-short:迭代期 race 冒烟——跳过与 `-short` 相同的重型测试,
-# 速度比 `test-race` 快一个数量级;提交前仍跑全量 `test-race`。
 test-race-short:
 	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -race -short || exit 1; done
 
@@ -267,9 +256,6 @@ ci-integration-server: ci-verify-linux-artifact
 ci-integration-client: ci-verify-macos-artifact
 	scripts/ci/run-integration-client.sh
 
-# dev-check:迭代期快检——gofmt 检查、vet、全仓短测试(重型测试经 `-short` 跳过)
-# 与 Rust fmt/clippy/单测。完整门禁(test/test-race/visual-check/rust-check)
-# 仍留给 CI 与提交前,短模式不做任何正确性放宽。
 dev-check:
 	$(GO) run scripts/client-native-data.go -check
 	@unformatted=$$(find . -type f -name '*.go' -not -path './vendor/*' -not -path './.worktrees/*' -not -path './.claude/worktrees/*' -exec gofmt -l {} +); if [ -n "$$unformatted" ]; then echo "gofmt 需要格式化: $$unformatted"; exit 1; fi
