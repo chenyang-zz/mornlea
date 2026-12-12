@@ -143,9 +143,21 @@ impl RegionIo {
                     }
                 }
                 known.push((save_key(save.key)?, entry.revision));
-            } else {
-                writes.push((slot, save, payload));
+                continue;
             }
+            if entry.offset_sector != 0 {
+                let mut header = [0; storage::CHUNK_ENVELOPE_LENGTH];
+                let length = header.len().min(entry.payload_length as usize);
+                let offset = u64::from(entry.offset_sector) * u64::from(SECTOR_SIZE);
+                self.read_at(offset, &mut header[..length])?;
+                if !matches!(
+                    inspect_chunk_schema(&header[..length]),
+                    Ok(ChunkSchema::Current)
+                ) {
+                    self.load(save.key)?;
+                }
+            }
+            writes.push((slot, save, payload));
         }
         // An older bank may still be durable and reference sectors we would reuse.
         if self.uncertain && !saves.is_empty() {
