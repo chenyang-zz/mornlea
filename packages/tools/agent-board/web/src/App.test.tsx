@@ -104,6 +104,31 @@ describe('useStatus', () => {
     unmount();
   });
 
+  it('活动请求被手动刷新取消后立即发起新请求', async () => {
+    const fetchMock = vi.fn((_input: string, init?: RequestInit) => {
+      if (fetchMock.mock.calls.length === 1) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      }
+      return Promise.resolve(okResponse());
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result, unmount } = renderHook(() => useStatus(5000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => { result.current.refresh(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => {});
+    expect(result.current.status).toEqual(emptyStatus);
+    unmount();
+  });
+
   it('上一轮结束后下一轮正常恢复轮询', async () => {
     vi.useFakeTimers();
     let resolveFirst!: (v: Response) => void;
