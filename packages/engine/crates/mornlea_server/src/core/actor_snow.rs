@@ -1,4 +1,4 @@
-//! Copied nonplayer speed tuning over one borrowed raw foot-cell observation.
+//! Per-step speed tuning from the raw foot cell after intent clamping.
 
 use super::actor_placement::{PlacementWorld, snow_cell};
 use super::contracts::ServerError;

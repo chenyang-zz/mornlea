@@ -3,7 +3,7 @@
 
 use super::contracts::{ChunkKey, ServerError};
 use super::state::AuthorityReadView;
-use crate::rules::player_motion::collision_cell;
+use crate::core::actor_motion::collision_cell;
 use domain::{BlockPos, ChunkPos, Dimension};
 use engine::native::contracts::collision::Aabb;
 

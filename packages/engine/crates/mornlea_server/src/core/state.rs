@@ -19625,7 +19625,7 @@ mod live_collision_read_tests {
                         origin[2].checked_add(z as i32).unwrap(),
                     );
                     cells.push(match view.live_collision_block(dimension, pos) {
-                        Some(block) => crate::rules::player_motion::collision_cell(block).unwrap(),
+                        Some(block) => crate::core::actor_motion::collision_cell(block).unwrap(),
                         None => CollisionCell::default(),
                     });
                 }

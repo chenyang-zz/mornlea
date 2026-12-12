@@ -42,7 +42,7 @@
 //!
 //! Pathing never reimplements search: the advance resolves goals through the
 //! accepted F1 `NativePathfind` kernel over a staged-observation grid, and
-//! every body displacement goes through `NativePhysics`, exactly like the
+//! every body displacement goes through `PreparedMotion`, exactly like the
 //! player motion provider. The path lives in [`ActorRuntime::path`] as
 //! transient state; the durable calendar deadline controls replanning after
 //! restore. Exact Ready chunk revisions authorize construction and each
@@ -60,18 +60,14 @@ use domain::{
     BlockPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts, SurvivalState,
     SurvivalStateParts,
 };
-use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
 use engine::native::contracts::pathfind::{
     PathBlockTable, PathCell, PathGrid, PathRevision, PathScratch, PathfindOp,
 };
-use engine::native::contracts::physics::{
-    PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
-};
+use engine::native::contracts::physics::{PhysicsControls, PhysicsState, PhysicsTuning};
 use engine::native::pathfind::{NativePathfind, is_standing};
-use engine::native::physics::NativePhysics;
 use storage::{HostileMob, PlayerId};
 
-use crate::core::actor_snow::apply_snow_slowdown;
+use crate::core::actor_motion::{Body, checked_floor, submersion_body};
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ChunkKey,
     EnvironmentState, PathState, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
@@ -152,8 +148,6 @@ const WINDOW_VERTICAL_RADIUS: i32 = 4;
 // Body and light geometry (`packages/shared/physics/types.go`,
 // `block_light_query.go`).
 
-/// Hostile bodies share the player AABB.
-const HALF_WIDTH: f32 = 0.3;
 const PLAYER_HEIGHT: f32 = 1.8;
 /// Local block-light query radius, inclusive, side 29
 /// (`hostileLightRadius`).
@@ -169,8 +163,6 @@ const LEAVES: u16 = 19;
 const GLASS: u16 = 20;
 const FLUID_FIRST: u16 = 27;
 const FLUID_LAST: u16 = 34;
-const FARMLAND_FIRST: u16 = 35;
-const FARMLAND_LAST: u16 = 36;
 const WHEAT_FIRST: u16 = 37;
 const WHEAT_LAST: u16 = 44;
 const POTATO_FIRST: u16 = 46;
@@ -178,7 +170,6 @@ const POTATO_LAST: u16 = 53;
 const CARROT_FIRST: u16 = 54;
 const CARROT_LAST: u16 = 61;
 const DOOR_LOWER_FIRST: u16 = 62;
-const DOOR_LOWER_LAST: u16 = 69;
 const DOOR_UPPER: u16 = 70;
 const TORCH_FIRST: u16 = 71;
 const TORCH_LAST: u16 = 75;
@@ -190,13 +181,6 @@ const SNOW_LAST: u16 = 88;
 const SAPLING: u16 = 89;
 /// Registered ceiling (`BlockIDMax`): sapling is the last registered id.
 const BLOCK_ID_MAX: u16 = 90;
-
-/// Sweep/prism padding and ground support probe
-/// (`CollisionEpsilon` / `GroundProbe`).
-const COLLISION_EPSILON: f32 = 1e-5;
-const GROUND_PROBE: f32 = 1e-4;
-/// Prism cell cap (`collisionMaxCells`).
-const PRISM_MAX_CELLS: u64 = 4096;
 
 /// Hostile kind bytes (`HostileKindNightwalker` / `HostileKindBoneThrower`).
 /// Shared with the publication projection so the wire kind mapping has one
@@ -1014,58 +998,27 @@ fn advance_movement(
     }
     let view = ctx.read();
     let body_in_fluid = submersion_body(&view, entry.dimension, position)?;
-    let step = HeldStep {
+    let step = PhysicsControls {
         move_x: move_input.move_x,
         move_z: move_input.move_z,
         jump: move_input.jump,
         yaw_sin: f64::from(move_input.yaw).sin() as f32,
         yaw_cos: f64::from(move_input.yaw).cos() as f32,
+        body_in_fluid,
+        sprinting: false,
+        sneaking: false,
     };
-    // Thick Snow under the foot cell consumes the shared snow tuning; the
-    // sweep, prism and native step all run against the snow-adjusted copy.
-    let tuning = apply_snow_slowdown(
-        &ctx.read(),
+    let stepped = Body::Hostile.advance(
+        &view,
         entry.dimension,
-        position,
-        on_ground,
-        [step.move_x, step.move_z],
+        PhysicsState {
+            position,
+            velocity,
+            on_ground,
+        },
+        step,
         tuning,
     )?;
-    let (sweep_min, sweep_max) = sweep_bounds(velocity, on_ground, step, body_in_fluid, tuning);
-    let (origin, dimensions) = step_prism(position, sweep_min, sweep_max, tuning.step_height)?;
-    let view = ctx.read();
-    let cells = prism_cells(&view, entry.dimension, origin, dimensions)?;
-    let grid =
-        CollisionGrid::try_new(origin, dimensions, &cells).map_err(|_| ServerError::Internal {
-            invariant: "hostile motion grid",
-        })?;
-    let stepped = NativePhysics
-        .step(&PhysicsRequest {
-            state: PhysicsState {
-                position,
-                velocity,
-                on_ground,
-            },
-            controls: PhysicsControls {
-                move_x: step.move_x,
-                move_z: step.move_z,
-                jump: step.jump,
-                yaw_sin: step.yaw_sin,
-                yaw_cos: step.yaw_cos,
-                body_in_fluid,
-                sprinting: false,
-                sneaking: false,
-            },
-            tuning,
-            sweep: SweepBounds {
-                minimum: sweep_min,
-                maximum: sweep_max,
-            },
-            grid,
-        })
-        .map_err(|_| ServerError::Internal {
-            invariant: "hostile motion step",
-        })?;
 
     // Invalid or fallen-out-of-world bodies are removed (`Y < MinY`); they
     // cannot persist or respawn.
@@ -1689,22 +1642,6 @@ fn sky_exposed(
     Ok(true)
 }
 
-// ---------------------------------------------------------------------------
-// Physics-step scaffolding, mirrored from the player motion provider's
-// copies of the shared Go rows (`StepWithTunables`, `stepSweepBounds`,
-// `stepPrismFor`, `SubmersionFlagsWithTunables`).
-// ---------------------------------------------------------------------------
-
-/// One step's resolved intent fed to the kernel.
-#[derive(Clone, Copy, Debug)]
-struct HeldStep {
-    move_x: i8,
-    move_z: i8,
-    jump: bool,
-    yaw_sin: f32,
-    yaw_cos: f32,
-}
-
 /// The resolved movement decision for one tick.
 #[derive(Clone, Copy, Debug)]
 struct MovementInput {
@@ -1712,371 +1649,6 @@ struct MovementInput {
     move_z: i8,
     jump: bool,
     yaw: f32,
-}
-
-/// Sweep hull mirror (`stepSweepBounds` in
-/// `packages/shared/physics/step.go`).
-fn sweep_bounds(
-    velocity: [f32; 3],
-    on_ground: bool,
-    step: HeldStep,
-    body_in_fluid: bool,
-    tuning: PhysicsTuning,
-) -> ([f32; 3], [f32; 3]) {
-    let dt = tuning.fixed_delta_seconds;
-    let walk_speed = tuning.walk_speed;
-    let target = movement_target(
-        step.move_x,
-        step.move_z,
-        walk_speed,
-        step.yaw_sin,
-        step.yaw_cos,
-    );
-    let mut horizontal = [velocity[0], 0.0, velocity[2]];
-    if on_ground {
-        if step_vector_length(target) == 0.0 {
-            horizontal = move_toward(horizontal, [0.0; 3], tuning.ground_deceleration * dt);
-        } else {
-            horizontal = move_toward(horizontal, target, tuning.ground_acceleration * dt);
-        }
-    } else {
-        horizontal = move_toward(horizontal, target, tuning.air_acceleration * dt);
-        let length = step_vector_length(horizontal);
-        if length > tuning.walk_speed {
-            let inverse = 1.0 / length;
-            horizontal = [
-                horizontal[0] * inverse * tuning.walk_speed,
-                horizontal[1] * inverse * tuning.walk_speed,
-                horizontal[2] * inverse * tuning.walk_speed,
-            ];
-        }
-    }
-    if body_in_fluid {
-        horizontal = [
-            horizontal[0] * tuning.fluid_horizontal_drag,
-            horizontal[1] * tuning.fluid_horizontal_drag,
-            horizontal[2] * tuning.fluid_horizontal_drag,
-        ];
-    }
-    let (tx, tz) = (horizontal[0], horizontal[2]);
-    let minimum = [
-        min3(0.0, velocity[0], tx) * dt,
-        sweep_vertical_min(velocity[1], step.jump, on_ground, body_in_fluid, tuning, dt),
-        min3(0.0, velocity[2], tz) * dt,
-    ];
-    let maximum = [
-        max3(0.0, velocity[0], tx) * dt,
-        sweep_vertical_max(velocity[1], step.jump, on_ground, body_in_fluid, tuning, dt),
-        max3(0.0, velocity[2], tz) * dt,
-    ];
-    (minimum, maximum)
-}
-
-fn sweep_vertical_min(
-    velocity_y: f32,
-    jump: bool,
-    on_ground: bool,
-    body_in_fluid: bool,
-    tuning: PhysicsTuning,
-    dt: f32,
-) -> f32 {
-    if body_in_fluid && jump {
-        return 0.0f32.min(tuning.fluid_ascend_speed * dt);
-    }
-    if on_ground && jump {
-        return 0.0;
-    }
-    let (gravity, terminal) = if body_in_fluid {
-        (tuning.fluid_gravity, tuning.fluid_sink_speed)
-    } else {
-        (tuning.gravity, tuning.terminal_fall_speed)
-    };
-    let fallen = velocity_y - gravity * dt;
-    if fallen >= -terminal {
-        min3(0.0, velocity_y, fallen) * dt
-    } else {
-        min3(0.0, velocity_y, -terminal) * dt
-    }
-}
-
-fn sweep_vertical_max(
-    velocity_y: f32,
-    jump: bool,
-    on_ground: bool,
-    body_in_fluid: bool,
-    tuning: PhysicsTuning,
-    dt: f32,
-) -> f32 {
-    if body_in_fluid && jump {
-        return 0.0f32.max(tuning.fluid_ascend_speed * dt);
-    }
-    if on_ground && jump {
-        return tuning.jump_speed * dt;
-    }
-    let (gravity, terminal) = if body_in_fluid {
-        (tuning.fluid_gravity, tuning.fluid_sink_speed)
-    } else {
-        (tuning.gravity, tuning.terminal_fall_speed)
-    };
-    let fallen = velocity_y - gravity * dt;
-    if fallen >= -terminal {
-        max3(0.0, velocity_y, fallen) * dt
-    } else {
-        max3(0.0, velocity_y, -terminal) * dt
-    }
-}
-
-/// Movement target mirror (`movementTargetFromYaw`).
-fn movement_target(
-    move_x: i8,
-    move_z: i8,
-    walk_speed: f32,
-    yaw_sin: f32,
-    yaw_cos: f32,
-) -> [f32; 3] {
-    let forward = [-yaw_sin, 0.0, -yaw_cos];
-    let right = [yaw_cos, 0.0, -yaw_sin];
-    let intent = [
-        right[0] * f32::from(move_x) + forward[0] * f32::from(move_z),
-        right[1] * f32::from(move_x) + forward[1] * f32::from(move_z),
-        right[2] * f32::from(move_x) + forward[2] * f32::from(move_z),
-    ];
-    let length = step_vector_length(intent);
-    if length == 0.0 {
-        return [0.0; 3];
-    }
-    let inverse = 1.0 / length;
-    [
-        intent[0] * inverse * walk_speed,
-        intent[1] * inverse * walk_speed,
-        intent[2] * inverse * walk_speed,
-    ]
-}
-
-/// Fused vector length mirror (`stepVectorLength`).
-fn step_vector_length(v: [f32; 3]) -> f32 {
-    let inner = f64::mul_add(f64::from(v[0]), f64::from(v[0]), f64::from(v[1] * v[1])) as f32;
-    let sum = f64::mul_add(f64::from(v[2]), f64::from(v[2]), f64::from(inner)) as f32;
-    f64::from(sum).sqrt() as f32
-}
-
-/// Approach mirror (`moveToward` in `packages/shared/physics/motion.go`).
-fn move_toward(current: [f32; 3], target: [f32; 3], maximum_delta: f32) -> [f32; 3] {
-    let delta = [
-        target[0] - current[0],
-        target[1] - current[1],
-        target[2] - current[2],
-    ];
-    let length = step_vector_length(delta);
-    if length <= maximum_delta {
-        return target;
-    }
-    let scale = maximum_delta / length;
-    [
-        current[0] + delta[0] * scale,
-        current[1] + delta[1] * scale,
-        current[2] + delta[2] * scale,
-    ]
-}
-
-fn min3(a: f32, b: f32, c: f32) -> f32 {
-    a.min(b.min(c))
-}
-
-fn max3(a: f32, b: f32, c: f32) -> f32 {
-    a.max(b.max(c))
-}
-
-/// Prism mirror (`stepPrismFor`).
-fn step_prism(
-    position: [f32; 3],
-    sweep_min: [f32; 3],
-    sweep_max: [f32; 3],
-    step_height: f32,
-) -> Result<([i32; 3], [u32; 3]), ServerError> {
-    let minimum = [
-        position[0] + sweep_min[0] - HALF_WIDTH - COLLISION_EPSILON,
-        position[1] + 0.0f32.min(sweep_min[1]).min(step_height) - GROUND_PROBE - COLLISION_EPSILON,
-        position[2] + sweep_min[2] - HALF_WIDTH - COLLISION_EPSILON,
-    ];
-    let maximum = [
-        position[0] + sweep_max[0] + HALF_WIDTH + COLLISION_EPSILON,
-        position[1] + 0.0f32.max(sweep_max[1]).max(step_height) + PLAYER_HEIGHT + COLLISION_EPSILON,
-        position[2] + sweep_max[2] + HALF_WIDTH + COLLISION_EPSILON,
-    ];
-    let origin = [
-        floor_to_i32(minimum[0])?,
-        floor_to_i32(minimum[1])?,
-        floor_to_i32(minimum[2])?,
-    ];
-    let end = [
-        floor_to_i32(maximum[0])?,
-        floor_to_i32(maximum[1])?,
-        floor_to_i32(maximum[2])?,
-    ];
-    let mut dimensions = [0u32; 3];
-    let mut cells: u64 = 1;
-    for axis in 0..3 {
-        let span = i64::from(end[axis]) - i64::from(origin[axis]) + 1;
-        if span <= 0 || cells * span as u64 > PRISM_MAX_CELLS {
-            return Err(ServerError::InvalidInput { field: "actor" });
-        }
-        dimensions[axis] = span as u32;
-        cells *= span as u64;
-    }
-    Ok((origin, dimensions))
-}
-
-/// Staged grid cells in y/x/z order (`encodeStepInput` loop): unobserved
-/// cells stay unloaded, which the collision kernel treats as blocking.
-/// Managed height planes are air; unavailable in-height and disabled cells stay blocking.
-fn prism_cells(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    origin: [i32; 3],
-    dimensions: [u32; 3],
-) -> Result<Vec<CollisionCell>, ServerError> {
-    let total = u64::from(dimensions[0]) * u64::from(dimensions[1]) * u64::from(dimensions[2]);
-    let mut cells = Vec::new();
-    cells
-        .try_reserve_exact(total as usize)
-        .map_err(|_| ServerError::InvalidInput { field: "actor" })?;
-    for y in 0..dimensions[1] {
-        for x in 0..dimensions[0] {
-            for z in 0..dimensions[2] {
-                let pos = BlockPos::new(
-                    origin[0] + x as i32,
-                    origin[1] + y as i32,
-                    origin[2] + z as i32,
-                );
-                match view.live_collision_block(dimension, pos) {
-                    None => cells.push(CollisionCell::default()),
-                    Some(block) => cells.push(collision_cell(block)?),
-                }
-            }
-        }
-    }
-    Ok(cells)
-}
-
-/// Per-block shape mirror (`BlockCollisionBoxes` in
-/// `packages/shared/physics/types.go`).
-fn collision_cell(block: u16) -> Result<CollisionCell, ServerError> {
-    if block == AIR
-        || is_fluid(block)
-        || (WHEAT_FIRST..=WHEAT_LAST).contains(&block)
-        || (POTATO_FIRST..=POTATO_LAST).contains(&block)
-        || (CARROT_FIRST..=CARROT_LAST).contains(&block)
-        || block == SHORT_GRASS
-        || block == SAPLING
-        || (TORCH_FIRST..=TORCH_LAST).contains(&block)
-        || (SNOW_FIRST..=SNOW_LAST).contains(&block)
-        || block == DOOR_UPPER
-    {
-        return empty_cell();
-    }
-    if (BED_FIRST..=BED_LAST).contains(&block) {
-        return boxed_cell([[[0.0, 0.0, 0.0], [1.0, 0.5625, 1.0]]]);
-    }
-    if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&block) {
-        let index = block - DOOR_LOWER_FIRST;
-        let direction = index / 2;
-        let open = index % 2 == 1;
-        let thin = 3.0f32 / 16.0;
-        let wide = 1.0 - thin;
-        let shape = match (direction, open) {
-            (0, false) | (1, true) => [[0.0, 0.0, wide], [1.0, 1.0, 1.0]],
-            (1, false) | (2, true) => [[0.0, 0.0, 0.0], [thin, 1.0, 1.0]],
-            (2, false) | (3, true) => [[0.0, 0.0, 0.0], [1.0, 1.0, thin]],
-            _ => [[wide, 0.0, 0.0], [1.0, 1.0, 1.0]],
-        };
-        return boxed_cell([shape]);
-    }
-    if (FARMLAND_FIRST..=FARMLAND_LAST).contains(&block) {
-        return boxed_cell([[[0.0, 0.0, 0.0], [1.0, 0.9375, 1.0]]]);
-    }
-    boxed_cell([[[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]])
-}
-
-const EMPTY_BOX: Aabb = Aabb {
-    minimum: [0.0; 3],
-    maximum: [0.0; 3],
-};
-
-fn empty_cell() -> Result<CollisionCell, ServerError> {
-    CollisionCell::try_new(true, [EMPTY_BOX; 8], 0).map_err(|_| ServerError::Internal {
-        invariant: "hostile grid",
-    })
-}
-
-fn boxed_cell(local: [[[f32; 3]; 2]; 1]) -> Result<CollisionCell, ServerError> {
-    let mut boxes = [EMPTY_BOX; 8];
-    boxes[0] = Aabb {
-        minimum: local[0][0],
-        maximum: local[0][1],
-    };
-    CollisionCell::try_new(true, boxes, 1).map_err(|_| ServerError::Internal {
-        invariant: "hostile grid",
-    })
-}
-
-/// Body immersion mirror (`SubmersionFlagsWithTunables`): the feet-centered
-/// box over staged blocks; unobserved cells read as non-fluid. Only the
-/// body flag enters the kernel.
-fn submersion_body(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    position: [f32; 3],
-) -> Result<bool, ServerError> {
-    let minimum = [
-        checked_floor(position[0] - HALF_WIDTH)?,
-        checked_floor(position[1])?,
-        checked_floor(position[2] - HALF_WIDTH)?,
-    ];
-    let maximum = [
-        fluid_upper(position[0] + HALF_WIDTH, minimum[0])?,
-        fluid_upper(position[1] + PLAYER_HEIGHT, minimum[1])?,
-        fluid_upper(position[2] + HALF_WIDTH, minimum[2])?,
-    ];
-    for y in minimum[1]..=maximum[1] {
-        for x in minimum[0]..=maximum[0] {
-            for z in minimum[2]..=maximum[2] {
-                if let Some(observed) = view.observation(dimension, BlockPos::new(x, y, z))
-                    && is_fluid(observed.block)
-                {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// AABB upper-cell mirror (`fluidCellUpperBound`): fractional overlap claims
-/// the upper cell, while touching its boundary does not claim the neighbor.
-fn fluid_upper(maximum: f32, lower: i32) -> Result<i32, ServerError> {
-    Ok(checked_ceil(maximum)?
-        .checked_sub(1)
-        .ok_or(ServerError::InvalidInput { field: "actor" })?
-        .max(lower))
-}
-
-/// Submersion refuses an unrepresentable cell before narrowing or staging.
-fn checked_floor(value: f32) -> Result<i32, ServerError> {
-    let floored = f64::from(value).floor();
-    if !floored.is_finite() || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&floored) {
-        return Err(ServerError::InvalidInput { field: "actor" });
-    }
-    Ok(floored as i32)
-}
-
-/// The checked ceil uses the same signed domain as the lower body bounds.
-fn checked_ceil(value: f32) -> Result<i32, ServerError> {
-    let ceiling = f64::from(value).ceil();
-    if !ceiling.is_finite() || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&ceiling) {
-        return Err(ServerError::InvalidInput { field: "actor" });
-    }
-    Ok(ceiling as i32)
 }
 
 // ---------------------------------------------------------------------------

@@ -94,7 +94,7 @@ pub(super) fn prepare_bed(
     if head_form != form + 4 {
         return Ok(invalid);
     }
-    let shape = crate::rules::player_motion::collision_cell(form)?;
+    let shape = crate::core::actor_motion::collision_cell(form)?;
     let top = shape
         .boxes()
         .first()
