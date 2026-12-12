@@ -656,13 +656,13 @@ fn assert_interrupted_repair_retries(
     let temp = TempRegion::new();
     let cancel = IoCancellation::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    // Slot 31 lies beyond the prefix written by TornBank.
-    let standby = save(31, 7, 1);
-    let active = save(31, 8, 2);
+    let x = TornBank::UNWRITTEN_SLOT;
+    let standby = save(x, 7, 1);
+    let active = save(x, 8, 2);
     for snapshot in [&standby, &active] {
         let outcome = region.save(std::slice::from_ref(snapshot), &cancel);
         assert_eq!(outcome.error, None);
-        assert_eq!(outcome.committed, committed(31, snapshot.revision));
+        assert_eq!(outcome.committed, committed(x, snapshot.revision));
     }
     region.close().unwrap();
 
@@ -674,7 +674,8 @@ fn assert_interrupted_repair_retries(
         bytes.len() as i64,
     )
     .unwrap();
-    let payload_at = bank.entries[31].offset_sector as usize * SECTOR_SIZE as usize;
+    let (_, slot) = storage::region_for(active.key);
+    let payload_at = bank.entries[slot].offset_sector as usize * SECTOR_SIZE as usize;
     bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
     fs::write(&temp.path, &bytes).unwrap();
 
@@ -713,7 +714,7 @@ fn assert_interrupted_repair_retries(
     }
     let retried = region.save(std::slice::from_ref(&repair), &cancel);
     assert_eq!(retried.error, None);
-    assert_eq!(retried.committed, committed(31, 9));
+    assert_eq!(retried.committed, committed(x, 9));
     region.close().unwrap();
 
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
@@ -836,6 +837,9 @@ fn a_future_bank_prevents_opening_the_other_bank_for_writes() {
 }
 
 struct TornBank;
+impl TornBank {
+    const UNWRITTEN_SLOT: i32 = 31;
+}
 impl DiskIo for TornBank {
     fn write(&mut self, file: &mut File, bytes: &[u8]) -> io::Result<usize> {
         if bytes.starts_with(b"MCGB") {
@@ -851,11 +855,12 @@ fn torn_bank_write_preserves_both_acknowledged_chunks() {
     let temp = TempRegion::new();
     let cancel = IoCancellation::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    let old = [save(0, 7, 1), save(31, 7, 2)];
+    let x = TornBank::UNWRITTEN_SLOT;
+    let old = [save(0, 7, 1), save(x, 7, 2)];
     assert_eq!(region.save(&old, &cancel).committed.len(), 2);
     region.close().unwrap();
     let mut region = RegionIo::with_io(&temp.path, region_key(), Box::new(TornBank)).unwrap();
-    let failed = region.save(&[save(0, 8, 3), save(31, 8, 4)], &cancel);
+    let failed = region.save(&[save(0, 8, 3), save(x, 8, 4)], &cancel);
     assert!(failed.committed.is_empty());
     assert_eq!(
         failed.error,

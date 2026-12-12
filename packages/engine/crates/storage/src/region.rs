@@ -216,8 +216,6 @@ pub fn decode_region_bank(key: RegionKey, encoded: &[u8], file_size: i64) -> Sto
     if encoded[BANK_MAGIC_OFFSET..BANK_MAGIC_OFFSET + 4] != BANK_MAGIC {
         return Err(corrupt("region bank magic", "unexpected magic"));
     }
-    // The checksum covers the version field. Reject a damaged copy before
-    // treating that field as evidence of an incompatible bank format.
     if region_bank_checksum(encoded) != u32_at(encoded, BANK_CRC_OFFSET) {
         return Err(corrupt("region bank CRC32C", "checksum mismatch"));
     }

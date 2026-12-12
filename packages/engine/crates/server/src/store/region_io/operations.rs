@@ -92,6 +92,32 @@ impl RegionIo {
             })
     }
 
+    fn validate_replacement(
+        &mut self,
+        key: ChunkKey,
+        slot: usize,
+        active: RegionEntry,
+    ) -> Result<Option<RegionEntry>, ServerError> {
+        let mut header = [0; storage::CHUNK_ENVELOPE_LENGTH];
+        let length = header.len().min(active.payload_length as usize);
+        let offset = u64::from(active.offset_sector) * u64::from(SECTOR_SIZE);
+        self.read_at(offset, &mut header[..length])?;
+        if matches!(
+            inspect_chunk_schema(&header[..length]),
+            Ok(ChunkSchema::Current)
+        ) {
+            return Ok(None);
+        }
+        match self.load_entry(key, active) {
+            Ok(_) => Ok(None),
+            Err(EntryLoadError::Failure(ServerError::Storage {
+                kind: StorageFailure::Corrupt,
+                ..
+            })) => Ok(self.recovery_entry(slot, active)),
+            Err(error) => Err(error.into_server_error()),
+        }
+    }
+
     pub fn save(&mut self, saves: &[ChunkSave], cancel: &IoCancellation) -> DiskWriteOutcome {
         let mut outcome = DiskWriteOutcome::default();
         if let Err(error) = self.save_into(saves, cancel, &mut outcome.committed) {
@@ -149,29 +175,7 @@ impl RegionIo {
                 continue;
             }
             if entry.offset_sector != 0 {
-                let mut header = [0; storage::CHUNK_ENVELOPE_LENGTH];
-                let length = header.len().min(entry.payload_length as usize);
-                let offset = u64::from(entry.offset_sector) * u64::from(SECTOR_SIZE);
-                self.read_at(offset, &mut header[..length])?;
-                if !matches!(
-                    inspect_chunk_schema(&header[..length]),
-                    Ok(ChunkSchema::Current)
-                ) {
-                    // Check the active record's CRC before trusting its schema.
-                    // A validated newer snapshot can repair corruption even if
-                    // an earlier publication attempt damaged the standby bank.
-                    match self.load_entry(save.key, entry) {
-                        Err(EntryLoadError::Failure(ServerError::Storage {
-                            kind: StorageFailure::Corrupt,
-                            ..
-                        })) => {
-                            // Preserve the fallback payload through prepublication faults.
-                            protected_standby.extend(self.recovery_entry(slot, entry));
-                        }
-                        Err(error) => return Err(error.into_server_error()),
-                        Ok(_) => {}
-                    }
-                }
+                protected_standby.extend(self.validate_replacement(save.key, slot, entry)?);
             }
             writes.push((slot, save, payload));
         }
