@@ -6,7 +6,7 @@ members = [
     "crates/domain",
     "crates/world",
     "crates/mornlea_protocol",
-    "crates/mornlea_storage",
+    "crates/storage",
     "crates/mornlea_server",
     "crates/mornlea_client_core",
 ]
