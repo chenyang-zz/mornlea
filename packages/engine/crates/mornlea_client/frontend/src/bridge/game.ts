@@ -1,4 +1,5 @@
-import { BridgeProtocolError, parseHudSlot, type HudSlot } from "./client";
+import { BridgeProtocolError } from "./validation";
+import { parseHudSlot, type HudSlot } from "./hud";
 export type GameKind = "none" | "inventory" | "character" | "workbench" | "chest" | "furnace";
 export type SlotArea = "inventory" | "crafting" | "chest" | "furnace";
 export interface GameSlotRef {
