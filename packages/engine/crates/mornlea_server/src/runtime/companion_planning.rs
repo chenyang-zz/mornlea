@@ -11,6 +11,8 @@
 //! dispatched through the Agent handle, and terminal memory reservations
 //! submit and poll Commit requests on the same handle.
 
+mod dialogue;
+
 use std::collections::BTreeMap;
 
 use mornlea_domain::{CompanionId, TaskFailure, TaskState};
@@ -18,11 +20,11 @@ use mornlea_domain::{CompanionId, TaskFailure, TaskState};
 use crate::agent::host::{
     DialogueAdmit, DialogueDispatch, InstallReject, PlanDispatch, PlanFailKind, PlanHost,
 };
-use crate::agent::memory::CommitReservation;
+use crate::agent::memory::{CommitReservation, MemoryOwner};
 use crate::contracts::{
     ActorKey, ActorLifecycle, AgentHandle, AgentRequest, AgentRequestId, BaseIdentity,
-    ClientInstanceId, Clock, CommitRequest, DialogueEnvironment, DialogueFact, LeaseId,
-    LeasedIdentity, NamespaceId, RunId, ServerError, SnapshotPort,
+    ClientInstanceId, Clock, CommitRequest, DialogueFact, LeaseId, LeasedIdentity, NamespaceId,
+    RunId, ServerError, SnapshotPort,
 };
 use crate::core::companion_chat::{CompanionChatIssuer, CompanionChatPhase};
 use crate::core::companion_runner::TaskTimeoutMinutes;
@@ -117,6 +119,9 @@ pub struct CompanionPlanLoop {
     memory_reservations: BTreeMap<CompanionId, CommitReservation>,
     /// In-flight memory Commit request ids.
     memory_commits: BTreeMap<CompanionId, AgentRequestId>,
+    memory_issuers: BTreeMap<CompanionId, CompanionChatIssuer>,
+    pub(super) personas: BTreeMap<CompanionId, String>,
+    audiences: BTreeMap<CompanionId, dialogue::Audience>,
 }
 
 /// Go `pathfind.PathWindowHorizontalRadius` — idle audience uses the same
@@ -130,11 +135,6 @@ fn within_idle_dialogue_distance(from: [f32; 3], to: [f32; 3]) -> bool {
     dx * dx + dz * dz <= IDLE_DIALOGUE_DISTANCE_RADIUS * IDLE_DIALOGUE_DISTANCE_RADIUS
 }
 
-/// Go `idleDialogueAudience`: follow target online (by player id) and within
-/// path-window horizontal distance of the companion body. Restored-only skips
-/// stay with Go's `issuer.restored` when that bit is plumbed onto last_issuers;
-/// fixtures capture live issuers with `session: None`, so session absence alone
-/// is not the restored gate.
 fn idle_dialogue_audience(
     state: &AuthorityState,
     issuer: &CompanionChatIssuer,
@@ -175,6 +175,9 @@ impl CompanionPlanLoop {
             idle_due_tick: BTreeMap::new(),
             memory_reservations: BTreeMap::new(),
             memory_commits: BTreeMap::new(),
+            memory_issuers: BTreeMap::new(),
+            personas: BTreeMap::new(),
+            audiences: BTreeMap::new(),
         }
     }
 
@@ -230,17 +233,48 @@ impl CompanionPlanLoop {
         pending_paths: &mut PendingCompanionPaths,
         ports: CompanionPlanningPorts<'_>,
     ) -> Result<CompanionPlanningReport, ServerError> {
+        self.drive_with_memory(state, companions, pending_paths, ports, None)
+    }
+
+    pub(super) fn drive_with_memory(
+        &mut self,
+        state: &mut AuthorityState,
+        companions: &[CompanionId],
+        pending_paths: &mut PendingCompanionPaths,
+        ports: CompanionPlanningPorts<'_>,
+        mut memory: Option<&mut MemoryOwner>,
+    ) -> Result<CompanionPlanningReport, ServerError> {
         // Settle memory before the planner drains the shared Agent handle.
-        let mut report = CompanionPlanningReport {
-            memory_commits_settled: self.poll_memory_commits(
+        let mut report = CompanionPlanningReport::default();
+        if let Some(memory) = memory.as_deref_mut() {
+            let tick = memory.drive_authoritative_tick(state, ports.lease, &mut || {
+                AgentRequestId::try_from_bytes((ports.mint_id)()?).map_err(|_| {
+                    ServerError::Internal {
+                        invariant: "memory reconcile request id",
+                    }
+                })
+            })?;
+            report.memory_commits_settled = tick.settled;
+            report.memory_commits_submitted = tick.submitted;
+            for confirmed in tick.fulfilled {
+                if let Some(issuer) = self.memory_issuers.remove(&confirmed.companion) {
+                    state.publish_companion_speech(
+                        confirmed.companion,
+                        &confirmed.line,
+                        &issuer,
+                    )?;
+                    report.dialogue_lines += 1;
+                }
+            }
+        } else {
+            report.memory_commits_settled = self.poll_memory_commits(
                 state,
                 ports.agent,
                 ports.client,
                 ports.namespace,
                 ports.lease,
-            )?,
-            ..Default::default()
-        };
+            )?;
+        }
 
         // Apply planner outcomes: poll once, then settle every outcome at
         // this tick boundary. Failures the host already classified finish
@@ -278,22 +312,38 @@ impl CompanionPlanLoop {
             }
         }
         let lease_fence = ports.lease.map(|(_, fence)| fence).unwrap_or(0);
-        let install_report = self
+        let mut install_report = self
             .host
             .install_each(state.next_tick(), lease_fence, &worlds);
-        // Dialogue lane: publish speech for non-terminal lines.
-        report.dialogue_lines = self.publish_dialogue_lines(state, &install_report.lines)?;
-        // Memory lane: accept terminal reservations and submit Commit RPCs.
-        let (reserved, submitted) = self.accept_memory_reservations(
-            ports.agent,
-            ports.client,
-            ports.namespace,
-            ports.lease,
-            ports.mint_id,
-            install_report.reservations.clone(),
-        )?;
+        install_report
+            .reservations
+            .retain(|entry| self.audience_current(state, entry.companion));
+        install_report
+            .lines
+            .retain(|line| self.audience_current(state, line.companion));
+        self.audiences
+            .retain(|id, _| self.host.dialogue_inflight(*id));
+        let (reserved, submitted) = if let Some(owner) = memory.as_deref_mut() {
+            self.reserve_authoritative(
+                owner,
+                state,
+                ports.lease,
+                ports.mint_id,
+                install_report.reservations,
+            )?
+        } else {
+            self.accept_memory_reservations(
+                ports.agent,
+                ports.client,
+                ports.namespace,
+                ports.lease,
+                ports.mint_id,
+                install_report.reservations,
+            )?
+        };
         report.memory_reserved = reserved;
-        report.memory_commits_submitted = submitted;
+        report.memory_commits_submitted += submitted;
+        report.dialogue_lines += self.publish_dialogue_lines(state, &install_report.lines)?;
         // The host's first-action envelopes are deliberately not
         // submitted: the task runner below owns all movement.
         report.ignored_first_actions = install_report.envelopes.len();
@@ -490,7 +540,8 @@ impl CompanionPlanLoop {
             }
         }
 
-        report.dialogues_dispatched = self.dispatch_idle_dialogues(state, companions, ports)?;
+        report.dialogues_dispatched =
+            self.dispatch_dialogues(state, companions, ports, memory.as_deref())?;
         Ok(report)
     }
 
@@ -638,100 +689,39 @@ impl CompanionPlanLoop {
         Ok(settled)
     }
 
-    /// Dispatches idle dialogue for companions with no current/pending task.
-    fn dispatch_idle_dialogues(
+    fn reserve_authoritative(
         &mut self,
-        state: &mut AuthorityState,
-        companions: &[CompanionId],
-        ports: CompanionPlanningPorts<'_>,
-    ) -> Result<usize, ServerError> {
-        let CompanionPlanningPorts {
-            agent,
-            clock,
-            client,
-            namespace,
-            lease,
-            mint_id,
-            ..
-        } = ports;
-        let Some((lease_id, lease_fence)) = lease else {
-            return Ok(0);
-        };
-        let now = state.next_tick();
-        let mut dispatched = 0usize;
-        for &companion in companions {
-            if self.tracked.contains_key(&companion) || self.host.plan_inflight(companion) {
-                continue;
-            }
-            if self.host.dialogue_inflight(companion) {
-                continue;
-            }
-            let Some(view) = state.companion_chat_queue(companion) else {
-                continue;
-            };
-            if view.current.is_some() || !view.pending.is_empty() {
-                self.idle_due_tick.remove(&companion);
-                continue;
-            }
-            let Some(issuer) = self.last_issuers.get(&companion).cloned() else {
-                continue;
-            };
-            // Go idleDialogueAudience: online follow target within path-window.
-            if !idle_dialogue_audience(state, &issuer, companion) {
-                continue;
-            }
-            match self.idle_due_tick.get(&companion).copied() {
-                None => {
-                    // First idle opportunity: arm at the current tick (fires next drive).
-                    self.idle_due_tick.insert(companion, now);
-                    continue;
+        memory: &mut MemoryOwner,
+        state: &AuthorityState,
+        lease: Option<(LeaseId, u64)>,
+        mint_id: &mut dyn FnMut() -> Result<[u8; 16], ServerError>,
+        reservations: Vec<CommitReservation>,
+    ) -> Result<(usize, usize), ServerError> {
+        if reservations.is_empty() {
+            return Ok((0, 0));
+        }
+        let mut accepted = Vec::new();
+        for reservation in reservations {
+            let companion = reservation.companion;
+            if memory.reserve_authoritative(state, reservation)? {
+                if let Some(issuer) = self.last_issuers.get(&companion) {
+                    self.memory_issuers.insert(companion, issuer.clone());
                 }
-                Some(due) if now < due => continue,
-                Some(due) => {
-                    self.idle_due_tick.insert(companion, due.saturating_add(1));
-                }
-            }
-            let Some(generation) = state.companion_chat_generation(companion) else {
-                continue;
-            };
-            if generation == 0 {
-                continue;
-            }
-            let request_id =
-                AgentRequestId::try_from_bytes(mint_id()?).map_err(|_| ServerError::Internal {
-                    invariant: "idle dialogue request id",
-                })?;
-            let run_id = RunId::try_from_bytes(mint_id()?).map_err(|_| ServerError::Internal {
-                invariant: "idle dialogue run id",
-            })?;
-            let admit = self.host.dispatch_dialogue(
-                agent,
-                clock,
-                DialogueDispatch {
-                    companion,
-                    generation,
-                    memory_epoch: 0,
-                    request_id,
-                    run_id,
-                    client,
-                    namespace,
-                    lease: lease_id,
-                    lease_fence,
-                    persona: String::new(),
-                    fact: DialogueFact::Idle,
-                    environment: DialogueEnvironment {
-                        exposed_blocks: Vec::new(),
-                        heights: Vec::new(),
-                    },
-                    terminal: false,
-                    deadline_unix_ms: clock.unix_ms().saturating_add(PLAN_DEADLINE_MS),
-                },
-            )?;
-            if matches!(admit, DialogueAdmit::Admitted { .. }) {
-                dispatched += 1;
+                accepted.push(companion);
             }
         }
-        Ok(dispatched)
+        if lease.is_none() {
+            return Ok((accepted.len(), 0));
+        }
+        let mut submitted = 0;
+        for &companion in &accepted {
+            let request_id =
+                AgentRequestId::try_from_bytes(mint_id()?).map_err(|_| ServerError::Internal {
+                    invariant: "memory commit request id",
+                })?;
+            submitted += usize::from(memory.submit_reserved(companion, request_id)?);
+        }
+        Ok((accepted.len(), submitted))
     }
 }
 
@@ -739,6 +729,7 @@ impl CompanionPlanLoop {
 pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeMap as Map;
+    use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
     use mornlea_domain::{ChatBody, PlayerId, TaskState as DomainTaskState};
@@ -768,6 +759,7 @@ pub(crate) mod tests {
         bytes
     }
 
+    #[derive(Clone)]
     pub(crate) struct TestClock(Instant);
     impl Clock for TestClock {
         fn monotonic(&self) -> Instant {
@@ -778,15 +770,17 @@ pub(crate) mod tests {
         }
     }
 
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub(crate) struct FakeAgent {
-        submitted: Vec<AgentRequest>,
-        terminals: Map<AgentRequestId, AgentPoll>,
+        submitted: Arc<Mutex<Vec<AgentRequest>>>,
+        terminals: Arc<Mutex<Map<AgentRequestId, AgentPoll>>>,
     }
 
     impl FakeAgent {
         pub(crate) fn plan_requests(&self) -> Vec<crate::contracts::PlanRequest> {
             self.submitted
+                .lock()
+                .unwrap()
                 .iter()
                 .filter_map(|request| match request {
                     AgentRequest::Plan(plan) => Some(plan.clone()),
@@ -799,7 +793,7 @@ pub(crate) mod tests {
             request: &crate::contracts::PlanRequest,
             plan: crate::contracts::AgentPlan,
         ) {
-            self.terminals.insert(
+            self.terminals.lock().unwrap().insert(
                 request.leased.base.request_id,
                 AgentPoll::Completed(AgentResponse::Plan(PlanResponse {
                     leased: request.leased.clone(),
@@ -814,10 +808,14 @@ pub(crate) mod tests {
         }
         pub(crate) fn fail(&mut self, request: &crate::contracts::PlanRequest, error: ServerError) {
             self.terminals
+                .lock()
+                .unwrap()
                 .insert(request.leased.base.request_id, AgentPoll::Failed(error));
         }
         pub(crate) fn dialogue_requests(&self) -> Vec<crate::contracts::DialogueRequest> {
             self.submitted
+                .lock()
+                .unwrap()
                 .iter()
                 .filter_map(|request| match request {
                     AgentRequest::Dialogue(d) => Some(d.clone()),
@@ -827,6 +825,8 @@ pub(crate) mod tests {
         }
         pub(crate) fn commit_requests(&self) -> Vec<crate::contracts::CommitRequest> {
             self.submitted
+                .lock()
+                .unwrap()
                 .iter()
                 .filter_map(|request| match request {
                     AgentRequest::Commit(c) => Some(c.clone()),
@@ -840,7 +840,7 @@ pub(crate) mod tests {
             line: &str,
             proposal: Option<crate::contracts::MemoryProposal>,
         ) {
-            self.terminals.insert(
+            self.terminals.lock().unwrap().insert(
                 request.leased.base.request_id,
                 AgentPoll::Completed(AgentResponse::Dialogue(
                     crate::contracts::DialogueResponse {
@@ -860,7 +860,7 @@ pub(crate) mod tests {
             request: &crate::contracts::CommitRequest,
             revision: u64,
         ) {
-            self.terminals.insert(
+            self.terminals.lock().unwrap().insert(
                 request.leased.base.request_id,
                 AgentPoll::Completed(AgentResponse::Commit(crate::contracts::CommitResponse {
                     leased: request.leased.clone(),
@@ -879,6 +879,10 @@ pub(crate) mod tests {
                 AgentRequest::Plan(plan) => plan.leased.base.request_id,
                 AgentRequest::Dialogue(d) => d.leased.base.request_id,
                 AgentRequest::Commit(c) => c.leased.base.request_id,
+                AgentRequest::Reconcile(
+                    crate::contracts::ReconcileRequest::Active { leased, .. }
+                    | crate::contracts::ReconcileRequest::Inactive { leased, .. },
+                ) => leased.base.request_id,
                 AgentRequest::Cancel(c) => c.leased.base.request_id,
                 _ => {
                     return Err(ServerError::InvalidInput {
@@ -886,11 +890,13 @@ pub(crate) mod tests {
                     });
                 }
             };
-            self.submitted.push(request);
+            self.submitted.lock().unwrap().push(request);
             Ok(id)
         }
         fn poll(&mut self, id: AgentRequestId) -> AgentPoll {
             self.terminals
+                .lock()
+                .unwrap()
                 .get(&id)
                 .cloned()
                 .unwrap_or(AgentPoll::Pending)
@@ -951,6 +957,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) struct Rig {
+        memory: Option<MemoryOwner>,
         agent: FakeAgent,
         snapshots: FakeSnapshots,
         clock: TestClock,
@@ -960,6 +967,7 @@ pub(crate) mod tests {
     impl Rig {
         pub(crate) fn new() -> Self {
             Self {
+                memory: None,
                 agent: FakeAgent::default(),
                 snapshots: FakeSnapshots::default(),
                 clock: TestClock(Instant::now()),
@@ -973,20 +981,30 @@ pub(crate) mod tests {
             &mut self,
             run: impl FnOnce(CompanionPlanningPorts<'_>) -> R,
         ) -> R {
+            self.with_memory_ports(|ports, _| run(ports))
+        }
+
+        fn with_memory_ports<R>(
+            &mut self,
+            run: impl FnOnce(CompanionPlanningPorts<'_>, Option<&mut MemoryOwner>) -> R,
+        ) -> R {
             let tag = &mut self.mint_tag;
             let mut mint = || {
                 *tag = tag.wrapping_add(1);
                 Ok(uuid(*tag))
             };
-            run(CompanionPlanningPorts {
-                agent: &mut self.agent,
-                snapshots: &mut self.snapshots,
-                clock: &self.clock,
-                client: crate::contracts::ClientInstanceId::try_from_bytes(uuid(2)).unwrap(),
-                namespace: NamespaceId::try_from_bytes(uuid(3)).unwrap(),
-                lease: Some((Lease::try_from_bytes(uuid(30)).unwrap(), 9)),
-                mint_id: &mut mint,
-            })
+            run(
+                CompanionPlanningPorts {
+                    agent: &mut self.agent,
+                    snapshots: &mut self.snapshots,
+                    clock: &self.clock,
+                    client: crate::contracts::ClientInstanceId::try_from_bytes(uuid(2)).unwrap(),
+                    namespace: NamespaceId::try_from_bytes(uuid(3)).unwrap(),
+                    lease: Some((Lease::try_from_bytes(uuid(30)).unwrap(), 9)),
+                    mint_id: &mut mint,
+                },
+                self.memory.as_mut(),
+            )
         }
 
         /// The fake snapshot registry, to inspect registrations.
@@ -1007,7 +1025,9 @@ pub(crate) mod tests {
         pending: &mut PendingCompanionPaths,
         rig: &mut Rig,
     ) -> Result<CompanionPlanningReport, ServerError> {
-        rig.with_ports(|ports| plan_loop.drive(state, companions, pending, ports))
+        rig.with_memory_ports(|ports, memory| {
+            plan_loop.drive_with_memory(state, companions, pending, ports, memory)
+        })
     }
 
     pub(crate) fn queued_fixture() -> (
@@ -1388,6 +1408,38 @@ pub(crate) mod tests {
         assert_eq!(
             stored_task(&fixture.authority, id).state,
             COMPANION_TASK_COMPLETED
+        );
+    }
+
+    #[test]
+    fn plan_loop_discards_start_when_the_task_has_moved_to_another_step() {
+        let (mut fixture, id) = queued_fixture();
+        let state = &mut fixture.authority;
+        let mut plan_loop = CompanionPlanLoop::new(timeout());
+        let mut rig = Rig::new();
+        let mut pending = PendingCompanionPaths::new();
+        drive(&mut plan_loop, state, &[id], &mut pending, &mut rig).unwrap();
+        let request = rig.agent.plan_requests()[0].clone();
+        let mut plan = go_home_plan();
+        plan.steps.push(plan.steps[0].clone());
+        rig.agent.complete(&request, plan);
+        drive(&mut plan_loop, state, &[id], &mut pending, &mut rig).unwrap();
+        let dialogue = rig.agent.dialogue_requests().pop().unwrap();
+        assert_eq!(dialogue.fact_node, DialogueFact::Start);
+        assert!(!dialogue.terminal);
+        drive(&mut plan_loop, state, &[id], &mut pending, &mut rig).unwrap();
+        companion_actor(state, id).motion = motion([-0.5, 315.0, -15.5]);
+        drive(&mut plan_loop, state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(stored_task(state, id).step_index, 1);
+        rig.agent.complete_dialogue(&dialogue, "stale start", None);
+        let report = drive(&mut plan_loop, state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(report.dialogue_lines, 0);
+        assert_eq!(rig.agent.dialogue_requests().len(), 1);
+        assert!(
+            state
+                .take_decided_chat_facts()
+                .iter()
+                .all(|fact| !matches!(fact.body, ChatBody::Speech { .. }))
         );
     }
 
@@ -1859,7 +1911,7 @@ pub(crate) mod tests {
             plan: go_home_plan(),
         };
         response.run_id = RunId::try_from_bytes(uuid(78)).unwrap();
-        rig.agent.terminals.insert(
+        rig.agent.terminals.lock().unwrap().insert(
             request.leased.base.request_id,
             AgentPoll::Completed(AgentResponse::Plan(response)),
         );
@@ -2013,8 +2065,6 @@ pub(crate) mod tests {
         assert_eq!(speech, 1, "speech fact must be published");
     }
 
-    /// Idle dialogue lane: after the companion is idle with a remembered
-    /// issuer, the next armed drive submits a real Dialogue Idle RPC.
     #[test]
     fn plan_loop_idle_dialogue_submits_after_arm() {
         let (mut fixture, id) = queued_fixture();
@@ -2048,7 +2098,19 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(report.dialogues_dispatched, 0, "fail drive only arms idle");
-        // Next drive fires the armed idle dialogue.
+        let now = fixture.authority.next_tick();
+        let due = plan_loop.idle_due_tick[&id];
+        assert!((1200..=2400).contains(&(due - now)));
+        let early = drive(
+            &mut plan_loop,
+            &mut fixture.authority,
+            &[id],
+            &mut pending,
+            &mut rig,
+        )
+        .unwrap();
+        assert_eq!(early.dialogues_dispatched, 0);
+        plan_loop.idle_due_tick.insert(id, now);
         let report = drive(
             &mut plan_loop,
             &mut fixture.authority,
@@ -2058,13 +2120,30 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(report.dialogues_dispatched, 1);
-        let idle = rig
-            .agent
-            .dialogue_requests()
-            .into_iter()
-            .filter(|d| d.fact_node == DialogueFact::Idle)
-            .count();
-        assert_eq!(idle, 1, "idle Dialogue must be submitted on the agent");
+        let dialogues = rig.agent.dialogue_requests();
+        assert_eq!(dialogues.len(), 1);
+        assert_eq!(dialogues[0].fact_node, DialogueFact::Idle);
+
+        let issuer = plan_loop.last_issuers[&id].clone();
+        admit_command(&mut fixture.authority, id, "next", issuer);
+        rig.agent
+            .complete_dialogue(&dialogues[0], "stale idle", None);
+        let report = drive(
+            &mut plan_loop,
+            &mut fixture.authority,
+            &[id],
+            &mut pending,
+            &mut rig,
+        )
+        .unwrap();
+        assert_eq!(report.dialogue_lines, 0);
+        assert!(
+            fixture
+                .authority
+                .take_decided_chat_facts()
+                .iter()
+                .all(|fact| !matches!(fact.body, ChatBody::Speech { .. }))
+        );
     }
 
     /// Idle audience refuses when the online issuer is outside the path-window
@@ -2115,6 +2194,9 @@ pub(crate) mod tests {
             &mut rig,
         )
         .unwrap();
+        plan_loop
+            .idle_due_tick
+            .insert(id, fixture.authority.next_tick());
         let report = drive(
             &mut plan_loop,
             &mut fixture.authority,
@@ -2127,10 +2209,385 @@ pub(crate) mod tests {
             report.dialogues_dispatched, 0,
             "out-of-range issuer must not get idle dialogue"
         );
+        assert!(plan_loop.idle_due_tick[&id] > fixture.authority.next_tick());
         assert!(
             rig.agent.dialogue_requests().is_empty(),
             "no Dialogue RPC when audience is out of range"
         );
+    }
+
+    fn memory_fixture(
+        memory: crate::contracts::MemoryState,
+        retired_id: Option<mornlea_storage::PlayerId>,
+    ) -> (
+        AuthorityState,
+        CompanionId,
+        CompanionPlanLoop,
+        PendingCompanionPaths,
+        Rig,
+    ) {
+        let id = CompanionId::try_from_bytes(uuid(70)).unwrap();
+        let stored_id = mornlea_storage::PlayerId::from_bytes(id.bytes());
+        let (revision, operation, summary) = match memory {
+            crate::contracts::MemoryState::Absent => (0, Default::default(), String::new()),
+            crate::contracts::MemoryState::Present {
+                revision,
+                operation_id,
+                summary,
+            } => (
+                revision.get(),
+                mornlea_storage::PlayerId::from_bytes(operation_id.bytes()),
+                summary,
+            ),
+        };
+        let mut state = AuthorityState::try_new(
+            crate::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+            42,
+        )
+        .unwrap();
+        state.enable_source_player_restoration(1).unwrap();
+        state.enable_live_chunks().unwrap();
+        state.enable_actor_saves().unwrap();
+        state.enable_player_persistence().unwrap();
+        let mut stored = mornlea_storage::StoredCompanions {
+            source_schema: 5,
+            revision: 1,
+            agent_namespace_id: mornlea_storage::PlayerId::from_bytes(uuid(3)),
+            records: std::iter::once(stored_id)
+                .chain(retired_id)
+                .map(|id| mornlea_storage::CompanionBody {
+                    id,
+                    dimension: 0,
+                    position: [8.5, 65.0, 8.5],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    inventory: Default::default(),
+                })
+                .collect(),
+            lifecycles: vec![mornlea_storage::StoredCompanionLifecycle {
+                id: stored_id,
+                active: true,
+                memory_epoch: 1,
+                memory_revision: revision,
+                memory_operation_id: operation,
+                summary,
+                tombstone_operation_id: Default::default(),
+            }],
+            queues: Vec::new(),
+        };
+        if let Some(retired_id) = retired_id {
+            stored
+                .lifecycles
+                .push(mornlea_storage::StoredCompanionLifecycle {
+                    id: retired_id,
+                    active: false,
+                    memory_epoch: 2,
+                    memory_revision: 0,
+                    memory_operation_id: Default::default(),
+                    summary: String::new(),
+                    tombstone_operation_id: mornlea_storage::PlayerId::from_bytes(uuid(72)),
+                });
+        }
+        state
+            .enable_companion_persistence(
+                &[(
+                    id,
+                    mornlea_domain::CompanionName::try_from_canonical("Nova".into()).unwrap(),
+                )],
+                stored,
+            )
+            .unwrap();
+        let plan_loop = CompanionPlanLoop::new(timeout());
+        let mut rig = Rig::new();
+        let client = ClientInstanceId::try_from_bytes(uuid(2)).unwrap();
+        let namespace = NamespaceId::try_from_bytes(uuid(3)).unwrap();
+        let lease = Lease::try_from_bytes(uuid(30)).unwrap();
+        rig.memory = Some(MemoryOwner::new(
+            Box::new(rig.agent.clone()),
+            Arc::new(rig.clock.clone()),
+            client,
+            namespace,
+            lease,
+        ));
+        (state, id, plan_loop, PendingCompanionPaths::new(), rig)
+    }
+
+    fn submit_terminal_memory() -> (
+        AuthorityState,
+        CompanionId,
+        CompanionPlanLoop,
+        PendingCompanionPaths,
+        Rig,
+        crate::contracts::CommitRequest,
+    ) {
+        let (mut state, id, mut plan_loop, mut pending, mut rig) =
+            memory_fixture(crate::contracts::MemoryState::Absent, None);
+
+        let (fixture, issuer_id) = queued_fixture();
+        let issuer = fixture
+            .authority
+            .companion_chat_queue(issuer_id)
+            .unwrap()
+            .current
+            .unwrap()
+            .issuer;
+        plan_loop.last_issuers.insert(id, issuer);
+        let op = crate::contracts::OperationId::try_from_bytes(uuid(60)).unwrap();
+        let dispatch = DialogueDispatch {
+            companion: id,
+            generation: 1,
+            memory_epoch: 1,
+            request_id: AgentRequestId::try_from_bytes(uuid(81)).unwrap(),
+            run_id: RunId::try_from_bytes(uuid(82)).unwrap(),
+            client: ClientInstanceId::try_from_bytes(uuid(2)).unwrap(),
+            namespace: NamespaceId::try_from_bytes(uuid(3)).unwrap(),
+            lease: Lease::try_from_bytes(uuid(30)).unwrap(),
+            lease_fence: 9,
+            persona: "calm".to_owned(),
+            fact: DialogueFact::Terminal {
+                failed: false,
+                reason: crate::contracts::DialogueFailure::None,
+            },
+            environment: DialogueEnvironment {
+                exposed_blocks: vec![],
+                heights: vec![],
+            },
+            terminal: true,
+            deadline_unix_ms: rig.clock.unix_ms() + 30_000,
+        };
+        plan_loop
+            .host_mut()
+            .dispatch_dialogue(&mut rig.agent, &rig.clock, dispatch)
+            .unwrap();
+        let dialogue = rig.agent.dialogue_requests().last().cloned().unwrap();
+        rig.agent.complete_dialogue(
+            &dialogue,
+            "done.",
+            Some(crate::contracts::MemoryProposal {
+                operation_id: op,
+                base_revision: 0,
+                summary: "finished".to_owned(),
+            }),
+        );
+
+        let report = drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(report.memory_reserved, 1);
+        assert_eq!(report.memory_commits_submitted, 1);
+        assert_eq!(rig.agent.commit_requests().len(), 1);
+        let commit = rig.agent.commit_requests().pop().unwrap();
+        assert_eq!(commit.operation_id, op);
+        (state, id, plan_loop, pending, rig, commit)
+    }
+
+    #[test]
+    fn plan_loop_memory_reconciles_persisted_mirror_per_lease_fence() {
+        use std::num::NonZeroU64;
+
+        use crate::contracts::{MemoryState, OperationId, ReconcileRequest, ReconcileResponse};
+
+        let loaded = MemoryState::Present {
+            revision: NonZeroU64::new(2).unwrap(),
+            operation_id: OperationId::try_from_bytes(uuid(60)).unwrap(),
+            summary: "Loaded summary".into(),
+        };
+        let newer = MemoryState::Present {
+            revision: NonZeroU64::new(3).unwrap(),
+            operation_id: OperationId::try_from_bytes(uuid(61)).unwrap(),
+            summary: "Confirmed remote summary".into(),
+        };
+        let (mut state, id, mut plan_loop, mut pending, mut rig) = memory_fixture(
+            loaded.clone(),
+            Some(mornlea_storage::PlayerId::from_bytes(uuid(71))),
+        );
+        drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        let requests = rig.agent.submitted.clone();
+        let leased = {
+            let submitted = requests.lock().unwrap();
+            let [
+                AgentRequest::Reconcile(ReconcileRequest::Active {
+                    leased,
+                    companion_id,
+                    memory_epoch,
+                    mirror,
+                }),
+                AgentRequest::Reconcile(ReconcileRequest::Inactive {
+                    companion_id: retired,
+                    memory_epoch: 2,
+                    tombstone_operation_id,
+                    ..
+                }),
+            ] = submitted.as_slice()
+            else {
+                panic!("expected active and inactive reconciliation");
+            };
+            assert_eq!(retired.bytes(), uuid(71));
+            assert_eq!(tombstone_operation_id.bytes(), uuid(72));
+            assert_eq!(*companion_id, id);
+            assert_eq!(*memory_epoch, 1);
+            assert_eq!(*mirror, loaded);
+            leased.clone()
+        };
+        rig.agent.terminals.lock().unwrap().insert(
+            leased.base.request_id,
+            AgentPoll::Completed(AgentResponse::Reconcile(ReconcileResponse::Active {
+                leased,
+                companion_id: id,
+                memory_epoch: 1,
+                memory: newer.clone(),
+            })),
+        );
+        drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        let lifecycle = state.companion_memory_lifecycle(id).unwrap();
+        assert_eq!(lifecycle.memory_revision, 3);
+        assert_eq!(lifecycle.summary, "Confirmed remote summary");
+        assert_eq!(requests.lock().unwrap().len(), 2);
+
+        let next_lease = Lease::try_from_bytes(uuid(31)).unwrap();
+        rig.with_memory_ports(|mut ports, memory| {
+            ports.lease = Some((next_lease, 10));
+            plan_loop.drive_with_memory(&mut state, &[id], &mut pending, ports, memory)
+        })
+        .unwrap();
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 4);
+        let AgentRequest::Reconcile(ReconcileRequest::Active { leased, mirror, .. }) = &requests[2]
+        else {
+            panic!("expected reconciliation after reacquiring the lease");
+        };
+        assert_eq!(leased.lease_id, next_lease);
+        assert_eq!(*mirror, newer);
+    }
+
+    #[test]
+    fn plan_loop_memory_commit_roundtrip_on_terminal_dialogue() {
+        let (mut state, id, mut plan_loop, mut pending, mut rig, commit) = submit_terminal_memory();
+        assert!(state.take_decided_chat_facts().is_empty());
+        plan_loop.last_issuers.clear();
+        rig.agent.complete_commit(&commit, 1);
+
+        let report = drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(report.memory_commits_settled, 1);
+        assert_eq!(report.dialogue_lines, 1);
+        assert!(
+            matches!(state.take_decided_chat_facts().as_slice(), [fact] if matches!(fact.body, ChatBody::Speech { .. }))
+        );
+        let lifecycle = state.companion_memory_lifecycle(id).unwrap();
+        assert_eq!(lifecycle.memory_revision, 1);
+        assert_eq!(
+            lifecycle.memory_operation_id.to_bytes(),
+            commit.operation_id.bytes()
+        );
+        assert_eq!(lifecycle.summary, "finished");
+    }
+
+    #[test]
+    fn lost_commit_reconciles_and_retries_the_same_operation_on_the_live_lease() {
+        use crate::contracts::{MemoryState, ReconcileRequest, ReconcileResponse};
+        let (mut state, id, mut plan_loop, mut pending, mut rig, commit) = submit_terminal_memory();
+        rig.agent.terminals.lock().unwrap().insert(
+            commit.leased.base.request_id,
+            AgentPoll::Failed(ServerError::Disconnected),
+        );
+        drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        assert!(state.take_decided_chat_facts().is_empty());
+        let leased = rig
+            .agent
+            .submitted
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|req| {
+                if let AgentRequest::Reconcile(ReconcileRequest::Active { leased, .. }) = req {
+                    Some(leased.clone())
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        rig.agent.terminals.lock().unwrap().insert(
+            leased.base.request_id,
+            AgentPoll::Completed(AgentResponse::Reconcile(ReconcileResponse::Active {
+                leased,
+                companion_id: id,
+                memory_epoch: 1,
+                memory: MemoryState::Absent,
+            })),
+        );
+        let report = drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(report.memory_commits_submitted, 1);
+        let retry = rig.agent.commit_requests().pop().unwrap();
+        assert_ne!(retry.leased.base.request_id, commit.leased.base.request_id);
+        assert_eq!(retry.operation_id, commit.operation_id);
+        assert_eq!(retry.base_revision, commit.base_revision);
+        assert_eq!(retry.summary, commit.summary);
+        rig.agent.complete_commit(&retry, 1);
+        for expected in [1, 0] {
+            let report = drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+            assert_eq!(report.dialogue_lines, expected);
+        }
+    }
+
+    #[test]
+    fn plan_loop_memory_unconfirmed_commit_reconciles_before_shutdown_flush() {
+        use crate::contracts::{
+            Deadline, MemoryFinalizer, MemoryState, ReconcileRequest, ReconcileResponse,
+        };
+
+        let (mut state, id, mut plan_loop, mut pending, mut rig, commit) = submit_terminal_memory();
+        rig.agent.complete_commit(&commit, 2);
+        let report = drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(report.memory_commits_settled, 1);
+        assert_eq!(
+            state
+                .companion_memory_lifecycle(id)
+                .unwrap()
+                .memory_revision,
+            0
+        );
+
+        state.begin_close();
+        let mut finalizer = rig.memory.as_mut().unwrap().authoritative_finalizer();
+        let deadline =
+            Deadline::after(rig.clock.monotonic(), std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(finalizer.pending().outstanding, 1);
+        finalizer.begin_attempt(deadline).unwrap();
+        assert_eq!(
+            finalizer
+                .drain_authority(&mut state, deadline)
+                .unwrap()
+                .outstanding,
+            1
+        );
+        let (leased, memory_epoch) = match rig.agent.submitted.lock().unwrap().last().unwrap() {
+            AgentRequest::Reconcile(ReconcileRequest::Active {
+                leased,
+                memory_epoch,
+                ..
+            }) => (leased.clone(), *memory_epoch),
+            other => panic!("expected reconciliation, got {other:?}"),
+        };
+        rig.agent.terminals.lock().unwrap().insert(
+            leased.base.request_id,
+            AgentPoll::Completed(AgentResponse::Reconcile(ReconcileResponse::Active {
+                leased,
+                companion_id: id,
+                memory_epoch,
+                memory: MemoryState::Present {
+                    revision: std::num::NonZeroU64::new(1).unwrap(),
+                    operation_id: commit.operation_id,
+                    summary: commit.summary,
+                },
+            })),
+        );
+        let settled = finalizer.drain_authority(&mut state, deadline).unwrap();
+        assert_eq!(settled.completed, 1);
+        assert_eq!(settled.outstanding, 0);
+        assert_eq!(
+            state.companion_memory_lifecycle(id).unwrap().summary,
+            "finished"
+        );
+        assert_eq!(rig.agent.commit_requests().len(), 1);
     }
 
     #[test]

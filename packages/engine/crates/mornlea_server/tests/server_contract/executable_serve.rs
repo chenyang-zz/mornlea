@@ -1,23 +1,20 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{CompanionId, Identities};
-use mornlea_protocol::{
-    ClientHello, ClientPacket, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
-    encode_uvarint, read_frame_ref,
-};
+use crate::serve_tcp::{decode_server, handshake_login_with_view, raw_id, read_one_frame};
+use mornlea_domain::CompanionId;
+use mornlea_protocol::{ProtocolCodec, ServerPacket, State, read_frame_ref};
 use mornlea_server::contracts::{
     DiskBackend, OwnedSnapshot, SaveKey, SaveRequest, SaveTicket, SaveUrgency, SaveValue,
     ServerError,
 };
 use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::transport::memory::MemoryTransport;
 use mornlea_storage::{
     COMPANION_PLAN_STEP_GO_TO, COMPANION_TASK_RUNNING, CompanionBody, Inventory,
     METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlanStep, PlayerId, StoredCompanionQueue,
@@ -145,6 +142,51 @@ fn serve_restarts_without_unscheduled_warmup_ticks() {
                 .unwrap();
         assert_eq!(metadata.world_time_ticks, expected);
     }
+}
+
+#[test]
+fn serve_restarts_with_persisted_player_and_streams_neighbor_chunks() {
+    let root = tempfile_world("player-restart");
+    let mut saved = None;
+    for _ in 0..2 {
+        let server = Server::start(&root, &[]);
+        let mut peer = server.connect();
+        handshake_login_with_view(&mut peer, 0x21, "Ada", 2);
+        let mut neighbor = false;
+        let mut position = None;
+        let until = Instant::now() + Duration::from_secs(15);
+        while !neighbor || position.is_none() {
+            let frame = read_one_frame(&mut peer, until.saturating_duration_since(Instant::now()));
+            match decode_server(State::Play, &frame) {
+                ServerPacket::ChunkSnapshot(chunk) if (chunk.chunk_x, chunk.chunk_z) != (0, 0) => {
+                    assert_eq!(chunk.sections.len(), 24);
+                    neighbor = true;
+                }
+                ServerPacket::PlayerState(player) if player.ready => {
+                    position.get_or_insert(player.position);
+                }
+                _ => {}
+            }
+        }
+        if let Some(previous) = saved {
+            assert_eq!(position, Some(previous));
+        }
+        server.stop();
+        let file = fs::read_dir(root.join("players"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let player = mornlea_storage::decode_player(
+            PlayerId::from_bytes(raw_id(0x21)),
+            &fs::read(file).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(player.display_name, "Ada");
+        saved = Some(player.current.position);
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -469,75 +511,7 @@ fn handshake_login(stream: &mut TcpStream) {
 }
 
 fn handshake_login_as(stream: &mut TcpStream, tag: u8, name: &str) {
-    let version = Identities::current().protocol;
-    let hello =
-        ClientPacket::ClientHello(ClientHello::decode_inbound(&encode_uvarint(version)).unwrap());
-    stream
-        .write_all(&MemoryTransport::encode_frame(&hello).unwrap())
-        .unwrap();
-    let frame = read_one_frame(stream, Duration::from_secs(5));
-    let packet = decode_server(State::Handshake, &frame);
-    assert!(
-        matches!(packet, ServerPacket::ServerHello(_)),
-        "expected ServerHello, got {packet:?}"
-    );
-
-    let player = mornlea_domain::PlayerId::try_from_bytes(raw_id(tag)).unwrap();
-    let start = ClientPacket::LoginStart(
-        LoginStart::decode_inbound(&LoginStart::new(player, name, 8).unwrap().encode().unwrap())
-            .unwrap(),
-    );
-    stream
-        .write_all(&MemoryTransport::encode_frame(&start).unwrap())
-        .unwrap();
-    let frame = read_one_frame(stream, Duration::from_secs(10));
-    let packet = decode_server(State::Login, &frame);
-    assert!(
-        matches!(packet, ServerPacket::LoginSuccess(LoginSuccess { .. })),
-        "expected LoginSuccess, got {packet:?}"
-    );
-}
-
-fn decode_server(state: State, frame: &[u8]) -> ServerPacket {
-    let wire = read_frame_ref(frame).unwrap();
-    ProtocolCodec::new()
-        .unwrap()
-        .decode_server(state, wire.packet_id, wire.payload)
-        .unwrap()
-}
-
-fn read_one_frame(stream: &mut TcpStream, bound: Duration) -> Vec<u8> {
-    let until = Instant::now() + bound;
-    let mut buffer = Vec::new();
-    loop {
-        assert!(Instant::now() < until, "frame deadline");
-        let mut chunk = [0u8; 4096];
-        // A login reply and the first Play packet can share a TCP read.
-        let remaining = match mornlea_protocol::decode_uvarint(&buffer) {
-            Ok((len, prefix)) => {
-                assert!((1..=mornlea_protocol::MAX_FRAME_BYTES).contains(&len));
-                prefix + len as usize - buffer.len()
-            }
-            Err(mornlea_protocol::ProtocolError::Truncated) => 1,
-            Err(error) => panic!("invalid frame length: {error:?}"),
-        };
-        if remaining == 0 {
-            return buffer;
-        }
-        let count = remaining.min(chunk.len());
-        match stream.read(&mut chunk[..count]) {
-            Ok(0) => panic!("eof before frame"),
-            Ok(n) => buffer.extend_from_slice(&chunk[..n]),
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock
-                    || error.kind() == std::io::ErrorKind::TimedOut =>
-            {
-                std::thread::sleep(Duration::from_millis(5));
-                continue;
-            }
-            Err(error) => panic!("read: {error}"),
-        }
-    }
+    handshake_login_with_view(stream, tag, name, 8);
 }
 
 fn open_world(world: &Path) -> DiskStore {
@@ -685,14 +659,6 @@ fn dead_endpoint() -> String {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     format!("http://127.0.0.1:{port}")
-}
-
-fn raw_id(tag: u8) -> [u8; 16] {
-    let mut bytes = [0u8; 16];
-    bytes[0] = tag;
-    bytes[6] = 0x40;
-    bytes[8] = 0x80;
-    bytes
 }
 
 fn uuid_text(tag: u8) -> String {

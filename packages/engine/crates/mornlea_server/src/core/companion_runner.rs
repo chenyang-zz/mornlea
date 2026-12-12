@@ -26,7 +26,9 @@
 use mornlea_domain::{BlockPos, CompanionId, TaskFailure, TaskState};
 use mornlea_engine::native::contracts::pathfind::PathGrid;
 
-use super::contracts::{CompanionAction, PlanBlock, PlanStep, ServerError};
+use super::contracts::{
+    CompanionAction, DialogueFact, DialogueProgress, PlanBlock, PlanStep, ServerError,
+};
 
 /// World ticks in one minute at the fixed 20 ticks per second rate.
 pub const TICKS_PER_MINUTE: u64 = 1200;
@@ -97,6 +99,22 @@ pub fn task_deadline_ticks(world_time: u64, timeout_minutes: u32, follow_tail: b
 /// Whether a plan ends in a follow step, the only timeout-exempt shape.
 pub fn plan_follow_tail(steps: &[PlanStep]) -> bool {
     matches!(steps.last(), Some(PlanStep::Follow { .. }))
+}
+
+fn progress_fact(steps: &[PlanStep], completed: usize) -> Option<DialogueFact> {
+    const SEGMENTS: usize = 6;
+    if completed == 0 || completed >= steps.len() || plan_follow_tail(steps) {
+        return None;
+    }
+    if steps.len() > SEGMENTS && !(1..SEGMENTS).any(|i| i * steps.len() / SEGMENTS == completed) {
+        return None;
+    }
+    Some(DialogueFact::Progress(match steps[completed - 1] {
+        PlanStep::GoTo { .. } => DialogueProgress::GoTo,
+        PlanStep::Mine { .. } => DialogueProgress::Mine,
+        PlanStep::Place { .. } => DialogueProgress::Place,
+        PlanStep::Follow { .. } => return None,
+    }))
 }
 
 /// What one runner action submission did, in pass order.
@@ -239,6 +257,8 @@ pub struct TaskRunner {
     replan_at: Option<u64>,
     outstanding: bool,
     follow_goal: Option<BlockPos>,
+    arrived: bool,
+    dialogue: Option<DialogueFact>,
     finished: bool,
     interact_step: Option<usize>,
     interaction_ready: bool,
@@ -261,6 +281,8 @@ impl TaskRunner {
             replan_at: None,
             outstanding: false,
             follow_goal: None,
+            arrived: false,
+            dialogue: Some(DialogueFact::Start),
             finished: false,
             interact_step: None,
             interaction_ready: false,
@@ -276,8 +298,13 @@ impl TaskRunner {
     pub fn restored(generation: u64, step_index: usize, deadline_ticks: u64) -> Self {
         Self {
             step_index,
+            dialogue: None,
             ..Self::installed(generation, deadline_ticks)
         }
+    }
+
+    pub(crate) fn take_dialogue(&mut self) -> Option<(usize, DialogueFact)> {
+        self.dialogue.take().map(|fact| (self.step_index, fact))
     }
 
     /// The generation this runner serves; stale deliveries are discarded.
@@ -485,6 +512,7 @@ impl TaskRunner {
             self.finished = true;
             return vec![RunnerEffect::Finish(TaskState::Completed)];
         }
+        self.dialogue = progress_fact(steps, self.step_index);
         vec![RunnerEffect::StepProgress {
             step_index: self.step_index,
         }]
@@ -650,6 +678,10 @@ impl TaskRunner {
         match input.follow {
             FollowObservation::Online { position } => {
                 if within_follow_distance(input.position, position) {
+                    if !self.arrived {
+                        self.arrived = true;
+                        self.dialogue.get_or_insert(DialogueFact::FirstArrival);
+                    }
                     self.path = None;
                     self.follow_goal = None;
                     return Err(Vec::new());
@@ -999,9 +1031,28 @@ mod tests {
     }
 
     #[test]
+    fn progress_matches_go_segments_and_leaves_the_final_step_to_terminal_speech() {
+        for (count, expected) in [
+            (3, vec![1, 2]),
+            (7, vec![1, 2, 3, 4, 5]),
+            (12, vec![2, 4, 6, 8, 10]),
+            (5000, vec![833, 1666, 2500, 3333, 4166]),
+        ] {
+            let steps = vec![go_to(1, 64, 0); count];
+            let selected: Vec<_> = (1..=count)
+                .filter(|&n| progress_fact(&steps, n).is_some())
+                .collect();
+            assert_eq!(selected, expected);
+        }
+        let mut restored = TaskRunner::restored(2, 3, 4);
+        assert_eq!(restored.take_dialogue(), None);
+    }
+
+    #[test]
     fn path_result_moves_only_on_a_later_tick() {
         let steps = vec![go_to(1, 64, 0), go_to(2, 64, 0)];
         let mut runner = TaskRunner::installed(1, 0);
+        assert_eq!(runner.take_dialogue(), Some((0, DialogueFact::Start)));
         let _ = runner.on_tick(&steps, &tick(1, 0, [0.5, 64.0, 0.5]));
         // Delivering the result produces no movement by itself.
         let delivered = runner.on_path_outcome(
@@ -1019,6 +1070,11 @@ mod tests {
         // Reaching the final waypoint of step one reports progress.
         let progress = runner.on_tick(&steps, &tick(3, 0, [1.5, 64.0, 0.5]));
         assert_eq!(progress, vec![RunnerEffect::StepProgress { step_index: 1 }]);
+        assert_eq!(
+            runner.take_dialogue(),
+            Some((1, DialogueFact::Progress(DialogueProgress::GoTo)))
+        );
+        assert_eq!(runner.take_dialogue(), None);
         // The second step requests a fresh path, then completes the task.
         let _ = runner.on_tick(&steps, &tick(4, 0, [1.5, 64.0, 0.5]));
         let _ = runner.on_path_outcome(
@@ -1099,6 +1155,8 @@ mod tests {
         let steps = vec![PlanStep::Follow { player_id: player }];
         let mut runner = TaskRunner::installed(1, task_deadline_ticks(0, 10, true));
         assert_eq!(runner.deadline_ticks(), 0);
+        assert_eq!(runner.take_dialogue(), Some((0, DialogueFact::Start)));
+        assert_eq!(progress_fact(&[go_to(1, 64, 0), steps[0].clone()], 1), None);
         let mut input = tick(1, 5000, [0.5, 64.0, 0.5]);
         input.follow = FollowObservation::Online {
             position: [10.5, 64.0, 0.5],
@@ -1124,6 +1182,12 @@ mod tests {
         // Inside follow distance the companion holds and never completes.
         input.position = [7.5, 64.0, 0.5];
         assert!(runner.on_tick(&steps, &input).is_empty());
+        assert_eq!(
+            runner.take_dialogue(),
+            Some((0, DialogueFact::FirstArrival))
+        );
+        assert!(runner.on_tick(&steps, &input).is_empty());
+        assert_eq!(runner.take_dialogue(), None);
         // Offline target fails the follow task as world changed.
         input.follow = FollowObservation::Away { offline: true };
         let failed = runner.on_tick(&steps, &input);

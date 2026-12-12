@@ -1782,6 +1782,24 @@ impl AuthorityState {
         self.companion_chat.queue_view(id)
     }
 
+    pub(crate) fn take_running_dialogue(
+        &mut self,
+        id: CompanionId,
+    ) -> Option<(usize, super::contracts::DialogueFact)> {
+        self.companion_runners.get_mut(&id)?.take_dialogue()
+    }
+
+    pub(crate) fn companion_running_step(&self, id: CompanionId) -> Option<usize> {
+        self.companion_runners.get(&id).map(TaskRunner::step_index)
+    }
+
+    pub(crate) fn take_companion_terminal(
+        &mut self,
+        id: CompanionId,
+    ) -> Option<(u64, TaskState, CompanionChatIssuer)> {
+        self.companion_chat.take_terminal(id)
+    }
+
     /// Slot generation for dialogue dispatch when no current task is held.
     pub fn companion_chat_generation(&self, id: CompanionId) -> Option<u64> {
         self.companion_chat.slot_generation(id)

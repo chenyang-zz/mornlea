@@ -85,7 +85,7 @@ impl RuntimeConfig {
     pub fn resolve_paths(paths: &ConfigPaths) -> Result<Self, ConfigError> {
         validate_parent(&paths.current)?;
         if let Some(bytes) = read_checked(&paths.current)? {
-            return Self::decode(&bytes);
+            return Self::decode_file(&bytes, &paths.current);
         }
         match fs::metadata(&paths.legacy) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Self::defaults()),
@@ -212,7 +212,7 @@ fn permission_bits(_info: &fs::Metadata) -> Option<u32> {
 }
 
 #[cfg(unix)]
-fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+pub(super) fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     a.dev() == b.dev() && a.ino() == b.ino()
 }
@@ -258,6 +258,8 @@ mod tests {
         chmod(&paths.current, file_mode);
         chmod(parent, dir_mode);
     }
+
+    mod persona;
 
     #[test]
     fn user_config_dir_matches_go_unix_rules() {

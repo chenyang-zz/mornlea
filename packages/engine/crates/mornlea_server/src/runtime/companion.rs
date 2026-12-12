@@ -322,6 +322,10 @@ impl CompanionRuntime {
         &mut self.agent
     }
 
+    pub(super) fn planning_services(&mut self) -> (&mut AgentServices, &mut MemoryOwner) {
+        (&mut self.agent, &mut self.shutdown_memory)
+    }
+
     /// Transfers planner reservations and any in-flight Commit IDs before shutdown.
     pub fn prepare_shutdown_memory(
         &mut self,

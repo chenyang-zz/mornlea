@@ -1,4 +1,4 @@
-//! Actual Python HTTP settlement accepts a complete authority ledger without claiming a disk flush.
+//! Python HTTP settlement, shutdown, and recovery through the Rust executable.
 use super::*;
 use mornlea_domain::CompanionName;
 use mornlea_server::{
@@ -125,7 +125,7 @@ fn real_python_commit_and_fresh_final_drain_accept_complete_authority_before_con
         1
     );
     assert!(owner.reservation(companion_id()).is_none());
-    let _frozen = agent.freeze(&*clock).unwrap();
+    let frozen = agent.freeze(&*clock).unwrap();
     owner
         .reserve(
             CommitReservation::try_new(
@@ -180,6 +180,107 @@ fn real_python_commit_and_fresh_final_drain_accept_complete_authority_before_con
         state.actor_save_current(&SaveKey::Companions).unwrap().1,
         SaveValue::Companions(_)
     ));
+    agent.release(&frozen, deadline).unwrap();
     agent.close(deadline).unwrap();
+    serve_recovers_newer_agent_memory(&child.endpoint(), token, latest);
     child.shutdown("memory");
+}
+
+fn serve_recovers_newer_agent_memory(
+    endpoint: &str,
+    token: &str,
+    latest: &mornlea_storage::CompanionSave,
+) {
+    use crate::process::{COMPANION_ID, TempDir};
+    use std::{fs, process::Command};
+
+    let home = TempDir::new("serve-memory");
+    let world = home.join("world");
+    fs::create_dir(&world).unwrap();
+    let path = world.join("companions.ai");
+    let mut older = latest.clone();
+    older.lifecycles[0].memory_revision = 0;
+    older.lifecycles[0].memory_operation_id = PlayerId::default();
+    older.lifecycles[0].summary.clear();
+    fs::write(&path, mornlea_storage::encode_companions(&older).unwrap()).unwrap();
+    let config = home.join("server.json");
+    fs::write(&config, format!(
+        r#"{{"ai":{{"agentService":{{"endpoint":"{endpoint}","apiKeyEnv":"MORNLEA_TEST_AGENT_KEY"}},"companions":[{{"id":"{COMPANION_ID}","name":"Nova"}}]}}}}"#
+    )).unwrap();
+    let server = |ticks: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mornlea-server"));
+        command
+            .env("MORNLEA_TEST_AGENT_KEY", token)
+            .args(["--serve", "--world"])
+            .arg(&world)
+            .arg("--config")
+            .arg(&config)
+            .args(["--listen", "127.0.0.1:0", "--max-ticks", ticks]);
+        command
+    };
+    let output = server("20").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let saved = mornlea_storage::decode_companions(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved.agent_namespace_id, latest.agent_namespace_id);
+    assert_eq!(saved.lifecycles, latest.lifecycles, "{output:?}");
+
+    let speech = command_over_tcp(&mut server("70"));
+    let saved = mornlea_storage::decode_companions(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved.agent_namespace_id, latest.agent_namespace_id);
+    assert_eq!(saved.lifecycles[0].memory_revision, 3, "{speech:?}");
+    assert_eq!(saved.lifecycles[0].summary, "为玩家采集并交付了石料。");
+    assert_eq!(speech, ["石料已经送到。"]);
+}
+
+fn command_over_tcp(command: &mut std::process::Command) -> Vec<String> {
+    use crate::serve_tcp::{decode_server, handshake_login_with_view, read_one_frame};
+    use mornlea_protocol::{ChatCommand, ClientPacket, ServerPacket, State, read_frame_ref};
+    use mornlea_server::transport::memory::MemoryTransport;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::process::Stdio;
+
+    let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut ready = String::new();
+    output.read_line(&mut ready).unwrap();
+    let addr = ready.trim().split_once(" listen=").expect("server ready").1;
+    let mut stream = TcpStream::connect(addr).unwrap();
+    handshake_login_with_view(&mut stream, 0x21, "Ada", 2);
+    loop {
+        let wire = read_one_frame(&mut stream, Duration::from_secs(10));
+        if matches!(decode_server(State::Play, &wire), ServerPacket::PlayerState(player) if player.ready)
+        {
+            break;
+        }
+    }
+    let chat = ClientPacket::ChatCommand(ChatCommand::new("@Nova mine stone".to_owned()).unwrap());
+    stream
+        .write_all(&MemoryTransport::encode_frame(&chat).unwrap())
+        .unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let mut wire = Vec::new();
+    stream.read_to_end(&mut wire).unwrap();
+    assert!(child.wait().unwrap().success());
+    let mut frames = wire.as_slice();
+    let mut speech = Vec::new();
+    let mut events = Vec::new();
+    while !frames.is_empty() {
+        let frame = read_frame_ref(frames).unwrap();
+        if let ServerPacket::ChatEvent(event) = decode_server(State::Play, frames) {
+            events.push(event.kind);
+            if event.kind == mornlea_protocol::CHAT_EVENT_COMPANION_SPEECH {
+                speech.push(event.speech);
+            }
+        }
+        frames = &frames[frame.consumed..];
+    }
+    assert!(
+        events.contains(&mornlea_protocol::CHAT_EVENT_ACCEPTED),
+        "{events:?}"
+    );
+    assert!(!speech.is_empty(), "chat kinds: {events:?}");
+    speech
 }

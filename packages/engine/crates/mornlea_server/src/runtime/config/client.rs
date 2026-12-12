@@ -2,17 +2,16 @@
 //!
 //! A config file rolls back and forth between the Go and Rust servers, so
 //! every group Go `decodeConfig` type-checks is checked here with the same
-//! accept/reject outcome. `logging` is kept (the host applies it later);
-//! `render`, `ai`, `texturePackPath`, `audioVolume` and `windowSize` are
-//! validated and dropped. `ai` is frozen into [`AiConfig`] once companions
-//! are configured; persona text is not resolved here because Go only warns
-//! about it and only the dialogue path consumes it.
+//! accept/reject outcome. The host keeps `logging` and the configured
+//! [`AiConfig`]. Only file loads resolve external dialogue personas.
 
 use std::collections::BTreeMap;
 
 use mornlea_domain::{CompanionId, CompanionName};
 
+use crate::agent::host::MAX_PERSONA_BYTES;
 use crate::agent::http::AgentEndpoint;
+use crate::agent::memory::valid_memory_text;
 use crate::core::companion_runner::TaskTimeoutMinutes;
 
 use super::json::{JsonObject, JsonValue, go_equal_fold, go_to_lower};
@@ -432,7 +431,7 @@ pub(super) fn validate_ai(
         if let Some(raw) = lookup(entry_fields, "persona", &path)? {
             go_string_into(raw, &format!("{path}.persona"), &mut persona)?;
         }
-        definitions.push((id, name));
+        definitions.push((id, name, persona));
     }
 
     // `companion.ValidateDefinitions`.
@@ -448,7 +447,8 @@ pub(super) fn validate_ai(
     let mut seen_ids = Vec::new();
     let mut seen_names: Vec<&str> = Vec::new();
     let mut frozen = Vec::with_capacity(definitions.len());
-    for (index, (id, name)) in definitions.iter().enumerate() {
+    let mut personas = BTreeMap::new();
+    for (index, (id, name, persona)) in definitions.iter().enumerate() {
         let Some(id) = id else {
             return Err(invalid(format!("ai.companions[{index}].id"), "invalid"));
         };
@@ -472,6 +472,18 @@ pub(super) fn validate_ai(
             .map_err(|_| invalid(format!("ai.companions[{index}].id"), "invalid"))?;
         let name = CompanionName::try_from_canonical(name.clone())
             .map_err(|_| invalid(format!("ai.companions[{index}].name"), "invalid"))?;
+        if !persona.is_empty() {
+            let effective = if valid_memory_text(persona, MAX_PERSONA_BYTES) {
+                persona.clone()
+            } else {
+                warnings.push(ConfigWarning::PersonaIgnored {
+                    source: format!("ai.companions[{index}].persona"),
+                    reason: "invalid inline text",
+                });
+                String::new()
+            };
+            personas.insert(id, effective);
+        }
         frozen.push((id, name));
     }
     if !retired.is_empty() {
@@ -500,6 +512,7 @@ pub(super) fn validate_ai(
     }
     Ok(Some(AiConfig {
         companions: frozen,
+        personas,
         endpoint,
         api_key_env,
         task_timeout_minutes,
