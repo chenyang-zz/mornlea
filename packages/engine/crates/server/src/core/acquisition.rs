@@ -22,7 +22,6 @@ pub(crate) const MAX_MANAGED: usize = MAX_WANTS_WITH_OBSERVER + MAX_STAGED;
 const MAX_ATTEMPTS: usize = 8;
 const MAX_STAGED: usize = 16;
 
-/// Which real provider kind one successful start used.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum SourceChunkKind {
     Load,

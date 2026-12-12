@@ -21,9 +21,6 @@ impl<'a> TickContext<'a> {
             RuleEffect::Compound(_) => unreachable!("checked parts cannot nest"),
             RuleEffect::Actor(record) => {
                 self.admit_mob_actor(&record)?;
-                // Latest-wins overlay replace, mirroring the inventory arm: a
-                // staged actor snapshot supersedes the earlier record with
-                // the same key instead of accumulating duplicates.
                 let key = record.key;
                 let slot = match self.actors.iter().position(|actor| actor.key == key) {
                     Some(index) => {
@@ -40,15 +37,10 @@ impl<'a> TickContext<'a> {
                 Ok(())
             }
             RuleEffect::Runtime(record) => {
-                // Latest-wins overlay replace keyed by actor, mirroring the
-                // actor arm: one staged runtime record per actor.
                 self.runtimes.insert(record.key, record);
                 Ok(())
             }
             RuleEffect::Mining { actor, progress } => {
-                // Latest-wins overlay replace keyed by actor, mirroring the
-                // runtime arm: `Some` records progress, `None` clears it.
-                // The mining provider is the single writer of this lane.
                 match progress {
                     Some(record) => {
                         self.mining.insert(actor, record);
@@ -129,9 +121,6 @@ impl<'a> TickContext<'a> {
                 Ok(())
             }
             RuleEffect::Sleep(record) => {
-                // Latest-wins overlay replace, mirroring the environment
-                // arm: the settlement stages the threaded record and the
-                // reducer persists the settled copy after the batch.
                 self.sleep_record_touched = true;
                 self.sleep_record = record;
                 Ok(())

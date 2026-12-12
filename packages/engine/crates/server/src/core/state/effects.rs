@@ -4,7 +4,6 @@ impl<'a> TickContext<'a> {
     pub fn stage(&mut self, effect: RuleEffect) -> Result<(), RuleReject> {
         let pending = self.rehearse(&effect)?;
         self.apply_effect(effect)?;
-        // Publish only the affected fixed slot copies after every other arm succeeds.
         self.dirty_chunks.extend(
             pending
                 .drops

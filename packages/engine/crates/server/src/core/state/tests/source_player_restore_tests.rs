@@ -1886,7 +1886,6 @@ fn ctx_reset_preserves_earned_charges_and_input_ack() {
     a.sessions.get_mut(&s).unwrap().last_input_sequence = 3;
     let book = std::mem::take(&mut a.source_players);
     let mut c = TickContext::for_tick(&mut a, TickBudget::full());
-    // Prepared receipts do not qualify actual mining or late action producers.
     c.charges = vec![
         (ActorKey::Player(s), ActionKind::Till),
         (ActorKey::Player(s), ActionKind::Mining),

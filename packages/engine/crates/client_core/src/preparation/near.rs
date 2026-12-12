@@ -87,7 +87,6 @@ impl NearScheduler {
                 section
             };
             let chunk = section.chunk();
-            // Metadata-only columns skip as a unit without fabricating loaded air.
             let present = world.chunks().contains_key(&(
                 dimension.get(),
                 i64::from(chunk.x()),

@@ -67,9 +67,6 @@ const DROP_BATCH_CAP: usize = 32;
 const BLOCK_CHANGES_CAP: usize = 4_096;
 const FORGET_CHUNKS_CAP: usize = 4_096;
 
-/// The per-tick captured facts the projection consumes beside the committed
-/// residents: block batches grouped per chunk and the provider resync lane.
-///
 /// Block batches carry `(chunk, base_revision, new_revision, changes)` with
 /// the changes ordered by strictly increasing chunk block index; only chunks
 /// whose revision advances this tick enter the list.

@@ -10,18 +10,6 @@ pub(super) struct MailboxDrain {
     pub(super) stale: usize,
 }
 
-/// Freezes, orders and budget-splits one tick's sequenced batch, then drops
-/// retired sessions before any provider dispatch.
-///
-/// The composition mirrors the mailbox port piece for piece (eligible
-/// freeze, domain sort with reusable scratch, budgeted prefix with the
-/// remainder carried back, per-session watermark walk) with the retired
-/// filter folded into the walk: a retired session never executes and never
-/// returns, so its commands count stale instead of riding back. A refused
-/// sort carries the whole frozen batch back and dispatches nothing. Carried
-/// envelopes reoccupy the slots they held before the freeze, so the
-/// put-back cannot fail on the queue limit; a broken bound is an internal
-/// error that fails the tick.
 pub(super) fn drain_mailbox(
     state: &mut AuthorityState,
     tick: u64,

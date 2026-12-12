@@ -26,9 +26,6 @@ impl<'a> TickContext<'a> {
         match effect {
             RuleEffect::Compound(_) => unreachable!("checked parts cannot nest"),
             RuleEffect::Actor(record) => {
-                // The record's only own shape rule is the key/body pairing
-                // `ActorRecord::try_new` enforces; restating it here keeps a
-                // compound actor component from staging a mismatched body.
                 let paired = matches!(
                     (&record.key, &record.body),
                     (ActorKey::Player(_), ActorBody::Player(_))
@@ -115,8 +112,6 @@ impl<'a> TickContext<'a> {
                 Ok(())
             }
             RuleEffect::Projectile { before, after } => {
-                // Only projectile effects allocate this bounded preview. Ordered
-                // validation permits eviction before insertion without publishing it.
                 let records = pending
                     .projectiles
                     .get_or_insert_with(|| self.projectiles.clone());
