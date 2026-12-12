@@ -5,7 +5,7 @@
 //! the value is the domain's checked `ItemStack`, re-exported here so the
 //! packet families, the domain events and the save codec all admit the same
 //! slot values. The stack limits, durability maxima and smelting table the Go
-//! `core.ItemStack.Valid` rule applies live once in `mornlea_domain`; this
+//! `core.ItemStack.Valid` rule applies live once in `domain`; this
 //! module is the wire edge — it reads and writes the fixed stride and maps the
 //! domain rejection into the protocol error vocabulary — plus the frozen item
 //! numbering and the furnace slot predicates, which compose the domain table
@@ -13,7 +13,7 @@
 
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-pub use mornlea_domain::ItemStack;
+pub use domain::ItemStack;
 
 /// Empty slot item number. A slot holding it must carry a zero count and a
 /// zero durability; any other combination is not a canonical empty stack.
@@ -53,7 +53,7 @@ pub const ITEM_BOW: u16 = 62;
 /// packet families published before the domain owned the rule.
 pub(crate) fn checked(item: u16, count: u8, durability: u16) -> Result<ItemStack, ProtocolError> {
     ItemStack::try_new(item, count, durability).map_err(|error| match error {
-        mornlea_domain::DomainError::InvalidItem => ProtocolError::InvalidEnum,
+        domain::DomainError::InvalidItem => ProtocolError::InvalidEnum,
         _ => ProtocolError::InvalidRange,
     })
 }
@@ -78,16 +78,16 @@ pub(crate) fn write_into(stack: ItemStack, writer: &mut SliceWriter<'_>) {
 
 /// Reports the fixed smelting product of a registered furnace input, read from
 /// the domain table so the wire predicate and the semantic rule cannot drift.
-pub use mornlea_domain::smelting_output;
+pub use domain::smelting_output;
 
 /// Reports whether a stack may occupy a furnace output slot. The whitelist
 /// is the domain's product set plus the empty stack.
 pub fn valid_furnace_output(stack: ItemStack) -> bool {
-    stack.item() == ITEM_NONE || mornlea_domain::is_smelting_product(stack.item())
+    stack.item() == ITEM_NONE || domain::is_smelting_product(stack.item())
 }
 
 /// Reports whether a stack may occupy a furnace input slot: either the empty
 /// stack or a registered smelting input.
 pub fn valid_furnace_input(stack: ItemStack) -> bool {
-    stack.item() == ITEM_NONE || mornlea_domain::smelting_output(stack.item()).is_some()
+    stack.item() == ITEM_NONE || domain::smelting_output(stack.item()).is_some()
 }

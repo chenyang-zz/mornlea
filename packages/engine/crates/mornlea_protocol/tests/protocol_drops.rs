@@ -46,8 +46,8 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_domain::ChunkPos;
-use mornlea_protocol::{
+use domain::ChunkPos;
+use protocol::{
     DROP_ID_WIRE_BYTES, DropId, ITEM_DROP_WIRE_BYTES, ItemDrop, ItemDropRemoves, ItemDropUpserts,
     MAX_CHUNK_BLOCK_INDEX, MAX_ITEM_DROP_BATCH, ProtocolError,
 };
@@ -528,7 +528,7 @@ fn item_drops_unregistered_item_number_is_pinned_here_not_in_the_corpus() {
     assert_eq!(unregistered.encoded_len(), Err(ProtocolError::InvalidEnum));
     // The registered numbering stops at the exclusive upper bound 66, which is
     // why the number above the last registered item is the boundary.
-    assert_eq!(mornlea_protocol::ITEM_ID_MAX, 66);
+    assert_eq!(protocol::ITEM_ID_MAX, 66);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use crate::move_container_stack::{CHEST_VIEW_SLOTS, FURNACE_VIEW_SLOTS};
 use crate::move_crafting_stack::GRID_CRAFTING_VIEW_SLOTS;
 use crate::move_inventory_stack::INVENTORY_SLOTS;
 use crate::server_hello::publish_packet;
-use mornlea_domain::{ContainerKind, ContainerRef as DomainContainerRef};
+use domain::{ContainerKind, ContainerRef as DomainContainerRef};
 
 /// Stack view domains. The three views share one pair of split commands and
 /// decide the meaning and upper bound of the unified index.

@@ -29,8 +29,8 @@
 //! where it used to report `InvalidEnum`. Both sides publish one category for
 //! the same bytes.
 
-use mornlea_domain::Dimension;
-use mornlea_protocol::{
+use domain::Dimension;
+use protocol::{
     BlockChange, BlockChanges, ForgetChunks, MAX_BLOCK_CHANGES, MAX_FORGET_CHUNKS, MAX_Y, MIN_Y,
     ProtocolError,
 };

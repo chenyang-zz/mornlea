@@ -16,9 +16,7 @@
 //! The ray-cast target, the held item, the container kind and the resulting
 //! world write stay server-owned, so the 16-byte payload carries none of them.
 
-use mornlea_protocol::{
-    BoneMeal, CollectWater, OpenContainer, PlaceWater, ProtocolError, TillSoil,
-};
+use protocol::{BoneMeal, CollectWater, OpenContainer, PlaceWater, ProtocolError, TillSoil};
 
 /// The sentinel a destination buffer is filled with, so an assertion that the
 /// buffer is unchanged is an assertion about every byte.

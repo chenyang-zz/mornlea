@@ -24,7 +24,7 @@
 //! The moved amount, the transfer destination and the world drop position stay
 //! server-owned, so no payload carries any of them.
 
-use mornlea_protocol::{
+use protocol::{
     CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE, ContainerRef, DropStack, MoveContainerStack,
     MoveStackPartial, ProtocolError, QuickMoveStack,
 };
@@ -611,7 +611,7 @@ fn client_stack_view_refuses_a_malformed_real_reference() {
         let partial = MoveStackPartial {
             sequence: 0,
             container: reference,
-            view: mornlea_protocol::STACK_VIEW_CONTAINER,
+            view: protocol::STACK_VIEW_CONTAINER,
             from: 36,
             to: 62,
             single: true,

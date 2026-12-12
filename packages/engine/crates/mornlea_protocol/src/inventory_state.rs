@@ -3,7 +3,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
 use crate::server_hello::publish_packet;
-use mornlea_domain::HotbarSlot;
+use domain::HotbarSlot;
 
 /// Fixed hotbar slot count, copied from the Go `core.HotbarSlots` pin.
 pub const HOTBAR_SLOTS: usize = 9;

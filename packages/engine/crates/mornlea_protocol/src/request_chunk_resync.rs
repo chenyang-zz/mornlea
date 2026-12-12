@@ -1,7 +1,7 @@
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Fixed wire stride of one chunk resync request: the 8-byte sequence, the
 /// raw dimension, the two chunk coordinates and the 8-byte held revision.

@@ -2,7 +2,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Maximum chunk coordinates one payload may carry, copied from the Go
 /// `ForgetChunks.Validate` bound.

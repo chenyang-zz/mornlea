@@ -20,7 +20,7 @@ use crate::entity_id::{self, CompanionId, valid_companion_name};
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Fixed wire upper bound of the whole payload, derived from the Go
 /// `CompanionSpawnMaxWireBytes`: 16-byte identity plus a name slot of 128

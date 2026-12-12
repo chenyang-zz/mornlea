@@ -34,7 +34,7 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_protocol::{
+use protocol::{
     MAX_REMOTE_PLAYER_STATES, PlayerId, ProtocolError, REMOTE_PLAYER_STATE_WIRE_BYTES,
     REMOTE_PLAYER_STATES_MAX_WIRE_BYTES, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerState,
     RemotePlayerStates,
@@ -122,7 +122,7 @@ fn canonical_spawn() -> RemotePlayerSpawn {
         control_player(),
         "Alice".to_owned(),
         0,
-        mornlea_domain::Dimension::DEPTHS,
+        domain::Dimension::DEPTHS,
         [-0.0, 1.0, 2.0],
         0.0,
         2.0,
@@ -140,13 +140,13 @@ fn canonical_record(index: usize) -> RemotePlayerState {
     let (player_id, dimension, position, reset) = match index {
         0 => (
             control_player(),
-            mornlea_domain::Dimension::OVERWORLD,
+            domain::Dimension::OVERWORLD,
             [-0.0, 1.0, 2.0],
             false,
         ),
         _ => (
             next_player(),
-            mornlea_domain::Dimension::DEPTHS,
+            domain::Dimension::DEPTHS,
             [-0.0, -1.5, 0.0],
             true,
         ),
@@ -195,7 +195,7 @@ fn full_states() -> RemotePlayerStates {
     let players: Vec<RemotePlayerState> = (0..MAX_REMOTE_PLAYER_STATES as u8)
         .map(|index| RemotePlayerState {
             player_id: ascending_player(index),
-            dimension: mornlea_domain::Dimension::OVERWORLD,
+            dimension: domain::Dimension::OVERWORLD,
             position: [1.0, 2.0, 3.0],
             yaw: 0.0,
             pitch: 2.0,
@@ -296,7 +296,7 @@ fn remote_players_spawn_round_trips_through_the_fallible_surface() {
     assert_eq!(decoded.player_id(), control_player());
     assert_eq!(decoded.display_name, "Alice");
     assert_eq!(decoded.server_tick, 0);
-    assert_eq!(decoded.dimension, mornlea_domain::Dimension::DEPTHS);
+    assert_eq!(decoded.dimension, domain::Dimension::DEPTHS);
     // The negative-zero component survives the round trip bit for bit.
     assert_eq!(decoded.position[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(decoded.pitch.to_bits(), 2.0f32.to_bits());
@@ -342,14 +342,8 @@ fn remote_players_states_round_trips_through_the_fallible_surface() {
     );
     assert_eq!(decoded.server_tick, 0);
     assert_eq!(decoded.players.len(), 2);
-    assert_eq!(
-        decoded.players[0].dimension,
-        mornlea_domain::Dimension::OVERWORLD
-    );
-    assert_eq!(
-        decoded.players[1].dimension,
-        mornlea_domain::Dimension::DEPTHS
-    );
+    assert_eq!(decoded.players[0].dimension, domain::Dimension::OVERWORLD);
+    assert_eq!(decoded.players[1].dimension, domain::Dimension::DEPTHS);
     assert!(!decoded.players[0].reset);
     assert!(decoded.players[1].reset);
     assert_eq!(
@@ -435,7 +429,7 @@ fn remote_players_pitch_and_the_finite_range_stay_wire_valid() {
             control_player(),
             "Alice".to_owned(),
             0,
-            mornlea_domain::Dimension::OVERWORLD,
+            domain::Dimension::OVERWORLD,
             [-0.0, 1.0, 2.0],
             0.0,
             pitch,
@@ -449,7 +443,7 @@ fn remote_players_pitch_and_the_finite_range_stay_wire_valid() {
         control_player(),
         "Alice".to_owned(),
         u64::MAX,
-        mornlea_domain::Dimension::DEPTHS,
+        domain::Dimension::DEPTHS,
         [f32::MIN, f32::MAX, -0.0],
         -0.0,
         2.0,
@@ -812,7 +806,7 @@ fn remote_players_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
         })
         .is_err()
     );
-    assert!(mornlea_domain::Dimension::new(2).is_err());
+    assert!(domain::Dimension::new(2).is_err());
 }
 
 #[test]

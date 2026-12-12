@@ -30,7 +30,7 @@ impl ServerHello {
     }
 
     fn valid(&self) -> Result<(), ProtocolError> {
-        if self.protocol_version != mornlea_domain::Identities::current().protocol {
+        if self.protocol_version != domain::Identities::current().protocol {
             return Err(ProtocolError::UnsupportedVersion);
         }
         Ok(())

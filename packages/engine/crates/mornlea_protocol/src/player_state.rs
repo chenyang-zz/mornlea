@@ -10,7 +10,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::combat_hit::MAX_HEALTH;
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Exclusive upper bound of the day phase offset. The display phase is
 /// `(world_time_ticks + day_phase_offset) % DAY_PHASE_TICKS_MAX`, so an offset

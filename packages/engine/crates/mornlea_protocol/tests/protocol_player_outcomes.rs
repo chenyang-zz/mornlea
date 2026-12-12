@@ -34,8 +34,8 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_domain::{Dimension, RejectReason};
-use mornlea_protocol::{
+use domain::{Dimension, RejectReason};
+use protocol::{
     BlockPos, COMBAT_TARGET_HOSTILE, COMBAT_TARGET_PASSIVE, COMBAT_TARGET_PLAYER, CombatHit,
     CommandRejected, MAX_ARMOR_POINTS, MAX_HEALTH, MAX_HUNGER, MAX_OXYGEN_TICKS,
     PLAYER_STATE_WIRE_BYTES, PlaceBlockSucceeded, ProtocolError, SEASON_WINTER, WEATHER_THUNDER,
@@ -113,8 +113,8 @@ const PLACE_BLOCK_SUCCEEDED_WIRE: [u8; 8] = [0x88, 0x77, 0x66, 0x55, 0x44, 0x33,
 const COMBAT_HIT_WIRE: [u8; 10] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01];
 
 /// The canonical player state the reviewed literal carries.
-fn canonical_player_state() -> mornlea_protocol::PlayerState {
-    mornlea_protocol::PlayerState::new(
+fn canonical_player_state() -> protocol::PlayerState {
+    protocol::PlayerState::new(
         0,
         0,
         Dimension::DEPTHS,
@@ -162,7 +162,7 @@ fn canonical_combat_hit() -> CombatHit {
 
 /// The active mining variant: a non-zero target, progress 1 below requirement
 /// 2 and a true harvestable flag, on the same canonical survival values.
-fn active_mining_player_state() -> mornlea_protocol::PlayerState {
+fn active_mining_player_state() -> protocol::PlayerState {
     let mut state = canonical_player_state();
     state.mining_active = true;
     state.mining_target = BlockPos { x: 1, y: 2, z: 3 };
@@ -247,8 +247,8 @@ fn assert_round_trip(
 #[test]
 fn player_outcomes_player_state_round_trips_through_the_fallible_surface() {
     let record = canonical_player_state();
-    let decoded = mornlea_protocol::PlayerState::decode(&PLAYER_STATE_WIRE)
-        .expect("decode the canonical payload");
+    let decoded =
+        protocol::PlayerState::decode(&PLAYER_STATE_WIRE).expect("decode the canonical payload");
     assert_round_trip(
         "player state",
         &PLAYER_STATE_WIRE,
@@ -256,7 +256,7 @@ fn player_outcomes_player_state_round_trips_through_the_fallible_surface() {
         || record.encoded_len(),
         |dst| record.encode_into(dst),
         || record.encode(),
-        |payload| mornlea_protocol::PlayerState::decode(payload).map(|_| ()),
+        |payload| protocol::PlayerState::decode(payload).map(|_| ()),
         || decoded.encode(),
         || decoded == record,
     );
@@ -273,8 +273,8 @@ fn player_outcomes_player_state_round_trips_through_the_fallible_surface() {
 #[test]
 fn player_outcomes_player_state_active_mining_round_trips() {
     let record = active_mining_player_state();
-    let decoded = mornlea_protocol::PlayerState::decode(&PLAYER_STATE_WIRE)
-        .expect("decode the canonical payload");
+    let decoded =
+        protocol::PlayerState::decode(&PLAYER_STATE_WIRE).expect("decode the canonical payload");
     assert!(record.validate().is_ok());
     assert_eq!(record.mining_target, BlockPos { x: 1, y: 2, z: 3 });
     assert_eq!(record.mining_progress_ticks, 1);
@@ -284,7 +284,7 @@ fn player_outcomes_player_state_active_mining_round_trips() {
     // and the active record re-encodes to its own reviewed bytes.
     let active_wire = record.encode().expect("encode the active record");
     let active_decoded =
-        mornlea_protocol::PlayerState::decode(&active_wire).expect("decode the active payload");
+        protocol::PlayerState::decode(&active_wire).expect("decode the active payload");
     assert_eq!(active_decoded, record);
     assert_eq!(
         active_decoded
@@ -448,7 +448,7 @@ fn player_outcomes_temperature_and_pitch_are_never_clipped() {
             "temperature {temperature} is a legal i8"
         );
         let wire = state.encode().expect("encode the temperature variant");
-        let decoded = mornlea_protocol::PlayerState::decode(&wire).expect("decode the variant");
+        let decoded = protocol::PlayerState::decode(&wire).expect("decode the variant");
         assert_eq!(decoded.temperature, temperature);
         assert_eq!(wire[91], temperature as u8);
     }
@@ -459,7 +459,7 @@ fn player_outcomes_temperature_and_pitch_are_never_clipped() {
         "the pitch carries no protocol clamp"
     );
     let wire = wide.encode().expect("encode the wide pitch");
-    let decoded = mornlea_protocol::PlayerState::decode(&wire).expect("decode the wide pitch");
+    let decoded = protocol::PlayerState::decode(&wire).expect("decode the wide pitch");
     assert_eq!(decoded.pitch.to_bits(), 100.0f32.to_bits());
 }
 
@@ -470,25 +470,25 @@ fn player_outcomes_the_mining_union_is_validated_as_one_unit() {
     for (label, mutate) in [
         (
             "non-zero target",
-            Box::new(|state: &mut mornlea_protocol::PlayerState| {
+            Box::new(|state: &mut protocol::PlayerState| {
                 state.mining_target = BlockPos { x: 1, y: 0, z: 0 };
-            }) as Box<dyn Fn(&mut mornlea_protocol::PlayerState)>,
+            }) as Box<dyn Fn(&mut protocol::PlayerState)>,
         ),
         (
             "non-zero progress",
-            Box::new(|state: &mut mornlea_protocol::PlayerState| {
+            Box::new(|state: &mut protocol::PlayerState| {
                 state.mining_progress_ticks = 1;
             }),
         ),
         (
             "non-zero requirement",
-            Box::new(|state: &mut mornlea_protocol::PlayerState| {
+            Box::new(|state: &mut protocol::PlayerState| {
                 state.mining_required_ticks = 1;
             }),
         ),
         (
             "true harvestable",
-            Box::new(|state: &mut mornlea_protocol::PlayerState| {
+            Box::new(|state: &mut protocol::PlayerState| {
                 state.mining_harvestable = true;
             }),
         ),
@@ -669,7 +669,7 @@ fn player_outcomes_invalid_value_wins_over_short_capacity() {
 fn player_outcomes_decode_rejects_every_proper_truncation() {
     let cases: Vec<(&str, Vec<u8>, fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
         ("player state", PLAYER_STATE_WIRE.to_vec(), |payload| {
-            mornlea_protocol::PlayerState::decode(payload).map(|_| ())
+            protocol::PlayerState::decode(payload).map(|_| ())
         }),
         (
             "command rejected",
@@ -712,7 +712,7 @@ fn player_outcomes_decode_rejects_one_trailing_byte() {
                 wire.push(0x00);
                 wire
             },
-            |payload| mornlea_protocol::PlayerState::decode(payload).map(|_| ()),
+            |payload| protocol::PlayerState::decode(payload).map(|_| ()),
         ),
         (
             "command rejected",
@@ -760,56 +760,56 @@ fn player_outcomes_decode_rejects_the_pinned_invalid_values() {
     // violation, and the variant the Rust decoder reports is the one the Go
     // producer records for the same bytes.
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[20..24].copy_from_slice(&0x7fc0_0000u32.to_le_bytes());
         })),
         Err(ProtocolError::InvalidFloat),
         "a NaN position word"
     );
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[73] = 21;
         })),
         Err(ProtocolError::InvalidRange),
         "health above the maximum"
     );
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[74..76].copy_from_slice(&301u16.to_le_bytes());
         })),
         Err(ProtocolError::InvalidRange),
         "oxygen above the maximum"
     );
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[76] = 21;
         })),
         Err(ProtocolError::InvalidRange),
         "hunger above the maximum"
     );
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[78..80].copy_from_slice(&24000u16.to_le_bytes());
         })),
         Err(ProtocolError::InvalidRange),
         "day phase offset at the bound"
     );
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[88] = 3;
         })),
         Err(ProtocolError::InvalidEnum),
         "weather above the maximum"
     );
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[89] = 4;
         })),
         Err(ProtocolError::InvalidEnum),
         "season above the maximum"
     );
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[92] = 21;
         })),
         Err(ProtocolError::InvalidRange),
@@ -817,7 +817,7 @@ fn player_outcomes_decode_rejects_the_pinned_invalid_values() {
     );
     // An inactive block carrying nonzero progress is the union violation.
     assert_eq!(
-        mornlea_protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
             wire[68..70].copy_from_slice(&1u16.to_le_bytes());
         })),
         Err(ProtocolError::InvalidRange),
@@ -833,7 +833,7 @@ fn player_outcomes_decode_rejects_the_pinned_invalid_values() {
                 wire[70..72].copy_from_slice(&1u16.to_le_bytes());
                 wire
             })
-            .map(|wire| mornlea_protocol::PlayerState::decode(&wire)),
+            .map(|wire| protocol::PlayerState::decode(&wire)),
         Ok(Err(ProtocolError::InvalidRange)),
         "active mining progress at the requirement"
     );
@@ -933,7 +933,7 @@ fn player_outcomes_encode_into_leaves_a_short_destination_unchanged() {
 
 #[test]
 fn player_outcomes_packet_ids_are_pinned() {
-    assert_eq!(mornlea_protocol::PlayerState::PACKET_ID, 3);
+    assert_eq!(protocol::PlayerState::PACKET_ID, 3);
     assert_eq!(CommandRejected::PACKET_ID, 4);
     assert_eq!(PlaceBlockSucceeded::PACKET_ID, 20);
     assert_eq!(CombatHit::PACKET_ID, 25);

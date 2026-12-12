@@ -20,7 +20,7 @@
 //! combination is `InvalidString`.
 //!
 //! The bidirectional domain conversion closes the seam between the wire record
-//! and the closed semantic union: the checked `mornlea_domain::ChatEvent`
+//! and the closed semantic union: the checked `domain::ChatEvent`
 //! owns the seven `ChatBody` variants that unfold into the sixteen legal
 //! branch shapes, so a combination the Go validator rejects has no
 //! constructible domain state either. The raw zero companion identity is a
@@ -37,7 +37,7 @@ use crate::error::ProtocolError;
 use crate::player_id::{self, PlayerId};
 use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::{
+use domain::{
     ChatBody, ChatEvent as DomainChatEvent, ChatEventParts, CommandText, CompanionName,
     CompanionSpeaker, DisplayName, SpeechText, TaskFailure, TaskState,
 };

@@ -1,7 +1,7 @@
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
-use mornlea_domain::RejectReason;
+use domain::RejectReason;
 
 /// Command reject reason IDs copied from the Go `CommandRejectReasonID` pin.
 pub const REJECT_INVALID_RAY: u8 = 1;

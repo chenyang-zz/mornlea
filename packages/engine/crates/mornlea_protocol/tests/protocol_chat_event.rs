@@ -32,8 +32,8 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_domain::{ChatBody, CompanionSpeaker, TaskFailure, TaskState};
-use mornlea_protocol::{
+use domain::{ChatBody, CompanionSpeaker, TaskFailure, TaskState};
+use protocol::{
     CHAT_EVENT_ACCEPTED, CHAT_EVENT_COMPANION_SPEECH, CHAT_EVENT_MAX_WIRE_BYTES,
     CHAT_EVENT_REJECTED, CHAT_EVENT_TASK_COMPLETED, CHAT_EVENT_TASK_FAILED,
     CHAT_EVENT_TASK_PROGRESS, CHAT_EVENT_TASK_STARTED, CHAT_EVENT_TASK_STOPPED,
@@ -101,7 +101,7 @@ fn record(
 ) -> ChatEvent {
     ChatEvent {
         event_id,
-        player_id: mornlea_protocol::PlayerId::try_from_bytes(player_id).expect("player identity"),
+        player_id: protocol::PlayerId::try_from_bytes(player_id).expect("player identity"),
         player_name: player_name.to_owned(),
         companion_id,
         companion_name: companion_name.to_owned(),
@@ -115,20 +115,20 @@ fn record(
 /// The canonical companion speaker both directions carry.
 fn speaker() -> CompanionSpeaker {
     CompanionSpeaker::new(
-        mornlea_domain::CompanionId::try_from_bytes(COMPANION_ID).expect("companion identity"),
-        mornlea_domain::CompanionName::try_from_canonical(COMPANION_NAME.to_owned())
+        domain::CompanionId::try_from_bytes(COMPANION_ID).expect("companion identity"),
+        domain::CompanionName::try_from_canonical(COMPANION_NAME.to_owned())
             .expect("companion name"),
     )
 }
 
 /// The canonical original command every non-speech branch restates.
-fn command_text() -> mornlea_domain::CommandText {
-    mornlea_domain::CommandText::try_from_canonical(COMMAND.to_owned()).expect("command text")
+fn command_text() -> domain::CommandText {
+    domain::CommandText::try_from_canonical(COMMAND.to_owned()).expect("command text")
 }
 
 /// The canonical speech line the speech branch carries.
-fn speech_text() -> mornlea_domain::SpeechText {
-    mornlea_domain::SpeechText::try_from_canonical(SPEECH.to_owned()).expect("speech text")
+fn speech_text() -> domain::SpeechText {
+    domain::SpeechText::try_from_canonical(SPEECH.to_owned()).expect("speech text")
 }
 
 /// Renders one branch's wire payload: the event identity, the player identity
@@ -245,7 +245,7 @@ fn chat_event_vectors() -> Vec<ChatEventVector> {
         "",
         "",
         ChatBody::UnknownCompanion {
-            name: mornlea_domain::CompanionName::try_from_canonical(COMPANION_NAME.to_owned())
+            name: domain::CompanionName::try_from_canonical(COMPANION_NAME.to_owned())
                 .expect("companion name"),
         },
     );
@@ -484,7 +484,7 @@ fn chat_event_every_branch_shape_maps_to_the_closed_domain_union() {
                 vector.label
             )
         });
-        let domain = mornlea_protocol::DomainChatEvent::try_from(record).unwrap_or_else(|err| {
+        let domain = protocol::DomainChatEvent::try_from(record).unwrap_or_else(|err| {
             panic!(
                 "{}: the domain conversion refuses it: {err:?}",
                 vector.label
@@ -555,7 +555,7 @@ fn chat_event_the_absent_companion_identity_is_wire_only_in_two_branches() {
             vector.label
         );
         assert!(
-            mornlea_protocol::DomainChatEvent::try_from(anonymous).is_err(),
+            protocol::DomainChatEvent::try_from(anonymous).is_err(),
             "{}: an absent companion identity became a domain identity",
             vector.label
         );

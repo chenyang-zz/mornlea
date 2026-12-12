@@ -3,7 +3,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Maximum block changes one payload may carry. Zero changes stay legal
 /// because a revision barrier for an item-only tick carries no blocks.

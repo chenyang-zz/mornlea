@@ -35,8 +35,8 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_domain::PassiveId;
-use mornlea_protocol::{
+use domain::PassiveId;
+use protocol::{
     MAX_PASSIVE_RECORDS, MAX_PASSIVE_SPAWN_RECORDS, MAX_PASSIVE_STATE_RECORDS,
     PASSIVE_DESPAWN_DIED, PASSIVE_DESPAWN_VANISHED, PASSIVE_DESPAWN_WIRE_BYTES,
     PASSIVE_SPAWN_WIRE_BYTES, PASSIVE_STATE_WIRE_BYTES, PassiveDespawn, PassiveDespawnRecord,
@@ -98,7 +98,7 @@ fn passive_id(id: u64) -> PassiveId {
 fn spawn_record_one() -> PassiveSpawnRecord {
     PassiveSpawnRecord {
         id: passive_id(1),
-        dimension: mornlea_domain::Dimension::OVERWORLD,
+        dimension: domain::Dimension::OVERWORLD,
         position: [-0.0, 1.0, 2.0],
         yaw: 0.0,
         health: 1,
@@ -109,7 +109,7 @@ fn spawn_record_one() -> PassiveSpawnRecord {
 fn spawn_record_two() -> PassiveSpawnRecord {
     PassiveSpawnRecord {
         id: passive_id(2),
-        dimension: mornlea_domain::Dimension::OVERWORLD,
+        dimension: domain::Dimension::OVERWORLD,
         position: [3.0, 4.0, 5.0],
         yaw: -2.5,
         health: 20,
@@ -348,7 +348,7 @@ fn passive_spawn_round_trips_through_the_fallible_surface() {
     // Both records name the overworld, and the health boundaries 1 and 20
     // survive the round trip.
     for record in &decoded.spawns {
-        assert_eq!(record.dimension, mornlea_domain::Dimension::OVERWORLD);
+        assert_eq!(record.dimension, domain::Dimension::OVERWORLD);
     }
     assert_eq!(decoded.spawns[0].health, 1);
     assert_eq!(decoded.spawns[1].health, 20);
@@ -723,9 +723,9 @@ fn passive_batches_admit_the_full_record_ceiling() {
     assert_eq!(MAX_PASSIVE_STATE_RECORDS, 64);
     assert_eq!(MAX_PASSIVE_RECORDS, 64);
     // The fixed wire ceilings are the tick, the count and the full batch.
-    assert_eq!(mornlea_protocol::PASSIVE_SPAWN_MAX_WIRE_BYTES, 9 + 64 * 29);
-    assert_eq!(mornlea_protocol::PASSIVE_STATE_MAX_WIRE_BYTES, 9 + 64 * 38);
-    assert_eq!(mornlea_protocol::PASSIVE_DESPAWN_MAX_WIRE_BYTES, 9 + 64 * 9);
+    assert_eq!(protocol::PASSIVE_SPAWN_MAX_WIRE_BYTES, 9 + 64 * 29);
+    assert_eq!(protocol::PASSIVE_STATE_MAX_WIRE_BYTES, 9 + 64 * 38);
+    assert_eq!(protocol::PASSIVE_DESPAWN_MAX_WIRE_BYTES, 9 + 64 * 9);
 }
 
 #[test]
@@ -820,7 +820,7 @@ fn passive_spawn_dimension_is_matched_against_the_known_ids() {
     }
     // The depths dimension is refused on the outbound surface too.
     let mut foreign = spawn_record_one();
-    foreign.dimension = mornlea_domain::Dimension::DEPTHS;
+    foreign.dimension = domain::Dimension::DEPTHS;
     assert_eq!(
         PassiveSpawn::new(0, vec![foreign]),
         Err(ProtocolError::InvalidEnum)
@@ -830,7 +830,7 @@ fn passive_spawn_dimension_is_matched_against_the_known_ids() {
 #[test]
 fn passive_spawn_invalid_value_wins_over_short_capacity() {
     let mut over_dimension = spawn_record_one();
-    over_dimension.dimension = mornlea_domain::Dimension::DEPTHS;
+    over_dimension.dimension = domain::Dimension::DEPTHS;
     let mut over_health = spawn_record_one();
     over_health.health = 21;
     let mut reversed = canonical_spawn();
@@ -1081,7 +1081,7 @@ fn passive_mutated_public_fields_are_never_published() {
     assert_eq!(over_reason.encode(), Err(ProtocolError::InvalidEnum));
 
     let mut foreign = canonical_spawn();
-    foreign.spawns[0].dimension = mornlea_domain::Dimension::DEPTHS;
+    foreign.spawns[0].dimension = domain::Dimension::DEPTHS;
     assert_eq!(foreign.validate(), Err(ProtocolError::InvalidEnum));
     assert_eq!(foreign.encoded_len(), Err(ProtocolError::InvalidEnum));
     assert_eq!(foreign.encode(), Err(ProtocolError::InvalidEnum));

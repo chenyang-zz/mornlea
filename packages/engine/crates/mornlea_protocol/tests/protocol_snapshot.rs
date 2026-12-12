@@ -31,8 +31,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use mornlea_domain::Dimension;
-use mornlea_protocol::{
+use domain::Dimension;
+use protocol::{
     BLOCKS_PER_SECTION, MAX_COMPRESSED_SNAPSHOT, MAX_DECODED_SNAPSHOT, ProtocolCodec,
     ProtocolError, SECTIONS_PER_CHUNK, SectionData,
 };
@@ -109,7 +109,7 @@ fn packed_words_with_last(bits: u8, value: u64, last: u64) -> Vec<u64> {
 
 /// The committed fixture's logical snapshot: overworld chunk (-3, 7) at
 /// revision 19, cycling through all three section storages.
-fn golden_snapshot() -> mornlea_protocol::ChunkSnapshot {
+fn golden_snapshot() -> protocol::ChunkSnapshot {
     let mut sections = Vec::with_capacity(SECTIONS_PER_CHUNK);
     for y in 0..SECTIONS_PER_CHUNK {
         let section = match y % 4 {
@@ -125,7 +125,7 @@ fn golden_snapshot() -> mornlea_protocol::ChunkSnapshot {
         };
         sections.push(section);
     }
-    mornlea_protocol::ChunkSnapshot::new(Dimension::OVERWORLD, -3, 7, 19, sections)
+    protocol::ChunkSnapshot::new(Dimension::OVERWORLD, -3, 7, 19, sections)
         .expect("golden snapshot")
 }
 
@@ -160,8 +160,8 @@ fn mixed_sections() -> Vec<SectionData> {
 }
 
 /// The canonical mixed vector as one snapshot record.
-fn mixed_snapshot() -> mornlea_protocol::ChunkSnapshot {
-    mornlea_protocol::ChunkSnapshot::new(Dimension::DEPTHS, -1, 0, 1, mixed_sections())
+fn mixed_snapshot() -> protocol::ChunkSnapshot {
+    protocol::ChunkSnapshot::new(Dimension::DEPTHS, -1, 0, 1, mixed_sections())
         .expect("the canonical mixed snapshot is valid")
 }
 
@@ -180,10 +180,7 @@ fn assert_frame_pins(frame: &[u8], logical_len: usize) {
 }
 
 /// Encodes one snapshot through a fresh owned context into a generous buffer.
-fn encode_with_codec(
-    codec: &mut ProtocolCodec,
-    packet: &mornlea_protocol::ChunkSnapshot,
-) -> Vec<u8> {
+fn encode_with_codec(codec: &mut ProtocolCodec, packet: &protocol::ChunkSnapshot) -> Vec<u8> {
     let mut dst = vec![0u8; MAX_COMPRESSED_SNAPSHOT];
     let written = codec
         .encode_snapshot_into(packet, &mut dst)
@@ -200,8 +197,7 @@ fn snapshot_committed_fixture_decodes_to_the_golden_logical_payload() {
         .encode_logical_checked()
         .expect("the golden snapshot encodes logically");
 
-    let envelope =
-        mornlea_protocol::ChunkSnapshot::decode_envelope(&fixture).expect("fixture envelope");
+    let envelope = protocol::ChunkSnapshot::decode_envelope(&fixture).expect("fixture envelope");
     assert_eq!(envelope.decoded_length(), 86_295);
     assert_eq!(envelope.compressed().len(), 439);
     assert_eq!(
@@ -210,7 +206,7 @@ fn snapshot_committed_fixture_decodes_to_the_golden_logical_payload() {
         "the Go fixture's logical payload is not reproduced byte for byte"
     );
     assert_eq!(
-        mornlea_protocol::ChunkSnapshot::decode(&fixture).expect("fixture decode"),
+        protocol::ChunkSnapshot::decode(&fixture).expect("fixture decode"),
         snapshot
     );
 
@@ -245,7 +241,7 @@ fn snapshot_declared_zstd_window_above_go_limit_is_refused() {
         let payload = go_fixture_with_zstd_window(window_descriptor);
         assert!(
             matches!(
-                mornlea_protocol::ChunkSnapshot::decode(&payload),
+                protocol::ChunkSnapshot::decode(&payload),
                 Err(ProtocolError::Integrity)
             ),
             "one-shot decode accepted oversized zstd window {window_descriptor:#x}"
@@ -266,7 +262,7 @@ fn snapshot_declared_zstd_window_at_go_limit_is_accepted() {
     let payload = go_fixture_with_zstd_window(0x58);
     let expected = golden_snapshot();
     assert_eq!(
-        mornlea_protocol::ChunkSnapshot::decode(&payload).expect("one-shot exact-limit decode"),
+        protocol::ChunkSnapshot::decode(&payload).expect("one-shot exact-limit decode"),
         expected
     );
     let mut codec = ProtocolCodec::new().expect("snapshot codec");
@@ -290,12 +286,12 @@ fn snapshot_logical_encoding_round_trips_deterministically() {
         .expect("the mixed snapshot encodes logically");
     assert_eq!(logical.len(), 87_267);
     assert_eq!(
-        mornlea_protocol::ChunkSnapshot::decode_logical(&logical).expect("logical decode"),
+        protocol::ChunkSnapshot::decode_logical(&logical).expect("logical decode"),
         snapshot
     );
     let mut codec = ProtocolCodec::new().expect("snapshot codec");
     let payload = encode_with_codec(&mut codec, &snapshot);
-    let own_logical = mornlea_protocol::ChunkSnapshot::decode_envelope(&payload)
+    let own_logical = protocol::ChunkSnapshot::decode_envelope(&payload)
         .expect("envelope")
         .decompress()
         .expect("own logical");
@@ -343,7 +339,7 @@ fn snapshot_codec_round_trips_the_mixed_vector_and_reuses_one_context() {
     for (index, section) in decoded.sections.iter().enumerate() {
         assert_eq!(section.y, index as i32, "section Y at index {index}");
     }
-    let own_logical = mornlea_protocol::ChunkSnapshot::decode_envelope(&payload)
+    let own_logical = protocol::ChunkSnapshot::decode_envelope(&payload)
         .expect("envelope")
         .decompress()
         .expect("own logical");
@@ -351,9 +347,8 @@ fn snapshot_codec_round_trips_the_mixed_vector_and_reuses_one_context() {
 
     // The same context serves a second, structurally different snapshot in
     // both directions.
-    let all_single =
-        mornlea_protocol::ChunkSnapshot::new(Dimension::DEPTHS, -1, 0, 1, single_sections())
-            .expect("the all-single snapshot is valid");
+    let all_single = protocol::ChunkSnapshot::new(Dimension::DEPTHS, -1, 0, 1, single_sections())
+        .expect("the all-single snapshot is valid");
     let second = encode_with_codec(&mut codec, &all_single);
     assert_eq!(
         codec
@@ -396,38 +391,38 @@ fn snapshot_invalid_value_wins_over_short_capacity() {
     // published whether the destination is generous or empty.
     let mutations: Vec<(
         &str,
-        Box<dyn Fn(&mut mornlea_protocol::ChunkSnapshot)>,
+        Box<dyn Fn(&mut protocol::ChunkSnapshot)>,
         ProtocolError,
     )> = vec![
         (
             "revision zero after construction",
-            Box::new(|snapshot: &mut mornlea_protocol::ChunkSnapshot| snapshot.revision = 0),
+            Box::new(|snapshot: &mut protocol::ChunkSnapshot| snapshot.revision = 0),
             ProtocolError::InvalidRange,
         ),
         (
             "section removed after construction",
-            Box::new(|snapshot: &mut mornlea_protocol::ChunkSnapshot| {
+            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections.pop();
             }),
             ProtocolError::InvalidRange,
         ),
         (
             "adjacent sections with swapped Y after construction",
-            Box::new(|snapshot: &mut mornlea_protocol::ChunkSnapshot| {
+            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections.swap(3, 4);
             }),
             ProtocolError::InvalidRange,
         ),
         (
             "palette slot beyond the palette after construction",
-            Box::new(|snapshot: &mut mornlea_protocol::ChunkSnapshot| {
+            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections[6].packed[0] |= 2;
             }),
             ProtocolError::InvalidRange,
         ),
         (
             "direct word with high bits after construction",
-            Box::new(|snapshot: &mut mornlea_protocol::ChunkSnapshot| {
+            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections[18].packed[0] |= 1 << 60;
             }),
             ProtocolError::InvalidRange,
@@ -551,7 +546,7 @@ fn snapshot_compressed_layer_negatives_are_refused_at_their_boundary() {
             "{label}: the owned decoder context reports the wrong variant"
         );
         assert_eq!(
-            mornlea_protocol::ChunkSnapshot::decode(&payload),
+            protocol::ChunkSnapshot::decode(&payload),
             Err(error),
             "{label}: the one-shot decode path disagrees with the owned context"
         );
@@ -631,7 +626,7 @@ fn snapshot_expansion_beyond_the_decoded_ceiling_is_refused() {
 
 #[test]
 fn snapshot_packet_id_is_pinned() {
-    assert_eq!(mornlea_protocol::ChunkSnapshot::PACKET_ID, 0);
+    assert_eq!(protocol::ChunkSnapshot::PACKET_ID, 0);
     assert_eq!(MAX_COMPRESSED_SNAPSHOT, 1 << 20);
     assert_eq!(MAX_DECODED_SNAPSHOT, 2 << 20);
 }

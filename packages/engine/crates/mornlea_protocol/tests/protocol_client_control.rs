@@ -12,7 +12,7 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_protocol::{PlaceBlock, PlayerInput, ProtocolError, RequestChunkResync, SelectHotbar};
+use protocol::{PlaceBlock, PlayerInput, ProtocolError, RequestChunkResync, SelectHotbar};
 
 /// The sentinel a destination buffer is filled with, so an assertion that the
 /// buffer is unchanged is an assertion about every byte.
@@ -117,7 +117,7 @@ fn client_control_vectors() -> Vec<ClientControlVector> {
             build: || {
                 ClientControlRecord::RequestChunkResync(RequestChunkResync::new(
                     0,
-                    mornlea_domain::Dimension::DEPTHS,
+                    domain::Dimension::DEPTHS,
                     -1,
                     0,
                     0,
@@ -402,12 +402,12 @@ fn client_control_request_chunk_resync_has_no_invalid_value_to_mutate_into() {
     // still exposes the common surface: the gate exists, stays total, and every
     // field can be rewritten to its extreme legal value without breaking the
     // record.
-    let mut resync = RequestChunkResync::new(0, mornlea_domain::Dimension::OVERWORLD, 0, 0, 0);
+    let mut resync = RequestChunkResync::new(0, domain::Dimension::OVERWORLD, 0, 0, 0);
     resync
         .validate()
         .expect("a zero revision and overworld dimension are legal");
     resync.sequence = u64::MAX;
-    resync.dimension = mornlea_domain::Dimension::DEPTHS;
+    resync.dimension = domain::Dimension::DEPTHS;
     resync.chunk_x = i32::MIN;
     resync.chunk_z = i32::MAX;
     resync.have_revision = u64::MAX;

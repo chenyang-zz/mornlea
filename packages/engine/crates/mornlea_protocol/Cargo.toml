@@ -1,5 +1,5 @@
 [package]
-name = "mornlea_protocol"
+name = "protocol"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -8,7 +8,7 @@ publish = false
 crate-type = ["rlib"]
 
 [dependencies]
-mornlea_domain = { package = "domain", path = "../mornlea_domain" }
+domain = { path = "../mornlea_domain" }
 # The ChunkSnapshot envelope is a zstd frame carrying an xxhash-64 content
 # checksum, so the codec needs a real encoder and decoder rather than a
 # decode-only crate. This is the crate's only compression dependency.

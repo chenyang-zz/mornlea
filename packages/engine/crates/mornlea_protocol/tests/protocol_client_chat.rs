@@ -24,7 +24,7 @@
 //! companion identity or a routing decision appearing on the wire would break
 //! the literal rather than the encoder.
 
-use mornlea_protocol::{
+use protocol::{
     CHAT_COMMAND_MAX_WIRE_BYTES, CHAT_COMMAND_TEXT_MAX_BYTES, ChatCommand, ProtocolError,
 };
 

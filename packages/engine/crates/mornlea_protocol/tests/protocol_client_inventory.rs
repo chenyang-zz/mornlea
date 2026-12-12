@@ -19,7 +19,7 @@
 //! output recipe, the drop position and the equipped armor slot stay
 //! server-owned, so no payload carries any of them.
 
-use mornlea_protocol::{
+use protocol::{
     CloseContainer, DropSelectedItem, EquipArmor, MoveCraftingStack, MoveInventoryStack,
     ProtocolError, TakeCraftingOutput,
 };

@@ -1,7 +1,7 @@
 //! The exhaustive wire-to-semantic adapters.
 //!
 //! This module is the seam between the typed packet registry in
-//! [`crate::registry`] and the checked semantic values `mornlea_domain` owns.
+//! [`crate::registry`] and the checked semantic values `domain` owns.
 //! Three `TryFrom` pairs cross it:
 //!
 //! * [`TryFrom<ClientPacket> for PlayIntent`] turns one decoded client record
@@ -114,7 +114,7 @@ use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
 use crate::take_crafting_output::TakeCraftingOutput;
 use crate::till_soil::TillSoil;
-use mornlea_domain::{
+use domain::{
     BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
     BlockPos as DomainBlockPos, ChatBody, ChatEvent as DomainChatEvent, ChatEventParts, ChatIntent,
     ChestState as DomainChestState, ChestStateParts, ChunkPos,
@@ -536,7 +536,7 @@ impl TryFrom<ClientPacket> for PlayIntent {
                 Ok(PlayIntent::Sequenced {
                     sequence: command.sequence,
                     command: Command::MoveContainer(
-                        mornlea_domain::ContainerMove::try_new(
+                        domain::ContainerMove::try_new(
                             ChunkPos::new(command.container.chunk_x, command.container.chunk_z),
                             container_kind(command.container.kind)?,
                             command.container.slot,
@@ -880,8 +880,8 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::PlayerState(state) => {
                 state.validate()?;
-                Ok(Event::PlayerState(mornlea_domain::PlayerState::new(
-                    mornlea_domain::PlayerStateParts {
+                Ok(Event::PlayerState(domain::PlayerState::new(
+                    domain::PlayerStateParts {
                         server_tick: state.server_tick,
                         last_input_sequence: state.last_input_sequence,
                         dimension: state.dimension,
@@ -949,18 +949,16 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::RemotePlayerStates(batch) => {
                 batch.validate()?;
-                let mut states: Vec<mornlea_domain::RemotePlayerState> =
+                let mut states: Vec<domain::RemotePlayerState> =
                     Vec::with_capacity(batch.players.len());
                 for player in batch.players {
-                    states.push(mornlea_domain::RemotePlayerState::new(
-                        RemotePlayerStateParts {
-                            player_id: player.player_id,
-                            dimension: player.dimension,
-                            position: finite_vec3(player.position)?,
-                            look: look_angles(player.yaw, player.pitch)?,
-                            reset: player.reset,
-                        },
-                    ));
+                    states.push(domain::RemotePlayerState::new(RemotePlayerStateParts {
+                        player_id: player.player_id,
+                        dimension: player.dimension,
+                        position: finite_vec3(player.position)?,
+                        look: look_angles(player.yaw, player.pitch)?,
+                        reset: player.reset,
+                    }));
                 }
                 Ok(Event::RemotePlayerStates(
                     DomainRemotePlayerStates::try_new(RemotePlayerStatesParts {
@@ -1176,19 +1174,17 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::PassiveSpawn(batch) => {
                 batch.validate()?;
-                let mut spawns: Vec<mornlea_domain::PassiveSpawnRecord> =
+                let mut spawns: Vec<domain::PassiveSpawnRecord> =
                     Vec::with_capacity(batch.spawns.len());
                 for record in batch.spawns {
                     spawns.push(
-                        mornlea_domain::PassiveSpawnRecord::try_new(
-                            mornlea_domain::PassiveSpawnRecordParts {
-                                id: record.id,
-                                dimension: record.dimension,
-                                position: finite_vec3(record.position)?,
-                                yaw: record.yaw,
-                                health: record.health,
-                            },
-                        )
+                        domain::PassiveSpawnRecord::try_new(domain::PassiveSpawnRecordParts {
+                            id: record.id,
+                            dimension: record.dimension,
+                            position: finite_vec3(record.position)?,
+                            yaw: record.yaw,
+                            health: record.health,
+                        })
                         .map_err(wire_error)?,
                     );
                 }
@@ -1202,20 +1198,18 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::PassiveState(batch) => {
                 batch.validate()?;
-                let mut states: Vec<mornlea_domain::PassiveStateRecord> =
+                let mut states: Vec<domain::PassiveStateRecord> =
                     Vec::with_capacity(batch.states.len());
                 for record in batch.states {
                     states.push(
-                        mornlea_domain::PassiveStateRecord::try_new(
-                            mornlea_domain::PassiveStateRecordParts {
-                                id: record.id,
-                                position: finite_vec3(record.position)?,
-                                velocity: finite_vec3(record.velocity)?,
-                                yaw: record.yaw,
-                                health: record.health,
-                                grazing: record.grazing != 0,
-                            },
-                        )
+                        domain::PassiveStateRecord::try_new(domain::PassiveStateRecordParts {
+                            id: record.id,
+                            position: finite_vec3(record.position)?,
+                            velocity: finite_vec3(record.velocity)?,
+                            yaw: record.yaw,
+                            health: record.health,
+                            grazing: record.grazing != 0,
+                        })
                         .map_err(wire_error)?,
                     );
                 }
@@ -1229,10 +1223,10 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::PassiveDespawn(batch) => {
                 batch.validate()?;
-                let mut despawns: Vec<mornlea_domain::PassiveDespawnRecord> =
+                let mut despawns: Vec<domain::PassiveDespawnRecord> =
                     Vec::with_capacity(batch.despawns.len());
                 for record in batch.despawns {
-                    despawns.push(mornlea_domain::PassiveDespawnRecord::new(
+                    despawns.push(domain::PassiveDespawnRecord::new(
                         record.id,
                         passive_despawn_reason(record.reason)?,
                     ));
@@ -1247,11 +1241,11 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::ProjectileSpawn(batch) => {
                 batch.validate()?;
-                let mut spawns: Vec<mornlea_domain::ProjectileSpawnRecord> =
+                let mut spawns: Vec<domain::ProjectileSpawnRecord> =
                     Vec::with_capacity(batch.spawns.len());
                 for record in batch.spawns {
-                    spawns.push(mornlea_domain::ProjectileSpawnRecord::new(
-                        mornlea_domain::ProjectileSpawnRecordParts {
+                    spawns.push(domain::ProjectileSpawnRecord::new(
+                        domain::ProjectileSpawnRecordParts {
                             id: record.id,
                             kind: projectile_kind(record.kind)?,
                             dimension: record.dimension,
@@ -1270,11 +1264,11 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::ProjectileState(batch) => {
                 batch.validate()?;
-                let mut states: Vec<mornlea_domain::ProjectileStateRecord> =
+                let mut states: Vec<domain::ProjectileStateRecord> =
                     Vec::with_capacity(batch.states.len());
                 for record in batch.states {
-                    states.push(mornlea_domain::ProjectileStateRecord::new(
-                        mornlea_domain::ProjectileStateRecordParts {
+                    states.push(domain::ProjectileStateRecord::new(
+                        domain::ProjectileStateRecordParts {
                             id: record.id,
                             position: finite_vec3(record.position)?,
                         },

@@ -1,7 +1,7 @@
 //! The closed v45 packet registry: typed dispatch over exactly the 59 Go
 //! packet keys, and the refusals that keep every other key out.
 //!
-//! `mornlea_protocol::registry` is the crate's public dispatch surface:
+//! `protocol::registry` is the crate's public dispatch surface:
 //! [`Direction`], [`State`] and [`PacketKey`] form the three-part key, and
 //! [`ClientPacket`] / [`ServerPacket`] are exhaustive enums over the 23 client
 //! and 36 server keys the Go `registry.go` table freezes. This suite is the
@@ -26,7 +26,7 @@
 //! key and variant rather than by count, and three tamper cases pin that:
 //! dropping a row, duplicating a complete key, and swapping two server IDs.
 
-use mornlea_protocol::{
+use protocol::{
     ClientPacket, Direction, HandshakeRejection, MAX_COMPRESSED_SNAPSHOT, MAX_SMALL_PAYLOAD_BYTES,
     PacketKey, ProtocolCodec, ProtocolError, SNAPSHOT_ENVELOPE_LENGTH, ServerPacket, State,
     decode_client, encode_client_into, validate_hello,

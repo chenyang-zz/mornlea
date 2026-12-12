@@ -18,7 +18,7 @@ use crate::entity_id::{self, CompanionId};
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Maximum companion states one payload may carry, copied from the Go
 /// `MaxCompanionStates` pin that is itself sourced from the domain limit.

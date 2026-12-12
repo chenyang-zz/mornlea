@@ -34,7 +34,7 @@ impl SelectHotbar {
     }
 
     fn valid(&self) -> Result<(), ProtocolError> {
-        mornlea_domain::HotbarSlot::new(self.slot).map_err(|_| ProtocolError::InvalidRange)?;
+        domain::HotbarSlot::new(self.slot).map_err(|_| ProtocolError::InvalidRange)?;
         Ok(())
     }
 

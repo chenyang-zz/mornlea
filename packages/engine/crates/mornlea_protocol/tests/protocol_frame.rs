@@ -1,4 +1,4 @@
-//! Caller-owned framing boundary for `mornlea_protocol`.
+//! Caller-owned framing boundary for `protocol`.
 //!
 //! This suite pins the borrowed framing primitives the packet encoders build
 //! on: `read_frame_ref` borrows one bounded frame out of the caller's buffer
@@ -15,7 +15,7 @@
 //! length prefix that excludes itself, a frame body inside
 //! `MAX_FRAME_BYTES`, and a packet ID that is itself a canonical uvarint.
 
-use mornlea_protocol::{
+use protocol::{
     MAX_FRAME_BYTES, ProtocolError, decode_uvarint, encode_uvarint, read_frame, read_frame_ref,
     write_frame, write_frame_into,
 };

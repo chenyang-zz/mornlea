@@ -1,6 +1,6 @@
 use crate::bytes::{ByteDecoder, ByteEncoder, SliceWriter};
 use crate::error::ProtocolError;
-use mornlea_domain::{ChunkPos, ContainerKind, ContainerRef as DomainContainerRef};
+use domain::{ChunkPos, ContainerKind, ContainerRef as DomainContainerRef};
 
 /// Fixed authoritative furnace slots per chunk, copied from the Go pin.
 pub const FURNACES_PER_CHUNK: u8 = 32;

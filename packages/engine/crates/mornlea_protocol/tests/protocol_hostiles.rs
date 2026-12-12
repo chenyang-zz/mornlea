@@ -28,8 +28,8 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_domain::HostileId;
-use mornlea_protocol::{
+use domain::HostileId;
+use protocol::{
     HOSTILE_DESPAWN_WIRE_BYTES, HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER,
     HOSTILE_SPAWN_MAX_RECORDS, HOSTILE_SPAWN_WIRE_BYTES, HOSTILE_STATE_MAX_RECORDS,
     HOSTILE_STATE_WIRE_BYTES, HostileDespawn, HostileSpawn, HostileSpawnRecord, HostileState,
@@ -90,7 +90,7 @@ fn hostile_id(id: u64) -> HostileId {
 fn spawn_record_one() -> HostileSpawnRecord {
     HostileSpawnRecord {
         id: hostile_id(1),
-        dimension: mornlea_domain::Dimension::OVERWORLD,
+        dimension: domain::Dimension::OVERWORLD,
         position: [-0.0, 1.0, 2.0],
         yaw: 0.0,
         health: 1,
@@ -102,7 +102,7 @@ fn spawn_record_one() -> HostileSpawnRecord {
 fn spawn_record_two() -> HostileSpawnRecord {
     HostileSpawnRecord {
         id: hostile_id(2),
-        dimension: mornlea_domain::Dimension::OVERWORLD,
+        dimension: domain::Dimension::OVERWORLD,
         position: [3.0, 4.0, 5.0],
         yaw: -2.5,
         health: 20,
@@ -325,7 +325,7 @@ fn hostile_spawn_round_trips_through_the_fallible_surface() {
     // Both records name the overworld, and the health and kind boundaries 1
     // and 20 / 0 and 1 survive the round trip.
     for record in &decoded.spawns {
-        assert_eq!(record.dimension, mornlea_domain::Dimension::OVERWORLD);
+        assert_eq!(record.dimension, domain::Dimension::OVERWORLD);
     }
     assert_eq!(decoded.spawns[0].health, 1);
     assert_eq!(decoded.spawns[0].kind, HOSTILE_KIND_NIGHTWALKER);
@@ -743,7 +743,7 @@ fn hostile_spawn_dimension_is_matched_against_the_known_ids() {
     }
     // The depths dimension is refused on the outbound surface too.
     let mut foreign = spawn_record_one();
-    foreign.dimension = mornlea_domain::Dimension::DEPTHS;
+    foreign.dimension = domain::Dimension::DEPTHS;
     assert_eq!(
         HostileSpawn::new(0, vec![foreign]),
         Err(ProtocolError::InvalidEnum)
@@ -755,7 +755,7 @@ fn hostile_spawn_invalid_value_wins_over_short_capacity() {
     let mut over_kind = spawn_record_one();
     over_kind.kind = 2;
     let mut over_dimension = spawn_record_one();
-    over_dimension.dimension = mornlea_domain::Dimension::DEPTHS;
+    over_dimension.dimension = domain::Dimension::DEPTHS;
     let mut over_health = spawn_record_one();
     over_health.health = 21;
     let mut reversed = canonical_spawn();
@@ -1005,7 +1005,7 @@ fn hostile_mutated_public_fields_are_never_published() {
     }
 
     let mut foreign = canonical_spawn();
-    foreign.spawns[0].dimension = mornlea_domain::Dimension::DEPTHS;
+    foreign.spawns[0].dimension = domain::Dimension::DEPTHS;
     assert_eq!(foreign.validate(), Err(ProtocolError::InvalidEnum));
     assert_eq!(foreign.encoded_len(), Err(ProtocolError::InvalidEnum));
     assert_eq!(foreign.encode(), Err(ProtocolError::InvalidEnum));

@@ -1,6 +1,6 @@
 # Rust protocol contracts
 
-This crate owns v45 framing, packet codecs, and negotiation admission. Its production dependencies are `mornlea_domain` and `zstd`. Sessions, transport I/O, routing, and the authority live outside this crate.
+This crate owns v45 framing, packet codecs, and negotiation admission. Its production dependencies are `domain` and `zstd`. Sessions, transport I/O, routing, and the authority live outside this crate.
 
 ## Wire boundary
 
@@ -15,4 +15,4 @@ This crate owns v45 framing, packet codecs, and negotiation admission. Its produ
 - Preserve raw v45 exceptions at the codec boundary. For example, `ContainerRef` keeps an `i32` dimension and accepts only the exact zero record as the absent sentinel. Check the real reference before converting it to the domain type.
 - Server Play ID 0 carries an eight-byte decoded-length and compressed-length envelope followed by zstd. `src/chunk_snapshot.rs` checks both lengths and the zstd window before decompression. It checks section record bounds before allocation. Preserve the full ordered column and its compact palettes and words. `ProtocolCodec` owns reusable compression contexts. Go and Rust must decode each other's snapshots to equal values. The compressed payload bytes may differ.
 
-From `packages/engine`, run `cargo test -p mornlea_protocol --locked`. Use `protocol_registry`, `protocol_snapshot`, and `protocol_corpus` to exercise registry closure, compressed interop, and Go-produced fixtures. See the [foundation spec](../../../../openspec/specs/rust-runtime-foundation/spec.md).
+From `packages/engine`, run `cargo test -p protocol --locked`. Use `protocol_registry`, `protocol_snapshot`, and `protocol_corpus` to exercise registry closure, compressed interop, and Go-produced fixtures. See the [foundation spec](../../../../openspec/specs/rust-runtime-foundation/spec.md).

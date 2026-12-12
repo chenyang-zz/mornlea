@@ -15,8 +15,8 @@
 
 use crate::bytes::ByteDecoder;
 use crate::error::ProtocolError;
-pub use mornlea_domain::CompanionId;
-use mornlea_domain::{CompanionName, DisplayName};
+pub use domain::CompanionId;
+use domain::{CompanionName, DisplayName};
 
 /// Reads one checked companion identity. The absent zero form fails here, so
 /// a spawn, despawn or state record can never name it.

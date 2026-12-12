@@ -18,8 +18,8 @@
 
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-pub use mornlea_domain::DropId;
-use mornlea_domain::{ChunkPos, DomainError};
+pub use domain::DropId;
+use domain::{ChunkPos, DomainError};
 
 /// Maximum drop records one payload may carry, copied from the Go
 /// `MaxItemDropBatch` pin. Both the upsert and the remove batch share this

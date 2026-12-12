@@ -1,4 +1,4 @@
-//! Executable protocol corpus routes for `mornlea_protocol`.
+//! Executable protocol corpus routes for `protocol`.
 //!
 //! This suite is the Rust half of the evidence rule in the change design: a
 //! corpus case is executed through the real production codec, never compared
@@ -61,7 +61,7 @@
 //! `ItemStack` rule, the furnace and chest references keep their kind-first
 //! gates, and the container-neutral closure family refuses the exact all-zero
 //! record through its zero generation rather than treating it as absence.
-//! `CorpusConsumer::Protocol` is registered here as `mornlea_protocol` so a
+//! `CorpusConsumer::Protocol` is registered here as `protocol` so a
 //! packet case can name it, while the framing cases stay with the separate
 //! `corpus_frame` consumer the frame regression suite keeps using. The tenth
 //! group is the three companion publication families (`CompanionSpawn`,
@@ -138,12 +138,12 @@ use runtime_corpus::{
 /// Successful frozen decodes establish the family key through public dispatch.
 /// Other cases compare against this map before their concrete codec outcome.
 struct PacketKeyEvidence {
-    families: BTreeMap<String, mornlea_protocol::PacketKey>,
+    families: BTreeMap<String, protocol::PacketKey>,
     decode_probes: usize,
 }
 
-fn frozen_packet_key(case: &FrozenCase) -> mornlea_protocol::PacketKey {
-    use mornlea_protocol::{Direction, PacketKey, State};
+fn frozen_packet_key(case: &FrozenCase) -> protocol::PacketKey {
+    use protocol::{Direction, PacketKey, State};
 
     let frozen = case
         .packet_key
@@ -170,7 +170,7 @@ fn frozen_packet_key(case: &FrozenCase) -> mornlea_protocol::PacketKey {
 fn packet_key_evidence() -> &'static PacketKeyEvidence {
     static EVIDENCE: OnceLock<PacketKeyEvidence> = OnceLock::new();
     EVIDENCE.get_or_init(|| {
-        use mornlea_protocol::{Direction, ProtocolCodec, decode_client};
+        use protocol::{Direction, ProtocolCodec, decode_client};
 
         let cases = load_cases_for_consumer(CorpusConsumer::Protocol);
         let mut codec = ProtocolCodec::new().expect("protocol codec context");
@@ -370,7 +370,7 @@ fn dispatch_frame(case: &FrozenCase) -> serde_json::Value {
         case.arguments
     );
     match case.operation.as_str() {
-        "decode" => match mornlea_protocol::read_frame(&case.input) {
+        "decode" => match protocol::read_frame(&case.input) {
             Ok((packet_id, payload, used)) => {
                 assert_eq!(
                     used,
@@ -391,7 +391,7 @@ fn dispatch_frame(case: &FrozenCase) -> serde_json::Value {
             }
             Err(err) => {
                 let category = match err {
-                    mornlea_protocol::ProtocolError::NonCanonicalUvarint => "invalid-varint",
+                    protocol::ProtocolError::NonCanonicalUvarint => "invalid-varint",
                     other => panic!("unclassified framing rejection for {}: {other:?}", case.id),
                 };
                 serde_json::json!({
@@ -410,7 +410,7 @@ fn dispatch_frame(case: &FrozenCase) -> serde_json::Value {
                 .unwrap_or_else(|| panic!("case {} names no packet_id", case.id));
             let packet_id = u32::try_from(packet_id).expect("packet_id fits u32");
             let payload = payload_bytes(case);
-            let wire = mornlea_protocol::write_frame(packet_id, &payload)
+            let wire = protocol::write_frame(packet_id, &payload)
                 .unwrap_or_else(|err| panic!("case {} encode failed: {err:?}", case.id));
             let mut hasher = Sha256::new();
             hasher.update(&wire);
@@ -445,30 +445,31 @@ fn dispatch_frame(case: &FrozenCase) -> serde_json::Value {
 /// frame-level) corruption. It is deliberately distinct from `Truncated`, which
 /// stays the incomplete-bytes boundary the envelope's remaining-length check
 /// and a declared length the frame cannot back both publish.
-fn packet_rejection_category(err: mornlea_protocol::ProtocolError) -> String {
+fn packet_rejection_category(err: protocol::ProtocolError) -> String {
     let category = match err {
-        mornlea_protocol::ProtocolError::NonCanonicalUvarint
-        | mornlea_protocol::ProtocolError::InvalidUvarint => "invalid-varint",
-        mornlea_protocol::ProtocolError::Truncated
-        | mornlea_protocol::ProtocolError::EmptyFrame => "truncated",
-        mornlea_protocol::ProtocolError::TrailingBytes => "trailing",
-        mornlea_protocol::ProtocolError::InvalidEnum
-        | mornlea_protocol::ProtocolError::UnknownPacket => "invalid-enum",
-        mornlea_protocol::ProtocolError::Integrity => "integrity",
-        mornlea_protocol::ProtocolError::InvalidIdentity => "invalid-identity",
-        mornlea_protocol::ProtocolError::UnsupportedVersion => "unsupported-version",
-        mornlea_protocol::ProtocolError::InvalidString
-        | mornlea_protocol::ProtocolError::InvalidRange
-        | mornlea_protocol::ProtocolError::InvalidFloat => "invalid-value",
-        mornlea_protocol::ProtocolError::FrameTooLarge
-        | mornlea_protocol::ProtocolError::Allocation
-        | mornlea_protocol::ProtocolError::OutputTooSmall { .. } => "capacity",
+        protocol::ProtocolError::NonCanonicalUvarint | protocol::ProtocolError::InvalidUvarint => {
+            "invalid-varint"
+        }
+        protocol::ProtocolError::Truncated | protocol::ProtocolError::EmptyFrame => "truncated",
+        protocol::ProtocolError::TrailingBytes => "trailing",
+        protocol::ProtocolError::InvalidEnum | protocol::ProtocolError::UnknownPacket => {
+            "invalid-enum"
+        }
+        protocol::ProtocolError::Integrity => "integrity",
+        protocol::ProtocolError::InvalidIdentity => "invalid-identity",
+        protocol::ProtocolError::UnsupportedVersion => "unsupported-version",
+        protocol::ProtocolError::InvalidString
+        | protocol::ProtocolError::InvalidRange
+        | protocol::ProtocolError::InvalidFloat => "invalid-value",
+        protocol::ProtocolError::FrameTooLarge
+        | protocol::ProtocolError::Allocation
+        | protocol::ProtocolError::OutputTooSmall { .. } => "capacity",
     };
     category.to_owned()
 }
 
 /// Publishes one rejection outcome in the corpus's normalized shape.
-fn packet_error(err: mornlea_protocol::ProtocolError) -> serde_json::Value {
+fn packet_error(err: protocol::ProtocolError) -> serde_json::Value {
     serde_json::json!({
         "category": packet_rejection_category(err),
         "kind": "error"
@@ -640,7 +641,7 @@ fn client_sequence_fields(sequence: u64) -> serde_json::Value {
 /// coordinates are plain JSON integers, so a negative chunk coordinate and a
 /// dimension the authority would refuse both survive the round trip, and the
 /// physical slot and generation publish as the byte and number they are.
-fn client_container_fields(container: &mornlea_protocol::ContainerRef) -> serde_json::Value {
+fn client_container_fields(container: &protocol::ContainerRef) -> serde_json::Value {
     serde_json::json!({
         "dimension": container.dimension,
         "chunk_x": container.chunk_x,
@@ -652,7 +653,7 @@ fn client_container_fields(container: &mornlea_protocol::ContainerRef) -> serde_
 }
 
 /// Reads one stack-view command encode case's container reference object.
-fn client_container_request(case: &FrozenCase) -> mornlea_protocol::ContainerRef {
+fn client_container_request(case: &FrozenCase) -> protocol::ContainerRef {
     let raw = case
         .input_json
         .as_ref()
@@ -671,7 +672,7 @@ fn client_container_request(case: &FrozenCase) -> mornlea_protocol::ContainerRef
     };
     let generation = u32::try_from(field("generation"))
         .unwrap_or_else(|_| panic!("case {} reference generation exceeds u32", case.id));
-    mornlea_protocol::ContainerRef {
+    protocol::ContainerRef {
         dimension: i32::try_from(field("dimension"))
             .unwrap_or_else(|_| panic!("case {} reference dimension exceeds i32", case.id)),
         chunk_x: i32::try_from(field("chunk_x"))
@@ -687,7 +688,7 @@ fn client_container_request(case: &FrozenCase) -> mornlea_protocol::ContainerRef
 /// Renders the semantic fields the four stack-view command families publish,
 /// shared by the decode and encode arms so both publish the same canonical
 /// field encoding.
-fn client_stack_view_fields(record: &mornlea_protocol::MoveContainerStack) -> serde_json::Value {
+fn client_stack_view_fields(record: &protocol::MoveContainerStack) -> serde_json::Value {
     serde_json::json!({
         "sequence": record.sequence.to_string(),
         "container": client_container_fields(&record.container),
@@ -698,7 +699,7 @@ fn client_stack_view_fields(record: &mornlea_protocol::MoveContainerStack) -> se
 
 /// Renders the partial move's semantic fields, which add the view byte and the
 /// single-item flag to the shared sequence, reference and index fields.
-fn client_stack_partial_fields(record: &mornlea_protocol::MoveStackPartial) -> serde_json::Value {
+fn client_stack_partial_fields(record: &protocol::MoveStackPartial) -> serde_json::Value {
     serde_json::json!({
         "sequence": record.sequence.to_string(),
         "container": client_container_fields(&record.container),
@@ -710,7 +711,7 @@ fn client_stack_partial_fields(record: &mornlea_protocol::MoveStackPartial) -> s
 }
 
 /// Renders the quick move's semantic fields, which carry one index.
-fn client_quick_move_fields(record: &mornlea_protocol::QuickMoveStack) -> serde_json::Value {
+fn client_quick_move_fields(record: &protocol::QuickMoveStack) -> serde_json::Value {
     serde_json::json!({
         "sequence": record.sequence.to_string(),
         "container": client_container_fields(&record.container),
@@ -720,7 +721,7 @@ fn client_quick_move_fields(record: &mornlea_protocol::QuickMoveStack) -> serde_
 }
 
 /// Renders the stack drop's semantic fields, which carry one slot.
-fn client_drop_stack_fields(record: &mornlea_protocol::DropStack) -> serde_json::Value {
+fn client_drop_stack_fields(record: &protocol::DropStack) -> serde_json::Value {
     serde_json::json!({
         "sequence": record.sequence.to_string(),
         "container": client_container_fields(&record.container),
@@ -748,7 +749,7 @@ fn client_chat_fields(text: &str) -> serde_json::Value {
 /// block is the plain registered number, so a negative coordinate and a block
 /// above the last registered number both survive the round trip as the
 /// integers they are.
-fn block_change_fields(change: &mornlea_protocol::BlockChange) -> serde_json::Value {
+fn block_change_fields(change: &protocol::BlockChange) -> serde_json::Value {
     serde_json::json!({
         "x": change.x,
         "y": change.y,
@@ -772,7 +773,7 @@ fn chunk_pos_fields(x: i32, z: i32) -> serde_json::Value {
 /// lossless, and the change list renders in the submitted order the
 /// strictly-increasing rule admits, so an empty revision barrier publishes an
 /// empty array rather than a null.
-fn block_changes_fields(changes: &mornlea_protocol::BlockChanges) -> serde_json::Value {
+fn block_changes_fields(changes: &protocol::BlockChanges) -> serde_json::Value {
     let records: Vec<serde_json::Value> = changes.changes.iter().map(block_change_fields).collect();
     serde_json::json!({
         "dimension": changes.dimension.get(),
@@ -790,7 +791,7 @@ fn block_changes_fields(changes: &mornlea_protocol::BlockChanges) -> serde_json:
 /// uniqueness rule is the only relation the wire publishes, so a normalized
 /// comparison that sorted the chunks would hide a reordering the authority
 /// replayed.
-fn forget_chunks_fields(forget: &mornlea_protocol::ForgetChunks) -> serde_json::Value {
+fn forget_chunks_fields(forget: &protocol::ForgetChunks) -> serde_json::Value {
     let records: Vec<serde_json::Value> = forget
         .chunks
         .iter()
@@ -808,31 +809,26 @@ fn forget_chunks_fields(forget: &mornlea_protocol::ForgetChunks) -> serde_json::
 /// unknown raw dimension cannot be constructed at all: the observable
 /// rejection is published directly, which keeps the category identical to the
 /// Go validator's.
-fn dimension_field(
-    case: &FrozenCase,
-) -> Result<mornlea_domain::Dimension, mornlea_protocol::ProtocolError> {
+fn dimension_field(case: &FrozenCase) -> Result<domain::Dimension, protocol::ProtocolError> {
     match u8::try_from(unsigned_field(case, "dimension"))
         .ok()
-        .and_then(|value| mornlea_domain::Dimension::new(value).ok())
+        .and_then(|value| domain::Dimension::new(value).ok())
     {
         Some(dimension) => Ok(dimension),
-        None => Err(mornlea_protocol::ProtocolError::InvalidEnum),
+        None => Err(protocol::ProtocolError::InvalidEnum),
     }
 }
 
 /// Reads one block change's canonical request fields from the ordered record
 /// array the encode case carries.
-fn block_change_request(
-    entry: &serde_json::Value,
-    case: &FrozenCase,
-) -> mornlea_protocol::BlockChange {
+fn block_change_request(entry: &serde_json::Value, case: &FrozenCase) -> protocol::BlockChange {
     let field = |name: &str| -> i64 {
         entry
             .get(name)
             .and_then(|value| value.as_i64())
             .unwrap_or_else(|| panic!("case {} change names no {name}", case.id))
     };
-    mornlea_protocol::BlockChange {
+    protocol::BlockChange {
         x: i32::try_from(field("x"))
             .unwrap_or_else(|_| panic!("case {} change x exceeds i32", case.id)),
         y: i32::try_from(field("y"))
@@ -906,7 +902,7 @@ fn i32_field(case: &FrozenCase, name: &str) -> i32 {
 
 /// Renders one player input record's semantic fields, shared by the decode and
 /// encode arms so both publish the same canonical field encoding.
-fn player_input_fields(input: &mornlea_protocol::PlayerInput) -> serde_json::Value {
+fn player_input_fields(input: &protocol::PlayerInput) -> serde_json::Value {
     serde_json::json!({
         "sequence": input.sequence.to_string(),
         "move_x": input.move_x,
@@ -935,7 +931,7 @@ fn payload_digest(payload: &[u8]) -> String {
 /// invalid encode case is refused by the same production validation the
 /// positive path applies, and the outcome stays a record of execution.
 fn encode_ok_outcome(
-    encoded: Result<Vec<u8>, mornlea_protocol::ProtocolError>,
+    encoded: Result<Vec<u8>, protocol::ProtocolError>,
     fields: serde_json::Value,
 ) -> serde_json::Value {
     match encoded {
@@ -1012,25 +1008,25 @@ fn section_words_field(entry: &serde_json::Value, case: &FrozenCase) -> Vec<u64>
 /// restated. The palette renders as plain numbers, which preserves its order,
 /// and the packed words render as fixed-width lowercase hexadecimal, which
 /// preserves their exact bits.
-fn snapshot_section_fields(section: &mornlea_protocol::SectionData) -> serde_json::Value {
+fn snapshot_section_fields(section: &protocol::SectionData) -> serde_json::Value {
     let words: Vec<String> = section
         .packed
         .iter()
         .map(|word| format!("{word:016x}"))
         .collect();
     match section.storage {
-        mornlea_protocol::SectionStorage::Single => serde_json::json!({
+        protocol::SectionStorage::Single => serde_json::json!({
             "y": section.y,
             "kind": "single",
             "block": section.single
         }),
-        mornlea_protocol::SectionStorage::Indexed => serde_json::json!({
+        protocol::SectionStorage::Indexed => serde_json::json!({
             "y": section.y,
             "kind": if section.bits == 4 { "indexed4" } else { "indexed8" },
             "palette": section.palette,
             "words": words
         }),
-        mornlea_protocol::SectionStorage::Direct => serde_json::json!({
+        protocol::SectionStorage::Direct => serde_json::json!({
             "y": section.y,
             "kind": "direct",
             "words": words
@@ -1042,7 +1038,7 @@ fn snapshot_section_fields(section: &mornlea_protocol::SectionData) -> serde_jso
 ///
 /// The revision renders as a decimal string so the full u64 range stays
 /// lossless, and the section list renders in the column order the wire pins.
-fn snapshot_fields(snapshot: &mornlea_protocol::ChunkSnapshot) -> serde_json::Value {
+fn snapshot_fields(snapshot: &protocol::ChunkSnapshot) -> serde_json::Value {
     let sections: Vec<serde_json::Value> = snapshot
         .sections
         .iter()
@@ -1060,9 +1056,7 @@ fn snapshot_fields(snapshot: &mornlea_protocol::ChunkSnapshot) -> serde_json::Va
 /// Builds the record one snapshot encode case names from its typed fields, so a
 /// mutated or invalid case is refused by the production validation rather than
 /// by a constructor guard.
-fn snapshot_request(
-    case: &FrozenCase,
-) -> Result<mornlea_protocol::ChunkSnapshot, mornlea_protocol::ProtocolError> {
+fn snapshot_request(case: &FrozenCase) -> Result<protocol::ChunkSnapshot, protocol::ProtocolError> {
     let dimension = dimension_field(case)?;
     let mut sections = Vec::new();
     for entry in record_array(case, "sections") {
@@ -1073,25 +1067,25 @@ fn snapshot_request(
             .to_owned();
         let y = section_i32_field(entry, "y");
         let section = match kind.as_str() {
-            "single" => mornlea_protocol::SectionData::single(y, section_u16_field(entry, "block")),
-            "indexed4" => mornlea_protocol::SectionData::indexed(
+            "single" => protocol::SectionData::single(y, section_u16_field(entry, "block")),
+            "indexed4" => protocol::SectionData::indexed(
                 y,
                 4,
                 section_palette_field(entry),
                 section_words_field(entry, case),
             ),
-            "indexed8" => mornlea_protocol::SectionData::indexed(
+            "indexed8" => protocol::SectionData::indexed(
                 y,
                 8,
                 section_palette_field(entry),
                 section_words_field(entry, case),
             ),
-            "direct" => mornlea_protocol::SectionData::direct(y, section_words_field(entry, case)),
+            "direct" => protocol::SectionData::direct(y, section_words_field(entry, case)),
             other => panic!("case {} section names unknown kind {other}", case.id),
         };
         sections.push(section);
     }
-    mornlea_protocol::ChunkSnapshot::new(
+    protocol::ChunkSnapshot::new(
         dimension,
         i32_field(case, "chunk_x"),
         i32_field(case, "chunk_z"),
@@ -1112,15 +1106,15 @@ fn snapshot_encode_outcome(case: &FrozenCase) -> serde_json::Value {
         Ok(snapshot) => snapshot,
         Err(err) => return packet_error(err),
     };
-    let mut codec = match mornlea_protocol::ProtocolCodec::new() {
+    let mut codec = match protocol::ProtocolCodec::new() {
         Ok(codec) => codec,
         Err(err) => return packet_error(err),
     };
-    let mut dst = vec![0u8; mornlea_protocol::MAX_COMPRESSED_SNAPSHOT];
+    let mut dst = vec![0u8; protocol::MAX_COMPRESSED_SNAPSHOT];
     match codec.encode_snapshot_into(&snapshot, &mut dst) {
         Ok(written) => {
             dst.truncate(written);
-            let logical = match mornlea_protocol::ChunkSnapshot::decode_envelope(&dst)
+            let logical = match protocol::ChunkSnapshot::decode_envelope(&dst)
                 .and_then(|envelope| envelope.decompress())
             {
                 Ok(logical) => logical,
@@ -1209,7 +1203,7 @@ fn triple_i32_field(case: &FrozenCase, name: &str) -> [i32; 3] {
 /// their eight-digit hexadecimal bit strings so a negative zero survives the
 /// round trip, and the temperature renders as the signed integer the wire
 /// carries: the full i8 range is legal and never clipped.
-fn player_state_fields(state: &mornlea_protocol::PlayerState) -> serde_json::Value {
+fn player_state_fields(state: &protocol::PlayerState) -> serde_json::Value {
     let vector = |values: &[f32; 3]| -> Vec<String> {
         values.iter().map(|value| float_bits_text(*value)).collect()
     };
@@ -1250,7 +1244,7 @@ fn player_state_fields(state: &mornlea_protocol::PlayerState) -> serde_json::Val
 /// Renders the semantic fields one command rejection publishes: the sequence
 /// as a decimal string and the reason as its frozen wire number, which is the
 /// value both implementations answer with rather than an internal cast.
-fn command_rejected_fields(rejected: &mornlea_protocol::CommandRejected) -> serde_json::Value {
+fn command_rejected_fields(rejected: &protocol::CommandRejected) -> serde_json::Value {
     serde_json::json!({
         "sequence": rejected.sequence.to_string(),
         "reason": rejected.reason
@@ -1258,7 +1252,7 @@ fn command_rejected_fields(rejected: &mornlea_protocol::CommandRejected) -> serd
 }
 
 /// Renders the semantic fields one placement acknowledgement publishes.
-fn place_block_succeeded_fields(ack: &mornlea_protocol::PlaceBlockSucceeded) -> serde_json::Value {
+fn place_block_succeeded_fields(ack: &protocol::PlaceBlockSucceeded) -> serde_json::Value {
     serde_json::json!({
         "sequence": ack.sequence.to_string()
     })
@@ -1267,7 +1261,7 @@ fn place_block_succeeded_fields(ack: &mornlea_protocol::PlaceBlockSucceeded) -> 
 /// Renders the semantic fields one combat hit publishes: the server tick as a
 /// decimal string and the damage and target kind as the plain integers the
 /// wire carries.
-fn combat_hit_fields(hit: &mornlea_protocol::CombatHit) -> serde_json::Value {
+fn combat_hit_fields(hit: &protocol::CombatHit) -> serde_json::Value {
     serde_json::json!({
         "server_tick": hit.server_tick.to_string(),
         "damage": hit.damage,
@@ -1279,7 +1273,7 @@ fn combat_hit_fields(hit: &mornlea_protocol::CombatHit) -> serde_json::Value {
 ///
 /// All three fields are published, because the empty slot is the zero triple
 /// and a missing field would not prove the record carried exactly that.
-fn inventory_stack_fields(stack: mornlea_protocol::ItemStack) -> serde_json::Value {
+fn inventory_stack_fields(stack: protocol::ItemStack) -> serde_json::Value {
     serde_json::json!({
         "item": stack.item(),
         "count": stack.count(),
@@ -1288,7 +1282,7 @@ fn inventory_stack_fields(stack: mornlea_protocol::ItemStack) -> serde_json::Val
 }
 
 /// Renders one ordered stack array, preserving wire order.
-fn inventory_stack_array(stacks: &[mornlea_protocol::ItemStack]) -> Vec<serde_json::Value> {
+fn inventory_stack_array(stacks: &[protocol::ItemStack]) -> Vec<serde_json::Value> {
     stacks
         .iter()
         .map(|stack| inventory_stack_fields(*stack))
@@ -1300,17 +1294,14 @@ fn inventory_stack_array(stacks: &[mornlea_protocol::ItemStack]) -> Vec<serde_js
 /// The corpus never names an invalid stack in an encode request, so a value
 /// the domain rule refuses is a case-authoring failure rather than an outcome
 /// this consumer publishes.
-fn inventory_stack_request(
-    entry: &serde_json::Value,
-    case: &FrozenCase,
-) -> mornlea_protocol::ItemStack {
+fn inventory_stack_request(entry: &serde_json::Value, case: &FrozenCase) -> protocol::ItemStack {
     let field = |name: &str| -> i64 {
         entry
             .get(name)
             .and_then(|value| value.as_i64())
             .unwrap_or_else(|| panic!("case {} stack names no {name}", case.id))
     };
-    mornlea_protocol::ItemStack::try_new(
+    protocol::ItemStack::try_new(
         u16::try_from(field("item"))
             .unwrap_or_else(|_| panic!("case {} stack item exceeds u16", case.id)),
         u8::try_from(field("count"))
@@ -1326,8 +1317,8 @@ fn inventory_stack_array_request(
     case: &FrozenCase,
     name: &str,
     want: usize,
-) -> Vec<mornlea_protocol::ItemStack> {
-    let stacks: Vec<mornlea_protocol::ItemStack> = record_array(case, name)
+) -> Vec<protocol::ItemStack> {
+    let stacks: Vec<protocol::ItemStack> = record_array(case, name)
         .into_iter()
         .map(|entry| inventory_stack_request(entry, case))
         .collect();
@@ -1343,7 +1334,7 @@ fn inventory_stack_array_request(
 
 /// Reads one container reference object an encode case carries, naming the
 /// field the family publishes it under.
-fn inventory_container_request(case: &FrozenCase, name: &str) -> mornlea_protocol::ContainerRef {
+fn inventory_container_request(case: &FrozenCase, name: &str) -> protocol::ContainerRef {
     let raw = case
         .input_json
         .as_ref()
@@ -1362,7 +1353,7 @@ fn inventory_container_request(case: &FrozenCase, name: &str) -> mornlea_protoco
     };
     let generation = u32::try_from(field("generation"))
         .unwrap_or_else(|_| panic!("case {} reference generation exceeds u32", case.id));
-    mornlea_protocol::ContainerRef {
+    protocol::ContainerRef {
         dimension: i32::try_from(field("dimension"))
             .unwrap_or_else(|_| panic!("case {} reference dimension exceeds i32", case.id)),
         chunk_x: i32::try_from(field("chunk_x"))
@@ -1377,7 +1368,7 @@ fn inventory_container_request(case: &FrozenCase, name: &str) -> mornlea_protoco
 
 /// Renders the semantic fields one inventory state publishes: the selected
 /// index and the two ordered slot arrays.
-fn inventory_state_fields(state: &mornlea_protocol::InventoryState) -> serde_json::Value {
+fn inventory_state_fields(state: &protocol::InventoryState) -> serde_json::Value {
     serde_json::json!({
         "selected": state.selected,
         "hotbar": inventory_stack_array(&state.hotbar),
@@ -1386,7 +1377,7 @@ fn inventory_state_fields(state: &mornlea_protocol::InventoryState) -> serde_jso
 }
 
 /// Renders the semantic fields one crafting state publishes.
-fn crafting_state_fields(state: &mornlea_protocol::CraftingState) -> serde_json::Value {
+fn crafting_state_fields(state: &protocol::CraftingState) -> serde_json::Value {
     serde_json::json!({
         "size": state.size,
         "slots": inventory_stack_array(&state.slots),
@@ -1395,7 +1386,7 @@ fn crafting_state_fields(state: &mornlea_protocol::CraftingState) -> serde_json:
 }
 
 /// Renders the semantic fields one furnace state publishes.
-fn furnace_state_fields(state: &mornlea_protocol::FurnaceState) -> serde_json::Value {
+fn furnace_state_fields(state: &protocol::FurnaceState) -> serde_json::Value {
     serde_json::json!({
         "furnace": client_container_fields(&state.furnace),
         "input": inventory_stack_fields(state.input),
@@ -1407,7 +1398,7 @@ fn furnace_state_fields(state: &mornlea_protocol::FurnaceState) -> serde_json::V
 }
 
 /// Renders the semantic fields one chest state publishes.
-fn chest_state_fields(state: &mornlea_protocol::ChestState) -> serde_json::Value {
+fn chest_state_fields(state: &protocol::ChestState) -> serde_json::Value {
     serde_json::json!({
         "chest": client_container_fields(&state.chest),
         "items": inventory_stack_array(&state.items)
@@ -1415,7 +1406,7 @@ fn chest_state_fields(state: &mornlea_protocol::ChestState) -> serde_json::Value
 }
 
 /// Renders the semantic fields one container closure publishes.
-fn container_closed_fields(closed: &mornlea_protocol::ContainerClosed) -> serde_json::Value {
+fn container_closed_fields(closed: &protocol::ContainerClosed) -> serde_json::Value {
     serde_json::json!({
         "container": client_container_fields(&closed.container)
     })
@@ -1427,7 +1418,7 @@ fn container_closed_fields(closed: &mornlea_protocol::ContainerClosed) -> serde_
 /// The wire form is published as text rather than as a nested object, so a
 /// zero or non-UUIDv4 byte sequence stays observable instead of being
 /// pre-validated into a number the wire never carries.
-fn remote_player_id_text(player_id: &mornlea_protocol::PlayerId) -> String {
+fn remote_player_id_text(player_id: &protocol::PlayerId) -> String {
     hex_lower(&player_id.bytes())
 }
 
@@ -1436,7 +1427,7 @@ fn remote_player_id_text(player_id: &mornlea_protocol::PlayerId) -> String {
 /// The wire form is published as text rather than as a nested object, so a
 /// zero or non-UUIDv4 byte sequence stays observable instead of being
 /// pre-validated into a number the wire never carries.
-fn companion_id_text(companion_id: &mornlea_protocol::CompanionId) -> String {
+fn companion_id_text(companion_id: &protocol::CompanionId) -> String {
     hex_lower(&companion_id.bytes())
 }
 
@@ -1446,7 +1437,7 @@ fn companion_id_text(companion_id: &mornlea_protocol::CompanionId) -> String {
 /// dimension is the plain wire integer, the pose publishes as the eight-digit
 /// hexadecimal bit strings that keep a negative zero distinct, and the name
 /// is verbatim because the codec performs no trimming.
-fn remote_player_spawn_fields(spawn: &mornlea_protocol::RemotePlayerSpawn) -> serde_json::Value {
+fn remote_player_spawn_fields(spawn: &protocol::RemotePlayerSpawn) -> serde_json::Value {
     serde_json::json!({
         "player_id": remote_player_id_text(&spawn.player_id),
         "display_name": spawn.display_name,
@@ -1463,7 +1454,7 @@ fn remote_player_spawn_fields(spawn: &mornlea_protocol::RemotePlayerSpawn) -> se
 }
 
 /// Renders one remote player state record's semantic fields.
-fn remote_player_state_fields(record: &mornlea_protocol::RemotePlayerState) -> serde_json::Value {
+fn remote_player_state_fields(record: &protocol::RemotePlayerState) -> serde_json::Value {
     serde_json::json!({
         "player_id": remote_player_id_text(&record.player_id),
         "dimension": record.dimension.get(),
@@ -1479,9 +1470,7 @@ fn remote_player_state_fields(record: &mornlea_protocol::RemotePlayerState) -> s
 }
 
 /// Renders one remote player despawn's semantic fields.
-fn remote_player_despawn_fields(
-    despawn: &mornlea_protocol::RemotePlayerDespawn,
-) -> serde_json::Value {
+fn remote_player_despawn_fields(despawn: &protocol::RemotePlayerDespawn) -> serde_json::Value {
     serde_json::json!({
         "player_id": remote_player_id_text(&despawn.player)
     })
@@ -1491,7 +1480,7 @@ fn remote_player_despawn_fields(
 ///
 /// The records publish in wire order, never sorted, so a batch the authority
 /// ordered is observed in the order it carried.
-fn remote_player_states_fields(states: &mornlea_protocol::RemotePlayerStates) -> serde_json::Value {
+fn remote_player_states_fields(states: &protocol::RemotePlayerStates) -> serde_json::Value {
     let players: Vec<serde_json::Value> = states
         .players
         .iter()
@@ -1504,7 +1493,7 @@ fn remote_player_states_fields(states: &mornlea_protocol::RemotePlayerStates) ->
 }
 
 /// Reads one identity field an encode case carries as its 32-hex text.
-fn remote_player_id_request(case: &FrozenCase, name: &str) -> mornlea_protocol::PlayerId {
+fn remote_player_id_request(case: &FrozenCase, name: &str) -> protocol::PlayerId {
     let text = case
         .input_json
         .as_ref()
@@ -1515,7 +1504,7 @@ fn remote_player_id_request(case: &FrozenCase, name: &str) -> mornlea_protocol::
     let bytes: [u8; 16] = payload_bytes_from_text(case, text)
         .try_into()
         .unwrap_or_else(|_| panic!("case {} field {name} is not 16 bytes", case.id));
-    mornlea_protocol::PlayerId::try_from_bytes(bytes)
+    protocol::PlayerId::try_from_bytes(bytes)
         .unwrap_or_else(|_| panic!("case {} field {name} is not a player identity", case.id))
 }
 
@@ -1549,7 +1538,7 @@ fn float_bits_array_request(case: &FrozenCase, name: &str) -> [f32; 3] {
 /// guard.
 fn remote_player_spawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::RemotePlayerSpawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::RemotePlayerSpawn, protocol::ProtocolError> {
     let player_id = remote_player_id_request(case, "player_id");
     let display_name = display_name_field(case);
     let server_tick = unsigned_field(case, "server_tick");
@@ -1557,7 +1546,7 @@ fn remote_player_spawn_request(
     let position = float_bits_array_request(case, "position");
     let yaw = float_bits_field(case, "yaw");
     let pitch = float_bits_field(case, "pitch");
-    Ok(mornlea_protocol::RemotePlayerSpawn {
+    Ok(protocol::RemotePlayerSpawn {
         player_id,
         display_name,
         server_tick,
@@ -1572,8 +1561,8 @@ fn remote_player_spawn_request(
 /// fields.
 fn remote_player_despawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::RemotePlayerDespawn, mornlea_protocol::ProtocolError> {
-    Ok(mornlea_protocol::RemotePlayerDespawn::new(
+) -> Result<protocol::RemotePlayerDespawn, protocol::ProtocolError> {
+    Ok(protocol::RemotePlayerDespawn::new(
         remote_player_id_request(case, "player_id"),
     ))
 }
@@ -1583,11 +1572,10 @@ fn remote_player_despawn_request(
 fn remote_player_dimension_request(
     case: &FrozenCase,
     name: &str,
-) -> Result<mornlea_domain::Dimension, mornlea_protocol::ProtocolError> {
+) -> Result<domain::Dimension, protocol::ProtocolError> {
     let dimension = i32_field(case, name);
     let narrowed = u8::try_from(dimension).unwrap_or(u8::MAX);
-    mornlea_domain::Dimension::new(narrowed)
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)
+    domain::Dimension::new(narrowed).map_err(|_| protocol::ProtocolError::InvalidEnum)
 }
 
 /// Builds one remote player state record its JSON object names.
@@ -1595,7 +1583,7 @@ fn remote_player_state_request(
     case: &FrozenCase,
     name: &str,
     index: usize,
-) -> Result<mornlea_protocol::RemotePlayerState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::RemotePlayerState, protocol::ProtocolError> {
     let entries = record_array(case, name);
     let entry = entries
         .get(index)
@@ -1610,14 +1598,13 @@ fn remote_player_state_request(
             .unwrap_or_else(|_| {
                 panic!("case {} {name}[{index}] player_id is not 16 bytes", case.id)
             });
-        mornlea_protocol::PlayerId::try_from_bytes(bytes)
-            .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?
+        protocol::PlayerId::try_from_bytes(bytes)
+            .map_err(|_| protocol::ProtocolError::InvalidIdentity)?
     };
     let dimension = match entry.get("dimension").and_then(|value| value.as_i64()) {
         Some(dimension) => {
             let narrowed = u8::try_from(dimension).unwrap_or(u8::MAX);
-            mornlea_domain::Dimension::new(narrowed)
-                .map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)?
+            domain::Dimension::new(narrowed).map_err(|_| protocol::ProtocolError::InvalidEnum)?
         }
         None => panic!("case {} {name}[{index}] names no dimension", case.id),
     };
@@ -1664,7 +1651,7 @@ fn remote_player_state_request(
         .get("reset")
         .and_then(|value| value.as_bool())
         .unwrap_or_else(|| panic!("case {} {name}[{index}] names no reset", case.id));
-    Ok(mornlea_protocol::RemotePlayerState {
+    Ok(protocol::RemotePlayerState {
         player_id,
         dimension,
         position,
@@ -1678,14 +1665,14 @@ fn remote_player_state_request(
 /// fields.
 fn remote_player_states_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::RemotePlayerStates, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::RemotePlayerStates, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let records = record_array(case, "players");
     let mut players = Vec::with_capacity(records.len());
     for index in 0..records.len() {
         players.push(remote_player_state_request(case, "players", index)?);
     }
-    Ok(mornlea_protocol::RemotePlayerStates {
+    Ok(protocol::RemotePlayerStates {
         server_tick,
         players,
     })
@@ -1697,7 +1684,7 @@ fn remote_player_states_request(
 /// dimension is the plain wire integer, the pose publishes as the eight-digit
 /// hexadecimal bit strings that keep a negative zero distinct, and the name is
 /// verbatim because the codec performs no trimming.
-fn companion_spawn_fields(spawn: &mornlea_protocol::CompanionSpawn) -> serde_json::Value {
+fn companion_spawn_fields(spawn: &protocol::CompanionSpawn) -> serde_json::Value {
     serde_json::json!({
         "companion_id": companion_id_text(&spawn.companion_id),
         "name": spawn.name,
@@ -1714,7 +1701,7 @@ fn companion_spawn_fields(spawn: &mornlea_protocol::CompanionSpawn) -> serde_jso
 }
 
 /// Renders one companion state record's semantic fields.
-fn companion_state_fields(record: &mornlea_protocol::CompanionState) -> serde_json::Value {
+fn companion_state_fields(record: &protocol::CompanionState) -> serde_json::Value {
     serde_json::json!({
         "companion_id": companion_id_text(&record.companion_id),
         "dimension": record.dimension.get(),
@@ -1730,7 +1717,7 @@ fn companion_state_fields(record: &mornlea_protocol::CompanionState) -> serde_js
 }
 
 /// Renders one companion despawn's semantic fields.
-fn companion_despawn_fields(despawn: &mornlea_protocol::CompanionDespawn) -> serde_json::Value {
+fn companion_despawn_fields(despawn: &protocol::CompanionDespawn) -> serde_json::Value {
     serde_json::json!({
         "companion_id": companion_id_text(&despawn.companion)
     })
@@ -1740,7 +1727,7 @@ fn companion_despawn_fields(despawn: &mornlea_protocol::CompanionDespawn) -> ser
 ///
 /// The records publish in wire order, never sorted, so a batch the authority
 /// ordered is observed in the order it carried.
-fn companion_states_fields(states: &mornlea_protocol::CompanionStates) -> serde_json::Value {
+fn companion_states_fields(states: &protocol::CompanionStates) -> serde_json::Value {
     let records: Vec<serde_json::Value> =
         states.states.iter().map(companion_state_fields).collect();
     serde_json::json!({
@@ -1750,7 +1737,7 @@ fn companion_states_fields(states: &mornlea_protocol::CompanionStates) -> serde_
 }
 
 /// Reads one identity field an encode case carries as its 32-hex text.
-fn companion_id_request(case: &FrozenCase, name: &str) -> mornlea_protocol::CompanionId {
+fn companion_id_request(case: &FrozenCase, name: &str) -> protocol::CompanionId {
     let text = case
         .input_json
         .as_ref()
@@ -1761,7 +1748,7 @@ fn companion_id_request(case: &FrozenCase, name: &str) -> mornlea_protocol::Comp
     let bytes: [u8; 16] = payload_bytes_from_text(case, text)
         .try_into()
         .unwrap_or_else(|_| panic!("case {} field {name} is not 16 bytes", case.id));
-    mornlea_protocol::CompanionId::try_from_bytes(bytes)
+    protocol::CompanionId::try_from_bytes(bytes)
         .unwrap_or_else(|_| panic!("case {} field {name} is not a companion identity", case.id))
 }
 
@@ -1770,11 +1757,10 @@ fn companion_id_request(case: &FrozenCase, name: &str) -> mornlea_protocol::Comp
 fn companion_dimension_request(
     case: &FrozenCase,
     name: &str,
-) -> Result<mornlea_domain::Dimension, mornlea_protocol::ProtocolError> {
+) -> Result<domain::Dimension, protocol::ProtocolError> {
     let dimension = i32_field(case, name);
     let narrowed = u8::try_from(dimension).unwrap_or(u8::MAX);
-    mornlea_domain::Dimension::new(narrowed)
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)
+    domain::Dimension::new(narrowed).map_err(|_| protocol::ProtocolError::InvalidEnum)
 }
 
 /// Reads one companion name field an encode case carries.
@@ -1794,7 +1780,7 @@ fn companion_name_field(case: &FrozenCase) -> String {
 /// guard.
 fn companion_spawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::CompanionSpawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::CompanionSpawn, protocol::ProtocolError> {
     let companion_id = companion_id_request(case, "companion_id");
     let name = companion_name_field(case);
     let tick = unsigned_field(case, "tick");
@@ -1802,7 +1788,7 @@ fn companion_spawn_request(
     let position = float_bits_array_request(case, "position");
     let yaw = float_bits_field(case, "yaw");
     let pitch = float_bits_field(case, "pitch");
-    Ok(mornlea_protocol::CompanionSpawn {
+    Ok(protocol::CompanionSpawn {
         companion_id,
         name,
         tick,
@@ -1816,10 +1802,11 @@ fn companion_spawn_request(
 /// Builds the companion despawn one encode case names from its typed fields.
 fn companion_despawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::CompanionDespawn, mornlea_protocol::ProtocolError> {
-    Ok(mornlea_protocol::CompanionDespawn::new(
-        companion_id_request(case, "companion_id"),
-    ))
+) -> Result<protocol::CompanionDespawn, protocol::ProtocolError> {
+    Ok(protocol::CompanionDespawn::new(companion_id_request(
+        case,
+        "companion_id",
+    )))
 }
 
 /// Builds one companion state record its JSON object names.
@@ -1831,7 +1818,7 @@ fn companion_state_request(
     case: &FrozenCase,
     name: &str,
     index: usize,
-) -> Result<mornlea_protocol::CompanionState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::CompanionState, protocol::ProtocolError> {
     let entry = record_array(case, name)
         .get(index)
         .copied()
@@ -1849,14 +1836,13 @@ fn companion_state_request(
                     case.id
                 )
             });
-        mornlea_protocol::CompanionId::try_from_bytes(bytes)
-            .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?
+        protocol::CompanionId::try_from_bytes(bytes)
+            .map_err(|_| protocol::ProtocolError::InvalidIdentity)?
     };
     let dimension = match entry.get("dimension").and_then(|value| value.as_i64()) {
         Some(dimension) => {
             let narrowed = u8::try_from(dimension).unwrap_or(u8::MAX);
-            mornlea_domain::Dimension::new(narrowed)
-                .map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)?
+            domain::Dimension::new(narrowed).map_err(|_| protocol::ProtocolError::InvalidEnum)?
         }
         None => panic!("case {} {name}[{index}] names no dimension", case.id),
     };
@@ -1903,7 +1889,7 @@ fn companion_state_request(
         .get("reset")
         .and_then(|value| value.as_bool())
         .unwrap_or_else(|| panic!("case {} {name}[{index}] names no reset", case.id));
-    Ok(mornlea_protocol::CompanionState {
+    Ok(protocol::CompanionState {
         companion_id,
         dimension,
         position,
@@ -1917,14 +1903,14 @@ fn companion_state_request(
 /// fields.
 fn companion_states_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::CompanionStates, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::CompanionStates, protocol::ProtocolError> {
     let tick = unsigned_field(case, "tick");
     let records = record_array(case, "states");
     let mut states = Vec::with_capacity(records.len());
     for index in 0..records.len() {
         states.push(companion_state_request(case, "states", index)?);
     }
-    Ok(mornlea_protocol::CompanionStates { tick, states })
+    Ok(protocol::CompanionStates { tick, states })
 }
 
 /// Renders one drop identity as its ordered five-field object.
@@ -1933,7 +1919,7 @@ fn companion_states_request(
 /// narrowed: the Go validity rule checks only the slot range and the
 /// generation, so a −1 or 256 dimension is a publishable identity both
 /// directions carry unchanged.
-fn drop_id_fields(id: mornlea_protocol::DropId) -> serde_json::Value {
+fn drop_id_fields(id: protocol::DropId) -> serde_json::Value {
     serde_json::json!({
         "dimension": id.dimension(),
         "chunk_x": id.chunk().x(),
@@ -1954,7 +1940,7 @@ fn item_drop_stack_fields(item: u16, count: u8, durability: u16) -> serde_json::
 }
 
 /// Renders one drop record's semantic fields.
-fn item_drop_fields(drop: &mornlea_protocol::ItemDrop) -> serde_json::Value {
+fn item_drop_fields(drop: &protocol::ItemDrop) -> serde_json::Value {
     serde_json::json!({
         "id": drop_id_fields(drop.id),
         "block_index": drop.block_index,
@@ -1966,7 +1952,7 @@ fn item_drop_fields(drop: &mornlea_protocol::ItemDrop) -> serde_json::Value {
 ///
 /// The records publish in wire order, never sorted, so a batch the authority
 /// ordered is observed in the order it carried.
-fn item_drop_upserts_fields(upserts: &mornlea_protocol::ItemDropUpserts) -> serde_json::Value {
+fn item_drop_upserts_fields(upserts: &protocol::ItemDropUpserts) -> serde_json::Value {
     let drops: Vec<serde_json::Value> = upserts.drops.iter().map(item_drop_fields).collect();
     serde_json::json!({
         "server_tick": upserts.server_tick.to_string(),
@@ -1975,7 +1961,7 @@ fn item_drop_upserts_fields(upserts: &mornlea_protocol::ItemDropUpserts) -> serd
 }
 
 /// Renders one item drop remove batch's semantic fields.
-fn item_drop_removes_fields(removes: &mornlea_protocol::ItemDropRemoves) -> serde_json::Value {
+fn item_drop_removes_fields(removes: &protocol::ItemDropRemoves) -> serde_json::Value {
     let ids: Vec<serde_json::Value> = removes.ids.iter().map(|id| drop_id_fields(*id)).collect();
     serde_json::json!({
         "server_tick": removes.server_tick.to_string(),
@@ -1984,7 +1970,7 @@ fn item_drop_removes_fields(removes: &mornlea_protocol::ItemDropRemoves) -> serd
 }
 
 /// Reads one drop identity object an encode case carries.
-fn drop_id_request(entry: &serde_json::Value, case: &FrozenCase) -> mornlea_protocol::DropId {
+fn drop_id_request(entry: &serde_json::Value, case: &FrozenCase) -> protocol::DropId {
     let field = |name: &str| -> i64 {
         entry
             .get(name)
@@ -1999,9 +1985,9 @@ fn drop_id_request(entry: &serde_json::Value, case: &FrozenCase) -> mornlea_prot
         u32::try_from(field(name))
             .unwrap_or_else(|_| panic!("case {} drop identity field {name} exceeds u32", case.id))
     };
-    mornlea_protocol::DropId::try_new(
+    protocol::DropId::try_new(
         i32_field("dimension"),
-        mornlea_domain::ChunkPos::new(i32_field("chunk_x"), i32_field("chunk_z")),
+        domain::ChunkPos::new(i32_field("chunk_x"), i32_field("chunk_z")),
         u8::try_from(field("slot"))
             .unwrap_or_else(|_| panic!("case {} drop identity slot exceeds u8", case.id)),
         u32_field("generation"),
@@ -2029,15 +2015,12 @@ fn nested_int_field(entry: &serde_json::Value, name: &str, case: &FrozenCase) ->
 }
 
 /// Builds one drop record its JSON object names.
-fn item_drop_record_request(
-    entry: &serde_json::Value,
-    case: &FrozenCase,
-) -> mornlea_protocol::ItemDrop {
+fn item_drop_record_request(entry: &serde_json::Value, case: &FrozenCase) -> protocol::ItemDrop {
     let id = drop_id_request(nested_object_field(entry, "id", case), case);
     let block_index = u32::try_from(nested_int_field(entry, "block_index", case))
         .unwrap_or_else(|_| panic!("case {} drop record block_index exceeds u32", case.id));
     let stack = nested_object_field(entry, "stack", case);
-    mornlea_protocol::ItemDrop {
+    protocol::ItemDrop {
         id,
         block_index,
         item: u16::try_from(nested_int_field(stack, "item", case))
@@ -2055,24 +2038,24 @@ fn item_drop_record_request(
 /// The record is built through its public fields, so a mutated or invalid
 /// case is refused by the production validation rather than by a constructor
 /// guard.
-fn item_drop_upserts_request(case: &FrozenCase) -> mornlea_protocol::ItemDropUpserts {
+fn item_drop_upserts_request(case: &FrozenCase) -> protocol::ItemDropUpserts {
     let server_tick = unsigned_field(case, "server_tick");
-    let drops: Vec<mornlea_protocol::ItemDrop> = record_array(case, "drops")
+    let drops: Vec<protocol::ItemDrop> = record_array(case, "drops")
         .into_iter()
         .map(|entry| item_drop_record_request(entry, case))
         .collect();
-    mornlea_protocol::ItemDropUpserts { server_tick, drops }
+    protocol::ItemDropUpserts { server_tick, drops }
 }
 
 /// Builds the item drop remove batch one encode case names from its typed
 /// fields.
-fn item_drop_removes_request(case: &FrozenCase) -> mornlea_protocol::ItemDropRemoves {
+fn item_drop_removes_request(case: &FrozenCase) -> protocol::ItemDropRemoves {
     let server_tick = unsigned_field(case, "server_tick");
-    let ids: Vec<mornlea_protocol::DropId> = record_array(case, "ids")
+    let ids: Vec<protocol::DropId> = record_array(case, "ids")
         .into_iter()
         .map(|entry| drop_id_request(entry, case))
         .collect();
-    mornlea_protocol::ItemDropRemoves { server_tick, ids }
+    protocol::ItemDropRemoves { server_tick, ids }
 }
 
 /// Renders one hostile spawn record's semantic fields.
@@ -2080,7 +2063,7 @@ fn item_drop_removes_request(case: &FrozenCase) -> mornlea_protocol::ItemDropRem
 /// The identity publishes as a decimal string so the full `u64` range stays
 /// lossless, the dimension as the plain wire integer, the pose as bit strings so
 /// a negative zero stays distinct, and the health and kind as JSON numbers.
-fn hostile_spawn_record_fields(record: &mornlea_protocol::HostileSpawnRecord) -> serde_json::Value {
+fn hostile_spawn_record_fields(record: &protocol::HostileSpawnRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
         "dimension": i32::from(record.dimension.get()),
@@ -2099,7 +2082,7 @@ fn hostile_spawn_record_fields(record: &mornlea_protocol::HostileSpawnRecord) ->
 ///
 /// The records publish in wire order, never sorted, so a batch the authority
 /// ordered is observed in the order it carried.
-fn hostile_spawn_fields(spawn: &mornlea_protocol::HostileSpawn) -> serde_json::Value {
+fn hostile_spawn_fields(spawn: &protocol::HostileSpawn) -> serde_json::Value {
     let records: Vec<serde_json::Value> = spawn
         .spawns
         .iter()
@@ -2113,7 +2096,7 @@ fn hostile_spawn_fields(spawn: &mornlea_protocol::HostileSpawn) -> serde_json::V
 
 /// Renders one hostile state record's semantic fields, which carry the velocity
 /// the spawn record never carries and no dimension at all.
-fn hostile_state_record_fields(record: &mornlea_protocol::HostileStateRecord) -> serde_json::Value {
+fn hostile_state_record_fields(record: &protocol::HostileStateRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
         "position": [
@@ -2133,7 +2116,7 @@ fn hostile_state_record_fields(record: &mornlea_protocol::HostileStateRecord) ->
 }
 
 /// Renders one hostile state batch's semantic fields.
-fn hostile_state_fields(state: &mornlea_protocol::HostileState) -> serde_json::Value {
+fn hostile_state_fields(state: &protocol::HostileState) -> serde_json::Value {
     let records: Vec<serde_json::Value> = state
         .states
         .iter()
@@ -2146,7 +2129,7 @@ fn hostile_state_fields(state: &mornlea_protocol::HostileState) -> serde_json::V
 }
 
 /// Renders one hostile despawn batch's semantic fields.
-fn hostile_despawn_fields(despawn: &mornlea_protocol::HostileDespawn) -> serde_json::Value {
+fn hostile_despawn_fields(despawn: &protocol::HostileDespawn) -> serde_json::Value {
     let ids: Vec<String> = despawn.ids.iter().map(|id| id.get().to_string()).collect();
     serde_json::json!({
         "server_tick": despawn.server_tick.to_string(),
@@ -2158,22 +2141,19 @@ fn hostile_despawn_fields(despawn: &mornlea_protocol::HostileDespawn) -> serde_j
 ///
 /// The identity is the checked domain `HostileId`, so a zero value is refused at
 /// the identity boundary rather than being reinterpreted.
-fn hostile_id_field(value: &serde_json::Value) -> Result<mornlea_protocol::HostileId, ()> {
+fn hostile_id_field(value: &serde_json::Value) -> Result<protocol::HostileId, ()> {
     let id = value.as_u64().ok_or(())?;
-    mornlea_protocol::HostileId::try_new(id).map_err(|_| ())
+    protocol::HostileId::try_new(id).map_err(|_| ())
 }
 
 /// Reads one dimension an encode case carries, mapping an unknown value to the
 /// enum boundary the decoder publishes for the same bytes.
 fn record_dimension_field(
     value: &serde_json::Value,
-) -> Result<mornlea_domain::Dimension, mornlea_protocol::ProtocolError> {
-    let dimension = value
-        .as_i64()
-        .ok_or(mornlea_protocol::ProtocolError::InvalidEnum)?;
+) -> Result<domain::Dimension, protocol::ProtocolError> {
+    let dimension = value.as_i64().ok_or(protocol::ProtocolError::InvalidEnum)?;
     let narrowed = u8::try_from(dimension).unwrap_or(u8::MAX);
-    mornlea_domain::Dimension::new(narrowed)
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)
+    domain::Dimension::new(narrowed).map_err(|_| protocol::ProtocolError::InvalidEnum)
 }
 
 /// Reads one three-component bit-string array an encode case carries.
@@ -2209,27 +2189,24 @@ fn record_byte(entry: &serde_json::Value, name: &str) -> Result<u8, ()> {
 /// Builds one hostile spawn record its JSON object names.
 fn hostile_spawn_record_request(
     entry: &serde_json::Value,
-) -> Result<mornlea_protocol::HostileSpawnRecord, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::HostileSpawnRecord, protocol::ProtocolError> {
     let id = hostile_id_field(
         entry
             .get("id")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidIdentity)?,
+            .ok_or(protocol::ProtocolError::InvalidIdentity)?,
     )
-    .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
+    .map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
     let dimension = record_dimension_field(
         entry
             .get("dimension")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidEnum)?,
+            .ok_or(protocol::ProtocolError::InvalidEnum)?,
     )?;
-    let position = record_bits_array(entry, "position")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let yaw = record_bits_text(entry, "yaw")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let health =
-        record_byte(entry, "health").map_err(|_| mornlea_protocol::ProtocolError::InvalidRange)?;
-    let kind =
-        record_byte(entry, "kind").map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)?;
-    Ok(mornlea_protocol::HostileSpawnRecord {
+    let position =
+        record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let yaw = record_bits_text(entry, "yaw").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let health = record_byte(entry, "health").map_err(|_| protocol::ProtocolError::InvalidRange)?;
+    let kind = record_byte(entry, "kind").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
+    Ok(protocol::HostileSpawnRecord {
         id,
         dimension,
         position,
@@ -2242,24 +2219,21 @@ fn hostile_spawn_record_request(
 /// Builds one hostile state record its JSON object names.
 fn hostile_state_record_request(
     entry: &serde_json::Value,
-) -> Result<mornlea_protocol::HostileStateRecord, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::HostileStateRecord, protocol::ProtocolError> {
     let id = hostile_id_field(
         entry
             .get("id")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidIdentity)?,
+            .ok_or(protocol::ProtocolError::InvalidIdentity)?,
     )
-    .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
-    let position = record_bits_array(entry, "position")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let velocity = record_bits_array(entry, "velocity")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let yaw = record_bits_text(entry, "yaw")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let health =
-        record_byte(entry, "health").map_err(|_| mornlea_protocol::ProtocolError::InvalidRange)?;
-    let kind =
-        record_byte(entry, "kind").map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)?;
-    Ok(mornlea_protocol::HostileStateRecord {
+    .map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
+    let position =
+        record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let velocity =
+        record_bits_array(entry, "velocity").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let yaw = record_bits_text(entry, "yaw").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let health = record_byte(entry, "health").map_err(|_| protocol::ProtocolError::InvalidRange)?;
+    let kind = record_byte(entry, "kind").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
+    Ok(protocol::HostileStateRecord {
         id,
         position,
         velocity,
@@ -2275,13 +2249,13 @@ fn hostile_state_record_request(
 /// is refused by the production validation rather than by a constructor guard.
 fn hostile_spawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::HostileSpawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::HostileSpawn, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut spawns = Vec::new();
     for entry in record_array(case, "spawns") {
         spawns.push(hostile_spawn_record_request(entry)?);
     }
-    Ok(mornlea_protocol::HostileSpawn {
+    Ok(protocol::HostileSpawn {
         server_tick,
         spawns,
     })
@@ -2290,13 +2264,13 @@ fn hostile_spawn_request(
 /// Builds the hostile state batch one encode case names from its typed fields.
 fn hostile_state_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::HostileState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::HostileState, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut states = Vec::new();
     for entry in record_array(case, "states") {
         states.push(hostile_state_record_request(entry)?);
     }
-    Ok(mornlea_protocol::HostileState {
+    Ok(protocol::HostileState {
         server_tick,
         states,
     })
@@ -2305,15 +2279,14 @@ fn hostile_state_request(
 /// Builds the hostile despawn batch one encode case names from its typed fields.
 fn hostile_despawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::HostileDespawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::HostileDespawn, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut ids = Vec::new();
     for entry in record_array(case, "ids") {
-        let id = hostile_id_field(entry)
-            .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
+        let id = hostile_id_field(entry).map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
         ids.push(id);
     }
-    Ok(mornlea_protocol::HostileDespawn { server_tick, ids })
+    Ok(protocol::HostileDespawn { server_tick, ids })
 }
 
 /// Renders one passive spawn record's semantic fields.
@@ -2322,7 +2295,7 @@ fn hostile_despawn_request(
 /// lossless, the dimension as the plain wire integer, the pose as bit strings so
 /// a negative zero stays distinct, and the health as a JSON number. No kind
 /// byte exists, because a passive mob has no category to publish.
-fn passive_spawn_record_fields(record: &mornlea_protocol::PassiveSpawnRecord) -> serde_json::Value {
+fn passive_spawn_record_fields(record: &protocol::PassiveSpawnRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
         "dimension": i32::from(record.dimension.get()),
@@ -2340,7 +2313,7 @@ fn passive_spawn_record_fields(record: &mornlea_protocol::PassiveSpawnRecord) ->
 ///
 /// The records publish in wire order, never sorted, so a batch the authority
 /// ordered is observed in the order it carried.
-fn passive_spawn_fields(spawn: &mornlea_protocol::PassiveSpawn) -> serde_json::Value {
+fn passive_spawn_fields(spawn: &protocol::PassiveSpawn) -> serde_json::Value {
     let records: Vec<serde_json::Value> = spawn
         .spawns
         .iter()
@@ -2355,7 +2328,7 @@ fn passive_spawn_fields(spawn: &mornlea_protocol::PassiveSpawn) -> serde_json::V
 /// Renders one passive state record's semantic fields, which carry the velocity
 /// the spawn record never carries, the transient grazing bit, and no dimension
 /// at all.
-fn passive_state_record_fields(record: &mornlea_protocol::PassiveStateRecord) -> serde_json::Value {
+fn passive_state_record_fields(record: &protocol::PassiveStateRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
         "position": [
@@ -2375,7 +2348,7 @@ fn passive_state_record_fields(record: &mornlea_protocol::PassiveStateRecord) ->
 }
 
 /// Renders one passive state batch's semantic fields.
-fn passive_state_fields(state: &mornlea_protocol::PassiveState) -> serde_json::Value {
+fn passive_state_fields(state: &protocol::PassiveState) -> serde_json::Value {
     let records: Vec<serde_json::Value> = state
         .states
         .iter()
@@ -2389,9 +2362,7 @@ fn passive_state_fields(state: &mornlea_protocol::PassiveState) -> serde_json::V
 
 /// Renders one passive despawn record's semantic fields: the identity as a
 /// decimal string and the removal reason as a plain JSON number.
-fn passive_despawn_record_fields(
-    record: &mornlea_protocol::PassiveDespawnRecord,
-) -> serde_json::Value {
+fn passive_despawn_record_fields(record: &protocol::PassiveDespawnRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
         "reason": record.reason
@@ -2399,7 +2370,7 @@ fn passive_despawn_record_fields(
 }
 
 /// Renders one passive despawn batch's semantic fields.
-fn passive_despawn_fields(despawn: &mornlea_protocol::PassiveDespawn) -> serde_json::Value {
+fn passive_despawn_fields(despawn: &protocol::PassiveDespawn) -> serde_json::Value {
     let records: Vec<serde_json::Value> = despawn
         .despawns
         .iter()
@@ -2415,33 +2386,31 @@ fn passive_despawn_fields(despawn: &mornlea_protocol::PassiveDespawn) -> serde_j
 ///
 /// The identity is the checked domain `PassiveId`, so a zero value is refused at
 /// the identity boundary rather than being reinterpreted.
-fn passive_id_field(value: &serde_json::Value) -> Result<mornlea_protocol::PassiveId, ()> {
+fn passive_id_field(value: &serde_json::Value) -> Result<protocol::PassiveId, ()> {
     let id = value.as_u64().ok_or(())?;
-    mornlea_protocol::PassiveId::try_new(id).map_err(|_| ())
+    protocol::PassiveId::try_new(id).map_err(|_| ())
 }
 
 /// Builds one passive spawn record its JSON object names.
 fn passive_spawn_record_request(
     entry: &serde_json::Value,
-) -> Result<mornlea_protocol::PassiveSpawnRecord, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::PassiveSpawnRecord, protocol::ProtocolError> {
     let id = passive_id_field(
         entry
             .get("id")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidIdentity)?,
+            .ok_or(protocol::ProtocolError::InvalidIdentity)?,
     )
-    .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
+    .map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
     let dimension = record_dimension_field(
         entry
             .get("dimension")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidEnum)?,
+            .ok_or(protocol::ProtocolError::InvalidEnum)?,
     )?;
-    let position = record_bits_array(entry, "position")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let yaw = record_bits_text(entry, "yaw")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let health =
-        record_byte(entry, "health").map_err(|_| mornlea_protocol::ProtocolError::InvalidRange)?;
-    Ok(mornlea_protocol::PassiveSpawnRecord {
+    let position =
+        record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let yaw = record_bits_text(entry, "yaw").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let health = record_byte(entry, "health").map_err(|_| protocol::ProtocolError::InvalidRange)?;
+    Ok(protocol::PassiveSpawnRecord {
         id,
         dimension,
         position,
@@ -2453,24 +2422,22 @@ fn passive_spawn_record_request(
 /// Builds one passive state record its JSON object names.
 fn passive_state_record_request(
     entry: &serde_json::Value,
-) -> Result<mornlea_protocol::PassiveStateRecord, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::PassiveStateRecord, protocol::ProtocolError> {
     let id = passive_id_field(
         entry
             .get("id")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidIdentity)?,
+            .ok_or(protocol::ProtocolError::InvalidIdentity)?,
     )
-    .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
-    let position = record_bits_array(entry, "position")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let velocity = record_bits_array(entry, "velocity")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let yaw = record_bits_text(entry, "yaw")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let health =
-        record_byte(entry, "health").map_err(|_| mornlea_protocol::ProtocolError::InvalidRange)?;
+    .map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
+    let position =
+        record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let velocity =
+        record_bits_array(entry, "velocity").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let yaw = record_bits_text(entry, "yaw").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let health = record_byte(entry, "health").map_err(|_| protocol::ProtocolError::InvalidRange)?;
     let grazing =
-        record_byte(entry, "grazing").map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)?;
-    Ok(mornlea_protocol::PassiveStateRecord {
+        record_byte(entry, "grazing").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
+    Ok(protocol::PassiveStateRecord {
         id,
         position,
         velocity,
@@ -2483,16 +2450,15 @@ fn passive_state_record_request(
 /// Builds one passive despawn record its JSON object names.
 fn passive_despawn_record_request(
     entry: &serde_json::Value,
-) -> Result<mornlea_protocol::PassiveDespawnRecord, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::PassiveDespawnRecord, protocol::ProtocolError> {
     let id = passive_id_field(
         entry
             .get("id")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidIdentity)?,
+            .ok_or(protocol::ProtocolError::InvalidIdentity)?,
     )
-    .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
-    let reason =
-        record_byte(entry, "reason").map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)?;
-    Ok(mornlea_protocol::PassiveDespawnRecord { id, reason })
+    .map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
+    let reason = record_byte(entry, "reason").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
+    Ok(protocol::PassiveDespawnRecord { id, reason })
 }
 
 /// Builds the passive spawn batch one encode case names from its typed fields.
@@ -2501,13 +2467,13 @@ fn passive_despawn_record_request(
 /// is refused by the production validation rather than by a constructor guard.
 fn passive_spawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::PassiveSpawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::PassiveSpawn, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut spawns = Vec::new();
     for entry in record_array(case, "spawns") {
         spawns.push(passive_spawn_record_request(entry)?);
     }
-    Ok(mornlea_protocol::PassiveSpawn {
+    Ok(protocol::PassiveSpawn {
         server_tick,
         spawns,
     })
@@ -2516,13 +2482,13 @@ fn passive_spawn_request(
 /// Builds the passive state batch one encode case names from its typed fields.
 fn passive_state_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::PassiveState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::PassiveState, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut states = Vec::new();
     for entry in record_array(case, "states") {
         states.push(passive_state_record_request(entry)?);
     }
-    Ok(mornlea_protocol::PassiveState {
+    Ok(protocol::PassiveState {
         server_tick,
         states,
     })
@@ -2532,13 +2498,13 @@ fn passive_state_request(
 /// fields.
 fn passive_despawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::PassiveDespawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::PassiveDespawn, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut despawns = Vec::new();
     for entry in record_array(case, "despawns") {
         despawns.push(passive_despawn_record_request(entry)?);
     }
-    Ok(mornlea_protocol::PassiveDespawn {
+    Ok(protocol::PassiveDespawn {
         server_tick,
         despawns,
     })
@@ -2552,9 +2518,7 @@ fn passive_despawn_request(
 /// distinct. The record carries no yaw and no health, because a projectile is
 /// a point-like transient whose orientation the client derives from its
 /// velocity.
-fn projectile_spawn_record_fields(
-    record: &mornlea_protocol::ProjectileSpawnRecord,
-) -> serde_json::Value {
+fn projectile_spawn_record_fields(record: &protocol::ProjectileSpawnRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
         "kind": record.kind,
@@ -2576,7 +2540,7 @@ fn projectile_spawn_record_fields(
 ///
 /// The records publish in wire order, never sorted, so a batch the authority
 /// ordered is observed in the order it carried.
-fn projectile_spawn_fields(spawn: &mornlea_protocol::ProjectileSpawn) -> serde_json::Value {
+fn projectile_spawn_fields(spawn: &protocol::ProjectileSpawn) -> serde_json::Value {
     let records: Vec<serde_json::Value> = spawn
         .spawns
         .iter()
@@ -2592,9 +2556,7 @@ fn projectile_spawn_fields(spawn: &mornlea_protocol::ProjectileSpawn) -> serde_j
 /// identity and the position alone: the kind, the dimension and the velocity
 /// are fixed for the projectile's whole life, so the mirror records them at
 /// spawn and the state batch only moves the body.
-fn projectile_state_record_fields(
-    record: &mornlea_protocol::ProjectileStateRecord,
-) -> serde_json::Value {
+fn projectile_state_record_fields(record: &protocol::ProjectileStateRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
         "position": [
@@ -2606,7 +2568,7 @@ fn projectile_state_record_fields(
 }
 
 /// Renders one projectile state batch's semantic fields.
-fn projectile_state_fields(state: &mornlea_protocol::ProjectileState) -> serde_json::Value {
+fn projectile_state_fields(state: &protocol::ProjectileState) -> serde_json::Value {
     let records: Vec<serde_json::Value> = state
         .states
         .iter()
@@ -2619,7 +2581,7 @@ fn projectile_state_fields(state: &mornlea_protocol::ProjectileState) -> serde_j
 }
 
 /// Renders one projectile despawn batch's semantic fields.
-fn projectile_despawn_fields(despawn: &mornlea_protocol::ProjectileDespawn) -> serde_json::Value {
+fn projectile_despawn_fields(despawn: &protocol::ProjectileDespawn) -> serde_json::Value {
     let ids: Vec<String> = despawn.ids.iter().map(|id| id.get().to_string()).collect();
     serde_json::json!({
         "server_tick": despawn.server_tick.to_string(),
@@ -2631,33 +2593,32 @@ fn projectile_despawn_fields(despawn: &mornlea_protocol::ProjectileDespawn) -> s
 ///
 /// The identity is the checked domain `ProjectileId`, so a zero value is
 /// refused at the identity boundary rather than being reinterpreted.
-fn projectile_id_field(value: &serde_json::Value) -> Result<mornlea_protocol::ProjectileId, ()> {
+fn projectile_id_field(value: &serde_json::Value) -> Result<protocol::ProjectileId, ()> {
     let id = value.as_u64().ok_or(())?;
-    mornlea_protocol::ProjectileId::try_new(id).map_err(|_| ())
+    protocol::ProjectileId::try_new(id).map_err(|_| ())
 }
 
 /// Builds one projectile spawn record its JSON object names.
 fn projectile_spawn_record_request(
     entry: &serde_json::Value,
-) -> Result<mornlea_protocol::ProjectileSpawnRecord, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::ProjectileSpawnRecord, protocol::ProtocolError> {
     let id = projectile_id_field(
         entry
             .get("id")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidIdentity)?,
+            .ok_or(protocol::ProtocolError::InvalidIdentity)?,
     )
-    .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
+    .map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
     let dimension = record_dimension_field(
         entry
             .get("dimension")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidEnum)?,
+            .ok_or(protocol::ProtocolError::InvalidEnum)?,
     )?;
-    let position = record_bits_array(entry, "position")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let velocity = record_bits_array(entry, "velocity")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    let kind =
-        record_byte(entry, "kind").map_err(|_| mornlea_protocol::ProtocolError::InvalidEnum)?;
-    Ok(mornlea_protocol::ProjectileSpawnRecord {
+    let position =
+        record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let velocity =
+        record_bits_array(entry, "velocity").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    let kind = record_byte(entry, "kind").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
+    Ok(protocol::ProjectileSpawnRecord {
         id,
         kind,
         dimension,
@@ -2669,16 +2630,16 @@ fn projectile_spawn_record_request(
 /// Builds one projectile state record its JSON object names.
 fn projectile_state_record_request(
     entry: &serde_json::Value,
-) -> Result<mornlea_protocol::ProjectileStateRecord, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::ProjectileStateRecord, protocol::ProtocolError> {
     let id = projectile_id_field(
         entry
             .get("id")
-            .ok_or(mornlea_protocol::ProtocolError::InvalidIdentity)?,
+            .ok_or(protocol::ProtocolError::InvalidIdentity)?,
     )
-    .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
-    let position = record_bits_array(entry, "position")
-        .map_err(|_| mornlea_protocol::ProtocolError::InvalidFloat)?;
-    Ok(mornlea_protocol::ProjectileStateRecord { id, position })
+    .map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
+    let position =
+        record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
+    Ok(protocol::ProjectileStateRecord { id, position })
 }
 
 /// Builds the projectile spawn batch one encode case names from its typed
@@ -2688,13 +2649,13 @@ fn projectile_state_record_request(
 /// is refused by the production validation rather than by a constructor guard.
 fn projectile_spawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::ProjectileSpawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::ProjectileSpawn, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut spawns = Vec::new();
     for entry in record_array(case, "spawns") {
         spawns.push(projectile_spawn_record_request(entry)?);
     }
-    Ok(mornlea_protocol::ProjectileSpawn {
+    Ok(protocol::ProjectileSpawn {
         server_tick,
         spawns,
     })
@@ -2704,13 +2665,13 @@ fn projectile_spawn_request(
 /// fields.
 fn projectile_state_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::ProjectileState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::ProjectileState, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut states = Vec::new();
     for entry in record_array(case, "states") {
         states.push(projectile_state_record_request(entry)?);
     }
-    Ok(mornlea_protocol::ProjectileState {
+    Ok(protocol::ProjectileState {
         server_tick,
         states,
     })
@@ -2720,15 +2681,15 @@ fn projectile_state_request(
 /// fields.
 fn projectile_despawn_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::ProjectileDespawn, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::ProjectileDespawn, protocol::ProtocolError> {
     let server_tick = unsigned_field(case, "server_tick");
     let mut ids = Vec::new();
     for entry in record_array(case, "ids") {
-        let id = projectile_id_field(entry)
-            .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)?;
+        let id =
+            projectile_id_field(entry).map_err(|_| protocol::ProtocolError::InvalidIdentity)?;
         ids.push(id);
     }
-    Ok(mornlea_protocol::ProjectileDespawn { server_tick, ids })
+    Ok(protocol::ProjectileDespawn { server_tick, ids })
 }
 
 /// Builds the inventory state one encode case names from its typed fields.
@@ -2738,23 +2699,23 @@ fn projectile_despawn_request(
 /// guard.
 fn inventory_state_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::InventoryState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::InventoryState, protocol::ProtocolError> {
     let selected = byte_field(case, "selected");
-    let mut hotbar = [mornlea_protocol::ItemStack::EMPTY; 9];
+    let mut hotbar = [protocol::ItemStack::EMPTY; 9];
     let mut requested = inventory_stack_array_request(case, "hotbar", 9).into_iter();
     for slot in &mut hotbar {
         *slot = requested
             .next()
             .expect("the request carries nine hotbar slots");
     }
-    let mut backpack = [mornlea_protocol::ItemStack::EMPTY; 27];
+    let mut backpack = [protocol::ItemStack::EMPTY; 27];
     let mut requested = inventory_stack_array_request(case, "backpack", 27).into_iter();
     for slot in &mut backpack {
         *slot = requested
             .next()
             .expect("the request carries twenty-seven backpack slots");
     }
-    Ok(mornlea_protocol::InventoryState {
+    Ok(protocol::InventoryState {
         selected,
         hotbar,
         backpack,
@@ -2773,9 +2734,9 @@ fn inventory_stack_object_field<'a>(case: &'a FrozenCase, name: &str) -> &'a ser
 /// Builds the crafting state one encode case names from its typed fields.
 fn crafting_state_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::CraftingState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::CraftingState, protocol::ProtocolError> {
     let size = byte_field(case, "size");
-    let mut slots = [mornlea_protocol::ItemStack::EMPTY; 9];
+    let mut slots = [protocol::ItemStack::EMPTY; 9];
     let mut requested = inventory_stack_array_request(case, "slots", 9).into_iter();
     for slot in &mut slots {
         *slot = requested
@@ -2783,7 +2744,7 @@ fn crafting_state_request(
             .expect("the request carries nine grid slots");
     }
     let output = inventory_stack_request(inventory_stack_object_field(case, "output"), case);
-    Ok(mornlea_protocol::CraftingState {
+    Ok(protocol::CraftingState {
         size,
         slots,
         output,
@@ -2793,11 +2754,11 @@ fn crafting_state_request(
 /// Builds the furnace state one encode case names from its typed fields.
 fn furnace_state_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::FurnaceState, mornlea_protocol::ProtocolError> {
-    let stack = |name: &str| -> mornlea_protocol::ItemStack {
+) -> Result<protocol::FurnaceState, protocol::ProtocolError> {
+    let stack = |name: &str| -> protocol::ItemStack {
         inventory_stack_request(inventory_stack_object_field(case, name), case)
     };
-    Ok(mornlea_protocol::FurnaceState {
+    Ok(protocol::FurnaceState {
         furnace: inventory_container_request(case, "furnace"),
         input: stack("input"),
         fuel: stack("fuel"),
@@ -2808,17 +2769,15 @@ fn furnace_state_request(
 }
 
 /// Builds the chest state one encode case names from its typed fields.
-fn chest_state_request(
-    case: &FrozenCase,
-) -> Result<mornlea_protocol::ChestState, mornlea_protocol::ProtocolError> {
-    let mut items = [mornlea_protocol::ItemStack::EMPTY; 27];
+fn chest_state_request(case: &FrozenCase) -> Result<protocol::ChestState, protocol::ProtocolError> {
+    let mut items = [protocol::ItemStack::EMPTY; 27];
     let mut requested = inventory_stack_array_request(case, "items", 27).into_iter();
     for slot in &mut items {
         *slot = requested
             .next()
             .expect("the request carries twenty-seven chest slots");
     }
-    Ok(mornlea_protocol::ChestState {
+    Ok(protocol::ChestState {
         chest: inventory_container_request(case, "chest"),
         items,
     })
@@ -2827,8 +2786,8 @@ fn chest_state_request(
 /// Builds the container closure one encode case names from its typed fields.
 fn container_closed_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::ContainerClosed, mornlea_protocol::ProtocolError> {
-    Ok(mornlea_protocol::ContainerClosed {
+) -> Result<protocol::ContainerClosed, protocol::ProtocolError> {
+    Ok(protocol::ContainerClosed {
         container: inventory_container_request(case, "container"),
     })
 }
@@ -2838,10 +2797,10 @@ fn container_closed_request(
 /// than by a constructor guard.
 fn player_state_request(
     case: &FrozenCase,
-) -> Result<mornlea_protocol::PlayerState, mornlea_protocol::ProtocolError> {
+) -> Result<protocol::PlayerState, protocol::ProtocolError> {
     let dimension = dimension_field(case)?;
     let mining_target = triple_i32_field(case, "mining_target");
-    mornlea_protocol::PlayerState::new(
+    protocol::PlayerState::new(
         unsigned_field(case, "server_tick"),
         unsigned_field(case, "last_input_sequence"),
         dimension,
@@ -2853,7 +2812,7 @@ fn player_state_request(
         bool_field(case, "ready"),
         bool_field(case, "reset"),
         bool_field(case, "mining_active"),
-        mornlea_protocol::BlockPos {
+        protocol::BlockPos {
             x: mining_target[0],
             y: mining_target[1],
             z: mining_target[2],
@@ -2887,7 +2846,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
     assert_family_packet_key(case);
     match case.family.as_str() {
         CLIENT_HELLO_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ClientHello::decode_inbound(&case.input) {
+            "decode" => match protocol::ClientHello::decode_inbound(&case.input) {
                 Ok(hello) => serde_json::json!({
                     "category": "packet",
                     "fields": {"protocol_version": hello.protocol_version()},
@@ -2904,7 +2863,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                     .and_then(|value| value.as_u64())
                     .and_then(|value| u32::try_from(value).ok())
                     .unwrap_or_else(|| panic!("case {} names no protocol_version", case.id));
-                let hello = mornlea_protocol::ClientHello::new(version)
+                let hello = protocol::ClientHello::new(version)
                     .unwrap_or_else(|err| panic!("case {} encode refused: {err:?}", case.id));
                 let wire = hello.encode().expect("validated client hello encodes");
                 let mut hasher = Sha256::new();
@@ -2919,7 +2878,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         LOGIN_START_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::LoginStart::decode_inbound(&case.input) {
+            "decode" => match protocol::LoginStart::decode_inbound(&case.input) {
                 Ok(start) => serde_json::json!({
                     "category": "packet",
                     "fields": {
@@ -2932,9 +2891,9 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let player_id = mornlea_protocol::PlayerId::try_from_bytes(player_id_bytes(case))
+                let player_id = protocol::PlayerId::try_from_bytes(player_id_bytes(case))
                     .unwrap_or_else(|_| panic!("case {} names an invalid identity", case.id));
-                let start = mornlea_protocol::LoginStart::new(
+                let start = protocol::LoginStart::new(
                     player_id,
                     display_name_field(case),
                     view_distance_field(case),
@@ -2957,7 +2916,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         SERVER_HELLO_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ServerHello::decode(&case.input) {
+            "decode" => match protocol::ServerHello::decode(&case.input) {
                 Ok(hello) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {"protocol_version": hello.protocol_version},
@@ -2971,7 +2930,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The record is built through its public field, so an invalid
                 // version is refused by the production validation rather than
                 // by a constructor guard.
-                let hello = mornlea_protocol::ServerHello {
+                let hello = protocol::ServerHello {
                     protocol_version: version,
                 };
                 encode_ok_outcome(
@@ -2982,7 +2941,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         HANDSHAKE_REJECT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::HandshakeReject::decode(&case.input) {
+            "decode" => match protocol::HandshakeReject::decode(&case.input) {
                 Ok(reject) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
@@ -2995,7 +2954,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let reject = mornlea_protocol::HandshakeReject {
+                let reject = protocol::HandshakeReject {
                     server_protocol_version: u32::try_from(unsigned_field(
                         case,
                         "server_protocol_version",
@@ -3018,7 +2977,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         LOGIN_SUCCESS_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::LoginSuccess::decode(&case.input) {
+            "decode" => match protocol::LoginSuccess::decode(&case.input) {
                 Ok(success) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
@@ -3030,10 +2989,10 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let player_id = mornlea_protocol::PlayerId::try_from_bytes(player_id_bytes(case))
+                let player_id = protocol::PlayerId::try_from_bytes(player_id_bytes(case))
                     .unwrap_or_else(|_| panic!("case {} names an invalid identity", case.id));
                 let world_seed = unsigned_field(case, "world_seed");
-                let success = mornlea_protocol::LoginSuccess {
+                let success = protocol::LoginSuccess {
                     player_id,
                     world_seed,
                 };
@@ -3048,7 +3007,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         LOGIN_REJECT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::LoginReject::decode(&case.input) {
+            "decode" => match protocol::LoginReject::decode(&case.input) {
                 Ok(reject) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {"code": reject.code, "message": reject.message},
@@ -3057,7 +3016,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let reject = mornlea_protocol::LoginReject {
+                let reject = protocol::LoginReject {
                     code: byte_field(case, "code"),
                     message: text_field(case, "message"),
                 };
@@ -3069,7 +3028,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         KEEP_ALIVE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::KeepAlive::decode(&case.input) {
+            "decode" => match protocol::KeepAlive::decode(&case.input) {
                 Ok(keep_alive) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {"token": keep_alive.token.to_string()},
@@ -3078,7 +3037,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let keep_alive = mornlea_protocol::KeepAlive {
+                let keep_alive = protocol::KeepAlive {
                     token: unsigned_field(case, "token"),
                 };
                 encode_ok_outcome(
@@ -3089,7 +3048,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         KEEP_ALIVE_REPLY_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::KeepAliveReply::decode(&case.input) {
+            "decode" => match protocol::KeepAliveReply::decode(&case.input) {
                 Ok(reply) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {"token": reply.token.to_string()},
@@ -3098,7 +3057,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let reply = mornlea_protocol::KeepAliveReply {
+                let reply = protocol::KeepAliveReply {
                     token: unsigned_field(case, "token"),
                 };
                 encode_ok_outcome(
@@ -3109,7 +3068,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         DISCONNECT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::Disconnect::decode(&case.input) {
+            "decode" => match protocol::Disconnect::decode(&case.input) {
                 Ok(disconnect) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {"code": disconnect.code, "message": disconnect.message},
@@ -3118,7 +3077,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let disconnect = mornlea_protocol::Disconnect {
+                let disconnect = protocol::Disconnect {
                     code: byte_field(case, "code"),
                     message: text_field(case, "message"),
                 };
@@ -3130,7 +3089,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PLAYER_INPUT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PlayerInput::decode(&case.input) {
+            "decode" => match protocol::PlayerInput::decode(&case.input) {
                 Ok(input) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
@@ -3153,7 +3112,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The record is built through its public fields, so an invalid
                 // angle is refused by the production validation rather than by
                 // a constructor guard.
-                let input = mornlea_protocol::PlayerInput {
+                let input = protocol::PlayerInput {
                     sequence: unsigned_field(case, "sequence"),
                     move_x: signed_axis_field(case, "move_x"),
                     move_z: signed_axis_field(case, "move_z"),
@@ -3170,7 +3129,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PLACE_BLOCK_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PlaceBlock::decode(&case.input) {
+            "decode" => match protocol::PlaceBlock::decode(&case.input) {
                 Ok(place) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
@@ -3184,7 +3143,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let place = mornlea_protocol::PlaceBlock {
+                let place = protocol::PlaceBlock {
                     sequence: unsigned_field(case, "sequence"),
                     yaw: float_bits_field(case, "yaw"),
                     pitch: float_bits_field(case, "pitch"),
@@ -3203,7 +3162,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         REQUEST_CHUNK_RESYNC_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::RequestChunkResync::decode(&case.input) {
+            "decode" => match protocol::RequestChunkResync::decode(&case.input) {
                 Ok(resync) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
@@ -3224,12 +3183,12 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // category identical to the Go validator's.
                 let dimension = match u8::try_from(unsigned_field(case, "dimension"))
                     .ok()
-                    .and_then(|value| mornlea_domain::Dimension::new(value).ok())
+                    .and_then(|value| domain::Dimension::new(value).ok())
                 {
                     Some(dimension) => dimension,
-                    None => return packet_error(mornlea_protocol::ProtocolError::InvalidEnum),
+                    None => return packet_error(protocol::ProtocolError::InvalidEnum),
                 };
-                let resync = mornlea_protocol::RequestChunkResync::new(
+                let resync = protocol::RequestChunkResync::new(
                     unsigned_field(case, "sequence"),
                     dimension,
                     i32_field(case, "chunk_x"),
@@ -3250,7 +3209,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         SELECT_HOTBAR_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::SelectHotbar::decode(&case.input) {
+            "decode" => match protocol::SelectHotbar::decode(&case.input) {
                 Ok(select) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
@@ -3262,7 +3221,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let select = mornlea_protocol::SelectHotbar {
+                let select = protocol::SelectHotbar {
                     sequence: unsigned_field(case, "sequence"),
                     slot: byte_field(case, "slot"),
                 };
@@ -3277,7 +3236,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         OPEN_CONTAINER_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::OpenContainer::decode(&case.input) {
+            "decode" => match protocol::OpenContainer::decode(&case.input) {
                 Ok(open) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_ray_fields(open.sequence, open.yaw, open.pitch),
@@ -3290,7 +3249,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The record is built through its public fields, so an invalid
                 // angle is refused by the production validation rather than by
                 // a constructor guard.
-                let open = mornlea_protocol::OpenContainer {
+                let open = protocol::OpenContainer {
                     sequence,
                     yaw,
                     pitch,
@@ -3303,7 +3262,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         TILL_SOIL_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::TillSoil::decode(&case.input) {
+            "decode" => match protocol::TillSoil::decode(&case.input) {
                 Ok(till) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_ray_fields(till.sequence, till.yaw, till.pitch),
@@ -3313,7 +3272,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             },
             "encode" => {
                 let (sequence, yaw, pitch) = client_ray_request(case);
-                let till = mornlea_protocol::TillSoil {
+                let till = protocol::TillSoil {
                     sequence,
                     yaw,
                     pitch,
@@ -3326,7 +3285,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         BONE_MEAL_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::BoneMeal::decode(&case.input) {
+            "decode" => match protocol::BoneMeal::decode(&case.input) {
                 Ok(meal) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_ray_fields(meal.sequence, meal.yaw, meal.pitch),
@@ -3336,7 +3295,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             },
             "encode" => {
                 let (sequence, yaw, pitch) = client_ray_request(case);
-                let meal = mornlea_protocol::BoneMeal {
+                let meal = protocol::BoneMeal {
                     sequence,
                     yaw,
                     pitch,
@@ -3349,7 +3308,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         COLLECT_WATER_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CollectWater::decode(&case.input) {
+            "decode" => match protocol::CollectWater::decode(&case.input) {
                 Ok(collect) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_ray_fields(collect.sequence, collect.yaw, collect.pitch),
@@ -3359,7 +3318,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             },
             "encode" => {
                 let (sequence, yaw, pitch) = client_ray_request(case);
-                let collect = mornlea_protocol::CollectWater {
+                let collect = protocol::CollectWater {
                     sequence,
                     yaw,
                     pitch,
@@ -3372,7 +3331,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PLACE_WATER_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PlaceWater::decode(&case.input) {
+            "decode" => match protocol::PlaceWater::decode(&case.input) {
                 Ok(place) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_ray_fields(place.sequence, place.yaw, place.pitch),
@@ -3382,7 +3341,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             },
             "encode" => {
                 let (sequence, yaw, pitch) = client_ray_request(case);
-                let place = mornlea_protocol::PlaceWater {
+                let place = protocol::PlaceWater {
                     sequence,
                     yaw,
                     pitch,
@@ -3395,7 +3354,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         MOVE_INVENTORY_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::MoveInventoryStack::decode(&case.input) {
+            "decode" => match protocol::MoveInventoryStack::decode(&case.input) {
                 Ok(stack) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_move_fields(stack.sequence, stack.from, stack.to),
@@ -3408,7 +3367,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The record is built through its public fields, so an
                 // out-of-range or same-slot pair is refused by the production
                 // validation rather than by a constructor guard.
-                let stack = mornlea_protocol::MoveInventoryStack { sequence, from, to };
+                let stack = protocol::MoveInventoryStack { sequence, from, to };
                 encode_ok_outcome(
                     stack.encode(),
                     client_move_fields(stack.sequence, stack.from, stack.to),
@@ -3417,7 +3376,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         MOVE_CRAFTING_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::MoveCraftingStack::decode(&case.input) {
+            "decode" => match protocol::MoveCraftingStack::decode(&case.input) {
                 Ok(stack) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_move_fields(stack.sequence, stack.from, stack.to),
@@ -3431,7 +3390,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // out-of-range, same-slot or both-in-inventory pair is refused
                 // by the production validation rather than by a constructor
                 // guard.
-                let stack = mornlea_protocol::MoveCraftingStack { sequence, from, to };
+                let stack = protocol::MoveCraftingStack { sequence, from, to };
                 encode_ok_outcome(
                     stack.encode(),
                     client_move_fields(stack.sequence, stack.from, stack.to),
@@ -3440,7 +3399,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         CLOSE_CONTAINER_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CloseContainer::decode(&case.input) {
+            "decode" => match protocol::CloseContainer::decode(&case.input) {
                 Ok(close) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_sequence_fields(close.sequence),
@@ -3452,7 +3411,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The value gate is total, so the record is built through its
                 // public field and the surface stays uniform with the families
                 // that do carry a rule.
-                let close = mornlea_protocol::CloseContainer {
+                let close = protocol::CloseContainer {
                     sequence: unsigned_field(case, "sequence"),
                 };
                 encode_ok_outcome(close.encode(), client_sequence_fields(close.sequence))
@@ -3460,7 +3419,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         DROP_SELECTED_ITEM_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::DropSelectedItem::decode(&case.input) {
+            "decode" => match protocol::DropSelectedItem::decode(&case.input) {
                 Ok(drop) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_sequence_fields(drop.sequence),
@@ -3469,7 +3428,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let drop = mornlea_protocol::DropSelectedItem {
+                let drop = protocol::DropSelectedItem {
                     sequence: unsigned_field(case, "sequence"),
                 };
                 encode_ok_outcome(drop.encode(), client_sequence_fields(drop.sequence))
@@ -3477,7 +3436,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         EQUIP_ARMOR_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::EquipArmor::decode(&case.input) {
+            "decode" => match protocol::EquipArmor::decode(&case.input) {
                 Ok(equip) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_sequence_fields(equip.sequence),
@@ -3486,7 +3445,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let equip = mornlea_protocol::EquipArmor {
+                let equip = protocol::EquipArmor {
                     sequence: unsigned_field(case, "sequence"),
                 };
                 encode_ok_outcome(equip.encode(), client_sequence_fields(equip.sequence))
@@ -3494,7 +3453,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         TAKE_CRAFTING_OUTPUT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::TakeCraftingOutput::decode(&case.input) {
+            "decode" => match protocol::TakeCraftingOutput::decode(&case.input) {
                 Ok(take) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_sequence_fields(take.sequence),
@@ -3506,7 +3465,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The record is built through its public field, so a zero
                 // sequence is refused by the production validation rather than
                 // by a constructor guard.
-                let take = mornlea_protocol::TakeCraftingOutput {
+                let take = protocol::TakeCraftingOutput {
                     sequence: unsigned_field(case, "sequence"),
                 };
                 encode_ok_outcome(take.encode(), client_sequence_fields(take.sequence))
@@ -3514,7 +3473,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         MOVE_CONTAINER_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::MoveContainerStack::decode(&case.input) {
+            "decode" => match protocol::MoveContainerStack::decode(&case.input) {
                 Ok(command) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_stack_view_fields(&command),
@@ -3527,7 +3486,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // reference, a same-slot pair or the furnace output target is
                 // refused by the production validation rather than by a
                 // constructor guard.
-                let command = mornlea_protocol::MoveContainerStack {
+                let command = protocol::MoveContainerStack {
                     sequence: unsigned_field(case, "sequence"),
                     container: client_container_request(case),
                     from: byte_field(case, "from"),
@@ -3538,7 +3497,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         MOVE_STACK_PARTIAL_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::MoveStackPartial::decode(&case.input) {
+            "decode" => match protocol::MoveStackPartial::decode(&case.input) {
                 Ok(command) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_stack_partial_fields(&command),
@@ -3551,7 +3510,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // view, a reference that does not match its view, an
                 // out-of-range index or a same-slot pair is refused by the
                 // production validation rather than by a constructor guard.
-                let command = mornlea_protocol::MoveStackPartial {
+                let command = protocol::MoveStackPartial {
                     sequence: unsigned_field(case, "sequence"),
                     container: client_container_request(case),
                     view: byte_field(case, "view"),
@@ -3564,7 +3523,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         QUICK_MOVE_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::QuickMoveStack::decode(&case.input) {
+            "decode" => match protocol::QuickMoveStack::decode(&case.input) {
                 Ok(command) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_quick_move_fields(&command),
@@ -3573,7 +3532,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let command = mornlea_protocol::QuickMoveStack {
+                let command = protocol::QuickMoveStack {
                     sequence: unsigned_field(case, "sequence"),
                     container: client_container_request(case),
                     view: byte_field(case, "view"),
@@ -3584,7 +3543,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         DROP_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::DropStack::decode(&case.input) {
+            "decode" => match protocol::DropStack::decode(&case.input) {
                 Ok(command) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_drop_stack_fields(&command),
@@ -3593,7 +3552,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let command = mornlea_protocol::DropStack {
+                let command = protocol::DropStack {
                     sequence: unsigned_field(case, "sequence"),
                     container: client_container_request(case),
                     view: byte_field(case, "view"),
@@ -3604,7 +3563,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         CHAT_COMMAND_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ChatCommand::decode(&case.input) {
+            "decode" => match protocol::ChatCommand::decode(&case.input) {
                 Ok(command) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": client_chat_fields(&command.text),
@@ -3616,7 +3575,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The record is built through its public field, so an untrimmed,
                 // empty, control-carrying or oversized text is refused by the
                 // production validation rather than by a constructor guard.
-                let command = mornlea_protocol::ChatCommand {
+                let command = protocol::ChatCommand {
                     text: text_field(case, "text"),
                 };
                 encode_ok_outcome(command.encode(), client_chat_fields(&command.text))
@@ -3624,7 +3583,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         BLOCK_CHANGES_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::BlockChanges::decode(&case.input) {
+            "decode" => match protocol::BlockChanges::decode(&case.input) {
                 Ok(changes) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": block_changes_fields(&changes),
@@ -3643,11 +3602,11 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                     Ok(dimension) => dimension,
                     Err(err) => return packet_error(err),
                 };
-                let changes: Vec<mornlea_protocol::BlockChange> = record_array(case, "changes")
+                let changes: Vec<protocol::BlockChange> = record_array(case, "changes")
                     .into_iter()
                     .map(|entry| block_change_request(entry, case))
                     .collect();
-                let record = mornlea_protocol::BlockChanges {
+                let record = protocol::BlockChanges {
                     dimension,
                     chunk_x: i32_field(case, "chunk_x"),
                     chunk_z: i32_field(case, "chunk_z"),
@@ -3660,7 +3619,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         FORGET_CHUNKS_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ForgetChunks::decode(&case.input) {
+            "decode" => match protocol::ForgetChunks::decode(&case.input) {
                 Ok(forget) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": forget_chunks_fields(&forget),
@@ -3681,13 +3640,13 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                     .into_iter()
                     .map(|entry| chunk_pos_request(entry, case))
                     .collect();
-                let record = mornlea_protocol::ForgetChunks { dimension, chunks };
+                let record = protocol::ForgetChunks { dimension, chunks };
                 encode_ok_outcome(record.encode(), forget_chunks_fields(&record))
             }
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         CHUNK_SNAPSHOT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ChunkSnapshot::decode(&case.input) {
+            "decode" => match protocol::ChunkSnapshot::decode(&case.input) {
                 Ok(snapshot) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": snapshot_fields(&snapshot),
@@ -3699,7 +3658,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PLAYER_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PlayerState::decode(&case.input) {
+            "decode" => match protocol::PlayerState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": player_state_fields(&state),
@@ -3714,7 +3673,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         COMMAND_REJECTED_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CommandRejected::decode(&case.input) {
+            "decode" => match protocol::CommandRejected::decode(&case.input) {
                 Ok(rejected) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": command_rejected_fields(&rejected),
@@ -3726,7 +3685,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // The record is built through its public fields, so a reason
                 // outside the frozen interval is refused by the production
                 // validation rather than by a constructor guard.
-                let rejected = mornlea_protocol::CommandRejected {
+                let rejected = protocol::CommandRejected {
                     sequence: unsigned_field(case, "sequence"),
                     reason: byte_field(case, "reason"),
                 };
@@ -3735,7 +3694,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PLACE_BLOCK_SUCCEEDED_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PlaceBlockSucceeded::decode(&case.input) {
+            "decode" => match protocol::PlaceBlockSucceeded::decode(&case.input) {
                 Ok(ack) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": place_block_succeeded_fields(&ack),
@@ -3744,7 +3703,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let ack = mornlea_protocol::PlaceBlockSucceeded {
+                let ack = protocol::PlaceBlockSucceeded {
                     sequence: unsigned_field(case, "sequence"),
                 };
                 encode_ok_outcome(ack.encode(), place_block_succeeded_fields(&ack))
@@ -3752,7 +3711,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         COMBAT_HIT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CombatHit::decode(&case.input) {
+            "decode" => match protocol::CombatHit::decode(&case.input) {
                 Ok(hit) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": combat_hit_fields(&hit),
@@ -3765,7 +3724,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 // tick, an out-of-range damage or an unknown kind is refused
                 // by the production validation rather than by a constructor
                 // guard.
-                let hit = mornlea_protocol::CombatHit {
+                let hit = protocol::CombatHit {
                     server_tick: unsigned_field(case, "server_tick"),
                     damage: byte_field(case, "damage"),
                     target_kind: byte_field(case, "target_kind"),
@@ -3775,7 +3734,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         INVENTORY_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::InventoryState::decode(&case.input) {
+            "decode" => match protocol::InventoryState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": inventory_state_fields(&state),
@@ -3793,7 +3752,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         CRAFTING_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CraftingState::decode(&case.input) {
+            "decode" => match protocol::CraftingState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": crafting_state_fields(&state),
@@ -3811,7 +3770,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         FURNACE_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::FurnaceState::decode(&case.input) {
+            "decode" => match protocol::FurnaceState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": furnace_state_fields(&state),
@@ -3829,7 +3788,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         CHEST_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ChestState::decode(&case.input) {
+            "decode" => match protocol::ChestState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": chest_state_fields(&state),
@@ -3847,7 +3806,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         CONTAINER_CLOSED_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ContainerClosed::decode(&case.input) {
+            "decode" => match protocol::ContainerClosed::decode(&case.input) {
                 Ok(closed) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": container_closed_fields(&closed),
@@ -3865,7 +3824,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         REMOTE_PLAYER_SPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::RemotePlayerSpawn::decode(&case.input) {
+            "decode" => match protocol::RemotePlayerSpawn::decode(&case.input) {
                 Ok(spawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": remote_player_spawn_fields(&spawn),
@@ -3883,7 +3842,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         REMOTE_PLAYER_DESPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::RemotePlayerDespawn::decode(&case.input) {
+            "decode" => match protocol::RemotePlayerDespawn::decode(&case.input) {
                 Ok(despawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": remote_player_despawn_fields(&despawn),
@@ -3901,7 +3860,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         REMOTE_PLAYER_STATES_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::RemotePlayerStates::decode(&case.input) {
+            "decode" => match protocol::RemotePlayerStates::decode(&case.input) {
                 Ok(states) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": remote_player_states_fields(&states),
@@ -3919,7 +3878,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         COMPANION_SPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CompanionSpawn::decode(&case.input) {
+            "decode" => match protocol::CompanionSpawn::decode(&case.input) {
                 Ok(spawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": companion_spawn_fields(&spawn),
@@ -3937,7 +3896,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         COMPANION_DESPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CompanionDespawn::decode(&case.input) {
+            "decode" => match protocol::CompanionDespawn::decode(&case.input) {
                 Ok(despawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": companion_despawn_fields(&despawn),
@@ -3955,7 +3914,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         CHAT_EVENT_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ChatEvent::decode(&case.input) {
+            "decode" => match protocol::ChatEvent::decode(&case.input) {
                 Ok(event) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": chat_event_fields(&event),
@@ -3973,7 +3932,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         COMPANION_STATES_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::CompanionStates::decode(&case.input) {
+            "decode" => match protocol::CompanionStates::decode(&case.input) {
                 Ok(states) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": companion_states_fields(&states),
@@ -3991,7 +3950,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         ITEM_DROP_UPSERTS_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ItemDropUpserts::decode(&case.input) {
+            "decode" => match protocol::ItemDropUpserts::decode(&case.input) {
                 Ok(upserts) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": item_drop_upserts_fields(&upserts),
@@ -4006,7 +3965,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         ITEM_DROP_REMOVES_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ItemDropRemoves::decode(&case.input) {
+            "decode" => match protocol::ItemDropRemoves::decode(&case.input) {
                 Ok(removes) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": item_drop_removes_fields(&removes),
@@ -4021,7 +3980,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         HOSTILE_SPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::HostileSpawn::decode(&case.input) {
+            "decode" => match protocol::HostileSpawn::decode(&case.input) {
                 Ok(spawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": hostile_spawn_fields(&spawn),
@@ -4039,7 +3998,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         HOSTILE_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::HostileState::decode(&case.input) {
+            "decode" => match protocol::HostileState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": hostile_state_fields(&state),
@@ -4057,7 +4016,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         HOSTILE_DESPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::HostileDespawn::decode(&case.input) {
+            "decode" => match protocol::HostileDespawn::decode(&case.input) {
                 Ok(despawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": hostile_despawn_fields(&despawn),
@@ -4075,7 +4034,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PASSIVE_SPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PassiveSpawn::decode(&case.input) {
+            "decode" => match protocol::PassiveSpawn::decode(&case.input) {
                 Ok(spawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": passive_spawn_fields(&spawn),
@@ -4093,7 +4052,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PASSIVE_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PassiveState::decode(&case.input) {
+            "decode" => match protocol::PassiveState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": passive_state_fields(&state),
@@ -4111,7 +4070,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PASSIVE_DESPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::PassiveDespawn::decode(&case.input) {
+            "decode" => match protocol::PassiveDespawn::decode(&case.input) {
                 Ok(despawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": passive_despawn_fields(&despawn),
@@ -4129,7 +4088,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PROJECTILE_SPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ProjectileSpawn::decode(&case.input) {
+            "decode" => match protocol::ProjectileSpawn::decode(&case.input) {
                 Ok(spawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": projectile_spawn_fields(&spawn),
@@ -4147,7 +4106,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PROJECTILE_STATE_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ProjectileState::decode(&case.input) {
+            "decode" => match protocol::ProjectileState::decode(&case.input) {
                 Ok(state) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": projectile_state_fields(&state),
@@ -4165,7 +4124,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
         PROJECTILE_DESPAWN_FAMILY => match case.operation.as_str() {
-            "decode" => match mornlea_protocol::ProjectileDespawn::decode(&case.input) {
+            "decode" => match protocol::ProjectileDespawn::decode(&case.input) {
                 Ok(despawn) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": projectile_despawn_fields(&despawn),
@@ -4961,9 +4920,8 @@ fn protocol_corpus_frame_encode_matches_the_reviewed_wire() {
     // The full output is compared, not only its length: the writer has to
     // publish the canonical length prefix and the two-byte uvarint ID exactly
     // as the reviewed frame carries them.
-    let wire =
-        mornlea_protocol::write_frame(u32::try_from(packet_id).expect("id fits u32"), &payload)
-            .expect("frame encode");
+    let wire = protocol::write_frame(u32::try_from(packet_id).expect("id fits u32"), &payload)
+        .expect("frame encode");
     assert_eq!(
         wire, FRAME_ENCODE_WIRE,
         "encoded frame is {wire:?}, want {FRAME_ENCODE_WIRE:?}"
@@ -4972,7 +4930,7 @@ fn protocol_corpus_frame_encode_matches_the_reviewed_wire() {
     // The produced frame has to decode back through the production reader,
     // so an encoding the reader rejects can never be recorded as evidence.
     let (decoded_id, decoded_payload, used) =
-        mornlea_protocol::read_frame(&wire).expect("read back the encoded frame");
+        protocol::read_frame(&wire).expect("read back the encoded frame");
     assert_eq!(decoded_id, u32::try_from(packet_id).expect("id fits u32"));
     assert_eq!(decoded_payload, payload);
     assert_eq!(used, wire.len(), "frame reader left bytes unconsumed");
@@ -5740,7 +5698,7 @@ const PROJECTILES_CASE_IDS: [&str; 29] = [
 /// reason render as the plain integers the wire carries, and the one text slot
 /// the kind selected is published beside the empty one, because the wire
 /// carries exactly one slot and both fields are part of the reviewed record.
-fn chat_event_fields(event: &mornlea_protocol::ChatEvent) -> serde_json::Value {
+fn chat_event_fields(event: &protocol::ChatEvent) -> serde_json::Value {
     serde_json::json!({
         "event_id": event.event_id.to_string(),
         "player_id": hex_lower(&event.player_id.bytes()),
@@ -5762,24 +5720,21 @@ fn chat_event_fields(event: &mornlea_protocol::ChatEvent) -> serde_json::Value {
 /// does, and the companion identity is read as the raw hexadecimal text the
 /// case publishes so the absent zero form stays constructible for the two
 /// branches that carry it.
-fn chat_event_request(
-    case: &FrozenCase,
-) -> Result<mornlea_protocol::ChatEvent, mornlea_protocol::ProtocolError> {
-    let identity =
-        |name: &str| -> Result<mornlea_protocol::PlayerId, mornlea_protocol::ProtocolError> {
-            let text = case
-                .input_json
-                .as_ref()
-                .expect("encode case carries JSON fields")
-                .get(name)
-                .and_then(|value| value.as_str())
-                .unwrap_or_else(|| panic!("case {} names no {name}", case.id));
-            let bytes: [u8; 16] = payload_bytes_from_text(case, text)
-                .try_into()
-                .unwrap_or_else(|_| panic!("case {} field {name} is not 16 bytes", case.id));
-            mornlea_protocol::PlayerId::try_from_bytes(bytes)
-                .map_err(|_| mornlea_protocol::ProtocolError::InvalidIdentity)
-        };
+fn chat_event_request(case: &FrozenCase) -> Result<protocol::ChatEvent, protocol::ProtocolError> {
+    let identity = |name: &str| -> Result<protocol::PlayerId, protocol::ProtocolError> {
+        let text = case
+            .input_json
+            .as_ref()
+            .expect("encode case carries JSON fields")
+            .get(name)
+            .and_then(|value| value.as_str())
+            .unwrap_or_else(|| panic!("case {} names no {name}", case.id));
+        let bytes: [u8; 16] = payload_bytes_from_text(case, text)
+            .try_into()
+            .unwrap_or_else(|_| panic!("case {} field {name} is not 16 bytes", case.id));
+        protocol::PlayerId::try_from_bytes(bytes)
+            .map_err(|_| protocol::ProtocolError::InvalidIdentity)
+    };
     let companion = case
         .input_json
         .as_ref()
@@ -5790,7 +5745,7 @@ fn chat_event_request(
     let companion_id: [u8; 16] = payload_bytes_from_text(case, companion)
         .try_into()
         .unwrap_or_else(|_| panic!("case {} companion_id is not 16 bytes", case.id));
-    Ok(mornlea_protocol::ChatEvent {
+    Ok(protocol::ChatEvent {
         event_id: unsigned_field(case, "event_id"),
         player_id: identity("player_id")?,
         player_name: text_field(case, "player_name"),

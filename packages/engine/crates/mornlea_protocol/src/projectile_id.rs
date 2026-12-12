@@ -18,8 +18,8 @@
 
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use mornlea_domain::DomainError;
-pub use mornlea_domain::ProjectileId;
+use domain::DomainError;
+pub use domain::ProjectileId;
 
 /// Fixed encoded length of one projectile identity: a little-endian `u64`.
 pub const PROJECTILE_ID_WIRE_BYTES: usize = 8;

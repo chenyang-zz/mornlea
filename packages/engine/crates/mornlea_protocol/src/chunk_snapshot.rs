@@ -50,7 +50,7 @@ use crate::block::{BLOCKS_PER_SECTION, SECTIONS_PER_CHUNK, registered_block};
 use crate::bytes::{ByteDecoder, ByteEncoder};
 use crate::error::ProtocolError;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::{Dimension, DomainError, PalettedSection};
+use domain::{Dimension, DomainError, PalettedSection};
 
 /// Compressed ceiling of one snapshot envelope, copied from the Go
 /// `MaxCompressedSnapshot`. A larger declared frame is rejected before the

@@ -2,7 +2,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::CommandText;
+use domain::CommandText;
 
 /// Maximum UTF-8 byte length of a chat command text, shared with the
 /// planner instruction limit so the two bounds cannot drift apart.

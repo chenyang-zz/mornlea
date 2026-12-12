@@ -13,8 +13,8 @@
 
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use mornlea_domain::DomainError;
-pub use mornlea_domain::HostileId;
+use domain::DomainError;
+pub use domain::HostileId;
 
 /// Fixed encoded length of one hostile identity: a little-endian `u64`.
 pub const HOSTILE_ID_WIRE_BYTES: usize = 8;

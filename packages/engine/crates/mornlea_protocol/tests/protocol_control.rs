@@ -10,7 +10,7 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_protocol::{
+use protocol::{
     Disconnect, HandshakeReject, KeepAlive, KeepAliveReply, LoginReject, LoginSuccess,
     ProtocolError, ServerHello,
 };
@@ -24,8 +24,8 @@ const CONTROL_PLAYER_ID: [u8; 16] = [
 /// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-fn control_player_id() -> mornlea_protocol::PlayerId {
-    mornlea_protocol::PlayerId::try_from_bytes(CONTROL_PLAYER_ID).expect("uuid v4 identity")
+fn control_player_id() -> protocol::PlayerId {
+    protocol::PlayerId::try_from_bytes(CONTROL_PLAYER_ID).expect("uuid v4 identity")
 }
 
 /// One type-erased control record for the family-generic assertions.
@@ -525,7 +525,7 @@ fn control_login_success_has_no_invalid_value_to_mutate_into() {
     success.validate().expect("a zero seed is legal");
     success.world_seed = u64::MAX;
     success.validate().expect("a maximum seed is legal");
-    let other = mornlea_protocol::PlayerId::try_from_bytes([
+    let other = protocol::PlayerId::try_from_bytes([
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x4f, 0xff, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
         0xff,
     ])
@@ -587,7 +587,7 @@ fn control_decode_rejects_the_pinned_invalid_values() {
         Err(ProtocolError::InvalidString)
     );
     let mut oversized = vec![0x2a, 0x01];
-    oversized.extend(mornlea_protocol::encode_uvarint(257));
+    oversized.extend(protocol::encode_uvarint(257));
     oversized.extend(std::iter::repeat_n(b'a', 257));
     assert_eq!(
         HandshakeReject::decode(&oversized),
@@ -616,7 +616,7 @@ fn control_decode_rejects_the_pinned_invalid_values() {
         Err(ProtocolError::InvalidString)
     );
     let mut oversized = vec![0x02];
-    oversized.extend(mornlea_protocol::encode_uvarint(257));
+    oversized.extend(protocol::encode_uvarint(257));
     oversized.extend(std::iter::repeat_n(b'a', 257));
     assert_eq!(
         LoginReject::decode(&oversized),
@@ -642,7 +642,7 @@ fn control_decode_rejects_the_pinned_invalid_values() {
         Err(ProtocolError::InvalidString)
     );
     let mut oversized = vec![0x02];
-    oversized.extend(mornlea_protocol::encode_uvarint(257));
+    oversized.extend(protocol::encode_uvarint(257));
     oversized.extend(std::iter::repeat_n(b'a', 257));
     assert_eq!(
         Disconnect::decode(&oversized),
@@ -688,19 +688,19 @@ fn control_packet_ids_and_reject_code_tables_are_pinned() {
     assert_eq!(KeepAliveReply::PACKET_ID, 4);
     assert_eq!(Disconnect::PACKET_ID, 6);
 
-    assert_eq!(mornlea_protocol::HANDSHAKE_VERSION_MISMATCH, 1);
-    assert_eq!(mornlea_protocol::LOGIN_SERVER_FULL, 1);
-    assert_eq!(mornlea_protocol::LOGIN_INVALID_IDENTITY, 2);
-    assert_eq!(mornlea_protocol::LOGIN_PLAYER_DATA_CORRUPT, 3);
-    assert_eq!(mornlea_protocol::LOGIN_STORE_UNAVAILABLE, 4);
-    assert_eq!(mornlea_protocol::LOGIN_PROTOCOL_VIOLATION, 5);
-    assert_eq!(mornlea_protocol::LOGIN_INTERNAL_ERROR, 6);
-    assert_eq!(mornlea_protocol::LOGIN_ALREADY_ONLINE, 7);
-    assert_eq!(mornlea_protocol::DISCONNECT_PROTOCOL_VIOLATION, 1);
-    assert_eq!(mornlea_protocol::DISCONNECT_TIMEOUT, 2);
-    assert_eq!(mornlea_protocol::DISCONNECT_SERVER_SHUTDOWN, 3);
-    assert_eq!(mornlea_protocol::DISCONNECT_SLOW_CLIENT, 4);
-    assert_eq!(mornlea_protocol::DISCONNECT_INTERNAL_ERROR, 5);
+    assert_eq!(protocol::HANDSHAKE_VERSION_MISMATCH, 1);
+    assert_eq!(protocol::LOGIN_SERVER_FULL, 1);
+    assert_eq!(protocol::LOGIN_INVALID_IDENTITY, 2);
+    assert_eq!(protocol::LOGIN_PLAYER_DATA_CORRUPT, 3);
+    assert_eq!(protocol::LOGIN_STORE_UNAVAILABLE, 4);
+    assert_eq!(protocol::LOGIN_PROTOCOL_VIOLATION, 5);
+    assert_eq!(protocol::LOGIN_INTERNAL_ERROR, 6);
+    assert_eq!(protocol::LOGIN_ALREADY_ONLINE, 7);
+    assert_eq!(protocol::DISCONNECT_PROTOCOL_VIOLATION, 1);
+    assert_eq!(protocol::DISCONNECT_TIMEOUT, 2);
+    assert_eq!(protocol::DISCONNECT_SERVER_SHUTDOWN, 3);
+    assert_eq!(protocol::DISCONNECT_SLOW_CLIENT, 4);
+    assert_eq!(protocol::DISCONNECT_INTERNAL_ERROR, 5);
 }
 
 #[test]

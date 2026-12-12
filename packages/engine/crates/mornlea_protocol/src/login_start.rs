@@ -3,7 +3,7 @@ use crate::error::ProtocolError;
 use crate::player_id::{self, PlayerId};
 use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
-use mornlea_domain::{DisplayName, trim_pinned_whitespace};
+use domain::{DisplayName, trim_pinned_whitespace};
 
 const DISPLAY_NAME_MAX_BYTES: usize = 128;
 const DISPLAY_NAME_MAX_RUNES: usize = 32;

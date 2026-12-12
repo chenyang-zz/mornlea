@@ -17,8 +17,8 @@
 
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use mornlea_domain::DomainError;
-pub use mornlea_domain::PassiveId;
+use domain::DomainError;
+pub use domain::PassiveId;
 
 /// Fixed encoded length of one passive identity: a little-endian `u64`.
 pub const PASSIVE_ID_WIRE_BYTES: usize = 8;

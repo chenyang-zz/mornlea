@@ -14,7 +14,7 @@
 //! to be answered about, so every rejection here names the function that owns
 //! it.
 
-use mornlea_protocol::{
+use protocol::{
     AdmittedLogin, ClientHello, HandshakeRejection, InboundLoginStart, LoginAdmissionError,
     LoginStart, MAX_SMALL_PAYLOAD_BYTES, ProtocolError, admit_login, validate_hello,
 };
@@ -65,7 +65,7 @@ fn valid_uuidv4() -> [u8; 16] {
 /// bytes, a canonical length-prefixed name, and the trailing distance byte.
 fn login_payload(player_id: [u8; 16], name: &[u8], view_distance: u8) -> Vec<u8> {
     let mut payload = player_id.to_vec();
-    payload.extend(mornlea_protocol::encode_uvarint(
+    payload.extend(protocol::encode_uvarint(
         u32::try_from(name.len()).expect("name length fits u32"),
     ));
     payload.extend_from_slice(name);
@@ -75,7 +75,7 @@ fn login_payload(player_id: [u8; 16], name: &[u8], view_distance: u8) -> Vec<u8>
 
 /// The hello payload one protocol version encodes to.
 fn hello_payload(version: u32) -> Vec<u8> {
-    mornlea_protocol::encode_uvarint(version)
+    protocol::encode_uvarint(version)
 }
 
 /// Decodes one login start structurally and admits it, so a case exercises the
@@ -310,7 +310,7 @@ fn mutated_outbound_hello_refuses_publication_without_touching_destination() {
 
 #[test]
 fn mutated_outbound_login_checks_name_then_distance_before_capacity() {
-    let id = mornlea_protocol::PlayerId::try_from_bytes(valid_uuidv4()).expect("uuid v4");
+    let id = protocol::PlayerId::try_from_bytes(valid_uuidv4()).expect("uuid v4");
     let mut login = LoginStart::new(id, "Alice", 8).expect("valid login");
     login.display_name = "a".repeat(129);
     login.view_distance = 1;

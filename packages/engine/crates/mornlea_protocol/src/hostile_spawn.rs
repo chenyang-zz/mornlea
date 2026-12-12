@@ -27,7 +27,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::hostile_id::{self, HOSTILE_ID_WIRE_BYTES, HostileId};
 use crate::server_hello::publish_packet;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Maximum hostile spawn records one payload may carry.
 pub const HOSTILE_SPAWN_MAX_RECORDS: u8 = 64;

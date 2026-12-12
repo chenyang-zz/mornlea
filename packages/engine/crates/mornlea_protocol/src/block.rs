@@ -2,13 +2,13 @@
 //! share.
 //!
 //! The registered-block predicate is the domain's: the numbering is shared
-//! semantic data, so this module re-exports `mornlea_domain::registered_block`
+//! semantic data, so this module re-exports `domain::registered_block`
 //! instead of keeping a second bound. What remains here is the wire-level
 //! geometry the codecs need — the vertical span, the section layout, and the
 //! chunk-ordered block index a sorted block-change batch compares — which the
 //! domain does not publish.
 
-pub use mornlea_domain::registered_block;
+pub use domain::registered_block;
 
 /// Air is the zero block, the empty value of a single-storage section.
 pub const BLOCK_AIR: u16 = 0;

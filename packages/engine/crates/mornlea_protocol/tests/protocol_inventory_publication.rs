@@ -36,7 +36,7 @@
 //! integrates the exported assets, so this suite stays self-contained and
 //! needs no corpus files.
 
-use mornlea_protocol::{
+use protocol::{
     BACKPACK_SLOTS, CHEST_SLOTS, CHESTS_PER_CHUNK, CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE,
     CRAFTING_GRID_SIZE_PERSONAL, CRAFTING_GRID_SIZE_WORKBENCH, ChestState, ContainerClosed,
     ContainerRef, CraftingState, FURNACE_BURN_TICKS, FURNACE_SMELT_TICKS, FurnaceState,

@@ -14,7 +14,7 @@
 
 use crate::client_hello::InboundHello;
 use crate::login_start::{InboundLoginStart, LOGIN_VIEW_DISTANCE_MAX, LOGIN_VIEW_DISTANCE_MIN};
-use mornlea_domain::{DisplayName, Identities, PlayerId, trim_pinned_whitespace};
+use domain::{DisplayName, Identities, PlayerId, trim_pinned_whitespace};
 
 /// The one handshake rejection this crate publishes.
 ///

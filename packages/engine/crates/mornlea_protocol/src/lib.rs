@@ -1,6 +1,6 @@
 //! Versioned framing, negotiation, and packet-family codecs.
 //!
-//! This crate may depend on `mornlea_domain` and must not depend on save
+//! This crate may depend on `domain` and must not depend on save
 //! codecs, the numerical kernel, a graphical host, or an online authority.
 //! Packet families are ported one inventory row at a time. Framing rejects
 //! empty, oversized, truncated, and non-canonical length prefixes before
@@ -142,11 +142,15 @@ pub use crafting_state::{
 };
 // The domain chat union the bidirectional `ChatEvent` conversion targets. A
 // consumer of this crate names the conversion's other side without depending
-// on `mornlea_domain` directly, and the alias keeps the two `ChatEvent` types
+// on `domain` directly, and the alias keeps the two `ChatEvent` types
 // distinguishable at the call site.
 pub use disconnect::{
     DISCONNECT_INTERNAL_ERROR, DISCONNECT_PROTOCOL_VIOLATION, DISCONNECT_SERVER_SHUTDOWN,
     DISCONNECT_SLOW_CLIENT, DISCONNECT_TIMEOUT, Disconnect,
+};
+pub use domain::{
+    ChatBody, ChatEvent as DomainChatEvent, ChatEventParts, CompanionSpeaker, TaskFailure,
+    TaskState,
 };
 pub use drop_id::{DROP_ID_WIRE_BYTES, DropId, MAX_ITEM_DROP_BATCH};
 pub use drop_selected_item::DropSelectedItem;
@@ -190,10 +194,6 @@ pub use login_start::{
     MAX_SMALL_PAYLOAD_BYTES,
 };
 pub use login_success::LoginSuccess;
-pub use mornlea_domain::{
-    ChatBody, ChatEvent as DomainChatEvent, ChatEventParts, CompanionSpeaker, TaskFailure,
-    TaskState,
-};
 pub use move_container_stack::{
     CHEST_VIEW_SLOTS, FURNACE_OUTPUT_SLOT, FURNACE_VIEW_SLOTS, MoveContainerStack,
 };
@@ -258,7 +258,7 @@ pub use till_soil::TillSoil;
 pub use varint::{decode_uvarint, encode_uvarint};
 
 /// Workspace crate identity consumed by the foundation registration tests.
-pub const CRATE_NAME: &str = "mornlea_protocol";
+pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 
 /// Domain crate identity that protocol records share.
-pub const DOMAIN_CRATE_NAME: &str = mornlea_domain::CRATE_NAME;
+pub const DOMAIN_CRATE_NAME: &str = domain::CRATE_NAME;

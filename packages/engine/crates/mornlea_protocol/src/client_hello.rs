@@ -22,7 +22,7 @@ impl ClientHello {
 
     /// Rechecks the current version because the field may change after construction.
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.protocol_version != mornlea_domain::Identities::current().protocol {
+        if self.protocol_version != domain::Identities::current().protocol {
             return Err(ProtocolError::UnsupportedVersion);
         }
         Ok(())

@@ -27,7 +27,7 @@ use crate::error::ProtocolError;
 use crate::projectile_despawn::MAX_PROJECTILE_RECORDS;
 use crate::projectile_id::{self, PROJECTILE_ID_WIRE_BYTES, ProjectileId};
 use crate::server_hello::publish_packet;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Fixed stride of one projectile spawn record: `u64` ID, `u8` kind, `i32`
 /// dimension, three `f32` position components, and three `f32` velocity

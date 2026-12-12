@@ -46,7 +46,7 @@ impl PlaceBlock {
         if !self.yaw.is_finite() || !self.pitch.is_finite() {
             return Err(ProtocolError::InvalidFloat);
         }
-        mornlea_domain::HotbarSlot::new(self.slot).map_err(|_| ProtocolError::InvalidRange)?;
+        domain::HotbarSlot::new(self.slot).map_err(|_| ProtocolError::InvalidRange)?;
         Ok(())
     }
 

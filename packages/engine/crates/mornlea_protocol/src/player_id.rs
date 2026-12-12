@@ -1,4 +1,4 @@
-//! The checked player identity, owned by `mornlea_domain`.
+//! The checked player identity, owned by `domain`.
 //!
 //! A player identity is the same UUIDv4 rule everywhere it appears, so the
 //! rule lives once in the domain and this module is only the wire edge: it
@@ -8,7 +8,7 @@
 
 use crate::bytes::ByteDecoder;
 use crate::error::ProtocolError;
-pub use mornlea_domain::PlayerId;
+pub use domain::PlayerId;
 
 /// Reads one 16-byte identity and runs the domain rule. The wire failure is
 /// the protocol's identity rejection; the domain's own error stays inside

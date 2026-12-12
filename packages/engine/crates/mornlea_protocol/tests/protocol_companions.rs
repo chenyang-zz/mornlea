@@ -32,7 +32,7 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use mornlea_protocol::{
+use protocol::{
     COMPANION_SPAWN_MAX_WIRE_BYTES, COMPANION_STATE_WIRE_BYTES, COMPANION_STATES_MAX_WIRE_BYTES,
     CompanionDespawn, CompanionId, CompanionSpawn, CompanionState, CompanionStates,
     MAX_COMPANION_STATES, ProtocolError,
@@ -124,7 +124,7 @@ fn canonical_spawn() -> CompanionSpawn {
         control_companion(),
         "Mira".to_owned(),
         0,
-        mornlea_domain::Dimension::OVERWORLD,
+        domain::Dimension::OVERWORLD,
         [-0.0, 1.0, 2.0],
         0.0,
         std::f32::consts::FRAC_PI_2,
@@ -141,7 +141,7 @@ fn canonical_despawn() -> CompanionDespawn {
 fn canonical_record() -> CompanionState {
     CompanionState {
         companion_id: control_companion(),
-        dimension: mornlea_domain::Dimension::OVERWORLD,
+        dimension: domain::Dimension::OVERWORLD,
         position: [-0.0, 1.0, 2.0],
         yaw: 0.0,
         pitch: std::f32::consts::FRAC_PI_2,
@@ -159,7 +159,7 @@ fn full_states() -> CompanionStates {
     let states: Vec<CompanionState> = (0..MAX_COMPANION_STATES as u8)
         .map(|index| CompanionState {
             companion_id: ascending_companion(index),
-            dimension: mornlea_domain::Dimension::OVERWORLD,
+            dimension: domain::Dimension::OVERWORLD,
             position: [1.0, 2.0, 3.0],
             yaw: 0.0,
             pitch: std::f32::consts::FRAC_PI_2,
@@ -260,7 +260,7 @@ fn companions_spawn_round_trips_through_the_fallible_surface() {
     assert_eq!(decoded.companion_id(), control_companion());
     assert_eq!(decoded.name, "Mira");
     assert_eq!(decoded.tick, 0);
-    assert_eq!(decoded.dimension, mornlea_domain::Dimension::OVERWORLD);
+    assert_eq!(decoded.dimension, domain::Dimension::OVERWORLD);
     // The negative-zero component and the boundary pitch survive the round
     // trip bit for bit.
     assert_eq!(decoded.position[0].to_bits(), (-0.0f32).to_bits());
@@ -310,10 +310,7 @@ fn companions_states_round_trips_through_the_fallible_surface() {
     );
     assert_eq!(decoded.tick, 0);
     assert_eq!(decoded.states.len(), 1);
-    assert_eq!(
-        decoded.states[0].dimension,
-        mornlea_domain::Dimension::OVERWORLD
-    );
+    assert_eq!(decoded.states[0].dimension, domain::Dimension::OVERWORLD);
     assert!(!decoded.states[0].reset);
     assert_eq!(decoded.states[0].position[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(
@@ -433,7 +430,7 @@ fn companions_pitch_limit_is_inclusive_on_both_ends() {
             control_companion(),
             "Mira".to_owned(),
             0,
-            mornlea_domain::Dimension::OVERWORLD,
+            domain::Dimension::OVERWORLD,
             [-0.0, 1.0, 2.0],
             0.0,
             pitch,
@@ -458,7 +455,7 @@ fn companions_pitch_limit_is_inclusive_on_both_ends() {
             control_companion(),
             "Mira".to_owned(),
             0,
-            mornlea_domain::Dimension::OVERWORLD,
+            domain::Dimension::OVERWORLD,
             [-0.0, 1.0, 2.0],
             0.0,
             pitch,
@@ -486,7 +483,7 @@ fn companions_pitch_limit_is_inclusive_on_both_ends() {
         control_companion(),
         "Mira".to_owned(),
         u64::MAX,
-        mornlea_domain::Dimension::OVERWORLD,
+        domain::Dimension::OVERWORLD,
         [f32::MIN, f32::MAX, -0.0],
         -0.0,
         -std::f32::consts::FRAC_PI_2,
@@ -573,7 +570,7 @@ fn companions_invalid_value_wins_over_short_capacity() {
     let mut control_name = canonical_spawn();
     control_name.name = "a\u{0}b".to_owned();
     let mut foreign = canonical_spawn();
-    foreign.dimension = mornlea_domain::Dimension::DEPTHS;
+    foreign.dimension = domain::Dimension::DEPTHS;
     let mut bad_pitch = canonical_spawn();
     bad_pitch.pitch = f32::from_bits(std::f32::consts::FRAC_PI_2.to_bits() + 1);
     let mut nan_yaw = canonical_spawn();
@@ -582,7 +579,7 @@ fn companions_invalid_value_wins_over_short_capacity() {
     bad_position.position = [f32::INFINITY, 0.0, 0.0];
 
     let mut record_foreign = canonical_states();
-    record_foreign.states[0].dimension = mornlea_domain::Dimension::DEPTHS;
+    record_foreign.states[0].dimension = domain::Dimension::DEPTHS;
     let mut record_pitch = canonical_states();
     record_pitch.states[0].pitch = f32::from_bits(std::f32::consts::FRAC_PI_2.to_bits() + 1);
     let mut record_position = canonical_states();
@@ -881,14 +878,14 @@ fn companions_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
     );
     // The outbound surface can name the depths, and the packet gate refuses it
     // on both families while the identity has no such value to name.
-    let depths = mornlea_domain::Dimension::new(1).expect("the depths is a real dimension");
+    let depths = domain::Dimension::new(1).expect("the depths is a real dimension");
     let mut foreign = canonical_spawn();
     foreign.dimension = depths;
     assert_eq!(foreign.encode(), Err(ProtocolError::InvalidEnum));
     let mut foreign_record = canonical_states();
     foreign_record.states[0].dimension = depths;
     assert_eq!(foreign_record.encode(), Err(ProtocolError::InvalidEnum));
-    assert!(mornlea_domain::Dimension::new(2).is_err());
+    assert!(domain::Dimension::new(2).is_err());
 }
 
 #[test]

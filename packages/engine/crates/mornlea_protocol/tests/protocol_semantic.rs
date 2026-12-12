@@ -17,7 +17,7 @@
 //! Second, no metadata leakage: a conversion carries the wire sequence into
 //! `PlayIntent::Sequenced` and back, and nothing else. No conversion invents a
 //! session, a tick, an arrival index, a routing recipient or an authoritative
-//! result, and `mornlea_domain::CommandEnvelope` is never constructed — the
+//! result, and `domain::CommandEnvelope` is never constructed — the
 //! envelope is the ordering layer's owner of that metadata, so the adapter's
 //! source is pinned to not name it.
 //!
@@ -29,7 +29,7 @@
 //! silently partial publication. The inbound direction relies on the packet's
 //! own gate, which the adapters run first.
 
-use mornlea_domain::{
+use domain::{
     BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
     BlockPos, ChatBody, ChatEvent as DomainChatEvent, ChatEventParts,
     ChestState as DomainChestState, ChestStateParts, ChunkPos,
@@ -71,7 +71,7 @@ use mornlea_domain::{
     StackSource, StackView, SurvivalState, SurvivalStateParts, TaskState, Weather, WorldState,
     WorldStateParts,
 };
-use mornlea_protocol::{
+use protocol::{
     CHAT_EVENT_ACCEPTED, CHAT_EVENT_REJECTED, CHAT_REJECT_INVALID_FORMAT, CHAT_REJECT_NONE,
     CONTAINER_KIND_FURNACE, ChatEvent, ClientHello, ClientPacket, ContainerRef,
     DISCONNECT_SLOW_CLIENT, Direction, Disconnect, FurnaceState, HANDSHAKE_VERSION_MISMATCH,
@@ -159,12 +159,12 @@ fn companion_name() -> CompanionName {
     CompanionName::try_from_canonical("Rook".to_owned()).expect("a companion name")
 }
 
-fn command_text(text: &str) -> mornlea_domain::CommandText {
-    mornlea_domain::CommandText::try_from_canonical(text.to_owned()).expect("a command text")
+fn command_text(text: &str) -> domain::CommandText {
+    domain::CommandText::try_from_canonical(text.to_owned()).expect("a command text")
 }
 
-fn chat_intent() -> mornlea_domain::ChatIntent {
-    mornlea_domain::ChatIntent::try_new(command_text("@Rook mine stone")).unwrap()
+fn chat_intent() -> domain::ChatIntent {
+    domain::ChatIntent::try_new(command_text("@Rook mine stone")).unwrap()
 }
 
 fn look() -> LookAngles {
@@ -233,7 +233,7 @@ fn sequenced_commands() -> Vec<Command> {
         Command::MoveCrafting(CraftingMove::try_new(0, 9).expect("a crafting move")),
         Command::OpenContainer(look()),
         Command::MoveContainer(
-            mornlea_domain::ContainerMove::try_new(
+            domain::ContainerMove::try_new(
                 ChunkPos::new(3, -4),
                 ContainerKind::Furnace,
                 2,
@@ -936,7 +936,7 @@ fn server_table() -> Vec<(ServerPacket, PacketKey, &'static str)> {
             "Refused",
         ),
         (
-            ServerPacket::KeepAlive(mornlea_protocol::KeepAlive::new(9).expect("a keep alive")),
+            ServerPacket::KeepAlive(protocol::KeepAlive::new(9).expect("a keep alive")),
             server_play_key(5),
             "Refused",
         ),
@@ -1202,7 +1202,7 @@ fn semantic_the_take_crafting_output_sequence_rule_stays_with_the_packet_and_the
         ProtocolError::InvalidRange,
         "the packet gate refuses a zero acknowledgement sequence"
     );
-    let parts = mornlea_domain::CommandEnvelopeParts {
+    let parts = domain::CommandEnvelopeParts {
         tick: 1,
         session: 2,
         sequence: 0,
@@ -1210,15 +1210,15 @@ fn semantic_the_take_crafting_output_sequence_rule_stays_with_the_packet_and_the
         command: Command::TakeCraftingOutput,
     };
     assert!(
-        mornlea_domain::CommandEnvelope::try_new(parts).is_err(),
+        domain::CommandEnvelope::try_new(parts).is_err(),
         "the domain envelope refuses the same zero sequence"
     );
-    let admitted = mornlea_domain::CommandEnvelopeParts {
+    let admitted = domain::CommandEnvelopeParts {
         sequence: 1,
         ..parts
     };
     assert!(
-        mornlea_domain::CommandEnvelope::try_new(admitted).is_ok(),
+        domain::CommandEnvelope::try_new(admitted).is_ok(),
         "a nonzero sequence is admitted by the envelope"
     );
 }

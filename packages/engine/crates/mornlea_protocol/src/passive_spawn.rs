@@ -26,7 +26,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::passive_id::{self, PASSIVE_ID_WIRE_BYTES, PassiveId};
 use crate::server_hello::publish_packet;
-use mornlea_domain::Dimension;
+use domain::Dimension;
 
 /// Maximum passive spawn records one payload may carry, copied from the Go
 /// `MaxPassiveRecords` pin.
