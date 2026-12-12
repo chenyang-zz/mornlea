@@ -670,6 +670,52 @@ fn actual_activation_and_restore_reopen_the_current_rust_world() {
 }
 
 #[test]
+fn restore_after_failed_reactivation_requires_the_original_lease() {
+    let scope = Scope::fresh("bad-restart");
+    let run = scope.path("run");
+    let world = run.join("world");
+    let backup = run.join("backup");
+    prepare_rust_world(&world);
+    let manifest = script_activate(&world, &backup, &run);
+    let quiescent = quiesce_rust(&manifest);
+    assert_eq!(quiescent["phase"], "Quiescent");
+
+    let backup_before = tree_hash(&backup, &[]);
+    let world_before = tree_hash(&world, &[LOCK_BASENAME]);
+    let metadata = world.join("world.meta");
+    let mut corrupt = fs::read(&metadata).unwrap();
+    *corrupt.last_mut().unwrap() ^= 1;
+    fs::write(&metadata, &corrupt).unwrap();
+    let corrupt_tree = tree_hash(&world, &[LOCK_BASENAME]);
+
+    let (code, output) = activate(&world, &backup, &run, &[]);
+    assert_ne!(code, 0, "{output}");
+    assert!(output.contains("FAIL activation_failed"), "{output}");
+    let log = fs::read_to_string(run.join("rust-server.log")).unwrap();
+    assert!(log.contains("stored metadata does not decode"), "{log}");
+
+    let lock = world.join(LOCK_BASENAME);
+    let original_lock = run.join("original.lock");
+    fs::rename(&lock, &original_lock).unwrap();
+    fs::write(&lock, b"").unwrap();
+    let (code, output) = activate(&world, &backup, &run, &[]);
+    assert_ne!(code, 0, "{output}");
+    let (code, output) = script_restore(&manifest);
+    assert_ne!(code, 0, "{output}");
+    assert!(output.contains("FAIL identity_mismatch"), "{output}");
+    assert_eq!(tree_hash(&world, &[LOCK_BASENAME]), corrupt_tree);
+
+    fs::rename(original_lock, lock).unwrap();
+    let (code, output) = script_restore(&manifest);
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(tree_hash(&world, &[LOCK_BASENAME]), world_before);
+    assert_eq!(tree_hash(&backup, &[]), backup_before);
+    let nonce = manifest_str(&read_manifest(&manifest), "start_nonce");
+    let retired = run.join(format!("world.retired.{nonce}"));
+    assert_eq!(tree_hash(&retired, &[LOCK_BASENAME]), corrupt_tree);
+}
+
+#[test]
 fn confine_paths_rejects_overlapping_managed_trees() {
     let scope = Scope::fresh("confine");
     let run = scope.path("run");
