@@ -1,3 +1,5 @@
+extern crate godot_api as godot;
+
 mod abi;
 mod abi_matrix;
 mod bridge;

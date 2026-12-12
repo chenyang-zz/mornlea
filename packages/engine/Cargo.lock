@@ -625,6 +625,19 @@ dependencies = [
 
 [[package]]
 name = "godot"
+version = "0.1.0"
+dependencies = [
+ "client_core",
+ "domain",
+ "godot 0.5.5",
+ "protocol",
+ "serde_json",
+ "server",
+ "storage",
+]
+
+[[package]]
+name = "godot"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e21dfe3a0c8c253cb293a4f915f2359fdb4cf45a4d0557cb1841ea99aae4edfb"
@@ -979,19 +992,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1219ed1b7f229ee7104d281dd01d6802fe28bb6e95d292942c4daacdeb798c0"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "mornlea_godot"
-version = "0.1.0"
-dependencies = [
- "client_core",
- "domain",
- "godot",
- "protocol",
- "serde_json",
- "server",
- "storage",
 ]
 
 [[package]]

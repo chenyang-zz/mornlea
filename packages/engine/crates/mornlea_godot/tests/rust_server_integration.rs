@@ -27,12 +27,12 @@ fn actual_tcp_login_reaches_owned_godot_frame() {
     assert!(frame.confirmed_revision().get() > 0);
 }
 
-use mornlea_client_core::{
+use ::client_core::{
     ActorId, ClientError, ClientIntent, FamilyOperation, FamilyRecords, InputAction,
     InventoryUiView, PresentationFrame, WorldUiView,
 };
-use mornlea_domain::*;
-use mornlea_server::contracts::{ActorKey, RuleEffect};
+use domain::*;
+use server::contracts::{ActorKey, RuleEffect};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -145,7 +145,7 @@ fn all_families(tcp: bool) {
             .cloned()
             .unwrap();
         for (index, item) in [(0, 1), (1, 37), (2, 1), (3, 37)] {
-            inventory.crafting[index] = mornlea_storage::ItemStack {
+            inventory.crafting[index] = storage::ItemStack {
                 item,
                 count: 1,
                 durability: 0,
@@ -175,9 +175,9 @@ fn all_families(tcp: bool) {
         .take_companion_chat_planning(companion)
         .unwrap()
         .unwrap();
-    let plan = mornlea_server::contracts::AgentPlan::try_new(
+    let plan = server::contracts::AgentPlan::try_new(
         "follow".to_owned(),
-        vec![mornlea_server::contracts::PlanStep::Follow {
+        vec![server::contracts::PlanStep::Follow {
             player_id: rust_server::player(1),
         }],
     )
@@ -185,7 +185,12 @@ fn all_families(tcp: bool) {
     assert!(
         rig.server
             .authority
-            .install_companion_chat_plan(companion, planning.generation, plan)
+            .install_companion_chat_plan_with_timeout(
+                companion,
+                planning.generation,
+                plan,
+                server::core::companion_runner::TaskTimeoutMinutes::DEFAULT
+            )
             .unwrap()
     );
     frames.push(rig.tick());
@@ -251,7 +256,7 @@ fn all_families(tcp: bool) {
     assert_source_values(&rig);
     for frame in &frames {
         frame
-            .validate(&mornlea_client_core::ClientLimits::try_new().unwrap())
+            .validate(&::client_core::ClientLimits::try_new().unwrap())
             .unwrap();
     }
 }
@@ -355,7 +360,7 @@ fn injected_malformed_and_capacity_frames_preserve_actual_last_visible_copy() {
         FamilyRecords::Diagnostics(records) => records[0],
         _ => unreachable!(),
     };
-    families[index] = mornlea_client_core::FamilyFrame::try_new(
+    families[index] = ::client_core::FamilyFrame::try_new(
         *families[index].key(),
         FamilyRecords::Diagnostics(vec![diagnostic; 4097]),
     )
@@ -374,8 +379,7 @@ fn injected_malformed_and_capacity_frames_preserve_actual_last_visible_copy() {
         Err(ClientError::Capacity)
     );
     assert_eq!(rig.arena.visible_frame(rig.token).unwrap(), &before);
-    let stale =
-        mornlea_client_core::SessionEpoch::try_new(frame.session_epoch().get() + 1).unwrap();
+    let stale = ::client_core::SessionEpoch::try_new(frame.session_epoch().get() + 1).unwrap();
     assert_eq!(
         rig.arena.pull_frame(rig.token, stale),
         Err(ClientError::StaleEpoch)
@@ -385,7 +389,7 @@ fn injected_malformed_and_capacity_frames_preserve_actual_last_visible_copy() {
 
 #[test]
 fn actual_input_capacity_and_invalid_mixed_batch_preserve_sequence() {
-    use mornlea_client_core::{InputBatch, InputReceipt};
+    use ::client_core::{InputBatch, InputReceipt};
     let mut rig = rust_server::Rig::memory();
     rig.login();
     let select = action(ClientIntent::SelectHotbar(HotbarSlot::new(2).unwrap()));
@@ -566,12 +570,12 @@ fn assert_source_values(rig: &rust_server::Rig) {
                 assert!(world.iter().any(|record|record.header().source_tick()==Some(state.server_tick()) && matches!(record.view(),WorldUiView::Environment(observed) if observed==&state.world())));
                 assert!(world.iter().any(|record|record.header().source_tick()==Some(state.server_tick()) && matches!(record.view(),WorldUiView::Survival(observed) if observed==&state.survival())));
             }
-            Event::RemotePlayerSpawn(spawn)=>assert!(actors.iter().any(|record|record.id()==&ActorId::RemotePlayer(spawn.player_id()) && record.header().source_tick()==Some(spawn.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.look().yaw())) && record.pitch()==Some(f64::from(spawn.look().pitch())) && record.velocity().is_none() && matches!(record.detail(),Some(mornlea_client_core::ActorDetail::RemotePlayer{display_name:Some(name),reset:None}) if name.as_str()==spawn.display_name().as_str()))),
-            Event::CompanionSpawn(spawn)=>assert!(actors.iter().any(|record|record.id()==&ActorId::Companion(spawn.id()) && record.header().source_tick()==Some(spawn.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.look().yaw())) && record.pitch()==Some(f64::from(spawn.look().pitch())) && record.velocity().is_none() && matches!(record.detail(),Some(mornlea_client_core::ActorDetail::Companion{name:Some(name),reset:None}) if name.as_str()==spawn.name().as_str()))),
-            Event::HostileSpawn(batch)=>for spawn in batch.spawns(){assert!(actors.iter().any(|record|record.id()==&ActorId::Hostile(spawn.id()) && record.header().source_tick()==Some(batch.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.yaw())) && matches!(record.detail(),Some(mornlea_client_core::ActorDetail::Hostile{health,..}) if *health==spawn.health())));},
+            Event::RemotePlayerSpawn(spawn)=>assert!(actors.iter().any(|record|record.id()==&ActorId::RemotePlayer(spawn.player_id()) && record.header().source_tick()==Some(spawn.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.look().yaw())) && record.pitch()==Some(f64::from(spawn.look().pitch())) && record.velocity().is_none() && matches!(record.detail(),Some(::client_core::ActorDetail::RemotePlayer{display_name:Some(name),reset:None}) if name.as_str()==spawn.display_name().as_str()))),
+            Event::CompanionSpawn(spawn)=>assert!(actors.iter().any(|record|record.id()==&ActorId::Companion(spawn.id()) && record.header().source_tick()==Some(spawn.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.look().yaw())) && record.pitch()==Some(f64::from(spawn.look().pitch())) && record.velocity().is_none() && matches!(record.detail(),Some(::client_core::ActorDetail::Companion{name:Some(name),reset:None}) if name.as_str()==spawn.name().as_str()))),
+            Event::HostileSpawn(batch)=>for spawn in batch.spawns(){assert!(actors.iter().any(|record|record.id()==&ActorId::Hostile(spawn.id()) && record.header().source_tick()==Some(batch.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.yaw())) && matches!(record.detail(),Some(::client_core::ActorDetail::Hostile{health,..}) if *health==spawn.health())));},
             Event::PassiveSpawn(batch)=>for spawn in batch.spawns(){assert!(actors.iter().any(|record|record.id()==&ActorId::Passive(spawn.id()) && record.header().source_tick()==Some(batch.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.yaw()))));},
             Event::ProjectileSpawn(batch)=>for spawn in batch.spawns(){assert!(actors.iter().any(|record|record.id()==&ActorId::Projectile(spawn.id()) && record.header().source_tick()==Some(batch.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.velocity()==Some(spawn.velocity().get().map(f64::from)) && record.yaw().is_none() && record.pitch().is_none()));},
-            Event::ItemDropUpserts(batch)=>for drop in batch.drops(){assert!(actors.iter().any(|record|record.id()==&ActorId::Drop(drop.id()) && record.header().source_tick()==Some(batch.server_tick()) && matches!(record.detail(),Some(mornlea_client_core::ActorDetail::Drop{block_index,stack}) if *block_index==drop.block_index() && *stack==drop.stack())));},
+            Event::ItemDropUpserts(batch)=>for drop in batch.drops(){assert!(actors.iter().any(|record|record.id()==&ActorId::Drop(drop.id()) && record.header().source_tick()==Some(batch.server_tick()) && matches!(record.detail(),Some(::client_core::ActorDetail::Drop{block_index,stack}) if *block_index==drop.block_index() && *stack==drop.stack())));},
             _=>{}
         }
     }
@@ -627,7 +631,7 @@ fn live_reset(tcp: bool, cycles: usize) {
             .unwrap();
         assert!(matches!(
             receipt,
-            mornlea_client_core::InputReceipt::Queued {
+            ::client_core::InputReceipt::Queued {
                 first_sequence: Some(1),
                 ..
             }
@@ -660,9 +664,9 @@ fn published_frames(rig: &rust_server::Rig) -> impl Iterator<Item = &Presentatio
 
 fn assert_confirmations(
     rig: &rust_server::Rig,
-    expected: &[(u64, mornlea_client_core::ClientIntentKind)],
+    expected: &[(u64, ::client_core::ClientIntentKind)],
 ) {
-    use mornlea_client_core::{ClientIntentKind, InputReceiptState};
+    use ::client_core::{ClientIntentKind, InputReceiptState};
     let mut confirmed = Vec::new();
     for frame in published_frames(rig) {
         let input = match records(frame, "input") {
@@ -687,7 +691,7 @@ fn assert_confirmations(
             );
             let session = rig.server.session(rust_server::player(1)).unwrap();
             assert!(rig.server.submissions.iter().any(|(owner,intent)|{
-                *owner==session && matches!(intent,mornlea_protocol::PlayIntent::Sequenced{sequence:source,command} if *source==sequence && matches!((command,record.intent_kind()),(Command::PlayerInput(_),ClientIntentKind::PlayerInput)|(Command::PlaceBlock(_),ClientIntentKind::PlaceBlock)))
+                *owner==session && matches!(intent,protocol::PlayIntent::Sequenced{sequence:source,command} if *source==sequence && matches!((command,record.intent_kind()),(Command::PlayerInput(_),ClientIntentKind::PlayerInput)|(Command::PlaceBlock(_),ClientIntentKind::PlaceBlock)))
             }),"confirmation kind matches actual authoritative ingress");
             assert_eq!(record.header().epoch(), frame.session_epoch());
             assert_eq!(record.header().revision(), frame.confirmed_revision());
@@ -732,7 +736,7 @@ fn assert_confirmations(
 }
 
 fn correction_and_audio(tcp: bool) {
-    use mornlea_client_core::{CueProvenance, InputReceipt, InputReceiptState};
+    use ::client_core::{CueProvenance, InputReceipt, InputReceiptState};
     let mut rig = if tcp {
         rust_server::Rig::tcp()
     } else {
@@ -813,7 +817,7 @@ fn correction_and_audio(tcp: bool) {
     }
     let sequence = sounded.expect("actual predicted movement on source snow emits a stride cue");
     let session = rig.server.session(rust_server::player(1)).unwrap();
-    assert!(rig.server.submissions.iter().any(|(owner,intent)|*owner==session && matches!(intent,mornlea_protocol::PlayIntent::Sequenced{sequence:observed,command:mornlea_domain::Command::PlayerInput(_)} if *observed==sequence)));
+    assert!(rig.server.submissions.iter().any(|(owner,intent)|*owner==session && matches!(intent,protocol::PlayIntent::Sequenced{sequence:observed,command:domain::Command::PlayerInput(_)} if *observed==sequence)));
     rig.server.stage(move |ctx| {
         let mut actor = ctx
             .read()
@@ -856,7 +860,7 @@ fn correction_and_audio(tcp: bool) {
     assert_ne!(view.predicted_pose().unwrap(), view.confirmed_pose());
     assert!(rig.transcript.iter().any(|frame| matches!(records(frame, "input"), FamilyRecords::Input(records) if records.iter().any(|record|
         record.local_sequence() == Some(1)
-            && record.intent_kind() == mornlea_client_core::ClientIntentKind::PlayerInput
+            && record.intent_kind() == ::client_core::ClientIntentKind::PlayerInput
             && matches!(record.receipt(), InputReceiptState::Confirmed { server_tick: Some(_) })
             && record.header().revision() == frame.confirmed_revision()
     ))));
@@ -891,7 +895,7 @@ fn correction_and_audio(tcp: bool) {
     assert!(rig.transcript.iter().any(|frame|matches!(records(frame,"audio-cues"),FamilyRecords::AudioCues(records) if records.iter().any(|cue|matches!(cue.provenance(),CueProvenance::Confirmed{authoritative_event_id:Some(_),..})))));
     assert_source_values(&rig);
     let expected: Vec<_> = (1..=sequence)
-        .map(|held| (held, mornlea_client_core::ClientIntentKind::PlayerInput))
+        .map(|held| (held, ::client_core::ClientIntentKind::PlayerInput))
         .collect();
     assert_confirmations(&rig, &expected);
 }
@@ -906,7 +910,7 @@ fn actual_tcp_correction_replays_pending_input_and_keeps_audio_provenance() {
 
 #[test]
 fn actual_tcp_two_clients_with_earlier_bare_probe_keep_connection_ownership() {
-    use mornlea_client_core::{
+    use ::client_core::{
         ClientConfig, ClientCore, ClientEndpoint, ClientIdentity, ClientLimits, ClientWorkBudget,
         ConnectorRegistry, Endpoint, StdMonotonicClock,
     };
@@ -929,7 +933,7 @@ fn actual_tcp_two_clients_with_earlier_bare_probe_keep_connection_ownership() {
             .connect(
                 Endpoint::Tcp(server.address()),
                 ClientIdentity::try_new(
-                    mornlea_protocol::LoginStart::new(rust_server::player(tag), name, 8).unwrap(),
+                    protocol::LoginStart::new(rust_server::player(tag), name, 8).unwrap(),
                 )
                 .unwrap(),
             )
@@ -1025,7 +1029,7 @@ fn actual_tcp_two_clients_with_earlier_bare_probe_keep_connection_ownership() {
     assert_eq!(server.transport.retained_sockets(), 0);
 }
 
-fn placement_delta(tcp: bool) -> Vec<mornlea_server::contracts::TickPublication> {
+fn placement_delta(tcp: bool) -> Vec<server::contracts::TickPublication> {
     let mut rig = if tcp {
         rust_server::Rig::tcp()
     } else {
@@ -1040,7 +1044,7 @@ fn placement_delta(tcp: bool) -> Vec<mornlea_server::contracts::TickPublication>
             .inventory(ActorKey::Player(session))
             .cloned()
             .unwrap();
-        inventory.slots[0] = mornlea_storage::ItemStack {
+        inventory.slots[0] = storage::ItemStack {
             item: 2,
             count: 3,
             durability: 0,
@@ -1054,7 +1058,7 @@ fn placement_delta(tcp: bool) -> Vec<mornlea_server::contracts::TickPublication>
         .authority
         .settled_read()
         .unwrap()
-        .ready_chunk_revision(mornlea_server::contracts::ChunkKey {
+        .ready_chunk_revision(server::contracts::ChunkKey {
             dimension: Dimension::OVERWORLD,
             pos: ChunkPos::new(0, 0),
         })
@@ -1069,10 +1073,7 @@ fn placement_delta(tcp: bool) -> Vec<mornlea_server::contracts::TickPublication>
     ))])
     .unwrap();
     let frame = rig.tick();
-    assert_confirmations(
-        &rig,
-        &[(1, mornlea_client_core::ClientIntentKind::PlaceBlock)],
-    );
+    assert_confirmations(&rig, &[(1, ::client_core::ClientIntentKind::PlaceBlock)]);
     let change = rig
         .wire
         .iter()

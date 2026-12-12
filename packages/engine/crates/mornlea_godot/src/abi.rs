@@ -342,27 +342,27 @@ pub struct StatusHeader {
 ///   missing);
 /// - family/type tags are closed and case-sensitive.
 pub mod boundary {
-    use mornlea_client_core::contracts::CloseReason;
-    use mornlea_client_core::contracts::InputReceipt;
-    use mornlea_client_core::contracts::StepReport;
-    use mornlea_client_core::contracts::{
+    use ::client_core::contracts::CloseReason;
+    use ::client_core::contracts::InputReceipt;
+    use ::client_core::contracts::StepReport;
+    use ::client_core::contracts::{
         ClientError, ClientIdentity, ClientLimits, ClientWorkBudget, ConfirmedRevision, Endpoint,
         SessionEpoch,
     };
-    use mornlea_client_core::input::{
+    use ::client_core::input::{
         ClientIntent, ClientIntentKind, ContainerToken, CraftingViewToken, InputAction, InputBatch,
     };
-    use mornlea_client_core::presentation::frame::{FamilyFrame, FamilyRecords, PresentationFrame};
-    use mornlea_client_core::presentation::{
+    use ::client_core::presentation::frame::{FamilyFrame, FamilyRecords, PresentationFrame};
+    use ::client_core::presentation::{
         CueProvenance, InputReceiptState, InventoryUiView, WorldUiView,
     };
-    use mornlea_domain::{
+    use domain::{
         ChatBody, ChatIntent, CommandText, ContainerKind, ContainerMove, ContainerRef,
         CraftingMove, CraftingSize, HeldActions, HotbarSlot, InventoryMove, ItemStack, LookAngles,
         MiningState, PartialMove, PlacementIntent, PlayerControl, PlayerControlParts, PlayerId,
         ResyncIntent, StackSource, StackView, TaskState,
     };
-    use mornlea_protocol::LoginStart;
+    use protocol::LoginStart;
 
     // ------------------------------------------------------------------
     // The engine-neutral value model
@@ -942,11 +942,11 @@ pub mod boundary {
     }
 
     /// Decodes one chunk column pair.
-    fn decode_chunk(value: &BoundaryValue) -> Result<mornlea_domain::ChunkPos, ClientError> {
+    fn decode_chunk(value: &BoundaryValue) -> Result<domain::ChunkPos, ClientError> {
         value.exact_fields(&["x", "z"])?;
         let x = i32_from(required(value, "x")?)?;
         let z = i32_from(required(value, "z")?)?;
-        Ok(mornlea_domain::ChunkPos::new(x, z))
+        Ok(domain::ChunkPos::new(x, z))
     }
 
     /// Decodes one container reference parts value.
@@ -1001,7 +1001,7 @@ pub mod boundary {
                 payload.exact_fields(&["movement", "look", "actions"])?;
                 let movement_value = required(payload, "movement")?;
                 movement_value.exact_fields(&["move_x", "move_z", "jump"])?;
-                let movement = mornlea_domain::Movement {
+                let movement = domain::Movement {
                     move_x: i8_from(required(movement_value, "move_x")?)?,
                     move_z: i8_from(required(movement_value, "move_z")?)?,
                     jump: required(movement_value, "jump")?.as_bool()?,
@@ -1131,7 +1131,7 @@ pub mod boundary {
     }
 
     /// Domain rejections collapse to the boundary's invalid-input class.
-    fn into_error(_: mornlea_domain::DomainError) -> ClientError {
+    fn into_error(_: domain::DomainError) -> ClientError {
         ClientError::InvalidInput
     }
 
@@ -1286,7 +1286,7 @@ pub mod boundary {
     }
 
     /// Renders the shared record header every family record carries.
-    fn render_header(header: &mornlea_client_core::contracts::RecordHeader) -> BoundaryValue {
+    fn render_header(header: &::client_core::contracts::RecordHeader) -> BoundaryValue {
         BoundaryValue::fields([
             ("epoch", u64_text(header.epoch().get())),
             ("revision", u64_text(header.revision().get())),
@@ -1298,8 +1298,8 @@ pub mod boundary {
                 "operation",
                 BoundaryValue::Text(
                     match header.operation() {
-                        mornlea_client_core::contracts::FamilyOperation::Upsert => "Upsert",
-                        mornlea_client_core::contracts::FamilyOperation::Remove => "Remove",
+                        ::client_core::contracts::FamilyOperation::Upsert => "Upsert",
+                        ::client_core::contracts::FamilyOperation::Remove => "Remove",
                     }
                     .to_string(),
                 ),
@@ -1324,7 +1324,7 @@ pub mod boundary {
     }
 
     /// Renders the block-position triple.
-    fn block_pos(position: mornlea_domain::BlockPos) -> BoundaryValue {
+    fn block_pos(position: domain::BlockPos) -> BoundaryValue {
         BoundaryValue::fields([
             ("x", BoundaryValue::Int(i64::from(position.x()))),
             ("y", BoundaryValue::Int(i64::from(position.y()))),
@@ -1377,24 +1377,22 @@ pub mod boundary {
     }
 
     /// Renders the terrain key union: a near section or a far tile.
-    fn terrain_key(key: &mornlea_client_core::preparation::TerrainKey) -> BoundaryValue {
+    fn terrain_key(key: &::client_core::preparation::TerrainKey) -> BoundaryValue {
         match key {
-            mornlea_client_core::preparation::TerrainKey::Section(section) => {
-                BoundaryValue::tagged(
-                    "Section",
-                    BoundaryValue::fields([
-                        (
-                            "chunk",
-                            BoundaryValue::fields([
-                                ("x", BoundaryValue::Int(i64::from(section.chunk().x()))),
-                                ("z", BoundaryValue::Int(i64::from(section.chunk().z()))),
-                            ]),
-                        ),
-                        ("section", BoundaryValue::Int(i64::from(section.section()))),
-                    ]),
-                )
-            }
-            mornlea_client_core::preparation::TerrainKey::LodTile(tile) => BoundaryValue::tagged(
+            ::client_core::preparation::TerrainKey::Section(section) => BoundaryValue::tagged(
+                "Section",
+                BoundaryValue::fields([
+                    (
+                        "chunk",
+                        BoundaryValue::fields([
+                            ("x", BoundaryValue::Int(i64::from(section.chunk().x()))),
+                            ("z", BoundaryValue::Int(i64::from(section.chunk().z()))),
+                        ]),
+                    ),
+                    ("section", BoundaryValue::Int(i64::from(section.section()))),
+                ]),
+            ),
+            ::client_core::preparation::TerrainKey::LodTile(tile) => BoundaryValue::tagged(
                 "LodTile",
                 BoundaryValue::fields([
                     ("x", BoundaryValue::Int(i64::from(tile.x()))),
@@ -1438,7 +1436,7 @@ pub mod boundary {
     }
 
     /// Renders the checked pose.
-    fn pose(pose: &mornlea_client_core::presentation::Pose) -> BoundaryValue {
+    fn pose(pose: &::client_core::presentation::Pose) -> BoundaryValue {
         BoundaryValue::fields([
             ("position", vec3(pose.position())),
             ("yaw", BoundaryValue::Float(pose.yaw())),
@@ -1623,7 +1621,7 @@ pub mod boundary {
         }
     }
 
-    fn companion_speaker(companion: &mornlea_domain::CompanionSpeaker) -> BoundaryValue {
+    fn companion_speaker(companion: &domain::CompanionSpeaker) -> BoundaryValue {
         BoundaryValue::fields([
             ("id", hex_text(&companion.id().bytes())),
             (
@@ -1633,9 +1631,7 @@ pub mod boundary {
         ])
     }
 
-    fn observation_key(
-        observation: &mornlea_client_core::contracts::ObservationKey,
-    ) -> BoundaryValue {
+    fn observation_key(observation: &::client_core::contracts::ObservationKey) -> BoundaryValue {
         BoundaryValue::fields([
             ("epoch", u64_text(observation.epoch().get())),
             (
@@ -1652,7 +1648,7 @@ pub mod boundary {
     /// Renders the chat body union by its closed variants.
     fn chat_body(body: &ChatBody) -> BoundaryValue {
         fn speaker(
-            companion: &mornlea_domain::CompanionSpeaker,
+            companion: &domain::CompanionSpeaker,
             command: &CommandText,
         ) -> [(&'static str, BoundaryValue); 2] {
             [
@@ -1732,8 +1728,8 @@ pub mod boundary {
     }
 
     /// Renders the actor identity union.
-    fn actor_id(id: &mornlea_client_core::presentation::frame::ActorId) -> BoundaryValue {
-        use mornlea_client_core::presentation::frame::ActorId;
+    fn actor_id(id: &::client_core::presentation::frame::ActorId) -> BoundaryValue {
+        use ::client_core::presentation::frame::ActorId;
         match id {
             ActorId::RemotePlayer(player) => {
                 BoundaryValue::tagged("RemotePlayer", hex_text(&player.bytes()))
@@ -1765,23 +1761,21 @@ pub mod boundary {
 
     /// Renders the actor dimension union.
     fn actor_dimension(
-        dimension: &mornlea_client_core::presentation::frame::ActorDimension,
+        dimension: &::client_core::presentation::frame::ActorDimension,
     ) -> BoundaryValue {
         match dimension {
-            mornlea_client_core::presentation::frame::ActorDimension::Known(known) => {
+            ::client_core::presentation::frame::ActorDimension::Known(known) => {
                 BoundaryValue::tagged("Known", BoundaryValue::Int(i64::from(known.get())))
             }
-            mornlea_client_core::presentation::frame::ActorDimension::DropRaw(raw) => {
+            ::client_core::presentation::frame::ActorDimension::DropRaw(raw) => {
                 BoundaryValue::tagged("DropRaw", BoundaryValue::Int(i64::from(*raw)))
             }
         }
     }
 
     /// Renders the actor detail union.
-    fn actor_detail(
-        detail: &mornlea_client_core::presentation::frame::ActorDetail,
-    ) -> BoundaryValue {
-        use mornlea_client_core::presentation::frame::ActorDetail;
+    fn actor_detail(detail: &::client_core::presentation::frame::ActorDetail) -> BoundaryValue {
+        use ::client_core::presentation::frame::ActorDetail;
         match detail {
             ActorDetail::RemotePlayer {
                 display_name,
@@ -2177,7 +2171,7 @@ pub mod boundary {
                                 "outcome",
                                 record.outcome().map_or(BoundaryValue::Null, |outcome| {
                                     match outcome {
-                                        mornlea_client_core::presentation::UiOutcome::Rejected {
+                                        ::client_core::presentation::UiOutcome::Rejected {
                                             sequence,
                                             reason,
                                         } => BoundaryValue::tagged(
@@ -2190,7 +2184,7 @@ pub mod boundary {
                                                 ),
                                             ]),
                                         ),
-                                        mornlea_client_core::presentation::UiOutcome::PlacementAccepted {
+                                        ::client_core::presentation::UiOutcome::PlacementAccepted {
                                             sequence,
                                         } => BoundaryValue::tagged(
                                             "PlacementAccepted",
@@ -2263,11 +2257,11 @@ pub mod boundary {
                                         .resource_order()
                                         .iter()
                                         .map(|key| match key {
-                                            mornlea_client_core::presentation::ResourceKey::InputJournal => BoundaryValue::tagged("InputJournal", BoundaryValue::Null),
-                                            mornlea_client_core::presentation::ResourceKey::PreparationQueue => BoundaryValue::tagged("PreparationQueue", BoundaryValue::Null),
-                                            mornlea_client_core::presentation::ResourceKey::PresentationFrames => BoundaryValue::tagged("PresentationFrames", BoundaryValue::Null),
-                                            mornlea_client_core::presentation::ResourceKey::BridgeHandles => BoundaryValue::tagged("BridgeHandles", BoundaryValue::Null),
-                                            mornlea_client_core::presentation::ResourceKey::Feature(id) => BoundaryValue::tagged("Feature", u64_text(*id)),
+                                            ::client_core::presentation::ResourceKey::InputJournal => BoundaryValue::tagged("InputJournal", BoundaryValue::Null),
+                                            ::client_core::presentation::ResourceKey::PreparationQueue => BoundaryValue::tagged("PreparationQueue", BoundaryValue::Null),
+                                            ::client_core::presentation::ResourceKey::PresentationFrames => BoundaryValue::tagged("PresentationFrames", BoundaryValue::Null),
+                                            ::client_core::presentation::ResourceKey::BridgeHandles => BoundaryValue::tagged("BridgeHandles", BoundaryValue::Null),
+                                            ::client_core::presentation::ResourceKey::Feature(id) => BoundaryValue::tagged("Feature", u64_text(*id)),
                                         })
                                         .collect(),
                                 ),

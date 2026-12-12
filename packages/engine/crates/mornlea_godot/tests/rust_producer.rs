@@ -29,31 +29,31 @@ mod rust_producer {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use mornlea_client_core::contracts::{
+    use ::client_core::contracts::{
         ClientConfig, ClientEndpoint, ClientError, ClientIdentity, ClientLimits, ClientWorkBudget,
         ConfirmedRevision, Connector, ConnectorRegistry, Endpoint, FamilyKey, FamilyOperation,
         InputReceipt, MonotonicClock, RecordHeader, SessionEpoch, SessionPhase, StepReport,
     };
-    use mornlea_client_core::input::{ClientIntent, InputBatch};
-    use mornlea_client_core::preparation::{
+    use ::client_core::input::{ClientIntent, InputBatch};
+    use ::client_core::preparation::{
         LightSummary, SectionKey, TerrainKey, TerrainVisibility, TilePos,
     };
-    use mornlea_client_core::presentation::frame::{
+    use ::client_core::presentation::frame::{
         DiagnosticRecord, FamilyFrame, FamilyRecords, PlayerViewRecord, PresentationFrame,
         SessionRecord, TerrainMaterial, TerrainRecord,
     };
-    use mornlea_client_core::presentation::{
+    use ::client_core::presentation::{
         BoundedText, ErrorClassCounters, MovementIntent, Pose, ProducerIdentity, QueueCounters,
         TextKind,
     };
-    use mornlea_client_core::session::io::{MemoryConnector, MemoryPeer};
-    use mornlea_client_core::session::login::LoginSession;
-    use mornlea_domain::{
+    use ::client_core::session::io::{MemoryConnector, MemoryPeer};
+    use ::client_core::session::login::LoginSession;
+    use domain::{
         ActiveMining, ActiveMiningParts, BlockPos, ChunkPos, ContainerKind, ContainerRef,
         Dimension, HeldActions, HotbarSlot, Identities, LookAngles, MiningState, Movement,
         PlayerControl, PlayerControlParts, PlayerId,
     };
-    use mornlea_protocol::{LoginSuccess, ServerHello, write_frame};
+    use protocol::{LoginSuccess, ServerHello, write_frame};
 
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
     use super::client_core::producer_identity;
@@ -948,8 +948,8 @@ mod rust_producer {
 
     #[test]
     fn survival_schema_uses_bounded_integer_leaves() {
-        use mornlea_client_core::presentation::{WorldUiRecord, WorldUiView};
-        use mornlea_domain::{SurvivalState, SurvivalStateParts};
+        use ::client_core::presentation::{WorldUiRecord, WorldUiView};
+        use domain::{SurvivalState, SurvivalStateParts};
         let state = SurvivalState::try_new(SurvivalStateParts {
             health: 20,
             oxygen: 300,
@@ -986,10 +986,10 @@ mod rust_producer {
 
     #[test]
     fn drop_schema_preserves_u32_integer_leaves() {
-        use mornlea_client_core::presentation::frame::{
+        use ::client_core::presentation::frame::{
             ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord,
         };
-        use mornlea_domain::{DropId, ItemStack};
+        use domain::{DropId, ItemStack};
         let drop = DropId::try_new(0, ChunkPos::new(-3, 4), 1, u32::MAX).unwrap();
         let records = rendered_records(
             "actors",
@@ -1025,8 +1025,8 @@ mod rust_producer {
 
     #[test]
     fn chat_schema_preserves_named_companion_and_variant_fields() {
-        use mornlea_client_core::presentation::{WorldUiRecord, WorldUiView};
-        use mornlea_domain::{
+        use ::client_core::presentation::{WorldUiRecord, WorldUiView};
+        use domain::{
             ChatBody, ChatEvent, ChatEventParts, CommandText, CompanionId, CompanionName,
             CompanionSpeaker, DisplayName, SpeechText, TaskState,
         };
@@ -1119,8 +1119,8 @@ mod rust_producer {
 
     #[test]
     fn confirmed_audio_schema_nests_observation() {
-        use mornlea_client_core::contracts::ObservationKey;
-        use mornlea_client_core::presentation::{
+        use ::client_core::contracts::ObservationKey;
+        use ::client_core::presentation::{
             AudioCueCategory, AudioCueRecord, CueId, CueProvenance, FinitePositive, FiniteUnit,
         };
         let observation = ObservationKey::try_new(
@@ -1261,7 +1261,7 @@ mod rust_producer {
         // shape.
         let mut arena = CoreArena::new();
         let clock =
-            Arc::new(mornlea_client_core::contracts::StdMonotonicClock) as Arc<dyn MonotonicClock>;
+            Arc::new(::client_core::contracts::StdMonotonicClock) as Arc<dyn MonotonicClock>;
         let connectors = Arc::new(ConnectorRegistry::new());
         let opened = arena.open_core_routine(&config_value(), clock, connectors);
         let token = token_of(&opened);
@@ -1880,15 +1880,11 @@ mod rust_producer {
         let expected: Vec<ClientIntent> = vec![
             expected_player_input(),
             ClientIntent::PlaceBlock(
-                mornlea_domain::PlacementIntent::try_new(
-                    LookAngles::try_new(1.0, 0.0).expect("look"),
-                    3,
-                )
-                .expect("placement"),
+                domain::PlacementIntent::try_new(LookAngles::try_new(1.0, 0.0).expect("look"), 3)
+                    .expect("placement"),
             ),
             ClientIntent::Resync(
-                mornlea_domain::ResyncIntent::try_new(1, ChunkPos::new(-5, 7), u64::MAX)
-                    .expect("resync"),
+                domain::ResyncIntent::try_new(1, ChunkPos::new(-5, 7), u64::MAX).expect("resync"),
             ),
             ClientIntent::SelectHotbar(HotbarSlot::new(8).expect("hotbar slot")),
             ClientIntent::OpenContainer(LookAngles::try_new(0.1, 0.2).expect("look")),
@@ -1897,13 +1893,13 @@ mod rust_producer {
             ClientIntent::CollectWater(LookAngles::try_new(0.1, 0.2).expect("look")),
             ClientIntent::PlaceWater(LookAngles::try_new(0.1, 0.2).expect("look")),
             ClientIntent::MoveInventory(
-                mornlea_domain::InventoryMove::try_new(0, 35).expect("inventory move"),
+                domain::InventoryMove::try_new(0, 35).expect("inventory move"),
             ),
             ClientIntent::MoveCrafting(
-                mornlea_domain::CraftingMove::try_new(0, 40).expect("crafting move"),
+                domain::CraftingMove::try_new(0, 40).expect("crafting move"),
             ),
             ClientIntent::MoveContainer(
-                mornlea_domain::ContainerMove::try_new(
+                domain::ContainerMove::try_new(
                     ChunkPos::new(3, -4),
                     ContainerKind::Chest,
                     1,
@@ -1918,21 +1914,15 @@ mod rust_producer {
             ClientIntent::TakeCraftingOutput,
             ClientIntent::EquipArmor,
             ClientIntent::MovePartial(
-                mornlea_domain::PartialMove::try_new(
-                    mornlea_domain::StackView::Inventory,
-                    1,
-                    2,
-                    true,
-                )
-                .expect("partial move"),
+                domain::PartialMove::try_new(domain::StackView::Inventory, 1, 2, true)
+                    .expect("partial move"),
             ),
             ClientIntent::QuickMove(
-                mornlea_domain::StackSource::try_new(mornlea_domain::StackView::Crafting, 10)
-                    .expect("quick move"),
+                domain::StackSource::try_new(domain::StackView::Crafting, 10).expect("quick move"),
             ),
             ClientIntent::DropStack(
-                mornlea_domain::StackSource::try_new(
-                    mornlea_domain::StackView::Container(
+                domain::StackSource::try_new(
+                    domain::StackView::Container(
                         ContainerRef::try_new(ChunkPos::new(3, -4), ContainerKind::Chest, 1, 2)
                             .expect("reference"),
                     ),
@@ -1941,8 +1931,8 @@ mod rust_producer {
                 .expect("drop stack"),
             ),
             ClientIntent::Chat(
-                mornlea_domain::ChatIntent::try_new(
-                    mornlea_domain::CommandText::try_from_canonical("/stop ALPHA".to_string())
+                domain::ChatIntent::try_new(
+                    domain::CommandText::try_from_canonical("/stop ALPHA".to_string())
                         .expect("command text"),
                 )
                 .expect("chat intent"),
@@ -1960,7 +1950,7 @@ mod rust_producer {
         assert_eq!(token.reference().kind(), ContainerKind::Chest);
         let crafted = &decoded.actions()[10];
         let token = crafted.crafting.as_ref().expect("crafting token");
-        assert_eq!(token.size(), mornlea_domain::CraftingSize::Workbench);
+        assert_eq!(token.size(), domain::CraftingSize::Workbench);
         assert_eq!(token.confirmed_revision().get(), 1);
     }
 

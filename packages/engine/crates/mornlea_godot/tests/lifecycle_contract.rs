@@ -33,17 +33,17 @@ mod lifecycle_contract {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use mornlea_client_core::contracts::{
+    use ::client_core::contracts::{
         ClientConfig, ClientEndpoint, ClientError, ClientIdentity, ClientLimits, ClientWorkBudget,
         Connector, ConnectorRegistry, Endpoint, InputReceipt, MonotonicClock, SessionEpoch,
         StepReport,
     };
-    use mornlea_client_core::input::InputBatch;
-    use mornlea_client_core::presentation::frame::PresentationFrame;
-    use mornlea_client_core::session::io::{MemoryConnector, MemoryPeer};
-    use mornlea_client_core::session::login::LoginSession;
-    use mornlea_domain::{Identities, PlayerId};
-    use mornlea_protocol::{LoginSuccess, ServerHello, write_frame};
+    use ::client_core::input::InputBatch;
+    use ::client_core::presentation::frame::PresentationFrame;
+    use ::client_core::session::io::{MemoryConnector, MemoryPeer};
+    use ::client_core::session::login::LoginSession;
+    use domain::{Identities, PlayerId};
+    use protocol::{LoginSuccess, ServerHello, write_frame};
 
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
     use super::client_core::rust_core::CoreArena;

@@ -85,7 +85,7 @@ pub(crate) const RUST_FACADE_METHODS: [&str; 8] = [
 /// vectors.
 fn boundary_from_variant(
     variant: &Variant,
-) -> Result<crate::abi::boundary::BoundaryValue, mornlea_client_core::contracts::ClientError> {
+) -> Result<crate::abi::boundary::BoundaryValue, ::client_core::contracts::ClientError> {
     boundary_from_variant_at(
         variant,
         1,
@@ -97,10 +97,10 @@ fn boundary_from_variant_at(
     variant: &Variant,
     depth: usize,
     budget: &mut crate::abi::boundary::InputConversionBudget,
-) -> Result<crate::abi::boundary::BoundaryValue, mornlea_client_core::contracts::ClientError> {
+) -> Result<crate::abi::boundary::BoundaryValue, ::client_core::contracts::ClientError> {
     use crate::abi::boundary::BoundaryValue;
+    use ::client_core::contracts::ClientError;
     use godot::builtin::VariantType;
-    use mornlea_client_core::contracts::ClientError;
     budget.node(depth)?;
     match variant.get_type() {
         VariantType::NIL => Ok(BoundaryValue::Null),
@@ -164,9 +164,9 @@ fn bounded_native_text(
     text: &GString,
     budget: &mut crate::abi::boundary::InputConversionBudget,
     key: bool,
-) -> Result<String, mornlea_client_core::contracts::ClientError> {
+) -> Result<String, ::client_core::contracts::ClientError> {
     use crate::abi::boundary::InputConversionBudget;
-    use mornlea_client_core::contracts::ClientError;
+    use ::client_core::contracts::ClientError;
     let maximum = if key {
         InputConversionBudget::MAX_KEY_BYTES
     } else {
@@ -191,8 +191,8 @@ fn bounded_native_text(
 
 fn boundary_from_input_batch(
     batch: &VarDictionary,
-) -> Result<crate::abi::boundary::BoundaryValue, mornlea_client_core::contracts::ClientError> {
-    use mornlea_client_core::contracts::ClientError;
+) -> Result<crate::abi::boundary::BoundaryValue, ::client_core::contracts::ClientError> {
+    use ::client_core::contracts::ClientError;
     if batch.len() != 2 || !batch.contains_key("epoch") || !batch.contains_key("actions") {
         return Err(ClientError::InvalidInput);
     }
@@ -641,8 +641,8 @@ impl MornleaClientBridge {
             |arena, config| {
                 arena.open_core_routine(
                     config,
-                    std::sync::Arc::new(mornlea_client_core::contracts::StdMonotonicClock),
-                    std::sync::Arc::new(mornlea_client_core::contracts::ConnectorRegistry::new()),
+                    std::sync::Arc::new(::client_core::contracts::StdMonotonicClock),
+                    std::sync::Arc::new(::client_core::contracts::ConnectorRegistry::new()),
                 )
             },
         )
@@ -745,7 +745,7 @@ impl MornleaClientBridge {
     /// and output-marshalling panics at the native boundary.
     fn rust_call<T>(
         &mut self,
-        arguments: impl FnOnce() -> Result<T, mornlea_client_core::contracts::ClientError>,
+        arguments: impl FnOnce() -> Result<T, ::client_core::contracts::ClientError>,
         call: impl FnOnce(
             &mut crate::client_core::rust_core::CoreArena,
             &T,
@@ -774,11 +774,11 @@ impl MornleaClientBridge {
         &mut self,
         first: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            mornlea_client_core::contracts::ClientError,
+            ::client_core::contracts::ClientError,
         >,
         second: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            mornlea_client_core::contracts::ClientError,
+            ::client_core::contracts::ClientError,
         >,
         call: impl FnOnce(
             &mut crate::client_core::rust_core::CoreArena,
@@ -796,15 +796,15 @@ impl MornleaClientBridge {
         &mut self,
         first: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            mornlea_client_core::contracts::ClientError,
+            ::client_core::contracts::ClientError,
         >,
         second: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            mornlea_client_core::contracts::ClientError,
+            ::client_core::contracts::ClientError,
         >,
         third: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            mornlea_client_core::contracts::ClientError,
+            ::client_core::contracts::ClientError,
         >,
         call: impl FnOnce(
             &mut crate::client_core::rust_core::CoreArena,

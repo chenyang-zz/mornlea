@@ -1033,11 +1033,11 @@ pub mod rust_core {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use mornlea_client_core::contracts::{
+    use ::client_core::contracts::{
         ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,
         ConnectorRegistry, Endpoint, InputReceipt, MonotonicClock, SessionEpoch, StdMonotonicClock,
     };
-    use mornlea_client_core::input::InputBatch;
+    use ::client_core::input::InputBatch;
 
     use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
     use crate::feature_negotiation::{
@@ -1201,8 +1201,8 @@ pub mod rust_core {
             &mut self,
             token: CoreTokenValue,
             epoch: SessionEpoch,
-            work: mornlea_client_core::contracts::ClientWorkBudget,
-        ) -> Result<mornlea_client_core::contracts::StepReport, ClientError> {
+            work: ::client_core::contracts::ClientWorkBudget,
+        ) -> Result<::client_core::contracts::StepReport, ClientError> {
             self.slot_mut(token)?.endpoint.step(epoch, work)
         }
 

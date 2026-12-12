@@ -1,19 +1,14 @@
 //! Test-only authority/transport owner shared by engine-free qualification and
 //! the disposable TCP example. Source residents use the accepted parity fixtures.
 #![allow(dead_code)]
-use mornlea_domain::*;
-use mornlea_protocol::{ClientPacket, LoginStart};
+use domain::*;
+use protocol::{ClientPacket, LoginStart};
 #[cfg(test)]
-use mornlea_protocol::{ProtocolCodec, ServerPacket, State, read_frame_ref};
-use mornlea_server::contracts::*;
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_server::transport::{live::LoginDriver, memory::MemoryTransport, tcp::TcpTransport};
-use mornlea_storage::{
-    ChestSlot, Chunk, CompanionBody, ContainerSnapshot, FurnaceSlot, HostileMob, Inventory,
-    ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, StorageKind,
-    StoredCompanionTask, StoredPlayer,
-};
+use protocol::{ProtocolCodec, ServerPacket, State, read_frame_ref};
+use server::contracts::*;
+use server::core::world::ReadyChunk;
+use server::state::{AuthorityState, TickContext};
+use server::transport::{live::LoginDriver, memory::MemoryTransport, tcp::TcpTransport};
 #[cfg(test)]
 use std::collections::VecDeque;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +17,11 @@ use std::num::NonZeroU64;
 #[cfg(test)]
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use storage::{
+    ChestSlot, Chunk, CompanionBody, ContainerSnapshot, FurnaceSlot, HostileMob, Inventory,
+    ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, StorageKind,
+    StoredCompanionTask, StoredPlayer,
+};
 const WORLD_SEED: i64 = 7;
 const GRASS_BLOCK: u16 = 4;
 const CHEST_BLOCK: u16 = 11;
@@ -112,7 +112,7 @@ fn air_chunk() -> Chunk {
 }
 
 fn set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
-    let index = mornlea_domain::chunk_block_index(pos) as usize;
+    let index = domain::chunk_block_index(pos) as usize;
     let section = &mut chunk.sections[index / 4096];
     if section.kind == StorageKind::Single {
         *section = ContainerSnapshot {
@@ -140,16 +140,16 @@ fn chest_in_chunk(
     chunk: &mut Chunk,
     pos: BlockPos,
     items: [StorageStack; 27],
-) -> mornlea_domain::ContainerRef {
+) -> domain::ContainerRef {
     set_cell(chunk, pos, CHEST_BLOCK);
-    let index = mornlea_domain::chunk_block_index(pos) as u32;
+    let index = domain::chunk_block_index(pos) as u32;
     chunk.chests[0] = ChestSlot {
         generation: 1,
         active: true,
         block_index: index,
         items,
     };
-    mornlea_domain::ContainerRef::try_new(
+    domain::ContainerRef::try_new(
         ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
         ContainerKind::Chest,
         0,
@@ -164,9 +164,9 @@ fn furnace_in_chunk(
     input: StorageStack,
     fuel: StorageStack,
     output: StorageStack,
-) -> mornlea_domain::ContainerRef {
+) -> domain::ContainerRef {
     set_cell(chunk, pos, FURNACE_BLOCK);
-    let index = mornlea_domain::chunk_block_index(pos) as u32;
+    let index = domain::chunk_block_index(pos) as u32;
     chunk.furnaces[1] = FurnaceSlot {
         generation: 1,
         active: true,
@@ -177,7 +177,7 @@ fn furnace_in_chunk(
         burn_ticks: 0,
         progress_ticks: 0,
     };
-    mornlea_domain::ContainerRef::try_new(
+    domain::ContainerRef::try_new(
         ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
         ContainerKind::Furnace,
         1,
@@ -397,15 +397,15 @@ fn stored_player(
 
 /// Observes successful live operations without changing any result or ownership decision.
 struct EndpointTap<'a> {
-    inner: mornlea_server::transport::live::LiveEndpoint<'a>,
-    submissions: &'a mut Vec<(SessionKey, mornlea_protocol::PlayIntent)>,
+    inner: server::transport::live::LiveEndpoint<'a>,
+    submissions: &'a mut Vec<(SessionKey, protocol::PlayIntent)>,
     activations: &'a mut Vec<SessionKey>,
 }
-impl mornlea_server::transport::common::TransportSessionPort for EndpointTap<'_> {
+impl server::transport::common::TransportSessionPort for EndpointTap<'_> {
     fn submit(
         &mut self,
         session: SessionKey,
-        intent: mornlea_protocol::PlayIntent,
+        intent: protocol::PlayIntent,
     ) -> Result<SubmissionReceipt, ServerError> {
         let receipt = self.inner.submit(session, intent.clone())?;
         self.submissions.push((session, intent));
@@ -435,10 +435,10 @@ impl PublicationPort for EndpointTap<'_> {
         self.inner.close_outbox(session, reason)
     }
 }
-impl mornlea_server::transport::common::TransportAuthority for EndpointTap<'_> {
+impl server::transport::common::TransportAuthority for EndpointTap<'_> {
     fn begin_login(
         &mut self,
-        login: mornlea_protocol::AdmittedLogin,
+        login: protocol::AdmittedLogin,
         kind: TransportKind,
         deadline: Deadline,
     ) -> Result<LoginTicket, ServerError> {
@@ -468,7 +468,7 @@ pub struct Server {
     fixture_conn: ConnectionId,
     pub ticks: u64,
     pub packets: u64,
-    pub submissions: Vec<(SessionKey, mornlea_protocol::PlayIntent)>,
+    pub submissions: Vec<(SessionKey, protocol::PlayIntent)>,
     activations: Vec<SessionKey>,
 }
 impl Server {
@@ -546,7 +546,7 @@ impl Server {
         // The remote actor is an independently admitted peer, never a fabricated player.
         let packets = [
             ClientPacket::ClientHello(
-                mornlea_protocol::ClientHello::decode_inbound(&mornlea_protocol::encode_uvarint(
+                protocol::ClientHello::decode_inbound(&protocol::encode_uvarint(
                     Identities::current().protocol,
                 ))
                 .unwrap(),
@@ -697,7 +697,12 @@ impl Server {
             .unwrap();
             assert!(
                 self.authority
-                    .install_companion_chat_plan(companion, planning.generation, plan)
+                    .install_companion_chat_plan_with_timeout(
+                        companion,
+                        planning.generation,
+                        plan,
+                        server::core::companion_runner::TaskTimeoutMinutes::DEFAULT
+                    )
                     .unwrap()
             );
         }
@@ -896,8 +901,8 @@ mod client {
     use super::*;
     use crate::abi::boundary::{BoundaryValue, CoreOpenSpec, CoreTokenValue};
     use crate::client_core::rust_core::CoreArena;
-    use mornlea_client_core::session::io::{MemoryConnector, MemoryPeer};
-    use mornlea_client_core::{
+    use ::client_core::session::io::{MemoryConnector, MemoryPeer};
+    use ::client_core::{
         ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,
         ClientWorkBudget, Connector, ConnectorRegistry, Endpoint, InputAction, InputBatch,
         InputReceipt, PresentationFrame, SessionEpoch, StdMonotonicClock, StepReport,
@@ -982,7 +987,7 @@ mod client {
         pub frame: Option<Arc<PresentationFrame>>,
         pub inject: Option<PresentationFrame>,
         pub prepared: usize,
-        resources: Vec<mornlea_client_core::PreparedResourceKey>,
+        resources: Vec<::client_core::PreparedResourceKey>,
         pub retired_resources: usize,
     }
     struct ObservedCore {
@@ -1014,7 +1019,7 @@ mod client {
             let frame = self.core.snapshot(e)?;
             let mut capture = self.capture.borrow_mut();
             for family in frame.families() {
-                if let mornlea_client_core::FamilyRecords::Terrain(records) = family.records() {
+                if let ::client_core::FamilyRecords::Terrain(records) = family.records() {
                     for record in records {
                         if let Some(key) = record.resource() {
                             assert!(self.core.prepared_resource(key).is_ok());
@@ -1187,12 +1192,8 @@ mod client {
                     for frame in connector.peer.drain_sent() {
                         let parsed = read_frame_ref(&frame).unwrap();
                         self.outbound.push(
-                            mornlea_protocol::decode_client(
-                                *ingress,
-                                parsed.packet_id,
-                                parsed.payload,
-                            )
-                            .unwrap(),
+                            protocol::decode_client(*ingress, parsed.packet_id, parsed.payload)
+                                .unwrap(),
                         );
                         *ingress = match *ingress {
                             State::Handshake => State::Login,
@@ -1302,7 +1303,7 @@ mod client {
                     report.terminal()
                 );
                 let frame = self.frame();
-                let admitted=frame.families().iter().any(|family|matches!(family.records(),mornlea_client_core::FamilyRecords::Session(records) if records.iter().any(|record|*record.phase()==mornlea_client_core::SessionPhase::Admitted)));
+                let admitted=frame.families().iter().any(|family|matches!(family.records(),::client_core::FamilyRecords::Session(records) if records.iter().any(|record|*record.phase()==::client_core::SessionPhase::Admitted)));
                 if admitted && self.server.driver.pending() == 0 && self.server.loads.next >= 2 {
                     break;
                 }
@@ -1390,7 +1391,7 @@ mod client {
                 .submissions
                 .iter()
                 .filter(|(owner, intent)| {
-                    *owner == session && matches!(intent, mornlea_protocol::PlayIntent::Chat(_))
+                    *owner == session && matches!(intent, protocol::PlayIntent::Chat(_))
                 })
                 .count();
             let receipt = self
@@ -1414,8 +1415,7 @@ mod client {
                         .submissions
                         .iter()
                         .filter(|(owner, intent)| {
-                            *owner == session
-                                && matches!(intent, mornlea_protocol::PlayIntent::Chat(_))
+                            *owner == session && matches!(intent, protocol::PlayIntent::Chat(_))
                         })
                         .count()
                         >= chat_before + usize::from(chat_count);

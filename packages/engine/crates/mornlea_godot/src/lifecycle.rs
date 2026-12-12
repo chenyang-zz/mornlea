@@ -1,7 +1,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, OnceLock};
 
-use godot::prelude::InitStage;
+use godot_api::prelude::InitStage;
 
 const SUPPORTED_GODOT_API: (i64, i64) = (4, 7);
 static RUNTIME_LIFECYCLE: OnceLock<Mutex<Lifecycle>> = OnceLock::new();
@@ -148,7 +148,7 @@ fn runtime_lifecycle() -> &'static Mutex<Lifecycle> {
 pub(crate) mod ownership {
     use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
     use crate::client_core::rust_core::CoreArena;
-    use mornlea_client_core::contracts::{ClientEndpoint, ClientError};
+    use ::client_core::contracts::{ClientEndpoint, ClientError};
 
     /// One host-side consumer of a live rust core, in the host's own
     /// callback vocabulary. The defaults are deliberate no-ops: a consumer
