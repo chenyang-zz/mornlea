@@ -191,32 +191,22 @@ Current governance and explanatory documentation SHALL agree on model orchestrat
 - **THEN** validation MUST fail
 - **AND** historical documents that explicitly identify themselves as historical evidence MUST remain exempt
 
-### Requirement: Verified architecture conventions are distilled into a project skill
+### Requirement: Repository guidance is independent of installed skills
 
-The repository SHALL maintain synchronized project-owned architecture skills for ChatGPT/Codex and Claude entry points. At the end of each implementation round, the controller MUST review the completed work for architectural ownership, dependency, lifecycle, platform, validation, and documentation conventions that are verified, cross-task reusable, and likely to change future implementation decisions.
+The project SHALL keep guidance in directory guides, documentation and OpenSpec without versioning agent skills or slash commands.
 
-Only a convention supported by current code/tests/specifications and not already expressed more authoritatively MAY be promoted. Task-specific history, unverified hypotheses, volatile counts, and duplicate policy text MUST NOT be added. The skill MUST preserve the repository source-of-truth order and MUST NOT replace canonical code, tests, OpenSpec specifications, or architecture documents. If no convention qualifies, the controller SHALL record a no-change retrospective in the ledger.
+#### Scenario: Clean checkout
 
-#### Scenario: Completed round reveals a reusable architecture convention
+- **GIVEN** a new clone with no user-specific skill configuration
+- **WHEN** a contributor reads the development procedure
+- **THEN** they MUST be able to find the validation and review commands without installing a project skill
 
-- **GIVEN** an implementation round has completed and validation proves a new cross-task ownership or dependency invariant
-- **WHEN** the controller performs the round retrospective
-- **THEN** it SHALL update both project architecture skill copies with a concise decision rule and authoritative references
-- **AND** both copies MUST remain synchronized and valid
+#### Scenario: A reusable convention is verified
 
-#### Scenario: Completed round has no promotable convention
-
-- **GIVEN** a completed round only confirms existing rules or produces task-specific details
-- **WHEN** the controller performs the round retrospective
-- **THEN** it MUST NOT add redundant or volatile text to the project architecture skill
-- **AND** SHALL record that no skill update was required
-
-#### Scenario: Proposed skill convention conflicts with current truth
-
-- **GIVEN** a proposed skill update conflicts with code, tests, canonical specifications, or current architecture documentation
-- **WHEN** the controller evaluates the update
-- **THEN** the conflicting skill text MUST be rejected or corrected
-- **AND** the higher-priority source MUST remain authoritative
+- **GIVEN** a convention supported by current code, tests or specifications
+- **WHEN** the controller reviews an implementation round
+- **THEN** it SHALL update the applicable directory guide or canonical architecture document if the convention is reusable and missing
+- **AND** it MUST keep task-specific history in the change ledger
 
 ### Requirement: Important directories have scoped agent guidance
 
@@ -303,7 +293,7 @@ An implementation worker MUST report a contract discrepancy with concrete eviden
 
 ### Requirement: The controller owns design before task dispatch
 
-For multi-step implementation planning, the main Agent SHALL use Superpowers `brainstorming` to resolve architectural and functional decisions and `writing-plans` to produce concrete task briefs. The main Agent MUST own module boundaries, shared types and APIs, data flow, lifecycle, state transitions, compatibility, failure behavior, resource bounds, test oracles, dependencies and acceptance. Workers MUST implement the specified contract rather than invent these decisions. Bounded evidence gathering and independent review MAY be delegated, but design responsibility MUST remain with the main Agent.
+For multi-step implementation planning, the main Agent SHALL resolve architectural and functional decisions and produce concrete task briefs. The main Agent MUST own module boundaries, shared types and APIs, data flow, lifecycle, state transitions, compatibility, failure behavior, resource bounds, test oracles, dependencies and acceptance. Workers MUST implement the specified contract rather than invent these decisions. Bounded evidence gathering and independent review MAY be delegated, but design responsibility MUST remain with the main Agent.
 
 #### Scenario: A worker task leaves an architectural choice open
 
@@ -336,14 +326,14 @@ Every implementation task SHALL specify its exact file ownership, predecessor ar
 - **THEN** it MUST separately specify preserved observable semantics and target-language ownership, data structures and resource limits
 - **AND** line-by-line translation or self-round-trip tests alone MUST NOT satisfy architectural or compatibility acceptance
 
-### Requirement: Superpowers planning respects the project source of truth
+### Requirement: Implementation planning respects the project source of truth
 
-Superpowers design and plan outputs SHALL remain in the active OpenSpec change, with one task-status source and explicit references to supporting task briefs. Installed skills MUST be discovered and read; unavailable required skills MUST be reported instead of being silently simulated. Skill workflows MUST respect existing user authorization, project provider policy and higher-priority runtime constraints, and MUST NOT create a second approval flow, installation, external message or parallel plan store on their own.
+Design and plan outputs SHALL remain in the active OpenSpec change, with one task-status source and explicit references to supporting task briefs. Planning workflows MUST respect existing user authorization, project provider policy and higher-priority runtime constraints, and MUST NOT create a second approval flow, installation, external message or parallel plan store on their own.
 
 #### Scenario: The user requests a design and plan revision
 
 - **GIVEN** the user has authorized redesigning unfinished work and producing its detailed plan
-- **WHEN** Superpowers is applied
+- **WHEN** preparing the revision
 - **THEN** the Agent SHALL complete the authorized planning artifacts and report their validation
 - **AND** MUST NOT confuse planning completion with implementation acceptance or start runtime implementation merely because the plan exists
 

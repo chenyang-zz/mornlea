@@ -20,19 +20,19 @@ rules:
     - Give every Requirement at least one decidable Given/When/Then Scenario and cover important failure paths or boundaries.
     - Specify behavioral contracts only; put package structure, type choices, and implementation steps in `design.md`.
   design:
-    - Use Superpowers brainstorming; the main Agent resolves architecture, functional behavior, exact interfaces, lifecycle, algorithms, compatibility, failure policy and resource bounds before delegating implementation.
+    - The main Agent resolves architecture, functional behavior, exact interfaces, lifecycle, algorithms, compatibility, failure policy and resource bounds before delegating implementation.
     - For a new or materially changed boundary shared by multiple implementation tasks, identify one owner and design a compile-ready contract landing before parallel provider or consumer work; follow `docs/interface-first-parallel-development.md` without adding an interface layer to private one-task behavior.
     - Write in English and describe data ownership, dependency direction, concurrency boundaries, and affected files without bypassing existing architecture gates.
     - For save, network protocol, or performance-contract changes, include compatibility or migration handling, risks, rollback, and validation.
     - Record rejected alternatives and the reason for each important trade-off.
   tasks:
-    - Use Superpowers writing-plans to produce concrete worker briefs inside the active change; keep tasks.md as the sole status source and link subsystem detail.
+    - Keep worker briefs inside the active change. Use `tasks.md` as the sole OpenSpec plan identity and status source and link subsystem detail from it.
     - Parallel task plans must name the shared-contract landing predecessor, direct dependencies, exclusive editable files, read-only contract files, and serial adapter/integration owner; at dispatch, record the accepted contract SHA and distinguish contract, real-provider and real-integration evidence.
     - The main Agent must finish every architectural and functional decision, define exact files and producer/consumer signatures, dependencies, implementation steps, concrete failing tests, expected outcomes, validation, exclusions and rollback before marking a node ready. Workers implement frozen contracts and escalate discrepancies.
     - Decompose broad milestones into independently testable nodes; self-review requirement coverage, acyclic dependencies, matching types and missing boundary cases. Do not leave catch-all tasks or controller-held design placeholders in a completed implementation plan.
     - Write in English and split work into ordered, independently verifiable checkboxes; keep tests and the corresponding implementation in the same task group.
     - Name the target file or package and exact validation command for every task; avoid non-decidable descriptions such as "complete development".
-    - Closeout tasks must include formatting, `make test-race` for all five Go modules, five-module `go vet` through `make dev-check` or `scripts/agents/gates.sh`, and strict OpenSpec validation; add platform-specific or performance gates when applicable.
+    - Closeout tasks must include formatting checks, `make local-check`, `make test-race` for all five Go modules, five-module `go vet` through `make dev-check` or `scripts/agents/gates.sh`, and strict OpenSpec validation. Add platform-specific or performance gates when applicable.
 
 operations:
   apply:
@@ -43,7 +43,9 @@ operations:
       - Follow red-green-refactor for behavior changes, preserve pre-existing and unrelated user worktree changes, and record implementation progress, validation evidence, review decisions, and material rulings in the change ledger.
       - If implementation reveals an invalid specification or design, reconcile the affected OpenSpec artifacts before continuing.
       - "A verified ChatGPT or Codex controller using an OpenAI model has standing project authorization to choose direct, delegated, or mixed execution and proportionate review depth without a separate per-task user request. OpenAI-native orchestration is isolation-first: prefer a fresh agent for bounded discovery, multi-file reasoning, specialized review, or other work whose main-context retention cost exceeds its handoff cost; keep only tiny or tightly coupled work in the controller. Run at most three subagents concurrently. Parallel speed or unused capacity alone is not sufficient. An explicit user prohibition or higher-priority runtime restriction always controls."
-      - Before dispatch, apply the controller-owned Superpowers planning checklist in the project mornlea-implementation-orchestration skill; existing user authorization persists and planning completion does not prove implementation acceptance.
+      - Before dispatch, verify each brief against the task rules and the repository guide. Preserve existing user authorization and verify implementation separately from plan readiness.
+      - For absolute requirements such as “every producer” or “no writer”, enumerate matching producers repository-wide during planning and review. For each editable file, including comment-only changes, enumerate hashed, generated, embedded, and source-scanned consumers. Assign the refresh authority or algorithm, artifact owner, and downstream validation. Repeat the inventory during review.
+      - Append per-node implementation and acceptance evidence to the change ledger before the next node. Record batched retroactive acceptance as a deviation with the affected nodes and recovered evidence. A failed required closeout gate keeps the node open. Revise the acceptance contract explicitly in the active change before archiving under a different gate policy.
       - Give each delegate a concise task brief containing only the required evidence, paths, constraints, ownership, integration point, and acceptance criteria. Use a minimal or fresh context rather than copying the full controller conversation by default.
       - A non-OpenAI or unknown-provider controller must use strict `subagent-driven-development` with independent implementation and review responsibilities. Every mode preserves approved OpenSpec scope, test-first work, file ownership, required validation, completion evidence, safety rules, and authorization boundaries; orchestration discretion never permits skipping gates or expanding scope.
   archive:

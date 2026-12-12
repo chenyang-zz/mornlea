@@ -1,6 +1,6 @@
 ---
 doc_id: visual-verification-guide
-doc_revision: 2026-09-20.1
+doc_revision: 2026-12-12.1
 language: en
 counterpart: visual-verification.zh.md
 ---
@@ -58,7 +58,7 @@ The current capture script uses the macOS display driver with Metal. Godot's dum
 
 The active [production tooling plan](../../openspec/changes/godot-production-tooling/proposal.md) will introduce strict required-case coverage and reviewed producer ownership. Those production gates are not implemented by the pilot commands. Tooling infrastructure can precede feature handoffs; each feature then transfers only reviewed cases in `ui/`, `world/` or `motion/`. Until transfer, its existing producer remains canonical. Same-producer pixel regression and cross-producer semantic review are separate evidence: renderer differences require review, not weakened thresholds.
 
-The [visual-baseline skill](../../.codex/skills/visual-baseline/SKILL.md) and its handoff reference specify the working process, metadata and rollback record. Planning changes do not alter current goldens or their owners.
+Record the producer, capture environment, review evidence and rollback revision with every baseline update. Planning changes do not alter current goldens or their owners.
 
 ## Historical re-attribution note
 

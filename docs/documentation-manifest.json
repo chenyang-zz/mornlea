@@ -51,7 +51,7 @@
       ],
       "english_path": "docs/README.md",
       "chinese_path": "docs/README.zh.md",
-      "revision": "2026-09-25.2"
+      "revision": "2026-12-12.1"
     },
     {
       "id": "agent-guidance-style",
@@ -141,7 +141,7 @@
       ],
       "english_path": "docs/development-process.md",
       "chinese_path": "docs/development-process.zh.md",
-      "revision": "2026-09-25.1"
+      "revision": "2026-12-12.1"
     },
     {
       "id": "interface-first-parallel-development",
@@ -330,7 +330,7 @@
       ],
       "english_path": "docs/notes/visual-verification.md",
       "chinese_path": "docs/notes/visual-verification.zh.md",
-      "revision": "2026-09-20.1"
+      "revision": "2026-12-12.1"
     },
     {
       "id": "webgpu-api-reference",
@@ -348,7 +348,7 @@
       ],
       "english_path": "docs/openspec.md",
       "chinese_path": "docs/openspec.zh.md",
-      "revision": "2026-09-20.1"
+      "revision": "2026-12-12.1"
     },
     {
       "id": "test-organization",

@@ -120,7 +120,7 @@ Rust 侧只消费本目录的构建产物 `dist/`（经 `mornlea://` scheme 内�
   `make frontend-visual-update`（截图覆盖 `testdata/visual-golden/ui/*.png`）。实测 Chrome
   151（macOS）截完图不退出，脚本按「截图文件连续多次轮询尺寸稳定 → 结束
   进程组」处理，截图完整性另经 pngjs 解码校验。
-- 本机开发工具：不进 CI 门禁、零网络（只访问本机临时静态服务）；Chrome 路径
+- 本机开发工具，零网络（只访问本机临时静态服务）；Chrome 路径
   解析为 env `CHROME_BIN` > macOS 默认安装路径，缺失即报中文错误。
 - 基线更新纪律：`testdata/visual-golden/ui/*.png` 只允许在人工目检确认呈现正确后经显式
   update 入口覆盖；漂移先看差异图定位，再决定修代码还是更新基线。该基线是
@@ -136,7 +136,7 @@ Rust 侧只消费本目录的构建产物 `dist/`（经 `mornlea://` scheme 内�
 
 ```bash
 make frontend-check          # 冻结安装 + typecheck + vitest + 构建 + dist 一致性
-make frontend-visual-check   # UI 部件视觉基线比对(本机工具,不进 CI)
+make frontend-visual-check   # UI 部件视觉基线比对
 ```
 
 定点命令（在 `packages/engine/crates/mornlea_client/frontend/` 内执行）：
@@ -157,7 +157,7 @@ corepack pnpm build
 - `src/ui/GamePanels.tsx` 绘制个人背包、只读人物、工作台、箱子与熔炉；十条配方只选择并预览材料，不自动填料。背包按三排存储加独立底部快捷栏呈现；所有槽位为 button，tooltip 不吞指针，窄窗口横向网格和纵向面板可滚动。
 - 游戏捕获态 HUD 不接收点击；自由光标允许 HUD 选择，面板与自由光标状态下 E/Esc/Tab/数字键按 Go 视图 token 上行。任何关闭/换会话后的旧 token 均由 Go 拒绝。
 - `HudSlot.name/icon` 是共享出口。`icon` 只允许有上界的内嵌 PNG data URL，由 Go 装配缓存供给；禁止页面加载网络图像或持久化。选中 HUD 内层上移 5px/scale 1.08，左右邻格上移 2px/scale 1.03，180ms ease-out；全部经 tokens，减少动态效果时过渡归零，button 命中框固定。
-- 面板 fixture 的候选截图先目检，再按 `visual-baseline` 的阶段验收流程更新基线。
+- Review every affected panel fixture before running `make frontend-visual-update` for an authorized change. Rerun comparison and verify the update touched only the expected baselines. Follow `openspec/specs/visual-verification/spec.md` for evidence routing and producer changes.
 
 - 视觉入口先经 `visual/export-catalog.mjs` 调离线Go导出测试，重新构建生产图标目录与生产配方快照；生成JSON被忽略、不入dist。类型检查与截图只消费本次导出，缺图/非法物品堆立即失败，禁止静态占位图片。
 - `PixelInput` 在既有桥接层内使用原生input与包装层，移除了retroui内联SVG border-image；连续细可可描边、cream填色与sage焦点环均经既有tokens。语义属性照常透传。

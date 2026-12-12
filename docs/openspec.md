@@ -1,6 +1,6 @@
 ---
 doc_id: openspec-workflow
-doc_revision: 2026-09-20.1
+doc_revision: 2026-12-12.1
 language: en
 counterpart: openspec.zh.md
 ---
@@ -10,7 +10,7 @@ Mornlea uses OpenSpec to define change scope, observable requirements, design, i
 
 ## Setup
 
-The repository uses the `spec-driven` schema and core profile. Project context and artifact rules are in `openspec/config.yaml`; project rules are in `AGENTS.md`; CI uses `openspec validate --all --strict --no-interactive`.
+The repository uses the `spec-driven` schema. Project context and artifact rules are in `openspec/config.yaml`, and repository rules are in `AGENTS.md`. Run `openspec validate --all --strict --no-interactive` for local validation.
 
 ```bash
 npm install -g @fission-ai/openspec@1.7.0
@@ -23,27 +23,28 @@ Use OpenSpec for new milestones or systems, cross-package features/refactors, pr
 
 ## Standard flow
 
-Use `explore` when context or requirements are unclear. Proposals must state context, goals, non-goals, observable outcome, affected packages/documents, and compatibility/concurrency/performance impact. Specifications use English normative `SHALL`/`MUST` requirements with decidable Given/When/Then scenarios. Designs describe ownership, dependency direction, boundaries, risks, rollback, rejected alternatives, and validation. Tasks name exact files and commands and remain independently verifiable.
+Proposals state context, goals, non-goals, observable outcome, affected packages and documents, and compatibility, concurrency, and performance impact. Specifications use English normative `SHALL`/`MUST` requirements with decidable Given/When/Then scenarios. Designs describe ownership, dependency direction, boundaries, risks, rollback, rejected alternatives, and validation. Tasks name exact files and commands and remain independently verifiable.
 
-1. Explore relevant code, tests, and history with `$openspec-explore` when requirements are unclear.
-2. Propose a focused change with `$openspec-propose <change-name>` containing proposal, delta specs, design, and tasks. Requirements use normative English and decidable Given/When/Then scenarios.
-3. Apply with `$openspec-apply-change`, following `tasks.md`, test-first. Main-agent execution is the default; verified OpenAI ChatGPT/Codex has standing delegation authorization. Delegate only for material context isolation, never for parallel speed or unused capacity, and run at most three concurrent subagents. Non-OpenAI or unknown providers use strict `subagent-driven-development` with independent implementation and review.
-4. Validate and archive with `$openspec-archive-change` after implementation matches the specifications:
+1. Inspect relevant code, tests, and history when context or requirements are unclear.
+2. Run `openspec new change <change-name>`. Use `openspec status --change <change-name> --json` to see which artifact is ready and `openspec instructions <artifact> --change <change-name> --json` to get its instructions. Write the proposal, delta specs, design, tasks, and ledger inside the change.
+3. Run `openspec instructions apply --change <change-name> --json` and read the returned `contextFiles` and project context. Resolve missing artifacts when the CLI reports `blocked`. When it reports `ready`, follow `tasks.md` and implement changes test-first under the orchestration policy in `AGENTS.md`. When it reports `all_done`, verify acceptance evidence before proceeding to archive.
+4. Confirm that implementation matches the specifications and that the change passed its required checks. Validate and archive the change.
 
 ```bash
 openspec status --change <change-name>
 openspec validate --all --strict --no-interactive
+openspec archive <change-name>
 ```
 
-Use `$openspec-sync-specs` when delta specifications must be promoted before archival. At the end of each implementation round, promote stable architectural findings to `mornlea-architecture`, or record `Architecture skill: no change`.
+When delta specifications must be published before archival, read `openspec instructions specs --change <change-name> --json`. Apply the selected deltas to the canonical specifications and run strict validation. Record the round's architecture retrospective in the ledger as described in `AGENTS.md`.
 
 Archival merges delta requirements into `openspec/specs/<capability>/spec.md` and moves the complete change to `openspec/changes/archive/`. Do not bulk-rewrite historical changes or plans.
 
-## Superpowers planning within OpenSpec
+## Planning within OpenSpec
 
-The main Agent must use installed Superpowers `brainstorming` and `writing-plans` for new or materially revised multi-step plans. The main Agent fully resolves architecture and functional decomposition; workers implement explicit contracts. Keep the design, interfaces and trade-offs in `design.md`, task status in `tasks.md`, and linked executable task briefs inside the same change. Do not create a second active plan under `docs/superpowers/`.
+For new or materially revised multi-step plans, the main Agent fully resolves architecture and functional decomposition. Workers implement explicit contracts. Keep the design, interfaces, and trade-offs in `design.md`, task status in `tasks.md`, and linked executable task briefs inside the same change.
 
-A task brief names exact files and dependencies, consumed/produced types, the algorithm and failure/resource boundaries, concrete failing tests and expected outputs, commands, exclusions and rollback. Before dispatch, verify coverage, matching interfaces and acyclic dependencies using the project orchestration skill's readiness checklist. No task may defer architecture, test-oracle selection or unspecified edge cases to its worker. Existing authorization and the selected execution method remain controlling; planning does not imply implementation acceptance.
+A task brief names exact files and dependencies, consumed and produced types, the algorithm and failure and resource boundaries, concrete failing tests and expected outputs, commands, exclusions, and rollback. Before dispatch, verify coverage, matching interfaces, and acyclic dependencies against `openspec/config.yaml`. The main Agent owns architecture, test-oracle selection, and boundary behavior. Existing authorization and the selected execution method control. Verify implementation separately from plan readiness.
 
 ## Daily commands
 
@@ -58,6 +59,6 @@ openspec doctor
 
 Active and canonical planning artifacts are English. Current explanatory documents use an English `*.md` canonical file with synchronized Chinese `*.zh.md` counterpart. Archived changes remain historical evidence.
 
-## Hook status
+## Local validation
 
-Automatic Claude Code and Codex Hooks were removed. The maintained implementation and tests are `scripts/agent-hooks/guard.mjs` and `node --test scripts/agent-hooks/guard.test.mjs`; do not describe installed Hook configurations.
+Run `make install-hooks` to install the local Git pre-commit validation. Run `make local-check` to validate the local baseline without committing.

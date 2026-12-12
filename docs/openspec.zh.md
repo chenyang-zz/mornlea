@@ -1,6 +1,6 @@
 ---
 doc_id: openspec-workflow
-doc_revision: 2026-09-20.1
+doc_revision: 2026-12-12.1
 language: zh-CN
 counterpart: openspec.md
 ---
@@ -10,7 +10,7 @@ Mornlea 使用 OpenSpec 定义变更范围、可观察需求、设计、实施�
 
 ## 初始化
 
-仓库使用 `spec-driven` schema 和 core profile。项目上下文及产物规则在 `openspec/config.yaml`，项目规则在 `AGENTS.md`，CI 使用严格校验。
+仓库使用 `spec-driven` schema。项目上下文及产物规则在 `openspec/config.yaml`，仓库规则在 `AGENTS.md`。本地运行 `openspec validate --all --strict --no-interactive` 进行严格校验。
 
 ```bash
 npm install -g @fission-ai/openspec@1.7.0
@@ -23,27 +23,28 @@ openspec --version
 
 ## 标准流程
 
-需求或现状不清时先用 `explore`。proposal 必须说明背景、目标、非目标、可观察结果、影响范围以及兼容性/并发/性能影响；规格使用英文规范性的 `SHALL`/`MUST` 和可判定 Given/When/Then 场景；design 说明所有权、依赖方向、边界、风险、回滚、否决方案和验证；tasks 写明精确文件与命令并可独立验证。
+提案须说明背景、目标、非目标、可观察结果、受影响的包与文档，以及兼容性、并发和性能影响。规格使用规范性的英文 `SHALL`/`MUST` 和可判定的 Given/When/Then 场景。设计说明所有权、依赖方向、边界、风险、回滚、否决方案及验证方式。任务须写明精确文件与命令，并可独立验证。
 
-1. 需求不清时用 `$openspec-explore` 探索代码、测试和历史。
-2. 用 `$openspec-propose <change-name>` 生成聚焦的 proposal、delta specs、design 和 tasks。
-3. 用 `$openspec-apply-change` 按 `tasks.md` 测试优先实施。默认主会话直接执行；经验证的 OpenAI ChatGPT/Codex 有委派授权。仅为上下文隔离委派，最多三个子代理。非 OpenAI 或未知提供方严格使用 `subagent-driven-development` 并独立实现和评审。
-4. 实现符合规格后运行：
+1. 现状或需求不清时，核对相关代码、测试和历史。
+2. 运行 `openspec new change <change-name>`。使用 `openspec status --change <change-name> --json` 确认可编写的产物，再用 `openspec instructions <artifact> --change <change-name> --json` 查看说明。在变更目录内编写提案、规格增量、设计、任务和台账。
+3. 运行 `openspec instructions apply --change <change-name> --json`，阅读返回的 `contextFiles` 及项目上下文。CLI 返回 `blocked` 时补齐缺失产物。返回 `ready` 时，按 `AGENTS.md` 的编排政策遵循 `tasks.md`，先写测试再实现。返回 `all_done` 时，先核对验收证据，再进入归档。
+4. 确认实现符合规格且通过必需检查，再校验并归档变更。
 
 ```bash
 openspec status --change <change-name>
 openspec validate --all --strict --no-interactive
+openspec archive <change-name>
 ```
 
-需要提前合并 delta 时使用 `$openspec-sync-specs`，完成后使用 `$openspec-archive-change`。每轮实现结束提升稳定架构发现，否则记录 `Architecture skill: no change`。
+如需在归档前发布规格增量，先阅读 `openspec instructions specs --change <change-name> --json`。将选定的增量合入主规格并运行严格校验。按照 `AGENTS.md` 在台账中记录本轮架构复盘结果。
 
 归档会将 delta 合并到 `openspec/specs/<capability>/spec.md`，并把完整 change 移到 `openspec/changes/archive/`；不得批量改写历史 change 或计划。
 
-## 在 OpenSpec 内使用 Superpowers 规划
+## 在 OpenSpec 内规划
 
-新建或实质修订多步骤计划时，主 Agent 必须使用已安装的 Superpowers `brainstorming` 和 `writing-plans`。架构与功能拆分由主 Agent 完整确定，worker 负责实现明确契约。设计、接口和取舍写入 `design.md`，任务状态只写入 `tasks.md`，可直接执行的详细任务说明链接到同一 change 内，不在 `docs/superpowers/` 另建活跃计划。
+新建或实质修订多步骤计划时，架构与功能拆分由主 Agent 完整确定，worker 负责实现明确契约。设计、接口和取舍写入 `design.md`，任务状态只写入 `tasks.md`，可直接执行的详细任务说明链接到同一变更内。
 
-任务说明须列出精确文件和依赖、输入/输出类型、算法及失败/资源边界、具体失败测试和预期输出、命令、禁止范围与回滚。派发前按项目编排 skill 的检查表核对需求覆盖、接口一致性和无环依赖。不得将架构选择、测试基准选择或未定义的边界情况留给 worker。已有授权及已选执行方式持续有效，规划完成不等于实现已验收。
+任务说明须列出精确文件和依赖、输入和输出类型、算法、失败及资源边界、具体失败测试和预期输出、命令、禁止范围与回滚。派发前依据 `openspec/config.yaml` 核对需求覆盖、接口一致性和无环依赖。主 Agent 负责架构、测试判据和边界行为。遵守已有授权和已选执行方式，独立于计划就绪情况验证实现。
 
 ## 日常命令
 
@@ -58,6 +59,6 @@ openspec doctor
 
 活跃及主规划产物使用英文；当前说明文档使用英文 `*.md` 和同步中文 `*.zh.md`。归档变更保留为历史证据。
 
-## Hook 状态
+## 本地校验
 
-Claude Code 与 Codex 的自动 Hooks 已移除。维护的实现和测试是 `scripts/agent-hooks/guard.mjs` 与 `node --test scripts/agent-hooks/guard.test.mjs`，不得描述为已安装的 Hook 配置。
+运行 `make install-hooks` 安装本地 Git 提交前校验。可运行 `make local-check` 校验本地基线，无需提交。

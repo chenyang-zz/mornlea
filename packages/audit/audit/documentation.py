@@ -871,60 +871,6 @@ def canonical_delegation_budget_violations(text: str) -> list[str]:
     return violations
 
 
-def project_orchestration_retrospective_skill_fragments() -> list[str]:
-    """Skill text fragments governing retrospective task status tracking."""
-    return [
-        "`tasks.md` is the sole OpenSpec plan identity and status source",
-        "Do not create or maintain a flat or packet-keyed `.superpowers/sdd` progress store",
-        "A failed required closeout gate leaves its node open",
-        "Revise the acceptance contract explicitly before archive",
-        "repository-wide producer enumeration",
-        "enumerate every hashed, generated, embedded, or source-scanned consumer of each editable file",
-        "Assign the refresh authority or algorithm, artifact ownership, and downstream consumer gate",
-    ]
-
-
-def project_orchestration_retrospective_reference_fragments() -> list[str]:
-    """Reference document text fragments governing retrospective task status tracking."""
-    return [
-        "`tasks.md` remains the sole OpenSpec plan identity and status source",
-        "Append per-node implementation and status evidence to the change ledger before starting the next node",
-        "Batched retroactive acceptance is a recorded deviation",
-        "A failed required closeout gate keeps the node open",
-        "explicit acceptance-contract revision before archive",
-        "repository-wide producer enumeration",
-        "Comment-only changes are not exempt from derived-consumer inventory",
-        "Repeat the derived-consumer enumeration during review",
-    ]
-
-
-def missing_orchestration_retrospective_fragments(source: str, required: list[str]) -> list[str]:
-    """Return violations for missing retrospective policy fragments."""
-    violations: list[str] = []
-    for fragment in required:
-        if fragment not in source:
-            violations.append(f"missing retrospective-policy fragment: {fragment}")
-    return violations
-
-
-def openspec_apply_routing_violations(source: str) -> list[str]:
-    """Verify OpenSpec apply skill routes orchestration and preserves status states."""
-    required = [
-        "../mornlea-implementation-orchestration/SKILL.md",
-        "openspec status --change",
-        "openspec instructions apply --change",
-        'state: "blocked"',
-        'state: "all_done"',
-        "contextFiles",
-        "Preserve CLI-controlled `blocked`, `ready`, and `all_done` states",
-    ]
-    violations: list[str] = []
-    for fragment in required:
-        if fragment not in source:
-            violations.append(f"missing required apply-workflow fragment: {fragment}")
-    return violations
-
-
 PILOT_GO_CLIENT_CORE_PACKAGE = "packages/client/cmd/mornlea-godot-core"
 GODOT_PROJECT_ROOT = "apps/mornlea-godot"
 GODOT_RUST_CRATE_ROOT = "packages/engine/crates/mornlea_godot"

@@ -74,15 +74,15 @@ Complex features, new modules, cross-package refactors, save changes, protocol c
 
 Until the Go real-time authority is retired (currently planned in P14), gameplay rule changes are batched; only blocking defects (hang, item loss, lost progress) are fixed individually, always with paired Go/Rust changes and parity tests. See the `development-governance` specification.
 
-For every new or materially revised multi-step implementation plan, the main Agent MUST use the installed Superpowers `brainstorming` and `writing-plans` skills. The main Agent owns the complete architectural and functional decomposition: module boundaries, shared types and exact APIs, data flow and lifecycle, state transitions, compatibility and error policy, resource bounds, algorithms, dependencies, concrete failing tests, and acceptance. Workers implement these decisions; they must not be asked to design missing behavior, choose shared ownership, or mechanically translate legacy architecture. Evidence gathering and review may be delegated, but the main Agent retains design and integration responsibility.
+For every new or materially revised multi-step implementation plan, the main Agent owns the complete architectural and functional decomposition. Decide module boundaries, shared types and exact APIs, data flow and lifecycle, state transitions, compatibility and error policy, resource bounds, algorithms, dependencies, concrete failing tests, and acceptance. For migrations, preserve observable behavior and design ownership and data structures for the target language. Workers implement these decisions. The main Agent retains design and integration responsibility and may delegate evidence gathering and review.
 
-Before dispatch, every task MUST have an independently testable deliverable, exact editable/read-only files, prerequisite interfaces, implementation steps with concrete code or algorithm examples, expected failure/success results, validation commands, exclusions, and integration/rollback ownership. The main Agent checks requirement coverage, matching producer/consumer types and acyclic dependencies. Split broad family-wide milestones into actual bounded task nodes; unresolved design choices are not worker-ready. If a worker discovers a contract conflict, it reports evidence to the main Agent for a design/task update instead of inventing a policy. Use the checklist in the project `mornlea-implementation-orchestration` skill.
+Before dispatch, every task MUST have an independently testable deliverable, exact editable/read-only files, prerequisite interfaces, implementation steps with concrete code or algorithm examples, expected failure/success results, validation commands, exclusions, and integration/rollback ownership. The main Agent checks requirement coverage, matching producer/consumer types and acyclic dependencies. Split broad family-wide milestones into actual bounded task nodes; unresolved design choices are not worker-ready. If a worker discovers a contract conflict, it reports evidence to the main Agent for a design/task update instead of inventing a policy.
 
 When two or more independently reviewable tasks consume a new or materially changed shared boundary, the main Agent MUST first land and accept one compile-ready contract with validated examples and consumer test doubles. Parallel task briefs name the accepted contract SHA and own disjoint edits; shared adapters, registries, versioned changes, and final real-provider integration have explicit serial owners. A passing double or compile-only test does not accept a provider or integrated behavior. Contract drift returns to the main Agent for a revised contract and affected-task revalidation. Follow [`docs/interface-first-parallel-development.md`](docs/interface-first-parallel-development.md) for the selection, packet, and evidence rules; task parallelism does not alter agent delegation policy.
 
 For work toward the Rust core plus Godot/Python target, use [`docs/runtime-interface-architecture.md`](docs/runtime-interface-architecture.md) as the cross-boundary interface map. Its target-only signatures and semantic families are planning baselines; each new shared surface becomes callable only after its own compile-ready contract landing and accepted implementation SHA. Feature tasks must name the relevant contract row and cannot treat a planned Rust crate or family as already implemented.
 
-Superpowers plans stay in the active OpenSpec change: `design.md` owns decisions, `tasks.md` owns status, and linked task briefs hold execution detail. Discover and read the installed skill resources; do not hardcode machine-specific plugin cache paths or silently claim unavailable skills were used. Explicit user authorization and higher-priority runtime instructions control; planning skills do not create redundant approval flows, external messages, model configuration changes, or a second plan store. Planning completion is not implementation acceptance.
+Keep plans inside the active OpenSpec change. Record decisions in `design.md`, all task status in `tasks.md`, and execution details in linked task briefs. Record implementation acceptance separately in the change ledger. Explicit user authorization and higher-priority runtime instructions control.
 
 After an independently verifiable OpenSpec task or small coherent feature node passes its focused gates, create a scoped Git commit before starting the next node. Use partial staging to exclude unrelated, user-owned, experimental, or incomplete work; never make a broad commit merely to empty a dirty worktree. If pre-existing changes prevent a safe commit, record the exact overlap before accumulating more implementation.
 
@@ -92,19 +92,19 @@ OpenAI-native orchestration is isolation-first. At most three subagents may run 
 
 Do not dispatch a subagent using GPT-6 Astra. Select another available model for every new delegation, including implementation, review, and evidence gathering.
 
-The controller records material orchestration decisions, isolation reasons, and rulings in the change ledger. At the end of each implementation round, review verified architectural discoveries for promotion into the synchronized project-owned `mornlea-architecture` skill. Promote only stable cross-task decision rules backed by current code, tests, or canonical specifications; otherwise record `Architecture skill: no change` rather than adding task history or volatile facts.
+The controller records material orchestration decisions, isolation reasons, and rulings in the change ledger. At the end of each implementation round, review architectural discoveries and update the owning specification, architecture document, or `AGENTS.md` with stable cross-task rules backed by current code, tests, or canonical specifications. Record `Architecture guidance: no change` when existing guidance covers the findings.
 
-An explicit user prohibition or higher-priority runtime restriction always controls. A non-OpenAI or unknown-provider controller must use strict `subagent-driven-development`, including independent implementation and review responsibilities as defined by that skill. In every mode, preserve approved OpenSpec scope, test-first development, ownership boundaries, required validation, completion evidence, destructive-action safety, and authorization for externally consequential actions. Orchestration discretion is not authority to skip a gate or expand the task.
+An explicit user prohibition or higher-priority runtime restriction always controls. A non-OpenAI or unknown-provider controller must use strict `subagent-driven-development`, with independent implementation and review responsibilities. In every mode, preserve approved OpenSpec scope, test-first development, ownership boundaries, required validation, completion evidence, destructive-action safety, and authorization for externally consequential actions.
 
 See `docs/development-process.md`, `docs/openspec.md`, and `docs/test-organization.md` for detailed workflow guidance.
 
-## GitHub task handoff
+## Task handoff
 
-Read [`mornlea-github-handoff`](.codex/skills/mornlea-github-handoff/SKILL.md) when starting an authorized task, preparing delivery, receiving review feedback, changing the candidate source SHA, or publishing an acceptance verdict. Use one task Issue, linked code PRs and immutable source-SHA review records; keep the Claude skill copy synchronized. OpenSpec remains the plan/status authority. Roles retain their existing user-authorized scope; unavailable or unauthorized GitHub access produces a copyable local record and explicit blocker.
+Record the candidate source SHA, validation evidence, review feedback, and acceptance verdict in the change ledger. Keep task status in OpenSpec. Get explicit user authorization for external writes.
 
 ## Validation
 
-Choose validation in increasing order of risk. Editing loops and task closure normally stop at the lowest proportionate T0/T1 level. Run `dev-check`, `test-race-short` (T2), and full gates (T3) only at stage boundaries such as before push or commit, or when reproducing CI failures. Validation already recorded in a change ledger may be reused for the same baseline SHA. Focused commands and test tiers are documented in `docs/notes/test-quickstart.md`:
+Choose validation in increasing order of risk. Use focused T0/T1 checks while editing and run `make local-check` before committing. Run additional T2/T3 checks at stage boundaries when the change requires them or to reproduce a failure. Validation already recorded in a change ledger may be reused for the same baseline SHA. See `docs/notes/test-quickstart.md` for focused commands and test tiers.
 
 ```bash
 make rust
@@ -113,6 +113,7 @@ make companion-agent-integration
 go test ./path/to/affected/package -race -count=1
 make archcheck
 make dev-check
+make local-check
 make test-race-changed
 make test-race
 openspec validate --all --strict --no-interactive
@@ -122,4 +123,4 @@ Benchmark and `perfcheck` measurements are informational and do not change exit 
 
 ## Hooks
 
-The `scripts/agent-hooks/guard.mjs` gates that were formerly registered in `.codex/hooks.json` and `.claude/settings.json` are no longer installed; both Hook configurations were removed. The implementation and `node --test scripts/agent-hooks/guard.test.mjs` remain in the repository and CI. Agents must still follow every gate above and must not treat the removed automatic Hooks as relaxed policy.
+Run `make install-hooks` in each clone to install the local Git pre-commit validation. The legacy agent-hook implementation and tests remain available at `scripts/agent-hooks/guard.mjs` and `node --test scripts/agent-hooks/guard.test.mjs`.

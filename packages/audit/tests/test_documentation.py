@@ -26,11 +26,7 @@ from audit.documentation import (
     documentation_link_problems,
     documentation_link_scope,
     legacy_documentation_change_problems,
-    missing_orchestration_retrospective_fragments,
     non_english_markdown_prose_lines,
-    openspec_apply_routing_violations,
-    project_orchestration_retrospective_reference_fragments,
-    project_orchestration_retrospective_skill_fragments,
     read_documentation_front_matter,
     read_documentation_manifest,
     resolved_counterpart,
@@ -55,6 +51,15 @@ from audit.documentation import (
 )
 from audit.boundaries import scan_godot_script_discipline
 from audit.dependencies import get_package_imports
+
+
+def test_repository_has_no_tracked_project_skills_or_commands(repo_root: Path) -> None:
+    """Verify that Git tracks no repository-local skills or OpenSpec commands."""
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", ".codex/skills", ".claude/skills", ".claude/commands/opsx"],
+        cwd=repo_root,
+    )
+    assert not tracked, "Tracked project skills or commands:\n" + tracked.decode().replace("\0", "\n")
 
 
 def test_documentation_verification_default_signatures() -> None:
@@ -443,46 +448,17 @@ def test_architecture_target_documents_foundation_and_rollback(repo_root: Path) 
         "docs/architecture.md": "architecture-target.md",
         "docs/README.md": "architecture-target.md",
         "docs/notes/go-rust-division.md": "../architecture-target.md",
-        ".codex/skills/mornlea-architecture/SKILL.md": "../../../docs/architecture-target.md",
-        ".claude/skills/mornlea-architecture/SKILL.md": "../../../docs/architecture-target.md",
     }
     for rel, needle in cross_links.items():
         text = (repo_root / rel).read_text(encoding="utf-8")
         assert needle in text, f"{rel} does not cross-link the target architecture document via {needle!r}"
 
 
-def test_project_architecture_skills_match(repo_root: Path) -> None:
-    """Verify Codex and Claude architecture skills are identical and carry required conventions."""
-    codex_skill = repo_root / ".codex" / "skills" / "mornlea-architecture" / "SKILL.md"
-    claude_skill = repo_root / ".claude" / "skills" / "mornlea-architecture" / "SKILL.md"
-    assert codex_skill.read_bytes() == claude_skill.read_bytes(), (
-        "project-owned Codex and Claude architecture skills must be byte-identical"
-    )
-
-    text = codex_skill.read_text(encoding="utf-8")
-    required = [
-        "code and tests, canonical `openspec/specs/`",
-        "`apps/mornlea-godot/` is the stable Godot project root",
-        "`platform/desktop/` is the only platform-adapter family",
-        "Route visual evidence by observable semantics",
-        "English `*.md` plus synchronized Chinese `*.zh.md`",
-        "current code, tests, or canonical specifications verify it",
-        "applies across future tasks",
-        "not already stated more authoritatively elsewhere",
-        "contains no volatile count or task history",
-        "Architecture skill: no change",
-    ]
-    for fragment in required:
-        assert fragment in text, f"architecture skill is missing required convention or promotion criterion {fragment!r}"
-
-
 def test_directory_scoped_guidance_policy(repo_root: Path) -> None:
-    """Verify AGENTS.md, style guide, and architecture skills declare directory-scoped guidance rules."""
+    """Verify AGENTS.md and its style guide declare directory-scoped guidance rules."""
     paths = [
         "AGENTS.md",
         "docs/agents-md-style.md",
-        ".codex/skills/mornlea-architecture/SKILL.md",
-        ".claude/skills/mornlea-architecture/SKILL.md",
     ]
     required = [
         "important directory",
@@ -502,99 +478,25 @@ def test_directory_scoped_guidance_policy(repo_root: Path) -> None:
 
 
 def test_orchestration_carries_directory_guidance_policy(repo_root: Path) -> None:
-    """Verify orchestration skills and config carry directory guidance rules."""
-    paths = [
-        "openspec/config.yaml",
-        ".codex/skills/mornlea-implementation-orchestration/SKILL.md",
-        ".claude/skills/mornlea-implementation-orchestration/SKILL.md",
-    ]
+    """Verify OpenSpec apply guidance carries directory guidance rules."""
+    rel = "openspec/config.yaml"
+    text = (repo_root / rel).read_text(encoding="utf-8")
     required = [
         "ancestor `AGENTS.md` chain",
         "important directory",
         "same change",
         "inheritance rationale",
     ]
-    for rel in paths:
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        for fragment in required:
-            assert fragment in text, f"{rel} does not carry directory-guidance orchestration rule {fragment!r}"
+    for fragment in required:
+        assert fragment in text, f"{rel} does not carry directory-guidance orchestration rule {fragment!r}"
 
 
-def test_project_orchestration_skills_match(repo_root: Path) -> None:
-    """Verify Codex and Claude implementation orchestration skills match and preserve isolation policy."""
-    codex_skill = repo_root / ".codex" / "skills" / "mornlea-implementation-orchestration" / "SKILL.md"
-    claude_skill = repo_root / ".claude" / "skills" / "mornlea-implementation-orchestration" / "SKILL.md"
-    assert codex_skill.read_bytes() == claude_skill.read_bytes(), (
-        "project-owned Codex and Claude orchestration skills must be byte-identical"
-    )
-
-    for rel in [
-        "AGENTS.md",
-        "openspec/config.yaml",
-        ".codex/skills/mornlea-implementation-orchestration/SKILL.md",
-        ".claude/skills/mornlea-implementation-orchestration/SKILL.md",
-    ]:
+def test_context_isolation_policy(repo_root: Path) -> None:
+    """Verify root and OpenSpec apply guidance describe context isolation."""
+    for rel in ["AGENTS.md", "openspec/config.yaml"]:
         source = (repo_root / rel).read_text(encoding="utf-8")
         for fragment in ["isolation-first", "main-context retention", "concise task brief"]:
             assert fragment in source, f"{rel} does not state context-isolation rule {fragment!r}"
-
-
-def test_project_orchestration_retrospective_policy(repo_root: Path) -> None:
-    """Verify skills and references preserve retrospective task status and consumer tracking policies."""
-    targets = [
-        (".codex/skills/mornlea-implementation-orchestration/SKILL.md", project_orchestration_retrospective_skill_fragments()),
-        (".claude/skills/mornlea-implementation-orchestration/SKILL.md", project_orchestration_retrospective_skill_fragments()),
-        (".codex/skills/mornlea-implementation-orchestration/references/worker-planning.md", project_orchestration_retrospective_reference_fragments()),
-        (".claude/skills/mornlea-implementation-orchestration/references/worker-planning.md", project_orchestration_retrospective_reference_fragments()),
-    ]
-    for rel, fragments in targets:
-        source = (repo_root / rel).read_text(encoding="utf-8")
-        violations = missing_orchestration_retrospective_fragments(source, fragments)
-        assert not violations, f"{rel} does not preserve retrospective policy:\n" + "\n".join(violations)
-
-
-def test_project_orchestration_retrospective_policy_guard_detects_drift() -> None:
-    """Verify that missing retrospective fragments are caught by the checker."""
-    for name, fragments in [
-        ("skill", project_orchestration_retrospective_skill_fragments()),
-        ("reference", project_orchestration_retrospective_reference_fragments()),
-    ]:
-        valid = "\n".join(fragments)
-        assert not missing_orchestration_retrospective_fragments(valid, fragments)
-        for fragment in fragments:
-            mutated = valid.replace(fragment, "", 1)
-            violations = missing_orchestration_retrospective_fragments(mutated, fragments)
-            assert len(violations) == 1, f"Expected 1 violation when removing {fragment!r}, got {violations}"
-
-
-def test_project_openspec_apply_skills_route_orchestration(repo_root: Path) -> None:
-    """Verify OpenSpec apply skills route orchestration commands and preserve CLI state contract."""
-    for rel in [
-        ".codex/skills/openspec-apply-change/SKILL.md",
-        ".claude/skills/openspec-apply-change/SKILL.md",
-    ]:
-        source = (repo_root / rel).read_text(encoding="utf-8")
-        violations = openspec_apply_routing_violations(source)
-        assert not violations, f"{rel} does not preserve the apply workflow route:\n" + "\n".join(violations)
-
-
-def test_openspec_apply_routing_guard_detects_drift() -> None:
-    """Verify drift in OpenSpec apply skill fragments is caught."""
-    valid_fragments = [
-        "../mornlea-implementation-orchestration/SKILL.md",
-        "openspec status --change",
-        "openspec instructions apply --change",
-        'state: "blocked"',
-        'state: "all_done"',
-        "contextFiles",
-        "Preserve CLI-controlled `blocked`, `ready`, and `all_done` states",
-    ]
-    valid = "\n".join(valid_fragments)
-    assert not openspec_apply_routing_violations(valid)
-    for fragment in valid_fragments:
-        mutated = valid.replace(fragment, "", 1)
-        violations = openspec_apply_routing_violations(mutated)
-        assert len(violations) == 1, f"Expected 1 violation when removing {fragment!r}, got {violations}"
 
 
 def test_provider_aware_orchestration(repo_root: Path) -> None:
@@ -634,15 +536,10 @@ def test_code_comment_language_policy(repo_root: Path) -> None:
 
 
 def test_delegation_budget_and_context_isolation(repo_root: Path) -> None:
-    """Verify delegation budget and context isolation constraints in governance files."""
-    for rel in [
-        "AGENTS.md",
-        ".codex/skills/mornlea-implementation-orchestration/SKILL.md",
-        ".claude/skills/mornlea-implementation-orchestration/SKILL.md",
-    ]:
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        violations = delegation_policy_violations(text)
-        assert not violations, f"{rel} does not enforce delegation policy:\n" + "\n".join(violations)
+    """Verify delegation budget and context isolation constraints in AGENTS.md."""
+    text = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
+    violations = delegation_policy_violations(text)
+    assert not violations, "AGENTS.md does not enforce delegation policy:\n" + "\n".join(violations)
 
 
 def test_delegation_budget_guard_detects_drift() -> None:
@@ -760,22 +657,9 @@ def test_historical_planning_exemption(tmp_path: Path) -> None:
 
 
 def test_visual_baseline_routing(repo_root: Path) -> None:
-    """Verify renderer-specific visual classes are absent and visual routing rules are enforced in skills."""
+    """Verify the repository has no renderer-specific visual class."""
     forbidden = repo_root / "testdata" / "visual-golden" / "godot"
     assert not forbidden.exists(), f"Renderer-specific visual class must not exist: {forbidden}"
-
-    for rel in [
-        ".codex/skills/visual-baseline/SKILL.md",
-        ".claude/skills/visual-baseline/SKILL.md",
-    ]:
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        for required in [
-            "Route by the observable subject, never by renderer identity",
-            "build/visual/godot-pilot/<run-id>/",
-            "must not write tracked goldens or relax thresholds",
-            "requires an approved feature change",
-        ]:
-            assert required in text, f"{rel} is missing visual routing rule {required!r}"
 
 
 def test_visual_producer_ownership() -> None:

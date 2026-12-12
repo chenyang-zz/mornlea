@@ -1,26 +1,26 @@
 ---
 doc_id: development-process
-doc_revision: 2026-09-25.1
+doc_revision: 2026-12-12.1
 language: en
 counterpart: development-process.zh.md
 ---
 # Mornlea development process
 
-This is the single current process document. `docs/feature-backlog.md`, role cards in `docs/agents/`, GitHub Discussion #71, and task briefs reference it. Code, tests, and `openspec/specs/` are authoritative.
+`docs/feature-backlog.md`, role cards in `docs/agents/`, and task briefs reference this process. Code, tests, and `openspec/specs/` are authoritative.
 
 ## Workflow policy
 
 OpenAI-native orchestration is isolation-first. A verified OpenAI ChatGPT/Codex controller has standing authorization to choose direct, delegated, or mixed execution. Prefer a fresh agent for bounded repository discovery, multi-file reasoning, specialized review, or a long trace whose main-context retention cost exceeds its handoff cost; keep only tiny, tightly coupled, or cheaper-to-finish work in the controller. Parallel speed and unused capacity are not sufficient by themselves, and no more than three subagents may run concurrently. Give each worker a concise task brief and a fresh or minimal context. A non-OpenAI or unknown-provider controller must use strict `subagent-driven-development`, including independent implementation and review. Every mode preserves scope, ownership, test-first work, validation, and authorization boundaries.
 
-At the end of each implementation round, promote only stable cross-task architectural conventions into `mornlea-architecture`; otherwise record `Architecture skill: no change`.
+At the end of each implementation round, review verified architecture findings and update the owning specification, architecture document, or `AGENTS.md` with stable cross-task conventions. Record `Architecture guidance: no change` in the ledger when existing guidance covers the findings.
 
 ## Controller-owned design and worker plans
 
-For every new or materially revised multi-step implementation plan, the main Agent uses the installed Superpowers `brainstorming` and `writing-plans` skills. It settles architectural and functional behavior before dispatch: module ownership, exact APIs and field types, data flow, lifecycle/state transitions, compatibility, failure policy, algorithms and resource limits. Evidence gathering and review may be delegated; design decisions and integration remain with the main Agent. A migration preserves observable behavior while the main Agent designs the target-language ownership and data structures.
+For every new or materially revised multi-step implementation plan, the main Agent settles architectural and functional behavior before dispatch. Decide module ownership, exact APIs and field types, data flow, lifecycle and state transitions, compatibility, failure policy, algorithms, and resource limits. The main Agent owns design and integration and may delegate evidence gathering and review. A migration preserves observable behavior while the main Agent designs the target-language ownership and data structures.
 
 Each worker receives exact editable/read-only files, predecessor interfaces, concrete implementation steps and code/algorithm examples, failing tests with expected results, validation commands, exclusions and rollback/integration ownership. The main Agent checks requirement coverage, matching types and an acyclic dependency graph. Broad milestones must become actual independently testable nodes; a missing design decision is not a ready task. A worker returns a contract discrepancy to the main Agent rather than inventing a policy.
 
-Keep decisions in the active OpenSpec `design.md`, status in `tasks.md`, and detailed linked briefs inside that change. Follow the readiness checklist in the project `mornlea-implementation-orchestration` skill. Discover the installed Superpowers resources instead of pinning machine-specific cache paths. Existing user authorization and higher-priority runtime rules control; planning skills do not create another approval flow, external communication or automatic runtime implementation.
+Keep decisions in the active OpenSpec `design.md`, status in `tasks.md`, and detailed linked briefs inside that change. Verify each brief against the task rules in `openspec/config.yaml` before dispatch. Existing user authorization and higher-priority runtime rules control. Get explicit user authorization for external writes.
 
 For a new or materially changed boundary shared by independent tasks, use the [interface-first parallel development guide](interface-first-parallel-development.md) to land one accepted contract before dispatch and to separate contract, provider and real integration evidence.
 
@@ -34,7 +34,7 @@ The controller coordinates and rules on work; it may implement directly under th
 Read `docs/feature-backlog.md` and `openspec/config.yaml`; claim only a `ready` row. Record the owner and exclusive file set, claim one row at a time, and preserve unrelated dirty worktree changes.
 
 ### 1. Clarify
-Classify the work as `spike`, `bounded`, or `architectural`; inspect source, tests, history, and the task source; clarify purpose, boundaries, success criteria, and constraints one question at a time; and present a short design for explicit approval before implementation. The confirmation channel is device-first (`confirm.sh ask` → Feishu reply → `feishu-listener.js`/`AGENT_RESUME`); if unavailable or timed out, use the structured GitHub Discussion fallback and stop at the confirmation point. If requirements change, update OpenSpec artifacts first.
+Classify the work as `spike`, `bounded`, or `architectural`. Inspect code, tests, history, and the task source. Establish scope, success criteria, and constraints. Obtain any required design approval from the user in the current conversation. If requirements change, update OpenSpec artifacts first.
 
 ### 2. Isolate and specify
 Substantial work uses an isolated worktree/branch. Complex features, new modules, cross-package refactors, save/protocol, concurrency, or performance-contract changes require `proposal.md`, delta specs, `design.md`, `tasks.md`, and `ledger.md`, validated with:
@@ -50,22 +50,20 @@ Follow `tasks.md` and red → green → refactor. Keep tests with code, one topi
 
 ### 4. Branch review and gates
 
-Use [Continuous integration](continuous-integration.md) for the current required job graph, platform-specific commands, artifact verification, and optional Godot workflow. Run the applicable local gates before publishing a candidate:
+Run `make install-hooks` in each clone to install the Git pre-commit validation. Run `make local-check` directly to check the local baseline without committing. For OpenSpec closeout, run the applicable local checks.
 
 ```bash
 make rust
+make local-check
+make dev-check
 make test-race
-go vet ./packages/contracts/... ./packages/shared/... ./packages/server/... ./packages/client/... ./packages/tools/... ./packages/audit/...
-test -z "$(gofmt -l .)"
 openspec validate --all --strict --no-interactive
 ```
 
-Add applicable benchmark, fuzz/golden, visual, and platform gates. Benchmarks are informational; overflow, data loss, report identity, and I/O errors are hard failures. Removed automatic Hooks remain removed; maintain only `scripts/agent-hooks/guard.mjs` and its tests.
-
-For required CI failures, repair the cause and rerun the failed job and its dependent gate explicitly. Do not hide a failure with automatic validation retries.
+Add applicable benchmark, fuzz/golden, visual, and platform gates. Benchmarks are informational. Overflow, data loss, invalid report identity, and I/O errors fail validation. Repair a failing required check and rerun it and any dependent checks. Keep the task open while a required check fails.
 
 ### 5. Closeout
-Confirm `go test -list` sets when splitting files; sync delta specs and archive each change; update scoped guidance and progress only with verified facts. Behavior changes use PR/CI (`gh pr create`, `gh pr checks --watch`, repair and repeat until green, then `gh pr merge --merge`); pure sync/archive documentation may merge directly after local gates. Preserve historical evidence and unresolved items.
+Confirm `go test -list` sets when splitting files. Sync delta specs and archive each change after it passes required checks. Record the candidate source SHA, validation evidence, and review verdict in the change ledger. Update scoped guidance and progress with verified facts. Preserve historical evidence and unresolved items.
 
 ## Parallelism and conflicts
 Protocol, save-schema, engine/client ABI, and benchmark-scenario upgrades are mutually exclusive. Versioned core gameplay is serial. Parallel work is allowed only when file ownership and version impact do not overlap. Freeze scope after claiming and reconcile OpenSpec artifacts before changing it.

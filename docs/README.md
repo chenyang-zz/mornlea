@@ -1,6 +1,6 @@
 ---
 doc_id: documentation-map
-doc_revision: 2026-09-25.2
+doc_revision: 2026-12-12.1
 language: en
 counterpart: README.zh.md
 ---
@@ -24,4 +24,4 @@ This index is navigation only; it does not repeat the content of the linked docu
 | Test organization and quick checks | [`docs/test-organization.md`](test-organization.md), [`docs/notes/test-quickstart.md`](notes/test-quickstart.md) | Test-file organization, tiers, and focused commands |
 | Progress and backlog | [`docs/notes/progress.md`](notes/progress.md), [`docs/feature-backlog.md`](feature-backlog.md) | Implementation chronology, current plans, and backlog |
 | Agent automation | [`docs/agents/README.md`](agents/README.md), [`docs/notes/dev-capture.md`](notes/dev-capture.md) | Worker roles, scheduling entry points, the local status board, and capture from a running client |
-| Historical context | [`docs/superpowers/`](superpowers/), [`openspec/changes/archive/`](../openspec/changes/archive/) | Historical designs, plans, and archived change evidence |
+| Historical context | [`openspec/changes/archive/`](../openspec/changes/archive/) | Historical designs, plans, and archived change evidence |
