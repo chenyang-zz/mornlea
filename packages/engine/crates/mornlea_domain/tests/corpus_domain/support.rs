@@ -117,7 +117,7 @@ pub fn execute_checked(
     if consumer != "mornlea_domain" {
         return Err(invalid_case(
             case,
-            format!("input consumer must be 'mornlea_domain', got '{consumer}'"),
+            format!("input consumer must be 'domain', got '{consumer}'"),
         ));
     }
     execute(case)
@@ -1068,7 +1068,7 @@ mod tests {
             );
         }
 
-        case.input_json = Some(serde_json::json!({ "consumer": "mornlea_domain" }));
+        case.input_json = Some(serde_json::json!({ "consumer": "domain" }));
         EXECUTOR_CALLED.store(false, Ordering::SeqCst);
         execute_checked(&case, spy_executor).expect("domain consumer must execute");
         assert!(EXECUTOR_CALLED.load(Ordering::SeqCst));

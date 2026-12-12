@@ -65,8 +65,8 @@ pub use values::{Dimension, FiniteVec3, HotbarSlot, LookAngles};
 /// The cap bounds semantic work per record batch; it is not a wire budget.
 /// The protocol packet caps (the 4096-change and 4096-chunk frame ceilings
 /// and the 7-record remote-player and 4-record companion batch maxima) stay
-/// transport budgets in `mornlea_protocol` and are applied there in addition.
+/// transport budgets in `protocol` and are applied there in addition.
 pub const MAX_SEMANTIC_BATCH_RECORDS: usize = 4096;
 
 /// Workspace crate identity consumed by the foundation registration tests.
-pub const CRATE_NAME: &str = "mornlea_domain";
+pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

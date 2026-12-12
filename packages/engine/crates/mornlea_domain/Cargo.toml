@@ -1,5 +1,5 @@
 [package]
-name = "mornlea_domain"
+name = "domain"
 version = "0.1.0"
 edition = "2024"
 publish = false

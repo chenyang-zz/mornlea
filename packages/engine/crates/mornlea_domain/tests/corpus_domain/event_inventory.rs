@@ -27,7 +27,7 @@ use super::support::{
     value_object, value_u8, value_u16,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     ChestState, ChestStateParts, ChunkPos, ContainerClosed, ContainerKind, ContainerRef,
     CraftingSize, CraftingState, CraftingStateParts, DomainError, FurnaceState, FurnaceStateParts,
     HotbarSlot, InventoryState, InventoryStateParts, ItemStack, is_smelting_product,

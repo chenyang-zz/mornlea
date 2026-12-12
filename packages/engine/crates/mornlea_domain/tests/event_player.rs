@@ -1,4 +1,4 @@
-//! Command-outcome and player-publication event contracts for `mornlea_domain`.
+//! Command-outcome and player-publication event contracts for `domain`.
 //!
 //! The Go baseline is the `protocol.PlayerState`, `protocol.CommandRejected`,
 //! `protocol.PlaceBlockSucceeded` and `protocol.CombatHit` wire records in
@@ -9,7 +9,7 @@
 //! Go validator's rule, so a record this crate admits is a record the protocol
 //! layer admits and the other way around.
 
-use mornlea_domain::{
+use domain::{
     ActiveMining, ActiveMiningParts, BlockPos, CombatHit, CombatTarget, CommandRejection,
     Dimension, DomainError, FiniteVec3, LookAngles, MiningState, MiningStateParts, MotionState,
     MotionStateParts, PlacementSuccess, PlayerState, PlayerStateParts, RejectReason, Season,

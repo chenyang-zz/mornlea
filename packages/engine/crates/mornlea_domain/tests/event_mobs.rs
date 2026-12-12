@@ -1,4 +1,4 @@
-//! Hostile and passive mob observation contracts for `mornlea_domain`.
+//! Hostile and passive mob observation contracts for `domain`.
 //!
 //! The Go baseline is the `protocol.HostileSpawn`, `HostileState`,
 //! `HostileDespawn`, `PassiveSpawn`, `PassiveState` and `PassiveDespawn`
@@ -21,7 +21,7 @@
 //! the wire, and a record that grew one back would turn a visibility
 //! observation into a second authority mirror.
 
-use mornlea_domain::{
+use domain::{
     Dimension, DomainError, FiniteVec3, HostileDespawn, HostileDespawnParts, HostileId,
     HostileKind, HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts,
     HostileState, HostileStateParts, HostileStateRecord, HostileStateRecordParts, PassiveDespawn,

@@ -25,7 +25,7 @@ use super::support::{
     required_u8, required_u16, required_u64, value_i32, value_string,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     BlockPos, CombatHit, CombatTarget, CommandRejection, Dimension, DomainError, FiniteVec3,
     LookAngles, MiningState, MiningStateParts, MotionState, MotionStateParts, PlacementSuccess,
     PlayerState, PlayerStateParts, RejectReason, Season, SurvivalState, SurvivalStateParts,

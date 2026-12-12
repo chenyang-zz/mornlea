@@ -1,4 +1,4 @@
-//! Movement and ray command payload contracts for `mornlea_domain`.
+//! Movement and ray command payload contracts for `domain`.
 //!
 //! The Go baseline is the `core.PlayerInput` / `core.PlaceBlock` /
 //! `core.SelectHotbar` / `core.RequestChunkResync` wire records: the move axes
@@ -6,7 +6,7 @@
 //! rotation is the one field the domain refuses to publish when it is not
 //! finite.
 
-use mornlea_domain::{
+use domain::{
     ChunkPos, Command, DomainError, HeldActions, HotbarSlot, LookAngles, Movement, PlacementIntent,
     PlayerControl, PlayerControlParts, ResyncIntent,
 };
@@ -160,12 +160,12 @@ fn command_control_resync_accepts_depths_dimension_and_zero_revision() {
     let chunk = ChunkPos::new(-3, 7);
     let resync =
         ResyncIntent::try_new(1, chunk, 0).expect("depths dimension and a zero revision are legal");
-    assert_eq!(resync.dimension(), mornlea_domain::Dimension::DEPTHS);
+    assert_eq!(resync.dimension(), domain::Dimension::DEPTHS);
     assert_eq!(resync.chunk(), chunk);
     assert_eq!(resync.have_revision(), 0);
 
     let held = ResyncIntent::try_new(0, chunk, 41).expect("overworld resync is legal");
-    assert_eq!(held.dimension(), mornlea_domain::Dimension::OVERWORLD);
+    assert_eq!(held.dimension(), domain::Dimension::OVERWORLD);
     assert_eq!(held.have_revision(), 41);
 
     assert_eq!(

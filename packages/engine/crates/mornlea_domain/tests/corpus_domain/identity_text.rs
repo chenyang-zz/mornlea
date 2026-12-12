@@ -14,7 +14,7 @@ use super::support::{
     required_string,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{CommandText, CompanionName, DisplayName, DomainError, PlayerId, SpeechText};
+use domain::{CommandText, CompanionName, DisplayName, DomainError, PlayerId, SpeechText};
 use serde_json::Value;
 
 pub const EXPECTED_COUNT: usize = 31;
@@ -33,7 +33,7 @@ const DISPLAY_NAME_MAX_SCALARS: usize = 32;
 const DISPLAY_NAME_MAX_BYTES: usize = 128;
 /// Byte bound of the Go `protocol.ChatCommandTextMaxBytes` command slot.
 ///
-/// This mirrors the private bound in `mornlea_domain::text`, which the domain
+/// This mirrors the private bound in `domain::text`, which the domain
 /// crate keeps unexported. The agreement check in `execute_bounded_text` fails
 /// closed if the two drift, so a stale copy cannot silently widen or narrow the
 /// accepted set.

@@ -1,4 +1,4 @@
-//! Inventory, container and chat command payload contracts for `mornlea_domain`.
+//! Inventory, container and chat command payload contracts for `domain`.
 //!
 //! The Go baseline is the `protocol.MoveInventoryStack` /
 //! `protocol.MoveCraftingStack` / `protocol.MoveContainerStack` /
@@ -9,7 +9,7 @@
 //! crate refuses to publish a payload the wire cannot name and refuses nothing
 //! the wire still admits.
 
-use mornlea_domain::{
+use domain::{
     ChatIntent, ChunkPos, Command, CommandText, ContainerKind, ContainerMove, ContainerRef,
     CraftingMove, DomainError, HeldActions, HotbarSlot, InventoryMove, LookAngles, Movement,
     PartialMove, PlacementIntent, PlayerControl, PlayerControlParts, ResyncIntent, StackSource,

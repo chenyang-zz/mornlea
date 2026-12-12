@@ -10,7 +10,7 @@
 //! must construct successfully, proving the cap is a work bound and not a
 //! disguised protocol packet budget.
 
-use mornlea_domain::{
+use domain::{
     BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, CompanionId, CompanionState,
     CompanionStateParts, CompanionStates, CompanionStatesParts, Dimension, DomainError, DropId,
     FiniteVec3, ForgetChunks, ForgetChunksParts, HostileDespawn, HostileDespawnParts, HostileId,

@@ -1,4 +1,4 @@
-//! Chat event contracts for `mornlea_domain`.
+//! Chat event contracts for `domain`.
 //!
 //! The Go baseline is the `protocol.ChatEvent` validator in
 //! `packages/shared/network/protocol`, which publishes the chat addressing
@@ -25,7 +25,7 @@
 //! command sequence; its event id names the chat acknowledgment itself,
 //! and a chat command travels through its own FIFO with no sequence.
 
-use mornlea_domain::{
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, CommandText, CompanionId, CompanionName, CompanionSpeaker,
     DisplayName, DomainError, PlayerId, SpeechText, TaskFailure, TaskState,
 };

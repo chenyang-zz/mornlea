@@ -1,4 +1,4 @@
-//! Inventory, crafting and container publication contracts for `mornlea_domain`.
+//! Inventory, crafting and container publication contracts for `domain`.
 //!
 //! The Go baseline is the `protocol.InventoryState`, `protocol.CraftingState`,
 //! `protocol.FurnaceState`, `protocol.ChestState` and `protocol.ContainerClosed`
@@ -23,7 +23,7 @@
 //! concern the inventory publication does not mirror, exactly as the private
 //! player publication carries no inventory.
 
-use mornlea_domain::{
+use domain::{
     ChestState, ChestStateParts, ChunkPos, ContainerClosed, ContainerKind, ContainerRef,
     CraftingSize, CraftingState, CraftingStateParts, DomainError, FurnaceState, FurnaceStateParts,
     HotbarSlot, InventoryState, InventoryStateParts, ItemStack, is_smelting_product,

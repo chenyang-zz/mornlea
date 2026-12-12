@@ -23,7 +23,7 @@ use super::support::{
     required_u16, required_u64, value_array, value_i32, value_object, value_u16, value_u64,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, ChunkSnapshot,
     ChunkSnapshotParts, Dimension, DomainError, ForgetChunks, ForgetChunksParts, PalettedSection,
 };

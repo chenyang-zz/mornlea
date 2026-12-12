@@ -1,4 +1,4 @@
-//! Remote-player and companion observation contracts for `mornlea_domain`.
+//! Remote-player and companion observation contracts for `domain`.
 //!
 //! The Go baseline is the `protocol.RemotePlayerSpawn`, `RemotePlayerDespawn`,
 //! `RemotePlayerStates`, `CompanionSpawn`, `CompanionStates` and
@@ -27,7 +27,7 @@
 //! velocity: those are authority-side quantities the companion and remote
 //! publications never put on the wire.
 
-use mornlea_domain::{
+use domain::{
     CompanionDespawn, CompanionId, CompanionName, CompanionSpawn, CompanionSpawnParts,
     CompanionState, CompanionStateParts, CompanionStates, CompanionStatesParts, Dimension,
     DisplayName, DomainError, FiniteVec3, LookAngles, PlayerId, RemotePlayerDespawn,

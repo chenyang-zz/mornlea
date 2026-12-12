@@ -398,6 +398,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -958,18 +967,9 @@ dependencies = [
 name = "mornlea_client_core"
 version = "0.1.0"
 dependencies = [
- "mornlea_domain",
+ "domain",
  "mornlea_engine",
  "mornlea_protocol",
-]
-
-[[package]]
-name = "mornlea_domain"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -985,9 +985,9 @@ dependencies = [
 name = "mornlea_godot"
 version = "0.1.0"
 dependencies = [
+ "domain",
  "godot",
  "mornlea_client_core",
- "mornlea_domain",
  "mornlea_protocol",
  "mornlea_server",
  "mornlea_storage",
@@ -998,7 +998,7 @@ dependencies = [
 name = "mornlea_protocol"
 version = "0.1.0"
 dependencies = [
- "mornlea_domain",
+ "domain",
  "serde",
  "serde_json",
  "sha2",
@@ -1009,9 +1009,9 @@ dependencies = [
 name = "mornlea_server"
 version = "0.1.0"
 dependencies = [
+ "domain",
  "getrandom 0.3.4",
  "libc",
- "mornlea_domain",
  "mornlea_engine",
  "mornlea_protocol",
  "mornlea_server",
@@ -1026,7 +1026,7 @@ dependencies = [
 name = "mornlea_storage"
 version = "0.1.0"
 dependencies = [
- "mornlea_domain",
+ "domain",
  "serde",
  "serde_json",
  "sha2",

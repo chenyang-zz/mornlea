@@ -4,7 +4,7 @@
 //! Every rule here is ported from the Go `core` geometry and the Go
 //! `protocol.SectionData.Validate` section rules, which the protocol crate's
 //! `block.rs` mirrors while that crate still owns the wire codecs. This crate
-//! sits below `mornlea_protocol` and cannot import it, so the numbering lives
+//! sits below `protocol` and cannot import it, so the numbering lives
 //! here as the domain's single copy: the tests pin every value against the Go
 //! rule, and a protocol port consumes this copy instead of growing a second
 //! one. A section keeps the compact representation the wire and the save

@@ -1,4 +1,4 @@
-//! Item, drop and container value contracts for `mornlea_domain`, pinned
+//! Item, drop and container value contracts for `domain`, pinned
 //! against the verified Go baseline.
 //!
 //! The Go oracles are `core.ItemStackLimit`, `core.ItemMaxDurability` and
@@ -9,7 +9,7 @@
 //! transcribed independently below so the Rust table is compared against the
 //! Go source rather than against itself.
 
-use mornlea_domain::{
+use domain::{
     ChunkPos, ContainerKind, ContainerRef, DomainError, DropId, ItemStack, durability_max,
     is_smelting_product, item_stack_limit, smelting_output,
 };

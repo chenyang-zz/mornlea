@@ -19,7 +19,7 @@ use super::support::{
     optional_u32, required_i32, required_string, required_u8, required_u16,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     ChunkPos, ContainerKind, ContainerRef, DomainError, DropId, ItemStack, durability_max,
     is_smelting_product, item_stack_limit, smelting_output,
 };

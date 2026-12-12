@@ -8,4 +8,4 @@ This crate owns checked identifiers, text, item and location rules, compact sect
 - `src/event/` carries checked semantic publications. Routing is explicit in `RoutedEvent`. Keep handshake, wire IDs, and worker lifecycle outside `Event`.
 - Enforce `MAX_SEMANTIC_BATCH_RECORDS` before scanning, copying, or sorting records. Preserve event-specific record order and error precedence. Protocol applies its separate wire limits. Keep section storage compact when converting to or from packet records.
 
-From `packages/engine`, run `cargo test -p mornlea_domain --locked`. `corpus_domain` compares checked Rust values and rejections with independent Go results. See the [foundation spec](../../../../openspec/specs/rust-runtime-foundation/spec.md).
+From `packages/engine`, run `cargo test -p domain --locked`. `corpus_domain` compares checked Rust values and rejections with independent Go results. See the [foundation spec](../../../../openspec/specs/rust-runtime-foundation/spec.md).

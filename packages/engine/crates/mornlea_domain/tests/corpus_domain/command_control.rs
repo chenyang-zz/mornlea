@@ -19,7 +19,7 @@ use super::support::{
     required_bool, required_i8, required_i32, required_string, required_u8, required_u64,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, DomainError, HeldActions,
     HotbarSlot, LookAngles, Movement, PlacementIntent, PlayerControl, PlayerControlParts,
     ResyncIntent,

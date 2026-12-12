@@ -38,7 +38,7 @@ use super::support::{
     required_string, required_u64,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, CommandText, CompanionId, CompanionName, CompanionSpeaker,
     DisplayName, DomainError, PlayerId, SpeechText, TaskFailure, TaskState,
 };

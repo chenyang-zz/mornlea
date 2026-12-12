@@ -458,11 +458,7 @@ fn corpus_structure() {
     // 1. Verify consumer counts
     let domain_cases =
         try_load_cases_from_root(&root, CorpusConsumer::Domain).expect("load domain cases");
-    assert_eq!(
-        domain_cases.len(),
-        533,
-        "expected exactly 533 mornlea_domain cases"
-    );
+    assert_eq!(domain_cases.len(), 533, "expected exactly 533 domain cases");
 
     let authority_cases = try_load_cases_from_root(&root, CorpusConsumer::ExternalRuntimeAuthority)
         .expect("load authority cases");

@@ -1,4 +1,4 @@
-//! Projectile and item-drop observation contracts for `mornlea_domain`.
+//! Projectile and item-drop observation contracts for `domain`.
 //!
 //! The Go baseline is the `protocol.ProjectileSpawn`, `ProjectileState`,
 //! `ProjectileDespawn`, `ItemDropUpserts` and `ItemDropRemoves` records in
@@ -23,7 +23,7 @@
 //! timing stays authority-side simulation state the publication never puts
 //! on the wire.
 
-use mornlea_domain::{
+use domain::{
     ChunkPos, Dimension, DomainError, DropId, FiniteVec3, ItemDrop, ItemDropParts, ItemDropRemoves,
     ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, ItemStack, ProjectileDespawn,
     ProjectileDespawnParts, ProjectileId, ProjectileKind, ProjectileSpawn, ProjectileSpawnParts,

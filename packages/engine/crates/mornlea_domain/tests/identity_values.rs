@@ -1,4 +1,4 @@
-//! Identity, text, and scalar value contracts for `mornlea_domain`, pinned
+//! Identity, text, and scalar value contracts for `domain`, pinned
 //! against the verified Go baseline.
 //!
 //! The Go oracles are `core.PlayerID.Valid` and `core.NormalizeDisplayName`
@@ -6,7 +6,7 @@
 //! companion names, and the network chat text validators for the bounded
 //! command and speech slots.
 
-use mornlea_domain::{
+use domain::{
     CommandText, CompanionId, CompanionName, Dimension, DisplayName, DomainError, FiniteVec3,
     HostileId, HotbarSlot, LookAngles, PassiveId, PlayerId, ProjectileId, SpeechText,
 };

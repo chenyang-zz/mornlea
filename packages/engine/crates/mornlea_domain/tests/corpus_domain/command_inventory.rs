@@ -27,7 +27,7 @@ use super::support::{
     required_i32, required_string, required_u8, required_u32, required_u64,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     ChatIntent, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, CommandText,
     ContainerKind, ContainerMove, ContainerRef, CraftingMove, DomainError, InventoryMove,
     PartialMove, StackSource, StackView,

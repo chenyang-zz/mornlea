@@ -40,7 +40,7 @@ use super::support::{
     required_u32, value_i32, value_object, value_string,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     ChunkPos, Dimension, DomainError, DropId, FiniteVec3, ItemDrop, ItemDropParts, ItemDropRemoves,
     ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, ItemStack,
     MAX_SEMANTIC_BATCH_RECORDS, ProjectileDespawn, ProjectileDespawnParts, ProjectileId,

@@ -30,7 +30,7 @@ use super::support::{
     required_string, required_u64, value_string,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     CompanionDespawn, CompanionId, CompanionName, CompanionSpawn, CompanionSpawnParts,
     CompanionState, CompanionStateParts, CompanionStates, CompanionStatesParts, Dimension,
     DisplayName, DomainError, FiniteVec3, LookAngles, PlayerId, RemotePlayerDespawn,

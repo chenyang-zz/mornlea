@@ -1,4 +1,4 @@
-//! Event-surface contracts for `mornlea_domain`.
+//! Event-surface contracts for `domain`.
 //!
 //! The public surface this file pins is the closed `Event` enum, the
 //! two-form `EventRecipient` and the `RoutedEvent` envelope. The
@@ -12,7 +12,7 @@
 //! session. The source test keeps the retired digest-era helper names out
 //! of the two files that define the crate's public API.
 
-use mornlea_domain::{
+use domain::{
     BlockChanges, BlockChangesParts, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChestState,
     ChestStateParts, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, CombatHit, CombatTarget,
     CommandRejection, CommandText, CompanionDespawn, CompanionId, CompanionName, CompanionSpawn,

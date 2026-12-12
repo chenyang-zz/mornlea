@@ -8,7 +8,7 @@ publish = false
 crate-type = ["rlib"]
 
 [dependencies]
-mornlea_domain = { path = "../mornlea_domain" }
+mornlea_domain = { package = "domain", path = "../mornlea_domain" }
 mornlea_engine = { path = "../mornlea_engine" }
 mornlea_protocol = { path = "../mornlea_protocol" }
 

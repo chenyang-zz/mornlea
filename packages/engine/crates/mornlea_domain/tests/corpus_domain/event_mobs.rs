@@ -33,7 +33,7 @@ use super::support::{
     required_array, required_i32, required_string, required_u8, value_object, value_string,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
-use mornlea_domain::{
+use domain::{
     Dimension, DomainError, FiniteVec3, HostileDespawn, HostileDespawnParts, HostileId,
     HostileKind, HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts,
     HostileState, HostileStateParts, HostileStateRecord, HostileStateRecordParts,

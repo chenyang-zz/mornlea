@@ -10,7 +10,7 @@
 //! Session generation is runtime ingress lifecycle data, so a lexical kind
 //! sort cannot substitute for the arrival index.
 
-use mornlea_domain::{
+use domain::{
     ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, CommandOrderScratch, DomainError,
     HeldActions, HotbarSlot, LookAngles, Movement, PlacementIntent, PlayerControl,
     PlayerControlParts, ResyncIntent, order_commands,

@@ -1,4 +1,4 @@
-//! Compact chunk observation records for `mornlea_domain`.
+//! Compact chunk observation records for `domain`.
 //!
 //! The Go baseline is the `protocol.ChunkSnapshot`, `protocol.BlockChanges`
 //! and `protocol.ForgetChunks` wire records in
@@ -16,7 +16,7 @@
 //! with its position; and the 4096 wire batch caps are transport budgets the
 //! protocol layer applies, not semantic relations these records own.
 
-use mornlea_domain::{
+use domain::{
     BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, ChunkSnapshot,
     ChunkSnapshotParts, Dimension, DomainError, ForgetChunks, ForgetChunksParts, PalettedSection,
     chunk_block_index, registered_block,
