@@ -11,7 +11,9 @@
 //! down and hands tick errors into the core shutdown machine. `host_tick` paces the production loop at 20 TPS; `trusted_observer` is the host Attach/center/close surface.
 
 pub mod companion;
+#[path = "companion/planning.rs"]
 pub mod companion_planning;
+#[path = "companion/runner.rs"]
 pub mod companion_runner;
 pub mod config;
 pub mod host_tick;
