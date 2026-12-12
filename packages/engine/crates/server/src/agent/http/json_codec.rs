@@ -161,26 +161,7 @@ impl Json {
 }
 
 fn write_json_string(text: &str, out: &mut Vec<u8>) {
-    out.push(b'"');
-    for character in text.chars() {
-        match character {
-            '"' => out.extend_from_slice(b"\\\""),
-            '\\' => out.extend_from_slice(b"\\\\"),
-            '\u{0008}' => out.extend_from_slice(b"\\b"),
-            '\u{000c}' => out.extend_from_slice(b"\\f"),
-            '\n' => out.extend_from_slice(b"\\n"),
-            '\r' => out.extend_from_slice(b"\\r"),
-            '\t' => out.extend_from_slice(b"\\t"),
-            character if (character as u32) < 0x20 => {
-                out.extend_from_slice(format!("\\u{:04x}", character as u32).as_bytes());
-            }
-            character => {
-                let mut buffer = [0u8; 4];
-                out.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
-            }
-        }
-    }
-    out.push(b'"');
+    serde_json::to_writer(out, text).expect("serializing a string into a Vec cannot fail");
 }
 
 fn invalid_json() -> ServerError {
