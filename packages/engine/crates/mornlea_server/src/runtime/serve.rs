@@ -11,13 +11,13 @@ use std::fmt;
 use std::io;
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use mornlea_domain::{ChunkPos, CompanionId, Dimension};
-use mornlea_storage::{HostileMobs, Metadata, PassiveMobs, METADATA_CURRENT_VERSION};
+use mornlea_storage::{HostileMobs, METADATA_CURRENT_VERSION, Metadata, PassiveMobs};
 
 use crate::contracts::{
     AgentHandle, AgentPoll, AgentRequest, AgentRequestId, ChunkKey, ClientInstanceId, Clock,
@@ -29,18 +29,18 @@ use crate::core::chunk_driver::ChunkDriver;
 use crate::core::companion_runner::TaskTimeoutMinutes;
 use crate::core::generation_worker::GenerationPool;
 use crate::core::step::AuthoritativeFinalReducer;
+use crate::runtime::RuntimeConfig;
 use crate::runtime::companion::{
-    env_credential, start_companions, system_identity, CompanionRuntime, CompanionStartupPorts,
-    SystemClock,
+    CompanionRuntime, CompanionStartupPorts, SystemClock, env_credential, start_companions,
+    system_identity,
 };
 use crate::runtime::companion_planning::CompanionPlanningPorts;
 use crate::runtime::host_tick::{HostClock, HostTickScheduler, WallClock};
-use crate::runtime::trusted_observer::{ObserverEndpoint, TrustedObserverHost};
 use crate::runtime::shutdown::{
-    outcome_from_step, run_shutdown, RuntimeShutdownPorts, TickOutcome,
+    RuntimeShutdownPorts, TickOutcome, outcome_from_step, run_shutdown,
 };
 use crate::runtime::tick_loop::{ServerTick, TickStartup};
-use crate::runtime::RuntimeConfig;
+use crate::runtime::trusted_observer::{ObserverEndpoint, TrustedObserverHost};
 use crate::state::AuthorityState;
 use crate::store::disk::{DiskOptions, DiskStore};
 use crate::store::mailbox::StoreMailbox;
@@ -48,7 +48,6 @@ use crate::store::scheduler::{AutosaveScheduler, SchedulerConfig};
 use crate::store::shutdown::SharedScheduler;
 use crate::transport::live::LoginDriver;
 use crate::transport::tcp::TcpTransport;
-
 
 /// Install SIGINT/SIGTERM handlers that set `stop`, so production `--serve`
 /// without `--max-ticks` exits on operator / control-plane shutdown (Go parity).
@@ -336,9 +335,9 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                                 Dimension::OVERWORLD,
                                 center,
                             ) {
-                                Ok(()) => println!(
-                                    "mornlea-server trusted-observer attached center=0,0"
-                                ),
+                                Ok(()) => {
+                                    println!("mornlea-server trusted-observer attached center=0,0")
+                                }
                                 Err(error) => println!(
                                     "mornlea-server trusted-observer attached set_center_err={error:?}"
                                 ),
@@ -347,9 +346,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                             observer_was_attached = true;
                         }
                         Err(error) => {
-                            eprintln!(
-                                "mornlea-server trusted-observer attach refused: {error:?}"
-                            );
+                            eprintln!("mornlea-server trusted-observer attach refused: {error:?}");
                             transport.close(
                                 id,
                                 crate::contracts::CloseReason::Shutdown,
@@ -483,7 +480,6 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     let _ = transport;
     Ok(executed)
 }
-
 
 /// ObserverEndpoint for a TCP accept that became the trusted observer.
 ///

@@ -632,8 +632,8 @@ mod prepared_tests {
     use crate::transport::live::{LiveEndpoint, LoginDriver};
     use mornlea_domain::{Dimension, Identities, PlayerId};
     use mornlea_protocol::{
-        encode_uvarint, AdmittedLogin, BlockChange, BlockChanges, ClientHello, ClientPacket,
-        CommandRejected, LoginStart, PlayIntent, ProtocolCodec, ServerPacket,
+        AdmittedLogin, BlockChange, BlockChanges, ClientHello, ClientPacket, CommandRejected,
+        LoginStart, PlayIntent, ProtocolCodec, ServerPacket, encode_uvarint,
     };
     use std::time::{Duration, Instant};
 

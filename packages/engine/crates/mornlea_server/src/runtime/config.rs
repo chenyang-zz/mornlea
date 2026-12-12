@@ -1421,7 +1421,11 @@ mod tests {
         ];
         let mut offenders = Vec::new();
         for entry in walkdir(&src) {
-            let rel = entry.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+            let rel = entry
+                .strip_prefix(&src)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             if rel.contains("tests") || rel.ends_with("_tests.rs") {
                 continue;
             }
@@ -1449,7 +1453,11 @@ mod tests {
         let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
         for entry in walkdir(&src) {
-            let rel = entry.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+            let rel = entry
+                .strip_prefix(&src)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             if rel.ends_with("core/state.rs") {
                 continue; // definition
             }
@@ -1516,7 +1524,6 @@ mod tests {
             "Cargo.toml outside mornlea_server must not enable test-support: {offenders:?}"
         );
     }
-
 
     /// Comment-stripped production source: removes `#[cfg(test)]` items by
     /// brace-matching (and `;` / `,` one-liners) so an early test module cannot

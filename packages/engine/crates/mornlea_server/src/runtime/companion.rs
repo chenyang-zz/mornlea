@@ -34,7 +34,7 @@ use mornlea_storage::{CompanionMergeError, CompanionSave, PlayerId, StoredCompan
 use super::config::AiConfig;
 use crate::agent::http::AgentHttpWire;
 use crate::agent::lease::{ControlPhase, LeaseConfig, LeaseController};
-use crate::agent::mcp::{FrozenTools, McpService, MCP_ENDPOINT_PATH};
+use crate::agent::mcp::{FrozenTools, MCP_ENDPOINT_PATH, McpService};
 use crate::agent::snapshot::{SnapshotRegistry, SystemEntropy};
 use crate::contracts::{
     AgentHandle, ClientInstanceId, Clock, Deadline, DiskBackend, LoadedValue, NamespaceId,

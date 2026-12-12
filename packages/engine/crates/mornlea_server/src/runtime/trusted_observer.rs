@@ -110,10 +110,7 @@ impl TrustedObserverHost {
 
     /// Go `AppliedTrustedObserverCenter`: last center applied at a tick
     /// boundary, if any (sequence > 0).
-    pub fn applied_center(
-        &self,
-        state: &AuthorityState,
-    ) -> Option<(Dimension, ChunkPos, u64)> {
+    pub fn applied_center(&self, state: &AuthorityState) -> Option<(Dimension, ChunkPos, u64)> {
         let session = self.session?;
         state.applied_trusted_observer_center(session)
     }

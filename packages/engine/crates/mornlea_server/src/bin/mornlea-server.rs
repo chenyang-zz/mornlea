@@ -9,15 +9,15 @@
 //! shutdown releases the world lock exactly once.
 
 use mornlea_server::core::contracts::{LoadedValue, SaveKey, ServerError};
-use mornlea_server::runtime::serve::{arm_stop_on_unix_signal, run as run_serve, ServeOptions};
+use mornlea_server::runtime::serve::{ServeOptions, arm_stop_on_unix_signal, run as run_serve};
 use mornlea_server::store::atomic_file::AtomicFiles;
 use mornlea_server::store::lease::WorldLease;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 /// Usage failures exit here; operational failures print one `FAIL <code>`
@@ -592,9 +592,10 @@ fn serve_main(argv: &[String]) {
             }
             "--max-ticks" => {
                 let value = take_value(argv, &mut index, "--max-ticks");
-                max_ticks = Some(value.parse::<u64>().unwrap_or_else(|_| {
-                    usage_error("--max-ticks must be a non-negative integer")
-                }));
+                max_ticks =
+                    Some(value.parse::<u64>().unwrap_or_else(|_| {
+                        usage_error("--max-ticks must be a non-negative integer")
+                    }));
             }
             "--config" => {
                 config = Some(PathBuf::from(take_value(argv, &mut index, "--config")));

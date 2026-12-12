@@ -11,11 +11,11 @@
 //! down and hands tick errors into the core shutdown machine. `host_tick` paces the production loop at 20 TPS; `trusted_observer` is the host Attach/center/close surface.
 
 pub mod companion;
-pub mod host_tick;
-pub mod serve;
 pub mod companion_planning;
 pub mod companion_runner;
 pub mod config;
+pub mod host_tick;
+pub mod serve;
 pub mod shutdown;
 pub mod tick_loop;
 pub mod trusted_observer;

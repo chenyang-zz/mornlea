@@ -835,8 +835,7 @@ fn correction_and_audio(tcp: bool) {
         .unwrap();
         ctx.stage(RuleEffect::Actor(actor)).unwrap();
     });
-    let frame =
-        rig.tick_commands(1);
+    let frame = rig.tick_commands(1);
     assert_eq!(
         rig.server
             .authority

@@ -1782,16 +1782,18 @@ impl AuthorityState {
         line: &str,
         issuer: &CompanionChatIssuer,
     ) -> Result<(), ServerError> {
-        let text = mornlea_domain::SpeechText::try_from_canonical(line.to_owned()).map_err(
-            |_| ServerError::InvalidInput {
-                field: "dialogue_line",
-            },
-        )?;
-        let speaker = self.companion_chat.speaker(companion).ok_or(
-            ServerError::InvalidInput {
+        let text =
+            mornlea_domain::SpeechText::try_from_canonical(line.to_owned()).map_err(|_| {
+                ServerError::InvalidInput {
+                    field: "dialogue_line",
+                }
+            })?;
+        let speaker = self
+            .companion_chat
+            .speaker(companion)
+            .ok_or(ServerError::InvalidInput {
                 field: "companion_speech",
-            },
-        )?;
+            })?;
         self.companion_chat.push_decided(DecidedChatFact::broadcast(
             issuer.player_id,
             issuer.player_name.clone(),

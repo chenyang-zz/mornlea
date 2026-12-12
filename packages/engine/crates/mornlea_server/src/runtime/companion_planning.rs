@@ -119,7 +119,6 @@ pub struct CompanionPlanLoop {
     memory_commits: BTreeMap<CompanionId, AgentRequestId>,
 }
 
-
 /// Go `pathfind.PathWindowHorizontalRadius` — idle audience uses the same
 /// horizontal radius as the path window (16 blocks, XZ only).
 const IDLE_DIALOGUE_DISTANCE_RADIUS: f32 = 16.0;
@@ -128,8 +127,7 @@ const IDLE_DIALOGUE_DISTANCE_RADIUS: f32 = 16.0;
 fn within_idle_dialogue_distance(from: [f32; 3], to: [f32; 3]) -> bool {
     let dx = from[0] - to[0];
     let dz = from[2] - to[2];
-    dx * dx + dz * dz
-        <= IDLE_DIALOGUE_DISTANCE_RADIUS * IDLE_DIALOGUE_DISTANCE_RADIUS
+    dx * dx + dz * dz <= IDLE_DIALOGUE_DISTANCE_RADIUS * IDLE_DIALOGUE_DISTANCE_RADIUS
 }
 
 /// Go `idleDialogueAudience`: follow target online (by player id) and within
@@ -144,8 +142,7 @@ fn idle_dialogue_audience(
 ) -> bool {
     let actors = state.resident_actors();
     let Some(body) = actors.iter().find(|actor| {
-        actor.key == ActorKey::Companion(companion)
-            && actor.lifecycle == ActorLifecycle::Active
+        actor.key == ActorKey::Companion(companion) && actor.lifecycle == ActorLifecycle::Active
     }) else {
         return false;
     };
@@ -162,10 +159,7 @@ fn idle_dialogue_audience(
     }) else {
         return false;
     };
-    within_idle_dialogue_distance(
-        body.motion.position().get(),
-        player.motion.position().get(),
-    )
+    within_idle_dialogue_distance(body.motion.position().get(), player.motion.position().get())
 }
 
 impl CompanionPlanLoop {
@@ -374,8 +368,7 @@ impl CompanionPlanLoop {
             let Some(taken) = state.take_companion_chat_planning(companion)? else {
                 continue;
             };
-            self.last_issuers
-                .insert(companion, taken.issuer.clone());
+            self.last_issuers.insert(companion, taken.issuer.clone());
             let generation = taken.generation;
             if self.host.dialogue_inflight(companion) {
                 finish_failed(
@@ -476,14 +469,7 @@ impl CompanionPlanLoop {
         }
 
         report.dialogues_dispatched = self.dispatch_idle_dialogues(
-            state,
-            companions,
-            agent,
-            clock,
-            client,
-            namespace,
-            lease,
-            mint_id,
+            state, companions, agent, clock, client, namespace, lease, mint_id,
         )?;
         Ok(report)
     }
@@ -521,7 +507,10 @@ impl CompanionPlanLoop {
     ) -> Result<(usize, usize), ServerError> {
         let mut reserved = 0usize;
         for reservation in reservations {
-            if self.memory_reservations.contains_key(&reservation.companion) {
+            if self
+                .memory_reservations
+                .contains_key(&reservation.companion)
+            {
                 continue;
             }
             self.memory_reservations
@@ -542,11 +531,10 @@ impl CompanionPlanLoop {
             let Some(reservation) = self.memory_reservations.get(&companion) else {
                 continue;
             };
-            let request_id = AgentRequestId::try_from_bytes(mint_id()?).map_err(|_| {
-                ServerError::Internal {
+            let request_id =
+                AgentRequestId::try_from_bytes(mint_id()?).map_err(|_| ServerError::Internal {
                     invariant: "memory commit request id",
-                }
-            })?;
+                })?;
             let request = CommitRequest {
                 leased: LeasedIdentity {
                     base: BaseIdentity {
@@ -642,14 +630,12 @@ impl CompanionPlanLoop {
             match self.idle_due_tick.get(&companion).copied() {
                 None => {
                     // First idle opportunity: arm at the current tick (fires next drive).
-                    self.idle_due_tick
-                        .insert(companion, now);
+                    self.idle_due_tick.insert(companion, now);
                     continue;
                 }
                 Some(due) if now < due => continue,
                 Some(due) => {
-                    self.idle_due_tick
-                        .insert(companion, due.saturating_add(1));
+                    self.idle_due_tick.insert(companion, due.saturating_add(1));
                 }
             }
             let Some(generation) = state.companion_chat_generation(companion) else {
@@ -658,11 +644,10 @@ impl CompanionPlanLoop {
             if generation == 0 {
                 continue;
             }
-            let request_id = AgentRequestId::try_from_bytes(mint_id()?).map_err(|_| {
-                ServerError::Internal {
+            let request_id =
+                AgentRequestId::try_from_bytes(mint_id()?).map_err(|_| ServerError::Internal {
                     invariant: "idle dialogue request id",
-                }
-            })?;
+                })?;
             let run_id = RunId::try_from_bytes(mint_id()?).map_err(|_| ServerError::Internal {
                 invariant: "idle dialogue run id",
             })?;
@@ -824,15 +809,13 @@ pub(crate) mod tests {
         ) {
             self.terminals.insert(
                 request.leased.base.request_id,
-                AgentPoll::Completed(AgentResponse::Commit(
-                    crate::contracts::CommitResponse {
-                        leased: request.leased.clone(),
-                        companion_id: request.companion_id,
-                        memory_epoch: request.memory_epoch,
-                        operation_id: request.operation_id,
-                        committed_revision: std::num::NonZeroU64::new(revision).unwrap(),
-                    },
-                )),
+                AgentPoll::Completed(AgentResponse::Commit(crate::contracts::CommitResponse {
+                    leased: request.leased.clone(),
+                    companion_id: request.companion_id,
+                    memory_epoch: request.memory_epoch,
+                    operation_id: request.operation_id,
+                    committed_revision: std::num::NonZeroU64::new(revision).unwrap(),
+                })),
             );
         }
     }
@@ -2196,5 +2179,4 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(report.memory_commits_settled, 1);
     }
-
 }

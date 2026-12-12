@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use mornlea_domain::{CompanionId, Identities};
 use mornlea_protocol::{
-    encode_uvarint, read_frame_ref, ClientHello, ClientPacket, LoginStart, LoginSuccess,
-    ProtocolCodec, ServerPacket, State,
+    ClientHello, ClientPacket, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
+    encode_uvarint, read_frame_ref,
 };
 use mornlea_server::contracts::{
     DiskBackend, OwnedSnapshot, SaveKey, SaveRequest, SaveTicket, SaveUrgency, SaveValue,
@@ -22,9 +22,9 @@ use mornlea_server::contracts::{
 use mornlea_server::store::disk::{DiskOptions, DiskStore};
 use mornlea_server::transport::memory::MemoryTransport;
 use mornlea_storage::{
-    CompanionBody, Inventory, Metadata, MetadataChunkPos, PlanStep, PlayerId, StoredCompanionQueue,
-    StoredCompanionTask, StoredCompanions, COMPANION_PLAN_STEP_GO_TO, COMPANION_TASK_RUNNING,
-    METADATA_CURRENT_VERSION,
+    COMPANION_PLAN_STEP_GO_TO, COMPANION_TASK_RUNNING, CompanionBody, Inventory,
+    METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlanStep, PlayerId, StoredCompanionQueue,
+    StoredCompanionTask, StoredCompanions,
 };
 
 #[test]
