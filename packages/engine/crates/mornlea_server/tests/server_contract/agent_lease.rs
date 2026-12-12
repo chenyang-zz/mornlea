@@ -13,12 +13,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{CommandText, CompanionId};
-use mornlea_server::agent::lease::{
+use domain::{CommandText, CompanionId};
+use server::agent::lease::{
     AgentWire, ControlPhase, ControlRound, HEARTBEAT_EVERY_MS, LeaseConfig, LeaseController,
     RpcCancellation,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     AgentErrorCode, AgentHandle, AgentPlan, AgentPoll, AgentRequest, AgentRequestId, AgentResponse,
     BaseIdentity, CancelRequest, CancelResponse, ClientInstanceId, Clock, CommitRequest, Deadline,
     DeleteRequest, DialogueEnvironment, DialogueFact, DialogueRequest, FrozenLease,
@@ -628,7 +628,7 @@ fn terminal_business_requests_remain_charged_until_retirement() {
     assert_eq!(
         other.submit(AgentRequest::Plan(tagged_plan(84))),
         Err(ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::AgentRuns,
+            resource: server::contracts::Resource::AgentRuns,
             limit: 64,
             observed: 65,
         })

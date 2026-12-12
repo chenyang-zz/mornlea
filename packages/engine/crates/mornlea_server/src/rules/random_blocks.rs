@@ -13,8 +13,8 @@ use crate::core::{
     state::TickContext,
 };
 use crate::rules::environment::{effective_day_phase_at, year_phase_at};
-use mornlea_domain::{BlockPos, Dimension, Weather};
-use mornlea_engine::native::{
+use domain::{BlockPos, Dimension, Weather};
+use engine::native::{
     contracts::world::{TreeOp, TreeRequest},
     tree::NativeTree,
 };

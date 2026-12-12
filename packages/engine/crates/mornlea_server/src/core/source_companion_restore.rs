@@ -10,14 +10,14 @@ use super::contracts::{
 };
 use super::pending_restore::{PendingRestore, RestoreKind, RestoreProgress};
 use super::state::{ResidentTickState, TickContext};
-use mornlea_domain::{
+use domain::{
     ChunkPos, CompanionId, CraftingSize, Dimension, FiniteVec3, HotbarSlot, LookAngles,
     MotionState, MotionStateParts, SurvivalState, SurvivalStateParts,
 };
-use mornlea_storage::{
+use std::collections::BTreeMap;
+use storage::{
     BACKPACK_SLOTS, CompanionBody, HOTBAR_SLOTS, Inventory, ItemStack, StoredCompanionTask,
 };
-use std::collections::BTreeMap;
 
 /// Exclusive retained-scan owner. Entries are bounded by checked
 /// registration and the book is never cloned; a completed entry stays until
@@ -60,7 +60,7 @@ fn neutral_survival() -> Result<SurvivalState, ServerError> {
 /// share this body.
 pub(crate) fn anchor_body(id: CompanionId, dimension: i32, anchor: ChunkPos) -> CompanionBody {
     CompanionBody {
-        id: mornlea_storage::PlayerId::from_bytes(id.bytes()),
+        id: storage::PlayerId::from_bytes(id.bytes()),
         dimension,
         position: [
             (anchor.x() as f32) * 16.0 + 0.5,

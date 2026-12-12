@@ -21,9 +21,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mornlea_server::agent::http::{AgentEndpoint, AgentHttpWire};
-use mornlea_server::agent::lease::{AgentWire, RpcCancellation};
-use mornlea_server::contracts::{
+use server::agent::http::{AgentEndpoint, AgentHttpWire};
+use server::agent::lease::{AgentWire, RpcCancellation};
+use server::contracts::{
     AgentRequest, AgentRequestId, BaseIdentity, ClientInstanceId, Clock, Deadline, NamespaceId,
 };
 

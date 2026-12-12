@@ -40,8 +40,8 @@
 //!   reads the container-view lease and the view-readiness flag from the
 //!   runtime lanes. Companions never eat — the phase accepts players only.
 
-use mornlea_domain::{HotbarSlot, SurvivalState, SurvivalStateParts};
-use mornlea_storage::ItemStack;
+use domain::{HotbarSlot, SurvivalState, SurvivalStateParts};
+use storage::ItemStack;
 
 use crate::core::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, EatingProgress, InventoryPatch,

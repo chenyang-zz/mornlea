@@ -4,12 +4,12 @@ use super::*;
 use crate::core::contracts::{ChunkKey, Deadline, Resource, ServerLimits, WorkerLifecycle};
 use crate::core::source_encoding::SourceSnapshotEncoding;
 use crate::core::world::{ChunkSaveView, ReadyChunk};
-use mornlea_domain::{
+use domain::{
     ChunkPos, CommandRejection, Dimension, Event, EventRecipient, RejectReason, RoutedEvent,
 };
-use mornlea_protocol::{ProtocolCodec, read_frame_ref};
-use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+use protocol::{ProtocolCodec, read_frame_ref};
 use std::time::{Duration, Instant};
+use storage::{Chunk, ContainerSnapshot, StorageKind};
 
 fn limits(players: u8, count: usize) -> ServerLimits {
     ServerLimits::try_new(players, 4096, 512, 64, count, 1_048_576).unwrap()

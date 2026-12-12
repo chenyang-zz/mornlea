@@ -2,13 +2,13 @@
 
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::contracts::{
     ChunkKey, ChunkLoadPoll, ChunkLoadPort, ChunkRequestId, Deadline, LoadPoll, LoginTicket,
     Operation, PlayerLoadPort, RecoveredChunk, ServerError,
 };
-use mornlea_server::core::world::PreparedChunk;
-use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+use server::core::world::PreparedChunk;
+use storage::{Chunk, ContainerSnapshot, StorageKind};
 
 fn key() -> ChunkKey {
     ChunkKey {

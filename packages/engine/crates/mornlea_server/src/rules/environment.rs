@@ -37,7 +37,7 @@
 //!   which deliberately strengthens the Go `worldTime.Add(1)` wrap at the
 //!   `u64` edge.
 
-use mornlea_domain::{Season, Weather, WorldState, WorldStateParts};
+use domain::{Season, Weather, WorldState, WorldStateParts};
 
 use crate::core::contracts::{
     EnvironmentState, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,

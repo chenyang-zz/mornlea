@@ -36,13 +36,13 @@
 /// The context owns the complete net viewer set. Open binds the exact Ready
 /// record immediately, and close removes it; the reducer commits the set and
 /// prunes retired sessions. Publication owns later reach invalidation.
-use mornlea_domain::{
+use domain::{
     BlockPos, Command, CommandEnvelope, ContainerKind, ContainerMove, ContainerRef, CraftingSize,
     Dimension, LookAngles, PartialMove, RejectReason, StackSource, StackView,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_storage::ItemStack;
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use storage::ItemStack;
 
 use crate::contracts::{
     ActorKey, ActorLifecycle, ActorRecord, BlockObservation, ContainerRecord, ContainerSlots,
@@ -434,7 +434,7 @@ pub(crate) fn drain_commands(ctx: &mut TickContext<'_>) -> Result<PhaseReport, S
 
 /// The viewer basis one settlement needs: an active player in the container
 /// dimension with a staged inventory. Container references are inherently
-/// overworld values (`ContainerRef` in `mornlea_domain::locations`), so a
+/// overworld values (`ContainerRef` in `domain::locations`), so a
 /// viewer anywhere else retains the existing refusal policy. Cross-dimension
 /// parity is separately unqualified.
 struct ViewerBasis {
@@ -995,7 +995,7 @@ fn add_stack(
     slots: &[ItemStack; INVENTORY_SLOTS],
     source: ItemStack,
 ) -> ([ItemStack; INVENTORY_SLOTS], ItemStack) {
-    let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+    let Some(limit) = domain::item_stack_limit(source.item) else {
         return (*slots, source);
     };
     if source.item == ITEM_NONE || source.count == 0 {
@@ -1058,7 +1058,7 @@ fn move_whole(slots: &mut [ItemStack; INVENTORY_SLOTS], from: usize, to: usize) 
         return true;
     }
     if target.item == source.item {
-        let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+        let Some(limit) = domain::item_stack_limit(source.item) else {
             return false;
         };
         let space = limit.saturating_sub(target.count);
@@ -1108,7 +1108,7 @@ fn move_amount(
         target = source;
         target.count = 0;
     }
-    let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+    let Some(limit) = domain::item_stack_limit(source.item) else {
         return false;
     };
     let moved = amount
@@ -1156,7 +1156,7 @@ fn merge_stacks(source: ItemStack, target: ItemStack) -> Option<(ItemStack, Item
         return Some((ItemStack::default(), source));
     }
     if target.item == source.item {
-        let limit = mornlea_domain::item_stack_limit(target.item)?;
+        let limit = domain::item_stack_limit(target.item)?;
         if target.count >= limit {
             return None;
         }
@@ -1211,7 +1211,7 @@ fn merge_stacks_amount(
     if target.item != source.item {
         return None;
     }
-    let limit = mornlea_domain::item_stack_limit(target.item)?;
+    let limit = domain::item_stack_limit(target.item)?;
     if target.count >= limit {
         return None;
     }
@@ -1237,7 +1237,7 @@ fn merge_stacks_amount(
 /// cell merges, and the remainder drops its durability field exactly like the
 /// Go row builds the bare item-count leftover.
 fn merge_into(source: ItemStack, target: ItemStack) -> Option<(ItemStack, ItemStack)> {
-    let limit = mornlea_domain::item_stack_limit(source.item)?;
+    let limit = domain::item_stack_limit(source.item)?;
     if target.item != ITEM_NONE && (target.item != source.item || target.count >= limit) {
         return None;
     }
@@ -1478,7 +1478,7 @@ fn set_furnace_slot(
     }
     match slot {
         FURNACE_INPUT => {
-            if stack.item != ITEM_NONE && mornlea_domain::smelting_output(stack.item).is_none() {
+            if stack.item != ITEM_NONE && domain::smelting_output(stack.item).is_none() {
                 return false;
             }
             if view.input.item != stack.item {
@@ -1497,7 +1497,7 @@ fn set_furnace_slot(
             true
         }
         FURNACE_OUTPUT => {
-            if stack.item != ITEM_NONE && !mornlea_domain::is_smelting_product(stack.item) {
+            if stack.item != ITEM_NONE && !domain::is_smelting_product(stack.item) {
                 return false;
             }
             view.output = stack;
@@ -1628,7 +1628,7 @@ fn quick_furnace(
     if source.item == ITEM_NONE {
         return None;
     }
-    let smeltable = mornlea_domain::smelting_output(source.item).is_some();
+    let smeltable = domain::smelting_output(source.item).is_some();
     let fuel = source.item == ITEM_COAL;
     if !smeltable && !fuel {
         return None;
@@ -1740,7 +1740,7 @@ mod lifecycle_tests {
     use super::*;
     use crate::contracts::{ServerLimits, TickBudget};
     use crate::state::AuthorityState;
-    use mornlea_domain::HotbarSlot;
+    use domain::HotbarSlot;
 
     #[test]
     fn lifecycle_stale_compound_preserves_trusted_failure_identity() {
@@ -1781,7 +1781,7 @@ mod lifecycle_tests {
 
     #[test]
     fn transfer_adapter_ownership_and_missing_actor() {
-        use mornlea_domain::CommandEnvelopeParts;
+        use domain::CommandEnvelopeParts;
         let mut authority = AuthorityState::try_new(
             ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
             7,
@@ -1799,7 +1799,7 @@ mod lifecycle_tests {
             .unwrap()
         };
         let movement = ContainerMove::try_new(
-            mornlea_domain::ChunkPos::new(0, -1),
+            domain::ChunkPos::new(0, -1),
             ContainerKind::Chest,
             0,
             1,
@@ -1813,7 +1813,7 @@ mod lifecycle_tests {
         );
         for command in [
             Command::CloseContainer,
-            Command::MoveInventory(mornlea_domain::InventoryMove::try_new(0, 1).unwrap()),
+            Command::MoveInventory(domain::InventoryMove::try_new(0, 1).unwrap()),
         ] {
             assert_eq!(
                 settle_transfer(&mut context, &make(command)),
@@ -1825,7 +1825,7 @@ mod lifecycle_tests {
 
     #[test]
     fn drop_adapter_ownership_and_preparation_readiness() {
-        use mornlea_domain::CommandEnvelopeParts;
+        use domain::CommandEnvelopeParts;
         let mut authority = AuthorityState::try_new(
             ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
             7,
@@ -1833,13 +1833,9 @@ mod lifecycle_tests {
         .unwrap();
         let mut context = TickContext::harness(&mut authority, TickBudget::full());
         let session = SessionKey::from_raw(1).unwrap();
-        let reference = ContainerRef::try_new(
-            mornlea_domain::ChunkPos::new(0, -1),
-            ContainerKind::Chest,
-            0,
-            1,
-        )
-        .unwrap();
+        let reference =
+            ContainerRef::try_new(domain::ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1)
+                .unwrap();
         let make = |command| {
             CommandEnvelope::try_new(CommandEnvelopeParts {
                 tick: 0,

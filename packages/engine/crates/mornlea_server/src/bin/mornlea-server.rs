@@ -5,13 +5,13 @@
 //! Activation mode (default, with `--activation-manifest`) proves exclusive
 //! world ownership and answers the local control plane without running ticks.
 //! `--serve` enters the gameplay host: the binary only parses flags; assembly
-//! and 20 TPS pacing live in `mornlea_server::runtime::serve`. Orderly
+//! and 20 TPS pacing live in `server::runtime::serve`. Orderly
 //! shutdown releases the world lock exactly once.
 
-use mornlea_server::core::contracts::{LoadedValue, SaveKey, ServerError};
-use mornlea_server::runtime::serve::{ServeOptions, arm_stop_on_unix_signal, run as run_serve};
-use mornlea_server::store::atomic_file::AtomicFiles;
-use mornlea_server::store::lease::WorldLease;
+use server::core::contracts::{LoadedValue, SaveKey, ServerError};
+use server::runtime::serve::{ServeOptions, arm_stop_on_unix_signal, run as run_serve};
+use server::store::atomic_file::AtomicFiles;
+use server::store::lease::WorldLease;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::SocketAddr;

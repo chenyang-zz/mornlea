@@ -1,12 +1,12 @@
 //! Support sweep replay against the ordered Go support invalidators.
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension, Weather};
-use mornlea_server::contracts::{
+use domain::{BlockPos, ChunkPos, Dimension, Weather};
+use server::contracts::{
     BlockObservation, BlockWrite, ChunkKey, EnvironmentState, RuleCall, RuleEffect, RulePhase,
     RuleTunables, ServerLimits, SystemRule, TickBudget,
 };
-use mornlea_server::rules::supports;
-use mornlea_server::state::{AuthorityState, TickContext};
+use server::rules::supports;
+use server::state::{AuthorityState, TickContext};
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -148,11 +148,8 @@ fn changed_support_removes_bed_pair_with_one_drop() {
     );
 }
 
-fn ready_chunk(
-    cells: &[(BlockPos, u16)],
-    drops: Vec<mornlea_storage::DropSlot>,
-) -> mornlea_storage::Chunk {
-    use mornlea_storage::{ContainerSnapshot, StorageKind};
+fn ready_chunk(cells: &[(BlockPos, u16)], drops: Vec<storage::DropSlot>) -> storage::Chunk {
+    use storage::{ContainerSnapshot, StorageKind};
     let mut sections = vec![
         ContainerSnapshot {
             kind: StorageKind::Single,
@@ -177,7 +174,7 @@ fn ready_chunk(
         let index = (((pos.y() + 64) % 16) * 256 + (pos.z() & 15) * 16 + (pos.x() & 15)) as usize;
         sections[section].packed[index / 4] |= u64::from(*block) << ((index % 4) * 15);
     }
-    mornlea_storage::Chunk {
+    storage::Chunk {
         sections,
         drops,
         furnaces: vec![Default::default(); 32],
@@ -190,23 +187,23 @@ fn ready(
     dim: Dimension,
     pos: BlockPos,
     cells: &[(BlockPos, u16)],
-    drops: Vec<mornlea_storage::DropSlot>,
+    drops: Vec<storage::DropSlot>,
     revision: u64,
 ) {
-    use mornlea_server::core::world::ReadyChunk;
+    use server::core::world::ReadyChunk;
     let key = observe(dim, pos, 0).key;
     ctx.preload_ready_chunk(
         ReadyChunk::try_new(key, 1, revision, ready_chunk(cells, drops)).unwrap(),
     );
 }
 
-fn slots() -> Vec<mornlea_storage::DropSlot> {
+fn slots() -> Vec<storage::DropSlot> {
     vec![Default::default(); 32]
 }
 
 #[test]
 fn changed_ledger_dedupes_sorts_and_restores_final_values() {
-    use mornlea_domain::chunk_block_index;
+    use domain::chunk_block_index;
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     let a = BlockPos::new(15, 64, 1);
@@ -316,7 +313,7 @@ fn torch_orientations_and_glass_support_policy() {
 
 #[test]
 fn full_slots_clear_grass_but_preserve_drop_bearing_targets() {
-    use mornlea_storage::{DropSlot, ItemStack};
+    use storage::{DropSlot, ItemStack};
     for (block, item) in [(84, None), (89, Some(57)), (71, Some(44)), (76, Some(46))] {
         let mut state = authority();
         let support = BlockPos::new(1, 64, 1);
@@ -351,12 +348,12 @@ fn full_slots_clear_grass_but_preserve_drop_bearing_targets() {
     }
 }
 
-fn world() -> mornlea_domain::WorldState {
-    mornlea_domain::WorldState::try_new(mornlea_domain::WorldStateParts {
+fn world() -> domain::WorldState {
+    domain::WorldState::try_new(domain::WorldStateParts {
         day_phase_offset: 0,
         world_time_ticks: 0,
         weather: Weather::Clear,
-        season: mornlea_domain::Season::Spring,
+        season: domain::Season::Spring,
         season_progress: 0,
         temperature: 0,
     })
@@ -375,7 +372,7 @@ fn ready_reload_clears_changed_ledger_and_wrong_calls_leave_state() {
     assert!(ctx.changed_blocks().is_empty());
     assert!(matches!(
         supports::run(&mut ctx, call()),
-        Err(mornlea_server::contracts::ServerError::InvalidInput {
+        Err(server::contracts::ServerError::InvalidInput {
             field: "environment"
         })
     ));
@@ -386,7 +383,7 @@ fn ready_reload_clears_changed_ledger_and_wrong_calls_leave_state() {
     };
     assert!(matches!(
         supports::run(&mut ctx, wrong),
-        Err(mornlea_server::contracts::ServerError::InvalidInput { field: "support" })
+        Err(server::contracts::ServerError::InvalidInput { field: "support" })
     ));
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, pos), Some(4));
     assert_eq!(supports::run(&mut ctx, call()).unwrap().examined, 0);
@@ -394,8 +391,8 @@ fn ready_reload_clears_changed_ledger_and_wrong_calls_leave_state() {
 
 #[test]
 fn partial_slot_merges_with_delay_and_f1_reload() {
-    use mornlea_domain::chunk_block_index;
-    use mornlea_storage::{ChunkSave, DropSlot, ItemStack};
+    use domain::chunk_block_index;
+    use storage::{ChunkSave, DropSlot, ItemStack};
     let mut state = authority();
     let support = BlockPos::new(1, 64, 1);
     let sapling = BlockPos::new(1, 65, 1);
@@ -445,7 +442,7 @@ fn partial_slot_merges_with_delay_and_f1_reload() {
     assert_eq!(chunk.drops[5].pickup_delay_ticks, delay);
     assert_eq!(ctx.read().drops(*key).len(), 32);
     let save = ChunkSave {
-        key: mornlea_storage::ChunkKey {
+        key: storage::ChunkKey {
             dimension: i32::from(key.dimension.get()),
             x: key.pos.x(),
             z: key.pos.z(),
@@ -453,14 +450,13 @@ fn partial_slot_merges_with_delay_and_f1_reload() {
         revision: *revision,
         chunk: chunk.clone(),
     };
-    let bytes = mornlea_storage::encode_chunk(&save).unwrap();
-    let decoded = mornlea_storage::decode_chunk(save.key, save.revision, &bytes).unwrap();
+    let bytes = storage::encode_chunk(&save).unwrap();
+    let decoded = storage::decode_chunk(save.key, save.revision, &bytes).unwrap();
     assert_eq!(decoded.chunk.drops[5], chunk.drops[5]);
     let mut restored_state = authority();
     let mut restored = TickContext::harness(&mut restored_state, TickBudget::full());
     restored.preload_ready_chunk(
-        mornlea_server::core::world::ReadyChunk::try_new(*key, 1, *revision, decoded.chunk)
-            .unwrap(),
+        server::core::world::ReadyChunk::try_new(*key, 1, *revision, decoded.chunk).unwrap(),
     );
     assert_eq!(
         restored.read().block(Dimension::OVERWORLD, sapling),

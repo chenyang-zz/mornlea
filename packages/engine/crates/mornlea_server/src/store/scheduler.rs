@@ -25,7 +25,7 @@
 //! [`SaveAuthority::return_dirty`], matching the Go full-queue release. A
 //! refused retry dispatch keeps its cohort untouched with no attempt advance.
 
-use mornlea_domain::PlayerId;
+use domain::PlayerId;
 use std::collections::HashMap;
 
 use crate::core::contracts::{

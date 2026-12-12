@@ -7,13 +7,13 @@
 //! dry farmland, and the later moisture phase reconciles hydration from the
 //! queued block change, matching the Go tick order.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, LookAngles,
     PlacementSuccess, RejectReason, RoutedEvent,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_storage::ItemStack;
+use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use storage::ItemStack;
 
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::{
@@ -484,11 +484,11 @@ mod checked_tool_command_tests {
         TickBudget,
     };
     use crate::core::state::AuthorityState;
-    use mornlea_domain::{
+    use domain::{
         ChunkPos, CommandEnvelope, CommandEnvelopeParts, FiniteVec3, MotionState, MotionStateParts,
         SurvivalState, SurvivalStateParts, Weather,
     };
-    use mornlea_storage::{PlayerLocation, PlayerSave};
+    use storage::{PlayerLocation, PlayerSave};
 
     fn owned_actor(session: SessionKey) -> ActorRecord {
         let position = [0.5, 64.0, 0.5];
@@ -515,7 +515,7 @@ mod checked_tool_command_tests {
             })
             .unwrap(),
             ActorBody::Player(PlayerSave {
-                player_id: mornlea_storage::PlayerId::from_bytes(id),
+                player_id: storage::PlayerId::from_bytes(id),
                 revision: 1,
                 display_name: "Tester".to_owned(),
                 current: PlayerLocation {
@@ -525,7 +525,7 @@ mod checked_tool_command_tests {
                 yaw: std::f32::consts::PI,
                 pitch: 0.0,
                 safe: None,
-                inventory: mornlea_storage::Inventory::default(),
+                inventory: storage::Inventory::default(),
                 health: 20,
                 hunger: 20,
                 saturation_milli: 5_000,
@@ -581,13 +581,13 @@ mod checked_tool_command_tests {
             assert_eq!(
                 admit_command(&mut context, &action),
                 Ok(CommandDisposition::Refused(
-                    mornlea_domain::RejectReason::PlayerNotReady
+                    domain::RejectReason::PlayerNotReady
                 ))
             );
             assert_eq!(
                 settle_command(&mut context, &action),
                 Ok(CommandDisposition::Refused(
-                    mornlea_domain::RejectReason::PlayerNotReady
+                    domain::RejectReason::PlayerNotReady
                 ))
             );
         }
@@ -612,7 +612,7 @@ mod checked_tool_command_tests {
             assert_eq!(
                 admit_command(&mut context, &action),
                 Ok(CommandDisposition::Refused(
-                    mornlea_domain::RejectReason::InvalidInput
+                    domain::RejectReason::InvalidInput
                 ))
             );
         }

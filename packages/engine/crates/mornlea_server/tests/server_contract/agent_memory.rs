@@ -15,12 +15,12 @@ use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::CompanionId;
-use mornlea_server::agent::memory::{
+use domain::CompanionId;
+use server::agent::memory::{
     CommitReservation, CommitSettled, DeleteSettled, MemoryMirror, MemoryOwner, ReconcileSettled,
     reconcile_wait_ticks,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     AgentHandle, AgentPoll, AgentRequest, AgentRequestId, AgentResponse, ClientInstanceId, Clock,
     CommitResponse, Deadline, DeleteResponse, LeaseId, LeasedIdentity, MemoryFinalizer,
     MemoryState, NamespaceId, OperationId, ReconcileResponse, ServerError,
@@ -141,14 +141,14 @@ impl ScriptAgent {
 
 fn unavailable() -> ServerError {
     ServerError::Agent {
-        code: mornlea_server::contracts::AgentErrorCode::AgentUnavailable,
+        code: server::contracts::AgentErrorCode::AgentUnavailable,
         status: 503,
     }
 }
 
 fn not_found() -> ServerError {
     ServerError::Agent {
-        code: mornlea_server::contracts::AgentErrorCode::NotFound,
+        code: server::contracts::AgentErrorCode::NotFound,
         status: 404,
     }
 }
@@ -158,8 +158,8 @@ impl AgentHandle for ScriptAgent {
         let id = match &request {
             AgentRequest::Commit(commit) => commit.leased.base.request_id,
             AgentRequest::Reconcile(
-                mornlea_server::contracts::ReconcileRequest::Active { leased, .. }
-                | mornlea_server::contracts::ReconcileRequest::Inactive { leased, .. },
+                server::contracts::ReconcileRequest::Active { leased, .. }
+                | server::contracts::ReconcileRequest::Inactive { leased, .. },
             ) => leased.base.request_id,
             AgentRequest::Delete(delete) => delete.leased.base.request_id,
             _ => return Err(unavailable()),
@@ -169,8 +169,8 @@ impl AgentHandle for ScriptAgent {
             AgentRequest::Commit(r) => r.companion_id,
             AgentRequest::Delete(r) => r.companion_id,
             AgentRequest::Reconcile(
-                mornlea_server::contracts::ReconcileRequest::Active { companion_id, .. }
-                | mornlea_server::contracts::ReconcileRequest::Inactive { companion_id, .. },
+                server::contracts::ReconcileRequest::Active { companion_id, .. }
+                | server::contracts::ReconcileRequest::Inactive { companion_id, .. },
             ) => *companion_id,
             _ => unreachable!(),
         };
@@ -206,20 +206,20 @@ impl AgentHandle for ScriptAgent {
         self.state.cancel_deadlines.lock().unwrap().push(deadline);
         if self.state.refuse_retirement.lock().unwrap().contains(&id) {
             return Err(ServerError::Timeout {
-                operation: mornlea_server::contracts::Operation::AgentRpc,
+                operation: server::contracts::Operation::AgentRpc,
             });
         }
         self.state.retired.lock().unwrap().push(id);
         Ok(())
     }
 
-    fn freeze(&mut self, _clock: &dyn Clock) -> Option<mornlea_server::contracts::FrozenLease> {
+    fn freeze(&mut self, _clock: &dyn Clock) -> Option<server::contracts::FrozenLease> {
         None
     }
 
     fn release(
         &mut self,
-        _lease: &mornlea_server::contracts::FrozenLease,
+        _lease: &server::contracts::FrozenLease,
         _deadline: Deadline,
     ) -> Result<(), ServerError> {
         Ok(())
@@ -265,7 +265,7 @@ fn reservation() -> CommitReservation {
 
 fn leased_for(request_tag: u8) -> LeasedIdentity {
     LeasedIdentity {
-        base: mornlea_server::contracts::BaseIdentity {
+        base: server::contracts::BaseIdentity {
             request_id: request_id(request_tag),
             client_instance_id: ClientInstanceId::try_from_bytes(uuid(2)).unwrap(),
             namespace_id: NamespaceId::try_from_bytes(uuid(3)).unwrap(),
@@ -460,7 +460,7 @@ fn shutdown_reconcile_fresh_context() {
     assert_eq!(
         failed,
         ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Shutdown,
+            operation: server::contracts::Operation::Shutdown,
         }
     );
     assert_eq!(
@@ -703,7 +703,7 @@ fn memory_retirement_refusal_bounds_requests_then_reaps() {
     assert_eq!(
         owner.commit(companion(), request_id(200)),
         Err(ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::AgentRuns,
+            resource: server::contracts::Resource::AgentRuns,
             limit: 64,
             observed: 65
         })
@@ -721,15 +721,15 @@ struct EchoMemoryWire;
 /// echo wire so semantic retry and join cleanup must both finish.
 struct PanicOnceMemoryWire {
     panic_commit: std::sync::atomic::AtomicBool,
-    commits: Mutex<Vec<mornlea_server::contracts::CommitRequest>>,
+    commits: Mutex<Vec<server::contracts::CommitRequest>>,
 }
 
-impl mornlea_server::agent::lease::AgentWire for PanicOnceMemoryWire {
+impl server::agent::lease::AgentWire for PanicOnceMemoryWire {
     fn rpc_cancellable(
         &self,
         request: AgentRequest,
         deadline: Deadline,
-        cancellation: &mornlea_server::agent::lease::RpcCancellation,
+        cancellation: &server::agent::lease::RpcCancellation,
     ) -> Result<AgentResponse, ServerError> {
         if let AgentRequest::Commit(commit) = &request {
             self.commits.lock().unwrap().push(commit.clone());
@@ -740,7 +740,7 @@ impl mornlea_server::agent::lease::AgentWire for PanicOnceMemoryWire {
                 panic!("injected memory commit worker panic");
             }
         }
-        mornlea_server::agent::lease::AgentWire::rpc_cancellable(
+        server::agent::lease::AgentWire::rpc_cancellable(
             &EchoMemoryWire,
             request,
             deadline,
@@ -753,7 +753,7 @@ impl mornlea_server::agent::lease::AgentWire for PanicOnceMemoryWire {
 
 #[test]
 fn finalizer_reaps_panicked_commit_after_semantic_retry() {
-    use mornlea_server::agent::lease::{LeaseConfig, LeaseController};
+    use server::agent::lease::{LeaseConfig, LeaseController};
     let (start, clock) = StepClock::start();
     let wire = Arc::new(PanicOnceMemoryWire {
         panic_commit: std::sync::atomic::AtomicBool::new(true),
@@ -838,14 +838,14 @@ fn finalizer_reaps_panicked_commit_after_semantic_retry() {
     agent.close(Deadline::at(clock.monotonic())).unwrap();
 }
 
-impl mornlea_server::agent::lease::AgentWire for EchoMemoryWire {
+impl server::agent::lease::AgentWire for EchoMemoryWire {
     fn rpc_cancellable(
         &self,
         request: AgentRequest,
         _deadline: Deadline,
-        _cancellation: &mornlea_server::agent::lease::RpcCancellation,
+        _cancellation: &server::agent::lease::RpcCancellation,
     ) -> Result<AgentResponse, ServerError> {
-        use mornlea_server::contracts::{LeaseResponse, ReconcileRequest};
+        use server::contracts::{LeaseResponse, ReconcileRequest};
         Ok(match request {
             AgentRequest::Acquire(base) => AgentResponse::Acquire(LeaseResponse {
                 leased: LeasedIdentity {
@@ -885,7 +885,7 @@ impl mornlea_server::agent::lease::AgentWire for EchoMemoryWire {
 
 #[test]
 fn real_lease_reclaims_more_than_sixty_four_memory_cycles() {
-    use mornlea_server::agent::lease::{LeaseConfig, LeaseController};
+    use server::agent::lease::{LeaseConfig, LeaseController};
     let (_, clock) = StepClock::start();
     let mut agent = LeaseController::try_new(
         LeaseConfig {
@@ -1044,7 +1044,7 @@ fn unresolved_delete_intents_refuse_sixty_fifth_distinct_name() {
     assert_eq!(
         owner.delete(id, request_id(200), operation(61)),
         Err(ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::AgentRuns,
+            resource: server::contracts::Resource::AgentRuns,
             limit: 64,
             observed: 65
         })
@@ -1069,7 +1069,7 @@ fn seeded_reservation(owner: &mut MemoryOwner, id: CompanionId, base: u64) -> Co
 }
 
 fn request_companion(request: &AgentRequest) -> CompanionId {
-    use mornlea_server::contracts::ReconcileRequest;
+    use server::contracts::ReconcileRequest;
     match request {
         AgentRequest::Commit(r) => r.companion_id,
         AgentRequest::Delete(r) => r.companion_id,
@@ -1082,7 +1082,7 @@ fn request_companion(request: &AgentRequest) -> CompanionId {
 }
 
 fn request_identity(request: &AgentRequest) -> AgentRequestId {
-    use mornlea_server::contracts::ReconcileRequest;
+    use server::contracts::ReconcileRequest;
     match request {
         AgentRequest::Commit(r) => r.leased.base.request_id,
         AgentRequest::Delete(r) => r.leased.base.request_id,
@@ -1094,7 +1094,7 @@ fn request_identity(request: &AgentRequest) -> AgentRequestId {
 }
 
 fn echo_memory_request(script: &ScriptAgent, index: usize) {
-    use mornlea_server::contracts::ReconcileRequest;
+    use server::contracts::ReconcileRequest;
     let request = script.submitted()[index].clone();
     let id = request_identity(&request);
     let response = match request {
@@ -1195,7 +1195,7 @@ fn finalizer_retires_unknown_commit_then_reconciles_already_committed_state() {
         Deadline::at(start)
     );
     owner.drain(deadline).unwrap();
-    let AgentRequest::Reconcile(mornlea_server::contracts::ReconcileRequest::Active {
+    let AgentRequest::Reconcile(server::contracts::ReconcileRequest::Active {
         leased,
         companion_id,
         memory_epoch,
@@ -1245,7 +1245,7 @@ fn finalizer_pending_uses_wall_deadline_and_fresh_retry_context() {
                 assert_eq!(
                     error,
                     ServerError::Timeout {
-                        operation: mornlea_server::contracts::Operation::Shutdown
+                        operation: server::contracts::Operation::Shutdown
                     }
                 );
                 break;
@@ -1311,7 +1311,7 @@ fn finalizer_divergent_nonzero_absence_and_wrong_epoch_never_commit() {
         let deadline = Deadline::at(start + Duration::from_secs(2));
         owner.begin_attempt(deadline).unwrap();
         owner.drain(deadline).unwrap();
-        let AgentRequest::Reconcile(mornlea_server::contracts::ReconcileRequest::Active {
+        let AgentRequest::Reconcile(server::contracts::ReconcileRequest::Active {
             leased,
             companion_id,
             memory_epoch,
@@ -1408,7 +1408,7 @@ fn finalizer_cleanup_cannot_hide_behind_semantic_settlement() {
     owner.begin_attempt(deadline).unwrap();
     assert_eq!(owner.pending().outstanding, 2);
     owner.drain(deadline).unwrap();
-    let AgentRequest::Reconcile(mornlea_server::contracts::ReconcileRequest::Active {
+    let AgentRequest::Reconcile(server::contracts::ReconcileRequest::Active {
         leased,
         companion_id,
         memory_epoch,
@@ -1454,7 +1454,7 @@ fn finalizer_reservation_capacity_preserves_first_sixty_four() {
     assert_eq!(
         owner.reserve(extra.clone()),
         Err(ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::AgentRuns,
+            resource: server::contracts::Resource::AgentRuns,
             limit: 64,
             observed: 65
         })
@@ -1514,7 +1514,7 @@ fn finalizer_round_robin_bounds_attempts_and_prevents_refusal_starvation() {
 
 #[test]
 fn finalizer_actual_frozen_clone_reclaims_sixty_five_retry_cycles() {
-    use mornlea_server::agent::lease::{LeaseConfig, LeaseController};
+    use server::agent::lease::{LeaseConfig, LeaseController};
     let (start, clock) = StepClock::start();
     let mut agent = LeaseController::try_new(
         LeaseConfig {
@@ -1669,7 +1669,7 @@ fn finalizer_caps_attempt_and_obeys_earlier_caller_expiry_without_submission() {
     assert_eq!(
         owner.drain(Deadline::at(start)),
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Shutdown
+            operation: server::contracts::Operation::Shutdown
         })
     );
     assert_eq!(script.submitted().len(), 1);
@@ -1687,7 +1687,7 @@ fn finalizer_caps_attempt_and_obeys_earlier_caller_expiry_without_submission() {
     assert_eq!(
         owner.begin_attempt(Deadline::at(start)),
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Shutdown
+            operation: server::contracts::Operation::Shutdown
         })
     );
     assert_eq!(script.submitted().len(), 1);

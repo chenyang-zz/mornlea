@@ -11,16 +11,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use mornlea_server::contracts::{
+use server::contracts::{
     ActorPersistence, AgentHandle, AgentPoll, AgentRequest, AgentRequestId, Clock, Deadline,
     DiskBackend, FinalReducer, FrozenLease, LoadedValue, McpLifecycle, MemoryFinalizationReport,
     MemoryFinalizer, Operation, SaveCompletion, SaveKey, SaveRequest, SaveTicket, ServerError,
     ShutdownPhase, StoreHandle, WorkerLifecycle,
 };
-use mornlea_server::core::shutdown::{ShutdownPorts, shutdown};
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::disk::DiskStore;
-use mornlea_server::store::shutdown::SharedScheduler;
+use server::core::shutdown::{ShutdownPorts, shutdown};
+use server::state::AuthorityState;
+use server::store::disk::DiskStore;
+use server::store::shutdown::SharedScheduler;
 
 use super::authority_actor_saves::{RealClock, Root, deadline, id, key, real_setup_on, reopen};
 
@@ -333,11 +333,7 @@ fn production_family_flush_splits_a_mixed_retry_cohort_by_family() {
     while scheduler.pending_retry_jobs() == 0 || scheduler.tracked_submits() != 0 {
         scheduler.drive_workers();
         scheduler
-            .poll_tick(
-                tick,
-                mornlea_server::contracts::SaveBudget::default(),
-                &mut s,
-            )
+            .poll_tick(tick, server::contracts::SaveBudget::default(), &mut s)
             .unwrap();
         assert!(
             !until.expired(Instant::now()),

@@ -14,13 +14,13 @@
 //! each cited at its table below. Where this module deliberately narrows a Go
 //! behavior, the boundary comment names the provider that owns the rest.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
     PlayerControl, RejectReason, registered_block,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_storage::ItemStack;
+use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use storage::ItemStack;
 
 use super::contracts::{
     ActorKey, ActorLifecycle, BlockObservation, BlockTxn, BlockWrite, CapturedContainer, ChunkKey,
@@ -721,7 +721,7 @@ fn credit_stack(
     if source.item == ITEM_NONE || !source.is_valid() {
         return (slots, source);
     }
-    let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+    let Some(limit) = domain::item_stack_limit(source.item) else {
         return (slots, source);
     };
     let mut remaining = source.count;
@@ -802,7 +802,7 @@ fn wear_selected_tool(inventory: &InventoryRecord, mined_block: u16) -> Option<I
         || is_wild_grass(mined_block)
         || is_sapling(mined_block)
         || is_intact_sword(stack.item);
-    if exempt || stack.count != 1 || mornlea_domain::durability_max(stack.item).is_none() {
+    if exempt || stack.count != 1 || domain::durability_max(stack.item).is_none() {
         return None;
     }
     let mut after = *inventory;
@@ -1740,8 +1740,7 @@ mod placement_checked_contract_tests {
         let context = TickContext::harness(&mut authority, TickBudget::full());
         let actor = ActorKey::Player(SessionKey::from_raw(1).unwrap());
         let intent =
-            PlacementIntent::try_new(mornlea_domain::LookAngles::try_new(0.0, 0.0).unwrap(), 0)
-                .unwrap();
+            PlacementIntent::try_new(domain::LookAngles::try_new(0.0, 0.0).unwrap(), 0).unwrap();
         assert_eq!(
             resolve_place_checked(actor, &intent, &context.read()),
             Err(PlacementResolveFailure::Trusted(
@@ -1789,7 +1788,7 @@ mod held_mining_contract_tests {
     use super::*;
     use crate::contracts::{ServerLimits, SessionKey, TickBudget};
     use crate::state::{AuthorityState, TickContext};
-    use mornlea_domain::{HeldActions, LookAngles, Movement, PlayerControlParts};
+    use domain::{HeldActions, LookAngles, Movement, PlayerControlParts};
 
     #[test]
     fn held_mining_contract_missing_basis_and_release() {

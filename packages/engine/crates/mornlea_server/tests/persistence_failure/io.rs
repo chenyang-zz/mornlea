@@ -1,7 +1,5 @@
-use mornlea_server::contracts::*;
-use mornlea_server::store::io::{
-    DiskIo, IoCancellation, NativeDiskIo, io_error, storage_error, write_all,
-};
+use server::contracts::*;
+use server::store::io::{DiskIo, IoCancellation, NativeDiskIo, io_error, storage_error, write_all};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,15 +34,15 @@ fn cancel_clone() {
 fn error_classes() {
     for (error, kind) in [
         (
-            mornlea_storage::StorageError::Corrupt("bad crc".into()),
+            storage::StorageError::Corrupt("bad crc".into()),
             StorageFailure::Corrupt,
         ),
         (
-            mornlea_storage::StorageError::FutureVersion("opaque description".into()),
+            storage::StorageError::FutureVersion("opaque description".into()),
             StorageFailure::FutureVersion,
         ),
         (
-            mornlea_storage::StorageError::OutputTooSmall {
+            storage::StorageError::OutputTooSmall {
                 needed: 2,
                 available: 1,
             },
@@ -146,7 +144,7 @@ impl DiskBackend for LoadDouble {
 
 #[test]
 fn decoded_migration_and_partial_commit() {
-    let old = mornlea_storage::StoredCompanions {
+    let old = storage::StoredCompanions {
         source_schema: 4,
         revision: 7,
         ..Default::default()
@@ -162,12 +160,12 @@ fn decoded_migration_and_partial_commit() {
     player_id[0] = 1;
     player_id[6] = 0x40;
     player_id[8] = 0x80;
-    let player_key = SaveKey::Player(mornlea_domain::PlayerId::try_from_bytes(player_id).unwrap());
-    let body = mornlea_storage::StoredPlayer {
-        player_id: mornlea_storage::PlayerId::from_bytes(player_id),
+    let player_key = SaveKey::Player(domain::PlayerId::try_from_bytes(player_id).unwrap());
+    let body = storage::StoredPlayer {
+        player_id: storage::PlayerId::from_bytes(player_id),
         revision: 7,
         display_name: "Player".into(),
-        current: mornlea_storage::PlayerLocation {
+        current: storage::PlayerLocation {
             dimension: 0,
             position: [0.0, 64.0, 0.0],
         },

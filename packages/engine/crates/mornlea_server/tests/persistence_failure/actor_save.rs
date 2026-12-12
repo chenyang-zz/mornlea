@@ -1,9 +1,9 @@
 //! Public retained-owner recipes; disk I/O and actual actor capture remain separate consumers.
-use mornlea_domain::PlayerId;
-use mornlea_server::contracts::*;
-use mornlea_server::core::actor_save::ActorSaveLedger;
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_storage::{
+use domain::PlayerId;
+use server::contracts::*;
+use server::core::actor_save::ActorSaveLedger;
+use server::store::mailbox::StoreMailbox;
+use storage::{
     CompanionBody, CompanionSave, HostileMob, HostileMobsSave, Inventory, PassiveMob,
     PassiveMobsSave, PlayerLocation, PlayerSave, StoredCompanionLifecycle, StoredCompanionQueue,
     player_encoded_len,
@@ -18,7 +18,7 @@ fn id(tag: u8) -> PlayerId {
 }
 fn value(tag: u8, revision: u64) -> SaveValue {
     SaveValue::Player(PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(id(tag).bytes()),
+        player_id: storage::PlayerId::from_bytes(id(tag).bytes()),
         revision,
         display_name: "Ada".into(),
         current: PlayerLocation {
@@ -359,7 +359,7 @@ fn player_capacity_evicts_only_clean_unpinned_entries_after_validation() {
 fn companions() -> SaveValue {
     SaveValue::Companions(CompanionSave {
         revision: 5,
-        agent_namespace_id: mornlea_storage::PlayerId::from_bytes(id(50).bytes()),
+        agent_namespace_id: storage::PlayerId::from_bytes(id(50).bytes()),
         records: vec![],
         lifecycles: vec![],
         queues: vec![],
@@ -502,16 +502,16 @@ fn invalid_values_and_revision_overflow_leave_selection_atomic() {
     assert!(ledger.retain(value(1, 9), 9, false, true, true).is_err());
     assert!(ledger.retain(value(2, 9), 8, false, true, true).is_err());
     assert!(ledger.retain(value(2, 0), 0, false, false, true).is_err());
-    let metadata = mornlea_storage::Metadata {
-        format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+    let metadata = storage::Metadata {
+        format_version: storage::METADATA_CURRENT_VERSION,
         seed: 42,
         spawn_dimension: 0,
-        spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+        spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
         day_phase_offset: 0,
         weather_kind: 0,
         weather_ticks_remaining: 0,
-        depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+        depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         depths_seed_salt: 0,
         difficulty: 0,
     };
@@ -585,7 +585,7 @@ fn companion_full_lifecycle_and_queue_content_remain_owned() {
     let SaveValue::Companions(mut aggregate) = companions() else {
         unreachable!()
     };
-    let body_id = mornlea_storage::PlayerId::from_bytes(id(3).bytes());
+    let body_id = storage::PlayerId::from_bytes(id(3).bytes());
     aggregate.records.push(CompanionBody {
         id: body_id,
         dimension: 0,
@@ -632,8 +632,7 @@ fn companion_full_lifecycle_and_queue_content_remain_owned() {
     assert_eq!(target.revision, 6);
     aggregate.lifecycles[0].summary = "settled memory".into();
     aggregate.lifecycles[0].memory_revision = 1;
-    aggregate.lifecycles[0].memory_operation_id =
-        mornlea_storage::PlayerId::from_bytes(id(51).bytes());
+    aggregate.lifecycles[0].memory_operation_id = storage::PlayerId::from_bytes(id(51).bytes());
     ledger
         .observe(SaveValue::Companions(aggregate), true, false)
         .unwrap();
@@ -677,7 +676,7 @@ fn signed_zero_identity(family: u8) {
             let SaveValue::Companions(mut aggregate) = companions() else {
                 unreachable!()
             };
-            let body_id = mornlea_storage::PlayerId::from_bytes(id(3).bytes());
+            let body_id = storage::PlayerId::from_bytes(id(3).bytes());
             aggregate.revision = 9;
             aggregate.records.push(CompanionBody {
                 id: body_id,

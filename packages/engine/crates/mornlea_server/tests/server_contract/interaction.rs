@@ -1,6 +1,6 @@
 //! Source target predicates stay independent of collision and output rules.
-use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-use mornlea_server::{
+use domain::{BlockPos, ChunkPos, Dimension};
+use server::{
     contracts::*,
     core::interaction::target_block,
     state::{AuthorityState, TickContext},
@@ -104,7 +104,7 @@ fn unready_missing_or_nonlower_support_keeps_upper_targetable() {
 
 #[test]
 fn source_look_components_match_go_float_bits() {
-    use mornlea_server::core::interaction::look_direction;
+    use server::core::interaction::look_direction;
     // Literals come from Go math.Float32bits after the source operation order.
     for (yaw, pitch, bits) in [
         (0.0, 0.0, [0x80000000, 0, 0xbf800000]),
@@ -122,7 +122,7 @@ fn source_look_components_match_go_float_bits() {
 
 #[test]
 fn source_ray_normalization_matches_go_without_large_vector_overflow() {
-    use mornlea_server::core::interaction::normalized_direction;
+    use server::core::interaction::normalized_direction;
     for (vector, bits) in [
         ([1.0, 2.0, 3.0], [0x3e88d677, 0x3f08d677, 0x3f4d41b2]),
         ([3.0, 4.0, 0.0], [0x3f19999a, 0x3f4ccccd, 0]),
@@ -140,7 +140,7 @@ fn source_ray_normalization_matches_go_without_large_vector_overflow() {
 
 #[test]
 fn ray_normalization_refuses_nonfinite_and_source_tiny_boundary() {
-    use mornlea_server::core::interaction::normalized_direction;
+    use server::core::interaction::normalized_direction;
     for vector in [
         [0.0; 3],
         [1e-7, 0.0, 0.0],

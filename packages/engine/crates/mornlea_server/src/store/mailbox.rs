@@ -38,7 +38,7 @@ use std::sync::{Arc, mpsc};
 
 use super::background::{Background, Handoff, LifecycleKind, SaveExecutor, SaveResult, internal};
 
-use mornlea_storage::{
+use storage::{
     CHUNK_CURRENT_SCHEMA, CHUNK_ENVELOPE_LENGTH, MAX_COMPRESSED_CHUNK, chunk_logical_len,
     companions_encoded_len, hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
     world_metadata_encoded_len,
@@ -51,7 +51,7 @@ use crate::core::contracts::{
     SaveBudget, SaveCompletion, SaveKey, SaveOccupancy, SavePoll, SaveRequest, SaveScheduleReport,
     SaveTicket, SaveValue, ServerError, ServerPhase, StoreHandle, StoreLimits, SubmitSaveError,
 };
-use mornlea_domain::PlayerId;
+use domain::PlayerId;
 
 /// Reservation held for one owned chunk until encoding completes.
 pub(crate) const CHUNK_MAX_RESERVATION: usize =

@@ -1,22 +1,22 @@
 //! Bounded melee freeze and live settlement replay.
 
 use super::*;
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CraftingSize, Dimension, Event, EventRecipient, FiniteVec3, HeldActions,
     HostileId, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement, PassiveId,
     PlayerControl, PlayerControlParts, SurvivalState, SurvivalStateParts, Weather,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     BowProgress, ChunkKey, DamageCause, DropBatch, DropSource, EatingProgress, EnvironmentState,
     HostileMeleeAttack, HostileMeleeBatch, InventoryRecord, RuleCall, RuleEffect, RulePhase,
     RuleTunables, ServerError, SessionKey, TransportKind,
 };
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::rules::hostile_outcomes as provider;
-use mornlea_server::rules::player_survival as survival_provider;
-use mornlea_storage::{
+use server::core::world::ReadyChunk;
+use server::rules::hostile_outcomes as provider;
+use server::rules::player_survival as survival_provider;
+use storage::{
     Chunk, ContainerSnapshot, HostileMob, ItemStack, PassiveMob, PlayerLocation, PlayerSave,
     StorageKind,
 };
@@ -36,7 +36,7 @@ fn session(state: &mut AuthorityState, tag: u8) -> SessionKey {
     uuid[0] = tag;
     uuid[6] = 0x40;
     uuid[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(uuid).unwrap();
+    let id = domain::PlayerId::try_from_bytes(uuid).unwrap();
     let login = LoginStart::new(id, "Melee", 8).unwrap();
     let admitted =
         admit_login(LoginStart::decode_inbound(&login.encode().unwrap()).unwrap()).unwrap();
@@ -75,7 +75,7 @@ fn player(key: SessionKey, tag: u8, position: [f32; 3]) -> ActorRecord {
         LookAngles::try_new(0.0, 0.0).unwrap(),
         survival(20),
         ActorBody::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(uuid),
+            player_id: storage::PlayerId::from_bytes(uuid),
             revision: 1,
             display_name: "Melee".into(),
             current: PlayerLocation {
@@ -85,7 +85,7 @@ fn player(key: SessionKey, tag: u8, position: [f32; 3]) -> ActorRecord {
             yaw: 0.0,
             pitch: 0.0,
             safe: None,
-            inventory: mornlea_storage::Inventory::default(),
+            inventory: storage::Inventory::default(),
             health: 20,
             hunger: 20,
             saturation_milli: 5_000,
@@ -119,7 +119,7 @@ fn hostile(id: u64, position: [f32; 3]) -> ActorRecord {
             hurt_cooldown: 0,
             burn_cooldown: 0,
             has_target: false,
-            player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+            player_id: storage::PlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
             distant_ticks: 0,
             kind: 0,
@@ -402,13 +402,11 @@ fn stale_selected_item_refuses_hit_without_wear() {
         count: 1,
         durability: 1,
     };
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after,
+    }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
     assert_eq!(outcome.report.applied, 0);
@@ -452,7 +450,7 @@ fn stale_player_body_identity_refuses_frozen_hit() {
     uuid[0] = 9;
     uuid[6] = 0x40;
     uuid[8] = 0x80;
-    body.player_id = mornlea_storage::PlayerId::from_bytes(uuid);
+    body.player_id = storage::PlayerId::from_bytes(uuid);
     ctx.stage(RuleEffect::Actor(changed)).unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
     assert_eq!(outcome.report.applied, 0);
@@ -486,13 +484,11 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
         count: 1,
         durability: 2,
     };
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after,
+    }))
     .unwrap();
     let mut charge = ctx
         .read()
@@ -508,13 +504,11 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
     let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
     let mut after = before;
     after.slots[0].durability = 1;
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after,
+    }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
     assert_eq!(outcome.report.applied, 1);
@@ -559,13 +553,11 @@ fn armor_uses_frozen_points_and_wears_each_reducing_piece() {
         count: 1,
         durability: 2,
     };
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after,
+    }))
     .unwrap();
     let before = *ctx.read().inventory(ActorKey::Player(victim)).unwrap();
     let mut after = before;
@@ -576,13 +568,11 @@ fn armor_uses_frozen_points_and_wears_each_reducing_piece() {
             durability: 2,
         };
     }
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(victim),
-            before,
-            after,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(victim),
+        before,
+        after,
+    }))
     .unwrap();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
@@ -1098,13 +1088,11 @@ fn both_bow_forms_are_excluded() {
             count: 1,
             durability: 1,
         };
-        ctx.stage(RuleEffect::Inventory(
-            mornlea_server::contracts::InventoryPatch {
-                actor: ActorKey::Player(attacker),
-                before,
-                after,
-            },
-        ))
+        ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+            actor: ActorKey::Player(attacker),
+            before,
+            after,
+        }))
         .unwrap();
         air_ray(&mut ctx, None);
         let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
@@ -1573,13 +1561,11 @@ fn hostile_reservation_blocks_later_player_hit() {
         count: 1,
         durability: 2,
     };
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(player_key),
-            before,
-            after: armed,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(player_key),
+        before,
+        after: armed,
+    }))
     .unwrap();
     stage_player(&mut ctx, victim, 2, [0.5, 1.0, -1.5], false);
     air_ray(&mut ctx, None);
@@ -1701,13 +1687,11 @@ fn stale_selected_slot_refuses_hit() {
         count: 1,
         durability: 2,
     };
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after: armed,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after: armed,
+    }))
     .unwrap();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
@@ -1715,13 +1699,11 @@ fn stale_selected_slot_refuses_hit() {
     let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
     let mut after = before;
     after.selected = HotbarSlot::new(1).unwrap();
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after,
+    }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
     assert_eq!(outcome.report.applied, 0);
@@ -1789,13 +1771,11 @@ fn stale_selected_count_refuses_hit() {
         count: 1,
         durability: 2,
     };
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after: armed,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after: armed,
+    }))
     .unwrap();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
@@ -1803,13 +1783,11 @@ fn stale_selected_count_refuses_hit() {
     let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
     let mut after = before;
     after.slots[0].count = 2;
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after,
+    }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
     assert_eq!(outcome.report.applied, 0);
@@ -1971,8 +1949,7 @@ fn unreduced_hits_wear_no_armor() {
     // points floors to effective `1`, which equals the raw damage, so no
     // piece wears.
     let mut armor = [ItemStack::default(); 4];
-    let effective =
-        mornlea_server::rules::inventory::settle_damage(DamageCause::Melee, 1, 2, &mut armor);
+    let effective = server::rules::inventory::settle_damage(DamageCause::Melee, 1, 2, &mut armor);
     assert_eq!(effective, 1);
     assert_eq!(armor, [ItemStack::default(); 4]);
 }
@@ -1993,13 +1970,11 @@ fn non_sword_holds_no_wear() {
         count: 1,
         durability: 5,
     };
-    ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch {
-            actor: ActorKey::Player(attacker),
-            before,
-            after: held,
-        },
-    ))
+    ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+        actor: ActorKey::Player(attacker),
+        before,
+        after: held,
+    }))
     .unwrap();
     let target = ActorKey::Hostile(HostileId::try_new(7).unwrap());
     ctx.stage(RuleEffect::Actor(hostile(7, [0.5, 1.0, -1.0])))
@@ -2102,13 +2077,11 @@ fn two_attackers_single_victim_single_charge() {
             count: 1,
             durability: 2,
         };
-        ctx.stage(RuleEffect::Inventory(
-            mornlea_server::contracts::InventoryPatch {
-                actor: ActorKey::Player(key),
-                before,
-                after: armed,
-            },
-        ))
+        ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
+            actor: ActorKey::Player(key),
+            before,
+            after: armed,
+        }))
         .unwrap();
     }
     stage_player(&mut ctx, victim, 3, [0.5, 1.0, -1.5], false);
@@ -2489,7 +2462,7 @@ fn walker_death_drops_single_flesh_and_marks_dead() {
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         report,
-        mornlea_server::contracts::PhaseReport {
+        server::contracts::PhaseReport {
             examined: 1,
             applied: 1,
             carried: 0,
@@ -2757,7 +2730,7 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         report,
-        mornlea_server::contracts::PhaseReport {
+        server::contracts::PhaseReport {
             examined: 1,
             applied: 1,
             carried: 0,
@@ -2932,10 +2905,10 @@ fn death_capacity_chunk(
     for (index, slot) in chunk.drops.iter_mut().enumerate() {
         slot.generation = index as u32 + 10;
         if index < occupied {
-            *slot = mornlea_storage::DropSlot {
+            *slot = storage::DropSlot {
                 active: true,
                 stack: stack(1, 64, 0),
-                block_index: mornlea_domain::chunk_block_index(BlockPos::new(
+                block_index: domain::chunk_block_index(BlockPos::new(
                     key.pos.x() * 16 + (index % 16) as i32,
                     70,
                     key.pos.z() * 16 + (index / 16) as i32,
@@ -2948,7 +2921,7 @@ fn death_capacity_chunk(
     }
     if let Some(stack) = partial {
         chunk.drops[0].stack = stack;
-        chunk.drops[0].block_index = mornlea_domain::chunk_block_index(BlockPos::new(0, 1, 0));
+        chunk.drops[0].block_index = domain::chunk_block_index(BlockPos::new(0, 1, 0));
     }
     ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, revision, chunk).unwrap());
 }

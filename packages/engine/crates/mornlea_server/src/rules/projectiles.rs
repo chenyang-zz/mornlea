@@ -8,14 +8,14 @@
 //! serial reducer, never from a client or from this provider's own state.
 
 use crate::core::interaction::target_block;
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
     MotionState, MotionStateParts, ProjectileId, ProjectileKind, RejectReason, RoutedEvent,
     SurvivalState, SurvivalStateParts,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_storage::ItemStack;
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use storage::ItemStack;
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, BowProgress, DamageCause, InventoryPatch,

@@ -23,7 +23,7 @@
 //! with the action executor. The endpoint rewires its intake scaffold to
 //! this provider at the common transport integration node.
 
-use mornlea_domain::CompanionId;
+use domain::CompanionId;
 
 use super::contracts::{
     AgentRequestId, CompanionAction, CompanionActionEnvelope, CompanionReceipt, Resource, RunId,

@@ -17,15 +17,15 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::contracts::{
     AckReport, ChunkKey, Clock, Deadline, DiskBackend, FlushReport, Operation, OwnedSnapshot,
     Resource, SaveAuthority, SaveBudget, SaveCompletion, SaveKey, SaveMode, SaveOccupancy,
     SavePoll, SaveRequest, SaveStats, SaveTicket, SaveUrgency, SaveValue, ServerError, StoreHandle,
     StoreLimits,
 };
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_storage::{
+use server::store::mailbox::StoreMailbox;
+use storage::{
     CHUNK_CURRENT_SCHEMA, CHUNK_ENVELOPE_LENGTH, ChestSlot, Chunk, ChunkCodec, ChunkSave,
     CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot, HostileMobsSave, Inventory, ItemStack,
     MAX_COMPRESSED_CHUNK, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobsSave,
@@ -55,7 +55,7 @@ fn domain_player(tag: u8) -> PlayerId {
 
 fn player_save(tag: u8, revision: u64) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(tag)),
+        player_id: storage::PlayerId::from_bytes(uuid(tag)),
         revision,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -93,7 +93,7 @@ fn player_snapshot(tag: u8, revision: u64) -> OwnedSnapshot {
 fn companions_save(revision: u64) -> CompanionSave {
     CompanionSave {
         revision,
-        agent_namespace_id: mornlea_storage::PlayerId::from_bytes(uuid(0xd0)),
+        agent_namespace_id: storage::PlayerId::from_bytes(uuid(0xd0)),
         records: Vec::new(),
         lifecycles: Vec::new(),
         queues: Vec::new(),
@@ -205,7 +205,7 @@ fn chunk_key(index: i32) -> SaveKey {
 
 fn chunk_snapshot(index: i32, revision: u64) -> OwnedSnapshot {
     let save = ChunkSave {
-        key: mornlea_storage::ChunkKey {
+        key: storage::ChunkKey {
             dimension: 0,
             x: index,
             z: 0,
@@ -233,7 +233,7 @@ fn request(snapshots: Vec<OwnedSnapshot>) -> SaveRequest {
 /// coordinate even though the content is otherwise identical.
 fn sample_chunk_encoded_len(index: i32) -> usize {
     let save = ChunkSave {
-        key: mornlea_storage::ChunkKey {
+        key: storage::ChunkKey {
             dimension: 0,
             x: index,
             z: 0,
@@ -376,10 +376,7 @@ impl DiskBackend for BackendDouble {
         }
     }
 
-    fn load(
-        &mut self,
-        _key: SaveKey,
-    ) -> Result<mornlea_server::contracts::LoadedValue, ServerError> {
+    fn load(&mut self, _key: SaveKey) -> Result<server::contracts::LoadedValue, ServerError> {
         Err(unused())
     }
 
@@ -717,7 +714,7 @@ fn encoded_ceiling_plus_one() {
     // functions; a malformed record is refused with no allocation and no
     // invented encoded length.
     let malformed = ChunkSave {
-        key: mornlea_storage::ChunkKey {
+        key: storage::ChunkKey {
             dimension: 0,
             x: 30,
             z: 0,

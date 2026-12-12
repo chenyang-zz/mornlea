@@ -23,7 +23,7 @@
 
 use std::time::Instant;
 
-use mornlea_protocol::{ClientPacket, ProtocolError, encode_client_into, write_frame};
+use protocol::{ClientPacket, ProtocolError, encode_client_into, write_frame};
 
 use crate::contracts::{
     Clock, CloseReason, ConnectionId, ConnectionProgress, ServerError, SessionKey, TransportKind,

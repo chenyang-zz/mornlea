@@ -1,7 +1,7 @@
 //! A mixed-dimension rescan FIFO owns one quota with attributed consumption.
 
 use super::*;
-use mornlea_server::contracts::{Resource, ServerError, WorkKind};
+use server::contracts::{Resource, ServerError, WorkKind};
 
 fn budget(target: usize) -> TickBudget {
     TickBudget::try_new(4096, 512, target, 65536, 65536).unwrap()

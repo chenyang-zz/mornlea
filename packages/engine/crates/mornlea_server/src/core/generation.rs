@@ -1,14 +1,12 @@
 //! Off-tick terrain preparation over the checked native worldgen provider.
 
-use mornlea_domain::Dimension;
-use mornlea_engine::native::contracts::world::{
-    Materials, WorldgenOp, WorldgenParams, WorldgenScratch,
-};
-use mornlea_engine::native::worldgen::NativeWorldgen;
+use domain::Dimension;
+use engine::native::contracts::world::{Materials, WorldgenOp, WorldgenParams, WorldgenScratch};
+use engine::native::worldgen::NativeWorldgen;
 
 use super::contracts::{ChunkKey, ServerError};
 use super::go_random::permutation;
-use mornlea_storage::{ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, StorageKind};
+use storage::{ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, StorageKind};
 
 /// One off-tick owner reuses numerical scratch across both dimensions.
 /// Acquisition owns request identities, Ready preparation and publication.

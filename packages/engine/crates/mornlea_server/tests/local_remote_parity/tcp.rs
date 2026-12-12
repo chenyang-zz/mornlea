@@ -17,15 +17,15 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{
+use domain::{
     CommandRejection, CompanionId, Event, EventRecipient, Identities, PlayerId, RejectReason,
     RoutedEvent,
 };
-use mornlea_protocol::{
+use protocol::{
     CloseContainer, LoginStart, LoginSuccess, ProtocolCodec, ProtocolError, ServerHello,
     ServerPacket, encode_uvarint, read_frame_ref, write_frame,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     ActorPersistence, AgentHandle, AgentPoll, AgentRequest, AgentRequestId, Clock, CloseReason,
     CompanionActionEnvelope, CompanionReceipt, ConnectionId, ConnectionProgress, Deadline,
     FinalReducer, FlushReport, FrozenLease, LoadPoll, LoginPoll, LoginTicket, McpLifecycle,
@@ -36,10 +36,10 @@ use mornlea_server::contracts::{
     SnapshotPort, SnapshotRegistration, StoreHandle, SubmissionReceipt, SubmitSaveError,
     TickBudget, TickCounters, TickPublication, TransportKind, WorkerLifecycle,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::transport::common::TransportAuthority;
-use mornlea_server::transport::tcp::TcpTransport;
-use mornlea_storage::StoredPlayer;
+use server::state::AuthorityState;
+use server::transport::common::TransportAuthority;
+use server::transport::tcp::TcpTransport;
+use storage::StoredPlayer;
 
 fn protocol() -> u32 {
     Identities::current().protocol
@@ -191,7 +191,7 @@ impl TcpTestEndpoint {
 impl ServerEndpoint for TcpTestEndpoint {
     fn admit(
         &mut self,
-        login: mornlea_protocol::AdmittedLogin,
+        login: protocol::AdmittedLogin,
         transport: TransportKind,
     ) -> Result<SessionKey, ServerError> {
         self.authority.admit(login, transport)
@@ -200,7 +200,7 @@ impl ServerEndpoint for TcpTestEndpoint {
     fn submit(
         &mut self,
         session: SessionKey,
-        intent: mornlea_protocol::PlayIntent,
+        intent: protocol::PlayIntent,
     ) -> Result<SubmissionReceipt, ServerError> {
         let receipt = self.authority.submit(session, intent)?;
         self.submits.push(receipt);
@@ -239,7 +239,7 @@ impl ServerEndpoint for TcpTestEndpoint {
         let clock = ShutdownClock {
             instant: deadline.instant(),
         };
-        let mut io = mornlea_server::state::ShutdownIo {
+        let mut io = server::state::ShutdownIo {
             reducer: &mut reducer,
             store: &mut store,
             agent: &mut agent,
@@ -276,7 +276,7 @@ impl PublicationPort for TcpTestEndpoint {
 impl TransportAuthority for TcpTestEndpoint {
     fn begin_login(
         &mut self,
-        login: mornlea_protocol::AdmittedLogin,
+        login: protocol::AdmittedLogin,
         kind: TransportKind,
         deadline: Deadline,
     ) -> Result<LoginTicket, ServerError> {
@@ -320,8 +320,8 @@ impl TransportAuthority for TcpTestEndpoint {
                     ServerError::Io {
                         kind: std::io::ErrorKind::InvalidData,
                         ..
-                    } => mornlea_protocol::LOGIN_PLAYER_DATA_CORRUPT,
-                    _ => mornlea_protocol::LOGIN_STORE_UNAVAILABLE,
+                    } => protocol::LOGIN_PLAYER_DATA_CORRUPT,
+                    _ => protocol::LOGIN_STORE_UNAVAILABLE,
                 };
                 LoginPoll::Failed { error, reject }
             }
@@ -407,9 +407,7 @@ impl StoreHandle for IdleStore {
         })
     }
 
-    fn cancel_pending(
-        &mut self,
-    ) -> Result<Vec<mornlea_server::contracts::OwnedSnapshot>, ServerError> {
+    fn cancel_pending(&mut self) -> Result<Vec<server::contracts::OwnedSnapshot>, ServerError> {
         Ok(Vec::new())
     }
 
@@ -575,7 +573,7 @@ fn control_frame(packet: &ServerPacket) -> Vec<u8> {
     let payload = loop {
         match codec.encode_server_into(packet, &mut buffer) {
             Ok(written) => break buffer[..written].to_vec(),
-            Err(mornlea_protocol::ProtocolError::OutputTooSmall { needed, .. })
+            Err(protocol::ProtocolError::OutputTooSmall { needed, .. })
                 if needed > buffer.len() =>
             {
                 buffer.resize(needed, 0);
@@ -873,9 +871,9 @@ fn terminal_rejection_flushes_then_releases_socket() {
     client.send(&hello_frame(protocol() - 1));
     let progress = spin_closed(&mut harness, id);
     assert_eq!(harness.server.retained_sockets(), 0);
-    let expected = mornlea_protocol::HandshakeReject::new(
+    let expected = protocol::HandshakeReject::new(
         protocol(),
-        mornlea_protocol::HANDSHAKE_VERSION_MISMATCH,
+        protocol::HANDSHAKE_VERSION_MISMATCH,
         "协议版本不匹配",
     )
     .unwrap();
@@ -1259,9 +1257,9 @@ fn forwarding_into_held_socket_queue_keeps_authority_suffix() {
 
 #[test]
 fn mixed_publication_has_identical_owned_memory_and_tcp_frames() {
-    use mornlea_protocol::KeepAlive;
-    use mornlea_server::contracts::ControlReply;
-    use mornlea_server::transport::memory::MemoryTransport;
+    use protocol::KeepAlive;
+    use server::contracts::ControlReply;
+    use server::transport::memory::MemoryTransport;
     let mut harness = Harness::new();
     let (_ada_id, _ada_ticket, _ada_client, ada) = login(&mut harness, 1, "Ada");
     let (bea_id, _bea_ticket, mut bea_client, bea) = login(&mut harness, 2, "Bea");

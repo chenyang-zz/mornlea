@@ -9,7 +9,7 @@
 //! planner outcome arrives, so plan install compares like with like.
 
 use super::*;
-use mornlea_storage::ItemStack;
+use storage::ItemStack;
 
 use crate::core::companion_chat::CompanionChatPhase;
 
@@ -392,7 +392,7 @@ fn planning_projection(
                 let block = view
                     .block(dimension, BlockPos::new(x, y, z))
                     .ok_or(WorldChanged::TerrainUnavailable)?;
-                if !mornlea_domain::registered_block(block) {
+                if !domain::registered_block(block) {
                     return Err(WorldChanged::TerrainUnavailable);
                 }
                 projection.blocks[(dx * WINDOW_Y + dy) * WINDOW_Z + dz] = block;

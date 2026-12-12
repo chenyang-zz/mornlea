@@ -1,12 +1,12 @@
 //! Explicit producer fixtures qualify authority routing, separately from automatic capture.
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::core::{acquisition::AcquiredChunkEvent, world::PreparedChunk};
-use mornlea_server::{contracts::*, state::AuthorityState};
-use mornlea_storage::{
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::core::{acquisition::AcquiredChunkEvent, world::PreparedChunk};
+use server::{contracts::*, state::AuthorityState};
+use std::collections::BTreeSet;
+use storage::{
     Chunk, CompanionSave, ContainerSnapshot, HostileMobsSave, Inventory, PassiveMobsSave,
     PlayerLocation, PlayerSave, StorageKind,
 };
-use std::collections::BTreeSet;
 
 pub(super) fn id(tag: u8) -> PlayerId {
     let mut bytes = [0; 16];
@@ -17,7 +17,7 @@ pub(super) fn id(tag: u8) -> PlayerId {
 }
 pub(super) fn player(tag: u8, revision: u64) -> SaveValue {
     SaveValue::Player(PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(id(tag).bytes()),
+        player_id: storage::PlayerId::from_bytes(id(tag).bytes()),
         revision,
         display_name: "Ada".into(),
         current: PlayerLocation {
@@ -42,7 +42,7 @@ pub(super) fn aggregates() -> Vec<SaveValue> {
     vec![
         SaveValue::Companions(CompanionSave {
             revision: 5,
-            agent_namespace_id: mornlea_storage::PlayerId::from_bytes(id(50).bytes()),
+            agent_namespace_id: storage::PlayerId::from_bytes(id(50).bytes()),
             records: vec![],
             lifecycles: vec![],
             queues: vec![],
@@ -261,7 +261,7 @@ fn partial_mixed_ack_keeps_exact_retry_and_newer_companion_target() {
     let SaveValue::Companions(c) = &mut newer else {
         unreachable!()
     };
-    c.agent_namespace_id = mornlea_storage::PlayerId::from_bytes(id(51).bytes());
+    c.agent_namespace_id = storage::PlayerId::from_bytes(id(51).bytes());
     s.observe_actor_save(newer, true, false).unwrap();
     let mut partial = completion(targets);
     partial
@@ -350,8 +350,8 @@ fn revision_overflow_fences_capture_but_retains_prior_exact_ack() {
     assert_eq!(s.save_stats().dirty, 1);
 }
 
-use mornlea_server::core::{chunk_driver::ChunkDriver, generation_worker::GenerationPool};
-use mornlea_server::store::{
+use server::core::{chunk_driver::ChunkDriver, generation_worker::GenerationPool};
+use server::store::{
     disk::{DiskOptions, DiskStore},
     mailbox::StoreMailbox,
     scheduler::{AutosaveScheduler, SchedulerConfig},
@@ -396,16 +396,16 @@ impl Clock for RealClock {
 pub(super) fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
-        create: mornlea_storage::Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+        create: storage::Metadata {
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
-            spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
             day_phase_offset: 0,
             weather_kind: 0,
             weather_ticks_remaining: 0,
-            depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             depths_seed_salt: 0,
             difficulty: 0,
         },
@@ -416,22 +416,22 @@ pub(super) fn fixture_target(value: SaveValue) -> OwnedSnapshot {
         SaveValue::Player(p) => (
             SaveKey::Player(id(1)),
             p.revision,
-            mornlea_storage::player_encoded_len(p).unwrap(),
+            storage::player_encoded_len(p).unwrap(),
         ),
         SaveValue::Companions(c) => (
             SaveKey::Companions,
             c.revision,
-            mornlea_storage::companions_encoded_len(c).unwrap(),
+            storage::companions_encoded_len(c).unwrap(),
         ),
         SaveValue::Hostiles(h) => (
             SaveKey::Hostiles,
             h.revision,
-            mornlea_storage::hostile_mobs_encoded_len(h).unwrap(),
+            storage::hostile_mobs_encoded_len(h).unwrap(),
         ),
         SaveValue::Passives(p) => (
             SaveKey::Passives,
             p.revision,
-            mornlea_storage::passive_mobs_encoded_len(p).unwrap(),
+            storage::passive_mobs_encoded_len(p).unwrap(),
         ),
         _ => unreachable!(),
     };

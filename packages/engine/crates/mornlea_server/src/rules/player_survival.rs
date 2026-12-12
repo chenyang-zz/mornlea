@@ -59,7 +59,7 @@
 //! captured-scan advancement. The mining lane has no read port, so the
 //! emitted pose carries idle mining for the serial reducer to merge.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, CombatHit, CombatTarget, Command, Dimension, Event, EventRecipient, FiniteVec3,
     MiningState, MiningStateParts, MotionState, MotionStateParts, PlayerControl, PlayerState,
     PlayerStateParts, SurvivalState, SurvivalStateParts,
@@ -299,7 +299,7 @@ pub(crate) fn merged_runtime(
 /// respawn fields alone (`packages/server/sim/entity/player.go`).
 /// Clamp-or-drop is explicit: a non-finite or out-of-int32 component drops the
 /// record instead of saturating silently through a narrowing cast.
-fn bed_record(save: &mornlea_storage::PlayerSave) -> Option<(Dimension, BlockPos)> {
+fn bed_record(save: &storage::PlayerSave) -> Option<(Dimension, BlockPos)> {
     if !save.respawn_present {
         return None;
     }
@@ -385,7 +385,7 @@ fn emit_damage(
             invariant: "player survival damage",
         }
     })?;
-    ctx.emit(mornlea_domain::RoutedEvent::new(
+    ctx.emit(domain::RoutedEvent::new(
         EventRecipient::Session(session.get()),
         Event::CombatHit(hit),
     ))
@@ -880,7 +880,7 @@ fn held_control(
     session: SessionKey,
     staged: Option<PlayerControl>,
 ) -> Option<PlayerControl> {
-    let mut latest: Option<mornlea_domain::CommandEnvelope> = None;
+    let mut latest: Option<domain::CommandEnvelope> = None;
     for envelope in ctx.deferred(RulePhase::PlayerMotion) {
         if envelope.session() != session.get() {
             continue;
@@ -947,7 +947,7 @@ fn latest_sequence(ctx: &TickContext<'_>, session: SessionKey) -> u64 {
 fn emit_pose(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
-    world: mornlea_domain::WorldState,
+    world: domain::WorldState,
 ) -> Result<(), ServerError> {
     let tick = ctx.read().tick();
     let sequence = latest_sequence(ctx, session);
@@ -984,7 +984,7 @@ fn emit_pose(
         survival: record.survival,
         world,
     });
-    ctx.emit(mornlea_domain::RoutedEvent::new(
+    ctx.emit(domain::RoutedEvent::new(
         EventRecipient::Session(session.get()),
         Event::PlayerState(pose),
     ))

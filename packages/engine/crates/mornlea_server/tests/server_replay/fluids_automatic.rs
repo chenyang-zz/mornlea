@@ -1,11 +1,8 @@
 use super::*;
-use mornlea_server::core::companion_runner::TaskTimeoutMinutes;
-use mornlea_server::runtime::tick_loop::TickStartup;
+use server::core::companion_runner::TaskTimeoutMinutes;
+use server::runtime::tick_loop::TickStartup;
 
-fn startup(
-    updates: usize,
-    rescans: usize,
-) -> Result<TickStartup, mornlea_server::contracts::ServerError> {
+fn startup(updates: usize, rescans: usize) -> Result<TickStartup, server::contracts::ServerError> {
     TickStartup::try_with_budget(
         TaskTimeoutMinutes::DEFAULT,
         4096,
@@ -45,9 +42,9 @@ fn reducer_accepts_the_checked_configured_budget() {
 
 #[test]
 fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
-    use mornlea_domain::PlayerId;
-    use mornlea_protocol::{LoginStart, admit_login};
-    use mornlea_server::contracts::TransportKind;
+    use domain::PlayerId;
+    use protocol::{LoginStart, admit_login};
+    use server::contracts::TransportKind;
 
     let mut authority = authority();
     let player =

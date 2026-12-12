@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use mornlea_domain::PlayerId;
+use domain::PlayerId;
 
 pub use crate::agent::endpoint::AgentEndpoint;
 use crate::agent::lease::{AgentWire, RpcCancellation};

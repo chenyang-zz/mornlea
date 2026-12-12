@@ -13,7 +13,7 @@
 
 use super::contracts::{CloseReason, MAX_PLAYERS, ServerError, SessionKey, TickPublication};
 use super::state::{AuthorityState, encode_packet};
-use mornlea_protocol::{PacketKey, ProtocolCodec, ServerPacket};
+use protocol::{PacketKey, ProtocolCodec, ServerPacket};
 use std::{fmt, sync::Arc};
 
 /// Publishes one tick's owned events and control replies.
@@ -148,7 +148,7 @@ impl PreparedSourcePublication {
         &self.publication
     }
 
-    pub fn append_event(&mut self, event: mornlea_domain::RoutedEvent) {
+    pub fn append_event(&mut self, event: domain::RoutedEvent) {
         self.publication.events.push(event);
     }
 
@@ -174,12 +174,10 @@ impl PreparedSourcePublication {
         }
         let index = self.publication.events.len();
         let (_, snapshot, _, frame) = encoded.into_source_parts();
-        self.publication
-            .events
-            .push(mornlea_domain::RoutedEvent::new(
-                mornlea_domain::EventRecipient::Session(session.get()),
-                mornlea_domain::Event::ChunkSnapshot(snapshot),
-            ));
+        self.publication.events.push(domain::RoutedEvent::new(
+            domain::EventRecipient::Session(session.get()),
+            domain::Event::ChunkSnapshot(snapshot),
+        ));
         self.snapshots.push((index, frame));
         Ok(())
     }
@@ -297,7 +295,7 @@ pub trait PreparedPublicationPort {
 #[cfg(test)]
 mod prepared_frame_tests {
     use super::*;
-    use mornlea_protocol::CommandRejected;
+    use protocol::CommandRejected;
 
     fn frame() -> PreparedFrame {
         PreparedFrame::encode(

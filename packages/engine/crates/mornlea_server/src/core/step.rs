@@ -23,7 +23,7 @@
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandOrderScratch, ContainerRef, Dimension,
     RejectReason, order_commands,
 };
@@ -221,8 +221,8 @@ pub(crate) fn tick_fence<T>(
 /// Original settled reducer output, before projection, delivery and save observation.
 pub(crate) struct ReducedTick {
     pub(crate) tick: u64,
-    hits: Vec<mornlea_domain::RoutedEvent>,
-    events: Vec<mornlea_domain::RoutedEvent>,
+    hits: Vec<domain::RoutedEvent>,
+    events: Vec<domain::RoutedEvent>,
     counters: TickCounters,
     pub(crate) outcome: super::publication_project::TickOutcome,
 }
@@ -328,9 +328,9 @@ fn reduce_tick_to_commit(
         let (hits, events): (Vec<_>, Vec<_>) = context
             .events()
             .iter()
-            .filter(|event| !matches!(event.event(), mornlea_domain::Event::PlayerState(_)))
+            .filter(|event| !matches!(event.event(), domain::Event::PlayerState(_)))
             .cloned()
-            .partition(|event| matches!(event.event(), mornlea_domain::Event::CombatHit(_)));
+            .partition(|event| matches!(event.event(), domain::Event::CombatHit(_)));
         // Source refusals precede every success and final state family.
         let mut refusals = context.take_command_rejections()?;
         refusals.extend(events);
@@ -795,7 +795,7 @@ fn admit_command(
         command
             if matches!(command, Command::DropSelectedItem)
                 || matches!(command, Command::DropStack(source)
-                if matches!(source.view(), mornlea_domain::StackView::Inventory | mornlea_domain::StackView::Crafting)) =>
+                if matches!(source.view(), domain::StackView::Inventory | domain::StackView::Crafting)) =>
         {
             match drops::admit_inline(context, envelope)? {
                 CommandDisposition::Settled(_) => {}
@@ -847,8 +847,8 @@ fn admit_command(
         }
         command
             if matches!(command, Command::MoveInventory(_) | Command::EquipArmor)
-                || matches!(command, Command::MovePartial(partial) if partial.view() == mornlea_domain::StackView::Inventory)
-                || matches!(command, Command::QuickMove(source) if source.view() == mornlea_domain::StackView::Inventory) =>
+                || matches!(command, Command::MovePartial(partial) if partial.view() == domain::StackView::Inventory)
+                || matches!(command, Command::QuickMove(source) if source.view() == domain::StackView::Inventory) =>
         {
             match inventory::admit_command(context, envelope)? {
                 CommandDisposition::Settled(_) => {}
@@ -867,8 +867,8 @@ fn admit_command(
             if matches!(
                 command,
                 Command::MoveCrafting(_) | Command::TakeCraftingOutput
-            ) || matches!(command, Command::MovePartial(partial) if partial.view() == mornlea_domain::StackView::Crafting)
-                || matches!(command, Command::QuickMove(source) if source.view() == mornlea_domain::StackView::Crafting) =>
+            ) || matches!(command, Command::MovePartial(partial) if partial.view() == domain::StackView::Crafting)
+                || matches!(command, Command::QuickMove(source) if source.view() == domain::StackView::Crafting) =>
         {
             match crafting::admit_command(context, envelope)? {
                 CommandDisposition::Settled(_) => {}
@@ -1186,7 +1186,7 @@ fn dimension_counters(
 mod routing_tests {
     use super::super::contracts::ServerLimits;
     use super::*;
-    use mornlea_domain::{Command, CommandEnvelopeParts};
+    use domain::{Command, CommandEnvelopeParts};
     use std::cell::RefCell;
     thread_local! {
         static CALLS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -1234,15 +1234,14 @@ mod routing_tests {
             42,
         )
         .unwrap();
-        let id = mornlea_domain::PlayerId::try_from_bytes([
-            1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1,
-        ])
-        .unwrap();
-        let start = mornlea_protocol::LoginStart::new(id, "Ada", 8).unwrap();
+        let id =
+            domain::PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1])
+                .unwrap();
+        let start = protocol::LoginStart::new(id, "Ada", 8).unwrap();
         let session = a
             .admit(
-                mornlea_protocol::admit_login(
-                    mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
+                protocol::admit_login(
+                    protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
                 )
                 .unwrap(),
                 super::super::contracts::TransportKind::Memory,
@@ -1270,18 +1269,18 @@ mod routing_tests {
             bytes[0] = tag;
             bytes[6] = 0x40;
             bytes[8] = 0x80;
-            let save = mornlea_storage::PlayerSave {
-                player_id: mornlea_storage::PlayerId::from_bytes(bytes),
+            let save = storage::PlayerSave {
+                player_id: storage::PlayerId::from_bytes(bytes),
                 revision: 1,
                 display_name: "Ada".to_owned(),
-                current: mornlea_storage::PlayerLocation {
+                current: storage::PlayerLocation {
                     dimension: 0,
                     position: [8.5, 65.0, 8.5],
                 },
                 yaw: 0.0,
                 pitch: 0.0,
                 safe: None,
-                inventory: mornlea_storage::Inventory::default(),
+                inventory: storage::Inventory::default(),
                 health: 20,
                 hunger: 20,
                 saturation_milli: 5_000,
@@ -1289,7 +1288,7 @@ mod routing_tests {
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor: [mornlea_storage::ItemStack::default(); 4],
+                armor: [storage::ItemStack::default(); 4],
             };
             let session = SessionKey::from_raw(u64::from(tag)).unwrap();
             let seeded = super::super::login_seed::seed_player(session, &save).unwrap();

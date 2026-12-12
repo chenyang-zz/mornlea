@@ -26,15 +26,15 @@
 //! provider-level refusals report through `PhaseReport.rejected` because the
 //! state exposes no per-reason counter for them.
 
-use mornlea_domain::{ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
+use server::contracts::{
     ChunkKey, ChunkRequestId, ChunkResult, Expected, FixtureState, Observed, PhaseReport, RuleCall,
     RulePhase, RuleReject, ServerError, TickBudget, TickCounters,
 };
-use mornlea_server::core::mailbox::{self, ChunkAdmission};
-use mornlea_server::rules::world_acquisition::{self, AcquireOutcome, AcquireRefusal, ChunkWants};
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::Chunk;
+use server::core::mailbox::{self, ChunkAdmission};
+use server::rules::world_acquisition::{self, AcquireOutcome, AcquireRefusal, ChunkWants};
+use server::state::{AuthorityState, TickContext};
+use storage::Chunk;
 
 use super::{assert_expected, canonical_state_sha256, limits};
 
@@ -83,8 +83,8 @@ fn fixture_state() -> FixtureState {
         chunks: Vec::new(),
         inventories: Vec::new(),
         containers: Vec::new(),
-        work: mornlea_server::contracts::WorkState::default(),
-        sleep: mornlea_server::contracts::SleepState {
+        work: server::contracts::WorkState::default(),
+        sleep: server::contracts::SleepState {
             beds: Vec::new(),
             day_phase_offset: 0,
             pending_offset: None,
@@ -158,15 +158,8 @@ fn acquire_call() -> RuleCall<'static> {
 /// An authority at the caller's ready-result ceiling.
 fn authority(ready_chunk_results: usize) -> AuthorityState {
     AuthorityState::try_new(
-        mornlea_server::contracts::ServerLimits::try_new(
-            1,
-            4096,
-            512,
-            ready_chunk_results,
-            64,
-            1_048_576,
-        )
-        .expect("limits"),
+        server::contracts::ServerLimits::try_new(1, 4096, 512, ready_chunk_results, 64, 1_048_576)
+            .expect("limits"),
         7,
     )
     .expect("authority")

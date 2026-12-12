@@ -16,7 +16,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::CompanionId;
+use domain::CompanionId;
 
 #[path = "memory_authority.rs"]
 mod authority;

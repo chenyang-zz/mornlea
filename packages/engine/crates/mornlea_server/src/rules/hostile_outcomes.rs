@@ -4,13 +4,13 @@
 //! freezes post-motion geometry, builds all intents before any cooldown write,
 //! then validates live identity and stages each successful hit atomically.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
     MotionState, MotionStateParts, RoutedEvent, SurvivalState, SurvivalStateParts,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_storage::{ItemStack, PlayerLocation};
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use storage::{ItemStack, PlayerLocation};
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, DamageCause, DropBatch,
@@ -50,7 +50,7 @@ struct FrozenActor {
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum BodyIdentity {
-    Player(mornlea_storage::PlayerId),
+    Player(storage::PlayerId),
     Mob(u64),
 }
 
@@ -1231,7 +1231,7 @@ pub(crate) fn drop_player_stack(
 /// corrupt metadata, which refuses the teleport lane alone.
 fn teleport_target(
     view: &AuthorityReadView<'_>,
-    save: &mornlea_storage::PlayerSave,
+    save: &storage::PlayerSave,
 ) -> Option<(Dimension, [f32; 3])> {
     if save.respawn_present
         && let (Ok(dimension), Ok(position)) = (
@@ -1389,8 +1389,8 @@ mod tests {
         RuleTunables, ServerLimits, TickBudget,
     };
     use crate::core::state::AuthorityState;
-    use mornlea_domain::{HostileId, LookAngles, Weather};
-    use mornlea_storage::{HostileMob, Inventory, PlayerLocation, PlayerSave};
+    use domain::{HostileId, LookAngles, Weather};
+    use storage::{HostileMob, Inventory, PlayerLocation, PlayerSave};
 
     fn unit_authority() -> AuthorityState {
         let mut state = AuthorityState::try_new(
@@ -1441,7 +1441,7 @@ mod tests {
                 hurt_cooldown: 0,
                 burn_cooldown: 0,
                 has_target: false,
-                player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+                player_id: storage::PlayerId::from_bytes([0; 16]),
                 next_repath_ticks: 0,
                 distant_ticks: 0,
                 kind: WALKER_KIND,
@@ -1459,7 +1459,7 @@ mod tests {
             LookAngles::try_new(0.0, 0.0).expect("look"),
             unit_survival(20),
             ActorBody::Player(PlayerSave {
-                player_id: mornlea_storage::PlayerId::from_bytes([1; 16]),
+                player_id: storage::PlayerId::from_bytes([1; 16]),
                 revision: 1,
                 display_name: "Melee".into(),
                 current: PlayerLocation {
@@ -1660,7 +1660,7 @@ mod tests {
     /// completely before reaching further.
     #[test]
     fn ring_key_orders_by_ring_then_column() {
-        use mornlea_domain::ChunkPos;
+        use domain::ChunkPos;
         let center = ChunkPos::new(0, 0);
         let mut positions = [
             ChunkPos::new(2, 0),
@@ -1690,7 +1690,7 @@ mod tests {
     /// the candidate chunk and leaves an inside column untouched.
     #[test]
     fn clamp_pins_to_nearest_column() {
-        use mornlea_domain::{BlockPos, ChunkPos};
+        use domain::{BlockPos, ChunkPos};
         assert_eq!(
             clamp_block_to_chunk(BlockPos::new(100, 70, -200), ChunkPos::new(0, 0)),
             BlockPos::new(15, 70, 0)
@@ -1709,7 +1709,7 @@ mod tests {
     /// floors it back onto the intended chunk cell.
     #[test]
     fn death_origin_targets_clamped_center() {
-        use mornlea_domain::{BlockPos, ChunkPos};
+        use domain::{BlockPos, ChunkPos};
         assert_eq!(
             death_origin(BlockPos::new(100, 70, -200), ChunkPos::new(0, 0)),
             Some(FiniteVec3::try_new([15.5, 70.5, 0.5]).expect("small center"))
@@ -1720,7 +1720,7 @@ mod tests {
     /// out-of-range pose instead of saturating silently.
     #[test]
     fn death_block_floors_pose_and_refuses_overflow() {
-        use mornlea_domain::BlockPos;
+        use domain::BlockPos;
         assert_eq!(death_block([0.5, 1.0, 0.5]), Some(BlockPos::new(0, 1, 0)));
         assert_eq!(death_block([1e20, 1.0, 0.0]), None);
     }

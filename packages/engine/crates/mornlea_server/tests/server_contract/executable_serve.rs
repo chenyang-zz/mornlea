@@ -7,18 +7,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{CompanionId, Identities};
-use mornlea_protocol::{
+use domain::{CompanionId, Identities};
+use protocol::{
     ClientHello, ClientPacket, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
     encode_uvarint, read_frame_ref,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     DiskBackend, OwnedSnapshot, SaveKey, SaveRequest, SaveTicket, SaveUrgency, SaveValue,
     ServerError,
 };
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::transport::memory::MemoryTransport;
-use mornlea_storage::{
+use server::store::disk::{DiskOptions, DiskStore};
+use server::transport::memory::MemoryTransport;
+use storage::{
     COMPANION_PLAN_STEP_GO_TO, COMPANION_TASK_RUNNING, CompanionBody, Inventory,
     METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlanStep, PlayerId, StoredCompanionQueue,
     StoredCompanionTask, StoredCompanions,
@@ -141,8 +141,7 @@ fn serve_restarts_without_unscheduled_warmup_ticks() {
         let output = serve_once(&root);
         assert!(output.status.success(), "{output:?}");
         let metadata =
-            mornlea_storage::decode_world_metadata(&fs::read(root.join("world.meta")).unwrap())
-                .unwrap();
+            storage::decode_world_metadata(&fs::read(root.join("world.meta")).unwrap()).unwrap();
         assert_eq!(metadata.world_time_ticks, expected);
     }
 }
@@ -227,9 +226,9 @@ fn serve_mode_without_max_ticks_stops_on_sigterm() {
 #[test]
 fn serve_cross_peer_remote_player_despawn() {
     let root = tempfile_world("cross-peer-despawn");
-    let passives = mornlea_storage::PassiveMobsSave {
+    let passives = storage::PassiveMobsSave {
         revision: 5,
-        records: vec![mornlea_storage::PassiveMob {
+        records: vec![storage::PassiveMob {
             id: 701,
             dimension: 0,
             position: [8.5, 72.0, 8.5],
@@ -241,14 +240,14 @@ fn serve_cross_peer_remote_player_despawn() {
     };
     fs::write(
         root.join("passive_mobs.bin"),
-        mornlea_storage::encode_passive_mobs(&passives).unwrap(),
+        storage::encode_passive_mobs(&passives).unwrap(),
     )
     .unwrap();
     let server = Server::start(&root, &[]);
     let mut keeper = server.connect();
     handshake_login_as(&mut keeper, 0x31, "Keeper");
     let mut leaver = server.connect();
-    let leaving_id = mornlea_domain::PlayerId::try_from_bytes(raw_id(0x32)).unwrap();
+    let leaving_id = domain::PlayerId::try_from_bytes(raw_id(0x32)).unwrap();
     handshake_login_as(&mut leaver, 0x32, "Leaver");
 
     let mut buffer = Vec::new();
@@ -342,17 +341,16 @@ fn serve_cross_peer_remote_player_despawn() {
 
     let stdout = server.stop();
     let mut disk = open_world(&root);
-    let Ok(mornlea_server::contracts::LoadedValue::Passives(saved)) = disk.load(SaveKey::Passives)
-    else {
+    let Ok(server::contracts::LoadedValue::Passives(saved)) = disk.load(SaveKey::Passives) else {
         panic!("could not reopen passive roster");
     };
     assert!(saved.revision > passives.revision);
     assert!(saved.records.iter().any(|mob| mob.id == 701));
     for tag in [0x31, 0x32] {
-        let player = mornlea_domain::PlayerId::try_from_bytes(raw_id(tag)).unwrap();
+        let player = domain::PlayerId::try_from_bytes(raw_id(tag)).unwrap();
         assert!(matches!(
             disk.load(SaveKey::Player(player)),
-            Ok(mornlea_server::contracts::LoadedValue::Player(_))
+            Ok(server::contracts::LoadedValue::Player(_))
         ));
     }
     disk.close().unwrap();
@@ -432,8 +430,7 @@ fn serve_companion_moves_and_state_reaches_client() {
     }
     let stdout = server.stop();
     let mut disk = open_world(&root);
-    let mornlea_server::contracts::LoadedValue::Companions(saved) =
-        disk.load(SaveKey::Companions).unwrap()
+    let server::contracts::LoadedValue::Companions(saved) = disk.load(SaveKey::Companions).unwrap()
     else {
         panic!("missing companion save");
     };
@@ -482,7 +479,7 @@ fn handshake_login_as(stream: &mut TcpStream, tag: u8, name: &str) {
         "expected ServerHello, got {packet:?}"
     );
 
-    let player = mornlea_domain::PlayerId::try_from_bytes(raw_id(tag)).unwrap();
+    let player = domain::PlayerId::try_from_bytes(raw_id(tag)).unwrap();
     let start = ClientPacket::LoginStart(
         LoginStart::decode_inbound(&LoginStart::new(player, name, 8).unwrap().encode().unwrap())
             .unwrap(),
@@ -513,12 +510,12 @@ fn read_one_frame(stream: &mut TcpStream, bound: Duration) -> Vec<u8> {
         assert!(Instant::now() < until, "frame deadline");
         let mut chunk = [0u8; 4096];
         // A login reply and the first Play packet can share a TCP read.
-        let remaining = match mornlea_protocol::decode_uvarint(&buffer) {
+        let remaining = match protocol::decode_uvarint(&buffer) {
             Ok((len, prefix)) => {
-                assert!((1..=mornlea_protocol::MAX_FRAME_BYTES).contains(&len));
+                assert!((1..=protocol::MAX_FRAME_BYTES).contains(&len));
                 prefix + len as usize - buffer.len()
             }
-            Err(mornlea_protocol::ProtocolError::Truncated) => 1,
+            Err(protocol::ProtocolError::Truncated) => 1,
             Err(error) => panic!("invalid frame length: {error:?}"),
         };
         if remaining == 0 {
@@ -574,12 +571,9 @@ fn seed_companion_running_goto(world: &Path) {
         inventory: Inventory::default(),
     };
     let mut generate = || Ok::<_, ServerError>(PlayerId::from_bytes(raw_id(0xa0)));
-    let (mut aggregate, _) = mornlea_storage::merge_companions_v5(
-        &StoredCompanions::default(),
-        &[body],
-        Some(&mut generate),
-    )
-    .unwrap();
+    let (mut aggregate, _) =
+        storage::merge_companions_v5(&StoredCompanions::default(), &[body], Some(&mut generate))
+            .unwrap();
     aggregate.queues = vec![StoredCompanionQueue {
         id: PlayerId::from_bytes(raw_id(1)),
         has_current: true,
@@ -600,14 +594,14 @@ fn seed_companion_running_goto(world: &Path) {
         pending: Vec::new(),
         summary: String::new(),
     }];
-    let save = mornlea_storage::CompanionSave {
+    let save = storage::CompanionSave {
         revision: aggregate.revision.max(1),
         agent_namespace_id: aggregate.agent_namespace_id,
         records: aggregate.records,
         lifecycles: aggregate.lifecycles,
         queues: aggregate.queues,
     };
-    let bytes = mornlea_storage::companions_encoded_len(&save).unwrap();
+    let bytes = storage::companions_encoded_len(&save).unwrap();
     let snapshot = OwnedSnapshot::try_new(
         SaveKey::Companions,
         save.revision,
@@ -630,11 +624,11 @@ fn seed_companion_running_goto(world: &Path) {
 fn serve_trusted_observer_attach_center_close_on_tcp_accept() {
     let root = tempfile_world("trusted-observer");
     let mut disk = open_world(&root);
-    let key = mornlea_server::contracts::ChunkKey {
-        dimension: mornlea_domain::Dimension::OVERWORLD,
-        pos: mornlea_domain::ChunkPos::new(0, 0),
+    let key = server::contracts::ChunkKey {
+        dimension: domain::Dimension::OVERWORLD,
+        pos: domain::ChunkPos::new(0, 0),
     };
-    let chunk = mornlea_server::core::generation::ChunkGenerator::try_new(42, false)
+    let chunk = server::core::generation::ChunkGenerator::try_new(42, false)
         .unwrap()
         .generate(key)
         .unwrap();
@@ -643,8 +637,8 @@ fn serve_trusted_observer_attach_center_close_on_tcp_accept() {
         9,
         1,
         SaveUrgency::Autosave,
-        SaveValue::Chunk(mornlea_storage::ChunkSave {
-            key: mornlea_storage::ChunkKey {
+        SaveValue::Chunk(storage::ChunkSave {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 0,
                 z: 0,

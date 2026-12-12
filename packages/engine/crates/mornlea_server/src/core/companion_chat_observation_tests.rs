@@ -1,6 +1,6 @@
 //! Raw source comparisons retain task generation and model text outside the save wire format.
 use super::*;
-use mornlea_storage::{CompanionBody, Inventory, PlayerId as SaveId, StoredCompanionLifecycle};
+use storage::{CompanionBody, Inventory, PlayerId as SaveId, StoredCompanionLifecycle};
 
 fn save_id(tag: u8) -> SaveId {
     let mut bytes = [0; 16];
@@ -17,7 +17,7 @@ fn fixture() -> (CompanionChatBook, CompanionId, Vec<StoredCompanionQueue>) {
         current: StoredCompanionTask {
             command: "work".into(),
             state: 4,
-            plan_steps: vec![mornlea_storage::PlanStep {
+            plan_steps: vec![storage::PlanStep {
                 kind: 1,
                 x: 1,
                 y: 65,

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use mornlea_domain::{BlockPos, chunk_block_index};
-use mornlea_storage::{Chunk, ChunkSave, ContainerSnapshot, StorageKind};
+use domain::{BlockPos, chunk_block_index};
+use storage::{Chunk, ChunkSave, ContainerSnapshot, StorageKind};
 
 use super::container_store::ContainerState;
 use super::contracts::{BlockObservation, ChunkKey, RecoveredChunk, ServerError};
@@ -73,9 +73,9 @@ struct ChunkCapture {
     pages: Option<Arc<PageNode>>,
     network_compact_sections: u32,
     estimate_valid: bool,
-    drops: [mornlea_storage::DropSlot; 32],
-    furnaces: [mornlea_storage::FurnaceSlot; 32],
-    chests: [mornlea_storage::ChestSlot; 16],
+    drops: [storage::DropSlot; 32],
+    furnaces: [storage::FurnaceSlot; 32],
+    chests: [storage::ChestSlot; 16],
 }
 impl std::fmt::Debug for ChunkSaveView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -106,8 +106,8 @@ impl ChunkSaveView {
     /// Extracts owned checked network sections off tick; the byte charge counts
     /// section payloads only, excluding headers, framing and persistence slots.
     /// Callers must keep copying, validation and packing outside the authoritative tick.
-    pub fn network_snapshot(&self) -> Result<(mornlea_domain::ChunkSnapshot, usize), ServerError> {
-        use mornlea_domain::{ChunkSnapshot, ChunkSnapshotParts, PalettedSection};
+    pub fn network_snapshot(&self) -> Result<(domain::ChunkSnapshot, usize), ServerError> {
+        use domain::{ChunkSnapshot, ChunkSnapshotParts, PalettedSection};
         let invalid = || ServerError::InvalidInput {
             field: "chunk_network_snapshot",
         };
@@ -218,7 +218,7 @@ impl ChunkSaveView {
         chunk.furnaces = self.0.furnaces.to_vec();
         chunk.chests = self.0.chests.to_vec();
         ChunkSave {
-            key: mornlea_storage::ChunkKey {
+            key: storage::ChunkKey {
                 dimension: i32::from(self.key().dimension.get()),
                 x: self.key().pos.x(),
                 z: self.key().pos.z(),
@@ -517,7 +517,7 @@ impl ReadyChunk {
         chunk: Chunk,
     ) -> Result<Self, ServerError> {
         let save = ChunkSave {
-            key: mornlea_storage::ChunkKey {
+            key: storage::ChunkKey {
                 dimension: i32::from(key.dimension.get()),
                 x: key.pos.x(),
                 z: key.pos.z(),
@@ -525,11 +525,11 @@ impl ReadyChunk {
             revision,
             chunk,
         };
-        mornlea_storage::chunk_logical_len(&save, mornlea_storage::CHUNK_CURRENT_SCHEMA).map_err(
-            |_| ServerError::InvalidInput {
+        storage::chunk_logical_len(&save, storage::CHUNK_CURRENT_SCHEMA).map_err(|_| {
+            ServerError::InvalidInput {
                 field: "ready_chunk",
-            },
-        )?;
+            }
+        })?;
         // Preserve the loaded representation, including unused palette entries.
         // Physical slots cost the source fixed amount regardless of active flags.
         let section_estimates = std::array::from_fn(|index| {
@@ -639,8 +639,7 @@ impl ReadyChunk {
             self.network_compact_sections |= 1 << (index / 4096);
         }
         if self.estimate_valid && previous != block {
-            if mornlea_domain::registered_block(previous) && mornlea_domain::registered_block(block)
-            {
+            if domain::registered_block(previous) && domain::registered_block(block) {
                 let section = index / 4096;
                 let frequencies = Arc::make_mut(&mut self.frequencies[section]);
                 frequencies.counts[usize::from(previous)] -= 1;
@@ -741,7 +740,7 @@ impl ReadyChunk {
         super::container_store::ContainerState::new(&self.base, self.revision)
     }
 
-    pub(crate) fn drop_slots(&self) -> &[mornlea_storage::DropSlot] {
+    pub(crate) fn drop_slots(&self) -> &[storage::DropSlot] {
         &self.base.drops
     }
 
@@ -830,7 +829,7 @@ fn section_block(section: &ContainerSnapshot, index: usize) -> u16 {
 #[cfg(test)]
 mod chunk_view_tests {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension};
+    use domain::{ChunkPos, Dimension};
 
     fn ready() -> ReadyChunk {
         ReadyChunk::try_new(
@@ -960,7 +959,7 @@ mod chunk_view_tests {
 #[cfg(test)]
 mod payload_estimate_tests {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension};
+    use domain::{ChunkPos, Dimension};
 
     fn key() -> ChunkKey {
         ChunkKey {
@@ -1125,10 +1124,10 @@ mod payload_estimate_tests {
         containers.furnaces[0].active = true;
         containers.furnaces[0].block_index = 1;
         let mut drops = DropState::new(key(), [Default::default(); 32]);
-        drops.slots[31] = mornlea_storage::DropSlot {
+        drops.slots[31] = storage::DropSlot {
             generation: 19,
             active: true,
-            stack: mornlea_storage::ItemStack {
+            stack: storage::ItemStack {
                 item: 2,
                 count: 1,
                 durability: 0,
@@ -1291,8 +1290,8 @@ func main() {
 #[cfg(test)]
 mod network_view_tests {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension};
-    use mornlea_protocol::{ChunkSnapshot as WireSnapshot, ServerPacket};
+    use domain::{ChunkPos, Dimension};
+    use protocol::{ChunkSnapshot as WireSnapshot, ServerPacket};
 
     fn single(block: u16) -> ContainerSnapshot {
         ContainerSnapshot {
@@ -1358,7 +1357,7 @@ mod network_view_tests {
     fn wire(view: &ChunkSaveView) -> (WireSnapshot, usize) {
         let (snapshot, bytes) = view.network_snapshot().unwrap();
         let ServerPacket::ChunkSnapshot(packet) =
-            ServerPacket::try_from(mornlea_domain::Event::ChunkSnapshot(snapshot)).unwrap()
+            ServerPacket::try_from(domain::Event::ChunkSnapshot(snapshot)).unwrap()
         else {
             panic!("snapshot conversion changed packet family")
         };

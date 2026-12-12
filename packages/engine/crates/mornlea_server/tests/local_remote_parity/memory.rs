@@ -14,20 +14,20 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use mornlea_domain::{Identities, PlayerId};
-use mornlea_protocol::{
+use domain::{Identities, PlayerId};
+use protocol::{
     AdmittedLogin, ClientHello, ClientPacket, CloseContainer, LoginStart, LoginSuccess, PlayIntent,
     ProtocolCodec, ServerHello, ServerPacket, State, encode_uvarint, read_frame_ref, write_frame,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     Clock, CloseReason, CompanionActionEnvelope, CompanionReceipt, ConnectionId,
     ConnectionProgress, ControlReply, Deadline, LoadPoll, LoginPoll, LoginTicket, PlayerLoadPort,
     PublicationPort, ServerEndpoint, ServerError, ServerLimits, SessionKey, SessionPhase,
     ShutdownFailure, SubmissionReceipt, TickBudget, TickCounters, TickPublication, TransportKind,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::transport::common::TransportAuthority;
-use mornlea_server::transport::memory::MemoryTransport;
+use server::state::AuthorityState;
+use server::transport::common::TransportAuthority;
+use server::transport::memory::MemoryTransport;
 
 const WORLD_SEED: i64 = 7;
 
@@ -171,7 +171,7 @@ impl ServerEndpoint for MemoryDouble {
     fn shutdown(
         &mut self,
         _deadline: Deadline,
-    ) -> Result<mornlea_server::contracts::ShutdownReport, ShutdownFailure> {
+    ) -> Result<server::contracts::ShutdownReport, ShutdownFailure> {
         unimplemented!("shutdown stays outside the memory adapter surface")
     }
 }
@@ -298,7 +298,7 @@ fn control_payload(packet: &ServerPacket) -> Vec<u8> {
     loop {
         match codec.encode_server_into(packet, &mut buffer) {
             Ok(written) => break buffer[..written].to_vec(),
-            Err(mornlea_protocol::ProtocolError::OutputTooSmall { needed, .. })
+            Err(protocol::ProtocolError::OutputTooSmall { needed, .. })
                 if needed > buffer.len() =>
             {
                 buffer.resize(needed, 0);

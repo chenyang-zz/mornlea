@@ -5,7 +5,7 @@ use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use mornlea_storage::{ChunkCodec, StorageError};
+use storage::{ChunkCodec, StorageError};
 
 use super::loads::{self, LoadHandoff, LoadKey, LoadResult};
 use super::mailbox::CHUNK_MAX_RESERVATION;
@@ -364,8 +364,8 @@ mod chunk_view_tests {
     };
     use crate::core::world::{ReadyChunk, materializations, reset_materializations};
     use crate::store::mailbox::StoreMailbox;
-    use mornlea_domain::{ChunkPos, Dimension};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{ChunkPos, Dimension};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     struct MeasuredBackend(mpsc::SyncSender<(usize, thread::ThreadId)>);
     impl DiskBackend for MeasuredBackend {

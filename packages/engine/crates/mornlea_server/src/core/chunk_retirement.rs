@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use mornlea_domain::BlockPos;
+use domain::BlockPos;
 
 use super::{
     container_store::ContainerState,
@@ -35,7 +35,7 @@ impl RetiredChunkId {
 /// Immutable captures may still share allocations after disposal.
 ///
 /// ```compile_fail
-/// use mornlea_server::core::chunk_retirement::RetiredChunk;
+/// use server::core::chunk_retirement::RetiredChunk;
 /// fn duplicate(owner: &RetiredChunk) -> RetiredChunk {
 ///     RetiredChunk::clone(owner)
 /// }
@@ -163,9 +163,9 @@ mod tests {
         contracts::{Operation, Resource, ServerPhase},
         world::{ready_clones, reset_ready_clones},
     };
-    use mornlea_domain::{ChunkPos, Dimension};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{ChunkPos, Dimension};
     use std::{collections::VecDeque, time::Instant};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     type Cell = (ChunkKey, BlockPos);
     type Addresses = BTreeMap<Cell, (usize, usize)>;

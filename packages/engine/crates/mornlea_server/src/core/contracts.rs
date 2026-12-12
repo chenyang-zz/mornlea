@@ -8,15 +8,15 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CommandEnvelope, CommandText, CompanionId, ContainerRef, CraftingSize,
     Dimension, DropId, FiniteVec3, HostileId, HotbarSlot, LookAngles, MotionState, PassiveId,
     PlayerControl, PlayerId, ProjectileId, ProjectileKind, RejectReason, RoutedEvent,
     SurvivalState, Weather, WorldState, registered_block,
 };
-use mornlea_engine::native::contracts::PhysicsTuning;
-use mornlea_protocol::{AdmittedLogin, PlayIntent, ServerPacket};
-use mornlea_storage::{
+use engine::native::contracts::PhysicsTuning;
+use protocol::{AdmittedLogin, PlayIntent, ServerPacket};
+use storage::{
     Chunk, ChunkSave, CompanionBody, CompanionSave, HostileMob, HostileMobs, HostileMobsSave,
     ItemStack, Metadata, PassiveMob, PassiveMobs, PassiveMobsSave, PlayerSave, StoredCompanionTask,
     StoredCompanions, StoredPlayer,
@@ -463,7 +463,7 @@ impl ServerLimits {
 /// Zero work is legal. Legacy ceilings are 4096 / 512 / 65536 / 65536 / 65536.
 ///
 /// Constructors are crate-visible (`pub(crate)`). Outside this crate they
-/// appear only with the `test-support` feature (mornlea_server integration
+/// appear only with the `test-support` feature (server integration
 /// tests only; no other workspace `Cargo.toml` may enable it). Production
 /// assembly goes through [`crate::runtime::tick_loop::TickStartup`] or the
 /// serve / final-reducer host. Out-of-crate harnesses use
@@ -1048,7 +1048,7 @@ pub struct ActorRecord {
     pub key: ActorKey,
     pub lifecycle: ActorLifecycle,
     pub dimension: Dimension,
-    pub motion: mornlea_domain::MotionState,
+    pub motion: domain::MotionState,
     pub look: LookAngles,
     pub survival: SurvivalState,
     pub body: ActorBody,
@@ -1059,7 +1059,7 @@ impl ActorRecord {
         key: ActorKey,
         lifecycle: ActorLifecycle,
         dimension: Dimension,
-        motion: mornlea_domain::MotionState,
+        motion: domain::MotionState,
         look: LookAngles,
         survival: SurvivalState,
         body: ActorBody,
@@ -2796,14 +2796,14 @@ impl SnapshotTaskStatusText {
 
     pub fn from_durable_state(state: Option<u8>) -> Self {
         match state {
-            Some(mornlea_storage::COMPANION_TASK_QUEUED) => Self::queued(),
-            Some(mornlea_storage::COMPANION_TASK_PLANNING) => Self::planning(),
-            Some(mornlea_storage::COMPANION_TASK_VALIDATING) => Self::validating(),
-            Some(mornlea_storage::COMPANION_TASK_RUNNING) => Self::running(),
-            Some(mornlea_storage::COMPANION_TASK_COMPLETED) => Self::completed(),
-            Some(mornlea_storage::COMPANION_TASK_FAILED) => Self::failed(),
-            Some(mornlea_storage::COMPANION_TASK_TIMED_OUT) => Self::timed_out(),
-            Some(mornlea_storage::COMPANION_TASK_STOPPED) => Self::stopped(),
+            Some(storage::COMPANION_TASK_QUEUED) => Self::queued(),
+            Some(storage::COMPANION_TASK_PLANNING) => Self::planning(),
+            Some(storage::COMPANION_TASK_VALIDATING) => Self::validating(),
+            Some(storage::COMPANION_TASK_RUNNING) => Self::running(),
+            Some(storage::COMPANION_TASK_COMPLETED) => Self::completed(),
+            Some(storage::COMPANION_TASK_FAILED) => Self::failed(),
+            Some(storage::COMPANION_TASK_TIMED_OUT) => Self::timed_out(),
+            Some(storage::COMPANION_TASK_STOPPED) => Self::stopped(),
             _ => Self::idle(),
         }
     }

@@ -148,14 +148,14 @@ pub fn agent_shutdown_ports(
 mod tests {
     use super::*;
     use crate::contracts::{ServerLimits, ServerPhase, TransportKind};
-    use mornlea_domain::{Command, PlayerId};
-    use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
+    use domain::{Command, PlayerId};
+    use protocol::{LoginStart, PlayIntent, admit_login};
 
     fn limits() -> ServerLimits {
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap()
     }
 
-    fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+    fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
         let mut bytes = [0u8; 16];
         bytes[0] = tag;
         bytes[6] = 0x40;
@@ -228,9 +228,8 @@ mod tests {
         // Activate so accept admits sequenced commands.
         state.install(session, None).unwrap();
         state.activate(session).unwrap();
-        let look = mornlea_domain::LookAngles::try_new(0.0, -1.4).unwrap();
-        let command =
-            Command::PlaceBlock(mornlea_domain::PlacementIntent::try_new(look, 0).unwrap());
+        let look = domain::LookAngles::try_new(0.0, -1.4).unwrap();
+        let command = Command::PlaceBlock(domain::PlacementIntent::try_new(look, 0).unwrap());
         state
             .accept(
                 session,

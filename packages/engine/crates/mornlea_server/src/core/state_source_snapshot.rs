@@ -104,9 +104,9 @@ mod tests {
     use crate::core::world::{
         materializations, ready_clones, reset_materializations, reset_ready_clones,
     };
-    use mornlea_protocol::{ProtocolCodec, read_frame_ref};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use protocol::{ProtocolCodec, read_frame_ref};
     use std::time::{Duration, Instant};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     fn key(x: i32) -> ChunkKey {
         ChunkKey {
@@ -157,7 +157,7 @@ mod tests {
         owner.close(deadline()).unwrap();
         results
     }
-    fn decoded(result: &SourceEncodeResult) -> mornlea_protocol::ChunkSnapshot {
+    fn decoded(result: &SourceEncodeResult) -> protocol::ChunkSnapshot {
         let encoded = result.result().as_ref().unwrap();
         let wire = read_frame_ref(encoded.frame().as_bytes()).unwrap();
         assert_eq!(wire.consumed, encoded.frame().byte_len());

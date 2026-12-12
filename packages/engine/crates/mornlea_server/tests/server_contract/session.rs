@@ -7,23 +7,23 @@
 //! retire-once semantics, and the control plane that never enqueues a domain
 //! command.
 
-use mornlea_domain::{Command, CommandText, PlayerId};
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{
+use domain::{Command, CommandText, PlayerId};
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::contracts::{
     CloseReason, Resource, ServerError, SessionPhase, SubmissionReceipt, TransportKind,
 };
-use mornlea_server::core::session;
-use mornlea_server::state::AuthorityState;
+use server::core::session;
+use server::state::AuthorityState;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
-        mornlea_server::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        server::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         7,
     )
     .unwrap()
 }
 
-fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
@@ -164,10 +164,8 @@ fn chat_and_keepalive_stay_control_plane() {
     let mut state = authority();
     let key = session::admit(&mut state, login(23, "Chatty"), TransportKind::Memory).unwrap();
     let chat = PlayIntent::Chat(
-        mornlea_domain::ChatIntent::try_new(
-            CommandText::try_from_canonical("hello".to_owned()).unwrap(),
-        )
-        .unwrap(),
+        domain::ChatIntent::try_new(CommandText::try_from_canonical("hello".to_owned()).unwrap())
+            .unwrap(),
     );
     assert_eq!(
         session::submit(&mut state, key, chat).unwrap(),

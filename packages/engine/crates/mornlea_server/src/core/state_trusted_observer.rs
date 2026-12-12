@@ -6,7 +6,7 @@
 //! gate. Cap is `MAX_TRUSTED_OBSERVERS` (= 1), matching Go's singular slot.
 
 use super::*;
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
+use domain::{ChunkPos, Dimension, PlayerId};
 
 pub(crate) const TRUSTED_OBSERVER_DISABLED: &str = "trusted_observer_disabled";
 
@@ -239,8 +239,8 @@ impl AuthorityState {
 #[cfg(test)]
 mod trusted_observer_tests {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-    use mornlea_protocol::{LoginStart, admit_login};
+    use domain::{ChunkPos, Dimension, PlayerId};
+    use protocol::{LoginStart, admit_login};
 
     fn authority() -> AuthorityState {
         AuthorityState::try_new(
@@ -250,7 +250,7 @@ mod trusted_observer_tests {
         .unwrap()
     }
 
-    fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+    fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
         let mut bytes = [0u8; 16];
         bytes[0] = tag;
         bytes[6] = 0x40;
@@ -515,7 +515,7 @@ mod trusted_observer_tests {
     #[test]
     fn publish_saturation_detaches_only_the_observer() {
         use crate::core::publication::PreparedFrame;
-        use mornlea_protocol::{CommandRejected, ProtocolCodec, ServerPacket};
+        use protocol::{CommandRejected, ProtocolCodec, ServerPacket};
 
         let mut state = authority();
         state.set_trusted_observer_enabled(true).unwrap();

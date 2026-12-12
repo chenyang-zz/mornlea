@@ -6,11 +6,11 @@
 //! carry, and delegation keeps the endpoint validations. Order pins live in
 //! the replay order suite; this target owns the mailbox counters.
 
-use mornlea_domain::{Command, PlayerId};
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{MailboxPort, ServerLimits, TickBudget, TransportKind};
-use mornlea_server::core::step::reduce_tick;
-use mornlea_server::state::AuthorityState;
+use domain::{Command, PlayerId};
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::contracts::{MailboxPort, ServerLimits, TickBudget, TransportKind};
+use server::core::step::reduce_tick;
+use server::state::AuthorityState;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -20,7 +20,7 @@ fn authority() -> AuthorityState {
     .unwrap()
 }
 
-fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
@@ -92,7 +92,7 @@ fn retired_session_commands_are_discarded_on_retire() {
     state.submit(key, sequenced(1)).unwrap();
     state.submit(key, sequenced(2)).unwrap();
     state
-        .close_session(key, mornlea_server::contracts::CloseReason::PeerGone)
+        .close_session(key, server::contracts::CloseReason::PeerGone)
         .unwrap();
     // Retire drops that session's queued envelopes on the input side (Go
     // session_ingress detach). The next tick never observes them as stale
@@ -177,8 +177,8 @@ fn advance_tick_publishes_pre_bump_tick() {
 /// the second, charging exactly one unit of their own budget each.
 #[test]
 fn future_dues_fire_next_tick() {
-    use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-    use mornlea_server::contracts::ChunkKey;
+    use domain::{BlockPos, ChunkPos, Dimension};
+    use server::contracts::ChunkKey;
 
     let mut state = authority();
     let key = ChunkKey {
@@ -233,8 +233,8 @@ fn future_dues_fire_next_tick() {
 
 #[test]
 fn actual_final_reduces_accepted_commands_once_without_publication() {
-    use mornlea_server::contracts::{ServerError, ServerPhase};
-    use mornlea_server::core::step::AuthoritativeFinalReducer;
+    use server::contracts::{ServerError, ServerPhase};
+    use server::core::step::AuthoritativeFinalReducer;
     let mut state = authority();
     let key = state
         .prepare(login(25, "Final"), TransportKind::Memory)
@@ -346,7 +346,7 @@ fn full_queue_partial_budget_carries_remainder_within_limit() {
 /// space the executed prefix freed and then refuses with the command limit.
 #[test]
 fn intake_after_partial_carry_admits_freed_space_then_refuses() {
-    use mornlea_server::contracts::{Resource, ServerError, SubmissionReceipt};
+    use server::contracts::{Resource, ServerError, SubmissionReceipt};
     // Same reasoning as the carry-remainder test: CAP is the configured queue
     // limit. After a budget-2 drain of a full queue, intake must admit exactly
     // two commands (the freed slots) and then refuse with this same limit;

@@ -4,11 +4,11 @@
 //! read save records only and never touch authority state; the serial reducer
 //! owns session iteration and overlay staging.
 
-use mornlea_domain::{
+use domain::{
     CraftingSize, Dimension, FiniteVec3, HotbarSlot, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts,
 };
-use mornlea_storage::{BACKPACK_SLOTS, HOTBAR_SLOTS, ItemStack, PlayerSave};
+use storage::{BACKPACK_SLOTS, HOTBAR_SLOTS, ItemStack, PlayerSave};
 
 use super::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, InventoryRecord, ServerError, SessionKey,

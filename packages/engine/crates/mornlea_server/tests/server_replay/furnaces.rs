@@ -20,14 +20,14 @@
 //! No case chooses a value the oracle does not pin.
 
 use super::*;
-use mornlea_domain::{ChunkPos, ContainerKind, ContainerRef, PlayerId};
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, ContainerKind, ContainerRef, PlayerId};
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     ContainerRecord, ContainerSlots, EnvironmentState, RuleEffect, RulePhase, RuleTunables,
     SessionKey, TransportKind,
 };
-use mornlea_server::rules::furnaces as provider;
-use mornlea_storage::ItemStack;
+use server::rules::furnaces as provider;
+use storage::ItemStack;
 
 // Stable item numbers, mirrored from the frozen const block in
 // `packages/shared/core/item.go`.
@@ -488,7 +488,7 @@ fn furnace_environment(burn: u16, smelt: u8) -> EnvironmentState {
         world_time: 0,
         day_phase_offset: 0,
         season_offset: 0,
-        weather: mornlea_domain::Weather::Clear,
+        weather: domain::Weather::Clear,
         weather_remaining: 0,
         difficulty: 0,
         tunables: RuleTunables::try_new(

@@ -1,17 +1,17 @@
-use mornlea_server::contracts::{IoFaultPoint, Operation, SaveKey, ServerError, StorageFailure};
-use mornlea_server::store::io::{DiskIo, IoCancellation, IoPhase, NativeDiskIo};
-use mornlea_server::store::region_io::RegionIo;
-use mornlea_storage::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkKey, ChunkSave,
-    ContainerSnapshot, DropSlot, FurnaceSlot, RegionKey, SECTOR_SIZE, StorageKind,
-    decode_region_bank, encode_region_bank,
-};
+use server::contracts::{IoFaultPoint, Operation, SaveKey, ServerError, StorageFailure};
+use server::store::io::{DiskIo, IoCancellation, IoPhase, NativeDiskIo};
+use server::store::region_io::RegionIo;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use storage::{
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkKey, ChunkSave,
+    ContainerSnapshot, DropSlot, FurnaceSlot, RegionKey, SECTOR_SIZE, StorageKind,
+    decode_region_bank, encode_region_bank,
+};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -73,9 +73,9 @@ fn save(x: i32, revision: u64, block: u16) -> ChunkSave {
 }
 fn committed(x: i32, revision: u64) -> Vec<(SaveKey, u64)> {
     vec![(
-        SaveKey::Chunk(mornlea_server::contracts::ChunkKey {
-            dimension: mornlea_domain::Dimension::new(0).unwrap(),
-            pos: mornlea_domain::ChunkPos::new(x, 0),
+        SaveKey::Chunk(server::contracts::ChunkKey {
+            dimension: domain::Dimension::new(0).unwrap(),
+            pos: domain::ChunkPos::new(x, 0),
         }),
         revision,
     )]
@@ -638,7 +638,7 @@ fn generation_ties_and_overflow() {
         .close()
         .unwrap();
     let mut bytes = fs::read(&overflow.path).unwrap();
-    let mut full = mornlea_storage::RegionBank::empty();
+    let mut full = storage::RegionBank::empty();
     full.generation = u64::MAX;
     bytes[a_start..a_start + BANK_SIZE]
         .copy_from_slice(&encode_region_bank(region_key(), &full).unwrap());

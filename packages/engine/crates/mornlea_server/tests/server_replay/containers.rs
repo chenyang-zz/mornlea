@@ -18,20 +18,20 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, ContainerKind,
     ContainerMove, ContainerRef, CraftingSize, Dimension, FiniteVec3, HeldActions, LookAngles,
     MotionState, MotionStateParts, Movement, PartialMove, PlayerControl, PlayerControlParts,
     PlayerId, StackSource, StackView, SurvivalState, SurvivalStateParts,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     ActorAux, ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation, ChunkKey,
     ContainerRecord, ContainerSlots, EnvironmentState, FixtureState, InventoryRecord, RuleEffect,
     RulePhase, RuleTunables, SessionKey, SleepState, TransportKind, WorkState,
 };
-use mornlea_server::rules::containers as provider;
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use server::rules::containers as provider;
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 // Stable block numbers, mirrored from the frozen const block in
 // `packages/shared/core/block.go`.
@@ -49,7 +49,7 @@ const ITEM_RAW_IRON: u16 = 6; // `core.ItemRawIron`
 const ITEM_IRON_INGOT: u16 = 7; // `core.ItemIronIngot`
 const ITEM_SAND: u16 = 18; // `core.ItemSand`
 
-fn player_login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn player_login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag.max(1);
     bytes[6] = 0x40;
@@ -105,7 +105,7 @@ fn environment() -> EnvironmentState {
         world_time: 0,
         day_phase_offset: 0,
         season_offset: 0,
-        weather: mornlea_domain::Weather::Clear,
+        weather: domain::Weather::Clear,
         weather_remaining: 0,
         difficulty: 0,
         tunables: RuleTunables::source_defaults(),
@@ -114,7 +114,7 @@ fn environment() -> EnvironmentState {
 
 fn player_body(position: [f32; 3]) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -124,7 +124,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -221,9 +221,9 @@ fn furnace_record(
 /// Reinstallation preserves other live slots in the same chunk and replaces
 /// a reused slot's generation before the command drains.
 fn install_container(context: &mut TickContext<'_>, record: ContainerRecord) {
-    use mornlea_domain::chunk_block_index;
-    use mornlea_server::core::world::ReadyChunk;
-    use mornlea_storage::{ChestSlot, Chunk, ContainerSnapshot, FurnaceSlot, StorageKind};
+    use domain::chunk_block_index;
+    use server::core::world::ReadyChunk;
+    use storage::{ChestSlot, Chunk, ContainerSnapshot, FurnaceSlot, StorageKind};
 
     let key = ChunkKey {
         dimension: Dimension::OVERWORLD,
@@ -434,8 +434,8 @@ fn baseline_observed(state: &FixtureState) -> Observed {
 }
 
 fn air_chunk(context: &mut TickContext<'_>, key: ChunkKey) {
-    use mornlea_server::core::world::ReadyChunk;
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use server::core::world::ReadyChunk;
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
     let chunk = Chunk {
         sections: vec![
             ContainerSnapshot {
@@ -454,12 +454,12 @@ fn air_chunk(context: &mut TickContext<'_>, key: ChunkKey) {
     context.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, chunk).unwrap());
 }
 
-fn fixture_world() -> mornlea_domain::WorldState {
-    mornlea_domain::WorldState::try_new(mornlea_domain::WorldStateParts {
+fn fixture_world() -> domain::WorldState {
+    domain::WorldState::try_new(domain::WorldStateParts {
         day_phase_offset: 0,
         world_time_ticks: 0,
-        weather: mornlea_domain::Weather::Clear,
-        season: mornlea_domain::Season::Spring,
+        weather: domain::Weather::Clear,
+        season: domain::Season::Spring,
         season_progress: 0,
         temperature: 0,
     })
@@ -538,7 +538,7 @@ fn lease_close_and_commit_do_not_resurrect_previous_view() {
 
 #[test]
 fn container_drop_is_whole_atomic_and_ages_only_on_next_step() {
-    use mornlea_server::rules::drops;
+    use server::rules::drops;
     let session = player_session(92, "panel-drop");
     let target = BlockPos::new(0, 65, -1);
     let foot = overworld_key(BlockPos::new(0, 64, 0));
@@ -576,8 +576,8 @@ fn container_drop_is_whole_atomic_and_ages_only_on_next_step() {
     let before = ctx.snapshot_state(fixture_world());
     assert_eq!(
         provider::settle_command(&mut ctx, &drop_from(session, 3, reference, 62)),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::InvalidSlot
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidSlot
         ))
     );
     assert_eq!(ctx.snapshot_state(fixture_world()), before);
@@ -615,8 +615,8 @@ fn close_previews_only_extended_grid_and_clears_missing_actor_view() {
     ctx.preload_inventory(actor, full);
     assert_eq!(
         provider::settle_command(&mut ctx, &envelope(session, 4, Command::CloseContainer)),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::InvalidInput
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidInput
         ))
     );
     assert_eq!(inventory_of(&ctx, actor), full);
@@ -632,10 +632,7 @@ fn close_previews_only_extended_grid_and_clears_missing_actor_view() {
     let absent = player_session(94, "absent-close");
     ctx.stage(RuleEffect::Viewer {
         session: absent,
-        view: Some(mornlea_server::contracts::ViewLease::new(
-            absent,
-            chest_ref(0, 1),
-        )),
+        view: Some(server::contracts::ViewLease::new(absent, chest_ref(0, 1))),
     })
     .unwrap();
     provider::settle_command(&mut ctx, &envelope(absent, 1, Command::CloseContainer)).unwrap();
@@ -738,9 +735,9 @@ fn furnace_panel_drop_debits_input_fuel_and_output_without_repack_veto() {
 
 #[test]
 fn full_drop_slots_refuse_then_same_cell_merge_preserves_source_atomicity() {
-    use mornlea_domain::chunk_block_index;
-    use mornlea_server::core::world::ReadyChunk;
-    use mornlea_storage::{Chunk, ContainerSnapshot, DropSlot, StorageKind};
+    use domain::chunk_block_index;
+    use server::core::world::ReadyChunk;
+    use storage::{Chunk, ContainerSnapshot, DropSlot, StorageKind};
     let session = player_session(99, "drop-capacity");
     let target = BlockPos::new(0, 65, -1);
     let foot_pos = BlockPos::new(0, 64, 0);
@@ -779,8 +776,8 @@ fn full_drop_slots_refuse_then_same_cell_merge_preserves_source_atomicity() {
     let before = ctx.snapshot_state(fixture_world());
     assert_eq!(
         provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 36)),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::DropCapacity
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::DropCapacity
         ))
     );
     assert_eq!(ctx.snapshot_state(fixture_world()), before);
@@ -797,9 +794,9 @@ fn full_drop_slots_refuse_then_same_cell_merge_preserves_source_atomicity() {
 
 #[test]
 fn ready_open_binds_exact_slot_before_first_move() {
-    use mornlea_domain::chunk_block_index;
-    use mornlea_server::core::world::ReadyChunk;
-    use mornlea_storage::{ChestSlot, Chunk, ContainerSnapshot, StorageKind};
+    use domain::chunk_block_index;
+    use server::core::world::ReadyChunk;
+    use storage::{ChestSlot, Chunk, ContainerSnapshot, StorageKind};
 
     let session = player_session(90, "exact-open");
     let target = BlockPos::new(0, 65, -1);
@@ -813,8 +810,8 @@ fn ready_open_binds_exact_slot_before_first_move() {
     );
     assert_eq!(
         provider::settle_command(&mut ctx, &envelope(session, 1, open_command())),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::ChunkNotReady
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::ChunkNotReady
         ))
     );
     assert!(ctx.read().viewer(session).is_none());
@@ -855,8 +852,8 @@ fn ready_open_binds_exact_slot_before_first_move() {
     ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, without_slot).unwrap());
     assert_eq!(
         provider::settle_command(&mut ctx, &envelope(session, 1, open_command())),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::NoTarget
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::NoTarget
         ))
     );
     assert!(ctx.read().viewer(session).is_none());
@@ -878,8 +875,8 @@ fn ready_open_binds_exact_slot_before_first_move() {
                 Command::OpenContainer(LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap())
             )
         ),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::ChunkNotReady
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::ChunkNotReady
         ))
     );
     assert_eq!(ctx.read().viewer(session).unwrap().reference(), exact);
@@ -2003,11 +2000,11 @@ fn stale_view_and_unauthorized() {
             },
             projectiles: Vec::new(),
             drops: Vec::new(),
-            world: mornlea_domain::WorldState::try_new(mornlea_domain::WorldStateParts {
+            world: domain::WorldState::try_new(domain::WorldStateParts {
                 day_phase_offset: 0,
                 world_time_ticks: 0,
-                weather: mornlea_domain::Weather::Clear,
-                season: mornlea_domain::Season::Spring,
+                weather: domain::Weather::Clear,
+                season: domain::Season::Spring,
                 season_progress: 0,
                 temperature: 0,
             })
@@ -2040,9 +2037,9 @@ fn stale_view_and_unauthorized() {
 
 #[test]
 fn exhausted_chunk_revision_cannot_debit_container_transfer() {
-    use mornlea_domain::chunk_block_index;
-    use mornlea_server::core::world::ReadyChunk;
-    use mornlea_storage::{Chunk, ContainerSnapshot, FurnaceSlot, StorageKind};
+    use domain::chunk_block_index;
+    use server::core::world::ReadyChunk;
+    use storage::{Chunk, ContainerSnapshot, FurnaceSlot, StorageKind};
     let session = player_session(61, "exhausted-transfer");
     let target = BlockPos::new(0, 65, -1);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
@@ -2113,7 +2110,7 @@ fn exhausted_chunk_revision_cannot_debit_container_transfer() {
                 )
             )
         ),
-        Err(mornlea_server::contracts::RuleReject::StaleObservation)
+        Err(server::contracts::RuleReject::StaleObservation)
     );
     assert_eq!(inventory_of(&ctx, actor), before);
     assert_eq!(container_of(&ctx, reference), stored);
@@ -2168,8 +2165,8 @@ fn sneaking_open_preserves_previous_exact_lease() {
     .unwrap();
     assert_eq!(
         provider::settle_command(&mut ctx, &envelope(session, 2, open_command())),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::InvalidInput
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidInput
         ))
     );
     assert_eq!(ctx.read().viewer(session), Some(lease));
@@ -2231,8 +2228,8 @@ fn container_inventory_region_drop_preserves_tool_durability() {
     let before = ctx.snapshot_state(fixture_world());
     assert_eq!(
         provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 35)),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::ChunkNotReady
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::ChunkNotReady
         ))
     );
     assert_eq!(ctx.snapshot_state(fixture_world()), before);
@@ -2261,8 +2258,8 @@ fn two_viewers_cannot_drop_the_same_container_source_twice() {
     let after = ctx.snapshot_state(fixture_world());
     assert_eq!(
         provider::settle_command(&mut ctx, &drop_from(second, 2, reference, 36)),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::InvalidSlot
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidSlot
         ))
     );
     assert_eq!(ctx.snapshot_state(fixture_world()), after);
@@ -2272,7 +2269,7 @@ fn two_viewers_cannot_drop_the_same_container_source_twice() {
 
 #[test]
 fn exhausted_referenced_chunk_refuses_inventory_region_drop_atomically() {
-    use mornlea_server::core::world::ReadyChunk;
+    use server::core::world::ReadyChunk;
     let session = player_session(105, "exhausted-drop");
     let target = BlockPos::new(0, 65, -1);
     let source = overworld_key(target);
@@ -2300,7 +2297,7 @@ fn exhausted_referenced_chunk_refuses_inventory_region_drop_atomically() {
     let before = ctx.snapshot_state(fixture_world());
     assert_eq!(
         provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 0)),
-        Err(mornlea_server::contracts::RuleReject::StaleObservation)
+        Err(server::contracts::RuleReject::StaleObservation)
     );
     assert_eq!(ctx.snapshot_state(fixture_world()), before);
     assert!(ctx.read().drops(foot).is_empty());
@@ -2349,9 +2346,9 @@ fn transfer_uses_live_lease_without_per_command_reach_veto() {
 
 #[test]
 fn ready_container_ray_passes_fluids_and_open_door_halves() {
-    use mornlea_domain::chunk_block_index;
-    use mornlea_server::core::world::ReadyChunk;
-    use mornlea_storage::{ChestSlot, Chunk, ContainerSnapshot, StorageKind};
+    use domain::chunk_block_index;
+    use server::core::world::ReadyChunk;
+    use storage::{ChestSlot, Chunk, ContainerSnapshot, StorageKind};
 
     for obstruction in [27, 28, 34, 63, 70, 62] {
         let session = player_session(96, "ray-target");

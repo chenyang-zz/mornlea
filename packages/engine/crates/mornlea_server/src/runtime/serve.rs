@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{ChunkPos, CompanionId, Dimension};
-use mornlea_storage::{HostileMobs, METADATA_CURRENT_VERSION, Metadata, PassiveMobs};
+use domain::{ChunkPos, CompanionId, Dimension};
+use storage::{HostileMobs, METADATA_CURRENT_VERSION, Metadata, PassiveMobs};
 
 use crate::contracts::{
     AgentHandle, AgentPoll, AgentRequest, AgentRequestId, ClientInstanceId, Clock, ConnectionId,
@@ -161,12 +161,12 @@ fn default_metadata() -> Metadata {
         format_version: METADATA_CURRENT_VERSION,
         seed: 42,
         spawn_dimension: 0,
-        spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+        spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
         day_phase_offset: 0,
         weather_kind: 0,
         weather_ticks_remaining: 0,
-        depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+        depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         depths_seed_salt: 0,
         difficulty: 0,
     }

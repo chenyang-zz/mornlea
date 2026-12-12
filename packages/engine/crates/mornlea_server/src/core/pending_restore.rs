@@ -6,7 +6,7 @@ use super::actor_placement::{
 };
 use super::contracts::{ChunkKey, ServerError};
 use super::publication_project::position_chunk;
-use mornlea_domain::{ChunkPos, Dimension};
+use domain::{ChunkPos, Dimension};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -336,10 +336,10 @@ mod tests {
     use super::super::state::{AuthorityReadView, AuthorityState, TickContext};
     use super::super::world::{self, ReadyChunk};
     use super::*;
-    use mornlea_domain::BlockPos;
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::BlockPos;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
     const D: Dimension = Dimension::OVERWORLD;
     const DEPTHS: Dimension = Dimension::DEPTHS;
     fn key(d: Dimension, x: i32, z: i32) -> ChunkKey {

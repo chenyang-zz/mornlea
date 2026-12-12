@@ -47,15 +47,15 @@
 //! refusal stages nothing and counts `rejected`. Placement-before-interaction
 //! order is a reducer constraint, not provider code.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, CompanionId, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     registered_block,
 };
-use mornlea_engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
-use mornlea_engine::native::contracts::physics::{
+use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+use engine::native::contracts::physics::{
     PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
 };
-use mornlea_engine::native::physics::NativePhysics;
+use engine::native::physics::NativePhysics;
 
 use crate::core::actor_snow::apply_snow_slowdown;
 use crate::core::contracts::{

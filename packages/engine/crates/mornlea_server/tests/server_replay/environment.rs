@@ -21,18 +21,18 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind, set_hook, take_hook};
 
-use mornlea_domain::{
+use domain::{
     Command, CommandEnvelope, CommandEnvelopeParts, PlayerId, Season, Weather, WorldState,
     WorldStateParts,
 };
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::contracts::{
     EnvironmentState, Expected, Fixture, FixtureInput, FixtureState, Observed, PhaseReport,
     RuleCall, RuleEffect, RulePhase, RuleReject, RuleTunables, ScheduledInput, ServerError,
     SleepState, TickBudget, TickCounters, TransportKind, WorkState,
 };
-use mornlea_server::rules::environment;
-use mornlea_server::state::{AuthorityState, TickContext};
+use server::rules::environment;
+use server::state::{AuthorityState, TickContext};
 
 use super::assert_expected;
 

@@ -1,7 +1,7 @@
 //! Actual restore ownership and native directory transition consumers.
 
 use super::*;
-use mornlea_server::store::lease::WorldLease;
+use server::store::lease::WorldLease;
 use std::os::unix::fs::MetadataExt;
 
 fn restore(scope: &Scope, manifest: &Path, world: &Path, backup: &Path) -> (i32, String) {

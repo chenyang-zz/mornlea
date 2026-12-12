@@ -1,11 +1,11 @@
 //! Source lifecycle controls use literal loaded fixtures; physical consumer cases are separate.
-use mornlea_domain::PlayerId;
-use mornlea_protocol::{AdmittedLogin, LoginStart, admit_login};
-use mornlea_server::core::actor_save::ActorSaveLedger;
-use mornlea_server::transport::{common::TransportAuthority, live::LoginDriver};
-use mornlea_server::{contracts::*, state::AuthorityState};
-use mornlea_storage::{Inventory, PlayerLocation, PlayerSave, StoredPlayer};
+use domain::PlayerId;
+use protocol::{AdmittedLogin, LoginStart, admit_login};
+use server::core::actor_save::ActorSaveLedger;
+use server::transport::{common::TransportAuthority, live::LoginDriver};
+use server::{contracts::*, state::AuthorityState};
 use std::time::{Duration, Instant};
+use storage::{Inventory, PlayerLocation, PlayerSave, StoredPlayer};
 fn id(tag: u8) -> PlayerId {
     let mut b = [0; 16];
     b[0] = tag;
@@ -37,7 +37,7 @@ fn enabled() -> AuthorityState {
 }
 fn save(tag: u8) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(id(tag).bytes()),
+        player_id: storage::PlayerId::from_bytes(id(tag).bytes()),
         revision: 9,
         display_name: "Ada".into(),
         current: PlayerLocation {
@@ -329,21 +329,21 @@ fn fixture_exit_inventory(s: &mut AuthorityState, k: SessionKey, full: bool) {
         .unwrap();
     let actor = &mut residents.actors[slot];
     actor.lifecycle = ActorLifecycle::Active;
-    actor.motion = mornlea_domain::MotionState::new(mornlea_domain::MotionStateParts {
-        position: mornlea_domain::FiniteVec3::try_new([8.5, 65.0, 8.5]).unwrap(),
-        velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+    actor.motion = domain::MotionState::new(domain::MotionStateParts {
+        position: domain::FiniteVec3::try_new([8.5, 65.0, 8.5]).unwrap(),
+        velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
         on_ground: true,
     });
     let inventory = residents.inventories.get_mut(&ActorKey::Player(k)).unwrap();
     if full {
-        inventory.slots = [mornlea_storage::ItemStack {
+        inventory.slots = [storage::ItemStack {
             item: 1,
             count: 64,
             durability: 0,
         }; 36];
     }
     for (index, cell) in inventory.crafting.iter_mut().enumerate() {
-        *cell = mornlea_storage::ItemStack {
+        *cell = storage::ItemStack {
             item: 1,
             count: index as u8 + 1,
             durability: 0,
@@ -361,7 +361,7 @@ fn disconnect_reclaims_every_grid_cell_before_force_capture_and_actor_release() 
     let p = current(&s, 1);
     assert_eq!(
         p.inventory.hotbar.slots[0],
-        mornlea_storage::ItemStack {
+        storage::ItemStack {
             item: 1,
             count: 45,
             durability: 0
@@ -420,27 +420,23 @@ fn stale_retirement_does_not_poison_an_enabled_healthy_authority() {
 
 // Background disk and native acquisition are actual consumers; reload failure is injected.
 mod physical {
-    use mornlea_domain::{ChunkPos, Dimension, Identities, PlayerId};
-    use mornlea_protocol::{
+    use domain::{ChunkPos, Dimension, Identities, PlayerId};
+    use protocol::{
         ClientHello, ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar,
         ServerPacket, State, encode_uvarint, read_frame_ref,
     };
-    use mornlea_server::core::{
+    use server::core::{
         acquisition::LiveChunkPhase, chunk_driver::ChunkDriver, generation_worker::GenerationPool,
     };
-    use mornlea_server::store::{
+    use server::store::{
         disk::{DiskOptions, DiskStore},
         mailbox::StoreMailbox,
         scheduler::{AutosaveScheduler, SchedulerConfig},
     };
-    use mornlea_server::transport::{
+    use server::transport::{
         common::TransportAuthority, live::LoginDriver, memory::MemoryTransport,
     };
-    use mornlea_server::{contracts::*, state::AuthorityState};
-    use mornlea_storage::{
-        Chunk, ChunkSave, ContainerSnapshot, Inventory, ItemStack, Metadata, MetadataChunkPos,
-        PlayerLocation, PlayerSave, StorageKind, player_encoded_len,
-    };
+    use server::{contracts::*, state::AuthorityState};
     use std::{
         collections::BTreeSet,
         fs,
@@ -451,6 +447,10 @@ mod physical {
         },
         thread,
         time::{Duration, Instant},
+    };
+    use storage::{
+        Chunk, ChunkSave, ContainerSnapshot, Inventory, ItemStack, Metadata, MetadataChunkPos,
+        PlayerLocation, PlayerSave, StorageKind, player_encoded_len,
     };
 
     const BOUND: Duration = Duration::from_secs(5);
@@ -494,7 +494,7 @@ mod physical {
         DiskOptions {
             region_handle_cap: 1,
             create: Metadata {
-                format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+                format_version: storage::METADATA_CURRENT_VERSION,
                 seed: 42,
                 spawn_dimension: i32::from(dimension.get()),
                 spawn_anchor: MetadataChunkPos {
@@ -519,7 +519,7 @@ mod physical {
             durability: 0,
         };
         PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(player().bytes()),
+            player_id: storage::PlayerId::from_bytes(player().bytes()),
             revision: 9,
             display_name: "Ada".into(),
             current: PlayerLocation {
@@ -616,7 +616,7 @@ mod physical {
                         1,
                         SaveUrgency::Autosave,
                         SaveValue::Chunk(ChunkSave {
-                            key: mornlea_storage::ChunkKey {
+                            key: storage::ChunkKey {
                                 dimension: i32::from(key.dimension.get()),
                                 x: key.pos.x(),
                                 z: key.pos.z(),
@@ -719,8 +719,8 @@ mod physical {
         }
     }
 
-    use mornlea_server::core::step::AuthoritativeFinalReducer;
-    use mornlea_server::transport::tcp::TcpTransport;
+    use server::core::step::AuthoritativeFinalReducer;
+    use server::transport::tcp::TcpTransport;
     use std::io::{self, Read, Write};
     use std::net::TcpStream;
     struct CountingDisk {
@@ -1086,7 +1086,7 @@ mod physical {
     /// body even though the final tick still drains that command.
     #[test]
     fn actual_shutdown_saves_the_player_settled_before_the_final_step() {
-        use mornlea_server::core::shutdown::{ShutdownPorts, shutdown};
+        use server::core::shutdown::{ShutdownPorts, shutdown};
         let chunk_key = key(Dimension::OVERWORLD, 0, 0);
         let (mut fixture, mut state) = Fixture::new(
             Some(saved_player()),
@@ -1163,8 +1163,8 @@ mod physical {
     }
 
     fn place_scene_chunk() -> Chunk {
-        use mornlea_domain::{BlockPos, chunk_block_index};
-        use mornlea_storage::{ContainerSnapshot, StorageKind};
+        use domain::{BlockPos, chunk_block_index};
+        use storage::{ContainerSnapshot, StorageKind};
         const AIR: u16 = 0;
         const GRASS: u16 = 4;
         const STONE: u16 = 2;
@@ -1218,9 +1218,9 @@ mod physical {
         chunk
     }
 
-    fn block_in_chunk(chunk: &Chunk, pos: mornlea_domain::BlockPos) -> u16 {
-        use mornlea_domain::chunk_block_index;
-        use mornlea_storage::StorageKind;
+    fn block_in_chunk(chunk: &Chunk, pos: domain::BlockPos) -> u16 {
+        use domain::chunk_block_index;
+        use storage::StorageKind;
         let index = chunk_block_index(pos) as usize;
         let section = &chunk.sections[index / 4096];
         let cell = index % 4096;
@@ -1235,8 +1235,8 @@ mod physical {
     }
 
     fn fixture_with_queued_place(clock: &StepClock) -> (Fixture, AuthorityState, ChunkKey) {
-        use mornlea_domain::{Command, LookAngles, PlacementIntent};
-        use mornlea_protocol::PlayIntent;
+        use domain::{Command, LookAngles, PlacementIntent};
+        use protocol::PlayIntent;
         let chunk_key = key(Dimension::OVERWORLD, 0, 0);
         let mut save = saved_player();
         save.inventory.hotbar.selected = 0;
@@ -1289,8 +1289,8 @@ mod physical {
     /// `queued_place_lands_in_saved_world_when_teardown_is_skipped`).
     #[test]
     fn actual_shutdown_discards_queued_place_before_final_tick_world_save() {
-        use mornlea_domain::BlockPos;
-        use mornlea_server::runtime::shutdown::{RuntimeShutdownPorts, run_shutdown};
+        use domain::BlockPos;
+        use server::runtime::shutdown::{RuntimeShutdownPorts, run_shutdown};
 
         const AIR: u16 = 0;
         let clock = StepClock(Instant::now());
@@ -1341,8 +1341,8 @@ mod physical {
     /// FlushWorld persists it. Production `run_shutdown` calls teardown first.
     #[test]
     fn queued_place_lands_in_saved_world_when_teardown_is_skipped() {
-        use mornlea_domain::BlockPos;
-        use mornlea_server::core::shutdown::{ShutdownPorts, shutdown};
+        use domain::BlockPos;
+        use server::core::shutdown::{ShutdownPorts, shutdown};
 
         const AIR: u16 = 0;
         let clock = StepClock(Instant::now());
@@ -1389,8 +1389,8 @@ mod physical {
     /// Ordinary-tick geometry pin for the shutdown place-block tests above.
     #[test]
     fn ordinary_tick_places_stone_against_south_wall() {
-        use mornlea_domain::{BlockPos, Command, LookAngles, PlacementIntent};
-        use mornlea_protocol::PlayIntent;
+        use domain::{BlockPos, Command, LookAngles, PlacementIntent};
+        use protocol::PlayIntent;
 
         const STONE: u16 = 2;
         let chunk_key = key(Dimension::OVERWORLD, 0, 0);

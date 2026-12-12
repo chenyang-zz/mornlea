@@ -1,19 +1,19 @@
 //! Source-bound projectile flight and bow draw replay.
 
 use super::*;
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CombatTarget, Command, CommandEnvelope, CommandEnvelopeParts, Dimension,
     Event, EventRecipient, FiniteVec3, HeldActions, HotbarSlot, LookAngles, MotionState,
     MotionStateParts, Movement, PlayerControl, PlayerControlParts, ProjectileId, ProjectileKind,
     Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     BowProgress, ChunkKey, EatingProgress, EnvironmentState, InventoryRecord, MiningProgress,
     ProjectileRecord, RuleEffect, RulePhase, RuleTunables, SessionKey, TransportKind,
 };
-use mornlea_server::rules::projectiles as provider;
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use server::rules::projectiles as provider;
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 fn scope(dimension: Dimension, center: ChunkPos, radius: u64) -> provider::ProjectileScope {
     provider::ProjectileScope {
@@ -26,7 +26,7 @@ fn scope(dimension: Dimension, center: ChunkPos, radius: u64) -> provider::Proje
 fn projectile(id: u64, age: u32) -> ProjectileRecord {
     ProjectileRecord {
         id: ProjectileId::try_new(id).expect("projectile id"),
-        owner: ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).expect("hostile id")),
+        owner: ActorKey::Hostile(domain::HostileId::try_new(21).expect("hostile id")),
         dimension: Dimension::OVERWORLD,
         position: FiniteVec3::try_new([0.5, 30.0, 0.5]).expect("position"),
         velocity: FiniteVec3::try_new([22.0, 0.0, 0.0]).expect("velocity"),
@@ -110,11 +110,11 @@ fn admit_session(authority: &mut AuthorityState) -> SessionKey {
 }
 
 fn admit_session_tag(authority: &mut AuthorityState, tag: u8) -> SessionKey {
-    let id = mornlea_domain::PlayerId::try_from_bytes(uuid(tag)).expect("player id");
-    let start = mornlea_protocol::LoginStart::new(id, "Bow", 8).expect("login");
-    let inbound = mornlea_protocol::LoginStart::decode_inbound(&start.encode().expect("frame"))
-        .expect("inbound");
-    let login = mornlea_protocol::admit_login(inbound).expect("admitted");
+    let id = domain::PlayerId::try_from_bytes(uuid(tag)).expect("player id");
+    let start = protocol::LoginStart::new(id, "Bow", 8).expect("login");
+    let inbound =
+        protocol::LoginStart::decode_inbound(&start.encode().expect("frame")).expect("inbound");
+    let login = protocol::admit_login(inbound).expect("admitted");
     authority
         .admit(login, TransportKind::Memory)
         .expect("session")
@@ -141,7 +141,7 @@ fn player(session: SessionKey) -> ActorRecord {
         })
         .expect("survival"),
         ActorBody::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+            player_id: storage::PlayerId::from_bytes(uuid(1)),
             revision: 1,
             display_name: "Bow".to_owned(),
             current: PlayerLocation {
@@ -151,7 +151,7 @@ fn player(session: SessionKey) -> ActorRecord {
             yaw: 0.0,
             pitch: 0.0,
             safe: None,
-            inventory: mornlea_storage::Inventory::default(),
+            inventory: storage::Inventory::default(),
             health: 20,
             hunger: 20,
             saturation_milli: 5_000,
@@ -168,7 +168,7 @@ fn player(session: SessionKey) -> ActorRecord {
 fn hostile(id: u64, x: f32, dimension: Dimension, lifecycle: ActorLifecycle) -> ActorRecord {
     let position = [x, 1.0, 0.5];
     ActorRecord::try_new(
-        ActorKey::Hostile(mornlea_domain::HostileId::try_new(id).expect("hostile id")),
+        ActorKey::Hostile(domain::HostileId::try_new(id).expect("hostile id")),
         lifecycle,
         dimension,
         MotionState::new(MotionStateParts {
@@ -185,7 +185,7 @@ fn hostile(id: u64, x: f32, dimension: Dimension, lifecycle: ActorLifecycle) -> 
             armor_points: 0,
         })
         .expect("survival"),
-        ActorBody::Hostile(mornlea_storage::HostileMob {
+        ActorBody::Hostile(storage::HostileMob {
             id,
             dimension: i32::from(dimension.get()),
             position,
@@ -197,7 +197,7 @@ fn hostile(id: u64, x: f32, dimension: Dimension, lifecycle: ActorLifecycle) -> 
             hurt_cooldown: 0,
             burn_cooldown: 20,
             has_target: false,
-            player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+            player_id: storage::PlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
             distant_ticks: 0,
             kind: 0,
@@ -217,7 +217,7 @@ fn player_target(session: SessionKey, tag: u8, x: f32) -> ActorRecord {
     let ActorBody::Player(body) = &mut actor.body else {
         unreachable!()
     };
-    body.player_id = mornlea_storage::PlayerId::from_bytes(uuid(tag));
+    body.player_id = storage::PlayerId::from_bytes(uuid(tag));
     body.current.position = position;
     actor
 }
@@ -225,7 +225,7 @@ fn player_target(session: SessionKey, tag: u8, x: f32) -> ActorRecord {
 fn passive(id: u64, x: f32) -> ActorRecord {
     let position = [x, 1.0, 0.5];
     ActorRecord::try_new(
-        ActorKey::Passive(mornlea_domain::PassiveId::try_new(id).expect("passive id")),
+        ActorKey::Passive(domain::PassiveId::try_new(id).expect("passive id")),
         ActorLifecycle::Active,
         Dimension::OVERWORLD,
         MotionState::new(MotionStateParts {
@@ -242,7 +242,7 @@ fn passive(id: u64, x: f32) -> ActorRecord {
             armor_points: 0,
         })
         .expect("survival"),
-        ActorBody::Passive(mornlea_storage::PassiveMob {
+        ActorBody::Passive(storage::PassiveMob {
             id,
             dimension: 0,
             position,
@@ -555,8 +555,8 @@ fn ray_work_overflow_retains_projectile() {
     .map(|outcome| outcome.report);
     assert_eq!(
         result,
-        Err(mornlea_server::contracts::ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::RuleEffects,
+        Err(server::contracts::ServerError::Capacity {
+            resource: server::contracts::Resource::RuleEffects,
             limit: 512,
             observed: 513,
         })
@@ -616,8 +616,8 @@ fn huge_finite_velocity_refuses_without_mutation() {
             &[scope(Dimension::OVERWORLD, ChunkPos::new(0, 0), 0)],
         )
         .map(|outcome| outcome.report),
-        Err(mornlea_server::contracts::ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::RuleEffects,
+        Err(server::contracts::ServerError::Capacity {
+            resource: server::contracts::Resource::RuleEffects,
             limit: 512,
             observed: 513,
         })
@@ -671,7 +671,7 @@ fn projectile_phase_rejects_actor_payload() {
     );
     let call = RuleCall {
         actor: Some(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(21).expect("hostile id"),
+            domain::HostileId::try_new(21).expect("hostile id"),
         )),
         ..projectile_step()
     };
@@ -1003,7 +1003,7 @@ fn moving_target_and_duplicate_collision() {
     let scopes = [scope(Dimension::OVERWORLD, ChunkPos::new(0, 0), 0)];
     provider::advance(&mut ctx, &scopes).expect("hit step");
     assert!(ctx.snapshot_state(world()).projectiles.is_empty());
-    let target = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).expect("id"));
+    let target = ActorKey::Hostile(domain::HostileId::try_new(21).expect("id"));
     assert_eq!(
         ctx.read()
             .actor(target)
@@ -1052,8 +1052,8 @@ fn lethal_first_hit_redirects_second_arrow() {
         &[scope(Dimension::OVERWORLD, ChunkPos::new(0, 0), 0)],
     )
     .expect("ordered impacts");
-    let near = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).expect("id"));
-    let far = ActorKey::Hostile(mornlea_domain::HostileId::try_new(22).expect("id"));
+    let near = ActorKey::Hostile(domain::HostileId::try_new(21).expect("id"));
+    let far = ActorKey::Hostile(domain::HostileId::try_new(22).expect("id"));
     assert_eq!(ctx.read().actor(near).expect("near").survival.health(), 0);
     assert_eq!(ctx.read().actor(far).expect("far").survival.health(), 15);
     assert!(ctx.read().damage_intents().is_empty());
@@ -1138,7 +1138,7 @@ fn passive_flee_and_shard_silence() {
         .advance_tick(TickBudget::full())
         .expect("tick one");
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let target = ActorKey::Passive(mornlea_domain::PassiveId::try_new(31).expect("id"));
+    let target = ActorKey::Passive(domain::PassiveId::try_new(31).expect("id"));
     ctx.stage(RuleEffect::Actor(passive(31, 1.3)))
         .expect("passive");
     ctx.stage(RuleEffect::Runtime(passive_runtime(target)))
@@ -1237,7 +1237,7 @@ fn missing_impact_lanes_preserve_projectile_and_target() {
     })
     .expect("arrow");
     let scopes = [scope(Dimension::OVERWORLD, ChunkPos::new(0, 0), 0)];
-    let expected = Err(mornlea_server::contracts::ServerError::InvalidInput {
+    let expected = Err(server::contracts::ServerError::InvalidInput {
         field: "projectile_target",
     });
     assert_eq!(
@@ -1259,7 +1259,7 @@ fn missing_impact_lanes_preserve_projectile_and_target() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
     let owner = admit_session(&mut authority);
     let mut passive_ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let target = ActorKey::Passive(mornlea_domain::PassiveId::try_new(31).expect("id"));
+    let target = ActorKey::Passive(domain::PassiveId::try_new(31).expect("id"));
     passive_ctx
         .stage(RuleEffect::Actor(passive(31, 1.3)))
         .expect("passive");
@@ -1295,7 +1295,7 @@ fn invalid_arrow_confirmation_preserves_hit_state() {
         .advance_tick(TickBudget::full())
         .expect("tick one");
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let target = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).expect("id"));
+    let target = ActorKey::Hostile(domain::HostileId::try_new(21).expect("id"));
     ctx.stage(RuleEffect::Actor(hostile(
         21,
         1.3,
@@ -1316,7 +1316,7 @@ fn invalid_arrow_confirmation_preserves_hit_state() {
             &[scope(Dimension::OVERWORLD, ChunkPos::new(0, 0), 0)],
         )
         .map(|outcome| outcome.report),
-        Err(mornlea_server::contracts::ServerError::InvalidInput {
+        Err(server::contracts::ServerError::InvalidInput {
             field: "projectile_target"
         })
     );
@@ -1387,7 +1387,7 @@ fn player_input(
         command: Command::PlayerInput(input),
     })
     .unwrap();
-    mornlea_server::rules::player_motion::run(
+    server::rules::player_motion::run(
         ctx,
         RuleCall {
             phase: RulePhase::PlayerCommand,

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use mornlea_domain::CommandEnvelope;
+use domain::CommandEnvelope;
 
 use super::contracts::{EFFECT_BUDGET, Resource, RulePhase, ServerError};
 
@@ -86,7 +86,7 @@ impl DeferredCommands {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_domain::{
+    use domain::{
         Command, CommandEnvelopeParts, HeldActions, LookAngles, Movement, PlayerControl,
         PlayerControlParts,
     };

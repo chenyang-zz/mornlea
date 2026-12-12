@@ -3,7 +3,7 @@ use super::actual_disk::{
     RealClock, Root, autosave, deadline, failing_disk, reopen, scheduler, setup,
 };
 use super::*;
-use mornlea_server::agent::memory::{CommitReservation, MemoryMirror, MemoryOwner};
+use server::agent::memory::{CommitReservation, MemoryMirror, MemoryOwner};
 use std::{
     collections::BTreeMap,
     num::NonZeroU64,
@@ -135,7 +135,7 @@ fn final_agent_acceptance_updates_latest_ledger_before_real_failed_target_retry_
         .unwrap();
     state.begin_close();
     state
-        .run_final(&mut mornlea_server::core::step::AuthoritativeFinalReducer)
+        .run_final(&mut server::core::step::AuthoritativeFinalReducer)
         .unwrap();
     let final_deadline = deadline();
     {
@@ -165,12 +165,9 @@ fn final_agent_acceptance_updates_latest_ledger_before_real_failed_target_retry_
     store.close(deadline()).unwrap();
     let bytes = attempts.lock().unwrap();
     assert_eq!(bytes.len(), 3);
-    assert_eq!(bytes[0], mornlea_storage::encode_companions(&old).unwrap());
+    assert_eq!(bytes[0], storage::encode_companions(&old).unwrap());
     assert_eq!(bytes[0], bytes[1]);
-    assert_eq!(
-        bytes[2],
-        mornlea_storage::encode_companions(&latest).unwrap()
-    );
+    assert_eq!(bytes[2], storage::encode_companions(&latest).unwrap());
     drop(bytes);
     reopen(&root, latest);
 }

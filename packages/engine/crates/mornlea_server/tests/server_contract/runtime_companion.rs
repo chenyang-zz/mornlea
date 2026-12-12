@@ -18,28 +18,28 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{ChunkPos, CompanionId, Dimension};
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::agent::lease::ControlPhase;
-use mornlea_server::contracts::*;
-use mornlea_server::core::{
+use domain::{ChunkPos, CompanionId, Dimension};
+use protocol::{LoginStart, admit_login};
+use server::agent::lease::ControlPhase;
+use server::contracts::*;
+use server::core::{
     chunk_driver::ChunkDriver, generation_worker::GenerationPool, step::AuthoritativeFinalReducer,
 };
-use mornlea_server::runtime::RuntimeConfig;
-use mornlea_server::runtime::companion::{
+use server::runtime::RuntimeConfig;
+use server::runtime::companion::{
     CompanionRuntime, CompanionStartError, CompanionStartupPorts, SystemClock, start_companions,
 };
-use mornlea_server::runtime::shutdown::{
+use server::runtime::shutdown::{
     RuntimeShutdownPorts, TickOutcome, outcome_from_step, run_shutdown,
 };
-use mornlea_server::runtime::tick_loop::{ServerTick, TickStartup};
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::store::io::{DiskIo, IoPhase};
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
-use mornlea_server::store::shutdown::SharedScheduler;
-use mornlea_storage::{CompanionBody, Inventory, PlayerId, StoredCompanions};
+use server::runtime::tick_loop::{ServerTick, TickStartup};
+use server::state::AuthorityState;
+use server::store::disk::{DiskOptions, DiskStore};
+use server::store::io::{DiskIo, IoPhase};
+use server::store::mailbox::StoreMailbox;
+use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+use server::store::shutdown::SharedScheduler;
+use storage::{CompanionBody, Inventory, PlayerId, StoredCompanions};
 
 static ROOTS: AtomicU64 = AtomicU64::new(0);
 
@@ -125,16 +125,16 @@ fn options() -> DiskOptions {
 fn options_in(spawn_dimension: i32) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
-        create: mornlea_storage::Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+        create: storage::Metadata {
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension,
-            spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 1000,
             day_phase_offset: 0,
             weather_kind: 0,
             weather_ticks_remaining: 0,
-            depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             depths_seed_salt: 0,
             difficulty: 0,
         },
@@ -153,7 +153,7 @@ fn snapshot(value: SaveValue) -> OwnedSnapshot {
         SaveValue::Companions(body) => (
             SaveKey::Companions,
             body.revision,
-            mornlea_storage::companions_encoded_len(body).unwrap(),
+            storage::companions_encoded_len(body).unwrap(),
         ),
         SaveValue::Chunk(body) => (SaveKey::Chunk(chunk_key()), body.revision, 1),
         _ => panic!("fixture target"),
@@ -161,8 +161,8 @@ fn snapshot(value: SaveValue) -> OwnedSnapshot {
     OwnedSnapshot::try_new(key, revision, bytes, SaveUrgency::Autosave, value).unwrap()
 }
 
-fn as_save(aggregate: StoredCompanions) -> mornlea_storage::CompanionSave {
-    mornlea_storage::CompanionSave {
+fn as_save(aggregate: StoredCompanions) -> storage::CompanionSave {
+    storage::CompanionSave {
         revision: aggregate.revision,
         agent_namespace_id: aggregate.agent_namespace_id,
         records: aggregate.records,
@@ -194,10 +194,10 @@ fn open_world_in(root: &Root, spawn_dimension: i32) -> DiskStore {
 }
 
 fn seed_floor(disk: &mut DiskStore) {
-    let flat = mornlea_storage::Chunk {
+    let flat = storage::Chunk {
         sections: (0..24)
-            .map(|index| mornlea_storage::ContainerSnapshot {
-                kind: mornlea_storage::StorageKind::Single,
+            .map(|index| storage::ContainerSnapshot {
+                kind: storage::StorageKind::Single,
                 bits: 0,
                 single: if index < 9 { 2 } else { 0 },
                 palette: Vec::new(),
@@ -210,8 +210,8 @@ fn seed_floor(disk: &mut DiskStore) {
     };
     write(
         disk,
-        SaveValue::Chunk(mornlea_storage::ChunkSave {
-            key: mornlea_storage::ChunkKey {
+        SaveValue::Chunk(storage::ChunkSave {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 0,
                 z: 0,
@@ -264,10 +264,9 @@ fn seeded(active: &[CompanionBody], retired: &[CompanionBody]) -> StoredCompanio
     let mut generate = || ids.mint().map(PlayerId::from_bytes);
     let mut aggregate = StoredCompanions::default();
     for configured in retired.chunks(4).chain(std::iter::once(active)) {
-        aggregate =
-            mornlea_storage::merge_companions_v5(&aggregate, configured, Some(&mut generate))
-                .unwrap()
-                .0;
+        aggregate = storage::merge_companions_v5(&aggregate, configured, Some(&mut generate))
+            .unwrap()
+            .0;
     }
     aggregate
 }
@@ -369,7 +368,7 @@ fn join_player(state: &mut AuthorityState) -> SessionKey {
     let mut bytes = [0x31; 16];
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).unwrap();
+    let id = domain::PlayerId::try_from_bytes(bytes).unwrap();
     let start = LoginStart::new(id, "Ada", 8).unwrap().encode().unwrap();
     let login = admit_login(LoginStart::decode_inbound(&start).unwrap()).unwrap();
     let session = state.prepare(login, TransportKind::Memory).unwrap();
@@ -416,7 +415,7 @@ fn first_tick(state: &mut AuthorityState, disk: DiskStore) -> AutosaveScheduler<
 }
 
 fn close(mut runtime: CompanionRuntime) {
-    use mornlea_server::contracts::{AgentHandle, McpLifecycle};
+    use server::contracts::{AgentHandle, McpLifecycle};
     let clock = SystemClock;
     let agent = runtime.agent_mut();
     if let Some(lease) = agent.freeze(&clock) {

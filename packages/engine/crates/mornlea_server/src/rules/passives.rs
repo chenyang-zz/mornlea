@@ -54,16 +54,16 @@
 //! lootless. Damage entry, flee triggering and melee belong to the combat
 //! nodes; this provider consumes the flee lane the aux carries.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts,
 };
-use mornlea_engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
-use mornlea_engine::native::contracts::physics::{
+use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+use engine::native::contracts::physics::{
     PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
 };
-use mornlea_engine::native::physics::NativePhysics;
-use mornlea_storage::{ItemStack, PassiveMob};
+use engine::native::physics::NativePhysics;
+use storage::{ItemStack, PassiveMob};
 
 use crate::core::actor_snow::apply_snow_slowdown;
 use crate::core::contracts::{
@@ -322,7 +322,7 @@ impl PassiveSnowTracker {
 /// the existing fresh-cell consumer. Reconciliation forgets only tracker
 /// slots, so queued coordinates always survive retirement and death.
 pub(crate) struct PassiveSnowBook {
-    trackers: [Option<(mornlea_domain::PassiveId, PassiveSnowTracker)>; PASSIVE_SNOW_SLOTS],
+    trackers: [Option<(domain::PassiveId, PassiveSnowTracker)>; PASSIVE_SNOW_SLOTS],
     pending: [crate::rules::crops::FootprintCell; PASSIVE_SNOW_PENDING],
     len: usize,
 }
@@ -342,7 +342,7 @@ impl Default for PassiveSnowBook {
 
 impl PassiveSnowBook {
     #[cfg(test)]
-    fn snow_test_state(&self, id: mornlea_domain::PassiveId) -> Option<(f32, BlockPos, bool)> {
+    fn snow_test_state(&self, id: domain::PassiveId) -> Option<(f32, BlockPos, bool)> {
         self.trackers
             .iter()
             .find(|slot| slot.is_some_and(|(held, _)| held == id))
@@ -354,20 +354,20 @@ impl PassiveSnowBook {
 
     /// Exact owned-id qualification: only a registered resident's tracker is
     /// visible to capture.
-    fn tracker_mut(&mut self, id: mornlea_domain::PassiveId) -> Option<&mut PassiveSnowTracker> {
+    fn tracker_mut(&mut self, id: domain::PassiveId) -> Option<&mut PassiveSnowTracker> {
         self.trackers.iter_mut().find_map(|slot| match slot {
             Some((held, tracker)) if *held == id => Some(tracker),
             _ => None,
         })
     }
 
-    fn owns(&self, id: mornlea_domain::PassiveId) -> bool {
+    fn owns(&self, id: domain::PassiveId) -> bool {
         self.trackers
             .iter()
             .any(|slot| slot.is_some_and(|(held, _)| held == id))
     }
 
-    fn commit_tracker(&mut self, id: mornlea_domain::PassiveId, tracker: PassiveSnowTracker) {
+    fn commit_tracker(&mut self, id: domain::PassiveId, tracker: PassiveSnowTracker) {
         if let Some(held) = self.tracker_mut(id) {
             *held = tracker;
         }
@@ -375,7 +375,7 @@ impl PassiveSnowBook {
 
     /// Death-side forget: clears only the tracker slot, never the pending
     /// batch, so a dying resident's queued coordinates still settle.
-    fn forget(&mut self, id: mornlea_domain::PassiveId) {
+    fn forget(&mut self, id: domain::PassiveId) {
         for slot in &mut self.trackers {
             if slot.is_some_and(|(held, _)| held == id) {
                 *slot = None;
@@ -434,7 +434,7 @@ impl PassiveSnowBook {
 }
 
 /// Whether the borrowed resident slice holds this passive identity.
-fn current_holds(current: &[ActorKey], id: mornlea_domain::PassiveId) -> bool {
+fn current_holds(current: &[ActorKey], id: domain::PassiveId) -> bool {
     current
         .iter()
         .any(|key| matches!(key, ActorKey::Passive(held) if *held == id))
@@ -475,7 +475,7 @@ fn register_snow_residents(
 fn capture_passive_snow(
     book: &mut PassiveSnowBook,
     dimension: Dimension,
-    id: mornlea_domain::PassiveId,
+    id: domain::PassiveId,
     before: [f32; 3],
     after: [f32; 3],
     grounded: bool,
@@ -533,8 +533,8 @@ pub(crate) fn settle_snow(
 mod passive_snow_tests {
     use super::*;
 
-    fn id(value: u64) -> mornlea_domain::PassiveId {
-        mornlea_domain::PassiveId::try_new(value).unwrap()
+    fn id(value: u64) -> domain::PassiveId {
+        domain::PassiveId::try_new(value).unwrap()
     }
 
     #[test]
@@ -827,11 +827,11 @@ mod passive_snow_tests {
             },
             projectiles: vec![],
             drops: vec![],
-            world: mornlea_domain::WorldState::try_new(mornlea_domain::WorldStateParts {
+            world: domain::WorldState::try_new(domain::WorldStateParts {
                 world_time_ticks: 0,
                 day_phase_offset: 0,
-                weather: mornlea_domain::Weather::Clear,
-                season: mornlea_domain::Season::Spring,
+                weather: domain::Weather::Clear,
+                season: domain::Season::Spring,
                 season_progress: 0,
                 temperature: 0,
             })
@@ -916,7 +916,7 @@ fn resident_keys(ctx: &TickContext<'_>) -> Vec<ActorKey> {
 }
 
 /// Restores residents whose runtime lane is absent: a save body owns no
-/// transient lane (`PassiveMob`, `mornlea_storage`), so the admission builds
+/// transient lane (`PassiveMob`, `storage`), so the admission builds
 /// the frozen zeroed defaults and re-anchors home at the loaded position,
 /// exactly the transient discipline of `RestorePassive` (`passive.go`): no
 /// restart can resurrect a flee or graze event.
@@ -999,7 +999,7 @@ enum SpawnPlan {
     Silent,
     Rejected,
     Derived {
-        id: mornlea_domain::PassiveId,
+        id: domain::PassiveId,
         dimension: Dimension,
         candidate: [f32; 3],
         home: BlockPos,
@@ -1055,7 +1055,7 @@ fn plan_spawn(
     // resident set (`passive_spawn.go`).
     let mut id = candidate_hash(environment.seed, now, column_x, spot_y, column_z);
     for _ in 0..SPAWN_REHASH_BUDGET {
-        if let Ok(candidate_id) = mornlea_domain::PassiveId::try_new(id)
+        if let Ok(candidate_id) = domain::PassiveId::try_new(id)
             && view.actor(ActorKey::Passive(candidate_id)).is_none()
         {
             return SpawnPlan::Derived {
@@ -1075,7 +1075,7 @@ fn plan_spawn(
 /// from the next tick (`advancePassiveSpawn` fresh convention).
 fn insert_spawn(
     ctx: &mut TickContext<'_>,
-    id: mornlea_domain::PassiveId,
+    id: domain::PassiveId,
     dimension: Dimension,
     candidate: [f32; 3],
     home: BlockPos,

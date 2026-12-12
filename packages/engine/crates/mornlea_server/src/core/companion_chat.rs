@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChatBody, CommandText, CompanionId, CompanionName, CompanionSpeaker, DisplayName,
     FiniteVec3, LookAngles, PlayerId, TaskState,
 };

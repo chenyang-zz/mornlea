@@ -429,7 +429,7 @@ fn pause(deadline: Deadline, operation: Operation) -> Result<(), ServerError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension};
+    use domain::{ChunkPos, Dimension};
     use std::sync::{Arc, Condvar, Mutex};
 
     fn key(x: i32) -> ChunkKey {

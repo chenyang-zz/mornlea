@@ -15,23 +15,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{
-    BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId,
-};
-use mornlea_server::agent::http::parse_canonical_uuid;
-use mornlea_server::agent::mcp::{
+use domain::{BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId};
+use server::agent::http::parse_canonical_uuid;
+use server::agent::mcp::{
     FrozenTools, MAX_MCP_REQUEST_BYTES, MAX_MCP_RESPONSE_BYTES, MAX_PLAN_INPUT_BYTES,
     MCP_APP_VERSION, MCP_ENDPOINT_PATH, MCP_PROTOCOL_VERSION, McpService, PlanningTools, ToolFault,
     ToolSuccess, load_contract, tool_canonical_limit, tool_domain_codes, tool_max_calls_per_run,
     tool_model_visible,
 };
-use mornlea_server::agent::snapshot::{SnapshotEntropy, SnapshotLease, SnapshotRegistry};
-use mornlea_server::contracts::{
+use server::agent::snapshot::{SnapshotEntropy, SnapshotLease, SnapshotRegistry};
+use server::contracts::{
     Clock, Deadline, NamespaceId, PlanningSnapshot, ServerError, SnapshotBlock,
     SnapshotChunkRevision, SnapshotCompanion, SnapshotIssuer, SnapshotPlayer, SnapshotPort,
     SnapshotTaskStatusText, SnapshotTerrain,
 };
-use mornlea_storage::ItemStack;
+use storage::ItemStack;
 
 // ---------------------------------------------------------------------------
 // Fixtures shared by this topic.
@@ -1382,7 +1380,7 @@ fn slow_body_waits_for_bytes() {
 
 #[test]
 fn cancel_before_after_encode() {
-    use mornlea_server::contracts::SnapshotPort;
+    use server::contracts::SnapshotPort;
 
     let pre_harness = harness(base_snapshot("采一块石头", Vec::new(), &[]));
     let counting = Arc::new(CountingTools {

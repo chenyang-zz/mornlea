@@ -12,7 +12,7 @@ use super::chunk_encoding::{
 };
 use super::contracts::{Deadline, Operation, Resource, ServerError, ServerPhase, WorkerLifecycle};
 use super::world::ChunkSaveView;
-use mornlea_protocol::ProtocolCodec;
+use protocol::ProtocolCodec;
 
 // Public construction exclusively creates real codec owners; this private seam
 // lets causal tests hold or fault an actual operation without a production bypass.
@@ -419,10 +419,10 @@ mod tests {
     use crate::core::world::{
         ReadyChunk, materializations, ready_clones, reset_materializations, reset_ready_clones,
     };
-    use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-    use mornlea_protocol::{Direction, ServerPacket, State, read_frame_ref};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, Dimension};
+    use protocol::{Direction, ServerPacket, State, read_frame_ref};
     use std::sync::{Arc, Condvar, Mutex};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     type Gate = Arc<(Mutex<bool>, Condvar)>;
     type Entry = (thread::ThreadId, ChunkSaveView);
@@ -491,7 +491,7 @@ mod tests {
             thread::yield_now();
         }
     }
-    fn decode(v: &EncodedChunkSnapshot) -> mornlea_protocol::ChunkSnapshot {
+    fn decode(v: &EncodedChunkSnapshot) -> protocol::ChunkSnapshot {
         let frame = v.frame();
         assert_eq!(
             (frame.packet_key().direction, frame.packet_key().state),
@@ -499,7 +499,7 @@ mod tests {
         );
         assert_eq!(
             frame.packet_key(),
-            ServerPacket::try_from(mornlea_domain::Event::ChunkSnapshot(
+            ServerPacket::try_from(domain::Event::ChunkSnapshot(
                 v.capture().network_snapshot().unwrap().0
             ))
             .unwrap()

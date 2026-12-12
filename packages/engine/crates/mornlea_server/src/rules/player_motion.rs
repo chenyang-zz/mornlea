@@ -10,7 +10,7 @@
 //! tick retains held controls. Intake order
 //! is arrival order, so the first envelope kept at a tied sequence is the
 //! earliest arrival, matching the ordering layer's tie rule (`order_commands`
-//! in `mornlea_domain`).
+//! in `domain`).
 //!
 //! Mirrored Go rows, each cited at its site:
 //!
@@ -59,15 +59,15 @@
 //! Sneak-edge clamping and safe-location tracking still require separate
 //! qualification at their motion and lifecycle boundaries.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, FiniteVec3, LookAngles, MotionState,
     MotionStateParts, PlayerControl, PlayerControlParts, RejectReason,
 };
-use mornlea_engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
-use mornlea_engine::native::contracts::physics::{
+use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+use engine::native::contracts::physics::{
     PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
 };
-use mornlea_engine::native::physics::NativePhysics;
+use engine::native::physics::NativePhysics;
 
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::{
@@ -556,11 +556,8 @@ fn run_motion(ctx: &mut TickContext<'_>, call: &RuleCall<'_>) -> Result<PhaseRep
 
 /// Latest deferred envelope for a session, first-kept on a sequence tie so
 /// the earliest arrival wins, mirroring the ordering layer's tie rule.
-fn latest_deferred(
-    ctx: &TickContext<'_>,
-    session: SessionKey,
-) -> Option<mornlea_domain::CommandEnvelope> {
-    let mut latest: Option<mornlea_domain::CommandEnvelope> = None;
+fn latest_deferred(ctx: &TickContext<'_>, session: SessionKey) -> Option<domain::CommandEnvelope> {
+    let mut latest: Option<domain::CommandEnvelope> = None;
     for envelope in ctx.deferred(RulePhase::PlayerMotion) {
         if envelope.session() != session.get() {
             continue;

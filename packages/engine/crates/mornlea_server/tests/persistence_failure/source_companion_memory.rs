@@ -142,7 +142,7 @@ fn disabled_owner_refuses_replacement_and_healthy_closing_allows_final_memory() 
         .replace_companion_memory(id(1), 7, 2, 3, operation(), "final".into())
         .unwrap();
     state
-        .run_final(&mut mornlea_server::core::step::AuthoritativeFinalReducer)
+        .run_final(&mut server::core::step::AuthoritativeFinalReducer)
         .unwrap();
     assert_eq!(
         state.companion_memory_lifecycle(id(1)).unwrap().summary,
@@ -281,8 +281,8 @@ fn source_idempotent_current_loaded_memory_does_not_start_a_save_or_clear_existi
 
 #[test]
 fn complete_memory_cas_outcomes_emit_actual_encoded_targets_for_go_pairing() {
-    fn encode(save: &mornlea_storage::CompanionSave) -> String {
-        mornlea_storage::encode_companions(save)
+    fn encode(save: &storage::CompanionSave) -> String {
+        storage::encode_companions(save)
             .unwrap()
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -413,7 +413,7 @@ mod actual_disk {
             .unwrap();
         state.begin_close();
         state
-            .run_final(&mut mornlea_server::core::step::AuthoritativeFinalReducer)
+            .run_final(&mut server::core::step::AuthoritativeFinalReducer)
             .unwrap();
         let mut latest = current(&state).clone();
         latest.revision = 12;
@@ -425,12 +425,9 @@ mod actual_disk {
         store.close(deadline()).unwrap();
         let bytes = attempts.lock().unwrap();
         assert_eq!(bytes.len(), 3);
-        assert_eq!(bytes[0], mornlea_storage::encode_companions(&old).unwrap());
+        assert_eq!(bytes[0], storage::encode_companions(&old).unwrap());
         assert_eq!(bytes[0], bytes[1]);
-        assert_eq!(
-            bytes[2],
-            mornlea_storage::encode_companions(&latest).unwrap()
-        );
+        assert_eq!(bytes[2], storage::encode_companions(&latest).unwrap());
         drop(bytes);
         reopen(&root, latest);
     }

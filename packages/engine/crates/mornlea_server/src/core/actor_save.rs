@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 
-use mornlea_domain::PlayerId;
-use mornlea_storage::{
+use domain::PlayerId;
+use storage::{
     companions_encoded_len, hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
 };
 
@@ -84,9 +84,9 @@ impl ActorSaveLedger {
     /// Prepares both startup singleton owners before either enters the live ledger.
     pub(crate) fn retain_mob_pair(
         &mut self,
-        hostiles: mornlea_storage::HostileMobsSave,
+        hostiles: storage::HostileMobsSave,
         hostile_persisted: u64,
-        passives: mornlea_storage::PassiveMobsSave,
+        passives: storage::PassiveMobsSave,
         passive_persisted: u64,
     ) -> Result<(), ServerError> {
         self.check_open()?;
@@ -602,10 +602,7 @@ fn exact_value(left: &SaveValue, right: &SaveValue) -> bool {
     }
 }
 
-fn exact_location(
-    a: &mornlea_storage::PlayerLocation,
-    b: &mornlea_storage::PlayerLocation,
-) -> bool {
+fn exact_location(a: &storage::PlayerLocation, b: &storage::PlayerLocation) -> bool {
     a.dimension == b.dimension && exact_vector(&a.position, &b.position)
 }
 

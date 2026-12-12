@@ -4,8 +4,8 @@
 use super::contracts::{ChunkKey, ServerError};
 use super::state::AuthorityReadView;
 use crate::rules::player_motion::collision_cell;
-use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-use mornlea_engine::native::contracts::collision::Aabb;
+use domain::{BlockPos, ChunkPos, Dimension};
+use engine::native::contracts::collision::Aabb;
 
 /// Borrowed current world observations; no lifecycle or retained body ownership.
 pub trait PlacementWorld {
@@ -576,9 +576,9 @@ mod tests {
     use crate::core::contracts::{BlockWrite, ServerLimits, SystemRule, TickBudget};
     use crate::core::state::{AuthorityState, TickContext};
     use crate::core::world::{self, ReadyChunk};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
     use std::cell::{Cell, RefCell};
     use std::collections::{BTreeMap, BTreeSet};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     const D: Dimension = Dimension::OVERWORLD;
     const COL: SpawnColumn = SpawnColumn { x: 8, z: 8 };

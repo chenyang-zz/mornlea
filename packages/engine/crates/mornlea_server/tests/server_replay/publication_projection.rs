@@ -8,7 +8,7 @@
 //! are not Ready, resyncs outside interest, refused commands, and the chat
 //! queue ceiling).
 
-use mornlea_domain::{
+use domain::{
     self, BlockChange, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChatIntent, ChunkPos,
     Command, CommandText, CompanionDespawn, CompanionId, CompanionName, CompanionSpawn,
     CompanionSpawnParts, CompanionSpeaker, CompanionStates, ContainerKind, ContainerRef,
@@ -27,17 +27,17 @@ use mornlea_domain::{
     ResyncIntent, StackSource, StackView, SurvivalState, SurvivalStateParts, TaskFailure,
     TaskState, Weather,
 };
-use mornlea_protocol::{AdmittedLogin, LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{
+use protocol::{AdmittedLogin, LoginStart, PlayIntent, admit_login};
+use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, AgentPlan,
     AgentRequestId, ChunkKey, CloseReason, CompanionAction, CompanionActionEnvelope, DropRecord,
     EnvironmentState, PlanStep, ProjectileRecord, Resource, RuleEffect, RuleTunables, RunId,
     ServerError, ServerLimits, SessionKey, SnapshotId, TickBudget, TransportKind,
 };
-use mornlea_server::core::companion_chat::CompanionChatPhase;
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{
+use server::core::companion_chat::CompanionChatPhase;
+use server::core::world::ReadyChunk;
+use server::state::{AuthorityState, TickContext};
+use storage::{
     COMPANION_TASK_FAIL_INVALID_PLAN, COMPANION_TASK_FAIL_INVENTORY_FULL,
     COMPANION_TASK_FAIL_PATH_UNREACHABLE, COMPANION_TASK_FAIL_PLANNER_UNAVAILABLE,
     COMPANION_TASK_FAIL_WORLD_CHANGED, COMPANION_TASK_FAILED, COMPANION_TASK_RUNNING,
@@ -231,7 +231,7 @@ fn air_chunk() -> Chunk {
 /// Writes one block cell into a compact chunk, converting the touched section
 /// to direct storage the way the container fixtures do.
 fn set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
-    let index = mornlea_domain::chunk_block_index(pos) as usize;
+    let index = domain::chunk_block_index(pos) as usize;
     let section = &mut chunk.sections[index / 4096];
     if section.kind == StorageKind::Single {
         *section = ContainerSnapshot {
@@ -259,7 +259,7 @@ fn ground_chunk() -> Chunk {
 /// Installs one active chest slot at the given cell and returns its reference.
 fn chest_in_chunk(chunk: &mut Chunk, pos: BlockPos, items: [StorageStack; 27]) -> ContainerRef {
     set_cell(chunk, pos, 11);
-    let index = mornlea_domain::chunk_block_index(pos) as u32;
+    let index = domain::chunk_block_index(pos) as u32;
     chunk.chests[0] = ChestSlot {
         generation: 1,
         active: true,
@@ -287,7 +287,7 @@ fn furnace_in_chunk(
     progress_ticks: u8,
 ) -> ContainerRef {
     set_cell(chunk, pos, 9);
-    let index = mornlea_domain::chunk_block_index(pos) as u32;
+    let index = domain::chunk_block_index(pos) as u32;
     chunk.furnaces[1] = FurnaceSlot {
         generation: 1,
         active: true,
@@ -451,9 +451,7 @@ fn chat_envelope(
 }
 
 /// Every broadcast chat event in one publication, in publication order.
-fn broadcast_chats(
-    publication: &mornlea_server::contracts::TickPublication,
-) -> Vec<mornlea_domain::ChatEvent> {
+fn broadcast_chats(publication: &server::contracts::TickPublication) -> Vec<domain::ChatEvent> {
     publication
         .events
         .iter()
@@ -466,9 +464,7 @@ fn broadcast_chats(
 }
 
 /// Every chat event in one publication regardless of recipient, in order.
-fn all_chats(
-    publication: &mornlea_server::contracts::TickPublication,
-) -> Vec<mornlea_domain::ChatEvent> {
+fn all_chats(publication: &server::contracts::TickPublication) -> Vec<domain::ChatEvent> {
     publication
         .events
         .iter()
@@ -496,7 +492,7 @@ fn session_chats(events: &[Event]) -> Vec<ChatEvent> {
 /// Asserts one sender-only rejection: the exact body at one monotonic id,
 /// session-only delivery, chat-quiet observers, and no broadcast fact.
 fn assert_sender_only_rejection(
-    publication: &mornlea_server::contracts::TickPublication,
+    publication: &server::contracts::TickPublication,
     sender: SessionKey,
     listener: SessionKey,
     id: u64,
@@ -690,10 +686,7 @@ fn item_array<const N: usize>(filled: &[(usize, u16, u8)]) -> [ItemStack; N] {
 }
 
 /// One tick's events addressed to one session, in publication order.
-fn events_for(
-    publication: &mornlea_server::contracts::TickPublication,
-    session: SessionKey,
-) -> Vec<Event> {
+fn events_for(publication: &server::contracts::TickPublication, session: SessionKey) -> Vec<Event> {
     publication
         .events
         .iter()
@@ -810,7 +803,7 @@ fn projection_remote_lifecycle_spawn_states_despawn_order() {
     // Tick B: no motion, so both persist with one exact state batch.
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     let first_events = events_for(&tick_b, first);
-    let expected_state = RemotePlayerStates::try_new(mornlea_domain::RemotePlayerStatesParts {
+    let expected_state = RemotePlayerStates::try_new(domain::RemotePlayerStatesParts {
         server_tick: 1,
         states: vec![RemotePlayerState::new(RemotePlayerStateParts {
             player_id: PlayerId::try_from_bytes(uuid(2)).unwrap(),
@@ -928,7 +921,7 @@ fn projection_companion_lifecycle_spawn_states_despawn() {
     let events = events_for(&tick_a, session);
     let expected = CompanionSpawn::try_new(CompanionSpawnParts {
         id,
-        name: mornlea_domain::CompanionName::try_from_canonical(name.clone()).unwrap(),
+        name: domain::CompanionName::try_from_canonical(name.clone()).unwrap(),
         server_tick: 0,
         dimension: Dimension::OVERWORLD,
         position: FiniteVec3::try_new([8.5, 65.0, 8.5]).unwrap(),
@@ -947,10 +940,10 @@ fn projection_companion_lifecycle_spawn_states_despawn() {
     );
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_b, session);
-    let expected_states = CompanionStates::try_new(mornlea_domain::CompanionStatesParts {
+    let expected_states = CompanionStates::try_new(domain::CompanionStatesParts {
         server_tick: 1,
         states: vec![
-            mornlea_domain::CompanionState::try_new(mornlea_domain::CompanionStateParts {
+            domain::CompanionState::try_new(domain::CompanionStateParts {
                 id,
                 dimension: Dimension::OVERWORLD,
                 position: FiniteVec3::try_new([8.5, 65.0, 8.5]).unwrap(),
@@ -1025,7 +1018,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
     assert_eq!(snapshot.chunk(), ChunkPos::new(0, 0));
     assert_eq!(snapshot.revision(), 1);
     for (x, z) in [(0, 0), (7, 3), (15, 15)] {
-        let index = mornlea_domain::chunk_block_index(BlockPos::new(x, 64, z)) as usize;
+        let index = domain::chunk_block_index(BlockPos::new(x, 64, z)) as usize;
         assert_eq!(snapshot.sections()[8].block_at(index % 4096), Some(GRASS));
     }
     assert_eq!(snapshot.sections()[0].block_at(0), Some(0));
@@ -1036,7 +1029,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
         first,
         1,
         Command::PlaceBlock(
-            mornlea_domain::PlacementIntent::try_new(
+            domain::PlacementIntent::try_new(
                 look(std::f32::consts::PI, -std::f32::consts::FRAC_PI_4),
                 0,
             )
@@ -1045,7 +1038,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
     );
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_b, first);
-    let expected = mornlea_domain::BlockChanges::try_new(mornlea_domain::BlockChangesParts {
+    let expected = domain::BlockChanges::try_new(domain::BlockChangesParts {
         dimension: Dimension::OVERWORLD,
         chunk: ChunkPos::new(0, 0),
         base_revision: 1,
@@ -1066,7 +1059,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
         first,
         2,
         Command::PlaceBlock(
-            mornlea_domain::PlacementIntent::try_new(
+            domain::PlacementIntent::try_new(
                 look(std::f32::consts::PI, -std::f32::consts::FRAC_PI_4),
                 0,
             )
@@ -1095,7 +1088,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
             .any(|event| matches!(event, Event::BlockChanges(_)))
     );
     let first_events = events_for(&tick_c, first);
-    let expected = mornlea_domain::BlockChanges::try_new(mornlea_domain::BlockChangesParts {
+    let expected = domain::BlockChanges::try_new(domain::BlockChangesParts {
         dimension: Dimension::OVERWORLD,
         chunk: ChunkPos::new(0, 0),
         base_revision: 2,
@@ -1118,7 +1111,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
         first,
         3,
         Command::PlaceBlock(
-            mornlea_domain::PlacementIntent::try_new(
+            domain::PlacementIntent::try_new(
                 look(std::f32::consts::PI, -std::f32::consts::FRAC_PI_4),
                 0,
             )
@@ -1165,7 +1158,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
             forgotten.push(ChunkPos::new(x, z));
         }
     }
-    let expected = ForgetChunks::try_new(mornlea_domain::ForgetChunksParts {
+    let expected = ForgetChunks::try_new(domain::ForgetChunksParts {
         dimension: Dimension::OVERWORLD,
         chunks: forgotten.0.clone().into_boxed_slice(),
     })
@@ -1326,10 +1319,10 @@ fn projection_hostile_lifecycle_events() {
         .find(|actor| actor.key == ActorKey::Hostile(id))
         .cloned()
         .unwrap();
-    let expected = mornlea_domain::HostileState::try_new(mornlea_domain::HostileStateParts {
+    let expected = domain::HostileState::try_new(domain::HostileStateParts {
         server_tick: 1,
         states: vec![
-            mornlea_domain::HostileStateRecord::try_new(mornlea_domain::HostileStateRecordParts {
+            domain::HostileStateRecord::try_new(domain::HostileStateRecordParts {
                 id,
                 position: body.motion.position(),
                 velocity: body.motion.velocity(),
@@ -1361,7 +1354,7 @@ fn projection_hostile_lifecycle_events() {
     assert_eq!(
         find_event(&events, |event| matches!(event, Event::HostileDespawn(_))),
         Some(&Event::HostileDespawn(
-            mornlea_domain::HostileDespawn::try_new(mornlea_domain::HostileDespawnParts {
+            domain::HostileDespawn::try_new(domain::HostileDespawnParts {
                 server_tick: 2,
                 ids: vec![id].into_boxed_slice(),
             })
@@ -1588,12 +1581,12 @@ fn projection_passive_quiet_fallout_reports_vanished() {
         .replace_chunk_wants(std::collections::BTreeSet::from([key]))
         .unwrap();
     let reservation = state.reserve_chunk_load(key).unwrap();
-    let request = mornlea_server::contracts::ChunkRequestId::try_new(1).unwrap();
+    let request = server::contracts::ChunkRequestId::try_new(1).unwrap();
     state.bind_chunk_load(reservation, request).unwrap();
-    let prepared = mornlea_server::core::world::PreparedChunk::try_new(
+    let prepared = server::core::world::PreparedChunk::try_new(
         key,
         reservation.generation(),
-        mornlea_server::contracts::RecoveredChunk {
+        server::contracts::RecoveredChunk {
             chunk: ground_chunk(),
             revision: 1,
             persisted_revision: 1,
@@ -1603,14 +1596,12 @@ fn projection_passive_quiet_fallout_reports_vanished() {
     )
     .unwrap();
     state
-        .offer_acquired(
-            mornlea_server::core::acquisition::AcquiredChunkEvent::Load {
-                key,
-                generation: reservation.generation(),
-                request,
-                result: Ok(Some(prepared)),
-            },
-        )
+        .offer_acquired(server::core::acquisition::AcquiredChunkEvent::Load {
+            key,
+            generation: reservation.generation(),
+            request,
+            result: Ok(Some(prepared)),
+        })
         .unwrap();
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     let session = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -1805,18 +1796,18 @@ fn projection_item_drop_upserts_and_removes() {
     });
     let tick_a = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_a, session);
-    let expected = ItemDropUpserts::try_new(mornlea_domain::ItemDropUpsertsParts {
+    let expected = ItemDropUpserts::try_new(domain::ItemDropUpsertsParts {
         server_tick: 0,
         drops: vec![
             ItemDrop::try_new(ItemDropParts {
                 id: DropId::try_new(0, ChunkPos::new(0, 0), 2, 1).unwrap(),
-                block_index: mornlea_domain::chunk_block_index(BlockPos::new(1, 65, 2)),
+                block_index: domain::chunk_block_index(BlockPos::new(1, 65, 2)),
                 stack: stack(ITEM_COAL, 2),
             })
             .unwrap(),
             ItemDrop::try_new(ItemDropParts {
                 id: DropId::try_new(0, ChunkPos::new(0, 0), 3, 1).unwrap(),
-                block_index: mornlea_domain::chunk_block_index(BlockPos::new(0, 65, 2)),
+                block_index: domain::chunk_block_index(BlockPos::new(0, 65, 2)),
                 stack: stack(ITEM_COAL, 2),
             })
             .unwrap(),
@@ -1835,7 +1826,7 @@ fn projection_item_drop_upserts_and_removes() {
     assert_eq!(
         find_event(&events, |event| matches!(event, Event::ItemDropRemoves(_))),
         Some(&Event::ItemDropRemoves(
-            mornlea_domain::ItemDropRemoves::try_new(mornlea_domain::ItemDropRemovesParts {
+            domain::ItemDropRemoves::try_new(domain::ItemDropRemovesParts {
                 server_tick: 2,
                 ids: vec![
                     DropId::try_new(0, ChunkPos::new(0, 0), 2, 1).unwrap(),
@@ -3215,7 +3206,7 @@ fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
     let listener = login(&mut state, 2, "Ben", [4.5, 65.0, 4.5], 0.0, 0.0);
     let id = companion_id(9);
-    let name = mornlea_domain::CompanionName::try_from_canonical(derived_name(id)).unwrap();
+    let name = domain::CompanionName::try_from_canonical(derived_name(id)).unwrap();
     // Fixture migration: the derived companion name is explicitly registered
     // before the first tick. There is no production auto-registration.
     state
@@ -3261,7 +3252,7 @@ fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
         player_id: PlayerId::try_from_bytes(uuid(1)).unwrap(),
         player_name: DisplayName::try_from_canonical("Ada".to_owned()).unwrap(),
         body: ChatBody::UnknownCompanion {
-            name: mornlea_domain::CompanionName::try_from_canonical("nobody".to_owned()).unwrap(),
+            name: domain::CompanionName::try_from_canonical("nobody".to_owned()).unwrap(),
         },
     })
     .unwrap();
@@ -3333,7 +3324,7 @@ fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
     }
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(tick_b.counters.commands, 0);
-    let chats: Vec<&mornlea_domain::ChatEvent> = tick_b
+    let chats: Vec<&domain::ChatEvent> = tick_b
         .events
         .iter()
         .filter_map(|event| match event.event() {
@@ -3464,7 +3455,7 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
     let tick_two = state.advance_tick(TickBudget::full()).unwrap();
     let chest_ref =
         ContainerRef::try_new(ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1).unwrap();
-    let expected = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let expected = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest_ref,
         items: item_array(&[]),
     })
@@ -3487,7 +3478,7 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         ),
     );
     let tick_three = state.advance_tick(TickBudget::full()).unwrap();
-    let expected = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let expected = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest_ref,
         items: item_array(&[(0, ITEM_DIRT, 1)]),
     })
@@ -3578,7 +3569,7 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
     let tick_six = state.advance_tick(TickBudget::full()).unwrap();
     let furnace_ref =
         ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Furnace, 1, 1).unwrap();
-    let expected = mornlea_domain::FurnaceState::try_new(mornlea_domain::FurnaceStateParts {
+    let expected = domain::FurnaceState::try_new(domain::FurnaceStateParts {
         container: furnace_ref,
         input: stack(ITEM_RAW_IRON, 2),
         fuel: stack(ITEM_COAL, 1),
@@ -3619,7 +3610,7 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         crafting_at < furnace_at,
         "the crafting family precedes the furnace family"
     );
-    let expected = mornlea_domain::FurnaceState::try_new(mornlea_domain::FurnaceStateParts {
+    let expected = domain::FurnaceState::try_new(domain::FurnaceStateParts {
         container: furnace_ref,
         input: stack(ITEM_RAW_IRON, 2),
         fuel: stack(ITEM_COAL, 1),
@@ -3672,7 +3663,7 @@ fn projection_batch_splitting_respects_wire_caps() {
     );
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_b, session);
-    let batches: Vec<&mornlea_domain::CompanionStates> = events
+    let batches: Vec<&domain::CompanionStates> = events
         .iter()
         .filter_map(|event| match event {
             Event::CompanionStates(batch) => Some(batch),
@@ -4608,7 +4599,7 @@ fn projection_inventory_dirty_noop_refused_stale_publish_nothing() {
         &mut state,
         owner,
         2,
-        Command::MoveInventory(mornlea_domain::InventoryMove::try_new(5, 6).unwrap()),
+        Command::MoveInventory(domain::InventoryMove::try_new(5, 6).unwrap()),
     );
     // A stale replay of an already-admitted sequence is skipped upstream; its
     // observed result is not unwrapped, only that it cannot mark the lane.
@@ -4674,13 +4665,13 @@ fn projection_crafting_dirty_pack_round_trip_publishes_once() {
         &mut state,
         owner,
         1,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
     );
     submit(
         &mut state,
         owner,
         2,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(0, 9).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(0, 9).unwrap()),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -4730,7 +4721,7 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
         &mut state,
         owner,
         1,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
     );
     let establish = state.advance_tick(TickBudget::full()).unwrap();
     let baseline = projection_crafting_record_states(&events_for(&establish, owner));
@@ -4755,13 +4746,13 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
         &mut state,
         owner,
         2,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(0, 1).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(0, 1).unwrap()),
     );
     submit(
         &mut state,
         owner,
         3,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(1, 0).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(1, 0).unwrap()),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -4816,7 +4807,7 @@ fn projection_crafting_dirty_refused_commands_publish_nothing() {
         &mut state,
         owner,
         1,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
     );
     submit(&mut state, owner, 2, Command::TakeCraftingOutput);
     let tick = state.advance_tick(TickBudget::full()).unwrap();
@@ -4858,7 +4849,7 @@ fn projection_container_dirty_fixture(
     SessionKey,
     ContainerRef,
     Vec<Event>,
-    mornlea_server::contracts::InventoryRecord,
+    server::contracts::InventoryRecord,
 ) {
     let mut state = authority();
     seed_world(&mut state);
@@ -4914,7 +4905,7 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
     // contents, proving the lease covers this container.
     submit(&mut state, owner, 1, Command::OpenContainer(look(0.0, 0.0)));
     let opened = state.advance_tick(TickBudget::full()).unwrap();
-    let expected = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let expected = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest,
         items: item_array(&[(0, ITEM_DIRT, 5)]),
     })
@@ -4937,7 +4928,7 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
         Command::DropStack(StackSource::try_new(StackView::Container(chest), 36).unwrap()),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
-    let emptied = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let emptied = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest,
         items: item_array(&[]),
     })
@@ -4993,7 +4984,7 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
     // source state, proving the lease covers this container.
     submit(&mut state, owner, 1, Command::OpenContainer(look(0.0, 0.0)));
     let opened = state.advance_tick(TickBudget::full()).unwrap();
-    let expected = mornlea_domain::FurnaceState::try_new(mornlea_domain::FurnaceStateParts {
+    let expected = domain::FurnaceState::try_new(domain::FurnaceStateParts {
         container: furnace,
         input: stack(ITEM_RAW_IRON, 2),
         fuel: ItemStack::EMPTY,
@@ -5021,7 +5012,7 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     let dirty_events = events_for(&dirty, owner);
-    let emptied = mornlea_domain::FurnaceState::try_new(mornlea_domain::FurnaceStateParts {
+    let emptied = domain::FurnaceState::try_new(domain::FurnaceStateParts {
         container: furnace,
         input: ItemStack::EMPTY,
         fuel: ItemStack::EMPTY,
@@ -5119,7 +5110,7 @@ fn projection_container_dirty_no_lease_publishes_nothing() {
     // Opening afterwards still publishes the untouched source contents.
     submit(&mut state, owner, 2, Command::OpenContainer(look(0.0, 0.0)));
     let opened = state.advance_tick(TickBudget::full()).unwrap();
-    let expected = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let expected = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest,
         items: item_array(&[(0, ITEM_DIRT, 5)]),
     })
@@ -5162,13 +5153,10 @@ fn projection_crafting_stack_round_trip(quick: bool) {
     assert_eq!(baseline.len(), 2);
     let before = state.residents().inventories[&ActorKey::Player(owner)];
     let outward = if quick {
-        Command::QuickMove(
-            mornlea_domain::StackSource::try_new(mornlea_domain::StackView::Crafting, 9).unwrap(),
-        )
+        Command::QuickMove(domain::StackSource::try_new(domain::StackView::Crafting, 9).unwrap())
     } else {
         Command::MovePartial(
-            mornlea_domain::PartialMove::try_new(mornlea_domain::StackView::Crafting, 9, 0, false)
-                .unwrap(),
+            domain::PartialMove::try_new(domain::StackView::Crafting, 9, 0, false).unwrap(),
         )
     };
     submit(&mut state, owner, 1, outward);
@@ -5176,9 +5164,7 @@ fn projection_crafting_stack_round_trip(quick: bool) {
         &mut state,
         owner,
         2,
-        Command::QuickMove(
-            mornlea_domain::StackSource::try_new(mornlea_domain::StackView::Crafting, 0).unwrap(),
-        ),
+        Command::QuickMove(domain::StackSource::try_new(domain::StackView::Crafting, 0).unwrap()),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -5205,12 +5191,12 @@ fn projection_drop_wire_events(events: &[Event]) -> Vec<Event> {
 
 fn projection_drop_wire_upsert(tick: u64, slot: u8, cell: BlockPos, item: u16, count: u8) -> Event {
     Event::ItemDropUpserts(
-        ItemDropUpserts::try_new(mornlea_domain::ItemDropUpsertsParts {
+        ItemDropUpserts::try_new(domain::ItemDropUpsertsParts {
             server_tick: tick,
             drops: vec![
                 ItemDrop::try_new(ItemDropParts {
                     id: DropId::try_new(0, ChunkPos::new(0, 0), slot, 1).unwrap(),
-                    block_index: mornlea_domain::chunk_block_index(cell),
+                    block_index: domain::chunk_block_index(cell),
                     stack: stack(item, count),
                 })
                 .unwrap(),
@@ -5291,7 +5277,7 @@ fn projection_drop_wire_mixed_transition_removes_before_upserts() {
     });
     let mixed = state.advance_tick(TickBudget::full()).unwrap();
     let remove = Event::ItemDropRemoves(
-        mornlea_domain::ItemDropRemoves::try_new(mornlea_domain::ItemDropRemovesParts {
+        domain::ItemDropRemoves::try_new(domain::ItemDropRemovesParts {
             server_tick: 1,
             ids: vec![DropId::try_new(0, ChunkPos::new(0, 0), 3, 1).unwrap()].into_boxed_slice(),
         })
@@ -5564,9 +5550,9 @@ fn projection_reset_runtime(state: &mut AuthorityState, key: ActorKey) {
 
 /// Checks the actual FIFO against the codec for the captured event.
 fn projection_reset_wire(state: &mut AuthorityState, session: SessionKey, event: &Event) {
-    let encoded = mornlea_server::core::publication::PreparedFrame::encode(
-        &mut mornlea_protocol::ProtocolCodec::new().unwrap(),
-        &mornlea_protocol::ServerPacket::try_from(event.clone()).unwrap(),
+    let encoded = server::core::publication::PreparedFrame::encode(
+        &mut protocol::ProtocolCodec::new().unwrap(),
+        &protocol::ServerPacket::try_from(event.clone()).unwrap(),
     )
     .unwrap();
     let frames = state.take_outbox(session, 512, 1_048_576).unwrap();
@@ -5579,7 +5565,7 @@ fn projection_reset_wire(state: &mut AuthorityState, session: SessionKey, event:
 
 fn projection_reset_remote_event(tick: u64, reset: bool) -> Event {
     Event::RemotePlayerStates(
-        RemotePlayerStates::try_new(mornlea_domain::RemotePlayerStatesParts {
+        RemotePlayerStates::try_new(domain::RemotePlayerStatesParts {
             server_tick: tick,
             states: vec![RemotePlayerState::new(RemotePlayerStateParts {
                 player_id: PlayerId::try_from_bytes(uuid(2)).unwrap(),
@@ -5689,10 +5675,10 @@ fn projection_reset_companion_scene(
 
 fn projection_reset_companion_event(tick: u64, id: CompanionId, reset: bool) -> Event {
     Event::CompanionStates(
-        CompanionStates::try_new(mornlea_domain::CompanionStatesParts {
+        CompanionStates::try_new(domain::CompanionStatesParts {
             server_tick: tick,
             states: vec![
-                mornlea_domain::CompanionState::try_new(mornlea_domain::CompanionStateParts {
+                domain::CompanionState::try_new(domain::CompanionStateParts {
                     id,
                     dimension: Dimension::OVERWORLD,
                     position: FiniteVec3::try_new([8.5, 65.0, 8.5]).unwrap(),
@@ -5831,7 +5817,7 @@ fn projection_reconnect_scene() -> (AuthorityState, SessionKey, SessionKey) {
 }
 
 fn projection_reconnect_events(
-    publication: &mornlea_server::contracts::TickPublication,
+    publication: &server::contracts::TickPublication,
     session: SessionKey,
 ) -> Vec<Event> {
     events_for(publication, session)
@@ -5877,7 +5863,7 @@ fn projection_reconnect_states(tick: u64, replacement: Option<[f32; 3]>) -> Even
         reset: false,
     }));
     Event::RemotePlayerStates(
-        RemotePlayerStates::try_new(mornlea_domain::RemotePlayerStatesParts {
+        RemotePlayerStates::try_new(domain::RemotePlayerStatesParts {
             server_tick: tick,
             states: states.into_boxed_slice(),
         })
@@ -5894,9 +5880,9 @@ fn projection_reconnect_wire_order(
     let expected: Vec<_> = events
         .iter()
         .map(|event| {
-            mornlea_server::core::publication::PreparedFrame::encode(
-                &mut mornlea_protocol::ProtocolCodec::new().unwrap(),
-                &mornlea_protocol::ServerPacket::try_from(event.clone()).unwrap(),
+            server::core::publication::PreparedFrame::encode(
+                &mut protocol::ProtocolCodec::new().unwrap(),
+                &protocol::ServerPacket::try_from(event.clone()).unwrap(),
             )
             .unwrap()
             .as_bytes()
@@ -5920,7 +5906,7 @@ fn projection_remote_reconnect_same_uuid_replaces_visible_incarnation() {
     assert!(replacement > previous);
     assert_eq!(
         state.session(previous).unwrap().phase,
-        mornlea_server::contracts::SessionPhase::Retired
+        server::contracts::SessionPhase::Retired
     );
     let replaced = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -5933,7 +5919,7 @@ fn projection_remote_reconnect_same_uuid_replaces_visible_incarnation() {
         ActorLifecycle::Active
     );
     let expected = vec![
-        Event::RemotePlayerDespawn(mornlea_domain::RemotePlayerDespawn::new(
+        Event::RemotePlayerDespawn(domain::RemotePlayerDespawn::new(
             PlayerId::try_from_bytes(uuid(2)).unwrap(),
         )),
         projection_reconnect_spawn(replaced.tick, position),
@@ -5966,7 +5952,7 @@ fn projection_remote_reconnect_pending_gap_control() {
         ActorLifecycle::Pending
     );
     let expected = vec![
-        Event::RemotePlayerDespawn(mornlea_domain::RemotePlayerDespawn::new(
+        Event::RemotePlayerDespawn(domain::RemotePlayerDespawn::new(
             PlayerId::try_from_bytes(uuid(2)).unwrap(),
         )),
         projection_reconnect_states(pending.tick, None),

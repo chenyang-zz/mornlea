@@ -225,10 +225,10 @@ mod tests {
     };
     use crate::core::publication::PreparedSourcePublication;
     use crate::core::world::{ChunkSaveView, ReadyChunk};
-    use mornlea_domain::{BlockPos, ChunkPos, Dimension, Event};
-    use mornlea_protocol::{ProtocolCodec, read_frame_ref};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, Dimension, Event};
+    use protocol::{ProtocolCodec, read_frame_ref};
     use std::time::{Duration, Instant};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     fn session(n: u64) -> SessionKey {
         SessionKey::from_raw(n).unwrap()

@@ -1,13 +1,11 @@
 //! Actual Python HTTP settlement accepts a complete authority ledger without claiming a disk flush.
 use super::*;
-use mornlea_domain::CompanionName;
-use mornlea_server::{
+use domain::CompanionName;
+use server::{
     contracts::{MemoryFinalizer, SaveBudget, SaveKey, SaveMode, SaveValue, ServerLimits},
     state::AuthorityState,
 };
-use mornlea_storage::{
-    CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions,
-};
+use storage::{CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions};
 
 #[test]
 fn real_python_commit_and_fresh_final_drain_accept_complete_authority_before_confirmation() {
@@ -141,7 +139,7 @@ fn real_python_commit_and_fresh_final_drain_accept_complete_authority_before_con
         .unwrap();
     state.begin_close();
     state
-        .run_final(&mut mornlea_server::core::step::AuthoritativeFinalReducer)
+        .run_final(&mut server::core::step::AuthoritativeFinalReducer)
         .unwrap();
     let deadline = Deadline::after(clock.monotonic(), Duration::from_secs(15)).unwrap();
     let until = Instant::now() + Duration::from_secs(15);

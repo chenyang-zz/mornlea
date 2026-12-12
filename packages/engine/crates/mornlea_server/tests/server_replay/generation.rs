@@ -1,13 +1,13 @@
 //! Independent Go provider expectations for off-tick seeded generation.
 
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::world::{WorldgenOp, WorldgenParams, WorldgenScratch};
-use mornlea_engine::native::worldgen::NativeWorldgen;
-use mornlea_server::contracts::ChunkKey;
-use mornlea_server::core::generation::ChunkGenerator;
-use mornlea_storage::{ChestSlot, Chunk, DropSlot, FurnaceSlot, checked_section};
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::world::{WorldgenOp, WorldgenParams, WorldgenScratch};
+use engine::native::worldgen::NativeWorldgen;
 use serde_json::Value;
+use server::contracts::ChunkKey;
+use server::core::generation::ChunkGenerator;
 use sha2::{Digest, Sha256};
+use storage::{ChestSlot, Chunk, DropSlot, FurnaceSlot, checked_section};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!(

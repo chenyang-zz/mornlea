@@ -1,21 +1,20 @@
 //! Actual background store, borrowed authority and loopback prepared delivery.
 
-use mornlea_domain::{Identities, PlayerId};
-use mornlea_protocol::{
+use domain::{Identities, PlayerId};
+use protocol::{
     ClientHello, ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec,
     ServerPacket, State, admit_login, encode_uvarint, read_frame_ref,
 };
-use mornlea_server::contracts::*;
-use mornlea_server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::{
+use server::contracts::*;
+use server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
+use server::state::AuthorityState;
+use server::store::{
     disk::{DiskOptions, DiskStore},
     mailbox::StoreMailbox,
     scheduler::{AutosaveScheduler, SchedulerConfig},
 };
-use mornlea_server::transport::common::TransportAuthority;
-use mornlea_server::transport::{live::LoginDriver, memory::MemoryTransport, tcp::TcpTransport};
-use mornlea_storage::{METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos};
+use server::transport::common::TransportAuthority;
+use server::transport::{live::LoginDriver, memory::MemoryTransport, tcp::TcpTransport};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -25,6 +24,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use storage::{METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos};
 
 const BOUND: Duration = Duration::from_secs(5);
 static ROOT_COUNT: AtomicU64 = AtomicU64::new(0);
@@ -52,7 +52,7 @@ fn player(tag: u8) -> PlayerId {
     bytes[8] = 0x80;
     PlayerId::try_from_bytes(bytes).unwrap()
 }
-fn login(tag: u8) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8) -> protocol::AdmittedLogin {
     let start = LoginStart::new(player(tag), "Ada", 8).unwrap();
     admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap()
 }

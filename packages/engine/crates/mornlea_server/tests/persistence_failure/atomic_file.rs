@@ -1,21 +1,21 @@
 //! Real standalone files exercise the publication and durability boundaries.
 
-use mornlea_domain::PlayerId;
-use mornlea_server::contracts::{
+use domain::PlayerId;
+use server::contracts::{
     IoFaultPoint, LoadedValue, Operation, OwnedSnapshot, SaveKey, SaveUrgency, SaveValue,
     ServerError, StorageFailure,
 };
-use mornlea_server::store::atomic_file::AtomicFiles;
-use mornlea_server::store::io::{DiskIo, IoCancellation, IoPhase};
-use mornlea_storage::{
-    CompanionSave, HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata,
-    MetadataChunkPos, PassiveMobsSave, PlayerLocation, PlayerSave,
-};
+use server::store::atomic_file::AtomicFiles;
+use server::store::io::{DiskIo, IoCancellation, IoPhase};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use storage::{
+    CompanionSave, HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata,
+    MetadataChunkPos, PassiveMobsSave, PlayerLocation, PlayerSave,
+};
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
@@ -73,7 +73,7 @@ fn snapshot(value: SaveValue, revision: u64) -> OwnedSnapshot {
 fn player(revision: u64, health: u8) -> OwnedSnapshot {
     snapshot(
         SaveValue::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+            player_id: storage::PlayerId::from_bytes(uuid(1)),
             revision,
             display_name: "Tester".to_owned(),
             current: PlayerLocation {
@@ -102,7 +102,7 @@ fn all(revision: u64) -> Vec<OwnedSnapshot> {
         snapshot(
             SaveValue::Companions(CompanionSave {
                 revision,
-                agent_namespace_id: mornlea_storage::PlayerId::from_bytes(uuid(2)),
+                agent_namespace_id: storage::PlayerId::from_bytes(uuid(2)),
                 records: vec![],
                 lifecycles: vec![],
                 queues: vec![],
@@ -216,10 +216,7 @@ fn all_families_round_trip() {
             (SaveKey::Player(_), LoadedValue::Player(value)) => assert_eq!(value.revision, 7),
             (SaveKey::Companions, LoadedValue::Companions(value)) => {
                 assert_eq!(value.revision, 7);
-                assert_eq!(
-                    value.source_schema,
-                    mornlea_storage::COMPANION_CURRENT_SCHEMA
-                );
+                assert_eq!(value.source_schema, storage::COMPANION_CURRENT_SCHEMA);
             }
             (SaveKey::Hostiles, LoadedValue::Hostiles(value)) => assert_eq!(value.revision, 7),
             (SaveKey::Passives, LoadedValue::Passives(value)) => assert_eq!(value.revision, 7),
@@ -295,7 +292,7 @@ fn future_and_corrupt_preserved() {
         assert_eq!(fs::read(&path).unwrap(), b"corrupt");
     }
     let path = canonical(&root, &SaveKey::Metadata);
-    let mut future = mornlea_storage::encode_world_metadata(&metadata(1, 0)).unwrap();
+    let mut future = storage::encode_world_metadata(&metadata(1, 0)).unwrap();
     future[4..8].copy_from_slice(&(METADATA_CURRENT_VERSION + 1).to_le_bytes());
     fs::write(&path, &future).unwrap();
     assert_eq!(
@@ -347,7 +344,7 @@ fn legacy_load_keeps_migration_facts_without_write() {
     let path = canonical(&root, &SaveKey::Companions);
     fs::write(&path, &companion_bytes).unwrap();
     assert!(
-        matches!(files.load(SaveKey::Companions).unwrap(), LoadedValue::Companions(value) if value.source_schema == mornlea_storage::COMPANION_SCHEMA_V4)
+        matches!(files.load(SaveKey::Companions).unwrap(), LoadedValue::Companions(value) if value.source_schema == storage::COMPANION_SCHEMA_V4)
     );
     assert_eq!(fs::read(path).unwrap(), companion_bytes);
 }
@@ -529,9 +526,9 @@ fn partial_zero_close_and_cancellation_refuse() {
     );
     assert_eq!(files.save(&player(7, 20), &IoCancellation::new()), Ok(7));
     assert_eq!(
-        files.load(SaveKey::Chunk(mornlea_server::contracts::ChunkKey {
-            dimension: mornlea_domain::Dimension::OVERWORLD,
-            pos: mornlea_domain::ChunkPos::new(0, 0)
+        files.load(SaveKey::Chunk(server::contracts::ChunkKey {
+            dimension: domain::Dimension::OVERWORLD,
+            pos: domain::ChunkPos::new(0, 0)
         })),
         Err(ServerError::InvalidInput { field: "save_key" })
     );

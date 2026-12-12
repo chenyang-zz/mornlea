@@ -24,7 +24,7 @@
 //!   the source defaults.
 //! - `packages/shared/core/smelting.go` (`SmeltingOutput`): the fixed
 //!   input-to-product rows 6->7, 18->23, 27->24 and 53->54, read through the
-//!   single domain copy (`mornlea_domain::smelting_output`) so the rows and
+//!   single domain copy (`domain::smelting_output`) so the rows and
 //!   the output whitelist cannot drift apart.
 //! - `packages/server/sim/entity/drop.go` (`activeInterestKeys`) together
 //!   with `advanceFurnaces` in `furnace.go`: the sorted-unique chunk interest
@@ -54,8 +54,8 @@
 
 use std::collections::BTreeSet;
 
-use mornlea_domain::ContainerRef;
-use mornlea_storage::ItemStack;
+use domain::ContainerRef;
+use storage::ItemStack;
 
 use crate::core::contracts::{
     ContainerRecord, ContainerSlots, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
@@ -203,7 +203,7 @@ fn advance_furnace(
     // the output cell must be empty or hold the same product below the stack
     // ceiling; anything else pauses both timers with nothing consumed, so a
     // burning furnace never loses fuel to an unusable input.
-    let Some(product) = mornlea_domain::smelting_output(input.item) else {
+    let Some(product) = domain::smelting_output(input.item) else {
         return Ok(None);
     };
     if input.count == 0 {

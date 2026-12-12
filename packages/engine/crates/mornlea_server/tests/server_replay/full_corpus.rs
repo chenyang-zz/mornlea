@@ -26,23 +26,21 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mornlea_domain::{
-    BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId,
-};
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::agent::host::{CurrentWorld, DrainReport, PlanDispatch, PlanHost};
-use mornlea_server::agent::http::{AgentHttpWire, parse_canonical_uuid};
-use mornlea_server::agent::lease::{ControlPhase, LeaseConfig, LeaseController};
-use mornlea_server::agent::mcp::{FrozenTools, MCP_ENDPOINT_PATH, McpService, PlanningTools};
-use mornlea_server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
-use mornlea_server::contracts::{
+use domain::{BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId};
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::agent::host::{CurrentWorld, DrainReport, PlanDispatch, PlanHost};
+use server::agent::http::{AgentHttpWire, parse_canonical_uuid};
+use server::agent::lease::{ControlPhase, LeaseConfig, LeaseController};
+use server::agent::mcp::{FrozenTools, MCP_ENDPOINT_PATH, McpService, PlanningTools};
+use server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
+use server::contracts::{
     AgentHandle, Clock, CompanionAction, Deadline, ServerError, ServerLimits, SessionKey,
     SnapshotPort, TickBudget, TransportKind,
 };
-use mornlea_server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
-use mornlea_server::state::AuthorityState;
-use mornlea_storage::ItemStack;
+use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use server::state::AuthorityState;
 use sha2::{Digest, Sha256};
+use storage::ItemStack;
 
 /// Sealed inventory rows must stay exactly this many; the digest case below
 /// checks every row, so a silent row drop cannot shrink the corpus.
@@ -212,7 +210,7 @@ fn authority(seed: i64) -> AuthorityState {
     .unwrap()
 }
 
-fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
@@ -226,7 +224,7 @@ fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
 fn sequenced(sequence: u64) -> PlayIntent {
     PlayIntent::Sequenced {
         sequence,
-        command: mornlea_domain::Command::CloseContainer,
+        command: domain::Command::CloseContainer,
     }
 }
 
@@ -413,14 +411,14 @@ fn companion_id() -> CompanionId {
 }
 
 /// Client instance identity presented to the helper gateway.
-fn client_id() -> mornlea_server::contracts::ClientInstanceId {
-    mornlea_server::contracts::ClientInstanceId::try_from_bytes(uuid_bytes(CLIENT_ID, "client"))
+fn client_id() -> server::contracts::ClientInstanceId {
+    server::contracts::ClientInstanceId::try_from_bytes(uuid_bytes(CLIENT_ID, "client"))
         .expect("client id")
 }
 
 /// Namespace identity presented to the helper gateway.
-fn namespace_id() -> mornlea_server::contracts::NamespaceId {
-    mornlea_server::contracts::NamespaceId::try_from_bytes(uuid_bytes(NAMESPACE_ID, "namespace"))
+fn namespace_id() -> server::contracts::NamespaceId {
+    server::contracts::NamespaceId::try_from_bytes(uuid_bytes(NAMESPACE_ID, "namespace"))
         .expect("namespace id")
 }
 
@@ -433,13 +431,13 @@ fn tag_bytes(tag: u8) -> [u8; 16] {
 }
 
 /// Caller-minted business request identity.
-fn request_id(tag: u8) -> mornlea_server::contracts::AgentRequestId {
-    mornlea_server::contracts::AgentRequestId::try_from_bytes(tag_bytes(tag)).expect("request id")
+fn request_id(tag: u8) -> server::contracts::AgentRequestId {
+    server::contracts::AgentRequestId::try_from_bytes(tag_bytes(tag)).expect("request id")
 }
 
 /// Caller-minted run identity.
-fn run_id(tag: u8) -> mornlea_server::contracts::RunId {
-    mornlea_server::contracts::RunId::try_from_bytes(tag_bytes(tag)).expect("run id")
+fn run_id(tag: u8) -> server::contracts::RunId {
+    server::contracts::RunId::try_from_bytes(tag_bytes(tag)).expect("run id")
 }
 
 /// Business deadline a minute past the real clock so the helper gateway
@@ -863,10 +861,7 @@ fn fixture_inventory() -> [ItemStack; 36] {
 
 /// Frozen planning snapshot carrying stone at the mine target with full
 /// dense terrain, mirroring the cross-language contract fixture.
-fn plan_snapshot(
-    instruction: &str,
-    source_tick: u64,
-) -> mornlea_server::contracts::PlanningSnapshot {
+fn plan_snapshot(instruction: &str, source_tick: u64) -> server::contracts::PlanningSnapshot {
     let origin = BlockPos::new(-11, 56, -18);
     let mut ready = vec![0u8; 137];
     for bit in 0..1089 {
@@ -878,48 +873,40 @@ fn plan_snapshot(
     let dy = (target_pos().y() - origin.y()) as usize;
     let dz = (target_pos().z() - origin.z()) as usize;
     blocks[(dx * 17 + dy) * 33 + dz] = 2;
-    mornlea_server::contracts::PlanningSnapshot::try_new(
+    server::contracts::PlanningSnapshot::try_new(
         source_tick,
         1200,
         CommandText::try_from_canonical(instruction.to_owned()).expect("snapshot instruction"),
-        mornlea_server::contracts::SnapshotIssuer {
+        server::contracts::SnapshotIssuer {
             player_id: issuer_id(),
             position: finite([4.5, 64.0, -1.5]),
             look: angles(90.0, 0.0),
             look_hit: Some(target_pos()),
         },
-        mornlea_server::contracts::SnapshotCompanion {
+        server::contracts::SnapshotCompanion {
             companion_id: companion_id(),
             position: finite([5.5, 64.0, -1.5]),
             look: angles(0.0, 0.0),
-            task_status: mornlea_server::contracts::SnapshotTaskStatusText::try_new(
-                "规划中".to_owned(),
-            )
-            .expect("task status"),
+            task_status: server::contracts::SnapshotTaskStatusText::try_new("规划中".to_owned())
+                .expect("task status"),
             inventory: fixture_inventory(),
         },
-        vec![mornlea_server::contracts::SnapshotPlayer {
+        vec![server::contracts::SnapshotPlayer {
             player_id: issuer_id(),
             position: finite([4.5, 64.0, -1.5]),
             look: angles(90.0, 0.0),
             look_hit: Some(target_pos()),
         }],
-        vec![mornlea_server::contracts::SnapshotChunkRevision {
+        vec![server::contracts::SnapshotChunkRevision {
             pos: target_chunk(),
             revision: 17,
         }],
-        vec![mornlea_server::contracts::SnapshotBlock {
+        vec![server::contracts::SnapshotBlock {
             position: target_pos(),
             block_id: 2,
         }],
-        mornlea_server::contracts::SnapshotTerrain::try_new(
-            origin,
-            [33, 17, 33],
-            ready,
-            heights,
-            blocks,
-        )
-        .expect("fixture terrain"),
+        server::contracts::SnapshotTerrain::try_new(origin, [33, 17, 33], ready, heights, blocks)
+            .expect("fixture terrain"),
     )
     .expect("fixture snapshot")
 }

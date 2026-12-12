@@ -7,19 +7,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mornlea_domain::Weather;
-use mornlea_server::contracts::{
+use domain::Weather;
+use server::contracts::{
     AckReport, Clock, Deadline, DiskBackend, LoadedValue, OwnedSnapshot, SaveAuthority, SaveBudget,
     SaveCompletion, SaveKey, SaveMode, SaveRequest, SaveStats, SaveTicket, SaveUrgency, SaveValue,
     ServerError, ServerLimits, StoreHandle, StoreLimits, TickBudget,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
-use mornlea_storage::{
-    METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, world_metadata_encoded_len,
-};
+use server::state::AuthorityState;
+use server::store::disk::{DiskOptions, DiskStore};
+use server::store::mailbox::StoreMailbox;
+use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+use storage::{METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, world_metadata_encoded_len};
 
 fn limits() -> ServerLimits {
     ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap()

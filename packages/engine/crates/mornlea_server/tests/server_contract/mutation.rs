@@ -8,18 +8,18 @@
 //! world cells, inventories, containers, drop occupancy and events unchanged
 //! by comparing a before/after probe, not just that an `Err` returns.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, ContainerRef, Dimension, DropId, FiniteVec3,
     HeldActions, LookAngles, MotionState, MotionStateParts, Movement, PlacementIntent,
     PlayerControl, PlayerControlParts, RejectReason, SurvivalState, SurvivalStateParts, Weather,
 };
-use mornlea_protocol::{AdmittedLogin, LoginStart, admit_login};
-use mornlea_server::contracts::*;
-use mornlea_server::core::mutation::{
+use protocol::{AdmittedLogin, LoginStart, admit_login};
+use server::contracts::*;
+use server::core::mutation::{
     resolve_companion_mine, resolve_companion_place, resolve_mine, resolve_place,
 };
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
+use server::state::{AuthorityState, TickContext};
+use storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
 
 // Stable block numbers mirrored from the frozen Go table
 // (`packages/shared/core/block.go` const block).
@@ -63,7 +63,7 @@ fn admitted(tag: u8, name: &str) -> AdmittedLogin {
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
     let start = LoginStart::new(id, name, 8).expect("login start");
     let inbound = LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
     admit_login(inbound).expect("admitted login")
@@ -121,7 +121,7 @@ fn observation_at(pos: BlockPos, block: u16, generation: u64, revision: u64) -> 
 
 fn player_body(position: [f32; 3]) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -131,7 +131,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -187,12 +187,12 @@ fn companion_actor(id: CompanionId, position: [f32; 3]) -> ActorRecord {
         })
         .expect("survival"),
         ActorBody::Companion(CompanionBody {
-            id: mornlea_storage::PlayerId::from_bytes(id.bytes()),
+            id: storage::PlayerId::from_bytes(id.bytes()),
             dimension: 0,
             position,
             yaw: 0.0,
             pitch: 0.0,
-            inventory: mornlea_storage::Inventory::default(),
+            inventory: storage::Inventory::default(),
         }),
     )
     .expect("companion actor")
@@ -687,7 +687,7 @@ fn resolved_place_allows_unrelated_terrain_actor_and_runtime_change() {
                 aux: ActorAux::Companion {
                     generation: 2,
                     attempt: 3,
-                    task: mornlea_storage::StoredCompanionTask::default(),
+                    task: storage::StoredCompanionTask::default(),
                     mining_target: None,
                 },
             };
@@ -2086,7 +2086,7 @@ fn competing_target_first_wins() {
 fn loaded_context(
     state: &mut AuthorityState,
     session: SessionKey,
-    data: mornlea_storage::Chunk,
+    data: storage::Chunk,
     item: u16,
 ) -> TickContext<'_> {
     let mut ctx = harness_context(state);
@@ -2112,7 +2112,7 @@ fn loaded_context(
         ),
     );
     ctx.preload_ready_chunk(
-        mornlea_server::core::world::ReadyChunk::try_new(
+        server::core::world::ReadyChunk::try_new(
             overworld_key(BlockPos::new(0, 65, 2)),
             1,
             8,
@@ -2201,10 +2201,10 @@ fn loaded_container_mining_removes_nonzero_slot_and_preserves_generation() {
         let data = if furnace {
             let mut data = empty();
             put(&mut data, target, 9);
-            data.furnaces[3] = mornlea_storage::FurnaceSlot {
+            data.furnaces[3] = storage::FurnaceSlot {
                 generation: 9,
                 active: true,
-                block_index: mornlea_domain::chunk_block_index(target),
+                block_index: domain::chunk_block_index(target),
                 input: ItemStack {
                     item: 6,
                     count: 2,
@@ -2254,8 +2254,8 @@ fn loaded_container_mining_removes_nonzero_slot_and_preserves_generation() {
             ctx.read().drops(overworld_key(target)).len(),
             if furnace { 3 } else { 2 }
         );
-        mornlea_storage::encode_chunk(&mornlea_storage::ChunkSave {
-            key: mornlea_storage::ChunkKey {
+        storage::encode_chunk(&storage::ChunkSave {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 0,
                 z: 0,
@@ -2322,10 +2322,10 @@ fn full_drop_slots_allow_exact_same_cell_mining_merge() {
     let mut data = empty();
     put(&mut data, target, STONE);
     for (index, drop) in data.drops.iter_mut().enumerate() {
-        *drop = mornlea_storage::DropSlot {
+        *drop = storage::DropSlot {
             generation: 1,
             active: true,
-            block_index: mornlea_domain::chunk_block_index(target),
+            block_index: domain::chunk_block_index(target),
             stack: ItemStack {
                 item: if index == 0 { ITEM_STONE } else { ITEM_COAL },
                 count: if index == 0 { 63 } else { 64 },
@@ -2364,8 +2364,7 @@ fn companion_mines_loaded_container_once_and_rebirth_advances_retained_generatio
         .unwrap();
     ctx.preload_inventory(actor, InventoryRecord::empty());
     ctx.preload_ready_chunk(
-        mornlea_server::core::world::ReadyChunk::try_new(overworld_key(target), 1, 8, data)
-            .unwrap(),
+        server::core::world::ReadyChunk::try_new(overworld_key(target), 1, 8, data).unwrap(),
     );
     let resolved = resolve_companion_mine(id, target, &ctx.read()).unwrap();
     ctx.transaction().try_mine(resolved).unwrap();

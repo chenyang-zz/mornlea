@@ -1,7 +1,7 @@
 //! Literal Go sampler vectors and callable output-consumer examples.
-use mornlea_domain::{BlockPos, CompanionId, Dimension, FiniteVec3};
-use mornlea_server::{contracts::*, rules::harvest};
-use mornlea_storage::ItemStack;
+use domain::{BlockPos, CompanionId, Dimension, FiniteVec3};
+use server::{contracts::*, rules::harvest};
+use storage::ItemStack;
 
 #[test]
 fn crop_known_answers_match_frozen_go_sampler() {

@@ -7,9 +7,9 @@ use super::login_seed::{SeededPlayer, seed_player};
 use super::pending_restore::{PendingRestore, RestoreKind};
 use super::state::{AuthorityReadView, TickContext};
 use crate::rules::crops::{SOURCE_SNOW_CAPACITY, SOURCE_TRAMPLE_CAPACITY};
-use mornlea_domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, MotionState, MotionStateParts};
-use mornlea_storage::PlayerSave;
+use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, MotionState, MotionStateParts};
 use std::collections::BTreeMap;
+use storage::PlayerSave;
 
 /// Exclusive live-session owner; scans are never cloned or reconstructed per tick.
 #[derive(Default)]
@@ -313,7 +313,7 @@ pub(crate) fn prepare(
     })
 }
 fn candidate(
-    location: &mornlea_storage::PlayerLocation,
+    location: &storage::PlayerLocation,
     require_support: bool,
 ) -> Result<RestoreCandidate, ServerError> {
     let dimension = Dimension::new(
@@ -575,11 +575,11 @@ mod tests {
         ] {
             assert_eq!(round_block(input), None);
         }
-        let mut save = mornlea_storage::PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes([1; 16]),
+        let mut save = storage::PlayerSave {
+            player_id: storage::PlayerId::from_bytes([1; 16]),
             revision: 1,
             display_name: "Ada".into(),
-            current: mornlea_storage::PlayerLocation {
+            current: storage::PlayerLocation {
                 dimension: 0,
                 position: [0., 64., 0.],
             },

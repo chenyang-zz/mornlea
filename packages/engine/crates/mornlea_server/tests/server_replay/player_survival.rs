@@ -40,18 +40,18 @@
 //! before/after probe of actor records, staged cells and events, not a bare
 //! `is_err`.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CombatTarget, Command, CommandEnvelope, CommandEnvelopeParts, Dimension,
     Event, EventRecipient, FiniteVec3, HeldActions, HotbarSlot, LookAngles, MotionState,
     MotionStateParts, Movement, PlayerControl, PlayerControlParts, Season, SurvivalState,
     SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::*;
-use mornlea_server::rules::player_motion;
-use mornlea_server::rules::player_survival as provider;
-use mornlea_server::state::{ActionKind, AuthorityState, TickContext};
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use protocol::{LoginStart, admit_login};
+use server::contracts::*;
+use server::rules::player_motion;
+use server::rules::player_survival as provider;
+use server::state::{ActionKind, AuthorityState, TickContext};
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 const AIR: u16 = 0;
 const STONE: u16 = 2;
@@ -70,12 +70,12 @@ fn authority() -> AuthorityState {
     state
 }
 
-fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
     let start = LoginStart::new(id, name, 8).expect("login start");
     let inbound = LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
     admit_login(inbound).expect("admitted login")
@@ -120,7 +120,7 @@ fn observation(pos: BlockPos, block: u16) -> BlockObservation {
 
 fn player_body(position: [f32; 3]) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -130,7 +130,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -1051,9 +1051,8 @@ fn fall_curve_3_4() {
         )
         .is_err()
     );
-    let companion = ActorKey::Companion(
-        mornlea_domain::CompanionId::try_from_bytes(uuid(9)).expect("companion id"),
-    );
+    let companion =
+        ActorKey::Companion(domain::CompanionId::try_from_bytes(uuid(9)).expect("companion id"));
     assert!(provider::run(&mut context, post_call(companion)).is_err());
     let misplaced = envelope(
         session,
@@ -2221,7 +2220,7 @@ fn configured_drown_and_starvation_intervals_damage_at_the_current_boundary() {
             if drowning { interval.max(1) - 1 } else { 0 },
             if drowning { 0 } else { interval.max(1) - 1 },
             Some(EatingProgress {
-                slot: mornlea_domain::HotbarSlot::new(0).unwrap(),
+                slot: domain::HotbarSlot::new(0).unwrap(),
                 item: 36,
                 ticks: 1,
             }),
@@ -2230,7 +2229,7 @@ fn configured_drown_and_starvation_intervals_damage_at_the_current_boundary() {
         );
         let mut runtime = context.read().runtime(actor).unwrap().clone();
         runtime.bow = Some(BowProgress {
-            slot: mornlea_domain::HotbarSlot::new(0).unwrap(),
+            slot: domain::HotbarSlot::new(0).unwrap(),
             ticks: 2,
         });
         context.stage(RuleEffect::Runtime(runtime)).unwrap();

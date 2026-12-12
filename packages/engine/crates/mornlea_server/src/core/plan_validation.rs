@@ -9,7 +9,7 @@
 //! whose violations are world changes. Callers map the outcome to their own
 //! rejection type.
 
-use mornlea_domain::{BlockPos, ChunkPos};
+use domain::{BlockPos, ChunkPos};
 
 use super::contracts::{AgentPlan, CurrentWorld, PlanBlock, PlanStep, PlanningSnapshot};
 

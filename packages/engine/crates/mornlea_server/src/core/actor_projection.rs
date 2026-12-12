@@ -8,7 +8,7 @@
 use super::contracts::{
     ActorAux, ActorBody, ActorKey, ActorRecord, ActorRuntime, InventoryRecord, ServerError,
 };
-use mornlea_storage::{
+use storage::{
     CompanionBody, HostileMob, HostileMobsSave, Inventory, PassiveMob, PassiveMobsSave, PlayerSave,
     hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
 };
@@ -169,7 +169,7 @@ fn project_inventory(output: &mut Inventory, inventory: &InventoryRecord) {
     output.hotbar.selected = inventory.selected.get();
 }
 
-/// Exact mirror of private mornlea_storage::companion::validate_body. There is
+/// Exact mirror of private storage::companion::validate_body. There is
 /// no standalone public body codec, and fabricated aggregate state would add
 /// unrelated lifecycle/namespace/entropy requirements to this borrowed helper.
 fn validate_companion_body(body: &CompanionBody) -> Result<(), ServerError> {
@@ -191,11 +191,11 @@ fn validate_companion_body(body: &CompanionBody) -> Result<(), ServerError> {
 mod tests {
     use super::*;
     use crate::core::contracts::*;
-    use mornlea_domain::{
+    use domain::{
         BlockPos, CompanionId, Dimension, FiniteVec3, HostileId, HotbarSlot, LookAngles,
         MotionState, MotionStateParts, PassiveId, SurvivalState, SurvivalStateParts,
     };
-    use mornlea_storage::{
+    use storage::{
         CompanionBody, HostileMob, Inventory, ItemStack, PassiveMob, PlayerId, PlayerLocation,
         PlayerSave,
     };

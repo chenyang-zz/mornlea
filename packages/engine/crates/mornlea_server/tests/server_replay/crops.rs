@@ -26,22 +26,20 @@
 //!
 //! No case chooses a value the oracles do not pin.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Dimension, DropId, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, BlockWrite, ChunkKey, DropRecord,
     EnvironmentState, FixtureState, PhaseReport, RuleCall, RuleEffect, RulePhase, RuleTunables,
     ServerLimits, SessionKey, SleepState, SystemRule, TickBudget, TransportKind, WorkState,
 };
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::rules::crops as provider;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{
-    Chunk, ContainerSnapshot, ItemStack, PlayerLocation, PlayerSave, StorageKind,
-};
+use server::core::world::ReadyChunk;
+use server::rules::crops as provider;
+use server::state::{AuthorityState, TickContext};
+use storage::{Chunk, ContainerSnapshot, ItemStack, PlayerLocation, PlayerSave, StorageKind};
 
 // Stable block numbers, mirrored from the frozen const block in
 // `packages/shared/core/block.go`: `AirID` 0, `DirtID` 3, `FarmlandDryID` 35,
@@ -65,12 +63,12 @@ fn authority() -> AuthorityState {
     .expect("authority")
 }
 
-fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
     let start = LoginStart::new(id, name, 8).expect("login start");
     let inbound = LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
     admit_login(inbound).expect("admitted login")
@@ -86,7 +84,7 @@ fn uuid(tag: u8) -> [u8; 16] {
 
 fn player_body(position: [f32; 3]) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -96,7 +94,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -552,7 +550,7 @@ fn environmental_crop_outputs_and_missing_environment() {
     );
     assert_eq!(
         provider::settle_tramples(&mut schedule, &mut missing),
-        Err(mornlea_server::contracts::ServerError::InvalidInput {
+        Err(server::contracts::ServerError::InvalidInput {
             field: "environment"
         })
     );

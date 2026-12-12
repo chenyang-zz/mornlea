@@ -1,7 +1,7 @@
 //! Pure source-compatible harvest dice. Callers own world validation and atomic
 //! output settlement; scalar dimensions here are hash input, not admission.
 
-use mornlea_domain::BlockPos;
+use domain::BlockPos;
 
 fn mix(mut value: u64) -> u64 {
     value = value.wrapping_add(0x9e37_79b9_7f4a_7c15);

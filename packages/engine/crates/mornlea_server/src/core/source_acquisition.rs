@@ -22,7 +22,7 @@ use super::source_companion_restore::SourceCompanionBook;
 use super::source_player_restore::SourcePlayerBook;
 use super::state::{AuthorityReadView, AuthorityState, TickContext};
 use crate::store::scheduler::AutosaveScheduler;
-use mornlea_domain::{ChunkPos, CompanionId, Dimension};
+use domain::{ChunkPos, CompanionId, Dimension};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[path = "source_acquisition_encoded.rs"]
@@ -985,8 +985,7 @@ pub(crate) mod goals_tests {
         bytes[0] = 3;
         bytes[6] = 64;
         bytes[8] = 128;
-        companion.key =
-            OwnerKey::Companion(mornlea_domain::CompanionId::try_from_bytes(bytes).unwrap());
+        companion.key = OwnerKey::Companion(domain::CompanionId::try_from_bytes(bytes).unwrap());
         let inputs = SourceInputs {
             owners: vec![
                 player_owner(false, Dimension::OVERWORLD, (2, 0), 1, &[(cross, 1)]),

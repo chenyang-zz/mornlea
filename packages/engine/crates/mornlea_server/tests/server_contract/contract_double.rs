@@ -6,17 +6,15 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandRejection, CommandText, CompanionId, Dimension, Event,
     EventRecipient, FiniteVec3, HotbarSlot, LookAngles, PlayerId, ProjectileId, ProjectileKind,
     RejectReason, RoutedEvent,
 };
-use mornlea_protocol::{
-    LoginStart, LoginSuccess, PlayIntent, ProtocolCodec, ServerPacket, admit_login,
-};
-use mornlea_server::contracts::*;
-use mornlea_server::state::{AuthorityState, ShutdownIo, TickContext, resolve_place};
-use mornlea_storage::{Chunk, ChunkSave, ItemStack, Metadata};
+use protocol::{LoginStart, LoginSuccess, PlayIntent, ProtocolCodec, ServerPacket, admit_login};
+use server::contracts::*;
+use server::state::{AuthorityState, ShutdownIo, TickContext, resolve_place};
+use storage::{Chunk, ChunkSave, ItemStack, Metadata};
 
 struct ContractServer {
     authority: AuthorityState,
@@ -25,7 +23,7 @@ struct ContractServer {
 impl ServerEndpoint for ContractServer {
     fn admit(
         &mut self,
-        login: mornlea_protocol::AdmittedLogin,
+        login: protocol::AdmittedLogin,
         transport: TransportKind,
     ) -> Result<SessionKey, ServerError> {
         self.authority.admit(login, transport)
@@ -100,7 +98,7 @@ fn server() -> ContractServer {
     }
 }
 
-fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
@@ -156,10 +154,8 @@ fn valid_receipt() {
         }
     );
     let chat = PlayIntent::Chat(
-        mornlea_domain::ChatIntent::try_new(
-            CommandText::try_from_canonical("hello".to_owned()).unwrap(),
-        )
-        .unwrap(),
+        domain::ChatIntent::try_new(CommandText::try_from_canonical("hello".to_owned()).unwrap())
+            .unwrap(),
     );
     assert_eq!(
         endpoint.submit(session, chat).unwrap(),
@@ -243,10 +239,7 @@ fn all_ports_type_flow() {
     let frames = endpoint.authority.take_outbox(session, 8, 1024).unwrap();
     assert_eq!(frames.len(), 1);
     assert_eq!(
-        mornlea_protocol::read_frame_ref(&frames[0])
-            .unwrap()
-            .payload
-            .len(),
+        protocol::read_frame_ref(&frames[0]).unwrap().payload.len(),
         24
     );
     endpoint
@@ -273,8 +266,7 @@ fn all_ports_type_flow() {
     context.preload_inventory(actor, InventoryRecord::empty());
     let placed = resolve_place(
         actor,
-        &mornlea_domain::PlacementIntent::try_new(LookAngles::try_new(0.0, 0.0).unwrap(), 0)
-            .unwrap(),
+        &domain::PlacementIntent::try_new(LookAngles::try_new(0.0, 0.0).unwrap(), 0).unwrap(),
         &context.read(),
     );
     assert!(matches!(placed, Err(RuleReject::StaleObservation)));
@@ -443,7 +435,7 @@ fn event_publication_reaches_outbox() {
     let mut codec = ProtocolCodec::new().unwrap();
     let mut buffer = vec![0u8; 64];
     let written = codec.encode_server_into(&packet, &mut buffer).unwrap();
-    let expected = mornlea_protocol::write_frame(packet.key().id, &buffer[..written]).unwrap();
+    let expected = protocol::write_frame(packet.key().id, &buffer[..written]).unwrap();
 
     endpoint
         .authority
@@ -468,10 +460,7 @@ fn event_publication_reaches_outbox() {
     assert_eq!(frames[0], expected);
     assert_ne!(frames[0].len(), frames[1].len());
     assert_eq!(
-        mornlea_protocol::read_frame_ref(&frames[1])
-            .unwrap()
-            .payload
-            .len(),
+        protocol::read_frame_ref(&frames[1]).unwrap().payload.len(),
         24
     );
 
@@ -984,15 +973,15 @@ fn planning_snapshot(tag: u8) -> PlanningSnapshot {
 
 fn metadata_value() -> Metadata {
     Metadata {
-        format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+        format_version: storage::METADATA_CURRENT_VERSION,
         seed: 1,
         spawn_dimension: 0,
-        spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+        spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
         day_phase_offset: 0,
         weather_kind: 0,
         weather_ticks_remaining: 0,
-        depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+        depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         depths_seed_salt: 0,
         difficulty: 0,
     }
@@ -1019,7 +1008,7 @@ fn chunk_snapshot(index: i32, revision: u64) -> OwnedSnapshot {
         32,
         SaveUrgency::Autosave,
         SaveValue::Chunk(ChunkSave {
-            key: mornlea_storage::ChunkKey {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: index,
                 z: 0,
@@ -1053,12 +1042,12 @@ fn chunk_result(raw: u64) -> ChunkResult {
     }
 }
 
-fn projectile_world() -> mornlea_domain::WorldState {
-    mornlea_domain::WorldState::try_new(mornlea_domain::WorldStateParts {
+fn projectile_world() -> domain::WorldState {
+    domain::WorldState::try_new(domain::WorldStateParts {
         day_phase_offset: 0,
         world_time_ticks: 0,
-        weather: mornlea_domain::Weather::Clear,
-        season: mornlea_domain::Season::Spring,
+        weather: domain::Weather::Clear,
+        season: domain::Season::Spring,
         season_progress: 0,
         temperature: 0,
     })
@@ -1317,7 +1306,7 @@ fn projectile_damage_staging_is_bounded_and_atomic() {
 
 #[test]
 fn action_receipt_preflight_and_suppression_capacity() {
-    use mornlea_server::state::ActionKind;
+    use server::state::ActionKind;
     let mut endpoint = server();
     let mut actors = Vec::new();
     for tag in 1..=9 {

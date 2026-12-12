@@ -3,18 +3,18 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use mornlea_domain::{
+use domain::{
     ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Dimension, Event, PalettedSection, PlayerId,
 };
-use mornlea_protocol::{
+use protocol::{
     CommandRejected, Direction, Disconnect, LoginStart, LoginSuccess, MAX_FRAME_BYTES,
     ProtocolCodec, ServerHello, ServerPacket, State, admit_login, read_frame_ref, write_frame,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     CloseReason, ServerError, ServerLimits, SessionKey, SessionPhase, TransportKind,
 };
-use mornlea_server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
-use mornlea_server::state::AuthorityState;
+use server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
+use server::state::AuthorityState;
 
 fn player(tag: u8) -> PlayerId {
     let mut bytes = [0u8; 16];

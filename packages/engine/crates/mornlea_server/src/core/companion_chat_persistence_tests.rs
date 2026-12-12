@@ -1,7 +1,7 @@
 //! Saved-task ownership and normalization execute the actual serial chat owner.
 use super::*;
 use crate::core::contracts::{ActorAux, ActorKey, ActorRuntime};
-use mornlea_storage::{
+use storage::{
     CompanionBody, CompanionSave, Inventory, PlanStep as SavedStep, PlayerId as SaveId,
     StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask, StoredCompanions,
     decode_companions, encode_companions,

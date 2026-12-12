@@ -6,7 +6,7 @@
 //! host owns the singular attached endpoint and routes center/close through
 //! the between-ticks gate.
 
-use mornlea_domain::{ChunkPos, Dimension};
+use domain::{ChunkPos, Dimension};
 
 use crate::contracts::{ServerError, SessionKey};
 use crate::core::publication::PreparedPublicationPort;

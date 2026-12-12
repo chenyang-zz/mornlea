@@ -35,8 +35,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use mornlea_domain::{CompanionId, CompanionName};
-use mornlea_engine::native::contracts::PhysicsTuning;
+use domain::{CompanionId, CompanionName};
+use engine::native::contracts::PhysicsTuning;
 
 use crate::core::contracts::{RuleTunables, ServerError};
 
@@ -1025,7 +1025,7 @@ mod tests {
 
     /// `\bruntime::` (any path into the module, including grouped `use
     /// crate::{runtime::..}` and `super::super::runtime::..`) or a bare
-    /// `crate::runtime` / `mornlea_server::runtime` import.
+    /// `crate::runtime` / `server::runtime` import.
     fn mentions_runtime_module(line: &str) -> bool {
         let word_path = line.match_indices("runtime::").any(|(index, _)| {
             line[..index]
@@ -1033,7 +1033,7 @@ mod tests {
                 .next_back()
                 .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
         });
-        word_path || line.contains("crate::runtime") || line.contains("mornlea_server::runtime")
+        word_path || line.contains("crate::runtime") || line.contains("server::runtime")
     }
 
     #[test]
@@ -1482,12 +1482,12 @@ mod tests {
         );
     }
 
-    /// Owen: no Cargo.toml outside `mornlea_server` enables `test-support`
+    /// Owen: no Cargo.toml outside `server` enables `test-support`
     /// (Godot facade, cmd, and every other workspace crate stay clean).
     #[test]
-    fn test_support_feature_stays_inside_mornlea_server_cargo_toml() {
+    fn test_support_feature_stays_inside_server_cargo_toml() {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        // packages/engine/crates/mornlea_server -> packages/
+        // packages/engine/crates/server -> packages/
         let packages = manifest_dir
             .ancestors()
             .nth(3)
@@ -1521,7 +1521,7 @@ mod tests {
         }
         assert!(
             offenders.is_empty(),
-            "Cargo.toml outside mornlea_server must not enable test-support: {offenders:?}"
+            "Cargo.toml outside server must not enable test-support: {offenders:?}"
         );
     }
 

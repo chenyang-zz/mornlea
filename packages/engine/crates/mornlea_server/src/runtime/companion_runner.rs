@@ -12,10 +12,10 @@
 
 use std::collections::BTreeSet;
 
-use mornlea_domain::{BlockPos, CompanionId};
-use mornlea_engine::native::contracts::PathfindOp;
-use mornlea_engine::native::contracts::pathfind::{PathCell, PathScratch};
-use mornlea_engine::native::pathfind::NativePathfind;
+use domain::{BlockPos, CompanionId};
+use engine::native::contracts::PathfindOp;
+use engine::native::contracts::pathfind::{PathCell, PathScratch};
+use engine::native::pathfind::NativePathfind;
 
 use crate::core::companion_runner::{CompanionPathOutcome, CompanionPathRequest, PathOutcome};
 use crate::core::contracts::{Resource, ServerError};
@@ -107,7 +107,7 @@ impl PendingCompanionPaths {
                         .iter()
                         .map(|revision| {
                             (
-                                mornlea_domain::ChunkPos::new(revision.chunk[0], revision.chunk[1]),
+                                domain::ChunkPos::new(revision.chunk[0], revision.chunk[1]),
                                 revision.revision,
                             )
                         })
@@ -151,7 +151,7 @@ pub fn drive_companion_runners(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_engine::native::contracts::pathfind::{PathBlockTable, PathGrid};
+    use engine::native::contracts::pathfind::{PathBlockTable, PathGrid};
 
     fn companion(tag: u8) -> CompanionId {
         let mut bytes = [0u8; 16];

@@ -1,6 +1,6 @@
 //! World-aware target classification shared by authoritative interaction rays.
 use super::state::AuthorityReadView;
-use mornlea_domain::{BlockPos, Dimension};
+use domain::{BlockPos, Dimension};
 
 /// Classify an already observed cell. The caller owns observation/readiness
 /// errors; a target is not proof of collision, support or harvestability.

@@ -1,7 +1,7 @@
 //! Bounded tick-local hostile choices shared by action and combat providers.
-use mornlea_domain::{HostileId, PlayerId};
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::{contracts::*, state::AuthorityState};
+use domain::{HostileId, PlayerId};
+use protocol::{LoginStart, admit_login};
+use server::{contracts::*, state::AuthorityState};
 
 fn targets() -> [SessionKey; 2] {
     let mut state = AuthorityState::try_new(

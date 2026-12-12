@@ -8,14 +8,14 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension, FiniteVec3};
-use mornlea_server::contracts::*;
-use mornlea_server::core::world::{ChunkSaveView, PreparedChunk, ReadyChunk};
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::store::io::{DiskIo, IoPhase};
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_storage::{
+use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3};
+use server::contracts::*;
+use server::core::world::{ChunkSaveView, PreparedChunk, ReadyChunk};
+use server::state::{AuthorityState, TickContext};
+use server::store::disk::{DiskOptions, DiskStore};
+use server::store::io::{DiskIo, IoPhase};
+use server::store::mailbox::StoreMailbox;
+use storage::{
     Chunk, ChunkSave, ContainerSnapshot, ItemStack, Metadata, MetadataChunkPos, StorageKind,
 };
 
@@ -42,7 +42,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 13,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

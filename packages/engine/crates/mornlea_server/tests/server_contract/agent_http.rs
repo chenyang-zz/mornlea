@@ -14,14 +14,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{CommandText, CompanionId};
-use mornlea_server::agent::http::{
+use domain::{CommandText, CompanionId};
+use server::agent::http::{
     AgentHttpWire, Json, MAX_HEADER_BYTES, MAX_REQUEST_BODY_BYTES, MAX_RESPONSE_BODY_BYTES,
     USER_AGENT, decode_success, error_failure, request_body, request_body_within_limit,
     response_body_within_limit, schema_decode,
 };
-use mornlea_server::agent::lease::{AgentWire, RpcCancellation};
-use mornlea_server::contracts::{
+use server::agent::lease::{AgentWire, RpcCancellation};
+use server::contracts::{
     AgentErrorCode, AgentRequest, AgentRequestId, AgentResponse, BaseIdentity, ClientInstanceId,
     Clock, Deadline, LeaseId, LeasedIdentity, NamespaceId, Operation, PlanRequest, RunId,
     ServerError, SnapshotId,

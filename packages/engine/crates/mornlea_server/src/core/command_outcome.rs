@@ -2,9 +2,7 @@
 //! Providers own semantic reasons; hard failures never become wire refusals.
 use super::contracts::{MAX_PLAYERS, PhaseReport, Resource, ServerError, SessionKey};
 use super::state::TickContext;
-use mornlea_domain::{
-    CommandEnvelope, CommandRejection, Event, EventRecipient, RejectReason, RoutedEvent,
-};
+use domain::{CommandEnvelope, CommandRejection, Event, EventRecipient, RejectReason, RoutedEvent};
 
 /// Only an unowned command may fall through to another provider. A settled
 /// report also consumes deferred or quiet work; refusal consumes the identity.

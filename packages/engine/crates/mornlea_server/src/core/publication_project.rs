@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mornlea_domain::{
+use domain::{
     self, BlockChange, BlockChanges, BlockChangesParts, ChatEvent, ChatEventParts, ChunkPos,
     CompanionDespawn, CompanionId, CompanionName, CompanionSpawn, CompanionSpawnParts,
     CompanionState, CompanionStateParts, CompanionStates, CompanionStatesParts, ContainerClosed,
@@ -200,7 +200,7 @@ struct Visibility {
     hostiles: BTreeSet<HostileId>,
     passives: BTreeSet<PassiveId>,
     projectiles: BTreeSet<ProjectileId>,
-    drops: BTreeSet<mornlea_domain::DropId>,
+    drops: BTreeSet<domain::DropId>,
 }
 
 /// Derives the deterministic published name of one companion identity.
@@ -1748,7 +1748,7 @@ fn emit_drops(
             }
         }
         upserts.sort_by_key(|drop| drop.id());
-        let removes: Vec<mornlea_domain::DropId> = view
+        let removes: Vec<domain::DropId> = view
             .visible_drops
             .keys()
             .filter(|id| !visibility.drops.contains(id))
@@ -1780,7 +1780,7 @@ fn emit_drops(
 }
 
 /// The complete inventory publication of one record.
-fn inventory_event(record: &InventoryRecord) -> mornlea_domain::InventoryState {
+fn inventory_event(record: &InventoryRecord) -> domain::InventoryState {
     let mut hotbar = [ItemStack::EMPTY; 9];
     let mut backpack = [ItemStack::EMPTY; 27];
     for (index, held) in record.slots.iter().take(9).enumerate() {
@@ -1789,7 +1789,7 @@ fn inventory_event(record: &InventoryRecord) -> mornlea_domain::InventoryState {
     for (index, held) in record.slots.iter().skip(9).enumerate() {
         backpack[index] = domain_stack(*held);
     }
-    mornlea_domain::InventoryState::new(mornlea_domain::InventoryStateParts {
+    domain::InventoryState::new(domain::InventoryStateParts {
         selected: record.selected,
         hotbar,
         backpack,
@@ -1800,17 +1800,14 @@ fn inventory_event(record: &InventoryRecord) -> mornlea_domain::InventoryState {
 /// record's own kind. The furnace timers narrow to the wire bounds the
 /// provider maintains; an out-of-bound record is skipped rather than failing
 /// the tick.
-fn container_event(
-    reference: mornlea_domain::ContainerRef,
-    slots: &ContainerSlots,
-) -> Option<Event> {
+fn container_event(reference: domain::ContainerRef, slots: &ContainerSlots) -> Option<Event> {
     match slots {
         ContainerSlots::Chest(cells) => {
             let mut items = [ItemStack::EMPTY; 27];
             for (index, held) in cells.iter().enumerate() {
                 items[index] = domain_stack(*held);
             }
-            mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+            domain::ChestState::try_new(domain::ChestStateParts {
                 container: reference,
                 items,
             })
@@ -1824,7 +1821,7 @@ fn container_event(
         } => {
             let progress_ticks = u8::try_from(*progress).ok().filter(|value| *value < 200)?;
             let burn_ticks = u16::try_from(*fuel).ok()?;
-            mornlea_domain::FurnaceState::try_new(mornlea_domain::FurnaceStateParts {
+            domain::FurnaceState::try_new(domain::FurnaceStateParts {
                 container: reference,
                 input: domain_stack(slots[0]),
                 fuel: domain_stack(slots[1]),
@@ -1841,12 +1838,12 @@ fn container_event(
 /// Converts one stored slot through the checked domain stack rule; an invalid
 /// stored value collapses to the canonical empty stack so a publication can
 /// never fail at the domain boundary.
-fn domain_stack(stack: mornlea_storage::ItemStack) -> ItemStack {
+fn domain_stack(stack: storage::ItemStack) -> ItemStack {
     ItemStack::try_new(stack.item, stack.count, stack.durability).unwrap_or(ItemStack::EMPTY)
 }
 
 /// Converts a fixed stored slot array through the domain stack rule.
-fn domain_stacks<const N: usize>(stacks: &[mornlea_storage::ItemStack; N]) -> [ItemStack; N] {
+fn domain_stacks<const N: usize>(stacks: &[storage::ItemStack; N]) -> [ItemStack; N] {
     let mut converted = [ItemStack::EMPTY; N];
     for (index, held) in stacks.iter().enumerate() {
         converted[index] = domain_stack(*held);

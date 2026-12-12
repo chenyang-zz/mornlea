@@ -8,11 +8,11 @@ use crate::store::atomic_file::AtomicFiles;
 use crate::store::io::{DiskIo, IoCancellation, IoPhase, NativeDiskIo, io_error, storage_error};
 use crate::store::lease::WorldLease;
 use crate::store::region_io::RegionIo;
-use mornlea_storage::{self as storage, ChunkKey, ChunkSave, Metadata, RegionKey, region_for};
 use std::cmp::Ordering;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use storage::{self as storage, ChunkKey, ChunkSave, Metadata, RegionKey, region_for};
 
 pub struct DiskOptions {
     pub create: Metadata,

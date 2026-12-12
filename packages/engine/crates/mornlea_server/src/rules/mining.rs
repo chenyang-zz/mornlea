@@ -44,12 +44,12 @@
 //! drop providers: this node pins only the atomic commit-or-refusal of the
 //! resolver footprint.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, CompanionId, Dimension, HotbarSlot, PlayerControl, PlayerControlParts, RejectReason,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_storage::ItemStack;
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use storage::ItemStack;
 
 use crate::core::contracts::{
     ActorKey, ActorLifecycle, BlockObservation, CompanionAction, MiningProgress, PhaseReport,

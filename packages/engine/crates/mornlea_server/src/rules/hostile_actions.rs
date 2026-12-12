@@ -32,9 +32,9 @@
 //! only shard spawns and shoot-cooldown runtimes. The producer never reads
 //! or writes attack cooldowns and never damages.
 
-use mornlea_domain::{BlockPos, Dimension, FiniteVec3, ProjectileKind};
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
+use domain::{BlockPos, Dimension, FiniteVec3, ProjectileKind};
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, HostileMeleeAttack,
@@ -181,7 +181,7 @@ pub fn plan(ctx: &TickContext<'_>) -> Result<HostileActionPlan, ServerError> {
             // Walkers submit every tick within reach, regardless of attack
             // cooldown: cooldown gating belongs to settlement.
             let attacker =
-                mornlea_domain::HostileId::try_new(body.id).map_err(|_| ServerError::Internal {
+                domain::HostileId::try_new(body.id).map_err(|_| ServerError::Internal {
                     invariant: "hostile melee attacker",
                 })?;
             melee.push(HostileMeleeAttack::new(attacker, target.session));

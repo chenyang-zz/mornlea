@@ -29,17 +29,17 @@
 //! before/after probe of actors, cells, inventories, progress and events,
 //! not a bare `is_err`.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, CompanionId, ContainerKind,
     ContainerRef, Dimension, FiniteVec3, HeldActions, LookAngles, MotionState, MotionStateParts,
     Movement, PlayerControl, PlayerControlParts, SurvivalState, SurvivalStateParts, Weather,
 };
-use mornlea_server::contracts::*;
-use mornlea_server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
-use mornlea_server::rules::companions as provider;
-use mornlea_server::rules::mining as mine_provider;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{CompanionBody, ItemStack};
+use server::contracts::*;
+use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use server::rules::companions as provider;
+use server::rules::mining as mine_provider;
+use server::state::{AuthorityState, TickContext};
+use storage::{CompanionBody, ItemStack};
 
 // Stable block numbers, mirrored from the frozen const block in
 // `packages/shared/core/block.go`.
@@ -111,12 +111,12 @@ fn observation(pos: BlockPos, block: u16) -> BlockObservation {
 
 fn companion_body(id: CompanionId, position: [f32; 3]) -> CompanionBody {
     CompanionBody {
-        id: mornlea_storage::PlayerId::from_bytes(id.bytes()),
+        id: storage::PlayerId::from_bytes(id.bytes()),
         dimension: 0,
         position,
         yaw: 0.0,
         pitch: 0.0,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
     }
 }
 
@@ -189,16 +189,16 @@ fn move_action(move_x: i8, move_z: i8, jump: bool, yaw: f32) -> CompanionAction 
     }
 }
 
-fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
-    let start = mornlea_protocol::LoginStart::new(id, name, 8).expect("login start");
-    let inbound = mornlea_protocol::LoginStart::decode_inbound(&start.encode().expect("encoded"))
-        .expect("inbound");
-    mornlea_protocol::admit_login(inbound).expect("admitted login")
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let start = protocol::LoginStart::new(id, name, 8).expect("login start");
+    let inbound =
+        protocol::LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
+    protocol::admit_login(inbound).expect("admitted login")
 }
 
 /// A human command envelope proving the command lane is a distinct shape:

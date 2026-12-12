@@ -68,11 +68,11 @@ pub fn io_error(operation: Operation, error: io::Error) -> ServerError {
         kind: error.kind(),
     }
 }
-pub fn storage_error(family: &'static str, error: mornlea_storage::StorageError) -> ServerError {
+pub fn storage_error(family: &'static str, error: storage::StorageError) -> ServerError {
     let kind = match error {
-        mornlea_storage::StorageError::Corrupt(_) => StorageFailure::Corrupt,
-        mornlea_storage::StorageError::FutureVersion(_) => StorageFailure::FutureVersion,
-        mornlea_storage::StorageError::OutputTooSmall { .. } => StorageFailure::OutputTooSmall,
+        storage::StorageError::Corrupt(_) => StorageFailure::Corrupt,
+        storage::StorageError::FutureVersion(_) => StorageFailure::FutureVersion,
+        storage::StorageError::OutputTooSmall { .. } => StorageFailure::OutputTooSmall,
     };
     ServerError::Storage { family, kind }
 }

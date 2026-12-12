@@ -7,17 +7,17 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{Identities, PlayerId};
-use mornlea_protocol::{ClientHello, ClientPacket, LoginStart, encode_uvarint};
-use mornlea_server::contracts::*;
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+use domain::{Identities, PlayerId};
+use protocol::{ClientHello, ClientPacket, LoginStart, encode_uvarint};
+use server::contracts::*;
+use server::state::AuthorityState;
+use server::store::disk::{DiskOptions, DiskStore};
+use server::store::mailbox::StoreMailbox;
+use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
 
-use mornlea_server::transport::live::LoginDriver;
-use mornlea_server::transport::memory::MemoryTransport;
-use mornlea_storage::{
+use server::transport::live::LoginDriver;
+use server::transport::memory::MemoryTransport;
+use storage::{
     Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlayerLocation,
     PlayerSave,
 };
@@ -77,7 +77,7 @@ fn options() -> DiskOptions {
 }
 fn saved_player() -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(player(1).bytes()),
+        player_id: storage::PlayerId::from_bytes(player(1).bytes()),
         revision: 9,
         display_name: "Ada".to_owned(),
         current: PlayerLocation {
@@ -320,12 +320,12 @@ fn close_scheduler<B: DiskBackend>(scheduler: &mut AutosaveScheduler<B>) {
     }
 }
 
-use mornlea_protocol::{
+use protocol::{
     CloseContainer, LOGIN_PLAYER_DATA_CORRUPT, LoginSuccess, ProtocolCodec, ServerPacket, State,
     read_frame_ref, write_frame,
 };
-use mornlea_server::transport::common::{TransportAuthority, TransportSessionPort};
-use mornlea_server::transport::tcp::TcpTransport;
+use server::transport::common::{TransportAuthority, TransportSessionPort};
+use server::transport::tcp::TcpTransport;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 
@@ -533,7 +533,7 @@ fn actual_receive_advances_unread_tcp_hello() {
     assert_eq!(
         frames,
         vec![server_frame(&ServerPacket::ServerHello(
-            mornlea_protocol::ServerHello::new(Identities::current().protocol).unwrap()
+            protocol::ServerHello::new(Identities::current().protocol).unwrap()
         ))]
     );
     wire.acknowledge(1, &mut driver.bind(&mut state, &mut scheduler));
@@ -549,7 +549,7 @@ fn begin_hello(wire: &mut Wire, endpoint: &mut dyn TransportAuthority, clock: &S
     assert_eq!(
         frames,
         vec![server_frame(&ServerPacket::ServerHello(
-            mornlea_protocol::ServerHello::new(Identities::current().protocol).unwrap()
+            protocol::ServerHello::new(Identities::current().protocol).unwrap()
         ))]
     );
     wire.acknowledge(1, endpoint);
@@ -676,7 +676,7 @@ fn real_transcript(kind: TransportKind) -> Transcript {
                 .bind(&mut state, &mut scheduler)
                 .submit(
                     session,
-                    mornlea_protocol::PlayIntent::try_from(ClientPacket::CloseContainer(
+                    protocol::PlayIntent::try_from(ClientPacket::CloseContainer(
                         CloseContainer::new(1)
                     ))
                     .unwrap()
@@ -712,9 +712,9 @@ fn real_transcript(kind: TransportKind) -> Transcript {
             .bind(&mut state, &mut scheduler)
             .submit(
                 session,
-                mornlea_protocol::PlayIntent::try_from(ClientPacket::CloseContainer(
-                    CloseContainer::new(2),
-                ))
+                protocol::PlayIntent::try_from(ClientPacket::CloseContainer(CloseContainer::new(
+                    2,
+                )))
                 .unwrap(),
             )
             .unwrap();
@@ -766,8 +766,8 @@ fn real_transcript(kind: TransportKind) -> Transcript {
             .events
             .iter()
             .filter(|event| {
-                matches!(event.recipient(), mornlea_domain::EventRecipient::Broadcast)
-                    || event.recipient() == mornlea_domain::EventRecipient::Session(session.get())
+                matches!(event.recipient(), domain::EventRecipient::Broadcast)
+                    || event.recipient() == domain::EventRecipient::Session(session.get())
             })
             .count()
             + publication
@@ -809,8 +809,8 @@ fn real_transcript(kind: TransportKind) -> Transcript {
             .events
             .iter()
             .filter(|event| {
-                matches!(event.recipient(), mornlea_domain::EventRecipient::Broadcast)
-                    || event.recipient() == mornlea_domain::EventRecipient::Session(session.get())
+                matches!(event.recipient(), domain::EventRecipient::Broadcast)
+                    || event.recipient() == domain::EventRecipient::Session(session.get())
             })
             .count()
             + publication
@@ -1013,8 +1013,8 @@ fn scheduler_delegates_chunk_loads_to_same_actual_owner() {
     let disk = DiskStore::open(&root.0, options()).unwrap();
     let mut scheduler = scheduler(disk);
     let key = ChunkKey {
-        dimension: mornlea_domain::Dimension::OVERWORLD,
-        pos: mornlea_domain::ChunkPos::new(0, 0),
+        dimension: domain::Dimension::OVERWORLD,
+        pos: domain::ChunkPos::new(0, 0),
     };
     let request = scheduler.start_chunk(key, 3, deadline()).unwrap();
     let until = Instant::now() + BOUND;
@@ -1121,9 +1121,9 @@ fn background_owner_failures_keep_exact_error_and_wire_class() {
             assert_eq!(
                 reject.code,
                 if error == io {
-                    mornlea_protocol::LOGIN_STORE_UNAVAILABLE
+                    protocol::LOGIN_STORE_UNAVAILABLE
                 } else {
-                    mornlea_protocol::LOGIN_INTERNAL_ERROR
+                    protocol::LOGIN_INTERNAL_ERROR
                 }
             );
             assert_eq!(driver.pending(), 0);

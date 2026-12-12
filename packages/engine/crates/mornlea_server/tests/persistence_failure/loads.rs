@@ -1,7 +1,7 @@
 //! Load owner evidence: gates release before assertions and thread joins.
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::contracts::*;
-use mornlea_server::store::mailbox::StoreMailbox;
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::contracts::*;
+use server::store::mailbox::StoreMailbox;
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -325,7 +325,7 @@ fn typed_failures_panic_and_missing_keep_owner_alive() {
     b.results = vec![
         Err(corruption),
         Err(wrong_notfound),
-        Ok(LoadedValue::Hostiles(mornlea_storage::HostileMobs {
+        Ok(LoadedValue::Hostiles(storage::HostileMobs {
             revision: 1,
             records: vec![],
         })),
@@ -438,14 +438,14 @@ fn queued_close_freezes_and_cancellation_releases_without_disk() {
     assert_eq!(calls.closes, 1);
 }
 
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_storage::{
-    ChestSlot, Chunk, ChunkSave, ContainerSnapshot, DropSlot, FurnaceSlot, Inventory, ItemStack,
-    METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlayerLocation, PlayerSave, StorageKind,
-};
+use server::store::disk::{DiskOptions, DiskStore};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use storage::{
+    ChestSlot, Chunk, ChunkSave, ContainerSnapshot, DropSlot, FurnaceSlot, Inventory, ItemStack,
+    METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlayerLocation, PlayerSave, StorageKind,
+};
 static ROOT_COUNTER: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf);
 impl Root {
@@ -495,7 +495,7 @@ fn player_snapshot() -> OwnedSnapshot {
         1,
         SaveUrgency::Autosave,
         SaveValue::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(player_id()),
+            player_id: storage::PlayerId::from_bytes(player_id()),
             revision: 9,
             display_name: "Ada".to_owned(),
             current: PlayerLocation {
@@ -528,7 +528,7 @@ fn chunk_snapshot() -> OwnedSnapshot {
         1,
         SaveUrgency::Autosave,
         SaveValue::Chunk(ChunkSave {
-            key: mornlea_storage::ChunkKey {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 3,
                 z: -1,
@@ -652,10 +652,10 @@ fn real_background_save_load_values_missing_read_gate_and_world_lease() {
     let SaveValue::Player(saved) = expected_player.value else {
         unreachable!()
     };
-    let bytes = mornlea_storage::encode_player(&saved).unwrap();
+    let bytes = storage::encode_player(&saved).unwrap();
     assert_eq!(
         loaded,
-        mornlea_storage::decode_player(saved.player_id, &bytes).unwrap()
+        storage::decode_player(saved.player_id, &bytes).unwrap()
     );
     let ChunkLoadPoll::Loaded(Some(loaded)) = wait_chunk(&mut store, ct) else {
         panic!("real chunk load")
@@ -694,21 +694,19 @@ fn real_background_save_load_values_missing_read_gate_and_world_lease() {
     reopened.close().unwrap();
 }
 
-fn observe_ready(ready: mornlea_server::core::world::ReadyChunk) -> Chunk {
-    let mut state = mornlea_server::state::AuthorityState::try_new(
+fn observe_ready(ready: server::core::world::ReadyChunk) -> Chunk {
+    let mut state = server::state::AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         13,
     )
     .unwrap();
-    let mut ctx = mornlea_server::state::TickContext::harness(&mut state, TickBudget::full());
+    let mut ctx = server::state::TickContext::harness(&mut state, TickBudget::full());
     ctx.preload_ready_chunk(ready);
     ctx.resident_snapshot().ready_snapshot().remove(0).3
 }
 #[test]
 fn real_recovered_chunk_preserves_facts_and_does_not_rewrite_disk() {
-    use mornlea_storage::{
-        BANK_A_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE, decode_region_bank,
-    };
+    use storage::{BANK_A_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE, decode_region_bank};
     let root = Root::new();
     let mut store =
         StoreMailbox::try_new_background(limits(), DiskStore::open(&root.0, options()).unwrap())
@@ -855,11 +853,10 @@ fn wrong_player_future_corrupt_and_malformed_chunk_are_typed() {
         SaveValue::Player(v) => v,
         _ => unreachable!(),
     };
-    let bytes = mornlea_storage::encode_player(&saved).unwrap();
-    let mut stored = mornlea_storage::decode_player(saved.player_id, &bytes).unwrap();
-    stored.player_id = mornlea_storage::PlayerId::from_bytes([
-        2, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0,
-    ]);
+    let bytes = storage::encode_player(&saved).unwrap();
+    let mut stored = storage::decode_player(saved.player_id, &bytes).unwrap();
+    stored.player_id =
+        storage::PlayerId::from_bytes([2, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0]);
     let (mut b, _) = backend();
     b.results.push_back(Ok(LoadedValue::Player(stored)));
     for kind in [StorageFailure::FutureVersion, StorageFailure::Corrupt] {
@@ -937,7 +934,7 @@ fn flush_preserves_load_ownership_and_consumption() {
     let (b, calls) = backend();
     let mut s = StoreMailbox::try_new(limits(), b).unwrap();
     let t = s.start_chunk(key(), 1, deadline()).unwrap();
-    let mut state = mornlea_server::state::AuthorityState::try_new(
+    let mut state = server::state::AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         13,
     )
@@ -973,8 +970,8 @@ fn player_reply_moves_allocation_and_preserves_rewrite_fact() {
     let SaveValue::Player(saved) = player_snapshot().value else {
         unreachable!()
     };
-    let bytes = mornlea_storage::encode_player(&saved).unwrap();
-    let mut stored = mornlea_storage::decode_player(saved.player_id, &bytes).unwrap();
+    let bytes = storage::encode_player(&saved).unwrap();
+    let mut stored = storage::decode_player(saved.player_id, &bytes).unwrap();
     stored.needs_rewrite = true;
     let name_allocation = stored.display_name.as_ptr() as usize;
     let expected = stored.clone();

@@ -21,8 +21,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{Identities, PlayerId};
-use mornlea_protocol::{
+use domain::{Identities, PlayerId};
+use protocol::{
     AdmittedLogin, BoneMeal, CONTAINER_KIND_FURNACE, ChatCommand, ClientHello, ClientPacket,
     CloseContainer, CollectWater, ContainerRef, DropSelectedItem, DropStack, EquipArmor,
     KeepAliveReply, LoginStart, LoginSuccess, MoveContainerStack, MoveCraftingStack,
@@ -31,16 +31,16 @@ use mornlea_protocol::{
     ServerPacket, State, TakeCraftingOutput, TillSoil, admit_login, encode_uvarint, read_frame_ref,
     write_frame,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     Clock, CloseReason, CompanionActionEnvelope, CompanionReceipt, ConnectionId,
     ConnectionProgress, Deadline, LoadPoll, LoginPoll, LoginTicket, PlayerLoadPort,
     PublicationPort, ServerEndpoint, ServerError, ServerLimits, SessionFacts, SessionKey,
     SessionPhase, ShutdownFailure, SubmissionReceipt, TickBudget, TickPublication, TransportKind,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::transport::common::TransportAuthority;
-use mornlea_server::transport::memory::MemoryTransport;
-use mornlea_server::transport::tcp::TcpTransport;
+use server::state::AuthorityState;
+use server::transport::common::TransportAuthority;
+use server::transport::memory::MemoryTransport;
+use server::transport::tcp::TcpTransport;
 
 const WORLD_SEED: i64 = 7;
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -78,14 +78,14 @@ impl Clock for StepClock {
 #[derive(Default)]
 struct ImmediateLoad {
     next_ticket: u64,
-    live: BTreeMap<u64, Option<mornlea_storage::StoredPlayer>>,
-    staged: BTreeMap<[u8; 16], mornlea_storage::StoredPlayer>,
+    live: BTreeMap<u64, Option<storage::StoredPlayer>>,
+    staged: BTreeMap<[u8; 16], storage::StoredPlayer>,
     last: Option<LoginTicket>,
 }
 
 impl ImmediateLoad {
     /// Stages one stored record for the named player's next login.
-    fn stage_player(&mut self, player: PlayerId, stored: mornlea_storage::StoredPlayer) {
+    fn stage_player(&mut self, player: PlayerId, stored: storage::StoredPlayer) {
         self.staged.insert(player.bytes(), stored);
     }
 }
@@ -193,7 +193,7 @@ impl ServerEndpoint for RealEndpoint {
     fn shutdown(
         &mut self,
         _deadline: Deadline,
-    ) -> Result<mornlea_server::contracts::ShutdownReport, ShutdownFailure> {
+    ) -> Result<server::contracts::ShutdownReport, ShutdownFailure> {
         unimplemented!("shutdown stays outside the adapter integration surface")
     }
 }
@@ -334,7 +334,7 @@ fn control_frame(packet: &ServerPacket) -> Vec<u8> {
     let payload = loop {
         match codec.encode_server_into(packet, &mut buffer) {
             Ok(written) => break buffer[..written].to_vec(),
-            Err(mornlea_protocol::ProtocolError::OutputTooSmall { needed, .. })
+            Err(protocol::ProtocolError::OutputTooSmall { needed, .. })
                 if needed > buffer.len() =>
             {
                 buffer.resize(needed, 0);
@@ -546,7 +546,7 @@ impl ClientConn {
                     self.buf.drain(..frame.consumed);
                     return envelope;
                 }
-                Err(mornlea_protocol::ProtocolError::Truncated) => {
+                Err(protocol::ProtocolError::Truncated) => {
                     let mut chunk = [0u8; 4096];
                     match self.stream.read(&mut chunk) {
                         Ok(0) => panic!("stream ended before the owed frame"),
@@ -789,14 +789,12 @@ fn shared_transcript_matches_across_adapters() {
 /// session beside a fully acked save once the store completion lands.
 #[test]
 fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
-    use mornlea_domain::{ChunkPos, Dimension};
-    use mornlea_server::contracts::{
+    use domain::{ChunkPos, Dimension};
+    use server::contracts::{
         ChunkKey, OwnedSnapshot, SaveBudget, SaveCompletion, SaveKey, SaveMode, SaveUrgency,
         SaveValue,
     };
-    use mornlea_storage::{
-        ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, StorageKind,
-    };
+    use storage::{ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, StorageKind};
 
     let mut harness = TcpHarness::new();
     let (id, mut client, session) = tcp_login(&mut harness, 1, "Ada");
@@ -815,8 +813,8 @@ fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
         9,
         1024,
         SaveUrgency::Autosave,
-        SaveValue::Chunk(mornlea_storage::ChunkSave {
-            key: mornlea_storage::ChunkKey {
+        SaveValue::Chunk(storage::ChunkSave {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 0,
                 z: 0,
@@ -874,7 +872,7 @@ fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
         .map(|snapshot| (snapshot.key.clone(), snapshot.revision))
         .collect();
     let report = harness.endpoint.authority.apply_completion(SaveCompletion {
-        ticket: mornlea_server::contracts::SaveTicket::try_from_raw(1).unwrap(),
+        ticket: server::contracts::SaveTicket::try_from_raw(1).unwrap(),
         snapshots: selected,
         submitted,
         committed: vec![(key.clone(), 9)],
@@ -1003,7 +1001,7 @@ fn inventory_packets() -> Vec<(&'static str, u8, ClientPacket)> {
             2,
             ClientPacket::RequestChunkResync(RequestChunkResync::new(
                 8,
-                mornlea_domain::Dimension::OVERWORLD,
+                domain::Dimension::OVERWORLD,
                 -2,
                 5,
                 9,
@@ -1446,13 +1444,13 @@ impl Drop for ScratchRoot {
 /// one-shot temp directory.
 #[test]
 fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
-    use mornlea_domain::{ChunkPos, Dimension};
-    use mornlea_server::contracts::{
+    use domain::{ChunkPos, Dimension};
+    use server::contracts::{
         ChunkKey, DiskBackend, LoadedValue, OwnedSnapshot, SaveBudget, SaveKey, SaveMode,
         SaveRequest, SaveTicket, SaveUrgency, SaveValue,
     };
-    use mornlea_server::store::disk::{DiskOptions, DiskStore};
-    use mornlea_storage::{
+    use server::store::disk::{DiskOptions, DiskStore};
+    use storage::{
         ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, METADATA_CURRENT_VERSION,
         Metadata, MetadataChunkPos, StorageKind,
     };
@@ -1492,8 +1490,8 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
         9,
         1024,
         SaveUrgency::Autosave,
-        SaveValue::Chunk(mornlea_storage::ChunkSave {
-            key: mornlea_storage::ChunkKey {
+        SaveValue::Chunk(storage::ChunkSave {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 0,
                 z: 0,
@@ -1585,7 +1583,7 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
 // must be exactly equal.
 // ---------------------------------------------------------------------------
 
-use mornlea_domain::{
+use domain::{
     self, BlockChange, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChunkPos, CommandText,
     CompanionDespawn, CompanionId, CompanionName, CompanionSpawn, CompanionSpawnParts,
     CompanionSpeaker, CompanionState, CompanionStateParts, CompanionStates, ContainerKind,
@@ -1602,16 +1600,16 @@ use mornlea_domain::{
     RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
     SurvivalState, SurvivalStateParts, TaskState, Weather,
 };
-use mornlea_protocol::{CONTAINER_KIND_CHEST, STACK_VIEW_CONTAINER};
-use mornlea_server::contracts::{
+use protocol::{CONTAINER_KIND_CHEST, STACK_VIEW_CONTAINER};
+use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, AgentPlan,
     AgentRequestId, ChunkKey, CompanionAction, DropRecord, EnvironmentState, PlanStep,
     ProjectileRecord, RuleEffect, RuleTunables, RunId, SnapshotId,
 };
-use mornlea_server::core::companion_chat::CompanionChatPhase;
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::state::TickContext;
-use mornlea_storage::{
+use server::core::companion_chat::CompanionChatPhase;
+use server::core::world::ReadyChunk;
+use server::state::TickContext;
+use storage::{
     ChestSlot, Chunk, CompanionBody, ContainerSnapshot, FurnaceSlot, HostileMob, Inventory,
     ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, StorageKind,
     StoredCompanionTask, StoredPlayer,
@@ -1679,7 +1677,7 @@ fn air_chunk() -> Chunk {
 /// Writes one block cell into a compact chunk, converting the touched section
 /// to direct storage the way the container fixtures do.
 fn set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
-    let index = mornlea_domain::chunk_block_index(pos) as usize;
+    let index = domain::chunk_block_index(pos) as usize;
     let section = &mut chunk.sections[index / 4096];
     if section.kind == StorageKind::Single {
         *section = ContainerSnapshot {
@@ -1709,16 +1707,16 @@ fn chest_in_chunk(
     chunk: &mut Chunk,
     pos: BlockPos,
     items: [StorageStack; 27],
-) -> mornlea_domain::ContainerRef {
+) -> domain::ContainerRef {
     set_cell(chunk, pos, CHEST_BLOCK);
-    let index = mornlea_domain::chunk_block_index(pos) as u32;
+    let index = domain::chunk_block_index(pos) as u32;
     chunk.chests[0] = ChestSlot {
         generation: 1,
         active: true,
         block_index: index,
         items,
     };
-    mornlea_domain::ContainerRef::try_new(
+    domain::ContainerRef::try_new(
         ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
         ContainerKind::Chest,
         0,
@@ -1735,9 +1733,9 @@ fn furnace_in_chunk(
     input: StorageStack,
     fuel: StorageStack,
     output: StorageStack,
-) -> mornlea_domain::ContainerRef {
+) -> domain::ContainerRef {
     set_cell(chunk, pos, FURNACE_BLOCK);
-    let index = mornlea_domain::chunk_block_index(pos) as u32;
+    let index = domain::chunk_block_index(pos) as u32;
     chunk.furnaces[1] = FurnaceSlot {
         generation: 1,
         active: true,
@@ -1748,7 +1746,7 @@ fn furnace_in_chunk(
         burn_ticks: 0,
         progress_ticks: 0,
     };
-    mornlea_domain::ContainerRef::try_new(
+    domain::ContainerRef::try_new(
         ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
         ContainerKind::Furnace,
         1,
@@ -2091,7 +2089,7 @@ fn walk_east(
     adapter.send_packet(
         walker.conn,
         &ClientPacket::PlayerInput(
-            mornlea_protocol::PlayerInput::new(
+            protocol::PlayerInput::new(
                 sequence,
                 0,
                 1,
@@ -2407,8 +2405,7 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
     }));
     let accepted_name = CompanionName::try_from_canonical(name).unwrap();
 
-    let chat =
-        |text: String| ClientPacket::ChatCommand(mornlea_protocol::ChatCommand::new(text).unwrap());
+    let chat = |text: String| ClientPacket::ChatCommand(protocol::ChatCommand::new(text).unwrap());
     adapter.send_packet(ada.conn, &chat("hello".to_owned()));
     adapter.send_packet(ada.conn, &chat("@nobody dig".to_owned()));
     adapter.send_packet(
@@ -2461,7 +2458,7 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
         sender_events.contains(&unknown),
         "the unknown companion rejects with the exact event"
     );
-    let chats: Vec<&mornlea_domain::ChatEvent> = tick_a
+    let chats: Vec<&domain::ChatEvent> = tick_a
         .events
         .iter()
         .filter_map(|event| match event.event() {
@@ -2689,8 +2686,7 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
     let ada = adapter.login(1, "Ada");
     let bea = adapter.login(2, "Bea");
     let speaker = CompanionSpeaker::new(amu_id, amu_name.clone());
-    let chat =
-        |text: String| ClientPacket::ChatCommand(mornlea_protocol::ChatCommand::new(text).unwrap());
+    let chat = |text: String| ClientPacket::ChatCommand(protocol::ChatCommand::new(text).unwrap());
     let mut ticks = Vec::new();
     let mut sender_frames: Vec<Vec<u8>> = Vec::new();
     let mut peer_frames: Vec<Vec<u8>> = Vec::new();
@@ -2941,7 +2937,7 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
                 50,
                 CompanionAction::MineRelease,
             )),
-        Err(mornlea_server::contracts::ServerError::InvalidInput {
+        Err(server::contracts::ServerError::InvalidInput {
             field: "companion_generation",
         })
     );
@@ -2967,8 +2963,7 @@ fn chat_contract_phrases_finite_scenario(adapter: &mut dyn ParityAdapter) -> Cha
     let ada = adapter.login(1, "Ada");
     let bea = adapter.login(2, "Bea");
     let speaker = CompanionSpeaker::new(amu_id, amu_name.clone());
-    let chat =
-        |text: String| ClientPacket::ChatCommand(mornlea_protocol::ChatCommand::new(text).unwrap());
+    let chat = |text: String| ClientPacket::ChatCommand(protocol::ChatCommand::new(text).unwrap());
     let mut ticks = Vec::new();
     let mut sender_frames: Vec<Vec<u8>> = Vec::new();
     let mut peer_frames: Vec<Vec<u8>> = Vec::new();
@@ -3176,7 +3171,7 @@ fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublica
 
     // The next tick carries one exact persisting state batch and no respawn.
     let state_tick = adapter.tick();
-    let expected_states = RemotePlayerStates::try_new(mornlea_domain::RemotePlayerStatesParts {
+    let expected_states = RemotePlayerStates::try_new(domain::RemotePlayerStatesParts {
         server_tick: 2,
         states: vec![RemotePlayerState::new(RemotePlayerStateParts {
             player_id: player(2),
@@ -3339,7 +3334,7 @@ fn companion_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPubl
 
     let state_tick = adapter.tick();
     let events = session_events(&state_tick, ada.session);
-    let expected_states = CompanionStates::try_new(mornlea_domain::CompanionStatesParts {
+    let expected_states = CompanionStates::try_new(domain::CompanionStatesParts {
         server_tick: 1,
         states: vec![
             CompanionState::try_new(CompanionStateParts {
@@ -3425,7 +3420,7 @@ fn place_dirt(adapter: &mut dyn ParityAdapter, peer: &Peer, sequence: u64) {
     adapter.send_packet(
         peer.conn,
         &ClientPacket::PlaceBlock(
-            mornlea_protocol::PlaceBlock::new(
+            protocol::PlaceBlock::new(
                 sequence,
                 std::f32::consts::PI,
                 -std::f32::consts::FRAC_PI_4,
@@ -3464,7 +3459,7 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     assert_eq!(snapshot.chunk(), ChunkPos::new(0, 0));
     assert_eq!(snapshot.revision(), 1);
     for (x, z) in [(0, 0), (7, 3), (15, 15)] {
-        let index = mornlea_domain::chunk_block_index(BlockPos::new(x, 64, z)) as usize;
+        let index = domain::chunk_block_index(BlockPos::new(x, 64, z)) as usize;
         assert_eq!(
             snapshot.sections()[8].block_at(index % 4096),
             Some(GRASS_BLOCK)
@@ -3477,7 +3472,7 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     place_dirt(adapter, &ada, 1);
     let tick_b = adapter.tick();
     let events = session_events(&tick_b, ada.session);
-    let expected = mornlea_domain::BlockChanges::try_new(mornlea_domain::BlockChangesParts {
+    let expected = domain::BlockChanges::try_new(domain::BlockChangesParts {
         dimension: Dimension::OVERWORLD,
         chunk: ChunkPos::new(0, 0),
         base_revision: 1,
@@ -3519,7 +3514,7 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
             .any(|event| matches!(event, Event::BlockChanges(_)))
     );
     let ada_events = session_events(&tick_c, ada.session);
-    let expected = mornlea_domain::BlockChanges::try_new(mornlea_domain::BlockChangesParts {
+    let expected = domain::BlockChanges::try_new(domain::BlockChangesParts {
         dimension: Dimension::OVERWORLD,
         chunk: ChunkPos::new(0, 0),
         base_revision: 2,
@@ -3575,7 +3570,7 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     for z in -2..=2 {
         exited.push(ChunkPos::new(-2, z));
     }
-    let expected = ForgetChunks::try_new(mornlea_domain::ForgetChunksParts {
+    let expected = ForgetChunks::try_new(domain::ForgetChunksParts {
         dimension: Dimension::OVERWORLD,
         chunks: exited.into_boxed_slice(),
     })
@@ -3869,7 +3864,7 @@ fn hostile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     }));
     let despawn_tick = adapter.tick();
     let events = session_events(&despawn_tick, ada.session);
-    let expected = mornlea_domain::HostileDespawn::try_new(mornlea_domain::HostileDespawnParts {
+    let expected = domain::HostileDespawn::try_new(domain::HostileDespawnParts {
         server_tick: 2,
         ids: vec![id].into_boxed_slice(),
     })
@@ -4082,7 +4077,7 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     // The drained despawn-tick bytes carry exactly the died wire batch.
     let frames = adapter.drain(ada.session);
     let decoded: Vec<ServerPacket> = frames.iter().map(|frame| decode_play(frame)).collect();
-    let despawns: Vec<&mornlea_protocol::PassiveDespawn> = decoded
+    let despawns: Vec<&protocol::PassiveDespawn> = decoded
         .iter()
         .filter_map(|packet| match packet {
             ServerPacket::PassiveDespawn(batch) => Some(batch),
@@ -4097,9 +4092,9 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     assert_eq!(despawns[0].server_tick, 2);
     assert_eq!(
         despawns[0].despawns,
-        vec![mornlea_protocol::PassiveDespawnRecord {
+        vec![protocol::PassiveDespawnRecord {
             id,
-            reason: mornlea_protocol::PASSIVE_DESPAWN_DIED,
+            reason: protocol::PASSIVE_DESPAWN_DIED,
         }],
         "the wire batch carries the died reason"
     );
@@ -4187,7 +4182,7 @@ fn passive_removal_reason_scenario(
 
     // Decodes one session's drained bytes and keeps the passive despawn
     // packets in publication order.
-    let despawn_packets = |drained: &[Vec<u8>]| -> Vec<mornlea_protocol::PassiveDespawn> {
+    let despawn_packets = |drained: &[Vec<u8>]| -> Vec<protocol::PassiveDespawn> {
         drained
             .iter()
             .map(|frame| decode_play(frame))
@@ -4295,16 +4290,16 @@ fn passive_removal_reason_scenario(
     frames[2].extend(adapter.drain(cleo.session));
     // The drained bytes carry the exact died/vanished wire batches in
     // publication order.
-    let ada_wire = mornlea_protocol::PassiveDespawn::new(
+    let ada_wire = protocol::PassiveDespawn::new(
         1,
         vec![
-            mornlea_protocol::PassiveDespawnRecord {
+            protocol::PassiveDespawnRecord {
                 id: dead,
-                reason: mornlea_protocol::PASSIVE_DESPAWN_DIED,
+                reason: protocol::PASSIVE_DESPAWN_DIED,
             },
-            mornlea_protocol::PassiveDespawnRecord {
+            protocol::PassiveDespawnRecord {
                 id: live,
-                reason: mornlea_protocol::PASSIVE_DESPAWN_VANISHED,
+                reason: protocol::PASSIVE_DESPAWN_VANISHED,
             },
         ],
     )
@@ -4314,11 +4309,11 @@ fn passive_removal_reason_scenario(
         vec![ada_wire],
         "Ada's drained bytes carry the exact died/vanished batch in order"
     );
-    let bea_wire = mornlea_protocol::PassiveDespawn::new(
+    let bea_wire = protocol::PassiveDespawn::new(
         1,
-        vec![mornlea_protocol::PassiveDespawnRecord {
+        vec![protocol::PassiveDespawnRecord {
             id: dead,
-            reason: mornlea_protocol::PASSIVE_DESPAWN_DIED,
+            reason: protocol::PASSIVE_DESPAWN_DIED,
         }],
     )
     .unwrap();
@@ -4491,12 +4486,11 @@ fn projectile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPub
     let _ = adapter.drain(ada.session);
     let despawn_tick = adapter.tick();
     let events = session_events(&despawn_tick, ada.session);
-    let expected =
-        mornlea_domain::ProjectileDespawn::try_new(mornlea_domain::ProjectileDespawnParts {
-            server_tick: 3,
-            ids: vec![id].into_boxed_slice(),
-        })
-        .unwrap();
+    let expected = domain::ProjectileDespawn::try_new(domain::ProjectileDespawnParts {
+        server_tick: 3,
+        ids: vec![id].into_boxed_slice(),
+    })
+    .unwrap();
     assert!(
         events
             .iter()
@@ -4562,12 +4556,12 @@ fn drop_pickup_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
 
     let upsert_tick = adapter.tick();
     let events = session_events(&upsert_tick, ada.session);
-    let expected = ItemDropUpserts::try_new(mornlea_domain::ItemDropUpsertsParts {
+    let expected = ItemDropUpserts::try_new(domain::ItemDropUpsertsParts {
         server_tick: 0,
         drops: vec![
             ItemDrop::try_new(ItemDropParts {
                 id: DropId::try_new(0, ChunkPos::new(0, 0), 2, 1).unwrap(),
-                block_index: mornlea_domain::chunk_block_index(BlockPos::new(1, 65, 2)),
+                block_index: domain::chunk_block_index(BlockPos::new(1, 65, 2)),
                 stack: stack(ITEM_COAL, 2),
             })
             .unwrap(),
@@ -4587,7 +4581,7 @@ fn drop_pickup_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     adapter.send_packet(
         ada.conn,
         &ClientPacket::PlayerInput(
-            mornlea_protocol::PlayerInput::new(
+            protocol::PlayerInput::new(
                 1,
                 0,
                 1,
@@ -4618,7 +4612,7 @@ fn drop_pickup_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     }
     let pickup_tick = pickup_tick.expect("the walk reaches the drop within the window");
     let departed = DropId::try_new(0, ChunkPos::new(0, 0), 2, 1).unwrap();
-    let expected = mornlea_domain::ItemDropRemoves::try_new(mornlea_domain::ItemDropRemovesParts {
+    let expected = domain::ItemDropRemoves::try_new(domain::ItemDropRemovesParts {
         server_tick: pickup_tick.tick,
         ids: vec![departed].into_boxed_slice(),
     })
@@ -4677,12 +4671,12 @@ fn drop_expiry_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
 
     let upsert_tick = adapter.tick();
     let events = session_events(&upsert_tick, ada.session);
-    let expected = ItemDropUpserts::try_new(mornlea_domain::ItemDropUpsertsParts {
+    let expected = ItemDropUpserts::try_new(domain::ItemDropUpsertsParts {
         server_tick: 0,
         drops: vec![
             ItemDrop::try_new(ItemDropParts {
                 id: DropId::try_new(0, ChunkPos::new(0, 0), 3, 1).unwrap(),
-                block_index: mornlea_domain::chunk_block_index(BlockPos::new(3, 65, 3)),
+                block_index: domain::chunk_block_index(BlockPos::new(3, 65, 3)),
                 stack: stack(ITEM_COAL, 2),
             })
             .unwrap(),
@@ -4714,7 +4708,7 @@ fn drop_expiry_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     }
     let expiry_tick = expiry_tick.expect("the aged drop expires within the window");
     let departed = DropId::try_new(0, ChunkPos::new(0, 0), 3, 1).unwrap();
-    let expected = mornlea_domain::ItemDropRemoves::try_new(mornlea_domain::ItemDropRemovesParts {
+    let expected = domain::ItemDropRemoves::try_new(domain::ItemDropRemovesParts {
         server_tick: expiry_tick.tick,
         ids: vec![departed].into_boxed_slice(),
     })
@@ -4782,13 +4776,8 @@ fn item_drop_publications_match_across_adapters() {
 }
 
 /// The wire form of one domain container reference.
-fn wire_container(
-    chunk_x: i32,
-    chunk_z: i32,
-    kind: u8,
-    slot: u8,
-) -> mornlea_protocol::ContainerRef {
-    mornlea_protocol::ContainerRef {
+fn wire_container(chunk_x: i32, chunk_z: i32, kind: u8, slot: u8) -> protocol::ContainerRef {
+    protocol::ContainerRef {
         dimension: 0,
         chunk_x,
         chunk_z,
@@ -4843,23 +4832,21 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     }
 
     let chest_domain =
-        mornlea_domain::ContainerRef::try_new(ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1)
-            .unwrap();
+        domain::ContainerRef::try_new(ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1).unwrap();
     let chest_wire = wire_container(0, -1, CONTAINER_KIND_CHEST, 0);
     let furnace_domain =
-        mornlea_domain::ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Furnace, 1, 1)
-            .unwrap();
+        domain::ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Furnace, 1, 1).unwrap();
 
     // A hotbar selection publishes the exact owner-only inventory; the
     // refused drop from the lease-less peer publishes no record event.
     adapter.send_packet(
         ada.conn,
-        &ClientPacket::SelectHotbar(mornlea_protocol::SelectHotbar::new(1, 2).unwrap()),
+        &ClientPacket::SelectHotbar(protocol::SelectHotbar::new(1, 2).unwrap()),
     );
     adapter.send_packet(
         bea.conn,
         &ClientPacket::DropStack(
-            mornlea_protocol::DropStack::new(1, chest_wire, STACK_VIEW_CONTAINER, 36).unwrap(),
+            protocol::DropStack::new(1, chest_wire, STACK_VIEW_CONTAINER, 36).unwrap(),
         ),
     );
     let tick_one = adapter.tick();
@@ -4906,10 +4893,10 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     // Opening the chest publishes its exact (empty) contents.
     adapter.send_packet(
         ada.conn,
-        &ClientPacket::OpenContainer(mornlea_protocol::OpenContainer::new(2, 0.0, 0.0).unwrap()),
+        &ClientPacket::OpenContainer(protocol::OpenContainer::new(2, 0.0, 0.0).unwrap()),
     );
     let tick_two = adapter.tick();
-    let expected_chest = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let expected_chest = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest_domain,
         items: item_array(&[]),
     })
@@ -4930,7 +4917,7 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
         ),
     );
     let tick_three = adapter.tick();
-    let expected_chest = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let expected_chest = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest_domain,
         items: item_array(&[(0, ITEM_DIRT, 1)]),
     })
@@ -4947,7 +4934,7 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     // Explicit close is silent on both adapters; invalidation owns notices.
     adapter.send_packet(
         ada.conn,
-        &ClientPacket::CloseContainer(mornlea_protocol::CloseContainer::new(4)),
+        &ClientPacket::CloseContainer(protocol::CloseContainer::new(4)),
     );
     let tick_four = adapter.tick();
     assert!(
@@ -4975,18 +4962,17 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
         context.preload_inventory(actor, record);
     }));
     let tick_five = adapter.tick();
-    let expected_crafting =
-        mornlea_domain::CraftingState::try_new(mornlea_domain::CraftingStateParts {
-            size: mornlea_domain::CraftingSize::Personal,
-            slots: item_array(&[
-                (0, ITEM_STONE, 1),
-                (1, ITEM_STICK, 1),
-                (2, ITEM_STONE, 1),
-                (3, ITEM_STICK, 1),
-            ]),
-            output: ItemStack::try_new(ITEM_STONE_HOE, 1, 131).unwrap(),
-        })
-        .unwrap();
+    let expected_crafting = domain::CraftingState::try_new(domain::CraftingStateParts {
+        size: domain::CraftingSize::Personal,
+        slots: item_array(&[
+            (0, ITEM_STONE, 1),
+            (1, ITEM_STICK, 1),
+            (2, ITEM_STONE, 1),
+            (3, ITEM_STICK, 1),
+        ]),
+        output: ItemStack::try_new(ITEM_STONE_HOE, 1, 131).unwrap(),
+    })
+    .unwrap();
     assert!(
         session_events(&tick_five, ada.session).iter().any(
             |event| matches!(event, Event::CraftingState(state) if *state == expected_crafting)
@@ -4998,16 +4984,15 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
 
     adapter.send_packet(
         ada.conn,
-        &ClientPacket::TakeCraftingOutput(mornlea_protocol::TakeCraftingOutput::new(5).unwrap()),
+        &ClientPacket::TakeCraftingOutput(protocol::TakeCraftingOutput::new(5).unwrap()),
     );
     let tick_six = adapter.tick();
-    let expected_crafting =
-        mornlea_domain::CraftingState::try_new(mornlea_domain::CraftingStateParts {
-            size: mornlea_domain::CraftingSize::Personal,
-            slots: item_array(&[]),
-            output: ItemStack::EMPTY,
-        })
-        .unwrap();
+    let expected_crafting = domain::CraftingState::try_new(domain::CraftingStateParts {
+        size: domain::CraftingSize::Personal,
+        slots: item_array(&[]),
+        output: ItemStack::EMPTY,
+    })
+    .unwrap();
     assert!(
         session_events(&tick_six, ada.session).iter().any(
             |event| matches!(event, Event::CraftingState(state) if *state == expected_crafting)
@@ -5022,20 +5007,19 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     adapter.send_packet(
         ada.conn,
         &ClientPacket::OpenContainer(
-            mornlea_protocol::OpenContainer::new(6, std::f32::consts::PI, 0.0).unwrap(),
+            protocol::OpenContainer::new(6, std::f32::consts::PI, 0.0).unwrap(),
         ),
     );
     let tick_seven = adapter.tick();
-    let expected_furnace =
-        mornlea_domain::FurnaceState::try_new(mornlea_domain::FurnaceStateParts {
-            container: furnace_domain,
-            input: stack(ITEM_RAW_IRON, 2),
-            fuel: stack(ITEM_COAL, 1),
-            output: ItemStack::EMPTY,
-            progress_ticks: 8,
-            burn_ticks: 1_600 - 8,
-        })
-        .unwrap();
+    let expected_furnace = domain::FurnaceState::try_new(domain::FurnaceStateParts {
+        container: furnace_domain,
+        input: stack(ITEM_RAW_IRON, 2),
+        fuel: stack(ITEM_COAL, 1),
+        output: ItemStack::EMPTY,
+        progress_ticks: 8,
+        burn_ticks: 1_600 - 8,
+    })
+    .unwrap();
     assert!(
         session_events(&tick_seven, ada.session)
             .iter()

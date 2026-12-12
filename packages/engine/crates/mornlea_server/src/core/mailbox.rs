@@ -10,7 +10,7 @@
 //! queued work; it never publishes a partial result. World rules, tick
 //! reduction, and transport stay outside this module.
 
-use mornlea_domain::{CommandEnvelope, CommandOrderScratch, order_commands};
+use domain::{CommandEnvelope, CommandOrderScratch, order_commands};
 
 use super::contracts::{ChunkRequestId, ChunkResult, Resource, ServerError, SessionKey};
 use super::state::AuthorityState;

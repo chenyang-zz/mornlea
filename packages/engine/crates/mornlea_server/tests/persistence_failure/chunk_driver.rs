@@ -1,17 +1,14 @@
 //! Borrowed real owners drive requests; successful paths never offer manually.
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
-use mornlea_server::store::{
+use domain::{ChunkPos, Dimension};
+use server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
+use server::store::{
     disk::{DiskOptions, DiskStore},
     mailbox::StoreMailbox,
     scheduler::{AutosaveScheduler, SchedulerConfig},
 };
-use mornlea_server::{
+use server::{
     contracts::*,
     state::{AuthorityState, TickContext},
-};
-use mornlea_storage::{
-    Chunk, ChunkSave, ContainerSnapshot, Metadata, MetadataChunkPos, StorageKind,
 };
 use std::{
     collections::BTreeSet,
@@ -21,6 +18,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use storage::{Chunk, ChunkSave, ContainerSnapshot, Metadata, MetadataChunkPos, StorageKind};
 static ROOTS: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf);
 impl Root {
@@ -59,7 +57,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -122,7 +120,7 @@ fn save_at<B: DiskBackend>(
                     1,
                     SaveUrgency::Autosave,
                     SaveValue::Chunk(ChunkSave {
-                        key: mornlea_storage::ChunkKey {
+                        key: storage::ChunkKey {
                             dimension: i32::from(key.dimension.get()),
                             x: key.pos.x(),
                             z: key.pos.z(),
@@ -147,16 +145,14 @@ fn save_at<B: DiskBackend>(
     }
 }
 fn slotted_chunk() -> Chunk {
-    use mornlea_domain::{BlockPos, FiniteVec3};
+    use domain::{BlockPos, FiniteVec3};
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     let mut saved = chunk();
     saved.drops[31].generation = 19;
     saved.furnaces[31].generation = 20;
     saved.chests[15].generation = 21;
-    ctx.preload_ready_chunk(
-        mornlea_server::core::world::ReadyChunk::try_new(key(0), 1, 8, saved).unwrap(),
-    );
+    ctx.preload_ready_chunk(server::core::world::ReadyChunk::try_new(key(0), 1, 8, saved).unwrap());
     for (pos, block) in [(BlockPos::new(1, 64, 1), 11), (BlockPos::new(2, 80, 2), 9)] {
         let observation = ctx.read().observation(Dimension::OVERWORLD, pos).unwrap();
         ctx.transaction()
@@ -171,7 +167,7 @@ fn slotted_chunk() -> Chunk {
         let mut after = before.clone();
         match &mut after.slots {
             ContainerSlots::Chest(items) => {
-                items[0] = mornlea_storage::ItemStack {
+                items[0] = storage::ItemStack {
                     item: 2,
                     count: 3,
                     durability: 0,
@@ -182,7 +178,7 @@ fn slotted_chunk() -> Chunk {
                 fuel,
                 progress,
             } => {
-                slots[0] = mornlea_storage::ItemStack {
+                slots[0] = storage::ItemStack {
                     item: 6,
                     count: 2,
                     durability: 0,
@@ -201,7 +197,7 @@ fn slotted_chunk() -> Chunk {
         },
         Dimension::OVERWORLD,
         FiniteVec3::try_new([3.5, 64.5, 3.5]).unwrap(),
-        vec![mornlea_storage::ItemStack {
+        vec![storage::ItemStack {
             item: 2,
             count: 4,
             durability: 0,
@@ -259,7 +255,7 @@ fn existing_live_consumer_tick_does_not_start_saved_key_requests() {
     );
 }
 
-use mornlea_server::core::chunk_driver::{ChunkDriver, ChunkPollReport};
+use server::core::chunk_driver::{ChunkDriver, ChunkPollReport};
 use std::collections::BTreeMap;
 fn invalid(field: &'static str) -> ServerError {
     ServerError::InvalidInput { field }
@@ -594,8 +590,8 @@ fn duplicate_alias_quarantines_unbound_start_without_polling_or_cancel() {
     assert_eq!(loads.starts.len(), 2);
     assert!(loads.cancels.is_empty());
 }
-fn prepared(k: ChunkKey, g: u64) -> mornlea_server::core::world::PreparedChunk {
-    mornlea_server::core::world::PreparedChunk::try_new(
+fn prepared(k: ChunkKey, g: u64) -> server::core::world::PreparedChunk {
+    server::core::world::PreparedChunk::try_new(
         k,
         g,
         RecoveredChunk {
@@ -838,7 +834,7 @@ fn actual_scheduler_saved_load_installs_exact_slots_heights_and_facts_at_acquire
 }
 #[test]
 fn actual_missing_load_then_native_generation_has_pending_and_ready_durability() {
-    use mornlea_server::core::generation::ChunkGenerator;
+    use server::core::generation::ChunkGenerator;
     let root = Root::new();
     let mut store = StoreGuard::new(store(&root));
     let mut pool = PoolGuard::new();
@@ -941,7 +937,7 @@ fn actual_staged_loads_keep_eight_aliases_charged_until_tick() {
 }
 #[test]
 fn actual_corrupt_future_reads_offer_typed_failure_and_never_start_generation() {
-    use mornlea_storage::{
+    use storage::{
         BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE, crc32c,
         decode_region_bank, encode_region_bank,
     };
@@ -1373,7 +1369,7 @@ fn separate_source_aliases_with_equal_numeric_ids_offer_independently() {
 
 #[test]
 fn actual_driver_recovered_load_retains_original_rewrite_and_body_when_rewanted() {
-    use mornlea_storage::{
+    use storage::{
         BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE,
         decode_region_bank,
     };
@@ -1567,7 +1563,7 @@ fn duplicate_generation_alias_quarantines_only_ambiguous_start() {
 }
 #[test]
 fn prematurely_consumed_alias_returns_stale_completion_without_repolling() {
-    use mornlea_server::core::acquisition::AcquiredChunkEvent;
+    use server::core::acquisition::AcquiredChunkEvent;
     let mut state = live([key(0), key(1)]);
     let mut driver = ChunkDriver::new();
     let mut loads = Loads {
@@ -1623,7 +1619,7 @@ fn prematurely_consumed_alias_returns_stale_completion_without_repolling() {
 
 #[test]
 fn current_key_duplicate_across_sources_refuses_before_provider_start() {
-    use mornlea_server::core::acquisition::AcquiredChunkEvent;
+    use server::core::acquisition::AcquiredChunkEvent;
     let mut state = live([key(0)]);
     let mut driver = ChunkDriver::new();
     let mut loads = Loads::default();
@@ -1673,11 +1669,8 @@ impl Clock for SourceAcquisitionClock {
 }
 
 /// One fully decoded Memory frame; partial reads never settle.
-fn source_acquisition_decode(
-    bytes: &[u8],
-    state: mornlea_protocol::State,
-) -> mornlea_protocol::ServerPacket {
-    use mornlea_protocol::{ProtocolCodec, read_frame_ref};
+fn source_acquisition_decode(bytes: &[u8], state: protocol::State) -> protocol::ServerPacket {
+    use protocol::{ProtocolCodec, read_frame_ref};
     let frame = read_frame_ref(bytes).unwrap();
     assert_eq!(frame.consumed, bytes.len());
     ProtocolCodec::new()
@@ -1688,7 +1681,7 @@ fn source_acquisition_decode(
 
 /// Next inbound Memory frame with a bounded wait.
 fn source_acquisition_receive(
-    transport: &mut mornlea_server::transport::memory::MemoryTransport,
+    transport: &mut server::transport::memory::MemoryTransport,
     id: ConnectionId,
 ) -> Vec<u8> {
     let until = Instant::now() + Duration::from_secs(10);
@@ -1712,17 +1705,17 @@ fn source_acquisition_memory_login(
     store: &mut AutosaveScheduler<DiskStore>,
     state: &mut AuthorityState,
 ) -> (
-    mornlea_server::transport::live::LoginDriver,
-    mornlea_server::transport::memory::MemoryTransport,
+    server::transport::live::LoginDriver,
+    server::transport::memory::MemoryTransport,
     ConnectionId,
     SessionKey,
     SourceAcquisitionClock,
 ) {
-    use mornlea_domain::Identities;
-    use mornlea_protocol::{ClientHello, ClientPacket, LoginStart, encode_uvarint};
-    use mornlea_server::transport::common::TransportAuthority;
-    use mornlea_server::transport::live::LoginDriver;
-    use mornlea_server::transport::memory::MemoryTransport;
+    use domain::Identities;
+    use protocol::{ClientHello, ClientPacket, LoginStart, encode_uvarint};
+    use server::transport::common::TransportAuthority;
+    use server::transport::live::LoginDriver;
+    use server::transport::memory::MemoryTransport;
     let mut login = LoginDriver::new();
     let clock = SourceAcquisitionClock(Instant::now());
     let mut transport = MemoryTransport::new();
@@ -1731,7 +1724,7 @@ fn source_acquisition_memory_login(
     bytes[0] = 1;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let player = mornlea_domain::PlayerId::try_from_bytes(bytes).unwrap();
+    let player = domain::PlayerId::try_from_bytes(bytes).unwrap();
     let hello = ClientPacket::ClientHello(
         ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
     );
@@ -1743,12 +1736,12 @@ fn source_acquisition_memory_login(
     );
     let hello = source_acquisition_decode(
         &source_acquisition_receive(&mut transport, connection),
-        mornlea_protocol::State::Handshake,
+        protocol::State::Handshake,
     );
     assert_eq!(
         hello,
-        mornlea_protocol::ServerPacket::ServerHello(
-            mornlea_protocol::ServerHello::new(Identities::current().protocol).unwrap()
+        protocol::ServerPacket::ServerHello(
+            protocol::ServerHello::new(Identities::current().protocol).unwrap()
         )
     );
     transport.acknowledge(connection, 1, &mut login.bind(state, store));
@@ -1785,14 +1778,11 @@ fn source_acquisition_memory_login(
     assert_eq!(
         source_acquisition_decode(
             &source_acquisition_receive(&mut transport, connection),
-            mornlea_protocol::State::Login
+            protocol::State::Login
         ),
         success
     );
-    assert!(matches!(
-        success,
-        mornlea_protocol::ServerPacket::LoginSuccess(_)
-    ));
+    assert!(matches!(success, protocol::ServerPacket::LoginSuccess(_)));
     transport.acknowledge(connection, 1, &mut login.bind(state, store));
     assert_eq!(login.pending(), 0);
     let active = state.session(session).unwrap();
@@ -1809,7 +1799,7 @@ fn source_acquisition_memory_login(
 /// any generation for the forgotten missing neighbors.
 #[test]
 fn source_acquisition_actual_forget_queued_and_keep_started() {
-    use mornlea_server::core::source_acquisition::{SourceAcquisition, SourceChunkKind};
+    use server::core::source_acquisition::{SourceAcquisition, SourceChunkKind};
     let root = Root::new();
     let expected = slotted_chunk();
     // The initial ordinary background Disk owner saves the real body and
@@ -1974,8 +1964,8 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
 /// that drove it would answer quickly rather than block the test.
 #[test]
 fn source_acquisition_actual_inline_refused() {
-    use mornlea_domain::CompanionId;
-    use mornlea_server::core::source_acquisition::SourceAcquisition;
+    use domain::CompanionId;
+    use server::core::source_acquisition::SourceAcquisition;
     let root = Root::new();
     let calls = Arc::new(AtomicU64::new(0));
     let mut store = StoreGuard::new(
@@ -2047,10 +2037,8 @@ fn source_acquisition_actual_inline_refused() {
 /// consumption only, never the automatic save producer.
 #[test]
 fn source_acquisition_scheduler_backpressure_retains_fifo() {
-    use mornlea_domain::CompanionId;
-    use mornlea_server::core::source_acquisition::{
-        SourceAcquisition, SourceChunkKind, SourceChunkStart,
-    };
+    use domain::CompanionId;
+    use server::core::source_acquisition::{SourceAcquisition, SourceChunkKind, SourceChunkStart};
 
     /// Stats-only save authority double: empty selection, no-op dirty
     /// return, a zeroed completion acknowledgment, the configurable unsaved
@@ -2195,7 +2183,7 @@ fn drain_acquisition_providers<B: DiskBackend>(
     state: &mut AuthorityState,
     store: &mut AutosaveScheduler<B>,
     generations: &mut GenerationPool,
-    acquisition: &mut mornlea_server::core::source_acquisition::SourceAcquisition,
+    acquisition: &mut server::core::source_acquisition::SourceAcquisition,
     latch_tick: u64,
     metadata: Metadata,
 ) {

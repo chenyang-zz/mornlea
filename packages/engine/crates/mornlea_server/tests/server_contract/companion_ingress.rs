@@ -10,14 +10,12 @@
 //! (`packages/shared/companion/plan_types.go`). Every refusal must leave
 //! the queue and the arrival counter untouched.
 
-use mornlea_domain::{BlockPos, CompanionId};
-use mornlea_server::contracts::{
+use domain::{BlockPos, CompanionId};
+use server::contracts::{
     AgentRequestId, CompanionAction, CompanionActionEnvelope, Resource, RunId, ServerError,
     SnapshotId,
 };
-use mornlea_server::core::companion_ingress::{
-    CompanionIngress, CompanionTaskGate, SessionlessCandidate,
-};
+use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate, SessionlessCandidate};
 
 /// Compile-time proof that the candidate envelope is inside the sealed
 /// sessionless set. The bound has exactly one implementer and the seal

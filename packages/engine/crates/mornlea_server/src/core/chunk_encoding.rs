@@ -3,8 +3,8 @@
 
 use std::num::NonZeroU64;
 
-use mornlea_domain::Event;
-use mornlea_protocol::{ProtocolCodec, ServerPacket};
+use domain::Event;
+use protocol::{ProtocolCodec, ServerPacket};
 
 use super::contracts::ServerError;
 use super::publication::PreparedFrame;
@@ -16,8 +16,8 @@ pub const MAX_CHUNK_ENCODE_REQUESTS: usize = 8;
 /// Process-local encoding identity, independent of disk and generation IDs.
 ///
 /// ```compile_fail
-/// use mornlea_server::contracts::ChunkRequestId;
-/// use mornlea_server::core::chunk_encoding::ChunkEncodeRequestId;
+/// use server::contracts::ChunkRequestId;
+/// use server::core::chunk_encoding::ChunkEncodeRequestId;
 /// let disk: ChunkRequestId = ChunkEncodeRequestId::try_new(1).unwrap();
 /// ```
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -45,7 +45,7 @@ impl ChunkEncodeRequestId {
 #[derive(Debug)]
 pub struct EncodedChunkSnapshot {
     capture: ChunkSaveView,
-    snapshot: mornlea_domain::ChunkSnapshot,
+    snapshot: domain::ChunkSnapshot,
     section_payload_bytes: usize,
     frame: PreparedFrame,
 }
@@ -78,20 +78,13 @@ impl EncodedChunkSnapshot {
     }
 
     /// Borrows the cached checked value without extracting capture data again.
-    pub fn snapshot(&self) -> &mornlea_domain::ChunkSnapshot {
+    pub fn snapshot(&self) -> &domain::ChunkSnapshot {
         &self.snapshot
     }
 
     /// Moves the exact capture, semantic allocations, section charge and frame.
     /// No expansion, cloning or codec work occurs on the consuming caller.
-    pub fn into_source_parts(
-        self,
-    ) -> (
-        ChunkSaveView,
-        mornlea_domain::ChunkSnapshot,
-        usize,
-        PreparedFrame,
-    ) {
+    pub fn into_source_parts(self) -> (ChunkSaveView, domain::ChunkSnapshot, usize, PreparedFrame) {
         (
             self.capture,
             self.snapshot,
@@ -165,9 +158,9 @@ mod tests {
     use super::*;
     use crate::core::contracts::ChunkKey;
     use crate::core::world::{ReadyChunk, materializations, reset_materializations};
-    use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-    use mornlea_protocol::read_frame_ref;
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, Dimension};
+    use protocol::read_frame_ref;
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     fn ready(indexed: bool) -> ReadyChunk {
         let mut sections = vec![
@@ -206,7 +199,7 @@ mod tests {
         .unwrap()
     }
 
-    fn packet(output: &EncodedChunkSnapshot) -> mornlea_protocol::ChunkSnapshot {
+    fn packet(output: &EncodedChunkSnapshot) -> protocol::ChunkSnapshot {
         let wire = read_frame_ref(output.frame().as_bytes()).unwrap();
         ProtocolCodec::new()
             .unwrap()

@@ -2,8 +2,8 @@
 
 use super::actor_placement::{PlacementWorld, snow_cell};
 use super::contracts::ServerError;
-use mornlea_domain::Dimension;
-use mornlea_engine::native::contracts::physics::PhysicsTuning;
+use domain::Dimension;
+use engine::native::contracts::physics::PhysicsTuning;
 
 /// Applies source thick-Snow speed semantics without retaining or changing actor state.
 /// Quiet actors require neither valid geometry nor a world observation.
@@ -33,7 +33,7 @@ pub fn apply_snow_slowdown(
 mod tests {
     use super::*;
     use crate::core::contracts::ChunkKey;
-    use mornlea_domain::BlockPos;
+    use domain::BlockPos;
     use std::cell::{Cell, RefCell};
 
     struct CountingWorld {

@@ -1,9 +1,7 @@
 //! Fixed persistent drop slots and bounded tick-local rehearsal.
 
-use mornlea_domain::{
-    BlockPos, ChunkPos, Dimension, DropId, FiniteVec3, RejectReason, chunk_block_index,
-};
-use mornlea_storage::{DropSlot, ItemStack, item_stack_limit};
+use domain::{BlockPos, ChunkPos, Dimension, DropId, FiniteVec3, RejectReason, chunk_block_index};
+use storage::{DropSlot, ItemStack, item_stack_limit};
 
 use super::contracts::{ChunkKey, DropBatch, DropRecord, DropSource, Resource, RuleReject};
 

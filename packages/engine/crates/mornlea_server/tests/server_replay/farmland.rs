@@ -21,12 +21,12 @@
 
 use std::collections::BTreeSet;
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-use mornlea_server::contracts::{
+use domain::{BlockPos, ChunkPos, Dimension};
+use server::contracts::{
     BlockObservation, ChunkKey, PhaseReport, RuleCall, RulePhase, ServerLimits, TickBudget,
 };
-use mornlea_server::rules::farmland::{self as provider, FarmlandSchedule};
-use mornlea_server::state::{AuthorityState, TickContext};
+use server::rules::farmland::{self as provider, FarmlandSchedule};
+use server::state::{AuthorityState, TickContext};
 
 // Stable block numbers, mirrored from the frozen const block in
 // `packages/shared/core/block.go` and `packages/shared/core/fluid.go`.

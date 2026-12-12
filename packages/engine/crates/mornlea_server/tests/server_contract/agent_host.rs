@@ -18,24 +18,22 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{
-    BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId,
-};
-use mornlea_server::agent::host::{
+use domain::{BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId};
+use server::agent::host::{
     CurrentWorld, DialogueAdmit, DialogueDispatch, InstallReject, MAX_PERSONA_BYTES, PlanDispatch,
     PlanFailKind, PlanHost,
 };
-use mornlea_server::agent::http::AgentHttpWire;
-use mornlea_server::agent::lease::{AgentWire, LeaseConfig, LeaseController, RpcCancellation};
-use mornlea_server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
-use mornlea_server::contracts::{
+use server::agent::http::AgentHttpWire;
+use server::agent::lease::{AgentWire, LeaseConfig, LeaseController, RpcCancellation};
+use server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
+use server::contracts::{
     AgentErrorCode, AgentHandle, AgentPlan, AgentPoll, AgentRequest, AgentRequestId, AgentResponse,
     CancelResponse, ClientInstanceId, Clock, Deadline, DialogueEnvironment, DialogueFact, LeaseId,
     LeaseResponse, LeasedIdentity, NamespaceId, PlanRequest, PlanResponse, PlanStep, Resource,
     RunId, ServerError, SnapshotId, SnapshotPort,
 };
-use mornlea_server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
-use mornlea_storage::ItemStack;
+use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use storage::ItemStack;
 
 /// Step clock the harness holds fixed; the business RPC uses real loopback
 /// I/O, so the clock only fences lease and snapshot lifetimes.
@@ -130,8 +128,8 @@ fn target_chunk() -> ChunkPos {
 
 /// Frozen planning snapshot with a chest at the mine target, chest revision
 /// 12, and three oak planks in slot zero.
-fn fixture_snapshot(source_tick: u64) -> mornlea_server::contracts::PlanningSnapshot {
-    use mornlea_server::contracts::{
+fn fixture_snapshot(source_tick: u64) -> server::contracts::PlanningSnapshot {
+    use server::contracts::{
         PlanningSnapshot, SnapshotBlock, SnapshotChunkRevision, SnapshotCompanion, SnapshotIssuer,
         SnapshotTaskStatusText, SnapshotTerrain,
     };
@@ -172,7 +170,7 @@ fn fixture_snapshot(source_tick: u64) -> mornlea_server::contracts::PlanningSnap
             task_status: SnapshotTaskStatusText::try_new("空闲".to_owned()).unwrap(),
             inventory,
         },
-        vec![mornlea_server::contracts::SnapshotPlayer {
+        vec![server::contracts::SnapshotPlayer {
             player_id: player(),
             position: position([8.5, 65.0, -1.5]),
             look: look(0.25, -0.1),
@@ -305,13 +303,13 @@ fn business_id(request: &AgentRequest) -> Result<AgentRequestId, ServerError> {
         AgentRequest::Cancel(cancel) => Ok(cancel.leased.base.request_id),
         AgentRequest::Dialogue(dialogue) => Ok(dialogue.leased.base.request_id),
         AgentRequest::Reconcile(
-            mornlea_server::contracts::ReconcileRequest::Active { leased, .. }
-            | mornlea_server::contracts::ReconcileRequest::Inactive { leased, .. },
+            server::contracts::ReconcileRequest::Active { leased, .. }
+            | server::contracts::ReconcileRequest::Inactive { leased, .. },
         ) => Ok(leased.base.request_id),
         AgentRequest::Commit(commit) => Ok(commit.leased.base.request_id),
         AgentRequest::Delete(delete) => Ok(delete.leased.base.request_id),
         _ => Err(ServerError::Agent {
-            code: mornlea_server::contracts::AgentErrorCode::AgentUnavailable,
+            code: server::contracts::AgentErrorCode::AgentUnavailable,
             status: 503,
         }),
     }
@@ -341,20 +339,20 @@ impl AgentHandle for ScriptAgent {
     fn cancel(&mut self, id: AgentRequestId, _deadline: Deadline) -> Result<(), ServerError> {
         if self.refuse_retirement.contains(&id) {
             return Err(ServerError::Timeout {
-                operation: mornlea_server::contracts::Operation::AgentRpc,
+                operation: server::contracts::Operation::AgentRpc,
             });
         }
         self.cancelled.lock().unwrap().push(id);
         Ok(())
     }
 
-    fn freeze(&mut self, _clock: &dyn Clock) -> Option<mornlea_server::contracts::FrozenLease> {
+    fn freeze(&mut self, _clock: &dyn Clock) -> Option<server::contracts::FrozenLease> {
         None
     }
 
     fn release(
         &mut self,
-        _lease: &mornlea_server::contracts::FrozenLease,
+        _lease: &server::contracts::FrozenLease,
         _deadline: Deadline,
     ) -> Result<(), ServerError> {
         Ok(())
@@ -506,7 +504,7 @@ fn plan_current_world_revalidation() {
     assert_eq!(installed.installed, 0);
     assert_eq!(
         installed.rejected,
-        vec![mornlea_server::agent::host::InstallRejection {
+        vec![server::agent::host::InstallRejection {
             companion: companion(),
             attempt: 1,
             reason: InstallReject::WorldChanged,
@@ -541,7 +539,7 @@ fn plan_current_world_revalidation() {
     assert_eq!(envelope.generation, 7);
     assert_eq!(envelope.attempt, ticket.attempt);
     match envelope.action {
-        mornlea_server::contracts::CompanionAction::MineHold { target: mined } => {
+        server::contracts::CompanionAction::MineHold { target: mined } => {
             assert_eq!(mined, target())
         }
         other => panic!("expected mine hold, got {other:?}"),
@@ -649,11 +647,11 @@ impl SnapshotPort for CountingSnapshots {
     fn register(
         &mut self,
         namespace: NamespaceId,
-        companion: mornlea_domain::CompanionId,
+        companion: domain::CompanionId,
         generation: u64,
-        snapshot: mornlea_server::contracts::PlanningSnapshot,
+        snapshot: server::contracts::PlanningSnapshot,
         deadline: Deadline,
-    ) -> Result<mornlea_server::contracts::SnapshotRegistration, ServerError> {
+    ) -> Result<server::contracts::SnapshotRegistration, ServerError> {
         self.registers += 1;
         self.inner
             .register(namespace, companion, generation, snapshot, deadline)
@@ -1050,7 +1048,7 @@ fn repeatable_dialogue_terminal_transfers_and_retires_once() {
     script.terminals.insert(
         request.leased.base.request_id,
         AgentPoll::Completed(AgentResponse::Dialogue(
-            mornlea_server::contracts::DialogueResponse {
+            server::contracts::DialogueResponse {
                 leased: request.leased.clone(),
                 run_id: request.run_id,
                 companion_id: request.companion_id,
@@ -1410,10 +1408,10 @@ fn real_lease_host_reclaims_more_than_sixty_four_panicked_plan_cycles() {
 /// frozen snapshot, completes it with `plan`, and installs it against
 /// `world`, returning the install report.
 fn install_against(
-    adjust_frozen: impl FnOnce(&mut mornlea_server::contracts::PlanningSnapshot),
+    adjust_frozen: impl FnOnce(&mut server::contracts::PlanningSnapshot),
     plan: AgentPlan,
     world: &CurrentWorld,
-) -> mornlea_server::agent::host::InstallReport {
+) -> server::agent::host::InstallReport {
     let (_, clock) = StepClock::start();
     let mut script = ScriptAgent::new();
     let mut snapshots = registry(&clock);
@@ -1436,7 +1434,7 @@ fn install_against(
     host.install(101, 9, world)
 }
 
-fn rejected_reasons(report: &mornlea_server::agent::host::InstallReport) -> Vec<InstallReject> {
+fn rejected_reasons(report: &server::agent::host::InstallReport) -> Vec<InstallReject> {
     report
         .rejected
         .iter()
@@ -1451,7 +1449,7 @@ fn place_planks_plan() -> AgentPlan {
             x: 8,
             y: 63,
             z: -2,
-            block: mornlea_server::contracts::PlanBlock::OakPlanks,
+            block: server::contracts::PlanBlock::OakPlanks,
         }],
     )
     .unwrap()
@@ -1473,10 +1471,10 @@ fn empty_inventory() -> [ItemStack; 36] {
 fn frozen_mine_target_not_mineable_is_invalid_plan() {
     // Air at the target on both sides: the current world matches the
     // frozen one, so only the frozen-side rule can classify it.
-    let frozen_air = |snapshot: &mut mornlea_server::contracts::PlanningSnapshot| {
+    let frozen_air = |snapshot: &mut server::contracts::PlanningSnapshot| {
         let mut blocks = snapshot.terrain.blocks.clone();
         blocks[(18 * 17 + 6) * 33 + 14] = 0;
-        snapshot.terrain = mornlea_server::contracts::SnapshotTerrain::try_new(
+        snapshot.terrain = server::contracts::SnapshotTerrain::try_new(
             snapshot.terrain.origin,
             snapshot.terrain.dimensions,
             snapshot.terrain.ready_columns.clone(),
@@ -1516,7 +1514,7 @@ fn frozen_follow_target_not_online_is_invalid_plan() {
 /// inventory now holds it.
 #[test]
 fn frozen_place_inventory_missing_is_invalid_plan() {
-    let frozen_empty = |snapshot: &mut mornlea_server::contracts::PlanningSnapshot| {
+    let frozen_empty = |snapshot: &mut server::contracts::PlanningSnapshot| {
         snapshot.companion.inventory = empty_inventory();
     };
     let report = install_against(frozen_empty, place_planks_plan(), &matching_world(101));

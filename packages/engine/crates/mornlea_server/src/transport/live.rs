@@ -11,8 +11,8 @@ use crate::contracts::{
 };
 use crate::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
 use crate::state::AuthorityState;
-use mornlea_domain::PlayerId;
-use mornlea_protocol::{
+use domain::PlayerId;
+use protocol::{
     AdmittedLogin, LOGIN_INTERNAL_ERROR, LOGIN_PLAYER_DATA_CORRUPT, LOGIN_STORE_UNAVAILABLE,
     LoginSuccess, PlayIntent, ServerPacket,
 };
@@ -363,7 +363,7 @@ fn reject(error: ServerError) -> u8 {
 mod tests {
     use super::*;
     use crate::contracts::ServerLimits;
-    use mornlea_protocol::{LoginStart, admit_login};
+    use protocol::{LoginStart, admit_login};
     use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
 
@@ -559,8 +559,8 @@ mod tests {
             d.bind(&mut a, &mut l)
                 .submit(
                     session,
-                    PlayIntent::try_from(mornlea_protocol::ClientPacket::CloseContainer(
-                        mornlea_protocol::CloseContainer::new(1)
+                    PlayIntent::try_from(protocol::ClientPacket::CloseContainer(
+                        protocol::CloseContainer::new(1)
                     ))
                     .unwrap()
                 )
@@ -582,8 +582,8 @@ mod tests {
             d.bind(&mut a, &mut l)
                 .submit(
                     session,
-                    PlayIntent::try_from(mornlea_protocol::ClientPacket::CloseContainer(
-                        mornlea_protocol::CloseContainer::new(1)
+                    PlayIntent::try_from(protocol::ClientPacket::CloseContainer(
+                        protocol::CloseContainer::new(1)
                     ))
                     .unwrap()
                 )

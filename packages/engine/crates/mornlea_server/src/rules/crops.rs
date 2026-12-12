@@ -62,8 +62,8 @@
 
 use std::collections::BTreeMap;
 
-use mornlea_domain::{BlockPos, Dimension, FiniteVec3};
-use mornlea_storage::ItemStack;
+use domain::{BlockPos, Dimension, FiniteVec3};
+use storage::ItemStack;
 
 use super::harvest;
 use crate::core::actor_placement::TRAMPLE_CELLS_PER_PLAYER;
@@ -668,8 +668,8 @@ mod source_trample_tests {
     };
     use crate::core::state::AuthorityState;
     use crate::core::world::ReadyChunk;
-    use mornlea_domain::{ChunkPos, Season, Weather, WorldState, WorldStateParts};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{ChunkPos, Season, Weather, WorldState, WorldStateParts};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
     fn source_trample_world() -> WorldState {
         WorldState::try_new(WorldStateParts {
             world_time_ticks: 0,
@@ -892,8 +892,8 @@ mod source_snow_tests {
     };
     use crate::core::state::AuthorityState;
     use crate::core::world::ReadyChunk;
-    use mornlea_domain::{ChunkPos, Season, Weather, WorldState, WorldStateParts};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{ChunkPos, Season, Weather, WorldState, WorldStateParts};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
     fn source_snow_world() -> WorldState {
         WorldState::try_new(WorldStateParts {
             world_time_ticks: 0,
@@ -1050,11 +1050,11 @@ mod source_snow_tests {
     }
 
     use crate::core::contracts::{ActorBody, ActorLifecycle, ActorRecord, RuleEffect};
-    use mornlea_domain::{
+    use domain::{
         FiniteVec3, LookAngles, MotionState, MotionStateParts, PassiveId, SurvivalState,
         SurvivalStateParts,
     };
-    use mornlea_storage::PassiveMob;
+    use storage::PassiveMob;
 
     fn passive_record(id: u64, position: [f32; 3]) -> ActorRecord {
         ActorRecord::try_new(

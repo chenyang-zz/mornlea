@@ -120,7 +120,7 @@ fn encoded_tick_snapshots(publication: &TickPublication, session: SessionKey) ->
 
 fn encoded_tick_snapshot_frames(state: &mut AuthorityState, session: SessionKey) -> Vec<Vec<u8>> {
     state.take_outbox(session, 512, usize::MAX).unwrap().into_iter().filter(|bytes| {
-        mornlea_protocol::read_frame_ref(bytes).unwrap().packet_id == 0
+        protocol::read_frame_ref(bytes).unwrap().packet_id == 0
     }).collect()
 }
 
@@ -263,7 +263,7 @@ fn source_encoded_tick_malformed_prefix_peer() {
     let bad = &state.residents.ready[&good[1]];
     state.acquisition.committed(good[1], bad.generation, bad.revision, None);
     let mut peer_actor = state.residents.actors.iter().find(|actor| actor.key == ActorKey::Player(peer)).unwrap().clone();
-    peer_actor.motion = MotionState::new(mornlea_domain::MotionStateParts { position: FiniteVec3::try_new([80.5, 65.0, 0.5]).unwrap(), velocity: FiniteVec3::try_new([0.0; 3]).unwrap(), on_ground: true });
+    peer_actor.motion = MotionState::new(domain::MotionStateParts { position: FiniteVec3::try_new([80.5, 65.0, 0.5]).unwrap(), velocity: FiniteVec3::try_new([0.0; 3]).unwrap(), on_ground: true });
     let mut context = TickContext::for_tick(&mut state, encoded_tick_budget());
     context.stage(RuleEffect::Actor(peer_actor)).unwrap();
     context.commit_carried();

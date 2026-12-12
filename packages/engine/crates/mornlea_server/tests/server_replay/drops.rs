@@ -1,21 +1,19 @@
 //! Replay of stored drop aging and pickup through the accepted slot transaction.
 
 use super::*;
-use mornlea_domain::{
+use domain::{
     ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts, PlayerId, Season,
     SurvivalState, SurvivalStateParts, Weather, WorldStateParts,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, CloseReason, DropBatch, DropSource,
     EnvironmentState, FixtureState, InventoryRecord, RuleEffect, RulePhase, RuleTunables,
     SessionKey, TransportKind,
 };
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::rules::drops as provider;
-use mornlea_storage::{
-    Chunk, ContainerSnapshot, ItemStack, PlayerLocation, PlayerSave, StorageKind,
-};
+use server::core::world::ReadyChunk;
+use server::rules::drops as provider;
+use storage::{Chunk, ContainerSnapshot, ItemStack, PlayerLocation, PlayerSave, StorageKind};
 
 fn key() -> ChunkKey {
     ChunkKey {
@@ -72,7 +70,7 @@ fn environment(tunables: RuleTunables) -> EnvironmentState {
     }
 }
 fn sessions(tags: &[u8]) -> Vec<SessionKey> {
-    let mint_limits = mornlea_server::contracts::ServerLimits::try_new(8, 1, 1, 1, 1, 1).unwrap();
+    let mint_limits = server::contracts::ServerLimits::try_new(8, 1, 1, 1, 1, 1).unwrap();
     let mut authority = AuthorityState::try_new(mint_limits, 0).unwrap();
     let mut minted = Vec::new();
     for &tag in tags {
@@ -123,7 +121,7 @@ fn player(session: SessionKey, position: [f32; 3], lifecycle: ActorLifecycle) ->
         })
         .unwrap(),
         ActorBody::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(id),
+            player_id: storage::PlayerId::from_bytes(id),
             revision: 1,
             display_name: "Tester".to_owned(),
             current: PlayerLocation {
@@ -133,7 +131,7 @@ fn player(session: SessionKey, position: [f32; 3], lifecycle: ActorLifecycle) ->
             yaw: 0.0,
             pitch: 0.0,
             safe: None,
-            inventory: mornlea_storage::Inventory::default(),
+            inventory: storage::Inventory::default(),
             health: 20,
             hunger: 20,
             saturation_milli: 5000,
@@ -365,7 +363,7 @@ fn capacity_and_shape_refuse_before_aging() {
     assert_eq!(
         provider::advance(&mut ctx, &vec![key(); 201]),
         Err(ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::ChunkResults,
+            resource: server::contracts::Resource::ChunkResults,
             limit: 200,
             observed: 201,
         })
@@ -404,7 +402,7 @@ fn capacity_and_shape_refuse_before_aging() {
     assert_eq!(
         provider::advance(&mut ctx, &[key()]),
         Err(ServerError::Capacity {
-            resource: mornlea_server::contracts::Resource::Players,
+            resource: server::contracts::Resource::Players,
             limit: 8,
             observed: 9,
         })
@@ -451,8 +449,8 @@ fn inactive_delay_and_restart_uses_stored_counters() {
         ),
         (30, 10)
     );
-    let save = mornlea_storage::ChunkSave {
-        key: mornlea_storage::ChunkKey {
+    let save = storage::ChunkSave {
+        key: storage::ChunkKey {
             dimension: 0,
             x: 0,
             z: 0,
@@ -460,8 +458,8 @@ fn inactive_delay_and_restart_uses_stored_counters() {
         revision: saved.chunks[0].2,
         chunk: saved.chunks[0].3.clone(),
     };
-    let encoded = mornlea_storage::encode_chunk(&save).unwrap();
-    let decoded = mornlea_storage::decode_chunk(save.key, save.revision, &encoded).unwrap();
+    let encoded = storage::encode_chunk(&save).unwrap();
+    let decoded = storage::decode_chunk(save.key, save.revision, &encoded).unwrap();
     saved.chunks[0].3 = decoded.chunk;
     saved.drops.clear();
     let mut restored_authority = AuthorityState::try_new(limits(), 0).unwrap();
@@ -641,9 +639,9 @@ fn four_phase_pack_credit_prefers_hotbar_then_backpack() {
 fn drop_command(
     session: SessionKey,
     sequence: u64,
-    command: mornlea_domain::Command,
-) -> mornlea_domain::CommandEnvelope {
-    mornlea_domain::CommandEnvelope::try_new(mornlea_domain::CommandEnvelopeParts {
+    command: domain::Command,
+) -> domain::CommandEnvelope {
+    domain::CommandEnvelope::try_new(domain::CommandEnvelopeParts {
         tick: 0,
         session: session.get(),
         sequence,
@@ -672,8 +670,8 @@ fn drop_context(
     ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, chunk()).unwrap());
     ctx
 }
-fn panel(view: mornlea_domain::StackView, slot: u8) -> mornlea_domain::Command {
-    mornlea_domain::Command::DropStack(mornlea_domain::StackSource::try_new(view, slot).unwrap())
+fn panel(view: domain::StackView, slot: u8) -> domain::Command {
+    domain::Command::DropStack(domain::StackSource::try_new(view, slot).unwrap())
 }
 
 #[test]
@@ -681,11 +679,11 @@ fn selected_drop_reads_current_slot_and_preserves_remainder_and_delay_order() {
     let session = session(1);
     let actor = ActorKey::Player(session);
     let mut inventory = InventoryRecord::empty();
-    inventory.selected = mornlea_domain::HotbarSlot::new(3).unwrap();
+    inventory.selected = domain::HotbarSlot::new(3).unwrap();
     inventory.slots[3] = stack(1, 2);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = drop_context(&mut authority, session, inventory);
-    let command = drop_command(session, 1, mornlea_domain::Command::DropSelectedItem);
+    let command = drop_command(session, 1, domain::Command::DropSelectedItem);
     assert_eq!(
         provider::settle_command(&mut ctx, &command)
             .unwrap()
@@ -705,7 +703,7 @@ fn selected_drop_reads_current_slot_and_preserves_remainder_and_delay_order() {
     );
     provider::settle_command(
         &mut ctx,
-        &drop_command(session, 2, mornlea_domain::Command::DropSelectedItem),
+        &drop_command(session, 2, domain::Command::DropSelectedItem),
     )
     .unwrap();
     assert_eq!(
@@ -715,8 +713,8 @@ fn selected_drop_reads_current_slot_and_preserves_remainder_and_delay_order() {
     let before = ctx.snapshot_state(world());
     assert_eq!(
         provider::settle_command(&mut ctx, &command),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::InvalidSlot
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidSlot
         ))
     );
     assert_eq!(ctx.snapshot_state(world()), before);
@@ -739,11 +737,7 @@ fn durable_selected_drop_preserves_item_identity() {
         RuleCall {
             phase: RulePhase::Interaction,
             actor: None,
-            command: Some(&drop_command(
-                session,
-                1,
-                mornlea_domain::Command::DropSelectedItem,
-            )),
+            command: Some(&drop_command(session, 1, domain::Command::DropSelectedItem)),
             internal: None,
         },
     )
@@ -760,7 +754,7 @@ fn durable_selected_drop_preserves_item_identity() {
 
 #[test]
 fn panel_views_remove_whole_authoritative_stack_with_dynamic_grid_bounds() {
-    use mornlea_domain::{CraftingSize, StackView};
+    use domain::{CraftingSize, StackView};
     for (view, slot, size, valid) in [
         (StackView::Inventory, 35, CraftingSize::Personal, true),
         (StackView::Crafting, 3, CraftingSize::Personal, true),
@@ -793,8 +787,8 @@ fn panel_views_remove_whole_authoritative_stack_with_dynamic_grid_bounds() {
         } else {
             assert_eq!(
                 result,
-                Err(mornlea_server::contracts::RuleReject::Wire(
-                    mornlea_domain::RejectReason::InvalidSlot
+                Err(server::contracts::RuleReject::Wire(
+                    domain::RejectReason::InvalidSlot
                 ))
             );
             assert_eq!(ctx.snapshot_state(world()), before);
@@ -804,8 +798,8 @@ fn panel_views_remove_whole_authoritative_stack_with_dynamic_grid_bounds() {
 
 #[test]
 fn drop_refusals_preserve_inventory_slots_and_durable_revision() {
-    use mornlea_domain::RejectReason;
-    use mornlea_server::contracts::RuleReject;
+    use domain::RejectReason;
+    use server::contracts::RuleReject;
     for case in 0..5 {
         let session = session(1);
         let mut inventory = InventoryRecord::empty();
@@ -843,7 +837,7 @@ fn drop_refusals_preserve_inventory_slots_and_durable_revision() {
             3 => {
                 let mut data = chunk();
                 for slot in &mut data.drops {
-                    *slot = mornlea_storage::DropSlot {
+                    *slot = storage::DropSlot {
                         generation: 1,
                         active: true,
                         stack: stack(2, 64),
@@ -863,7 +857,7 @@ fn drop_refusals_preserve_inventory_slots_and_durable_revision() {
         assert_eq!(
             provider::settle_command(
                 &mut ctx,
-                &drop_command(session, 1, mornlea_domain::Command::DropSelectedItem)
+                &drop_command(session, 1, domain::Command::DropSelectedItem)
             ),
             Err(expected)
         );
@@ -879,17 +873,17 @@ fn panel_debit_needs_no_repack_capacity_and_full_slots_can_merge() {
     inventory.crafting[0] = stack(2, 64);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = drop_context(&mut authority, session, inventory);
-    let target = mornlea_domain::BlockPos::new(0, 64, 0);
+    let target = domain::BlockPos::new(0, 64, 0);
     let mut data = chunk();
     for (index, slot) in data.drops.iter_mut().enumerate() {
-        *slot = mornlea_storage::DropSlot {
+        *slot = storage::DropSlot {
             active: true,
             generation: 1,
             stack: stack(
                 if index == 0 { 2 } else { 3 },
                 if index == 0 { 1 } else { 64 },
             ),
-            block_index: mornlea_domain::chunk_block_index(target),
+            block_index: domain::chunk_block_index(target),
             ..Default::default()
         };
     }
@@ -899,7 +893,7 @@ fn panel_debit_needs_no_repack_capacity_and_full_slots_can_merge() {
     assert!(
         provider::settle_command(
             &mut ctx,
-            &drop_command(session, 1, panel(mornlea_domain::StackView::Crafting, 0))
+            &drop_command(session, 1, panel(domain::StackView::Crafting, 0))
         )
         .is_err()
     );
@@ -908,7 +902,7 @@ fn panel_debit_needs_no_repack_capacity_and_full_slots_can_merge() {
     ctx.preload_inventory(ActorKey::Player(session), inventory);
     provider::settle_command(
         &mut ctx,
-        &drop_command(session, 2, panel(mornlea_domain::StackView::Crafting, 0)),
+        &drop_command(session, 2, panel(domain::StackView::Crafting, 0)),
     )
     .unwrap();
     assert_eq!(ctx.read().drops(key()).len(), 32);
@@ -942,7 +936,7 @@ fn negative_feet_and_depths_use_authoritative_floor() {
     ctx.preload_ready_chunk(ReadyChunk::try_new(owner, 1, 1, chunk()).unwrap());
     provider::settle_command(
         &mut ctx,
-        &drop_command(session, 1, mornlea_domain::Command::DropSelectedItem),
+        &drop_command(session, 1, domain::Command::DropSelectedItem),
     )
     .unwrap();
     assert!(ctx.read().drops(key()).is_empty());
@@ -954,7 +948,7 @@ fn negative_feet_and_depths_use_authoritative_floor() {
 
 #[test]
 fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
-    use mornlea_domain::{Command, CraftingSize, InventoryMove, StackView};
+    use domain::{Command, CraftingSize, InventoryMove, StackView};
     let session = session(1);
     let actor = ActorKey::Player(session);
     let mut inventory = InventoryRecord::empty();
@@ -965,7 +959,7 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
     let mut ctx = drop_context(&mut authority, session, inventory);
     let queued_q = drop_command(session, 2, Command::DropSelectedItem);
     let queued_grid = drop_command(session, 3, panel(StackView::Crafting, 8));
-    mornlea_server::rules::inventory::run(
+    server::rules::inventory::run(
         &mut ctx,
         RuleCall {
             phase: RulePhase::PlayerCommand,
@@ -982,8 +976,8 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
     let before = ctx.snapshot_state(world());
     assert_eq!(
         provider::settle_command(&mut ctx, &queued_q),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::InvalidSlot
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidSlot
         ))
     );
     assert_eq!(ctx.snapshot_state(world()), before);
@@ -991,14 +985,14 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
     let mut shrunk = current;
     shrunk.crafting_size = CraftingSize::Personal;
     ctx.stage(RuleEffect::Inventory(
-        mornlea_server::contracts::InventoryPatch::try_new(actor, current, shrunk).unwrap(),
+        server::contracts::InventoryPatch::try_new(actor, current, shrunk).unwrap(),
     ))
     .unwrap();
     let before = ctx.snapshot_state(world());
     assert_eq!(
         provider::settle_command(&mut ctx, &queued_grid),
-        Err(mornlea_server::contracts::RuleReject::Wire(
-            mornlea_domain::RejectReason::InvalidSlot
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidSlot
         ))
     );
     assert_eq!(ctx.snapshot_state(world()), before);
@@ -1007,8 +1001,8 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
 
 #[test]
 fn invalid_drop_calls_and_extreme_feet_are_state_preserving() {
-    use mornlea_domain::{Command, RejectReason};
-    use mornlea_server::contracts::RuleReject;
+    use domain::{Command, RejectReason};
+    use server::contracts::RuleReject;
     let session = session(1);
     let mut inventory = InventoryRecord::empty();
     inventory.slots[0] = stack(1, 1);
@@ -1074,12 +1068,12 @@ fn death_staged_loot_ages_and_counts_down_without_pickup() {
     let fallen = session(2);
     for (actor, delay, loot) in [
         (
-            ActorKey::Hostile(mornlea_domain::HostileId::try_new(5).unwrap()),
+            ActorKey::Hostile(domain::HostileId::try_new(5).unwrap()),
             10,
             stack(45, 1),
         ),
         (
-            ActorKey::Passive(mornlea_domain::PassiveId::try_new(7).unwrap()),
+            ActorKey::Passive(domain::PassiveId::try_new(7).unwrap()),
             10,
             stack(53, 1),
         ),
@@ -1427,7 +1421,7 @@ fn mining_ten_and_player_forty_delay_pin() {
             DropBatch::try_new(
                 DropSource::Mining {
                     actor: ActorKey::Player(miner),
-                    target: mornlea_domain::BlockPos::new(0, 0, 0),
+                    target: domain::BlockPos::new(0, 0, 0),
                     tick,
                 },
                 Dimension::OVERWORLD,

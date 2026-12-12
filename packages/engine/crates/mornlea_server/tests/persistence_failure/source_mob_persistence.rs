@@ -1,11 +1,11 @@
 //! Literal startup and terminal controls are separate from actual disk/native consumer cases.
-use mornlea_domain::{HostileId, PassiveId};
-use mornlea_server::core::step::AuthoritativeFinalReducer;
-use mornlea_server::{
+use domain::{HostileId, PassiveId};
+use server::core::step::AuthoritativeFinalReducer;
+use server::{
     contracts::*,
     state::{AuthorityState, TickContext},
 };
-use mornlea_storage::{HostileMob, HostileMobs, PassiveMob, PassiveMobs};
+use storage::{HostileMob, HostileMobs, PassiveMob, PassiveMobs};
 fn hostile(id: u64) -> HostileMob {
     let mut target = [0; 16];
     target[0] = 1;
@@ -23,7 +23,7 @@ fn hostile(id: u64) -> HostileMob {
         hurt_cooldown: 4,
         burn_cooldown: 5,
         has_target: true,
-        player_id: mornlea_storage::PlayerId::from_bytes(target),
+        player_id: storage::PlayerId::from_bytes(target),
         next_repath_ticks: 900,
         distant_ticks: 7,
         kind: 1,
@@ -127,7 +127,7 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
             assert_eq!(
                 runtime.aux,
                 ActorAux::Passive {
-                    home: mornlea_domain::BlockPos::new(31, 65, -1),
+                    home: domain::BlockPos::new(31, 65, -1),
                     flee_ticks: 0,
                     flee_from: None,
                     graze_ticks: 0,
@@ -342,7 +342,7 @@ fn codec_valid_extreme_coordinates_restore_without_new_home_range_rejection() {
         let ActorAux::Passive { home, .. } = runtime.aux else {
             panic!("passive home")
         };
-        assert_eq!(home, mornlea_domain::BlockPos::new(expected, 65, expected));
+        assert_eq!(home, domain::BlockPos::new(expected, 65, expected));
     }
 }
 
@@ -420,10 +420,10 @@ fn passive_capacity_and_invalid_lifecycle_preserve_existing_ownership() {
 
 mod actual_disk {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension, Event, PassiveDespawnReason, PassiveDespawnRecord};
-    use mornlea_protocol::{LoginStart, admit_login};
-    use mornlea_server::core::{chunk_driver::ChunkDriver, generation_worker::GenerationPool};
-    use mornlea_server::store::{
+    use domain::{ChunkPos, Dimension, Event, PassiveDespawnReason, PassiveDespawnRecord};
+    use protocol::{LoginStart, admit_login};
+    use server::core::{chunk_driver::ChunkDriver, generation_worker::GenerationPool};
+    use server::store::{
         disk::{DiskOptions, DiskStore},
         mailbox::StoreMailbox,
         scheduler::{AutosaveScheduler, SchedulerConfig},
@@ -469,16 +469,16 @@ mod actual_disk {
     fn options() -> DiskOptions {
         DiskOptions {
             region_handle_cap: 1,
-            create: mornlea_storage::Metadata {
-                format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            create: storage::Metadata {
+                format_version: storage::METADATA_CURRENT_VERSION,
                 seed: 42,
                 spawn_dimension: 0,
-                spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+                spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
                 world_time_ticks: 1000,
                 day_phase_offset: 0,
                 weather_kind: 0,
                 weather_ticks_remaining: 0,
-                depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+                depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
                 depths_seed_salt: 0,
                 difficulty: 0,
             },
@@ -490,11 +490,11 @@ mod actual_disk {
             pos: ChunkPos::new(0, 0),
         }
     }
-    fn flat() -> mornlea_storage::Chunk {
-        mornlea_storage::Chunk {
+    fn flat() -> storage::Chunk {
+        storage::Chunk {
             sections: (0..24)
-                .map(|index| mornlea_storage::ContainerSnapshot {
-                    kind: mornlea_storage::StorageKind::Single,
+                .map(|index| storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Single,
                     bits: 0,
                     single: if index < 9 { 2 } else { 0 },
                     palette: vec![],
@@ -511,28 +511,28 @@ mod actual_disk {
             SaveValue::Hostiles(body) => (
                 SaveKey::Hostiles,
                 body.revision,
-                mornlea_storage::hostile_mobs_encoded_len(body).unwrap(),
+                storage::hostile_mobs_encoded_len(body).unwrap(),
             ),
             SaveValue::Passives(body) => (
                 SaveKey::Passives,
                 body.revision,
-                mornlea_storage::passive_mobs_encoded_len(body).unwrap(),
+                storage::passive_mobs_encoded_len(body).unwrap(),
             ),
             SaveValue::Chunk(body) => (SaveKey::Chunk(chunk_key()), body.revision, 1),
             _ => panic!("fixture target"),
         };
         OwnedSnapshot::try_new(key, revision, bytes, SaveUrgency::Autosave, value).unwrap()
     }
-    fn stored_player() -> mornlea_storage::StoredPlayer {
+    fn stored_player() -> storage::StoredPlayer {
         let mut bytes = [0; 16];
         bytes[0] = 1;
         bytes[6] = 0x40;
         bytes[8] = 0x80;
-        mornlea_storage::StoredPlayer {
-            player_id: mornlea_storage::PlayerId::from_bytes(bytes),
+        storage::StoredPlayer {
+            player_id: storage::PlayerId::from_bytes(bytes),
             revision: 9,
             display_name: "Ada".into(),
-            current: mornlea_storage::PlayerLocation {
+            current: storage::PlayerLocation {
                 dimension: 0,
                 position: [8.5, 80.0, 8.5],
             },
@@ -569,22 +569,22 @@ mod actual_disk {
         h.velocity = [0.0; 3];
         h.on_ground = true;
         h.has_target = false;
-        h.player_id = mornlea_storage::PlayerId::from_bytes([0; 16]);
+        h.player_id = storage::PlayerId::from_bytes([0; 16]);
         let mut p = passive(1);
         p.position = [3.5, 80.0, 3.5];
         p.velocity = [0.0; 3];
         p.on_ground = true;
         let snapshots = vec![
-            target(SaveValue::Hostiles(mornlea_storage::HostileMobsSave {
+            target(SaveValue::Hostiles(storage::HostileMobsSave {
                 revision: 9,
                 records: vec![h],
             })),
-            target(SaveValue::Passives(mornlea_storage::PassiveMobsSave {
+            target(SaveValue::Passives(storage::PassiveMobsSave {
                 revision: 5,
                 records: vec![p],
             })),
-            target(SaveValue::Chunk(mornlea_storage::ChunkSave {
-                key: mornlea_storage::ChunkKey {
+            target(SaveValue::Chunk(storage::ChunkSave {
+                key: storage::ChunkKey {
                     dimension: 0,
                     x: 0,
                     z: 0,
@@ -616,7 +616,7 @@ mod actual_disk {
         state.enable_player_persistence().unwrap();
         state.enable_mob_persistence(h, p).unwrap();
         let player = stored_player();
-        let id = mornlea_domain::PlayerId::try_from_bytes(player.player_id.to_bytes()).unwrap();
+        let id = domain::PlayerId::try_from_bytes(player.player_id.to_bytes()).unwrap();
         let start = LoginStart::new(id, "Ada", 8).unwrap();
         let login =
             admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
@@ -743,15 +743,14 @@ mod actual_disk {
             .find(|a| matches!(a.key, ActorKey::Passive(_)))
             .unwrap();
         // A prepared lethal damage input exercises actual ordinary passive death settlement.
-        passive.survival =
-            mornlea_domain::SurvivalState::try_new(mornlea_domain::SurvivalStateParts {
-                health: 0,
-                oxygen: 300,
-                hunger: 20,
-                saturation_zero: false,
-                armor_points: 0,
-            })
-            .unwrap();
+        passive.survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {
+            health: 0,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+        })
+        .unwrap();
         let ActorBody::Passive(body) = &mut passive.body else {
             panic!("passive")
         };
@@ -765,8 +764,7 @@ mod actual_disk {
         assert_eq!(residents.actors[0].key, ActorKey::Player(session));
         let SaveValue::Player(captured) = state
             .actor_save_current(&SaveKey::Player(
-                mornlea_domain::PlayerId::try_from_bytes(stored_player().player_id.to_bytes())
-                    .unwrap(),
+                domain::PlayerId::try_from_bytes(stored_player().player_id.to_bytes()).unwrap(),
             ))
             .unwrap()
             .1
@@ -828,9 +826,9 @@ mod actual_disk {
                 } else {
                     [3.5, -65.0, 3.5]
                 };
-                actor.motion = mornlea_domain::MotionState::new(mornlea_domain::MotionStateParts {
-                    position: mornlea_domain::FiniteVec3::try_new(position).unwrap(),
-                    velocity: mornlea_domain::FiniteVec3::try_new([0.0; 3]).unwrap(),
+                actor.motion = domain::MotionState::new(domain::MotionStateParts {
+                    position: domain::FiniteVec3::try_new(position).unwrap(),
+                    velocity: domain::FiniteVec3::try_new([0.0; 3]).unwrap(),
                     on_ground: false,
                 });
                 match &mut actor.body {
@@ -853,12 +851,12 @@ mod actual_disk {
         };
         *distant_ticks = 599;
         let projectile = ProjectileRecord {
-            id: mornlea_domain::ProjectileId::try_new(41).unwrap(),
+            id: domain::ProjectileId::try_new(41).unwrap(),
             owner: hostile,
             dimension: Dimension::OVERWORLD,
-            position: mornlea_domain::FiniteVec3::try_new([8.5, 85.0, 8.5]).unwrap(),
-            velocity: mornlea_domain::FiniteVec3::try_new([1.0, 0.0, 0.0]).unwrap(),
-            kind: mornlea_domain::ProjectileKind::Shard,
+            position: domain::FiniteVec3::try_new([8.5, 85.0, 8.5]).unwrap(),
+            velocity: domain::FiniteVec3::try_new([1.0, 0.0, 0.0]).unwrap(),
+            kind: domain::ProjectileKind::Shard,
             damage: 3,
             age: 0,
         };
@@ -984,7 +982,7 @@ mod actual_disk {
     }
     #[test]
     fn actual_disk_failure_retries_exact_old_roster_then_flushes_newer_native_death() {
-        use mornlea_server::store::io::{DiskIo, IoPhase};
+        use server::store::io::{DiskIo, IoPhase};
         use std::{
             io::{self, Write},
             sync::{Arc, Mutex, atomic::AtomicBool},
@@ -1075,7 +1073,7 @@ mod actual_disk {
         );
         assert_eq!(
             attempts.lock().unwrap()[0],
-            mornlea_storage::encode_hostile_mobs(&old).unwrap()
+            storage::encode_hostile_mobs(&old).unwrap()
         );
         let mut residents = state.residents();
         let key = ActorKey::Hostile(HostileId::try_new(1).unwrap());
@@ -1116,10 +1114,7 @@ mod actual_disk {
         let mut empty = old;
         empty.revision = 12;
         empty.records.clear();
-        assert_eq!(
-            attempts[2],
-            mornlea_storage::encode_hostile_mobs(&empty).unwrap()
-        );
+        assert_eq!(attempts[2], storage::encode_hostile_mobs(&empty).unwrap());
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
         assert_eq!(
             disk.load(SaveKey::Hostiles).unwrap(),

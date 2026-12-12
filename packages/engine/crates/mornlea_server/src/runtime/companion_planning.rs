@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use mornlea_domain::{CompanionId, TaskFailure, TaskState};
+use domain::{CompanionId, TaskFailure, TaskState};
 
 use crate::agent::host::{
     DialogueAdmit, DialogueDispatch, InstallReject, PlanDispatch, PlanFailKind, PlanHost,
@@ -138,7 +138,7 @@ fn within_idle_dialogue_distance(from: [f32; 3], to: [f32; 3]) -> bool {
 fn idle_dialogue_audience(
     state: &AuthorityState,
     issuer: &CompanionChatIssuer,
-    companion: mornlea_domain::CompanionId,
+    companion: domain::CompanionId,
 ) -> bool {
     let actors = state.resident_actors();
     let Some(body) = actors.iter().find(|actor| {
@@ -741,8 +741,8 @@ pub(crate) mod tests {
     use std::collections::BTreeMap as Map;
     use std::time::Instant;
 
-    use mornlea_domain::{ChatBody, PlayerId, TaskState as DomainTaskState};
-    use mornlea_storage::COMPANION_TASK_COMPLETED;
+    use domain::{ChatBody, PlayerId, TaskState as DomainTaskState};
+    use storage::COMPANION_TASK_COMPLETED;
 
     use crate::agent::host::DialogueDispatch;
     use crate::contracts::{
@@ -1636,10 +1636,10 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(report.failed, vec![(id, TaskFailure::InvalidPlan)]);
         let stored = stored_task(&fixture.authority, id);
-        assert_eq!(stored.state, mornlea_storage::COMPANION_TASK_FAILED);
+        assert_eq!(stored.state, storage::COMPANION_TASK_FAILED);
         assert_eq!(
             stored.fail_reason,
-            mornlea_storage::COMPANION_TASK_FAIL_INVALID_PLAN
+            storage::COMPANION_TASK_FAIL_INVALID_PLAN
         );
     }
 
@@ -1683,10 +1683,10 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(report.failed, vec![(id, TaskFailure::InvalidPlan)]);
         let stored = stored_task(&fixture.authority, id);
-        assert_eq!(stored.state, mornlea_storage::COMPANION_TASK_FAILED);
+        assert_eq!(stored.state, storage::COMPANION_TASK_FAILED);
         assert_eq!(
             stored.fail_reason,
-            mornlea_storage::COMPANION_TASK_FAIL_INVALID_PLAN
+            storage::COMPANION_TASK_FAIL_INVALID_PLAN
         );
     }
 
@@ -1725,7 +1725,7 @@ pub(crate) mod tests {
         let stored = stored_task(&fixture.authority, id);
         assert_eq!(
             stored.fail_reason,
-            mornlea_storage::COMPANION_TASK_FAIL_WORLD_CHANGED
+            storage::COMPANION_TASK_FAIL_WORLD_CHANGED
         );
     }
 
@@ -2223,12 +2223,12 @@ pub(crate) mod tests {
     #[test]
     fn matching_commit_updates_the_live_mirror_before_shutdown() {
         let id = CompanionId::try_from_bytes(uuid(1)).unwrap();
-        let name = mornlea_domain::CompanionName::try_from_canonical("Nova".into()).unwrap();
-        let body = crate::core::anchor_body(id, 0, mornlea_domain::ChunkPos::new(0, 0));
-        let (save, _) = mornlea_storage::merge_companions_v5(
+        let name = domain::CompanionName::try_from_canonical("Nova".into()).unwrap();
+        let body = crate::core::anchor_body(id, 0, domain::ChunkPos::new(0, 0));
+        let (save, _) = storage::merge_companions_v5(
             &Default::default(),
             &[body],
-            Some(&mut || Ok::<_, ServerError>(mornlea_storage::PlayerId::from_bytes(uuid(3)))),
+            Some(&mut || Ok::<_, ServerError>(storage::PlayerId::from_bytes(uuid(3)))),
         )
         .unwrap();
         let limits =

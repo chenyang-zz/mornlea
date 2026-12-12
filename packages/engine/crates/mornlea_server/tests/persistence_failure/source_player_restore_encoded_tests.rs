@@ -1,10 +1,10 @@
 // These cases reuse the actual background disk, native generator and Memory login owners.
 
-use mornlea_server::core::source_acquisition::{SourceAcquisition, SourceAcquisitionPoll};
-use mornlea_server::core::source_encoding::SourceSnapshotEncoding;
+use server::core::source_acquisition::{SourceAcquisition, SourceAcquisitionPoll};
+use server::core::source_encoding::SourceSnapshotEncoding;
 
 struct EncodedAcquisitionObservation {
-    report: mornlea_server::core::source_acquisition::SourceAcquisitionTick,
+    report: server::core::source_acquisition::SourceAcquisitionTick,
     before: u64,
     held: u64,
     after: u64,
@@ -78,7 +78,7 @@ fn encoded_acquisition_actual(saved: bool, workers: usize) {
     }
     let materialized = source_materialized(&state, target);
     let expected = if saved { floor() } else {
-        mornlea_server::core::generation::ChunkGenerator::try_new(42, false).unwrap().generate(target).unwrap()
+        server::core::generation::ChunkGenerator::try_new(42, false).unwrap().generate(target).unwrap()
     };
     let phase = state.session(session).unwrap().phase;
     let zero_requests = (encoding.retained_requests(), encoding.charged_requests());
@@ -105,15 +105,15 @@ fn encoded_acquisition_actual(saved: bool, workers: usize) {
     let expected_sections = expected.sections.into_iter().enumerate().map(|(index, section)| {
         let y = i32::try_from(index).unwrap();
         match section.kind {
-            StorageKind::Single => mornlea_protocol::SectionData::single(y, section.single),
-            StorageKind::Indexed => mornlea_protocol::SectionData::indexed(y, section.bits, section.palette, section.packed),
-            StorageKind::Direct => mornlea_protocol::SectionData::direct(y, section.packed),
+            StorageKind::Single => protocol::SectionData::single(y, section.single),
+            StorageKind::Indexed => protocol::SectionData::indexed(y, section.bits, section.palette, section.packed),
+            StorageKind::Direct => protocol::SectionData::direct(y, section.packed),
         }
     }).collect();
-    let expected_wire = mornlea_protocol::ChunkSnapshot::new(Dimension::OVERWORLD, 0, 0, if saved { 9 } else { 1 }, expected_sections).unwrap();
+    let expected_wire = protocol::ChunkSnapshot::new(Dimension::OVERWORLD, 0, 0, if saved { 9 } else { 1 }, expected_sections).unwrap();
     assert_eq!(snapshot, &expected_wire);
     let mut all_air = expected_wire.clone();
-    all_air.sections = (0..24).map(|y| mornlea_protocol::SectionData::single(y, 0)).collect();
+    all_air.sections = (0..24).map(|y| protocol::SectionData::single(y, 0)).collect();
     assert_ne!(snapshot, &all_air);
 
 }

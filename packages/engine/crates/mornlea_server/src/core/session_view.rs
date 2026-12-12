@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mornlea_domain::{
+use domain::{
     CompanionId, CraftingSize, DropId, HostileId, InventoryState, ItemDrop, PassiveId, PlayerId,
     ProjectileId,
 };
@@ -54,5 +54,5 @@ pub(crate) struct SessionView {
     /// Last queue-admitted inventory wire value; grid and armor have separate intent.
     pub(crate) last_inventory: Option<InventoryState>,
     /// Last queue-admitted crafting grid and size.
-    pub(crate) last_crafting: Option<([mornlea_storage::ItemStack; 9], CraftingSize)>,
+    pub(crate) last_crafting: Option<([storage::ItemStack; 9], CraftingSize)>,
 }

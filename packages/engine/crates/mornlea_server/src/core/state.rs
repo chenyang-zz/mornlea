@@ -10,18 +10,18 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use mornlea_domain::{
+use domain::{
     BlockChange, BlockPos, ChatBody, ChunkPos, CommandEnvelope, CommandEnvelopeParts, CommandText,
     CompanionId, CompanionName, CompanionSpeaker, ContainerRef, Dimension, DisplayName,
     EventRecipient, FiniteVec3, HostileId, LookAngles, MotionState, PassiveId, PlayerId,
     RejectReason, RoutedEvent, TaskFailure, TaskState, Weather, WorldState,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_protocol::{
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use protocol::{
     AdmittedLogin, Direction, PlayIntent, ProtocolCodec, ProtocolError, ServerPacket, State,
 };
-use mornlea_storage::{
+use storage::{
     COMPANION_PLAN_STEP_FOLLOW, COMPANION_PLAN_STEP_GO_TO, COMPANION_PLAN_STEP_MINE,
     COMPANION_PLAN_STEP_PLACE, COMPANION_TASK_COMPLETED, COMPANION_TASK_FAIL_INVALID_PLAN,
     COMPANION_TASK_FAIL_INVENTORY_FULL, COMPANION_TASK_FAIL_NONE,
@@ -248,7 +248,7 @@ pub struct AuthorityState {
     occupied: usize,
     commands: Vec<CommandEnvelope>,
     companions: Vec<QueuedCompanion>,
-    companion_arrival: BTreeMap<mornlea_domain::CompanionId, u64>,
+    companion_arrival: BTreeMap<domain::CompanionId, u64>,
     /// Serial behind the provenance identities core mints for task runner
     /// actions; it only ever increases.
     runner_action_serial: u64,
@@ -328,19 +328,19 @@ impl AuthorityState {
                 observed: limits.queued_commands(),
             })?;
         let metadata = Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: world_seed,
             spawn_dimension: 0,
-            spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
             day_phase_offset: 0,
             weather_kind: 0,
             weather_ticks_remaining: 0,
-            depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             depths_seed_salt: 0x9e3779b97f4a7c15,
             difficulty: 0,
         };
-        mornlea_storage::world_metadata_encoded_len(&metadata)
+        storage::world_metadata_encoded_len(&metadata)
             .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
         Ok(Self {
             limits,
@@ -409,7 +409,7 @@ impl AuthorityState {
         limits: ServerLimits,
         metadata: Metadata,
     ) -> Result<Self, ServerError> {
-        mornlea_storage::world_metadata_encoded_len(&metadata)
+        storage::world_metadata_encoded_len(&metadata)
             .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
         let mut authority = Self::try_new(limits, metadata.seed)?;
         authority.metadata = metadata;
@@ -494,7 +494,7 @@ impl AuthorityState {
                 Ok(state) => {
                     events.push(RoutedEvent::new(
                         EventRecipient::Session(session.get()),
-                        mornlea_domain::Event::PlayerState(state),
+                        domain::Event::PlayerState(state),
                     ));
                     projected.push(key);
                 }
@@ -523,8 +523,8 @@ impl AuthorityState {
     ///
     /// The loan must end before an exclusive tick can execute:
     /// ```compile_fail,E0502
-    /// use mornlea_server::contracts::{ServerLimits, TickBudget};
-    /// use mornlea_server::state::AuthorityState;
+    /// use server::contracts::{ServerLimits, TickBudget};
+    /// use server::state::AuthorityState;
     /// let limits = ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap();
     /// let mut authority = AuthorityState::try_new(limits, 42).unwrap();
     /// let view = authority.settled_read().unwrap();
@@ -911,10 +911,7 @@ impl AuthorityState {
             invariant: "source player spawn metadata",
         })?;
         super::actor_placement::spawn_columns(
-            mornlea_domain::ChunkPos::new(
-                self.metadata.spawn_anchor.x,
-                self.metadata.spawn_anchor.z,
-            ),
+            domain::ChunkPos::new(self.metadata.spawn_anchor.x, self.metadata.spawn_anchor.z),
             radius,
         )?;
         self.source_player_radius = Some(radius);
@@ -1127,7 +1124,7 @@ impl AuthorityState {
             if self.phase != ServerPhase::Running {
                 return Err(ServerError::InvalidState { phase: self.phase });
             }
-            let dimension = mornlea_domain::Dimension::new(
+            let dimension = domain::Dimension::new(
                 u8::try_from(self.metadata.spawn_dimension).map_err(|_| ServerError::Internal {
                     invariant: "source player spawn metadata",
                 })?,
@@ -1135,10 +1132,8 @@ impl AuthorityState {
             .map_err(|_| ServerError::Internal {
                 invariant: "source player spawn metadata",
             })?;
-            let anchor = mornlea_domain::ChunkPos::new(
-                self.metadata.spawn_anchor.x,
-                self.metadata.spawn_anchor.z,
-            );
+            let anchor =
+                domain::ChunkPos::new(self.metadata.spawn_anchor.x, self.metadata.spawn_anchor.z);
             let prepared = super::source_player_restore::prepare(
                 session,
                 record.body.as_ref().unwrap(),
@@ -1797,12 +1792,11 @@ impl AuthorityState {
         line: &str,
         issuer: &CompanionChatIssuer,
     ) -> Result<(), ServerError> {
-        let text =
-            mornlea_domain::SpeechText::try_from_canonical(line.to_owned()).map_err(|_| {
-                ServerError::InvalidInput {
-                    field: "dialogue_line",
-                }
-            })?;
+        let text = domain::SpeechText::try_from_canonical(line.to_owned()).map_err(|_| {
+            ServerError::InvalidInput {
+                field: "dialogue_line",
+            }
+        })?;
         let speaker = self
             .companion_chat
             .speaker(companion)
@@ -2002,8 +1996,8 @@ impl AuthorityState {
             steps: Vec<PlanStep>,
             position: [f32; 3],
             follow: FollowObservation,
-            current_revisions: Vec<(mornlea_domain::ChunkPos, u64)>,
-            grid: Option<mornlea_engine::native::contracts::pathfind::PathGrid>,
+            current_revisions: Vec<(domain::ChunkPos, u64)>,
+            grid: Option<engine::native::contracts::pathfind::PathGrid>,
             stored: (usize, u64),
             interaction: InteractionObservation,
         }
@@ -2093,17 +2087,15 @@ impl AuthorityState {
                 // Current revisions of the 3x3 chunk window around the
                 // companion, for carried-path revalidation; a chunk
                 // that is not Ready is simply absent and fails closed.
-                let center_chunk = mornlea_domain::ChunkPos::new(
+                let center_chunk = domain::ChunkPos::new(
                     (position[0].floor() as i32).div_euclid(16),
                     (position[2].floor() as i32).div_euclid(16),
                 );
                 let mut current_revisions = Vec::with_capacity(9);
                 for dz in -1..=1 {
                     for dx in -1..=1 {
-                        let chunk = mornlea_domain::ChunkPos::new(
-                            center_chunk.x() + dx,
-                            center_chunk.z() + dz,
-                        );
+                        let chunk =
+                            domain::ChunkPos::new(center_chunk.x() + dx, center_chunk.z() + dz);
                         let key = ChunkKey {
                             dimension: actor.dimension,
                             pos: chunk,
@@ -2256,7 +2248,7 @@ impl AuthorityState {
         view: &AuthorityReadView<'_>,
         id: CompanionId,
         dimension: Dimension,
-        center_chunk: mornlea_domain::ChunkPos,
+        center_chunk: domain::ChunkPos,
         step: &PlanStep,
     ) -> InteractionObservation {
         let (target, place_block) = match *step {
@@ -2274,8 +2266,7 @@ impl AuthorityState {
             if !(-64..320).contains(&cell.y()) {
                 return Some(0);
             }
-            let chunk =
-                mornlea_domain::ChunkPos::new(cell.x().div_euclid(16), cell.z().div_euclid(16));
+            let chunk = domain::ChunkPos::new(cell.x().div_euclid(16), cell.z().div_euclid(16));
             if (chunk.x() - center_chunk.x()).abs() > 1 || (chunk.z() - center_chunk.z()).abs() > 1
             {
                 return None;
@@ -2707,7 +2698,7 @@ impl AuthorityState {
     }
 
     /// The transient grazing observation of one passive actor.
-    pub(crate) fn resident_grazing(&self, id: mornlea_domain::PassiveId) -> bool {
+    pub(crate) fn resident_grazing(&self, id: domain::PassiveId) -> bool {
         self.residents
             .runtimes
             .get(&ActorKey::Passive(id))
@@ -2727,10 +2718,7 @@ impl AuthorityState {
     /// column that cannot cross the checked network boundary yields no event
     /// so a publication never fails at encode time.
     #[cfg(test)]
-    pub(crate) fn chunk_snapshot_event(
-        &self,
-        key: ChunkKey,
-    ) -> Option<mornlea_domain::ChunkSnapshot> {
+    pub(crate) fn chunk_snapshot_event(&self, key: ChunkKey) -> Option<domain::ChunkSnapshot> {
         self.chunk_snapshot_publication(key)
             .ok()
             .flatten()
@@ -2742,7 +2730,7 @@ impl AuthorityState {
     pub(crate) fn chunk_snapshot_publication(
         &self,
         key: ChunkKey,
-    ) -> Result<Option<(mornlea_domain::ChunkSnapshot, usize)>, ServerError> {
+    ) -> Result<Option<(domain::ChunkSnapshot, usize)>, ServerError> {
         let Some(chunk) = self.residents.ready.get(&key) else {
             return Ok(None);
         };
@@ -3364,7 +3352,7 @@ impl AuthorityState {
             QueuedPublicationMirror::Crafting(crafting) => {
                 let slots = std::array::from_fn(|index| {
                     let stack = crafting.slots()[index];
-                    mornlea_storage::ItemStack {
+                    storage::ItemStack {
                         item: stack.item(),
                         count: stack.count(),
                         durability: stack.durability(),
@@ -3882,7 +3870,7 @@ impl AuthorityState {
             target.weather_kind = environment.weather.wire_id();
             target.weather_ticks_remaining = environment.weather_remaining;
         }
-        let estimated_bytes = mornlea_storage::world_metadata_encoded_len(&target)
+        let estimated_bytes = storage::world_metadata_encoded_len(&target)
             .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
         if target != self.metadata {
             let sequence = self
@@ -3906,8 +3894,7 @@ impl AuthorityState {
     /// Returns the last captured target. Live persistence producers use
     /// `try_metadata_snapshot` so current climate and capture failures reach storage.
     pub fn metadata_snapshot(&self) -> OwnedSnapshot {
-        let estimated_bytes =
-            mornlea_storage::world_metadata_encoded_len(&self.metadata).unwrap_or(0);
+        let estimated_bytes = storage::world_metadata_encoded_len(&self.metadata).unwrap_or(0);
         OwnedSnapshot {
             key: SaveKey::Metadata,
             revision: self.metadata_sequence,
@@ -4168,7 +4155,7 @@ pub struct ShutdownIo<'a> {
 
 fn canonical_player(player_id: PlayerId, display_name: &str) -> Result<PlayerSave, ServerError> {
     let save = PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(player_id.bytes()),
+        player_id: storage::PlayerId::from_bytes(player_id.bytes()),
         revision: 1,
         display_name: display_name.to_owned(),
         current: PlayerLocation {
@@ -4178,7 +4165,7 @@ fn canonical_player(player_id: PlayerId, display_name: &str) -> Result<PlayerSav
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -4186,9 +4173,9 @@ fn canonical_player(player_id: PlayerId, display_name: &str) -> Result<PlayerSav
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [mornlea_storage::ItemStack::default(); 4],
+        armor: [storage::ItemStack::default(); 4],
     };
-    mornlea_storage::player_encoded_len(&save)
+    storage::player_encoded_len(&save)
         .map_err(|_| ServerError::InvalidInput { field: "player" })?;
     Ok(save)
 }
@@ -4212,7 +4199,7 @@ fn save_from_stored(stored: StoredPlayer) -> Result<PlayerSave, ServerError> {
         respawn_dimension: stored.respawn_dimension,
         armor: stored.armor,
     };
-    mornlea_storage::player_encoded_len(&save)
+    storage::player_encoded_len(&save)
         .map_err(|_| ServerError::InvalidInput { field: "player" })?;
     Ok(save)
 }
@@ -4280,12 +4267,12 @@ impl<const N: usize> QueuedPassiveIds<N> {
 /// The complete wire-bounded prefix excludes every unused checked tail copy.
 #[derive(Clone, Copy)]
 struct QueuedProjectileIds<const N: usize> {
-    ids: [mornlea_domain::ProjectileId; N],
+    ids: [domain::ProjectileId; N],
     count: u8,
 }
 
 impl<const N: usize> QueuedProjectileIds<N> {
-    fn from_ids(mut ids: impl Iterator<Item = mornlea_domain::ProjectileId>) -> Option<Self> {
+    fn from_ids(mut ids: impl Iterator<Item = domain::ProjectileId>) -> Option<Self> {
         if N == 0 {
             return None;
         }
@@ -4306,12 +4293,12 @@ impl<const N: usize> QueuedProjectileIds<N> {
 /// Unused checked tail copies never participate in the admission prefix.
 #[derive(Clone, Copy)]
 struct QueuedDropValues<const N: usize> {
-    values: [mornlea_domain::ItemDrop; N],
+    values: [domain::ItemDrop; N],
     count: u8,
 }
 
 impl<const N: usize> QueuedDropValues<N> {
-    fn from_values(mut values: impl Iterator<Item = mornlea_domain::ItemDrop>) -> Option<Self> {
+    fn from_values(mut values: impl Iterator<Item = domain::ItemDrop>) -> Option<Self> {
         if N == 0 {
             return None;
         }
@@ -4332,12 +4319,12 @@ impl<const N: usize> QueuedDropValues<N> {
 /// The complete checked prefix uses the narrower packet cap.
 #[derive(Clone, Copy)]
 struct QueuedDropIds<const N: usize> {
-    ids: [mornlea_domain::DropId; N],
+    ids: [domain::DropId; N],
     count: u8,
 }
 
 impl<const N: usize> QueuedDropIds<N> {
-    fn from_ids(mut ids: impl Iterator<Item = mornlea_domain::DropId>) -> Option<Self> {
+    fn from_ids(mut ids: impl Iterator<Item = domain::DropId>) -> Option<Self> {
         if N == 0 {
             return None;
         }
@@ -4358,14 +4345,14 @@ impl<const N: usize> QueuedDropIds<N> {
 /// Other publication mirrors retain their separate migration ownership.
 #[derive(Clone, Copy)]
 enum QueuedPublicationMirror {
-    ItemDropUpserts(QueuedDropValues<{ mornlea_protocol::MAX_ITEM_DROP_BATCH as usize }>),
-    ItemDropRemoves(QueuedDropIds<{ mornlea_protocol::MAX_ITEM_DROP_BATCH as usize }>),
-    ProjectileSpawn(QueuedProjectileIds<{ mornlea_protocol::MAX_PROJECTILE_RECORDS as usize }>),
-    ProjectileDespawn(QueuedProjectileIds<{ mornlea_protocol::MAX_PROJECTILE_RECORDS as usize }>),
-    PassiveSpawn(QueuedPassiveIds<{ mornlea_protocol::MAX_PASSIVE_SPAWN_RECORDS as usize }>),
-    PassiveDespawn(QueuedPassiveIds<{ mornlea_protocol::MAX_PASSIVE_RECORDS as usize }>),
-    HostileSpawn(QueuedHostileIds<{ mornlea_protocol::HOSTILE_SPAWN_MAX_RECORDS as usize }>),
-    HostileDespawn(QueuedHostileIds<{ mornlea_protocol::MAX_HOSTILE_RECORDS as usize }>),
+    ItemDropUpserts(QueuedDropValues<{ protocol::MAX_ITEM_DROP_BATCH as usize }>),
+    ItemDropRemoves(QueuedDropIds<{ protocol::MAX_ITEM_DROP_BATCH as usize }>),
+    ProjectileSpawn(QueuedProjectileIds<{ protocol::MAX_PROJECTILE_RECORDS as usize }>),
+    ProjectileDespawn(QueuedProjectileIds<{ protocol::MAX_PROJECTILE_RECORDS as usize }>),
+    PassiveSpawn(QueuedPassiveIds<{ protocol::MAX_PASSIVE_SPAWN_RECORDS as usize }>),
+    PassiveDespawn(QueuedPassiveIds<{ protocol::MAX_PASSIVE_RECORDS as usize }>),
+    HostileSpawn(QueuedHostileIds<{ protocol::HOSTILE_SPAWN_MAX_RECORDS as usize }>),
+    HostileDespawn(QueuedHostileIds<{ protocol::MAX_HOSTILE_RECORDS as usize }>),
     CompanionSpawn(CompanionId),
     CompanionDespawn(CompanionId),
     RemoteSpawn {
@@ -4382,52 +4369,50 @@ enum QueuedPublicationMirror {
         base_revision: u64,
         new_revision: u64,
     },
-    Inventory(mornlea_domain::InventoryState),
-    Crafting(mornlea_domain::CraftingState),
+    Inventory(domain::InventoryState),
+    Crafting(domain::CraftingState),
 }
 
 impl QueuedPublicationMirror {
-    fn from_event(event: &mornlea_domain::Event, state: &AuthorityState) -> Option<Self> {
+    fn from_event(event: &domain::Event, state: &AuthorityState) -> Option<Self> {
         match event {
             // Conversion and encoding certify the complete wire batch; copy its
             // values without borrowing physical slots or authority counters.
-            mornlea_domain::Event::ItemDropUpserts(value) => Some(Self::ItemDropUpserts(
+            domain::Event::ItemDropUpserts(value) => Some(Self::ItemDropUpserts(
                 QueuedDropValues::from_values(value.drops().iter().copied())?,
             )),
-            mornlea_domain::Event::ItemDropRemoves(value) => Some(Self::ItemDropRemoves(
+            domain::Event::ItemDropRemoves(value) => Some(Self::ItemDropRemoves(
                 QueuedDropIds::from_ids(value.ids().iter().copied())?,
             )),
             // Encoding already certifies the narrower wire cap. Copy the complete
             // checked prefix without body allocation or source-liveness policy.
-            mornlea_domain::Event::HostileSpawn(value) => Some(Self::HostileSpawn(
+            domain::Event::HostileSpawn(value) => Some(Self::HostileSpawn(
                 QueuedHostileIds::from_ids(value.spawns().iter().map(|record| record.id()))?,
             )),
-            mornlea_domain::Event::HostileDespawn(value) => Some(Self::HostileDespawn(
+            domain::Event::HostileDespawn(value) => Some(Self::HostileDespawn(
                 QueuedHostileIds::from_ids(value.ids().iter().copied())?,
             )),
             // Conversion and encoding already certify the complete projectile wire cap;
             // observer membership never revalidates its source owner or flight policy.
-            mornlea_domain::Event::ProjectileSpawn(value) => Some(Self::ProjectileSpawn(
+            domain::Event::ProjectileSpawn(value) => Some(Self::ProjectileSpawn(
                 QueuedProjectileIds::from_ids(value.spawns().iter().map(|record| record.id()))?,
             )),
-            mornlea_domain::Event::ProjectileDespawn(value) => Some(Self::ProjectileDespawn(
+            domain::Event::ProjectileDespawn(value) => Some(Self::ProjectileDespawn(
                 QueuedProjectileIds::from_ids(value.ids().iter().copied())?,
             )),
             // Passive despawn reasons belong to the immutable wire record, while
             // membership needs only its complete checked ID prefix after encoding.
-            mornlea_domain::Event::PassiveSpawn(value) => Some(Self::PassiveSpawn(
+            domain::Event::PassiveSpawn(value) => Some(Self::PassiveSpawn(
                 QueuedPassiveIds::from_ids(value.spawns().iter().map(|record| record.id()))?,
             )),
-            mornlea_domain::Event::PassiveDespawn(value) => Some(Self::PassiveDespawn(
+            domain::Event::PassiveDespawn(value) => Some(Self::PassiveDespawn(
                 QueuedPassiveIds::from_ids(value.despawns().iter().map(|record| record.id()))?,
             )),
             // Companion wire identity is its own checked UUID namespace; source
             // registration and reset consumption remain separate authority owners.
-            mornlea_domain::Event::CompanionSpawn(value) => Some(Self::CompanionSpawn(value.id())),
-            mornlea_domain::Event::CompanionDespawn(value) => {
-                Some(Self::CompanionDespawn(value.id()))
-            }
-            mornlea_domain::Event::RemotePlayerSpawn(value) => {
+            domain::Event::CompanionSpawn(value) => Some(Self::CompanionSpawn(value.id())),
+            domain::Event::CompanionDespawn(value) => Some(Self::CompanionDespawn(value.id())),
+            domain::Event::RemotePlayerSpawn(value) => {
                 // Wire UUIDs omit the authority incarnation. Resolve only bounded
                 // current keys, never retained history or a fabricated session key.
                 let player = value.player_id();
@@ -4441,17 +4426,17 @@ impl QueuedPublicationMirror {
                     incarnation,
                 })
             }
-            mornlea_domain::Event::RemotePlayerDespawn(value) => {
+            domain::Event::RemotePlayerDespawn(value) => {
                 Some(Self::RemoteDespawn(value.player_id()))
             }
-            mornlea_domain::Event::ChunkSnapshot(value) => Some(Self::ChunkSnapshot {
+            domain::Event::ChunkSnapshot(value) => Some(Self::ChunkSnapshot {
                 key: ChunkKey {
                     dimension: value.dimension(),
                     pos: value.chunk(),
                 },
                 revision: value.revision(),
             }),
-            mornlea_domain::Event::BlockChanges(value) => Some(Self::ChunkDelta {
+            domain::Event::BlockChanges(value) => Some(Self::ChunkDelta {
                 key: ChunkKey {
                     dimension: value.dimension(),
                     pos: value.chunk(),
@@ -4459,8 +4444,8 @@ impl QueuedPublicationMirror {
                 base_revision: value.base_revision(),
                 new_revision: value.new_revision(),
             }),
-            mornlea_domain::Event::InventoryState(value) => Some(Self::Inventory(*value)),
-            mornlea_domain::Event::CraftingState(value) => Some(Self::Crafting(*value)),
+            domain::Event::InventoryState(value) => Some(Self::Inventory(*value)),
+            domain::Event::CraftingState(value) => Some(Self::Crafting(*value)),
             _ => None,
         }
     }
@@ -4494,7 +4479,7 @@ pub(crate) fn encode_packet(
                 buffer.truncate(written);
                 // Identity travels with the immutable publication bytes so
                 // every transport consumes the same canonical wire record.
-                return mornlea_protocol::write_frame(packet.key().id, &buffer)
+                return protocol::write_frame(packet.key().id, &buffer)
                     .map_err(|_| ServerError::InvalidInput { field: "packet" });
             }
             Err(ProtocolError::OutputTooSmall { needed, .. }) if needed > buffer.len() => {
@@ -4672,14 +4657,14 @@ pub struct AuthorityReadView<'a> {
     drops: &'a BTreeMap<ChunkKey, DropState>,
     projectiles: &'a [ProjectileRecord],
     damage_intents: &'a [DamageIntent],
-    metadata: &'a mornlea_storage::Metadata,
+    metadata: &'a storage::Metadata,
     observation_trace: Option<&'a RefCell<ObservationTrace>>,
 }
 
 /// One resolver owns this bounded trace; ordinary authority reads do not record.
 #[derive(Default)]
 pub(crate) struct ObservationTrace {
-    cells: BTreeMap<(Dimension, mornlea_domain::BlockPos), Option<BlockObservation>>,
+    cells: BTreeMap<(Dimension, domain::BlockPos), Option<BlockObservation>>,
     overflow: bool,
 }
 
@@ -4687,7 +4672,7 @@ impl ObservationTrace {
     fn record(
         &mut self,
         dimension: Dimension,
-        pos: mornlea_domain::BlockPos,
+        pos: domain::BlockPos,
         value: Option<BlockObservation>,
     ) -> bool {
         if self.overflow {
@@ -4827,19 +4812,16 @@ impl<'a> AuthorityReadView<'a> {
     }
     /// World spawn anchor for death reset teleport when the actor carries no
     /// bed respawn. `None` only on corrupt metadata, which providers refuse.
-    pub fn spawn_anchor(&self) -> Option<(Dimension, mornlea_domain::ChunkPos)> {
+    pub fn spawn_anchor(&self) -> Option<(Dimension, domain::ChunkPos)> {
         let dimension = Dimension::new(u8::try_from(self.metadata.spawn_dimension).ok()?).ok()?;
         Some((
             dimension,
-            mornlea_domain::ChunkPos::new(
-                self.metadata.spawn_anchor.x,
-                self.metadata.spawn_anchor.z,
-            ),
+            domain::ChunkPos::new(self.metadata.spawn_anchor.x, self.metadata.spawn_anchor.z),
         ))
     }
     /// The source height map counts every non-air cell, including transparent blocks.
     pub fn highest_non_air(&self, dimension: Dimension, x: i32, z: i32) -> Option<i32> {
-        let key = block_key(dimension, mornlea_domain::BlockPos::new(x, 0, z));
+        let key = block_key(dimension, domain::BlockPos::new(x, 0, z));
         if !self.available(key) {
             return None;
         }
@@ -4869,7 +4851,7 @@ impl<'a> AuthorityReadView<'a> {
     pub fn inventory(&self, key: ActorKey) -> Option<&'a InventoryRecord> {
         self.inventories.get(&key)
     }
-    pub fn block(&self, dimension: Dimension, pos: mornlea_domain::BlockPos) -> Option<u16> {
+    pub fn block(&self, dimension: Dimension, pos: domain::BlockPos) -> Option<u16> {
         self.observation(dimension, pos)
             .map(|observed| observed.block)
     }
@@ -4878,7 +4860,7 @@ impl<'a> AuthorityReadView<'a> {
     pub(crate) fn live_collision_block(
         &self,
         dimension: Dimension,
-        pos: mornlea_domain::BlockPos,
+        pos: domain::BlockPos,
     ) -> Option<u16> {
         if self.acquisition.is_some() && !(-64..320).contains(&pos.y()) {
             return Some(0);
@@ -4891,7 +4873,7 @@ impl<'a> AuthorityReadView<'a> {
     pub fn observation(
         &self,
         dimension: Dimension,
-        pos: mornlea_domain::BlockPos,
+        pos: domain::BlockPos,
     ) -> Option<BlockObservation> {
         let observed = self.untracked_observation(dimension, pos);
         if let Some(trace) = self.observation_trace
@@ -4905,7 +4887,7 @@ impl<'a> AuthorityReadView<'a> {
     fn untracked_observation(
         &self,
         dimension: Dimension,
-        pos: mornlea_domain::BlockPos,
+        pos: domain::BlockPos,
     ) -> Option<BlockObservation> {
         if !(-64..320).contains(&pos.y()) {
             return None;
@@ -4960,8 +4942,8 @@ impl<'a> AuthorityReadView<'a> {
     pub fn container_at(
         &self,
         dimension: Dimension,
-        pos: mornlea_domain::BlockPos,
-        kind: mornlea_domain::ContainerKind,
+        pos: domain::BlockPos,
+        kind: domain::ContainerKind,
     ) -> Option<ContainerRecord> {
         let key = block_key(dimension, pos);
         if !self.available(key) {
@@ -5003,7 +4985,7 @@ impl<'a> AuthorityReadView<'a> {
     pub(crate) fn drop_publication_values(
         &self,
         key: ChunkKey,
-    ) -> impl Iterator<Item = mornlea_domain::ItemDrop> + '_ {
+    ) -> impl Iterator<Item = domain::ItemDrop> + '_ {
         self.drops
             .get(&key)
             .filter(|_| self.available(key))
@@ -5013,20 +4995,20 @@ impl<'a> AuthorityReadView<'a> {
                 if !slot.active {
                     return None;
                 }
-                let id = mornlea_domain::DropId::try_new(
+                let id = domain::DropId::try_new(
                     i32::from(key.dimension.get()),
                     key.pos,
                     index as u8,
                     slot.generation,
                 )
                 .ok()?;
-                let stack = mornlea_domain::ItemStack::try_new(
+                let stack = domain::ItemStack::try_new(
                     slot.stack.item,
                     slot.stack.count,
                     slot.stack.durability,
                 )
-                .unwrap_or(mornlea_domain::ItemStack::EMPTY);
-                mornlea_domain::ItemDrop::try_new(mornlea_domain::ItemDropParts {
+                .unwrap_or(domain::ItemStack::EMPTY);
+                domain::ItemDrop::try_new(domain::ItemDropParts {
                     id,
                     block_index: slot.block_index,
                     stack,
@@ -5149,7 +5131,7 @@ pub struct TickContext<'a> {
     deferred: DeferredCommands,
     /// Provider resync requests recorded during dispatch, drained by the
     /// tick-outcome capture before the carried commit.
-    resync_lane: Vec<(SessionKey, Dimension, mornlea_domain::ChunkPos)>,
+    resync_lane: Vec<(SessionKey, Dimension, domain::ChunkPos)>,
     /// Subscription facts captured after motion, before late death can change the pose.
     source_publication_inputs: Option<SourceInputs>,
     /// Tick-local quiet passive removals: identities the passive movement
@@ -5202,7 +5184,7 @@ pub struct TickContext<'a> {
 #[derive(Default)]
 struct CompoundUndo {
     inventories: BTreeMap<ActorKey, Option<InventoryRecord>>,
-    blocks: BTreeMap<(ChunkKey, mornlea_domain::BlockPos), Option<BlockObservation>>,
+    blocks: BTreeMap<(ChunkKey, domain::BlockPos), Option<BlockObservation>>,
     changed: BTreeMap<(ChunkKey, u32), Option<BlockObservation>>,
     ready: BTreeMap<ChunkKey, Option<ReadyChunk>>,
     containers: BTreeMap<ContainerRef, Option<ContainerRecord>>,
@@ -5289,7 +5271,7 @@ impl CompoundUndo {
                         }
                         let key = write.observed.key;
                         let cell = (key, write.observed.pos);
-                        let changed = (key, mornlea_domain::chunk_block_index(write.observed.pos));
+                        let changed = (key, domain::chunk_block_index(write.observed.pos));
                         undo.blocks
                             .entry(cell)
                             .or_insert_with(|| context.blocks.get(&cell).copied());
@@ -5797,10 +5779,7 @@ impl<'a> TickContext<'a> {
     }
 
     /// Records one provider resync request from the command intake.
-    pub(crate) fn record_resync(
-        &mut self,
-        entry: (SessionKey, Dimension, mornlea_domain::ChunkPos),
-    ) {
+    pub(crate) fn record_resync(&mut self, entry: (SessionKey, Dimension, domain::ChunkPos)) {
         self.resync_lane.push(entry);
     }
 
@@ -6221,7 +6200,7 @@ impl<'a> TickContext<'a> {
             );
             report.examined += 1;
         }
-        let survival = mornlea_domain::SurvivalState::try_new(mornlea_domain::SurvivalStateParts {
+        let survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {
             health: actor.survival.health(),
             hunger,
             oxygen: actor.survival.oxygen(),
@@ -6314,15 +6293,14 @@ impl<'a> TickContext<'a> {
                 return Ok(Some(dimension));
             }
             if space.free {
-                let position = mornlea_domain::FiniteVec3::try_new(candidate).map_err(|_| {
-                    ServerError::Internal {
+                let position =
+                    domain::FiniteVec3::try_new(candidate).map_err(|_| ServerError::Internal {
                         invariant: "source player recovery",
-                    }
-                })?;
+                    })?;
                 let pre_step = self.pre_step.get_mut(&key).ok_or(ServerError::Internal {
                     invariant: "source player recovery",
                 })?;
-                let lifted = MotionState::new(mornlea_domain::MotionStateParts {
+                let lifted = MotionState::new(domain::MotionStateParts {
                     position,
                     velocity: original.velocity(),
                     on_ground: original.on_ground(),
@@ -6342,7 +6320,7 @@ impl<'a> TickContext<'a> {
     pub(crate) fn capture_source_player_trample(
         &self,
         session: SessionKey,
-    ) -> Result<Option<(Dimension, [mornlea_domain::BlockPos; 4], usize)>, ServerError> {
+    ) -> Result<Option<(Dimension, [domain::BlockPos; 4], usize)>, ServerError> {
         if let Some(error) = self.authority.tick_failure {
             return Err(error);
         }
@@ -6489,7 +6467,7 @@ impl<'a> TickContext<'a> {
         let ActorBody::Player(body) = &mut self.actors[slot].body else {
             return Err(invalid);
         };
-        body.safe = Some(mornlea_storage::PlayerLocation {
+        body.safe = Some(storage::PlayerLocation {
             dimension: i32::from(dimension.get()),
             position,
         });
@@ -6573,7 +6551,7 @@ impl<'a> TickContext<'a> {
             before,
         )?;
         let bed = super::source_player_death::prepare_bed(&view, dimension, respawn)?;
-        let survival = mornlea_domain::SurvivalState::try_new(mornlea_domain::SurvivalStateParts {
+        let survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {
             health: 20,
             oxygen: 300,
             hunger: 20,
@@ -6769,7 +6747,7 @@ impl<'a> TickContext<'a> {
         &mut self,
         envelope: &CommandEnvelope,
     ) -> Result<(), ServerError> {
-        if !matches!(envelope.command(), mornlea_domain::Command::PlayerInput(_)) {
+        if !matches!(envelope.command(), domain::Command::PlayerInput(_)) {
             return Ok(());
         }
         let session = SessionKey::from_raw(envelope.session()).ok_or(ServerError::Internal {
@@ -6784,10 +6762,10 @@ impl<'a> TickContext<'a> {
                 invariant: "source player registration",
             })?;
         runtime.controls = runtime.controls.map(|control| {
-            mornlea_domain::PlayerControl::new(mornlea_domain::PlayerControlParts {
+            domain::PlayerControl::new(domain::PlayerControlParts {
                 movement: control.movement(),
                 look: control.look(),
-                actions: mornlea_domain::HeldActions {
+                actions: domain::HeldActions {
                     primary: false,
                     eating: false,
                     sprinting: control.actions().sprinting,
@@ -6818,9 +6796,9 @@ impl<'a> TickContext<'a> {
         }
         if matches!(
             envelope.command(),
-            mornlea_domain::Command::CloseContainer
-                | mornlea_domain::Command::Resync(_)
-                | mornlea_domain::Command::MoveContainer(_)
+            domain::Command::CloseContainer
+                | domain::Command::Resync(_)
+                | domain::Command::MoveContainer(_)
         ) {
             return Ok(true);
         }
@@ -6838,7 +6816,7 @@ impl<'a> TickContext<'a> {
 
     /// Input acknowledgment precedes semantic validation and survives idle ticks.
     pub(crate) fn record_player_input(&mut self, envelope: &CommandEnvelope) {
-        if !matches!(envelope.command(), mornlea_domain::Command::PlayerInput(_)) {
+        if !matches!(envelope.command(), domain::Command::PlayerInput(_)) {
             return;
         }
         let Some(session) = SessionKey::from_raw(envelope.session()) else {
@@ -7072,12 +7050,12 @@ impl<'a> TickContext<'a> {
         self.projectiles.len()
     }
 
-    pub fn emit(&mut self, event: mornlea_domain::RoutedEvent) -> Result<(), ServerError> {
+    pub fn emit(&mut self, event: domain::RoutedEvent) -> Result<(), ServerError> {
         self.events.push(event);
         Ok(())
     }
 
-    pub fn events(&self) -> &[mornlea_domain::RoutedEvent] {
+    pub fn events(&self) -> &[domain::RoutedEvent] {
         &self.events
     }
 
@@ -7649,10 +7627,7 @@ impl<'a> TickContext<'a> {
             self.blocks.insert((observed.key, observed.pos), observed);
             self.dirty_chunks.insert(observed.key);
             self.changed.insert(
-                (
-                    observed.key,
-                    mornlea_domain::chunk_block_index(observed.pos),
-                ),
+                (observed.key, domain::chunk_block_index(observed.pos)),
                 observed,
             );
             let Some(chunk) = self.ready.get(&observed.key) else {
@@ -7669,7 +7644,7 @@ impl<'a> TickContext<'a> {
                         self.read()
                             .block(
                                 observed.key.dimension,
-                                mornlea_domain::BlockPos::new(pos.x(), *y, pos.z()),
+                                domain::BlockPos::new(pos.x(), *y, pos.z()),
                             )
                             .is_some_and(|block| block != 0)
                     })
@@ -7709,10 +7684,10 @@ fn pending_drop_state<'a>(
     }
 }
 
-fn block_key(dimension: Dimension, position: mornlea_domain::BlockPos) -> ChunkKey {
+fn block_key(dimension: Dimension, position: domain::BlockPos) -> ChunkKey {
     ChunkKey {
         dimension,
-        pos: mornlea_domain::ChunkPos::new(position.x() >> 4, position.z() >> 4),
+        pos: domain::ChunkPos::new(position.x() >> 4, position.z() >> 4),
     }
 }
 
@@ -7838,7 +7813,7 @@ impl<'ctx, 'auth> MutationTxn<'ctx, 'auth> {
 
 pub fn resolve_place(
     _actor: ActorKey,
-    _intent: &mornlea_domain::PlacementIntent,
+    _intent: &domain::PlacementIntent,
     _view: &AuthorityReadView<'_>,
 ) -> Result<ResolvedPlacement, RuleReject> {
     Err(RuleReject::StaleObservation)
@@ -7846,15 +7821,15 @@ pub fn resolve_place(
 
 pub fn resolve_mine(
     _actor: ActorKey,
-    _control: &mornlea_domain::PlayerControl,
+    _control: &domain::PlayerControl,
     _view: &AuthorityReadView<'_>,
 ) -> Result<Option<ResolvedMining>, RuleReject> {
     Err(RuleReject::StaleObservation)
 }
 
 pub fn resolve_companion_place(
-    _actor: mornlea_domain::CompanionId,
-    _target: mornlea_domain::BlockPos,
+    _actor: domain::CompanionId,
+    _target: domain::BlockPos,
     _block: u16,
     _view: &AuthorityReadView<'_>,
 ) -> Result<ResolvedPlacement, RuleReject> {
@@ -7862,8 +7837,8 @@ pub fn resolve_companion_place(
 }
 
 pub fn resolve_companion_mine(
-    _actor: mornlea_domain::CompanionId,
-    _target: mornlea_domain::BlockPos,
+    _actor: domain::CompanionId,
+    _target: domain::BlockPos,
     _view: &AuthorityReadView<'_>,
 ) -> Result<ResolvedMining, RuleReject> {
     Err(RuleReject::StaleObservation)
@@ -7937,8 +7912,8 @@ mod metadata_capture_tests {
 mod owned_resident_tests {
     use super::super::world::{reset_tick_finishes, tick_finishes};
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos};
-    use mornlea_storage::{ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos};
+    use storage::{ContainerSnapshot, StorageKind};
 
     fn key(x: i32) -> ChunkKey {
         ChunkKey {
@@ -8004,8 +7979,8 @@ mod owned_resident_tests {
     #[test]
     fn live_commit_captures_all_slots_once_and_pins_old_blocks() {
         use super::super::world::{materializations, reset_materializations};
-        use mornlea_domain::FiniteVec3;
-        use mornlea_storage::ItemStack;
+        use domain::FiniteVec3;
+        use storage::ItemStack;
         let mut authority = authority(1, false);
         let old = authority
             .capture_chunk_snapshot(key(0), SaveUrgency::Autosave)
@@ -8391,7 +8366,7 @@ mod owned_resident_tests {
 
     #[test]
     fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
-        use mornlea_domain::HotbarSlot;
+        use domain::HotbarSlot;
         let mut authority = authority(1, true);
         let mut ctx = TickContext::for_tick(&mut authority, TickBudget::full());
         let actor = ctx.actors[0].key;
@@ -8532,7 +8507,7 @@ mod owned_resident_tests {
 
     #[test]
     fn compound_restores_sparse_container_and_viewer_presence() {
-        use mornlea_domain::ContainerKind;
+        use domain::ContainerKind;
         let mut authority = authority(1, true);
         let mut ctx = TickContext::for_tick(&mut authority, TickBudget::full());
         let reference = ContainerRef::try_new(key(2).pos, ContainerKind::Chest, 0, 1).unwrap();
@@ -8595,7 +8570,7 @@ mod owned_resident_tests {
 
     #[test]
     fn compound_restores_scalar_presence_sleep_bit_projectile_order_and_damage_length() {
-        use mornlea_domain::{FiniteVec3, ProjectileId, ProjectileKind, Season, WorldStateParts};
+        use domain::{FiniteVec3, ProjectileId, ProjectileKind, Season, WorldStateParts};
         for initially_present in [false, true] {
             let mut authority = authority(1, true);
             let mut ctx = TickContext::for_tick(&mut authority, TickBudget::full());
@@ -8726,7 +8701,7 @@ mod owned_resident_tests {
 
     #[test]
     fn compound_work_bounds_precede_validation_and_mutation() {
-        use mornlea_domain::ContainerKind;
+        use domain::ContainerKind;
         let mut authority = authority(1, true);
         let mut ctx = TickContext::for_tick(&mut authority, TickBudget::full());
         let observed = ctx
@@ -9092,15 +9067,15 @@ mod owned_resident_tests {
     fn counter_only_drop_patch_preserves_revision_without_finish() {
         let mut authority = authority(1, false);
         let mut chunk = authority.residents.ready_snapshot()[0].3.clone();
-        chunk.drops[0] = mornlea_storage::DropSlot {
+        chunk.drops[0] = storage::DropSlot {
             generation: 1,
             active: true,
-            stack: mornlea_storage::ItemStack {
+            stack: storage::ItemStack {
                 item: 2,
                 count: 3,
                 durability: 0,
             },
-            block_index: mornlea_domain::chunk_block_index(BlockPos::new(1, 64, 1)),
+            block_index: domain::chunk_block_index(BlockPos::new(1, 64, 1)),
             age_ticks: 10,
             pickup_delay_ticks: 5,
         };
@@ -9160,8 +9135,8 @@ mod owned_resident_tests {
 mod ready_commit_tests {
     use super::super::world::{reset_tick_finishes, tick_finishes};
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos, FiniteVec3};
-    use mornlea_storage::{ContainerSnapshot, ItemStack, StorageKind};
+    use domain::{BlockPos, ChunkPos, FiniteVec3};
+    use storage::{ContainerSnapshot, ItemStack, StorageKind};
 
     fn key() -> ChunkKey {
         ChunkKey {
@@ -9484,7 +9459,7 @@ mod ready_commit_tests {
 #[cfg(test)]
 mod support_changed_rollback_tests {
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos};
+    use domain::{BlockPos, ChunkPos};
 
     /// A defensive compound failure must restore the mutation fact along
     /// with the staged block, even when an earlier change already existed.
@@ -9541,7 +9516,7 @@ mod support_changed_rollback_tests {
 #[cfg(test)]
 mod observation_trace_tests {
     use super::*;
-    use mornlea_domain::BlockPos;
+    use domain::BlockPos;
 
     #[test]
     fn trace_retains_missing_preimages_and_caps_distinct_cells() {
@@ -9570,11 +9545,9 @@ mod observation_trace_tests {
 mod compound_inventory_tests {
     use super::*;
     use crate::core::mutation::resolve_place as resolve_player_placement;
-    use mornlea_domain::{
-        BlockPos, ChunkPos, LookAngles, PlacementIntent, Season, WorldStateParts,
-    };
-    use mornlea_protocol::{LoginStart, admit_login};
-    use mornlea_storage::ItemStack;
+    use domain::{BlockPos, ChunkPos, LookAngles, PlacementIntent, Season, WorldStateParts};
+    use protocol::{LoginStart, admit_login};
+    use storage::ItemStack;
 
     fn world() -> WorldState {
         WorldState::try_new(WorldStateParts {
@@ -9702,8 +9675,8 @@ mod compound_inventory_tests {
 #[cfg(test)]
 mod player_publication_tests {
     use super::*;
-    use mornlea_domain::{BlockPos, FiniteVec3, HotbarSlot, MiningState, MotionStateParts};
-    use mornlea_storage::ItemStack;
+    use domain::{BlockPos, FiniteVec3, HotbarSlot, MiningState, MotionStateParts};
+    use storage::ItemStack;
 
     fn fixture() -> (SeededPlayer, EnvironmentState) {
         let player =
@@ -9731,12 +9704,11 @@ mod player_publication_tests {
         let player =
             PlayerId::try_from_bytes([tag, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1])
                 .unwrap();
-        let start = mornlea_protocol::LoginStart::new(player, "Ada", 8).unwrap();
-        let inbound =
-            mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+        let start = protocol::LoginStart::new(player, "Ada", 8).unwrap();
+        let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
         let session = authority
             .admit(
-                mornlea_protocol::admit_login(inbound).unwrap(),
+                protocol::admit_login(inbound).unwrap(),
                 TransportKind::Memory,
             )
             .unwrap();
@@ -9787,14 +9759,14 @@ mod player_publication_tests {
         .unwrap();
         let session = login(&mut authority, 1);
         authority.take_outbox(session, 512, 1_048_576).unwrap();
-        let invalid = mornlea_domain::PlayerControl::new(mornlea_domain::PlayerControlParts {
-            movement: mornlea_domain::Movement {
+        let invalid = domain::PlayerControl::new(domain::PlayerControlParts {
+            movement: domain::Movement {
                 move_x: 2,
                 move_z: 0,
                 jump: false,
             },
-            look: mornlea_domain::LookAngles::try_new(0.0, 0.0).unwrap(),
-            actions: mornlea_domain::HeldActions {
+            look: domain::LookAngles::try_new(0.0, 0.0).unwrap(),
+            actions: domain::HeldActions {
                 primary: false,
                 eating: false,
                 sprinting: false,
@@ -9805,9 +9777,9 @@ mod player_publication_tests {
             authority
                 .accept(
                     session,
-                    mornlea_protocol::PlayIntent::Sequenced {
+                    protocol::PlayIntent::Sequenced {
                         sequence,
-                        command: mornlea_domain::Command::PlayerInput(invalid),
+                        command: domain::Command::PlayerInput(invalid),
                     },
                 )
                 .unwrap();
@@ -9966,8 +9938,8 @@ mod player_publication_tests {
 #[cfg(test)]
 mod drop_rehearsal_tests {
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos, FiniteVec3, HostileId, chunk_block_index};
-    use mornlea_storage::{DropSlot, ItemStack};
+    use domain::{BlockPos, ChunkPos, FiniteVec3, HostileId, chunk_block_index};
+    use storage::{DropSlot, ItemStack};
 
     fn stack(item: u16, count: u8) -> ItemStack {
         ItemStack {
@@ -10435,7 +10407,7 @@ mod live_acquisition_tests {
         assert_eq!(port.calls, 0);
         let mut sparse = retirement_authority(1, false);
         let reference =
-            ContainerRef::try_new(key().pos, mornlea_domain::ContainerKind::Chest, 0, 1).unwrap();
+            ContainerRef::try_new(key().pos, domain::ContainerKind::Chest, 0, 1).unwrap();
         sparse.residents.containers.insert(
             reference,
             ContainerRecord {
@@ -10511,8 +10483,8 @@ mod live_acquisition_tests {
 
     #[test]
     fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
-        use mornlea_domain::ContainerKind;
-        use mornlea_protocol::{LoginStart, admit_login};
+        use domain::ContainerKind;
+        use protocol::{LoginStart, admit_login};
         let mut body = chunk();
         body.sections[0].single = 45;
         body.sections[1].single = 11;
@@ -10546,7 +10518,7 @@ mod live_acquisition_tests {
         let anchor_session = a.admit(other_admitted, TransportKind::Memory).unwrap();
         let actor = ActorKey::Player(anchor_session);
         let mut inventory = InventoryRecord::empty();
-        inventory.crafting_size = mornlea_domain::CraftingSize::Workbench;
+        inventory.crafting_size = domain::CraftingSize::Workbench;
         a.residents.inventories.insert(actor, inventory);
         let runtime = ActorRuntime {
             key: actor,
@@ -10604,13 +10576,13 @@ mod live_acquisition_tests {
             mailbox::StoreMailbox,
             scheduler::{AutosaveScheduler, SchedulerConfig},
         };
-        use mornlea_storage::{
-            BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE,
-            decode_region_bank,
-        };
         use std::{
             fs, thread,
             time::{Duration, Instant},
+        };
+        use storage::{
+            BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE,
+            decode_region_bank,
         };
         struct Root(std::path::PathBuf);
         impl Drop for Root {
@@ -10668,8 +10640,8 @@ mod live_acquisition_tests {
                 revision,
                 4096,
                 SaveUrgency::Autosave,
-                SaveValue::Chunk(mornlea_storage::ChunkSave {
-                    key: mornlea_storage::ChunkKey {
+                SaveValue::Chunk(storage::ChunkSave {
+                    key: storage::ChunkKey {
                         dimension: 0,
                         x: 0,
                         z: 0,
@@ -11309,8 +11281,8 @@ mod live_acquisition_tests {
 
     use super::super::world::{self, PreparedChunk};
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos, FiniteVec3};
-    use mornlea_storage::{ContainerSnapshot, ItemStack, StorageKind};
+    use domain::{BlockPos, ChunkPos, FiniteVec3};
+    use storage::{ContainerSnapshot, ItemStack, StorageKind};
     fn key() -> ChunkKey {
         ChunkKey {
             dimension: Dimension::OVERWORLD,
@@ -11563,8 +11535,8 @@ mod live_acquisition_tests {
                         9,
                         1,
                         SaveUrgency::Autosave,
-                        SaveValue::Chunk(mornlea_storage::ChunkSave {
-                            key: mornlea_storage::ChunkKey {
+                        SaveValue::Chunk(storage::ChunkSave {
+                            key: storage::ChunkKey {
                                 dimension: 0,
                                 x: 0,
                                 z: 0,
@@ -11642,7 +11614,7 @@ mod live_acquisition_tests {
             view.container_at(
                 Dimension::OVERWORLD,
                 BlockPos::new(1, 1, 1),
-                mornlea_domain::ContainerKind::Chest
+                domain::ContainerKind::Chest
             )
             .unwrap()
             .reference
@@ -11653,7 +11625,7 @@ mod live_acquisition_tests {
             view.container_at(
                 Dimension::OVERWORLD,
                 BlockPos::new(2, 1, 2),
-                mornlea_domain::ContainerKind::Furnace
+                domain::ContainerKind::Furnace
             )
             .unwrap()
             .reference
@@ -11702,11 +11674,7 @@ mod live_acquisition_tests {
                 .unwrap();
             let mut c = ctx
                 .read()
-                .container_at(
-                    Dimension::OVERWORLD,
-                    o.pos,
-                    mornlea_domain::ContainerKind::Chest,
-                )
+                .container_at(Dimension::OVERWORLD, o.pos, domain::ContainerKind::Chest)
                 .unwrap();
             let d = ctx.read().drops(key())[0].clone();
             ctx.commit_carried();
@@ -11745,7 +11713,7 @@ mod live_acquisition_tests {
                 view.container_at(
                     Dimension::OVERWORLD,
                     observation.pos,
-                    mornlea_domain::ContainerKind::Chest
+                    domain::ContainerKind::Chest
                 )
                 .is_none()
             );
@@ -11785,11 +11753,11 @@ mod live_acquisition_tests {
                 assert_eq!(
                     ctx.stage(RuleEffect::Compound(vec![
                         RuleEffect::World(
-                            WorldState::try_new(mornlea_domain::WorldStateParts {
+                            WorldState::try_new(domain::WorldStateParts {
                                 day_phase_offset: 0,
                                 world_time_ticks: 999,
                                 weather: Weather::Clear,
-                                season: mornlea_domain::Season::Spring,
+                                season: domain::Season::Spring,
                                 season_progress: 0,
                                 temperature: 0
                             })
@@ -11905,11 +11873,11 @@ mod live_acquisition_tests {
     }
     #[test]
     fn ordinary_tick_selects_companion_before_acquire_and_moves_player_after_installation() {
-        use mornlea_domain::{
+        use domain::{
             Command, CompanionId, HeldActions, LookAngles, MotionStateParts, Movement,
             PlayerControl, PlayerControlParts, SurvivalState, SurvivalStateParts,
         };
-        use mornlea_protocol::{LoginStart, admit_login};
+        use protocol::{LoginStart, admit_login};
         fn uuid(n: u8) -> [u8; 16] {
             let mut b = [0; 16];
             b[0] = n;
@@ -11924,7 +11892,7 @@ mod live_acquisition_tests {
             admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
         let session = a.admit(login, TransportKind::Memory).unwrap();
         let save = PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+            player_id: storage::PlayerId::from_bytes(uuid(1)),
             revision: 1,
             display_name: "Ada".into(),
             current: PlayerLocation {
@@ -11969,8 +11937,8 @@ mod live_acquisition_tests {
                 armor_points: 0,
             })
             .unwrap(),
-            ActorBody::Companion(mornlea_storage::CompanionBody {
-                id: mornlea_storage::PlayerId::from_bytes(uuid(2)),
+            ActorBody::Companion(storage::CompanionBody {
+                id: storage::PlayerId::from_bytes(uuid(2)),
                 dimension: 0,
                 position: [6.0, 0.0, 6.0],
                 yaw: 0.0,
@@ -12161,8 +12129,8 @@ mod live_acquisition_tests {
 mod prepared_current_index_tests {
     use super::*;
     use crate::core::publication::{EnqueueOutcome, PreparedFrame};
-    use mornlea_domain::{CommandRejection, Event};
-    use mornlea_protocol::{LoginStart, admit_login};
+    use domain::{CommandRejection, Event};
+    use protocol::{LoginStart, admit_login};
 
     #[test]
     fn sequential_reservations_keep_one_current_key_and_skip_retained_history() {
@@ -12193,7 +12161,7 @@ mod prepared_current_index_tests {
                 vec![key]
             );
             let packet = ServerPacket::CommandRejected(
-                mornlea_protocol::CommandRejected::new(u64::from(ordinal), 1).unwrap(),
+                protocol::CommandRejected::new(u64::from(ordinal), 1).unwrap(),
             );
             if ordinal % 2 == 0 {
                 assert_eq!(
@@ -12272,10 +12240,10 @@ mod prepared_current_index_tests {
 mod failed_tick_tests {
     use super::super::step::{AuthoritativeFinalReducer, reduce_tick, set_dispatch_hook};
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos, Command, CommandRejection, Event};
-    use mornlea_storage::{ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, Command, CommandRejection, Event};
     use std::cell::Cell;
     use std::time::{Duration, Instant};
+    use storage::{ContainerSnapshot, StorageKind};
 
     thread_local! { static HOOK_CALLS: Cell<usize> = const { Cell::new(0) }; }
 
@@ -12319,11 +12287,11 @@ mod failed_tick_tests {
         .unwrap();
         let id =
             PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
-        let start = mornlea_protocol::LoginStart::new(id, "Ada", 8).unwrap();
+        let start = protocol::LoginStart::new(id, "Ada", 8).unwrap();
         let session = a
             .prepare(
-                mornlea_protocol::admit_login(
-                    mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
+                protocol::admit_login(
+                    protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
                 )
                 .unwrap(),
                 TransportKind::Memory,
@@ -12454,9 +12422,9 @@ mod failed_tick_tests {
     }
     fn fill(a: &mut AuthorityState, session: SessionKey) {
         // Physical transfers retain deferred admission and fill the fault budget.
-        let movement = mornlea_domain::ContainerMove::try_new(
+        let movement = domain::ContainerMove::try_new(
             ChunkPos::new(0, 0),
-            mornlea_domain::ContainerKind::Chest,
+            domain::ContainerKind::Chest,
             0,
             1,
             0,
@@ -12856,7 +12824,7 @@ mod failed_tick_tests {
         fn register(
             &mut self,
             _: NamespaceId,
-            _: mornlea_domain::CompanionId,
+            _: domain::CompanionId,
             _: u64,
             _: PlanningSnapshot,
             _: Deadline,
@@ -12977,8 +12945,8 @@ mod failed_tick_tests {
 mod settled_read_tests {
     use super::super::{step::AuthoritativeFinalReducer, world};
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos, Command, Season, WorldStateParts};
-    use mornlea_storage::{ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, Command, Season, WorldStateParts};
+    use storage::{ContainerSnapshot, StorageKind};
 
     fn authority(time: u64) -> AuthorityState {
         let limits = ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap();
@@ -13000,9 +12968,9 @@ mod settled_read_tests {
         bytes[6] = 0x40;
         bytes[8] = 0x80;
         let player = PlayerId::try_from_bytes(bytes).unwrap();
-        let start = mornlea_protocol::LoginStart::new(player, "Settled", 8).unwrap();
-        let admitted = mornlea_protocol::admit_login(
-            mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
+        let start = protocol::LoginStart::new(player, "Settled", 8).unwrap();
+        let admitted = protocol::admit_login(
+            protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
         )
         .unwrap();
         let session = a.prepare(admitted, TransportKind::Memory).unwrap();
@@ -13320,10 +13288,10 @@ mod source_player_restore_tests {
         world::PreparedChunk,
     };
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos, HotbarSlot};
-    use mornlea_protocol::{LoginStart, PlayerInput, SelectHotbar, admit_login};
-    use mornlea_storage::{ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, HotbarSlot};
+    use protocol::{LoginStart, PlayerInput, SelectHotbar, admit_login};
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use storage::{ContainerSnapshot, StorageKind};
 
     fn fresh() -> AuthorityState {
         AuthorityState::try_new(
@@ -13357,7 +13325,7 @@ mod source_player_restore_tests {
         save.saturation_milli = 9000;
         save.exhaustion_milli = 250;
         save.inventory.hotbar.selected = 3;
-        save.inventory.hotbar.slots[3] = mornlea_storage::ItemStack {
+        save.inventory.hotbar.slots[3] = storage::ItemStack {
             item: 1,
             count: 7,
             durability: 0,
@@ -13429,7 +13397,7 @@ mod source_player_restore_tests {
             chunk.chests[0].generation = 1;
             chunk.chests[0].active = true;
             chunk.chests[0].block_index = 4096;
-            chunk.chests[0].items[0] = mornlea_storage::ItemStack {
+            chunk.chests[0].items[0] = storage::ItemStack {
                 item: 1,
                 count: 3,
                 durability: 0,
@@ -13472,7 +13440,7 @@ mod source_player_restore_tests {
     }
     fn fixture() -> (AuthorityState, SessionKey) {
         let mut a = fresh();
-        a.metadata.spawn_anchor = mornlea_storage::MetadataChunkPos { x: 2, z: 0 };
+        a.metadata.spawn_anchor = storage::MetadataChunkPos { x: 2, z: 0 };
         a.enable_source_player_restoration(1).unwrap();
         a.enable_live_chunks().unwrap();
         let s = register(&mut a, 1, Some(saved(1)));
@@ -13485,11 +13453,11 @@ mod source_player_restore_tests {
             .find(|a| a.key == ActorKey::Player(s))
             .unwrap()
     }
-    fn local(p: &TickPublication) -> &mornlea_domain::PlayerState {
+    fn local(p: &TickPublication) -> &domain::PlayerState {
         p.events
             .iter()
             .find_map(|e| {
-                if let mornlea_domain::Event::PlayerState(s) = e.event() {
+                if let domain::Event::PlayerState(s) = e.event() {
                     Some(s)
                 } else {
                     None
@@ -13652,7 +13620,7 @@ mod source_player_restore_tests {
     fn missing_registration_separates_canonical_body_and_explicit_runtime() {
         let mut a = fresh();
         a.metadata.spawn_dimension = 1;
-        a.metadata.spawn_anchor = mornlea_storage::MetadataChunkPos { x: -2, z: 3 };
+        a.metadata.spawn_anchor = storage::MetadataChunkPos { x: -2, z: 3 };
         a.enable_source_player_restoration(1).unwrap();
         let s = register(&mut a, 1, None);
         let p = player(&a, s);
@@ -13786,7 +13754,7 @@ mod source_player_restore_tests {
                 && a.source_players.entries.is_empty()
         );
     }
-    fn envelope(s: SessionKey, command: mornlea_domain::Command) -> CommandEnvelope {
+    fn envelope(s: SessionKey, command: domain::Command) -> CommandEnvelope {
         CommandEnvelope::try_new(CommandEnvelopeParts {
             tick: 0,
             session: s.get(),
@@ -13798,7 +13766,7 @@ mod source_player_restore_tests {
     }
     #[test]
     fn source_pending_commands_publish_original_owner_rejections() {
-        use mornlea_domain::{
+        use domain::{
             Command, CommandRejection, ContainerKind, CraftingMove, Event, InventoryMove,
             PartialMove, PlacementIntent, StackSource, StackView,
         };
@@ -13808,14 +13776,14 @@ mod source_player_restore_tests {
         let pack = a.residents.inventories[&actor];
         let old_look = player(&a, s).look;
         let look = LookAngles::try_new(1.2, 0.3).unwrap();
-        let control = mornlea_domain::PlayerControl::new(mornlea_domain::PlayerControlParts {
-            movement: mornlea_domain::Movement {
+        let control = domain::PlayerControl::new(domain::PlayerControlParts {
+            movement: domain::Movement {
                 move_x: 1,
                 move_z: 0,
                 jump: false,
             },
             look,
-            actions: mornlea_domain::HeldActions {
+            actions: domain::HeldActions {
                 primary: true,
                 eating: true,
                 sprinting: true,
@@ -13914,7 +13882,7 @@ mod source_player_restore_tests {
         let control = runtime.controls.unwrap();
         assert_eq!(
             control.movement(),
-            mornlea_domain::Movement {
+            domain::Movement {
                 move_x: 1,
                 move_z: -1,
                 jump: true
@@ -13923,7 +13891,7 @@ mod source_player_restore_tests {
         assert_eq!(control.look(), LookAngles::try_new(0.1, 0.2).unwrap());
         assert_eq!(
             control.actions(),
-            mornlea_domain::HeldActions {
+            domain::HeldActions {
                 primary: false,
                 eating: false,
                 sprinting: true,
@@ -13962,22 +13930,20 @@ mod source_player_restore_tests {
         // Trusted preparation leaves stale intents in a Pending actor. The
         // actual source admission must defend against them before activation.
         let runtime = a.residents.runtimes.get_mut(&actor).unwrap();
-        runtime.controls = Some(mornlea_domain::PlayerControl::new(
-            mornlea_domain::PlayerControlParts {
-                movement: mornlea_domain::Movement {
-                    move_x: 1,
-                    move_z: -1,
-                    jump: true,
-                },
-                look: LookAngles::try_new(0.1, 0.2).unwrap(),
-                actions: mornlea_domain::HeldActions {
-                    primary: true,
-                    eating: true,
-                    sprinting: true,
-                    sneaking: true,
-                },
+        runtime.controls = Some(domain::PlayerControl::new(domain::PlayerControlParts {
+            movement: domain::Movement {
+                move_x: 1,
+                move_z: -1,
+                jump: true,
             },
-        ));
+            look: LookAngles::try_new(0.1, 0.2).unwrap(),
+            actions: domain::HeldActions {
+                primary: true,
+                eating: true,
+                sprinting: true,
+                sneaking: true,
+            },
+        }));
         runtime.eating = Some(EatingProgress {
             slot: HotbarSlot::new(3).unwrap(),
             item: 36,
@@ -13995,7 +13961,7 @@ mod source_player_restore_tests {
                 target: BlockPos::new(0, 66, 1),
                 observed_block: 45,
                 tool_slot: HotbarSlot::new(3).unwrap(),
-                tool: mornlea_storage::ItemStack::default(),
+                tool: storage::ItemStack::default(),
                 elapsed: 4,
                 required: 15,
                 last_tick: 0,
@@ -14003,7 +13969,7 @@ mod source_player_restore_tests {
         );
         a.accept(
             s,
-            PlayIntent::try_from(mornlea_protocol::ClientPacket::PlayerInput(
+            PlayIntent::try_from(protocol::ClientPacket::PlayerInput(
                 PlayerInput::new(1, 1, 0, false, 1.2, 0.3, false, false, false, false).unwrap(),
             ))
             .unwrap(),
@@ -14018,7 +13984,7 @@ mod source_player_restore_tests {
             tick.events[0],
             RoutedEvent::new(
                 EventRecipient::Session(s.get()),
-                mornlea_domain::Event::CommandRejected(mornlea_domain::CommandRejection::new(
+                domain::Event::CommandRejected(domain::CommandRejection::new(
                     1,
                     RejectReason::PlayerNotReady
                 ))
@@ -14030,7 +13996,7 @@ mod source_player_restore_tests {
         context.record_command_rejection(
             &envelope(
                 SessionKey::from_raw(1).unwrap(),
-                mornlea_domain::Command::DropSelectedItem,
+                domain::Command::DropSelectedItem,
             ),
             RejectReason::InvalidInput,
             super::super::command_outcome::RejectionStage::Admission,
@@ -14042,7 +14008,7 @@ mod source_player_restore_tests {
         let (mut a, s) = fixture();
         a.accept(
             s,
-            PlayIntent::try_from(mornlea_protocol::ClientPacket::PlayerInput(
+            PlayIntent::try_from(protocol::ClientPacket::PlayerInput(
                 PlayerInput::new(1, 1, 0, false, 1.2, 0.3, false, false, false, false).unwrap(),
             ))
             .unwrap(),
@@ -14075,7 +14041,7 @@ mod source_player_restore_tests {
     fn source_refusal_owner_requires_live_initialization_and_consumes_once() {
         use super::super::command_outcome::RejectionStage;
         let (mut a, s) = fixture();
-        let command = envelope(s, mornlea_domain::Command::DropSelectedItem);
+        let command = envelope(s, domain::Command::DropSelectedItem);
         let error = ServerError::Internal {
             invariant: "command rejection owner",
         };
@@ -14102,7 +14068,7 @@ mod source_player_restore_tests {
                 context.take_command_rejections().unwrap(),
                 vec![RoutedEvent::new(
                     EventRecipient::Session(s.get()),
-                    mornlea_domain::Event::CommandRejected(mornlea_domain::CommandRejection::new(
+                    domain::Event::CommandRejected(domain::CommandRejection::new(
                         1,
                         RejectReason::InvalidSlot
                     ))
@@ -14124,7 +14090,7 @@ mod source_player_restore_tests {
 
     #[test]
     fn source_pending_gate_keeps_only_close_resync_and_whole_move_exceptions() {
-        use mornlea_domain::{
+        use domain::{
             Command, ContainerKind, ContainerMove, PartialMove, ResyncIntent, StackSource,
             StackView,
         };
@@ -14178,10 +14144,10 @@ mod source_player_restore_tests {
         assert!(!local(&waiting).reset());
         let node = &a.source_players.entries[&s] as *const _;
         for packet in [
-            mornlea_protocol::ClientPacket::PlayerInput(
+            protocol::ClientPacket::PlayerInput(
                 PlayerInput::new(1, 1, 0, false, 1.2, 0.3, false, false, false, false).unwrap(),
             ),
-            mornlea_protocol::ClientPacket::SelectHotbar(SelectHotbar::new(2, 5).unwrap()),
+            protocol::ClientPacket::SelectHotbar(SelectHotbar::new(2, 5).unwrap()),
         ] {
             a.accept(s, PlayIntent::try_from(packet).unwrap()).unwrap();
         }
@@ -14229,7 +14195,7 @@ mod source_player_restore_tests {
         assert_eq!(body.safe, saved(1).safe);
         let mut a = fresh();
         a.metadata.spawn_dimension = 1;
-        a.metadata.spawn_anchor = mornlea_storage::MetadataChunkPos { x: 2, z: 0 };
+        a.metadata.spawn_anchor = storage::MetadataChunkPos { x: 2, z: 0 };
         a.enable_source_player_restoration(1).unwrap();
         a.enable_live_chunks().unwrap();
         for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
@@ -14247,7 +14213,7 @@ mod source_player_restore_tests {
     }
     #[test]
     fn pending_whole_container_move_defers_but_initial_viewer_is_absent() {
-        use mornlea_domain::{Command, ContainerKind, ContainerMove, ResyncIntent};
+        use domain::{Command, ContainerKind, ContainerMove, ResyncIntent};
         let (mut a, s) = fixture();
         let movement =
             ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1, 0, 1).unwrap();
@@ -14449,14 +14415,10 @@ mod source_player_restore_tests {
             actor.lifecycle = ActorLifecycle::Active;
             actor.dimension = Dimension::DEPTHS;
             // Airborne just above the floor top at y=64, falling onto it this tick.
-            actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
-                position: mornlea_domain::FiniteVec3::try_new([
-                    column(index) as f32 + 1.2,
-                    64.05,
-                    8.9,
-                ])
-                .unwrap(),
-                velocity: mornlea_domain::FiniteVec3::try_new([0., -2., 0.]).unwrap(),
+            actor.motion = MotionState::new(domain::MotionStateParts {
+                position: domain::FiniteVec3::try_new([column(index) as f32 + 1.2, 64.05, 8.9])
+                    .unwrap(),
+                velocity: domain::FiniteVec3::try_new([0., -2., 0.]).unwrap(),
                 on_ground: false,
             });
             let runtime = a
@@ -14957,30 +14919,28 @@ mod source_player_restore_tests {
         let slot = a.residents.player_slots[&s];
         let actor = &mut a.residents.actors[slot];
         actor.dimension = Dimension::DEPTHS;
-        actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
-            position: mornlea_domain::FiniteVec3::try_new([6., 90., 7.]).unwrap(),
-            velocity: mornlea_domain::FiniteVec3::try_new([1., 2., 3.]).unwrap(),
+        actor.motion = MotionState::new(domain::MotionStateParts {
+            position: domain::FiniteVec3::try_new([6., 90., 7.]).unwrap(),
+            velocity: domain::FiniteVec3::try_new([1., 2., 3.]).unwrap(),
             on_ground: true,
         });
-        actor.look = mornlea_domain::LookAngles::try_new(0.1, 0.2).unwrap();
+        actor.look = domain::LookAngles::try_new(0.1, 0.2).unwrap();
         actor.survival = ctx_survival(7, 9, 3);
         let r = a.residents.runtimes.get_mut(&ActorKey::Player(s)).unwrap();
-        r.controls = Some(mornlea_domain::PlayerControl::new(
-            mornlea_domain::PlayerControlParts {
-                movement: mornlea_domain::Movement {
-                    move_x: 1,
-                    move_z: -1,
-                    jump: true,
-                },
-                look: actor.look,
-                actions: mornlea_domain::HeldActions {
-                    primary: true,
-                    eating: true,
-                    sprinting: true,
-                    sneaking: true,
-                },
+        r.controls = Some(domain::PlayerControl::new(domain::PlayerControlParts {
+            movement: domain::Movement {
+                move_x: 1,
+                move_z: -1,
+                jump: true,
             },
-        ));
+            look: actor.look,
+            actions: domain::HeldActions {
+                primary: true,
+                eating: true,
+                sprinting: true,
+                sneaking: true,
+            },
+        }));
         r.reset = true;
         r.has_view = true;
         r.attack_cooldown = 11;
@@ -15008,8 +14968,8 @@ mod source_player_restore_tests {
         };
         (a, s, other)
     }
-    fn ctx_survival(health: u8, hunger: u8, oxygen: u16) -> mornlea_domain::SurvivalState {
-        mornlea_domain::SurvivalState::try_new(mornlea_domain::SurvivalStateParts {
+    fn ctx_survival(health: u8, hunger: u8, oxygen: u16) -> domain::SurvivalState {
+        domain::SurvivalState::try_new(domain::SurvivalStateParts {
             health,
             oxygen,
             hunger,
@@ -15022,9 +14982,9 @@ mod source_player_restore_tests {
         let mut actor = c.actors[c.player_slots[&s]].clone();
         let mut runtime = c.runtimes[&ActorKey::Player(s)].clone();
         actor.lifecycle = ActorLifecycle::Pending;
-        actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
-            position: mornlea_domain::FiniteVec3::try_new([32.5, 321., 0.5]).unwrap(),
-            velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+        actor.motion = MotionState::new(domain::MotionStateParts {
+            position: domain::FiniteVec3::try_new([32.5, 321., 0.5]).unwrap(),
+            velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
             on_ground: false,
         });
         actor.survival = ctx_survival(actor.survival.health(), actor.survival.hunger(), 300);
@@ -15059,7 +15019,7 @@ mod source_player_restore_tests {
                     target: BlockPos::new(2, 3, 4),
                     observed_block: 1,
                     tool_slot: HotbarSlot::new(3).unwrap(),
-                    tool: mornlea_storage::ItemStack::default(),
+                    tool: storage::ItemStack::default(),
                     elapsed: 2,
                     required: 9,
                     last_tick: 7,
@@ -15187,13 +15147,8 @@ mod source_player_restore_tests {
             Some(66),
         )
         .unwrap();
-        let reference = ContainerRef::try_new(
-            ChunkPos::new(0, 0),
-            mornlea_domain::ContainerKind::Chest,
-            0,
-            1,
-        )
-        .unwrap();
+        let reference =
+            ContainerRef::try_new(ChunkPos::new(0, 0), domain::ContainerKind::Chest, 0, 1).unwrap();
         c.viewers.insert(s, ViewLease::new(s, reference));
         c.viewers.insert(other, ViewLease::new(other, reference));
         let want = ctx_expected(&c, s);
@@ -15441,7 +15396,7 @@ mod source_player_restore_tests {
                     c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other)
                 }
                 5 => {
-                    c.actors[slot].body = ActorBody::Passive(mornlea_storage::PassiveMob {
+                    c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                         id: 1,
                         dimension: 0,
                         position: [0., 64., 0.],
@@ -15646,8 +15601,8 @@ mod source_player_restore_tests {
     ) {
         let actor = &mut a.residents.actors[a.residents.player_slots[&s]];
         actor.dimension = dimension;
-        actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
-            position: mornlea_domain::FiniteVec3::try_new(position).unwrap(),
+        actor.motion = MotionState::new(domain::MotionStateParts {
+            position: domain::FiniteVec3::try_new(position).unwrap(),
             velocity: actor.motion.velocity(),
             on_ground: actor.motion.on_ground(),
         });
@@ -15778,8 +15733,8 @@ mod source_player_restore_tests {
                 c.actors[slot].clone(),
                 c.runtimes[&ActorKey::Player(s)].clone(),
             );
-            want.0.motion = MotionState::new(mornlea_domain::MotionStateParts {
-                position: mornlea_domain::FiniteVec3::try_new([8.5, 65., 8.5]).unwrap(),
+            want.0.motion = MotionState::new(domain::MotionStateParts {
+                position: domain::FiniteVec3::try_new([8.5, 65., 8.5]).unwrap(),
                 velocity: want.0.motion.velocity(),
                 on_ground: want.0.motion.on_ground(),
             });
@@ -15796,8 +15751,8 @@ mod source_player_restore_tests {
             );
             assert_eq!(ctx_book_snapshot(&book, s), before_book);
             // Restore only the two expected differences to compare every other owned value.
-            c.actors[slot].motion = MotionState::new(mornlea_domain::MotionStateParts {
-                position: mornlea_domain::FiniteVec3::try_new([8.5, y, 8.5]).unwrap(),
+            c.actors[slot].motion = MotionState::new(domain::MotionStateParts {
+                position: domain::FiniteVec3::try_new([8.5, y, 8.5]).unwrap(),
                 velocity: want.0.motion.velocity(),
                 on_ground: want.0.motion.on_ground(),
             });
@@ -15958,8 +15913,8 @@ mod source_player_restore_tests {
                 }
                 11 => book.entries.get_mut(&s).unwrap().ever_spawned = false,
                 12 => {
-                    c.actors[slot].motion = MotionState::new(mornlea_domain::MotionStateParts {
-                        position: mornlea_domain::FiniteVec3::try_new([1e30, 65., 8.5]).unwrap(),
+                    c.actors[slot].motion = MotionState::new(domain::MotionStateParts {
+                        position: domain::FiniteVec3::try_new([1e30, 65., 8.5]).unwrap(),
                         velocity: c.actors[slot].motion.velocity(),
                         on_ground: true,
                     })
@@ -15971,7 +15926,7 @@ mod source_player_restore_tests {
                 _ => {}
             }
             if case == 6 {
-                c.actors[slot].body = ActorBody::Passive(mornlea_storage::PassiveMob {
+                c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                     id: 1,
                     dimension: 0,
                     position: [0., 64., 0.],
@@ -16034,17 +15989,16 @@ mod source_player_restore_tests {
     }
     fn ctx_death_expected(c: &TickContext<'_>, s: SessionKey) -> (ActorRecord, ActorRuntime) {
         let mut want = ctx_expected(c, s);
-        want.0.survival =
-            mornlea_domain::SurvivalState::try_new(mornlea_domain::SurvivalStateParts {
-                health: 20,
-                hunger: 20,
-                oxygen: 300,
-                saturation_zero: false,
-                armor_points: crate::rules::inventory::armor_points(
-                    &c.inventories[&ActorKey::Player(s)].armor,
-                ),
-            })
-            .unwrap();
+        want.0.survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {
+            health: 20,
+            hunger: 20,
+            oxygen: 300,
+            saturation_zero: false,
+            armor_points: crate::rules::inventory::armor_points(
+                &c.inventories[&ActorKey::Player(s)].armor,
+            ),
+        })
+        .unwrap();
         want.1.saturation_milli = 5000;
         want.1.exhaustion_milli = 0;
         want.1.since_damage_ticks = 0;
@@ -16072,8 +16026,8 @@ mod source_player_restore_tests {
         assert_eq!(ctx_death_snapshot(c), before);
         assert_eq!(format!("{scan:?}"), scan_before);
     }
-    fn ctx_death_stack(count: u8) -> mornlea_storage::ItemStack {
-        mornlea_storage::ItemStack {
+    fn ctx_death_stack(count: u8) -> storage::ItemStack {
+        storage::ItemStack {
             item: 2,
             count,
             durability: 0,
@@ -16181,7 +16135,7 @@ mod source_player_restore_tests {
                 }
                 6 => c.actors[slot].key = ActorKey::Player(other),
                 7 => {
-                    c.actors[slot].body = ActorBody::Passive(mornlea_storage::PassiveMob {
+                    c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                         id: 1,
                         dimension: 0,
                         position: [0., 64., 0.],
@@ -16266,13 +16220,8 @@ mod source_player_restore_tests {
             Some(66),
         )
         .unwrap();
-        let reference = ContainerRef::try_new(
-            ChunkPos::new(0, 0),
-            mornlea_domain::ContainerKind::Chest,
-            0,
-            1,
-        )
-        .unwrap();
+        let reference =
+            ContainerRef::try_new(ChunkPos::new(0, 0), domain::ContainerKind::Chest, 0, 1).unwrap();
         c.viewers.insert(s, ViewLease::new(s, reference));
         c.viewers.insert(other, ViewLease::new(other, reference));
         c.charges = vec![
@@ -16349,7 +16298,7 @@ mod source_player_restore_tests {
             let (mut a, s, _) = ctx_fixture(false);
             ctx_death_zero(&mut a, s);
             let mut inventory = InventoryRecord::empty();
-            inventory.crafting_size = mornlea_domain::CraftingSize::Workbench;
+            inventory.crafting_size = domain::CraftingSize::Workbench;
             if impossible {
                 inventory.slots = [ctx_death_stack(64); 36];
                 inventory.crafting[0] = ctx_death_stack(1);
@@ -16381,7 +16330,7 @@ mod source_player_restore_tests {
                 let mut expected = inventory;
                 expected.slots[0] = ctx_death_stack(9);
                 expected.crafting = [Default::default(); 9];
-                expected.crafting_size = mornlea_domain::CraftingSize::Personal;
+                expected.crafting_size = domain::CraftingSize::Personal;
                 assert_eq!(*after, expected);
                 assert_eq!(
                     after
@@ -16399,11 +16348,11 @@ mod source_player_restore_tests {
     fn ctx_death_full_drops(k: ChunkKey) -> super::super::drop_store::DropState {
         super::super::drop_store::DropState::new(
             k,
-            [mornlea_storage::DropSlot {
+            [storage::DropSlot {
                 generation: 1,
                 active: true,
                 stack: ctx_death_stack(64),
-                block_index: mornlea_domain::chunk_block_index(BlockPos::new(8, 65, 8)),
+                block_index: domain::chunk_block_index(BlockPos::new(8, 65, 8)),
                 age_ticks: 0,
                 pickup_delay_ticks: 0,
             }; 32],
@@ -16444,7 +16393,7 @@ mod source_player_restore_tests {
             ctx_death_zero(&mut a, s);
             let mut inventory = InventoryRecord::empty();
             inventory.selected = HotbarSlot::new(3).unwrap();
-            inventory.crafting_size = mornlea_domain::CraftingSize::Workbench;
+            inventory.crafting_size = domain::CraftingSize::Workbench;
             inventory.slots[0] = ctx_death_stack(1);
             inventory.slots[1] = ctx_death_stack(2);
             inventory.armor[0] = ctx_death_stack(1);
@@ -16510,7 +16459,7 @@ mod source_player_restore_tests {
             assert_eq!(ctx_death_total(&c, s), total);
             assert_eq!(c.drops[&current].slots, full);
             let mut expected = inventory;
-            expected.crafting_size = mornlea_domain::CraftingSize::Personal;
+            expected.crafting_size = domain::CraftingSize::Personal;
             if case == 0 {
                 expected.slots[0] = Default::default();
                 expected.slots[1] = Default::default();
@@ -16898,15 +16847,14 @@ mod source_player_restore_tests {
             ActorLifecycle::Active
         );
         assert_eq!(c.actors[c.player_slots[&s]].survival.health(), 0);
-        let command =
-            mornlea_domain::CommandEnvelope::try_new(mornlea_domain::CommandEnvelopeParts {
-                tick: 0,
-                session: s.get(),
-                sequence: 1,
-                arrival_index: 0,
-                command: mornlea_domain::Command::CloseContainer,
-            })
-            .unwrap();
+        let command = domain::CommandEnvelope::try_new(domain::CommandEnvelopeParts {
+            tick: 0,
+            session: s.get(),
+            sequence: 1,
+            arrival_index: 0,
+            command: domain::Command::CloseContainer,
+        })
+        .unwrap();
         let internal = AuthorityInteraction {
             session: s,
             look: c.actors[c.player_slots[&s]].look,
@@ -16967,13 +16915,13 @@ mod source_player_restore_tests {
             ctx_add_allocations(&mut a, session);
             let actor = &mut a.residents.actors[a.residents.player_slots[&session]];
             actor.dimension = Dimension::OVERWORLD;
-            actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
-                position: mornlea_domain::FiniteVec3::try_new([8.5, 65., 8.5]).unwrap(),
-                velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+            actor.motion = MotionState::new(domain::MotionStateParts {
+                position: domain::FiniteVec3::try_new([8.5, 65., 8.5]).unwrap(),
+                velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
                 on_ground: false,
             });
             let mut inventory = InventoryRecord::empty();
-            inventory.slots[0] = mornlea_storage::ItemStack {
+            inventory.slots[0] = storage::ItemStack {
                 item: if session == s { 1 } else { 2 },
                 count: 1,
                 durability: 0,
@@ -16992,7 +16940,7 @@ mod source_player_restore_tests {
             ctx_death_live_bed(&mut c, session, None);
         }
         ctx_seed_transients(&mut c, &[s, other]);
-        let outsider = ActorKey::Hostile(mornlea_domain::HostileId::try_new(99).unwrap());
+        let outsider = ActorKey::Hostile(domain::HostileId::try_new(99).unwrap());
         c.charges = vec![
             (ActorKey::Player(s), ActionKind::Mining),
             (outsider, ActionKind::Melee),
@@ -17009,7 +16957,7 @@ mod source_player_restore_tests {
             .collect();
         let current = key(Dimension::OVERWORLD, 0, 0);
         let mut drops = ctx_death_full_drops(current);
-        drops.slots[31] = mornlea_storage::DropSlot::default();
+        drops.slots[31] = storage::DropSlot::default();
         c.drops.insert(current, drops);
         assert_eq!(
             super::super::source_player_restore::settle_deaths(&mut book, &mut c),
@@ -17057,7 +17005,7 @@ mod source_player_restore_tests {
         assert_eq!(c.charges, vec![(outsider, ActionKind::Melee)]);
         assert_eq!(
             c.inventories[&ActorKey::Player(s)].slots[0],
-            mornlea_storage::ItemStack::default()
+            storage::ItemStack::default()
         );
         assert_eq!(
             c.inventories[&ActorKey::Player(other)].slots[0],
@@ -17143,9 +17091,9 @@ mod source_player_restore_tests {
             let actor = &mut a.residents.actors[a.residents.player_slots[&session]];
             actor.lifecycle = ActorLifecycle::Active;
             actor.dimension = Dimension::DEPTHS;
-            actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
-                position: mornlea_domain::FiniteVec3::try_new([8.5, 64., 8.5]).unwrap(),
-                velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+            actor.motion = MotionState::new(domain::MotionStateParts {
+                position: domain::FiniteVec3::try_new([8.5, 64., 8.5]).unwrap(),
+                velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
                 on_ground: true,
             });
             a.residents
@@ -17290,7 +17238,7 @@ mod source_player_restore_tests {
                 7 => c.actors[slot].lifecycle = ActorLifecycle::Dead,
                 8 => {
                     let m = c.actors[slot].motion;
-                    c.actors[slot].motion = MotionState::new(mornlea_domain::MotionStateParts {
+                    c.actors[slot].motion = MotionState::new(domain::MotionStateParts {
                         position: m.position(),
                         velocity: m.velocity(),
                         on_ground: false,
@@ -17338,7 +17286,7 @@ mod source_player_restore_tests {
                 }
                 2 => c.actors[slot].key = ActorKey::Player(other),
                 3 => {
-                    c.actors[slot].body = ActorBody::Passive(mornlea_storage::PassiveMob {
+                    c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                         id: 1,
                         dimension: 0,
                         position: [0., 64., 0.],
@@ -17362,10 +17310,9 @@ mod source_player_restore_tests {
                     }
                 }
                 7 => {
-                    c.actors[slot].motion = MotionState::new(mornlea_domain::MotionStateParts {
-                        position: mornlea_domain::FiniteVec3::try_new([f32::MAX, 64., 8.5])
-                            .unwrap(),
-                        velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+                    c.actors[slot].motion = MotionState::new(domain::MotionStateParts {
+                        position: domain::FiniteVec3::try_new([f32::MAX, 64., 8.5]).unwrap(),
+                        velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
                         on_ground: true,
                     })
                 }
@@ -17402,9 +17349,9 @@ mod source_player_restore_tests {
                 1 => [8.5, 63., 8.5],
                 _ => [8.5, 65., 8.5],
             };
-            c.actors[slot].motion = MotionState::new(mornlea_domain::MotionStateParts {
-                position: mornlea_domain::FiniteVec3::try_new(pose).unwrap(),
-                velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+            c.actors[slot].motion = MotionState::new(domain::MotionStateParts {
+                position: domain::FiniteVec3::try_new(pose).unwrap(),
+                velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
                 on_ground: true,
             });
             let before = ctx_death_snapshot(&c);
@@ -17477,9 +17424,9 @@ mod source_player_restore_tests {
         );
     }
     fn ctx_trample_motion(position: [f32; 3], grounded: bool) -> MotionState {
-        MotionState::new(mornlea_domain::MotionStateParts {
-            position: mornlea_domain::FiniteVec3::try_new(position).unwrap(),
-            velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+        MotionState::new(domain::MotionStateParts {
+            position: domain::FiniteVec3::try_new(position).unwrap(),
+            velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
             on_ground: grounded,
         })
     }
@@ -17663,7 +17610,7 @@ mod source_player_restore_tests {
                 }
                 2 => c.actors[slot].key = ActorKey::Player(other),
                 3 => {
-                    c.actors[slot].body = ActorBody::Passive(mornlea_storage::PassiveMob {
+                    c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                         id: 1,
                         dimension: 0,
                         position: [0., 64., 0.],
@@ -17961,7 +17908,7 @@ mod source_player_restore_tests {
                 }
                 2 => c.actors[slot].key = ActorKey::Player(other),
                 3 => {
-                    c.actors[slot].body = ActorBody::Passive(mornlea_storage::PassiveMob {
+                    c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                         id: 1,
                         dimension: 0,
                         position: [0., 64., 0.],
@@ -18481,16 +18428,15 @@ mod source_player_restore_tests {
                         16 => {
                             c.actors[slot].body = c.actors[c.player_slots[&other]].body.clone();
                             if let ActorBody::Player(b) = &c.actors[slot].body {
-                                c.actors[slot].body =
-                                    ActorBody::Passive(mornlea_storage::PassiveMob {
-                                        id: 1,
-                                        dimension: 0,
-                                        position: b.current.position,
-                                        velocity: [0.; 3],
-                                        on_ground: true,
-                                        yaw: 0.,
-                                        health: 7,
-                                    });
+                                c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
+                                    id: 1,
+                                    dimension: 0,
+                                    position: b.current.position,
+                                    velocity: [0.; 3],
+                                    on_ground: true,
+                                    yaw: 0.,
+                                    health: 7,
+                                });
                             }
                         }
                         17 => {
@@ -18506,7 +18452,7 @@ mod source_player_restore_tests {
                     })
                 }
                 20 => {
-                    c.actors[slot].body = ActorBody::Passive(mornlea_storage::PassiveMob {
+                    c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                         id: 1,
                         dimension: 0,
                         position: [0., 64., 0.],
@@ -18628,7 +18574,7 @@ mod source_player_restore_tests {
                     return None;
                 }
                 match event.event() {
-                    mornlea_domain::Event::ChunkSnapshot(snapshot) => Some(ChunkKey {
+                    domain::Event::ChunkSnapshot(snapshot) => Some(ChunkKey {
                         dimension: snapshot.dimension(),
                         pos: snapshot.chunk(),
                     }),
@@ -18684,7 +18630,7 @@ mod source_player_restore_tests {
     fn publication_subscription_two_pending_sessions_keep_separate_views() {
         let (mut a, first) = fixture();
         a.limits = a.limits.with_view_radius(1);
-        a.metadata.spawn_anchor = mornlea_storage::MetadataChunkPos { x: 20, z: 0 };
+        a.metadata.spawn_anchor = storage::MetadataChunkPos { x: 20, z: 0 };
         let second = register(&mut a, 2, Some(saved(2)));
         let keys = [
             key(Dimension::OVERWORLD, 2, 0),
@@ -18717,7 +18663,7 @@ mod source_player_restore_tests {
     fn publication_subscription_late_death_keeps_mid_tick_center() {
         let mut a = fresh();
         a.limits = a.limits.with_view_radius(1);
-        a.metadata.spawn_anchor = mornlea_storage::MetadataChunkPos { x: 2, z: 0 };
+        a.metadata.spawn_anchor = storage::MetadataChunkPos { x: 2, z: 0 };
         a.enable_source_player_restoration(1).unwrap();
         a.enable_live_chunks().unwrap();
         let mut save = saved(1);
@@ -18793,8 +18739,8 @@ mod source_player_restore_tests {
                 a.register_source_companion(
                     id,
                     ChunkPos::new(2, 0),
-                    Some(mornlea_storage::CompanionBody {
-                        id: mornlea_storage::PlayerId::from_bytes(bytes),
+                    Some(storage::CompanionBody {
+                        id: storage::PlayerId::from_bytes(bytes),
                         dimension: 0,
                         position: [34.5, 65., 2.5],
                         yaw: 0.,
@@ -18814,7 +18760,7 @@ mod source_player_restore_tests {
                 let (key, body) = if matches!(kind, PendingEntity::Hostile) {
                     (
                         ActorKey::Hostile(HostileId::try_new(1).unwrap()),
-                        ActorBody::Hostile(mornlea_storage::HostileMob {
+                        ActorBody::Hostile(storage::HostileMob {
                             id: 1,
                             dimension: 0,
                             position,
@@ -18826,7 +18772,7 @@ mod source_player_restore_tests {
                             hurt_cooldown: 0,
                             burn_cooldown: 20,
                             has_target: false,
-                            player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+                            player_id: storage::PlayerId::from_bytes([0; 16]),
                             next_repath_ticks: 0,
                             distant_ticks: 0,
                             kind: 0,
@@ -18835,7 +18781,7 @@ mod source_player_restore_tests {
                 } else {
                     (
                         ActorKey::Passive(PassiveId::try_new(1).unwrap()),
-                        ActorBody::Passive(mornlea_storage::PassiveMob {
+                        ActorBody::Passive(storage::PassiveMob {
                             id: 1,
                             dimension: 0,
                             position,
@@ -18846,20 +18792,19 @@ mod source_player_restore_tests {
                         }),
                     )
                 };
-                let survival =
-                    mornlea_domain::SurvivalState::try_new(mornlea_domain::SurvivalStateParts {
-                        health: 20,
-                        oxygen: 300,
-                        hunger: 20,
-                        saturation_zero: true,
-                        armor_points: 0,
-                    })
-                    .unwrap();
+                let survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {
+                    health: 20,
+                    oxygen: 300,
+                    hunger: 20,
+                    saturation_zero: true,
+                    armor_points: 0,
+                })
+                .unwrap();
                 let actor = ActorRecord::try_new(
                     key,
                     ActorLifecycle::Active,
                     Dimension::OVERWORLD,
-                    MotionState::new(mornlea_domain::MotionStateParts {
+                    MotionState::new(domain::MotionStateParts {
                         position: FiniteVec3::try_new(position).unwrap(),
                         velocity: FiniteVec3::try_new([0.; 3]).unwrap(),
                         on_ground: true,
@@ -18908,12 +18853,12 @@ mod source_player_restore_tests {
             PendingEntity::Projectile => {
                 // The real restored peer supplies flight scope; the prepared shot avoids actors.
                 let record = ProjectileRecord {
-                    id: mornlea_domain::ProjectileId::try_new(1).unwrap(),
+                    id: domain::ProjectileId::try_new(1).unwrap(),
                     owner: ActorKey::Player(peer),
                     dimension: Dimension::OVERWORLD,
                     position: FiniteVec3::try_new([34.5, 70., 12.5]).unwrap(),
                     velocity: FiniteVec3::try_new([0.25, 0., 0.]).unwrap(),
-                    kind: mornlea_domain::ProjectileKind::Arrow,
+                    kind: domain::ProjectileKind::Arrow,
                     damage: 3,
                     age: 0,
                 };
@@ -18963,7 +18908,7 @@ mod source_player_restore_tests {
                 ),
                 PendingEntity::Projectile => assert_eq!(
                     view.visible_projectiles,
-                    [mornlea_domain::ProjectileId::try_new(1).unwrap()]
+                    [domain::ProjectileId::try_new(1).unwrap()]
                         .into_iter()
                         .collect()
                 ),
@@ -18977,7 +18922,7 @@ mod source_player_restore_tests {
         observer: SessionKey,
         kind: PendingEntity,
     ) -> Vec<&'static str> {
-        use mornlea_domain::Event;
+        use domain::Event;
         p.events
             .iter()
             .filter(|event| event.recipient() == EventRecipient::Session(observer.get()))
@@ -19003,7 +18948,7 @@ mod source_player_restore_tests {
     }
 
     fn pending_guards(a: &AuthorityState, p: &TickPublication, observer: SessionKey) {
-        use mornlea_domain::Event;
+        use domain::Event;
         assert_eq!(player(a, observer).lifecycle, ActorLifecycle::Pending);
         assert!(!p.events.iter().any(|event| event.recipient()
             == EventRecipient::Session(observer.get())
@@ -19134,7 +19079,7 @@ mod source_player_restore_tests {
             .iter()
             .find(|event| {
                 event.recipient() == EventRecipient::Session(observer.get())
-                    && matches!(event.event(), mornlea_domain::Event::PlayerState(_))
+                    && matches!(event.event(), domain::Event::PlayerState(_))
             })
             .unwrap()
             .clone();
@@ -19161,7 +19106,7 @@ mod source_player_restore_tests {
             .iter()
             .find(|event| {
                 event.recipient() == EventRecipient::Session(observer.get())
-                    && matches!(event.event(), mornlea_domain::Event::ChunkSnapshot(_))
+                    && matches!(event.event(), domain::Event::ChunkSnapshot(_))
             })
             .unwrap();
         let mut expected = vec![encode(&marker); 15];
@@ -19190,14 +19135,14 @@ mod source_player_restore_tests {
         pending_guards(&a, &first, observer);
         subscription_fifo(&mut a, &first, observer);
         subscription_fifo(&mut a, &first, peer);
-        let id = mornlea_domain::DropId::try_new(0, ChunkPos::new(2, 0), 0, 1).unwrap();
+        let id = domain::DropId::try_new(0, ChunkPos::new(2, 0), 0, 1).unwrap();
         {
             // Prepared physical state qualifies the actual drop publication Active guard.
             let mut context = TickContext::for_tick(&mut a, TickBudget::full());
             context.preload_drop(DropRecord {
                 id,
                 position: FiniteVec3::try_new([39.5, 64.5, 0.5]).unwrap(),
-                stack: mornlea_storage::ItemStack {
+                stack: storage::ItemStack {
                     item: 1,
                     count: 3,
                     durability: 0,
@@ -19213,7 +19158,7 @@ mod source_player_restore_tests {
             .iter()
             .filter(|event| event.recipient() == EventRecipient::Session(peer.get()))
             .filter_map(|event| {
-                if let mornlea_domain::Event::ItemDropUpserts(batch) = event.event() {
+                if let domain::Event::ItemDropUpserts(batch) = event.event() {
                     Some(batch.drops())
                 } else {
                     None
@@ -19225,10 +19170,10 @@ mod source_player_restore_tests {
         assert_eq!(
             values,
             vec![
-                mornlea_domain::ItemDrop::try_new(mornlea_domain::ItemDropParts {
+                domain::ItemDrop::try_new(domain::ItemDropParts {
                     id,
                     block_index: 32775,
-                    stack: mornlea_domain::ItemStack::try_new(1, 3, 0).unwrap(),
+                    stack: domain::ItemStack::try_new(1, 3, 0).unwrap(),
                 })
                 .unwrap()
             ]
@@ -19245,9 +19190,9 @@ mod source_player_restore_tests {
 mod live_collision_read_tests {
     use super::super::{acquisition::LiveChunkPhase, actor_placement, world};
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos};
-    use mornlea_engine::native::contracts::collision::{CollisionCell, CollisionGrid};
-    use mornlea_storage::{ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos};
+    use engine::native::contracts::collision::{CollisionCell, CollisionGrid};
+    use storage::{ContainerSnapshot, StorageKind};
 
     fn authority() -> AuthorityState {
         AuthorityState::try_new(
@@ -19766,8 +19711,8 @@ mod live_collision_read_tests {
 #[cfg(test)]
 mod companion_chat_boundary_tests {
     use super::*;
-    use mornlea_domain::ChatIntent;
-    use mornlea_domain::{MotionStateParts, SurvivalState, SurvivalStateParts};
+    use domain::ChatIntent;
+    use domain::{MotionStateParts, SurvivalState, SurvivalStateParts};
 
     fn fresh() -> AuthorityState {
         AuthorityState::try_new(
@@ -19780,11 +19725,10 @@ mod companion_chat_boundary_tests {
     fn logged(a: &mut AuthorityState) -> SessionKey {
         let player =
             PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
-        let start = mornlea_protocol::LoginStart::new(player, "Ada", 8).unwrap();
-        let inbound =
-            mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+        let start = protocol::LoginStart::new(player, "Ada", 8).unwrap();
+        let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
         a.admit(
-            mornlea_protocol::admit_login(inbound).unwrap(),
+            protocol::admit_login(inbound).unwrap(),
             TransportKind::Memory,
         )
         .unwrap()
@@ -19826,13 +19770,13 @@ mod companion_chat_boundary_tests {
                 armor_points: 0,
             })
             .unwrap(),
-            ActorBody::Companion(mornlea_storage::CompanionBody {
-                id: mornlea_storage::PlayerId::from_bytes(id.bytes()),
+            ActorBody::Companion(storage::CompanionBody {
+                id: storage::PlayerId::from_bytes(id.bytes()),
                 dimension: 0,
                 position: [8.5, 65.0, 8.5],
                 yaw: 0.0,
                 pitch: 0.0,
-                inventory: mornlea_storage::Inventory::default(),
+                inventory: storage::Inventory::default(),
             }),
         )
         .unwrap()
@@ -20369,8 +20313,8 @@ mod companion_chat_boundary_tests {
         let mut a = fresh();
         let (id, name) = amu();
         let actor = companion_actor(id);
-        let raw = mornlea_storage::PlayerId::from_bytes(id.bytes());
-        let loaded = mornlea_storage::StoredCompanions {
+        let raw = storage::PlayerId::from_bytes(id.bytes());
+        let loaded = storage::StoredCompanions {
             source_schema: 5,
             revision: 1,
             agent_namespace_id: raw,
@@ -20378,7 +20322,7 @@ mod companion_chat_boundary_tests {
                 ActorBody::Companion(body) => body.clone(),
                 _ => unreachable!(),
             }],
-            lifecycles: vec![mornlea_storage::StoredCompanionLifecycle {
+            lifecycles: vec![storage::StoredCompanionLifecycle {
                 id: raw,
                 active: true,
                 memory_epoch: 1,
@@ -20387,7 +20331,7 @@ mod companion_chat_boundary_tests {
                 summary: String::new(),
                 tombstone_operation_id: Default::default(),
             }],
-            queues: vec![mornlea_storage::StoredCompanionQueue {
+            queues: vec![storage::StoredCompanionQueue {
                 id: raw,
                 has_current: true,
                 current: StoredCompanionTask {
@@ -20549,13 +20493,13 @@ mod companion_chat_boundary_tests {
         let ActorBody::Companion(body) = &actor.body else {
             unreachable!()
         };
-        let raw = mornlea_storage::PlayerId::from_bytes(id.bytes());
-        let loaded = mornlea_storage::StoredCompanions {
+        let raw = storage::PlayerId::from_bytes(id.bytes());
+        let loaded = storage::StoredCompanions {
             source_schema: 5,
             revision: 1,
             agent_namespace_id: raw,
             records: vec![body.clone()],
-            lifecycles: vec![mornlea_storage::StoredCompanionLifecycle {
+            lifecycles: vec![storage::StoredCompanionLifecycle {
                 id: raw,
                 active: true,
                 memory_epoch: 1,
@@ -20564,7 +20508,7 @@ mod companion_chat_boundary_tests {
                 summary: String::new(),
                 tombstone_operation_id: Default::default(),
             }],
-            queues: vec![mornlea_storage::StoredCompanionQueue {
+            queues: vec![storage::StoredCompanionQueue {
                 id: raw,
                 has_current: true,
                 current: StoredCompanionTask {
@@ -20607,7 +20551,7 @@ mod companion_chat_boundary_tests {
                 issuer.player_id,
                 issuer.player_name,
                 ChatBody::Task {
-                    companion: mornlea_domain::CompanionSpeaker::new(id, name),
+                    companion: domain::CompanionSpeaker::new(id, name),
                     command: CommandText::try_from_canonical("dig".into()).unwrap(),
                     state: TaskState::Progress,
                 },
@@ -20625,7 +20569,7 @@ mod companion_chat_boundary_tests {
         let chat: Vec<_> = published
             .iter()
             .filter_map(|event| match event.event() {
-                mornlea_domain::Event::Chat(chat) => Some(chat),
+                domain::Event::Chat(chat) => Some(chat),
                 _ => None,
             })
             .collect();
@@ -20642,7 +20586,7 @@ mod companion_chat_boundary_tests {
 #[cfg(test)]
 mod held_mining_owner_contract_tests {
     use super::*;
-    use mornlea_protocol::{LoginStart, admit_login};
+    use protocol::{LoginStart, admit_login};
 
     #[test]
     fn held_mining_contract_retained_zero_quota_and_missing_owner() {
@@ -20684,7 +20628,7 @@ mod held_mining_owner_contract_tests {
             context.take_command_rejections().unwrap(),
             vec![RoutedEvent::new(
                 EventRecipient::Session(session.get()),
-                mornlea_domain::Event::CommandRejected(mornlea_domain::CommandRejection::new(
+                domain::Event::CommandRejected(domain::CommandRejection::new(
                     0,
                     RejectReason::DropCapacity
                 ))
@@ -20700,8 +20644,8 @@ mod held_mining_owner_contract_tests {
 #[cfg(test)]
 mod owner_record_admission_tests {
     use super::*;
-    use mornlea_domain::{CraftingState, Event, HostileId, InventoryState};
-    use mornlea_protocol::{LoginStart, admit_login};
+    use domain::{CraftingState, Event, HostileId, InventoryState};
+    use protocol::{LoginStart, admit_login};
 
     fn fixture(outbox: usize, players: u8) -> (AuthorityState, Vec<SessionKey>) {
         let mut state = AuthorityState::try_new(
@@ -20792,9 +20736,9 @@ mod owner_record_admission_tests {
     ) {
         let view = &state.session_views[&session];
         assert_eq!(view.last_inventory, Some(inventory));
-        let slots: [mornlea_storage::ItemStack; 9] = std::array::from_fn(|i| {
+        let slots: [storage::ItemStack; 9] = std::array::from_fn(|i| {
             let stack = crafting.slots()[i];
-            mornlea_storage::ItemStack {
+            storage::ItemStack {
                 item: stack.item(),
                 count: stack.count(),
                 durability: stack.durability(),
@@ -20867,7 +20811,7 @@ mod owner_record_admission_tests {
                     bytes[0] = tag;
                     bytes[6] = 64;
                     bytes[8] = 128;
-                    mornlea_domain::RemotePlayerState::new(mornlea_domain::RemotePlayerStateParts {
+                    domain::RemotePlayerState::new(domain::RemotePlayerStateParts {
                         player_id: PlayerId::try_from_bytes(bytes).unwrap(),
                         dimension: Dimension::OVERWORLD,
                         position: FiniteVec3::try_new([0.0; 3]).unwrap(),
@@ -20877,12 +20821,10 @@ mod owner_record_admission_tests {
                 })
                 .collect::<Vec<_>>()
                 .into_boxed_slice();
-            let batch = mornlea_domain::RemotePlayerStates::try_new(
-                mornlea_domain::RemotePlayerStatesParts {
-                    server_tick: 0,
-                    states,
-                },
-            )
+            let batch = domain::RemotePlayerStates::try_new(domain::RemotePlayerStatesParts {
+                server_tick: 0,
+                states,
+            })
             .unwrap();
             events.push(RoutedEvent::new(
                 EventRecipient::Session(owner.get()),
@@ -20893,7 +20835,7 @@ mod owner_record_admission_tests {
             let unknown = SessionKey::from_raw(u64::MAX).unwrap();
             events.push(RoutedEvent::new(
                 EventRecipient::Session(unknown.get()),
-                Event::CommandRejected(mornlea_domain::CommandRejection::new(
+                Event::CommandRejected(domain::CommandRejection::new(
                     0,
                     RejectReason::InvalidInput,
                 )),
@@ -20920,7 +20862,7 @@ mod owner_record_admission_tests {
     fn owner_record_admission_saturated_prefix_isolates_peer() {
         let (mut state, sessions) = fixture(2, 2);
         let (owner, peer) = (sessions[0], sessions[1]);
-        let rejection = Event::CommandRejected(mornlea_domain::CommandRejection::new(
+        let rejection = Event::CommandRejected(domain::CommandRejection::new(
             11,
             RejectReason::InvalidInput,
         ));
@@ -20957,8 +20899,8 @@ mod owner_record_admission_tests {
         // Prepared Ready geometry isolates the real projection and FIFO consumers.
         let chunk = Chunk {
             sections: vec![
-                mornlea_storage::ContainerSnapshot {
-                    kind: mornlea_storage::StorageKind::Single,
+                storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Single,
                     bits: 0,
                     single: 0,
                     palette: vec![],
@@ -21075,10 +21017,7 @@ mod owner_record_admission_tests {
         let unknown = SessionKey::from_raw(u64::MAX).unwrap();
         events.push(RoutedEvent::new(
             EventRecipient::Session(unknown.get()),
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
-                0,
-                RejectReason::InvalidInput,
-            )),
+            Event::CommandRejected(domain::CommandRejection::new(0, RejectReason::InvalidInput)),
         ));
         assert_eq!(
             state.publish(publication(events)),
@@ -21139,7 +21078,7 @@ mod owner_record_admission_tests {
     fn snapshot_admission_saturated_prefix_isolates_peer() {
         let (mut state, sessions) = snapshot_fixture(1, 2);
         let (owner, peer) = (sessions[0], sessions[1]);
-        let rejection = Event::CommandRejected(mornlea_domain::CommandRejection::new(
+        let rejection = Event::CommandRejected(domain::CommandRejection::new(
             11,
             RejectReason::InvalidInput,
         ));
@@ -21309,10 +21248,7 @@ mod owner_record_admission_tests {
         let unknown = SessionKey::from_raw(u64::MAX).unwrap();
         events.push(RoutedEvent::new(
             EventRecipient::Session(unknown.get()),
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
-                0,
-                RejectReason::InvalidInput,
-            )),
+            Event::CommandRejected(domain::CommandRejection::new(0, RejectReason::InvalidInput)),
         ));
         assert_eq!(
             state.publish(publication(events)),
@@ -21496,7 +21432,7 @@ mod owner_record_admission_tests {
             .push((snapshot_key(), 9, 10, overflow_changes()));
         let rejection = RoutedEvent::new(
             EventRecipient::Session(owner.get()),
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            Event::CommandRejected(domain::CommandRejection::new(
                 17,
                 RejectReason::InvalidInput,
             )),
@@ -21509,13 +21445,13 @@ mod owner_record_admission_tests {
         assert_eq!(
             frames[1],
             frame(&Event::RemotePlayerDespawn(
-                mornlea_domain::RemotePlayerDespawn::new(ghost)
+                domain::RemotePlayerDespawn::new(ghost)
             ))
         );
         assert_eq!(
             frames[2],
             frame(&Event::ForgetChunks(
-                mornlea_domain::ForgetChunks::try_new(mornlea_domain::ForgetChunksParts {
+                domain::ForgetChunks::try_new(domain::ForgetChunksParts {
                     dimension: Dimension::OVERWORLD,
                     chunks: vec![ChunkPos::new(20, 20)].into_boxed_slice(),
                 })
@@ -21604,7 +21540,7 @@ mod owner_record_admission_tests {
     fn marker_rejection(session: SessionKey, sequence: u64) -> RoutedEvent {
         RoutedEvent::new(
             EventRecipient::Session(session.get()),
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            Event::CommandRejected(domain::CommandRejection::new(
                 sequence,
                 RejectReason::InvalidInput,
             )),
@@ -22036,10 +21972,9 @@ mod owner_record_admission_tests {
             bytes[6] = 0x40;
             bytes[8] = 0x80;
             let id = PlayerId::try_from_bytes(bytes).unwrap();
-            let start = mornlea_protocol::LoginStart::new(id, "Cam", 8).unwrap();
-            let inbound =
-                mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
-            let login = mornlea_protocol::admit_login(inbound).unwrap();
+            let start = protocol::LoginStart::new(id, "Cam", 8).unwrap();
+            let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+            let login = protocol::admit_login(inbound).unwrap();
             let key = state.admit(login, TransportKind::Memory).unwrap();
             let actor = state
                 .residents
@@ -22108,13 +22043,13 @@ mod owner_record_admission_tests {
             .register_source_companion(
                 companion,
                 ChunkPos::new(0, 0),
-                Some(mornlea_storage::CompanionBody {
-                    id: mornlea_storage::PlayerId::from_bytes(bytes),
+                Some(storage::CompanionBody {
+                    id: storage::PlayerId::from_bytes(bytes),
                     dimension: 0,
                     position: [0.5, 65.0, 0.5],
                     yaw: 0.0,
                     pitch: 0.0,
-                    inventory: mornlea_storage::Inventory::default(),
+                    inventory: storage::Inventory::default(),
                 }),
             )
             .unwrap();
@@ -22125,14 +22060,14 @@ mod owner_record_admission_tests {
             ActorKey::Passive(passive),
             ActorLifecycle::Active,
             Dimension::OVERWORLD,
-            MotionState::new(mornlea_domain::MotionStateParts {
+            MotionState::new(domain::MotionStateParts {
                 position: FiniteVec3::try_new(position).unwrap(),
                 velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                 on_ground: true,
             }),
             LookAngles::try_new(0.0, 0.0).unwrap(),
             survival,
-            ActorBody::Passive(mornlea_storage::PassiveMob {
+            ActorBody::Passive(storage::PassiveMob {
                 id: passive.get(),
                 dimension: 0,
                 position,
@@ -22259,7 +22194,7 @@ mod owner_record_admission_tests {
         let survival = state.residents.actors[0].survival;
         let position = [0.5, 65.0, 0.5];
         let motion = || {
-            MotionState::new(mornlea_domain::MotionStateParts {
+            MotionState::new(domain::MotionStateParts {
                 position: FiniteVec3::try_new(position).unwrap(),
                 velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                 on_ground: true,
@@ -22275,7 +22210,7 @@ mod owner_record_admission_tests {
                 motion(),
                 LookAngles::try_new(0.0, 0.0).unwrap(),
                 survival,
-                ActorBody::Hostile(mornlea_storage::HostileMob {
+                ActorBody::Hostile(storage::HostileMob {
                     id: hostile.get(),
                     dimension: 0,
                     position,
@@ -22287,7 +22222,7 @@ mod owner_record_admission_tests {
                     hurt_cooldown: 0,
                     burn_cooldown: 20,
                     has_target: false,
-                    player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+                    player_id: storage::PlayerId::from_bytes([0; 16]),
                     next_repath_ticks: 0,
                     distant_ticks: 0,
                     kind: 0,
@@ -22301,7 +22236,7 @@ mod owner_record_admission_tests {
                 motion(),
                 LookAngles::try_new(0.0, 0.0).unwrap(),
                 survival,
-                ActorBody::Passive(mornlea_storage::PassiveMob {
+                ActorBody::Passive(storage::PassiveMob {
                     id: passive.get(),
                     dimension: 0,
                     position,
@@ -22327,22 +22262,18 @@ mod owner_record_admission_tests {
             .register_source_companion(
                 companion,
                 ChunkPos::new(0, 0),
-                Some(mornlea_storage::CompanionBody {
-                    id: mornlea_storage::PlayerId::from_bytes(bytes),
+                Some(storage::CompanionBody {
+                    id: storage::PlayerId::from_bytes(bytes),
                     dimension: 0,
                     position,
                     yaw: 0.0,
                     pitch: 0.0,
-                    inventory: mornlea_storage::Inventory::default(),
+                    inventory: storage::Inventory::default(),
                 }),
             )
             .unwrap();
         companion_lifecycle(&mut state, companion, ActorLifecycle::Active);
-        projectile_presence(
-            &mut state,
-            mornlea_domain::ProjectileId::try_new(1).unwrap(),
-            true,
-        );
+        projectile_presence(&mut state, domain::ProjectileId::try_new(1).unwrap(), true);
         let speaker = state.sessions[&sessions[0]].player_id;
         let name = || DisplayName::try_from_canonical("Ada".to_owned()).unwrap();
         if !with_players {
@@ -22503,7 +22434,7 @@ mod owner_record_admission_tests {
     fn delta_admission_saturated_prefix_isolates_peer() {
         let (mut state, sessions) = delta_fixture(1, 2);
         let (owner, peer) = (sessions[0], sessions[1]);
-        let rejection = Event::CommandRejected(mornlea_domain::CommandRejection::new(
+        let rejection = Event::CommandRejected(domain::CommandRejection::new(
             11,
             RejectReason::InvalidInput,
         ));
@@ -22538,7 +22469,7 @@ mod owner_record_admission_tests {
         let initial = snapshot_project(&mut state, None, false);
         // Direct manual frames qualify the receipt guard outside the normal emitter.
         let delta = Event::BlockChanges(
-            mornlea_domain::BlockChanges::try_new(mornlea_domain::BlockChangesParts {
+            domain::BlockChanges::try_new(domain::BlockChangesParts {
                 dimension: Dimension::OVERWORLD,
                 chunk: ChunkPos::new(0, 0),
                 base_revision: 9,
@@ -22565,7 +22496,7 @@ mod owner_record_admission_tests {
         state.publish(publication(events)).unwrap();
         state.take_outbox(owner, 8, 1_048_576).unwrap();
         let old = Event::BlockChanges(
-            mornlea_domain::BlockChanges::try_new(mornlea_domain::BlockChangesParts {
+            domain::BlockChanges::try_new(domain::BlockChangesParts {
                 dimension: Dimension::OVERWORLD,
                 chunk: ChunkPos::new(0, 0),
                 base_revision: 8,
@@ -22618,13 +22549,13 @@ mod owner_record_admission_tests {
                 .register_source_companion(
                     id,
                     ChunkPos::new(0, 0),
-                    Some(mornlea_storage::CompanionBody {
-                        id: mornlea_storage::PlayerId::from_bytes(bytes),
+                    Some(storage::CompanionBody {
+                        id: storage::PlayerId::from_bytes(bytes),
                         dimension: 0,
                         position: [0.5, 65.0, 0.5],
                         yaw: 0.0,
                         pitch: 0.0,
-                        inventory: mornlea_storage::Inventory::default(),
+                        inventory: storage::Inventory::default(),
                     }),
                 )
                 .unwrap();
@@ -22865,10 +22796,9 @@ mod owner_record_admission_tests {
         let (mut state, sessions, ids) = companion_fixture(512, 1);
         // A checked manual DTO isolates targeted versus Broadcast receipt ownership.
         let spawn = Event::CompanionSpawn(
-            mornlea_domain::CompanionSpawn::try_new(mornlea_domain::CompanionSpawnParts {
+            domain::CompanionSpawn::try_new(domain::CompanionSpawnParts {
                 id: ids[0],
-                name: mornlea_domain::CompanionName::try_from_canonical("Companion".into())
-                    .unwrap(),
+                name: domain::CompanionName::try_from_canonical("Companion".into()).unwrap(),
                 server_tick: 0,
                 dimension: Dimension::OVERWORLD,
                 position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
@@ -22925,14 +22855,14 @@ mod owner_record_admission_tests {
                 ActorKey::Hostile(*id),
                 ActorLifecycle::Active,
                 Dimension::OVERWORLD,
-                MotionState::new(mornlea_domain::MotionStateParts {
+                MotionState::new(domain::MotionStateParts {
                     position: FiniteVec3::try_new(position).unwrap(),
                     velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                     on_ground: true,
                 }),
                 LookAngles::try_new(0.0, 0.0).unwrap(),
                 survival,
-                ActorBody::Hostile(mornlea_storage::HostileMob {
+                ActorBody::Hostile(storage::HostileMob {
                     id: id.get(),
                     dimension: 0,
                     position,
@@ -22944,7 +22874,7 @@ mod owner_record_admission_tests {
                     hurt_cooldown: 0,
                     burn_cooldown: 20,
                     has_target: false,
-                    player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+                    player_id: storage::PlayerId::from_bytes([0; 16]),
                     next_repath_ticks: 0,
                     distant_ticks: 0,
                     kind: 0,
@@ -22998,21 +22928,19 @@ mod owner_record_admission_tests {
 
     fn hostile_spawn_event(ids: &[HostileId]) -> Event {
         Event::HostileSpawn(
-            mornlea_domain::HostileSpawn::try_new(mornlea_domain::HostileSpawnParts {
+            domain::HostileSpawn::try_new(domain::HostileSpawnParts {
                 server_tick: 0,
                 spawns: ids
                     .iter()
                     .map(|id| {
-                        mornlea_domain::HostileSpawnRecord::try_new(
-                            mornlea_domain::HostileSpawnRecordParts {
-                                id: *id,
-                                dimension: Dimension::OVERWORLD,
-                                position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
-                                yaw: 0.0,
-                                health: 20,
-                                kind: mornlea_domain::HostileKind::Nightwalker,
-                            },
-                        )
+                        domain::HostileSpawnRecord::try_new(domain::HostileSpawnRecordParts {
+                            id: *id,
+                            dimension: Dimension::OVERWORLD,
+                            position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
+                            yaw: 0.0,
+                            health: 20,
+                            kind: domain::HostileKind::Nightwalker,
+                        })
                         .unwrap()
                     })
                     .collect::<Vec<_>>()
@@ -23227,7 +23155,7 @@ mod owner_record_admission_tests {
         let too_many: Vec<_> = (1..=65).map(|id| HostileId::try_new(id).unwrap()).collect();
         let bad_spawn = hostile_spawn_event(&too_many);
         let bad_despawn = Event::HostileDespawn(
-            mornlea_domain::HostileDespawn::try_new(mornlea_domain::HostileDespawnParts {
+            domain::HostileDespawn::try_new(domain::HostileDespawnParts {
                 server_tick: 0,
                 ids: too_many.into_boxed_slice(),
             })
@@ -23339,14 +23267,14 @@ mod owner_record_admission_tests {
                 ActorKey::Passive(*id),
                 ActorLifecycle::Active,
                 Dimension::OVERWORLD,
-                MotionState::new(mornlea_domain::MotionStateParts {
+                MotionState::new(domain::MotionStateParts {
                     position: FiniteVec3::try_new(position).unwrap(),
                     velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                     on_ground: true,
                 }),
                 LookAngles::try_new(0.0, 0.0).unwrap(),
                 survival,
-                ActorBody::Passive(mornlea_storage::PassiveMob {
+                ActorBody::Passive(storage::PassiveMob {
                     id: id.get(),
                     dimension: 0,
                     position,
@@ -23412,20 +23340,18 @@ mod owner_record_admission_tests {
 
     fn passive_spawn_event(ids: &[PassiveId]) -> Event {
         Event::PassiveSpawn(
-            mornlea_domain::PassiveSpawn::try_new(mornlea_domain::PassiveSpawnParts {
+            domain::PassiveSpawn::try_new(domain::PassiveSpawnParts {
                 server_tick: 0,
                 spawns: ids
                     .iter()
                     .map(|id| {
-                        mornlea_domain::PassiveSpawnRecord::try_new(
-                            mornlea_domain::PassiveSpawnRecordParts {
-                                id: *id,
-                                dimension: Dimension::OVERWORLD,
-                                position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
-                                yaw: 0.0,
-                                health: 20,
-                            },
-                        )
+                        domain::PassiveSpawnRecord::try_new(domain::PassiveSpawnRecordParts {
+                            id: *id,
+                            dimension: Dimension::OVERWORLD,
+                            position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
+                            yaw: 0.0,
+                            health: 20,
+                        })
                         .unwrap()
                     })
                     .collect::<Vec<_>>()
@@ -23436,9 +23362,9 @@ mod owner_record_admission_tests {
     }
 
     fn passive_departure_matches(
-        batch: &mornlea_domain::PassiveDespawn,
+        batch: &domain::PassiveDespawn,
         ids: &[PassiveId],
-        reason: mornlea_domain::PassiveDespawnReason,
+        reason: domain::PassiveDespawnReason,
     ) -> bool {
         batch
             .despawns()
@@ -23556,7 +23482,7 @@ mod owner_record_admission_tests {
         let events = passive_project(&mut state);
         assert_eq!(events.len(), 2);
         assert!(events.iter().all(
-            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, mornlea_domain::PassiveDespawnReason::Died))
+            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Died))
         ));
         let mut refused = events.clone();
         let unknown = SessionKey::from_raw(u64::MAX).unwrap();
@@ -23595,7 +23521,7 @@ mod owner_record_admission_tests {
         let events = passive_project_with_quiet(&mut state, &ids);
         assert_eq!(events.len(), 2);
         assert!(events.iter().all(
-            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, mornlea_domain::PassiveDespawnReason::Vanished))
+            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Vanished))
         ));
         let mut refused = events.clone();
         let unknown = SessionKey::from_raw(u64::MAX).unwrap();
@@ -23641,7 +23567,7 @@ mod owner_record_admission_tests {
                 .map(|event| event.event())
                 .collect();
             assert!(
-                matches!(owned.as_slice(), [Event::PassiveDespawn(old), Event::PassiveSpawn(new)] if passive_departure_matches(old, &ids[..1], mornlea_domain::PassiveDespawnReason::Died) && new.spawns().len() == 1 && new.spawns()[0].id() == ids[1])
+                matches!(owned.as_slice(), [Event::PassiveDespawn(old), Event::PassiveSpawn(new)] if passive_departure_matches(old, &ids[..1], domain::PassiveDespawnReason::Died) && new.spawns().len() == 1 && new.spawns()[0].id() == ids[1])
             );
             passive_members(&state, *session, &ids[..1]);
         }
@@ -23697,15 +23623,12 @@ mod owner_record_admission_tests {
         let too_many: Vec<_> = (1..=65).map(|id| PassiveId::try_new(id).unwrap()).collect();
         let bad_spawn = passive_spawn_event(&too_many);
         let bad_despawn = Event::PassiveDespawn(
-            mornlea_domain::PassiveDespawn::try_new(mornlea_domain::PassiveDespawnParts {
+            domain::PassiveDespawn::try_new(domain::PassiveDespawnParts {
                 server_tick: 0,
                 despawns: too_many
                     .into_iter()
                     .map(|id| {
-                        mornlea_domain::PassiveDespawnRecord::new(
-                            id,
-                            mornlea_domain::PassiveDespawnReason::Died,
-                        )
+                        domain::PassiveDespawnRecord::new(id, domain::PassiveDespawnReason::Died)
                     })
                     .collect::<Vec<_>>()
                     .into_boxed_slice(),
@@ -23748,7 +23671,7 @@ mod owner_record_admission_tests {
         let departures = passive_project(&mut state);
         assert_eq!(departures.len(), 2);
         assert!(departures.iter().all(
-            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, mornlea_domain::PassiveDespawnReason::Died))
+            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Died))
         ));
         for session in &sessions {
             passive_members(&state, *session, &ids);
@@ -23802,24 +23725,20 @@ mod owner_record_admission_tests {
                 .is_empty()
         );
     }
-    fn projectile_record(id: mornlea_domain::ProjectileId, owner: SessionKey) -> ProjectileRecord {
+    fn projectile_record(id: domain::ProjectileId, owner: SessionKey) -> ProjectileRecord {
         ProjectileRecord {
             id,
             owner: ActorKey::Player(owner),
             dimension: Dimension::OVERWORLD,
             position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
             velocity: FiniteVec3::try_new([0.25, 0.0, 0.0]).unwrap(),
-            kind: mornlea_domain::ProjectileKind::Arrow,
+            kind: domain::ProjectileKind::Arrow,
             damage: 3,
             age: 0,
         }
     }
 
-    fn projectile_presence(
-        state: &mut AuthorityState,
-        id: mornlea_domain::ProjectileId,
-        present: bool,
-    ) {
+    fn projectile_presence(state: &mut AuthorityState, id: domain::ProjectileId, present: bool) {
         // Exact prepared edits exercise publication without bow or ranged-action production.
         let (before, after) = if present {
             (
@@ -23853,14 +23772,10 @@ mod owner_record_admission_tests {
     fn projectile_fixture(
         outbox: usize,
         count: u64,
-    ) -> (
-        AuthorityState,
-        Vec<SessionKey>,
-        Vec<mornlea_domain::ProjectileId>,
-    ) {
+    ) -> (AuthorityState, Vec<SessionKey>, Vec<domain::ProjectileId>) {
         let (mut state, sessions) = remote_fixture(outbox);
         let ids: Vec<_> = (1..=count)
-            .map(|id| mornlea_domain::ProjectileId::try_new(id).unwrap())
+            .map(|id| domain::ProjectileId::try_new(id).unwrap())
             .collect();
         for id in &ids {
             projectile_presence(&mut state, *id, true);
@@ -23888,7 +23803,7 @@ mod owner_record_admission_tests {
     fn projectile_members(
         state: &AuthorityState,
         session: SessionKey,
-        ids: &[mornlea_domain::ProjectileId],
+        ids: &[domain::ProjectileId],
     ) {
         assert_eq!(
             state.session_views[&session].visible_projectiles,
@@ -23897,22 +23812,20 @@ mod owner_record_admission_tests {
         );
     }
 
-    fn projectile_spawn_event(ids: &[mornlea_domain::ProjectileId]) -> Event {
+    fn projectile_spawn_event(ids: &[domain::ProjectileId]) -> Event {
         Event::ProjectileSpawn(
-            mornlea_domain::ProjectileSpawn::try_new(mornlea_domain::ProjectileSpawnParts {
+            domain::ProjectileSpawn::try_new(domain::ProjectileSpawnParts {
                 server_tick: 0,
                 spawns: ids
                     .iter()
                     .map(|id| {
-                        mornlea_domain::ProjectileSpawnRecord::new(
-                            mornlea_domain::ProjectileSpawnRecordParts {
-                                id: *id,
-                                kind: mornlea_domain::ProjectileKind::Arrow,
-                                dimension: Dimension::OVERWORLD,
-                                position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
-                                velocity: FiniteVec3::try_new([0.25, 0.0, 0.0]).unwrap(),
-                            },
-                        )
+                        domain::ProjectileSpawnRecord::new(domain::ProjectileSpawnRecordParts {
+                            id: *id,
+                            kind: domain::ProjectileKind::Arrow,
+                            dimension: Dimension::OVERWORLD,
+                            position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
+                            velocity: FiniteVec3::try_new([0.25, 0.0, 0.0]).unwrap(),
+                        })
                     })
                     .collect::<Vec<_>>()
                     .into_boxed_slice(),
@@ -23924,7 +23837,7 @@ mod owner_record_admission_tests {
     fn projectile_initial(
         state: &mut AuthorityState,
         sessions: &[SessionKey],
-        ids: &[mornlea_domain::ProjectileId],
+        ids: &[domain::ProjectileId],
     ) {
         let events = projectile_project(state);
         assert_eq!(events.len(), 2);
@@ -24128,11 +24041,11 @@ mod owner_record_admission_tests {
         }
         // Domain acceptance permits this complete batch; wire preflight must refuse it atomically.
         let too_many: Vec<_> = (1..=129)
-            .map(|id| mornlea_domain::ProjectileId::try_new(id).unwrap())
+            .map(|id| domain::ProjectileId::try_new(id).unwrap())
             .collect();
         let bad_spawn = projectile_spawn_event(&too_many);
         let bad_despawn = Event::ProjectileDespawn(
-            mornlea_domain::ProjectileDespawn::try_new(mornlea_domain::ProjectileDespawnParts {
+            domain::ProjectileDespawn::try_new(domain::ProjectileDespawnParts {
                 server_tick: 0,
                 ids: too_many.into_boxed_slice(),
             })
@@ -24235,7 +24148,7 @@ mod owner_record_admission_tests {
         let (owner, peer) = (sessions[0], sessions[1]);
         projectile_initial(&mut state, &sessions, &ids);
         projectile_presence(&mut state, ids[0], false);
-        let next = mornlea_domain::ProjectileId::try_new(2).unwrap();
+        let next = domain::ProjectileId::try_new(2).unwrap();
         projectile_presence(&mut state, next, true);
         let prefix = marker_rejection(owner, 1);
         state.publish(publication(vec![prefix.clone()])).unwrap();
@@ -24268,15 +24181,15 @@ mod owner_record_admission_tests {
         );
     }
 
-    fn drop_key(id: mornlea_domain::DropId) -> ChunkKey {
+    fn drop_key(id: domain::DropId) -> ChunkKey {
         ChunkKey {
             dimension: Dimension::OVERWORLD,
             pos: id.chunk(),
         }
     }
 
-    fn drop_id(ordinal: usize) -> mornlea_domain::DropId {
-        mornlea_domain::DropId::try_new(
+    fn drop_id(ordinal: usize) -> domain::DropId {
+        domain::DropId::try_new(
             0,
             ChunkPos::new((ordinal / 32) as i32, 0),
             (ordinal % 32) as u8,
@@ -24285,27 +24198,22 @@ mod owner_record_admission_tests {
         .unwrap()
     }
 
-    fn drop_value(id: mornlea_domain::DropId, durability: u16) -> mornlea_domain::ItemDrop {
-        mornlea_domain::ItemDrop::try_new(mornlea_domain::ItemDropParts {
+    fn drop_value(id: domain::DropId, durability: u16) -> domain::ItemDrop {
+        domain::ItemDrop::try_new(domain::ItemDropParts {
             id,
             block_index: 32_775,
-            stack: mornlea_domain::ItemStack::try_new(
-                mornlea_protocol::ITEM_STONE_PICKAXE,
-                1,
-                durability,
-            )
-            .unwrap(),
+            stack: domain::ItemStack::try_new(protocol::ITEM_STONE_PICKAXE, 1, durability).unwrap(),
         })
         .unwrap()
     }
 
-    fn drop_seed(state: &mut AuthorityState, id: mornlea_domain::DropId) {
+    fn drop_seed(state: &mut AuthorityState, id: domain::DropId) {
         let mut context = TickContext::for_tick(state, TickBudget::full());
         context.preload_drop(DropRecord {
             id,
             position: FiniteVec3::try_new([id.chunk().x() as f32 * 16.0 + 7.5, 64.5, 0.5]).unwrap(),
-            stack: mornlea_storage::ItemStack {
-                item: mornlea_protocol::ITEM_STONE_PICKAXE,
+            stack: storage::ItemStack {
+                item: protocol::ITEM_STONE_PICKAXE,
                 count: 1,
                 durability: 73,
             },
@@ -24318,11 +24226,7 @@ mod owner_record_admission_tests {
     fn drop_fixture(
         outbox: usize,
         count: usize,
-    ) -> (
-        AuthorityState,
-        Vec<SessionKey>,
-        Vec<mornlea_domain::ItemDrop>,
-    ) {
+    ) -> (AuthorityState, Vec<SessionKey>, Vec<domain::ItemDrop>) {
         let (mut state, sessions) = remote_fixture(outbox);
         if count > 32 {
             let (_, _, _, mut chunk) = state
@@ -24349,8 +24253,8 @@ mod owner_record_admission_tests {
 
     fn drop_edit(
         state: &mut AuthorityState,
-        id: mornlea_domain::DropId,
-        edit: impl FnOnce(&mut mornlea_storage::DropSlot),
+        id: domain::DropId,
+        edit: impl FnOnce(&mut storage::DropSlot),
     ) {
         // Prepared physical inputs preserve the canonical refresh and existing dirty owner.
         let key = drop_key(id);
@@ -24363,9 +24267,9 @@ mod owner_record_admission_tests {
         state.residents.drops.insert(key, replacement);
     }
 
-    fn drop_remove(state: &mut AuthorityState, id: mornlea_domain::DropId) {
+    fn drop_remove(state: &mut AuthorityState, id: domain::DropId) {
         drop_edit(state, id, |slot| {
-            *slot = mornlea_storage::DropSlot {
+            *slot = storage::DropSlot {
                 generation: slot.generation,
                 ..Default::default()
             }
@@ -24391,7 +24295,7 @@ mod owner_record_admission_tests {
             .collect()
     }
 
-    fn drop_book(state: &AuthorityState, session: SessionKey, values: &[mornlea_domain::ItemDrop]) {
+    fn drop_book(state: &AuthorityState, session: SessionKey, values: &[domain::ItemDrop]) {
         assert_eq!(
             state.session_views[&session].visible_drops,
             values
@@ -24402,9 +24306,9 @@ mod owner_record_admission_tests {
         );
     }
 
-    fn drop_upserts(values: &[mornlea_domain::ItemDrop]) -> Event {
+    fn drop_upserts(values: &[domain::ItemDrop]) -> Event {
         Event::ItemDropUpserts(
-            mornlea_domain::ItemDropUpserts::try_new(mornlea_domain::ItemDropUpsertsParts {
+            domain::ItemDropUpserts::try_new(domain::ItemDropUpsertsParts {
                 server_tick: 0,
                 drops: values.to_vec().into_boxed_slice(),
             })
@@ -24412,9 +24316,9 @@ mod owner_record_admission_tests {
         )
     }
 
-    fn drop_removes(values: &[mornlea_domain::ItemDrop]) -> Event {
+    fn drop_removes(values: &[domain::ItemDrop]) -> Event {
         Event::ItemDropRemoves(
-            mornlea_domain::ItemDropRemoves::try_new(mornlea_domain::ItemDropRemovesParts {
+            domain::ItemDropRemoves::try_new(domain::ItemDropRemovesParts {
                 server_tick: 0,
                 ids: values
                     .iter()
@@ -24430,7 +24334,7 @@ mod owner_record_admission_tests {
         state: &mut AuthorityState,
         sessions: &[SessionKey],
         events: Vec<RoutedEvent>,
-        values: &[mornlea_domain::ItemDrop],
+        values: &[domain::ItemDrop],
     ) {
         let expected: Vec<_> = sessions
             .iter()
@@ -24446,7 +24350,7 @@ mod owner_record_admission_tests {
     fn drop_initial(
         state: &mut AuthorityState,
         sessions: &[SessionKey],
-        values: &[mornlea_domain::ItemDrop],
+        values: &[domain::ItemDrop],
     ) {
         let events = drop_project(state);
         assert_eq!(events.len(), sessions.len());
@@ -24592,10 +24496,7 @@ mod owner_record_admission_tests {
         assert!(drop_project(&mut state).is_empty());
     }
 
-    fn drop_replacement(
-        state: &mut AuthorityState,
-        old: mornlea_domain::ItemDrop,
-    ) -> mornlea_domain::ItemDrop {
+    fn drop_replacement(state: &mut AuthorityState, old: domain::ItemDrop) -> domain::ItemDrop {
         drop_remove(state, old.id());
         let next = drop_value(drop_id(1), 73);
         drop_seed(state, next.id());
@@ -24824,11 +24725,11 @@ mod owner_record_admission_tests {
             .into_iter()
             .find(|record| record.0 == snapshot_key())
             .unwrap();
-        body.drops[0] = mornlea_storage::DropSlot {
+        body.drops[0] = storage::DropSlot {
             generation: 1,
             active: true,
-            stack: mornlea_storage::ItemStack {
-                item: mornlea_protocol::ITEM_STONE_PICKAXE,
+            stack: storage::ItemStack {
+                item: protocol::ITEM_STONE_PICKAXE,
                 count: 1,
                 durability: 73,
             },
@@ -24847,7 +24748,7 @@ mod owner_record_admission_tests {
                     .unwrap()
                     .clone();
                 // Prepared far geometry qualifies physical publication without a movement producer.
-                actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
+                actor.motion = MotionState::new(domain::MotionStateParts {
                     position: FiniteVec3::try_new([
                         chunk.x() as f32 * 16.0,
                         65.0,
@@ -24870,7 +24771,7 @@ mod owner_record_admission_tests {
         let records = state.residents.drop_records();
         assert_eq!(records.len(), 1);
         let center = records[0].position.get();
-        let rounded = mornlea_domain::chunk_block_index(BlockPos::new(
+        let rounded = domain::chunk_block_index(BlockPos::new(
             center[0].floor() as i32,
             center[1].floor() as i32,
             center[2].floor() as i32,
@@ -24887,11 +24788,10 @@ mod owner_record_admission_tests {
             .unwrap()
             .3
             .drops;
-        let expected = mornlea_domain::ItemDrop::try_new(mornlea_domain::ItemDropParts {
-            id: mornlea_domain::DropId::try_new(0, chunk, 0, 1).unwrap(),
+        let expected = domain::ItemDrop::try_new(domain::ItemDropParts {
+            id: domain::DropId::try_new(0, chunk, 0, 1).unwrap(),
             block_index,
-            stack: mornlea_domain::ItemStack::try_new(mornlea_protocol::ITEM_STONE_PICKAXE, 1, 73)
-                .unwrap(),
+            stack: domain::ItemStack::try_new(protocol::ITEM_STONE_PICKAXE, 1, 73).unwrap(),
         })
         .unwrap();
         let events = drop_project(&mut state);
@@ -24976,8 +24876,8 @@ mod owner_record_admission_tests {
                 // An unchanged loaded indexed section has a hand-counted payload charge.
                 let mut words = vec![0; 256];
                 words[0] = 1;
-                prepared.sections[0] = mornlea_storage::ContainerSnapshot {
-                    kind: mornlea_storage::StorageKind::Indexed,
+                prepared.sections[0] = storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Indexed,
                     bits: 4,
                     single: 0,
                     palette: vec![0, 1],
@@ -25334,7 +25234,7 @@ mod owner_record_admission_tests {
                 .find(|actor| actor.key == key)
                 .unwrap()
                 .clone();
-            actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
+            actor.motion = MotionState::new(domain::MotionStateParts {
                 position,
                 velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                 on_ground: true,
@@ -25688,7 +25588,7 @@ mod owner_record_admission_tests {
             (snapshot_key(), 1, 9)
         );
         assert_eq!(result.section_payload_bytes(), 48);
-        let wire = mornlea_protocol::read_frame_ref(result.frame().as_bytes()).unwrap();
+        let wire = protocol::read_frame_ref(result.frame().as_bytes()).unwrap();
         assert_eq!(wire.consumed, result.frame().byte_len());
         let decoded = ProtocolCodec::new()
             .unwrap()
@@ -25792,7 +25692,7 @@ mod owner_record_admission_tests {
         assert_eq!(snapshot_project(&mut state, None, false).len(), 2);
         let marker = PreparedFrame::encode(
             &mut ProtocolCodec::new().unwrap(),
-            &ServerPacket::CommandRejected(mornlea_protocol::CommandRejected::new(11, 1).unwrap()),
+            &ServerPacket::CommandRejected(protocol::CommandRejected::new(11, 1).unwrap()),
         )
         .unwrap();
         let pointer = marker.as_bytes().as_ptr();
@@ -26016,7 +25916,7 @@ mod owner_record_admission_tests {
         batch: &mut PreparedSourcePublication,
         state: &AuthorityState,
         session: SessionKey,
-    ) -> (*const mornlea_domain::PalettedSection, *const u8, Vec<u8>) {
+    ) -> (*const domain::PalettedSection, *const u8, Vec<u8>) {
         let capture = encoded_admission_capture(state);
         let encoded = encoded_admission_cpu(&capture);
         let semantic = encoded.snapshot().sections().as_ptr();
@@ -26031,7 +25931,7 @@ mod owner_record_admission_tests {
     fn prepared_source_semantic(
         output: &TickPublication,
         index: usize,
-        pointer: *const mornlea_domain::PalettedSection,
+        pointer: *const domain::PalettedSection,
     ) {
         let Event::ChunkSnapshot(snapshot) = output.events[index].event() else {
             panic!("expected complete semantic snapshot")
@@ -26163,7 +26063,7 @@ mod owner_record_admission_tests {
         let previous = chunk_mirror(&state, owner);
         let capture = encoded_admission_capture(&state);
         let encoded = encoded_admission_cpu(&capture);
-        let wire = mornlea_protocol::read_frame_ref(encoded.frame().as_bytes()).unwrap();
+        let wire = protocol::read_frame_ref(encoded.frame().as_bytes()).unwrap();
         let mut invalid = ProtocolCodec::new()
             .unwrap()
             .decode_snapshot(wire.payload)
@@ -26309,7 +26209,7 @@ mod owner_record_admission_tests {
 #[cfg(test)]
 mod command_requeue_tests {
     use super::*;
-    use mornlea_domain::Command;
+    use domain::Command;
 
     fn envelope(sequence: u64) -> CommandEnvelope {
         CommandEnvelope::try_new(CommandEnvelopeParts {

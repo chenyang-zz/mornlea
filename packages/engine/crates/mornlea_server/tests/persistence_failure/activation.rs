@@ -10,10 +10,8 @@
 //! `MORNLEA_PREVIOUS_SERVER_BIN` and `MORNLEA_PREVIOUS_PACKAGE` fixtures;
 //! missing input fails instead of skipping.
 
-use mornlea_domain::PlayerId;
-use mornlea_protocol::{
-    ClientHello, LoginStart, LoginSuccess, ServerHello, read_frame, write_frame,
-};
+use domain::PlayerId;
+use protocol::{ClientHello, LoginStart, LoginSuccess, ServerHello, read_frame, write_frame};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -54,7 +52,7 @@ const LOCK_BASENAME: &str = "world.lock";
 /// the script adopts must reproduce the record name its backup verification
 /// checks, while assertion-side discovery stays suffix-based through
 /// `backup_identity_name`.
-use mornlea_server::store::recovery::BACKUP_IDENTITY as BACKUP_IDENTITY_BASENAME;
+use server::store::recovery::BACKUP_IDENTITY as BACKUP_IDENTITY_BASENAME;
 
 /// Discovers the named-backup identity record inside a backup directory by
 /// its stable suffix and proves exactly one record exists.
@@ -565,7 +563,7 @@ fn tagged_identity(tag: u8) -> [u8; 16] {
 /// returns the echoed identity with the authoritative world seed.
 fn go_login(addr: &str, identity: [u8; 16], name: &str) -> Result<([u8; 16], u64), String> {
     let step = |what: &str| format!("{what} against {addr}");
-    let version = mornlea_domain::Identities::current().protocol;
+    let version = domain::Identities::current().protocol;
     let socket_addr = addr
         .to_socket_addrs()
         .map_err(|_| step("resolve loopback"))?
@@ -846,7 +844,7 @@ fn activation_rejects_backup_nested_in_world() {
         sockets.is_empty(),
         "refusal leaves no control socket: {sockets:?}"
     );
-    let _lease = mornlea_server::store::lease::WorldLease::acquire(&world)
+    let _lease = server::store::lease::WorldLease::acquire(&world)
         .expect("refusal leaves the world lock free");
 }
 
@@ -928,7 +926,7 @@ fn activation_rejects_world_nested_in_backup() {
         sockets.is_empty(),
         "refusal leaves no control socket: {sockets:?}"
     );
-    let _lease = mornlea_server::store::lease::WorldLease::acquire(&world)
+    let _lease = server::store::lease::WorldLease::acquire(&world)
         .expect("refusal leaves the world lock free");
 }
 
@@ -1070,7 +1068,7 @@ fn activation_refuses_damaged_backup_identity(case: &str, probe: &str, identity:
         sockets.is_empty(),
         "refusal leaves no control socket: {sockets:?}"
     );
-    let _lease = mornlea_server::store::lease::WorldLease::acquire(&world)
+    let _lease = server::store::lease::WorldLease::acquire(&world)
         .expect("refusal leaves the world lock free");
     assert_ne!(
         dry_code, 0,

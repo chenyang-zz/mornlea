@@ -3,15 +3,15 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{ChunkPos, Dimension, WorldState};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, WorldState};
+use server::contracts::{
     ChunkKey, ChunkRequestId, Deadline, GenerationPoll, GenerationPort, TickBudget, WorkerLifecycle,
 };
-use mornlea_server::core::generation_worker::GenerationPool;
-use mornlea_server::core::world::PreparedChunk;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{Chunk, checked_section};
+use server::core::generation_worker::GenerationPool;
+use server::core::world::PreparedChunk;
+use server::state::{AuthorityState, TickContext};
 use sha2::{Digest, Sha256};
+use storage::{Chunk, checked_section};
 
 fn key(dimension: Dimension, x: i32, z: i32) -> ChunkKey {
     ChunkKey {
@@ -50,11 +50,11 @@ fn dense_hash(prepared: PreparedChunk, expected: ChunkKey, generation: u64) -> S
     let mut observation = TickContext::harness(&mut authority, TickBudget::full());
     observation.preload_ready_chunk(ready);
     let snapshot = observation.snapshot_state(
-        WorldState::try_new(mornlea_domain::WorldStateParts {
+        WorldState::try_new(domain::WorldStateParts {
             day_phase_offset: 0,
             world_time_ticks: 0,
-            weather: mornlea_domain::Weather::Clear,
-            season: mornlea_domain::Season::Spring,
+            weather: domain::Weather::Clear,
+            season: domain::Season::Spring,
             season_progress: 0,
             temperature: 0,
         })

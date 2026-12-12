@@ -23,8 +23,8 @@
 //! authority mining and placement providers; this module never reimplements
 //! them, it only decides which action to submit and how to read the result.
 
-use mornlea_domain::{BlockPos, CompanionId, TaskFailure, TaskState};
-use mornlea_engine::native::contracts::pathfind::PathGrid;
+use domain::{BlockPos, CompanionId, TaskFailure, TaskState};
+use engine::native::contracts::pathfind::PathGrid;
 
 use super::contracts::{CompanionAction, PlanBlock, PlanStep, ServerError};
 
@@ -119,7 +119,7 @@ pub enum PathOutcome {
         /// Ordered waypoints from start to goal.
         waypoints: Vec<BlockPos>,
         /// Chunk revisions carried by the searched grid.
-        revisions: Vec<(mornlea_domain::ChunkPos, u64)>,
+        revisions: Vec<(domain::ChunkPos, u64)>,
     },
     /// The search produced no path.
     Failed,
@@ -202,7 +202,7 @@ pub struct RunnerTick {
     /// Current revisions of the chunks around the companion, read at
     /// this tick boundary; a carried path revision missing here fails
     /// closed.
-    pub current_revisions: Vec<(mornlea_domain::ChunkPos, u64)>,
+    pub current_revisions: Vec<(domain::ChunkPos, u64)>,
     /// Mine/place observations for the current step.
     pub interaction: InteractionObservation,
 }
@@ -233,7 +233,7 @@ pub struct TaskRunner {
     step_index: usize,
     deadline_ticks: u64,
     path: Option<Vec<BlockPos>>,
-    path_revisions: Vec<(mornlea_domain::ChunkPos, u64)>,
+    path_revisions: Vec<(domain::ChunkPos, u64)>,
     waypoint: usize,
     consecutive_failures: u32,
     replan_at: Option<u64>,
@@ -1043,13 +1043,13 @@ mod tests {
             1,
             PathOutcome::Found {
                 waypoints: vec![BlockPos::new(5, 64, 0), BlockPos::new(10, 64, 0)],
-                revisions: vec![(mornlea_domain::ChunkPos::new(0, 0), 5)],
+                revisions: vec![(domain::ChunkPos::new(0, 0), 5)],
             },
         );
         // The world underfoot changed after the result returned: the
         // path is discarded, a 20-tick cooldown starts, no strike lands.
         let mut changed = tick(11, 0, [0.5, 64.0, 0.5]);
-        changed.current_revisions = vec![(mornlea_domain::ChunkPos::new(0, 0), 6)];
+        changed.current_revisions = vec![(domain::ChunkPos::new(0, 0), 6)];
         assert!(runner.on_tick(&steps, &changed).is_empty());
         assert!(!runner.has_path());
         assert_eq!(runner.consecutive_failures(), 0);
@@ -1074,11 +1074,11 @@ mod tests {
             1,
             PathOutcome::Found {
                 waypoints: vec![BlockPos::new(5, 64, 0), BlockPos::new(10, 64, 0)],
-                revisions: vec![(mornlea_domain::ChunkPos::new(0, 0), 5)],
+                revisions: vec![(domain::ChunkPos::new(0, 0), 5)],
             },
         );
         let mut current = tick(11, 0, [0.5, 64.0, 0.5]);
-        current.current_revisions = vec![(mornlea_domain::ChunkPos::new(0, 0), 5)];
+        current.current_revisions = vec![(domain::ChunkPos::new(0, 0), 5)];
         let moved = runner.on_tick(&steps, &current);
         assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
 
@@ -1092,10 +1092,9 @@ mod tests {
 
     #[test]
     fn follow_moves_toward_target_and_holds_when_close() {
-        let player = mornlea_domain::PlayerId::try_from_bytes([
-            1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1,
-        ])
-        .unwrap();
+        let player =
+            domain::PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1])
+                .unwrap();
         let steps = vec![PlanStep::Follow { player_id: player }];
         let mut runner = TaskRunner::installed(1, task_deadline_ticks(0, 10, true));
         assert_eq!(runner.deadline_ticks(), 0);
@@ -1182,10 +1181,10 @@ pub struct CompanionRunnerOutput {
 /// failure, matching the Go grid construction.
 pub fn build_path_grid(
     view: &super::state::AuthorityReadView<'_>,
-    dimension: mornlea_domain::Dimension,
+    dimension: domain::Dimension,
     center: BlockPos,
 ) -> Option<PathGrid> {
-    use mornlea_engine::native::contracts::pathfind::{PathBlockTable, PathCell, PathRevision};
+    use engine::native::contracts::pathfind::{PathBlockTable, PathCell, PathRevision};
 
     const HORIZONTAL_RADIUS: i32 = 16;
     const VERTICAL_RADIUS: i32 = 4;
@@ -1215,7 +1214,7 @@ pub fn build_path_grid(
         for cx in chunk_origin[0]..=chunk_end[0] {
             let key = super::contracts::ChunkKey {
                 dimension,
-                pos: mornlea_domain::ChunkPos::new(cx, cz),
+                pos: domain::ChunkPos::new(cx, cz),
             };
             revisions.push(PathRevision {
                 chunk: [cx, cz],

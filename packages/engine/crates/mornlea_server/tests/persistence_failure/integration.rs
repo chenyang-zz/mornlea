@@ -13,14 +13,14 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::contracts::{
     ChunkKey, DiskBackend, LoadedValue, OwnedSnapshot, SaveBudget, SaveCompletion, SaveKey,
     SaveMode, SaveRequest, SaveTicket, SaveUrgency, SaveValue, ServerError, ServerLimits,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_storage::{
+use server::state::AuthorityState;
+use server::store::disk::{DiskOptions, DiskStore};
+use storage::{
     ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot,
     HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos,
     PassiveMobsSave, PlayerLocation, PlayerSave, StorageKind,
@@ -93,7 +93,7 @@ fn chunk_snapshot() -> OwnedSnapshot {
         1024,
         SaveUrgency::Autosave,
         SaveValue::Chunk(ChunkSave {
-            key: mornlea_storage::ChunkKey {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 3,
                 z: -1,
@@ -128,7 +128,7 @@ fn player_snapshot() -> OwnedSnapshot {
         1024,
         SaveUrgency::Autosave,
         SaveValue::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+            player_id: storage::PlayerId::from_bytes(uuid(1)),
             revision: 9,
             display_name: "Ada".to_owned(),
             current: PlayerLocation {
@@ -160,7 +160,7 @@ fn family_snapshots() -> Vec<OwnedSnapshot> {
             SaveKey::Companions,
             SaveValue::Companions(CompanionSave {
                 revision: 9,
-                agent_namespace_id: mornlea_storage::PlayerId::from_bytes(uuid(2)),
+                agent_namespace_id: storage::PlayerId::from_bytes(uuid(2)),
                 records: vec![],
                 lifecycles: vec![],
                 queues: vec![],

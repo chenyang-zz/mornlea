@@ -402,9 +402,9 @@ mod tests {
         drop_store::DropState,
         world::{ReadyChunk, ready_clones, reset_ready_clones},
     };
-    use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-    use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, Dimension};
     use std::{collections::BTreeMap, sync::mpsc::Sender, thread::ThreadId};
+    use storage::{Chunk, ContainerSnapshot, StorageKind};
 
     type Addresses = BTreeMap<(ChunkKey, BlockPos), (usize, usize)>;
 

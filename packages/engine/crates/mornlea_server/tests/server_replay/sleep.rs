@@ -42,21 +42,21 @@
 //!
 //! No case chooses a value the oracle does not pin.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, HeldActions, LookAngles, MotionState,
     MotionStateParts, Movement, PlayerControl, PlayerControlParts, Season, SurvivalState,
     SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     ActorAux, ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, AuthorityInteraction,
     BlockObservation, ChunkKey, EnvironmentState, InteractionKind, PhaseReport, RuleCall,
     RuleEffect, RulePhase, RuleTunables, ServerError, ServerLimits, SessionKey, SleepState,
     TickBudget, TransportKind,
 };
-use mornlea_server::rules::sleep as provider;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use server::rules::sleep as provider;
+use server::state::{AuthorityState, TickContext};
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 const AIR: u16 = 0;
 const STONE: u16 = 2;
@@ -97,12 +97,12 @@ fn authority() -> AuthorityState {
     .expect("authority")
 }
 
-fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag.max(1);
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
     let start = LoginStart::new(id, name, 8).expect("login start");
     let inbound = LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
     admit_login(inbound).expect("admitted login")
@@ -157,7 +157,7 @@ fn uuid(tag: u8) -> [u8; 16] {
 
 fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -> ActorRecord {
     let save = PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -167,7 +167,7 @@ fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -
         yaw,
         pitch,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -178,7 +178,7 @@ fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -
         armor: [ItemStack::default(); 4],
     };
     ActorRecord::try_new(
-        mornlea_server::contracts::ActorKey::Player(session),
+        server::contracts::ActorKey::Player(session),
         ActorLifecycle::Active,
         Dimension::OVERWORLD,
         MotionState::new(MotionStateParts {
@@ -203,7 +203,7 @@ fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -
 #[allow(clippy::too_many_arguments)]
 fn stage_controls(
     context: &mut TickContext<'_>,
-    actor: mornlea_server::contracts::ActorKey,
+    actor: server::contracts::ActorKey,
     move_x: i8,
     move_z: i8,
     jump: bool,
@@ -569,7 +569,7 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        mornlea_server::contracts::ActorKey::Player(one),
+        server::contracts::ActorKey::Player(one),
         1,
         0,
         false,
@@ -595,7 +595,7 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        mornlea_server::contracts::ActorKey::Player(one),
+        server::contracts::ActorKey::Player(one),
         0,
         -1,
         false,
@@ -619,7 +619,7 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        mornlea_server::contracts::ActorKey::Player(one),
+        server::contracts::ActorKey::Player(one),
         0,
         0,
         true,
@@ -644,7 +644,7 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        mornlea_server::contracts::ActorKey::Player(one),
+        server::contracts::ActorKey::Player(one),
         0,
         0,
         false,
@@ -669,7 +669,7 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        mornlea_server::contracts::ActorKey::Player(one),
+        server::contracts::ActorKey::Player(one),
         0,
         0,
         false,
@@ -772,7 +772,7 @@ fn night_entry_records_foot_respawn_from_either_half() {
         assert_eq!(outcome.1.pending_offset, None);
         let staged = context
             .read()
-            .runtime(mornlea_server::contracts::ActorKey::Player(one))
+            .runtime(server::contracts::ActorKey::Player(one))
             .expect("runtime");
         assert_eq!(
             staged.aux,
@@ -858,7 +858,7 @@ fn night_entry_preserves_staged_workbench_anchor() {
     );
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
-            key: mornlea_server::contracts::ActorKey::Player(one),
+            key: server::contracts::ActorKey::Player(one),
             controls: None,
             has_view: false,
             reset: false,
@@ -893,7 +893,7 @@ fn night_entry_preserves_staged_workbench_anchor() {
     .expect("night entry");
     let staged = context
         .read()
-        .runtime(mornlea_server::contracts::ActorKey::Player(one))
+        .runtime(server::contracts::ActorKey::Player(one))
         .expect("runtime");
     assert_eq!(
         staged.aux,
@@ -947,7 +947,7 @@ fn sneak_day_and_miss_refusals_keep_record() {
     );
     stage_controls(
         &mut context,
-        mornlea_server::contracts::ActorKey::Player(one),
+        server::contracts::ActorKey::Player(one),
         0,
         0,
         false,
@@ -963,7 +963,7 @@ fn sneak_day_and_miss_refusals_keep_record() {
     );
     let staged = context
         .read()
-        .runtime(mornlea_server::contracts::ActorKey::Player(one))
+        .runtime(server::contracts::ActorKey::Player(one))
         .expect("runtime");
     assert_eq!(
         staged.aux,
@@ -1010,7 +1010,7 @@ fn sneak_day_and_miss_refusals_keep_record() {
         assert!(
             context
                 .read()
-                .runtime(mornlea_server::contracts::ActorKey::Player(one))
+                .runtime(server::contracts::ActorKey::Player(one))
                 .is_none()
         );
     }
@@ -1148,7 +1148,7 @@ fn non_bed_target_is_silent_noop() {
     assert!(
         context
             .read()
-            .runtime(mornlea_server::contracts::ActorKey::Player(one))
+            .runtime(server::contracts::ActorKey::Player(one))
             .is_none()
     );
     assert!(context.events().is_empty());
@@ -1282,7 +1282,7 @@ fn entry_shape_gate_reports_zero_work_and_refuses_foreign_shapes() {
     );
     let with_actor = RuleCall {
         phase: RulePhase::SleepSettlement,
-        actor: Some(mornlea_server::contracts::ActorKey::Player(one)),
+        actor: Some(server::contracts::ActorKey::Player(one)),
         command: None,
         internal: None,
     };
@@ -1391,13 +1391,13 @@ fn night_entry_passes_transparent_cells() {
 /// sleep record and sleeping set that fixture snapshots do not carry.
 #[derive(Clone, Debug, PartialEq)]
 struct SleepEntryProbe {
-    state: mornlea_server::contracts::FixtureState,
+    state: server::contracts::FixtureState,
     environment: Option<EnvironmentState>,
     record: SleepState,
     sleeping: Vec<SessionKey>,
     cells: Vec<Option<BlockObservation>>,
     changes: Vec<BlockObservation>,
-    events: Vec<mornlea_domain::RoutedEvent>,
+    events: Vec<domain::RoutedEvent>,
 }
 
 fn entry_probe(context: &TickContext<'_>, cells: &[BlockPos]) -> SleepEntryProbe {
@@ -1429,10 +1429,7 @@ fn replacement_session_full_record_refuses_without_effect() {
         })
         .collect();
     state
-        .retire(
-            sessions[0],
-            mornlea_server::contracts::CloseReason::Shutdown,
-        )
+        .retire(sessions[0], server::contracts::CloseReason::Shutdown)
         .expect("retire");
     let ninth = state
         .admit(admitted(9, "replacement"), TransportKind::Memory)
@@ -1465,9 +1462,9 @@ fn replacement_session_full_record_refuses_without_effect() {
             0.0,
         )))
         .expect("actor");
-    let actor = mornlea_server::contracts::ActorKey::Player(ninth);
+    let actor = server::contracts::ActorKey::Player(ninth);
     stage_controls(&mut context, actor, 0, 0, false, false, false, 0.0);
-    let mut inventory = mornlea_server::contracts::InventoryRecord::empty();
+    let mut inventory = server::contracts::InventoryRecord::empty();
     inventory.slots[0] = ItemStack {
         item: 2,
         count: 3,
@@ -1553,7 +1550,7 @@ fn stage_edge_scene(
         .expect("actor");
     stage_controls(
         context,
-        mornlea_server::contracts::ActorKey::Player(session),
+        server::contracts::ActorKey::Player(session),
         0,
         0,
         false,
@@ -1562,10 +1559,9 @@ fn stage_edge_scene(
         yaw,
     );
     context.preload_block(observation(target, block));
-    use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-    let direction = mornlea_server::core::interaction::look_direction(yaw, 0.0);
-    let direction =
-        mornlea_server::core::interaction::normalized_direction(direction).expect("direction");
+    use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+    let direction = server::core::interaction::look_direction(yaw, 0.0);
+    let direction = server::core::interaction::normalized_direction(direction).expect("direction");
     let mut ray = RayCursor::try_new(Ray {
         origin: [
             position[0],
@@ -1577,7 +1573,7 @@ fn stage_edge_scene(
     })
     .expect("certified ray");
     let actual_hit = 'walk: loop {
-        let batch = mornlea_engine::native::raycast::NativeRaycast
+        let batch = engine::native::raycast::NativeRaycast
             .next_batch(&mut ray)
             .expect("ray batch");
         for record in batch.records() {
@@ -1716,7 +1712,7 @@ fn bed_partner_coordinate_edges_keep_representable_pairs() {
         assert_eq!(
             context
                 .read()
-                .runtime(mornlea_server::contracts::ActorKey::Player(session))
+                .runtime(server::contracts::ActorKey::Player(session))
                 .expect("runtime")
                 .aux,
             ActorAux::Player {

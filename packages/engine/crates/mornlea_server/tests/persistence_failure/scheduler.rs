@@ -1,7 +1,7 @@
 //! Autosave scheduling over the accepted durable store mailbox.
 //!
-//! These cases drive the [`AutosaveScheduler`](mornlea_server::store::scheduler::AutosaveScheduler)
-//! provider with the accepted [`StoreMailbox`](mornlea_server::store::mailbox::StoreMailbox)
+//! These cases drive the [`AutosaveScheduler`](server::store::scheduler::AutosaveScheduler)
+//! provider with the accepted [`StoreMailbox`](server::store::mailbox::StoreMailbox)
 //! as the backend-facing store: the scheduler selects through the frozen
 //! [`SaveAuthority`] seams and retries, while the mailbox owns admission,
 //! tickets and the backend commit. Expected values mirror the Go persistence
@@ -32,17 +32,17 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::contracts::{
     AckReport, ChunkKey, Clock, Deadline, DiskBackend, Operation, OwnedSnapshot, Resource,
     SaveAuthority, SaveBudget, SaveCompletion, SaveKey, SaveMode, SaveRequest, SaveStats,
     SaveTicket, SaveUrgency, SaveValue, ServerError, StoreHandle, StoreLimits,
 };
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_server::store::scheduler::{
+use server::store::mailbox::StoreMailbox;
+use server::store::scheduler::{
     AutosaveScheduler, SchedulerConfig, next_backpressure, retry_delay,
 };
-use mornlea_storage::{
+use storage::{
     CHUNK_CURRENT_SCHEMA, CHUNK_ENVELOPE_LENGTH, ChestSlot, Chunk, ChunkSave, ContainerSnapshot,
     DropSlot, FurnaceSlot, Inventory, ItemStack, MAX_COMPRESSED_CHUNK, METADATA_CURRENT_VERSION,
     Metadata, MetadataChunkPos, PlayerLocation, StorageKind, chunk_logical_len, player_encoded_len,
@@ -100,7 +100,7 @@ fn chunk_key(index: i32) -> SaveKey {
 
 fn chunk_save(index: i32, revision: u64) -> ChunkSave {
     ChunkSave {
-        key: mornlea_storage::ChunkKey {
+        key: storage::ChunkKey {
             dimension: 0,
             x: index,
             z: 0,
@@ -133,8 +133,8 @@ fn chunk_snapshot_estimated(
 }
 
 fn player_snapshot(tag: u8, revision: u64) -> OwnedSnapshot {
-    let save = mornlea_storage::PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(tag)),
+    let save = storage::PlayerSave {
+        player_id: storage::PlayerId::from_bytes(uuid(tag)),
         revision,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -295,10 +295,7 @@ impl DiskBackend for BackendDouble {
         }
     }
 
-    fn load(
-        &mut self,
-        _key: SaveKey,
-    ) -> Result<mornlea_server::contracts::LoadedValue, ServerError> {
+    fn load(&mut self, _key: SaveKey) -> Result<server::contracts::LoadedValue, ServerError> {
         Err(unused_port())
     }
 
@@ -1188,7 +1185,7 @@ fn capacity_prefix_retry_keeps_tail_attempt_deadline_and_exact_owners() {
     store.drive_workers();
     assert!(matches!(
         StoreHandle::poll(&mut store, held),
-        mornlea_server::contracts::SavePoll::Completed(_)
+        server::contracts::SavePoll::Completed(_)
     ));
     store
         .poll_tick(1022, SaveBudget::default(), &mut authority)

@@ -11,20 +11,18 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{
-    BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId,
-};
-use mornlea_server::agent::http::parse_canonical_uuid;
-use mornlea_server::agent::snapshot::{
+use domain::{BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId};
+use server::agent::http::parse_canonical_uuid;
+use server::agent::snapshot::{
     MAX_SNAPSHOT_DIGEST_BYTES, MAX_TERRAIN_DIGEST_BYTES, REGISTRY_CAPACITY, SNAPSHOT_EXPIRY_GRACE,
     SnapshotEntropy, SnapshotRegistry, canonical_snapshot_digest, canonical_terrain_digest,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     Clock, Deadline, NamespaceId, PlanningSnapshot, Resource, ServerError, SnapshotBlock,
     SnapshotChunkRevision, SnapshotCompanion, SnapshotId, SnapshotIssuer, SnapshotPlayer,
     SnapshotPort, SnapshotTaskStatusText, SnapshotTerrain,
 };
-use mornlea_storage::ItemStack;
+use storage::ItemStack;
 
 /// Step clock the harness can advance across registry expiry boundaries.
 struct StepClock {

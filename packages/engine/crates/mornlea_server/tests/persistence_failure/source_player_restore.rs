@@ -2,31 +2,24 @@
 //! Manual wants qualify the caller without accepting a source subscription producer.
 //! Source Snow recipes execute retained native travel, lethal original-cell settlement and quiet activation.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, CompanionId, Dimension, FiniteVec3, HostileId, Identities, LookAngles,
     MotionState, MotionStateParts, PassiveId, PlayerId, SurvivalState, SurvivalStateParts,
 };
-use mornlea_protocol::{
+use protocol::{
     ClientHello, ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket,
     State, encode_uvarint, read_frame_ref,
 };
-use mornlea_server::core::{
+use server::core::{
     acquisition::LiveChunkPhase, chunk_driver::ChunkDriver, generation_worker::GenerationPool,
 };
-use mornlea_server::store::{
+use server::store::{
     disk::{DiskOptions, DiskStore},
     mailbox::StoreMailbox,
     scheduler::{AutosaveScheduler, SchedulerConfig},
 };
-use mornlea_server::transport::{
-    common::TransportAuthority, live::LoginDriver, memory::MemoryTransport,
-};
-use mornlea_server::{contracts::*, state::AuthorityState};
-use mornlea_storage::{
-    Chunk, ChunkSave, CompanionBody, ContainerSnapshot, HostileMob, Inventory, ItemStack, Metadata,
-    MetadataChunkPos, PassiveMob, PlayerLocation, PlayerSave, StorageKind, StoredCompanionTask,
-    player_encoded_len,
-};
+use server::transport::{common::TransportAuthority, live::LoginDriver, memory::MemoryTransport};
+use server::{contracts::*, state::AuthorityState};
 use std::{
     collections::BTreeSet,
     fs,
@@ -34,6 +27,11 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
+};
+use storage::{
+    Chunk, ChunkSave, CompanionBody, ContainerSnapshot, HostileMob, Inventory, ItemStack, Metadata,
+    MetadataChunkPos, PassiveMob, PlayerLocation, PlayerSave, StorageKind, StoredCompanionTask,
+    player_encoded_len,
 };
 
 const BOUND: Duration = Duration::from_secs(5);
@@ -77,7 +75,7 @@ fn options(dimension: Dimension, anchor: ChunkPos) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
@@ -102,7 +100,7 @@ fn saved_player() -> PlayerSave {
         durability: 0,
     };
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(player().bytes()),
+        player_id: storage::PlayerId::from_bytes(player().bytes()),
         revision: 9,
         display_name: "Ada".into(),
         current: PlayerLocation {
@@ -197,7 +195,7 @@ impl Fixture {
                     1,
                     SaveUrgency::Autosave,
                     SaveValue::Chunk(ChunkSave {
-                        key: mornlea_storage::ChunkKey {
+                        key: storage::ChunkKey {
                             dimension: i32::from(key.dimension.get()),
                             x: key.pos.x(),
                             z: key.pos.z(),
@@ -340,7 +338,7 @@ fn handshake(
     assert_eq!(
         hello,
         ServerPacket::ServerHello(
-            mornlea_protocol::ServerHello::new(Identities::current().protocol).unwrap()
+            protocol::ServerHello::new(Identities::current().protocol).unwrap()
         )
     );
     transport.acknowledge(connection, 1, &mut login.bind(state, &mut fixture.store));
@@ -407,12 +405,12 @@ fn solid() -> Chunk {
     }
     chunk
 }
-fn local(publication: &TickPublication) -> &mornlea_domain::PlayerState {
+fn local(publication: &TickPublication) -> &domain::PlayerState {
     publication
         .events
         .iter()
         .find_map(|event| match event.event() {
-            mornlea_domain::Event::PlayerState(state) => Some(state),
+            domain::Event::PlayerState(state) => Some(state),
             _ => None,
         })
         .expect("actual local player state")
@@ -896,7 +894,7 @@ fn height_actor(
         HeightKind::Companion => (
             ActorKey::Companion(companion_id),
             ActorBody::Companion(CompanionBody {
-                id: mornlea_storage::PlayerId::from_bytes(companion_id.bytes()),
+                id: storage::PlayerId::from_bytes(companion_id.bytes()),
                 dimension: 0,
                 position,
                 yaw: 0.,
@@ -948,7 +946,7 @@ fn height_actor(
                 hurt_cooldown: 0,
                 burn_cooldown: 20,
                 has_target: false,
-                player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+                player_id: storage::PlayerId::from_bytes([0; 16]),
                 next_repath_ticks: 0,
                 distant_ticks: 0,
                 kind: 0,
@@ -1113,7 +1111,7 @@ fn height_disabled_provider(kind: Option<HeightKind>) {
             HeightKind::Player(
                 state
                     .allocate(
-                        mornlea_protocol::admit_login(inbound).unwrap(),
+                        protocol::admit_login(inbound).unwrap(),
                         TransportKind::Memory,
                     )
                     .unwrap(),
@@ -1382,11 +1380,10 @@ fn recovery_actual_blocked_pose_enters_pending() {
     let before = recovery_observed(&state, session);
     // This checked off-tick transaction prepares the obstruction against actual Ready AIR.
     let prepared = state.residents();
-    let mut context = mornlea_server::state::TickContext::harness(&mut state, TickBudget::full());
+    let mut context = server::state::TickContext::harness(&mut state, TickBudget::full());
     for (key, generation, revision, chunk) in prepared.ready_snapshot() {
         context.preload_ready_chunk(
-            mornlea_server::core::world::ReadyChunk::try_new(key, generation, revision, chunk)
-                .unwrap(),
+            server::core::world::ReadyChunk::try_new(key, generation, revision, chunk).unwrap(),
         );
     }
     for actor in prepared.actors {
@@ -1537,7 +1534,7 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
             hurt_cooldown: 0,
             burn_cooldown: 20,
             has_target: false,
-            player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+            player_id: storage::PlayerId::from_bytes([0; 16]),
             next_repath_ticks: u64::MAX,
             distant_ticks: 0,
             kind: 0,
@@ -1707,12 +1704,12 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
     }
     if matches!(producer, DeathProducer::Projectile) {
         residents.projectiles.push(ProjectileRecord {
-            id: mornlea_domain::ProjectileId::try_new(1).unwrap(),
+            id: domain::ProjectileId::try_new(1).unwrap(),
             owner: ActorKey::Hostile(HostileId::try_new(11).unwrap()),
             dimension: Dimension::OVERWORLD,
             position: FiniteVec3::try_new([8.5, 65.9, 8.5]).unwrap(),
             velocity: FiniteVec3::try_new([0.; 3]).unwrap(),
-            kind: mornlea_domain::ProjectileKind::Shard,
+            kind: domain::ProjectileKind::Shard,
             damage: 1,
             age: 0,
         });
@@ -1765,7 +1762,7 @@ fn death_no_hit(publication: &TickPublication) {
         !publication
             .events
             .iter()
-            .any(|e| matches!(e.event(), mornlea_domain::Event::CombatHit(_)))
+            .any(|e| matches!(e.event(), domain::Event::CombatHit(_)))
     );
 }
 fn death_pending(state: &AuthorityState, session: SessionKey, publication: &TickPublication) {
@@ -1833,14 +1830,14 @@ fn death_actual_producer(producer: DeathProducer) {
         let hits: Vec<_> = publication
             .events
             .iter()
-            .filter(|e| matches!(e.event(), mornlea_domain::Event::CombatHit(_)))
+            .filter(|e| matches!(e.event(), domain::Event::CombatHit(_)))
             .collect();
         assert_eq!(hits.len(), 1);
         assert_eq!(
             hits[0].recipient(),
-            mornlea_domain::EventRecipient::Session(session.get())
+            domain::EventRecipient::Session(session.get())
         );
-        let mornlea_domain::Event::CombatHit(hit) = hits[0].event() else {
+        let domain::Event::CombatHit(hit) = hits[0].event() else {
             unreachable!()
         };
         assert_eq!(hit.damage(), 1);
@@ -1943,14 +1940,14 @@ fn death_actual_live_bed_activates_on_following_tick() {
     let hits: Vec<_> = publication
         .events
         .iter()
-        .filter(|e| matches!(e.event(), mornlea_domain::Event::CombatHit(_)))
+        .filter(|e| matches!(e.event(), domain::Event::CombatHit(_)))
         .collect();
     assert_eq!(hits.len(), 1);
     assert_eq!(
         hits[0].recipient(),
-        mornlea_domain::EventRecipient::Session(session.get())
+        domain::EventRecipient::Session(session.get())
     );
-    let mornlea_domain::Event::CombatHit(hit) = hits[0].event() else {
+    let domain::Event::CombatHit(hit) = hits[0].event() else {
         unreachable!()
     };
     assert_eq!((hit.damage(), hit.server_tick()), (1, tick));
@@ -1982,7 +1979,7 @@ fn death_actual_impossible_repack_fences_partial_tick() {
         count: 1,
         durability: 0,
     };
-    inv.crafting_size = mornlea_domain::CraftingSize::Workbench;
+    inv.crafting_size = domain::CraftingSize::Workbench;
     let expected = *inv;
     state.commit_residents(residents);
     let tick = state.next_tick();
@@ -2023,7 +2020,7 @@ fn death_actual_impossible_repack_fences_partial_tick() {
 fn safe_actual_value(
     state: &AuthorityState,
     session: SessionKey,
-) -> Option<mornlea_storage::PlayerLocation> {
+) -> Option<storage::PlayerLocation> {
     let observed = recovery_observed(state, session);
     let ActorBody::Player(body) = observed.0.body else {
         unreachable!()
@@ -2033,7 +2030,7 @@ fn safe_actual_value(
 fn safe_actual_expect(state: &AuthorityState, session: SessionKey, position: [f32; 3]) {
     assert_eq!(
         safe_actual_value(state, session),
-        Some(mornlea_storage::PlayerLocation {
+        Some(storage::PlayerLocation {
             dimension: 0,
             position
         })
@@ -2052,7 +2049,7 @@ fn safe_actual_native_landing_updates_current_dimension() {
     let ActorBody::Player(body) = &mut actor.body else {
         unreachable!()
     };
-    body.safe = Some(mornlea_storage::PlayerLocation {
+    body.safe = Some(storage::PlayerLocation {
         dimension: 1,
         position: [56.5, 64., 8.5],
     });
@@ -2085,14 +2082,14 @@ fn safe_actual_killing_landing_precedes_death() {
     let hits = publication
         .events
         .iter()
-        .filter(|e| matches!(e.event(), mornlea_domain::Event::CombatHit(_)))
+        .filter(|e| matches!(e.event(), domain::Event::CombatHit(_)))
         .collect::<Vec<_>>();
     assert_eq!(hits.len(), 1);
     assert_eq!(
         hits[0].recipient(),
-        mornlea_domain::EventRecipient::Session(session.get())
+        domain::EventRecipient::Session(session.get())
     );
-    let mornlea_domain::Event::CombatHit(hit) = hits[0].event() else {
+    let domain::Event::CombatHit(hit) = hits[0].event() else {
         unreachable!()
     };
     assert_eq!(hit.damage(), 1);
@@ -2140,9 +2137,8 @@ fn safe_actual_top_floor_accepts_out_of_height_head() {
     assert!(local(&acquired).ready() && local(&acquired).reset());
     assert!(!runtime.reset);
     assert_eq!(safe_actual_value(&state, session), None);
-    let input = mornlea_protocol::ClientPacket::PlayerInput(
-        mornlea_protocol::PlayerInput::new(3, 0, 0, false, 0., 0., false, false, false, false)
-            .unwrap(),
+    let input = protocol::ClientPacket::PlayerInput(
+        protocol::PlayerInput::new(3, 0, 0, false, 0., 0., false, false, false, false).unwrap(),
     );
     assert!(!matches!(
         transport.send(
@@ -2355,14 +2351,14 @@ fn trample_actual_lethal_native_crop_landing() {
     let hits = publication
         .events
         .iter()
-        .filter(|e| matches!(e.event(), mornlea_domain::Event::CombatHit(_)))
+        .filter(|e| matches!(e.event(), domain::Event::CombatHit(_)))
         .collect::<Vec<_>>();
     assert_eq!(hits.len(), 1);
     assert_eq!(
         hits[0].recipient(),
-        mornlea_domain::EventRecipient::Session(session.get())
+        domain::EventRecipient::Session(session.get())
     );
-    let mornlea_domain::Event::CombatHit(hit) = hits[0].event() else {
+    let domain::Event::CombatHit(hit) = hits[0].event() else {
         unreachable!()
     };
     assert_eq!(hit.damage(), 1);
@@ -2644,10 +2640,10 @@ fn snow_actual_lethal_landing_settles_original_cell() {
     let hits: Vec<_> = publication
         .events
         .iter()
-        .filter(|e| matches!(e.event(), mornlea_domain::Event::CombatHit(_)))
+        .filter(|e| matches!(e.event(), domain::Event::CombatHit(_)))
         .collect();
     assert_eq!(hits.len(), 1);
-    let mornlea_domain::Event::CombatHit(hit) = hits[0].event() else {
+    let domain::Event::CombatHit(hit) = hits[0].event() else {
         unreachable!()
     };
     assert_eq!((hit.damage(), hit.server_tick()), (1, 9));
@@ -2735,7 +2731,7 @@ fn snow_actual_activation_is_quiet() {
     f.close();
 }
 
-use mornlea_protocol::TillSoil;
+use protocol::TillSoil;
 
 struct ActionCostFixture {
     fixture: Fixture,
@@ -3491,11 +3487,10 @@ fn passive_snow_actual_velocity_toward(state: &mut AuthorityState, cow: ActorKey
 /// accepted recovery obstruction.
 fn passive_snow_actual_off_tick_cell(state: &mut AuthorityState, pos: BlockPos, block: u16) {
     let prepared = state.residents();
-    let mut context = mornlea_server::state::TickContext::harness(state, TickBudget::full());
+    let mut context = server::state::TickContext::harness(state, TickBudget::full());
     for (key, generation, revision, chunk) in prepared.ready_snapshot() {
         context.preload_ready_chunk(
-            mornlea_server::core::world::ReadyChunk::try_new(key, generation, revision, chunk)
-                .unwrap(),
+            server::core::world::ReadyChunk::try_new(key, generation, revision, chunk).unwrap(),
         );
     }
     for actor in prepared.actors {
@@ -3714,7 +3709,7 @@ fn configured_environment_stage(
         .environment
         .expect("fixture tick committed an environment");
     configure(&mut environment);
-    let mut context = mornlea_server::state::TickContext::restage(state, TickBudget::full());
+    let mut context = server::state::TickContext::restage(state, TickBudget::full());
     context.stage(RuleEffect::Environment(environment)).unwrap();
     let snapshot = context.resident_snapshot();
     drop(context);
@@ -3892,7 +3887,7 @@ fn source_companion_body(id: CompanionId, position: [f32; 3]) -> CompanionBody {
         durability: 0,
     };
     CompanionBody {
-        id: mornlea_storage::PlayerId::from_bytes(id.bytes()),
+        id: storage::PlayerId::from_bytes(id.bytes()),
         dimension: 0,
         position,
         yaw: 0.1,
@@ -4008,7 +4003,7 @@ fn source_companion_active(
     // Whole-record inventory oracle for the exact six-fixture contract.
     let mut expected = InventoryRecord::empty();
     if saved {
-        expected.selected = mornlea_domain::HotbarSlot::new(3).unwrap();
+        expected.selected = domain::HotbarSlot::new(3).unwrap();
         expected.slots[3] = ItemStack {
             item: 1,
             count: 7,
@@ -4230,7 +4225,7 @@ fn source_companion_registration_refuses_atomically() {
 
     // Mismatched saved body id.
     let mut body = source_companion_body(id, [8.5, 65.0, 8.5]);
-    body.id = mornlea_storage::PlayerId::from_bytes(source_companion_id(50).bytes());
+    body.id = storage::PlayerId::from_bytes(source_companion_id(50).bytes());
     assert_eq!(
         state.register_source_companion(id, anchor, Some(body)),
         Err(ServerError::InvalidInput {
@@ -4448,7 +4443,7 @@ fn source_acquisition_fixture(
             .unwrap()
             .with_view_radius(1),
         Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
@@ -4474,10 +4469,10 @@ fn source_acquisition_fixture(
 /// the authority, store, pool or driver, and every successful call pins the
 /// pre-bump publication tick against the counter before and after.
 fn source_acquisition_step(
-    acquisition: &mut mornlea_server::core::source_acquisition::SourceAcquisition,
+    acquisition: &mut server::core::source_acquisition::SourceAcquisition,
     state: &mut AuthorityState,
     fixture: &mut Fixture,
-) -> mornlea_server::core::source_acquisition::SourceAcquisitionTick {
+) -> server::core::source_acquisition::SourceAcquisitionTick {
     let before = state.next_tick();
     let report = acquisition
         .advance(
@@ -4504,7 +4499,7 @@ fn source_acquisition_step(
 /// candidates are not provider ownership, so the loop never waits on the
 /// pending spawn FIFO.
 fn source_acquisition_drain(
-    acquisition: &mut mornlea_server::core::source_acquisition::SourceAcquisition,
+    acquisition: &mut server::core::source_acquisition::SourceAcquisition,
     state: &mut AuthorityState,
     fixture: &mut Fixture,
 ) {
@@ -4613,10 +4608,10 @@ fn source_acquisition_actual_saved_player_companion_union_priority() {
             Some(source_companion_body(id, [328.5, 65.0, 8.5])),
         )
         .unwrap();
-    let mut acquisition = mornlea_server::core::source_acquisition::SourceAcquisition::new();
+    let mut acquisition = server::core::source_acquisition::SourceAcquisition::new();
     let first = source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
-    let load = mornlea_server::core::source_acquisition::SourceChunkKind::Load;
-    let start = |x: i32, z: i32| mornlea_server::core::source_acquisition::SourceChunkStart {
+    let load = server::core::source_acquisition::SourceChunkKind::Load;
+    let start = |x: i32, z: i32| server::core::source_acquisition::SourceChunkStart {
         key: key(Dimension::OVERWORLD, x, z),
         kind: load,
     };
@@ -4695,18 +4690,18 @@ fn source_acquisition_actual_missing_native() {
         .register_source_companion(id, ChunkPos::new(0, 0), None)
         .unwrap();
     let target = key(Dimension::OVERWORLD, 0, 0);
-    let mut acquisition = mornlea_server::core::source_acquisition::SourceAcquisition::new();
+    let mut acquisition = server::core::source_acquisition::SourceAcquisition::new();
     let first = source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
     assert_eq!(
         first.started,
-        vec![mornlea_server::core::source_acquisition::SourceChunkStart {
+        vec![server::core::source_acquisition::SourceChunkStart {
             key: target,
-            kind: mornlea_server::core::source_acquisition::SourceChunkKind::Load,
+            kind: server::core::source_acquisition::SourceChunkKind::Load,
         }]
     );
     // Pending before Ready: the registered companion still waits in the air.
     source_companion_waiting(&state, id, [0.5, 321.0, 0.5]);
-    let generate = mornlea_server::core::source_acquisition::SourceChunkKind::Generate;
+    let generate = server::core::source_acquisition::SourceChunkKind::Generate;
     let mut observed_generate = false;
     let until = Instant::now() + SOURCE_ACQUISITION_BOUND;
     while Instant::now() < until {
@@ -4747,7 +4742,7 @@ fn source_acquisition_actual_missing_native() {
         ),
         (LiveChunkPhase::Ready, 1, 0, false, false)
     );
-    let expected = mornlea_server::core::generation::ChunkGenerator::try_new(42, false)
+    let expected = server::core::generation::ChunkGenerator::try_new(42, false)
         .unwrap()
         .generate(target)
         .unwrap();
@@ -4784,7 +4779,7 @@ fn source_acquisition_actual_load_capacity_retains_without_failed() {
     state
         .register_source_companion(id, ChunkPos::new(0, 0), None)
         .unwrap();
-    let mut acquisition = mornlea_server::core::source_acquisition::SourceAcquisition::new();
+    let mut acquisition = server::core::source_acquisition::SourceAcquisition::new();
     let first = source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
     assert!(first.started.is_empty());
     assert!(first.queued >= 1);
@@ -4868,10 +4863,10 @@ fn source_acquisition_actual_generation_capacity_retains_missing() {
     state
         .register_source_companion(id, ChunkPos::new(0, 0), None)
         .unwrap();
-    let mut acquisition = mornlea_server::core::source_acquisition::SourceAcquisition::new();
+    let mut acquisition = server::core::source_acquisition::SourceAcquisition::new();
     let first = source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
-    let load = mornlea_server::core::source_acquisition::SourceChunkKind::Load;
-    let generate = mornlea_server::core::source_acquisition::SourceChunkKind::Generate;
+    let load = server::core::source_acquisition::SourceChunkKind::Load;
+    let generate = server::core::source_acquisition::SourceChunkKind::Generate;
     assert!(
         first
             .started
@@ -4947,7 +4942,7 @@ fn source_acquisition_actual_generation_capacity_retains_missing() {
         ),
         (LiveChunkPhase::Ready, 1, 0, false, false)
     );
-    let expected = mornlea_server::core::generation::ChunkGenerator::try_new(42, false)
+    let expected = server::core::generation::ChunkGenerator::try_new(42, false)
         .unwrap()
         .generate(target)
         .unwrap();
@@ -5086,7 +5081,7 @@ fn source_acquisition_handshake_ticket(
     assert_eq!(
         hello,
         ServerPacket::ServerHello(
-            mornlea_protocol::ServerHello::new(Identities::current().protocol).unwrap()
+            protocol::ServerHello::new(Identities::current().protocol).unwrap()
         )
     );
     transport.acknowledge(connection, 1, &mut login.bind(state, &mut fixture.store));
@@ -5150,7 +5145,7 @@ fn source_acquisition_corrupt_future(
     dimension: Dimension,
     entry: usize,
 ) -> (PathBuf, Vec<u8>) {
-    use mornlea_storage::{
+    use storage::{
         BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE, crc32c,
         decode_region_bank, encode_region_bank,
     };
@@ -5218,24 +5213,22 @@ fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
     // ticket 1 and the later ticket 2 both refer to the same reopened owner.
     let (path, corrupt) = source_acquisition_corrupt_future(&mut fixture, Dimension::DEPTHS, 10);
     let (_login, _transport, _connection, session, _clock) = handshake(&mut fixture, &mut state);
-    let load = mornlea_server::core::source_acquisition::SourceChunkKind::Load;
-    let generate = mornlea_server::core::source_acquisition::SourceChunkKind::Generate;
-    let target_loads =
-        |report: &mornlea_server::core::source_acquisition::SourceAcquisitionTick| {
-            report
-                .started
-                .iter()
-                .filter(|start| start.key == target && start.kind == load)
-                .count()
-        };
-    let no_target_generate =
-        |report: &mornlea_server::core::source_acquisition::SourceAcquisitionTick| {
-            report
-                .started
-                .iter()
-                .all(|start| !(start.key == target && start.kind == generate))
-        };
-    let mut acquisition = mornlea_server::core::source_acquisition::SourceAcquisition::new();
+    let load = server::core::source_acquisition::SourceChunkKind::Load;
+    let generate = server::core::source_acquisition::SourceChunkKind::Generate;
+    let target_loads = |report: &server::core::source_acquisition::SourceAcquisitionTick| {
+        report
+            .started
+            .iter()
+            .filter(|start| start.key == target && start.kind == load)
+            .count()
+    };
+    let no_target_generate = |report: &server::core::source_acquisition::SourceAcquisitionTick| {
+        report
+            .started
+            .iter()
+            .all(|start| !(start.key == target && start.kind == generate))
+    };
+    let mut acquisition = server::core::source_acquisition::SourceAcquisition::new();
     let mut target_load_starts = 0usize;
     let until = Instant::now() + SOURCE_ACQUISITION_BOUND;
     while Instant::now() < until {
@@ -5330,9 +5323,9 @@ fn source_acquisition_actual_pending_spawn_failed_retries() {
     state
         .register_source_companion(id, ChunkPos::new(0, 0), None)
         .unwrap();
-    let load = mornlea_server::core::source_acquisition::SourceChunkKind::Load;
-    let generate = mornlea_server::core::source_acquisition::SourceChunkKind::Generate;
-    let mut acquisition = mornlea_server::core::source_acquisition::SourceAcquisition::new();
+    let load = server::core::source_acquisition::SourceChunkKind::Load;
+    let generate = server::core::source_acquisition::SourceChunkKind::Generate;
+    let mut acquisition = server::core::source_acquisition::SourceAcquisition::new();
     let mut target_load_starts = 0usize;
     let mut first_generation: Option<u64> = None;
     let until = Instant::now() + SOURCE_ACQUISITION_BOUND;

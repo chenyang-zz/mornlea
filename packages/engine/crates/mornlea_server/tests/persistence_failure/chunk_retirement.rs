@@ -1,15 +1,12 @@
 //! Borrowed real owners drive requests; successful paths never offer manually.
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
-use mornlea_server::store::{
+use domain::{ChunkPos, Dimension};
+use server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
+use server::store::{
     disk::{DiskOptions, DiskStore},
     mailbox::StoreMailbox,
     scheduler::{AutosaveScheduler, SchedulerConfig},
 };
-use mornlea_server::{contracts::*, state::AuthorityState};
-use mornlea_storage::{
-    Chunk, ChunkSave, ContainerSnapshot, Metadata, MetadataChunkPos, StorageKind,
-};
+use server::{contracts::*, state::AuthorityState};
 use std::{
     collections::BTreeSet,
     fs,
@@ -18,6 +15,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use storage::{Chunk, ChunkSave, ContainerSnapshot, Metadata, MetadataChunkPos, StorageKind};
 static ROOTS: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf, bool);
 impl Root {
@@ -58,7 +56,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -118,7 +116,7 @@ fn save_at<B: DiskBackend>(
                     1,
                     SaveUrgency::Autosave,
                     SaveValue::Chunk(ChunkSave {
-                        key: mornlea_storage::ChunkKey {
+                        key: storage::ChunkKey {
                             dimension: i32::from(key.dimension.get()),
                             x: key.pos.x(),
                             z: key.pos.z(),
@@ -143,8 +141,8 @@ fn save_at<B: DiskBackend>(
     }
 }
 
-use mornlea_domain::BlockPos;
-use mornlea_server::core::{
+use domain::BlockPos;
+use server::core::{
     chunk_driver::ChunkDriver,
     chunk_retirement::{ChunkRetirementPort, RetiredChunkId},
     retirement_worker::BackgroundChunkRetirement,

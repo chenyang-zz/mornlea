@@ -105,7 +105,7 @@ impl AuthorityState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_storage::{HostileMobsSave, PassiveMobsSave};
+    use storage::{HostileMobsSave, PassiveMobsSave};
 
     fn authority() -> AuthorityState {
         AuthorityState::try_new(

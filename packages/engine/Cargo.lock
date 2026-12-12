@@ -988,27 +988,10 @@ dependencies = [
  "client_core",
  "domain",
  "godot",
- "mornlea_server",
  "protocol",
  "serde_json",
+ "server",
  "storage",
-]
-
-[[package]]
-name = "mornlea_server"
-version = "0.1.0"
-dependencies = [
- "domain",
- "engine",
- "getrandom 0.3.4",
- "libc",
- "mornlea_server",
- "protocol",
- "serde",
- "serde_json",
- "sha2",
- "storage",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1802,6 +1785,23 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "engine",
+ "getrandom 0.3.4",
+ "libc",
+ "protocol",
+ "serde",
+ "serde_json",
+ "server",
+ "sha2",
+ "storage",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -4,14 +4,14 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mornlea_server::contracts::{
+use server::contracts::{
     Deadline, DiskBackend, LoadedValue, OwnedSnapshot, SaveBudget, SaveCompletion, SaveKey,
     SaveRequest, SaveTicket, SaveUrgency, SaveValue, ServerError, ServerLimits, StoreHandle,
     StoreLimits,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_storage::HostileMobsSave;
+use server::state::AuthorityState;
+use server::store::mailbox::StoreMailbox;
+use storage::HostileMobsSave;
 
 const BOUND: Duration = Duration::from_secs(5);
 
@@ -169,7 +169,7 @@ fn drive_returns_while_backend_write_is_held() {
     let until = Instant::now() + BOUND;
     loop {
         store.drive_workers();
-        if let mornlea_server::contracts::SavePoll::Completed(completion) = store.poll(ticket) {
+        if let server::contracts::SavePoll::Completed(completion) = store.poll(ticket) {
             assert_eq!(completion.snapshots, vec![snapshot(3)]);
             assert_eq!(completion.committed, vec![(SaveKey::Hostiles, 3)]);
             break;
@@ -185,7 +185,7 @@ fn drive_returns_while_backend_write_is_held() {
 }
 
 struct RealClock;
-impl mornlea_server::contracts::Clock for RealClock {
+impl server::contracts::Clock for RealClock {
     fn monotonic(&self) -> Instant {
         Instant::now()
     }
@@ -201,7 +201,7 @@ fn wait_completion<B: DiskBackend>(
     let until = Instant::now() + BOUND;
     loop {
         store.drive_workers();
-        if let mornlea_server::contracts::SavePoll::Completed(completion) = store.poll(ticket) {
+        if let server::contracts::SavePoll::Completed(completion) = store.poll(ticket) {
             return completion;
         }
         assert!(Instant::now() < until, "save completion did not arrive");
@@ -250,7 +250,7 @@ fn scripted() -> (ScriptedBackend, Arc<Mutex<Calls>>) {
 }
 fn fault() -> ServerError {
     ServerError::Io {
-        operation: mornlea_server::contracts::Operation::Sync,
+        operation: server::contracts::Operation::Sync,
         kind: std::io::ErrorKind::Other,
     }
 }
@@ -401,7 +401,7 @@ fn slots_cancellation_partial_results_and_occupancy_are_retained() {
     assert_eq!(remaining, 0);
     assert!(matches!(
         cancelled_poll,
-        mornlea_server::contracts::SavePoll::Pending
+        server::contracts::SavePoll::Pending
     ));
     assert_eq!(jobs, 2);
     assert_eq!(writes, 1, "one serialized backend owner");
@@ -481,7 +481,7 @@ fn started_sync_timeout_retry_consumes_one_outcome() {
     assert_eq!(
         result,
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Sync
+            operation: server::contracts::Operation::Sync
         })
     );
     assert!(matches!(
@@ -514,14 +514,14 @@ fn queued_expired_sync_performs_no_backend_call() {
     assert_eq!(
         result,
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Sync
+            operation: server::contracts::Operation::Sync
         })
     );
     assert!(wait_completion(&mut store, ticket).error.is_none());
     assert_eq!(
         store.sync(deadline()),
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Sync
+            operation: server::contracts::Operation::Sync
         })
     );
     assert_eq!(calls.lock().unwrap().syncs, 0);
@@ -561,7 +561,7 @@ fn started_close_timeout_retains_success_for_join_without_replay() {
     assert_eq!(
         result,
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Close
+            operation: server::contracts::Operation::Close
         })
     );
     assert!(matches!(
@@ -574,19 +574,19 @@ fn started_close_timeout_retains_success_for_join_without_replay() {
     assert_eq!(calls.drops, 1);
 }
 
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::contracts::{ChunkKey, IoFaultPoint, SaveValue as Value};
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::store::io::{DiskIo, IoPhase};
-use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
-use mornlea_storage::{
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::contracts::{ChunkKey, IoFaultPoint, SaveValue as Value};
+use server::store::disk::{DiskOptions, DiskStore};
+use server::store::io::{DiskIo, IoPhase};
+use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use storage::{
     ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot,
     Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobsSave,
     PlayerLocation, PlayerSave, StorageKind,
 };
-use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 static ROOT_COUNTER: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf);
@@ -637,7 +637,7 @@ fn player_snapshot() -> OwnedSnapshot {
         1,
         SaveUrgency::Autosave,
         Value::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(player_id()),
+            player_id: storage::PlayerId::from_bytes(player_id()),
             revision: 9,
             display_name: "Ada".to_owned(),
             current: PlayerLocation {
@@ -670,7 +670,7 @@ fn chunk_snapshot() -> OwnedSnapshot {
         1,
         SaveUrgency::Autosave,
         Value::Chunk(ChunkSave {
-            key: mornlea_storage::ChunkKey {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x: 3,
                 z: -1,
@@ -786,10 +786,7 @@ fn real_payload_write_keeps_tick_free_and_lease_until_close_join() {
         (store, dirty, pending, flush)
     });
     assert_eq!(dirty, 1);
-    assert!(matches!(
-        pending,
-        mornlea_server::contracts::SavePoll::Pending
-    ));
+    assert!(matches!(pending, server::contracts::SavePoll::Pending));
     assert!(
         DiskStore::open(&root.0, options()).is_err(),
         "the worker holds the world lease until complete close"
@@ -797,7 +794,7 @@ fn real_payload_write_keeps_tick_free_and_lease_until_close_join() {
     assert_eq!(
         flush,
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Flush
+            operation: server::contracts::Operation::Flush
         })
     );
     assert_eq!(
@@ -865,7 +862,7 @@ fn scheduler_flush_waits_for_real_final_metadata_and_all_families() {
                 SaveUrgency::Autosave,
                 Value::Companions(CompanionSave {
                     revision: 9,
-                    agent_namespace_id: mornlea_storage::PlayerId::from_bytes(player_id()),
+                    agent_namespace_id: storage::PlayerId::from_bytes(player_id()),
                     records: vec![],
                     lifecycles: vec![],
                     queues: vec![],
@@ -938,7 +935,7 @@ fn scheduler_metadata_timeout_keeps_ticket_for_retry_without_duplicate_write() {
     assert_eq!(
         result,
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Flush
+            operation: server::contracts::Operation::Flush
         })
     );
     assert_eq!(scheduler.tracked_submits(), 1);
@@ -1010,7 +1007,7 @@ fn maximum_jobs_stay_charged_through_completed_replies() {
 }
 
 struct FrozenClock(Instant);
-impl mornlea_server::contracts::Clock for FrozenClock {
+impl server::contracts::Clock for FrozenClock {
     fn monotonic(&self) -> Instant {
         self.0
     }
@@ -1050,7 +1047,7 @@ fn flush_checks_caller_and_host_time_while_inline_keeps_virtual_time() {
     assert_eq!(
         background.flush(expired_host, &mut authority(), &virtual_clock),
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Flush
+            operation: server::contracts::Operation::Flush
         })
     );
     assert_eq!(background.queued_jobs(), 1);
@@ -1062,7 +1059,7 @@ fn flush_checks_caller_and_host_time_while_inline_keeps_virtual_time() {
             &FrozenClock(future_deadline.instant())
         ),
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Flush
+            operation: server::contracts::Operation::Flush
         })
     );
     assert_eq!(background.queued_jobs(), 1);
@@ -1098,7 +1095,7 @@ fn stationary_caller_clock_cannot_extend_background_flush_wait() {
     assert_eq!(
         result,
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Flush
+            operation: server::contracts::Operation::Flush
         })
     );
     assert!(held_deadline.expired(Instant::now()));
@@ -1151,7 +1148,7 @@ fn close_deadline_bounds_backend_drop_and_retry_joins_once() {
     assert_eq!(
         result,
         Err(ServerError::Timeout {
-            operation: mornlea_server::contracts::Operation::Close
+            operation: server::contracts::Operation::Close
         })
     );
     assert!(matches!(

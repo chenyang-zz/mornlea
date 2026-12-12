@@ -4,9 +4,7 @@ use super::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ServerError,
 };
 use super::pending_restore::PendingRestore;
-use mornlea_domain::{
-    FiniteVec3, MotionState, MotionStateParts, SurvivalState, SurvivalStateParts,
-};
+use domain::{FiniteVec3, MotionState, MotionStateParts, SurvivalState, SurvivalStateParts};
 
 /// Maps a prepared Active player pair in place; callers own restart and transient cleanup.
 /// All checked construction precedes mutation. Body, path and live aux ownership stay
@@ -76,12 +74,12 @@ mod tests {
     use crate::core::contracts::*;
     use crate::core::login_seed::seed_player;
     use crate::core::pending_restore::{RestoreActivation, RestoreKind, RestoreProgress};
-    use mornlea_domain::{
+    use domain::{
         BlockPos, ChunkPos, Dimension, FiniteVec3, HeldActions, HotbarSlot, LookAngles,
         MotionState, MotionStateParts, Movement, PassiveId, PlayerControl, PlayerControlParts,
         SurvivalState, SurvivalStateParts,
     };
-    use mornlea_storage::{Inventory, ItemStack, PassiveMob, PlayerId, PlayerLocation, PlayerSave};
+    use storage::{Inventory, ItemStack, PassiveMob, PlayerId, PlayerLocation, PlayerSave};
 
     // This AIR/Ready fixture qualifies the prepared-owner consumer, not a live world.
     struct AirReady;

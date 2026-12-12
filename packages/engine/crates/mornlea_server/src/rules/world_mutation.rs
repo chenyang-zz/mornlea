@@ -32,12 +32,12 @@
 //! only, and the commit drops the label without any overlay trace, so the
 //! choice carries no downstream meaning.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, PlacementSuccess,
     RejectReason, RoutedEvent,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
 
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::RuleReject;
@@ -148,7 +148,7 @@ fn cast_ray(
 fn toggle_write(
     view: &AuthorityReadView<'_>,
     actor: ActorKey,
-    look: mornlea_domain::LookAngles,
+    look: domain::LookAngles,
 ) -> Result<Option<BlockWrite>, ServerError> {
     const REFUSAL: ServerError = ServerError::InvalidInput {
         field: "interaction",
@@ -368,7 +368,7 @@ mod checked_placement_command_tests {
     use crate::contracts::{Resource, RuleReject, ServerLimits, TickBudget};
     use crate::core::command_outcome::CommandDisposition;
     use crate::state::AuthorityState;
-    use mornlea_domain::{
+    use domain::{
         CommandEnvelope, CommandEnvelopeParts, LookAngles, PlacementIntent, RejectReason,
     };
 

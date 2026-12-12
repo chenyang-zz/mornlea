@@ -77,7 +77,7 @@ fn eating_ticks(state: &AuthorityState, owner: SessionKey) -> Option<u16> {
         .map(|p| p.ticks)
 }
 
-fn record(state: &AuthorityState, owner: SessionKey) -> mornlea_server::contracts::InventoryRecord {
+fn record(state: &AuthorityState, owner: SessionKey) -> server::contracts::InventoryRecord {
     state.residents().inventories[&ActorKey::Player(owner)]
 }
 
@@ -124,7 +124,7 @@ fn native_bench_open_then_extended_move_observes_widened_grid() {
         &mut state,
         owner,
         2,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(9, 4).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(9, 4).unwrap()),
     );
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let inventory = record(&state, owner);
@@ -154,7 +154,7 @@ fn native_bench_open_then_chest_open_keeps_later_chest_view() {
         reference
     );
     assert_eq!(record(&state, owner).crafting_size, CraftingSize::Workbench);
-    let expected = mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+    let expected = domain::ChestState::try_new(domain::ChestStateParts {
         container: reference,
         items: item_array(&[(0, ITEM_DIRT, 5)]),
     })
@@ -470,10 +470,10 @@ fn placement_move_control(yaw: f32, pitch: f32) -> PlayerControl {
 }
 
 fn place_with_empty_slot(yaw: f32, pitch: f32) -> Command {
-    Command::PlaceBlock(mornlea_domain::PlacementIntent::try_new(look(yaw, pitch), 8).unwrap())
+    Command::PlaceBlock(domain::PlacementIntent::try_new(look(yaw, pitch), 8).unwrap())
 }
 
-fn native_input_ack(tick: &mornlea_server::contracts::TickPublication, owner: SessionKey) -> u64 {
+fn native_input_ack(tick: &server::contracts::TickPublication, owner: SessionKey) -> u64 {
     events_for(tick, owner)
         .iter()
         .find_map(|event| match event {
@@ -657,9 +657,9 @@ fn native_placement_invalid_pitch_preserves_held_basis_and_rejects_first() {
     );
     assert_eq!(record(&state, owner), record(&reference, reference_owner));
     assert_eq!(native_input_ack(&tick, owner), 1);
-    let refusal = Event::CommandRejected(mornlea_domain::CommandRejection::new(
+    let refusal = Event::CommandRejected(domain::CommandRejection::new(
         2,
-        mornlea_domain::RejectReason::InvalidInput,
+        domain::RejectReason::InvalidInput,
     ));
     let events = events_for(&tick, owner);
     assert_eq!(events.first(), Some(&refusal));
@@ -709,7 +709,7 @@ fn native_placement_pitch_boundary_and_normalized_yaw_match_source_bits() {
             owner,
             other,
             1,
-            mornlea_domain::RejectReason::InvalidBlock,
+            domain::RejectReason::InvalidBlock,
         );
     }
 }
@@ -824,7 +824,7 @@ fn input_refusal_control(move_x: i8, move_z: i8, pitch: f32) -> PlayerControl {
 }
 
 fn assert_input_refusals(
-    tick: &mornlea_server::contracts::TickPublication,
+    tick: &server::contracts::TickPublication,
     owner: SessionKey,
     other: SessionKey,
     sequences: &[u64],
@@ -832,9 +832,9 @@ fn assert_input_refusals(
     let expected: Vec<_> = sequences
         .iter()
         .map(|sequence| {
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            Event::CommandRejected(domain::CommandRejection::new(
                 *sequence,
-                mornlea_domain::RejectReason::InvalidInput,
+                domain::RejectReason::InvalidInput,
             ))
         })
         .collect();
@@ -1054,7 +1054,7 @@ fn native_input_refusal_clears_prepared_bow_and_mining_without_release() {
     stage(&mut state, |context| {
         let mut runtime = context.read().runtime(actor).unwrap().clone();
         runtime.controls = Some(input_refusal_control(0, 0, 0.0));
-        runtime.bow = Some(mornlea_server::contracts::BowProgress {
+        runtime.bow = Some(server::contracts::BowProgress {
             slot: HotbarSlot::new(3).unwrap(),
             ticks: 15,
         });
@@ -1062,7 +1062,7 @@ fn native_input_refusal_clears_prepared_bow_and_mining_without_release() {
         context
             .stage(RuleEffect::Mining {
                 actor,
-                progress: Some(mornlea_server::contracts::MiningProgress {
+                progress: Some(server::contracts::MiningProgress {
                     actor,
                     dimension: Dimension::OVERWORLD,
                     target: BlockPos::new(0, 64, 0),
@@ -1108,7 +1108,7 @@ fn native_input_refusal_clears_prepared_bow_and_mining_without_release() {
 fn prepared_inventory_outcome(
     state: &mut AuthorityState,
     owner: SessionKey,
-    edit: impl FnOnce(&mut mornlea_server::contracts::InventoryRecord),
+    edit: impl FnOnce(&mut server::contracts::InventoryRecord),
 ) {
     // Inventory is prepared; the following command and publication consumers are real.
     stage(state, |context| {
@@ -1121,13 +1121,13 @@ fn prepared_inventory_outcome(
 }
 
 fn assert_inventory_outcome_refusal(
-    tick: &mornlea_server::contracts::TickPublication,
+    tick: &server::contracts::TickPublication,
     owner: SessionKey,
     other: SessionKey,
     sequence: u64,
-    reason: mornlea_domain::RejectReason,
+    reason: domain::RejectReason,
 ) {
-    let expected = Event::CommandRejected(mornlea_domain::CommandRejection::new(sequence, reason));
+    let expected = Event::CommandRejected(domain::CommandRejection::new(sequence, reason));
     let events = events_for(tick, owner);
     assert_eq!(events.first(), Some(&expected));
     assert_eq!(
@@ -1147,7 +1147,7 @@ fn assert_inventory_outcome_refusal(
 
 fn inventory_outcome_moves(from: u8, to: u8) -> [Command; 4] {
     [
-        Command::MoveInventory(mornlea_domain::InventoryMove::try_new(from, to).unwrap()),
+        Command::MoveInventory(domain::InventoryMove::try_new(from, to).unwrap()),
         Command::MovePartial(PartialMove::try_new(StackView::Inventory, from, to, false).unwrap()),
         Command::MovePartial(PartialMove::try_new(StackView::Inventory, from, to, true).unwrap()),
         Command::QuickMove(StackSource::try_new(StackView::Inventory, from).unwrap()),
@@ -1168,7 +1168,7 @@ fn native_inventory_outcome_empty_sources() {
             owner,
             other,
             1,
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         );
     }
 }
@@ -1193,7 +1193,7 @@ fn native_inventory_outcome_full_destinations() {
             owner,
             other,
             1,
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         );
     }
 }
@@ -1212,13 +1212,7 @@ fn native_inventory_outcome_equip_not_armor() {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         assert_eq!(record(&state, owner), before);
         assert!(projection_inventory_states(&events_for(&tick, owner)).is_empty());
-        assert_inventory_outcome_refusal(
-            &tick,
-            owner,
-            other,
-            1,
-            mornlea_domain::RejectReason::NotArmor,
-        );
+        assert_inventory_outcome_refusal(&tick, owner, other, 1, domain::RejectReason::NotArmor);
     }
 }
 
@@ -1241,13 +1235,7 @@ fn native_inventory_outcome_refusal_then_success_retains_prefix() {
         1
     );
     assert!(projection_inventory_states(&events_for(&tick, other)).is_empty());
-    assert_inventory_outcome_refusal(
-        &tick,
-        owner,
-        other,
-        1,
-        mornlea_domain::RejectReason::InvalidInput,
-    );
+    assert_inventory_outcome_refusal(&tick, owner, other, 1, domain::RejectReason::InvalidInput);
     submit(&mut state, owner, 1, inventory_outcome_moves(5, 6)[0]);
     let stale = state.advance_tick(TickBudget::full()).unwrap();
     assert!(projection_inventory_states(&events_for(&stale, owner)).is_empty());
@@ -1292,7 +1280,7 @@ fn native_inventory_outcome_partial_never_swaps() {
                 owner,
                 other,
                 1,
-                mornlea_domain::RejectReason::InvalidInput,
+                domain::RejectReason::InvalidInput,
             );
         }
     }
@@ -1354,7 +1342,7 @@ fn native_inventory_outcome_absorption_and_equal_equip_succeed() {
 
 fn crafting_outcome_moves(from: u8, to: u8) -> [Command; 4] {
     [
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(from, to).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(from, to).unwrap()),
         Command::MovePartial(PartialMove::try_new(StackView::Crafting, from, to, false).unwrap()),
         Command::MovePartial(PartialMove::try_new(StackView::Crafting, from, to, true).unwrap()),
         Command::QuickMove(StackSource::try_new(StackView::Crafting, from).unwrap()),
@@ -1363,11 +1351,11 @@ fn crafting_outcome_moves(from: u8, to: u8) -> [Command; 4] {
 
 fn assert_crafting_outcome_quiet(
     state: &AuthorityState,
-    tick: &mornlea_server::contracts::TickPublication,
+    tick: &server::contracts::TickPublication,
     owner: SessionKey,
     other: SessionKey,
-    before: mornlea_server::contracts::InventoryRecord,
-    reason: mornlea_domain::RejectReason,
+    before: server::contracts::InventoryRecord,
+    reason: domain::RejectReason,
 ) {
     assert_eq!(record(state, owner), before);
     assert!(projection_crafting_record_states(&events_for(tick, owner)).is_empty());
@@ -1391,7 +1379,7 @@ fn native_crafting_outcome_personal_extent() {
             owner,
             other,
             before,
-            mornlea_domain::RejectReason::InvalidSlot,
+            domain::RejectReason::InvalidSlot,
         );
     }
 }
@@ -1417,7 +1405,7 @@ fn native_crafting_outcome_partial_pack_pair() {
             owner,
             other,
             before,
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         );
     }
 }
@@ -1438,7 +1426,7 @@ fn native_crafting_outcome_empty_and_no_recipe() {
             owner,
             other,
             before,
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         );
     }
 }
@@ -1461,7 +1449,7 @@ fn native_crafting_outcome_no_absorption() {
             owner,
             other,
             before,
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         );
     }
 }
@@ -1483,7 +1471,7 @@ fn native_crafting_outcome_output_full() {
         owner,
         other,
         before,
-        mornlea_domain::RejectReason::InvalidInput,
+        domain::RejectReason::InvalidInput,
     );
 }
 
@@ -1512,13 +1500,7 @@ fn native_crafting_outcome_extent_then_open_and_success() {
         2
     );
     assert!(projection_crafting_record_states(&events_for(&tick, other)).is_empty());
-    assert_inventory_outcome_refusal(
-        &tick,
-        owner,
-        other,
-        1,
-        mornlea_domain::RejectReason::InvalidSlot,
-    );
+    assert_inventory_outcome_refusal(&tick, owner, other, 1, domain::RejectReason::InvalidSlot);
     submit(&mut state, owner, 1, crafting_outcome_moves(9, 4)[0]);
     let quiet = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(record(&state, owner), expected);
@@ -1599,14 +1581,14 @@ fn lifecycle_sneak(sneaking: bool) -> Command {
 }
 
 fn lifecycle_refusal(
-    tick: &mornlea_server::contracts::TickPublication,
+    tick: &server::contracts::TickPublication,
     owner: SessionKey,
     other: SessionKey,
     sequence: u64,
-    reason: mornlea_domain::RejectReason,
+    reason: domain::RejectReason,
     ack: u64,
 ) {
-    let expected = Event::CommandRejected(mornlea_domain::CommandRejection::new(sequence, reason));
+    let expected = Event::CommandRejected(domain::CommandRejection::new(sequence, reason));
     let events = events_for(tick, owner);
     assert_eq!(events.first(), Some(&expected));
     assert_eq!(
@@ -1654,9 +1636,9 @@ fn native_lifecycle_outcome_physical_slot_sneak_precedence() {
                 other,
                 2,
                 if sneaking {
-                    mornlea_domain::RejectReason::InvalidInput
+                    domain::RejectReason::InvalidInput
                 } else {
-                    mornlea_domain::RejectReason::NoTarget
+                    domain::RejectReason::NoTarget
                 },
                 1,
             );
@@ -1676,14 +1658,7 @@ fn native_lifecycle_outcome_unrecognized_sneak() {
         assert_eq!(record(&state, owner), before);
         assert!(state.settled_read().unwrap().viewer(owner).is_none());
         assert!(projection_crafting_record_states(&events_for(&tick, owner)).is_empty());
-        lifecycle_refusal(
-            &tick,
-            owner,
-            other,
-            2,
-            mornlea_domain::RejectReason::NoTarget,
-            1,
-        );
+        lifecycle_refusal(&tick, owner, other, 2, domain::RejectReason::NoTarget, 1);
     }
 }
 
@@ -1720,7 +1695,7 @@ fn native_lifecycle_outcome_unavailable_ray() {
         owner,
         other,
         1,
-        mornlea_domain::RejectReason::ChunkNotReady,
+        domain::RejectReason::ChunkNotReady,
         0,
     );
 }
@@ -1750,7 +1725,7 @@ fn native_lifecycle_outcome_bench_sneak_preserves_view() {
         owner,
         other,
         3,
-        mornlea_domain::RejectReason::InvalidInput,
+        domain::RejectReason::InvalidInput,
         2,
     );
 }
@@ -1793,7 +1768,7 @@ fn native_lifecycle_outcome_failed_close_preserves_all() {
         owner,
         other,
         3,
-        mornlea_domain::RejectReason::InvalidInput,
+        domain::RejectReason::InvalidInput,
         0,
     );
 }
@@ -1827,14 +1802,7 @@ fn native_lifecycle_outcome_refusal_then_valid_open() {
     );
     assert!(projection_crafting_record_states(&events_for(&tick, owner)).is_empty());
     assert_eq!(state.session(owner).unwrap().last_applied_sequence, 2);
-    lifecycle_refusal(
-        &tick,
-        owner,
-        other,
-        1,
-        mornlea_domain::RejectReason::NoTarget,
-        0,
-    );
+    lifecycle_refusal(&tick, owner, other, 1, domain::RejectReason::NoTarget, 0);
     submit(
         &mut state,
         owner,
@@ -1886,7 +1854,7 @@ fn native_lifecycle_outcome_success_close_intent() {
 fn transfer_outcome_commands(reference: ContainerRef, from: u8, to: u8) -> [Command; 3] {
     [
         Command::MoveContainer(
-            mornlea_domain::ContainerMove::try_new(
+            domain::ContainerMove::try_new(
                 reference.chunk(),
                 reference.kind(),
                 reference.slot(),
@@ -1936,7 +1904,7 @@ fn transfer_outcome_quiet(
         owner,
         other,
         sequence,
-        mornlea_domain::RejectReason::InvalidInput,
+        domain::RejectReason::InvalidInput,
     );
 }
 
@@ -2079,13 +2047,13 @@ fn native_transfer_outcome_admission_then_settlement_order() {
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick, owner);
     let expected = [
-        Event::CommandRejected(mornlea_domain::CommandRejection::new(
+        Event::CommandRejected(domain::CommandRejection::new(
             3,
-            mornlea_domain::RejectReason::NoTarget,
+            domain::RejectReason::NoTarget,
         )),
-        Event::CommandRejected(mornlea_domain::CommandRejection::new(
+        Event::CommandRejected(domain::CommandRejection::new(
             2,
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         )),
     ];
     assert_eq!(&events[..2], &expected);
@@ -2099,7 +2067,7 @@ fn native_transfer_outcome_admission_then_settlement_order() {
     assert_eq!(record(&state, owner).slots[1], storage(ITEM_DIRT, 5));
     assert!(
         matches!(&state.residents().container_records()[&reference].slots,
-        mornlea_server::contracts::ContainerSlots::Chest(cells) if cells[0] == StorageStack::default())
+        server::contracts::ContainerSlots::Chest(cells) if cells[0] == StorageStack::default())
     );
     assert_eq!(
         events
@@ -2258,8 +2226,8 @@ fn container_drop_refused(
     other: SessionKey,
     sequence: u64,
     command: Command,
-    reason: mornlea_domain::RejectReason,
-) -> mornlea_server::contracts::TickPublication {
+    reason: domain::RejectReason,
+) -> server::contracts::TickPublication {
     let inventory = record(state, owner);
     let containers = state.residents().container_records();
     let quantities = container_drop_quantities(state);
@@ -2284,7 +2252,7 @@ fn native_container_drop_outcome_no_view() {
             other,
             1,
             container_drop_command(reference, 36),
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         );
         assert!(state.settled_read().unwrap().viewer(owner).is_none());
     }
@@ -2302,7 +2270,7 @@ fn native_container_drop_outcome_empty() {
             other,
             2,
             container_drop_command(reference, slot),
-            mornlea_domain::RejectReason::InvalidSlot,
+            domain::RejectReason::InvalidSlot,
         );
         assert_eq!(state.settled_read().unwrap().viewer(owner), lease);
     }
@@ -2321,7 +2289,7 @@ fn native_container_drop_outcome_stale() {
         other,
         2,
         container_drop_command(stale, 36),
-        mornlea_domain::RejectReason::InvalidInput,
+        domain::RejectReason::InvalidInput,
     );
     assert_eq!(state.settled_read().unwrap().viewer(owner), lease);
 }
@@ -2346,21 +2314,20 @@ fn native_container_drop_outcome_unavailable_feet() {
     });
     // Direct settlement precedes source recovery and separately qualifies the foot gate.
     stage(&mut state, |context| {
-        let envelope =
-            mornlea_domain::CommandEnvelope::try_new(mornlea_domain::CommandEnvelopeParts {
-                tick: 2,
-                session: owner.get(),
-                sequence: 2,
-                arrival_index: 1,
-                command: container_drop_command(reference, 36),
-            })
-            .unwrap();
+        let envelope = domain::CommandEnvelope::try_new(domain::CommandEnvelopeParts {
+            tick: 2,
+            session: owner.get(),
+            sequence: 2,
+            arrival_index: 1,
+            command: container_drop_command(reference, 36),
+        })
+        .unwrap();
         let inventory = *context.read().inventory(ActorKey::Player(owner)).unwrap();
         let container = context.read().container(reference).unwrap();
         assert_eq!(
-            mornlea_server::rules::containers::settle_command(context, &envelope),
-            Err(mornlea_server::contracts::RuleReject::Wire(
-                mornlea_domain::RejectReason::ChunkNotReady
+            server::rules::containers::settle_command(context, &envelope),
+            Err(server::contracts::RuleReject::Wire(
+                domain::RejectReason::ChunkNotReady
             ))
         );
         assert_eq!(
@@ -2375,7 +2342,7 @@ fn native_container_drop_outcome_unavailable_feet() {
         other,
         2,
         container_drop_command(reference, 36),
-        mornlea_domain::RejectReason::PlayerNotReady,
+        domain::RejectReason::PlayerNotReady,
     );
     assert_eq!(
         state
@@ -2403,11 +2370,11 @@ fn native_container_drop_outcome_capacity() {
         // All fixed physical slots are prepared full and remain pickup-delayed.
         stage(&mut state, |context| {
             let mut home = ground_chunk();
-            home.drops.fill(mornlea_storage::DropSlot {
+            home.drops.fill(storage::DropSlot {
                 generation: 1,
                 active: true,
                 stack: storage(ITEM_STONE, 64),
-                block_index: mornlea_domain::chunk_block_index(BlockPos::new(0, 65, 0)) as u32,
+                block_index: domain::chunk_block_index(BlockPos::new(0, 65, 0)) as u32,
                 age_ticks: 0,
                 pickup_delay_ticks: 200,
             });
@@ -2419,7 +2386,7 @@ fn native_container_drop_outcome_capacity() {
             other,
             2,
             container_drop_command(reference, slot),
-            mornlea_domain::RejectReason::DropCapacity,
+            domain::RejectReason::DropCapacity,
         );
         assert_eq!(state.residents().drop_records().len(), 32);
         assert!(
@@ -2447,13 +2414,7 @@ fn native_container_drop_outcome_close_precedes_late_drop() {
     assert!(state.settled_read().unwrap().viewer(owner).is_none());
     assert!(projection_crafting_record_states(&events_for(&tick, owner)).is_empty());
     assert!(projection_crafting_record_states(&events_for(&tick, other)).is_empty());
-    assert_inventory_outcome_refusal(
-        &tick,
-        owner,
-        other,
-        2,
-        mornlea_domain::RejectReason::InvalidInput,
-    );
+    assert_inventory_outcome_refusal(&tick, owner, other, 2, domain::RejectReason::InvalidInput);
 }
 
 #[test]
@@ -2541,10 +2502,10 @@ fn native_container_drop_outcome_success_intent() {
         )));
         let stored = state.residents().container_records()[&reference].clone();
         match stored.slots {
-            mornlea_server::contracts::ContainerSlots::Chest(cells) => {
+            server::contracts::ContainerSlots::Chest(cells) => {
                 assert_eq!(cells[0], StorageStack::default())
             }
-            mornlea_server::contracts::ContainerSlots::Furnace { slots, .. } => {
+            server::contracts::ContainerSlots::Furnace { slots, .. } => {
                 assert_eq!(slots[1], StorageStack::default())
             }
         }
@@ -2600,7 +2561,7 @@ fn native_inline_drop_outcome_empty() {
             other,
             1,
             command,
-            mornlea_domain::RejectReason::InvalidSlot,
+            domain::RejectReason::InvalidSlot,
         );
     }
 }
@@ -2612,10 +2573,10 @@ fn native_inline_drop_outcome_capacity() {
         stage(&mut state, |context| {
             let mut chunk = ground_chunk();
             for slot in &mut chunk.drops {
-                *slot = mornlea_storage::DropSlot {
+                *slot = storage::DropSlot {
                     generation: 1,
                     active: true,
-                    block_index: mornlea_domain::chunk_block_index(BlockPos::new(0, 65, 0)) as u32,
+                    block_index: domain::chunk_block_index(BlockPos::new(0, 65, 0)) as u32,
                     stack: storage(ITEM_STONE, 64),
                     age_ticks: 0,
                     pickup_delay_ticks: 200,
@@ -2629,7 +2590,7 @@ fn native_inline_drop_outcome_capacity() {
             other,
             1,
             command,
-            mornlea_domain::RejectReason::DropCapacity,
+            domain::RejectReason::DropCapacity,
         );
         for drop in state.residents().drop_records() {
             assert_eq!((drop.age, drop.pickup_delay), (1, 199));
@@ -2661,13 +2622,13 @@ fn native_inline_drop_outcome_personal_extent_admission() {
     assert_eq!(
         refusals,
         vec![
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            Event::CommandRejected(domain::CommandRejection::new(
                 1,
-                mornlea_domain::RejectReason::InvalidSlot
+                domain::RejectReason::InvalidSlot
             )),
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            Event::CommandRejected(domain::CommandRejection::new(
                 2,
-                mornlea_domain::RejectReason::NoTarget
+                domain::RejectReason::NoTarget
             )),
         ]
     );
@@ -2694,20 +2655,19 @@ fn native_inline_drop_outcome_unavailable_feet() {
                 on_ground: true,
             });
             context.stage(RuleEffect::Actor(actor)).unwrap();
-            let envelope =
-                mornlea_domain::CommandEnvelope::try_new(mornlea_domain::CommandEnvelopeParts {
-                    tick: 2,
-                    session: owner.get(),
-                    sequence: 1,
-                    arrival_index: 1,
-                    command,
-                })
-                .unwrap();
+            let envelope = domain::CommandEnvelope::try_new(domain::CommandEnvelopeParts {
+                tick: 2,
+                session: owner.get(),
+                sequence: 1,
+                arrival_index: 1,
+                command,
+            })
+            .unwrap();
             let inventory = *context.read().inventory(ActorKey::Player(owner)).unwrap();
             assert_eq!(
-                mornlea_server::rules::drops::settle_command(context, &envelope),
-                Err(mornlea_server::contracts::RuleReject::Wire(
-                    mornlea_domain::RejectReason::ChunkNotReady
+                server::rules::drops::settle_command(context, &envelope),
+                Err(server::contracts::RuleReject::Wire(
+                    domain::RejectReason::ChunkNotReady
                 ))
             );
             assert_eq!(
@@ -2722,9 +2682,9 @@ fn native_inline_drop_outcome_unavailable_feet() {
             1,
             command,
             if domain == 0 {
-                mornlea_domain::RejectReason::PlayerNotReady
+                domain::RejectReason::PlayerNotReady
             } else {
-                mornlea_domain::RejectReason::ChunkNotReady
+                domain::RejectReason::ChunkNotReady
             },
         );
         assert_eq!(
@@ -2763,7 +2723,7 @@ fn native_inline_drop_outcome_unavailable_feet() {
             other,
             1,
             inline_drop_commands()[domain],
-            mornlea_domain::RejectReason::InvalidSlot,
+            domain::RejectReason::InvalidSlot,
         );
     }
 }
@@ -2779,13 +2739,7 @@ fn native_inline_drop_outcome_refusal_then_success() {
     );
     submit(&mut state, owner, 2, Command::DropSelectedItem);
     let tick = state.advance_tick(TickBudget::full()).unwrap();
-    assert_inventory_outcome_refusal(
-        &tick,
-        owner,
-        other,
-        1,
-        mornlea_domain::RejectReason::InvalidSlot,
-    );
+    assert_inventory_outcome_refusal(&tick, owner, other, 1, domain::RejectReason::InvalidSlot);
     assert_eq!(record(&state, owner).slots[0], storage(36, 1));
     let drops = state.residents().drop_records();
     assert_eq!(drops.len(), 1);
@@ -2830,13 +2784,13 @@ fn native_inline_drop_outcome_admission_before_settlement() {
     assert_eq!(
         refusals,
         vec![
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            Event::CommandRejected(domain::CommandRejection::new(
                 2,
-                mornlea_domain::RejectReason::InvalidSlot
+                domain::RejectReason::InvalidSlot
             )),
-            Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            Event::CommandRejected(domain::CommandRejection::new(
                 1,
-                mornlea_domain::RejectReason::InvalidSlot
+                domain::RejectReason::InvalidSlot
             )),
         ]
     );
@@ -2935,7 +2889,7 @@ fn native_inline_drop_outcome_success_intent() {
 }
 
 fn live_placement_command(slot: u8, yaw: f32, pitch: f32) -> Command {
-    Command::PlaceBlock(mornlea_domain::PlacementIntent::try_new(look(yaw, pitch), slot).unwrap())
+    Command::PlaceBlock(domain::PlacementIntent::try_new(look(yaw, pitch), slot).unwrap())
 }
 
 fn live_placement_stock(state: &mut AuthorityState, owner: SessionKey, slot: usize, item: u16) {
@@ -2977,7 +2931,7 @@ fn live_placement_pose(state: &mut AuthorityState, owner: SessionKey, position: 
 fn live_placement_cells(
     state: &AuthorityState,
     cells: &[BlockPos],
-) -> Vec<Option<mornlea_server::contracts::BlockObservation>> {
+) -> Vec<Option<server::contracts::BlockObservation>> {
     let view = state.settled_read().unwrap();
     cells
         .iter()
@@ -2991,8 +2945,8 @@ fn live_placement_refused(
     other: SessionKey,
     command: Command,
     cells: &[BlockPos],
-    reason: mornlea_domain::RejectReason,
-) -> mornlea_server::contracts::TickPublication {
+    reason: domain::RejectReason,
+) -> server::contracts::TickPublication {
     let before = record(state, owner);
     let blocks = live_placement_cells(state, cells);
     let chunks = state.residents().ready_snapshot();
@@ -3008,7 +2962,7 @@ fn live_placement_refused(
         .lifecycle;
     assert_eq!(
         lifecycle,
-        if reason == mornlea_domain::RejectReason::PlayerNotReady {
+        if reason == domain::RejectReason::PlayerNotReady {
             ActorLifecycle::Pending
         } else {
             ActorLifecycle::Active
@@ -3038,7 +2992,7 @@ fn native_live_placement_outcome_eligibility() {
             other,
             live_placement_command(slot, 0.0, 0.0),
             &[BlockPos::new(0, 66, 1)],
-            mornlea_domain::RejectReason::InvalidBlock,
+            domain::RejectReason::InvalidBlock,
         );
     }
 }
@@ -3053,7 +3007,7 @@ fn native_live_placement_outcome_no_target() {
         other,
         live_placement_command(0, std::f32::consts::FRAC_PI_2, 0.0),
         &[BlockPos::new(0, 66, 0)],
-        mornlea_domain::RejectReason::NoTarget,
+        domain::RejectReason::NoTarget,
     );
 }
 
@@ -3067,7 +3021,7 @@ fn native_live_placement_outcome_occupied() {
         other,
         live_placement_command(0, 0.0, -1.4),
         &[BlockPos::new(0, 64, 0), BlockPos::new(0, 65, 0)],
-        mornlea_domain::RejectReason::Occupied,
+        domain::RejectReason::Occupied,
     );
 }
 
@@ -3087,7 +3041,7 @@ fn native_live_placement_outcome_view_before_eligibility() {
         other,
         live_placement_command(8, 0.0, 0.0),
         &[BlockPos::new(0, 66, 1)],
-        mornlea_domain::RejectReason::InvalidRay,
+        domain::RejectReason::InvalidRay,
     );
 }
 
@@ -3108,7 +3062,7 @@ fn native_live_placement_outcome_upper_height() {
         other,
         live_placement_command(0, std::f32::consts::PI, 0.0),
         &[BlockPos::new(0, 319, 1), BlockPos::new(0, 319, 2)],
-        mornlea_domain::RejectReason::ChunkNotReady,
+        domain::RejectReason::ChunkNotReady,
     );
     assert_eq!(
         state
@@ -3145,7 +3099,7 @@ fn native_live_placement_outcome_capacity() {
             other,
             live_placement_command(0, std::f32::consts::PI, 0.0),
             &[BlockPos::new(0, 66, 2), BlockPos::new(0, 66, 3)],
-            mornlea_domain::RejectReason::ContainerCapacity,
+            domain::RejectReason::ContainerCapacity,
         );
         assert_eq!(state.residents().container_records(), containers);
     }
@@ -3163,13 +3117,13 @@ fn native_live_placement_outcome_success_requested_slot() {
         context.preload_inventory(actor, inventory);
     });
     let mut expected = record(&state, owner);
-    expected.selected = mornlea_domain::HotbarSlot::new(2).unwrap();
+    expected.selected = domain::HotbarSlot::new(2).unwrap();
     expected.slots[1] = storage(ITEM_DIRT, 4);
     submit(
         &mut state,
         owner,
         1,
-        Command::SelectHotbar(mornlea_domain::HotbarSlot::new(2).unwrap()),
+        Command::SelectHotbar(domain::HotbarSlot::new(2).unwrap()),
     );
     submit(
         &mut state,
@@ -3188,7 +3142,7 @@ fn native_live_placement_outcome_success_requested_slot() {
             .block,
         3
     );
-    let success = Event::PlaceBlockSucceeded(mornlea_domain::PlacementSuccess::new(2));
+    let success = Event::PlaceBlockSucceeded(domain::PlacementSuccess::new(2));
     assert_eq!(
         events_for(&tick, owner)
             .iter()
@@ -3267,7 +3221,7 @@ fn native_live_placement_outcome_late_recovery() {
         other,
         live_placement_command(0, 0.0, 0.0),
         &[],
-        mornlea_domain::RejectReason::PlayerNotReady,
+        domain::RejectReason::PlayerNotReady,
     );
     assert_eq!(
         state
@@ -3298,7 +3252,7 @@ fn tool_outcome_stock(state: &mut AuthorityState, owner: SessionKey, stack: Stor
 fn tool_outcome_set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
     // Tool fixtures replace a prior cell; the inherited helper only initializes empty bits.
     set_cell(chunk, pos, 0);
-    let index = mornlea_domain::chunk_block_index(pos) as usize;
+    let index = domain::chunk_block_index(pos) as usize;
     let shift = (index % 4) * 15;
     let word = &mut chunk.sections[index / 4096].packed[(index % 4096) / 4];
     *word = (*word & !(0x7fff_u64 << shift)) | (u64::from(block) << shift);
@@ -3320,7 +3274,7 @@ fn native_tool_outcome_admission_invalid_pitch() {
             other,
             tool_outcome_command(family, std::f32::consts::PI, std::f32::consts::FRAC_PI_2),
             &[],
-            mornlea_domain::RejectReason::InvalidInput,
+            domain::RejectReason::InvalidInput,
         );
         assert_eq!(
             state
@@ -3337,10 +3291,10 @@ fn native_tool_outcome_admission_invalid_pitch() {
 #[test]
 fn native_tool_outcome_semantic() {
     for (family, reason) in [
-        (0, mornlea_domain::RejectReason::InvalidBlock),
-        (1, mornlea_domain::RejectReason::InvalidBlock),
-        (2, mornlea_domain::RejectReason::NotFluidSource),
-        (3, mornlea_domain::RejectReason::BucketMismatch),
+        (0, domain::RejectReason::InvalidBlock),
+        (1, domain::RejectReason::InvalidBlock),
+        (2, domain::RejectReason::NotFluidSource),
+        (3, domain::RejectReason::BucketMismatch),
     ] {
         let (mut state, owner, other, _) = scene(ContainerKind::Chest);
         live_placement_ready(&mut state, 1, |_| {});
@@ -3365,7 +3319,7 @@ fn native_tool_outcome_no_target() {
             other,
             tool_outcome_command(family, std::f32::consts::FRAC_PI_2, 0.0),
             &[],
-            mornlea_domain::RejectReason::NoTarget,
+            domain::RejectReason::NoTarget,
         );
     }
 }
@@ -3382,7 +3336,7 @@ fn native_tool_outcome_unready_ray() {
             other,
             tool_outcome_command(family, -std::f32::consts::FRAC_PI_2, 0.0),
             &[],
-            mornlea_domain::RejectReason::ChunkNotReady,
+            domain::RejectReason::ChunkNotReady,
         );
     }
 }
@@ -3400,7 +3354,7 @@ fn native_tool_outcome_till_above_occupied() {
         other,
         tool_outcome_command(0, std::f32::consts::PI, 0.0),
         &[BlockPos::new(0, 66, 3), BlockPos::new(0, 67, 3)],
-        mornlea_domain::RejectReason::Occupied,
+        domain::RejectReason::Occupied,
     );
 }
 
@@ -3416,7 +3370,7 @@ fn native_tool_outcome_collect_bucket_mismatch() {
         other,
         tool_outcome_command(2, std::f32::consts::PI, 0.0),
         &[BlockPos::new(0, 66, 3)],
-        mornlea_domain::RejectReason::BucketMismatch,
+        domain::RejectReason::BucketMismatch,
     );
 }
 
@@ -3432,7 +3386,7 @@ fn native_tool_outcome_place_water_occupied() {
         other,
         tool_outcome_command(3, std::f32::consts::PI, 0.0),
         &[BlockPos::new(0, 66, 2)],
-        mornlea_domain::RejectReason::Occupied,
+        domain::RejectReason::Occupied,
     );
 }
 
@@ -3492,8 +3446,8 @@ fn native_tool_outcome_bucket_settle_back_intent() {
     assert_eq!(
         receipts,
         vec![
-            mornlea_domain::PlacementSuccess::new(1),
-            mornlea_domain::PlacementSuccess::new(2)
+            domain::PlacementSuccess::new(1),
+            domain::PlacementSuccess::new(2)
         ]
     );
     assert_eq!(projection_inventory_states(&events).len(), 1);
@@ -3521,7 +3475,7 @@ fn native_tool_outcome_late_recovery() {
             other,
             tool_outcome_command(family, 0.0, 0.0),
             &[],
-            mornlea_domain::RejectReason::PlayerNotReady,
+            domain::RejectReason::PlayerNotReady,
         );
     }
 }
@@ -3728,7 +3682,7 @@ fn held_outcome_control(primary: bool, yaw: f32) -> Command {
 }
 
 fn held_outcome_rejections(
-    tick: &mornlea_server::contracts::TickPublication,
+    tick: &server::contracts::TickPublication,
     session: SessionKey,
 ) -> Vec<Event> {
     events_for(tick, session)
@@ -3744,8 +3698,8 @@ fn held_outcome_active(state: &AuthorityState, owner: SessionKey) {
     assert!(view.runtime(actor).unwrap().has_view);
 }
 
-fn held_outcome_rejection(sequence: u64, reason: mornlea_domain::RejectReason) -> Event {
-    Event::CommandRejected(mornlea_domain::CommandRejection::new(sequence, reason))
+fn held_outcome_rejection(sequence: u64, reason: domain::RejectReason) -> Event {
+    Event::CommandRejected(domain::CommandRejection::new(sequence, reason))
 }
 
 #[test]
@@ -3765,11 +3719,11 @@ fn native_held_mining_outcome_capacity_order_repeat() {
     // Full fixed slots are prepared; real held intake and all mining ticks run below.
     live_placement_ready(&mut state, 1, |chunk| {
         tool_outcome_set_cell(chunk, target, 3);
-        chunk.drops.fill(mornlea_storage::DropSlot {
+        chunk.drops.fill(storage::DropSlot {
             generation: 1,
             active: true,
             stack: storage(ITEM_STONE, 64),
-            block_index: mornlea_domain::chunk_block_index(BlockPos::new(10, 65, 10)) as u32,
+            block_index: domain::chunk_block_index(BlockPos::new(10, 65, 10)) as u32,
             age_ticks: 0,
             pickup_delay_ticks: 200,
         });
@@ -3838,8 +3792,8 @@ fn native_held_mining_outcome_capacity_order_repeat() {
     assert_eq!(
         held_outcome_rejections(&tick, owner),
         vec![
-            held_outcome_rejection(18, mornlea_domain::RejectReason::InvalidInput),
-            held_outcome_rejection(17, mornlea_domain::RejectReason::DropCapacity),
+            held_outcome_rejection(18, domain::RejectReason::InvalidInput),
+            held_outcome_rejection(17, domain::RejectReason::DropCapacity),
         ]
     );
     for elapsed in 1..=4 {
@@ -3855,7 +3809,7 @@ fn native_held_mining_outcome_capacity_order_repeat() {
         held_outcome_rejections(&tick, owner),
         vec![held_outcome_rejection(
             17,
-            mornlea_domain::RejectReason::DropCapacity
+            domain::RejectReason::DropCapacity
         )]
     );
     assert_eq!(state.settled_read().unwrap().mining(actor), None);
@@ -3930,7 +3884,7 @@ fn native_held_mining_outcome_footprint_unready() {
         held_outcome_rejections(&tick, owner),
         vec![held_outcome_rejection(
             23,
-            mornlea_domain::RejectReason::ChunkNotReady
+            domain::RejectReason::ChunkNotReady
         )]
     );
 }
@@ -3985,8 +3939,8 @@ fn native_held_mining_outcome_trusted_revision() {
         let view = context.read();
         let control = view.runtime(actor).unwrap().controls.unwrap();
         assert_eq!(
-            mornlea_server::core::mutation::resolve_mine(actor, &control, &view),
-            Err(mornlea_server::contracts::RuleReject::StaleObservation)
+            server::core::mutation::resolve_mine(actor, &control, &view),
+            Err(server::contracts::RuleReject::StaleObservation)
         );
     });
     let chunks = state.residents().ready_snapshot();

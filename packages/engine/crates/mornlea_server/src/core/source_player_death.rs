@@ -2,7 +2,7 @@
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SourceDeathReset {
-    pub(crate) dimension: mornlea_domain::Dimension,
+    pub(crate) dimension: domain::Dimension,
     pub(crate) candidate: Option<super::actor_placement::RestoreCandidate>,
 }
 
@@ -13,7 +13,7 @@ pub(super) struct PreparedDeathInventory {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct PreparedDeathBed {
-    pub(super) respawn: Option<(mornlea_domain::Dimension, mornlea_domain::BlockPos)>,
+    pub(super) respawn: Option<(domain::Dimension, domain::BlockPos)>,
     pub(super) candidate: Option<super::actor_placement::RestoreCandidate>,
 }
 
@@ -22,7 +22,7 @@ pub(super) struct PreparedDeathBed {
 pub(super) fn prepare_inventory(
     view: &super::state::AuthorityReadView<'_>,
     actor: super::contracts::ActorKey,
-    dimension: mornlea_domain::Dimension,
+    dimension: domain::Dimension,
     position: [f32; 3],
     pickup_delay: u8,
     before: super::contracts::InventoryRecord,
@@ -58,8 +58,8 @@ pub(super) fn prepare_inventory(
 /// The placement boundary supplies outside-height AIR before horizontal readiness.
 pub(super) fn prepare_bed(
     view: &super::state::AuthorityReadView<'_>,
-    dimension: mornlea_domain::Dimension,
-    respawn: Option<(mornlea_domain::Dimension, mornlea_domain::BlockPos)>,
+    dimension: domain::Dimension,
+    respawn: Option<(domain::Dimension, domain::BlockPos)>,
 ) -> Result<PreparedDeathBed, super::contracts::ServerError> {
     let retained = PreparedDeathBed {
         respawn,

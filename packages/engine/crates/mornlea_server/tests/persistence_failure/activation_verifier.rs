@@ -1,11 +1,11 @@
 //! Actual sealed Go verifier consumption over current Rust storage bytes.
 
 use super::*;
-use mornlea_server::core::contracts::{
+use server::core::contracts::{
     DiskBackend, LoadedValue, OwnedSnapshot, SaveKey, SaveRequest, SaveTicket, SaveUrgency,
     SaveValue,
 };
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
+use server::store::disk::{DiskOptions, DiskStore};
 
 fn package_path() -> PathBuf {
     let path = std::env::var("MORNLEA_PREVIOUS_PACKAGE")
@@ -68,8 +68,8 @@ fn rollback_refuses(manifest: &Path, world: &Path, run: &Path) {
     assert_eq!(tree_hash(world, &[LOCK_BASENAME]), before);
     assert_ne!(read_manifest(manifest)["phase"], "PreviousRunning");
     assert!(!run.join("previous-listen.addr").exists());
-    let lease = mornlea_server::store::lease::WorldLease::acquire(world)
-        .expect("rejected world is unowned");
+    let lease =
+        server::store::lease::WorldLease::acquire(world).expect("rejected world is unowned");
     drop(lease);
 }
 
@@ -85,8 +85,7 @@ fn actual_valid_rust_save_rolls_back() {
     quiesce_rust(&manifest);
     let baseline = manifest_str(&read_manifest(&manifest), "world_tree_sha256");
     let metadata =
-        mornlea_storage::decode_world_metadata(&fs::read(world.join("world.meta")).unwrap())
-            .unwrap();
+        storage::decode_world_metadata(&fs::read(world.join("world.meta")).unwrap()).unwrap();
     let mut disk = DiskStore::open(
         &world,
         DiskOptions {
@@ -136,7 +135,7 @@ fn actual_valid_rust_save_rolls_back() {
         seed
     );
     assert!(
-        mornlea_server::store::lease::WorldLease::acquire(&world).is_err(),
+        server::store::lease::WorldLease::acquire(&world).is_err(),
         "actual previous runtime owns the sole lease"
     );
     stop_previous(&previous);
@@ -295,7 +294,7 @@ fn actual_restore_and_crashed_previous_reverify() {
     assert_eq!(read_manifest(&manifest)["pid"], restarted["pid"]);
     assert_eq!(tree_hash(&world, &[LOCK_BASENAME]), before);
     assert!(!run.join("previous-listen.addr").exists());
-    drop(mornlea_server::store::lease::WorldLease::acquire(&world).unwrap());
+    drop(server::store::lease::WorldLease::acquire(&world).unwrap());
 }
 
 #[test]
@@ -781,7 +780,7 @@ fn rejected_restore_retains_installed_backup_and_retired_world() {
         false
     );
     assert!(!run.join("previous-listen.addr").exists());
-    drop(mornlea_server::store::lease::WorldLease::acquire(&world).unwrap());
+    drop(server::store::lease::WorldLease::acquire(&world).unwrap());
 }
 
 /// Owns the rollback process group so a blocked pre-spawn log open can be
@@ -883,7 +882,7 @@ fn fifo_log_refuses_with_bounded_cli(held_reader: bool) {
     assert_eq!(tree_hash(&world, &[LOCK_BASENAME]), before);
     assert!(!run.join("previous-listen.addr").exists());
     assert!(!run.join("previous-verifier-report.json").exists());
-    drop(mornlea_server::store::lease::WorldLease::acquire(&world).unwrap());
+    drop(server::store::lease::WorldLease::acquire(&world).unwrap());
 }
 
 #[test]
@@ -1053,5 +1052,5 @@ printf 'first=[%s]second=[%s]third=[%s]fourth=[%s]fifth=[%s]' "$first" "$second"
     assert!(!run.join("previous-listen.addr").exists());
     assert!(!run.join("previous-verifier-report.json").exists());
     assert!(!run.join("previous-verifier.log").exists());
-    drop(mornlea_server::store::lease::WorldLease::acquire(&world).unwrap());
+    drop(server::store::lease::WorldLease::acquire(&world).unwrap());
 }

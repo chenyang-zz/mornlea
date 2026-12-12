@@ -14,17 +14,17 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use mornlea_domain::{
+use domain::{
     Command, CommandEnvelope, CommandEnvelopeParts, HotbarSlot, InventoryMove, PartialMove,
     PlayerId, Season, StackSource, StackView, Weather, WorldStateParts,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     DamageCause, FixtureState, InventoryRecord, RulePhase, SessionKey, SleepState, TransportKind,
     WorkState,
 };
-use mornlea_server::rules::inventory as provider;
-use mornlea_storage::ItemStack;
+use server::rules::inventory as provider;
+use storage::ItemStack;
 
 // Stable item numbers, mirrored from the frozen const block in
 // `packages/shared/core/item.go`.

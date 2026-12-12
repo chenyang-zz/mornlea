@@ -1,8 +1,8 @@
 //! Complete source mob startup and settled rosters share the existing actor ledger.
 use super::*;
 use crate::core::actor_projection::{project_hostile, project_passive};
-use mornlea_domain::{HostileId, SurvivalState, SurvivalStateParts};
-use mornlea_storage::{
+use domain::{HostileId, SurvivalState, SurvivalStateParts};
+use storage::{
     HostileMobs, HostileMobsSave, PassiveMobs, PassiveMobsSave, hostile_mobs_encoded_len,
     passive_mobs_encoded_len,
 };
@@ -354,7 +354,7 @@ fn restored_actor(
         key,
         ActorLifecycle::Active,
         Dimension::OVERWORLD,
-        MotionState::new(mornlea_domain::MotionStateParts {
+        MotionState::new(domain::MotionStateParts {
             position: FiniteVec3::try_new(position).map_err(|_| INVALID)?,
             velocity: FiniteVec3::try_new(velocity).map_err(|_| INVALID)?,
             on_ground,
@@ -398,7 +398,7 @@ fn neutral_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
 mod tests {
     use super::*;
     use crate::core::step::AuthoritativeFinalReducer;
-    use mornlea_storage::{HostileMob, PassiveMob};
+    use storage::{HostileMob, PassiveMob};
     fn fixture() -> AuthorityState {
         let mut state = AuthorityState::try_new(
             ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
@@ -425,7 +425,7 @@ mod tests {
                         hurt_cooldown: 0,
                         burn_cooldown: 20,
                         has_target: false,
-                        player_id: mornlea_storage::PlayerId::from_bytes([0; 16]),
+                        player_id: storage::PlayerId::from_bytes([0; 16]),
                         next_repath_ticks: 0,
                         distant_ticks: 0,
                         kind: 0,

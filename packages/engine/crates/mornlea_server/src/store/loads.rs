@@ -5,7 +5,7 @@ use crate::core::contracts::{
     LoginTicket, Operation, Resource, SaveKey, ServerError,
 };
 use crate::core::world::PreparedChunk;
-use mornlea_domain::PlayerId;
+use domain::PlayerId;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;
@@ -328,7 +328,7 @@ fn cancel(lane: &mut VecDeque<Record>, id: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension};
+    use domain::{ChunkPos, Dimension};
 
     fn player() -> PlayerId {
         PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0]).unwrap()

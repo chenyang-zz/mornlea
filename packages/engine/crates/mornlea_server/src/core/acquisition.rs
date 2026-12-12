@@ -786,7 +786,7 @@ impl AcquisitionState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension};
+    use domain::{ChunkPos, Dimension};
     fn key(x: i32) -> ChunkKey {
         ChunkKey {
             dimension: Dimension::OVERWORLD,

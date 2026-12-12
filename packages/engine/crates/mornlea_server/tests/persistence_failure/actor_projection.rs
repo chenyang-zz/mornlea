@@ -1,27 +1,21 @@
 //! Real Memory login and native tick feed one background disk save recipe.
 //! This does not accept live actor targets or authoritative save ACK policy.
-use mornlea_domain::{ChunkPos, Dimension, Identities, PlayerId};
-use mornlea_protocol::{
+use domain::{ChunkPos, Dimension, Identities, PlayerId};
+use protocol::{
     ClientHello, ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket,
     State, encode_uvarint, read_frame_ref,
 };
-use mornlea_server::core::{
+use server::core::{
     acquisition::LiveChunkPhase, actor_projection::project_player, chunk_driver::ChunkDriver,
     generation_worker::GenerationPool,
 };
-use mornlea_server::store::{
+use server::store::{
     disk::{DiskOptions, DiskStore},
     mailbox::StoreMailbox,
     scheduler::{AutosaveScheduler, SchedulerConfig},
 };
-use mornlea_server::transport::{
-    common::TransportAuthority, live::LoginDriver, memory::MemoryTransport,
-};
-use mornlea_server::{contracts::*, state::AuthorityState};
-use mornlea_storage::{
-    Chunk, ChunkSave, ContainerSnapshot, Inventory, ItemStack, Metadata, MetadataChunkPos,
-    PlayerLocation, PlayerSave, StorageKind, StoredPlayer, player_encoded_len,
-};
+use server::transport::{common::TransportAuthority, live::LoginDriver, memory::MemoryTransport};
+use server::{contracts::*, state::AuthorityState};
 use std::{
     collections::BTreeSet,
     fs,
@@ -29,6 +23,10 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
+};
+use storage::{
+    Chunk, ChunkSave, ContainerSnapshot, Inventory, ItemStack, Metadata, MetadataChunkPos,
+    PlayerLocation, PlayerSave, StorageKind, StoredPlayer, player_encoded_len,
 };
 
 const BOUND: Duration = Duration::from_secs(5);
@@ -72,7 +70,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -94,7 +92,7 @@ fn saved_player() -> PlayerSave {
         durability: 0,
     };
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(player().bytes()),
+        player_id: storage::PlayerId::from_bytes(player().bytes()),
         revision: 9,
         display_name: "Ada".into(),
         current: PlayerLocation {
@@ -168,7 +166,7 @@ impl Fixture {
                 1,
                 SaveUrgency::Autosave,
                 SaveValue::Chunk(ChunkSave {
-                    key: mornlea_storage::ChunkKey {
+                    key: storage::ChunkKey {
                         dimension: 0,
                         x: 0,
                         z: 0,
@@ -272,7 +270,7 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
     assert_eq!(
         hello,
         ServerPacket::ServerHello(
-            mornlea_protocol::ServerHello::new(Identities::current().protocol).unwrap()
+            protocol::ServerHello::new(Identities::current().protocol).unwrap()
         )
     );
     transport.acknowledge(

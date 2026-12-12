@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{BlockPos, CompanionId};
+use domain::{BlockPos, CompanionId};
 
 use super::memory::{CommitReservation, valid_dialogue_line, valid_memory_text};
 use crate::contracts::{

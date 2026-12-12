@@ -42,13 +42,13 @@
 //! Staging is a whole-record inventory patch, so output insertion, every
 //! input debit and the grid side of a settlement are one atomic staging: a
 //! refused rehearsal stages nothing and the whole view is unchanged.
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CraftingSize, Dimension, LookAngles,
     RejectReason, StackView,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
-use mornlea_storage::ItemStack;
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
+use storage::ItemStack;
 
 use crate::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, BlockObservation, ChunkKey,
@@ -763,7 +763,7 @@ fn consume_aligned(
             }
             if stack.item != material
                 || stack.count == 0
-                || mornlea_domain::durability_max(stack.item).is_some()
+                || domain::durability_max(stack.item).is_some()
             {
                 return false;
             }
@@ -844,7 +844,7 @@ pub(crate) fn add_stack(
     slots: &[ItemStack; INVENTORY_SLOTS],
     source: ItemStack,
 ) -> ([ItemStack; INVENTORY_SLOTS], ItemStack) {
-    let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+    let Some(limit) = domain::item_stack_limit(source.item) else {
         return (*slots, source);
     };
     if source.item == ITEM_NONE || source.count == 0 {
@@ -936,7 +936,7 @@ fn move_view_stack(record: &mut InventoryRecord, from: usize, to: usize, amount:
             ItemStack::default()
         };
     } else if target.item == source.item {
-        let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+        let Some(limit) = domain::item_stack_limit(source.item) else {
             return false;
         };
         if target.count >= limit {
@@ -1022,7 +1022,7 @@ fn quick_move_view(record: &mut InventoryRecord, from: usize) -> bool {
         record.slots = slots;
         set_view_slot(record, from, leftover);
     } else {
-        let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+        let Some(limit) = domain::item_stack_limit(source.item) else {
             return false;
         };
         let extent = usize::from(grid_extent(record.crafting_size));
@@ -1695,8 +1695,7 @@ fn cast_ray(
             .next_batch(&mut cursor)
             .map_err(|_| RejectReason::InvalidRay)?;
         for record in batch.records() {
-            let cell =
-                mornlea_domain::BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
+            let cell = domain::BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
             match view.observation(dimension, cell) {
                 None => return Err(RejectReason::ChunkNotReady),
                 Some(observed) if !target_block(view, dimension, cell, observed.block) => {}
@@ -1712,7 +1711,7 @@ fn cast_ray(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_domain::CraftingSize;
+    use domain::CraftingSize;
 
     fn stack(item: u16, count: u8) -> ItemStack {
         ItemStack {
@@ -1779,8 +1778,8 @@ mod tests {
             TickContext::harness(&mut authority, crate::contracts::TickBudget::full());
         let actor = ActorKey::Player(SessionKey::from_raw(1).unwrap());
         let before = InventoryRecord::empty();
-        let current = before.with_selected(mornlea_domain::HotbarSlot::new(2).unwrap());
-        let after = before.with_selected(mornlea_domain::HotbarSlot::new(1).unwrap());
+        let current = before.with_selected(domain::HotbarSlot::new(2).unwrap());
+        let after = before.with_selected(domain::HotbarSlot::new(1).unwrap());
         context.preload_inventory(actor, current);
         assert_eq!(
             stage_patch(&mut context, actor, before, after),
@@ -1797,9 +1796,9 @@ mod tests {
         let mut authority = patch_authority();
         let mut context =
             TickContext::harness(&mut authority, crate::contracts::TickBudget::full());
-        let actor = ActorKey::Hostile(mornlea_domain::HostileId::try_new(1).unwrap());
+        let actor = ActorKey::Hostile(domain::HostileId::try_new(1).unwrap());
         let before = InventoryRecord::empty();
-        let after = before.with_selected(mornlea_domain::HotbarSlot::new(1).unwrap());
+        let after = before.with_selected(domain::HotbarSlot::new(1).unwrap());
         assert_eq!(
             stage_patch(&mut context, actor, before, after),
             Err(ServerError::Internal {
@@ -1816,8 +1815,8 @@ mod tests {
         let session = SessionKey::from_raw(1).unwrap();
         let actor = ActorKey::Player(session);
         let before = InventoryRecord::empty();
-        let current = before.with_selected(mornlea_domain::HotbarSlot::new(2).unwrap());
-        let after = before.with_selected(mornlea_domain::HotbarSlot::new(1).unwrap());
+        let current = before.with_selected(domain::HotbarSlot::new(2).unwrap());
+        let after = before.with_selected(domain::HotbarSlot::new(1).unwrap());
         context.preload_inventory(actor, current);
         let result = stage_bench_effects(
             &mut context,

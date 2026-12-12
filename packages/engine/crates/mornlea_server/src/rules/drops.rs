@@ -11,8 +11,8 @@ use crate::core::contracts::{
 };
 use crate::core::state::TickContext;
 use crate::rules::crafting::{add_stack, can_repack, grid_extent, set_view_slot, view_slot};
-use mornlea_domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason, StackView};
-use mornlea_storage::ItemStack;
+use domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason, StackView};
+use storage::ItemStack;
 
 const MAX_ACTIVE_KEYS: usize = 200;
 /// Pickup candidates are the Active players, at most one per online player.
@@ -464,7 +464,7 @@ mod tests {
     use crate::core::command_outcome::CommandDisposition;
     use crate::core::contracts::{ServerLimits, TickBudget};
     use crate::core::state::AuthorityState;
-    use mornlea_domain::{CommandEnvelopeParts, ContainerKind, ContainerRef, StackSource};
+    use domain::{CommandEnvelopeParts, ContainerKind, ContainerRef, StackSource};
 
     #[test]
     fn inline_drop_adapter_ownership_and_readiness() {

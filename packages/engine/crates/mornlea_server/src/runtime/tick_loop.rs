@@ -19,7 +19,7 @@
 //! environment. Tick pacing, the host clock and dropped-tick policy are
 //! not part of this assembly.
 
-use mornlea_domain::CompanionId;
+use domain::CompanionId;
 
 use crate::contracts::{ServerError, ServerPhase, TickBudget, TickPublication};
 use crate::core::companion_runner::{RunnerSubmission, TaskTimeoutMinutes};

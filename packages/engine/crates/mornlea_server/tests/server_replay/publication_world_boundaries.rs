@@ -1,7 +1,7 @@
 //! Physical chunk barriers and source drop interest through the actual reducer.
 use super::*;
 
-fn barriers(events: &[Event]) -> Vec<mornlea_domain::BlockChanges> {
+fn barriers(events: &[Event]) -> Vec<domain::BlockChanges> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -11,8 +11,8 @@ fn barriers(events: &[Event]) -> Vec<mornlea_domain::BlockChanges> {
         .collect()
 }
 
-fn empty_barrier(chunk: ChunkPos, base: u64) -> mornlea_domain::BlockChanges {
-    mornlea_domain::BlockChanges::try_new(mornlea_domain::BlockChangesParts {
+fn empty_barrier(chunk: ChunkPos, base: u64) -> domain::BlockChanges {
+    domain::BlockChanges::try_new(domain::BlockChangesParts {
         dimension: Dimension::OVERWORLD,
         chunk,
         base_revision: base,
@@ -43,7 +43,7 @@ fn selected_drop_emits_empty_revision_before_the_next_block_delta() {
         owner,
         2,
         Command::PlaceBlock(
-            mornlea_domain::PlacementIntent::try_new(
+            domain::PlacementIntent::try_new(
                 look(std::f32::consts::PI, -std::f32::consts::FRAC_PI_4),
                 0,
             )
@@ -144,11 +144,11 @@ fn sparse_unready_drop_stays_absent_until_ready_physical_ownership() {
     let unready = state.advance_tick(TickBudget::full()).unwrap();
     assert!(projection_drop_wire_events(&events_for(&unready, owner)).is_empty());
     let mut chunk = ground_chunk();
-    chunk.drops[1] = mornlea_storage::DropSlot {
+    chunk.drops[1] = storage::DropSlot {
         generation: 1,
         active: true,
         stack: storage(ITEM_COAL, 2),
-        block_index: mornlea_domain::chunk_block_index(BlockPos::new(16, 65, 0)) as u32,
+        block_index: domain::chunk_block_index(BlockPos::new(16, 65, 0)) as u32,
         age_ticks: 0,
         pickup_delay_ticks: 5,
     };
@@ -175,7 +175,7 @@ fn same_tick_slot_and_block_work_share_one_nonempty_revision() {
         owner,
         2,
         Command::PlaceBlock(
-            mornlea_domain::PlacementIntent::try_new(
+            domain::PlacementIntent::try_new(
                 look(std::f32::consts::PI, -std::f32::consts::FRAC_PI_4),
                 0,
             )

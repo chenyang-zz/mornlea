@@ -9,14 +9,14 @@
 //! saturation refuses either session's new submission without consuming any
 //! accepted record.
 
-use mornlea_domain::{ChunkPos, Command, Dimension, PlayerId};
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Command, Dimension, PlayerId};
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::contracts::{
     ChunkKey, ChunkRequestId, ChunkResult, MailboxPort, Resource, ServerError, ServerLimits,
     SubmissionReceipt, TickBudget, TransportKind,
 };
-use mornlea_server::core::mailbox::{self, ChunkAdmission};
-use mornlea_server::state::AuthorityState;
+use server::core::mailbox::{self, ChunkAdmission};
+use server::state::AuthorityState;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -26,7 +26,7 @@ fn authority() -> AuthorityState {
     .unwrap()
 }
 
-fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;

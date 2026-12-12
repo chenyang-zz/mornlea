@@ -2,7 +2,7 @@
 use super::*;
 use crate::core::actor_projection::project_companion;
 use crate::core::companion_chat::CompanionTaskObservation;
-use mornlea_storage::{
+use storage::{
     COMPANION_MAX_SUMMARY_BYTES, CompanionSave, StoredCompanionLifecycle, StoredCompanions,
 };
 

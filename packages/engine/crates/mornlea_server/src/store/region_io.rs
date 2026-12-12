@@ -7,17 +7,17 @@ use crate::core::contracts::{
 use crate::store::io::{
     DiskIo, IoCancellation, IoPhase, NativeDiskIo, io_error, storage_error, write_all,
 };
-use mornlea_storage::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChunkKey, ChunkSave, DATA_START_SECTOR,
-    RegionBank, RegionEntry, RegionKey, SECTOR_SIZE, crc32c, decode_chunk, decode_region_bank,
-    decode_superblock, encode_chunk, encode_region_bank, encode_superblock, region_for,
-    select_region_bank,
-};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use storage::{
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChunkKey, ChunkSave, DATA_START_SECTOR,
+    RegionBank, RegionEntry, RegionKey, SECTOR_SIZE, crc32c, decode_chunk, decode_region_bank,
+    decode_superblock, encode_chunk, encode_region_bank, encode_superblock, region_for,
+    select_region_bank,
+};
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const HEADER_LEN: usize = DATA_START_SECTOR as usize * SECTOR_SIZE as usize;
@@ -507,7 +507,7 @@ impl RegionIo {
         &mut self,
         key: ChunkKey,
         entry: RegionEntry,
-    ) -> Result<mornlea_storage::DecodedChunk, ServerError> {
+    ) -> Result<storage::DecodedChunk, ServerError> {
         let payload = self.read_payload(entry).map_err(|error| match error {
             ServerError::Io {
                 kind: io::ErrorKind::UnexpectedEof,
@@ -731,11 +731,11 @@ fn new_temp(path: &Path) -> io::Result<(PathBuf, File)> {
 fn save_key(key: ChunkKey) -> Result<SaveKey, ServerError> {
     let dimension = u8::try_from(key.dimension)
         .ok()
-        .and_then(|raw| mornlea_domain::Dimension::new(raw).ok())
+        .and_then(|raw| domain::Dimension::new(raw).ok())
         .ok_or(ServerError::InvalidInput { field: "dimension" })?;
     Ok(SaveKey::Chunk(ServerChunkKey {
         dimension,
-        pos: mornlea_domain::ChunkPos::new(key.x, key.z),
+        pos: domain::ChunkPos::new(key.x, key.z),
     }))
 }
 fn key_for_slot(region: RegionKey, slot: usize) -> Result<ChunkKey, ServerError> {

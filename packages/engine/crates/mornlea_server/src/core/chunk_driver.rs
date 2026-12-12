@@ -327,14 +327,14 @@ mod tests {
         mailbox::StoreMailbox,
         scheduler::{AutosaveScheduler, SchedulerConfig},
     };
-    use mornlea_domain::{BlockPos, ChunkPos, Dimension};
-    use mornlea_storage::{Chunk, ChunkSave, ContainerSnapshot, StorageKind};
+    use domain::{BlockPos, ChunkPos, Dimension};
     use std::{
         fs,
         path::PathBuf,
         thread,
         time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
+    use storage::{Chunk, ChunkSave, ContainerSnapshot, StorageKind};
     fn key(x: i32) -> ChunkKey {
         ChunkKey {
             dimension: Dimension::OVERWORLD,
@@ -454,7 +454,7 @@ mod tests {
                         1,
                         SaveUrgency::Autosave,
                         SaveValue::Chunk(ChunkSave {
-                            key: mornlea_storage::ChunkKey {
+                            key: storage::ChunkKey {
                                 dimension: 0,
                                 x: 0,
                                 z: 0,

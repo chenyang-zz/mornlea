@@ -1,10 +1,10 @@
 //! Compact Ready reads and tick-local writes share one observable world.
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
-use mornlea_server::contracts::*;
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+use domain::{BlockPos, ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
+use server::contracts::*;
+use server::core::world::ReadyChunk;
+use server::state::{AuthorityState, TickContext};
+use storage::{Chunk, ContainerSnapshot, StorageKind};
 
 fn key(x: i32) -> ChunkKey {
     ChunkKey {

@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use mornlea_domain::{CompanionId, CompanionName};
+use domain::{CompanionId, CompanionName};
 
 use crate::agent::http::AgentEndpoint;
 use crate::core::companion_runner::TaskTimeoutMinutes;

@@ -9,14 +9,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mornlea_server::agent::lease::ControlPhase;
-use mornlea_server::contracts::{Deadline, DiskBackend, ServerError, ServerLimits};
-use mornlea_server::runtime::RuntimeConfig;
-use mornlea_server::runtime::companion::{
+use server::agent::lease::ControlPhase;
+use server::contracts::{Deadline, DiskBackend, ServerError, ServerLimits};
+use server::runtime::RuntimeConfig;
+use server::runtime::companion::{
     CompanionRuntime, CompanionStartupPorts, SystemClock, start_companions, system_identity,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
+use server::state::AuthorityState;
+use server::store::disk::{DiskOptions, DiskStore};
 
 use super::integration::HELPER_SERIAL;
 use super::process::{TempDir, spawn_helper};
@@ -24,16 +24,16 @@ use super::process::{TempDir, spawn_helper};
 fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
-        create: mornlea_storage::Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+        create: storage::Metadata {
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
-            spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 1000,
             day_phase_offset: 0,
             weather_kind: 0,
             weather_ticks_remaining: 0,
-            depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             depths_seed_salt: 0,
             difficulty: 0,
         },
@@ -69,7 +69,7 @@ fn configured_startup_acquires_real_namespace_lease() {
             *acquires,
         );
         {
-            use mornlea_server::contracts::{AgentHandle, McpLifecycle};
+            use server::contracts::{AgentHandle, McpLifecycle};
             let deadline = Deadline::after(Instant::now(), Duration::from_secs(5)).unwrap();
             let clock = SystemClock;
             let agent = runtime.agent_mut();
@@ -160,15 +160,13 @@ fn start_and_acquire(
 #[test]
 fn configured_shutdown_commits_pending_memory_to_python_and_disk() {
     use super::process::operation;
-    use mornlea_server::agent::memory::CommitReservation;
-    use mornlea_server::contracts::{LoadedValue, SaveKey, StoreLimits};
-    use mornlea_server::core::{
-        generation_worker::GenerationPool, step::AuthoritativeFinalReducer,
-    };
-    use mornlea_server::runtime::shutdown::{RuntimeShutdownPorts, run_shutdown};
-    use mornlea_server::store::mailbox::StoreMailbox;
-    use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
-    use mornlea_server::store::shutdown::SharedScheduler;
+    use server::agent::memory::CommitReservation;
+    use server::contracts::{LoadedValue, SaveKey, StoreLimits};
+    use server::core::{generation_worker::GenerationPool, step::AuthoritativeFinalReducer};
+    use server::runtime::shutdown::{RuntimeShutdownPorts, run_shutdown};
+    use server::store::mailbox::StoreMailbox;
+    use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+    use server::store::shutdown::SharedScheduler;
 
     let _serial = HELPER_SERIAL
         .lock()

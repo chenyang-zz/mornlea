@@ -1,14 +1,14 @@
 //! Fixed container slots participate in actual authoritative world transactions.
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, Dimension, Season, Weather, WorldState,
     WorldStateParts, chunk_block_index,
 };
-use mornlea_server::{
+use server::{
     contracts::*,
     core::world::ReadyChunk,
     state::{AuthorityState, TickContext},
 };
-use mornlea_storage::{ChestSlot, Chunk, ContainerSnapshot, FurnaceSlot, ItemStack, StorageKind};
+use storage::{ChestSlot, Chunk, ContainerSnapshot, FurnaceSlot, ItemStack, StorageKind};
 
 fn key(dimension: Dimension) -> ChunkKey {
     ChunkKey {
@@ -146,8 +146,8 @@ fn container_patch_survives_real_chunk_save() {
     let snapshot = ctx.snapshot_state(world());
     assert_eq!(snapshot.chunks[0].2, 9);
     assert_eq!(snapshot.chunks[0].3.chests[5].items[0], stack(1, 2));
-    let save = mornlea_storage::ChunkSave {
-        key: mornlea_storage::ChunkKey {
+    let save = storage::ChunkSave {
+        key: storage::ChunkKey {
             dimension: 0,
             x: 0,
             z: 0,
@@ -155,7 +155,7 @@ fn container_patch_survives_real_chunk_save() {
         revision: 9,
         chunk: snapshot.chunks[0].3.clone(),
     };
-    let bytes = mornlea_storage::encode_chunk(&save).unwrap();
+    let bytes = storage::encode_chunk(&save).unwrap();
     assert!(!bytes.is_empty());
 }
 
@@ -171,7 +171,7 @@ fn mined_drop_retains_exact_integer_cell_beyond_float_precision() {
     let target = BlockPos::new(16_777_217, 64, 0);
     let source = DropSource::Mining {
         actor: ActorKey::Companion(
-            mornlea_domain::CompanionId::try_from_bytes([
+            domain::CompanionId::try_from_bytes([
                 1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1,
             ])
             .unwrap(),
@@ -182,7 +182,7 @@ fn mined_drop_retains_exact_integer_cell_beyond_float_precision() {
     let batch = DropBatch::try_new(
         source,
         Dimension::OVERWORLD,
-        mornlea_domain::FiniteVec3::try_new([target.x() as f32 + 0.5, 64.5, 0.5]).unwrap(),
+        domain::FiniteVec3::try_new([target.x() as f32 + 0.5, 64.5, 0.5]).unwrap(),
         vec![stack(1, 1)],
         10,
     )
@@ -317,8 +317,8 @@ fn furnace_counters_and_multiple_lanes_share_one_durable_revision() {
     let snapshot = ctx.snapshot_state(world());
     assert_eq!(snapshot.chunks[0].2, 9);
     assert_eq!(snapshot.chunks[0].3.furnaces[8].generation, 19);
-    let save = mornlea_storage::ChunkSave {
-        key: mornlea_storage::ChunkKey {
+    let save = storage::ChunkSave {
+        key: storage::ChunkKey {
             dimension: 0,
             x: 0,
             z: 0,
@@ -326,8 +326,8 @@ fn furnace_counters_and_multiple_lanes_share_one_durable_revision() {
         revision: 9,
         chunk: snapshot.chunks[0].3.clone(),
     };
-    let bytes = mornlea_storage::encode_chunk(&save).unwrap();
-    let decoded = mornlea_storage::decode_chunk(save.key, save.revision, &bytes).unwrap();
+    let bytes = storage::encode_chunk(&save).unwrap();
+    let decoded = storage::decode_chunk(save.key, save.revision, &bytes).unwrap();
     assert_eq!(decoded.chunk, save.chunk);
     assert_eq!(ctx.read().container(next.reference), Some(next));
 }
@@ -453,7 +453,7 @@ fn system_drop(target: BlockPos, count: u8) -> DropBatch {
             target,
         },
         Dimension::OVERWORLD,
-        mornlea_domain::FiniteVec3::try_new([
+        domain::FiniteVec3::try_new([
             target.x() as f32 + 0.5,
             target.y() as f32 + 0.5,
             target.z() as f32 + 0.5,
@@ -473,7 +473,7 @@ fn stale_or_full_system_output_preserves_blocks_and_slots() {
         let mut data = empty();
         if full {
             for (index, drop) in data.drops.iter_mut().enumerate() {
-                *drop = mornlea_storage::DropSlot {
+                *drop = storage::DropSlot {
                     active: true,
                     generation: 1,
                     block_index: index as u32,

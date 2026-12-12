@@ -1,14 +1,14 @@
 //! Deterministic random-world replay against the source sampler.
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
-use mornlea_server::contracts::{
+use domain::{BlockPos, ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
+use server::contracts::{
     ChunkKey, EnvironmentState, FixtureState, PhaseReport, RuleCall, RuleEffect, RulePhase,
     RuleTunables, ServerLimits, TickBudget,
 };
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::rules::random_blocks;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+use server::core::world::ReadyChunk;
+use server::rules::random_blocks;
+use server::state::{AuthorityState, TickContext};
+use storage::{Chunk, ContainerSnapshot, StorageKind};
 
 fn key() -> ChunkKey {
     ChunkKey {

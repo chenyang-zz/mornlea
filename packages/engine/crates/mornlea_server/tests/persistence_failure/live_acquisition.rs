@@ -1,15 +1,12 @@
 //! Actual providers followed through the authoritative Acquire row.
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_server::store::{
+use domain::{ChunkPos, Dimension};
+use server::store::{
     disk::{DiskOptions, DiskStore},
     mailbox::StoreMailbox,
 };
-use mornlea_server::{
+use server::{
     contracts::*,
     state::{AuthorityState, TickContext},
-};
-use mornlea_storage::{
-    Chunk, ChunkSave, ContainerSnapshot, Metadata, MetadataChunkPos, StorageKind,
 };
 use std::{
     collections::BTreeSet,
@@ -19,6 +16,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use storage::{Chunk, ChunkSave, ContainerSnapshot, Metadata, MetadataChunkPos, StorageKind};
 
 static ROOTS: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf);
@@ -58,7 +56,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -109,7 +107,7 @@ fn save_at(store: &mut StoreMailbox<DiskStore>, key: ChunkKey, chunk: Chunk, rev
                     1,
                     SaveUrgency::Autosave,
                     SaveValue::Chunk(ChunkSave {
-                        key: mornlea_storage::ChunkKey {
+                        key: storage::ChunkKey {
                             dimension: i32::from(key.dimension.get()),
                             x: key.pos.x(),
                             z: key.pos.z(),
@@ -167,10 +165,10 @@ fn legacy_prepared_completion_missing_installation_witness() {
     };
     state.admit_chunk(result).unwrap();
     let drained = state.drain_chunks(16);
-    let mut wants = mornlea_server::rules::world_acquisition::ChunkWants::new();
+    let mut wants = server::rules::world_acquisition::ChunkWants::new();
     wants.want(key(0), 1, t);
     assert_eq!(
-        mornlea_server::rules::world_acquisition::apply_drained(&mut wants, &drained).applied,
+        server::rules::world_acquisition::apply_drained(&mut wants, &drained).applied,
         1
     );
     state.advance_tick(TickBudget::full()).unwrap();
@@ -182,7 +180,7 @@ fn legacy_prepared_completion_missing_installation_witness() {
     );
 }
 
-use mornlea_server::core::acquisition::{AcquiredChunkEvent, LiveChunkPhase};
+use server::core::acquisition::{AcquiredChunkEvent, LiveChunkPhase};
 #[test]
 fn actual_saved_background_load_installs_only_at_acquire() {
     let root = Root::new();
@@ -238,7 +236,7 @@ fn actual_saved_background_load_installs_only_at_acquire() {
 }
 #[test]
 fn actual_missing_disk_then_native_generation_installs() {
-    use mornlea_server::core::{generation::ChunkGenerator, generation_worker::GenerationPool};
+    use server::core::{generation::ChunkGenerator, generation_worker::GenerationPool};
     let root = Root::new();
     let mut store = store(&root);
     let mut state = authority();
@@ -345,8 +343,8 @@ fn actual_missing_disk_then_native_generation_installs() {
 fn request(id: u64) -> ChunkRequestId {
     ChunkRequestId::try_new(id).unwrap()
 }
-fn prepared(key: ChunkKey, generation: u64) -> mornlea_server::core::world::PreparedChunk {
-    mornlea_server::core::world::PreparedChunk::try_new(
+fn prepared(key: ChunkKey, generation: u64) -> server::core::world::PreparedChunk {
+    server::core::world::PreparedChunk::try_new(
         key,
         generation,
         RecoveredChunk {
@@ -604,7 +602,7 @@ fn held_real_disk_read_does_not_block_tick_and_forgotten_results_are_retained_or
 
 #[test]
 fn actual_corrupt_and_future_chunk_files_preserve_their_typed_errors() {
-    use mornlea_storage::{
+    use storage::{
         BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE, crc32c,
         decode_region_bank, encode_region_bank,
     };
@@ -684,11 +682,11 @@ fn actual_corrupt_and_future_chunk_files_preserve_their_typed_errors() {
 }
 
 fn slotted_chunk() -> Chunk {
-    use mornlea_domain::{BlockPos, FiniteVec3};
+    use domain::{BlockPos, FiniteVec3};
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ctx.preload_ready_chunk(
-        mornlea_server::core::world::ReadyChunk::try_new(key(0), 1, 8, chunk()).unwrap(),
+        server::core::world::ReadyChunk::try_new(key(0), 1, 8, chunk()).unwrap(),
     );
     for (pos, block) in [(BlockPos::new(1, 64, 1), 11), (BlockPos::new(2, 80, 2), 9)] {
         let observation = ctx.read().observation(Dimension::OVERWORLD, pos).unwrap();
@@ -704,7 +702,7 @@ fn slotted_chunk() -> Chunk {
         let mut after = before.clone();
         match &mut after.slots {
             ContainerSlots::Chest(items) => {
-                items[0] = mornlea_storage::ItemStack {
+                items[0] = storage::ItemStack {
                     item: 2,
                     count: 3,
                     durability: 0,
@@ -715,7 +713,7 @@ fn slotted_chunk() -> Chunk {
                 fuel,
                 progress,
             } => {
-                slots[0] = mornlea_storage::ItemStack {
+                slots[0] = storage::ItemStack {
                     item: 6,
                     count: 2,
                     durability: 0,
@@ -734,7 +732,7 @@ fn slotted_chunk() -> Chunk {
         },
         Dimension::OVERWORLD,
         FiniteVec3::try_new([3.5, 64.5, 3.5]).unwrap(),
-        vec![mornlea_storage::ItemStack {
+        vec![storage::ItemStack {
             item: 2,
             count: 4,
             durability: 0,
@@ -748,7 +746,7 @@ fn slotted_chunk() -> Chunk {
 
 #[test]
 fn actual_recovered_prepared_load_retains_rewrite_facts_when_forgotten() {
-    use mornlea_storage::{
+    use storage::{
         BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE,
         decode_region_bank,
     };

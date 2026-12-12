@@ -31,16 +31,16 @@
 //!
 //! No case chooses a value the oracle does not pin.
 
-use mornlea_domain::{
+use domain::{
     ChunkPos, ContainerKind, ContainerRef, Dimension, FiniteVec3, HeldActions, HotbarSlot,
     LookAngles, MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts,
     SurvivalState, SurvivalStateParts,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::*;
-use mornlea_server::rules::eating as provider;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use protocol::{LoginStart, admit_login};
+use server::contracts::*;
+use server::rules::eating as provider;
+use server::state::{AuthorityState, TickContext};
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 // Stable item numbers, mirrored from the frozen const block in
 // `packages/shared/core/item.go`.
@@ -60,12 +60,12 @@ fn authority() -> AuthorityState {
     .expect("authority")
 }
 
-fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
     let start = LoginStart::new(id, name, 8).expect("login start");
     let inbound = LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
     admit_login(inbound).expect("admitted login")
@@ -113,7 +113,7 @@ fn player_actor(session: SessionKey, hunger: u8, saturation_zero: bool) -> Actor
 
 fn player_body() -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -123,7 +123,7 @@ fn player_body() -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -239,7 +239,7 @@ fn eating_environment(ticks: u16) -> EnvironmentState {
         world_time: 0,
         day_phase_offset: 0,
         season_offset: 0,
-        weather: mornlea_domain::Weather::Clear,
+        weather: domain::Weather::Clear,
         weather_remaining: 100,
         difficulty: 0,
         tunables: RuleTunables::try_new(

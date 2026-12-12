@@ -1,7 +1,7 @@
 //! Actual MCP connection ownership over loopback TCP.
 
 use super::*;
-use mornlea_server::contracts::{McpLifecycle, Operation};
+use server::contracts::{McpLifecycle, Operation};
 use std::sync::Condvar;
 
 const WAIT: Duration = Duration::from_secs(5);

@@ -19,8 +19,8 @@
 //! the duplicate-visible rows at this boundary are the idempotent re-select
 //! and the source-empty refusal.
 
-use mornlea_domain::{Command, CommandEnvelope, RejectReason, StackView};
-use mornlea_storage::ItemStack;
+use domain::{Command, CommandEnvelope, RejectReason, StackView};
+use storage::ItemStack;
 
 use crate::contracts::{
     ActorKey, ActorLifecycle, DamageCause, InventoryPatch, InventoryRecord, PhaseReport, RuleCall,
@@ -58,7 +58,7 @@ const ITEM_IRON_BOOTS: u16 = 61;
 /// One armor piece's region attributes: its only legal equip slot and its
 /// armor points, the exact `armorPieceOf` table
 /// (`packages/shared/core/armor.go`). The durability ceilings behind the
-/// points come from `mornlea_domain::durability_max`, the same single Rust
+/// points come from `domain::durability_max`, the same single Rust
 /// registry the Go `core.ItemMaxDurability` table feeds: helmet 165,
 /// chestplate 240, leggings 225, boots 195.
 fn armor_piece(item: u16) -> Option<(usize, u8)> {
@@ -84,7 +84,7 @@ pub fn armor_points(worn: &[ItemStack; ARMOR_SLOTS]) -> u8 {
         let Some((_, points)) = armor_piece(stack.item) else {
             continue;
         };
-        let intact = mornlea_domain::durability_max(stack.item).is_some_and(|max| {
+        let intact = domain::durability_max(stack.item).is_some_and(|max| {
             stack.count >= 1 && stack.durability >= 1 && stack.durability <= max
         });
         if intact {
@@ -123,7 +123,7 @@ pub fn consume_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS]) -> bool {
     let mut changed = false;
     for (slot, stack) in worn.iter_mut().enumerate() {
         let mapped = armor_piece(stack.item).is_some_and(|(expected, _)| expected == slot);
-        let intact = mornlea_domain::durability_max(stack.item)
+        let intact = domain::durability_max(stack.item)
             .is_some_and(|max| stack.durability >= 1 && stack.durability <= max);
         if !mapped || stack.count != 1 || !intact {
             continue;
@@ -178,7 +178,7 @@ fn move_whole(record: &mut InventoryRecord, from: usize, to: usize) -> bool {
         return true;
     }
     if target.item == source.item {
-        let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+        let Some(limit) = domain::item_stack_limit(source.item) else {
             return false;
         };
         let space = limit.saturating_sub(target.count);
@@ -225,7 +225,7 @@ fn move_amount(record: &mut InventoryRecord, from: usize, to: usize, amount: u8)
         target = source;
         target.count = 0;
     }
-    let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+    let Some(limit) = domain::item_stack_limit(source.item) else {
         return false;
     };
     let moved = amount
@@ -278,7 +278,7 @@ fn quick_move_insert_region(
     first: usize,
     last: usize,
 ) -> ItemStack {
-    let Some(limit) = mornlea_domain::item_stack_limit(source.item) else {
+    let Some(limit) = domain::item_stack_limit(source.item) else {
         return source;
     };
     for merge in [true, false] {
@@ -507,7 +507,7 @@ mod tests {
     use super::*;
     use crate::contracts::{ServerLimits, TickBudget};
     use crate::state::AuthorityState;
-    use mornlea_domain::{HostileId, HotbarSlot};
+    use domain::{HostileId, HotbarSlot};
 
     fn authority() -> AuthorityState {
         AuthorityState::try_new(

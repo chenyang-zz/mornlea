@@ -183,11 +183,7 @@ fn actual_package_binds_sealed_source_native_and_offline_reader() {
         );
     }
     assert!(!exported.join(".git").exists());
-    assert!(
-        !exported
-            .join("packages/engine/crates/mornlea_server")
-            .exists()
-    );
+    assert!(!exported.join("packages/engine/crates/server").exists());
     for executable in [&server, &verifier] {
         assert_ne!(
             fs::metadata(executable).unwrap().permissions().mode() & 0o111,

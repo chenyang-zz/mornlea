@@ -45,17 +45,17 @@
 //! No case chooses a value the oracle does not pin.
 
 use super::*;
-use mornlea_domain::{
+use domain::{
     ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts, SurvivalState,
     SurvivalStateParts, Weather,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     ActorAux, ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation, BlockWrite,
     ChunkKey, EnvironmentState, RuleEffect, RulePhase, RuleTunables, SessionKey, SystemRule,
     TransportKind,
 };
-use mornlea_server::rules::hostile_actors as provider;
-use mornlea_storage::{HostileMob, ItemStack, PlayerId as StoredPlayerId};
+use server::rules::hostile_actors as provider;
+use storage::{HostileMob, ItemStack, PlayerId as StoredPlayerId};
 
 // Frozen block and world bounds, mirrored from `packages/shared/core`
 // (`block.go` id order, `pos.go` MinY/MaxY).
@@ -101,12 +101,11 @@ fn admit_session(state: &mut AuthorityState, tag: u8, name: &str) -> SessionKey 
     bytes[0] = tag.max(1);
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
-    let start = mornlea_protocol::LoginStart::new(id, name, 8).expect("login start");
-    let inbound =
-        mornlea_protocol::LoginStart::decode_inbound(&start.encode().expect("encoded").clone())
-            .expect("inbound");
-    let login = mornlea_protocol::admit_login(inbound).expect("admitted");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let start = protocol::LoginStart::new(id, name, 8).expect("login start");
+    let inbound = protocol::LoginStart::decode_inbound(&start.encode().expect("encoded").clone())
+        .expect("inbound");
+    let login = protocol::admit_login(inbound).expect("admitted");
     state.admit(login, TransportKind::Memory).expect("session")
 }
 
@@ -155,18 +154,18 @@ fn uuid_bytes(tag: u8) -> [u8; 16] {
 
 #[allow(clippy::too_many_arguments)]
 fn player_actor(session: SessionKey, player_tag: u8, position: [f32; 3]) -> ActorRecord {
-    let mut body = mornlea_storage::PlayerSave {
+    let mut body = storage::PlayerSave {
         player_id: StoredPlayerId::from_bytes(uuid_bytes(player_tag)),
         revision: 1,
         display_name: "Tester".to_owned(),
-        current: mornlea_storage::PlayerLocation {
+        current: storage::PlayerLocation {
             dimension: 0,
             position,
         },
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -243,7 +242,7 @@ fn hostile_actor_with(
         kind,
     };
     ActorRecord::try_new(
-        ActorKey::Hostile(mornlea_domain::HostileId::try_new(id).expect("hostile id")),
+        ActorKey::Hostile(domain::HostileId::try_new(id).expect("hostile id")),
         ActorLifecycle::Active,
         Dimension::OVERWORLD,
         MotionState::new(MotionStateParts {
@@ -273,14 +272,14 @@ fn stage_actors(context: &mut TickContext<'_>, actors: &[ActorRecord]) {
     }
 }
 
-fn overworld_cell(pos: mornlea_domain::BlockPos) -> ChunkKey {
+fn overworld_cell(pos: domain::BlockPos) -> ChunkKey {
     ChunkKey {
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
     }
 }
 
-fn observe(context: &mut TickContext<'_>, pos: mornlea_domain::BlockPos, block: u16) {
+fn observe(context: &mut TickContext<'_>, pos: domain::BlockPos, block: u16) {
     let observed =
         BlockObservation::try_new(overworld_cell(pos), 1, 1, pos, block).expect("observation");
     context.preload_block(observed);
@@ -288,9 +287,9 @@ fn observe(context: &mut TickContext<'_>, pos: mornlea_domain::BlockPos, block: 
 
 /// The three cells of one flat spawn column: support at y=0, two air above.
 fn preload_flat_column(context: &mut TickContext<'_>, x: i32, z: i32) {
-    observe(context, mornlea_domain::BlockPos::new(x, 0, z), GRASS);
-    observe(context, mornlea_domain::BlockPos::new(x, 1, z), AIR);
-    observe(context, mornlea_domain::BlockPos::new(x, 2, z), AIR);
+    observe(context, domain::BlockPos::new(x, 0, z), GRASS);
+    observe(context, domain::BlockPos::new(x, 1, z), AIR);
+    observe(context, domain::BlockPos::new(x, 2, z), AIR);
 }
 
 fn motion_call() -> RuleCall<'static> {
@@ -353,11 +352,11 @@ fn airborne_hostile(position: [f32; 3]) -> ActorRecord {
 }
 
 fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: bool) {
-    use mornlea_engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
-    use mornlea_engine::native::contracts::physics::{
+    use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+    use engine::native::contracts::physics::{
         PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, SweepBounds,
     };
-    use mornlea_engine::native::physics::NativePhysics;
+    use engine::native::physics::NativePhysics;
     let mut state = authority();
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, 1000, 0);
@@ -385,7 +384,7 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
             for z in origin[2]..origin[2] + 9 {
                 observe(
                     &mut context,
-                    mornlea_domain::BlockPos::new(x, y, z),
+                    domain::BlockPos::new(x, y, z),
                     if water == Some([x, y, z]) { WATER } else { AIR },
                 );
             }
@@ -493,7 +492,7 @@ fn assert_fluid_coordinate_refusal(value: f32) {
         runtime.peak_y = 77.0;
         stage_actors(&mut context, std::slice::from_ref(&actor));
         context.stage(RuleEffect::Runtime(runtime.clone())).unwrap();
-        let marker = mornlea_domain::BlockPos::new(0, 0, 0);
+        let marker = domain::BlockPos::new(0, 0, 0);
         observe(&mut context, marker, STONE);
         let actors = context.read().actors().to_vec();
         let blocks = context.changed_blocks();
@@ -694,7 +693,7 @@ fn night_tie_capacity_distance() {
             for y in 36..=44 {
                 observe(
                     &mut context,
-                    mornlea_domain::BlockPos::new(x, y, z),
+                    domain::BlockPos::new(x, y, z),
                     if y < 40 { STONE } else { AIR },
                 );
             }
@@ -712,14 +711,12 @@ fn night_tie_capacity_distance() {
     provider::run(&mut context, motion_call()).expect("tie tick");
     let runtime = context
         .read()
-        .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(21).unwrap(),
-        ))
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
     let path = runtime.path.as_ref().expect("chase path");
     assert_eq!(
         path.target,
-        mornlea_domain::BlockPos::new(110, 40, 100),
+        domain::BlockPos::new(110, 40, 100),
         "the uuid-3 player wins the equal-distance tie"
     );
     assert_eq!(path.generation, 1, "first target selection bumps once");
@@ -771,9 +768,7 @@ fn night_tie_capacity_distance() {
     assert_eq!(kept_body.distant_ticks, 0, "within 64 resets the counter");
     let runtime = context
         .read()
-        .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(25).unwrap(),
-        ))
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(25).unwrap()))
         .expect("runtime");
     let ActorAux::Hostile { distant_ticks, .. } = runtime.aux else {
         panic!("hostile aux");
@@ -967,9 +962,7 @@ fn spawn_gates_peaceful_hash_and_kind() {
             &mut context,
             RuleCall {
                 phase: RulePhase::HostileMotion,
-                actor: Some(ActorKey::Hostile(
-                    mornlea_domain::HostileId::try_new(1).unwrap()
-                )),
+                actor: Some(ActorKey::Hostile(domain::HostileId::try_new(1).unwrap())),
                 command: None,
                 internal: None,
             },
@@ -994,15 +987,11 @@ fn bright_light_boundary() {
     stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
     preload_flat_column(&mut context, x, z);
     for dx in 1..=5 {
-        observe(
-            &mut context,
-            mornlea_domain::BlockPos::new(x + dx, 1, z),
-            AIR,
-        );
+        observe(&mut context, domain::BlockPos::new(x + dx, 1, z), AIR);
     }
     observe(
         &mut context,
-        mornlea_domain::BlockPos::new(x + 6, 1, z),
+        domain::BlockPos::new(x + 6, 1, z),
         TORCH_STANDING,
     );
     provider::run(&mut context, motion_call()).expect("bright tick");
@@ -1016,15 +1005,11 @@ fn bright_light_boundary() {
     stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
     preload_flat_column(&mut context, x, z);
     for dx in 1..=6 {
-        observe(
-            &mut context,
-            mornlea_domain::BlockPos::new(x + dx, 1, z),
-            AIR,
-        );
+        observe(&mut context, domain::BlockPos::new(x + dx, 1, z), AIR);
     }
     observe(
         &mut context,
-        mornlea_domain::BlockPos::new(x + 7, 1, z),
+        domain::BlockPos::new(x + 7, 1, z),
         TORCH_STANDING,
     );
     provider::run(&mut context, motion_call()).expect("dim tick");
@@ -1063,7 +1048,7 @@ fn fresh_skip_neutral_move_and_burn() {
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(spawned_id).unwrap(),
+            domain::HostileId::try_new(spawned_id).unwrap(),
         ))
         .expect("runtime");
     let ActorAux::Hostile { fresh, .. } = runtime.aux else {
@@ -1092,10 +1077,10 @@ fn fresh_skip_neutral_move_and_burn() {
     // Exposed sky: every cell from above the body to the world top is
     // observed air (`hostileSkyExposed` reads straight up to MaxY).
     for y in 2..MAX_Y {
-        observe(&mut context, mornlea_domain::BlockPos::new(2, y, 2), AIR);
+        observe(&mut context, domain::BlockPos::new(2, y, 2), AIR);
     }
-    observe(&mut context, mornlea_domain::BlockPos::new(2, 0, 2), GRASS);
-    observe(&mut context, mornlea_domain::BlockPos::new(2, 1, 2), AIR);
+    observe(&mut context, domain::BlockPos::new(2, 0, 2), GRASS);
+    observe(&mut context, domain::BlockPos::new(2, 1, 2), AIR);
     for _ in 0..19 {
         provider::run(&mut context, burn_call()).expect("burn tick");
     }
@@ -1105,9 +1090,7 @@ fn fresh_skip_neutral_move_and_burn() {
     assert_eq!(body.health, 20, "19 exposed ticks do not burn yet");
     let runtime = context
         .read()
-        .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(21).unwrap(),
-        ))
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
     assert_eq!(runtime.burn_cooldown, 1, "the timer walked 19 of 20 ticks");
     provider::run(&mut context, burn_call()).expect("20th tick");
@@ -1117,9 +1100,7 @@ fn fresh_skip_neutral_move_and_burn() {
     assert_eq!(body.health, 19, "the 20th exposed tick burns one health");
     let runtime = context
         .read()
-        .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(21).unwrap(),
-        ))
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
     assert_eq!(runtime.burn_cooldown, 20, "the timer reset to the period");
 
@@ -1136,7 +1117,7 @@ fn fresh_skip_neutral_move_and_burn() {
     context.stage(RuleEffect::Actor(partial)).expect("timer");
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
-            key: ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).unwrap()),
+            key: ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()),
             controls: None,
             has_view: false,
             reset: false,
@@ -1163,9 +1144,7 @@ fn fresh_skip_neutral_move_and_burn() {
     provider::run(&mut context, burn_call()).expect("night tick");
     let runtime = context
         .read()
-        .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(21).unwrap(),
-        ))
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
     assert_eq!(runtime.burn_cooldown, 20, "night resets the timer");
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
@@ -1183,11 +1162,11 @@ fn fresh_skip_neutral_move_and_burn() {
 // positions only, never intents.
 // -----------------------------------------------------------------------
 
-fn ready_air_chunk() -> mornlea_storage::Chunk {
-    mornlea_storage::Chunk {
+fn ready_air_chunk() -> storage::Chunk {
+    storage::Chunk {
         sections: vec![
-            mornlea_storage::ContainerSnapshot {
-                kind: mornlea_storage::StorageKind::Single,
+            storage::ContainerSnapshot {
+                kind: storage::StorageKind::Single,
                 bits: 0,
                 single: AIR,
                 palette: vec![],
@@ -1201,32 +1180,32 @@ fn ready_air_chunk() -> mornlea_storage::Chunk {
     }
 }
 
-fn set_ready_cell(chunk: &mut mornlea_storage::Chunk, pos: mornlea_domain::BlockPos, block: u16) {
+fn set_ready_cell(chunk: &mut storage::Chunk, pos: domain::BlockPos, block: u16) {
     let section = &mut chunk.sections[((pos.y() + 64) / 16) as usize];
-    if section.kind == mornlea_storage::StorageKind::Single {
+    if section.kind == storage::StorageKind::Single {
         let single = u64::from(section.single);
         let packed = single | single << 15 | single << 30 | single << 45;
-        *section = mornlea_storage::ContainerSnapshot {
-            kind: mornlea_storage::StorageKind::Direct,
+        *section = storage::ContainerSnapshot {
+            kind: storage::StorageKind::Direct,
             bits: 15,
             single: 0,
             palette: vec![],
             packed: vec![packed; 1024],
         };
     }
-    assert_eq!(section.kind, mornlea_storage::StorageKind::Direct);
+    assert_eq!(section.kind, storage::StorageKind::Direct);
     let index = (((pos.y() + 64) % 16) * 256 + (pos.z() & 15) * 16 + (pos.x() & 15)) as usize;
     let shift = (index % 4) * 15;
     section.packed[index / 4] =
         (section.packed[index / 4] & !(0x7fff << shift)) | u64::from(block) << shift;
 }
 
-fn ready_window_chunk(context: &TickContext<'_>, key: ChunkKey) -> mornlea_storage::Chunk {
+fn ready_window_chunk(context: &TickContext<'_>, key: ChunkKey) -> storage::Chunk {
     let mut chunk = ready_air_chunk();
     for x in key.pos.x() * 16..=key.pos.x() * 16 + 15 {
         for z in key.pos.z() * 16..=key.pos.z() * 16 + 15 {
             for y in 36..=44 {
-                let pos = mornlea_domain::BlockPos::new(x, y, z);
+                let pos = domain::BlockPos::new(x, y, z);
                 if let Some(observed) = context.read().observation(key.dimension, pos) {
                     set_ready_cell(&mut chunk, pos, observed.block);
                 }
@@ -1245,7 +1224,7 @@ fn preload_ready_window(context: &mut TickContext<'_>, x: i32, z: i32) {
                 pos: ChunkPos::new((x >> 4) + dx, (z >> 4) + dz),
             };
             context.preload_ready_chunk(
-                mornlea_server::core::world::ReadyChunk::try_new(
+                server::core::world::ReadyChunk::try_new(
                     key,
                     1,
                     (50 + (dx + 1) * 3 + dz + 1) as u64,
@@ -1269,7 +1248,7 @@ fn preload_sparse_band_world(context: &mut TickContext<'_>) {
             for y in 36..=44 {
                 observe(
                     context,
-                    mornlea_domain::BlockPos::new(x, y, z),
+                    domain::BlockPos::new(x, y, z),
                     if y < 40 { STONE } else { AIR },
                 );
             }
@@ -1340,7 +1319,7 @@ fn motion_selects_live_path_target_past_nearest_dead_player() {
         .path
         .as_ref()
         .expect("live chase path");
-    assert_eq!(path.target, mornlea_domain::BlockPos::new(105, 40, 100));
+    assert_eq!(path.target, domain::BlockPos::new(105, 40, 100));
     assert!(actor.motion.position().get()[0] > 100.5);
     assert_eq!(context.read().actor(dead.key), Some(&dead));
     assert_eq!(context.read().runtime(dead.key), Some(&dead_runtime));
@@ -1357,7 +1336,7 @@ fn hurler_runtime_path(context: &TickContext<'_>, id: u64) -> bool {
     context
         .read()
         .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(id).expect("hostile id"),
+            domain::HostileId::try_new(id).expect("hostile id"),
         ))
         .is_some_and(|runtime| runtime.path.is_some())
 }
@@ -1386,7 +1365,7 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
     // The foot block is staged through live Ready transactions so the first
     // chase/path search runs against the real native scene; a requested foot
     // that differs from the staged one rewrites the cell on the same tick.
-    let foot_cell = mornlea_domain::BlockPos::new(100, 40, 100);
+    let foot_cell = domain::BlockPos::new(100, 40, 100);
     let mut staged_foot = AIR;
     for target in [scene.initial_foot, foot] {
         if target != staged_foot {
@@ -1457,7 +1436,7 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
         .find(|actor| matches!(actor.key, ActorKey::Player(_)))
         .cloned()
         .expect("player record");
-    let support_cell = mornlea_domain::BlockPos::new(100, 39, 100);
+    let support_cell = domain::BlockPos::new(100, 39, 100);
     let foot_observed = context.read().observation(Dimension::OVERWORLD, foot_cell);
     let support_observed = context
         .read()
@@ -1810,7 +1789,7 @@ fn burn_health_actor(health: u8) -> ActorRecord {
 
 fn observe_burn_sky(context: &mut TickContext<'_>) {
     for y in 2..MAX_Y {
-        observe(context, mornlea_domain::BlockPos::new(2, y, 2), AIR);
+        observe(context, domain::BlockPos::new(2, y, 2), AIR);
     }
 }
 
@@ -1851,19 +1830,19 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
         let mut context = TickContext::harness(&mut state, TickBudget::full());
         stage_environment(&mut context, 1000, 0);
         stage_actors(&mut context, &[burn_health_actor(1)]);
-        let chunk_key = overworld_cell(mornlea_domain::BlockPos::new(2, 1, 2));
+        let chunk_key = overworld_cell(domain::BlockPos::new(2, 1, 2));
         if ready_loot {
             // A real Ready chunk supplies both sky observations and physical
             // loot slots; sparse observations alone cannot accept death loot.
             context.preload_ready_chunk(
-                mornlea_server::core::world::ReadyChunk::try_new(
+                server::core::world::ReadyChunk::try_new(
                     chunk_key,
                     1,
                     1,
-                    mornlea_storage::Chunk {
+                    storage::Chunk {
                         sections: vec![
-                            mornlea_storage::ContainerSnapshot {
-                                kind: mornlea_storage::StorageKind::Single,
+                            storage::ContainerSnapshot {
+                                kind: storage::StorageKind::Single,
                                 bits: 0,
                                 single: AIR,
                                 palette: vec![],
@@ -1898,7 +1877,7 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
             command: None,
             internal: None,
         };
-        let report = mornlea_server::rules::hostile_outcomes::run(&mut context, death_call)
+        let report = server::rules::hostile_outcomes::run(&mut context, death_call)
             .expect("real death settlement");
         assert_eq!(report.applied, 1);
         assert_eq!(find_hostile(&context, 21).lifecycle, ActorLifecycle::Dead);
@@ -1917,7 +1896,7 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
             assert!(drops.is_empty());
         }
         let events = context.events().to_vec();
-        let repeated = mornlea_server::rules::hostile_outcomes::run(&mut context, death_call)
+        let repeated = server::rules::hostile_outcomes::run(&mut context, death_call)
             .expect("repeated death settlement");
         assert_eq!(repeated.examined, 0);
         assert_eq!(repeated.applied, 0);
@@ -1936,7 +1915,7 @@ fn night_and_roof_preserve_authoritative_burn_health() {
         stage_actors(&mut context, std::slice::from_ref(&initial));
         observe_burn_sky(&mut context);
         if roofed {
-            observe(&mut context, mornlea_domain::BlockPos::new(2, 3, 2), STONE);
+            observe(&mut context, domain::BlockPos::new(2, 3, 2), STONE);
         }
 
         provider::run(&mut context, burn_call()).expect("protected burn");
@@ -1952,13 +1931,13 @@ fn night_and_roof_preserve_authoritative_burn_health() {
     }
 }
 
-fn geometry_snapshot(ctx: &TickContext<'_>) -> mornlea_server::contracts::FixtureState {
+fn geometry_snapshot(ctx: &TickContext<'_>) -> server::contracts::FixtureState {
     ctx.snapshot_state(
-        WorldState::try_new(mornlea_domain::WorldStateParts {
+        WorldState::try_new(domain::WorldStateParts {
             day_phase_offset: 0,
             world_time_ticks: 0,
             weather: Weather::Clear,
-            season: mornlea_domain::Season::Spring,
+            season: domain::Season::Spring,
             season_progress: 0,
             temperature: 0,
         })
@@ -1971,13 +1950,9 @@ fn assert_geometry_refusal(ctx: &mut TickContext<'_>, call: RuleCall<'_>) {
     let events = ctx.events().to_vec();
     let cells: Vec<_> = (-4..=8)
         .flat_map(|x| {
-            (-4..=4)
-                .flat_map(move |z| (-64..320).map(move |y| mornlea_domain::BlockPos::new(x, y, z)))
+            (-4..=4).flat_map(move |z| (-64..320).map(move |y| domain::BlockPos::new(x, y, z)))
         })
-        .chain(
-            (-48..=48)
-                .flat_map(|z| (0..3).map(move |y| mornlea_domain::BlockPos::new(i32::MIN, y, z))),
-        )
+        .chain((-48..=48).flat_map(|z| (0..3).map(move |y| domain::BlockPos::new(i32::MIN, y, z))))
         .collect();
     let blocks: Vec<_> = cells
         .iter()
@@ -2064,7 +2039,7 @@ fn geometry_motion_refusal_preserves_earlier_and_fresh_entries() {
                     for y in 38..=43 {
                         observe(
                             &mut ctx,
-                            mornlea_domain::BlockPos::new(x, y, z),
+                            domain::BlockPos::new(x, y, z),
                             if y < 40 { STONE } else { AIR },
                         );
                     }
@@ -2156,7 +2131,7 @@ fn geometry_burn_refusal_preserves_entire_batch() {
             ],
         );
         for y in 41..320 {
-            observe(&mut ctx, mornlea_domain::BlockPos::new(0, y, 0), AIR);
+            observe(&mut ctx, domain::BlockPos::new(0, y, 0), AIR);
         }
         assert_geometry_refusal(&mut ctx, burn_call());
     }
@@ -2200,7 +2175,7 @@ fn geometry_representable_edges_defer_and_negative_motion_succeeds() {
             for y in 38..=43 {
                 observe(
                     &mut ctx,
-                    mornlea_domain::BlockPos::new(x, y, z),
+                    domain::BlockPos::new(x, y, z),
                     if y < 40 { STONE } else { AIR },
                 );
             }
@@ -2236,7 +2211,7 @@ fn geometry_loaded_edge_windows_preserve_exact_cells() {
                 for y in 36..=44 {
                     observe(
                         &mut ctx,
-                        mornlea_domain::BlockPos::new(x, y, z),
+                        domain::BlockPos::new(x, y, z),
                         if y < 40 { STONE } else { AIR },
                     );
                 }
@@ -2247,7 +2222,7 @@ fn geometry_loaded_edge_windows_preserve_exact_cells() {
         let runtime = ctx.read().runtime(find_hostile(&ctx, 21).key).unwrap();
         let path = runtime.path.as_ref().expect("exact edge chase window");
         let goal = if center < 0 { center + 16 } else { center - 16 };
-        assert_eq!(path.target, mornlea_domain::BlockPos::new(goal, 40, 110));
+        assert_eq!(path.target, domain::BlockPos::new(goal, 40, 110));
         assert!(path.cursor < path.waypoints.len());
     }
 }
@@ -2270,7 +2245,7 @@ fn geometry_goal_y_distance_widens_before_subtraction() {
     let runtime = ctx.read().runtime(find_hostile(&ctx, 21).key).unwrap();
     assert_eq!(
         runtime.path.as_ref().unwrap().target,
-        mornlea_domain::BlockPos::new(105, 40, 100)
+        domain::BlockPos::new(105, 40, 100)
     );
 }
 
@@ -2288,7 +2263,7 @@ fn cadence_seed(target: [f32; 3], now: u64, observed: bool) -> (AuthorityState, 
     );
     ctx.preload_inventory(
         ActorKey::Player(session),
-        mornlea_server::contracts::InventoryRecord::empty(),
+        server::contracts::InventoryRecord::empty(),
     );
     if observed {
         preload_band_world(&mut ctx);
@@ -2311,8 +2286,8 @@ fn cadence_body(state: &AuthorityState) -> HostileMob {
         .expect("carried hostile")
 }
 
-fn cadence_path(state: &AuthorityState) -> Option<mornlea_server::contracts::PathState> {
-    let key = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).unwrap());
+fn cadence_path(state: &AuthorityState) -> Option<server::contracts::PathState> {
+    let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
     state
         .residents()
         .runtimes
@@ -2364,7 +2339,7 @@ fn cadence_clamped_and_adjusted_goals_survive_real_carries_until_due() {
         let successful_deadline = first.next_repath_tick;
         assert_ne!(
             first.target,
-            mornlea_domain::BlockPos::new(target[0] as i32, target[1] as i32, target[2] as i32)
+            domain::BlockPos::new(target[0] as i32, target[1] as i32, target[2] as i32)
         );
         for now in 1001..=1003 {
             cadence_tick(&mut state, now);
@@ -2386,7 +2361,7 @@ fn cadence_clamped_and_adjusted_goals_survive_real_carries_until_due() {
         }
         cadence_tick(&mut state, 1020);
         let due = cadence_path(&state).expect("current goal refreshed when due");
-        assert_eq!(due.target, mornlea_domain::BlockPos::new(112, 40, 100));
+        assert_eq!(due.target, domain::BlockPos::new(112, 40, 100));
         assert_eq!(due.generation, first.generation);
         assert_eq!(due.next_repath_tick, 1040);
         assert_eq!(cadence_body(&state).next_repath_ticks, 1040);
@@ -2440,9 +2415,9 @@ fn cadence_new_nearest_waits_and_changed_uuid_preserves_generation() {
         .push(player_actor(newcomer, 2, [110.5, 40.0, 100.5]));
     residents.inventories.insert(
         ActorKey::Player(newcomer),
-        mornlea_server::contracts::InventoryRecord::empty(),
+        server::contracts::InventoryRecord::empty(),
     );
-    let key = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).unwrap());
+    let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
     residents
         .runtimes
         .get_mut(&key)
@@ -2505,7 +2480,7 @@ fn cadence_exhaustion_clears_path_and_retains_next_calendar_tick() {
     cadence_tick(&mut state, 1000);
     let mut residents = state.residents();
     let pos = cadence_body(&state).position;
-    let key = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).unwrap());
+    let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
     let path = residents
         .runtimes
         .get_mut(&key)
@@ -2513,7 +2488,7 @@ fn cadence_exhaustion_clears_path_and_retains_next_calendar_tick() {
         .path
         .as_mut()
         .unwrap();
-    path.waypoints = vec![mornlea_domain::BlockPos::new(
+    path.waypoints = vec![domain::BlockPos::new(
         pos[0].floor() as i32,
         40,
         pos[2].floor() as i32,
@@ -2570,7 +2545,7 @@ fn cadence_hurler_bands_follow_owned_uuid_live_position_between_dispatches() {
         .push(player_actor(newcomer, 2, [105.5, 40.0, 100.5]));
     residents.inventories.insert(
         ActorKey::Player(newcomer),
-        mornlea_server::contracts::InventoryRecord::empty(),
+        server::contracts::InventoryRecord::empty(),
     );
     state.commit_residents(residents);
     cadence_tick(&mut state, 1001);
@@ -2614,13 +2589,12 @@ fn cadence_failed_search_retries_next_calendar_tick() {
             for z in 84..=116 {
                 if z >> 4 == key.pos.z() {
                     for y in 40..=44 {
-                        set_ready_cell(&mut chunk, mornlea_domain::BlockPos::new(105, y, z), STONE);
+                        set_ready_cell(&mut chunk, domain::BlockPos::new(105, y, z), STONE);
                     }
                 }
             }
             ctx.preload_ready_chunk(
-                mornlea_server::core::world::ReadyChunk::try_new(key, generation, revision, chunk)
-                    .unwrap(),
+                server::core::world::ReadyChunk::try_new(key, generation, revision, chunk).unwrap(),
             );
         }
     }
@@ -2719,7 +2693,7 @@ fn geometry_both_edge_axes_complete_at_the_exhaustion_retry() {
                 for y in 36..=44 {
                     observe(
                         &mut ctx,
-                        mornlea_domain::BlockPos::new(x, y, z),
+                        domain::BlockPos::new(x, y, z),
                         if y < 40 { STONE } else { AIR },
                     );
                 }
@@ -2746,14 +2720,13 @@ fn geometry_both_edge_axes_complete_at_the_exhaustion_retry() {
 /// No sparse preload can override Ready height or revision ownership.
 fn ready_hydrate(
     ctx: &mut TickContext<'_>,
-    residents: &mornlea_server::state::ResidentTickState,
+    residents: &server::state::ResidentTickState,
     missing: Option<ChunkKey>,
 ) {
     for (key, generation, revision, chunk) in residents.ready_snapshot() {
         if Some(key) != missing {
             ctx.preload_ready_chunk(
-                mornlea_server::core::world::ReadyChunk::try_new(key, generation, revision, chunk)
-                    .unwrap(),
+                server::core::world::ReadyChunk::try_new(key, generation, revision, chunk).unwrap(),
             );
         }
     }
@@ -2780,8 +2753,8 @@ fn ready_hydrate(
 
 fn ready_commit_hydrated(
     ctx: &TickContext<'_>,
-    before: &mornlea_server::state::ResidentTickState,
-) -> mornlea_server::state::ResidentTickState {
+    before: &server::state::ResidentTickState,
+) -> server::state::ResidentTickState {
     let mut next = ctx.resident_snapshot();
     let changed = ctx.changed_blocks();
     // Materialization preserves values; restore untouched carried CAS lanes.
@@ -2795,8 +2768,8 @@ fn ready_commit_hydrated(
 }
 
 fn assert_ready_cache_retained(
-    actual: &mornlea_server::contracts::PathState,
-    expected: &mornlea_server::contracts::PathState,
+    actual: &server::contracts::PathState,
+    expected: &server::contracts::PathState,
 ) {
     assert_eq!(actual.generation, expected.generation);
     assert_eq!(actual.target, expected.target);
@@ -2822,7 +2795,7 @@ fn ready_saved_revision(state: &AuthorityState, key: ChunkKey) -> u64 {
 /// command admission; changed cell CAS may rebase when materialized here.
 fn ready_admit_writes(
     state: &mut AuthorityState,
-    pos: mornlea_domain::BlockPos,
+    pos: domain::BlockPos,
     replacements: &[u16],
 ) -> u64 {
     let before = state.residents();
@@ -2836,8 +2809,8 @@ fn ready_admit_writes(
         let outcome = ctx
             .transaction()
             .try_system(
-                mornlea_server::contracts::SystemRule::Support,
-                vec![mornlea_server::contracts::BlockWrite::try_new(observed, *block).unwrap()],
+                server::contracts::SystemRule::Support,
+                vec![server::contracts::BlockWrite::try_new(observed, *block).unwrap()],
             )
             .unwrap();
         assert_eq!(outcome.changed.len(), 1);
@@ -2865,7 +2838,7 @@ fn ready_sparse_chunk_samples_defer_without_ready_ownership() {
     );
     for x in [84, 100, 116] {
         for z in [84, 100, 116] {
-            observe(&mut ctx, mornlea_domain::BlockPos::new(x, 36, z), AIR);
+            observe(&mut ctx, domain::BlockPos::new(x, 36, z), AIR);
         }
     }
     // A valid sparse corridor makes the old search succeed without Ready data.
@@ -2873,7 +2846,7 @@ fn ready_sparse_chunk_samples_defer_without_ready_ownership() {
         for y in 39..=41 {
             observe(
                 &mut ctx,
-                mornlea_domain::BlockPos::new(x, y, 100),
+                domain::BlockPos::new(x, y, 100),
                 if y == 39 { STONE } else { AIR },
             );
         }
@@ -2891,7 +2864,7 @@ fn ready_sparse_chunk_samples_defer_without_ready_ownership() {
 fn ready_grid_captures_exact_chunk_revisions_instead_of_cell_cas() {
     let (mut state, _) = cadence_seed([110.5, 40.0, 100.5], 1000, true);
     let before = state.residents();
-    let first = mornlea_domain::BlockPos::new(84, 36, 84);
+    let first = domain::BlockPos::new(84, 36, 84);
     let key = overworld_cell(first);
     let previous = ready_saved_revision(&state, key);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2900,8 +2873,8 @@ fn ready_grid_captures_exact_chunk_revisions_instead_of_cell_cas() {
         let observed = ctx.read().observation(key.dimension, first).unwrap();
         ctx.transaction()
             .try_system(
-                mornlea_server::contracts::SystemRule::Support,
-                vec![mornlea_server::contracts::BlockWrite::try_new(observed, block).unwrap()],
+                server::contracts::SystemRule::Support,
+                vec![server::contracts::BlockWrite::try_new(observed, block).unwrap()],
             )
             .unwrap();
     }
@@ -2937,10 +2910,10 @@ fn ready_grid_captures_exact_chunk_revisions_instead_of_cell_cas() {
 fn ready_missing_one_covered_key_defers_despite_sparse_sample() {
     let (mut state, _) = cadence_seed([110.5, 40.0, 100.5], 1000, true);
     let residents = state.residents();
-    let missing = overworld_cell(mornlea_domain::BlockPos::new(116, 36, 116));
+    let missing = overworld_cell(domain::BlockPos::new(116, 36, 116));
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ready_hydrate(&mut ctx, &residents, Some(missing));
-    observe(&mut ctx, mornlea_domain::BlockPos::new(116, 36, 116), AIR);
+    observe(&mut ctx, domain::BlockPos::new(116, 36, 116), AIR);
     assert_eq!(ctx.read().ready_chunk_revision(missing), None);
     provider::run(&mut ctx, motion_call()).unwrap();
     let actor = find_hostile(&ctx, 21);
@@ -2958,7 +2931,7 @@ fn ready_two_later_committed_writes_invalidate_real_carried_paths() {
     let first = cadence_path(&state).unwrap();
     cadence_tick(&mut state, 1001);
     assert_eq!(cadence_path(&state).unwrap(), first);
-    let pos = mornlea_domain::BlockPos::new(84, 36, 84);
+    let pos = domain::BlockPos::new(84, 36, 84);
     let key = overworld_cell(pos);
     let revision = ready_admit_writes(&mut state, pos, &[13]);
     cadence_tick(&mut state, 1002);
@@ -2995,12 +2968,12 @@ fn ready_two_later_committed_writes_invalidate_real_carried_paths() {
 fn ready_unrelated_chunk_write_preserves_carried_cache_and_deadline() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
     let before = state.residents();
-    let pos = mornlea_domain::BlockPos::new(1000, 60, 1000);
+    let pos = domain::BlockPos::new(1000, 60, 1000);
     let key = overworld_cell(pos);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ready_hydrate(&mut ctx, &before, None);
     ctx.preload_ready_chunk(
-        mornlea_server::core::world::ReadyChunk::try_new(key, 1, 77, ready_air_chunk()).unwrap(),
+        server::core::world::ReadyChunk::try_new(key, 1, 77, ready_air_chunk()).unwrap(),
     );
     let next = ctx.resident_snapshot();
     drop(ctx);
@@ -3022,7 +2995,7 @@ fn ready_corrupt_cache(case: &str) {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
     cadence_tick(&mut state, 1000);
     let residents = state.residents();
-    let key = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).unwrap());
+    let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
     let mut runtime = residents.runtimes[&key].clone();
     let path = runtime.path.as_mut().unwrap();
     let missing = if case == "missing" {
@@ -3042,7 +3015,7 @@ fn ready_corrupt_cache(case: &str) {
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ready_hydrate(&mut ctx, &residents, missing);
     if let Some(missing) = missing {
-        let pos = mornlea_domain::BlockPos::new(missing.pos.x() * 16, 36, missing.pos.z() * 16);
+        let pos = domain::BlockPos::new(missing.pos.x() * 16, 36, missing.pos.z() * 16);
         observe(&mut ctx, pos, AIR);
         assert_eq!(ctx.read().ready_chunk_revision(missing), None);
     }
@@ -3092,7 +3065,7 @@ fn ready_walker_hold_and_hurler_hold_or_retreat_bypass_stale_cache() {
         let (mut state, session) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
         cadence_tick(&mut state, 1000);
         let mut residents = state.residents();
-        let key = ActorKey::Hostile(mornlea_domain::HostileId::try_new(21).unwrap());
+        let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
         let ActorBody::Hostile(body) = &mut residents
             .actors
             .iter_mut()
@@ -3135,15 +3108,15 @@ fn ready_actual_drop_change_invalidates_carried_path() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
     cadence_tick(&mut state, 1000);
     let before = state.residents();
-    let pos = mornlea_domain::BlockPos::new(84, 60, 84);
+    let pos = domain::BlockPos::new(84, 60, 84);
     let key = overworld_cell(pos);
     let revision = ready_saved_revision(&state, key);
     let mutation_tick = state.next_tick();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ready_hydrate(&mut ctx, &before, None);
-    let batch = mornlea_server::contracts::DropBatch::try_new(
-        mornlea_server::contracts::DropSource::System {
-            rule: mornlea_server::contracts::SystemRule::Support,
+    let batch = server::contracts::DropBatch::try_new(
+        server::contracts::DropSource::System {
+            rule: server::contracts::SystemRule::Support,
             tick: mutation_tick,
             target: pos,
         },
@@ -3158,11 +3131,7 @@ fn ready_actual_drop_change_invalidates_carried_path() {
     )
     .unwrap();
     ctx.transaction()
-        .try_system_with_drops(
-            mornlea_server::contracts::SystemRule::Support,
-            vec![],
-            batch,
-        )
+        .try_system_with_drops(server::contracts::SystemRule::Support, vec![], batch)
         .unwrap();
     assert_eq!(ctx.read().ready_chunk_revision(key), Some(revision + 1));
     let next = ready_commit_hydrated(&ctx, &before);
@@ -3177,7 +3146,7 @@ fn ready_actual_drop_change_invalidates_carried_path() {
 #[test]
 fn ready_actual_container_change_invalidates_carried_path() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
-    let pos = mornlea_domain::BlockPos::new(84, 60, 84);
+    let pos = domain::BlockPos::new(84, 60, 84);
     let key = overworld_cell(pos);
     // Establish the physical chest before the first path; this is setup,
     // separate from the later accepted container mutation being measured.
@@ -3189,14 +3158,10 @@ fn ready_actual_container_change_invalidates_carried_path() {
     ready_hydrate(&mut ctx, &residents, None);
     let before = ctx
         .read()
-        .container_at(
-            Dimension::OVERWORLD,
-            pos,
-            mornlea_domain::ContainerKind::Chest,
-        )
+        .container_at(Dimension::OVERWORLD, pos, domain::ContainerKind::Chest)
         .unwrap();
     let mut after = before.clone();
-    let mornlea_server::contracts::ContainerSlots::Chest(items) = &mut after.slots else {
+    let server::contracts::ContainerSlots::Chest(items) = &mut after.slots else {
         unreachable!()
     };
     items[0] = ItemStack {

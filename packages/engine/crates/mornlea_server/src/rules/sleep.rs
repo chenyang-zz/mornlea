@@ -47,9 +47,9 @@
 //!   environment phase to consume once at tick end, and the world record
 //!   carries the new display offset with the untouched absolute clock.
 
-use mornlea_domain::{BlockPos, Dimension, WorldState, WorldStateParts};
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::raycast::NativeRaycast;
+use domain::{BlockPos, Dimension, WorldState, WorldStateParts};
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::raycast::NativeRaycast;
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, AuthorityInteraction,

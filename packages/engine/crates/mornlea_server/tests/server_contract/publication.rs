@@ -8,15 +8,11 @@
 //! closure ever appends a Disconnect frame; the overflowing frame is
 //! dropped silently.
 
-use mornlea_domain::{
-    CommandRejection, Event, EventRecipient, PlayerId, RejectReason, RoutedEvent,
-};
-use mornlea_protocol::{Disconnect, LoginStart, ProtocolCodec, ServerPacket, admit_login};
-use mornlea_server::contracts::{
-    CloseReason, SessionPhase, TickCounters, TickPublication, TransportKind,
-};
-use mornlea_server::core::{publication, session};
-use mornlea_server::state::AuthorityState;
+use domain::{CommandRejection, Event, EventRecipient, PlayerId, RejectReason, RoutedEvent};
+use protocol::{Disconnect, LoginStart, ProtocolCodec, ServerPacket, admit_login};
+use server::contracts::{CloseReason, SessionPhase, TickCounters, TickPublication, TransportKind};
+use server::core::{publication, session};
+use server::state::AuthorityState;
 
 /// Full outbox contract: the authority limits pin the per-session frame
 /// budget this suite saturates.
@@ -24,13 +20,13 @@ const OUTBOX_LIMIT: usize = 512;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
-        mornlea_server::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        server::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         7,
     )
     .unwrap()
 }
 
-fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
@@ -52,7 +48,7 @@ fn frame_of(event: &Event) -> Vec<u8> {
     let mut codec = ProtocolCodec::new().unwrap();
     let mut buffer = vec![0u8; 64];
     let written = codec.encode_server_into(&packet, &mut buffer).unwrap();
-    mornlea_protocol::write_frame(packet.key().id, &buffer[..written]).unwrap()
+    protocol::write_frame(packet.key().id, &buffer[..written]).unwrap()
 }
 
 /// A locally built Disconnect frame used only for inequality: no closure
@@ -62,7 +58,7 @@ fn disconnect_frame() -> Vec<u8> {
     let mut codec = ProtocolCodec::new().unwrap();
     let mut buffer = vec![0u8; 64];
     let written = codec.encode_server_into(&packet, &mut buffer).unwrap();
-    mornlea_protocol::write_frame(packet.key().id, &buffer[..written]).unwrap()
+    protocol::write_frame(packet.key().id, &buffer[..written]).unwrap()
 }
 
 fn publication(events: Vec<RoutedEvent>) -> TickPublication {
@@ -74,7 +70,7 @@ fn publication(events: Vec<RoutedEvent>) -> TickPublication {
     }
 }
 
-fn fill_events(target: mornlea_server::contracts::SessionKey, event: &Event) -> Vec<RoutedEvent> {
+fn fill_events(target: server::contracts::SessionKey, event: &Event) -> Vec<RoutedEvent> {
     (0..OUTBOX_LIMIT)
         .map(|_| RoutedEvent::new(EventRecipient::Session(target.get()), event.clone()))
         .collect()
@@ -82,7 +78,7 @@ fn fill_events(target: mornlea_server::contracts::SessionKey, event: &Event) -> 
 
 #[test]
 fn mixed_publication_retains_canonical_packet_identity_and_budgeted_suffix() {
-    use mornlea_protocol::{LoginSuccess, read_frame_ref, write_frame};
+    use protocol::{LoginSuccess, read_frame_ref, write_frame};
     let mut state = authority();
     let key = session::admit(&mut state, login(1, "Ada"), TransportKind::Memory).unwrap();
     let event = rejection(4);
@@ -98,7 +94,7 @@ fn mixed_publication_retains_canonical_packet_identity_and_budgeted_suffix() {
         .publish(TickPublication {
             tick: 0,
             events: vec![RoutedEvent::new(EventRecipient::Session(key.get()), event)],
-            control: vec![mornlea_server::contracts::ControlReply {
+            control: vec![server::contracts::ControlReply {
                 session: key,
                 packet: control.clone(),
             }],

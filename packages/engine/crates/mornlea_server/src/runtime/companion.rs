@@ -28,8 +28,8 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mornlea_domain::{ChunkPos, CompanionId, CompanionName, Dimension};
-use mornlea_storage::{CompanionMergeError, CompanionSave, PlayerId, StoredCompanions};
+use domain::{ChunkPos, CompanionId, CompanionName, Dimension};
+use storage::{CompanionMergeError, CompanionSave, PlayerId, StoredCompanions};
 
 use super::config::AiConfig;
 use crate::agent::http::AgentHttpWire;
@@ -466,19 +466,15 @@ fn spawn_point(state: &AuthorityState) -> Result<(i32, ChunkPos), CompanionStart
 fn merge_and_save(
     disk: &mut dyn DiskBackend,
     loaded: &StoredCompanions,
-    active: &[mornlea_storage::CompanionBody],
+    active: &[storage::CompanionBody],
     identity: &mut dyn FnMut() -> Result<[u8; 16], ServerError>,
 ) -> Result<StoredCompanions, CompanionStartError> {
     let mut generate = || identity().map(PlayerId::from_bytes);
-    let (merged, changed) = mornlea_storage::merge_companions_v5(
-        loaded,
-        active,
-        Some(&mut generate),
-    )
-    .map_err(|error| match error {
-        CompanionMergeError::Identity(error) => CompanionStartError::Identity(error),
-        CompanionMergeError::Storage(error) => CompanionStartError::Merge(error.to_string()),
-    })?;
+    let (merged, changed) = storage::merge_companions_v5(loaded, active, Some(&mut generate))
+        .map_err(|error| match error {
+            CompanionMergeError::Identity(error) => CompanionStartError::Identity(error),
+            CompanionMergeError::Storage(error) => CompanionStartError::Merge(error.to_string()),
+        })?;
     if changed {
         save_companions(disk, &merged)?;
     }
@@ -496,7 +492,7 @@ fn save_companions(
         lifecycles: merged.lifecycles.clone(),
         queues: merged.queues.clone(),
     };
-    let bytes = mornlea_storage::companions_encoded_len(&save).map_err(|_| {
+    let bytes = storage::companions_encoded_len(&save).map_err(|_| {
         CompanionStartError::Save(ServerError::InvalidInput {
             field: "companions",
         })

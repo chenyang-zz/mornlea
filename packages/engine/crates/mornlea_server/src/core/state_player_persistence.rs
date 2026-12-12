@@ -429,7 +429,7 @@ impl AuthorityState {
 mod tests {
     use super::*;
     use crate::core::step::AuthoritativeFinalReducer;
-    use mornlea_protocol::{LoginStart, admit_login};
+    use protocol::{LoginStart, admit_login};
 
     fn fixture() -> AuthorityState {
         let mut state = AuthorityState::try_new(
@@ -482,7 +482,7 @@ mod tests {
         let mut state = fixture();
         let (player, session) = add(&mut state, 1);
         let mut previous = body(&state, player).clone();
-        previous.inventory.hotbar.slots[0] = mornlea_storage::ItemStack {
+        previous.inventory.hotbar.slots[0] = storage::ItemStack {
             item: 1,
             count: 7,
             durability: 0,
@@ -498,9 +498,9 @@ mod tests {
             .ever_spawned = true;
         let slot = state.residents.player_slots[&session];
         let actor = &mut state.residents.actors[slot];
-        actor.motion = mornlea_domain::MotionState::new(mornlea_domain::MotionStateParts {
-            position: mornlea_domain::FiniteVec3::try_new([9.5, 65.0, 8.5]).unwrap(),
-            velocity: mornlea_domain::FiniteVec3::try_new([0.; 3]).unwrap(),
+        actor.motion = domain::MotionState::new(domain::MotionStateParts {
+            position: domain::FiniteVec3::try_new([9.5, 65.0, 8.5]).unwrap(),
+            velocity: domain::FiniteVec3::try_new([0.; 3]).unwrap(),
             on_ground: false,
         });
         assert_eq!(actor.lifecycle, ActorLifecycle::Pending);
@@ -508,7 +508,7 @@ mod tests {
         assert_eq!(state.run_final(&mut AuthoritativeFinalReducer).unwrap(), 0);
         assert_eq!(
             body(&state, player).inventory,
-            mornlea_storage::Inventory::default()
+            storage::Inventory::default()
         );
         assert_eq!(body(&state, player).current.position, [9.5, 65.0, 8.5]);
         assert_eq!(state.select(SaveMode::All, SaveBudget::default()).len(), 1);
@@ -542,7 +542,7 @@ mod tests {
             .unwrap()
             .ever_spawned = true;
         state.residents.inventories.get_mut(&key).unwrap().selected =
-            mornlea_domain::HotbarSlot::new(4).unwrap();
+            domain::HotbarSlot::new(4).unwrap();
         state.retire(retired, CloseReason::PeerGone).unwrap();
         assert_eq!(body(&state, retired_player).inventory.hotbar.selected, 4);
         assert!(state.residents.actors.iter().all(|actor| actor.key != key));
@@ -637,7 +637,7 @@ mod tests {
             .inventories
             .get_mut(&ActorKey::Player(second))
             .unwrap()
-            .selected = mornlea_domain::HotbarSlot::new(6).unwrap();
+            .selected = domain::HotbarSlot::new(6).unwrap();
         state.advance_tick(TickBudget::full()).unwrap();
         assert_eq!(body(&state, player).inventory.hotbar.selected, 6);
         assert_eq!(state.residents.actors[0].key, ActorKey::Player(second));

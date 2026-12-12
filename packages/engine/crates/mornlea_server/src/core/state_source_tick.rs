@@ -133,7 +133,7 @@ impl Drop for SourceTickContinuation<'_> {
 mod tests {
     use super::super::*;
     use crate::core::step::{AuthoritativeFinalReducer, set_dispatch_hook};
-    use mornlea_domain::{CommandRejection, Event};
+    use domain::{CommandRejection, Event};
     use std::cell::Cell;
 
     thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; }
@@ -170,11 +170,11 @@ mod tests {
         .unwrap();
         let id =
             PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
-        let start = mornlea_protocol::LoginStart::new(id, "Ada", 8).unwrap();
+        let start = protocol::LoginStart::new(id, "Ada", 8).unwrap();
         let session = a
             .prepare(
-                mornlea_protocol::admit_login(
-                    mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
+                protocol::admit_login(
+                    protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
                 )
                 .unwrap(),
                 TransportKind::Memory,

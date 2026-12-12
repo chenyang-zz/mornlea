@@ -32,8 +32,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
 
-use mornlea_domain::Identities;
-use mornlea_protocol::{
+use domain::Identities;
+use protocol::{
     AdmittedLogin, ClientPacket, HandshakeReject, LOGIN_ALREADY_ONLINE, LOGIN_INTERNAL_ERROR,
     LOGIN_INVALID_IDENTITY, LOGIN_PLAYER_DATA_CORRUPT, LOGIN_PROTOCOL_VIOLATION, LOGIN_SERVER_FULL,
     LOGIN_STORE_UNAVAILABLE, LoginReject, MAX_FRAME_BYTES, PlayIntent, ProtocolCodec,
@@ -797,14 +797,12 @@ impl ConnectionCore {
                         conn.phase = Phase::Login { deadline };
                         Ok(())
                     }
-                    Err(mornlea_protocol::HandshakeRejection::VersionMismatch {
-                        server_version,
-                    }) => {
+                    Err(protocol::HandshakeRejection::VersionMismatch { server_version }) => {
                         // The negotiated mismatch answer is delivered before
                         // the connection ends; no session work happens.
                         let reject = HandshakeReject::new(
                             server_version,
-                            mornlea_protocol::HANDSHAKE_VERSION_MISMATCH,
+                            protocol::HANDSHAKE_VERSION_MISMATCH,
                             "协议版本不匹配",
                         )
                         .map_err(|_| packet_refused())?;
@@ -821,10 +819,10 @@ impl ConnectionCore {
                 };
                 let admitted = match admit_login(start) {
                     Ok(admitted) => admitted,
-                    Err(mornlea_protocol::LoginAdmissionError::InvalidIdentity) => {
+                    Err(protocol::LoginAdmissionError::InvalidIdentity) => {
                         return self.queue_login_reject(id, LOGIN_INVALID_IDENTITY);
                     }
-                    Err(mornlea_protocol::LoginAdmissionError::ProtocolViolation) => {
+                    Err(protocol::LoginAdmissionError::ProtocolViolation) => {
                         return self.queue_login_reject(id, LOGIN_PROTOCOL_VIOLATION);
                     }
                 };
@@ -968,10 +966,10 @@ mod login_capacity_tests {
     use crate::contracts::{ServerLimits, TransportKind};
     use crate::core::contracts::MAX_PLAYERS;
     use crate::state::AuthorityState;
-    use mornlea_domain::PlayerId;
-    use mornlea_protocol::{LoginStart, admit_login};
+    use domain::PlayerId;
+    use protocol::{LoginStart, admit_login};
 
-    fn login(tag: u8) -> mornlea_protocol::AdmittedLogin {
+    fn login(tag: u8) -> protocol::AdmittedLogin {
         let mut id = [0; 16];
         id[0] = tag;
         id[6] = 64;

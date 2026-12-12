@@ -3,8 +3,8 @@
 //! Each pass snapshots the committed changed-cell ledger on entry. Its own
 //! removals cannot recurse within the pass, while later passes see them.
 
-use mornlea_domain::{BlockPos, FiniteVec3, registered_block};
-use mornlea_storage::ItemStack;
+use domain::{BlockPos, FiniteVec3, registered_block};
+use storage::ItemStack;
 
 use crate::core::{
     contracts::{

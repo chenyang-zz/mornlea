@@ -13,17 +13,17 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChatBody, ChatIntent, ChunkPos, Command, CommandText, CompanionId, CompanionName,
     Dimension, Event, EventRecipient, FiniteVec3, HeldActions, LookAngles, MotionState,
     MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerId, SurvivalState,
     SurvivalStateParts, TaskState, Weather,
 };
-use mornlea_protocol::{
+use protocol::{
     AdmittedLogin, LoginStart, PlayIntent, ProtocolCodec, ServerPacket, State, admit_login,
     read_frame_ref,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, AgentHandle,
     AgentPlan, AgentPoll, AgentRequest, AgentRequestId, AgentResponse, ChunkKey, ClientInstanceId,
     Clock, CompanionAction, Deadline, EnvironmentState, FrozenLease, InventoryRecord, LeaseId,
@@ -31,15 +31,15 @@ use mornlea_server::contracts::{
     ServerError, ServerLimits, ServerPhase, SessionKey, SnapshotId, SnapshotPort,
     SnapshotRegistration, TickBudget, TransportKind,
 };
-use mornlea_server::core::companion_chat::CompanionChatPhase;
-use mornlea_server::core::companion_runner::{
+use server::core::companion_chat::CompanionChatPhase;
+use server::core::companion_runner::{
     FOLLOW_DISTANCE_BLOCKS, FOLLOW_REPLAN_DRIFT_BLOCKS, TICKS_PER_MINUTE, TaskTimeoutMinutes,
 };
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::runtime::companion_planning::CompanionPlanningPorts;
-use mornlea_server::runtime::tick_loop::{ServerTick, TickReport, TickStartup};
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{
+use server::core::world::ReadyChunk;
+use server::runtime::companion_planning::CompanionPlanningPorts;
+use server::runtime::tick_loop::{ServerTick, TickReport, TickStartup};
+use server::state::{AuthorityState, TickContext};
+use storage::{
     COMPANION_TASK_COMPLETED, COMPANION_TASK_RUNNING, COMPANION_TASK_TIMED_OUT, ChestSlot, Chunk,
     CompanionBody, ContainerSnapshot, FurnaceSlot, Inventory, ItemStack, PlayerId as SavePlayerId,
     PlayerLocation, PlayerSave, StorageKind, StoredCompanionTask, StoredPlayer,
@@ -321,7 +321,7 @@ fn ground_chunk() -> Chunk {
     let mut chunk = air_chunk();
     for x in 0..16 {
         for z in 0..16 {
-            let index = mornlea_domain::chunk_block_index(BlockPos::new(x, 64, z)) as usize;
+            let index = domain::chunk_block_index(BlockPos::new(x, 64, z)) as usize;
             let section = &mut chunk.sections[index / 4096];
             if section.kind == StorageKind::Single {
                 *section = ContainerSnapshot {

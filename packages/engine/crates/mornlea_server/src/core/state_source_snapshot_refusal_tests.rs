@@ -53,7 +53,7 @@ fn source_snapshot_refusal_terminal_marker() {
     state.publish(publication(vec![prefix.clone()])).unwrap();
     let capture = encoded_admission_capture(&state);
     let encoded = encoded_admission_cpu(&capture);
-    let wire = mornlea_protocol::read_frame_ref(encoded.frame().as_bytes()).unwrap();
+    let wire = protocol::read_frame_ref(encoded.frame().as_bytes()).unwrap();
     let snapshot = ProtocolCodec::new()
         .unwrap()
         .decode_snapshot(wire.payload)
@@ -170,7 +170,7 @@ fn source_snapshot_refusal_late_control_atomic() {
     let previous = chunk_mirror(&state, owner);
     let capture = encoded_admission_capture(&state);
     let encoded = encoded_admission_cpu(&capture);
-    let wire = mornlea_protocol::read_frame_ref(encoded.frame().as_bytes()).unwrap();
+    let wire = protocol::read_frame_ref(encoded.frame().as_bytes()).unwrap();
     let mut invalid = ProtocolCodec::new()
         .unwrap()
         .decode_snapshot(wire.payload)
@@ -230,7 +230,7 @@ fn source_snapshot_refusal_malformed_first() {
         .find(|a| a.key == ActorKey::Player(peer))
         .unwrap()
         .clone();
-    actor.motion = MotionState::new(mornlea_domain::MotionStateParts {
+    actor.motion = MotionState::new(domain::MotionStateParts {
         position: FiniteVec3::try_new([80.5, 65.0, 0.5]).unwrap(),
         velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
         on_ground: true,
@@ -250,7 +250,7 @@ fn source_snapshot_refusal_malformed_first() {
     let received = state.take_outbox(peer, 16, usize::MAX).unwrap();
     let snapshots: Vec<_> = received
         .iter()
-        .filter(|bytes| mornlea_protocol::read_frame_ref(bytes).unwrap().packet_id == 0)
+        .filter(|bytes| protocol::read_frame_ref(bytes).unwrap().packet_id == 0)
         .collect();
     assert_eq!(snapshots, vec![&expected]);
     assert!(state.session_views[&peer].chunks[&good].snapshot_sent);
@@ -308,7 +308,7 @@ fn source_snapshot_refusal_missing_is_pending() {
     let received = state.take_outbox(owner, 16, usize::MAX).unwrap();
     let snapshots: Vec<_> = received
         .iter()
-        .filter(|bytes| mornlea_protocol::read_frame_ref(bytes).unwrap().packet_id == 0)
+        .filter(|bytes| protocol::read_frame_ref(bytes).unwrap().packet_id == 0)
         .collect();
     assert_eq!(snapshots, vec![&expected]);
 }

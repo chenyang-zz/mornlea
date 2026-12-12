@@ -1,20 +1,19 @@
 //! Real authority FIFO ownership and actual borrowed Memory delivery.
 
-use mornlea_domain::{
+use domain::{
     CommandRejection, Event, EventRecipient, Identities, PlayerId, RejectReason, RoutedEvent,
 };
-use mornlea_protocol::{
+use protocol::{
     ClientHello, ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec,
     ServerPacket, State, admit_login, encode_uvarint, read_frame_ref,
 };
-use mornlea_server::contracts::*;
-use mornlea_server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
-use mornlea_server::state::AuthorityState;
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::store::mailbox::StoreMailbox;
-use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
-use mornlea_server::transport::{live::LoginDriver, memory::MemoryTransport};
-use mornlea_storage::{METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos};
+use server::contracts::*;
+use server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
+use server::state::AuthorityState;
+use server::store::disk::{DiskOptions, DiskStore};
+use server::store::mailbox::StoreMailbox;
+use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+use server::transport::{live::LoginDriver, memory::MemoryTransport};
 use std::{
     fs,
     path::PathBuf,
@@ -22,6 +21,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use storage::{METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos};
 
 fn player(tag: u8) -> PlayerId {
     let mut bytes = [0; 16];
@@ -30,7 +30,7 @@ fn player(tag: u8) -> PlayerId {
     bytes[8] = 0x80;
     PlayerId::try_from_bytes(bytes).unwrap()
 }
-fn login(tag: u8) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8) -> protocol::AdmittedLogin {
     let start = LoginStart::new(player(tag), "Ada", 8).unwrap();
     admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap()
 }

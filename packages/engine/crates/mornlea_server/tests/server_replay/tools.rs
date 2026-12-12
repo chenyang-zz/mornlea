@@ -1,15 +1,15 @@
 //! Authority replay for farming tools and buckets.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, Event,
     EventRecipient, FiniteVec3, HotbarSlot, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts, Weather,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::*;
-use mornlea_server::rules::tools as provider;
-use mornlea_server::state::{ActionKind, AuthorityState, TickContext};
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use protocol::{LoginStart, admit_login};
+use server::contracts::*;
+use server::rules::tools as provider;
+use server::state::{ActionKind, AuthorityState, TickContext};
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 const AIR: u16 = 0;
 const STONE: u16 = 2;
@@ -47,21 +47,17 @@ fn authority() -> AuthorityState {
     .unwrap()
 }
 
-fn admitted() -> mornlea_protocol::AdmittedLogin {
+fn admitted() -> protocol::AdmittedLogin {
     admitted_with_tag(1)
 }
 
-fn admitted_with_tag(tag: u8) -> mornlea_protocol::AdmittedLogin {
+fn admitted_with_tag(tag: u8) -> protocol::AdmittedLogin {
     let mut id = [0u8; 16];
     id[0] = tag;
     id[6] = 0x40;
     id[8] = 0x80;
-    let start = LoginStart::new(
-        mornlea_domain::PlayerId::try_from_bytes(id).unwrap(),
-        "Tester",
-        8,
-    )
-    .unwrap();
+    let start =
+        LoginStart::new(domain::PlayerId::try_from_bytes(id).unwrap(), "Tester", 8).unwrap();
     admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap()
 }
 
@@ -104,7 +100,7 @@ fn actor(session: SessionKey) -> ActorRecord {
         })
         .unwrap(),
         ActorBody::Player(PlayerSave {
-            player_id: mornlea_storage::PlayerId::from_bytes(id),
+            player_id: storage::PlayerId::from_bytes(id),
             revision: 1,
             display_name: "Tester".to_owned(),
             current: PlayerLocation {
@@ -114,7 +110,7 @@ fn actor(session: SessionKey) -> ActorRecord {
             yaw: std::f32::consts::PI,
             pitch: 0.0,
             safe: None,
-            inventory: mornlea_storage::Inventory::default(),
+            inventory: storage::Inventory::default(),
             health: 20,
             hunger: 20,
             saturation_milli: 5_000,
@@ -209,7 +205,7 @@ fn ray_cells(hit: u16, adjacent: u16) -> [(BlockPos, u16); 3] {
 struct Probe {
     cells: Vec<BlockObservation>,
     inventory: InventoryRecord,
-    events: Vec<mornlea_domain::RoutedEvent>,
+    events: Vec<domain::RoutedEvent>,
 }
 
 fn probe(context: &TickContext<'_>, player: ActorKey, cells: &[BlockPos]) -> Probe {

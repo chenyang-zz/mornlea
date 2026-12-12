@@ -3,11 +3,9 @@
 mod memory;
 #[path = "source_companion_memory_agent.rs"]
 mod memory_agent;
-use mornlea_domain::{CompanionId, CompanionName};
-use mornlea_server::{contracts::*, state::AuthorityState};
-use mornlea_storage::{
-    CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions,
-};
+use domain::{CompanionId, CompanionName};
+use server::{contracts::*, state::AuthorityState};
+use storage::{CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions};
 
 fn raw_id(tag: u8) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -87,7 +85,7 @@ fn base() -> AuthorityState {
     state.enable_player_persistence().unwrap();
     state
 }
-fn current(state: &AuthorityState) -> &mornlea_storage::CompanionSave {
+fn current(state: &AuthorityState) -> &storage::CompanionSave {
     let SaveValue::Companions(save) = state.actor_save_current(&SaveKey::Companions).unwrap().1
     else {
         panic!("companions")
@@ -122,7 +120,7 @@ fn complete_startup_installs_only_configured_pending_bodies_and_keeps_all_metada
             panic!("companion")
         };
         assert_eq!((*generation, *attempt), (0, 0));
-        assert_eq!(task, &mornlea_storage::StoredCompanionTask::default());
+        assert_eq!(task, &storage::StoredCompanionTask::default());
         assert!(mining_target.is_none());
     }
     let save = current(&state);
@@ -195,7 +193,7 @@ fn startup_is_one_shot_and_refuses_closing_or_existing_source_registration() {
     );
     assert!(
         state
-            .register_source_companion(id(2), mornlea_domain::ChunkPos::new(0, 0), None)
+            .register_source_companion(id(2), domain::ChunkPos::new(0, 0), None)
             .is_err()
     );
     assert_eq!(state.residents().actors.len(), 1);
@@ -208,7 +206,7 @@ fn startup_is_one_shot_and_refuses_closing_or_existing_source_registration() {
     );
     let mut state = base();
     state
-        .register_source_companion(id(1), mornlea_domain::ChunkPos::new(0, 0), None)
+        .register_source_companion(id(1), domain::ChunkPos::new(0, 0), None)
         .unwrap();
     assert!(
         state
@@ -220,32 +218,30 @@ fn startup_is_one_shot_and_refuses_closing_or_existing_source_registration() {
 
 fn with_task(phase: u8) -> StoredCompanions {
     let mut aggregate = loaded(1, 2);
-    aggregate
-        .queues
-        .push(mornlea_storage::StoredCompanionQueue {
-            id: save_id(1),
-            has_current: true,
-            current: mornlea_storage::StoredCompanionTask {
-                command: "work".into(),
-                state: phase,
-                plan_steps: if phase == 4 {
-                    vec![mornlea_storage::PlanStep {
-                        kind: 1,
-                        x: 12,
-                        y: 65,
-                        z: 8,
-                        ..Default::default()
-                    }]
-                } else {
-                    Vec::new()
-                },
-                start_tick: if phase == 4 { 23 } else { 0 },
-                deadline_ticks: if phase == 4 { 1000 } else { 0 },
-                ..Default::default()
+    aggregate.queues.push(storage::StoredCompanionQueue {
+        id: save_id(1),
+        has_current: true,
+        current: storage::StoredCompanionTask {
+            command: "work".into(),
+            state: phase,
+            plan_steps: if phase == 4 {
+                vec![storage::PlanStep {
+                    kind: 1,
+                    x: 12,
+                    y: 65,
+                    z: 8,
+                    ..Default::default()
+                }]
+            } else {
+                Vec::new()
             },
-            pending: vec![" next ".into()],
-            summary: String::new(),
-        });
+            start_tick: if phase == 4 { 23 } else { 0 },
+            deadline_ticks: if phase == 4 { 1000 } else { 0 },
+            ..Default::default()
+        },
+        pending: vec![" next ".into()],
+        summary: String::new(),
+    });
     aggregate
 }
 fn enabled(aggregate: StoredCompanions) -> AuthorityState {
@@ -348,16 +344,16 @@ fn settled_active_body_and_inventory_replace_only_the_configured_record() {
     let old = current(&state).clone();
     let mut residents = state.residents();
     residents.actors[0].lifecycle = ActorLifecycle::Active;
-    residents.actors[0].look = mornlea_domain::LookAngles::try_new(0.75, 0.25).unwrap();
+    residents.actors[0].look = domain::LookAngles::try_new(0.75, 0.25).unwrap();
     residents
         .inventories
         .get_mut(&ActorKey::Companion(id(1)))
         .unwrap()
-        .selected = mornlea_domain::HotbarSlot::new(3).unwrap();
+        .selected = domain::HotbarSlot::new(3).unwrap();
     state.commit_residents(residents);
     state.advance_tick(TickBudget::full()).unwrap();
     let residents = state.residents();
-    let projected = mornlea_server::core::actor_projection::project_companion(
+    let projected = server::core::actor_projection::project_companion(
         &residents.actors[0],
         Some(&residents.inventories[&ActorKey::Companion(id(1))]),
     )
@@ -403,11 +399,11 @@ fn final_unpublished_capture_keeps_old_target_then_flushes_latest_body() {
     let previous = held[0].clone();
     let mut residents = state.residents();
     residents.actors[0].lifecycle = ActorLifecycle::Active;
-    residents.actors[0].look = mornlea_domain::LookAngles::try_new(0.75, 0.25).unwrap();
+    residents.actors[0].look = domain::LookAngles::try_new(0.75, 0.25).unwrap();
     state.commit_residents(residents);
     state.begin_close();
     state
-        .run_final(&mut mornlea_server::core::step::AuthoritativeFinalReducer)
+        .run_final(&mut server::core::step::AuthoritativeFinalReducer)
         .unwrap();
     assert_ne!(
         SaveValue::Companions(current(&state).clone()),
@@ -469,7 +465,7 @@ fn companion_body_or_runtime_hidden_under_another_family_key_refuses_whole_owner
         let mut state = enabled(loaded(1, 2));
         let old = current(&state).clone();
         let mut residents = state.residents();
-        let foreign = ActorKey::Hostile(mornlea_domain::HostileId::try_new(1).unwrap());
+        let foreign = ActorKey::Hostile(domain::HostileId::try_new(1).unwrap());
         if body_lane {
             let mut actor = residents.actors[0].clone();
             actor.key = foreign;
@@ -491,7 +487,7 @@ fn startup_rejects_hidden_companion_owners_before_aggregate_handoff() {
         let template = enabled(loaded(1, 2)).residents();
         let mut state = base();
         let mut residents = state.residents();
-        let foreign = ActorKey::Hostile(mornlea_domain::HostileId::try_new(1).unwrap());
+        let foreign = ActorKey::Hostile(domain::HostileId::try_new(1).unwrap());
         if body_lane {
             let mut actor = template.actors[0].clone();
             actor.key = foreign;
@@ -527,8 +523,7 @@ fn oversized_running_task_refuses_without_replacing_any_body_or_old_flight() {
     else {
         panic!("companion")
     };
-    task.plan_steps
-        .resize(5001, mornlea_storage::PlanStep::default());
+    task.plan_steps.resize(5001, storage::PlanStep::default());
     state.commit_residents(residents);
     assert!(state.advance_tick(TickBudget::full()).is_err());
     assert_eq!(current(&state), &old);
@@ -543,11 +538,11 @@ fn existing_mob_owners_survive_complete_companion_startup_in_either_order() {
         if mobs_first {
             state
                 .enable_mob_persistence(
-                    mornlea_storage::HostileMobs {
+                    storage::HostileMobs {
                         revision: 9,
                         records: Vec::new(),
                     },
-                    mornlea_storage::PassiveMobs {
+                    storage::PassiveMobs {
                         revision: 5,
                         records: Vec::new(),
                     },
@@ -560,11 +555,11 @@ fn existing_mob_owners_survive_complete_companion_startup_in_either_order() {
         if !mobs_first {
             state
                 .enable_mob_persistence(
-                    mornlea_storage::HostileMobs {
+                    storage::HostileMobs {
                         revision: 9,
                         records: Vec::new(),
                     },
-                    mornlea_storage::PassiveMobs {
+                    storage::PassiveMobs {
                         revision: 5,
                         records: Vec::new(),
                     },
@@ -592,8 +587,7 @@ fn startup_reserves_runtime_and_inventory_capacity_before_any_owned_transfer() {
             let mut state = base();
             let mut residents = state.residents();
             for number in 1..=max_existing + usize::from(overflow) {
-                let key =
-                    ActorKey::Hostile(mornlea_domain::HostileId::try_new(number as u64).unwrap());
+                let key = ActorKey::Hostile(domain::HostileId::try_new(number as u64).unwrap());
                 if runtime_lane {
                     let mut runtime = template.runtimes[&ActorKey::Companion(id(1))].clone();
                     runtime.key = key;
@@ -637,8 +631,8 @@ fn complete_source_raw_observation_outcomes_emit_actual_encoded_targets_for_go_p
         let SaveValue::Companions(save) = &snapshot.value else {
             panic!("companions")
         };
-        let encode = |value: &mornlea_storage::CompanionSave| {
-            mornlea_storage::encode_companions(value)
+        let encode = |value: &storage::CompanionSave| {
+            storage::encode_companions(value)
                 .unwrap()
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
@@ -681,9 +675,9 @@ fn complete_source_raw_observation_outcomes_emit_actual_encoded_targets_for_go_p
 
 mod actual_disk {
     use super::*;
-    use mornlea_domain::{ChunkPos, Dimension};
-    use mornlea_server::core::{chunk_driver::ChunkDriver, generation_worker::GenerationPool};
-    use mornlea_server::store::{
+    use domain::{ChunkPos, Dimension};
+    use server::core::{chunk_driver::ChunkDriver, generation_worker::GenerationPool};
+    use server::store::{
         disk::{DiskOptions, DiskStore},
         mailbox::StoreMailbox,
         scheduler::{AutosaveScheduler, SchedulerConfig},
@@ -729,16 +723,16 @@ mod actual_disk {
     fn options() -> DiskOptions {
         DiskOptions {
             region_handle_cap: 1,
-            create: mornlea_storage::Metadata {
-                format_version: mornlea_storage::METADATA_CURRENT_VERSION,
+            create: storage::Metadata {
+                format_version: storage::METADATA_CURRENT_VERSION,
                 seed: 42,
                 spawn_dimension: 0,
-                spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+                spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
                 world_time_ticks: 1000,
                 day_phase_offset: 0,
                 weather_kind: 0,
                 weather_ticks_remaining: 0,
-                depths_spawn_anchor: mornlea_storage::MetadataChunkPos { x: 0, z: 0 },
+                depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
                 depths_seed_salt: 0,
                 difficulty: 0,
             },
@@ -750,8 +744,8 @@ mod actual_disk {
             pos: ChunkPos::new(0, 0),
         }
     }
-    fn save(aggregate: StoredCompanions) -> mornlea_storage::CompanionSave {
-        mornlea_storage::CompanionSave {
+    fn save(aggregate: StoredCompanions) -> storage::CompanionSave {
+        storage::CompanionSave {
             revision: aggregate.revision,
             agent_namespace_id: aggregate.agent_namespace_id,
             records: aggregate.records,
@@ -764,7 +758,7 @@ mod actual_disk {
             SaveValue::Companions(body) => (
                 SaveKey::Companions,
                 body.revision,
-                mornlea_storage::companions_encoded_len(body).unwrap(),
+                storage::companions_encoded_len(body).unwrap(),
             ),
             SaveValue::Chunk(body) => (SaveKey::Chunk(chunk_key()), body.revision, 1),
             _ => panic!("fixture target"),
@@ -787,10 +781,10 @@ mod actual_disk {
         aggregate: StoredCompanions,
     ) -> (AuthorityState, AutosaveScheduler<DiskStore>) {
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
-        let flat = mornlea_storage::Chunk {
+        let flat = storage::Chunk {
             sections: (0..24)
-                .map(|index| mornlea_storage::ContainerSnapshot {
-                    kind: mornlea_storage::StorageKind::Single,
+                .map(|index| storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Single,
                     bits: 0,
                     single: if index < 9 { 2 } else { 0 },
                     palette: Vec::new(),
@@ -806,8 +800,8 @@ mod actual_disk {
             SaveRequest {
                 snapshots: vec![
                     target(SaveValue::Companions(save(aggregate))),
-                    target(SaveValue::Chunk(mornlea_storage::ChunkSave {
-                        key: mornlea_storage::ChunkKey {
+                    target(SaveValue::Chunk(storage::ChunkSave {
+                        key: storage::ChunkKey {
                             dimension: 0,
                             x: 0,
                             z: 0,
@@ -881,7 +875,7 @@ mod actual_disk {
         }
         assert_eq!(store.last_error(), None);
     }
-    pub(super) fn reopen(root: &Root, expected: mornlea_storage::CompanionSave) {
+    pub(super) fn reopen(root: &Root, expected: storage::CompanionSave) {
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
         assert_eq!(
             disk.load(SaveKey::Companions).unwrap(),
@@ -948,7 +942,7 @@ mod actual_disk {
                 Ok::<_, std::convert::Infallible>(save_id(tag))
             };
             let (merged, changed) =
-                mornlea_storage::merge_companions_v5(&input, &active, Some(&mut generate)).unwrap();
+                storage::merge_companions_v5(&input, &active, Some(&mut generate)).unwrap();
             assert!(changed);
             let completion = disk.write(
                 SaveTicket::try_from_raw(1).unwrap(),
@@ -985,7 +979,7 @@ mod actual_disk {
         attempts: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
         companion_payload: bool,
     }
-    impl mornlea_server::store::io::DiskIo for FailOnce {
+    impl server::store::io::DiskIo for FailOnce {
         fn write(&mut self, file: &mut fs::File, bytes: &[u8]) -> std::io::Result<usize> {
             self.companion_payload = bytes.starts_with(b"MCAI");
             if self.companion_payload {
@@ -996,10 +990,10 @@ mod actual_disk {
         fn boundary(
             &mut self,
             point: IoFaultPoint,
-            phase: mornlea_server::store::io::IoPhase,
+            phase: server::store::io::IoPhase,
         ) -> std::io::Result<()> {
             if point == IoFaultPoint::TempSync
-                && phase == mornlea_server::store::io::IoPhase::Before
+                && phase == server::store::io::IoPhase::Before
                 && self.companion_payload
                 && self.armed.swap(false, Ordering::AcqRel)
             {
@@ -1092,7 +1086,7 @@ mod actual_disk {
         );
         assert_eq!(
             attempts.lock().unwrap()[0],
-            mornlea_storage::encode_companions(&old).unwrap()
+            storage::encode_companions(&old).unwrap()
         );
         assert!(
             state
@@ -1105,11 +1099,11 @@ mod actual_disk {
                 .unwrap()
         );
         let mut residents = state.residents();
-        residents.actors[0].look = mornlea_domain::LookAngles::try_new(0.75, 0.25).unwrap();
+        residents.actors[0].look = domain::LookAngles::try_new(0.75, 0.25).unwrap();
         state.commit_residents(residents);
         state.begin_close();
         state
-            .run_final(&mut mornlea_server::core::step::AuthoritativeFinalReducer)
+            .run_final(&mut server::core::step::AuthoritativeFinalReducer)
             .unwrap();
         let mut latest = current(&state).clone();
         latest.revision = 12;
@@ -1120,10 +1114,7 @@ mod actual_disk {
         let bytes = attempts.lock().unwrap();
         assert_eq!(bytes.len(), 3);
         assert_eq!(bytes[0], bytes[1]);
-        assert_eq!(
-            bytes[2],
-            mornlea_storage::encode_companions(&latest).unwrap()
-        );
+        assert_eq!(bytes[2], storage::encode_companions(&latest).unwrap());
         drop(bytes);
         assert_eq!(
             state.actor_save_current(&SaveKey::Companions).unwrap().0,

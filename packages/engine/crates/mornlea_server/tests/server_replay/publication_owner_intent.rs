@@ -1,7 +1,7 @@
 //! Source owner-record publication through the actual reducer.
 
 use super::*;
-use mornlea_server::contracts::EatingProgress;
+use server::contracts::EatingProgress;
 
 fn bench_scene() -> (AuthorityState, SessionKey, SessionKey) {
     let mut state = authority();
@@ -239,10 +239,7 @@ fn initial_pending_owner_has_no_record_mirrors_before_activation() {
     .unwrap();
     stage(&mut state, |context| {
         context.stage(RuleEffect::Actor(actor.clone())).unwrap();
-        context.preload_inventory(
-            actor.key,
-            mornlea_server::contracts::InventoryRecord::empty(),
-        );
+        context.preload_inventory(actor.key, server::contracts::InventoryRecord::empty());
     });
     let pending = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(

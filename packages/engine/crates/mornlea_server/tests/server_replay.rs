@@ -68,13 +68,13 @@ mod world_mutation;
 
 use std::time::Instant;
 
-use mornlea_domain::WorldState;
-use mornlea_server::contracts::{
+use domain::WorldState;
+use server::contracts::{
     ActorKey, CompanionActionEnvelope, Expected, Fixture, FixtureInput, Observed, PhaseReport,
     RuleCall, RuleReject, ScheduledInput, ServerEndpoint, ServerError, ServerLimits, TickBudget,
     TickCounters,
 };
-use mornlea_server::state::{AuthorityState, TickContext};
+use server::state::{AuthorityState, TickContext};
 use sha2::{Digest, Sha256};
 
 #[allow(dead_code)]
@@ -150,7 +150,7 @@ fn assert_no_effect(before: &Observed, after: &Observed, class: RuleReject) {
     assert_eq!(after.class, Some(class));
 }
 
-fn canonical_state_sha256(state: &mornlea_server::contracts::FixtureState) -> [u8; 32] {
+fn canonical_state_sha256(state: &server::contracts::FixtureState) -> [u8; 32] {
     let mut hasher = Sha256::new();
     write_world(&mut hasher, state.world);
     hasher.update((state.actors.len() as u64).to_be_bytes());

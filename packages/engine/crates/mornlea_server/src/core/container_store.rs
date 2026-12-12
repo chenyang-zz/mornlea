@@ -1,7 +1,7 @@
 //! Fixed chunk-owned containers, separate from the overworld-only wire view.
 
-use mornlea_domain::{BlockPos, ContainerKind, ContainerRef, RejectReason, chunk_block_index};
-use mornlea_storage::{ChestSlot, Chunk, FurnaceSlot};
+use domain::{BlockPos, ContainerKind, ContainerRef, RejectReason, chunk_block_index};
+use storage::{ChestSlot, Chunk, FurnaceSlot};
 
 use super::contracts::{
     BlockWrite, CapturedContainer, ChunkKey, ContainerRecord, ContainerSlots, RuleReject,

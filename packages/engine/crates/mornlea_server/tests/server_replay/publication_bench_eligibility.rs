@@ -36,7 +36,7 @@ fn anchor(state: &AuthorityState, owner: SessionKey) -> Option<BlockPos> {
 }
 
 fn no_grid_or_inventory(
-    tick: &mornlea_server::contracts::TickPublication,
+    tick: &server::contracts::TickPublication,
     owner: SessionKey,
     other: SessionKey,
 ) {

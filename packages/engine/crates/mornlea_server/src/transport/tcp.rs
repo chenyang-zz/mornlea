@@ -680,8 +680,8 @@ mod prepared_tests {
     use crate::state::AuthorityState;
     use crate::transport::common::TransportSessionPort;
     use crate::transport::live::{LiveEndpoint, LoginDriver};
-    use mornlea_domain::{Dimension, Identities, PlayerId};
-    use mornlea_protocol::{
+    use domain::{Dimension, Identities, PlayerId};
+    use protocol::{
         AdmittedLogin, BlockChange, BlockChanges, ClientHello, ClientPacket, CommandRejected,
         LoginStart, PlayIntent, ProtocolCodec, ServerPacket, encode_uvarint,
     };

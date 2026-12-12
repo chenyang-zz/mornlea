@@ -59,7 +59,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension};
+use domain::{BlockPos, ChunkPos, Dimension};
 
 use crate::core::contracts::{
     BlockWrite, ChunkKey, PhaseReport, RuleCall, RulePhase, ServerError, SystemRule, WorkKind,

@@ -1,13 +1,13 @@
 //! Complete saved-task transfers belong to the serial chat owner, with no disk or actor mutation.
 use super::*;
 use crate::core::contracts::{ActorAux, ActorKey, ActorRuntime};
-use mornlea_storage::{
+use std::convert::Infallible;
+use storage::{
     COMPANION_MAX_PLAN_STEPS, COMPANION_PLAN_STEP_FOLLOW, COMPANION_TASK_PLANNING,
     COMPANION_TASK_QUEUED, COMPANION_TASK_RUNNING, COMPANION_TASK_VALIDATING, CompanionSave,
     StoredCompanionQueue, StoredCompanionTask, StoredCompanions, companions_encoded_len,
     merge_companions_v5,
 };
-use std::convert::Infallible;
 
 /// Fresh task generations and saved runtime payloads, independent of actor placement.
 pub type RestoredCompanionTasks = BTreeMap<CompanionId, (u64, StoredCompanionTask)>;
@@ -47,11 +47,12 @@ impl CompanionChatBook {
                 .and_then(|task| task.plan.as_ref())
                 .map_or("", |plan| plan.summary.as_str());
             if queue.pending.len() > MAX_PENDING_COMMANDS
-                || queue.current.command.len() > mornlea_storage::COMPANION_MAX_TASK_COMMAND_BYTES
+                || queue.current.command.len() > storage::COMPANION_MAX_TASK_COMMAND_BYTES
                 || queue.current.plan_steps.len() > COMPANION_MAX_PLAN_STEPS
-                || queue.pending.iter().any(|command| {
-                    command.len() > mornlea_storage::COMPANION_MAX_TASK_COMMAND_BYTES
-                })
+                || queue
+                    .pending
+                    .iter()
+                    .any(|command| command.len() > storage::COMPANION_MAX_TASK_COMMAND_BYTES)
                 || summary.len() > 512
                 || current
                     .and_then(|task| task.plan.as_ref())
@@ -153,7 +154,7 @@ impl CompanionChatBook {
                 return Err(INVARIANT);
             }
             let mut queue = StoredCompanionQueue {
-                id: mornlea_storage::PlayerId::from_bytes(id.bytes()),
+                id: storage::PlayerId::from_bytes(id.bytes()),
                 ..Default::default()
             };
             if let Some(current) = &slot.current {
@@ -179,7 +180,7 @@ impl CompanionChatBook {
                             return Err(INVARIANT);
                         };
                         // Reject oversized untrusted runtime payloads before cloning variable data.
-                        if task.command.len() > mornlea_storage::COMPANION_MAX_TASK_COMMAND_BYTES
+                        if task.command.len() > storage::COMPANION_MAX_TASK_COMMAND_BYTES
                             || task.plan_steps.len() > COMPANION_MAX_PLAN_STEPS
                         {
                             return Err(INVALID);
@@ -223,8 +224,8 @@ impl CompanionChatBook {
         // The fixed-size body union can be prepared only after every collection count is bounded.
         if self.configured.len() > MAX_CONFIGURED_COMPANIONS
             || loaded.source_schema != 5
-            || loaded.records.len() > mornlea_storage::COMPANION_MAX_STORED
-            || loaded.lifecycles.len() > mornlea_storage::COMPANION_MAX_STORED
+            || loaded.records.len() > storage::COMPANION_MAX_STORED
+            || loaded.lifecycles.len() > storage::COMPANION_MAX_STORED
             || loaded.queues.len() > MAX_CONFIGURED_COMPANIONS
         {
             return Err(INVALID);

@@ -56,20 +56,20 @@
 //! drops dead records from the authority set, which is this overlay's only
 //! removal representation.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts, SurvivalState,
     SurvivalStateParts,
 };
-use mornlea_engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
-use mornlea_engine::native::contracts::pathfind::{
+use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+use engine::native::contracts::pathfind::{
     PathBlockTable, PathCell, PathGrid, PathRevision, PathScratch, PathfindOp,
 };
-use mornlea_engine::native::contracts::physics::{
+use engine::native::contracts::physics::{
     PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
 };
-use mornlea_engine::native::pathfind::{NativePathfind, is_standing};
-use mornlea_engine::native::physics::NativePhysics;
-use mornlea_storage::{HostileMob, PlayerId};
+use engine::native::pathfind::{NativePathfind, is_standing};
+use engine::native::physics::NativePhysics;
+use storage::{HostileMob, PlayerId};
 
 use crate::core::actor_snow::apply_snow_slowdown;
 use crate::core::contracts::{
@@ -719,7 +719,7 @@ fn spawn_admission(
                 kind,
             };
             let record = ActorRecord::try_new(
-                ActorKey::Hostile(mornlea_domain::HostileId::try_new(id).map_err(|_| {
+                ActorKey::Hostile(domain::HostileId::try_new(id).map_err(|_| {
                     ServerError::Internal {
                         invariant: "hostile spawn id",
                     }
@@ -1153,10 +1153,7 @@ fn refresh_path(
                         (
                             ChunkKey {
                                 dimension: entry.dimension,
-                                pos: mornlea_domain::ChunkPos::new(
-                                    revision.chunk[0],
-                                    revision.chunk[1],
-                                ),
+                                pos: domain::ChunkPos::new(revision.chunk[0], revision.chunk[1]),
                             },
                             revision.revision,
                         )
@@ -1448,7 +1445,7 @@ fn build_path_grid(
         for x in chunk_origin[0]..=chunk_end[0] {
             let key = ChunkKey {
                 dimension,
-                pos: mornlea_domain::ChunkPos::new(x, z),
+                pos: domain::ChunkPos::new(x, z),
             };
             let Some(revision) = view.ready_chunk_revision(key) else {
                 return Ok(None);

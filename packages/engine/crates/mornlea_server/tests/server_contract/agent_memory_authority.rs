@@ -1,13 +1,11 @@
 //! Scripted Agent terminals qualify authority acceptance separately from real HTTP and disk.
 use super::*;
-use mornlea_domain::CompanionName;
-use mornlea_server::{
+use domain::CompanionName;
+use server::{
     contracts::{SaveBudget, SaveKey, SaveMode, SaveValue, ServerLimits},
     state::AuthorityState,
 };
-use mornlea_storage::{
-    CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions,
-};
+use storage::{CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions};
 
 fn loaded(revision: u64) -> StoredCompanions {
     StoredCompanions {
@@ -58,7 +56,7 @@ fn authority_from(loaded: StoredCompanions) -> AuthorityState {
 fn authority(revision: u64) -> AuthorityState {
     authority_from(loaded(revision))
 }
-fn current(state: &AuthorityState) -> &mornlea_storage::CompanionSave {
+fn current(state: &AuthorityState) -> &storage::CompanionSave {
     let SaveValue::Companions(save) = state.actor_save_current(&SaveKey::Companions).unwrap().1
     else {
         panic!("companions")
@@ -443,10 +441,7 @@ fn inactive_reconcile_reads_exact_durable_tombstone_and_refuses_a_different_oper
             matches!(settled[0], ReconcileSettled::Ready { .. }),
             op == 52
         );
-        assert_eq!(
-            state.save_stats(),
-            mornlea_server::contracts::SaveStats::default()
-        );
+        assert_eq!(state.save_stats(), server::contracts::SaveStats::default());
     }
 }
 

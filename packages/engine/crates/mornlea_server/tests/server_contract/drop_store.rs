@@ -1,13 +1,13 @@
 //! Real staging preserves slot identity, bounded capacity and durable revisions.
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, Season, Weather, WorldState, WorldStateParts,
 };
-use mornlea_server::{
+use server::{
     contracts::*,
     core::world::ReadyChunk,
     state::{AuthorityState, TickContext},
 };
-use mornlea_storage::{Chunk, ContainerSnapshot, DropSlot, ItemStack, StorageKind};
+use storage::{Chunk, ContainerSnapshot, DropSlot, ItemStack, StorageKind};
 
 fn key() -> ChunkKey {
     ChunkKey {
@@ -64,7 +64,7 @@ fn batch(stacks: Vec<ItemStack>, delay: u8) -> DropBatch {
     DropBatch::try_new(
         DropSource::Death {
             actor: ActorKey::Companion(
-                mornlea_domain::CompanionId::try_from_bytes([
+                domain::CompanionId::try_from_bytes([
                     1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1,
                 ])
                 .unwrap(),
@@ -252,7 +252,7 @@ fn patches_refuse_identity_position_item_and_count_forgery() {
             1 => bad.stack.item = 5,
             2 => bad.position = FiniteVec3::try_new([1.5, 64.5, 0.5]).unwrap(),
             3 => bad.stack.count = 0,
-            _ => bad.id = mornlea_domain::DropId::try_new(0, key().pos, 1, 1).unwrap(),
+            _ => bad.id = domain::DropId::try_new(0, key().pos, 1, 1).unwrap(),
         };
         assert!(
             ctx.stage(RuleEffect::DropPatch {
@@ -373,7 +373,7 @@ fn fixture_overlay_cannot_resurrect_an_inactive_generation() {
     setup(&mut ctx, data, 3);
     let before = ctx.snapshot_state(world());
     let record = DropRecord {
-        id: mornlea_domain::DropId::try_new(0, key().pos, 0, 1).unwrap(),
+        id: domain::DropId::try_new(0, key().pos, 0, 1).unwrap(),
         position: FiniteVec3::try_new([0.5, 64.5, 0.5]).unwrap(),
         stack: stack(1, 1),
         pickup_delay: 0,

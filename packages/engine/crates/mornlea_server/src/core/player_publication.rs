@@ -3,7 +3,7 @@
 //! Providers may emit provisional fixture observations. The live reducer owns
 //! the final projection and consumes reset only after capturing this record.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, MiningState, MiningStateParts, PlayerState, PlayerStateParts, SurvivalState,
     SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };

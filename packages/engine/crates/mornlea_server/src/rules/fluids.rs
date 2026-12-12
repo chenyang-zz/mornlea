@@ -41,14 +41,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, RejectReason};
-use mornlea_engine::native::contracts::fluid::{FluidEvalOp, FluidWrites, NeighborSlot};
-use mornlea_engine::native::contracts::{
+use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, RejectReason};
+use engine::native::contracts::fluid::{FluidEvalOp, FluidWrites, NeighborSlot};
+use engine::native::contracts::{
     FluidRescanOp, KernelError, RescanRange, RescanRequest, RescanScratch, RescanSection,
     RescanView,
 };
-use mornlea_engine::native::fluid_eval::{MAX_BATCH_ITEMS, NativeFluidEval};
-use mornlea_engine::native::fluid_rescan::NativeFluidRescan;
+use engine::native::fluid_eval::{MAX_BATCH_ITEMS, NativeFluidEval};
+use engine::native::fluid_rescan::NativeFluidRescan;
 
 use super::crops::environment_plant_outputs;
 use crate::core::contracts::{

@@ -1,18 +1,16 @@
 //! Executing interface doubles and bounded refusal publication contracts.
 //! These consumers do not qualify any production command provider.
-use mornlea_domain::PlayerId;
-use mornlea_domain::{
+use domain::PlayerId;
+use domain::{
     Command, CommandEnvelope, CommandEnvelopeParts, CommandRejection, Event, EventRecipient,
     RejectReason, RoutedEvent,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
-    PhaseReport, Resource, ServerError, ServerLimits, SessionKey, TickBudget,
-};
-use mornlea_server::core::command_outcome::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{PhaseReport, Resource, ServerError, ServerLimits, SessionKey, TickBudget};
+use server::core::command_outcome::{
     CommandDisposition, CommandProvider, CommandRejections, CommandResult, RejectionStage,
 };
-use mornlea_server::state::{AuthorityState, TickContext};
+use server::state::{AuthorityState, TickContext};
 
 fn session(raw: u8) -> SessionKey {
     let mut authority = state();
@@ -32,7 +30,7 @@ fn session(raw: u8) -> SessionKey {
             admit_login(LoginStart::decode_inbound(&login.encode().unwrap()).unwrap()).unwrap();
         last = Some(
             authority
-                .admit(admitted, mornlea_server::contracts::TransportKind::Memory)
+                .admit(admitted, server::contracts::TransportKind::Memory)
                 .unwrap(),
         );
     }

@@ -3,17 +3,17 @@
 
 use std::collections::VecDeque;
 
-use mornlea_domain::{ChunkPos, Dimension, Event};
-use mornlea_protocol::{Direction, ProtocolCodec, ServerPacket, State, read_frame_ref};
-use mornlea_server::contracts::*;
-use mornlea_server::core::chunk_encoding::{
+use domain::{ChunkPos, Dimension, Event};
+use protocol::{Direction, ProtocolCodec, ServerPacket, State, read_frame_ref};
+use server::contracts::*;
+use server::core::chunk_encoding::{
     ChunkEncodePoll, ChunkEncodePort, ChunkEncodeRequestId, EncodedChunkSnapshot,
     MAX_CHUNK_ENCODE_REQUESTS,
 };
-use mornlea_server::core::publication::{EnqueueOutcome, PreparedFrame};
-use mornlea_server::core::world::{ChunkSaveView, PreparedChunk};
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{Chunk, ContainerSnapshot, StorageKind};
+use server::core::publication::{EnqueueOutcome, PreparedFrame};
+use server::core::world::{ChunkSaveView, PreparedChunk};
+use server::state::{AuthorityState, TickContext};
+use storage::{Chunk, ContainerSnapshot, StorageKind};
 
 fn key() -> ChunkKey {
     ChunkKey {

@@ -8,8 +8,8 @@
 //! the authority only through the frozen state ports; world rules, tick
 //! reduction, and transport stay outside this module.
 
-use mornlea_domain::{CommandEnvelope, CommandOrderScratch, order_commands};
-use mornlea_protocol::{AdmittedLogin, PlayIntent};
+use domain::{CommandEnvelope, CommandOrderScratch, order_commands};
+use protocol::{AdmittedLogin, PlayIntent};
 
 use super::contracts::{
     CloseReason, Resource, ServerError, SessionKey, SubmissionReceipt, TransportKind,
@@ -136,8 +136,8 @@ pub fn detach_trusted_observer(
 pub fn set_trusted_observer_center(
     state: &mut AuthorityState,
     session: SessionKey,
-    dimension: mornlea_domain::Dimension,
-    center: mornlea_domain::ChunkPos,
+    dimension: domain::Dimension,
+    center: domain::ChunkPos,
 ) -> Result<(), ServerError> {
     state.set_trusted_observer_center(session, dimension, center)
 }

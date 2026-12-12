@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::registered_block;
+use domain::registered_block;
 
 use crate::contracts::{
     Clock, Deadline, NamespaceId, Operation, PlanningSnapshot, Resource, ServerError, SnapshotId,
@@ -375,7 +375,7 @@ fn validate_snapshot(snapshot: &PlanningSnapshot) -> Result<(), ServerError> {
     if !go_text_valid(snapshot.instruction.as_str(), MAX_INSTRUCTION_BYTES, true) {
         return Err(invalid("snapshot_instruction"));
     }
-    if mornlea_domain::PlayerId::try_from_bytes(snapshot.issuer.player_id.bytes()).is_err() {
+    if domain::PlayerId::try_from_bytes(snapshot.issuer.player_id.bytes()).is_err() {
         return Err(invalid("snapshot_issuer"));
     }
     let issuer_position = snapshot.issuer.position.get();
@@ -394,8 +394,7 @@ fn validate_snapshot(snapshot: &PlanningSnapshot) -> Result<(), ServerError> {
     {
         return Err(invalid("snapshot_issuer"));
     }
-    if mornlea_domain::CompanionId::try_from_bytes(snapshot.companion.companion_id.bytes()).is_err()
-    {
+    if domain::CompanionId::try_from_bytes(snapshot.companion.companion_id.bytes()).is_err() {
         return Err(invalid("snapshot_companion"));
     }
     let companion_position = snapshot.companion.position.get();
@@ -459,7 +458,7 @@ fn validate_snapshot(snapshot: &PlanningSnapshot) -> Result<(), ServerError> {
         return Err(invalid("snapshot_players"));
     }
     for (index, player) in snapshot.online_players.iter().enumerate() {
-        if mornlea_domain::PlayerId::try_from_bytes(player.player_id.bytes()).is_err() {
+        if domain::PlayerId::try_from_bytes(player.player_id.bytes()).is_err() {
             return Err(invalid("snapshot_players"));
         }
         let position = player.position.get();
@@ -840,7 +839,7 @@ struct Record {
     capability: [u8; 32],
     bearer: String,
     namespace: NamespaceId,
-    companion: mornlea_domain::CompanionId,
+    companion: domain::CompanionId,
     generation: u64,
     digest: [u8; 32],
     snapshot: PlanningSnapshot,
@@ -923,7 +922,7 @@ impl SnapshotRegistry {
     fn register_shared(
         &self,
         namespace: NamespaceId,
-        companion: mornlea_domain::CompanionId,
+        companion: domain::CompanionId,
         generation: u64,
         snapshot: PlanningSnapshot,
         deadline: Deadline,
@@ -1202,7 +1201,7 @@ impl SnapshotRegistry {
 
 struct SnapshotLeaseFields {
     namespace: NamespaceId,
-    companion: mornlea_domain::CompanionId,
+    companion: domain::CompanionId,
     generation: u64,
     digest: [u8; 32],
     deadline: Deadline,
@@ -1214,7 +1213,7 @@ impl SnapshotPort for SnapshotRegistry {
     fn register(
         &mut self,
         namespace: NamespaceId,
-        companion: mornlea_domain::CompanionId,
+        companion: domain::CompanionId,
         generation: u64,
         snapshot: PlanningSnapshot,
         deadline: Deadline,
@@ -1251,7 +1250,7 @@ pub struct SnapshotAuth {
 pub struct SnapshotLease {
     id: SnapshotId,
     namespace: NamespaceId,
-    companion: mornlea_domain::CompanionId,
+    companion: domain::CompanionId,
     generation: u64,
     digest: [u8; 32],
     snapshot: PlanningSnapshot,
@@ -1276,7 +1275,7 @@ impl SnapshotLease {
         self.namespace
     }
 
-    pub fn companion_id(&self) -> mornlea_domain::CompanionId {
+    pub fn companion_id(&self) -> domain::CompanionId {
         self.companion
     }
 
@@ -1353,10 +1352,8 @@ mod close_tests {
         use crate::contracts::{
             SnapshotCompanion, SnapshotIssuer, SnapshotTaskStatusText, SnapshotTerrain,
         };
-        use mornlea_domain::{
-            BlockPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId,
-        };
-        use mornlea_storage::ItemStack;
+        use domain::{BlockPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId};
+        use storage::ItemStack;
 
         let position = FiniteVec3::try_new([0.0, 64.0, 0.0]).unwrap();
         let look = LookAngles::try_new(0.0, 0.0).unwrap();

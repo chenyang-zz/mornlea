@@ -5,9 +5,9 @@
 //! `TestCompanionPlanningProjectionFixtures`. The authority is rebuilt from
 //! the same inputs here and every projected part must match exactly.
 use super::*;
-use mornlea_domain::{MotionStateParts, SurvivalState, SurvivalStateParts};
-use mornlea_storage::{ContainerSnapshot, ItemStack, StorageKind};
+use domain::{MotionStateParts, SurvivalState, SurvivalStateParts};
 use serde_json::Value;
+use storage::{ContainerSnapshot, ItemStack, StorageKind};
 
 pub(crate) const FIXTURES: [(&str, &str); 3] = [
     (
@@ -113,7 +113,7 @@ fn fixture_chunk(input: &Value) -> Chunk {
     let chunk_z = i32_of(&input["z"]);
     let mut cells = vec![0u16; 24 * 4096];
     let mut set = |x: i32, y: i32, z: i32, block: u16| {
-        let index = mornlea_domain::chunk_block_index(BlockPos::new(x, y, z)) as usize;
+        let index = domain::chunk_block_index(BlockPos::new(x, y, z)) as usize;
         cells[index] = block;
     };
     for layer in input["layers"].as_array().into_iter().flatten() {
@@ -184,9 +184,9 @@ pub(crate) fn motion(position: [f32; 3]) -> MotionState {
 }
 
 fn admit(authority: &mut AuthorityState, id: PlayerId, name: &str) -> SessionKey {
-    let start = mornlea_protocol::LoginStart::new(id, name, 8).unwrap();
-    let admitted = mornlea_protocol::admit_login(
-        mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
+    let start = protocol::LoginStart::new(id, name, 8).unwrap();
+    let admitted = protocol::admit_login(
+        protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
     )
     .unwrap();
     let session = authority.prepare(admitted, TransportKind::Memory).unwrap();
@@ -808,7 +808,7 @@ pub(crate) fn planning_fixture_with_runtime(text: &str) -> PlanningFixture {
 pub(crate) fn stored_task(
     authority: &AuthorityState,
     id: CompanionId,
-) -> mornlea_storage::StoredCompanionTask {
+) -> storage::StoredCompanionTask {
     match &authority
         .residents
         .runtimes

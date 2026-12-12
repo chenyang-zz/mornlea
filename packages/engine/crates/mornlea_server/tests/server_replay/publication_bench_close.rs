@@ -1,7 +1,7 @@
 //! Source workbench close intent and real reducer hard-failure fencing.
 use super::*;
-use mornlea_server::contracts::{SaveBudget, SaveMode, SaveUrgency, ServerPhase};
-use mornlea_server::core::step::AuthoritativeFinalReducer;
+use server::contracts::{SaveBudget, SaveMode, SaveUrgency, ServerPhase};
+use server::core::step::AuthoritativeFinalReducer;
 
 fn unchanged_owner_inventory_event() -> Event {
     Event::InventoryState(InventoryState::new(InventoryStateParts {

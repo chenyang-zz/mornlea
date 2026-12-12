@@ -15,21 +15,21 @@
 use std::f32::consts::FRAC_PI_2;
 
 use super::*;
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, ContainerKind,
     ContainerRef, CraftingMove, CraftingSize, Dimension, FiniteVec3, LookAngles, MotionState,
     MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts, chunk_block_index,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
     ActorAux, ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation, ChunkKey,
     EnvironmentState, InventoryRecord, RuleEffect, RulePhase, RuleTunables, SessionKey,
     TransportKind, ViewLease,
 };
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::rules::containers;
-use mornlea_server::rules::crafting as provider;
-use mornlea_storage::{
+use server::core::world::ReadyChunk;
+use server::rules::containers;
+use server::rules::crafting as provider;
+use storage::{
     ChestSlot, Chunk, ContainerSnapshot, ItemStack, PlayerLocation, PlayerSave, StorageKind,
     decode_player, encode_player,
 };
@@ -533,7 +533,7 @@ fn environment() -> EnvironmentState {
         world_time: 0,
         day_phase_offset: 0,
         season_offset: 0,
-        weather: mornlea_domain::Weather::Clear,
+        weather: domain::Weather::Clear,
         weather_remaining: 0,
         difficulty: 0,
         tunables: RuleTunables::source_defaults(),
@@ -542,7 +542,7 @@ fn environment() -> EnvironmentState {
 
 fn player_body(position: [f32; 3]) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -552,7 +552,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -1326,23 +1326,23 @@ fn view_grid0_inventory9_boundary() {
     // `TestCraftingMoveRejectsEmptySourceAndSameSlot`).
     assert_eq!(
         CraftingMove::try_new(45, 0),
-        Err(mornlea_domain::DomainError::InvalidSlot)
+        Err(domain::DomainError::InvalidSlot)
     );
     assert_eq!(
         CraftingMove::try_new(0, 45),
-        Err(mornlea_domain::DomainError::InvalidSlot)
+        Err(domain::DomainError::InvalidSlot)
     );
     assert_eq!(
         CraftingMove::try_new(9, 10),
-        Err(mornlea_domain::DomainError::CraftingMoveInsideInventory)
+        Err(domain::DomainError::CraftingMoveInsideInventory)
     );
     assert_eq!(
         CraftingMove::try_new(44, 9),
-        Err(mornlea_domain::DomainError::CraftingMoveInsideInventory)
+        Err(domain::DomainError::CraftingMoveInsideInventory)
     );
     assert_eq!(
         CraftingMove::try_new(3, 3),
-        Err(mornlea_domain::DomainError::SourceEqualsTarget)
+        Err(domain::DomainError::SourceEqualsTarget)
     );
 
     // The personal grid refuses its extended cells as source and target
@@ -1685,7 +1685,7 @@ fn open_down(session: SessionKey, sequence: u64) -> CommandEnvelope {
 /// `player_session` call admits on its own throwaway authority, so two calls
 /// would collide on the same process-local key instead.
 fn session_pair(first: u8, second: u8) -> (SessionKey, SessionKey) {
-    use mornlea_server::contracts::ServerLimits;
+    use server::contracts::ServerLimits;
     let mint_limits = ServerLimits::try_new(8, 1, 1, 1, 1, 1).expect("mint limits");
     let mut mint = AuthorityState::try_new(mint_limits, 0).expect("authority");
     let mut keys = [None, None];
@@ -2199,7 +2199,7 @@ fn bench_repack_impossible_is_hard_and_preserves_sibling() {
     );
     assert_eq!(
         drain(&mut context),
-        Err(mornlea_server::contracts::ServerError::Internal {
+        Err(server::contracts::ServerError::Internal {
             invariant: "automatic workbench repack",
         })
     );
@@ -2487,15 +2487,12 @@ fn settle_crafting_stack_case(
 
 fn crafting_partial(from: u8, to: u8, single: bool) -> Command {
     Command::MovePartial(
-        mornlea_domain::PartialMove::try_new(mornlea_domain::StackView::Crafting, from, to, single)
-            .unwrap(),
+        domain::PartialMove::try_new(domain::StackView::Crafting, from, to, single).unwrap(),
     )
 }
 
 fn crafting_quick(from: u8) -> Command {
-    Command::QuickMove(
-        mornlea_domain::StackSource::try_new(mornlea_domain::StackView::Crafting, from).unwrap(),
-    )
+    Command::QuickMove(domain::StackSource::try_new(domain::StackView::Crafting, from).unwrap())
 }
 
 #[test]
@@ -2645,22 +2642,20 @@ fn bench_sneaking_raw_compatibility_preserves_grid_anchor_and_lease() {
     admit(&mut context, &open_down(session, 1)).unwrap();
     drain(&mut context).unwrap();
     let mut runtime = context.read().runtime(actor).unwrap().clone();
-    runtime.controls = Some(mornlea_domain::PlayerControl::new(
-        mornlea_domain::PlayerControlParts {
-            movement: mornlea_domain::Movement {
-                move_x: 0,
-                move_z: 0,
-                jump: false,
-            },
-            look: LookAngles::try_new(0.0, -FRAC_PI_2).unwrap(),
-            actions: mornlea_domain::HeldActions {
-                primary: false,
-                eating: false,
-                sprinting: false,
-                sneaking: true,
-            },
+    runtime.controls = Some(domain::PlayerControl::new(domain::PlayerControlParts {
+        movement: domain::Movement {
+            move_x: 0,
+            move_z: 0,
+            jump: false,
         },
-    ));
+        look: LookAngles::try_new(0.0, -FRAC_PI_2).unwrap(),
+        actions: domain::HeldActions {
+            primary: false,
+            eating: false,
+            sprinting: false,
+            sneaking: true,
+        },
+    }));
     context.stage(RuleEffect::Runtime(runtime)).unwrap();
     stage_lease(&mut context, session);
     let inventory = inventory_of(&context, actor);
@@ -2728,7 +2723,7 @@ fn raw_automatic_repack_failure(lifecycle: ActorLifecycle, missing_environment: 
     let events = context.events().len();
     assert_eq!(
         drain(&mut context),
-        Err(mornlea_server::contracts::ServerError::Internal {
+        Err(server::contracts::ServerError::Internal {
             invariant: "automatic workbench repack",
         })
     );

@@ -31,14 +31,14 @@
 //! mirrors below are checked against the Go KAT vectors before use.
 
 use super::*;
-use mornlea_domain::{ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts};
-use mornlea_domain::{ProjectileKind, SurvivalState, SurvivalStateParts, Weather};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts};
+use domain::{ProjectileKind, SurvivalState, SurvivalStateParts, Weather};
+use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     ChunkKey, EnvironmentState, RuleEffect, RulePhase, RuleTunables, SessionKey, TransportKind,
 };
-use mornlea_server::rules::{hostile_actions as provider, projectiles};
-use mornlea_storage::{HostileMob, ItemStack, PlayerId as StoredPlayerId};
+use server::rules::{hostile_actions as provider, projectiles};
+use storage::{HostileMob, ItemStack, PlayerId as StoredPlayerId};
 
 const AIR: u16 = 0;
 const STONE: u16 = 2;
@@ -65,12 +65,11 @@ fn admit_session(state: &mut AuthorityState, tag: u8, name: &str) -> SessionKey 
     bytes[0] = tag.max(1);
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
-    let start = mornlea_protocol::LoginStart::new(id, name, 8).expect("login start");
-    let inbound =
-        mornlea_protocol::LoginStart::decode_inbound(&start.encode().expect("encoded").clone())
-            .expect("inbound");
-    let login = mornlea_protocol::admit_login(inbound).expect("admitted");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let start = protocol::LoginStart::new(id, name, 8).expect("login start");
+    let inbound = protocol::LoginStart::decode_inbound(&start.encode().expect("encoded").clone())
+        .expect("inbound");
+    let login = protocol::admit_login(inbound).expect("admitted");
     state.admit(login, TransportKind::Memory).expect("session")
 }
 
@@ -109,18 +108,18 @@ fn player_record(
     position: [f32; 3],
     health: u8,
 ) -> ActorRecord {
-    let body = mornlea_storage::PlayerSave {
+    let body = storage::PlayerSave {
         player_id: StoredPlayerId::from_bytes(uuid_bytes(player_tag)),
         revision: 1,
         display_name: "Tester".to_owned(),
-        current: mornlea_storage::PlayerLocation {
+        current: storage::PlayerLocation {
             dimension: dimension.get() as i32,
             position,
         },
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health,
         hunger: 20,
         saturation_milli: 5_000,
@@ -178,7 +177,7 @@ fn hostile_record(
         kind,
     };
     ActorRecord::try_new(
-        ActorKey::Hostile(mornlea_domain::HostileId::try_new(id).expect("hostile id")),
+        ActorKey::Hostile(domain::HostileId::try_new(id).expect("hostile id")),
         ActorLifecycle::Active,
         Dimension::OVERWORLD,
         MotionState::new(MotionStateParts {
@@ -203,7 +202,7 @@ fn hostile_record(
 /// Stages pre-step hostile transients (`shootCooldown`, `fresh`) the way the
 /// motion provider would have left them.
 fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown: u32, fresh: bool) {
-    let key = ActorKey::Hostile(mornlea_domain::HostileId::try_new(id).expect("hostile id"));
+    let key = ActorKey::Hostile(domain::HostileId::try_new(id).expect("hostile id"));
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
             key,
@@ -240,14 +239,14 @@ fn stage_actors(context: &mut TickContext<'_>, actors: &[ActorRecord]) {
     }
 }
 
-fn overworld_cell(pos: mornlea_domain::BlockPos) -> ChunkKey {
+fn overworld_cell(pos: domain::BlockPos) -> ChunkKey {
     ChunkKey {
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
     }
 }
 
-fn observe(context: &mut TickContext<'_>, pos: mornlea_domain::BlockPos, block: u16) {
+fn observe(context: &mut TickContext<'_>, pos: domain::BlockPos, block: u16) {
     let observed =
         BlockObservation::try_new(overworld_cell(pos), 1, 1, pos, block).expect("observation");
     context.preload_block(observed);
@@ -256,7 +255,7 @@ fn observe(context: &mut TickContext<'_>, pos: mornlea_domain::BlockPos, block: 
 /// Observed air corridor for one eye-to-eye segment at feet 1.0.
 fn observe_corridor(context: &mut TickContext<'_>, x0: i32, x1: i32) {
     for x in x0..=x1 {
-        observe(context, mornlea_domain::BlockPos::new(x, 2, 0), AIR);
+        observe(context, domain::BlockPos::new(x, 2, 0), AIR);
     }
 }
 
@@ -624,9 +623,7 @@ fn walker_in_range_submits_melee_entry() {
     assert!(
         context
             .read()
-            .runtime(ActorKey::Hostile(
-                mornlea_domain::HostileId::try_new(11).unwrap()
-            ))
+            .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
             .is_none(),
         "melee-only ticks stage no runtime"
     );
@@ -882,7 +879,7 @@ fn clear_shot_stages_shard_and_cooldown() {
     assert_eq!(shard.age, 0);
     assert_eq!(
         shard.owner,
-        ActorKey::Hostile(mornlea_domain::HostileId::try_new(11).unwrap())
+        ActorKey::Hostile(domain::HostileId::try_new(11).unwrap())
     );
     assert_eq!(shard.dimension, Dimension::OVERWORLD);
     // Eye math: feet plus the tunable eye height, both ends level.
@@ -902,9 +899,7 @@ fn clear_shot_stages_shard_and_cooldown() {
     assert!((speed - 22.0).abs() < 1e-3, "shard speed is the frozen 22");
     let runtime = context
         .read()
-        .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(11).unwrap(),
-        ))
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
         .expect("shot runtime");
     let ActorAux::Hostile { shoot_cooldown, .. } = runtime.aux else {
         panic!("hostile aux");
@@ -938,9 +933,7 @@ fn cooling_hurler_stages_nothing() {
     assert!(context.read().projectiles().is_empty());
     let runtime = context
         .read()
-        .runtime(ActorKey::Hostile(
-            mornlea_domain::HostileId::try_new(11).unwrap(),
-        ))
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
         .expect("preset runtime");
     let ActorAux::Hostile { shoot_cooldown, .. } = runtime.aux else {
         panic!("hostile aux");
@@ -966,7 +959,7 @@ fn blocked_line_of_sight_stages_nothing() {
         ],
     );
     observe_corridor(&mut context, 0, 10);
-    observe(&mut context, mornlea_domain::BlockPos::new(5, 2, 0), STONE);
+    observe(&mut context, domain::BlockPos::new(5, 2, 0), STONE);
     let plan = provider::plan(&context).expect("action plan");
     let report = provider::apply(&mut context, plan).expect("action apply");
     assert_eq!(report.examined, 0, "blocked shots are never admitted");
@@ -975,9 +968,7 @@ fn blocked_line_of_sight_stages_nothing() {
     assert!(
         context
             .read()
-            .runtime(ActorKey::Hostile(
-                mornlea_domain::HostileId::try_new(11).unwrap()
-            ))
+            .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
             .is_none(),
         "a refused shot consumes no cooldown"
     );
@@ -1003,7 +994,7 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
     let plan = provider::plan(&context).expect("action plan");
     assert_eq!(plan.melee_batch().entries().len(), 0);
     // Occupy the whole 64-deep rehash window behind the admitted shot.
-    let owner = ActorKey::Hostile(mornlea_domain::HostileId::try_new(11).unwrap());
+    let owner = ActorKey::Hostile(domain::HostileId::try_new(11).unwrap());
     let eye = FiniteVec3::try_new([0.5, 1.0 + EYE_HEIGHT, 0.5]).expect("eye");
     for _ in 0..64 {
         let id = projectiles::derive_spawn_id(
@@ -1016,7 +1007,7 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
         .expect("rehash window has room");
         projectiles::spawn(
             &mut context,
-            mornlea_server::contracts::ProjectileRecord {
+            server::contracts::ProjectileRecord {
                 id,
                 owner,
                 dimension: Dimension::OVERWORLD,
@@ -1037,9 +1028,7 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
     assert!(
         context
             .read()
-            .runtime(ActorKey::Hostile(
-                mornlea_domain::HostileId::try_new(11).unwrap()
-            ))
+            .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
             .is_none(),
         "a refused spawn consumes no cooldown"
     );
@@ -1108,9 +1097,7 @@ fn tick_mismatch_refuses_before_effects() {
     assert!(
         context
             .read()
-            .runtime(ActorKey::Hostile(
-                mornlea_domain::HostileId::try_new(11).unwrap()
-            ))
+            .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
             .is_none(),
         "a refused tick stages nothing"
     );
@@ -1188,13 +1175,13 @@ fn missing_environment_is_internal() {
     );
 }
 
-fn geometry_snapshot(ctx: &TickContext<'_>) -> mornlea_server::contracts::FixtureState {
+fn geometry_snapshot(ctx: &TickContext<'_>) -> server::contracts::FixtureState {
     ctx.snapshot_state(
-        WorldState::try_new(mornlea_domain::WorldStateParts {
+        WorldState::try_new(domain::WorldStateParts {
             day_phase_offset: 0,
             world_time_ticks: 0,
             weather: Weather::Clear,
-            season: mornlea_domain::Season::Spring,
+            season: domain::Season::Spring,
             season_progress: 0,
             temperature: 0,
         })

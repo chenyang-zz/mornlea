@@ -13,13 +13,13 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{CompanionId, Identities, PlayerId};
-use mornlea_protocol::{
+use domain::{CompanionId, Identities, PlayerId};
+use protocol::{
     CloseContainer, HANDSHAKE_VERSION_MISMATCH, LOGIN_PLAYER_DATA_CORRUPT, LOGIN_STORE_UNAVAILABLE,
     LoginStart, LoginSuccess, MAX_FRAME_BYTES, ProtocolCodec, ServerHello, ServerPacket, State,
     encode_uvarint, read_frame_ref, write_frame,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     ActorPersistence, AgentHandle, AgentPoll, AgentRequest, AgentRequestId, Clock, CloseReason,
     CompanionActionEnvelope, CompanionReceipt, ConnectionId, ConnectionProgress, Deadline,
     FinalReducer, FlushReport, FrozenLease, LoadPoll, LoginPoll, LoginTicket, McpLifecycle,
@@ -30,11 +30,11 @@ use mornlea_server::contracts::{
     SnapshotId, SnapshotPort, SnapshotRegistration, StoreHandle, SubmissionReceipt,
     SubmitSaveError, TickBudget, TickPublication, TransportKind, WorkerLifecycle,
 };
-use mornlea_server::state::AuthorityState;
-use mornlea_server::transport::common::{
+use server::state::AuthorityState;
+use server::transport::common::{
     ConnectionCore, HandshakeLimits, MAX_PENDING_LOGINS, RECEIVE_BUFFER_CAP, TransportAuthority,
 };
-use mornlea_storage::StoredPlayer;
+use storage::StoredPlayer;
 
 fn protocol() -> u32 {
     Identities::current().protocol
@@ -185,7 +185,7 @@ impl AdmissionDouble {
 impl ServerEndpoint for AdmissionDouble {
     fn admit(
         &mut self,
-        login: mornlea_protocol::AdmittedLogin,
+        login: protocol::AdmittedLogin,
         transport: TransportKind,
     ) -> Result<SessionKey, ServerError> {
         self.authority.admit(login, transport)
@@ -194,7 +194,7 @@ impl ServerEndpoint for AdmissionDouble {
     fn submit(
         &mut self,
         session: SessionKey,
-        intent: mornlea_protocol::PlayIntent,
+        intent: protocol::PlayIntent,
     ) -> Result<SubmissionReceipt, ServerError> {
         let receipt = self.authority.submit(session, intent)?;
         self.submits.push(receipt);
@@ -233,7 +233,7 @@ impl ServerEndpoint for AdmissionDouble {
         let clock = ShutdownClock {
             instant: deadline.instant(),
         };
-        let mut io = mornlea_server::state::ShutdownIo {
+        let mut io = server::state::ShutdownIo {
             reducer: &mut reducer,
             store: &mut store,
             agent: &mut agent,
@@ -270,7 +270,7 @@ impl PublicationPort for AdmissionDouble {
 impl TransportAuthority for AdmissionDouble {
     fn begin_login(
         &mut self,
-        login: mornlea_protocol::AdmittedLogin,
+        login: protocol::AdmittedLogin,
         kind: TransportKind,
         deadline: Deadline,
     ) -> Result<LoginTicket, ServerError> {
@@ -412,9 +412,7 @@ impl StoreHandle for IdleStore {
         })
     }
 
-    fn cancel_pending(
-        &mut self,
-    ) -> Result<Vec<mornlea_server::contracts::OwnedSnapshot>, ServerError> {
+    fn cancel_pending(&mut self) -> Result<Vec<server::contracts::OwnedSnapshot>, ServerError> {
         Ok(Vec::new())
     }
 
@@ -608,7 +606,7 @@ fn control_frame(packet: &ServerPacket) -> Vec<u8> {
     let payload = loop {
         match codec.encode_server_into(packet, &mut buffer) {
             Ok(written) => break buffer[..written].to_vec(),
-            Err(mornlea_protocol::ProtocolError::OutputTooSmall { needed, .. })
+            Err(protocol::ProtocolError::OutputTooSmall { needed, .. })
                 if needed > buffer.len() =>
             {
                 buffer.resize(needed, 0);
@@ -1023,7 +1021,7 @@ fn wrong_version_truncated_expired_refused() {
     let ServerPacket::LoginReject(record) = decode_server_payload(State::Login, 1, &payload) else {
         panic!("expected a login reject");
     };
-    assert_eq!(record.code, mornlea_protocol::LOGIN_INVALID_IDENTITY);
+    assert_eq!(record.code, protocol::LOGIN_INVALID_IDENTITY);
     assert_eq!(endpoint.prepares, prepares_before);
 
     // A failed load answers with the store-unavailable reject code, and the

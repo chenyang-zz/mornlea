@@ -8,24 +8,24 @@
 //! carry residents, logins seed Go-default actors from saves, and empty
 //! ticks stay empty.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, Dimension, DropId, FiniteVec3,
     HeldActions, HostileId, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement,
     PlayerControl, PlayerControlParts, PlayerId, ProjectileId, ProjectileKind, SurvivalState,
     SurvivalStateParts, Weather,
 };
-use mornlea_protocol::{AdmittedLogin, LoginStart, admit_login};
-use mornlea_server::contracts::{
+use protocol::{AdmittedLogin, LoginStart, admit_login};
+use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     BowProgress, ChunkKey, CloseReason, ContainerRecord, ContainerSlots, DropRecord,
     EatingProgress, EnvironmentState, InventoryRecord, MiningProgress, ProjectileRecord,
     RuleEffect, RuleTunables, ServerError, ServerLimits, SessionKey, SleepState, TickBudget,
     TransportKind,
 };
-use mornlea_server::core::login_seed::seed_player;
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{
+use server::core::login_seed::seed_player;
+use server::core::world::ReadyChunk;
+use server::state::{AuthorityState, TickContext};
+use storage::{
     ChestSlot, Chunk, ContainerSnapshot, FurnaceSlot, Inventory, ItemStack,
     PlayerId as SavePlayerId, PlayerLocation, PlayerSave, StorageKind, StoredPlayer,
 };
@@ -255,7 +255,7 @@ fn live_player_state_reaches_owned_wire_after_environment_settlement() {
             .events
             .iter()
             .filter_map(|event| match event.event() {
-                mornlea_domain::Event::PlayerState(state) => Some(*state),
+                domain::Event::PlayerState(state) => Some(*state),
                 _ => None,
             })
             .collect();
@@ -267,7 +267,7 @@ fn live_player_state_reaches_owned_wire_after_environment_settlement() {
         let player_frames: Vec<_> = frames
             .iter()
             .filter(|bytes| {
-                let frame = mornlea_protocol::read_frame_ref(bytes).unwrap();
+                let frame = protocol::read_frame_ref(bytes).unwrap();
                 frame.packet_id == 3
             })
             .collect();
@@ -275,14 +275,12 @@ fn live_player_state_reaches_owned_wire_after_environment_settlement() {
     }
 }
 
-fn private_player_state(
-    publication: &mornlea_server::contracts::TickPublication,
-) -> mornlea_domain::PlayerState {
+fn private_player_state(publication: &server::contracts::TickPublication) -> domain::PlayerState {
     publication
         .events
         .iter()
         .find_map(|event| match event.event() {
-            mornlea_domain::Event::PlayerState(state) => Some(*state),
+            domain::Event::PlayerState(state) => Some(*state),
             _ => None,
         })
         .expect("final player observation")
@@ -313,9 +311,9 @@ fn live_player_state_retains_last_input_sequence_after_invalid_controls() {
     authority
         .submit(
             session,
-            mornlea_protocol::PlayIntent::Sequenced {
+            protocol::PlayIntent::Sequenced {
                 sequence: 7,
-                command: mornlea_domain::Command::PlayerInput(input),
+                command: domain::Command::PlayerInput(input),
             },
         )
         .unwrap();
@@ -324,9 +322,9 @@ fn live_player_state_retains_last_input_sequence_after_invalid_controls() {
     authority
         .submit(
             session,
-            mornlea_protocol::PlayIntent::Sequenced {
+            protocol::PlayIntent::Sequenced {
                 sequence: 8,
-                command: mornlea_domain::Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
+                command: domain::Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
             },
         )
         .unwrap();
@@ -350,9 +348,9 @@ fn actual_full_open_refusals_reach_environment_and_close_saturated_receiver() {
             authority
                 .submit(
                     session,
-                    mornlea_protocol::PlayIntent::Sequenced {
+                    protocol::PlayIntent::Sequenced {
                         sequence,
-                        command: mornlea_domain::Command::OpenContainer(
+                        command: domain::Command::OpenContainer(
                             LookAngles::try_new(0.0, 0.0).unwrap(),
                         ),
                     },
@@ -370,16 +368,14 @@ fn actual_full_open_refusals_reach_environment_and_close_saturated_receiver() {
         let owner_events: Vec<_> = publication
             .events
             .iter()
-            .filter(|event| {
-                event.recipient() == mornlea_domain::EventRecipient::Session(session.get())
-            })
+            .filter(|event| event.recipient() == domain::EventRecipient::Session(session.get()))
             .map(|event| event.event().clone())
             .collect();
         let expected: Vec<_> = (1..=count)
             .map(|sequence| {
-                mornlea_domain::Event::CommandRejected(mornlea_domain::CommandRejection::new(
+                domain::Event::CommandRejected(domain::CommandRejection::new(
                     sequence,
-                    mornlea_domain::RejectReason::PlayerNotReady,
+                    domain::RejectReason::PlayerNotReady,
                 ))
             })
             .collect();
@@ -387,13 +383,13 @@ fn actual_full_open_refusals_reach_environment_and_close_saturated_receiver() {
         assert_eq!(
             owner_events
                 .iter()
-                .filter(|event| matches!(event, mornlea_domain::Event::CommandRejected(_)))
+                .filter(|event| matches!(event, domain::Event::CommandRejected(_)))
                 .count(),
             count as usize
         );
         assert_eq!(
             authority.session(session).unwrap().phase,
-            mornlea_server::contracts::SessionPhase::Retired
+            server::contracts::SessionPhase::Retired
         );
         assert_eq!(
             authority
@@ -412,9 +408,9 @@ fn actual_full_open_refusals_reach_environment_and_close_saturated_receiver() {
         assert_eq!(
             authority.submit(
                 session,
-                mornlea_protocol::PlayIntent::Sequenced {
+                protocol::PlayIntent::Sequenced {
                     sequence: count + 1,
-                    command: mornlea_domain::Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
+                    command: domain::Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
                 }
             ),
             Err(ServerError::StaleSession { session })
@@ -459,9 +455,9 @@ fn actual_full_invalid_control_batch_preserves_clock_and_closes_saturated_receiv
         authority
             .submit(
                 session,
-                mornlea_protocol::PlayIntent::Sequenced {
+                protocol::PlayIntent::Sequenced {
                     sequence,
-                    command: mornlea_domain::Command::PlayerInput(input),
+                    command: domain::Command::PlayerInput(input),
                 },
             )
             .unwrap();
@@ -484,29 +480,29 @@ fn actual_full_invalid_control_batch_preserves_clock_and_closes_saturated_receiv
     );
     let expected: Vec<_> = (1..=4_096)
         .map(|sequence| {
-            mornlea_domain::Event::CommandRejected(mornlea_domain::CommandRejection::new(
+            domain::Event::CommandRejected(domain::CommandRejection::new(
                 sequence,
-                mornlea_domain::RejectReason::InvalidInput,
+                domain::RejectReason::InvalidInput,
             ))
         })
         .collect();
     let owner_events: Vec<_> = publication
         .events
         .iter()
-        .filter(|event| event.recipient() == mornlea_domain::EventRecipient::Session(session.get()))
+        .filter(|event| event.recipient() == domain::EventRecipient::Session(session.get()))
         .map(|event| event.event().clone())
         .collect();
     assert_eq!(&owner_events[..expected.len()], expected.as_slice());
     assert_eq!(
         owner_events
             .iter()
-            .filter(|event| matches!(event, mornlea_domain::Event::CommandRejected(_)))
+            .filter(|event| matches!(event, domain::Event::CommandRejected(_)))
             .count(),
         4_096
     );
     assert_eq!(
         authority.session(session).unwrap().phase,
-        mornlea_server::contracts::SessionPhase::Retired
+        server::contracts::SessionPhase::Retired
     );
     assert_eq!(
         authority
@@ -524,9 +520,9 @@ fn actual_full_invalid_control_batch_preserves_clock_and_closes_saturated_receiv
     let first = authority.residents().environment.unwrap();
     assert!(matches!(authority.submit(
         session,
-        mornlea_protocol::PlayIntent::Sequenced {
+        protocol::PlayIntent::Sequenced {
             sequence: 4_097,
-            command: mornlea_domain::Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
+            command: domain::Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
         },
     ), Err(ServerError::StaleSession { session: rejected }) if rejected == session));
     authority.advance_tick(TickBudget::full()).unwrap();
@@ -579,7 +575,7 @@ fn live_pending_player_observation_is_private_and_retirement_stops_it() {
         .unwrap()
         .iter()
         .filter(|bytes| {
-            let frame = mornlea_protocol::read_frame_ref(bytes).unwrap();
+            let frame = protocol::read_frame_ref(bytes).unwrap();
             frame.packet_id == 3
         })
         .count();
@@ -590,7 +586,7 @@ fn live_pending_player_observation_is_private_and_retirement_stops_it() {
         !publication
             .events
             .iter()
-            .any(|event| matches!(event.event(), mornlea_domain::Event::PlayerState(_)))
+            .any(|event| matches!(event.event(), domain::Event::PlayerState(_)))
     );
 }
 
@@ -638,15 +634,15 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
     let hit = publication
         .events
         .iter()
-        .position(|event| matches!(event.event(), mornlea_domain::Event::CombatHit(_)))
+        .position(|event| matches!(event.event(), domain::Event::CombatHit(_)))
         .expect("actual projectile confirmation");
     let victim_state = publication
         .events
         .iter()
         .enumerate()
         .find_map(|(index, event)| {
-            if event.recipient() == mornlea_domain::EventRecipient::Session(victim.get())
-                && let mornlea_domain::Event::PlayerState(state) = event.event()
+            if event.recipient() == domain::EventRecipient::Session(victim.get())
+                && let domain::Event::PlayerState(state) = event.event()
             {
                 Some((index, *state))
             } else {
@@ -659,7 +655,7 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
     let wire = authority.take_outbox(shooter, 16, 1_048_576).unwrap();
     let ids: Vec<_> = wire
         .iter()
-        .map(|frame| mornlea_protocol::read_frame_ref(frame).unwrap().packet_id)
+        .map(|frame| protocol::read_frame_ref(frame).unwrap().packet_id)
         .filter(|id| matches!(id, 3 | 25))
         .collect();
     assert_eq!(ids, [3, 25]);
@@ -721,7 +717,7 @@ fn hostile_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             armor_points: 0,
         })
         .unwrap(),
-        ActorBody::Hostile(mornlea_storage::HostileMob {
+        ActorBody::Hostile(storage::HostileMob {
             id,
             dimension: 0,
             position,
@@ -773,7 +769,7 @@ fn chest_chunk() -> Chunk {
     const CHEST_BLOCK: u16 = 11;
     let mut chunk = air_chunk();
     let pos = BlockPos::new(0, 65, 0);
-    let index = mornlea_domain::chunk_block_index(pos) as usize;
+    let index = domain::chunk_block_index(pos) as usize;
     let section = &mut chunk.sections[index / 4096];
     *section = ContainerSnapshot {
         kind: StorageKind::Direct,
@@ -978,11 +974,11 @@ fn committed_overlay_round_trips_every_map() {
     assert_eq!(snapshot[0].2, 1);
     let mut expected_chunk = chest_chunk();
     for slot in [3, 4] {
-        expected_chunk.drops[slot] = mornlea_storage::DropSlot {
+        expected_chunk.drops[slot] = storage::DropSlot {
             generation: 1,
             active: true,
             stack: coal(2),
-            block_index: mornlea_domain::chunk_block_index(BlockPos::new(0, 65, 2)),
+            block_index: domain::chunk_block_index(BlockPos::new(0, 65, 2)),
             age_ticks: 7,
             pickup_delay_ticks: 5,
         };

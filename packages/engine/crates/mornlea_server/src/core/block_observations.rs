@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, btree_map};
 use std::iter::Flatten;
 use std::ops::Index;
 
-use mornlea_domain::BlockPos;
+use domain::BlockPos;
 
 use super::contracts::{BlockObservation, ChunkKey};
 
@@ -107,7 +107,7 @@ impl<'a> IntoIterator for &'a ChunkBlockObservations {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_domain::{BlockPos, ChunkPos, Dimension};
+    use domain::{BlockPos, ChunkPos, Dimension};
     use std::collections::BTreeMap;
 
     fn key(dimension: Dimension, x: i32) -> ChunkKey {

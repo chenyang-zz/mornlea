@@ -27,21 +27,21 @@
 
 use std::collections::BTreeSet;
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3,
     LookAngles, MotionState, MotionStateParts, PlacementIntent, PlayerId, SurvivalState,
     SurvivalStateParts, Weather,
 };
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, BlockObservation, ChunkKey, EnvironmentState,
     InventoryRecord, RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits, SessionKey,
     TickBudget, TransportKind,
 };
-use mornlea_server::core::step;
-use mornlea_server::rules::{farmland, fluids, supports, tools, world_mutation};
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use server::core::step;
+use server::rules::{farmland, fluids, supports, tools, world_mutation};
+use server::state::{AuthorityState, TickContext};
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -51,7 +51,7 @@ fn authority() -> AuthorityState {
     .unwrap()
 }
 
-fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
@@ -498,7 +498,7 @@ fn environment() -> EnvironmentState {
 
 fn player_body(position: [f32; 3]) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -508,7 +508,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,

@@ -67,9 +67,9 @@ fn assert_invalidated(
     let events = events_for(&tick, owner);
     assert_eq!(
         container_events(&events),
-        vec![Event::ContainerClosed(
-            mornlea_domain::ContainerClosed::new(reference)
-        )]
+        vec![Event::ContainerClosed(domain::ContainerClosed::new(
+            reference
+        ))]
     );
     assert!(events.iter().any(|e| matches!(e, Event::PlayerState(_))));
     assert!(state.settled_read().unwrap().viewer(owner).is_none());
@@ -217,7 +217,7 @@ fn native_move_settles_before_final_reach_invalidation() {
         owner,
         2,
         Command::MoveContainer(
-            mornlea_domain::ContainerMove::try_new(
+            domain::ContainerMove::try_new(
                 reference.chunk(),
                 ContainerKind::Chest,
                 reference.slot(),
@@ -236,9 +236,9 @@ fn native_move_settles_before_final_reach_invalidation() {
     let events = events_for(&tick, owner);
     assert_eq!(
         container_events(&events),
-        vec![Event::ContainerClosed(
-            mornlea_domain::ContainerClosed::new(reference)
-        )]
+        vec![Event::ContainerClosed(domain::ContainerClosed::new(
+            reference
+        ))]
     );
     let inventory = events
         .iter()
@@ -269,7 +269,7 @@ fn native_crafting_move_precedes_complete_chest_state() {
         &mut state,
         owner,
         2,
-        Command::MoveCrafting(mornlea_domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
     );
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick, owner);
@@ -334,7 +334,7 @@ fn invalid_prepared_view_closes_without_any_prior_container_mirror() {
         projection_container_dirty_fixture(ContainerKind::Chest);
     state.commit_viewers(std::collections::BTreeMap::from([(
         owner,
-        mornlea_server::contracts::ViewLease::new(owner, reference),
+        server::contracts::ViewLease::new(owner, reference),
     )]));
     let front = ground_chunk();
     stage(&mut state, |context| {

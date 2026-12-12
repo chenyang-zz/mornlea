@@ -1,25 +1,25 @@
 //! Real filesystem and lock behavior for the exclusive disk owner.
 
-use mornlea_domain::{ChunkPos, Dimension, PlayerId};
-use mornlea_server::contracts::{
+use domain::{ChunkPos, Dimension, PlayerId};
+use server::contracts::{
     DiskBackend, IoFaultPoint, LoadedValue, Operation, OwnedSnapshot, SaveKey, SaveRequest,
     SaveTicket, SaveUrgency, SaveValue, ServerError,
 };
-use mornlea_server::store::disk::{DiskOptions, DiskStore};
-use mornlea_server::store::io::{DiskIo, IoCancellation, IoPhase, NativeDiskIo};
-use mornlea_server::store::region_io::RegionIo;
-use mornlea_storage::{
-    BANK_A_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot,
-    DropSlot, FurnaceSlot, HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION,
-    Metadata, MetadataChunkPos, PassiveMobsSave, PlayerLocation, PlayerSave, RegionKey,
-    SECTOR_SIZE, StorageKind, decode_region_bank,
-};
+use server::store::disk::{DiskOptions, DiskStore};
+use server::store::io::{DiskIo, IoCancellation, IoPhase, NativeDiskIo};
+use server::store::region_io::RegionIo;
 use std::fs;
 use std::io::{self, BufRead};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use storage::{
+    BANK_A_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot,
+    DropSlot, FurnaceSlot, HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION,
+    Metadata, MetadataChunkPos, PassiveMobsSave, PlayerLocation, PlayerSave, RegionKey,
+    SECTOR_SIZE, StorageKind, decode_region_bank,
+};
 
 static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
 
@@ -64,7 +64,7 @@ fn options(seed: i64) -> DiskOptions {
 }
 
 fn chunk(x: i32, revision: u64, block: u16) -> OwnedSnapshot {
-    let key = SaveKey::Chunk(mornlea_server::contracts::ChunkKey {
+    let key = SaveKey::Chunk(server::contracts::ChunkKey {
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(x, 0),
     });
@@ -74,7 +74,7 @@ fn chunk(x: i32, revision: u64, block: u16) -> OwnedSnapshot {
         1024,
         SaveUrgency::Autosave,
         SaveValue::Chunk(ChunkSave {
-            key: mornlea_storage::ChunkKey {
+            key: storage::ChunkKey {
                 dimension: 0,
                 x,
                 z: 0,
@@ -114,7 +114,7 @@ fn all_families(revision: u64) -> Vec<OwnedSnapshot> {
         (
             SaveKey::Player(player_id),
             SaveValue::Player(PlayerSave {
-                player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+                player_id: storage::PlayerId::from_bytes(uuid(1)),
                 revision,
                 display_name: "Tester".to_owned(),
                 current: PlayerLocation {
@@ -139,7 +139,7 @@ fn all_families(revision: u64) -> Vec<OwnedSnapshot> {
             SaveKey::Companions,
             SaveValue::Companions(CompanionSave {
                 revision,
-                agent_namespace_id: mornlea_storage::PlayerId::from_bytes(uuid(2)),
+                agent_namespace_id: storage::PlayerId::from_bytes(uuid(2)),
                 records: vec![],
                 lifecycles: vec![],
                 queues: vec![],
@@ -168,10 +168,7 @@ fn all_families(revision: u64) -> Vec<OwnedSnapshot> {
     snapshots
 }
 
-fn write(
-    disk: &mut DiskStore,
-    snapshots: Vec<OwnedSnapshot>,
-) -> mornlea_server::contracts::SaveCompletion {
+fn write(disk: &mut DiskStore, snapshots: Vec<OwnedSnapshot>) -> server::contracts::SaveCompletion {
     disk.write(
         SaveTicket::try_from_raw(1).unwrap(),
         SaveRequest { snapshots },
@@ -851,7 +848,7 @@ fn failed_backup_parent_sync_leaves_reusable_complete_target() {
     assert_eq!(fs::read(target.join("extra.dat")).unwrap(), b"complete");
     assert!(
         target
-            .join(mornlea_server::store::recovery::BACKUP_IDENTITY)
+            .join(server::store::recovery::BACKUP_IDENTITY)
             .exists()
     );
     disk.backup(&target, &IoCancellation::new()).unwrap();
@@ -1063,7 +1060,7 @@ fn backup_wrong_identity_is_unchanged() {
         NEXT_ROOT.fetch_add(1, Ordering::Relaxed)
     ));
     fs::create_dir(&target).unwrap();
-    let identity = target.join(mornlea_server::store::recovery::BACKUP_IDENTITY);
+    let identity = target.join(server::store::recovery::BACKUP_IDENTITY);
     let wrong = b"{\"source\":\"wrong\",\"seed\":13,\"migration_version\":1}\n";
     fs::write(&identity, wrong).unwrap();
     assert!(disk.backup(&target, &IoCancellation::new()).is_err());

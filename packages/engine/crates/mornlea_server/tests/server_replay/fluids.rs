@@ -25,17 +25,17 @@
 
 use std::collections::BTreeSet;
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Dimension, DropId, FiniteVec3, Season, Weather, WorldState, WorldStateParts,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     BlockObservation, ChunkKey, DropRecord, EnvironmentState, PhaseReport, RescanWork, RuleCall,
     RuleEffect, RulePhase, RuleTunables, ServerLimits, TickBudget,
 };
-use mornlea_server::core::world::ReadyChunk;
-use mornlea_server::rules::fluids::{self as provider, FluidSchedule};
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{Chunk, ContainerSnapshot, ItemStack, StorageKind};
+use server::core::world::ReadyChunk;
+use server::rules::fluids::{self as provider, FluidSchedule};
+use server::state::{AuthorityState, TickContext};
+use storage::{Chunk, ContainerSnapshot, ItemStack, StorageKind};
 
 #[path = "fluids_automatic.rs"]
 mod automatic;
@@ -65,7 +65,7 @@ fn stage_environment(ctx: &mut TickContext<'_>) {
         world_time: 0,
         day_phase_offset: 0,
         season_offset: 0,
-        weather: mornlea_domain::Weather::Clear,
+        weather: domain::Weather::Clear,
         weather_remaining: 0,
         difficulty: 0,
         tunables: RuleTunables::source_defaults(),
@@ -187,7 +187,7 @@ fn flood_wheat_outputs_and_requires_environment_before_pop() {
     schedule.enqueue_fluid(chunk_key(dimension, source), source, 0);
     assert_eq!(
         provider::update(&mut schedule, &mut ctx, 0, 5),
-        Err(mornlea_server::contracts::ServerError::InvalidInput {
+        Err(server::contracts::ServerError::InvalidInput {
             field: "environment"
         })
     );

@@ -367,7 +367,7 @@ pub(crate) fn is_transient(error: &ServerError) -> bool {
 mod flush_order_tests {
     use super::{FLUSH_ORDER, family_keys, flush_phase};
     use crate::core::contracts::{ChunkKey, SaveKey, ShutdownPhase};
-    use mornlea_domain::{ChunkPos, Dimension, PlayerId};
+    use domain::{ChunkPos, Dimension, PlayerId};
 
     /// Reads one Go production source relative to the repository root.
     fn go_source(relative: &str) -> String {

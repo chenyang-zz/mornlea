@@ -16,21 +16,19 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mornlea_domain::{
-    BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId,
-};
-use mornlea_server::agent::host::{CurrentWorld, DrainReport, PlanHost};
-use mornlea_server::agent::http::{AgentHttpWire, parse_canonical_uuid};
-use mornlea_server::agent::lease::{LeaseConfig, LeaseController};
-use mornlea_server::agent::mcp::{FrozenTools, MCP_ENDPOINT_PATH, McpService, PlanningTools};
-use mornlea_server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
-use mornlea_server::contracts::{
+use domain::{BlockPos, ChunkPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId};
+use server::agent::host::{CurrentWorld, DrainReport, PlanHost};
+use server::agent::http::{AgentHttpWire, parse_canonical_uuid};
+use server::agent::lease::{LeaseConfig, LeaseController};
+use server::agent::mcp::{FrozenTools, MCP_ENDPOINT_PATH, McpService, PlanningTools};
+use server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
+use server::contracts::{
     AgentHandle, AgentPoll, AgentRequestId, ClientInstanceId, Clock, NamespaceId, OperationId,
     PlanningSnapshot, RunId, ServerError, SnapshotBlock, SnapshotChunkRevision, SnapshotCompanion,
     SnapshotIssuer, SnapshotPlayer, SnapshotTaskStatusText, SnapshotTerrain,
 };
-use mornlea_storage::ItemStack;
 use sha2::{Digest, Sha256};
+use storage::ItemStack;
 
 /// Issuer identity shared with the cross-language fixtures.
 pub const ISSUER_ID: &str = "99999999-9999-4999-8999-999999999999";

@@ -5,16 +5,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mornlea_server::agent::http::AgentHttpWire;
-use mornlea_server::agent::lease::{
+use server::agent::http::AgentHttpWire;
+use server::agent::lease::{
     AgentWire, ControlPhase, LeaseConfig, LeaseController, RpcCancellation,
 };
-use mornlea_server::agent::memory::{
+use server::agent::memory::{
     CommitReservation, CommitSettled, MemoryMirror, MemoryOwner, ReconcileSettled,
 };
-use mornlea_server::contracts::*;
-use mornlea_server::core::shutdown::{ShutdownPorts, shutdown};
-use mornlea_server::state::AuthorityState;
+use server::contracts::*;
+use server::core::shutdown::{ShutdownPorts, shutdown};
+use server::state::AuthorityState;
 
 use super::integration::HELPER_SERIAL;
 use super::process::{

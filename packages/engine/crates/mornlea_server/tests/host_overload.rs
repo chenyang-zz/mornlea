@@ -1,12 +1,12 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{ChatBody, ChatIntent, CommandText, Event, EventRecipient, RoutedEvent};
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{ServerLimits, SessionKey, TransportKind};
-use mornlea_server::runtime::host_tick::{HostClock, HostTickScheduler, ManualClock, TICK_PERIOD};
-use mornlea_server::runtime::serve::run_paced_loop;
-use mornlea_server::state::AuthorityState;
+use domain::{ChatBody, ChatIntent, CommandText, Event, EventRecipient, RoutedEvent};
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::contracts::{ServerLimits, SessionKey, TransportKind};
+use server::runtime::host_tick::{HostClock, HostTickScheduler, ManualClock, TICK_PERIOD};
+use server::runtime::serve::run_paced_loop;
+use server::state::AuthorityState;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -21,12 +21,7 @@ fn admit(state: &mut AuthorityState, tag: u8, name: &str) -> SessionKey {
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let login = LoginStart::new(
-        mornlea_domain::PlayerId::try_from_bytes(bytes).unwrap(),
-        name,
-        8,
-    )
-    .unwrap();
+    let login = LoginStart::new(domain::PlayerId::try_from_bytes(bytes).unwrap(), name, 8).unwrap();
     state
         .admit(
             admit_login(LoginStart::decode_inbound(&login.encode().unwrap()).unwrap()).unwrap(),

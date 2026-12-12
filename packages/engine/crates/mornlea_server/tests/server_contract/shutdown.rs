@@ -14,9 +14,9 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{Command, PlayerId};
-use mornlea_protocol::{LoginStart, PlayIntent, admit_login};
-use mornlea_server::contracts::{
+use domain::{Command, PlayerId};
+use protocol::{LoginStart, PlayIntent, admit_login};
+use server::contracts::{
     ActorPersistence, AgentErrorCode, AgentHandle, AgentPoll, AgentRequest, AgentRequestId,
     ClientInstanceId, Clock, Deadline, FinalReducer, FlushReport, FrozenLease, LeaseId,
     McpLifecycle, MemoryFinalizationReport, MemoryFinalizer, NamespaceId, Operation, OwnedSnapshot,
@@ -24,9 +24,9 @@ use mornlea_server::contracts::{
     ServerError, ServerLimits, ServerPhase, SessionKey, ShutdownPhase, StoreHandle,
     SubmitSaveError, TransportKind, WorkerLifecycle,
 };
-use mornlea_server::core::session;
-use mornlea_server::core::shutdown as provider;
-use mornlea_server::state::{AuthorityState, ShutdownIo};
+use server::core::session;
+use server::core::shutdown as provider;
+use server::state::{AuthorityState, ShutdownIo};
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -44,7 +44,7 @@ fn uuid(tag: u8) -> [u8; 16] {
     bytes
 }
 
-fn login(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let id = PlayerId::try_from_bytes(uuid(tag)).unwrap();
     let start = LoginStart::new(id, name, 8).unwrap();
     let inbound = LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
@@ -468,8 +468,7 @@ impl Harness {
         &mut self,
         state: &mut AuthorityState,
         deadline: Deadline,
-    ) -> Result<mornlea_server::contracts::ShutdownReport, mornlea_server::contracts::ShutdownFailure>
-    {
+    ) -> Result<server::contracts::ShutdownReport, server::contracts::ShutdownFailure> {
         let mut snapshots = IdleSnapshots;
         state.drive_shutdown(
             deadline,
@@ -493,10 +492,10 @@ struct IdleSnapshots;
 
 #[test]
 fn state_shutdown_quiesces_actual_agent_before_memory_failure() {
-    use mornlea_server::agent::lease::{
+    use server::agent::lease::{
         AgentWire, ControlPhase, LeaseConfig, LeaseController, RpcCancellation,
     };
-    use mornlea_server::contracts::{AgentResponse, LeaseResponse, LeasedIdentity};
+    use server::contracts::{AgentResponse, LeaseResponse, LeasedIdentity};
     use std::sync::Arc;
 
     struct FixedClock(Instant);
@@ -583,21 +582,21 @@ fn state_shutdown_quiesces_actual_agent_before_memory_failure() {
     agent.close(h.deadline).unwrap();
 }
 
-impl mornlea_server::contracts::SnapshotPort for IdleSnapshots {
+impl server::contracts::SnapshotPort for IdleSnapshots {
     fn register(
         &mut self,
         _: NamespaceId,
-        _: mornlea_domain::CompanionId,
+        _: domain::CompanionId,
         _: u64,
-        _: mornlea_server::contracts::PlanningSnapshot,
+        _: server::contracts::PlanningSnapshot,
         _: Deadline,
-    ) -> Result<mornlea_server::contracts::SnapshotRegistration, ServerError> {
+    ) -> Result<server::contracts::SnapshotRegistration, ServerError> {
         Err(unused())
     }
-    fn complete(&mut self, _: mornlea_server::contracts::SnapshotId) -> Result<(), ServerError> {
+    fn complete(&mut self, _: server::contracts::SnapshotId) -> Result<(), ServerError> {
         Err(unused())
     }
-    fn cancel(&mut self, _: mornlea_server::contracts::SnapshotId) -> Result<(), ServerError> {
+    fn cancel(&mut self, _: server::contracts::SnapshotId) -> Result<(), ServerError> {
         Err(unused())
     }
     fn close(&mut self) -> Result<(), ServerError> {
@@ -1218,19 +1217,19 @@ impl ActorPersistence for FamilyActors {
     }
 }
 
-fn player_save(tag: u8) -> mornlea_server::contracts::SaveValue {
-    mornlea_server::contracts::SaveValue::Player(mornlea_storage::PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(tag)),
+fn player_save(tag: u8) -> server::contracts::SaveValue {
+    server::contracts::SaveValue::Player(storage::PlayerSave {
+        player_id: storage::PlayerId::from_bytes(uuid(tag)),
         revision: 3,
         display_name: "Ada".into(),
-        current: mornlea_storage::PlayerLocation {
+        current: storage::PlayerLocation {
             dimension: 0,
             position: [8.5, 65.0, 8.5],
         },
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5000,

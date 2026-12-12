@@ -25,16 +25,16 @@
 //! before/after probe of actor records, staged cells and events, not a bare
 //! `is_err`.
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3,
     HeldActions, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement, PlayerControl,
     PlayerControlParts, SurvivalState, SurvivalStateParts, Weather,
 };
-use mornlea_protocol::{LoginStart, admit_login};
-use mornlea_server::contracts::*;
-use mornlea_server::rules::player_motion as provider;
-use mornlea_server::state::{AuthorityState, TickContext};
-use mornlea_storage::{ItemStack, PlayerLocation, PlayerSave};
+use protocol::{LoginStart, admit_login};
+use server::contracts::*;
+use server::rules::player_motion as provider;
+use server::state::{AuthorityState, TickContext};
+use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 // Stable block numbers, mirrored from the frozen const block in
 // `packages/shared/core/block.go`: `AirID` 0, `StoneID` 2, `GrassID` 4, and the
@@ -60,12 +60,12 @@ fn authority() -> AuthorityState {
     .expect("authority")
 }
 
-fn admitted(tag: u8, name: &str) -> mornlea_protocol::AdmittedLogin {
+fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
-    let id = mornlea_domain::PlayerId::try_from_bytes(bytes).expect("player id");
+    let id = domain::PlayerId::try_from_bytes(bytes).expect("player id");
     let start = LoginStart::new(id, name, 8).expect("login start");
     let inbound = LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
     admit_login(inbound).expect("admitted login")
@@ -110,7 +110,7 @@ fn observation(pos: BlockPos, block: u16) -> BlockObservation {
 
 fn player_body(position: [f32; 3]) -> PlayerSave {
     PlayerSave {
-        player_id: mornlea_storage::PlayerId::from_bytes(uuid(1)),
+        player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
@@ -120,7 +120,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         yaw: 0.0,
         pitch: 0.0,
         safe: None,
-        inventory: mornlea_storage::Inventory::default(),
+        inventory: storage::Inventory::default(),
         health: 20,
         hunger: 20,
         saturation_milli: 5_000,
@@ -427,7 +427,7 @@ fn live_tick_reuses_held_input_until_neutral_packet() {
     state
         .submit(
             session,
-            mornlea_protocol::PlayIntent::Sequenced {
+            protocol::PlayIntent::Sequenced {
                 sequence: 1,
                 command: Command::PlayerInput(held),
             },
@@ -451,7 +451,7 @@ fn live_tick_reuses_held_input_until_neutral_packet() {
     state
         .submit(
             session,
-            mornlea_protocol::PlayIntent::Sequenced {
+            protocol::PlayIntent::Sequenced {
                 sequence: 2,
                 command: Command::PlayerInput(neutral),
             },
@@ -797,9 +797,8 @@ fn invalid_clears_held() {
         )
         .is_err()
     );
-    let companion = ActorKey::Companion(
-        mornlea_domain::CompanionId::try_from_bytes(uuid(9)).expect("companion id"),
-    );
+    let companion =
+        ActorKey::Companion(domain::CompanionId::try_from_bytes(uuid(9)).expect("companion id"));
     assert!(provider::run(&mut context, motion_call(companion)).is_err());
     let misplaced = envelope(
         session,
@@ -1264,7 +1263,7 @@ fn live_sprint_intent_resumes_when_hunger_recovers_without_packet() {
     state
         .submit(
             session,
-            mornlea_protocol::PlayIntent::Sequenced {
+            protocol::PlayIntent::Sequenced {
                 sequence: 1,
                 command: Command::PlayerInput(raw),
             },
@@ -1412,11 +1411,11 @@ fn edge_control(move_x: i8, move_z: i8, jump: bool, yaw: f32) -> PlayerControl {
 /// Expected intent and tuning come from the source helper cases, while the
 /// numerical movement and collision expectation uses the real native entry.
 fn check_motion_entry(case: MotionEntryCase) -> MotionState {
-    use mornlea_engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
-    use mornlea_engine::native::contracts::physics::{
+    use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+    use engine::native::contracts::physics::{
         PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, SweepBounds,
     };
-    use mornlea_engine::native::physics::NativePhysics;
+    use engine::native::physics::NativePhysics;
     let mut state = authority();
     let session = state
         .admit(admitted(1, "Ada"), TransportKind::Memory)

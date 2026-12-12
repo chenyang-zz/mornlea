@@ -7,13 +7,13 @@
 use super::super::companion_runner::{CompanionPathOutcome, PathOutcome};
 use super::super::world::PreparedChunk;
 use super::*;
-use mornlea_domain::{
+use domain::{
     ChatIntent, ChunkPos, FiniteVec3, MotionStateParts, SurvivalState, SurvivalStateParts,
 };
-use mornlea_engine::native::contracts::PathfindOp;
-use mornlea_engine::native::contracts::pathfind::{PathCell, PathScratch};
-use mornlea_engine::native::pathfind::NativePathfind;
-use mornlea_storage::{
+use engine::native::contracts::PathfindOp;
+use engine::native::contracts::pathfind::{PathCell, PathScratch};
+use engine::native::pathfind::NativePathfind;
+use storage::{
     COMPANION_TASK_COMPLETED, COMPANION_TASK_FAIL_INVENTORY_FULL, COMPANION_TASK_FAIL_NONE,
     COMPANION_TASK_FAIL_WORLD_CHANGED, COMPANION_TASK_FAILED, COMPANION_TASK_RUNNING,
     COMPANION_TASK_TIMED_OUT, ContainerSnapshot, ItemStack, StorageKind,
@@ -172,8 +172,8 @@ fn companion_actor(id: CompanionId, position: [f32; 3]) -> ActorRecord {
             armor_points: 0,
         })
         .unwrap(),
-        ActorBody::Companion(mornlea_storage::CompanionBody {
-            id: mornlea_storage::PlayerId::from_bytes(id.bytes()),
+        ActorBody::Companion(storage::CompanionBody {
+            id: storage::PlayerId::from_bytes(id.bytes()),
             dimension: 0,
             position,
             yaw: 0.0,
@@ -243,10 +243,10 @@ fn nova() -> (CompanionId, CompanionName) {
 fn logged(a: &mut AuthorityState) -> SessionKey {
     let player =
         PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
-    let start = mornlea_protocol::LoginStart::new(player, "Ada", 8).unwrap();
-    let inbound = mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+    let start = protocol::LoginStart::new(player, "Ada", 8).unwrap();
+    let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
     a.admit(
-        mornlea_protocol::admit_login(inbound).unwrap(),
+        protocol::admit_login(inbound).unwrap(),
         TransportKind::Memory,
     )
     .unwrap()
@@ -1041,7 +1041,7 @@ fn distant_target_is_approached_before_mining() {
 /// the companion activates through the source restore scan.
 fn persisted(
     definition: (CompanionId, CompanionName),
-    loaded: mornlea_storage::StoredCompanions,
+    loaded: storage::StoredCompanions,
     chunk: impl Fn(ChunkKey) -> (Chunk, u64),
 ) -> Harness {
     let id = definition.0;
@@ -1078,16 +1078,16 @@ fn persisted(
     }
 }
 
-fn storage_inventory(inventory: &InventoryRecord) -> mornlea_storage::Inventory {
-    let mut stored = mornlea_storage::Inventory::default();
+fn storage_inventory(inventory: &InventoryRecord) -> storage::Inventory {
+    let mut stored = storage::Inventory::default();
     stored.hotbar.selected = inventory.selected.get();
     stored
         .hotbar
         .slots
-        .copy_from_slice(&inventory.slots[..mornlea_storage::HOTBAR_SLOTS]);
+        .copy_from_slice(&inventory.slots[..storage::HOTBAR_SLOTS]);
     stored
         .backpack
-        .copy_from_slice(&inventory.slots[mornlea_storage::HOTBAR_SLOTS..]);
+        .copy_from_slice(&inventory.slots[storage::HOTBAR_SLOTS..]);
     stored
 }
 
@@ -1121,12 +1121,12 @@ fn first_boot(
     steps: &[PlanStep],
 ) -> Harness {
     let (id, name) = amu();
-    let raw_id = mornlea_storage::PlayerId::from_bytes(id.bytes());
-    let loaded = mornlea_storage::StoredCompanions {
+    let raw_id = storage::PlayerId::from_bytes(id.bytes());
+    let loaded = storage::StoredCompanions {
         source_schema: 5,
         revision: 9,
-        agent_namespace_id: mornlea_storage::PlayerId::from_bytes(raw(240)),
-        records: vec![mornlea_storage::CompanionBody {
+        agent_namespace_id: storage::PlayerId::from_bytes(raw(240)),
+        records: vec![storage::CompanionBody {
             id: raw_id,
             dimension: 0,
             position,
@@ -1134,7 +1134,7 @@ fn first_boot(
             pitch: 0.0,
             inventory: storage_inventory(&inventory),
         }],
-        lifecycles: vec![mornlea_storage::StoredCompanionLifecycle {
+        lifecycles: vec![storage::StoredCompanionLifecycle {
             id: raw_id,
             active: true,
             memory_epoch: 1,
@@ -1143,7 +1143,7 @@ fn first_boot(
             summary: String::new(),
             tombstone_operation_id: Default::default(),
         }],
-        queues: vec![mornlea_storage::StoredCompanionQueue {
+        queues: vec![storage::StoredCompanionQueue {
             id: raw_id,
             has_current: true,
             current: StoredCompanionTask {
@@ -1180,35 +1180,32 @@ fn restart(h: &mut Harness) -> Harness {
         unreachable!()
     };
     // Both saves cross their on-disk codecs, as a restart reads them.
-    let bytes = mornlea_storage::CompanionSave {
+    let bytes = storage::CompanionSave {
         revision,
         ..save.clone()
     };
-    let loaded =
-        mornlea_storage::decode_companions(&mornlea_storage::encode_companions(&bytes).unwrap())
-            .unwrap();
+    let loaded = storage::decode_companions(&storage::encode_companions(&bytes).unwrap()).unwrap();
     assert_eq!(loaded.queues.len(), 1, "the running task is saved");
-    let chunks: BTreeMap<ChunkKey, (Chunk, u64)> = h
-        .a
-        .residents
-        .ready_snapshot()
-        .into_iter()
-        .map(|(key, _, revision, chunk)| {
-            let stored_key = mornlea_storage::ChunkKey {
-                dimension: i32::from(key.dimension.get()),
-                x: key.pos.x(),
-                z: key.pos.z(),
-            };
-            let encoded = mornlea_storage::encode_chunk(&mornlea_storage::ChunkSave {
-                key: stored_key,
-                revision,
-                chunk,
+    let chunks: BTreeMap<ChunkKey, (Chunk, u64)> =
+        h.a.residents
+            .ready_snapshot()
+            .into_iter()
+            .map(|(key, _, revision, chunk)| {
+                let stored_key = storage::ChunkKey {
+                    dimension: i32::from(key.dimension.get()),
+                    x: key.pos.x(),
+                    z: key.pos.z(),
+                };
+                let encoded = storage::encode_chunk(&storage::ChunkSave {
+                    key: stored_key,
+                    revision,
+                    chunk,
+                })
+                .unwrap();
+                let decoded = storage::decode_chunk(stored_key, revision, &encoded).unwrap();
+                (key, (decoded.chunk, revision))
             })
-            .unwrap();
-            let decoded = mornlea_storage::decode_chunk(stored_key, revision, &encoded).unwrap();
-            (key, (decoded.chunk, revision))
-        })
-        .collect();
+            .collect();
     persisted((id, name), loaded, |key| chunks[&key].clone())
 }
 
@@ -1346,9 +1343,9 @@ fn with_mining_player(
     a.enable_live_chunks().unwrap();
     let player =
         PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
-    let start = mornlea_protocol::LoginStart::new(player, "Ada", 8).unwrap();
-    let login = mornlea_protocol::admit_login(
-        mornlea_protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
+    let start = protocol::LoginStart::new(player, "Ada", 8).unwrap();
+    let login = protocol::admit_login(
+        protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
     )
     .unwrap();
     let session = a.prepare(login, TransportKind::Memory).unwrap();
@@ -1401,14 +1398,14 @@ fn with_mining_player(
         a.advance_tick(TickBudget::full()).unwrap();
     }
     let look = LookAngles::try_new(std::f32::consts::PI, (-1.12f32).atan2(2.0)).unwrap();
-    let control = mornlea_domain::PlayerControl::new(mornlea_domain::PlayerControlParts {
-        movement: mornlea_domain::Movement {
+    let control = domain::PlayerControl::new(domain::PlayerControlParts {
+        movement: domain::Movement {
             move_x: 0,
             move_z: 0,
             jump: false,
         },
         look,
-        actions: mornlea_domain::HeldActions {
+        actions: domain::HeldActions {
             primary: true,
             eating: false,
             sprinting: false,
@@ -1419,7 +1416,7 @@ fn with_mining_player(
         session,
         PlayIntent::Sequenced {
             sequence: 1,
-            command: mornlea_domain::Command::PlayerInput(control),
+            command: domain::Command::PlayerInput(control),
         },
     )
     .unwrap();

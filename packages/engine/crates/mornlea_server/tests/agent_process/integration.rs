@@ -9,20 +9,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use mornlea_server::agent::host::{PlanDispatch, PlanHost};
-use mornlea_server::agent::http::AgentHttpWire;
-use mornlea_server::agent::lease::{
+use server::agent::host::{PlanDispatch, PlanHost};
+use server::agent::http::AgentHttpWire;
+use server::agent::lease::{
     AgentWire, ControlPhase, LeaseConfig, LeaseController, RpcCancellation,
 };
-use mornlea_server::agent::memory::{
+use server::agent::memory::{
     CommitReservation, CommitSettled, MemoryMirror, MemoryOwner, ReconcileSettled,
 };
-use mornlea_server::contracts::{
+use server::contracts::{
     AgentErrorCode, AgentHandle, AgentPoll, AgentRequest, AgentResponse, BaseIdentity,
     CancelRequest, Clock, CompanionAction, Deadline, LeaseId, LeasedIdentity, ServerError,
     SnapshotPort,
 };
-use mornlea_server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
 
 use super::process::{
     StepClock, acquire_lease, await_block_marker, client_id, companion_id, drain_plan_until,
