@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "crates/engine",
-    "crates/mornlea_client",
+    "crates/client",
     "crates/mornlea_godot",
     "crates/domain",
     "crates/world",

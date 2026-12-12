@@ -9,7 +9,7 @@ import (
 )
 
 func TestViewmodelHUDFrontendParity(t *testing.T) {
-	const frontend = "../../engine/crates/mornlea_client/frontend/src/"
+	const frontend = "../../engine/crates/client/frontend/src/"
 	geometry, err := os.ReadFile(frontend + "hud/geometry.ts")
 	if err != nil {
 		t.Fatal(err)
