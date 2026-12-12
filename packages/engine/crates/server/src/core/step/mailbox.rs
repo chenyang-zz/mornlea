@@ -46,27 +46,18 @@ pub(super) fn drain_mailbox(
     let suffix = batch.split_off(command_budget.min(batch.len()));
     let carried = suffix.len();
     state.requeue_frozen(suffix, queued_before_freeze)?;
-    let mut dispatched = Vec::with_capacity(batch.len());
-    let mut stale = 0;
-    for envelope in batch {
+    let prefix_len = batch.len();
+    batch.retain(|envelope| {
         let Some(key) = SessionKey::from_raw(envelope.session()) else {
-            stale += 1;
-            continue;
+            return false;
         };
-        if !state.apply_sequence(key, envelope.sequence()) {
-            stale += 1;
-            continue;
-        }
-        if !matches!(state.session(key), Some(facts) if facts.phase == SessionPhase::Active) {
-            stale += 1;
-            continue;
-        }
-        dispatched.push(envelope);
-    }
+        state.apply_sequence(key, envelope.sequence())
+            && matches!(state.session(key), Some(facts) if facts.phase == SessionPhase::Active)
+    });
     Ok(MailboxDrain {
-        dispatched,
+        stale: prefix_len - batch.len(),
+        dispatched: batch,
         commands,
         carried,
-        stale,
     })
 }

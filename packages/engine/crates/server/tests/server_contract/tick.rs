@@ -247,6 +247,14 @@ fn actual_final_reduces_accepted_commands_once_without_publication() {
     let tick = state.next_tick();
     let before = state.residents().environment.unwrap();
     state.begin_close();
+    assert_eq!(
+        reduce_tick(&mut state, full()),
+        Err(ServerError::InvalidState {
+            phase: ServerPhase::Closing
+        })
+    );
+    assert_eq!(state.next_tick(), tick);
+    assert_eq!(state.session(key).unwrap().last_applied_sequence, 0);
     assert_eq!(state.run_final(&mut AuthoritativeFinalReducer), Ok(tick));
     assert!(
         state.take_outbox(key, 512, usize::MAX).unwrap().is_empty(),
