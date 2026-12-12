@@ -510,10 +510,7 @@ pub(crate) struct MornleaClientBridge {
     /// `session` above: rust mode never loads the Go producer and the pilot
     /// path never touches a core token.
     rust_cores: crate::client_core::rust_core::CoreArena,
-    /// The layered atlas texture the terrain attach built. Bridge-owned and
-    /// freed when the node leaves the tree, after the session close reset
-    /// every table-owned RID; the borrowed material and scenario RIDs are
-    /// never freed (the resource cache and the scene own them).
+    /// The bridge owns this atlas until both sessions release their terrain resources.
     terrain_atlas: Option<Rid>,
     #[base]
     base: Base<Node>,
@@ -1056,6 +1053,24 @@ impl MornleaClientBridge {
         i64::from(self.session.close())
     }
 
+    #[func]
+    fn bind_mining_overlay(&mut self, material: Gd<ShaderMaterial>) -> bool {
+        use ::client_core::contracts::ClientError;
+        abi::boundary::guard_native(Self::on_main_thread(), || {
+            let rid = material.get_rid();
+            if rid.is_invalid() {
+                return Err(ClientError::InvalidInput);
+            }
+            let atlas = self
+                .atlas_texture()
+                .map_err(|_| ClientError::InvalidState)?;
+            self.terrain_atlas = Some(atlas);
+            RenderingServer::singleton().material_set_param(rid, "atlas", &Variant::from(atlas));
+            Ok(())
+        })
+        .is_ok()
+    }
+
     /// Attach the native terrain renderer. Loads the three pinned
     /// ShaderMaterials and validates they are shader materials, resolves
     /// the scenario RID from the scenario-source Node3D's 3D world, builds
@@ -1388,7 +1403,7 @@ impl MornleaClientBridge {
             ));
         }
 
-        let atlas = Self::build_atlas_texture()?;
+        let atlas = self.atlas_texture()?;
         let mut server = RenderingServer::singleton();
         for material in [opaque_rid, cutout_rid, water_rid] {
             server.material_set_param(material, "atlas", &Variant::from(atlas));
@@ -1403,15 +1418,12 @@ impl MornleaClientBridge {
                 water: water_rid,
             },
         );
-        // Ownership totality: the bridge owns the atlas RID from the moment
-        // the texture exists, so the one failure arm after that point (mesh
-        // worker spawn) frees the RID before returning instead of leaking it
-        // into engine shutdown. Every earlier failure arm precedes the
-        // texture build and owns nothing.
         let stage = match TerrainBudgetStage::new(renderer) {
             Ok(stage) => stage,
             Err(word) => {
-                server.free_rid(atlas);
+                if self.terrain_atlas.is_none() {
+                    server.free_rid(atlas);
+                }
                 return Err((word, "the terrain mesh worker could not start".to_string()));
             }
         };
@@ -1424,7 +1436,10 @@ impl MornleaClientBridge {
     /// manifest's layer-major, mip-major storage order: the pinned terrain
     /// shaders sample `atlas` without a color hint and decode with their own
     /// pow(2.2), so an sRGB-tagged upload would double-decode every texel.
-    fn build_atlas_texture() -> Result<Rid, (u32, String)> {
+    fn atlas_texture(&self) -> Result<Rid, (u32, String)> {
+        if let Some(atlas) = self.terrain_atlas {
+            return Ok(atlas);
+        }
         let rejected = |detail: String| (abi::STATUS_INPUT_REJECTED, detail) as (u32, String);
         let manifest_text = FileAccess::get_file_as_string(ATLAS_MANIFEST_PATH);
         let parsed = Json::parse_string(&manifest_text);
@@ -1472,9 +1487,9 @@ impl MornleaClientBridge {
         }
         let layers = variant_field::<f64>(&atlas, "layers")
             .ok_or_else(|| rejected("the atlas manifest reports no layer count".to_string()))?;
-        if !(layers >= 1.0 && layers.fract() == 0.0) {
+        if !(layers >= 79.0 && layers.fract() == 0.0) {
             return Err(rejected(
-                "the atlas manifest reports no atlas layers".to_string(),
+                "the atlas is missing mining crack layers 69 through 78".to_string(),
             ));
         }
         let pixels = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
