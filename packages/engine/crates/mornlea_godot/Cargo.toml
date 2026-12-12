@@ -17,7 +17,7 @@ godot_api = { package = "godot", version = "=0.5.5", features = ["api-4-7"] }
 # renders the exact F1/protocol values those crates own. No engine ABI
 # dependency is introduced here.
 client_core = { path = "../mornlea_client_core" }
-domain = { path = "../mornlea_domain" }
+domain = { path = "../domain" }
 protocol = { path = "../mornlea_protocol" }
 
 [dev-dependencies]

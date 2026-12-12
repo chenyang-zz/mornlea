@@ -3,7 +3,7 @@ members = [
     "crates/mornlea_engine",
     "crates/mornlea_client",
     "crates/mornlea_godot",
-    "crates/mornlea_domain",
+    "crates/domain",
     "crates/world",
     "crates/mornlea_protocol",
     "crates/mornlea_storage",

@@ -5,5 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
-domain = { path = "../mornlea_domain" }
+domain = { path = "../domain" }
 engine = { path = "../mornlea_engine" }

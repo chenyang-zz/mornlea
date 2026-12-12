@@ -9,7 +9,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 getrandom = "=0.3.4"
-domain = { path = "../mornlea_domain" }
+domain = { path = "../domain" }
 engine = { path = "../mornlea_engine" }
 world = { path = "../world" }
 protocol = { path = "../mornlea_protocol" }
