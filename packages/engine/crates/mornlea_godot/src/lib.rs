@@ -1,6 +1,7 @@
 extern crate godot_api as godot;
 
 mod abi;
+#[path = "abi/matrix.rs"]
 mod abi_matrix;
 mod bridge;
 mod client_core;
