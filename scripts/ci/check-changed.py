@@ -245,7 +245,8 @@ def commands(paths):
             )
         else:
             yield root, ["corepack", "pnpm", "test"]
-        if root == WEBVIEW and not test_only:
+        # Tailwind scans WebView tests for utility classes too.
+        if root == WEBVIEW:
             yield ".", ["bash", "scripts/ci/check-webview-dist.sh"]
     if rust_workspace:
         yield ".", ["make", "ci-rust-quality"]

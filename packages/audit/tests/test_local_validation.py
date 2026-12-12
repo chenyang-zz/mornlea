@@ -242,7 +242,7 @@ def test_dependency_metadata_selects_runtime_tests(repo_root: Path, monkeypatch)
         assert plan.count((".", ["make", "ci-rust-quality"])) == 1
 
 
-def test_webview_production_changes_verify_the_bundle(repo_root: Path, tmp_path: Path, monkeypatch):
+def test_webview_changes_verify_the_bundle(repo_root: Path, tmp_path: Path, monkeypatch):
     import runpy
 
     commands = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))["commands"]
@@ -254,13 +254,13 @@ def test_webview_production_changes_verify_the_bundle(repo_root: Path, tmp_path:
         for name in ("menu.tsx", "menu.test.tsx"):
             (root / "src" / name).touch()
     bundle_check = (".", ["bash", "scripts/ci/check-webview-dist.sh"])
-    for name in ("src/menu.tsx", "vite.config.ts", "pnpm-lock.yaml", "dist/assets/index.js"):
+    for name in ("src/menu.tsx", "src/menu.test.tsx", "vite.config.ts", "pnpm-lock.yaml", "dist/assets/index.js"):
         plan = list(commands({str(webview / name)}))
         assert plan[-1] == bundle_check
     assert (str(webview), ["corepack", "pnpm", "test", "src/menu.test.tsx"]) in list(
         commands({str(webview / "src/menu.test.tsx")})
     )
-    for path in (webview / "src/menu.test.tsx", board / "src/menu.tsx"):
+    for path in (board / "src/menu.test.tsx", board / "src/menu.tsx"):
         assert bundle_check not in list(commands({str(path)}))
 
 
