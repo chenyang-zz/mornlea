@@ -689,6 +689,32 @@ fn assert_incompatible_chunk_preserved(schema: u32, expected: ServerError) {
 }
 
 #[test]
+fn a_corrupt_bank_version_does_not_hide_the_committed_bank() {
+    let temp = TempRegion::new();
+    let cancel = IoCancellation::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let old = save(0, 7, 1);
+    assert_eq!(
+        region.save(std::slice::from_ref(&old), &cancel).committed,
+        committed(0, 7)
+    );
+    region.close().unwrap();
+
+    let mut bytes = fs::read(&temp.path).unwrap();
+    let standby_start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
+    bytes[standby_start + 4] ^= 2;
+    fs::write(&temp.path, &bytes).unwrap();
+
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let loaded = region.load(old.key).unwrap();
+    assert_eq!(loaded.persisted_revision, old.revision);
+    assert_eq!(loaded.chunk, old.chunk);
+    assert_eq!(fs::read(&temp.path).unwrap(), bytes);
+    let next = save(0, 8, 2);
+    assert_eq!(region.save(&[next], &cancel).committed, committed(0, 8));
+}
+
+#[test]
 fn a_future_bank_prevents_opening_the_other_bank_for_writes() {
     let temp = TempRegion::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
