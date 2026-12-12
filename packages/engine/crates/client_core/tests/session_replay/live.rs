@@ -445,8 +445,11 @@ fn resource_keys(connection: &Connection) -> Vec<client_core::preparation::Prepa
 
 #[test]
 fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
-    use client_core::{FamilyRecords, TerrainKey, prediction::MiningFeedback};
-    use domain::{BlockPos, MiningState};
+    use client_core::{
+        ActorId, ActorKind, FamilyRecords, InventoryUiView, PresentationFrame, TerrainKey,
+        prediction::MiningFeedback,
+    };
+    use domain::{BlockPos, ChunkPos, DropId, ItemStack, MiningState, items::ITEM_DIRT};
     let mut c = Connection::new();
     let target = BlockPos::new(8, 8, 8);
     let yaw = -std::f32::consts::FRAC_PI_2;
@@ -463,6 +466,30 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
     c.feed(block_snapshot(Dimension::OVERWORLD, 3));
     c.feed(ServerPacket::PlayerState(state));
     let crack = |stage| MiningFeedback::Crack { target, stage };
+    let inventory_and_drops = |frame: &PresentationFrame| {
+        let mut inventory = Vec::new();
+        let mut drops = Vec::new();
+        for family in frame.families() {
+            match family.records() {
+                FamilyRecords::InventoryUi(records) => {
+                    inventory.extend(records.iter().filter_map(|record| match record.view() {
+                        InventoryUiView::Inventory(state) => Some(state.backpack()[0]),
+                        _ => None,
+                    }));
+                }
+                FamilyRecords::Actors(records) => {
+                    drops.extend(
+                        records
+                            .iter()
+                            .filter(|record| record.kind() == ActorKind::Drop)
+                            .map(|record| *record.id()),
+                    );
+                }
+                _ => {}
+            }
+        }
+        (inventory, drops)
+    };
     let step = |c: &mut Connection, meshes, feedback, faces: Option<usize>| {
         c.core
             .step(c.epoch, ClientWorkBudget::try_new(8, meshes).unwrap())
@@ -479,6 +506,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
         assert_eq!(player.mining_feedback(), feedback);
         assert!(matches!(player.mining(), MiningState::Active(a)
             if a.target() == target && a.progress() == 2 && a.required() == 5));
+        assert_eq!(inventory_and_drops(&frame), (vec![], vec![]));
         if let Some(faces) = faces {
             let key = resource_keys(c).into_iter().find(|key|
                 matches!(key.key(), TerrainKey::Section(section) if section.section() == 4)
@@ -509,6 +537,34 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
         protocol::CommandRejected::new(3, 7).unwrap(),
     ));
     step(&mut c, 1, crack(8), Some(6));
+
+    let dirt = ItemStack::try_new(ITEM_DIRT, 1, 0).unwrap();
+    let mut backpack = [ItemStack::EMPTY; domain::items::BACKPACK_SLOTS];
+    backpack[0] = dirt;
+    c.feed(ServerPacket::InventoryState(
+        protocol::InventoryState::new(0, [ItemStack::EMPTY; domain::items::HOTBAR_SLOTS], backpack)
+            .unwrap(),
+    ));
+    let drop = DropId::try_new(0, ChunkPos::new(0, 0), 0, 1).unwrap();
+    c.feed(ServerPacket::ItemDropUpserts(
+        protocol::ItemDropUpserts::new(
+            2,
+            vec![protocol::ItemDrop {
+                id: drop,
+                block_index: 0,
+                item: ITEM_DIRT,
+                count: 1,
+                durability: 0,
+            }],
+        )
+        .unwrap(),
+    ));
+    c.step();
+    let frame = c.core.snapshot(c.epoch).unwrap();
+    assert_eq!(
+        inventory_and_drops(&frame),
+        (vec![dirt], vec![ActorId::Drop(drop)])
+    );
 }
 
 #[test]

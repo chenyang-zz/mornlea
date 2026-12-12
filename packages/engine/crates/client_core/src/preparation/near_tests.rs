@@ -191,6 +191,7 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -230,6 +231,7 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -374,6 +376,7 @@ fn real_near_admission_builds_six_stone_quads_and_unchanged_rotation_has_no_new_
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -399,6 +402,7 @@ fn real_near_admission_builds_six_stone_quads_and_unchanged_rotation_has_no_new_
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -428,10 +432,17 @@ fn predicted_break_and_rollback_rebuild_only_touching_meshes() {
     let registry = mesh_registry().unwrap();
     let budget = ClientWorkBudget::try_new(0, 48).unwrap();
     let mut build = |prediction, count| {
-        scheduler.set_predicted_break(prediction);
         assert_eq!(
             scheduler
-                .dispatch(&world, dim, &registry, &mut publisher, &mut queue, budget)
+                .dispatch(
+                    &world,
+                    dim,
+                    prediction,
+                    &registry,
+                    &mut publisher,
+                    &mut queue,
+                    budget
+                )
                 .unwrap(),
             count
         );
@@ -481,10 +492,17 @@ fn correction_supersedes_pending_predicted_mesh_before_delivery() {
     let registry = mesh_registry().unwrap();
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
     for target in [Some(pos), None] {
-        scheduler.set_predicted_break(target);
         assert_eq!(
             scheduler
-                .dispatch(&world, dim, &registry, &mut publisher, &mut queue, one)
+                .dispatch(
+                    &world,
+                    dim,
+                    target,
+                    &registry,
+                    &mut publisher,
+                    &mut queue,
+                    one
+                )
                 .unwrap(),
             1
         );
@@ -518,6 +536,7 @@ fn changed_neighbor_admits_new_generation_without_changing_center_revision() {
         .dispatch(
             &world,
             Dimension::OVERWORLD,
+            None,
             &registry,
             &mut publisher,
             &mut queue,
@@ -532,6 +551,7 @@ fn changed_neighbor_admits_new_generation_without_changing_center_revision() {
         .dispatch(
             &world,
             Dimension::OVERWORLD,
+            None,
             &registry,
             &mut publisher,
             &mut queue,
@@ -562,6 +582,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -577,6 +598,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -592,6 +614,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -611,6 +634,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -624,6 +648,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
         tiny.dispatch(
             &world,
             Dimension::OVERWORLD,
+            None,
             &registry,
             &mut tiny_publisher,
             &mut tiny_queue,
@@ -651,6 +676,7 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
             .dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -671,6 +697,7 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
             scheduler.dispatch(
                 &world,
                 Dimension::OVERWORLD,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -688,6 +715,7 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
         scheduler.dispatch(
             &world,
             Dimension::OVERWORLD,
+            None,
             &registry,
             &mut publisher,
             &mut queue,
@@ -714,6 +742,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
         .dispatch(
             &world,
             Dimension::OVERWORLD,
+            None,
             &registry,
             &mut publisher,
             &mut queue,
@@ -746,6 +775,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
         .dispatch(
             &world,
             Dimension::DEPTHS,
+            None,
             &registry,
             &mut publisher,
             &mut queue,
@@ -761,6 +791,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
             .dispatch(
                 &world,
                 Dimension::DEPTHS,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
@@ -778,6 +809,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
             .dispatch(
                 &world,
                 Dimension::DEPTHS,
+                None,
                 &registry,
                 &mut publisher,
                 &mut queue,
