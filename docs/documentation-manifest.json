@@ -141,7 +141,7 @@
       ],
       "english_path": "docs/continuous-integration.md",
       "chinese_path": "docs/continuous-integration.zh.md",
-      "revision": "2026-12-12.3"
+      "revision": "2026-12-12.4"
     },
     {
       "id": "runtime-interface-architecture",
@@ -328,7 +328,7 @@
       ],
       "english_path": "docs/notes/test-quickstart.md",
       "chinese_path": "docs/notes/test-quickstart.zh.md",
-      "revision": "2026-12-12.5"
+      "revision": "2026-12-12.6"
     },
     {
       "id": "visual-verification-guide",

@@ -47,7 +47,7 @@ def staged(repo_root: Path, tmp_path: Path):
     return repo
 
 
-def test_commit_checks_index_before_tests_and_preserves_worktree(staged):
+def test_commit_checks_index_and_preserves_worktree(staged):
     staged.git("config", "core.hooksPath", "scripts/ci")
     source = "packages/engine/crates/server/src/rules/water flow.rs"
     path = staged.stage(source, b"// code\n" * 500 + b"last line")

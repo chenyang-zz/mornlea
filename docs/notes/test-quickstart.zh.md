@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-12.6
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -12,7 +12,7 @@ counterpart: test-quickstart.md
 
 | 范围 | 命令 |
 | --- | --- |
-| 仅暂存内容 | `scripts/ci/pre-commit` |
+| 暂存区空白字符和源码检查（不运行测试） | `scripts/ci/pre-commit` |
 | 存储 | `go test -race ./packages/server/storage/...` |
 | 自分支分叉以来改动的 Go 包及其依赖方 | `make test-race-changed` |
 | Rust 服务端契约 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test server_contract` |

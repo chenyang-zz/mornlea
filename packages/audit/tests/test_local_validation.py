@@ -124,14 +124,14 @@ def test_local_hook_validates_only_the_index(repo_root: Path, tmp_path: Path):
     for _ in range(2):
         subprocess.run(install, cwd=tmp_path, check=True)
 
-    (tmp_path / "Makefile").write_text("check-changed:\n\tgrep -qx good candidate\n\ttest ! -e untracked\n")
+    (tmp_path / "Makefile").write_text("check-changed:\n\t@exit 42\n")
     candidate = tmp_path / "candidate"
-    candidate.write_text("bad\n")
+    candidate.write_text("bad \n")
     git("add", ".")
     candidate.write_text("good\n")
     (tmp_path / "untracked").write_text("private")
     assert git("commit", "-m", "test: reject invalid staged file", check=False).returncode != 0
-    assert git("show", ":candidate").stdout == "bad\n"
+    assert git("show", ":candidate").stdout == "bad \n"
     assert candidate.read_text() == "good\n"
     git("add", "candidate")
     candidate.write_text("bad\n")
@@ -306,6 +306,7 @@ def test_fluid_changes_select_the_server_replay(repo_root: Path, monkeypatch):
     for source in (
         "crates/server/src/rules/fluids.rs",
         "crates/server/src/core/step.rs",
+        "crates/server/src/core/step/dispatch.rs",
         "crates/engine/src/native/fluid_eval.rs",
         "crates/engine/src/native/fluid_rescan.rs",
     ):
@@ -386,7 +387,7 @@ def test_webview_dist_check_compares_the_complete_build(repo_root: Path, tmp_pat
     assert obsolete.returncode == 1 and "obsolete.js" in obsolete.stdout
 
 
-def test_commit_routes_staged_pytest_and_propagates_failure(repo_root: Path, tmp_path: Path, monkeypatch):
+def test_hook_leaves_pytest_to_explicit_changed_checks(repo_root: Path, tmp_path: Path, monkeypatch):
     import os
     from tests.test_ci_workflows import _write_executable
 
@@ -416,13 +417,14 @@ def test_commit_routes_staged_pytest_and_propagates_failure(repo_root: Path, tmp
     candidate.write_text("staged")
     git("add", "packages/audit")
     candidate.write_text("unstaged")
-    (tmp_path / "README.md").write_text("private")
-    result = git("commit", "-m", "test: reject failing selection", check=False)
+    git("commit", "-m", "test: validate staged source without launching tests")
+    assert not log.exists()
+    result = subprocess.run(["make", "check-changed"], cwd=tmp_path)
     assert result.returncode != 0
     args = log.read_text().splitlines()
     assert "pytest" in args and [a for a in args if a.endswith(".py")] == ["packages/audit/tests/test_comments.py"]
     monkeypatch.setenv("RESULT", "0")
-    git("commit", "-m", "test: accept passing selection")
+    subprocess.run(["make", "check-changed"], cwd=tmp_path, check=True)
     assert git("show", "HEAD:packages/audit/tests/test_comments.py").stdout == "staged"
     assert candidate.read_text() == "unstaged"
 

@@ -14,6 +14,7 @@ FRONTENDS = (WEBVIEW, "packages/tools/agent-board/web")
 FLUID_REPLAY_INPUTS = {
     f"{ENGINE}/crates/server/src/rules/fluids.rs",
     f"{ENGINE}/crates/server/src/core/step.rs",
+    f"{ENGINE}/crates/server/src/core/step/dispatch.rs",
     f"{ENGINE}/crates/engine/src/fluid_eval.rs",
     f"{ENGINE}/crates/engine/src/fluid_rescan.rs",
     f"{ENGINE}/crates/engine/src/native/fluid_eval.rs",
