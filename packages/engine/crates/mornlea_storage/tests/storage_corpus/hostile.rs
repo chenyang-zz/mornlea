@@ -1,4 +1,4 @@
-//! Executable `save.hostile` corpus routes for `mornlea_storage`.
+//! Executable `save.hostile` corpus routes for `storage`.
 //!
 //! Node 3.2 seeds v1/v2 decode and current v2 encode evidence. The shared
 //! dispatcher in `storage_corpus.rs` delegates here once the controller
@@ -6,12 +6,12 @@
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
-use mornlea_storage::{
+use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+use storage::{
     HostileMob, HostileMobsSave, PlayerId, StorageError, decode_hostile_mobs,
     encode_hostile_mobs_into, hostile_mobs_encoded_len,
 };
-use serde_json::Value as JsonValue;
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct HostileRoute {
@@ -137,7 +137,7 @@ fn hostile_record_value(record: &HostileMob) -> Value {
     Value::Object(fields)
 }
 
-pub fn hostile_mobs_value(mobs: &mornlea_storage::HostileMobs) -> Value {
+pub fn hostile_mobs_value(mobs: &storage::HostileMobs) -> Value {
     let records = mobs
         .records
         .iter()
@@ -435,7 +435,7 @@ fn fixture_hostile_records_shuffled() -> Vec<HostileMob> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_storage::encode_hostile_mobs;
+    use storage::encode_hostile_mobs;
 
     fn fixture_decode_case(id: &str, version: &str, input: Vec<u8>, digest: String) -> FrozenCase {
         FrozenCase {

@@ -1,4 +1,4 @@
-//! Executable `save.chunk` legacy decode routes for `mornlea_storage`.
+//! Executable `save.chunk` legacy decode routes for `storage`.
 //!
 //! Node 4.3a seeds v1..v4 migration evidence. The shared dispatcher in
 //! `storage_corpus.rs` delegates here once the controller registers the
@@ -6,7 +6,7 @@
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
-use mornlea_storage::{
+use storage::{
     CHUNK_MAX_DECODED_CHUNK, ChestSlot, ChunkKey, ChunkSave, ContainerSnapshot, DecodedChunk,
     DropSlot, FurnaceSlot, ItemStack, StorageError, decode_chunk, decode_chunk_envelope,
     encode_chunk, encode_chunk_logical,
@@ -305,7 +305,7 @@ fn chunk_key_value(key: &ChunkKey) -> Value {
     Value::Object(fields)
 }
 
-fn chunk_body_value(chunk: &mornlea_storage::Chunk) -> Value {
+fn chunk_body_value(chunk: &storage::Chunk) -> Value {
     let sections = chunk.sections.iter().map(section_value).collect::<Vec<_>>();
     let drops = chunk.drops.iter().map(drop_value).collect::<Vec<_>>();
     let furnaces = chunk.furnaces.iter().map(furnace_value).collect::<Vec<_>>();
@@ -579,7 +579,7 @@ mod tests {
     }
 
     fn chunk_declared_compressed_oversize_wire(wire: &[u8]) -> Vec<u8> {
-        use mornlea_storage::MAX_COMPRESSED_CHUNK;
+        use storage::MAX_COMPRESSED_CHUNK;
         let mut out = wire.to_vec();
         if out.len() >= 44 {
             out[40..44].copy_from_slice(&(MAX_COMPRESSED_CHUNK + 1).to_le_bytes());
@@ -591,10 +591,10 @@ mod tests {
         ChunkSave {
             key: fixture_chunk_key(),
             revision: fixture_revision(),
-            chunk: mornlea_storage::Chunk {
+            chunk: storage::Chunk {
                 sections: (0..24)
                     .map(|_| ContainerSnapshot {
-                        kind: mornlea_storage::StorageKind::Single,
+                        kind: storage::StorageKind::Single,
                         bits: 0,
                         single: 0,
                         palette: Vec::new(),

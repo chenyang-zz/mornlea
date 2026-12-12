@@ -1,4 +1,4 @@
-use mornlea_storage::{
+use storage::{
     PassiveMob, PassiveMobsSave, StorageError, decode_passive_mobs, encode_passive_mobs,
     encode_passive_mobs_into, passive_mobs_encoded_len,
 };

@@ -1,4 +1,4 @@
-//! Executable `save.companion` legacy decode routes for `mornlea_storage`.
+//! Executable `save.companion` legacy decode routes for `storage`.
 //!
 //! Node 4.6a seeds v1..v4 migration evidence. The shared dispatcher in
 //! `storage_corpus.rs` delegates here once the controller registers the
@@ -6,14 +6,14 @@
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
-use mornlea_storage::{
+use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use storage::{
     CompanionBody, CompanionSave, Inventory, ItemStack, PlanStep, StorageError,
     StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask, StoredCompanions,
     companions_encoded_len, decode_companions, encode_companions_into,
 };
-use serde_json::Value as JsonValue;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct CompanionRoute {
@@ -498,7 +498,7 @@ fn read_go_fixture(name: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_storage::crc32c_join;
+    use storage::crc32c_join;
 
     fn companion_arguments_json() -> JsonValue {
         JsonValue::Object(serde_json::Map::new())
@@ -597,13 +597,13 @@ mod tests {
 
     fn append_plan_step(out: &mut Vec<u8>, step: &PlanStep) {
         out.push(step.kind);
-        if step.kind == mornlea_storage::COMPANION_PLAN_STEP_FOLLOW {
+        if step.kind == storage::COMPANION_PLAN_STEP_FOLLOW {
             out.extend_from_slice(&step.player_id.to_bytes());
         } else {
             out.extend_from_slice(&step.x.to_le_bytes());
             out.extend_from_slice(&step.y.to_le_bytes());
             out.extend_from_slice(&step.z.to_le_bytes());
-            if step.kind == mornlea_storage::COMPANION_PLAN_STEP_PLACE {
+            if step.kind == storage::COMPANION_PLAN_STEP_PLACE {
                 out.extend_from_slice(&step.block.to_le_bytes());
             }
         }
@@ -878,7 +878,7 @@ mod tests {
         let golden = read_go_fixture("companions-v5.bin");
         let mut stale = decode_companions(&golden).expect("decode v5");
         if let Some(queue) = stale.queues.first_mut() {
-            queue.id = mornlea_storage::PlayerId::from_bytes([0; 16]);
+            queue.id = storage::PlayerId::from_bytes([0; 16]);
         }
         let mut case = legacy_decode_ok_case("save.companion/5/decode/v5-fixture", "5", golden);
         case.normalized = serde_json::json!({

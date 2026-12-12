@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use mornlea_storage::{
+use storage::{
     ContainerSnapshot, ItemStack, PlayerId, PlayerSave, StorageError, StorageKind, checked_section,
     decode_player, encode_player,
 };
@@ -26,8 +26,8 @@ fn canonical() -> PlayerId {
 #[test]
 fn identity_checked_conversions_match_domain_uuid_v4() {
     let raw = canonical();
-    let player = mornlea_storage::checked_player_id(raw).expect("player id");
-    let companion = mornlea_storage::checked_companion_id(raw).expect("companion id");
+    let player = storage::checked_player_id(raw).expect("player id");
+    let companion = storage::checked_companion_id(raw).expect("companion id");
     assert_eq!(player.bytes(), raw.to_bytes());
     assert_eq!(companion.bytes(), raw.to_bytes());
 
@@ -37,16 +37,16 @@ fn identity_checked_conversions_match_domain_uuid_v4() {
         PlayerId::from_bytes(bytes(4, 0x00, 1)),
     ] {
         assert!(matches!(
-            mornlea_storage::checked_player_id(raw),
+            storage::checked_player_id(raw),
             Err(StorageError::Corrupt(_))
         ));
         assert!(matches!(
-            mornlea_storage::checked_companion_id(raw),
+            storage::checked_companion_id(raw),
             Err(StorageError::Corrupt(_))
         ));
         assert_eq!(
             raw.is_valid(),
-            mornlea_domain::PlayerId::try_from_bytes(raw.to_bytes()).is_ok()
+            domain::PlayerId::try_from_bytes(raw.to_bytes()).is_ok()
         );
     }
     assert!(raw_table_agrees());
@@ -55,13 +55,13 @@ fn identity_checked_conversions_match_domain_uuid_v4() {
 #[test]
 fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
     let empty = ItemStack::default();
-    let checked = mornlea_storage::checked_item_stack(empty).expect("empty stack");
+    let checked = storage::checked_item_stack(empty).expect("empty stack");
     assert_eq!(checked.item(), 0);
     assert_eq!(checked.count(), 0);
     assert_eq!(checked.durability(), 0);
 
     assert!(
-        mornlea_storage::checked_item_stack(ItemStack {
+        storage::checked_item_stack(ItemStack {
             item: 1,
             count: 64,
             durability: 0,
@@ -69,7 +69,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         .is_ok()
     );
     assert!(matches!(
-        mornlea_storage::checked_item_stack(ItemStack {
+        storage::checked_item_stack(ItemStack {
             item: 1,
             count: 65,
             durability: 0,
@@ -77,7 +77,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         Err(StorageError::Corrupt(_))
     ));
     assert!(matches!(
-        mornlea_storage::checked_item_stack(ItemStack {
+        storage::checked_item_stack(ItemStack {
             item: 66,
             count: 1,
             durability: 0,
@@ -86,7 +86,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
     ));
     for durability in [0u16, 132] {
         assert!(matches!(
-            mornlea_storage::checked_item_stack(ItemStack {
+            storage::checked_item_stack(ItemStack {
                 item: 10,
                 count: 1,
                 durability,
@@ -96,7 +96,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
     }
     for durability in [1u16, 131] {
         assert!(
-            mornlea_storage::checked_item_stack(ItemStack {
+            storage::checked_item_stack(ItemStack {
                 item: 10,
                 count: 1,
                 durability,
@@ -105,7 +105,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         );
     }
     assert!(matches!(
-        mornlea_storage::checked_item_stack(ItemStack {
+        storage::checked_item_stack(ItemStack {
             item: 1,
             count: 1,
             durability: 1,
@@ -123,7 +123,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
                 };
                 assert_eq!(
                     raw.is_valid(),
-                    mornlea_domain::ItemStack::try_new(item, count, durability).is_ok(),
+                    domain::ItemStack::try_new(item, count, durability).is_ok(),
                     "item {item} count {count} durability {durability}"
                 );
             }
@@ -136,7 +136,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         durability: 999,
     };
     assert!(matches!(
-        mornlea_storage::checked_item_stack(armor),
+        storage::checked_item_stack(armor),
         Err(StorageError::Corrupt(_))
     ));
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -322,6 +322,6 @@ fn raw_table_agrees() -> bool {
     ];
     samples.into_iter().all(|raw| {
         let storage = PlayerId::from_bytes(raw);
-        storage.is_valid() == mornlea_domain::PlayerId::try_from_bytes(raw).is_ok()
+        storage.is_valid() == domain::PlayerId::try_from_bytes(raw).is_ok()
     })
 }

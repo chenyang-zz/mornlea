@@ -1,4 +1,4 @@
-//! Executable `save.passive` corpus routes for `mornlea_storage`.
+//! Executable `save.passive` corpus routes for `storage`.
 //!
 //! Node 3.4 seeds v1 decode and current v1 encode evidence. The shared
 //! dispatcher in `storage_corpus.rs` delegates here once the controller
@@ -6,12 +6,12 @@
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
-use mornlea_storage::{
+use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+use storage::{
     PassiveMob, PassiveMobsSave, StorageError, decode_passive_mobs, encode_passive_mobs_into,
     passive_mobs_encoded_len,
 };
-use serde_json::Value as JsonValue;
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct PassiveRoute {
@@ -106,7 +106,7 @@ fn passive_record_value(record: &PassiveMob) -> Value {
     Value::Object(fields)
 }
 
-pub fn passive_mobs_value(mobs: &mornlea_storage::PassiveMobs) -> Value {
+pub fn passive_mobs_value(mobs: &storage::PassiveMobs) -> Value {
     let records = mobs
         .records
         .iter()
@@ -366,7 +366,7 @@ fn fixture_passive_records_shuffled() -> Vec<PassiveMob> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_storage::encode_passive_mobs;
+    use storage::encode_passive_mobs;
 
     fn fixture_decode_case(id: &str, version: &str, input: Vec<u8>, digest: String) -> FrozenCase {
         FrozenCase {

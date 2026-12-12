@@ -2,7 +2,7 @@
 
 mod support;
 
-use mornlea_storage::{
+use storage::{
     ContainerSnapshot, DropSlot, ItemStack, StorageError, StorageKind, decode_chunk,
     decode_chunk_logical, encode_chunk, encode_chunk_at_schema, encode_chunk_logical,
 };
@@ -10,14 +10,14 @@ use support::chunk_safety::{
     LAST_BLOCK_INDEX, activate_chest, activate_furnace, empty_save, set_section_block,
 };
 
-fn assert_corrupt(save: &mornlea_storage::ChunkSave) {
+fn assert_corrupt(save: &storage::ChunkSave) {
     match encode_chunk(save) {
         Err(StorageError::Corrupt(_)) => {}
         other => panic!("expected corrupt, got {other:?}"),
     }
 }
 
-fn assert_round_trip(save: &mornlea_storage::ChunkSave) {
+fn assert_round_trip(save: &storage::ChunkSave) {
     let encoded = encode_chunk(save).expect("valid chunk encodes");
     let decoded = decode_chunk(save.key, save.revision, &encoded).expect("valid chunk decodes");
     assert_eq!(decoded.key, save.key);
@@ -176,9 +176,9 @@ fn logical_encoders_reject_the_same_invalid_aggregates() {
 }
 
 fn assert_corrupt_logical(
-    key: mornlea_storage::ChunkKey,
+    key: storage::ChunkKey,
     revision: u64,
-    chunk: &mornlea_storage::Chunk,
+    chunk: &storage::Chunk,
     schema: u32,
 ) {
     match encode_chunk_logical(key, revision, chunk, schema) {

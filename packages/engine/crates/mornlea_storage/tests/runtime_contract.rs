@@ -1,8 +1,10 @@
-//! Foundation registration and dependency-direction contracts for `mornlea_storage`.
+//! Foundation registration and dependency-direction contracts for `storage`.
 //! Save-family ports remain recorded in the change ledger until each family
 //! has a failing behavioral case of its own.
 
-use mornlea_storage::{
+use std::fs;
+use std::path::PathBuf;
+use storage::{
     BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, CHUNK_CURRENT_SCHEMA,
     CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, CHUNK_OLDEST_SCHEMA, COMPANION_CURRENT_SCHEMA,
     COMPANION_ENVELOPE_VERSION, COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH,
@@ -26,22 +28,16 @@ use mornlea_storage::{
     encode_region_bank_into, encode_superblock, encode_superblock_into, encode_world_metadata,
     item_max_durability, region_for, select_region_bank,
 };
-use std::fs;
-use std::path::PathBuf;
 
-const FORBIDDEN_PRODUCTION_DEPS: &[&str] = &[
-    "mornlea_protocol",
-    "mornlea_engine",
-    "mornlea_client",
-    "mornlea_godot",
-];
+const FORBIDDEN_PRODUCTION_DEPS: &[&str] =
+    &["mornlea_protocol", "mornlea_engine", "client", "godot"];
 
 #[test]
 fn crate_identity_matches_workspace_name() {
-    assert_eq!(mornlea_storage::CRATE_NAME, env!("CARGO_PKG_NAME"));
+    assert_eq!(storage::CRATE_NAME, env!("CARGO_PKG_NAME"));
 }
 
-/// `mornlea_storage` may depend only on `mornlea_domain` plus the single
+/// `storage` may depend only on `domain` plus the single
 /// approved compression crate. The `save.chunk` envelope is a zstd frame, so
 /// decoding the committed Go fixtures needs a zstd decoder, and re-encoding was
 /// approved to attempt byte-exact parity with the Go `Encode` output (content
@@ -57,25 +53,25 @@ fn production_manifest_depends_only_on_domain() {
     for forbidden in FORBIDDEN_PRODUCTION_DEPS {
         assert!(
             !keys.iter().any(|key| key == forbidden),
-            "mornlea_storage must not depend on {forbidden}"
+            "storage must not depend on {forbidden}"
         );
     }
 }
 
 #[test]
 fn domain_does_not_depend_on_storage() {
-    let domain_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mornlea_domain");
+    let domain_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../domain");
     let keys = production_dependency_keys(&read_manifest(domain_dir.to_str().unwrap()));
     assert!(
         !keys.iter().any(|key| key == "mornlea_storage"),
-        "mornlea_domain must not depend on mornlea_storage"
+        "domain must not depend on storage"
     );
 }
 
 #[test]
 fn inventory_assigns_save_families_to_this_crate() {
     let json = read_inventory();
-    let owner = format!("\"eventual_owner\": \"{}\"", env!("CARGO_PKG_NAME"));
+    let owner = format!("\"eventual_owner\": \"mornlea_{}\"", env!("CARGO_PKG_NAME"));
     let count = json.matches(&owner).count();
     assert_eq!(
         count, 7,

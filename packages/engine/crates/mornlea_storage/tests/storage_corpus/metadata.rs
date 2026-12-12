@@ -1,4 +1,4 @@
-//! Executable `save.world-metadata` corpus routes for `mornlea_storage`.
+//! Executable `save.world-metadata` corpus routes for `storage`.
 //!
 //! Node 2.4 seeds v1..v6 decode and current encode evidence. The shared
 //! dispatcher in `storage_corpus.rs` delegates here once the controller
@@ -6,12 +6,12 @@
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
-use mornlea_storage::{
+use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+use storage::{
     Metadata, MetadataChunkPos, StorageError, decode_world_metadata, encode_world_metadata_into,
     world_metadata_encoded_len,
 };
-use serde_json::Value as JsonValue;
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct MetadataRoute {
@@ -312,7 +312,7 @@ fn execute_metadata_encode(case: &FrozenCase, args: &MetadataArguments) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_storage::{METADATA_CURRENT_VERSION, encode_world_metadata};
+    use storage::{METADATA_CURRENT_VERSION, encode_world_metadata};
 
     fn boundary_metadata() -> Metadata {
         Metadata {

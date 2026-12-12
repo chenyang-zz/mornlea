@@ -1,4 +1,4 @@
-use mornlea_storage::{
+use storage::{
     METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, StorageError, decode_world_metadata,
     encode_world_metadata, encode_world_metadata_into, world_metadata_encoded_len,
 };
@@ -141,7 +141,7 @@ fn difficulty_three_with_short_buffer_returns_corruption_and_preserves_canaries(
 
 #[test]
 fn legacy_and_malformed_records_stay_rejected() {
-    use mornlea_storage::crc32c;
+    use storage::crc32c;
 
     let valid = encode_world_metadata(&base_metadata()).expect("encode");
 

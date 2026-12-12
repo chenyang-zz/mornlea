@@ -1,4 +1,4 @@
-use mornlea_storage::{
+use storage::{
     HostileMob, HostileMobsSave, PlayerId, StorageError, decode_hostile_mobs, encode_hostile_mobs,
     encode_hostile_mobs_into, hostile_mobs_encoded_len,
 };

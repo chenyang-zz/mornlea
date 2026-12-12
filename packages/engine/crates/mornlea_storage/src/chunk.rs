@@ -1263,7 +1263,7 @@ fn valid_furnace_input(stack: ItemStack) -> bool {
     if stack.item == ITEM_NONE {
         return true;
     }
-    mornlea_domain::smelting_output(stack.item).is_some()
+    domain::smelting_output(stack.item).is_some()
 }
 
 /// Reports whether the output slot is empty or holds a smelting product.
@@ -1271,7 +1271,7 @@ fn valid_furnace_output(stack: ItemStack) -> bool {
     if !stack.is_valid() {
         return false;
     }
-    stack.item == ITEM_NONE || mornlea_domain::is_smelting_product(stack.item)
+    stack.item == ITEM_NONE || domain::is_smelting_product(stack.item)
 }
 
 /// Splits a compact chunk block index into a section index and a linear index
@@ -1314,17 +1314,17 @@ fn words_for(bits: u8) -> usize {
 /// Mode residue is checked once here. Palette order, packed bits, registered
 /// blocks, and palette indexes are decided by the domain constructors, which
 /// read the compact arrays directly and do not expand the section.
-pub fn checked_section(raw: &ContainerSnapshot) -> StorageResult<mornlea_domain::PalettedSection> {
+pub fn checked_section(raw: &ContainerSnapshot) -> StorageResult<domain::PalettedSection> {
     reject_section_residue(raw)?;
     let converted = match raw.kind {
-        StorageKind::Single => mornlea_domain::PalettedSection::single(raw.single),
-        StorageKind::Indexed => mornlea_domain::PalettedSection::indexed(
+        StorageKind::Single => domain::PalettedSection::single(raw.single),
+        StorageKind::Indexed => domain::PalettedSection::indexed(
             raw.bits,
             raw.palette.clone().into_boxed_slice(),
             raw.packed.clone().into_boxed_slice(),
         ),
         StorageKind::Direct => {
-            mornlea_domain::PalettedSection::direct(raw.packed.clone().into_boxed_slice())
+            domain::PalettedSection::direct(raw.packed.clone().into_boxed_slice())
         }
     };
     converted.map_err(|_| corrupt("section", "domain section rejected the snapshot"))

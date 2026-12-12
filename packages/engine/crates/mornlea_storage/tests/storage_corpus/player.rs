@@ -1,4 +1,4 @@
-//! Executable `save.player` corpus routes for `mornlea_storage`.
+//! Executable `save.player` corpus routes for `storage`.
 //!
 //! Node 2.2a seeds current-schema decode and encode evidence. The shared
 //! dispatcher in `storage_corpus.rs` delegates here once the controller
@@ -6,12 +6,12 @@
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
-use mornlea_storage::{
+use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+use storage::{
     Inventory, ItemStack, PlayerId, PlayerLocation, PlayerSave, StorageError, StoredPlayer,
     decode_player, encode_player_into, player_encoded_len,
 };
-use serde_json::Value as JsonValue;
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct PlayerRoute {
@@ -1114,7 +1114,7 @@ mod tests {
     const PLAYER_HEALTH_TAIL: usize = 1;
 
     fn reseal_player_envelope_crc(wire: &mut [u8]) {
-        use mornlea_storage::crc32c_join;
+        use storage::crc32c_join;
         let checksum = crc32c_join(&[&wire[8..40], &wire[ENVELOPE_LENGTH..]]);
         wire[40..44].copy_from_slice(&checksum.to_le_bytes());
     }

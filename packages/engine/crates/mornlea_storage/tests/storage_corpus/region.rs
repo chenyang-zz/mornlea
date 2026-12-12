@@ -1,4 +1,4 @@
-//! Executable `save.region` corpus routes for `mornlea_storage`.
+//! Executable `save.region` corpus routes for `storage`.
 //!
 //! Node 1.3 seeds superblock and bank decode/encode evidence. The shared
 //! dispatcher in `storage_corpus.rs` delegates here once the controller
@@ -6,12 +6,12 @@
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
-use mornlea_storage::{
+use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+use storage::{
     BANK_SIZE, RegionBank, RegionEntry, RegionKey, StorageError, decode_region_bank,
     decode_superblock, encode_region_bank_into, encode_superblock_into, select_region_bank,
 };
-use serde_json::Value as JsonValue;
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct RegionRoute {
@@ -344,7 +344,7 @@ fn execute_region_encode(
         "superblock" => {
             decode_superblock(key, &case.input).map_err(|err| err.to_string())?;
             let digest_value = superblock_value();
-            let mut out = vec![0u8; mornlea_storage::SECTOR_SIZE as usize];
+            let mut out = vec![0u8; storage::SECTOR_SIZE as usize];
             let len = encode_superblock_into(key, &mut out).map_err(|err| err.to_string())?;
             (digest_value, out[..len].to_vec())
         }
@@ -352,7 +352,7 @@ fn execute_region_encode(
             let bank = decode_region_bank(key, &case.input, args.file_size)
                 .map_err(|err| err.to_string())?;
             let digest_value = bank_value(&bank);
-            let mut out = vec![0u8; mornlea_storage::BANK_SIZE];
+            let mut out = vec![0u8; storage::BANK_SIZE];
             let len =
                 encode_region_bank_into(key, &bank, &mut out).map_err(|err| err.to_string())?;
             (digest_value, out[..len].to_vec())

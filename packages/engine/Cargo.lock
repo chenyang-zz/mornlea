@@ -990,8 +990,8 @@ dependencies = [
  "mornlea_client_core",
  "mornlea_protocol",
  "mornlea_server",
- "mornlea_storage",
  "serde_json",
+ "storage",
 ]
 
 [[package]]
@@ -1015,22 +1015,11 @@ dependencies = [
  "libc",
  "mornlea_protocol",
  "mornlea_server",
- "mornlea_storage",
  "serde",
  "serde_json",
  "sha2",
+ "storage",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "mornlea_storage"
-version = "0.1.0"
-dependencies = [
- "domain",
- "serde",
- "serde_json",
- "sha2",
- "zstd",
 ]
 
 [[package]]
@@ -1917,6 +1906,17 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "storage"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zstd",
+]
 
 [[package]]
 name = "strict-num"

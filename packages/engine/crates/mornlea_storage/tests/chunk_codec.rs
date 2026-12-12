@@ -2,7 +2,7 @@
 
 mod support;
 
-use mornlea_storage::{
+use storage::{
     CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, Chunk, ChunkCodec, ChunkKey, ChunkSave,
     ContainerSnapshot, DropSlot, ItemStack, StorageError, StorageKind, chunk_logical_len,
     chunk_logical_wire_len_for_test, decode_chunk, encode_chunk, encode_chunk_at_schema,
@@ -21,11 +21,11 @@ fn packed_words(bits: u8, slots: &[(usize, u64)]) -> Vec<u64> {
     words
 }
 
-fn all_air_save() -> mornlea_storage::ChunkSave {
+fn all_air_save() -> storage::ChunkSave {
     empty_save()
 }
 
-fn worst_indexed_palette_save() -> mornlea_storage::ChunkSave {
+fn worst_indexed_palette_save() -> storage::ChunkSave {
     let mut save = empty_save();
     let palette8: Vec<u16> = (0..90).collect();
     let packed8 = packed_words(8, &[(0, 89), (100, 18), (SECTION_CELLS - 1, 0)]);
@@ -39,7 +39,7 @@ fn worst_indexed_palette_save() -> mornlea_storage::ChunkSave {
     save
 }
 
-fn assert_len_matches_encode(save: &mornlea_storage::ChunkSave, schema: u32) {
+fn assert_len_matches_encode(save: &storage::ChunkSave, schema: u32) {
     let len = chunk_logical_len(save, schema)
         .unwrap_or_else(|err| panic!("schema {schema} preflight: {err}"));
     let bytes = encode_chunk_logical(save.key, save.revision, &save.chunk, schema)
@@ -47,7 +47,7 @@ fn assert_len_matches_encode(save: &mornlea_storage::ChunkSave, schema: u32) {
     assert_eq!(len, bytes.len(), "schema {schema}");
 }
 
-fn assert_preflight_corrupt(save: &mornlea_storage::ChunkSave, schema: u32) {
+fn assert_preflight_corrupt(save: &storage::ChunkSave, schema: u32) {
     match chunk_logical_len(save, schema) {
         Err(StorageError::Corrupt(_)) => {}
         other => panic!("schema {schema}: expected corrupt preflight, got {other:?}"),
@@ -75,7 +75,7 @@ fn logical_rejects_unsupported_schema_and_revision_zero() {
     let save = all_air_save();
     assert_preflight_corrupt(&save, 0);
     assert_preflight_corrupt(&save, 10);
-    let zero = mornlea_storage::ChunkSave {
+    let zero = storage::ChunkSave {
         revision: 0,
         ..save.clone()
     };

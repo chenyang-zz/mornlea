@@ -1,11 +1,11 @@
 //! Pure migration cases compare actual merge output with independently executed Go encoding.
-use mornlea_storage::{
+use serde_json::Value;
+use storage::{
     COMPANION_PLAN_STEP_GO_TO, COMPANION_TASK_RUNNING, CompanionBody, CompanionMergeError,
     CompanionSave, Inventory, PlanStep, PlayerId, StorageError, StoredCompanionLifecycle,
     StoredCompanionQueue, StoredCompanionTask, StoredCompanions, encode_companions,
     merge_companions_v5,
 };
-use serde_json::Value;
 
 fn id(tag: u8) -> PlayerId {
     let mut bytes = [0; 16];
@@ -398,7 +398,7 @@ fn identity_io_failure_preserves_kind_and_original_non_clone_cause() {
             .kind(),
         std::io::ErrorKind::PermissionDenied
     );
-    let mornlea_storage::CompanionMergeError::Identity(error) = error else {
+    let storage::CompanionMergeError::Identity(error) = error else {
         panic!("entropy failure was classified as save corruption");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);

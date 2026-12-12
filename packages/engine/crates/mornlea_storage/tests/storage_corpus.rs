@@ -1,4 +1,4 @@
-//! Executable storage corpus routes for `mornlea_storage`.
+//! Executable storage corpus routes for `storage`.
 //!
 //! Save cases arrive one family at a time. Before the controller integrates a
 //! reviewed selection, this suite must refuse a zero-case run rather than
@@ -364,16 +364,16 @@ fn execute_storage_selection(cases: &[FrozenCase]) {
 
 #[test]
 fn storage_corpus_consumer_parse_and_as_str_round_trip() {
-    assert_eq!(CorpusConsumer::Storage.as_str(), "mornlea_storage");
+    assert_eq!(CorpusConsumer::Storage.as_str(), "storage");
     assert_eq!(
-        CorpusConsumer::parse("mornlea_storage"),
+        CorpusConsumer::parse("storage"),
         Some(CorpusConsumer::Storage)
     );
-    assert!(CorpusConsumer::parse("mornlea_storage-unknown").is_none());
+    assert!(CorpusConsumer::parse("storage-unknown").is_none());
 }
 
 /// Before the controller integrates reviewed save cases, the manifest carries
-/// no `mornlea_storage` selection. This must fail the suite outright rather
+/// no `storage` selection. This must fail the suite outright rather
 /// than looking like a passing zero-case run.
 #[test]
 fn storage_corpus_rejects_empty_selection() {
@@ -519,7 +519,7 @@ fn storage_corpus_loader_accepts_storage_consumer_in_manifest() {
     .expect("write manifest");
 
     let cases = try_load_cases_from_root(base, CorpusConsumer::Storage)
-        .expect("loader must accept mornlea_storage consumer");
+        .expect("loader must accept storage consumer");
     assert_eq!(cases.len(), 1);
     assert_eq!(cases[0].consumer, CorpusConsumer::Storage);
 }

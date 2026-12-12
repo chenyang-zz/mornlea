@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use mornlea_storage::{
+use storage::{
     Inventory, ItemStack, PLAYER_ENVELOPE_LENGTH, PLAYER_MAX_PAYLOAD, PlayerId, PlayerLocation,
     PlayerSave, StorageError, decode_player, encode_player, encode_player_into, player_encoded_len,
 };

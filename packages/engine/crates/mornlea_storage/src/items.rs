@@ -1,6 +1,6 @@
 //! Item and inventory value rules shared by the entity save families.
 //!
-//! Ordinary stack, limit, and durability rules come from `mornlea_domain`.
+//! Ordinary stack, limit, and durability rules come from `domain`.
 //! The numeric constants that remain name furnace fuel, test wire items, or
 //! fixed slot counts. Player armor is not an ordinary stack and is not admitted here.
 
@@ -42,7 +42,7 @@ impl ItemStack {
     /// item, count, or durability, and a non-empty slot is a registered item
     /// within its stack limit with durability inside the tool range.
     pub fn is_valid(&self) -> bool {
-        mornlea_domain::ItemStack::try_new(self.item, self.count, self.durability).is_ok()
+        domain::ItemStack::try_new(self.item, self.count, self.durability).is_ok()
     }
 }
 
@@ -50,10 +50,8 @@ impl ItemStack {
 ///
 /// Player armor does not use this conversion. Armor keeps raw triples that
 /// ordinary stack admission rejects.
-pub fn checked_item_stack(
-    raw: ItemStack,
-) -> crate::error::StorageResult<mornlea_domain::ItemStack> {
-    mornlea_domain::ItemStack::try_new(raw.item, raw.count, raw.durability)
+pub fn checked_item_stack(raw: ItemStack) -> crate::error::StorageResult<domain::ItemStack> {
+    domain::ItemStack::try_new(raw.item, raw.count, raw.durability)
         .map_err(|_| crate::error::corrupt("item stack", "not an ordinary stack"))
 }
 
@@ -87,15 +85,15 @@ impl Inventory {
 
 /// Returns the per-slot stack limit for `item`, or `None` for an unknown item.
 ///
-/// The table lives in `mornlea_domain`. This name stays so save codecs can ask
+/// The table lives in `domain`. This name stays so save codecs can ask
 /// for a format limit without owning a second registry.
 pub fn item_stack_limit(item: ItemId) -> Option<u8> {
-    mornlea_domain::item_stack_limit(item)
+    domain::item_stack_limit(item)
 }
 
 /// Returns the durability ceiling for `item`, or `None` when it has none.
 pub fn item_max_durability(item: ItemId) -> Option<u16> {
-    mornlea_domain::durability_max(item)
+    domain::durability_max(item)
 }
 
 #[cfg(test)]
