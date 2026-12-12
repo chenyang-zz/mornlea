@@ -2,7 +2,7 @@
 
 ## Purpose
 
-在 `mornlea_client` 内以纯离屏 wgpu 渲染器平行实现世界地形呈现(terrain/sky/culling/HiZ),用双后端图像对照锁定与 Go 渲染器的一致性,为后续切换建立可验证基线;生产渲染路径本期保持不变。
+The `client` crate provides an offscreen wgpu renderer for terrain, sky, culling and HiZ. Image comparisons against the Go renderer establish the baseline for a later cutover. Production rendering remains unchanged in this phase.
 
 ## Requirements
 

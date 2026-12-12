@@ -12,7 +12,7 @@ Consume the accepted F1/F2/F3 ledgers plus [terrain](../godot-production-terrain
 
 ## Runtime and ABI retirement
 
-Rust server owns the world; Rust client-core owns session/mirror/prediction; existing `mornlea_godot` owns the typed bridge; embedded Python owns presentation. Inventory transitive dependencies and executable launch paths to prove the selected release has no Go real-time dependency. Preserve Go only for identified offline tools and previous-release artifacts. The `mornlea_client` renderer ABI v19 is not the pilot Go client-core header ABI; inventory both surfaces and consumers independently before removing either. Do not mass-delete Go directories while tools or a previous release still require them.
+Rust server owns the world; Rust client-core owns session/mirror/prediction; existing `godot` owns the typed bridge; embedded Python owns presentation. Inventory transitive dependencies and executable launch paths to prove the selected release has no Go real-time dependency. Preserve Go only for identified offline tools and previous-release artifacts. The `client` renderer ABI v19 is not the pilot Go client-core header ABI; inventory both surfaces and consumers independently before removing either. Do not mass-delete Go directories while tools or a previous release still require them.
 
 ## Launcher and scoped contract transition
 

@@ -56,14 +56,14 @@ mem.prof
 # Python bytecode caches written by the locked Godot Python checks
 __pycache__/
 # 菜单 WebView 前端的 node_modules（dist 不忽略、提交入库）
-packages/engine/crates/mornlea_client/frontend/node_modules/
+packages/engine/crates/client/frontend/node_modules/
 # 菜单 WebView 前端视觉基线 harness 的构建产物（visual-check/visual-update
 # 用，绝不写 dist/）
-packages/engine/crates/mornlea_client/frontend/visual-dist/
+packages/engine/crates/client/frontend/visual-dist/
 scripts/agents/.npm-cache/
 /packages/tools/agent-board/web/dist/
 
-/packages/engine/crates/mornlea_client/frontend/visual/item-catalog.generated.json
+/packages/engine/crates/client/frontend/visual/item-catalog.generated.json
 # 伙伴 Agent 本机运行配置（由根 config.example.yaml 复制，不入库）
 /config.yaml
 

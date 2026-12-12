@@ -4,10 +4,11 @@
 
 ## Ownership
 
-- `mornlea_engine` owns windowless numerical kernels and the engine ABI in `include/mornlea_engine.h`.
-- `mornlea_client` owns the Darwin window, events, GPU backend and separate client ABI in `include/mornlea_client.h`.
-- `mornlea_client_core` owns client session, mirror, prediction and typed presentation data. `mornlea_godot` adapts those contracts to Godot and Python.
-- `mornlea_server` owns Rust server authority. `mornlea_domain` owns shared values, `mornlea_protocol` owns framing and packets, and `mornlea_storage` owns save records and migrations.
+- `world` converts domain values into common world generation and collision inputs. Keep sessions, persistence and protocol out of this crate.
+- `engine` owns windowless numerical kernels and the engine ABI in `include/mornlea_engine.h`.
+- `client` owns the Darwin window, events, GPU backend and separate client ABI in `include/mornlea_client.h`.
+- `client_core` owns client session, mirror, prediction and typed presentation data. `godot` adapts those contracts to Godot and Python.
+- `server` owns Rust server authority. `domain` owns shared values, `protocol` owns framing and packets, and `storage` owns current save records and version admission.
 - Domain, protocol and storage contracts must not depend on runtime hosts or online authority. The Rust runtime contracts enforce allowed crate edges.
 
 ## ABI boundary
@@ -18,7 +19,7 @@
 
 ## Local entry points
 
-- `make rust` builds the native libraries. `make rust-check` checks the workspace.
-- Run a focused crate suite with `cd packages/engine && cargo test -p mornlea_engine --locked` or replace the package name with the affected crate.
-- Run foundation contracts with `rustup run 1.97.1 cargo test --manifest-path packages/engine/Cargo.toml -p mornlea_domain -p mornlea_protocol -p mornlea_storage --test runtime_contract --locked`.
+- `make rust` builds the native libraries.
+- Run a focused crate suite with `cd packages/engine && cargo test -p engine --locked` or replace the package name with the affected crate.
+- Run foundation contracts with `rustup run 1.97.1 cargo test --manifest-path packages/engine/Cargo.toml -p domain -p protocol -p storage --test runtime_contract --locked`.
 - See [the runtime target](../../docs/architecture-target.md) for ownership direction and [engineering standards](../../instructions/engineering.md) for tests.

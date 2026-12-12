@@ -1,0 +1,9 @@
+[package]
+name = "world"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+domain = { path = "../domain" }
+engine = { path = "../engine" }

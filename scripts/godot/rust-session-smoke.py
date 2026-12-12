@@ -33,7 +33,9 @@ def positive_integer(text):
 def loopback_address(text):
     match = re.fullmatch(r"127\.0\.0\.1:([1-9][0-9]*)", text.strip())
     if not match or not 1 <= int(match[1]) <= 65535:
-        raise ValueError("fixture must publish one numeric loopback address and valid port")
+        raise ValueError(
+            "fixture must publish one numeric loopback address and valid port"
+        )
     return int(match[1])
 
 
@@ -51,7 +53,9 @@ def read_json(path):
 
     if path.stat().st_size > 1024 * 1024:
         raise ValueError("qualification report exceeds one MiB")
-    return json.loads(path.read_text(), object_pairs_hook=pairs, parse_constant=invalid_constant)
+    return json.loads(
+        path.read_text(), object_pairs_hook=pairs, parse_constant=invalid_constant
+    )
 
 
 def validate_report(report, source, contract):
@@ -100,7 +104,9 @@ def validate_log(output):
     previous = -1
     for marker in markers:
         if output.count(marker) != 1 or output.index(marker) <= previous:
-            raise ValueError("missing, repeated or out-of-order lifecycle marker: " + marker)
+            raise ValueError(
+                "missing, repeated or out-of-order lifecycle marker: " + marker
+            )
         previous = output.index(marker)
 
 
@@ -126,7 +132,11 @@ def run_child(command, log, timeout, env=None):
         raise ValueError("child wall timeout must be positive and at most 45 seconds")
     with log.open("x") as output:
         child = subprocess.Popen(
-            command, stdout=output, stderr=subprocess.STDOUT, env=env, start_new_session=True
+            command,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            env=env,
+            start_new_session=True,
         )
         try:
             try:
@@ -149,7 +159,9 @@ def policy(port):
 
 def qualify_policy(port, directory):
     if sys.platform != "darwin":
-        raise ValueError("Rust native session network policy is qualified only on Darwin")
+        raise ValueError(
+            "Rust native session network policy is qualified only on Darwin"
+        )
     profile = policy(port)
     (directory / "network.sb").write_text(profile + "\n")
     with socket.socket() as denied, socket.socket(socket.AF_INET6) as denied_ipv6:
@@ -195,7 +207,9 @@ def qualify_policy(port, directory):
     return {name: True for name, *_ in probes}
 
 
-def run_iteration(prefix, project, port, source, contract, directory, iteration, env, timeout=45):
+def run_iteration(
+    prefix, project, port, source, contract, directory, iteration, env, timeout=45
+):
     result = directory / f"iteration-{iteration}.json"
     if result.exists():
         raise ValueError("stale iteration report must not be reused")
@@ -241,9 +255,13 @@ def run_iteration(prefix, project, port, source, contract, directory, iteration,
                     )
                 ):
                     raise ValueError("native process left a crash report: " + str(path))
-    residue = subprocess.run(["/usr/bin/pgrep", "-f", token], capture_output=True, text=True)
+    residue = subprocess.run(
+        ["/usr/bin/pgrep", "-f", token], capture_output=True, text=True
+    )
     if residue.returncode != 1:
-        raise ValueError("native process residue or failed residue check: " + residue.stdout)
+        raise ValueError(
+            "native process residue or failed residue check: " + residue.stdout
+        )
     return report
 
 
@@ -272,7 +290,9 @@ def source_identity(repository):
         text=True,
     )
     if dirty:
-        raise ValueError("qualification runtime source has uncommitted changes:\n" + dirty)
+        raise ValueError(
+            "qualification runtime source has uncommitted changes:\n" + dirty
+        )
     source = subprocess.check_output(
         ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -283,8 +303,11 @@ def source_identity(repository):
 
 def contract_sha(repository):
     digest = hashlib.sha256()
-    root = repository / "packages/engine/crates/mornlea_client_core"
-    for name in ("src/contracts.rs", "src/presentation/frame.rs", "src/presentation/mod.rs"):
+    root = repository / "packages/engine/crates/client_core"
+    sources = (root / "contract-sources.txt").read_text(encoding="utf-8").splitlines()
+    if not sources:
+        raise ValueError("empty contract source list")
+    for name in sources:
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
     return digest.hexdigest()
 
@@ -321,7 +344,9 @@ def python_identity(repository, project):
     # The builder verifies canonical bytes before launch; Python may then create bytecode caches.
     static = hashlib.sha256(
         "".join(
-            digest + "  " + name + "\n" for name, digest in sorted(lines) if name not in generated
+            digest + "  " + name + "\n"
+            for name, digest in sorted(lines)
+            if name not in generated
         ).encode()
     ).hexdigest()
     runtime = loader.parent.parent
@@ -346,10 +371,15 @@ def main():
         parser.error("Rust native session qualification requires Darwin arm64")
     repository = args.repository_root.resolve()
     project = repository / "apps/mornlea-godot"
-    directory = Path(tempfile.mkdtemp(prefix="mornlea-rust-session-smoke.", dir="/private/tmp"))
+    directory = Path(
+        tempfile.mkdtemp(prefix="mornlea-rust-session-smoke.", dir="/private/tmp")
+    )
     print("Rust session qualification report retained: " + str(directory), flush=True)
     server = repository / "packages/engine/target/debug/examples/rust_session_server"
-    native = project / "addons/mornlea_bridge/bin/macos-universal/debug/libmornlea_godot.dylib"
+    native = (
+        project
+        / "addons/mornlea_bridge/bin/macos-universal/debug/libmornlea_godot.dylib"
+    )
     report = {
         "ok": False,
         "source_sha": None,
@@ -417,7 +447,12 @@ def main():
                 PYTHONUSERBASE=str(isolated / "user-base"),
                 PIP_CONFIG_FILE="/dev/null",
             )
-            prefix = ["/usr/bin/sandbox-exec", "-p", policy(port), str(args.godot.resolve())]
+            prefix = [
+                "/usr/bin/sandbox-exec",
+                "-p",
+                policy(port),
+                str(args.godot.resolve()),
+            ]
             for iteration in range(1, args.iterations + 1):
                 if child.poll() is not None:
                     raise ValueError("owned fixture exited before session completion")
@@ -457,7 +492,9 @@ def main():
         # Recheck static distribution bytes while recording the full mutable cache inventory.
         report["python_final"] = python_identity(repository, project)
         if report["python_final"]["static_sha256"] != report["python"]["static_sha256"]:
-            raise ValueError("qualification static Python runtime changed during execution")
+            raise ValueError(
+                "qualification static Python runtime changed during execution"
+            )
         if (
             sha256(native),
             sha256(args.godot),

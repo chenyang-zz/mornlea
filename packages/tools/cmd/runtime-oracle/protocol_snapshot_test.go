@@ -1696,7 +1696,7 @@ func TestRustSnapshotDecodesInGo(t *testing.T) {
 		}
 		return payload
 	}
-	rustBytes := readFixture("packages/engine/crates/mornlea_protocol/tests/testdata/rust-chunk-snapshot-v45.bin")
+	rustBytes := readFixture("packages/engine/crates/protocol/tests/testdata/rust-chunk-snapshot-v45.bin")
 	goBytes := readFixture("packages/shared/network/codec/testdata/chunk-snapshot-v1.bin")
 	if bytes.Equal(rustBytes, goBytes) {
 		t.Fatal("Rust and Go fixtures unexpectedly have identical compressed bytes")

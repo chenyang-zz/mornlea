@@ -479,8 +479,23 @@ def test_instruction_links_are_checked(tmp_path: Path) -> None:
 
 
 def test_scoped_guides_link_to_existing_targets(repo_root: Path) -> None:
-    paths = subprocess.check_output(["git", "ls-files", "-z", "*/AGENTS.md"], cwd=repo_root, text=True)
-    for relative in paths.rstrip("\0").split("\0"):
+    # A directory move leaves old names in the index until the deletion is staged.
+    paths = subprocess.check_output(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "*/AGENTS.md",
+        ],
+        cwd=repo_root,
+        text=True,
+    )
+    guides = [p for p in paths.split("\0") if p and (repo_root / p).exists()]
+    assert guides, "No scoped guides found"
+    for relative in guides:
         guide = (repo_root / relative).read_text(encoding="utf-8")
         assert not documentation_link_problems(repo_root, relative, guide), relative
 
@@ -618,7 +633,7 @@ def test_architecture_target_profile(repo_root: Path) -> None:
     assert not gd_violations, f"target profile found production GDScript outside Bootstrap:\n" + "\n".join(gd_violations)
 
     engine_violations = architecture_godot_engine_access_violations(repo_root)
-    assert not engine_violations, f"mornlea_godot must not call the engine ABI directly:\n" + "\n".join(engine_violations)
+    assert not engine_violations, f"godot must not call the engine ABI directly:\n" + "\n".join(engine_violations)
 
     host_violations = architecture_go_host_boundary_from_imports(packages)
     assert not host_violations, f"Go packages must not import Godot, Python, or GPU bindings:\n" + "\n".join(host_violations)
@@ -654,8 +669,8 @@ def test_architecture_profiles_detect_drift() -> None:
 
     # Direct engine access is rejected
     engine_violations = architecture_engine_access_from_texts(
-        'mornlea_engine = { path = "../mornlea_engine" }',
-        ["use mornlea_engine::mesh;"],
+        'engine = { path = "../engine" }',
+        ["use engine::mesh;"],
     )
     assert len(engine_violations) == 2
 

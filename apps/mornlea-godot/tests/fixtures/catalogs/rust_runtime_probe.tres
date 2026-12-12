@@ -4,4 +4,4 @@
 resource_name = "rust-runtime-qualification"
 metadata/host_protocol_major = 1
 metadata/host_protocol_minor = 0
-metadata/manifest_paths = PackedStringArray("res://tests/fixtures/features/rust_runtime_probe/feature.tres")
+metadata/manifest_paths = PackedStringArray("res://tests/fixtures/features/rust_runtime_probe/feature.tres", "res://features/player_view/rust_feature.tres")

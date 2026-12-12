@@ -8,15 +8,8 @@
 ## Requirements
 ### Requirement: 远环壳生成是确定性纯函数
 
-`mornlea_engine` MUST 以无状态纯函数导出 `mornlea_lod_shell`:同 perm
-播种 + 同 tile + 同 LOD 步长的调用 MUST 在全平台产生逐位一致的输出;输出
-MUST 为壳 quad 流(世界坐标顶面 + 高度断差侧裙),步长窗内列高 MUST 取
-窗内最高列(保守遮挡),材质 MUST 取该最高列的 worldgen 表层材质;流体
-开启(材料表 water != air)时,固体顶面低于海平面(64)的窗口 MUST 把
-顶面钳到海平面并取水材质——水窗等高故水下 MUST NOT 产生裙边,陆海断差
-由陆侧按钳制后高度发裙;流体关闭(water == air)时钳制 MUST 整体跳过,
-输出与注水门控引入前逐位一致;status
-与两段式容量探测语义 MUST 与既有 engine 导出一致。
+The `engine` crate MUST export `mornlea_lod_shell` as a pure function. Identical permutation seeds, tiles and LOD steps MUST yield bit-identical output across platforms. The shell quad stream MUST contain world-space tops and skirts at height changes. Each step window MUST use the highest column and its generated surface material for conservative occlusion.
+When water differs from air, windows below sea level MUST use water at height 64. Underwater windows MUST NOT produce skirts. Land MUST emit skirts along the coast using the clamped heights. When water equals air, the kernel MUST skip clamping and retain bitwise parity with the original dry output. Status codes and two-pass capacity queries MUST match existing engine exports.
 
 #### Scenario: 同输入跨平台逐位一致
 

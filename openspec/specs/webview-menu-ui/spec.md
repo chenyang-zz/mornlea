@@ -133,7 +133,8 @@
 
 ### Requirement: WebView 集成技术边界
 
-`mornlea_client` SHALL 通过 `objc2-web-kit` 将一个透明 WKWebView 挂载到既有 winit NSWindow 的 contentView 之上，MUST NOT 引入 wry、tao 或第二套窗口栈；webview 资产 MUST 经 `WKURLSchemeHandler` 从二进制内嵌字节以 `mornlea://` 供给，MUST NOT 访问网络、CDN 或磁盘临时文件；`egui` 与 `egui-wgpu` 依赖 MUST 全部移除；`wgpu` 主版本 MUST NOT 单侧升级；任何 Go 包 MUST NOT 引入 GUI 绑定。WebView 参与模式 SHALL 恰有两态——菜单相位 `Menu`（全参与）与游戏相位 `GameOverlay`（可见合成、不参与响应链，见 `game-overlay-webview` capability）：两态 MUST 由同一 WKWebView 实例经命中测试分级（子类化 hitTest）实现，MUST NOT 依赖窗口叠层顺序或第二实例切换；GameOverlay 态的建立 MUST NOT 引入新的 C ABI 出口。
+The `client` crate SHALL mount a transparent WKWebView over the winit NSWindow content view using `objc2-web-kit`. It MUST NOT introduce wry, tao or a second window stack. A `WKURLSchemeHandler` MUST serve embedded assets through `mornlea://` without network, CDN or temporary file access. Remove `egui` and `egui-wgpu`. Keep the wgpu major version synchronized. Go packages MUST NOT introduce GUI bindings.
+The same WKWebView SHALL use a subclass override of `hitTest` to switch between exactly two modes. `Menu` participates fully. `GameOverlay` remains visible outside the responder chain as specified by `game-overlay-webview`. Neither mode MAY depend on window stacking or swapping instances. GameOverlay MUST NOT add a C ABI export.
 
 #### Scenario: 透明覆盖与资产离线供给
 
@@ -151,7 +152,7 @@
 
 #### Scenario: 依赖版本线替换
 
-- **GIVEN** `packages/engine/crates/mornlea_client/Cargo.toml` 与依赖树
+- **GIVEN** `packages/engine/crates/client/Cargo.toml` and its dependency tree
 - **WHEN** 检查依赖
 - **THEN** `egui`、`egui-wgpu` 及其传递依赖 MUST 不存在
 - **AND** `objc2`、`objc2-web-kit` MUST 在锁文件中钉版本
@@ -186,7 +187,7 @@
 
 ### Requirement: 前端资产与构建链
 
-`mornlea_client` 的菜单前端 SHALL 位于 `frontend/`（Vite + TypeScript + React），依赖由提交的 pnpm 锁文件钉死（corepack `packageManager` 钉版）；构建产物 dist SHALL 提交入库并被 Rust 二进制内嵌；构建链 MUST 保证 `pnpm install --frozen-lockfile + 类型检查 + 组件测试 + 构建` 后的 dist 与入库版本逐字节一致，任何漂移 MUST 使门禁失败。
+The menu in `client` SHALL live under `frontend/` and use Vite, TypeScript and React. Pin dependencies through the committed pnpm lockfile and the Corepack `packageManager` field. Commit `dist` and embed it in the Rust binary. After `pnpm install --frozen-lockfile`, type checks, component tests and a build, the generated files MUST match the committed bytes. Any difference MUST fail the check.
 
 #### Scenario: dist 一致性门禁
 

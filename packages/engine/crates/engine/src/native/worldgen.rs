@@ -1,0 +1,31 @@
+use crate::native::contracts::KernelError;
+use crate::native::contracts::world::{Materials, WorldgenOp, WorldgenParams};
+use crate::worldgen::CHUNK_VOLUME;
+
+/// Builds owned numerical inputs with the Go-compatible seeded permutation.
+/// Material validation remains at the typed boundary; dimension policy belongs to callers.
+pub fn seeded_params(seed: i64, materials: Materials) -> Result<WorldgenParams, KernelError> {
+    WorldgenParams::try_new(seed, materials, super::go_random::permutation(seed))
+}
+
+pub struct NativeWorldgen;
+
+impl WorldgenOp for NativeWorldgen {
+    fn generate_chunk(
+        &self,
+        params: &WorldgenParams,
+        chunk: [i32; 2],
+        dst: &mut [u16],
+    ) -> Result<usize, KernelError> {
+        if dst.len() < CHUNK_VOLUME {
+            return Err(KernelError::OutputTooSmall {
+                needed: CHUNK_VOLUME,
+                available: dst.len(),
+            });
+        }
+        params
+            .as_legacy()
+            .generate_chunk(chunk[0], chunk[1], &mut dst[..CHUNK_VOLUME]);
+        Ok(CHUNK_VOLUME)
+    }
+}

@@ -544,6 +544,7 @@ def representative_records() -> list[list[dict[str, Any]]]:
                 mining=tagged(
                     "Active", {"target": block, "progress": 1, "required": 2, "harvestable": True}
                 ),
+                mining_feedback=tagged("Crack", {"target": block, "stage": 9}),
             ),
             record(
                 confirmed_pose=pose,
@@ -552,6 +553,7 @@ def representative_records() -> list[list[dict[str, Any]]]:
                 movement={"control": None, "on_ground": False},
                 correction=None,
                 mining=tagged("Idle"),
+                mining_feedback=tagged("Idle"),
             ),
         ],
         inventory,
@@ -1246,6 +1248,10 @@ class RustFeatureHostTest(unittest.TestCase):
             (3, 1, ("id", "value", "slot"), 32),
             (3, 1, ("detail", "value", "stack", "durability"), 132),
             (4, 0, ("mining", "value", "progress"), 2),
+            (4, 0, ("mining_feedback", "value", "stage"), 10),
+            (4, 0, ("mining_feedback", "value", "stage"), -1),
+            (4, 0, ("mining_feedback",), {"tag": "Broken", "value": None}),
+            (4, 1, ("mining_feedback", "value"), {}),
             (4, 0, ("look_ray", "reach"), 6.1),
             (5, 0, ("view", "value", "selected"), 9),
             (5, 1, ("view", "value", "slots"), [{"item": 1, "count": 1, "durability": 0}] * 9),
@@ -1405,6 +1411,26 @@ class RustFeatureHostTest(unittest.TestCase):
             candidate = frame_value()
             cast(list[dict[str, Any]], candidate["families"])[index]["records"] = records[index]
             self.assertTrue(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()) is None)
+
+    def test_mining_feedback_charges_the_exact_payload_on_idle_authority(self) -> None:
+        table = HOST.FamilyTable({"player-view": (1, 0)}, {"player-view": (5, 1, 0, 4096, 0)})
+        candidate = frame_value(families=("player-view",))
+        record = representative_records()[4][1]
+        cast(list[dict[str, Any]], candidate["families"])[0]["records"] = [record]
+        target = {"x": -7, "y": 8, "z": 9}
+        base = 36 + len("player-view") + 13 + 18 + 43
+        for tag, value, size in (
+            ("Idle", None, 1),
+            ("Crack", {"target": target, "stage": 0}, 14),
+            ("Broken", target, 13),
+        ):
+            record["mining_feedback"] = {"tag": tag, "value": value}
+            with self.subTest(tag=tag), patch.object(HOST, "_RUST_FRAME_BYTES", base + size):
+                self.assertIs(
+                    HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()), candidate
+                )
+            with self.subTest(tag=tag), patch.object(HOST, "_RUST_FRAME_BYTES", base + size - 1):
+                self.assertIsNone(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()))
 
     def test_semantic_frame_bytes_use_actual_nullary_and_feature_charges(self) -> None:
         table = HOST.FamilyTable(

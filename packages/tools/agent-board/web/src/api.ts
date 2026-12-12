@@ -172,6 +172,9 @@ export function useStatus(intervalMs = 5000): UseStatusState {
       disposed = true;
       clearInterval(id);
       controller.abort();
+      // The next effect owns a new controller; invalidate the old run before it starts.
+      inFlightRef.current = false;
+      serialRef.current += 1;
     };
   }, [intervalMs, refreshKey]);
 

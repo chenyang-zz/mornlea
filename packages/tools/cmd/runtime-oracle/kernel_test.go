@@ -1670,7 +1670,7 @@ func TestKernelProvenanceRequiresLiveImplementation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const crate = "packages/engine/crates/mornlea_engine/"
+	const crate = "packages/engine/crates/engine/"
 	providers := map[string]string{
 		"collision_resolve": "collision", "physics_step": "physics", "raycast_batch": "raycast",
 		"worldgen_chunk": "worldgen", "worldgen_probe": "world_probe", "tree_blocks": "tree",
@@ -1682,13 +1682,14 @@ func TestKernelProvenanceRequiresLiveImplementation(t *testing.T) {
 		}
 		required := []string{crate + "tests/numerical_migration.rs", "packages/tools/cmd/runtime-oracle/kernel_test.go"}
 		if family.ID == "kernel.pathfind" {
-			required = append(required, crate+"src/native/pathfind.rs", crate+"src/native/contracts/pathfind.rs", crate+"src/pathfind.rs")
+			required = append(required, crate+"src/native/pathfind.rs", crate+"src/native/contracts/pathfind.rs", crate+"src/pathfind.rs",
+				crate+"src/pathfind/heap.rs", crate+"src/pathfind/buffers.rs")
 		} else {
 			provider, ok := providers[strings.TrimPrefix(family.ID, "kernel.mornlea_")]
 			if !ok {
 				t.Fatalf("missing source policy for %s", family.ID)
 			}
-			required = append(required, crate+"src/native/"+provider+".rs", crate+"src/ffi.rs")
+			required = append(required, crate+"src/native/"+provider+".rs", crate+"src/ffi.rs", crate+"src/ffi/common.rs")
 		}
 		seen := make(map[string]bool)
 		for _, source := range family.Sources {
@@ -1709,7 +1710,7 @@ func TestKernelProvenanceRejectsMissingRequiredSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory := inventoryFrom(live, families, cases)
-	const removed = "packages/engine/crates/mornlea_engine/src/collision.rs"
+	const removed = "packages/engine/crates/engine/src/collision.rs"
 	for i := range inventory.Families {
 		if inventory.Families[i].ID != "kernel.mornlea_collision_resolve" {
 			continue

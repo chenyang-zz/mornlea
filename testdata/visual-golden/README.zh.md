@@ -12,9 +12,9 @@ counterpart: README.md
 
 - `world/`：无窗口世界场景基线 31 张 PNG，对应 `cmd/mornlea/capture/capture.go` 的 `captureScenes`。
 - `motion/`：过程 GIF 基线 11 个（被动牛 4 剧本 + motion 演示 7 个），只验呈现、不进比对，对应 `cmd/mornlea/capture/passive_death_scripts.go` 的 `passiveDeathGIFScripts` 与各 motion 演示入口（按 tick 步进抓帧，标准库 `image/gif` 编码）。
-- `ui/`：前端 UI 部件基线 31 张，对应 `packages/engine/crates/mornlea_client/frontend/visual/fixture-names.ts` 的 `fixtureNames`。
+- `ui/`：前端 UI 部件基线 31 张，对应 `packages/engine/crates/client/frontend/visual/fixture-names.ts` 的 `fixtureNames`。
 
-旧目录 `cmd/mornlea/capture/testdata/golden/` 与 `engine/crates/mornlea_client/frontend/visual/golden/` 已清空，仅剩空目录，不再写入。
+旧目录 `cmd/mornlea/capture/testdata/golden/` 与 `engine/crates/client/frontend/visual/golden/` 已清空，仅剩空目录，不再写入。
 
 ## world（31 张）
 

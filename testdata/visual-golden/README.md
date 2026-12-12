@@ -12,9 +12,9 @@ This directory is the shared home for visual regression baselines. Every file in
 
 - `world/`: 31 windowless world-scene PNG baselines corresponding to `captureScenes` in `cmd/mornlea/capture/capture.go`.
 - `motion/`: 11 process GIF baselines (4 passive-cow scripts and 7 motion demos). They verify presentation only and do not participate in comparison. Their producers are `passiveDeathGIFScripts` in `cmd/mornlea/capture/passive_death_scripts.go` and the individual motion-demo entry points, which capture frames by tick and encode with the standard library's `image/gif` package.
-- `ui/`: 31 frontend UI-component baselines corresponding to `fixtureNames` in `packages/engine/crates/mornlea_client/frontend/visual/fixture-names.ts`.
+- `ui/`: 31 frontend UI-component baselines corresponding to `fixtureNames` in `packages/engine/crates/client/frontend/visual/fixture-names.ts`.
 
-The former `cmd/mornlea/capture/testdata/golden/` and `engine/crates/mornlea_client/frontend/visual/golden/` locations have been emptied and retain only empty directories. Producers no longer write to them.
+The former `cmd/mornlea/capture/testdata/golden/` and `engine/crates/client/frontend/visual/golden/` locations have been emptied and retain only empty directories. Producers no longer write to them.
 
 ## world (31 images)
 

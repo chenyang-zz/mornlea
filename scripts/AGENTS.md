@@ -9,7 +9,7 @@
 - `rust-server-restore.py` holds the original lock through bounded copy, atomic exchange, no-replace retirement and durable checkpoints. A separately copied stage needs its own lock before deletion or rebinding. Directory identities distinguish roles even for identical content.
 - Linux uses `renameat2` and Darwin uses `renamex_np`. Unsupported operations, ambiguous lock lineage or a live stage writer halt restore and retain diagnostics. The Go verifier and runtime acquire independent leases after the helper releases its guard. Fault callbacks are test-only.
 
-`cargo test --manifest-path packages/engine/Cargo.toml -p mornlea_server --test persistence_failure --locked activation::activation_restore_lease::` exercises leases and crash recovery.
+`cargo test --manifest-path packages/engine/Cargo.toml -p server --test persistence_failure --locked activation::activation_restore_lease::` exercises leases and crash recovery.
 
 ## Derived data
 

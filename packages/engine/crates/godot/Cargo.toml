@@ -1,0 +1,26 @@
+[package]
+name = "godot"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+runtime-qualification = []
+
+[dependencies]
+godot_api = { package = "godot", version = "=0.5.5", features = ["api-4-7"] }
+# The safe Rust client core the rust-producer facade adapts. Domain and
+# protocol enter beside it because the facade's checked boundary builds and
+# renders the exact F1/protocol values those crates own. No engine ABI
+# dependency is introduced here.
+client_core = { path = "../client_core" }
+domain = { path = "../domain" }
+protocol = { path = "../protocol" }
+
+[dev-dependencies]
+server = { path = "../server" }
+storage = { path = "../storage" }
+serde_json = "1"

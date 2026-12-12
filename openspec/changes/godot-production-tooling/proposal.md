@@ -24,7 +24,7 @@ None. The current pilot contract remains scoped to the pilot; this new capabilit
 
 ## Impact
 
-- Affected: tooling-only Rust CLI under `mornlea_client_core`, `scripts/godot/`, visual registry, report fixtures, scoped audit tests, and local producer checks.
+- Affected: tooling-only Rust CLI under `client_core`, `scripts/godot/`, visual registry, report fixtures, scoped audit tests, and local producer checks.
 - Protocol/save compatibility: consume F1/F2/F3 replay contracts; no protocol/save change. Report schema is versioned separately and invalid/missing identities fail closed.
 - Concurrency/performance: bounded capture, sampling, and report operations outside real-time hot paths; performance measurements remain informational.
 - Rollback: restore previous registry and reviewed image set atomically, and retain old tool entry points until their replacements pass. Default startup changes belong to P14 unless explicitly approved for a case.

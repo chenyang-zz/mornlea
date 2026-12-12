@@ -61,7 +61,7 @@
       ],
       "english_path": "README.md",
       "chinese_path": "README.zh.md",
-      "revision": "2026-12-12.3"
+      "revision": "2026-12-12.5"
     },
     {
       "id": "docs-agent-guidance",
@@ -119,7 +119,7 @@
       ],
       "english_path": "docs/architecture.md",
       "chinese_path": "docs/architecture.zh.md",
-      "revision": "2026-12-12.2"
+      "revision": "2026-12-12.5"
     },
     {
       "id": "architecture-target",
@@ -130,7 +130,7 @@
       ],
       "english_path": "docs/architecture-target.md",
       "chinese_path": "docs/architecture-target.zh.md",
-      "revision": "2026-12-12.3"
+      "revision": "2026-12-12.5"
     },
     {
       "id": "continuous-integration",
@@ -141,7 +141,7 @@
       ],
       "english_path": "docs/continuous-integration.md",
       "chinese_path": "docs/continuous-integration.zh.md",
-      "revision": "2026-12-12.3"
+      "revision": "2026-12-12.4"
     },
     {
       "id": "runtime-interface-architecture",
@@ -152,7 +152,7 @@
       ],
       "english_path": "docs/runtime-interface-architecture.md",
       "chinese_path": "docs/runtime-interface-architecture.zh.md",
-      "revision": "2026-12-12.4"
+      "revision": "2026-12-12.5"
     },
     {
       "id": "feature-backlog",
@@ -199,7 +199,7 @@
       ],
       "english_path": "docs/notes/compatibility.md",
       "chinese_path": "docs/notes/compatibility.zh.md",
-      "revision": "2026-12-12.2"
+      "revision": "2026-12-12.5"
     },
     {
       "id": "configuration-guide",
@@ -317,7 +317,7 @@
       ],
       "english_path": "docs/notes/progress.md",
       "chinese_path": "docs/notes/progress.zh.md",
-      "revision": "2026-12-12.2"
+      "revision": "2026-12-12.5"
     },
     {
       "id": "test-quickstart",
@@ -328,7 +328,7 @@
       ],
       "english_path": "docs/notes/test-quickstart.md",
       "chinese_path": "docs/notes/test-quickstart.zh.md",
-      "revision": "2026-12-12.3"
+      "revision": "2026-12-12.6"
     },
     {
       "id": "visual-verification-guide",

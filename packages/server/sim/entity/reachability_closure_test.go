@@ -20,7 +20,7 @@ import (
 //   - `packages/shared/worldgen/generator.go` 的 15 项材料表，即生成器写进
 //     MGW1 header 的全部方块编号（第 1 项 `AirID` 不是产物，不在此列）；
 //   - Rust 世界生成器
-//     `packages/engine/crates/mornlea_engine/src/worldgen.rs` 的矿石、橡树与
+//     `packages/engine/crates/engine/src/worldgen.rs` 的矿石、橡树与
 //     短草规则，它们把材料表里的编号实际铺进区块（矿脉、树干树冠、地表装饰）。
 //
 // `BedrockID` 与 `WaterSourceID` 同样在列：前者是地形底层且没有任何采掘规则
