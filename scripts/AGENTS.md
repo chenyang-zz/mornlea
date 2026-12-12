@@ -6,15 +6,11 @@ Hook、gate、发布和 agent 自动化脚本改变的是仓库开发契约，�
 
 失败时修复根因；不得删除步骤、吞掉错误、放宽真实 overflow 或数据丢失门禁，也不得使用无 spec 绕过变量规避 Hook。
 
-## Hook 生命周期
+## Local hooks and checks
 
-`scripts/agent-hooks/guard.mjs` 曾由 `.codex/hooks.json` 与 `.claude/settings.json` 挂接；两处 hook 配置现已移除，该实现当前仅由 CI 的 `node --test scripts/agent-hooks/guard.test.mjs` 覆盖。修改 `guard.mjs` 时以该测试为准，不得假设仍存在钩子调用方或生命周期差异。
+`make install-hooks` activates `scripts/ci/pre-commit` for this clone. The hook runs `make local-check` against a temporary checkout of the index. See [the local script guide](ci/AGENTS.md). The legacy agent integrations are unregistered. Continue to test their code with `node --test scripts/agent-hooks/guard.test.mjs`.
 
-## Gate 现状
-
-`scripts/agents/gates.sh` 当前依次运行 gofmt 检查、逐 workspace 模块的 `go vet`、注释语言检查、archcheck（`uv run pytest packages/audit`）、OpenSpec strict 校验、`make rust`，并在未设置 `GATES_SKIP_RACE=1` 时逐模块运行全量 race。它不包含 `make rust-check`，文档和输出不得宣称已经执行该门禁。
-
-修改 shell 脚本时运行对应的 focused shell check；修改 Node 脚本时运行对应的 focused Node check。本指南只记录现状，不修改任何脚本。
+`scripts/agents/gates.sh` is an iteration helper. It builds Rust before Go vet and the full Python audit. It also runs formatting, comment, OpenSpec and Go race checks. Use the pre-commit entry point for complete validation. Run focused shell or Node tests when changing scripts.
 
 ## Previous runtime package
 

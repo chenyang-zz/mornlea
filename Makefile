@@ -3,6 +3,8 @@
 GO := go
 CARGO ?= rustup run 1.97.1 cargo
 export PATH := $(CURDIR)/packages/audit/.venv/bin:$(PATH)
+# Migration tests reject symlinked ancestors such as the macOS /var alias.
+export TMPDIR := $(shell cd "$${TMPDIR:-/tmp}" && pwd -P)
 # 默认目标目录隔离到当前 worktree；显式 CARGO_TARGET_DIR 仍可覆盖。
 export CARGO_TARGET_DIR ?= $(CURDIR)/packages/engine/target/cargo
 RUST_DIR := packages/engine
@@ -32,6 +34,23 @@ GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./pa
 .PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check frontend-check frontend-visual-check frontend-visual-update dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-target-check godot-entity-check godot-environment-check godot-hud-check godot-disconnect-check godot-smoke godot-terrain-check godot-capability-check godot-playable-smoke godot-visual-evidence godot-visual-compare godot-benchmark
 .PHONY: ci-rust-quality ci-frontend ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
+.PHONY: install-hooks local-check vet
+install-hooks:
+	@set -e; current=$$(git config --get core.hooksPath || :); \
+	if [ "$$current" = scripts/ci ]; then exit 0; fi; \
+	if [ -n "$$current" ]; then echo "Existing hooks path: $$current" >&2; exit 1; fi; \
+	for hook in "$$(git rev-parse --git-path hooks)"/*; do \
+		case "$$hook" in *.sample) continue ;; esac; \
+		if [ -f "$$hook" ] && [ -x "$$hook" ]; then echo "Existing hook: $$hook" >&2; exit 1; fi; \
+	done; \
+	test -x scripts/ci/pre-commit; git config --local core.hooksPath scripts/ci
+
+vet:
+	for module in $(GO_TEST_MODULES); do $(GO) vet $$module/... || exit 1; done
+
+local-check:
+	scripts/ci/local-check.sh
+
 run test test-multiplayer bench-multiplayer visual-check visual-update: rust
 build: rust
 test-race: rust
@@ -46,6 +65,8 @@ help:
 		'  make test-race        使用 race detector 运行全部测试(五模块循环,语义与单模块仓库一致)' \
 		'  make test-race-short   race detector 快速冒烟(五模块循环 + `-short` 跳过重型测试)' \
 		'  make test-race-changed 只对改动包及其反向依赖跑 race(T1 层;RACE_BASE=ref 换基线)' \
+		'  make install-hooks    Enable staged checks in this clone' \
+		'  make local-check      Run host checks in the current checkout' \
 		'  make dev-check        迭代期快检:gofmt/五模块 vet+短测试与 Rust 静态检查' \
 		'  make ci-preflight     运行平台无关的 CI 前置检查与包分区验证' \
 		'  make ci-rust-quality  Run pinned Rust formatting, lint, and unit gates' \
@@ -197,7 +218,7 @@ ci-preflight:
 	node --test scripts/agent-hooks/guard.test.mjs
 	$(MAKE) comment-language-check
 	scripts/ci/package-inventory.sh --check
-	uv run pytest packages/audit
+	uv run pytest packages/audit -m "not native"
 
 ci-rust-quality:
 	scripts/ci/doctor.sh rust

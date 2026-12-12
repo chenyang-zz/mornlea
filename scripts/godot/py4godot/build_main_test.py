@@ -33,6 +33,19 @@ class MainBuildTests(unittest.TestCase):
                 builder.build(Path(directory), PYTHON_ROOT, output, 4)
             self.assertFalse(output.parent.exists())
 
+    def test_version_check_uses_the_compiler_sdk_selection(self):
+        with (
+            patch.object(builder.platform, "system", return_value="Darwin"),
+            patch.object(builder.platform, "machine", return_value="arm64"),
+            patch.object(
+                builder.subprocess,
+                "check_output",
+                side_effect=["Apple clang version 21.0.0", "26.5"],
+            ) as query,
+        ):
+            builder.check_host()
+        query.assert_called_with(["xcrun", "--show-sdk-version"], text=True)
+
     def test_unpinned_compiler_and_sdk_are_refused(self):
         for clang, sdk in (
             ("Apple clang version 20.0.0", "26.5"),

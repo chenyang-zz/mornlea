@@ -61,7 +61,7 @@ CURRENT_IDENTITY_ROOTS = [
     "packages/engine/crates",
     "packages/engine/include",
     "Makefile",
-    ".github/workflows/ci.yml",
+    "scripts/ci/pre-commit",
     "scripts/agent-hooks",
     ".gitignore",
 ]
@@ -243,15 +243,12 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
     # Root go.mod must not exist: go.work coordinates all modules
     assert not (repo_root / "go.mod").exists(), "Repository root must not retain go.mod"
 
-    # Require linux server bundle identity in Makefile help and CI workflow
     help_res = run_cmd(["make", "help"], cwd=repo_root)
     assert help_res.returncode == 0
     assert "make build-linux-server 构建 Linux amd64 专服与同目录 Rust .so" in help_res.stdout
 
-    ci_workflow = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    for req in ["native-linux:", "runs-on: ubuntu-24.04", 'make ci-native-linux CI_CANDIDATE_SHA="$GITHUB_SHA"']:
-        assert req in ci_workflow, f"CI workflow missing expected Linux native bundle marker: {req}"
-    assert "rg " not in ci_workflow, "CI workflow must not depend on runner-installed rg"
+    local_check = (repo_root / "scripts/ci/local-check.sh").read_text(encoding="utf-8")
+    assert "make ci-native-linux" in local_check
 
     # Total allowance count assertions
     total_expected_matches = sum(EXPECTED_LEGACY_IDENTITY_ALLOWANCES.values())

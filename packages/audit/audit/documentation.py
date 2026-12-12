@@ -232,7 +232,9 @@ def changed_repository_paths(repo_root: Path | None = None) -> set[str]:
     if repo_root is None:
         repo_root = get_repo_root()
     changed: set[str] = set()
-    for args in [["diff", "--name-only", "HEAD", "--"], ["ls-files", "--others", "--exclude-standard"]]:
+    # A hook checkout is clean, with the staged tree already at HEAD.
+    base = os.environ.get("MORNLEA_VALIDATION_BASE", "HEAD")
+    for args in [["diff", "--name-only", base, "--"], ["ls-files", "--others", "--exclude-standard"]]:
         proc = run_cmd(["git", *args], cwd=repo_root)
         if proc.returncode == 0:
             for line in proc.stdout.strip().splitlines():

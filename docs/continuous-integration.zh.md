@@ -1,30 +1,23 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-09-23.5
+doc_revision: 2026-12-12.1
 language: zh-CN
 counterpart: continuous-integration.md
 ---
-# 持续集成
+# 本地提交前检查
 
-必需工作流是 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)，名称为 `Required CI`。它针对拉取请求及推送到 `main` 的事件验证实际检出的候选 SHA；新候选会取消旧候选尚未完成的运行。在仓库根目录执行 `make ci-preflight` 可在本地复现前期政策检查。这项命令在无需原生产物时检查工具依赖、格式、OpenSpec、Agent Hook 政策、注释语言、六模块包清单和不依赖原生产物的仓库审计。依赖原生库的 Godot 素材同步审计会在 Linux 产物验证后，随完整审计测试集于 `linux-quality` 中运行。缺少必需工具时，入口会失败。
+每次克隆仓库后，运行一次 `make install-hooks`。安装器将 `core.hooksPath=scripts/ci` 写入当前仓库的 Git 配置，遇到已有的自定义钩子会停止。可用 `git config --local --get core.hooksPath` 确认。需要撤销安装时，先确认配置仍指向 `scripts/ci`，再执行 `git config --local --unset core.hooksPath`。
 
-## 必需层级
+[提交钩子](../scripts/ci/pre-commit)先检查空白字符，再根据 Git 暂存区生成独立的临时副本。部分提交只验证选中的改动。任一检查失败、检查期间暂存内容变化，或生成步骤改写已跟踪文件，都会阻止提交。钩子退出时清理临时副本，保留工作区中的未暂存修改。
 
-`preflight`、`frontend`、`rust-quality`、`native-linux` 和 `native-macos` 独立启动。两个原生构建分别产出 Linux 和 macOS 包，清单记录候选 SHA、平台，以及按顺序排列的文件路径、大小和 SHA-256 摘要。每个下游任务下载对应平台的包，并在测试前执行 `ci-verify-linux-artifact` 或 `ci-verify-macos-artifact`。缺失、不匹配或损坏的包会被拒绝；缓存不能证明产物身份，下游也不会在缺包时重新构建。
+在当前工作区执行 `make local-check` 可以运行[同一组检查](../scripts/ci/local-check.sh)。要准确复现部分提交的检查，请运行 `scripts/ci/pre-commit`。仓库已移除 GitHub Actions 工作流，保留的 `ci-*` 目标都是本地命令。下载依赖可能需要联网。旧版服务端兼容测试需要完整的 Git 历史。
 
-| 平台 | 验证原生产物后的任务 | 本地入口 |
-| --- | --- | --- |
-| Linux（`ubuntu-24.04`） | `linux-quality`、`race-server`、`race-rest`、`integration-server` | `make ci-linux-quality`、`make ci-race-server`、`make ci-race-rest`、`make ci-integration-server` |
-| macOS（`macos-15`） | `race-client`、`integration-client` | `make ci-race-client`、`make ci-integration-client` |
+## 检查范围
 
-包清单检查互不重叠的 `client`、`server` 和 `rest` race 分片是否覆盖 `go.work` 六个模块的全部包。macOS client 分片包含 `packages/tools/gfxspike`；server 和 rest 在 Linux 上运行。Linux quality 编译并 vet 其受支持源码集，macOS client 任务覆盖依赖 Darwin 的图形源码。执行完整仓库 audit 的两个 Linux 任务（`linux-quality` 与 `race-rest`）都会安装 ripgrep，并在包清单或测试运行前检查 audit 依赖配置。独立的服务端时序探针仍在 race 测试之外。
+- `make ci-preflight` 检查工具、格式、OpenSpec、代理钩子测试、注释、包清单和静态审计。依赖原生库的资源生成测试在 Rust 构建后执行。
+- `make ci-frontend` 根据锁文件安装 pnpm 依赖，检查类型、测试和已提交的构建产物。`make ci-rust-quality` 检查格式、Clippy、工作区测试和迁移样本。
+- macOS 构建并验证动态库，打包桌面程序和许可声明，对五个 Go 模块执行 vet 和竞态测试，并验证服务端、Agent 和客户端集成。八人实测在竞态检测器外运行。
+- Linux amd64 构建并验证服务端包，检查支持的 Go 包，运行服务端及其他 Linux 竞态测试，以及服务端和 Agent 集成测试。
+- 所有主机都会检查 Godot 工程、生成资源和回滚边界。在 Apple 芯片的 Mac 上，改动涉及 Godot 输入路径时，还会验证固定版本的编辑器、内嵌 Python、原生构建、无窗口冒烟测试和离线导出运行时。其他主机会明确报告未验证该运行时。
 
-本地原生产出和下游入口均需使用同一个候选 `CI_CANDIDATE_SHA`。在各自支持的平台上执行 `make ci-native-linux CI_CANDIDATE_SHA=<sha>` 或 `make ci-native-macos CI_CANDIDATE_SHA=<sha>`；下游目标接收相同变量，并在检查前验证对应清单。可执行契约以 `Makefile` 和 `scripts/ci/` 为准。
-
-`Required CI / merge-gate` 是唯一拟设为分支保护必需状态的结果。只有同一候选的所有必需前置任务成功，它才会成功；失败、跳过、取消或超时均不能授权合并。必需任务失败后，应修复并显式重跑；适用时可使用 GitHub 的失败任务重跑功能。必需校验不会自动重试失败命令，也不会把失败转换为成功。仓库分支保护设置是单独的上线步骤，工作流本身不会配置它。
-
-初始反馈目标是五分钟内得到可处理的 preflight 结果，以及热 runner 上二十分钟的必需关键路径。任务耗时和 runner 身份会记录以便诊断。耗时与性能数值仅供参考；报告不完整、溢出、数据丢失、身份无效或 I/O 错误仍为失败。
-
-## 可选 Godot 验证
-
-[`Godot CI`](../.github/workflows/godot.yml) 针对相关路径运行，也支持手动触发。它不属于 `merge-gate`，但自身失败仍会显示为红色并使可选工作流失败。`godot-static` 在 Linux 上检查项目闭包。成功后，`godot-runtime` 在 macOS 26 arm64 和 Xcode 26.5 上运行：在冷 runner 上预取六个工作区模块的外部 Go 依赖，先构建原生引擎再生成依赖 cgo 的确定性素材，并获取通过校验和验证的 Godot 编辑器。随后它验证嵌入式 Python 运行时，先构建编辑器选用的 debug GDExtension，再构建 release GDExtension。release 校验先在无界面编辑器中打开项目，使全新的 `.godot` 缓存发现扩展，然后运行身份和 bridge-host 探针；直接校验 release 也必须已有 debug 库。Go client core 和离线导出的应用探针继续验证 release 分发产物。Python 工具检查和原有的 100 次无界面生命周期 smoke 也会运行。导出探针通过仓库的解析入口使用已获取的编辑器。只有另行批准的切换变更才能将此工作流纳入合并权限。
+原生产物清单绑定临时提交和本机平台。报告问题时请记录失败命令和运行平台。一次成功的检查仅覆盖实际运行的平台。

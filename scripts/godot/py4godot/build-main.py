@@ -49,9 +49,7 @@ def check_host():
     if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
         raise ValueError("native main build requires Darwin-arm64")
     compiler = subprocess.check_output(["clang++", "--version"], text=True)
-    sdk = subprocess.check_output(
-        ["xcrun", "--sdk", "macosx", "--show-sdk-version"], text=True
-    ).strip()
+    sdk = subprocess.check_output(["xcrun", "--show-sdk-version"], text=True).strip()
     if (
         not re.search(r"^Apple clang version 21\.0\.0(?:\s|$)", compiler)
         or sdk != "26.5"

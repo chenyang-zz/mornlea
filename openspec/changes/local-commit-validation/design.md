@@ -13,3 +13,5 @@ For benchmark input admission use the original bounded run context. Keep the sch
 Each repair is independently reversible. Restore the previous hook setting before removing the local entry point. Recover project configuration from its prior commit if needed. Never restore unrelated deletions during rollback.
 
 The real probe uses Host.Pause before publishing the signal and Host.Resume after receipt handling and admission. A slow collection can miss a ticker event, but it cannot silently consume a simulation step without its inputs. The host and the default product scheduler are unchanged.
+
+Select the installed, pinned macOS SDK by version and export its real path for the Godot Python build. Verify the compiler's selected SDK in both build stages. Preserve all upstream, patch and output digests. The temporary Git checkout uses a child of the actual parent commit, so Git cleanliness assertions still work. Pass the parent to change-sensitive documentation checks and to the Godot path filter. Native audit tests follow the verified host build.

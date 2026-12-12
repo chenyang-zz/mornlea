@@ -26,7 +26,7 @@ type benchmarkServerWindowSummary struct {
 	peakRSS    uint64
 }
 
-// benchmarkServerTickReceipt preserves queue timing before input admission can add delay.
+// `benchmarkServerTickReceipt` preserves queue timing before input admission can add delay.
 type benchmarkServerTickReceipt struct {
 	signal     benchmarkServerTickSignal
 	received   time.Time

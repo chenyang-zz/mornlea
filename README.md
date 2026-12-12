@@ -6,7 +6,6 @@
   <img src="https://img.shields.io/badge/client-macOS-9cf" alt="macOS client">
   <a href="docs/notes/compatibility.md#current-version-matrix"><img src="https://img.shields.io/badge/versions-compatibility%20matrix-blue" alt="version matrix"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
-  <a href="https://github.com/chenyang-zz/mornlea/actions/workflows/ci.yml"><img src="https://github.com/chenyang-zz/mornlea/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 English · [简体中文](README.zh.md)
@@ -113,7 +112,7 @@ Inventory clicks can move a whole stack, split a stack, or quick-move it. The se
 
 ## Project structure
 
-The repository root is not a Go module. `go.work` lists six modules. Go import paths still use the prefix `github.com/channing771/mornlea/packages/<unit>` even though the GitHub repository is `chenyang-zz/mornlea`.
+The repository root is not a Go module. `go.work` lists five Go modules. Go import paths still use the prefix `github.com/channing771/mornlea/packages/<unit>` even though the GitHub repository is `chenyang-zz/mornlea`.
 
 ```text
 packages/
@@ -155,9 +154,11 @@ Several player notes are written in Chinese.
 | --- | --- |
 | `make help` | List Makefile targets |
 | `make run` | Build Rust libraries and start the macOS client |
-| `make build` | Link both binaries and copy the engine dylib; the trailing notice copy still fails |
+| `make build` | Package both executables, both Rust libraries and the Pastelcraft notices |
+| `make install-hooks` | Enable [local pre-commit checks](docs/continuous-integration.md) once per clone |
+| `make local-check` | Run local checks for this platform |
 | `make build-linux-server` | Linux amd64 headless server plus `libmornlea_engine.so` |
-| `make test` | Go tests for all six modules |
+| `make test` | Go tests for all five modules |
 | `make test-race` | The same tests with the race detector |
 | `make dev-check` | Short Go checks plus Rust fmt, clippy, and tests |
 | `make rust` | Build the pinned Rust cdylibs |

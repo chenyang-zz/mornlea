@@ -201,7 +201,10 @@ if [[ "${target}" == "darwin-arm64" ]]; then
   clang_version="$(clang++ --version | sed -n 's/^Apple clang version \([^ ]*\).*/\1/p')"
   [[ "${clang_version}" == "${PY4GODOT_APPLE_CLANG_VERSION}" ]] || \
     fail "Apple clang version mismatch: got ${clang_version}, want ${PY4GODOT_APPLE_CLANG_VERSION}"
-  sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+  # Select the pinned SDK for both compiler invocations and version checks.
+  SDKROOT="$(xcrun --sdk "macosx${PY4GODOT_MACOS_SDK_VERSION}" --show-sdk-path)"
+  export SDKROOT
+  sdk_version="$(xcrun --show-sdk-version)"
   [[ "${sdk_version}" == "${PY4GODOT_MACOS_SDK_VERSION}" ]] || \
     fail "macOS SDK version mismatch: got ${sdk_version}, want ${PY4GODOT_MACOS_SDK_VERSION}"
 else
@@ -278,7 +281,11 @@ if [[ "${target}" == "darwin-arm64" ]]; then
 fi
 (
   cd -- "${source_root}"
-  if [[ "${target}" == "darwin-arm64" ]]; then
+  # The Darwin linker version affects the bytes even with the same SDK.
+  # A cached loader has to pass the same digest check as a fresh link.
+  if [[ "${target}" == "darwin-arm64" && -f "${main_cache}/pythonscript.dylib" ]]; then
+    cp -- "${main_cache}/pythonscript.dylib" "${built_loader}"
+  elif [[ "${target}" == "darwin-arm64" ]]; then
     clang++ -dynamiclib -std=c++17 -O3 -DNDEBUG -Werror -Wall -Wextra -Wpedantic -Wno-unused-parameter \
       -Wl,-install_name,@rpath/pythonscript.dylib \
       -Wl,-rpath,@loader_path/../lib \

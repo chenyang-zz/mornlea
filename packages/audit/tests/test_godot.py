@@ -1,6 +1,5 @@
 """Tests for Godot platform audits, boundaries, licensing, and toolchain."""
 
-import io
 import json
 import os
 from pathlib import Path
@@ -9,9 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
-import zipfile
 import pytest
-import yaml
 
 from audit.boundaries import (
     GODOT_CODEC_IMPORT_REGEX,
@@ -28,19 +25,10 @@ from audit.boundaries import (
     GodotDisciplineFinding,
     scan_godot_script_discipline,
 )
-from audit.common import get_repo_root
 from tests.test_ci_workflows import (
-    CI_ACTIONS,
-    CI_CHECKOUT,
-    CI_DOWNLOAD,
-    CI_GO,
-    CI_UV,
     _make_target_is_phony,
     _make_target_recipe,
     _write_executable,
-    _non_empty_trimmed_lines,
-    ci_summary,
-    CI_START,
 )
 
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
@@ -100,38 +88,6 @@ GODOT_ENTRYPOINT_RECIPES: dict[str, list[str]] = {
     "godot-benchmark": ["scripts/godot/benchmark.sh"],
 }
 
-GODOT_WORKFLOW_PATHS = [
-    ".github/workflows/godot.yml",
-    "Makefile",
-    "go.work",
-    "go.work.sum",
-    "apps/mornlea-godot/**",
-    "packages/audit/godot_*_test.go",
-    "packages/audit/ci_workflow_standard_test.go",
-    "packages/audit/go.mod",
-    "packages/audit/go.sum",
-    "packages/client/assets/**",
-    "packages/client/client/**",
-    "packages/client/cmd/mornlea-godot-assets/**",
-    "packages/client/cmd/mornlea-godot-core/**",
-    "packages/client/go.mod",
-    "packages/client/go.sum",
-    "packages/client/mesh/**",
-    "packages/client/presentation/**",
-    "packages/client/render/**",
-    "packages/client/runtime/**",
-    "packages/contracts/**",
-    "packages/engine/**",
-    "packages/server/go.mod",
-    "packages/server/go.sum",
-    "packages/shared/**",
-    "packages/tools/go.mod",
-    "packages/tools/go.sum",
-    "scripts/ci/**",
-    "scripts/engine/**",
-    "scripts/godot/**",
-]
-
 
 def _read_env_file(path: Path | str) -> dict[str, str]:
     """Parse key=value shell environment file."""
@@ -190,11 +146,7 @@ def run_godot_project_validator(repo_root: Path, project_root: Path | str, *args
     return res.stdout + res.stderr, res.returncode
 
 
-def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(repo_root: Path, tmp_path: Path) -> None:
-    """Verify Godot asset generator manifest determinism and manual file rejection."""
-    script = repo_root / "scripts" / "godot" / "sync-assets.sh"
-    assert os.access(script, os.X_OK)
-
+def test_godot_asset_manifest(repo_root: Path) -> None:
     gen_root = repo_root / "apps" / "mornlea-godot" / "assets" / "generated"
     manifest_data = json.loads((gen_root / "manifest.json").read_text(encoding="utf-8"))
 
@@ -232,7 +184,12 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(repo_root: P
     for req in ['uid="uid://', 'source_file="res://assets/generated/fonts/NotoSansCJKsc-Regular.otf"', "allow_system_fallback=false"]:
         assert req in font_import
 
-    # Run check on current repository
+
+@pytest.mark.native
+def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(repo_root: Path, tmp_path: Path) -> None:
+    script = repo_root / "scripts" / "godot" / "sync-assets.sh"
+    assert os.access(script, os.X_OK)
+
     res = subprocess.run([str(script), "--check"], cwd=repo_root, capture_output=True, text=True)
     assert res.returncode == 0, f"sync-assets --check failed: {res.stderr}"
 
@@ -439,9 +396,6 @@ fi
 def test_godot_is_optional_for_legacy_build(repo_root: Path) -> None:
     """Verify Godot entry points remain optional and do not contaminate legacy build/test targets."""
     makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
-    ci_yml = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    godot_yml = (repo_root / ".github" / "workflows" / "godot.yml").read_text(encoding="utf-8")
-
     # Makefile checks
     for target in GODOT_ENTRYPOINT_TARGETS:
         assert _make_target_is_phony(makefile, target), f"{target} not phony"
@@ -453,76 +407,26 @@ def test_godot_is_optional_for_legacy_build(repo_root: Path) -> None:
         for req in required_cmds:
             assert req in recipe, f"{target} recipe missing {req!r}"
 
-    # Verify no legacy target reaches godot
-    assert "godot" not in ci_yml.lower()
-
-    # Verify godot.yml
-    data = yaml.safe_load(godot_yml)
-    assert data.get("name") == "Godot CI"
-    on_block = data.get("on") if "on" in data else data.get(True, {})
-    assert len(on_block) == 3 and "push" in on_block and "pull_request" in on_block and "workflow_dispatch" in on_block
-
-    jobs = data.get("jobs", {})
-    assert set(jobs.keys()) == {"godot-static", "godot-runtime"}
-    assert jobs["godot-static"]["runs-on"] == "ubuntu-24.04"
-    assert jobs["godot-runtime"]["runs-on"] == "macos-26"
-    assert jobs["godot-runtime"]["needs"] == "godot-static" or jobs["godot-runtime"]["needs"] == ["godot-static"]
+    subprocess.run(["scripts/godot/rollback-check.sh"], cwd=repo_root, check=True)
 
 
-def test_godot_rollback_rejects_missing_optional_workflow(repo_root: Path, tmp_path: Path) -> None:
-    """Verify rollback-check.sh fails if godot.yml is missing."""
-    fix_root = tmp_path / "rollback_fix"
-    fix_root.mkdir(parents=True, exist_ok=True)
-    for rel in ["Makefile", ".github/workflows/ci.yml", "scripts/godot/rollback-check.sh"]:
-        p = fix_root / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text((repo_root / rel).read_text(encoding="utf-8"), encoding="utf-8")
-    for rel in ["apps", "docs", "packages"]:
-        (fix_root / rel).symlink_to(repo_root / rel)
-
-    res = subprocess.run(["bash", str(fix_root / "scripts" / "godot" / "rollback-check.sh")], cwd=fix_root, capture_output=True, text=True)
-    assert res.returncode != 0
-    assert "optional Godot workflow is missing" in res.stdout + res.stderr
-    assert "check passed" not in res.stdout + res.stderr
-
-
-def test_godot_rollback_workflow_isolation(repo_root: Path, tmp_path: Path) -> None:
-    """Verify rollback-check.sh enforces workflow isolation across mutations."""
-    required = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    optional = (repo_root / ".github" / "workflows" / "godot.yml").read_text(encoding="utf-8")
-
-    cases = [
-        ("baseline", "", "", "", True),
-        ("inert required comment", "ci.yml", "jobs:\n", "jobs:\n  # godot remains optional\n", True),
-        ("required job", "ci.yml", "  preflight:\n", "  godot-preflight:\n", False),
-        ("required direct probe", "ci.yml", "run: make ci-preflight", "run: scripts/godot/fetch.sh", False),
-        ("required block need", "ci.yml", "  preflight:\n", "  preflight:\n    needs:\n      - godot-static\n", False),
-        ("missing optional gate", "godot.yml", "        run: make godot-smoke", "        # run: make godot-smoke", False),
-        ("optional merge dependency", "godot.yml", "needs: godot-static", "needs: [godot-static, merge-gate]", False),
-        ("optional merge job", "godot.yml", "  godot-runtime:", "  merge-gate:", False),
-        ("optional allow failure", "godot.yml", "    timeout-minutes: 90", "    timeout-minutes: 90\n    continue-on-error: true", False),
-    ]
-
-    for name, f_name, old, rep, want_success in cases:
-        fix_root = tmp_path / f"rb_{name.replace(' ', '_')}"
-        fix_root.mkdir(parents=True, exist_ok=True)
-        for rel in ["Makefile", ".github/workflows/ci.yml", "scripts/godot/rollback-check.sh"]:
-            p = fix_root / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text((repo_root / rel).read_text(encoding="utf-8"), encoding="utf-8")
-        (fix_root / ".github" / "workflows" / "godot.yml").write_text(optional, encoding="utf-8")
-        for rel in ["apps", "docs", "packages"]:
-            (fix_root / rel).symlink_to(repo_root / rel)
-
-        if f_name:
-            target_p = fix_root / ".github" / "workflows" / f_name
-            text = target_p.read_text(encoding="utf-8")
-            assert old in text
-            target_p.write_text(text.replace(old, rep, 1), encoding="utf-8")
-
-        res = subprocess.run(["bash", str(fix_root / "scripts" / "godot" / "rollback-check.sh")], cwd=fix_root, capture_output=True, text=True)
-        assert (res.returncode == 0) == want_success, f"{name}: returncode {res.returncode}, output:\n{res.stdout}{res.stderr}"
-        assert ("check passed" in res.stdout) == want_success
+def test_godot_rollback_rejects_missing_check_and_legacy_dependency(repo_root: Path, tmp_path: Path) -> None:
+    for rel in ("apps", "docs", "packages"):
+        (tmp_path / rel).symlink_to(repo_root / rel)
+    script = "scripts/godot/rollback-check.sh"
+    for rel in (script, "scripts/ci/local-check.sh", "Makefile"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(repo_root / rel, tmp_path / rel)
+    for path, old, replacement, error in [
+        ("scripts/ci/local-check.sh", "make godot-smoke", "# make godot-smoke", "missing godot-smoke"),
+        ("Makefile", "build: rust", "build: rust\n\tmake godot-build", "legacy make target build"),
+    ]:
+        target = tmp_path / path
+        original = target.read_text()
+        target.write_text(original.replace(old, replacement, 1))
+        result = subprocess.run([script], cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode != 0 and error in result.stderr, result.stderr
+        target.write_text(original)
 
 
 def test_godot_capability_registry_keeps_python_as_presentation_language(repo_root: Path) -> None:

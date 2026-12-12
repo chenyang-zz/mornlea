@@ -754,3 +754,19 @@ def test_architecture_profiles_detect_drift() -> None:
     })
     assert len(host_violations) == 1 and "Godot" in host_violations[0]
 
+
+
+def test_staged_checkout_retains_documentation_delta(tmp_path: Path, monkeypatch) -> None:
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    git("config", "user.name", "Local Test")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    git("commit", "--allow-empty", "-m", "test: establish baseline")
+    monkeypatch.setenv("MORNLEA_VALIDATION_BASE", git("rev-parse", "HEAD"))
+    (tmp_path / "guide.md").write_text("changed")
+    git("add", "guide.md")
+    git("commit", "-m", "test: create candidate")
+    assert changed_repository_paths(tmp_path) == {"guide.md"}

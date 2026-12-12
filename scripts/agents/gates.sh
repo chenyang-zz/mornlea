@@ -14,6 +14,9 @@ run() { local desc="$1"; shift; echo "   --> $*"; if bash -c "$*"; then echo "  
 step "gofmt check (expected output: empty)"
 run "gofmt check" 'unformatted=$(find . -type f -name "*.go" -not -path "./vendor/*" -not -path "./.worktrees/*" -not -path "./.claude/worktrees/*" -exec gofmt -l {} +); test -z "$unformatted"'
 
+step "Rust build with the pinned toolchain"
+run "Rust build" 'make rust'
+
 step "go vet for every workspace module"
 run "go vet" 'for module in ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools; do go vet $module/... || exit 1; done'
 
@@ -25,9 +28,6 @@ run "archcheck" 'uv run pytest packages/audit'
 
 step "OpenSpec strict validation"
 run "OpenSpec strict validation" 'openspec validate --all --strict --no-interactive'
-
-step "Rust build with the pinned toolchain"
-run "Rust build" 'make rust'
 
 if [ "${GATES_SKIP_RACE:-0}" != "1" ]; then
   step "Full race tests for every workspace module"

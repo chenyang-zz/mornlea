@@ -20,6 +20,12 @@ Build commands disable bytecode writes so runtime artifact identity is independe
 of whether the native cache was already populated. Runtime imports may create
 bytecode caches; qualification records these while checking all static bytes.
 
+On Darwin, select the SDK in `build-inputs.env` even when a newer SDK is the
+system default. A compatible linker is also needed for a byte-identical cold
+build. The external `native-main/<target>/<version>` cache under the pinned
+source revision can supply `main.dylib` and `pythonscript.dylib`. Both files and
+the entire staged addon must match the pinned digests before installation.
+
 The Darwin NIL repair is not qualified for the older Linux main library. A new
 Linux derivative needs its own rebuilt main checksum and runtime matrix. Neither
 derivative exposes gameplay APIs or expands presentation ownership.

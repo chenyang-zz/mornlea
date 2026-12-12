@@ -6,7 +6,6 @@
   <img src="https://img.shields.io/badge/client-macOS-9cf" alt="macOS 客户端">
   <a href="docs/notes/compatibility.zh.md#当前版本矩阵"><img src="https://img.shields.io/badge/versions-compatibility%20matrix-blue" alt="版本矩阵"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
-  <a href="https://github.com/chenyang-zz/mornlea/actions/workflows/ci.yml"><img src="https://github.com/chenyang-zz/mornlea/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 [English](README.md) · 简体中文
@@ -113,7 +112,7 @@ go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
 
 ## 项目结构
 
-仓库根目录不是 Go module。`go.work` 列出六个模块。Go 导入路径前缀仍是 `github.com/channing771/mornlea/packages/<unit>`，GitHub 仓库则是 `chenyang-zz/mornlea`。
+仓库根目录不是 Go module。`go.work` 列出五个模块。Go 导入路径前缀仍是 `github.com/channing771/mornlea/packages/<unit>`，GitHub 仓库则是 `chenyang-zz/mornlea`。
 
 ```text
 packages/
@@ -155,9 +154,11 @@ apps/
 | --- | --- |
 | `make help` | 列出 Makefile 目标 |
 | `make run` | 构建 Rust 库并启动 macOS 客户端 |
-| `make build` | 链接两个二进制并复制 engine dylib；末尾的署名复制仍然会失败 |
+| `make build` | 打包两个可执行文件、两份 Rust 动态库和 Pastelcraft 许可声明 |
+| `make install-hooks` | 每次克隆后启用[本地提交前检查](docs/continuous-integration.zh.md) |
+| `make local-check` | 运行当前平台的本地检查 |
 | `make build-linux-server` | Linux amd64 无图形服务端以及 `libmornlea_engine.so` |
-| `make test` | 六个模块的 Go 测试 |
+| `make test` | 五个模块的 Go 测试 |
 | `make test-race` | 带 race detector 的同一组测试 |
 | `make dev-check` | 短 Go 检查，加上 Rust fmt、clippy 和测试 |
 | `make rust` | 构建固定版本的 Rust cdylib |

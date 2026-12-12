@@ -1,52 +1,10 @@
-"""Tests for companion agent service boundaries, contracts, CI gates, and Go production isolation."""
+"""Tests for companion agent service boundaries, contracts, and Go production isolation."""
 
 from collections import deque
 import os
 from pathlib import Path
 import re
-from typing import Any
-import pytest
-import yaml
 
-from audit.common import get_repo_root
-
-COMPANION_AGENT_WORKFLOW_FIXTURE = """name: fixture
-jobs:
-  merge-gate:
-    if: ${{ always() }}
-    needs: [native-linux, integration-server]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: summary
-        run: |
-          test "${{ needs.integration-server.result }}" = success
-  native-linux:
-    runs-on: ubuntu-24.04
-    steps: []
-  unrelated-job:
-    runs-on: ubuntu-24.04
-    steps: []
-  integration-server:
-    needs: native-linux
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
-        with:
-          version: '0.12.5'
-          enable-cache: true
-          cache-dependency-glob: |
-            packages/agent/pyproject.toml
-            packages/agent/uv.lock
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: native-linux-${{ github.sha }}
-          path: .
-      - name: integration
-        run: make ci-integration-server CI_CANDIDATE_SHA="$GITHUB_SHA"
-"""
 
 COMPANION_GO_PRODUCTION_ROOTS = [
     "packages/client/cmd/mornlea",
@@ -70,175 +28,6 @@ COMPANION_GO_FORBIDDEN_IMPORT_ALLOWLIST = {
         "C": "Rust engine ABI bridge, not used in companion agent assembly",
     },
 }
-
-
-def _workflow_shell_statements(script: str) -> list[str]:
-    """Split shell script into non-empty, non-comment lines."""
-    statements: list[str] = []
-    for line in script.splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            statements.append(line)
-    return statements
-
-
-def companion_agent_workflow_violations(source: str | bytes) -> list[str]:
-    """Audit companion agent CI contract in workflow YAML."""
-    if isinstance(source, bytes):
-        source_str = source.decode("utf-8")
-    else:
-        source_str = source
-
-    try:
-        data = yaml.safe_load(source_str)
-    except Exception as e:
-        return [f"CI YAML invalid: {e}"]
-
-    if not isinstance(data, dict):
-        return ["CI YAML must be a mapping"]
-
-    violations: list[str] = []
-    jobs = data.get("jobs", {})
-    if not isinstance(jobs, dict):
-        return ["CI YAML jobs must be a mapping"]
-
-    integration = jobs.get("integration-server")
-    if not integration or not isinstance(integration, dict):
-        return ["CI missing integration job: integration-server"]
-
-    # Check needs
-    needs = integration.get("needs")
-    if isinstance(needs, str):
-        needs_list = [needs]
-    elif isinstance(needs, list):
-        needs_list = needs
-    else:
-        needs_list = []
-
-    if needs_list != ["native-linux"]:
-        violations.append(f"integration needs={needs_list}, must depend exactly on native-linux")
-
-    # Check runner
-    runs_on = integration.get("runs-on")
-    if runs_on != "ubuntu-24.04":
-        violations.append(f"integration runs-on={runs_on!r}, must be ubuntu-24.04")
-
-    steps = integration.get("steps", [])
-    if not isinstance(steps, list):
-        steps = []
-
-    python_indexes: list[int] = []
-    uv_indexes: list[int] = []
-    download_indexes: list[int] = []
-    command_indexes: list[int] = []
-
-    for idx, step in enumerate(steps):
-        if not isinstance(step, dict):
-            continue
-        uses = step.get("uses", "")
-        if uses == "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1":
-            python_indexes.append(idx)
-            with_block = step.get("with", {})
-            if not isinstance(with_block, dict):
-                violations.append("setup-python with must be a mapping")
-            else:
-                py_ver = with_block.get("python-version")
-                if not isinstance(py_ver, str):
-                    violations.append("Python 3.12 must be specified as YAML string")
-                elif py_ver != "3.12":
-                    violations.append(f"integration Python 3.12 changed to {py_ver!r}")
-
-        elif uses == "astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78":
-            uv_indexes.append(idx)
-            with_block = step.get("with", {})
-            if not isinstance(with_block, dict):
-                violations.append("setup-uv with must be a mapping")
-            else:
-                uv_ver = with_block.get("version")
-                if not isinstance(uv_ver, str) or uv_ver != "0.12.5":
-                    violations.append(f"integration uv 0.12.5 changed to {uv_ver!r}")
-
-                enable_cache = with_block.get("enable-cache")
-                if not isinstance(enable_cache, bool):
-                    violations.append("uv enable-cache must be YAML bool")
-                elif not enable_cache:
-                    violations.append("uv enable-cache must be true")
-
-                dep_glob = with_block.get("cache-dependency-glob")
-                if not isinstance(dep_glob, str):
-                    violations.append("uv cache-dependency-glob must be YAML string")
-                else:
-                    glob_lines = [line.strip() for line in dep_glob.splitlines() if line.strip()]
-                    if "packages/agent/pyproject.toml" not in glob_lines:
-                        violations.append("uv cache missing packages/agent/pyproject.toml")
-                    if "packages/agent/uv.lock" not in glob_lines:
-                        violations.append("uv cache missing packages/agent/uv.lock")
-
-        elif uses == "actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0":
-            download_indexes.append(idx)
-            with_block = step.get("with", {})
-            name_val = with_block.get("name") if isinstance(with_block, dict) else None
-            path_val = with_block.get("path") if isinstance(with_block, dict) else None
-            if name_val != "native-linux-${{ github.sha }}":
-                violations.append("native artifact download must use same-SHA name native-linux-${{ github.sha }}")
-            if path_val != ".":
-                violations.append("native artifact download path must be .")
-
-        run_cmd = step.get("run")
-        if isinstance(run_cmd, str):
-            stmts = _workflow_shell_statements(run_cmd)
-            if len(stmts) == 1 and stmts[0] == 'make ci-integration-server CI_CANDIDATE_SHA="$GITHUB_SHA"':
-                command_indexes.append(idx)
-
-    if len(python_indexes) != 1:
-        violations.append(f"integration setup-python step count={len(python_indexes)}, want 1")
-    if len(uv_indexes) != 1:
-        violations.append(f"integration setup-uv step count={len(uv_indexes)}, want 1")
-    if len(download_indexes) != 1:
-        violations.append(f"integration same-SHA native artifact download step count={len(download_indexes)}, want 1")
-    if len(command_indexes) != 1:
-        violations.append(f"integration make ci-integration-server step count={len(command_indexes)}, want 1")
-
-    cmd_idx = command_indexes[0] if len(command_indexes) == 1 else -1
-    dl_idx = download_indexes[0] if len(download_indexes) == 1 else -1
-
-    if dl_idx >= 0 and cmd_idx >= 0 and dl_idx >= cmd_idx:
-        violations.append("same-SHA artifact download must execute before make ci-integration-server")
-
-    for setup_idx in python_indexes + uv_indexes:
-        if cmd_idx >= 0 and setup_idx >= cmd_idx:
-            violations.append("Python/uv setup must execute before make ci-integration-server")
-
-    # Check merge-gate
-    summary = jobs.get("merge-gate")
-    if not summary or not isinstance(summary, dict):
-        violations.append("CI missing merge-gate job")
-    else:
-        if summary.get("if") != "${{ always() }}":
-            violations.append("merge-gate job if condition must be ${{ always() }}")
-
-        sum_needs = summary.get("needs")
-        if isinstance(sum_needs, str):
-            sum_needs_list = [sum_needs]
-        elif isinstance(sum_needs, list):
-            sum_needs_list = sum_needs
-        else:
-            sum_needs_list = []
-
-        if "integration-server" not in sum_needs_list:
-            violations.append("merge-gate job needs integration-server")
-
-        found_assertion = False
-        for step in summary.get("steps", []):
-            if isinstance(step, dict) and isinstance(step.get("run"), str):
-                if 'test "${{ needs.integration-server.result }}" = success' in _workflow_shell_statements(step["run"]):
-                    found_assertion = True
-                    break
-        if not found_assertion:
-            violations.append("merge-gate job missing exact integration result success assertion")
-
-    violations.sort()
-    return violations
 
 
 def _extract_go_imports(content: str) -> list[str]:
@@ -423,61 +212,11 @@ def test_companion_agent_make_targets(repo_root: Path) -> None:
         assert cmd in integration_recipe, f"companion-agent-integration missing marker: {cmd}"
 
 
-def test_companion_agent_ci_gates(repo_root: Path) -> None:
-    """Verify required CI workflow conforms to companion agent CI contracts."""
-    ci_path = repo_root / ".github" / "workflows" / "ci.yml"
-    violations = companion_agent_workflow_violations(ci_path.read_text(encoding="utf-8"))
-    assert not violations, f"companion agent CI contract violations:\n" + "\n".join(violations)
-
-
 def test_companion_go_production_does_not_embed_python(repo_root: Path) -> None:
     """Verify Go production closure does not import forbidden native or exec packages."""
     graph = load_companion_production_import_graph(repo_root)
     violations = companion_go_production_boundary_violations(graph, COMPANION_GO_PRODUCTION_ROOTS)
     assert not violations, f"companion Go production boundary violations:\n" + "\n".join(violations)
-
-
-def test_companion_agent_ci_gate_mutations() -> None:
-    """Verify companion agent CI audit catches individual mutations and reorderings."""
-    baseline_violations = companion_agent_workflow_violations(COMPANION_AGENT_WORKFLOW_FIXTURE)
-    assert not baseline_violations, f"valid fixture rejected: {baseline_violations}"
-
-    mutations = [
-        ("integration dependency", "needs: native-linux\n    runs-on: ubuntu-24.04", "needs: quality\n    runs-on: ubuntu-24.04", "needs"),
-        ("linux runner", "runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/setup-python", "runs-on: macos-15\n    steps:\n      - uses: actions/setup-python", "ubuntu-24.04"),
-        ("python version", "python-version: '3.12'", "python-version: '3.13'", "Python 3.12"),
-        ("python version type", "python-version: '3.12'", "python-version: 3.12", "string"),
-        ("uv version", "version: '0.12.5'", "version: 'latest'", "uv 0.12.5"),
-        ("uv cache type", "enable-cache: true", "enable-cache: 'true'", "bool"),
-        ("pyproject cache dependency", "            packages/agent/pyproject.toml\n", "", "pyproject.toml"),
-        ("lock cache dependency", "            packages/agent/uv.lock\n", "", "uv.lock"),
-        ("same sha artifact", "name: native-linux-${{ github.sha }}", "name: native-linux-latest", "same-SHA"),
-        ("artifact root", "          path: .", "          path: wrong", "path"),
-        ("integration command", '        run: make ci-integration-server CI_CANDIDATE_SHA="$GITHUB_SHA"', "        run: make ci-integration-server-disabled", "make ci-integration-server"),
-        ("summary always condition missing", "    if: ${{ always() }}\n", "", "always"),
-        ("summary always condition changed", "    if: ${{ always() }}", "    if: ${{ success() }}", "always"),
-        ("summary dependency", "needs: [native-linux, integration-server]", "needs: [native-linux]", "merge-gate job needs integration"),
-        ("summary assertion", 'test "${{ needs.integration-server.result }}" = success', 'test "${{ needs.quality.result }}" = success', "integration result"),
-    ]
-
-    for name, old, new, want in mutations:
-        assert COMPANION_AGENT_WORKFLOW_FIXTURE.count(old) == 1, f"mutation sentinel {old!r} not unique"
-        mutated = COMPANION_AGENT_WORKFLOW_FIXTURE.replace(old, new, 1)
-        violations = companion_agent_workflow_violations(mutated)
-        assert any(want in v for v in violations), f"mutation {name!r} failed to produce expected violation containing {want!r}: {violations}"
-
-    download_block = """      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: native-linux-${{ github.sha }}
-          path: .
-"""
-    command_block = """      - name: integration
-        run: make ci-integration-server CI_CANDIDATE_SHA="$GITHUB_SHA"
-"""
-    assert (download_block + command_block) in COMPANION_AGENT_WORKFLOW_FIXTURE
-    mutated_order = COMPANION_AGENT_WORKFLOW_FIXTURE.replace(download_block + command_block, command_block + download_block, 1)
-    order_violations = companion_agent_workflow_violations(mutated_order)
-    assert any("before" in v for v in order_violations), f"order mutation did not trigger 'before' check: {order_violations}"
 
 
 def test_companion_agent_quickstart_regex_selects_real_tests(repo_root: Path) -> None:

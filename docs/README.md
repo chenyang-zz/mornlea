@@ -20,7 +20,7 @@ This index is navigation only; it does not repeat the content of the linked docu
 | OpenSpec workflow | [`docs/openspec.md`](openspec.md) | Proposal, implementation, validation, and archive rules |
 | Development process | [`docs/development-process.md`](development-process.md) | Task roles, execution stages, review, and gates |
 | Interface-first parallel development | [`docs/interface-first-parallel-development.md`](interface-first-parallel-development.md) | Shared contract landing, task readiness, and integration evidence |
-| Continuous integration | [`docs/continuous-integration.md`](continuous-integration.md) | Required and optional workflows, platform routing, artifacts, and local entry points |
+| Local checks | [`docs/continuous-integration.md`](continuous-integration.md) | Hook installation, staged files, platform coverage and artifacts |
 | Test organization and quick checks | [`docs/test-organization.md`](test-organization.md), [`docs/notes/test-quickstart.md`](notes/test-quickstart.md) | Test-file organization, tiers, and focused commands |
 | Progress and backlog | [`docs/notes/progress.md`](notes/progress.md), [`docs/feature-backlog.md`](feature-backlog.md) | Implementation chronology, current plans, and backlog |
 | Agent automation | [`docs/agents/README.md`](agents/README.md), [`docs/notes/dev-capture.md`](notes/dev-capture.md) | Worker roles, scheduling entry points, the local status board, and capture from a running client |
