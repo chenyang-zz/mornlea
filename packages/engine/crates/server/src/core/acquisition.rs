@@ -22,6 +22,13 @@ pub(crate) const MAX_MANAGED: usize = MAX_WANTS_WITH_OBSERVER + MAX_STAGED;
 const MAX_ATTEMPTS: usize = 8;
 const MAX_STAGED: usize = 16;
 
+/// Which real provider kind one successful start used.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SourceChunkKind {
+    Load,
+    Generate,
+}
+
 /// Gameplay availability requires Ready; Unloading retains a body privately.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiveChunkPhase {
@@ -90,20 +97,20 @@ pub enum AcquiredChunkEvent {
     },
 }
 impl AcquiredChunkEvent {
-    fn identity(&self) -> (bool, ChunkKey, u64, ChunkRequestId) {
+    fn identity(&self) -> (SourceChunkKind, ChunkKey, u64, ChunkRequestId) {
         match self {
             Self::Load {
                 key,
                 generation,
                 request,
                 ..
-            } => (false, *key, *generation, *request),
+            } => (SourceChunkKind::Load, *key, *generation, *request),
             Self::Generated {
                 key,
                 generation,
                 request,
                 ..
-            } => (true, *key, *generation, *request),
+            } => (SourceChunkKind::Generate, *key, *generation, *request),
         }
     }
     fn prepared_matches(&self) -> bool {
@@ -138,14 +145,18 @@ struct Record {
     estimate: Option<usize>,
 }
 #[derive(Default)]
+struct ChunkRequests {
+    reserved: usize,
+    aliases: BTreeMap<ChunkRequestId, (ChunkKey, u64)>,
+}
+
+#[derive(Default)]
 pub(crate) struct AcquisitionState {
     enabled: bool,
     wants: BTreeSet<ChunkKey>,
     records: BTreeMap<ChunkKey, Record>,
-    loads: BTreeMap<ChunkRequestId, (ChunkKey, u64)>,
-    generations: BTreeMap<ChunkRequestId, (ChunkKey, u64)>,
-    load_count: usize,
-    generation_count: usize,
+    loads: ChunkRequests,
+    generations: ChunkRequests,
     staged: Vec<AcquiredChunkEvent>,
     last_generation: u64,
     // Current facts and retained captures have separate exact byte charges.
@@ -296,14 +307,10 @@ impl AcquisitionState {
         if !self.expected(e) {
             return false;
         }
-        let (generated, key, _, request) = e.identity();
-        if generated {
-            self.generations.remove(&request);
-            self.generation_count -= 1;
-        } else {
-            self.loads.remove(&request);
-            self.load_count -= 1;
-        }
+        let (kind, key, _, request) = e.identity();
+        let requests = self.requests_mut(kind);
+        requests.aliases.remove(&request);
+        requests.reserved -= 1;
         self.records
             .get_mut(&key)
             .expect("validated record")
@@ -476,11 +483,11 @@ impl AcquisitionState {
     pub(crate) fn ownership_counts(&self) -> (usize, usize, usize, usize, usize, usize) {
         (
             self.records.len(),
-            self.loads.len(),
-            self.generations.len(),
+            self.loads.aliases.len(),
+            self.generations.aliases.len(),
             self.staged.len(),
-            self.load_count,
-            self.generation_count,
+            self.loads.reserved,
+            self.generations.reserved,
         )
     }
 }

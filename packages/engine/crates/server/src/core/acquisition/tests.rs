@@ -57,7 +57,7 @@ fn load_bound_abort_alias_and_scalar_overflow_leave_original_ownership() {
     b.last_generation = u64::MAX;
     assert_eq!(b.reserve_load(key(1)), Err(invalid("chunk_generation")));
     assert_eq!(b.ownership_counts(), before);
-    assert_eq!(b.loads.get(&request(1)), Some(&(key(0), 1)));
+    assert_eq!(b.loads.aliases.get(&request(1)), Some(&(key(0), 1)));
 }
 #[test]
 fn separate_aliases_eight_each_and_sixteen_staged_with_no_history() {
@@ -94,13 +94,7 @@ fn separate_aliases_eight_each_and_sixteen_staged_with_no_history() {
             observed: 9
         })
     );
-    for x in 8..16 {
-        let r = b.reserve_load(key(x)).unwrap();
-        let id = request(x as u64 - 7);
-        b.bind_load(r, id).unwrap();
-        b.offer(missing(key(x), r.generation(), id)).unwrap();
-    }
-    for (x, r) in generations.iter().enumerate() {
+    for (x, r) in generations.iter().enumerate().rev() {
         b.offer(AcquiredChunkEvent::Generated {
             key: r.key(),
             generation: r.generation(),
@@ -108,6 +102,12 @@ fn separate_aliases_eight_each_and_sixteen_staged_with_no_history() {
             result: Err(ServerError::Cancelled),
         })
         .unwrap();
+    }
+    for x in (8..16).rev() {
+        let r = b.reserve_load(key(x)).unwrap();
+        let id = request(x as u64 - 7);
+        b.bind_load(r, id).unwrap();
+        b.offer(missing(key(x), r.generation(), id)).unwrap();
     }
     assert_eq!(b.ownership_counts(), (17, 8, 8, 16, 8, 8));
     let refused = b
@@ -126,7 +126,10 @@ fn separate_aliases_eight_each_and_sixteen_staged_with_no_history() {
         }
     );
     b.replace_wants(BTreeSet::new()).unwrap();
-    for event in b.drain() {
+    let events = b.drain();
+    let keys: Vec<_> = events.iter().map(|event| event.identity().1).collect();
+    assert_eq!(keys, (8..16).chain(0..8).map(key).collect::<Vec<_>>());
+    for event in events {
         assert!(b.settle(&event));
         let (_, key, _, _) = event.identity();
         b.failed(key, ServerError::Cancelled);
@@ -173,7 +176,7 @@ fn wanted_and_managed_limits_refuse_before_mutation() {
         })
     );
     assert_eq!(b.last_generation, 0);
-    assert_eq!(b.load_count, 0);
+    assert_eq!(b.loads.reserved, 0);
 }
 #[test]
 fn wrong_outer_source_request_and_duplicate_preserve_expected_alias() {
@@ -204,8 +207,11 @@ fn wrong_outer_source_request_and_duplicate_preserve_expected_alias() {
             .error,
         invalid("chunk_completion_identity")
     );
-    assert_eq!(b.loads.get(&request(1)), Some(&(key(0), r.generation())));
+    assert_eq!(
+        b.loads.aliases.get(&request(1)),
+        Some(&(key(0), r.generation()))
+    );
     let stale = missing(key(0), r.generation() + 1, request(1));
     assert!(!b.settle(&stale));
-    assert_eq!(b.load_count, 1);
+    assert_eq!(b.loads.reserved, 1);
 }

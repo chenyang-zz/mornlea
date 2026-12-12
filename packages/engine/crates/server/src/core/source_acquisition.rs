@@ -10,6 +10,7 @@
 //! the retained caller moves actual CPU snapshot frames into that publication.
 
 use super::acquisition::LiveChunkPhase;
+pub use super::acquisition::SourceChunkKind;
 use super::chunk_driver::{ChunkDriver, ChunkPollReport};
 use super::contracts::{
     ActorKey, ActorLifecycle, ChunkKey, Deadline, DiskBackend, MAX_PLAYERS, Resource, ServerError,
@@ -31,13 +32,6 @@ mod goals;
 
 mod encoded;
 pub use encoded::{SourceAcquisitionPending, SourceAcquisitionPoll};
-
-/// Which real provider kind one successful start used.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SourceChunkKind {
-    Load,
-    Generate,
-}
 
 /// One successful actual provider start, never a merely selected job.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
