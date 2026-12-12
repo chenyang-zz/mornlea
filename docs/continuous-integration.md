@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-12.4
+doc_revision: 2026-12-13.1
 language: en
 counterpart: continuous-integration.zh.md
 ---
@@ -24,7 +24,7 @@ Run `python3 scripts/ci/check-source.py` from the repository root to check stage
 
 ## Optional full host checks
 
-Run `make local-check` to start the [full host checks](../scripts/ci/local-check.sh) in your working tree. These checks may download dependencies. Previous-server tests need the pinned revision in your Git history. All `ci-*` targets run locally.
+Run `make local-check` to start the [full host checks](../scripts/ci/local-check.sh) in your working tree. These checks may download dependencies. All `ci-*` targets run locally.
 
 - `make ci-preflight` checks tools, formatting, agent-hook tests, comments, package inventory and static audits. The native asset generator runs after the Rust libraries are available.
 - `make ci-frontend` installs locked pnpm dependencies and checks types, tests and the committed build. `make ci-rust-quality` checks formatting, Clippy, workspace tests and migration fixtures.

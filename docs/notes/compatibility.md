@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-13.1
 language: en
 counterpart: compatibility.zh.md
 ---
@@ -15,17 +15,9 @@ counterpart: compatibility.zh.md
 | Contract | Current version | Authoritative source constant |
 |---|---|---|
 | protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
-| player schema | v9 | `packages/server/storage/player/player_codec.go` `CurrentSchema`; Rust `storage/src/player.rs` `CURRENT_SCHEMA` |
-| chunk schema | v9 | `packages/server/storage/chunk/chunk_codec.go` `currentChunkSchema`; Rust `storage/src/chunk.rs` `CURRENT_SCHEMA` |
-| world metadata | v6 | `packages/server/storage/metadata.go` `currentMetadataVersion` |
-| `companions.ai` schema | v5 | `packages/server/storage/companion/companion_codec.go` `CurrentSchema`; Rust `storage/src/companion.rs` `CURRENT_SCHEMA` |
-| `hostile_mobs` schema | v2 | `packages/server/storage/hostile/hostile_codec.go` `CurrentSchema`; Rust `storage/src/hostile.rs` `CURRENT_SCHEMA` |
-| `passive_mobs` schema | v1 | `packages/server/storage/passive/passive_codec.go` `CurrentSchema`; Rust `storage/src/passive.rs` `CURRENT_SCHEMA` |
 | engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`; Rust `engine/src/ffi.rs` `ABI_VERSION` |
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
-
-`hostile_mobs.bin`, `passive_mobs.bin`, and `companions.ai` also carry an outer envelope version (currently 1 for each) in a separate constant. The matrix records the record-layout schema version; do not conflate the two.
 
 ## Wire protocol
 
@@ -52,7 +44,7 @@ counterpart: compatibility.zh.md
 
 - The numerical engine ABI version is in the matrix above. A Go binary and `libmornlea_engine` from the same build form one release unit that must not be mixed across versions; `packages/shared/nativeabi`, the C header, and the Rust dynamic library must be replaced together, with no legacy fallback. Per-version changes are in the comment at `ABI_VERSION` in `packages/engine/crates/engine/src/ffi.rs`.
 - The graphical client ABI version is in the matrix above. `mornlea` and `libmornlea_client.dylib` from the same build form one release unit that must not be mixed across versions; the headless dedicated server does not link the client library and is unaffected by client ABI changes. The argument-free identity export `mornlea_client_abi_version()` reports only the actual library identity; it takes no expected version and performs no negotiation or client status return. Per-version changes are in the comment at `CLIENT_ABI_VERSION` in `packages/engine/crates/client/src/ffi.rs`.
-- The protocol, save schemas, and benchmark scenario do not change with either ABI; existing world and player saves load normally on a new client.
+- The protocol, server save layout and benchmark scenario evolve independently of both ABIs.
 
 ### Historical: engine ABI v10 and client ABI v12–v14 notes
 
@@ -62,33 +54,17 @@ counterpart: compatibility.zh.md
 - v13 introduced window composite capture (two-step capacity query, compact top-down BGRA8 output, and the Go `Window.Capture` bridge); v14 kept it along with the single-outstanding capture pump after poll and before render.
 - v12 introduced the in-process WKWebView menu bridge: the `render_upload_ui_font` export and frame TLV tag 9 UI segment (layout v1–v4 codecs) were retired (`INVALID_ARGUMENT` on use), `ui_push_state` was added for downstream JSON state, and `render_drain_ui_events` kept its signature with a versioned JSON event envelope (0 bytes for an empty queue); these surfaces remained in v13 and v14.
 
-## Save versions
+## Rust saves
 
-### Rust runtime
+Only the Rust server writes worlds. World metadata, players, companions, hostile mobs, passive mobs, chunks and region indexes each use one layout without a format version. Layouts can change during development. Regenerate old development worlds and backups. The server provides no migration.
 
-Rust reads and writes only the current formats. Players and chunks use v9, world metadata v6, companions v5, hostile mobs v2, passive mobs and regions v1. A retired or future version must fail without overwriting the source. Old demo records serve as rejection fixtures. A failed checksum can trigger region recovery from a valid previous chunk. A checksum-valid retired format cannot.
+Readers check record identifiers, lengths, CRC-32C and field values. Write revisions order updates and retries. A region selects the highest valid committed generation across two index banks. If a chunk is corrupt, the server can recover a valid standby record and rewrite it at a higher revision. Files recover independently after an interrupted write. There is no transaction across files.
 
-### Transitional Go runtime
+## Backup and restore
 
-- The current world metadata version is in the matrix above. Supported older versions migrate on load and are written as the current version at the next normal autosave or shutdown; a program that only knows older versions must deterministically reject future metadata and must not overwrite the original file. Per-version layouts are documented in the comments of `packages/server/storage/metadata.go`.
-- The current player save schema is in the matrix above. Supported older versions load through the existing migration chain and are rewritten as the current version at the next normal save; future versions must be rejected deterministically and must not be overwritten. Per-version layouts are documented in the comments of `packages/server/storage/player`.
-- Chunk saves stay at schema v9: v1..v8 load through the existing migration chain, where v8→v9 is an identity migration that does not backfill water into old chunks; the accepted cost is a wet/dry seam between old and new chunks. Future versions must be rejected deterministically and must not be overwritten.
-- Night walkers are written separately to `hostile_mobs.bin` in the world root; the current writer emits schema v2 (one trailing kind byte per record): a fixed header plus up to 64 fixed-length records, with CRC and per-field validation over the whole file; any corruption, out-of-range value, or invalid record rejects the whole file and is treated as no valid save (a missing file is an empty set, and a failed restore never overwrites the old file with an empty set). Schema v1 files are accepted read-only (kind 0, upgraded at the next normal save), and future versions must be rejected deterministically.
-- Passive animals are written separately to `passive_mobs.bin` in the world directory at schema v1: magic `PMST`, a fixed 32-byte header plus up to 32 fixed 72-byte records in strictly ascending ID order, with CRC-32C over the identity fields and payload; any length mismatch is corruption. Runtime facts such as the flee timer and birth chunk are not saved and are re-derived on restore. The file has no earlier versions, and future versions must be rejected deterministically.
-- Companion state is written separately to `companions.ai` schema v5 in the world root: v1..v4 migrate read-only and the encoder writes only v5, with a physical ceiling of 393,904 bytes; active and inactive body records total at most 64; active records may persist the current task, FIFO, and recovery mirror, inactive records keep only a deactivation tombstone, and names and the effective persona always come from the current configuration.
-- Column height maps, sky light, and static block light are derived only from the authoritative block mirror; they are not written to chunk, player, or companion saves and do not enter network payloads. The procedural sky consumes only authoritative world time.
+Copy the entire world after a clean shutdown and flush, or have the server create a named backup under its exclusive world lease. `.mornlea-world-backup.json` records the source directory and world seed.
 
-### Historical: world metadata v3, player schema v8, and `hostile_mobs` schema v1 notes
-
-- World metadata v3 appended an 8-byte `DayPhaseOffset` (u64, range `0..23999`, normalized on load) to the v2 payload; v1/v2 worlds migrated on load with offset `0` and were written as v3 at the next save.
-- Player schema v8 appended a fixed 17-byte respawn tail after hunger state (present flag, bed-foot cell 3×f32, dimension u32); v1..v7 loaded through the migration chain (v4 filled full health, v6 filled the three-layer hunger state with new-player defaults, v7 migrated to "no respawn point").
-- `hostile_mobs.bin` schema v1 had no earlier versions.
-
-## Backup and rollback
-
-- Before upgrading, shut down normally, wait for player, companion, and world storage to flush, back up the complete world directory, and only then start the new program.
-- To roll back, stop the server first and restore the complete pre-upgrade backup. There is no promise to downgrade any current matrix version of metadata, chunks, player saves, `hostile_mobs.bin`, `passive_mobs.bin`, `companions.ai`, or new items; never let an old program open an upgraded directory and keep writing.
-- After an abnormal exit, player, companion, and chunk files are each atomic, but there is no cross-file transaction between them.
+For a disposable run, place the world copy and backup in separate directories under the same temporary run directory. Run `scripts/rust-server-opt-in.sh activate --world <world> --backup <backup> --run-dir <run> --rust-bin <binary>` to create or verify the backup and start the server. Add `--dry-run` to check first. Running `scripts/rust-server-opt-in.sh restore --manifest <run>/activation-manifest.json` verifies the backup identity and digest before stopping the writer, atomically exchanging directories and retaining the displaced world. The server stays stopped. Retry with the same manifest after an interruption.
 
 ## Embedded default texture pack
 

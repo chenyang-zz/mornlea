@@ -39,30 +39,6 @@ BASELINE_VERSION_MAPPINGS = [
         "code_pattern": r"const\s+ProtocolVersion\s+uint32\s*=\s*(\w+)",
     },
     {
-        "name": "区块 schema",
-        "doc_pattern": r"chunk schema v(\d+)",
-        "source_path": "packages/server/storage/chunk/chunk_codec.go",
-        "code_pattern": r"currentChunkSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "玩家 schema",
-        "doc_pattern": r"player schema v(\d+)",
-        "source_path": "packages/server/storage/player/player_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "companions.ai schema",
-        "doc_pattern": r"`companions\.ai` schema v(\d+)",
-        "source_path": "packages/server/storage/companion/companion_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "世界 metadata 版本",
-        "doc_pattern": r"world metadata v(\d+)",
-        "source_path": "packages/server/storage/metadata.go",
-        "code_pattern": r"currentMetadataVersion\s+uint32\s*=\s*(\w+)",
-    },
-    {
         "name": "engine ABI",
         "doc_pattern": r"engine ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_engine.h",
@@ -73,18 +49,6 @@ BASELINE_VERSION_MAPPINGS = [
         "doc_pattern": r"client ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_client.h",
         "code_pattern": r"#define\s+MORNLEA_CLIENT_ABI_VERSION\s+(\d+)u",
-    },
-    {
-        "name": "hostile_mobs schema",
-        "doc_pattern": r"`hostile_mobs` schema v(\d+)",
-        "source_path": "packages/server/storage/hostile/hostile_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "passive_mobs schema",
-        "doc_pattern": r"`passive_mobs` schema v(\d+)",
-        "source_path": "packages/server/storage/passive/passive_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
     },
     {
         "name": "benchmark scenario",
@@ -638,12 +602,6 @@ def current_documentation_version_patterns(mapping: dict[str, Any]) -> list[str]
     name = mapping["name"]
     if name == "协议版本":
         patterns.append(r"协议 v(\d+)")
-    elif name == "区块 schema":
-        patterns.append(r"区块 schema v(\d+)")
-    elif name == "玩家 schema":
-        patterns.append(r"玩家 schema v(\d+)")
-    elif name == "世界 metadata 版本":
-        patterns.append(r"世界 metadata v(\d+)")
     elif name == "engine ABI":
         patterns.append(r"engine C ABI (?:is currently |currently |当前为 )?v(\d+)")
     elif name == "client ABI":

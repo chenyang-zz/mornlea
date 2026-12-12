@@ -4,10 +4,9 @@
 
 ## Server activation and restore
 
-- `rust-server-opt-in.sh prepare-previous` seals the tracked source, builds in the package-owned `native-target` directory and records the source, binaries and native libraries. It never opens the world. Keep the package separate from mutable run, world and backup trees.
-- Activation and resume verify the previous manifest, hashes and oracle before stopping a writer. Rollback verifies all save families offline after quiescence, with a bounded report, a 60-second child timeout and before/after world hashes. Probe an already live previous writer without starting another.
-- `rust-server-restore.py` holds the original lock through bounded copy, atomic exchange, no-replace retirement and durable checkpoints. A separately copied stage needs its own lock before deletion or rebinding. Directory identities distinguish roles even for identical content.
-- Linux uses `renameat2` and Darwin uses `renamex_np`. Unsupported operations, ambiguous lock lineage or a live stage writer halt restore and retain diagnostics. The Go verifier and runtime acquire independent leases after the helper releases its guard. Fault callbacks are test-only.
+- [Activation and restore](../docs/notes/compatibility.md#backup-and-restore) operate on disposable worlds. Serialize mutations under the run directory lock. Verify the named backup and content digest before stopping the Rust writer.
+- `rust-server-restore.py` holds the original world lease through bounded copy, atomic exchange, no-replace retirement and durable checkpoints. A separately copied stage needs its own lock before deletion or rebinding. Directory identities distinguish roles even for identical content.
+- Linux uses `renameat2` and Darwin uses `renamex_np`. Unsupported operations, ambiguous lock lineage or a live stage writer halt restore and retain diagnostics. Keep fault callbacks test-only.
 
 `cargo test --manifest-path packages/engine/Cargo.toml -p server --test persistence_failure --locked activation::activation_restore_lease::` exercises leases and crash recovery.
 

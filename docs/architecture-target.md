@@ -1,6 +1,6 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-13.1
 language: en
 counterpart: architecture-target.zh.md
 status: target-not-current
@@ -150,7 +150,7 @@ The architectural reference is [Horizon at 5c0aadc](https://github.com/horizon-r
 |---|---|---|
 | Rules, tick ordering, authority, persistence | Rust server/domain/storage | Unit, property, fuzz, failure-injection, and deterministic replay tests |
 | Physics, worldgen, fluid, mesh, light | Rust kernel | Numerical oracles, property tests, benchmark records, and cross-platform determinism checks |
-| Protocol and save compatibility | Rust protocol/storage | Golden wire/save fixtures, retired and future version rejection, malformed-input tests, and replay corpus |
+| Protocol and persistence | Rust protocol/storage | Wire fixtures and replay, save round trips, malformed inputs, checksums and failure recovery |
 | Client mirror, prediction, reconciliation | Rust client-core | Transcript parity, correction/replay tests, bounded-queue and race tests |
 | Godot presentation | Godot/Python test harness | Typed-bridge contract tests, scene lifecycle tests, input/UI/audio behavior, and semantic visual evidence |
 | AI service | Standalone Python service | HTTP/MCP contract tests, candidate validation tests, cancellation and persistence-isolation tests |
@@ -160,7 +160,7 @@ Tests follow the final owner. A Go test that exists only because the current imp
 
 ## 8. Migration sequence
 
-Migration proceeds through Rust foundation stages F1–F3, then the reversible presentation, tooling, and release stages P8–P14. Rollback uses the previous release or an offline replay/oracle path. Go and Rust never act as simultaneous online authorities, and migration does not silently rewrite saves.
+Migration proceeds through Rust foundation stages F1–F3, then the reversible presentation, tooling and release stages P8–P14. The Rust server is the sole world writer. Recovery uses a current-format backup. Use offline replay for diagnosis.
 
 ## 9. Explicit no-go directions
 
@@ -181,8 +181,8 @@ P7 decided Go for the remote-TCP pilot only. That decision does not authorize a 
 
 | Stage | Owner | Prerequisite | Exit condition | Rollback |
 |---|---|---|---|---|
-| [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | Rust domain, protocol, storage contracts, and numerical kernels | P7 Go | Replay/oracle agreement with Go; no second online writer | Keep the Go production path |
-| [F2](../openspec/changes/rust-authoritative-server/proposal.md) | Rust authoritative server | [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | Deterministic replay, current save round trips, failure-path parity, shared Memory/TCP semantics | Keep Go authority; never dual-write |
+| [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | Rust domain, protocol, storage contracts, and numerical kernels | P7 Go | Rust contract tests and numerical replay | Allow offline replay only |
+| [F2](../openspec/changes/rust-authoritative-server/proposal.md) | Rust authoritative server | [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | Deterministic replay, save round trips, failure recovery, shared Memory/TCP semantics | Stop the writer and restore a current-format backup |
 | [F3](../openspec/changes/rust-client-core/proposal.md) | Rust client-core and typed Godot bridge | F1; F2 protocol | Transcript parity, correction/replay, bounded bridge, repeated lifecycle | Keep the pilot Go core without adding features |
 | [P8](../openspec/changes/godot-production-terrain/proposal.md) | Production terrain presentation | [F3](../openspec/changes/rust-client-core/proposal.md) | Independent world feature against Rust semantic families | Disable the catalog entry; keep the old client default |
 | [P9](../openspec/changes/godot-complete-actors/proposal.md) | Complete entities and effects | [F3](../openspec/changes/rust-client-core/proposal.md) | Independently disableable actor features | Disable by catalog |

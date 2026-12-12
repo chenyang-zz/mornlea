@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-12.4
+doc_revision: 2026-12-13.1
 language: zh-CN
 counterpart: continuous-integration.md
 ---
@@ -24,7 +24,7 @@ counterpart: continuous-integration.md
 
 ## 可选的全量检查
 
-手动运行 `make local-check` 可在工作区启动[当前平台的全量检查](../scripts/ci/local-check.sh)。下载依赖可能需要联网。旧版服务端测试需要 Git 历史中有指定版本。所有 `ci-*` 目标都在本地运行。
+手动运行 `make local-check` 可在工作区启动[当前平台的全量检查](../scripts/ci/local-check.sh)。下载依赖可能需要联网。所有 `ci-*` 目标都在本地运行。
 
 - `make ci-preflight` 检查工具、格式、代理钩子测试、注释、包清单和静态审计。依赖原生库的资源生成测试在 Rust 构建后执行。
 - `make ci-frontend` 根据锁文件安装 pnpm 依赖，检查类型、测试和已提交的构建产物。`make ci-rust-quality` 检查格式、Clippy、工作区测试和迁移样本。

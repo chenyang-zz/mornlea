@@ -1,6 +1,6 @@
 # Rust migration test support
 
-`runtime_corpus.rs` is a shared test-only loader for [the frozen migration corpus](../../../testdata/runtime-migration/contracts.json). Keep live transports, simulation, and production dependencies outside this directory.
+`runtime_corpus.rs` is a shared test-only loader for [the frozen migration corpus](../../../testdata/runtime-migration/contracts.json). [Storage](../crates/storage/AGENTS.md) tests generate current saves directly. Keep live transports, simulation, and production dependencies outside this directory.
 
 - Bound manifest, case, and asset reads. Resolve the root once, reject noncanonical relative paths and symlinks on every path component, and require regular files contained under the root.
 - Check the manifest schema, unique family and case IDs, supported versions, registered operations and consumers, and decimal checkpoints. Reject duplicate JSON keys and trailing content. Verify each input, expected result, and encoded asset digest before returning a case.

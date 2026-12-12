@@ -130,7 +130,7 @@
       ],
       "english_path": "docs/architecture-target.md",
       "chinese_path": "docs/architecture-target.zh.md",
-      "revision": "2026-12-12.5"
+      "revision": "2026-12-13.1"
     },
     {
       "id": "continuous-integration",
@@ -141,7 +141,7 @@
       ],
       "english_path": "docs/continuous-integration.md",
       "chinese_path": "docs/continuous-integration.zh.md",
-      "revision": "2026-12-12.4"
+      "revision": "2026-12-13.1"
     },
     {
       "id": "runtime-interface-architecture",
@@ -199,7 +199,7 @@
       ],
       "english_path": "docs/notes/compatibility.md",
       "chinese_path": "docs/notes/compatibility.zh.md",
-      "revision": "2026-12-12.5"
+      "revision": "2026-12-13.1"
     },
     {
       "id": "configuration-guide",
@@ -328,7 +328,7 @@
       ],
       "english_path": "docs/notes/test-quickstart.md",
       "chinese_path": "docs/notes/test-quickstart.zh.md",
-      "revision": "2026-12-12.6"
+      "revision": "2026-12-13.1"
     },
     {
       "id": "visual-verification-guide",
