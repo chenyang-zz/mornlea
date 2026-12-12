@@ -3,7 +3,9 @@
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
-use std::thread::{self, JoinHandle};
+#[cfg(test)]
+use std::thread;
+#[cfg(test)]
 use std::time::{Duration, Instant};
 
 use super::contracts::{
@@ -11,6 +13,7 @@ use super::contracts::{
     Resource, ServerError, ServerPhase, WorkerLifecycle,
 };
 use super::generation::ChunkGenerator;
+use super::worker_support::{self, Worker};
 use super::world::PreparedChunk;
 
 const MAX_REQUESTS: usize = 8;
@@ -45,11 +48,7 @@ struct Command {
     reply: SyncSender<Result<PreparedChunk, ServerError>>,
 }
 
-struct Worker {
-    sender: Option<SyncSender<Command>>,
-    join: Option<JoinHandle<()>>,
-    request: Option<ChunkRequestId>,
-}
+type GenerationWorker = Worker<ChunkRequestId, Command>;
 
 // Large completed records remain whole in the same capped ownership lane.
 #[allow(clippy::large_enum_variant)]
@@ -73,7 +72,7 @@ struct Request {
 /// Admission and completion collection only move bounded ownership records;
 /// explicit successful close is the boundary that proves every thread joined.
 pub struct GenerationPool {
-    workers: Vec<Worker>,
+    workers: Vec<GenerationWorker>,
     requests: VecDeque<Request>,
     last_request: u64,
     stopping: bool,
@@ -108,47 +107,33 @@ impl GenerationPool {
             join_failed: false,
         };
         for mut operation in operations {
-            let (sender, commands) = mpsc::sync_channel::<Command>(1);
-            let spawned = thread::Builder::new()
-                .name("chunk-generation".into())
-                .spawn(move || {
-                    while let Ok(command) = commands.recv() {
-                        // A CPU failure belongs to this request and must not kill
-                        // the reusable owner or invent a successfully prepared base.
-                        let result = catch_unwind(AssertUnwindSafe(|| {
-                            let prepared = operation.generate(command.key, command.generation)?;
-                            if prepared.key() != command.key
-                                || prepared.generation() != command.generation
-                            {
-                                return Err(ServerError::InvalidInput {
-                                    field: "generation result",
-                                });
-                            }
-                            Ok(prepared)
-                        }))
-                        .unwrap_or(Err(ServerError::Internal {
-                            invariant: "generation owner panic",
-                        }));
-                        let _ = command.reply.send(result);
-                    }
-                });
-            match spawned {
-                Ok(join) => pool.workers.push(Worker {
-                    sender: Some(sender),
-                    join: Some(join),
-                    request: None,
-                }),
-                Err(error) => {
-                    // Construction has admitted nothing: disconnect and join
-                    // all prior idle owners before returning a spawn refusal.
-                    for worker in &mut pool.workers {
-                        worker.sender.take();
-                    }
-                    for worker in &mut pool.workers {
-                        if let Some(join) = worker.join.take() {
-                            let _ = join.join();
+            let spawned = GenerationWorker::spawn("chunk-generation", move |commands| {
+                while let Ok(command) = commands.recv() {
+                    // A CPU failure belongs to this request and must not kill
+                    // the reusable owner or invent a successfully prepared base.
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        let prepared = operation.generate(command.key, command.generation)?;
+                        if prepared.key() != command.key
+                            || prepared.generation() != command.generation
+                        {
+                            return Err(ServerError::InvalidInput {
+                                field: "generation result",
+                            });
                         }
-                    }
+                        Ok(prepared)
+                    }))
+                    .unwrap_or(Err(ServerError::Internal {
+                        invariant: "generation owner panic",
+                    }));
+                    let _ = command.reply.send(result);
+                }
+            });
+            match spawned {
+                Ok(worker) => pool.workers.push(worker),
+                Err(error) => {
+                    // Construction has admitted nothing: prior idle owners can be joined safely.
+                    worker_support::disconnect_all(&mut pool.workers);
+                    worker_support::join_idle_all(&mut pool.workers);
                     return Err(ServerError::Io {
                         operation: Operation::Load,
                         kind: error.kind(),
@@ -275,7 +260,7 @@ impl GenerationPool {
             if self.queued_jobs() == 0 && self.worker_jobs() == 0 {
                 return Ok(());
             }
-            pause(deadline, operation)?;
+            worker_support::pause(deadline, operation)?;
         }
     }
 }
@@ -381,28 +366,13 @@ impl WorkerLifecycle for GenerationPool {
         self.stop_new()?;
         self.cancel()?;
         self.wait_for_work(deadline, Operation::Close)?;
-        for worker in &mut self.workers {
-            worker.sender.take();
-        }
-        // Finished checks precede every consuming join. A deadline refusal
-        // retains all remaining handles for retry on this same pool.
-        for worker in &mut self.workers {
-            if let Some(join) = worker.join.as_ref() {
-                while !join.is_finished() {
-                    pause(deadline, Operation::Close)?;
-                }
-            }
-            if let Some(join) = worker.join.take()
-                && join.join().is_err()
-            {
-                self.join_failed = true;
-            }
-        }
-        if self.join_failed {
-            return Err(ServerError::Internal {
-                invariant: "generation owner join",
-            });
-        }
+        worker_support::join_all(
+            &mut self.workers,
+            deadline,
+            Operation::Close,
+            &mut self.join_failed,
+            "generation owner join",
+        )?;
         self.closed = true;
         Ok(())
     }
@@ -411,19 +381,8 @@ impl WorkerLifecycle for GenerationPool {
 impl Drop for GenerationPool {
     fn drop(&mut self) {
         // Drop disconnects owners but makes no quiescence or join claim.
-        for worker in &mut self.workers {
-            worker.sender.take();
-        }
+        worker_support::disconnect_all(&mut self.workers);
     }
-}
-
-fn pause(deadline: Deadline, operation: Operation) -> Result<(), ServerError> {
-    let remaining = deadline.instant().saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(ServerError::Timeout { operation });
-    }
-    thread::sleep(remaining.min(Duration::from_millis(1)));
-    Ok(())
 }
 
 #[cfg(test)]

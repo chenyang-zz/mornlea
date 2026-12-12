@@ -3,12 +3,15 @@
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 
 use super::chunk_retirement::{
     ChunkRetirementPort, MAX_CHUNK_RETIREMENTS, RejectedRetiredChunk, RetiredChunk, RetiredChunkId,
 };
 use super::contracts::{Deadline, Operation, Resource, ServerError, ServerPhase};
+use super::worker_support;
 
 // Caller metadata never owns a body, including completed but uncollected jobs.
 struct Entry {
@@ -203,7 +206,7 @@ impl ChunkRetirementPort for BackgroundChunkRetirement {
             if self.entries.is_empty() {
                 break;
             }
-            pause(deadline)?;
+            worker_support::pause(deadline, Operation::Retire)?;
         }
         // Disconnect only after collecting all successful disposal charges.
         // A join-only timeout retains this same handle after disconnection.
@@ -226,7 +229,7 @@ impl ChunkRetirementPort for BackgroundChunkRetirement {
                 self.joined = true;
                 return Ok(());
             }
-            pause(deadline)?;
+            worker_support::pause(deadline, Operation::Retire)?;
         }
     }
 }
@@ -282,20 +285,6 @@ fn retirement_timeout() -> ServerError {
         operation: Operation::Retire,
     }
 }
-fn pause(deadline: Deadline) -> Result<(), ServerError> {
-    let now = Instant::now();
-    if deadline.expired(now) {
-        return Err(retirement_timeout());
-    }
-    thread::sleep(
-        deadline
-            .instant()
-            .saturating_duration_since(now)
-            .min(Duration::from_millis(1)),
-    );
-    Ok(())
-}
-
 // Causal hooks exist only in tests. Every successful or unwinding operation
 // still executes the actual whole-owner destructor before its disposal probe.
 #[cfg(test)]

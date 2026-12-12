@@ -42,4 +42,5 @@ mod source_player_reset;
 mod source_player_restore;
 pub mod state;
 pub mod step;
+mod worker_support;
 pub mod world;
