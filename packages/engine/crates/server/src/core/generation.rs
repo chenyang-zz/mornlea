@@ -129,6 +129,40 @@ fn compact_section(dense: &[u16; 4096]) -> Result<ContainerSnapshot, ServerError
 mod tests {
     use super::*;
 
+    #[test]
+    fn seeded_chunks_preserve_every_block_when_reusing_the_generator() {
+        use domain::{BLOCKS_PER_SECTION, ChunkPos, SECTIONS_PER_CHUNK};
+
+        let mut generator = ChunkGenerator::try_new(0x005E_ED19_537A, true).unwrap();
+        let mut dense = vec![0; BLOCKS_PER_SECTION * SECTIONS_PER_CHUNK];
+        for (dimension, x, z) in [
+            (Dimension::OVERWORLD, -1, 0),
+            (Dimension::DEPTHS, 0, -1),
+            (Dimension::OVERWORLD, 0, 0),
+        ] {
+            let key = ChunkKey {
+                dimension,
+                pos: ChunkPos::new(x, z),
+            };
+            let chunk = generator.generate(key).unwrap();
+            let used = NativeWorldgen
+                .generate_chunk(generator.parameters(dimension), [x, z], &mut dense)
+                .unwrap();
+            assert_eq!(used, dense.len());
+            assert_eq!(chunk.sections.len(), SECTIONS_PER_CHUNK);
+            for (section, blocks) in chunk
+                .sections
+                .iter()
+                .zip(dense.chunks_exact(BLOCKS_PER_SECTION))
+            {
+                let view = storage::checked_section(section).unwrap();
+                for (index, &block) in blocks.iter().enumerate() {
+                    assert_eq!(view.block_at(index), Some(block), "{key:?}, cell {index}");
+                }
+            }
+        }
+    }
+
     fn cell(section: &ContainerSnapshot, index: usize) -> u16 {
         if section.kind == StorageKind::Single {
             return section.single;
@@ -204,6 +238,7 @@ mod tests {
 
     #[test]
     fn compact_rejects_out_of_domain_ids_even_after_direct_transition() {
+        assert!(compact_section(&[32768; 4096]).is_err());
         for index in [0, 4095] {
             let mut dense: [u16; 4096] = std::array::from_fn(|i| (i % 257) as u16);
             dense[index] = 32768;
