@@ -37,7 +37,7 @@ Locations: [specification](specs/rust-authoritative-server/spec.md), line32; [co
 
 The spec says stale actions receive equivalent rejection. The sealed Go stale-sequence case is a silent discard with no `CommandRejection`. The plan does not map each `ServerEndpoint::submit` error to wire response, disconnection or silent no-effect. The v45 rejection vocabulary has no stale-sequence or Capacity reason; an implementation cannot invent either while preserving v45.
 
-Evidence: [authority producer](../../../packages/server/sim/runtime/command_order_oracle_test.go), lines319,702 and729; [command_rejected.rs](../../../packages/engine/crates/mornlea_protocol/src/command_rejected.rs), lines7–21.
+Evidence: [authority producer](../../../packages/server/sim/runtime/command_order_oracle_test.go), lines319,702 and729; [command_rejected.rs](../../../packages/engine/crates/protocol/src/command_rejected.rs), lines7–21.
 
 Required decision: state the observable result for every rejection class, separate offline classification from wire publication, and freeze identical Memory/TCP mappings without changing the protocol.
 
@@ -97,7 +97,7 @@ Location: [container packet](plans/01-server-slices.md), line43. The [readiness 
 
 The packet requires token/revision validation and token invalidation at close. Accepted `ContainerMove` carries `ContainerRef` plus from/to; the reference has chunk/kind/slot/generation. Go checks server-owned viewer relationships, generation and distance. No input token/revision exists. If the terms mean server-internal state, their owner and matching policy are unspecified.
 
-Evidence: [inventory.rs](../../../packages/engine/crates/mornlea_domain/src/input/inventory.rs), line121; [container.go](../../../packages/server/sim/entity/container.go), lines25 and169.
+Evidence: [inventory.rs](../../../packages/engine/crates/domain/src/input/inventory.rs), line121; [container.go](../../../packages/server/sim/entity/container.go), lines25 and169.
 
 Required decision: freeze checks using available validated facts, define any private session/view state explicitly, and cover delayed move after close without expanding the wire contract.
 

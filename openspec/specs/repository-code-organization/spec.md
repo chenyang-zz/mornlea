@@ -143,12 +143,7 @@ benchmark 或 devcapture；capture、benchmark 与 devcapture MUST NOT 相互
 
 ### Requirement: golden 资产随 capture 子包迁移且视觉结果不变
 
-视觉基线 MUST 统一位于仓库根 `testdata/visual-golden/`（`world/` 与
-`ui/` 两个子目录），Go 世界场景基线由
-`packages/client/cmd/mornlea/capture` 的 golden 目录常量引用，前端 UI
-部件基线由 `packages/engine/crates/mornlea_client/frontend` 的视觉
-harness 引用。基线 PNG 内容 MUST 逐字节不变，capture 子包 MUST NOT 再
-持有自有 golden 目录。
+Visual baselines MUST live under the repository root at `testdata/visual-golden/`. The Go capture package at `packages/client/cmd/mornlea/capture` MUST point its golden directory constant to `world/`. The visual harness in `packages/engine/crates/client/frontend` MUST use `ui/`. The PNG files MUST remain byte-identical. The capture package MUST NOT maintain a private golden directory.
 
 #### Scenario: 视觉门禁在迁移后保持全绿
 

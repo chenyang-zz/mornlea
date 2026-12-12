@@ -96,7 +96,7 @@ golden 基线字节 MUST 不变,`internal/gfx` 与 Go WebGPU 绑定 MUST 保持�
 
 #### Scenario: 旧 ABI 动态库被拒绝
 
-- **GIVEN** 装载一个 ABI v9 的 `mornlea_client` 动态库
+- **GIVEN** the dynamic library built from `client` with ABI v9
 - **WHEN** 客户端启动并校验 ABI
 - **THEN** 启动 MUST 被拒绝并报告版本不匹配，MUST NOT 进入渲染循环
 

@@ -5,10 +5,7 @@
 ## Requirements
 ### Requirement: 生产渲染由 Rust 渲染器独占
 
-darwin 客户端的窗口呈现与无头 capture MUST 由 `mornlea_client` 渲染器独占
-生产;Go 生产路径 MUST 不包含 GPU pipeline/pass 实现与 WebGPU 绑定依赖,
-`go.mod` MUST 不含 `oliverbestmann/webgpu`。CPU 准备(mesh 调度、可见性、
-字形光栅化、布局、实体编码)保留在 Go。
+On macOS the `client` renderer MUST own window presentation and headless capture. Production Go code MUST NOT implement GPU pipelines or passes, depend on WebGPU bindings, or list `oliverbestmann/webgpu` in `go.mod`. Go retains CPU preparation for mesh scheduling, visibility, glyph rasterization, layout and entity encoding.
 
 #### Scenario: 客户端一帧经单次渲染 FFI 呈现
 

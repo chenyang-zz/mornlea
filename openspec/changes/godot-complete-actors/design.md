@@ -8,7 +8,7 @@ Interface baseline: the [target runtime interface map](../../../docs/runtime-int
 
 ## Ownership and design decisions
 
-Rust server/domain owns entity rules and outcomes. Rust client-core owns identities, epochs, accepted ordering, confirmed events, and semantic interpolation inputs. Python owns scenes, animation, pooled instances, and bounded effect application. Any hot native resource transformation stays in `mornlea_godot`; no actor feature parses packets or simulates projectile hits.
+Rust server/domain owns entity rules and outcomes. Rust client-core owns identities, epochs, accepted ordering, confirmed events, and semantic interpolation inputs. Python owns scenes, animation, pooled instances, and bounded effect application. Any hot native resource transformation stays in `godot`; no actor feature parses packets or simulates projectile hits.
 
 Split independently replaceable actor, effect, and viewmodel capabilities through the catalog rather than expanding `app/`. Register complete dependency sets before enabling a family. Preserve the stable root and migration-only Bootstrap. Reject a single all-actor state machine in Python because it recreates client-core ownership; reject enabling unsupported kinds with placeholder commands because presentation must not fabricate authority.
 

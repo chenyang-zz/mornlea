@@ -12,9 +12,9 @@ Preserve typed presentation behavior while moving sessions, mirrors, prediction 
 
 ### Rust core and adapter direction
 
-Add `packages/engine/crates/mornlea_client_core/` with dependencies on F1 protocol/domain and `mornlea_engine`; it must not depend on the Godot adapter, server implementation, Python or GPU host. Existing `mornlea_godot` depends on the Rust core through a safe Rust-facing API and remains sole owner of Godot conversions, feature negotiation and boundary failure translation. Client and server may share contracts, never mutable authority.
+Add `packages/engine/crates/client_core/` with dependencies on F1 protocol/domain and `engine`; it must not depend on the Godot adapter, server implementation, Python or GPU host. Existing `godot` depends on the Rust core through a safe Rust-facing API and remains sole owner of Godot conversions, feature negotiation and boundary failure translation. Client and server may share contracts, never mutable authority.
 
-Keep the old Go dynamic-library path as an explicitly selected pilot/rollback adapter while comparing offline; never automatically fall back after a Rust core failure. The old Go core ABI and `mornlea_client` ABI v19 are separate surfaces and remain until their independent retirement evidence exists.
+Keep the old Go dynamic-library path as an explicitly selected pilot/rollback adapter while comparing offline; never automatically fall back after a Rust core failure. The old Go core ABI and `client` ABI v19 are separate surfaces and remain until their independent retirement evidence exists.
 
 ### Semantic continuity
 
@@ -77,7 +77,7 @@ The narrower login-to-terrain/player slice was not selected: it would give an ea
 
 ## Source authority and existing state
 
-The reviewed revision has no `mornlea_client_core` crate. The workspace contains the existing engine/client/Godot/domain/protocol/storage/server crates, and all 41 F3 tasks are unchecked. The target architecture is already selected in the repository; this document scopes its next implementation rather than proposing a replacement architecture.
+The reviewed revision has no `client_core` crate. The workspace contains the existing engine/client/Godot/domain/protocol/storage/server crates, and all 41 F3 tasks are unchecked. The target architecture is already selected in the repository; this document scopes its next implementation rather than proposing a replacement architecture.
 
 Read the existing source packets as the exact contract, not as proof of implementation:
 
@@ -99,9 +99,9 @@ Preserve protocol v45, player/chunk v9, metadata v6, companions v5, hostiles v2,
 
 ## Responsibility boundaries
 
-`mornlea_client_core` is an independent Rust crate depending on accepted `mornlea_protocol`, `mornlea_domain`, and `mornlea_engine` APIs. It must not import the server implementation, Godot, Python, GPU code, or the Go pilot. It owns authoritative client observations and their confirmed mirror, local input admission, reversible prediction, CPU preparation, semantic projections, and immutable publications.
+`client_core` is an independent Rust crate depending on accepted `protocol`, `domain`, and `engine` APIs. It must not import the server implementation, Godot, Python, GPU code, or the Go pilot. It owns authoritative client observations and their confirmed mirror, local input admission, reversible prediction, CPU preparation, semantic projections, and immutable publications.
 
-`mornlea_godot` owns the G1 boundary: native capability negotiation, a private core arena, stale-token rejection, checked conversion, complete owned value copies, and lifetime/panic containment. It calls safe Rust C1/C2 directly in Rust mode. It does not derive protocol meaning, assign input sequences, duplicate container authority, or dynamically load Go in Rust mode. Old `session_*` methods remain only on the explicitly selected pilot path.
+`godot` owns the G1 boundary: native capability negotiation, a private core arena, stale-token rejection, checked conversion, complete owned value copies, and lifetime/panic containment. It calls safe Rust C1/C2 directly in Rust mode. It does not derive protocol meaning, assign input sequences, duplicate container authority, or dynamically load Go in Rust mode. Old `session_*` methods remain only on the explicitly selected pilot path.
 
 The Python host owns presentation dispatch. It collects semantic feature input, submits through the facade, performs exactly one `step` and one `pull_typed_frame` for each host tick, validates the whole successful frame and required descriptors, and distributes the same owned frame to features in dependency order. Features use `apply_typed_frame(frame)` only; they do not mutate the shared frame, drive the session, parse packet bytes, or retain borrowed native storage. Derived presentation resources remain feature-owned.
 

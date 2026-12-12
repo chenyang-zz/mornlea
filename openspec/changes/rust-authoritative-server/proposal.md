@@ -25,7 +25,7 @@ None. Existing wire, save and gameplay requirements remain the compatibility ora
 
 ## Impact
 
-- Affected areas: New `packages/engine/crates/mornlea_server/`, F1 contract crates, server fixtures and offline oracle tools. Existing Go server packages supply characterization evidence, not new product rules. Standalone `packages/agent/` remains a separate service.
+- Affected areas: New `packages/engine/crates/server/`, F1 contract crates, server fixtures and offline oracle tools. Existing Go server packages supply characterization evidence, not new product rules. Standalone `packages/agent/` remains a separate service.
 - Compatibility: preserve current protocol/save versions and semantics. Inventory every version from verified code at implementation start. No version bump or silent conversion is authorized by this plan.
 - Concurrency/performance: bounded queues, batches and tick work; no blocking I/O on hot paths. Report performance measurements; overflow, data loss, identity gaps and I/O failures remain hard failures.
 - User outcome: the target Rust owner becomes independently testable with equivalent behavior; default startup remains the current Go application plus Rust renderer until P14.

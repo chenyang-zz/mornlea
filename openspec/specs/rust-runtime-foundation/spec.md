@@ -96,7 +96,7 @@ MUST NOT be claimed by the Rust loader.
 
 ### Requirement: Implemented domain cases execute independently in Rust
 
-Every frozen case whose registered consumer is `mornlea_domain` SHALL execute
+The `domain` crate SHALL execute every frozen case registered to `mornlea_domain`
 through the corresponding Rust domain constructor and compare its normalized
 semantic outcome with the Go-produced expectation. Command expectations MAY
 project out the Go wire bytes, because protocol encoding belongs to a successor
@@ -493,23 +493,6 @@ The protocol qualification SHALL execute independent Go producer behavior and Ru
 - **WHEN** it attempts to publish a candidate
 - **THEN** it MUST refuse without modifying any tracked corpus asset
 
-### Requirement: Legacy companion queues retain their owner
-
-The Rust storage decoder SHALL preserve each nonempty v2, v3 and v4 companion task queue under the identity of its containing body. It SHALL preserve the queue's ordered task, FIFO and legacy summary fields and MUST NOT invent a queue for a body with no queue.
-
-#### Scenario: Two legacy bodies have different work
-
-- **GIVEN** a valid legacy aggregate with two distinct bodies and different nonempty queues
-- **WHEN** Rust decodes the aggregate
-- **THEN** each queue SHALL carry its own body's identity and complete ordered content
-- **AND** the normalized result SHALL match the Go decoder
-
-#### Scenario: A body has no legacy work
-
-- **GIVEN** a valid legacy body with no current task, FIFO or summary
-- **WHEN** Rust decodes it
-- **THEN** no queue SHALL be synthesized for that body
-
 ### Requirement: Companion aggregate admission is bounded
 
 A constructed v5 Rust companion save SHALL admit at most 64 bodies and matching lifecycles, at most four active bodies, and queues belonging only to active bodies. Count, membership, uniqueness, task, text and file-size failures MUST reject the whole save without partial output. An oversized body count MUST be rejected before cloning, sorting or scanning individual bodies.
@@ -555,16 +538,9 @@ Every public Rust chunk encoder SHALL reject an active furnace or chest whose bl
 - **WHEN** Rust validates the chunk
 - **THEN** only the first case SHALL be accepted
 
-#### Scenario: Historical output preserves representable state
-
-- **GIVEN** a valid current chunk containing a drop, furnace, chest, or durability field omitted by a requested older schema
-- **WHEN** Rust requests historical envelope or logical encoding
-- **THEN** it MUST reject rather than silently discard or change that state
-- **AND** a raw pre-v5 logical chunk with a valid legacy multi-item tool drop SHALL remain exactly reserializable at its declared schema
-
 ### Requirement: Current save values use one domain rule source
 
-Rust storage SHALL apply the Rust domain's current UUIDv4, ordinary item-stack, registered block and compact-section rules at the save-to-domain boundary. Format DTOs MAY retain raw historical bytes needed for migration. The codec MUST preserve player armor's raw 20-byte fidelity, including item numbers or durability that ordinary stacks reject, and MUST keep format validation separate from gameplay restoration.
+Rust storage SHALL apply the Rust domain's current UUIDv4, ordinary item-stack, registered block and compact-section rules at the save-to-domain boundary. The codec MUST preserve player armor's raw 20-byte fidelity, including item numbers or durability that ordinary stacks reject, and MUST keep format validation separate from gameplay restoration.
 
 #### Scenario: Ordinary stack and raw armor differ
 
@@ -578,15 +554,16 @@ Rust storage SHALL apply the Rust domain's current UUIDv4, ordinary item-stack, 
 - **WHEN** storage validates and converts it for a domain consumer
 - **THEN** it SHALL preserve palette order and packed word bits without expanding or reordering cells
 
-### Requirement: Every supported save version executes against Go evidence
+### Requirement: Current save formats and rejection evidence
 
-The Rust storage consumer SHALL independently execute decode and applicable migration for chunk schemas 1..9, player schemas 1..9, companion schemas 1..5, hostile schemas 1..2, passive schema 1, region format 1 and world metadata versions 1..6. It SHALL compare normalized values and current noncompressed bytes with outcomes produced by the current Go codec. Chunk compression MAY differ bytewise only when both implementations decode each other's output to the same complete logical chunk. Missing, zero-case, duplicate, unexecuted, unbound or stale cases MUST fail qualification.
+Rust storage SHALL admit only chunk and player schema 9, companion schema 5, hostile schema 2, passive schema 1, region format 1 and world metadata version 6. The corpus SHALL compare current values and uncompressed bytes with the frozen Go evidence. Compressed chunks MAY differ only when both decoders reproduce the complete logical chunk. Missing, zero-case, duplicate, unexecuted, unbound or stale cases MUST fail qualification.
 
-#### Scenario: Historical save comparison
+#### Scenario: Retired format
 
-- **GIVEN** one source-bound case for each supported historical version and its current Go decode/migration observation
-- **WHEN** the Rust consumer executes the frozen input
-- **THEN** every admitted field, migration default, identity, record order and rewrite flag MUST match its Go observation
+- **GIVEN** a frozen record encoded with a retired schema, including the input to a re-encode fixture
+- **WHEN** Rust reads the record
+- **THEN** it MUST reject the format without publishing partial state or rewriting the source
+- **AND** a future version MUST remain distinguishable from a retired version
 
 #### Scenario: Corpus case is mutated or omitted
 
@@ -612,7 +589,7 @@ The Rust player, world-metadata, hostile, passive and companion codecs SHALL pro
 
 ### Requirement: Metadata format preserves raw values
 
-The Rust world-metadata codec SHALL preserve the Go v6 format's signed seed and spawn dimension, full-width phase and duration values, every weather byte, two-dimension table and difficulty admission. It SHALL apply documented defaults when reading v1..v5 and MUST NOT apply runtime weather or phase normalization inside the codec.
+The Rust world-metadata codec SHALL preserve the Go v6 format's signed seed and spawn dimension, full-width phase and duration values, every weather byte, two-dimension table and difficulty admission. It MUST NOT apply runtime weather or phase normalization inside the codec.
 
 #### Scenario: Unknown weather byte
 
@@ -622,24 +599,13 @@ The Rust world-metadata codec SHALL preserve the Go v6 format's signed seed and 
 
 ### Requirement: Chunk compression remains bounded and complete
 
-The Rust chunk codec SHALL validate the complete aggregate before encoding, enforce a logical payload at most 2 MiB and a compressed frame at most 1 MiB, and decode within the same limits without publishing partial chunks. A reusable codec SHALL own its scratch exclusively and recover cleanly after a failed operation. It MUST preserve all nine supported chunk migrations and cross-decoder logical equivalence.
+The Rust chunk codec SHALL validate the complete aggregate before encoding, enforce a logical payload at most 2 MiB and a compressed frame at most 1 MiB, and decode within the same limits without publishing partial chunks. A reusable codec SHALL own its scratch exclusively and recover cleanly after a failed operation. It MUST preserve cross-decoder logical equivalence for schema 9.
 
 #### Scenario: Reused codec after malformed frame
 
 - **GIVEN** a codec instance that receives an oversized declaration, truncated frame or corrupt checksum
 - **WHEN** it next handles a valid chunk
 - **THEN** the first call MUST fail without a partial value and the next MUST match a fresh codec's full result
-
-### Requirement: Companion history is not silently invented
-
-The Rust companion codec SHALL decode v1..v5 with complete body, queue, task and lifecycle fields. A v1..v4 decoded record without a valid v5 namespace and lifecycle set MUST NOT be silently encoded as v5; any bootstrap or identity-generation policy remains a separate server decision.
-
-#### Scenario: Legacy companion decode
-
-- **GIVEN** valid v2, v3 or v4 bytes with tasks, FIFO and legacy summary
-- **WHEN** Rust decodes them
-- **THEN** it MUST preserve the owner and ordered content and identify the source schema
-- **AND** it MUST NOT invent a v5 namespace, lifecycle or tombstone to claim current re-encode parity
 
 ### Requirement: Region corpus preserves committed-bank selection
 
