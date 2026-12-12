@@ -14,8 +14,8 @@ SERVER := ./packages/server/cmd/mornlea-server
 SERVER_BINARY := bin/mornlea-server
 MORNLEA_DYLIB := bin/libmornlea_engine.dylib
 MORNLEA_SO := bin/libmornlea_engine.so
-PIXEL_PERFECTION_NOTICE_DIR := packages/client/assets/packs/pixel_perfection
-PIXEL_PERFECTION_NOTICE_DEST := bin/third-party/pixel-perfection
+PASTELCRAFT_NOTICE_DIR := packages/client/assets/packs/pastelcraft
+PASTELCRAFT_NOTICE_DEST := bin/third-party/pastelcraft
 ARGS ?=
 
 # Artifact identities are explicit inputs shared by local producers and CI consumers.
@@ -143,10 +143,11 @@ build:
 	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(BINARY) $(APP)
 	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(SERVER_BINARY) $(SERVER)
 	cp $(RUST_DYLIB) $(MORNLEA_DYLIB)
-	@mkdir -p $(PIXEL_PERFECTION_NOTICE_DEST)
-	cp $(PIXEL_PERFECTION_NOTICE_DIR)/ATTRIBUTION.md $(PIXEL_PERFECTION_NOTICE_DEST)/ATTRIBUTION.md
-	cp $(PIXEL_PERFECTION_NOTICE_DIR)/LICENSE.txt $(PIXEL_PERFECTION_NOTICE_DEST)/LICENSE.txt
-	cp $(PIXEL_PERFECTION_NOTICE_DIR)/PROVENANCE.json $(PIXEL_PERFECTION_NOTICE_DEST)/PROVENANCE.json
+	cp $(RUST_DIR)/target/release/libmornlea_client.dylib $(dir $(BINARY))
+	@mkdir -p $(PASTELCRAFT_NOTICE_DEST)
+	cp $(PASTELCRAFT_NOTICE_DIR)/ATTRIBUTION.md $(PASTELCRAFT_NOTICE_DEST)/ATTRIBUTION.md
+	cp $(PASTELCRAFT_NOTICE_DIR)/LICENSE.txt $(PASTELCRAFT_NOTICE_DEST)/LICENSE.txt
+	cp $(PASTELCRAFT_NOTICE_DIR)/PROVENANCE.json $(PASTELCRAFT_NOTICE_DEST)/PROVENANCE.json
 
 build-linux-server: rust
 	@mkdir -p $(dir $(SERVER_BINARY))

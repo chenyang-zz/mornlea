@@ -86,7 +86,7 @@ go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
 
 `--seed` 只在创建世界目录时生效。`--max-players` 只接受 `1..8`。不要把这个 TCP 端口暴露到公网。`--difficulty` 等更多服务端参数见 [docs/notes/lan-server.md](docs/notes/lan-server.md)。
 
-`make build` 会链接 `bin/mornlea` 和 `bin/mornlea-server`，并复制 `bin/libmornlea_engine.dylib`。随后它会从 `packages/client/assets/packs/pixel_perfection` 复制署名文件，而这个目录已经不在树里。复制失败发生在二进制写完之后。内嵌默认材质是 `packages/client/assets/packs/pastelcraft` 里的 Pastelcraft 子集。
+`make build` 将两个可执行文件和所需的 Rust 动态库放入 `bin/`，并将内嵌 Pastelcraft 材质的许可、署名和来源记录复制到 `bin/third-party/pastelcraft/`。
 
 `make build-linux-server` 产出 Linux amd64 无图形服务端，以及相邻的 `bin/libmornlea_engine.so`。这两个文件必须一起发布。
 

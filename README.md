@@ -86,7 +86,7 @@ go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
 
 `--seed` applies only when the world directory is created. `--max-players` accepts `1..8`. Do not expose this TCP port to the public internet. More server flags, including `--difficulty`, are in [docs/notes/lan-server.md](docs/notes/lan-server.md).
 
-`make build` links `bin/mornlea` and `bin/mornlea-server` and copies `bin/libmornlea_engine.dylib`. It then copies attribution files from `packages/client/assets/packs/pixel_perfection`, which is no longer in the tree. That copy fails after the binaries are written. The embedded default textures are the Pastelcraft subset in `packages/client/assets/packs/pastelcraft`.
+`make build` places both executables and their Rust libraries in `bin/`. It copies the license, attribution, and provenance for the embedded Pastelcraft textures to `bin/third-party/pastelcraft/`.
 
 `make build-linux-server` writes the Linux amd64 headless server and an adjacent `bin/libmornlea_engine.so`. Ship those two files together.
 

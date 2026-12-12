@@ -1,0 +1,13 @@
+## Decisions
+
+Use a Git hook installed in local configuration. A manual checklist could miss commits. Checking the working directory would test unstaged files. Materialize the index tree in an isolated local checkout with its own Git metadata. Keep only dependency and compilation caches reusable. Refuse an existing custom hook path or conflicting hook. A failing command stops the commit. The installer is repeatable.
+
+Retain the repository's Make and shell checks. Exclude only the native generator exercise from the initial static audit, then run it after the host build. Keep distinct Linux and Darwin native checks. Route Godot checks by changed inputs. Do not invent a cross-platform success or trigger a remote run.
+
+Keep validation rules in canonical specifications and directory guides. Remove project-specific skill mirrors and wrappers, with no change to global configuration. Do not change historical evidence.
+
+For benchmark input admission use the original bounded run context. Keep the scheduled 50 ms observation, queue depth and receipt split. An advanced tick, missing schedule, rejected sequence, incomplete sample set or real overflow still fails. No versioned interface changes.
+
+## Reversal
+
+Each repair is independently reversible. Restore the previous hook setting before removing the local entry point. Recover project configuration from its prior commit if needed. Never restore unrelated deletions during rollback.

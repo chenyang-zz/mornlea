@@ -102,12 +102,12 @@ short_grass
 
 此格式不兼容 Minetest/Luanti 或 Minecraft Java/Bedrock 的 manifest 和目录。v1 不支持 ZIP、热重载、动画、PBR，也不允许材质或方块面的重映射。
 
-## Pixel Perfection 许可与来源
+## Pastelcraft 许可与来源
 
-内嵌默认材质使用经许可的 Pixel Perfection 子集。源码中的许可、署名与逐文件来源记录位于：
+内嵌默认材质使用经许可的 Pastelcraft 子集。源码中的许可、署名与逐文件来源记录位于：
 
-- `packages/client/assets/packs/pixel_perfection/LICENSE.txt`
-- `packages/client/assets/packs/pixel_perfection/ATTRIBUTION.md`
-- `packages/client/assets/packs/pixel_perfection/PROVENANCE.json`
+- `packages/client/assets/packs/pastelcraft/LICENSE.txt`
+- `packages/client/assets/packs/pastelcraft/ATTRIBUTION.md`
+- `packages/client/assets/packs/pastelcraft/PROVENANCE.json`
 
-macOS 客户端执行 `make build` 后，同一组文件会随发布输出复制到 `bin/third-party/pixel-perfection/`。专用 Linux 服务端发布单元不包含这些客户端 notices。
+macOS 客户端执行 `make build` 后，同一组文件会随发布输出复制到 `bin/third-party/pastelcraft/`。专用 Linux 服务端发布单元不包含这些客户端 notices。
