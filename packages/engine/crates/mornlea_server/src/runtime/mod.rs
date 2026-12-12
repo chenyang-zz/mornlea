@@ -17,6 +17,8 @@ pub mod config;
 pub mod host_tick;
 pub mod serve;
 pub mod shutdown;
+#[cfg(test)]
+mod source_check;
 pub mod tick_loop;
 pub mod trusted_observer;
 

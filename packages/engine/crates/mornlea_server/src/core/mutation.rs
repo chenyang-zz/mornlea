@@ -14,6 +14,9 @@
 //! each cited at its table below. Where this module deliberately narrows a Go
 //! behavior, the boundary comment names the provider that owns the rest.
 
+use domain::items::{HOTBAR_SLOTS, INVENTORY_SLOTS, ITEM_NONE, ITEM_TORCH};
+use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, is_bed, is_door, is_sapling};
+pub(crate) use domain::mining::{is_crop, is_farmland, is_snow_layer, is_wild_grass, mining_rule};
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
     PlayerControl, RejectReason, registered_block,
@@ -32,13 +35,6 @@ use super::state::{AuthorityReadView, ObservationTrace};
 use crate::rules::harvest;
 use std::cell::RefCell;
 
-/// Hotbar length inside the unified 36-slot inventory (`core.HotbarSlots`).
-const HOTBAR_SLOTS: usize = 9;
-
-/// Unified inventory length (`core.InventorySlots`, hotbar plus backpack,
-/// `packages/shared/core/inventory.go`).
-const INVENTORY_SLOTS: usize = HOTBAR_SLOTS + 27;
-
 // Stable block numbers, mirrored from the frozen const block in
 // `packages/shared/core/block.go`. Only the numbers this module reads are
 // named; predicates below own the ranges.
@@ -47,20 +43,11 @@ const GLASS: u16 = 20; // `core.GlassID`
 const LEAVES: u16 = 19; // `core.LeavesID`
 const FURNACE_BLOCK: u16 = 9; // `core.FurnaceID`
 const CHEST_BLOCK: u16 = 11; // `core.ChestID`
-const DOOR_LOWER_FIRST: u16 = 62; // `core.DoorLowerSouthClosed`
-const DOOR_UPPER: u16 = 70; // `core.DoorUpper`
 const TORCH_STANDING: u16 = 71; // `core.TorchStandingID`
 const TORCH_WALL_POS_X: u16 = 72; // `core.TorchWallPosXID`
 const TORCH_WALL_NEG_X: u16 = 73; // `core.TorchWallNegXID`
 const TORCH_WALL_POS_Z: u16 = 74; // `core.TorchWallPosZID`
 const TORCH_WALL_NEG_Z: u16 = 75; // `core.TorchWallNegZID`
-const BED_FOOT_SOUTH: u16 = 76; // `core.BedFootSouthID`
-const BED_HEAD_SPAN: u16 = 7; // last bed form minus `BED_FOOT_SOUTH`
-
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_NONE: u16 = 0; // `core.ItemNone`
-const ITEM_TORCH: u16 = 44; // `core.ItemTorch`
 
 /// Reports whether a block number is one of the eight fluid forms
 /// (`core.IsFluid`, `packages/shared/core/fluid.go`).
@@ -68,130 +55,15 @@ pub(crate) fn is_fluid(block: u16) -> bool {
     (27..=34).contains(&block)
 }
 
-/// Reports whether a block number is dry or wet farmland (`core.IsFarmland`,
-/// `packages/shared/core/farming.go`).
-pub(crate) fn is_farmland(block: u16) -> bool {
-    (35..=36).contains(&block)
-}
-
-/// Reports whether a block number is any crop stage — wheat, potato or
-/// carrot (`core.IsCrop`, `packages/shared/core/farming.go`).
-pub(crate) fn is_crop(block: u16) -> bool {
-    (37..=44).contains(&block) || (46..=53).contains(&block) || (54..=61).contains(&block)
-}
-
-/// Reports whether a block number is the wild short grass
-/// (`core.IsWildGrass`, `packages/shared/core/farming.go`).
-pub(crate) fn is_wild_grass(block: u16) -> bool {
-    block == 84 // `core.ShortGrassID`
-}
-
-/// Reports whether a block number is the sapling (`core.IsSapling`).
-fn is_sapling(block: u16) -> bool {
-    block == 89 // `core.SaplingID`
-}
-
 /// Reports whether a block number uses plant semantics (`core.IsPlant`).
 fn is_plant(block: u16) -> bool {
     is_crop(block) || is_wild_grass(block) || is_sapling(block)
-}
-
-/// Reports whether a block number is a door half (`core.IsDoor`).
-fn is_door(block: u16) -> bool {
-    (DOOR_LOWER_FIRST..=DOOR_UPPER).contains(&block)
-}
-
-/// Reports whether a block number is a bed form (`core.IsBed`,
-/// `packages/shared/core/bed.go`).
-fn is_bed(block: u16) -> bool {
-    (BED_FOOT_SOUTH..=BED_FOOT_SOUTH + BED_HEAD_SPAN).contains(&block)
 }
 
 /// Reports whether a block number is a torch form (`core.IsTorch`,
 /// `packages/shared/core/block_properties.go`).
 pub(crate) fn is_torch(block: u16) -> bool {
     (TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&block)
-}
-
-/// Reports whether a block number is a snow layer (`core.IsSnowLayer`).
-pub(crate) fn is_snow_layer(block: u16) -> bool {
-    (85..=88).contains(&block)
-}
-
-/// Stone pick (`core.ItemStonePickaxe`).
-const ITEM_STONE_PICKAXE: u16 = 10;
-
-/// Iron pick (`core.ItemIronPickaxe`).
-const ITEM_IRON_PICKAXE: u16 = 11;
-
-/// Spent stone pick (`core.ItemBrokenStonePickaxe`).
-const ITEM_BROKEN_STONE_PICKAXE: u16 = 12;
-
-/// Spent iron pick (`core.ItemBrokenIronPickaxe`).
-const ITEM_BROKEN_IRON_PICKAXE: u16 = 13;
-
-/// Soil-group and related blocks at 5 ticks (`miningRule`,
-/// `packages/server/sim/entity/mining.go`): dirt, grass, sand, gravel,
-/// leaves, glass, wool, clay and snow block.
-const FIVE_TICK_BLOCKS: [u16; 9] = [3, 4, 15, 16, 19, 20, 22, 24, 25];
-
-/// Wooden blocks at 15 ticks: log, planks and workbench.
-const WOOD_BLOCKS: [u16; 3] = [17, 18, 45];
-
-/// Stone-tier blocks whose tool row is 30/15/8: stone, cobblestone, smooth
-/// stone, brick, roof tile and mossy cobblestone.
-const STONE_TIER: [u16; 6] = [2, 13, 14, 21, 23, 26];
-
-/// Stonebrick-tier blocks whose tool row is 30-failed/15/8: stonebrick,
-/// furnace, chest, light block, coal ore and iron ore.
-const STONEBRICK_TIER: [u16; 6] = [6, 9, 11, 12, 7, 8];
-
-/// Iron block (`core.IronBlockID`): stone pick 20 failed, iron pick 10.
-const IRON_BLOCK: u16 = 10;
-
-/// Required ticks and harvestability of one block under one held item, the
-/// exact `miningRule` table (`packages/server/sim/entity/mining.go`). The zero
-/// sentinel means unmineable and always pairs with `false`; the native ray
-/// never decides mineability, so this table is the only gate.
-pub(crate) fn mining_rule(block: u16, held: u16) -> (u16, bool) {
-    if is_door(block) || is_bed(block) {
-        return (15, true);
-    }
-    if is_crop(block) || is_wild_grass(block) || is_sapling(block) {
-        return (1, true);
-    }
-    if is_snow_layer(block) {
-        return (1, false);
-    }
-    if is_farmland(block) || FIVE_TICK_BLOCKS.contains(&block) {
-        return (5, true);
-    }
-    if WOOD_BLOCKS.contains(&block) {
-        return (15, true);
-    }
-    if STONE_TIER.contains(&block) {
-        return match held {
-            ITEM_NONE | ITEM_BROKEN_STONE_PICKAXE | ITEM_BROKEN_IRON_PICKAXE => (30, true),
-            ITEM_STONE_PICKAXE => (15, true),
-            ITEM_IRON_PICKAXE => (8, true),
-            _ => (30, false),
-        };
-    }
-    if STONEBRICK_TIER.contains(&block) {
-        return match held {
-            ITEM_STONE_PICKAXE => (15, true),
-            ITEM_IRON_PICKAXE => (8, true),
-            _ => (30, false),
-        };
-    }
-    if block == IRON_BLOCK {
-        return match held {
-            ITEM_STONE_PICKAXE => (20, false),
-            ITEM_IRON_PICKAXE => (10, true),
-            _ => (40, false),
-        };
-    }
-    (0, false)
 }
 
 /// Item-to-block placement mapping, the exact `core.ItemPlacement` table

@@ -691,10 +691,7 @@ fn arrived(position: [f32; 3], cell: BlockPos) -> bool {
     dx * dx + dz * dz <= WAYPOINT_ARRIVAL_RADIUS * WAYPOINT_ARRIVAL_RADIUS
 }
 
-/// Place-block table shared with the agent host mapping.
-///
-/// Values are the frozen core block ids in declaration order, copied
-/// read-only from the agent host's plan mapping.
+/// The host and the authoritative runner resolve the same wire block IDs.
 pub fn plan_block_id(block: PlanBlock) -> u16 {
     match block {
         PlanBlock::Brick => 21,
