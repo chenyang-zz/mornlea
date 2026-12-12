@@ -1,6 +1,6 @@
-use mornlea_engine::native::collision::{NativeCollision, resolve_collision};
-use mornlea_engine::native::contracts::KernelError;
-use mornlea_engine::native::contracts::collision::{
+use engine::native::collision::{NativeCollision, resolve_collision};
+use engine::native::contracts::KernelError;
+use engine::native::contracts::collision::{
     Aabb, CollisionCell, CollisionGrid, CollisionOp, CollisionRequest,
 };
 

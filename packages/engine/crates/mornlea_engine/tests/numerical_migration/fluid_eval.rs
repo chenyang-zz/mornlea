@@ -1,8 +1,6 @@
-use mornlea_engine::native::contracts::KernelError;
-use mornlea_engine::native::contracts::fluid::{
-    FluidChange, FluidEvalOp, FluidWrites, NeighborSlot,
-};
-use mornlea_engine::native::fluid_eval::NativeFluidEval;
+use engine::native::contracts::KernelError;
+use engine::native::contracts::fluid::{FluidChange, FluidEvalOp, FluidWrites, NeighborSlot};
+use engine::native::fluid_eval::NativeFluidEval;
 
 /// Stable block ids of the fluid rule table, matching `internal/core/block.go`.
 const AIR: u16 = 0;

@@ -1,8 +1,6 @@
-use mornlea_engine::native::contracts::KernelError;
-use mornlea_engine::native::contracts::world::{
-    Materials, WorldgenOp, WorldgenParams, WorldgenScratch,
-};
-use mornlea_engine::native::worldgen::NativeWorldgen;
+use engine::native::contracts::KernelError;
+use engine::native::contracts::world::{Materials, WorldgenOp, WorldgenParams, WorldgenScratch};
+use engine::native::worldgen::NativeWorldgen;
 
 fn dummy_materials() -> Materials {
     Materials {
@@ -168,7 +166,7 @@ fn seeded_params_matches_all_independent_go_headers() {
             short_grass: ids[14],
         };
         let seed = i64::from_le_bytes(bytes[8..16].try_into().unwrap());
-        let params = mornlea_engine::native::worldgen::seeded_params(seed, materials).unwrap();
+        let params = engine::native::worldgen::seeded_params(seed, materials).unwrap();
         let mut actual = b"MGW1".to_vec();
         actual.extend(3u32.to_le_bytes());
         actual.extend(params.seed().to_le_bytes());
@@ -192,10 +190,10 @@ fn seeded_params_matches_all_independent_go_headers() {
 fn seeded_params_preserves_material_rejection_and_water_alias() {
     let mut materials = dummy_materials();
     materials.water = materials.air;
-    assert!(mornlea_engine::native::worldgen::seeded_params(42, materials).is_ok());
+    assert!(engine::native::worldgen::seeded_params(42, materials).is_ok());
     materials.dirt = materials.stone;
     assert_eq!(
-        mornlea_engine::native::worldgen::seeded_params(42, materials),
+        engine::native::worldgen::seeded_params(42, materials),
         Err(KernelError::InvalidInput)
     );
 }

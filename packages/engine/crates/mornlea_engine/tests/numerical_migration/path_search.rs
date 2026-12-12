@@ -8,10 +8,10 @@
 //! Fixture origins stay near zero, far from the signed extremes, to avoid the
 //! ruled integer-origin divergence edge.
 
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     PathBlockTable, PathCell, PathError, PathGrid, PathRevision, PathScratch,
 };
-use mornlea_engine::native::pathfind::{NativePathfind, find_path};
+use engine::native::pathfind::{NativePathfind, find_path};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -159,7 +159,7 @@ fn assert_waypoints(got: &[PathCell], want: &[PathCell], scene: &str) {
 }
 
 fn assert_revisions_match_grid(
-    result: &mornlea_engine::native::contracts::PathResult,
+    result: &engine::native::contracts::PathResult,
     grid: &PathGrid,
     scene: &str,
 ) {
@@ -535,7 +535,7 @@ fn provider_matches_free_search() {
     let provider = NativePathfind;
     let mut scratch = PathScratch::try_with_capacity(15).expect("scratch must build");
     let result = {
-        use mornlea_engine::native::contracts::PathfindOp;
+        use engine::native::contracts::PathfindOp;
         provider
             .find(&grid, start, goal, &mut scratch)
             .expect("provider must succeed")

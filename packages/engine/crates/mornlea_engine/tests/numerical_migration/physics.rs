@@ -1,10 +1,10 @@
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     collision::{Aabb, CollisionCell, CollisionGrid},
     physics::{
         PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
     },
 };
-use mornlea_engine::native::physics::NativePhysics;
+use engine::native::physics::NativePhysics;
 
 unsafe extern "C" {
     fn mornlea_physics_step(

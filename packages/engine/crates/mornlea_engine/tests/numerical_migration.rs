@@ -49,10 +49,10 @@ mod path_search;
 #[path = "../../../tests/runtime_corpus.rs"]
 mod runtime_corpus;
 
-use mornlea_engine::native::contracts::pathfind::{
+use engine::native::contracts::pathfind::{
     PathBlockTable, PathCell, PathError, PathGrid, PathRevision, PathScratch,
 };
-use mornlea_engine::native::pathfind::find_path;
+use engine::native::pathfind::find_path;
 use runtime_corpus::{
     CorpusConsumer, FrozenCase, assert_normalized, engine_digest_hex, engine_status_category,
     load_cases_for_consumer, validate_engine_binary_arguments, validate_engine_pathfind_arguments,
@@ -1074,9 +1074,7 @@ fn engine_kernel_provenance_binds_live_sources() {
             );
         }
         let id = family["id"].as_str().unwrap();
-        assert!(
-            seen.contains("packages/engine/crates/mornlea_engine/tests/numerical_migration.rs")
-        );
+        assert!(seen.contains("packages/engine/crates/engine/tests/numerical_migration.rs"));
         let provider = match id {
             "kernel.mornlea_collision_resolve" => "collision",
             "kernel.mornlea_physics_step" => "physics",
@@ -1091,11 +1089,13 @@ fn engine_kernel_provenance_binds_live_sources() {
             "kernel.pathfind" => "pathfind",
             _ => panic!("unknown numerical source policy {id}"),
         };
-        assert!(seen.contains(
-            format!("packages/engine/crates/mornlea_engine/src/native/{provider}.rs").as_str()
-        ));
+        assert!(
+            seen.contains(
+                format!("packages/engine/crates/engine/src/native/{provider}.rs").as_str()
+            )
+        );
         if id != "kernel.pathfind" {
-            assert!(seen.contains("packages/engine/crates/mornlea_engine/src/ffi.rs"));
+            assert!(seen.contains("packages/engine/crates/engine/src/ffi.rs"));
         }
     }
 }

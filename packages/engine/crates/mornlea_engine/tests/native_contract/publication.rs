@@ -2,20 +2,20 @@
 //! destination reports the exact needed count and leaves every destination
 //! slot untouched.
 
-use mornlea_engine::native::contracts::KernelError;
-use mornlea_engine::native::contracts::fluid::{
+use engine::native::contracts::KernelError;
+use engine::native::contracts::fluid::{
     FluidRescanOp, FluidWrites, RescanRange, RescanRequest, RescanScratch, RescanSection,
     RescanView,
 };
-use mornlea_engine::native::contracts::mesh::{MeshModel, MeshOp, MeshQuad};
-use mornlea_engine::native::contracts::world::{
+use engine::native::contracts::mesh::{MeshModel, MeshOp, MeshQuad};
+use engine::native::contracts::world::{
     LodRequest, LodScratch, LodStep, Materials, WorldgenParams,
 };
-use mornlea_engine::native::contracts::{FluidEvalOp, LodOp};
-use mornlea_engine::native::fluid_eval::NativeFluidEval;
-use mornlea_engine::native::fluid_rescan::NativeFluidRescan;
-use mornlea_engine::native::lod::NativeLod;
-use mornlea_engine::native::mesh::{NativeMesh, try_new_registry};
+use engine::native::contracts::{FluidEvalOp, LodOp};
+use engine::native::fluid_eval::NativeFluidEval;
+use engine::native::fluid_rescan::NativeFluidRescan;
+use engine::native::lod::NativeLod;
+use engine::native::mesh::{NativeMesh, try_new_registry};
 
 const STAGE_QUADS: usize = 3136;
 
@@ -61,7 +61,7 @@ fn mesh_view_parts() -> MeshViewParts {
 
 #[test]
 fn mesh_short_destination_reports_needed_and_keeps_canary() {
-    use mornlea_engine::native::contracts::mesh::{MeshRegistryEntry, MeshScratch, MeshView};
+    use engine::native::contracts::mesh::{MeshRegistryEntry, MeshScratch, MeshView};
 
     let registry = try_new_registry(
         &[
@@ -133,7 +133,7 @@ fn mesh_short_destination_reports_needed_and_keeps_canary() {
 
 #[test]
 fn lod_short_destination_reports_needed_and_keeps_canary() {
-    use mornlea_engine::native::contracts::world::LodQuad;
+    use engine::native::contracts::world::LodQuad;
 
     let params = worldgen_params();
     let mut scratch = LodScratch::try_new().unwrap();

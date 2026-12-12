@@ -5,4 +5,4 @@
 - Provider modules implement individual kernels without owning authority or host state.
 - `go_random.rs` provides the private Go-compatible seed permutation. `worldgen::seeded_params` validates materials supplied by the caller, which owns block IDs and dimension policy.
 
-From `packages/engine`, run `cargo test -p mornlea_engine --test native_contract --locked`. For tree placement, run `cargo test -p mornlea_engine --lib --locked tree_blocks`.
+From `packages/engine`, run `cargo test -p engine --test native_contract --locked`. For tree placement, run `cargo test -p engine --lib --locked tree_blocks`.

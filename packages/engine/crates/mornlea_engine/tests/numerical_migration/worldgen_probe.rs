@@ -1,7 +1,7 @@
-use mornlea_engine::native::contracts::world::{
+use engine::native::contracts::world::{
     Materials, ProbeOp, ProbeQuery, ProbeValue, WorldgenParams,
 };
-use mornlea_engine::native::world_probe::NativeWorldProbe;
+use engine::native::world_probe::NativeWorldProbe;
 
 /// Material table and permutation matching the Go-side ABI observation
 /// header: distinct entries 1..=15 in wire order and identity permutation.

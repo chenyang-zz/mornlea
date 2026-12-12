@@ -1,4 +1,4 @@
-use mornlea_engine::native::contracts::*;
+use engine::native::contracts::*;
 
 struct DoubleCollision;
 impl CollisionOp for DoubleCollision {

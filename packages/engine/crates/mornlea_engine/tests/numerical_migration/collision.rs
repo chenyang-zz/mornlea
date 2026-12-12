@@ -1,7 +1,5 @@
-use mornlea_engine::native::collision::resolve_collision;
-use mornlea_engine::native::contracts::collision::{
-    CollisionCell, CollisionGrid, CollisionRequest,
-};
+use engine::native::collision::resolve_collision;
+use engine::native::contracts::collision::{CollisionCell, CollisionGrid, CollisionRequest};
 
 unsafe extern "C" {
     fn mornlea_collision_resolve(

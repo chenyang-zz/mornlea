@@ -7,10 +7,10 @@
 //! from running `TestKernelMesh` against the engine dylib. Comparing packed
 //! words proves the typed lane stages the identical per-quad bits.
 
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     MeshModel, MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
 };
-use mornlea_engine::native::mesh::{NativeMesh, try_new_registry};
+use engine::native::mesh::{NativeMesh, try_new_registry};
 
 const AIR: u16 = 0;
 const BARRIER: u16 = 1;

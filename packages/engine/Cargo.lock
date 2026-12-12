@@ -419,6 +419,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -968,17 +977,8 @@ name = "mornlea_client_core"
 version = "0.1.0"
 dependencies = [
  "domain",
- "mornlea_engine",
+ "engine",
  "mornlea_protocol",
-]
-
-[[package]]
-name = "mornlea_engine"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -1010,9 +1010,9 @@ name = "mornlea_server"
 version = "0.1.0"
 dependencies = [
  "domain",
+ "engine",
  "getrandom 0.3.4",
  "libc",
- "mornlea_engine",
  "mornlea_protocol",
  "mornlea_server",
  "mornlea_storage",

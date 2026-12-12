@@ -1,11 +1,11 @@
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     KernelError,
     collision::{Aabb, CollisionCell, CollisionGrid},
     physics::{
         PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
     },
 };
-use mornlea_engine::native::physics::NativePhysics;
+use engine::native::physics::NativePhysics;
 
 fn base_tuning() -> PhysicsTuning {
     PhysicsTuning {

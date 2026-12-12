@@ -6,11 +6,11 @@
 //! against the documented ABI word, and the exact ordered fields are compared
 //! with the Go oracle in the `numerical_migration` mesh topic.
 
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     KernelError, MeshModel, MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch,
     MeshView,
 };
-use mornlea_engine::native::mesh::{NativeMesh, build_light, try_new_registry};
+use engine::native::mesh::{NativeMesh, build_light, try_new_registry};
 
 const AIR: u16 = 0;
 const BARRIER: u16 = 1;

@@ -6,10 +6,8 @@
 //! terrain must read back through the same Y-fast order on both sides, so a
 //! mismatch here fails before any search work builds on these reads.
 
-use mornlea_engine::native::contracts::{
-    PathBlockTable, PathCell, PathError, PathGrid, PathRevision,
-};
-use mornlea_engine::native::pathfind::{block_at, flat_index, is_passable, is_standing};
+use engine::native::contracts::{PathBlockTable, PathCell, PathError, PathGrid, PathRevision};
+use engine::native::pathfind::{block_at, flat_index, is_passable, is_standing};
 
 /// Passable air id shared with the block table used by the Go oracle.
 const AIR: u16 = 0;

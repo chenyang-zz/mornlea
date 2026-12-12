@@ -1,7 +1,5 @@
-use mornlea_engine::native::contracts::world::{
-    Materials, WorldgenOp, WorldgenParams, WorldgenScratch,
-};
-use mornlea_engine::native::worldgen::NativeWorldgen;
+use engine::native::contracts::world::{Materials, WorldgenOp, WorldgenParams, WorldgenScratch};
+use engine::native::worldgen::NativeWorldgen;
 
 unsafe extern "C" {
     fn mornlea_worldgen_chunk(

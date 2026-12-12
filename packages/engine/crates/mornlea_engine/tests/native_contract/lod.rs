@@ -1,8 +1,8 @@
-use mornlea_engine::native::contracts::KernelError;
-use mornlea_engine::native::contracts::world::{
+use engine::native::contracts::KernelError;
+use engine::native::contracts::world::{
     LodFace, LodOp, LodQuad, LodRequest, LodScratch, LodStep, Materials, WorldgenParams,
 };
-use mornlea_engine::native::lod::NativeLod;
+use engine::native::lod::NativeLod;
 
 /// Stage ceiling of the caller-owned scratch: the fixed worst-case bound for
 /// the largest step size (`3 * N * N + 2 * N` at `N = 32`). Real shells publish

@@ -5,10 +5,10 @@
 //! queue internals stay crate-private contract state and are asserted by the
 //! `light` topic unit tests instead.
 
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     KernelError, MeshModel, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
 };
-use mornlea_engine::native::mesh::{build_light, try_new_registry};
+use engine::native::mesh::{build_light, try_new_registry};
 
 const AIR: u16 = 0;
 const STONE: u16 = 1;
