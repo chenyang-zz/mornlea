@@ -78,6 +78,14 @@ impl RegionIo {
             &header[bank_offset(1) as usize..bank_offset(1) as usize + BANK_SIZE],
             file_size as i64,
         );
+        for copy in [&a, &b] {
+            if matches!(copy, Err(storage::StorageError::FutureVersion(_))) {
+                return Err(ServerError::Storage {
+                    family: "region",
+                    kind: StorageFailure::FutureVersion,
+                });
+            }
+        }
         let copies = [a.clone().ok(), b.clone().ok()];
         let (bank, active) = select_region_bank(a, b).map_err(|e| storage_error("region", e))?;
         self.bank = Some(bank);
