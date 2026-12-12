@@ -20,8 +20,8 @@ impl RegionIo {
         match OpenOptions::new().read(true).write(true).open(path) {
             Ok(file) => {
                 owner.file = Some(file);
-                // A prior owner may have published this name without completing
-                // its directory barrier. Loads remain read-only until an ack.
+                // A prior owner may have left the bank or name unsynced.
+                owner.uncertain = true;
                 owner.parent_uncertain = true;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -147,7 +147,8 @@ impl RegionIo {
                 writes.push((slot, save, payload));
             }
         }
-        if self.uncertain && !known.is_empty() {
+        // An older bank may still be durable and reference sectors we would reuse.
+        if self.uncertain && !saves.is_empty() {
             self.sync_bank()?;
         }
         committed.extend(known);
@@ -318,7 +319,9 @@ impl RegionIo {
         self.repair_parent()?;
         self.file()?
             .sync_all()
-            .map_err(|e| io_error(Operation::Sync, e))
+            .map_err(|e| io_error(Operation::Sync, e))?;
+        self.uncertain = false;
+        Ok(())
     }
     /// Use the selected bank and actual file length; unused tail and replaced
     /// extents both count as waste, while malformed lengths never trigger work.
