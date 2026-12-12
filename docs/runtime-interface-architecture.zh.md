@@ -1,13 +1,13 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-12.4
 language: zh-CN
 counterpart: runtime-interface-architecture.md
 status: target-not-current
 ---
 # 目标运行时接口架构
 
-本文是 Rust/Godot 迁移的接口总图，登记表区分已验收的运行时门面和后续产品消费者。下文示例签名仍属于规划形状，调用方使用各已接受实现 SHA 中的实际 API。[English](runtime-interface-architecture.md)。[目标架构](architecture-target.zh.md)定义语言所有权。当前行为仍以代码、测试和正式 OpenSpec 规范为准。
+本文梳理 Rust/Godot 迁移中的已验收接口和计划接入的调用方。示例签名仅描述规划。请使用各组件已验收版本的实际 API。[目标架构](architecture-target.zh.md)定义各语言的职责。当前行为以代码和测试为准。[English](runtime-interface-architecture.md)。
 
 ## 1. 依赖与权威关系
 

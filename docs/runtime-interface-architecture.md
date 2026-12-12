@@ -1,13 +1,13 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-12.4
 language: en
 counterpart: runtime-interface-architecture.zh.md
 status: target-not-current
 ---
 # Target runtime interface architecture
 
-This is the interface map for the Rust/Godot migration. The register distinguishes accepted runtime facades from future product consumers. The illustrative signatures below remain planning shapes; callers use the APIs at each accepted implementation SHA. [中文版](runtime-interface-architecture.zh.md). The [target architecture](architecture-target.md) defines language ownership. Current behavior remains defined by code, tests, and canonical OpenSpec specifications.
+This map tracks the Rust/Godot migration. It separates accepted interfaces from planned consumers. The example signatures describe plans. Use the APIs at the accepted revisions for each component. The [target architecture](architecture-target.md) defines language ownership. Code and tests describe current behavior. [中文版](runtime-interface-architecture.zh.md).
 
 ## 1. Dependency and authority map
 

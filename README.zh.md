@@ -154,11 +154,12 @@ apps/
 | `make run` | 构建 Rust 库并启动 macOS 客户端 |
 | `make build` | 打包两个可执行文件、两份 Rust 动态库和 Pastelcraft 许可声明 |
 | `make install-hooks` | 每次克隆后启用[本地提交前检查](docs/continuous-integration.zh.md) |
-| `make local-check` | 运行当前平台的本地检查 |
+| `make check-changed` | 只运行与工作区改动相关的测试 |
+| `make local-check` | 按需手动运行当前平台的全量检查 |
 | `make build-linux-server` | Linux amd64 无图形服务端以及 `libmornlea_engine.so` |
 | `make test` | 五个模块的 Go 测试 |
 | `make test-race` | 带 race detector 的同一组测试 |
-| `make dev-check` | 短 Go 检查，加上 Rust fmt、clippy 和测试 |
+| `make dev-check` | `make check-changed` 的别名 |
 | `make rust` | 构建固定版本的 Rust cdylib |
 | `make rust-check` | Rust fmt、clippy 和 workspace 测试 |
 | `make visual-check` | 把无头帧与视觉基线比较 |

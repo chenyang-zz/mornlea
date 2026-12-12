@@ -40,6 +40,7 @@ def test_local_hook_validates_only_the_index(repo_root: Path, tmp_path: Path):
     hook = Path("scripts/ci/pre-commit")
     (tmp_path / hook.parent).mkdir(parents=True)
     shutil.copy(repo_root / hook, tmp_path / hook)
+    shutil.copy(repo_root / "scripts/ci/check-source.py", tmp_path / hook.parent)
     git("config", "core.hooksPath", "custom-hooks")
     install = ["make", "install-hooks"]
     assert subprocess.run(install, cwd=tmp_path).returncode != 0
@@ -48,7 +49,7 @@ def test_local_hook_validates_only_the_index(repo_root: Path, tmp_path: Path):
     for _ in range(2):
         subprocess.run(install, cwd=tmp_path, check=True)
 
-    (tmp_path / "Makefile").write_text("local-check:\n\tgrep -qx good candidate\n\ttest ! -e untracked\n")
+    (tmp_path / "Makefile").write_text("check-changed:\n\tgrep -qx good candidate\n\ttest ! -e untracked\n")
     candidate = tmp_path / "candidate"
     candidate.write_text("bad\n")
     git("add", ".")
@@ -114,3 +115,139 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(repo_root: Path, t
     git("commit", "-m", "test: update documentation")
     docs = run("macos-arm64")
     assert "make\tgodot-project-check" in docs and "make\tgodot-smoke" not in docs
+
+
+def test_changed_checks_select_only_affected_files(repo_root: Path, tmp_path: Path, monkeypatch):
+    import sys
+
+    monkeypatch.delenv("MORNLEA_VALIDATION_BASE", raising=False)
+    runner = repo_root / "scripts/ci/check-changed.py"
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    def preview():
+        return subprocess.check_output([sys.executable, runner, "--dry-run"], cwd=tmp_path, text=True)
+
+    git("init", "-q")
+    paths = [
+        "README.md",
+        "packages/audit/tests/test_documentation.py",
+        "packages/audit/tests/test_comments.py",
+        "packages/agent/tests/test_planner.py",
+        "packages/agent/tests/test_dialogue.py",
+        "packages/engine/crates/mornlea_server/Cargo.toml",
+        "packages/engine/crates/mornlea_server/tests/server_contract.rs",
+    ]
+    for name in paths:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    source = tmp_path / "packages/agent/harness/src/harness/agents/companion/planner_factory.py"
+    source.parent.mkdir(parents=True)
+    source.touch()
+    planner_test = tmp_path / "packages/agent/tests/test_planner.py"
+    planner_test.write_text("from harness.agents.companion.planner_factory import PlannerHarness")
+    git("add", ".")
+    git("-c", "user.name=Local Test", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgsign=false", "commit", "-qm", "test: add planner")
+    assert "pytest" not in preview()
+    monkeypatch.setenv("MORNLEA_VALIDATION_BASE", subprocess.check_output(
+        ["git", "hash-object", "-t", "tree", "/dev/null"], cwd=tmp_path, text=True
+    ).strip())
+    initial = preview()
+    assert "test_comments.py" in initial and "test_planner.py" in initial
+    monkeypatch.delenv("MORNLEA_VALIDATION_BASE")
+    source.write_text("class PlannerHarness: pass")
+    source_plan = preview()
+    assert "test_planner.py" in source_plan and "test_dialogue.py" not in source_plan
+    git("restore", str(source))
+
+    (tmp_path / "README.md").write_text("documentation")
+    docs = preview()
+    assert "test_documentation.py" in docs
+    assert all(tool not in docs for tool in ("test_comments.py", "cargo", "pnpm", "go test", "local-check"))
+    git("restore", "README.md")
+
+    planner = "packages/agent/tests/test_planner.py"
+    (tmp_path / planner).write_text("def test_plan(): pass")
+    plan = preview()
+    assert "pytest" in plan and "test_planner.py" in plan
+    assert "test_dialogue" not in plan and "packages/audit" not in plan
+    git("restore", planner)
+
+    (tmp_path / "packages/audit/tests/test_new case.py").touch()
+    test = preview()
+    assert "test_new case.py" in test and "test_comments.py" not in test
+    contract = "packages/engine/crates/mornlea_server/tests/server_contract"
+    (tmp_path / contract).mkdir()
+    git("mv", "README.md", f"{contract}/topic.rs")
+    mixed = preview()
+    assert "test_documentation.py" in mixed and "test_new case.py" in mixed
+    assert "-p mornlea_server --test server_contract" in mixed and "--workspace" not in mixed
+    assert "--lib" not in mixed and "pnpm" not in mixed
+
+    frontend = tmp_path / "packages/engine/crates/mornlea_client/frontend/src/bridge"
+    frontend.mkdir(parents=True)
+    (frontend / "client.ts").touch()
+    web = preview()
+    assert "vitest related" in web and "src/bridge/client.ts" in web
+    assert "-p mornlea_client" not in web
+
+
+def test_commit_routes_staged_pytest_and_propagates_failure(repo_root: Path, tmp_path: Path, monkeypatch):
+    import os
+    from tests.test_ci_workflows import _write_executable
+
+    def git(*args, check=True):
+        return subprocess.run(["git", *args], cwd=tmp_path, text=True, capture_output=True, check=check)
+
+    git("init", "-q")
+    git("config", "user.name", "Local Test")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    for name in ("Makefile", "scripts/ci/pre-commit", "scripts/ci/check-source.py", "scripts/ci/check-changed.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(repo_root / name, tmp_path / name)
+    folder = tmp_path / "packages/audit/tests"
+    folder.mkdir(parents=True)
+    candidate = folder / "test_comments.py"
+    candidate.touch()
+    git("add", ".")
+    git("commit", "-qm", "test: add hook fixture")
+    git("config", "core.hooksPath", "scripts/ci")
+    tools = tmp_path / "tools"
+    log = tmp_path / "selected"
+    _write_executable(tools / "uv", '#!/bin/sh\nprintf "%s\\n" "$@" > "$SELECTION"\nexit "$RESULT"\n')
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    monkeypatch.setenv("SELECTION", str(log))
+    monkeypatch.setenv("RESULT", "42")
+    candidate.write_text("staged")
+    git("add", "packages/audit")
+    candidate.write_text("unstaged")
+    (tmp_path / "README.md").write_text("private")
+    result = git("commit", "-m", "test: reject failing selection", check=False)
+    assert result.returncode != 0
+    args = log.read_text().splitlines()
+    assert "pytest" in args and [a for a in args if a.endswith(".py")] == ["packages/audit/tests/test_comments.py"]
+    monkeypatch.setenv("RESULT", "0")
+    git("commit", "-m", "test: accept passing selection")
+    assert git("show", "HEAD:packages/audit/tests/test_comments.py").stdout == "staged"
+    assert candidate.read_text() == "unstaged"
+
+
+def test_go_test_edits_only_add_their_own_package(repo_root: Path):
+    def selected(*paths: str) -> set[str]:
+        output = subprocess.check_output(
+            ["scripts/agents/race-changed.sh", "--diff", "--files", *paths],
+            cwd=repo_root,
+            text=True,
+        )
+        return {line.split("/packages/")[1] for line in output.splitlines() if "/packages/" in line}
+
+    assert selected("packages/shared/tuning/tunables_test.go") == {"shared/tuning"}
+    source = "packages/server/fluid/eval_native.go"
+    dependent = "packages/server/sim/realm/crop_growth_rules_test.go"
+    affected = selected(source)
+    assert "server/server" in affected
+    assert selected(source, dependent) == affected

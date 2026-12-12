@@ -13,5 +13,5 @@ This guide covers the independent Python service in `packages/agent/`.
 
 ## Focused checks
 
-- Service and unit checks: `make companion-agent-check`
+- From `packages/agent`, run the affected file or case, for example `uv run --locked pytest tests/test_planner.py`.
 - HTTP/MCP and process integration: `make companion-agent-integration`

@@ -26,14 +26,13 @@ CI_LINUX_MANIFEST := build/ci/native-linux.manifest
 CI_MACOS_MANIFEST := build/ci/native-macos.manifest
 CI_VALIDATE_CANDIDATE_SHA = bash -c '[[ "$$CI_CANDIDATE_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$$ ]] || { printf "invalid candidate SHA\\n" >&2; exit 1; }'
 
-# go.work 下 `go test ./...` 不跨嵌套模块；全部按模块枚举的入口（test 族、
-# dev-check、vet）显式循环该列表，防止新模块成为 ./... 盲区。
+# Go workspace patterns do not cross module boundaries.
 GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools
 
 .PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check frontend-check frontend-visual-check frontend-visual-update dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-target-check godot-entity-check godot-environment-check godot-hud-check godot-disconnect-check godot-smoke godot-terrain-check godot-capability-check godot-playable-smoke godot-visual-evidence godot-visual-compare godot-benchmark
 .PHONY: ci-rust-quality ci-frontend ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
-.PHONY: install-hooks local-check vet
+.PHONY: install-hooks check-changed local-check vet
 install-hooks:
 	@set -e; current=$$(git config --get core.hooksPath || :); \
 	if [ "$$current" = scripts/ci ]; then exit 0; fi; \
@@ -46,6 +45,9 @@ install-hooks:
 
 vet:
 	for module in $(GO_TEST_MODULES); do $(GO) vet $$module/... || exit 1; done
+
+check-changed:
+	python3 scripts/ci/check-changed.py
 
 local-check:
 	scripts/ci/local-check.sh
@@ -65,8 +67,9 @@ help:
 		'  make test-race-short   race detector 快速冒烟(五模块循环 + `-short` 跳过重型测试)' \
 		'  make test-race-changed 只对改动包及其反向依赖跑 race(T1 层;RACE_BASE=ref 换基线)' \
 		'  make install-hooks    Enable staged checks in this clone' \
-		'  make local-check      Run host checks in the current checkout' \
-		'  make dev-check        迭代期快检:gofmt/五模块 vet+短测试与 Rust 静态检查' \
+		'  make check-changed    Run tests related to working tree changes' \
+		'  make dev-check        Alias for check-changed' \
+		'  make local-check      Run the full host checks on demand' \
 		'  make ci-preflight     检查本地工具、代码规范和包分区' \
 		'  make ci-rust-quality  Run pinned Rust formatting, lint, and unit gates' \
 		'  make ci-frontend      Run the frozen frontend dependency and validation gates' \
@@ -116,7 +119,7 @@ help:
 		'  make frontend-visual-update   覆盖 UI 部件视觉基线 PNG（人工确认后使用）' \
 		'  make clean            删除 bin 目录' \
 		'  make agent-planner    运行规划工具 (docs/agents/planner-prompt.md)' \
-		'  make agent-gates      运行标准门禁汇总(scripts/agents/gates.sh)' \
+		'  make agent-gates      Alias for check-changed' \
 		'  make agent-dashboard   构建并启动本地执行状态看板' \
 		'  make agent-ui-dev      启动看板前端开发服务器(代理 /api)' \
 		'  make help             显示此帮助'
@@ -179,8 +182,6 @@ test:
 test-race:
 	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -race || exit 1; done
 
-# test-race-short:迭代期 race 冒烟——跳过与 `-short` 相同的重型测试,
-# 速度比 `test-race` 快一个数量级;提交前仍跑全量 `test-race`。
 test-race-short:
 	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -race -short || exit 1; done
 
@@ -206,7 +207,6 @@ ci-preflight:
 	scripts/ci/doctor.sh preflight
 	uv sync --locked --project packages/audit
 	bash -o pipefail -c 'gofmt_output="$$(git ls-files -z -- '\''*.go'\'' | xargs -0 gofmt -l)" || exit $$?; test -z "$$gofmt_output"'
-	npx --yes @fission-ai/openspec@1.7.0 validate --all --strict --no-interactive
 	node --test scripts/agent-hooks/guard.test.mjs
 	$(MAKE) comment-language-check
 	scripts/ci/package-inventory.sh --check
@@ -267,17 +267,7 @@ ci-integration-server: ci-verify-linux-artifact
 ci-integration-client: ci-verify-macos-artifact
 	scripts/ci/run-integration-client.sh
 
-# dev-check:迭代期快检——gofmt 检查、vet、全仓短测试(重型测试经 `-short` 跳过)
-# 与 Rust fmt/clippy/单测。完整门禁(test/test-race/visual-check/rust-check)
-# 仍留给 CI 与提交前,短模式不做任何正确性放宽。
-dev-check:
-	$(GO) run scripts/client-native-data.go -check
-	@unformatted=$$(find . -type f -name '*.go' -not -path './vendor/*' -not -path './.worktrees/*' -not -path './.claude/worktrees/*' -exec gofmt -l {} +); if [ -n "$$unformatted" ]; then echo "gofmt 需要格式化: $$unformatted"; exit 1; fi
-	for module in $(GO_TEST_MODULES); do $(GO) vet $$module/... || exit 1; done
-	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -short || exit 1; done
-	cd $(RUST_DIR) && $(CARGO) fmt --check
-	cd $(RUST_DIR) && $(CARGO) clippy --workspace --all-targets -- -D warnings
-	cd $(RUST_DIR) && $(CARGO) test --workspace --locked
+dev-check agent-gates: check-changed
 
 AGENT_DIR := packages/agent
 AGENT_PYTHON := $(CURDIR)/$(AGENT_DIR)/.venv/bin/python
@@ -323,9 +313,6 @@ agent-planner:
 
 agent-implementer:
 	./scripts/agents/run-agent.sh implementer
-
-agent-gates:
-	./scripts/agents/gates.sh
 
 agent-dashboard:
 	cd $(AGENT_BOARD_WEB) && corepack pnpm install --frozen-lockfile

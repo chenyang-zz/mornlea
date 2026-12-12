@@ -1,13 +1,13 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.3
 language: en
 counterpart: architecture-target.zh.md
 status: target-not-current
 ---
 # Mornlea target architecture
 
-This document is the design authority for new architecture decisions. It describes the intended product runtime after migration, not the implementation that currently exists. The current implementation remains documented in [`architecture.md`](architecture.md); a transition exception in an approved OpenSpec change does not redefine this target.
+This document guides new architecture decisions for the runtime after migration. See [`architecture.md`](architecture.md) for the current implementation. Approved transition exceptions leave the target unchanged.
 
 ## 1. Target decision
 

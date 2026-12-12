@@ -5,6 +5,4 @@
 
 ## Validation
 
-- <command 1 and its gate result>
-- <command 2 and its gate result>
-- <OpenSpec change link, if any>
+- <focused command and result for each affected area>

@@ -3,6 +3,7 @@ set -euo pipefail
 
 git diff --cached --check
 tree=$(git write-tree)
+python3 scripts/ci/check-source.py
 root=$(git rev-parse --show-toplevel)
 objects=$(git rev-parse --path-format=absolute --git-path objects)
 parent=$(git rev-parse --verify -q HEAD || true)
@@ -25,7 +26,7 @@ trap 'rm -rf -- "$candidate"' EXIT
     export CI_CANDIDATE_SHA
     git checkout --quiet --detach "$CI_CANDIDATE_SHA"
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/packages/engine/target/cargo}"
-    make local-check
+    make check-changed
     git diff --exit-code HEAD --
 )
 if [[ "$(git write-tree)" != "$tree" ]]; then

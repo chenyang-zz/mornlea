@@ -2,7 +2,7 @@
 
 ### Requirement: Local validation precedes a commit
 
-The project SHALL supply a repository-local hook installer and staged-tree check. Automatic and manual GitHub Actions workflows SHALL be absent. The hook MUST reject failed checks and preserve unstaged work.
+The project SHALL supply a repository-local hook installer and staged-tree check. Automatic and manual GitHub Actions workflows SHALL be absent. The hook MUST select tests for the staged paths, reject failed checks and preserve unstaged work. Full host checks SHALL run only on request.
 
 #### Scenario: Partial staging
 
