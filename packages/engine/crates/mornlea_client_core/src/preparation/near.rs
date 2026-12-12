@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Included};
 use std::sync::Arc;
 
-use domain::{ChunkPos, Dimension};
+use domain::{BlockPos, ChunkPos, Dimension};
 use engine::native::contracts::MeshRegistry;
 
 use super::{
@@ -17,11 +17,26 @@ use crate::session::WorldConfirmed;
 
 const PAYLOAD_BYTES: usize = 110592 * 2 + 9 + 9 * 256 * 2 + 4 + 8;
 
-/// Admission metadata follows queue ownership; only the confirmed world supplies blocks.
+struct Admission {
+    key: PreparedResourceKey,
+    stamps: [Option<u64>; 9],
+    predicted_break: Option<BlockPos>,
+}
+
+fn touches(section: SectionKey, target: BlockPos) -> bool {
+    let adjacent = |coordinate: i32, index: i32| {
+        (-1..=16).contains(&(i64::from(coordinate) - i64::from(index) * 16))
+    };
+    adjacent(target.x(), section.chunk().x())
+        && adjacent(target.z(), section.chunk().z())
+        && adjacent(target.y() - protocol::MIN_Y, i32::from(section.section()))
+}
+
 pub(crate) struct NearScheduler {
     epoch: SessionEpoch,
     limits: ClientLimits,
-    admitted: BTreeMap<SectionKey, (PreparedResourceKey, [Option<u64>; 9])>,
+    admitted: BTreeMap<SectionKey, Admission>,
+    predicted_break: Option<BlockPos>,
     cursor: Option<(i32, i32, u8)>,
     next_job_id: u64,
 }
@@ -32,9 +47,14 @@ impl NearScheduler {
             epoch,
             limits,
             admitted: BTreeMap::new(),
+            predicted_break: None,
             cursor: None,
             next_job_id: 1,
         }
+    }
+
+    pub(crate) fn set_predicted_break(&mut self, target: Option<BlockPos>) {
+        self.predicted_break = target;
     }
 
     pub(crate) fn dispatch(
@@ -50,21 +70,27 @@ impl NearScheduler {
         if allowance == 0 {
             return Ok(0);
         }
-        self.admitted.retain(|section, (key, _)| {
-            key.dimension() == dimension
-                && queue.owns_key(key)
-                && world.mesh_stamps(dimension, section.chunk()).is_ok()
+        let target = self.predicted_break.filter(|&pos| {
+            world
+                .block_at(dimension, pos)
+                .is_some_and(|block| block != registry.air())
         });
+        let mut edits = self.changed_sections(world, dimension, queue, target)?;
         let mut admitted = 0;
         let mut first = None;
         for _ in 0..24 * allowance {
-            let Some(section) = self.candidate(world, dimension)? else {
-                break;
+            let section = if let Some(edit) = edits.pop() {
+                edit
+            } else {
+                let Some(section) = self.candidate(world, dimension)? else {
+                    break;
+                };
+                if first == Some(section) {
+                    break;
+                }
+                first.get_or_insert(section);
+                section
             };
-            if first == Some(section) {
-                break;
-            }
-            first.get_or_insert(section);
             let chunk = section.chunk();
             // Metadata-only columns skip as a unit without fabricating loaded air.
             let present = world.chunks().contains_key(&(
@@ -83,7 +109,10 @@ impl NearScheduler {
                 Err(error) => return Err(error),
             };
             let previous = self.admitted.get(&section);
-            if previous.is_some_and(|(_, held)| *held == stamps) {
+            let predicted_break = target.filter(|&pos| touches(section, pos));
+            if previous.is_some_and(|held| {
+                held.stamps == stamps && held.predicted_break == predicted_break
+            }) {
                 self.advance(section);
                 continue;
             }
@@ -111,11 +140,18 @@ impl NearScheduler {
                 stamps[4].ok_or(ClientError::InvalidInput)?,
                 self.next_job_id,
             )?;
-            let payload = world.mesh_view(dimension, section, registry)?;
+            let payload = world.mesh_view(dimension, section, predicted_break, registry)?;
             let job = PreparationJob::try_new(key, PreparationPayload::Near(payload))?;
             match publisher.admit_near(queue, job) {
                 Ok(_) => {
-                    self.admitted.insert(section, (key, stamps));
+                    self.admitted.insert(
+                        section,
+                        Admission {
+                            key,
+                            stamps,
+                            predicted_break,
+                        },
+                    );
                     self.next_job_id = next;
                     admitted += 1;
                     self.advance(section);
@@ -128,6 +164,43 @@ impl NearScheduler {
             }
         }
         Ok(admitted)
+    }
+
+    fn changed_sections(
+        &mut self,
+        world: &WorldConfirmed,
+        dimension: Dimension,
+        queue: &PreparationQueue,
+        target: Option<BlockPos>,
+    ) -> Result<Vec<SectionKey>, ClientError> {
+        let mut edits = Vec::new();
+        let mut focus = target;
+        self.admitted.retain(|&section, held| {
+            if held.key.dimension() != dimension
+                || !queue.owns_key(&held.key)
+                || world.mesh_stamps(dimension, section.chunk()).is_err()
+            {
+                return false;
+            }
+            if held.predicted_break != target.filter(|&pos| touches(section, pos)) {
+                focus = focus.or(held.predicted_break);
+                edits.push(section);
+            }
+            true
+        });
+        if let Some(pos) = focus {
+            let center = SectionKey::try_new(
+                ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
+                ((pos.y() - protocol::MIN_Y) >> 4) as u8,
+            )?;
+            if target.is_some() && !self.admitted.contains_key(&center) {
+                edits.push(center);
+            } else if let Some(index) = edits.iter().position(|&section| section == center) {
+                let last = edits.len() - 1;
+                edits.swap(index, last);
+            }
+        }
+        Ok(edits)
     }
 
     fn advance(&mut self, section: SectionKey) {
@@ -239,19 +312,22 @@ mod tests {
     }
 
     fn write(world: &mut WorldConfirmed, chunk: ChunkPos, base: u64, y: i32, id: u16) {
+        write_at(
+            world,
+            BlockPos::new(chunk.x() * 16 + 3, y, chunk.z() * 16 + 11),
+            base,
+            id,
+        );
+    }
+
+    fn write_at(world: &mut WorldConfirmed, pos: BlockPos, base: u64, id: u16) {
+        let chunk = ChunkPos::new(pos.x() >> 4, pos.z() >> 4);
         let changes = BlockChanges::try_new(BlockChangesParts {
             dimension: Dimension::OVERWORLD,
             chunk,
             base_revision: base,
             new_revision: base + 1,
-            changes: vec![
-                BlockChange::try_new(
-                    BlockPos::new(chunk.x() * 16 + 3, y, chunk.z() * 16 + 11),
-                    id,
-                )
-                .unwrap(),
-            ]
-            .into_boxed_slice(),
+            changes: vec![BlockChange::try_new(pos, id).unwrap()].into_boxed_slice(),
         })
         .unwrap();
         world
@@ -605,6 +681,98 @@ mod tests {
         );
         assert_eq!(queue.tickets_issued(), tickets);
         assert!(queue.owns_key(&stone.unwrap()));
+    }
+
+    #[test]
+    fn predicted_break_and_rollback_rebuild_only_touching_meshes() {
+        let dim = Dimension::OVERWORLD;
+        let left = ChunkPos::new(-1, -1);
+        let right = ChunkPos::new(0, -1);
+        let target = BlockPos::new(-1, -48, -5);
+        let other = BlockPos::new(0, -48, -5);
+        let mut world = WorldConfirmed::default();
+        column(&mut world, dim, left, 1);
+        column(&mut world, dim, right, 1);
+        write_at(&mut world, target, 1, 2);
+        write_at(&mut world, other, 1, 2);
+        write_at(&mut world, BlockPos::new(-1, -49, -5), 2, 2);
+        let (mut scheduler, mut queue, mut publisher) = owners(ClientLimits::try_new().unwrap());
+        let registry = mesh_registry().unwrap();
+        let budget = ClientWorkBudget::try_new(0, 48).unwrap();
+        let mut build = |prediction, count| {
+            scheduler.set_predicted_break(prediction);
+            assert_eq!(
+                scheduler
+                    .dispatch(&world, dim, &registry, &mut publisher, &mut queue, budget)
+                    .unwrap(),
+                count
+            );
+            queue.work(budget);
+            let mut faces = BTreeMap::new();
+            while let Some(result) = queue.poll_ready() {
+                let TerrainKey::Section(section) = result.key().key() else {
+                    panic!()
+                };
+                let PreparedGeometry::Near(quads) = result.outcome().as_ref().unwrap().as_ref()
+                else {
+                    panic!()
+                };
+                faces.insert((section.chunk(), section.section()), quads.len());
+            }
+            assert_eq!(faces.len(), count);
+            faces
+        };
+        let original = build(None, 48);
+        assert_eq!(original[&(left, 1)], 4);
+        assert_eq!(original[&(right, 1)], 5);
+        assert_eq!(original[&(left, 0)], 5);
+        let hidden = build(Some(target), 4);
+        assert_eq!(hidden[&(left, 1)], 0);
+        assert_eq!(hidden[&(right, 1)], 6);
+        assert_eq!(hidden[&(left, 0)], 6);
+        assert_eq!(world.block_at(dim, target), Some(2));
+        build(Some(target), 0);
+        let swapped = build(Some(other), 4);
+        assert_eq!(swapped[&(left, 1)], 5);
+        assert_eq!(swapped[&(right, 1)], 0);
+        let restored = build(None, 4);
+        for (key, count) in restored {
+            assert_eq!(count, original[&key]);
+        }
+        build(None, 0);
+    }
+
+    #[test]
+    fn correction_supersedes_pending_predicted_mesh_before_delivery() {
+        let dim = Dimension::OVERWORLD;
+        let chunk = ChunkPos::new(-1, -1);
+        let pos = BlockPos::new(-5, 19, -5);
+        let mut world = WorldConfirmed::default();
+        column(&mut world, dim, chunk, 1);
+        write_at(&mut world, pos, 1, 2);
+        let (mut scheduler, mut queue, mut publisher) = owners(ClientLimits::try_new().unwrap());
+        let registry = mesh_registry().unwrap();
+        let one = ClientWorkBudget::try_new(0, 1).unwrap();
+        for target in [Some(pos), None] {
+            scheduler.set_predicted_break(target);
+            assert_eq!(
+                scheduler
+                    .dispatch(&world, dim, &registry, &mut publisher, &mut queue, one)
+                    .unwrap(),
+                1
+            );
+        }
+        queue.work(one);
+        assert!(queue.poll_ready().is_none());
+        queue.work(one);
+        let restored = queue.poll_ready().unwrap();
+        assert_eq!(
+            *restored.key().key(),
+            TerrainKey::Section(SectionKey::try_new(chunk, 5).unwrap())
+        );
+        assert!(
+            matches!(restored.outcome().as_ref().unwrap().as_ref(), PreparedGeometry::Near(quads) if quads.len() == 6)
+        );
     }
 
     #[test]

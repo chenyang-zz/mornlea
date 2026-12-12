@@ -33,8 +33,8 @@ fn section_bytes(section: &PalettedSection) -> usize {
 }
 
 impl ChunkContent {
-    fn column_top(sections: &[Arc<PalettedSection>; 24], column: usize) -> i16 {
-        for y in (0..384).rev() {
+    fn column_top(sections: &[Arc<PalettedSection>; 24], column: usize, end: i32) -> i16 {
+        for y in (0..(end - MIN_Y) as usize).rev() {
             let index = (y % 16) * 256 + column;
             if sections[y / 16].block_at(index).expect("checked section") != 0 {
                 return (MIN_Y + y as i32) as i16;
@@ -91,6 +91,7 @@ impl WorldConfirmed {
         &self,
         dimension: Dimension,
         section: SectionKey,
+        predicted_break: Option<BlockPos>,
         registry: &Arc<MeshRegistry>,
     ) -> Result<OwnedMeshView, ClientError> {
         let chunk = section.chunk();
@@ -132,6 +133,9 @@ impl WorldConfirmed {
                 };
                 heights_present[horizontal] = true;
                 heights[horizontal] = content.heights;
+                let (_, x, z) = keys[horizontal];
+                let hidden = predicted_break
+                    .filter(|p| i64::from(p.x() >> 4) == x && i64::from(p.z() >> 4) == z);
                 for cy in 0..3 {
                     let si = i32::from(section.section()) + cy as i32 - 1;
                     if !(0..24).contains(&si) {
@@ -142,6 +146,17 @@ impl WorldConfirmed {
                         blocks[start + local] = content.sections[si as usize]
                             .block_at(local)
                             .expect("checked section");
+                    }
+                    if let Some(pos) = hidden
+                        && (pos.y() >> 4) == si + (MIN_Y >> 4)
+                    {
+                        let index = chunk_block_index(pos) as usize;
+                        blocks[start + index % 4096] = registry.air();
+                        let column = index % 256;
+                        if i32::from(content.heights[column]) == pos.y() {
+                            heights[horizontal][column] =
+                                ChunkContent::column_top(&content.sections, column, pos.y());
+                        }
                     }
                 }
             }
@@ -246,7 +261,8 @@ impl WorldConfirmed {
         let sections = Box::new(std::array::from_fn(|index| {
             Arc::new(snapshot.sections()[index].clone())
         }));
-        let heights = std::array::from_fn(|column| ChunkContent::column_top(&sections, column));
+        let heights =
+            std::array::from_fn(|column| ChunkContent::column_top(&sections, column, MAX_Y));
         self.content.insert(
             key,
             Arc::new(ChunkContent {
@@ -312,7 +328,7 @@ impl WorldConfirmed {
         }
         for (column, changed) in touched.iter().enumerate() {
             if *changed {
-                heights[column] = ChunkContent::column_top(&sections, column);
+                heights[column] = ChunkContent::column_top(&sections, column, MAX_Y);
             }
         }
         self.content.insert(
@@ -428,7 +444,7 @@ mod tests {
         }
         let section = SectionKey::try_new(center, 10).unwrap();
         let view = world
-            .mesh_view(Dimension::OVERWORLD, section, &registry)
+            .mesh_view(Dimension::OVERWORLD, section, None, &registry)
             .unwrap();
         assert_eq!(view.section_origin_y(), 96);
         assert!(Arc::ptr_eq(view.registry(), &registry));
@@ -483,7 +499,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             world
-                .mesh_view(Dimension::OVERWORLD, section, &registry)
+                .mesh_view(Dimension::OVERWORLD, section, None, &registry)
                 .unwrap()
                 .heights()[4],
             [-65; 256]
@@ -504,12 +520,19 @@ mod tests {
             )
             .unwrap();
         let held = world
-            .mesh_view(Dimension::OVERWORLD, section, &registry)
+            .mesh_view(Dimension::OVERWORLD, section, None, &registry)
             .unwrap();
         assert_eq!(held.heights()[4][50], 319);
         assert_eq!(held.heights()[4][183], 318);
         assert_eq!(held.heights()[4][73], 317);
         assert_eq!(held.heights()[4][0], -65);
+        let target = BlockPos::new(-14, 319, -29);
+        let predicted = world
+            .mesh_view(Dimension::OVERWORLD, section, Some(target), &registry)
+            .unwrap();
+        assert_eq!(predicted.heights()[4][50], 5);
+        assert_eq!(predicted.heights()[4][183], 318);
+        assert_eq!(world.block_at(Dimension::OVERWORLD, target), Some(27));
         world
             .apply_changes(
                 &delta(chunk, 2, &[(2, 319, 3, 0), (7, 318, 11, 0)]),
@@ -517,7 +540,7 @@ mod tests {
             )
             .unwrap();
         let current = world
-            .mesh_view(Dimension::OVERWORLD, section, &registry)
+            .mesh_view(Dimension::OVERWORLD, section, None, &registry)
             .unwrap();
         assert_eq!(current.heights()[4][50], 5);
         assert_eq!(current.heights()[4][183], -65);
@@ -539,6 +562,7 @@ mod tests {
             world.mesh_view(
                 Dimension::OVERWORLD,
                 SectionKey::try_new(chunk, 0).unwrap(),
+                None,
                 &registry
             ),
             Err(ClientError::InvalidInput)
@@ -556,6 +580,7 @@ mod tests {
                 .mesh_view(
                     Dimension::OVERWORLD,
                     SectionKey::try_new(chunk, si).unwrap(),
+                    None,
                     &registry,
                 )
                 .unwrap();
@@ -589,6 +614,7 @@ mod tests {
             world.mesh_view(
                 Dimension::DEPTHS,
                 SectionKey::try_new(chunk, 0).unwrap(),
+                None,
                 &registry
             ),
             Err(ClientError::InvalidInput)
@@ -600,6 +626,7 @@ mod tests {
             .mesh_view(
                 Dimension::DEPTHS,
                 SectionKey::try_new(chunk, 0).unwrap(),
+                None,
                 &registry,
             )
             .unwrap();
@@ -629,6 +656,7 @@ mod tests {
                 world.mesh_view(
                     Dimension::OVERWORLD,
                     SectionKey::try_new(chunk, 1).unwrap(),
+                    None,
                     &registry
                 ),
                 Err(ClientError::InvalidInput)
@@ -681,7 +709,7 @@ mod tests {
             .unwrap();
         let before = world.clone();
         let old = world
-            .mesh_view(Dimension::OVERWORLD, section, &registry)
+            .mesh_view(Dimension::OVERWORLD, section, None, &registry)
             .unwrap();
         assert_eq!(
             world.apply_snapshot(
@@ -699,7 +727,7 @@ mod tests {
         );
         assert_eq!(world, before);
         let after = world
-            .mesh_view(Dimension::OVERWORLD, section, &registry)
+            .mesh_view(Dimension::OVERWORLD, section, None, &registry)
             .unwrap();
         assert_eq!(after.blocks(), old.blocks());
         assert_eq!(after.heights(), old.heights());
@@ -738,6 +766,7 @@ mod tests {
             .mesh_view(
                 Dimension::OVERWORLD,
                 SectionKey::try_new(chunk, 4).unwrap(),
+                None,
                 &registry,
             )
             .unwrap();
