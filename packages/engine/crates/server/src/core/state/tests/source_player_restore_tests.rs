@@ -1735,16 +1735,7 @@ fn ctx_snapshot(c: &TickContext<'_>) -> String {
                 &c.damage_intents,
                 &c.events
             ),
-            (
-                c.spent_commands,
-                c.spent_fluid,
-                c.spent_rescan,
-                c.spent_farmland_checks,
-                c.spent_farmland_reads,
-                c.spent_effects,
-                c.spent_snapshot_chunks,
-                c.spent_snapshot_bytes
-            ),
+            c.spent,
             (
                 c.authority
                     .sessions
@@ -1918,14 +1909,7 @@ fn ctx_reset_preserves_earned_charges_and_input_ack() {
         c.pre_step.clone(),
         c.damage_intents.clone(),
         c.events.clone(),
-        c.spent_commands,
-        c.spent_fluid,
-        c.spent_rescan,
-        c.spent_farmland_checks,
-        c.spent_farmland_reads,
-        c.spent_effects,
-        c.spent_snapshot_chunks,
-        c.spent_snapshot_bytes,
+        c.spent,
     );
     c.begin_source_player_reset(s, &book.entries[&s].restore)
         .unwrap();
@@ -1937,14 +1921,7 @@ fn ctx_reset_preserves_earned_charges_and_input_ack() {
             c.pre_step.clone(),
             c.damage_intents.clone(),
             c.events.clone(),
-            c.spent_commands,
-            c.spent_fluid,
-            c.spent_rescan,
-            c.spent_farmland_checks,
-            c.spent_farmland_reads,
-            c.spent_effects,
-            c.spent_snapshot_chunks,
-            c.spent_snapshot_bytes
+            c.spent
         ),
         before
     );

@@ -10,7 +10,7 @@ impl<'a> TickContext<'a> {
                 .then_some(&self.authority.acquisition),
             tick: self.authority.next_tick,
             world: self.world,
-            commands: &self.commands,
+            commands: &[],
             companions: &self.companions,
             interactions: &self.interactions,
             inventories: &self.inventories,

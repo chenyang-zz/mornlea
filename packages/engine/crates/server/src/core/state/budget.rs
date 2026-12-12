@@ -56,13 +56,13 @@ impl<'a> TickContext<'a> {
     }
 
     pub(crate) fn can_rescan_section(&self) -> bool {
-        self.spent_rescan.iter().sum::<usize>() < self.budget.fluid_rescan_target_per_dimension()
+        self.spent.rescan.iter().sum::<usize>() < self.budget.fluid_rescan_target_per_dimension()
     }
 
     pub fn charge(&mut self, kind: WorkKind, units: usize) -> Result<(), ServerError> {
         match kind {
             WorkKind::Commands => charge_ceiling(
-                &mut self.spent_commands,
+                &mut self.spent.commands,
                 units,
                 self.budget.commands(),
                 Resource::Commands,
@@ -70,7 +70,7 @@ impl<'a> TickContext<'a> {
             WorkKind::FluidUpdates(dimension) => {
                 let index = dimension_index(dimension)?;
                 charge_ceiling(
-                    &mut self.spent_fluid[index],
+                    &mut self.spent.fluid[index],
                     units,
                     self.budget.fluid_updates_per_dimension(),
                     Resource::Commands,
@@ -81,7 +81,8 @@ impl<'a> TickContext<'a> {
                 let target = self.budget.fluid_rescan_target_per_dimension();
                 // The mixed-dimension FIFO shares one quota; counters only attribute work.
                 let spent = self
-                    .spent_rescan
+                    .spent
+                    .rescan
                     .iter()
                     .try_fold(0usize, |total, spent| total.checked_add(*spent))
                     .ok_or(ServerError::InvalidInput { field: "rescan" })?;
@@ -102,38 +103,38 @@ impl<'a> TickContext<'a> {
                         observed: next,
                     });
                 }
-                let dimension_next = self.spent_rescan[index]
+                let dimension_next = self.spent.rescan[index]
                     .checked_add(units)
                     .ok_or(ServerError::InvalidInput { field: "rescan" })?;
-                self.spent_rescan[index] = dimension_next;
+                self.spent.rescan[index] = dimension_next;
                 Ok(())
             }
             WorkKind::FarmlandChecks => charge_ceiling(
-                &mut self.spent_farmland_checks,
+                &mut self.spent.farmland_checks,
                 units,
                 self.budget.farmland_checks(),
                 Resource::Commands,
             ),
             WorkKind::FarmlandReads => charge_ceiling(
-                &mut self.spent_farmland_reads,
+                &mut self.spent.farmland_reads,
                 units,
                 self.budget.farmland_block_reads(),
                 Resource::Commands,
             ),
             WorkKind::Effects => charge_ceiling(
-                &mut self.spent_effects,
+                &mut self.spent.effects,
                 units,
                 EFFECT_BUDGET,
                 Resource::RuleEffects,
             ),
             WorkKind::SnapshotChunks => charge_ceiling(
-                &mut self.spent_snapshot_chunks,
+                &mut self.spent.snapshot_chunks,
                 units,
                 self.authority.limits.snapshot_chunks(),
                 Resource::Snapshots,
             ),
             WorkKind::SnapshotBytes => charge_ceiling(
-                &mut self.spent_snapshot_bytes,
+                &mut self.spent.snapshot_bytes,
                 units,
                 self.authority.limits.snapshot_bytes(),
                 Resource::SaveBytes,
@@ -145,7 +146,7 @@ impl<'a> TickContext<'a> {
     /// the per-dimension counters from these readers after the last row.
     pub fn spent_fluid(&self, dimension: Dimension) -> usize {
         dimension_index(dimension)
-            .map(|index| self.spent_fluid[index])
+            .map(|index| self.spent.fluid[index])
             .unwrap_or(0)
     }
 
@@ -153,17 +154,17 @@ impl<'a> TickContext<'a> {
     /// already applied by the charging path.
     pub fn spent_rescan(&self, dimension: Dimension) -> usize {
         dimension_index(dimension)
-            .map(|index| self.spent_rescan[index])
+            .map(|index| self.spent.rescan[index])
             .unwrap_or(0)
     }
 
     /// Tick-charged farmland candidates.
     pub fn spent_farmland_checks(&self) -> usize {
-        self.spent_farmland_checks
+        self.spent.farmland_checks
     }
 
     /// Tick-charged farmland block reads.
     pub fn spent_farmland_reads(&self) -> usize {
-        self.spent_farmland_reads
+        self.spent.farmland_reads
     }
 }

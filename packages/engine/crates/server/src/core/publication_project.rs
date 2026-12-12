@@ -73,6 +73,7 @@ const FORGET_CHUNKS_CAP: usize = 4_096;
 /// Block batches carry `(chunk, base_revision, new_revision, changes)` with
 /// the changes ordered by strictly increasing chunk block index; only chunks
 /// whose revision advances this tick enter the list.
+#[derive(Default)]
 pub(crate) struct TickOutcome {
     /// Mid-tick registered source subscriptions; raw phase fixtures have no capture.
     pub(crate) source_inputs: Option<SourceInputs>,

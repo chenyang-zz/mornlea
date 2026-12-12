@@ -287,6 +287,18 @@ pub struct AuthorityReadView<'a> {
     observation_trace: Option<&'a RefCell<ObservationTrace>>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct TickUsage {
+    commands: usize,
+    fluid: [usize; 2],
+    rescan: [usize; 2],
+    farmland_checks: usize,
+    farmland_reads: usize,
+    effects: usize,
+    snapshot_chunks: usize,
+    snapshot_bytes: usize,
+}
+
 /// Isolated staging context. Only the step module and the test harness construct it.
 pub struct TickContext<'a> {
     authority: &'a mut AuthorityState,
@@ -307,7 +319,6 @@ pub struct TickContext<'a> {
     viewers: BTreeMap<SessionKey, ViewLease>,
     drops: BTreeMap<ChunkKey, DropState>,
     world: Option<WorldState>,
-    commands: Vec<CommandEnvelope>,
     companions: Vec<CompanionActionEnvelope>,
     interactions: Vec<AuthorityInteraction>,
     actors: Vec<ActorRecord>,
@@ -324,14 +335,8 @@ pub struct TickContext<'a> {
     /// the set on wakes and the transition; a successful bed entry grows it.
     sleeping: BTreeSet<SessionKey>,
     budget: TickBudget,
-    spent_commands: usize,
-    spent_fluid: [usize; 2],
-    spent_rescan: [usize; 2],
-    spent_farmland_checks: usize,
-    spent_farmland_reads: usize,
-    spent_effects: usize,
-    spent_snapshot_chunks: usize,
-    spent_snapshot_bytes: usize,
+    spent: TickUsage,
+    outcome: TickOutcome,
     events: Vec<RoutedEvent>,
     /// The serial reducer initializes the actual prefix once. Raw phase
     /// harnesses intentionally have no production refusal publication owner.
@@ -339,17 +344,6 @@ pub struct TickContext<'a> {
     projectiles: Vec<ProjectileRecord>,
     damage_intents: Vec<DamageIntent>,
     deferred: DeferredCommands,
-    /// Provider resync requests recorded during dispatch, drained by the
-    /// tick-outcome capture before the carried commit.
-    resync_lane: Vec<(SessionKey, Dimension, domain::ChunkPos)>,
-    /// Subscription facts captured after motion, before late death can change the pose.
-    source_publication_inputs: Option<SourceInputs>,
-    /// Tick-local quiet passive removals: identities the passive movement
-    /// rule terminated below the world floor (or with a non-finite pose)
-    /// this tick. Death settlement never marks this lane; the outcome capture
-    /// drains it so the publication projection can report a quiet fall-out
-    /// removal as vanished and a death settlement as died.
-    quiet_passive_removals: BTreeSet<PassiveId>,
     /// Tick-local retained-producer ownership: passive identities the retained
     /// Snow book registered this tick, from their first movement tick, one
     /// fixed slot per resident. The legacy single-tick collector excludes
@@ -363,22 +357,6 @@ pub struct TickContext<'a> {
     /// Jump takeoffs and swimming displacement consume this step-start owner
     /// instead of re-deriving physics. Compounds never touch it; no rollback entry.
     pre_step: BTreeMap<ActorKey, MotionState>,
-    /// Tick-local owner-only inventory publication intent: sessions whose
-    /// accepted inventory, crafting or container commands marked their owner
-    /// state dirty this tick. The inventory, crafting command and container
-    /// providers are the three validated writers; the tick-outcome capture
-    /// drains the set so the publication projection can emit one final owner
-    /// inventory state even when the settled record equals the last published
-    /// snapshot (the select round trip, the accepted equal armor swap).
-    inventory_publication_dirty: BTreeSet<SessionKey>,
-    /// Tick-local owner-only crafting identity publication intent: sessions
-    /// whose accepted crafting commands marked their private grid dirty this
-    /// tick. The crafting command provider is the single writer, through the
-    /// combined recorder that also marks the inventory lane; the tick-outcome
-    /// capture drains the set so the publication projection can emit one
-    /// final crafting state even when the settled grid equals the last
-    /// published snapshot (the pack and grid round trips).
-    crafting_publication_dirty: BTreeSet<SessionKey>,
     /// Tick-local completion override for the automatic source caller: the
     /// current whole-want union the Acquire row applies record by record.
     /// Manual ticks keep it empty and their settle behavior unchanged.
