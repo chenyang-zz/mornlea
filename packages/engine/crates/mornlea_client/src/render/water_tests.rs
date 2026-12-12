@@ -26,7 +26,7 @@ const VIEW: u32 = 64;
 /// 默认相机位置：区段正上方。
 const DEFAULT_CAMERA: [f32; 3] = [8.0, 100.0, 8.0];
 
-/// pack_quad 复刻 `mornlea_engine::quad::Quad::pack` 的位布局。
+/// pack_quad 复刻 `engine::quad::Quad::pack` 的位布局。
 ///
 /// 这里**必须**手写一份而不是复用 engine：client crate 不依赖 engine，而位
 /// 布局本身就是两个 crate 之间的契约。任一侧改位而不改另一侧，这些用例会以

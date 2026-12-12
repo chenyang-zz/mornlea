@@ -1,7 +1,7 @@
-//! mornlea_client:darwin 客户端的窗口与事件循环库(R1)。
+//! client:darwin 客户端的窗口与事件循环库(R1)。
 //!
 //! 本 crate 以 winit 独占客户端窗口与输入采集的生产实现,通过独立 C ABI
-//! (版本见 `mornlea_client_abi_version`,当前 v14,与 `mornlea_engine` ABI
+//! (版本见 `mornlea_client_abi_version`,当前 v14,与 `engine` ABI
 //! 互不耦合)供 Go `internal/client` 调用。client ABI v14 在 v13 窗口合成
 //! 捕获出口 `mornlea_client_window_capture`(见 [`capture`] 模块)上新增
 //! render world update 入口；v12
@@ -45,7 +45,7 @@ mod godot_isolation {
     fn crate_does_not_depend_on_the_godot_pilot() {
         let manifest = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
         assert!(
-            !manifest.contains("mornlea_godot"),
+            !manifest.contains("godot"),
             "the production client crate must not depend on the Godot pilot"
         );
         assert!(

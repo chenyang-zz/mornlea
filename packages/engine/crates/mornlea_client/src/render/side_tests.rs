@@ -39,7 +39,7 @@ const BLOCK_END: u32 = 40;
 /// 方块区域的垂直中点：上半为格子顶部（world.y 更大）、下半为格子底部。
 const BLOCK_MID: u32 = 32;
 
-/// pack_quad 复刻 `mornlea_engine::quad::Quad::pack` 的**植物与普通两条**位布局。
+/// pack_quad 复刻 `engine::quad::Quad::pack` 的**植物与普通两条**位布局。
 ///
 /// | 位 | 普通 quad | 植物 quad |
 /// |---|---|---|

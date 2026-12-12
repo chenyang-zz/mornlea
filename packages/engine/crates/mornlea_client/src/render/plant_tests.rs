@@ -39,7 +39,7 @@ const CELL: (u8, u8, u8) = (8, 8, 8);
 /// 被观察格的中心世界坐标。
 const CELL_CENTER: [f32; 3] = [8.5, 8.5, 8.5];
 
-/// pack_quad 复刻 `mornlea_engine::quad::Quad::pack` 的**植物与普通两条**位布局。
+/// pack_quad 复刻 `engine::quad::Quad::pack` 的**植物与普通两条**位布局。
 ///
 /// | 位 | 普通 quad | 植物 quad |
 /// |---|---|---|

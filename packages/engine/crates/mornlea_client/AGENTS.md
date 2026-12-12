@@ -7,4 +7,4 @@ This crate owns the macOS window, input, GPU renderer, and in-process WKWebView.
 - `src/webview.rs` embeds [the frontend](frontend/AGENTS.md) and serves it through `mornlea://`. `src/overlay.rs` owns native input participation. Apply the first phase and cursor state on mount. Clear native key and button state at focus handoff. Captured `GameOverlay` passes input through to winit. Free cursor and game panels let the WebView consume it.
 - `src/capture.rs` handles offscreen capture. Capture and benchmark paths use no interactive window, cursor capture, WebView, or audio device. Keep the environment-gated overlay spike out of production input handling and the ABI.
 
-From `packages/engine`, run `cargo test -p mornlea_client --locked`. See the [window spec](../../../../openspec/specs/rust-client-window/spec.md) and [renderer spec](../../../../openspec/specs/rust-client-render-cutover/spec.md).
+From `packages/engine`, run `cargo test -p client --locked`. See the [window spec](../../../../openspec/specs/rust-client-window/spec.md) and [renderer spec](../../../../openspec/specs/rust-client-render-cutover/spec.md).

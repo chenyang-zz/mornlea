@@ -42,7 +42,7 @@ const VIEW: u32 = 64;
 /// 默认相机位置：区段正上方（顶面朝上可见，cull 背面剔除按它判定）。
 const DEFAULT_CAMERA: [f32; 3] = [8.0, 100.0, 8.0];
 
-/// pack_quad 复刻 `mornlea_engine::quad::Quad::pack` 的位布局。
+/// pack_quad 复刻 `engine::quad::Quad::pack` 的位布局。
 ///
 /// 这里**必须**手写一份而不是复用 engine：client crate 不依赖 engine（理由同
 /// water_tests.rs 的同名注释）。带角高度的 quad 必须是 1×1——这正是本主题的

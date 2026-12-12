@@ -1,4 +1,4 @@
-//! mornlea_client 的 C ABI 出口。
+//! client 的 C ABI 出口。
 //!
 //! 契约:
 //! - 无参数 `mornlea_client_abi_version()` 只报告当前动态库 identity。
