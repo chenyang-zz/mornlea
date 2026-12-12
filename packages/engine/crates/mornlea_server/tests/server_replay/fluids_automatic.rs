@@ -44,6 +44,68 @@ fn reducer_accepts_the_checked_configured_budget() {
 }
 
 #[test]
+fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
+    use mornlea_domain::PlayerId;
+    use mornlea_protocol::{LoginStart, admit_login};
+    use mornlea_server::contracts::TransportKind;
+
+    let mut authority = authority();
+    let player =
+        PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
+    let start = LoginStart::new(player, "Ada", 8).unwrap();
+    let inbound = LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+    let session = authority
+        .prepare(admit_login(inbound).unwrap(), TransportKind::Memory)
+        .unwrap();
+    authority.install(session, None).unwrap();
+    authority.activate(session).unwrap();
+
+    let dimension = Dimension::OVERWORLD;
+    // A layer of sources keeps the 4,095 flowing cells below it stable.
+    // In Y, Z, X order the source at (1, 16, 1) ends the first batch.
+    let mut cells = Vec::new();
+    for i in 0..4095 {
+        cells.push((BlockPos::new(i % 16, i / 256 - 64, i / 16 % 16), LEVEL_1));
+    }
+    cells.push((BlockPos::new(15, -49, 15), STONE));
+    for i in 0..256 {
+        cells.push((BlockPos::new(i % 16, -48, i / 16), SOURCE));
+    }
+    let target = BlockPos::new(2, 16, 1);
+    cells.extend([
+        (BlockPos::new(1, 16, 1), SOURCE),
+        (target, SOURCE + 3),
+        (BlockPos::new(3, 16, 1), LEVEL_1),
+        (BlockPos::new(4, 16, 1), SOURCE),
+    ]);
+    for x in 1..=4 {
+        cells.push((BlockPos::new(x, 15, 1), STONE));
+    }
+    let mut ctx = TickContext::harness_full(&mut authority);
+    ctx.preload_ready_chunk(ready_chunk(dimension, &cells));
+    let residents = ctx.resident_snapshot();
+    drop(ctx);
+    authority.commit_residents(residents);
+
+    let budget = startup(8192, 65_536).unwrap().budget();
+    for _ in 0..RuleTunables::source_defaults().fluid_delay() {
+        let tick = authority.advance_tick(budget).unwrap();
+        assert!(tick.counters.fluid_by_dimension.is_empty());
+    }
+    assert_eq!(authority.fluid_schedule().pending_fluid(dimension), 4099);
+    let tick = authority.advance_tick(budget).expect("both batches settle");
+    assert_eq!(tick.counters.fluid_by_dimension, [(dimension, 4099)]);
+    // The source beats the second batch's level-2 write. The target must
+    // still spread from its original level 3 during this same tick.
+    let ctx = TickContext::restage_full(&mut authority);
+    assert_eq!(ctx.read().block(dimension, target), Some(LEVEL_1));
+    assert_eq!(
+        ctx.read().block(dimension, BlockPos::new(2, 16, 2)),
+        Some(SOURCE + 4)
+    );
+}
+
+#[test]
 fn newly_active_chunk_scans_all_sections_once() {
     let mut authority = authority();
     let mut schedule = FluidSchedule::new();
@@ -124,6 +186,29 @@ fn ready_edge_chunks(ctx: &mut TickContext<'_>, dimension: Dimension) {
 }
 
 #[test]
+fn tick_without_players_keeps_loaded_water_sealed() {
+    let mut authority = authority();
+    let dimension = Dimension::OVERWORLD;
+    let source = BlockPos::new(16, 4, 3);
+    let mut ctx = TickContext::harness_full(&mut authority);
+    ready_edge_chunks(&mut ctx, dimension);
+    let residents = ctx.resident_snapshot();
+    drop(ctx);
+    authority.commit_residents(residents);
+    authority
+        .fluid_schedule_mut()
+        .enqueue_fluid(chunk_key(dimension, source), source, 0);
+
+    let tick = authority.advance_tick(configured_budget(65_536)).unwrap();
+    assert_eq!(tick.counters.fluid_by_dimension, [(dimension, 1)]);
+    let ctx = TickContext::restage_full(&mut authority);
+    assert_eq!(
+        ctx.read().block(dimension, BlockPos::new(16, 3, 3)),
+        Some(AIR)
+    );
+}
+
+#[test]
 fn whole_chunk_scan_reads_ready_neighbor_edges() {
     let mut authority = authority();
     let mut schedule = FluidSchedule::new();
@@ -147,6 +232,51 @@ fn whole_chunk_scan_reads_ready_neighbor_edges() {
         Some(5)
     );
     assert_eq!(schedule.pending_fluid(dimension), 1);
+
+    let source = BlockPos::new(16, 4, 3);
+    let below = BlockPos::new(16, 3, 3);
+    let inactive = provider::update(&mut schedule, &mut ctx, 5, 5).unwrap();
+    assert_eq!(inactive.examined, 1);
+    assert_eq!(inactive.applied, 0);
+    assert_eq!(ctx.read().block(dimension, below), Some(AIR));
+
+    let expanded = BTreeSet::from([center, chunk_key(dimension, source)]);
+    provider::rescan_active_chunks(&mut schedule, &mut ctx, &expanded, 6, 5).unwrap();
+    assert_eq!(schedule.fluid_due(dimension, source), Some(11));
+    let active = provider::update(&mut schedule, &mut ctx, 11, 5).unwrap();
+    assert_eq!(active.applied, 1);
+    assert_eq!(ctx.read().block(dimension, below), Some(LEVEL_1));
+}
+
+#[test]
+fn inactive_neighbor_neither_supports_active_water_nor_accepts_spread() {
+    let mut authority = authority();
+    let mut schedule = FluidSchedule::new();
+    let dimension = Dimension::OVERWORLD;
+    let flow = BlockPos::new(15, 4, 3);
+    let source = BlockPos::new(15, 4, 8);
+    let key = chunk_key(dimension, flow);
+    let mut ctx = TickContext::harness(&mut authority, configured_budget(0));
+    stage_environment(&mut ctx);
+    ctx.preload_ready_chunk(ready_chunk(
+        dimension,
+        &[
+            (flow, LEVEL_1),
+            (source, SOURCE),
+            (BlockPos::new(15, 3, 8), STONE),
+        ],
+    ));
+    ctx.preload_ready_chunk(ready_chunk(dimension, &[(BlockPos::new(16, 4, 3), SOURCE)]));
+    provider::rescan_active_chunks(&mut schedule, &mut ctx, &BTreeSet::from([key]), 0, 5).unwrap();
+    for pos in [flow, source] {
+        schedule.enqueue_fluid(key, pos, 0);
+    }
+    provider::update(&mut schedule, &mut ctx, 0, 5).unwrap();
+    assert_eq!(ctx.read().block(dimension, flow), Some(AIR));
+    assert_eq!(
+        ctx.read().block(dimension, BlockPos::new(16, 4, 8)),
+        Some(AIR)
+    );
 }
 
 #[test]

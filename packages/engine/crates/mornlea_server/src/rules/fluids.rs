@@ -5,7 +5,7 @@
 //! requeue that keeps flowing water moving. The pending queues live in the
 //! caller-owned [`FluidSchedule`], because the frozen [`RuleCall`] record
 //! cannot carry queue contents and [`TickContext`] exposes no queue port; the
-//! serial tick reducer owns the schedule value and calls [`rescan`] on
+//! serial tick reducer owns the schedule value and calls [`rescan_active_chunks`] on
 //! [`RulePhase::FluidRescan`] then [`update`] on [`RulePhase::FluidUpdate`],
 //! exactly like the acquisition provider's caller-owned want ledger feeds its
 //! batch body after the mailbox drain.
@@ -47,7 +47,7 @@ use mornlea_engine::native::contracts::{
     FluidRescanOp, KernelError, RescanRange, RescanRequest, RescanScratch, RescanSection,
     RescanView,
 };
-use mornlea_engine::native::fluid_eval::NativeFluidEval;
+use mornlea_engine::native::fluid_eval::{MAX_BATCH_ITEMS, NativeFluidEval};
 use mornlea_engine::native::fluid_rescan::NativeFluidRescan;
 
 use super::crops::environment_plant_outputs;
@@ -273,13 +273,24 @@ pub struct FluidSchedule {
     fluid: [FluidQueue; 2],
     rescans: Vec<RescanWork>,
     auto_rescans: Vec<ChunkScanCursor>,
-    active_scope: BTreeSet<ChunkKey>,
+    // Standalone updates can use the caller's observations directly. Live
+    // ticks always install a scope, including an empty one after players leave.
+    active_scope: Option<BTreeSet<ChunkKey>>,
 }
 
 impl FluidSchedule {
     /// Creates an empty schedule with no pending work in either dimension.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn in_scope(&self, dimension: Dimension, pos: BlockPos) -> bool {
+        self.active_scope.as_ref().is_none_or(|scope| {
+            scope.contains(&ChunkKey {
+                dimension,
+                pos: chunk_of(pos),
+            })
+        })
     }
 
     /// Enqueues one fluid update, keeping the earlier due tick on duplicates.
@@ -448,12 +459,14 @@ pub fn rescan_active_chunks(
             .collect()
     };
     let mut report = rescan(schedule, ctx, &ready_scope, now, delay)?;
-    let previous = std::mem::replace(&mut schedule.active_scope, ready_scope);
-    for key in scope.difference(&previous) {
-        if schedule.active_scope.contains(key) {
-            schedule.enqueue_chunk_rescan(*key);
-        }
+    let previous = schedule.active_scope.take().unwrap_or_default();
+    for key in ready_scope.difference(&previous) {
+        schedule.enqueue_chunk_rescan(*key);
     }
+    schedule
+        .auto_rescans
+        .retain(|work| ready_scope.contains(&work.key));
+    schedule.active_scope = Some(ready_scope);
     let automatic = advance_auto_rescans(schedule, ctx, now, delay)?;
     report.examined += automatic.examined;
     report.applied += automatic.applied;
@@ -468,10 +481,6 @@ fn advance_auto_rescans(
     now: u64,
     delay: u64,
 ) -> Result<PhaseReport, ServerError> {
-    let active = &schedule.active_scope;
-    schedule
-        .auto_rescans
-        .retain(|work| active.contains(&work.key));
     let mut report = PhaseReport {
         examined: 0,
         applied: 0,
@@ -841,13 +850,20 @@ pub fn update(
         {
             let view = ctx.read();
             for (_, pos) in &batch {
-                items.push(snapshot_neighborhood(&view, dimension, *pos));
+                items.push(snapshot_neighborhood(schedule, &view, dimension, *pos));
             }
         }
         let mut dst: Vec<FluidWrites> = vec![FluidWrites::default(); items.len()];
-        NativeFluidEval
-            .evaluate(&items, &mut dst)
-            .map_err(|_| REFUSAL)?;
+        // The native limit bounds one call. All calls share the same
+        // snapshot and compete in one merge before the first world write.
+        for (input, output) in items
+            .chunks(MAX_BATCH_ITEMS)
+            .zip(dst.chunks_mut(MAX_BATCH_ITEMS))
+        {
+            NativeFluidEval
+                .evaluate(input, output)
+                .map_err(|_| REFUSAL)?;
+        }
         // Merge overlapping outputs strongest-first over the sorted target
         // order, so the commit order never depends on evaluation order.
         let mut merged: BTreeMap<SortedTargetKey, (BlockObservation, u16)> = BTreeMap::new();
@@ -858,6 +874,9 @@ pub fn update(
                     let Some(target) = slot_pos(*pos, change.slot) else {
                         continue;
                     };
+                    if !schedule.in_scope(dimension, target) {
+                        continue;
+                    }
                     let Some(observed) = view.observation(dimension, target) else {
                         // Unreachable: the kernel only targets cells the snapshot
                         // read as replaceable, and replaceable cells are observed.
@@ -964,9 +983,10 @@ pub fn update(
 }
 
 /// Reads the seven-cell evaluation neighborhood of one queued cell in kernel
-/// slot order (self, above, below, +x, -x, +z, -z), with unobserved cells
-/// standing in as sealed.
+/// slot order (self, above, below, +x, -x, +z, -z). Adjacent faces may
+/// seed the queue, but cells outside the active scope stay sealed.
 fn snapshot_neighborhood(
+    schedule: &FluidSchedule,
     view: &crate::core::state::AuthorityReadView<'_>,
     dimension: Dimension,
     pos: BlockPos,
@@ -985,7 +1005,9 @@ fn snapshot_neighborhood(
         let Some(cell) = checked_add_pos(pos, *dx, *dy, *dz) else {
             continue;
         };
-        cells[slot] = view.block(dimension, cell).unwrap_or(BARRIER);
+        if schedule.in_scope(dimension, cell) {
+            cells[slot] = view.block(dimension, cell).unwrap_or(BARRIER);
+        }
     }
     cells
 }

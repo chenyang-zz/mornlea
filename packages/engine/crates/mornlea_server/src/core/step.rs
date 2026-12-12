@@ -696,9 +696,6 @@ fn dispatch_rows(
     // Rescan reads the carried cursors: sections the scope dropped leave,
     // unstarted ones carry with their cursors for the next tick.
     let mut scope: BTreeSet<ChunkKey> = active_keys.iter().copied().collect();
-    for observed in context.changed_blocks() {
-        scope.insert(observed.key);
-    }
     let fluid_delay = context
         .read()
         .environment()
@@ -708,6 +705,11 @@ fn dispatch_rows(
         .tunables
         .fluid_delay();
     fluids::rescan_active_chunks(fluid_schedule, context, &scope, tick, fluid_delay)?;
+    // Changed blocks extend farmland interest only. Fluid simulation stays
+    // inside the active Ready chunks captured by the rescan.
+    for observed in context.changed_blocks() {
+        scope.insert(observed.key);
+    }
     fluids::run(context, batch_call(RulePhase::FluidUpdate))?;
     feed_fluid_schedule(fluid_schedule, context, tick);
     fluids::update(fluid_schedule, context, tick, fluid_delay)?;
