@@ -1,13 +1,13 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.3
 language: zh-CN
 counterpart: architecture-target.md
 status: target-not-current
 ---
 # Mornlea 终局架构
 
-本文档是后续新架构决策的设计依据，描述迁移完成后的目标运行时，而不是当前已经存在的实现。当前实现见 [`architecture.md`](architecture.md)；OpenSpec 中明确批准的迁移期例外不能改变这份目标。
+本文档指导迁移后的运行时架构设计。当前实现见 [`architecture.md`](architecture.md)。已批准的迁移期例外不改变目标架构。
 
 ## 1. 终局决策
 

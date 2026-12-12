@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -81,77 +81,6 @@ export function findBlockedCommand(command) {
   }
 
   return null;
-}
-
-function componentFor(path) {
-  const match = path.match(/^packages\/([^/]+)\/.*\.go$/);
-  if (!match || path.endsWith("_test.go")) {
-    return null;
-  }
-  return `packages/${match[1]}`;
-}
-
-export function rustValidationRequired(paths) {
-  const patterns = [
-    /^packages\/engine\/.*\.rs$/,
-    /^packages\/engine\/(?:Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$/,
-    /^packages\/engine\/crates\/.*\/Cargo\.toml$/,
-    /^packages\/engine\/include\/mornlea_engine\.h$/,
-    /^packages\/shared\/nativeabi\/.*\.go$/,
-    /^packages\/shared\/core\/raycast[^/]*\.go$/,
-    /^packages\/shared\/physics\/.*\.go$/,
-    /^packages\/client\/mesh\/native[^/]*\.go$/,
-    /^packages\/client\/mesh\/registry\.go$/,
-    /^Makefile$/,
-    /^\.github\/workflows\/ci\.yml$/,
-  ];
-  return paths.some((path) => patterns.some((pattern) => pattern.test(path)));
-}
-
-function identityValidationRequired(paths) {
-  const patterns = [
-    // 根 go.mod 已随根模块解散：它若再次出现本身就是身份违例，交给身份门禁
-    // 报红；go.work 与各单元 go.mod 是当前模块布局的身份事实。
-    /^go\.mod$/,
-    /^go\.work(?:\.sum)?$/,
-    /^packages\/[^/]+\/go\.mod$/,
-    /^packages\/engine\/(?:Cargo\.toml|Cargo\.lock)$/,
-    /^packages\/engine\/(?:crates|include)(?:\/|$)/,
-    /^Makefile$/,
-    /^\.github\/workflows\/ci\.yml$/,
-    /^\.codex\/hooks\.json$/,
-    /^scripts\/agent-hooks(?:\/|$)/,
-    /^\.gitignore$/,
-  ];
-  return paths.some((path) => patterns.some((pattern) => pattern.test(path)));
-}
-
-export function openSpecRequirementReasons(paths) {
-  const reasons = [];
-  const highRiskPatterns = [
-    /^packages\/shared\/network\/protocol\/(?:packet|registry)\.go$/,
-    /^packages\/shared\/network\/codec\/(?:codec|codec_primitives|frame|chunk_codec)\.go$/,
-    /^packages\/shared\/network\/(?:login|stream)\.go$/,
-    /^packages\/server\/storage\/metadata\.go$/,
-    /^packages\/server\/storage\/region\/region_format\.go$/,
-    /^packages\/server\/storage\/chunk\/chunk_codec\.go$/,
-    /^packages\/server\/storage\/player\/(?:player_codec|player_migration|player_types)\.go$/,
-    /^packages\/shared\/network\/codec\/testdata\/.*\.bin$/,
-    /^packages\/server\/storage\/(?:chunk|player)\/testdata\/.*\.bin$/,
-    /^docs\/notes\/perf-baseline\.(?:json|md)$/,
-    /^packages\/audit\/dependency_test\.go$/,
-  ];
-
-  if (paths.some((path) => highRiskPatterns.some((pattern) => pattern.test(path)))) {
-    reasons.push("改动涉及协议、存档格式、性能基线或架构依赖门禁");
-  }
-
-  const components = new Set(paths.map(componentFor).filter(Boolean));
-  if (components.size >= 2) {
-    reasons.push(`改动跨越多个实现组件：${[...components].sort().join("、")}`);
-  }
-
-  return reasons;
 }
 
 export function runCommand(
@@ -268,47 +197,7 @@ function gofmtFailure(paths, execute = run) {
   return unformatted ? `以下 Go 文件尚未 gofmt：\n${unformatted}` : null;
 }
 
-function hasReadyActiveChange() {
-  const changesRoot = resolve(repositoryRoot, "openspec/changes");
-  if (!existsSync(changesRoot)) {
-    return false;
-  }
-
-  return readdirSync(changesRoot, { withFileTypes: true }).some((entry) => {
-    if (!entry.isDirectory() || entry.name === "archive") {
-      return false;
-    }
-    const root = resolve(changesRoot, entry.name);
-    if (!existsSync(resolve(root, "proposal.md")) || !existsSync(resolve(root, "tasks.md"))) {
-      return false;
-    }
-    const metadataPath = resolve(root, ".openspec.yaml");
-    const skipsSpecs =
-      existsSync(metadataPath) && /(^|\n)\s*skip_specs:\s*true\s*($|\n)/.test(readFileSync(metadataPath, "utf8"));
-    if (skipsSpecs) {
-      return true;
-    }
-    const specsRoot = resolve(root, "specs");
-    if (!existsSync(specsRoot)) {
-      return false;
-    }
-    const pending = [specsRoot];
-    while (pending.length > 0) {
-      const directory = pending.pop();
-      for (const child of readdirSync(directory, { withFileTypes: true })) {
-        const childPath = resolve(directory, child.name);
-        if (child.isDirectory()) {
-          pending.push(childPath);
-        } else if (child.isFile() && child.name.endsWith(".md")) {
-          return true;
-        }
-      }
-    }
-    return false;
-  });
-}
-
-export function stopFailures(paths, execute = run, environment = process.env) {
+export function stopFailures(paths, execute = run) {
   const failures = [];
   const diffCheck = execute("git", ["diff", "--check"], 30_000);
   const diffFailure = commandFailure("git diff --check", diffCheck);
@@ -316,163 +205,11 @@ export function stopFailures(paths, execute = run, environment = process.env) {
     failures.push(diffFailure);
   }
 
-  const formatFailure = gofmtFailure(paths, execute);
-  if (formatFailure) {
-    failures.push(formatFailure);
-  }
-
-  const specReasons = openSpecRequirementReasons(paths);
-  const readyActiveChange = hasReadyActiveChange();
-  if (
-    specReasons.length > 0 &&
-    process.env.MORNLEA_HOOKS_ALLOW_NO_SPEC !== "1" &&
-    !readyActiveChange
-  ) {
-    failures.push(
-      `检测到必须走 OpenSpec 的改动，但没有完整的 active change：\n- ${specReasons.join("\n- ")}\n` +
-        "请先生成 proposal、delta specs 和 tasks；仅在用户明确批准例外时设置 MORNLEA_HOOKS_ALLOW_NO_SPEC=1。",
-    );
-  }
-
-  const goFiles = changedGoFiles(paths);
-  const needsRustValidation = rustValidationRequired(paths);
-  const needsIdentityValidation = identityValidationRequired(paths);
-  let cargoOverride = [];
-  if ((goFiles.length > 0 || needsRustValidation) && environment.SHELL) {
-    const lookup = execute(environment.SHELL, ["-lc", "command -v cargo"], 30_000);
-    if (!lookup.error && lookup.status === 0) {
-      const cargo = (lookup.stdout ?? "")
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .find((line) => line.startsWith("/"));
-      if (cargo) {
-        cargoOverride = [`CARGO=${cargo}`];
-      }
-    }
-  }
-  if (goFiles.length > 0 || needsRustValidation) {
-    const rust = execute("make", ["rust", ...cargoOverride]);
-    const rustFailure = commandFailure("Rust 构建", rust);
-    if (rustFailure) {
-      failures.push(rustFailure);
-    }
-  }
-
-  if (needsRustValidation) {
-    const failure = commandFailure(
-      "Rust 检查",
-      execute("make", ["rust-check", ...cargoOverride]),
-    );
-    if (failure) {
-      failures.push(failure);
-    }
-  }
-
-  if (goFiles.length > 0) {
-    const architecture = execute(
-      "go",
-      ["test", "./packages/audit", "-count=1"],
-      120_000,
-    );
-    const architectureFailure = commandFailure("架构门禁", architecture);
-    if (architectureFailure) {
-      failures.push(architectureFailure);
-    }
-
-    const packageArguments = [
-      ...new Set(
-        goFiles
-          .map((path) => dirname(path))
-          .filter((directory) => directory !== ".")
-          .map((directory) => `./${directory}`),
-      ),
-    ].sort();
-    if (!needsRustValidation && packageArguments.length > 0) {
-    // 复检常在无新改动时再次触发；省略 `-count=1` 让未变包命中测试缓存，变更包
-    // 仍真实重跑。超时给足 `packages/client/cmd/mornlea` 与 `packages/server/server`
-    // 两个分钟级重型包的冷跑空间，避免门禁被自身超时打断而进入修复循环。
-    const tests = execute("go", ["test", "-race", ...packageArguments], 600_000);
-    const testFailure = commandFailure("受影响包测试", tests);
-    if (testFailure) {
-      failures.push(testFailure);
-    }
-    }
-
-    // 根模块已解散、go.work 下 `./...` 不跨嵌套模块：vet 必须按六模块显式
-    // 列出（与 Makefile 的 GO_TEST_MODULES 同序），否则会漏检新模块。
-    const vet = execute(
-      "go",
-      [
-        "vet",
-        "./packages/contracts/...",
-        "./packages/shared/...",
-        "./packages/server/...",
-        "./packages/client/...",
-        "./packages/tools/...",
-        "./packages/audit/...",
-      ],
-      180_000,
-    );
-    const vetFailure = commandFailure("go vet", vet);
-    if (vetFailure) {
-      failures.push(vetFailure);
-    }
-  }
-
-  if (needsRustValidation) {
-    const packageArguments = [
-      "./packages/shared/nativeabi",
-      "./packages/shared/core",
-      "./packages/shared/physics",
-      "./packages/client/mesh",
-      "./packages/client/client",
-      // sim 顶层无 Go 文件（代码在 contract/entity/realm/runtime 子包），
-      // 裸路径会让 go test 以「no Go files」假红，必须用 `/...` 展开子包。
-      "./packages/server/sim/...",
-      "./packages/server/server",
-      "./packages/client/cmd/mornlea",
-      "./packages/server/cmd/mornlea-server",
-      ...new Set(
-        goFiles
-          .map((path) => dirname(path))
-          .filter((directory) => directory !== ".")
-          .map((directory) => `./${directory}`),
-      ),
-    ];
-    // 固定的 cdylib 下游清单体量大（含两个分钟级重型包）；同样省略 `-count=1`
-    // 以复用测试缓存，并给足冷跑超时。
-    const tests = execute(
-      "go",
-      ["test", ...new Set(packageArguments), "-race"],
-      600_000,
-    );
-    const testFailure = commandFailure("native 下游测试", tests);
-    if (testFailure) {
-      failures.push(testFailure);
-    }
-  }
-
-  if (needsIdentityValidation && goFiles.length === 0) {
-    const identity = execute(
-      "go",
-      ["test", "./packages/audit", "-run", "^TestMornleaCurrentIdentity$", "-count=1"],
-      120_000,
-    );
-    const identityFailure = commandFailure("当前身份门禁", identity);
-    if (identityFailure) {
-      failures.push(identityFailure);
-    }
-  }
-
-  if (readyActiveChange || paths.some((path) => path.startsWith("openspec/"))) {
-    const validation = execute(
-      "openspec",
-      ["validate", "--all", "--strict", "--no-interactive"],
-      120_000,
-    );
-    const validationFailure = commandFailure("OpenSpec 严格校验", validation);
-    if (validationFailure) {
-      failures.push(validationFailure);
+  if (paths.length > 0) {
+    const check = execute("make", ["check-changed"], 600_000);
+    const checkFailure = commandFailure("make check-changed", check);
+    if (checkFailure) {
+      failures.push(checkFailure);
     }
   }
 

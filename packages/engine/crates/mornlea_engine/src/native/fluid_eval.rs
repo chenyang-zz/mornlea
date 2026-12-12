@@ -5,7 +5,7 @@ use crate::native::contracts::fluid::{FluidChange, FluidEvalOp, FluidWrites, Nei
 /// Largest item count the native lane accepts in one call. The legacy ABI
 /// admits more; that compatibility path belongs to the ABI adapter and must
 /// not weaken the bounded native contract.
-const MAX_BATCH_ITEMS: usize = 4096;
+pub const MAX_BATCH_ITEMS: usize = 4096;
 
 /// Zero-sized native provider for bounded fluid rule evaluation.
 ///

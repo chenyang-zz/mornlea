@@ -93,7 +93,7 @@ Unimplemented pilot capabilities must be absent, disabled, or explicitly identif
 | F1 | Rust domain, protocol, storage contracts, deterministic kernels, and replay reference | Separate Rust foundation change after P7 | Keep Go as offline oracle; no dual writer |
 | F2 | Rust authoritative server, validation, persistence, and shared local/remote session path | F1 replay and migration evidence | Keep Go authority until cutover; never dual-write |
 | F3 | Rust client-core and typed Godot bridge for session, mirror, prediction, reconciliation, and semantic frames | F1/F2 protocol contract | Keep pilot Go core without adding features |
-| P8 | Production terrain, LOD, water, atmosphere, and resource pools | F3 plus separate post-Go OpenSpec change | Catalog can select the earlier world feature |
+| P8 | Production terrain, LOD, water, atmosphere, and resource pools | F3 plus a separate production terrain change | Catalog can select the earlier world feature |
 | P9 | Complete actors, effects, and viewmodel | F3 plus parity evidence | Disable features independently |
 | P10 | Godot Control UI driven by embedded Python and Rust view-models | F3 plus separate route change | Keep old UI client as rollback producer |
 | P11 | Desktop audio, device input, and optional controller | F3 plus separate desktop-only change | Disable device adapters |

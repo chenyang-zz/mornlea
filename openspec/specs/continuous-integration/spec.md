@@ -38,9 +38,19 @@ The installer SHALL affect only this clone, be repeatable and refuse conflicting
 - **WHEN** a local check modifies a tracked output in the candidate
 - **THEN** the hook MUST reject the commit and remove the temporary checkout
 
-### Requirement: Static and native checks are ordered
+### Requirement: The changed paths select the tests
 
-Every candidate SHALL pass tool checks, formatting, strict OpenSpec validation, agent-hook tests, comment and architecture audits, package inventory, frontend type checking, tests and build comparison. The Rust gate MUST include locked builds, Clippy, tests and previous-runtime compatibility. Native generators MUST run after the host build.
+The hook SHALL select only checks relevant to the paths in the staged change. It MUST use the parent commit as the baseline, or the empty tree for the first commit. Working tree checks SHALL also include unstaged and untracked files outside the ignore rules. Full host validation requires an explicit request.
+
+#### Scenario: One pytest file changes
+
+- **WHEN** a contributor stages only a change to one pytest file
+- **THEN** the hook SHALL run that file without collecting unrelated suites
+
+#### Scenario: Documentation changes
+
+- **WHEN** a contributor edits only a guide
+- **THEN** the hook SHALL run documentation checks without building native libraries or starting a runtime
 
 #### Scenario: A required command fails
 
@@ -49,7 +59,7 @@ Every candidate SHALL pass tool checks, formatting, strict OpenSpec validation, 
 
 ### Requirement: Host checks preserve artifact identity and coverage
 
-Native artifacts SHALL be verified against the candidate revision, platform, relative paths and digests before use by platform consumers. Linux amd64 MUST check the server bundle and supported package inventory. macOS MUST exercise the desktop distribution and client integration. Both MUST run applicable Go vet and race coverage, server and companion integration, and the native asset audit.
+During an explicit full host run, native artifacts SHALL be verified against the candidate revision, platform, relative paths and digests before use by platform consumers. Linux amd64 MUST check the server bundle and supported package inventory. macOS MUST exercise the desktop distribution and client integration. Both MUST run applicable Go vet and race coverage, server and companion integration, and the native asset audit after the host build.
 
 #### Scenario: A manifest belongs to a different candidate
 
@@ -64,7 +74,7 @@ Native artifacts SHALL be verified against the candidate revision, platform, rel
 
 ### Requirement: Godot checks follow project inputs
 
-The local runner MUST check project structure and rollback boundaries. On macOS arm64, a change to the Godot project, native or shared inputs, assets, relevant Go modules, builds or validation scripts SHALL also require editor and Python runtime preparation, native build, Python checks, headless smoke and exported offline verification.
+The full host runner MUST check project structure and rollback boundaries. On macOS arm64, a change to the Godot project, native or shared inputs, assets, relevant Go modules, builds or validation scripts SHALL also require editor and Python runtime preparation, native build, Python checks, headless smoke and exported offline verification during that run.
 
 #### Scenario: Legacy startup remains independent
 

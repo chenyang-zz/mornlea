@@ -35,6 +35,8 @@ const MAX_SNAPSHOT_CHUNKS: usize = 64;
 const MAX_SNAPSHOT_BYTES: usize = 1_048_576;
 const MAX_FLUID_UPDATES: usize = 512;
 const MAX_FLUID_RESCAN_TARGET: usize = 65_536;
+const MAX_CONFIGURED_FLUID_UPDATES: usize = 65_536;
+const MAX_CONFIGURED_FLUID_RESCAN_TARGET: usize = 1_048_576;
 const MAX_FARMLAND: usize = 65_536;
 const MAX_EFFECTS: usize = 4096;
 const RESCAN_SECTION_CELLS: usize = 4096;
@@ -458,7 +460,7 @@ impl ServerLimits {
     }
 }
 
-/// Zero work is legal. Ceilings are 4096 / 512 / 65536 / 65536 / 65536.
+/// Zero work is legal. Legacy ceilings are 4096 / 512 / 65536 / 65536 / 65536.
 ///
 /// Constructors are crate-visible (`pub(crate)`). Outside this crate they
 /// appear only with the `test-support` feature (mornlea_server integration
@@ -513,23 +515,43 @@ impl TickBudget {
         )
     }
 
-    fn try_new_inner(
+    pub(crate) fn try_new_configured(
         commands: usize,
         fluid_updates_per_dimension: usize,
         fluid_rescan_target_per_dimension: usize,
         farmland_checks: usize,
         farmland_block_reads: usize,
     ) -> Result<Self, ServerError> {
+        Self::try_new_with_fluid_ceilings(
+            commands,
+            fluid_updates_per_dimension,
+            fluid_rescan_target_per_dimension,
+            farmland_checks,
+            farmland_block_reads,
+            MAX_CONFIGURED_FLUID_UPDATES,
+            MAX_CONFIGURED_FLUID_RESCAN_TARGET,
+        )
+    }
+
+    fn try_new_with_fluid_ceilings(
+        commands: usize,
+        fluid_updates_per_dimension: usize,
+        fluid_rescan_target_per_dimension: usize,
+        farmland_checks: usize,
+        farmland_block_reads: usize,
+        max_fluid_updates: usize,
+        max_fluid_rescan_target: usize,
+    ) -> Result<Self, ServerError> {
         check_ceiling(Resource::Commands, commands, MAX_QUEUED_COMMANDS)?;
         check_ceiling(
             Resource::Commands,
             fluid_updates_per_dimension,
-            MAX_FLUID_UPDATES,
+            max_fluid_updates,
         )?;
         check_ceiling(
             Resource::Commands,
             fluid_rescan_target_per_dimension,
-            MAX_FLUID_RESCAN_TARGET,
+            max_fluid_rescan_target,
         )?;
         check_ceiling(Resource::Commands, farmland_checks, MAX_FARMLAND)?;
         check_ceiling(Resource::Commands, farmland_block_reads, MAX_FARMLAND)?;
@@ -540,6 +562,35 @@ impl TickBudget {
             farmland_checks,
             farmland_block_reads,
         })
+    }
+
+    fn try_new_inner(
+        commands: usize,
+        fluid_updates_per_dimension: usize,
+        fluid_rescan_target_per_dimension: usize,
+        farmland_checks: usize,
+        farmland_block_reads: usize,
+    ) -> Result<Self, ServerError> {
+        Self::try_new_with_fluid_ceilings(
+            commands,
+            fluid_updates_per_dimension,
+            fluid_rescan_target_per_dimension,
+            farmland_checks,
+            farmland_block_reads,
+            MAX_FLUID_UPDATES,
+            MAX_FLUID_RESCAN_TARGET,
+        )
+    }
+
+    pub(crate) fn validate(self) -> Result<(), ServerError> {
+        Self::try_new_configured(
+            self.commands,
+            self.fluid_updates_per_dimension,
+            self.fluid_rescan_target_per_dimension,
+            self.farmland_checks,
+            self.farmland_block_reads,
+        )?;
+        Ok(())
     }
 
     /// Full ceilings. Crate-private; `test-support` / unit tests see `pub`.
@@ -3061,6 +3112,11 @@ pub trait McpLifecycle {
 }
 
 pub trait MemoryFinalizer {
+    /// Transfers the exact lease retained by the Agent for finalization and release.
+    fn bind_frozen_lease(&mut self, _lease: &FrozenLease) -> Result<(), ServerError> {
+        Ok(())
+    }
+
     /// Pure retained ownership snapshot, available even after an attempt fails.
     /// A semantic operation and its current RPC count once; cleanup joins remain owned.
     fn pending(&self) -> MemoryFinalizationReport;

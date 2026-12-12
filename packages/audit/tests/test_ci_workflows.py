@@ -339,7 +339,7 @@ def test_ci_integration_ordered_commands_and_failures(repo_root: Path, tmp_path:
 def test_ci_rust_quality_real_fixture_preparation(repo_root: Path, tmp_path: Path) -> None:
     """Verify run-rust-quality.sh workflow preparation across modes."""
     previous = "d042982d33bb1694d768b75b01c297bd02534a08"
-    modes = ["pass", "missing-source", "install-error", "fetch-error", "prepare-error", "check-error", "arguments"]
+    modes = ["pass", "persistence", "missing-source", "install-error", "fetch-error", "prepare-error", "check-error", "arguments"]
 
     for mode in modes:
         fixture_root = tmp_path / f"rust_quality_{mode}"
@@ -381,6 +381,12 @@ touch "$5/previous-server" "$5/previous-runtime.json"
         fail_at_map = {"install-error": 1, "fetch-error": 3, "prepare-error": 3, "check-error": 4}
         fail_at = fail_at_map.get(mode, 0)
         args = ["unexpected"] if mode == "arguments" else []
+        if mode == "persistence":
+            args = ["--persistence"]
+            (fixture_root / "packages/engine").mkdir()
+            _write_executable(bin_dir / "cargo", make_src.replace(
+                '[[ $PWD -ef "$CI_TEST_ROOT" ]]', '[[ $PWD -ef "$CI_TEST_ROOT/packages/engine" ]]'
+            ).replace("printf 'make'", "printf 'cargo'"))
 
         res = subprocess.run(
             [str(script), *args],
@@ -393,7 +399,7 @@ touch "$5/previous-server" "$5/previous-runtime.json"
             capture_output=True,
             text=True,
         )
-        expected_fail = mode not in ("pass", "missing-source")
+        expected_fail = mode not in ("pass", "missing-source", "persistence")
         assert (res.returncode != 0) == expected_fail
 
         if mode == "arguments":
@@ -411,7 +417,10 @@ touch "$5/previous-server" "$5/previous-runtime.json"
             assert prepare_cmd[:5] == ["prepare", "prepare-previous", "--source", previous, "--run-dir"]
             assert Path(prepare_cmd[5]).is_absolute()
             want.append(got[len(want)])
-            want.append("make\trust-check")
+            if mode == "persistence":
+                want.append("cargo\ttest\t--locked\t-p\tmornlea_server\t--test\tpersistence_failure")
+            else:
+                want.append("make\trust-check")
 
         if fail_at > 0:
             assert len(got) == fail_at
@@ -615,7 +624,7 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
     """Verify doctor.sh validation profiles, failure diagnostics, and exit codes."""
     script = repo_root / "scripts" / "ci" / "doctor.sh"
     profiles = {
-        "preflight": ["bash", "git", "go", "gofmt", "node", "npx", "python3", "rg", "uv"],
+        "preflight": ["bash", "git", "go", "gofmt", "node", "python3", "rg", "uv"],
         "audit": ["bash", "python3", "uv", "rg"],
         "frontend": ["bash", "corepack", "git", "node"],
         "rust": ["bash", "cargo", "cc", "git", "go", "gofmt", "make", "python3", "rustc", "rustup", "uv"],
@@ -648,7 +657,6 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
     res = subprocess.run([str(script), "preflight"], cwd=repo_root, env=_ci_environment(str(bin_dir)), capture_output=True, text=True)
     assert res.returncode != 0
     assert (res.stdout + res.stderr) == (
-        "missing required executable for preflight: npx\n"
         "missing required executable for preflight: python3\n"
         "missing required executable for preflight: rg\n"
         "missing required executable for preflight: uv\n"
@@ -995,7 +1003,6 @@ def test_ci_preflight_recipe_order_and_boundary(repo_root: Path) -> None:
     ordered = [
         "scripts/ci/doctor.sh preflight",
         "gofmt -l",
-        "npx --yes @fission-ai/openspec@1.7.0 validate --all --strict --no-interactive",
         "node --test scripts/agent-hooks/guard.test.mjs",
         "$(MAKE) comment-language-check",
         "scripts/ci/package-inventory.sh --check",
@@ -1017,26 +1024,29 @@ def test_ci_preflight_recipe_order_and_boundary(repo_root: Path) -> None:
             assert line.strip() == audit_cmd
     assert audit_invocations == 1
 
-    for forbidden in ["cargo", "make rust", "package-native-artifact", "verify-native-artifact", "scripts/godot", "godot-"]:
+    for forbidden in ["npx", "openspec", "cargo", "make rust", "package-native-artifact", "verify-native-artifact", "scripts/godot", "godot-"]:
         assert forbidden not in recipe, f"ci-preflight must not invoke {forbidden!r}"
 
 
 def test_ci_preflight_stops_before_next_command_when_gofmt_fails(repo_root: Path, tmp_path: Path) -> None:
     """Verify ci-preflight halts immediately if gofmt discovers unformatted files."""
-    bin_dir = _ci_fixture_bin(tmp_path, ["bash", "git", "go", "gofmt", "node", "npx", "rg"])
+    bin_dir = _ci_fixture_bin(tmp_path, ["bash", "git", "go", "gofmt", "node", "python3", "rg", "uv"])
+    format_marker = tmp_path / "gofmt-ran"
     next_cmd_marker = tmp_path / "next-command-ran"
 
     _write_executable(bin_dir / "git", "#!/usr/bin/env bash\nprintf 'name with spaces.go\\000'\n")
-    _write_executable(bin_dir / "gofmt", "#!/usr/bin/env bash\nexit 42\n")
-    _write_executable(bin_dir / "npx", '#!/usr/bin/env bash\nprintf x > "$MORNLEA_CI_NEXT"\n')
+    (bin_dir / "xargs").symlink_to(shutil.which("xargs"))
+    _write_executable(bin_dir / "gofmt", '#!/usr/bin/env bash\nprintf x > "$MORNLEA_CI_FORMAT"\nexit 42\n')
+    _write_executable(bin_dir / "node", '#!/usr/bin/env bash\nprintf x > "$MORNLEA_CI_NEXT"\n')
 
     make_bin = shutil.which("make") or "make"
     res = subprocess.run(
         [make_bin, "-f", "Makefile", "ci-preflight"],
         cwd=repo_root,
-        env=_ci_environment(str(bin_dir), [f"MORNLEA_CI_NEXT={next_cmd_marker}"]),
+        env=_ci_environment(str(bin_dir), [f"MORNLEA_CI_FORMAT={format_marker}", f"MORNLEA_CI_NEXT={next_cmd_marker}"]),
         capture_output=True,
         text=True,
     )
     assert res.returncode != 0
+    assert format_marker.exists(), res.stderr
     assert not next_cmd_marker.exists(), "preflight ran next command after gofmt failure"

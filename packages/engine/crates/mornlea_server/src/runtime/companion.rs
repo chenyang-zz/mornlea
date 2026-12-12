@@ -35,6 +35,7 @@ use super::config::AiConfig;
 use crate::agent::http::AgentHttpWire;
 use crate::agent::lease::{ControlPhase, LeaseConfig, LeaseController};
 use crate::agent::mcp::{FrozenTools, MCP_ENDPOINT_PATH, McpService};
+use crate::agent::memory::{CommitReservation, MemoryOwner};
 use crate::agent::snapshot::{SnapshotRegistry, SystemEntropy};
 use crate::contracts::{
     AgentHandle, ClientInstanceId, Clock, Deadline, DiskBackend, LoadedValue, NamespaceId,
@@ -295,6 +296,7 @@ impl Drop for AgentServices {
 pub struct CompanionRuntime {
     definitions: Vec<(CompanionId, CompanionName)>,
     task_timeout_minutes: TaskTimeoutMinutes,
+    shutdown_memory: MemoryOwner,
     agent: AgentServices,
 }
 
@@ -318,6 +320,26 @@ impl CompanionRuntime {
     /// Mutable Agent services, for an explicit close.
     pub fn agent_mut(&mut self) -> &mut AgentServices {
         &mut self.agent
+    }
+
+    /// Transfers planner reservations and any in-flight Commit IDs before shutdown.
+    pub fn prepare_shutdown_memory(
+        &mut self,
+        pending: Vec<(CommitReservation, Option<crate::contracts::AgentRequestId>)>,
+    ) -> Result<(), ServerError> {
+        self.shutdown_memory.adopt_reservations(pending)
+    }
+
+    /// Borrows the three providers in the order used by the shutdown machine.
+    pub fn shutdown_handles_with_memory(
+        &mut self,
+    ) -> (
+        &mut MemoryOwner,
+        &mut dyn crate::contracts::AgentHandle,
+        &mut dyn crate::contracts::McpLifecycle,
+    ) {
+        let (agent, mcp) = self.agent.shutdown_handles();
+        (&mut self.shutdown_memory, agent, mcp)
     }
 }
 
@@ -374,7 +396,7 @@ pub fn start_companions(
             .map_err(CompanionStartError::Identity)?;
     let namespace = NamespaceId::try_from_bytes(durable.agent_namespace_id.to_bytes())
         .map_err(CompanionStartError::Agent)?;
-    let mut agent = start_agent(wire, client, namespace, clock)?;
+    let mut agent = start_agent(wire, client, namespace, Arc::clone(&clock))?;
     if let Err(error) = state.enable_companion_persistence(ai.companions(), durable) {
         let deadline = close_deadline();
         let _ = agent.lease.close(deadline);
@@ -385,6 +407,12 @@ pub fn start_companions(
     Ok(Some(CompanionRuntime {
         definitions: ai.companions().to_vec(),
         task_timeout_minutes: ai.task_timeout_minutes(),
+        shutdown_memory: MemoryOwner::new_waiting_for_lease(
+            Box::new(agent.lease.clone()),
+            clock,
+            client,
+            namespace,
+        ),
         agent,
     }))
 }

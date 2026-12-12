@@ -10,8 +10,8 @@
 //!    companion fence, so this tick's step consumes them;
 //! 3. the authority advances one tick;
 //! 4. the tick is published to the session outboxes. The authority
-//!    publishes inside `advance_tick`, so this step adds no second
-//!    publication call: one would deliver every frame twice.
+//!    publishes inside the chosen reduction, including the retained
+//!    source tick when the host owns live chunk workers.
 //!
 //! Session input is queued in the core when it arrives, before the step.
 //! Values that steer the tick are frozen at startup in [`TickStartup`] and
@@ -23,6 +23,7 @@ use mornlea_domain::CompanionId;
 
 use crate::contracts::{ServerError, ServerPhase, TickBudget, TickPublication};
 use crate::core::companion_runner::{RunnerSubmission, TaskTimeoutMinutes};
+use crate::runtime::RuntimeConfig;
 use crate::runtime::companion::CompanionRuntime;
 use crate::runtime::companion_planning::{
     CompanionPlanLoop, CompanionPlanningPorts, CompanionPlanningReport,
@@ -52,6 +53,20 @@ impl TickStartup {
         Self::new(task_timeout, TickBudget::full())
     }
 
+    pub(super) fn from_config(config: &RuntimeConfig) -> Result<Self, ServerError> {
+        let full = TickBudget::full();
+        Self::try_with_budget(
+            config
+                .ai()
+                .map_or(TaskTimeoutMinutes::DEFAULT, |ai| ai.task_timeout_minutes()),
+            full.commands(),
+            config.fluid_updates_per_tick() as usize,
+            config.fluid_rescan_cells_per_tick() as usize,
+            full.farmland_checks(),
+            full.farmland_block_reads(),
+        )
+    }
+
     /// Checked budget from raw host numbers (serve / fluid host path).
     pub fn try_with_budget(
         task_timeout: TaskTimeoutMinutes,
@@ -63,7 +78,7 @@ impl TickStartup {
     ) -> Result<Self, ServerError> {
         Ok(Self::new(
             task_timeout,
-            TickBudget::try_new(
+            TickBudget::try_new_configured(
                 commands,
                 fluid_updates_per_dimension,
                 fluid_rescan_target_per_dimension,
@@ -130,6 +145,13 @@ impl ServerTick {
         }
     }
 
+    pub(super) fn prepare_shutdown(
+        &mut self,
+        runtime: &mut CompanionRuntime,
+    ) -> Result<(), ServerError> {
+        runtime.prepare_shutdown_memory(self.plan_loop.take_memory_handoff()?)
+    }
+
     /// The task timeout every install of this assembly stamps.
     pub fn task_timeout(&self) -> TaskTimeoutMinutes {
         self.plan_loop.task_timeout()
@@ -147,6 +169,15 @@ impl ServerTick {
         state: &mut AuthorityState,
         ports: CompanionPlanningPorts<'_>,
     ) -> Result<TickReport, ServerError> {
+        self.step_with(state, ports, AuthorityState::advance_tick)
+    }
+
+    pub(super) fn step_with(
+        &mut self,
+        state: &mut AuthorityState,
+        ports: CompanionPlanningPorts<'_>,
+        advance: impl FnOnce(&mut AuthorityState, TickBudget) -> Result<TickPublication, ServerError>,
+    ) -> Result<TickReport, ServerError> {
         if let Some(error) = state.tick_failure() {
             return Err(error);
         }
@@ -160,7 +191,7 @@ impl ServerTick {
                 .drive(state, &self.companions, &mut self.pending_paths, ports)?;
         let path_searches = self.pending_paths.len();
         let submission = state.submit_runner_actions(planning.actions.clone())?;
-        let publication = state.advance_tick(self.budget)?;
+        let publication = advance(state, self.budget)?;
         Ok(TickReport {
             publication,
             planning,
@@ -177,6 +208,19 @@ mod tests {
         full_tick_budget, give_players_inventories,
     };
     use crate::runtime::companion_planning::tests::{Rig, go_home_plan, queued_fixture, timeout};
+
+    #[test]
+    fn source_fluid_budget_keeps_configured_limits() {
+        for (updates, cells) in [(1, 1), (513, 65_537), (65_536, 1_048_576)] {
+            let bytes = format!(
+                r#"{{"sim":{{"fluidUpdatesPerTick":{updates},"fluidRescanCellsPerTick":{cells}}}}}"#
+            );
+            let config = RuntimeConfig::decode(bytes.as_bytes()).unwrap();
+            let budget = TickStartup::from_config(&config).unwrap().budget();
+            assert_eq!(budget.fluid_updates_per_dimension(), updates);
+            assert_eq!(budget.fluid_rescan_target_per_dimension(), cells);
+        }
+    }
 
     /// The planning fixture with an empty inventory for every player, so
     /// the authority can run whole ticks over it.

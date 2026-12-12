@@ -183,6 +183,27 @@ impl CompanionPlanLoop {
         self.task_timeout
     }
 
+    /// Transfers terminal Commit work to the configured shutdown memory
+    /// owner, preserving a request identity that was already admitted.
+    pub fn take_memory_handoff(
+        &mut self,
+    ) -> Result<Vec<(CommitReservation, Option<AgentRequestId>)>, ServerError> {
+        if self
+            .memory_commits
+            .keys()
+            .any(|companion| !self.memory_reservations.contains_key(companion))
+        {
+            return Err(ServerError::Internal {
+                invariant: "memory commit without reservation",
+            });
+        }
+        let entries = std::mem::take(&mut self.memory_reservations)
+            .into_iter()
+            .map(|(companion, reservation)| (reservation, self.memory_commits.remove(&companion)))
+            .collect();
+        Ok(entries)
+    }
+
     /// The Agent host, for callers that drive dialogue or inspect gates.
     pub fn host(&self) -> &PlanHost {
         &self.host
@@ -211,7 +232,13 @@ impl CompanionPlanLoop {
     ) -> Result<CompanionPlanningReport, ServerError> {
         // Settle memory before the planner drains the shared Agent handle.
         let mut report = CompanionPlanningReport {
-            memory_commits_settled: self.poll_memory_commits(ports.agent),
+            memory_commits_settled: self.poll_memory_commits(
+                state,
+                ports.agent,
+                ports.client,
+                ports.namespace,
+                ports.lease,
+            )?,
             ..Default::default()
         };
 
@@ -551,7 +578,14 @@ impl CompanionPlanLoop {
     }
 
     /// Polls in-flight memory Commits; returns how many reached a terminal poll.
-    fn poll_memory_commits(&mut self, agent: &mut dyn AgentHandle) -> usize {
+    fn poll_memory_commits(
+        &mut self,
+        state: &mut AuthorityState,
+        agent: &mut dyn AgentHandle,
+        client: ClientInstanceId,
+        namespace: NamespaceId,
+        lease: Option<(LeaseId, u64)>,
+    ) -> Result<usize, ServerError> {
         let pending: Vec<(CompanionId, AgentRequestId)> = self
             .memory_commits
             .iter()
@@ -563,23 +597,45 @@ impl CompanionPlanLoop {
             match poll {
                 crate::contracts::AgentPoll::Pending => {}
                 crate::contracts::AgentPoll::Completed(
-                    crate::contracts::AgentResponse::Commit(_),
+                    crate::contracts::AgentResponse::Commit(response),
                 ) => {
                     self.memory_commits.remove(&companion);
-                    self.memory_reservations.remove(&companion);
                     settled += 1;
+                    let Some(reservation) = self.memory_reservations.get(&companion).cloned()
+                    else {
+                        return Err(ServerError::Internal {
+                            invariant: "memory commit reservation",
+                        });
+                    };
+                    let committed_revision = response.committed_revision.get();
+                    let exact = response.leased.base.request_id == request_id
+                        && response.leased.base.client_instance_id == client
+                        && response.leased.base.namespace_id == namespace
+                        && lease.is_some_and(|(lease_id, _)| response.leased.lease_id == lease_id)
+                        && response.companion_id == companion
+                        && response.memory_epoch == reservation.memory_epoch
+                        && response.operation_id == reservation.operation
+                        && reservation.base_revision.checked_add(1) == Some(committed_revision);
+                    if exact {
+                        state.replace_companion_memory(
+                            companion,
+                            reservation.memory_epoch,
+                            reservation.base_revision,
+                            committed_revision,
+                            reservation.operation,
+                            reservation.summary,
+                        )?;
+                        self.memory_reservations.remove(&companion);
+                    }
                 }
                 crate::contracts::AgentPoll::Completed(_)
                 | crate::contracts::AgentPoll::Failed(_) => {
-                    // Drop the reservation too: a failed/mismatched poll must
-                    // not leave a stuck CommitReservation blocking the lane.
                     self.memory_commits.remove(&companion);
-                    self.memory_reservations.remove(&companion);
                     settled += 1;
                 }
             }
         }
-        settled
+        Ok(settled)
     }
 
     /// Dispatches idle dialogue for companions with no current/pending task.
@@ -944,8 +1000,6 @@ pub(crate) mod tests {
         }
     }
 
-    // The ports value is built inline in each call to keep the mint
-    // closure's borrow simple.
     fn drive(
         plan_loop: &mut CompanionPlanLoop,
         state: &mut AuthorityState,
@@ -953,25 +1007,7 @@ pub(crate) mod tests {
         pending: &mut PendingCompanionPaths,
         rig: &mut Rig,
     ) -> Result<CompanionPlanningReport, ServerError> {
-        let mut tag = rig.mint_tag;
-        let report = {
-            let mut mint = move || {
-                tag = tag.wrapping_add(1);
-                Ok(uuid(tag))
-            };
-            let ports = CompanionPlanningPorts {
-                agent: &mut rig.agent,
-                snapshots: &mut rig.snapshots,
-                clock: &rig.clock,
-                client: crate::contracts::ClientInstanceId::try_from_bytes(uuid(2)).unwrap(),
-                namespace: NamespaceId::try_from_bytes(uuid(3)).unwrap(),
-                lease: Some((Lease::try_from_bytes(uuid(30)).unwrap(), 9)),
-                mint_id: &mut mint,
-            };
-            plan_loop.drive(state, companions, pending, ports)
-        };
-        rig.mint_tag = tag;
-        report
+        rig.with_ports(|ports| plan_loop.drive(state, companions, pending, ports))
     }
 
     pub(crate) fn queued_fixture() -> (
@@ -2097,10 +2133,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// Memory lane: a terminal dialogue reservation submits Commit and a
-    /// later drive settles the poll — real send + receive.
     #[test]
-    fn plan_loop_memory_commit_roundtrip_on_terminal_dialogue() {
+    fn mismatched_memory_commit_keeps_operation_for_retry() {
         let (mut fixture, id) = queued_fixture();
         let mut plan_loop = CompanionPlanLoop::new(timeout());
         let mut rig = Rig::new();
@@ -2164,7 +2198,7 @@ pub(crate) mod tests {
         assert_eq!(report.memory_commits_submitted, 1);
         assert_eq!(rig.agent.commit_requests().len(), 1);
         let commit = rig.agent.commit_requests()[0].clone();
-        rig.agent.complete_commit(&commit, 1);
+        rig.agent.complete_commit(&commit, 2);
 
         let report = drive(
             &mut plan_loop,
@@ -2175,5 +2209,85 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(report.memory_commits_settled, 1);
+        assert_eq!(report.memory_commits_submitted, 1);
+        let retries = rig.agent.commit_requests();
+        assert_eq!(retries.len(), 2);
+        assert_ne!(
+            retries[0].leased.base.request_id,
+            retries[1].leased.base.request_id
+        );
+        assert_eq!(retries[0].operation_id, retries[1].operation_id);
+        assert_eq!(retries[0].base_revision, retries[1].base_revision);
+    }
+
+    #[test]
+    fn matching_commit_updates_the_live_mirror_before_shutdown() {
+        let id = CompanionId::try_from_bytes(uuid(1)).unwrap();
+        let name = mornlea_domain::CompanionName::try_from_canonical("Nova".into()).unwrap();
+        let body = crate::core::anchor_body(id, 0, mornlea_domain::ChunkPos::new(0, 0));
+        let (save, _) = mornlea_storage::merge_companions_v5(
+            &Default::default(),
+            &[body],
+            Some(&mut || Ok::<_, ServerError>(mornlea_storage::PlayerId::from_bytes(uuid(3)))),
+        )
+        .unwrap();
+        let limits =
+            crate::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap();
+        let mut state = AuthorityState::try_new(limits, 42).unwrap();
+        state.enable_source_player_restoration(1).unwrap();
+        state.enable_live_chunks().unwrap();
+        state.enable_actor_saves().unwrap();
+        state.enable_player_persistence().unwrap();
+        state
+            .enable_companion_persistence(&[(id, name)], save)
+            .unwrap();
+
+        let mut plan_loop = CompanionPlanLoop::new(timeout());
+        let mut pending = PendingCompanionPaths::new();
+        let mut rig = Rig::new();
+        let op = crate::contracts::OperationId::try_from_bytes(uuid(60)).unwrap();
+        let reservation =
+            CommitReservation::try_new(id, 1, op, 0, "finished".into(), "done.".into()).unwrap();
+        plan_loop.memory_reservations.insert(id, reservation);
+        let first = drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(first.memory_commits_submitted, 1);
+        let request = rig.agent.commit_requests().pop().unwrap();
+        rig.agent.complete_commit(&request, 1);
+
+        let next = drive(&mut plan_loop, &mut state, &[id], &mut pending, &mut rig).unwrap();
+        assert_eq!(next.memory_commits_settled, 1);
+        assert_eq!(next.memory_commits_submitted, 0);
+        let current = state.companion_memory_lifecycle(id).unwrap();
+        assert_eq!(current.memory_revision, 1);
+        assert_eq!(current.memory_operation_id.to_bytes(), op.bytes());
+        assert_eq!(current.summary, "finished");
+        assert!(plan_loop.take_memory_handoff().unwrap().is_empty());
+    }
+
+    #[test]
+    fn shutdown_handoff_preserves_reserved_operation_and_inflight_request() {
+        let mut plan_loop = CompanionPlanLoop::new(timeout());
+        let companion = CompanionId::try_from_bytes(uuid(7)).unwrap();
+        let operation = crate::contracts::OperationId::try_from_bytes(uuid(8)).unwrap();
+        let request_id = AgentRequestId::try_from_bytes(uuid(9)).unwrap();
+        let reservation = CommitReservation::try_new(
+            companion,
+            1,
+            operation,
+            0,
+            "settled summary".to_owned(),
+            "settled line".to_owned(),
+        )
+        .unwrap();
+        plan_loop
+            .memory_reservations
+            .insert(companion, reservation.clone());
+        plan_loop.memory_commits.insert(companion, request_id);
+
+        let handed_off = plan_loop.take_memory_handoff().unwrap();
+
+        assert_eq!(handed_off, vec![(reservation, Some(request_id))]);
+        assert!(plan_loop.memory_reservations.is_empty());
+        assert!(plan_loop.memory_commits.is_empty());
     }
 }

@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.3
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -8,19 +8,17 @@ counterpart: test-quickstart.md
 
 [English](test-quickstart.md)
 
-在仓库根目录执行。全新检出时，链接原生库的 Go 包依赖 `make rust` 的产物。
+在仓库根目录运行 `make check-changed`。要运行单个用例，可向 pytest 传入节点 ID。要在一个文件里选择一组相关用例，可加 `-k`。例如，`uv run --project packages/audit --locked pytest packages/audit/tests/test_local_validation.py -k hook` 只检查提交钩子。
 
 | 范围 | 命令 |
 | --- | --- |
+| 仅暂存内容 | `scripts/ci/pre-commit` |
 | 存储 | `go test -race ./packages/server/storage/...` |
-| 变更的 Go 包及其依赖方 | `make test-race-changed` |
-| 全部 Go 模块 | `make test-race` |
-| Rust 工作区 | `make rust-check` |
-| WebView | `make frontend-check` |
-| Python 伙伴服务 | `make companion-agent-check` |
-| Go 与 Python 集成 | `make companion-agent-integration` |
-| 架构和文档 | `make archcheck` |
+| 自分支分叉以来改动的 Go 包及其依赖方 | `make test-race-changed` |
+| Rust 服务端契约 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p mornlea_server --test server_contract` |
+| Python 规划器 | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |
+| 文档链接 | `uv run --project packages/audit --locked pytest packages/audit/tests/test_documentation.py::test_documentation_links` |
 
-仅运行伙伴服务的三项跨语言测试可用 `go test ./packages/server/server -run 'CrossLanguage|CompanionAgent.*Integration'`。
+全新检出时，链接原生库的 Go 包依赖 `make rust` 的产物。仅运行伙伴服务的三项跨语言测试可用 `go test ./packages/server/server -run 'CrossLanguage|CompanionAgent.*Integration'`。
 
 另见[视觉比对](visual-verification.zh.md)和[本地提交检查](../continuous-integration.zh.md)。

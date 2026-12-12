@@ -1,13 +1,13 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.4
 language: zh-CN
 counterpart: runtime-interface-architecture.md
 status: target-not-current
 ---
 # 目标运行时接口架构
 
-本文是 Rust/Godot 迁移的接口总图，登记表区分已验收的运行时门面和后续产品消费者。下文示例签名仍属于规划形状，调用方使用各已接受实现 SHA 中的实际 API。[English](runtime-interface-architecture.md)。[目标架构](architecture-target.zh.md)定义语言所有权。当前行为仍以代码、测试和正式 OpenSpec 规范为准。
+本文梳理 Rust/Godot 迁移中的已验收接口和计划接入的调用方。示例签名仅描述规划。请使用各组件已验收版本的实际 API。[目标架构](architecture-target.zh.md)定义各语言的职责。当前行为以代码和测试为准。[English](runtime-interface-architecture.md)。
 
 ## 1. 依赖与权威关系
 
@@ -21,7 +21,7 @@ mornlea_godot（Rust GDExtension；唯一桥接层与家族注册表）
 mornlea_client_core（F3 已验收；会话、镜像、预测、帧构建）
             │ v45 协议帧，承载于 Memory 或 TCP
             ▼
-mornlea_server（F2 库；唯一权威与 tick 所有者）
+mornlea_server（F2 库及可选服务端，唯一权威与 tick 所有者）
       ├─────┼─────────────┐
       ▼     ▼             ▼
   领域 / 协议       存储 I/O 工作线程 ── 带版本的存档编解码器
@@ -31,7 +31,7 @@ mornlea_server（F2 库；唯一权威与 tick 所有者）
 独立 Python Agent ── 带版本的回环 HTTP/MCP ──► 服务器候选动作入口
 ```
 
-`mornlea_domain`、`mornlea_protocol` 和 `mornlea_storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `mornlea_client_core` 拥有会话、镜像、预测和不可变语义发布；`mornlea_godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。独立拥有的 F2 玩法可执行程序和 P8–P14 产品消费者及切换仍待完成。独立的 `mornlea_client` 渲染器 ABI 与客户端核心不同。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
+`mornlea_domain`、`mornlea_protocol` 和 `mornlea_storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `mornlea_client_core` 拥有会话、镜像、预测和不可变语义发布；`mornlea_godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `mornlea_client` 渲染器 ABI 与客户端核心不同。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
 
 依赖图必须无环：domain 不依赖运行时；protocol 依赖 domain；storage 编解码器使用已校验值；kernel 拥有数值算法；server 和 client core 只向下依赖；Godot 适配器依赖 client core；Python 仅使用桥接层给出的有类型数据。client core 不导入 server 或 storage；两个 Python 环境互不导入。
 
@@ -45,10 +45,10 @@ mornlea_server（F2 库；唯一权威与 tick 所有者）
 | P0 | `mornlea_protocol`：v45 报文注册、分帧、准入、语义转换 | server、client core、传输测试 | 现有；除非另行批准，线协议保持 v45。 |
 | S0 | `mornlea_storage`：带版本的记录编解码和迁移 | server 存储工作线程、离线工具 | 编解码接口现有；I/O 所有者仍是目标。 |
 | K0 | `mornlea_engine` 安全数值门面和寻路 | server、client core、准备线程 | 数值实现 `9b843bbc` 已接受；[完整 F1 封印](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) 绑定 source `d042982d`。不得复制数值算法。 |
-| S1 | `mornlea_server::core`：入口、排序 tick、路由观察结果 | 传输适配器、回放、存储 | 完整 F1 后的目标接口；F2 首个共享契约。 |
-| S2 | `mornlea_server::transport`：Memory/TCP 分帧与会话准入 | 本地游玩、局域网、客户端测试 | S1 后的目标接口；共用核心路径。 |
-| S3 | `mornlea_server::persistence`：异步请求、确认与恢复 | server core、激活工具 | S1/S0 后的目标接口；世界只允许一个可写租约。 |
-| S4 | `mornlea_server::agent`：有界候选结果适配器 | server core、Agent 服务 | S1 后的目标接口；现有 HTTP/MCP 合同保持独立。 |
+| S1 | `mornlea_server::core`：入口、排序 tick、路由观察结果 | 传输适配器、回放、存储 | 已有实现。游戏服务端和回放使用同一套 tick 执行顺序。 |
+| S2 | `mornlea_server::transport`：Memory/TCP 分帧与会话准入 | 本地游玩、局域网、客户端测试 | 已有实现。两种传输共用权威核心。 |
+| S3 | `mornlea_server::store`：异步请求、确认与恢复 | server core、激活工具 | 已有实现。每个世界只允许一个写入者。 |
+| S4 | `mornlea_server::agent`：有界候选结果适配器 | server core、Agent 服务 | 已有实现。规划和停服沿用独立的 HTTP/MCP 契约。 |
 | C1 | `mornlea_client_core::session`：状态、镜像、预测、纠正 | Godot 适配器、无界面回放 | F3 源码 `2cea2020091168ea5a6845517bc49ccbdbae0268` 已接受，使用已验收的 F1/F2 会话前置契约。 |
 | C2 | `mornlea_client_core::presentation`：不可变帧与有界准备 | Godot 适配器、功能家族 | 同一源码上的 F3 已接受；每次有界原子发布统一 epoch/revision。 |
 | G1 | `mornlea_godot`：有类型桥接、ABI/家族协商、生命周期 | 嵌入式 Python 宿主 | 同一源码上的 F3 Rust 核心生产者已接受，原生验收覆盖 Darwin arm64；Go ABI 保留为独立试点。 |
@@ -184,4 +184,8 @@ Python 功能宿主目前已有一套结构性试点接口：`validate_feature(f
 
 本文记录目标所有权、依赖方向、语义类别、身份和失败策略。示例 API、队列容量、家族布局和数字 ID 仅在对应实现验收后才可调用。
 
-基础验收核验更新：安全 native 门面与寻路已在 `9b843bbc` 接受。[最终验收封印](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) 绑定 source `d042982d`，覆盖 112 个支持点、1434 个案例，零缺口。其两条 `domain.input/45` 权威案例保留真实外部 Go 生产者；Rust 权威效果仍由 F2 实现并验收。剩余缺口：F2 server crate 与经过测量的队列/时限契约；F3 client-core crate 与 Rust 核心 Godot 生产者；目标语义家族 schema/注册表；音频/生命周期从符号名到数字名的宿主协商；完整真实集成证据。上表为每项指定了所有者。本表未列出的家族没有可调用 API。现有服务器、客户端镜像和宿主桥接各自仍只有一个所有者。
+[基础阶段最终验收记录](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) 绑定源码 `d042982d`，覆盖 112 个支持点和 1,434 个案例，零缺口。安全 native 门面与寻路已在 `9b843bbc` 通过验收。两条 `domain.input/45` 权威案例都使用 Go 生产者。
+
+F2 负责 Rust 权威效果。可在本机[试用 Rust 服务端](notes/lan-server.zh.md)，通过回环 TCP 验证登录、区块发布和停服存档。默认运行时切换由后续迁移阶段负责。
+
+F3 负责客户端核心和 Godot 生产者。语义家族的 schema、注册、音频与生命周期协商以及集成测试仍由上文指定的各方负责。表中未列出的家族没有可调用 API。

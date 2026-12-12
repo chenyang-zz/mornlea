@@ -128,7 +128,9 @@ fn run_phase(
             // the Agent handle retains the lease this attempt releases only
             // after the store sync; a failure before release keeps it.
             let _ = state.freeze();
-            let _ = ports.agent.freeze(ports.clock);
+            if let Some(lease) = ports.agent.freeze(ports.clock) {
+                ports.memory.bind_frozen_lease(&lease)?;
+            }
             Ok(())
         }
         ShutdownPhase::WaitWorkers => {

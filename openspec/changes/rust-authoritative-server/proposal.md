@@ -4,7 +4,7 @@ Rust shared contracts alone do not move authoritative ticks, validation or persi
 
 ## Status and prerequisites
 
-F2 implementation is in progress; whole-branch review has reopened integrated acceptance. Complete F1 is accepted at source `d042982d33bb1694d768b75b01c297bd02534a08` and corpus `sha256:8b5813ecce2fe866ab1c4786a35925e8aadd9aab476196abb189d3c72d4f28f3`, covering112 supported points/1434 executed cases/zero gaps; see the [foundation seal](../archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json). D0/P0/S0/K0 and the numerical implementation are implemented prerequisites. The initial runnable task verifies that seal and inventories source-bound server coverage. Parallel providers remain blocked until the new S1 compile-ready contract and consumer doubles are accepted on an implementation SHA. Planning validation cannot close an implementation checkbox.
+The local [gameplay verification](evidence/closeout/SUPPORTED_INVENTORY.md) covers the opt-in Rust server. Go remains the default. See [closeout tasks](tasks.md#4-closeout) for the outstanding gameplay decision. The [foundation seal](../archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d33bb1694d768b75b01c297bd02534a08` and corpus `sha256:8b5813ecce2fe866ab1c4786a35925e8aadd9aab476196abb189d3c72d4f28f3`, covering 112 supported points and 1,434 cases.
 
 ## What Changes
 

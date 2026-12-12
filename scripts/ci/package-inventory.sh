@@ -85,10 +85,23 @@ check_partitions() {
 	"$root/scripts/ci/check-package-partitions.sh" "$all" "$client" "$server" "$rest"
 }
 
+host_packages() {
+	local goos goarch module
+	goos=$(go env GOOS) || fail 'cannot determine GOOS'
+	goarch=$(go env GOARCH) || fail 'cannot determine GOARCH'
+	while IFS= read -r module; do
+		list_module "$goos" "$goarch" "$module" ./...
+	done <<< "$modules"
+}
+
 case "${1:-}" in
 --all)
 	[[ $# -eq 1 ]] || fail 'usage: package-inventory.sh --all|--slice <client|server|rest>|--check'
 	all_packages
+	;;
+--host)
+	[[ $# -eq 1 ]] || fail 'usage: package-inventory.sh --host'
+	host_packages
 	;;
 --slice)
 	[[ $# -eq 2 ]] || fail 'usage: package-inventory.sh --all|--slice <client|server|rest>|--check'
@@ -103,5 +116,5 @@ case "${1:-}" in
 	[[ $# -eq 1 ]] || fail 'usage: package-inventory.sh --all|--slice <client|server|rest>|--check'
 	check_partitions
 	;;
-*) fail 'usage: package-inventory.sh --all|--slice <client|server|rest>|--check' ;;
+*) fail 'usage: package-inventory.sh --all|--host|--slice <client|server|rest>|--check' ;;
 esac

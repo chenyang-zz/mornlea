@@ -64,7 +64,6 @@ pub fn close_receiver(state: &mut AuthorityState, session: SessionKey, reason: C
 /// Ordered delivery positions for at most one refusal per online recipient.
 pub(crate) type SourceRefusals = Vec<(usize, SessionKey)>;
 
-/// Refusal markers are unique per recipient, so their ceiling is the player limit.
 pub(crate) const MAX_SOURCE_REFUSALS: usize = MAX_PLAYERS as usize;
 
 /// Snapshot frames the plain builder accepts. This counts encoded frames in
@@ -81,6 +80,7 @@ pub struct PreparedSourcePublication {
     publication: TickPublication,
     snapshots: Vec<(usize, PreparedFrame)>,
     snapshot_limit: usize,
+    refusal_limit: usize,
     refusals: SourceRefusals,
 }
 
@@ -90,6 +90,7 @@ impl PreparedSourcePublication {
             publication,
             snapshots: Vec::new(),
             snapshot_limit: PLAIN_SNAPSHOT_FRAMES,
+            refusal_limit: MAX_SOURCE_REFUSALS,
             refusals: Vec::new(),
         }
     }
@@ -105,8 +106,14 @@ impl PreparedSourcePublication {
             publication,
             snapshots: Vec::new(),
             snapshot_limit: usize::from(limits.max_players()) * limits.snapshot_chunks(),
+            refusal_limit: MAX_SOURCE_REFUSALS,
             refusals: Vec::new(),
         }
+    }
+
+    pub(super) fn include_observer(&mut self, limits: super::contracts::ServerLimits) {
+        self.snapshot_limit = (usize::from(limits.max_players()) + 1) * limits.snapshot_chunks();
+        self.refusal_limit = MAX_SOURCE_REFUSALS + 1;
     }
 
     /// Closes one source recipient after the existing immutable event prefix.
@@ -122,7 +129,7 @@ impl PreparedSourcePublication {
         session: SessionKey,
     ) -> Result<(), ServerError> {
         if before > self.publication.events.len()
-            || self.refusals.len() >= MAX_SOURCE_REFUSALS
+            || self.refusals.len() >= self.refusal_limit
             || self.refusals.iter().any(|(_, owner)| *owner == session)
             || self
                 .refusals

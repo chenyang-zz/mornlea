@@ -1,6 +1,6 @@
 # Build and runtime tools
 
-[Local checks](ci/AGENTS.md) operate on the staged tree. `agents/gates.sh` runs a subset. The retired agent integrations remain testable via `node --test scripts/agent-hooks/guard.test.mjs`.
+[Local checks](ci/AGENTS.md) select tests by changed path. `agents/gates.sh` checks the working tree. Test the agent hooks with `node --test scripts/agent-hooks/guard.test.mjs`.
 
 ## Server activation and restore
 

@@ -1,6 +1,6 @@
 ---
 doc_id: lan-server-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.3
 language: en
 counterpart: lan-server.zh.md
 ---
@@ -33,3 +33,17 @@ For Linux amd64, `make build-linux-server` produces the headless bundle. Keep th
 - `--world` defaults to `worlds/default`. The seed affects new worlds only. `--difficulty` accepts `normal`, `peaceful` or `hard`. Omitting it preserves saved difficulty and uses `normal` for new worlds.
 - `--config` selects the [settings file](configuration.md). Match client physics and simulation values to the server. Optional companions require a separate local Agent service.
 - Stop the server with Ctrl+C and wait for it to finish saving. Keep one writer per world. Back up the entire world and companion database before upgrading. Restore from a complete backup with the services stopped.
+
+## Try the Rust server locally
+
+The Go server remains the default for LAN play. The opt-in Rust gameplay server accepts loopback addresses only. From the repository root, give it a separate world directory.
+
+```sh
+rustup run 1.97.1 cargo run --locked --manifest-path packages/engine/Cargo.toml -p mornlea_server --bin mornlea-server -- --serve --world worlds/rust-local --listen 127.0.0.1:25565
+```
+
+Use `--config PATH` to select a settings file. Otherwise the server reads the default file if present. It never writes configuration. Configured companions require an Agent service and an Overworld spawn.
+
+Press Ctrl+C to save and stop. For a bounded run, add `--max-ticks 20`. The count covers scheduled ticks. Shutdown runs one final simulation step without sending frames to clients.
+
+Use `--trusted-observer` only with a trusted local reader. The first TCP connection receives read-only Play frames centered on Overworld chunk `(0, 0)` without player login. Subsequent connections use normal player login.

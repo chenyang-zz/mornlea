@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-git diff --cached --check
 tree=$(git write-tree)
 root=$(git rev-parse --show-toplevel)
 objects=$(git rev-parse --path-format=absolute --git-path objects)
@@ -24,8 +23,10 @@ trap 'rm -rf -- "$candidate"' EXIT
     CI_CANDIDATE_SHA=$(git -c user.name=Mornlea -c user.email=local@example.invalid commit-tree "$@" -m "chore(dev): validate staged changes")
     export CI_CANDIDATE_SHA
     git checkout --quiet --detach "$CI_CANDIDATE_SHA"
+    git diff --check "$MORNLEA_VALIDATION_BASE" HEAD --
+    python3 scripts/ci/check-source.py --base "$MORNLEA_VALIDATION_BASE"
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/packages/engine/target/cargo}"
-    make local-check
+    make check-changed
     git diff --exit-code HEAD --
 )
 if [[ "$(git write-tree)" != "$tree" ]]; then

@@ -40,6 +40,7 @@ def test_local_hook_validates_only_the_index(repo_root: Path, tmp_path: Path):
     hook = Path("scripts/ci/pre-commit")
     (tmp_path / hook.parent).mkdir(parents=True)
     shutil.copy(repo_root / hook, tmp_path / hook)
+    shutil.copy(repo_root / "scripts/ci/check-source.py", tmp_path / hook.parent)
     git("config", "core.hooksPath", "custom-hooks")
     install = ["make", "install-hooks"]
     assert subprocess.run(install, cwd=tmp_path).returncode != 0
@@ -48,7 +49,7 @@ def test_local_hook_validates_only_the_index(repo_root: Path, tmp_path: Path):
     for _ in range(2):
         subprocess.run(install, cwd=tmp_path, check=True)
 
-    (tmp_path / "Makefile").write_text("local-check:\n\tgrep -qx good candidate\n\ttest ! -e untracked\n")
+    (tmp_path / "Makefile").write_text("check-changed:\n\tgrep -qx good candidate\n\ttest ! -e untracked\n")
     candidate = tmp_path / "candidate"
     candidate.write_text("bad\n")
     git("add", ".")
@@ -114,3 +115,245 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(repo_root: Path, t
     git("commit", "-m", "test: update documentation")
     docs = run("macos-arm64")
     assert "make\tgodot-project-check" in docs and "make\tgodot-smoke" not in docs
+
+
+def test_changed_checks_select_only_affected_files(repo_root: Path, tmp_path: Path, monkeypatch):
+    import sys
+
+    monkeypatch.delenv("MORNLEA_VALIDATION_BASE", raising=False)
+    runner = repo_root / "scripts/ci/check-changed.py"
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    def preview():
+        return subprocess.check_output([sys.executable, runner, "--dry-run"], cwd=tmp_path, text=True)
+
+    git("init", "-q")
+    paths = [
+        "README.md",
+        "packages/audit/tests/test_documentation.py",
+        "packages/audit/tests/test_comments.py",
+        "packages/agent/tests/test_planner.py",
+        "packages/agent/tests/test_dialogue.py",
+        "packages/engine/crates/mornlea_server/Cargo.toml",
+        "packages/engine/crates/mornlea_server/tests/server_contract.rs",
+    ]
+    for name in paths:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    source = tmp_path / "packages/agent/harness/src/harness/agents/companion/planner_factory.py"
+    source.parent.mkdir(parents=True)
+    source.touch()
+    planner_test = tmp_path / "packages/agent/tests/test_planner.py"
+    planner_test.write_text("from harness.agents.companion.planner_factory import PlannerHarness")
+    git("add", ".")
+    git("-c", "user.name=Local Test", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgsign=false", "commit", "-qm", "test: add planner")
+    assert "pytest" not in preview()
+    monkeypatch.setenv("MORNLEA_VALIDATION_BASE", subprocess.check_output(
+        ["git", "hash-object", "-t", "tree", "/dev/null"], cwd=tmp_path, text=True
+    ).strip())
+    initial = preview()
+    assert "test_comments.py" in initial and "test_planner.py" in initial
+    monkeypatch.delenv("MORNLEA_VALIDATION_BASE")
+    source.write_text("class PlannerHarness: pass")
+    source_plan = preview()
+    assert "test_planner.py" in source_plan and "test_dialogue.py" not in source_plan
+    git("restore", str(source))
+
+    (tmp_path / "README.md").write_text("documentation")
+    docs = preview()
+    assert "test_documentation.py" in docs
+    assert all(tool not in docs for tool in ("test_comments.py", "cargo", "make rust", "pnpm", "go test", "local-check"))
+    git("restore", "README.md")
+
+    planner = "packages/agent/tests/test_planner.py"
+    (tmp_path / planner).write_text("def test_plan(): pass")
+    plan = preview()
+    assert "pytest" in plan and "test_planner.py" in plan
+    assert "test_dialogue" not in plan and "packages/audit" not in plan
+    git("restore", planner)
+
+    (tmp_path / "packages/audit/tests/test_new case.py").touch()
+    test = preview()
+    assert "test_new case.py" in test and "test_comments.py" not in test
+    contract = "packages/engine/crates/mornlea_server/tests/server_contract"
+    (tmp_path / contract).mkdir()
+    git("mv", "README.md", f"{contract}/topic.rs")
+    mixed = preview()
+    assert "test_documentation.py" in mixed and "test_new case.py" in mixed
+    assert "-p mornlea_server --test server_contract" in mixed and "--workspace" not in mixed
+    assert mixed.index("make rust\n") < mixed.index("cargo test")
+    assert "--lib" not in mixed and "pnpm" not in mixed
+
+    frontend = tmp_path / "packages/engine/crates/mornlea_client/frontend/src/bridge"
+    frontend.mkdir(parents=True)
+    (frontend / "client.ts").touch()
+    web = preview()
+    assert "vitest related" in web and "src/bridge/client.ts" in web
+    assert "-p mornlea_client" not in web
+
+
+def test_server_go_helpers_prepare_native_libraries(repo_root: Path, tmp_path: Path, monkeypatch):
+    import runpy
+
+    monkeypatch.chdir(tmp_path)
+    checks = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))["rust_checks"]
+    for targets in [{""}, {"persistence_failure"}, {"", "server_contract", "server_replay"}]:
+        commands = list(checks("mornlea_server", targets, set()))
+        assert commands[0] == (".", ["make", "rust"])
+        assert commands.count(commands[0]) == 1
+    replay = list(checks("mornlea_server", {"server_replay"}, set()))
+    assert (".", ["make", "rust"]) not in replay
+
+
+def test_fluid_changes_select_the_server_replay(repo_root: Path, monkeypatch):
+    import runpy
+
+    monkeypatch.chdir(repo_root)
+    commands = runpy.run_path("scripts/ci/check-changed.py")["commands"]
+    for source in (
+        "crates/mornlea_server/src/rules/fluids.rs",
+        "crates/mornlea_server/src/core/step.rs",
+        "crates/mornlea_engine/src/native/fluid_eval.rs",
+        "crates/mornlea_engine/src/native/fluid_rescan.rs",
+    ):
+        plan = list(commands({f"packages/engine/{source}"}))
+        assert any(cmd[-4:] == ["-p", "mornlea_server", "--test", "server_replay"] for _, cmd in plan)
+
+
+def test_dependency_metadata_selects_runtime_tests(repo_root: Path, monkeypatch):
+    import runpy
+
+    monkeypatch.chdir(repo_root)
+    commands = runpy.run_path("scripts/ci/check-changed.py")["commands"]
+    for name in ("go.work", "go.work.sum", "packages/server/go.mod", "packages/server/go.sum"):
+        plan = list(commands({name}))
+        assert (".", ["scripts/agents/race-changed.sh", "--files", name]) in plan
+        assert any("packages/audit/tests/test_workspace.py" in command for _, command in plan)
+    for name in (
+        "packages/engine/Cargo.toml",
+        "packages/engine/Cargo.lock",
+        "packages/engine/crates/mornlea_protocol/Cargo.toml",
+    ):
+        plan = list(commands({name}))
+        assert plan.count((".", ["make", "ci-rust-quality"])) == 1
+
+
+def test_webview_changes_verify_the_bundle(repo_root: Path, tmp_path: Path, monkeypatch):
+    import runpy
+
+    commands = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))["commands"]
+    monkeypatch.chdir(tmp_path)
+    webview = Path("packages/engine/crates/mornlea_client/frontend")
+    board = Path("packages/tools/agent-board/web")
+    for root in (webview, board):
+        (root / "src").mkdir(parents=True)
+        for name in ("menu.tsx", "menu.test.tsx"):
+            (root / "src" / name).touch()
+    bundle_check = (".", ["bash", "scripts/ci/check-webview-dist.sh"])
+    for name in ("src/menu.tsx", "src/menu.test.tsx", "vite.config.ts", "pnpm-lock.yaml", "dist/assets/index.js"):
+        plan = list(commands({str(webview / name)}))
+        assert plan[-1] == bundle_check
+    assert (str(webview), ["corepack", "pnpm", "test", "src/menu.test.tsx"]) in list(
+        commands({str(webview / "src/menu.test.tsx")})
+    )
+    for path in (board / "src/menu.test.tsx", board / "src/menu.tsx"):
+        assert bundle_check not in list(commands({str(path)}))
+
+
+def test_webview_dist_check_compares_the_complete_build(repo_root: Path, tmp_path: Path, monkeypatch):
+    import os
+    from tests.test_ci_workflows import _write_executable
+
+    script = Path("scripts/ci/check-webview-dist.sh")
+    (tmp_path / script.parent).mkdir(parents=True)
+    shutil.copy(repo_root / script, tmp_path / script)
+    webview = tmp_path / "packages/engine/crates/mornlea_client/frontend"
+    dist = webview / "dist"
+    dist.mkdir(parents=True)
+    bundle = dist / "index.js"
+    bundle.write_text("stale")
+    tools = tmp_path / "tools"
+    _write_executable(
+        tools / "corepack",
+        '#!/bin/sh\nset -eu\ntest "$1 $2 $3" = "pnpm build --outDir"\n'
+        'test -f dist/index.js\nprintf fresh > "$4/index.js"\n',
+    )
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+
+    def check():
+        return subprocess.run(["bash", script], cwd=tmp_path, capture_output=True, text=True)
+
+    stale = check()
+    assert stale.returncode == 1 and "index.js" in stale.stdout
+    assert bundle.read_text() == "stale"
+    bundle.write_text("fresh")
+    assert check().returncode == 0
+    (dist / "obsolete.js").touch()
+    obsolete = check()
+    assert obsolete.returncode == 1 and "obsolete.js" in obsolete.stdout
+
+
+def test_commit_routes_staged_pytest_and_propagates_failure(repo_root: Path, tmp_path: Path, monkeypatch):
+    import os
+    from tests.test_ci_workflows import _write_executable
+
+    def git(*args, check=True):
+        return subprocess.run(["git", *args], cwd=tmp_path, text=True, capture_output=True, check=check)
+
+    git("init", "-q")
+    git("config", "user.name", "Local Test")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    for name in ("Makefile", "scripts/ci/pre-commit", "scripts/ci/check-source.py", "scripts/ci/check-changed.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(repo_root / name, tmp_path / name)
+    folder = tmp_path / "packages/audit/tests"
+    folder.mkdir(parents=True)
+    candidate = folder / "test_comments.py"
+    candidate.touch()
+    git("add", ".")
+    git("commit", "-qm", "test: add hook fixture")
+    git("config", "core.hooksPath", "scripts/ci")
+    tools = tmp_path / "tools"
+    log = tmp_path / "selected"
+    _write_executable(tools / "uv", '#!/bin/sh\nprintf "%s\\n" "$@" > "$SELECTION"\nexit "$RESULT"\n')
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    monkeypatch.setenv("SELECTION", str(log))
+    monkeypatch.setenv("RESULT", "42")
+    candidate.write_text("staged")
+    git("add", "packages/audit")
+    candidate.write_text("unstaged")
+    (tmp_path / "README.md").write_text("private")
+    result = git("commit", "-m", "test: reject failing selection", check=False)
+    assert result.returncode != 0
+    args = log.read_text().splitlines()
+    assert "pytest" in args and [a for a in args if a.endswith(".py")] == ["packages/audit/tests/test_comments.py"]
+    monkeypatch.setenv("RESULT", "0")
+    git("commit", "-m", "test: accept passing selection")
+    assert git("show", "HEAD:packages/audit/tests/test_comments.py").stdout == "staged"
+    assert candidate.read_text() == "unstaged"
+
+
+def test_go_test_edits_only_add_their_own_package(repo_root: Path):
+    def selected(*paths: str) -> set[str]:
+        output = subprocess.check_output(
+            ["scripts/agents/race-changed.sh", "--diff", "--files", *paths],
+            cwd=repo_root,
+            text=True,
+        )
+        return {line.split("/packages/")[1] for line in output.splitlines() if "/packages/" in line}
+
+    assert selected("packages/shared/tuning/tunables_test.go") == {"shared/tuning"}
+    source = "packages/server/fluid/eval_native.go"
+    dependent = "packages/server/sim/realm/crop_growth_rules_test.go"
+    affected = selected(source)
+    assert "server/server" in affected
+    assert selected(source, dependent) == affected
+    workspace = selected("go.work")
+    assert {"server/server", "shared/network/codec"} <= workspace
+    for path in ("go.work.sum", "packages/server/go.mod", "packages/server/go.sum"):
+        assert selected(path) == workspace

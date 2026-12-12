@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[[ $# -eq 0 ]] || { printf 'usage: run-rust-quality.sh\n' >&2; exit 2; }
+[[ $# -eq 0 || ( $# -eq 1 && $1 == --persistence ) ]] || { printf 'usage: run-rust-quality.sh [--persistence]\n' >&2; exit 2; }
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 cd "$root"
 # The migration verifier rejects symlink ancestors, including macOS /var.
@@ -22,5 +22,9 @@ bash scripts/rust-server-opt-in.sh prepare-previous --source "$previous_source" 
 export MORNLEA_PREVIOUS_SERVER_BIN="$quality_run/previous-server"
 export MORNLEA_PREVIOUS_PACKAGE="$quality_run/previous-runtime.json"
 export MORNLEA_AGENT_PYTHON="$root/packages/agent/.venv/bin/python"
-make rust-check
+if [[ ${1:-} == --persistence ]]; then
+    (cd packages/engine && cargo test --locked -p mornlea_server --test persistence_failure)
+else
+    make rust-check
+fi
 rm -rf "$quality_run"

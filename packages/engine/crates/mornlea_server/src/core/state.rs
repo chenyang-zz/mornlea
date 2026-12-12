@@ -416,6 +416,32 @@ impl AuthorityState {
         Ok(authority)
     }
 
+    pub(crate) fn try_new_with_rules(
+        limits: ServerLimits,
+        metadata: Metadata,
+        tunables: RuleTunables,
+    ) -> Result<Self, ServerError> {
+        let mut state = Self::try_new_with_metadata(limits, metadata)?;
+        state.residents.environment = Some(state.initial_environment(tunables));
+        Ok(state)
+    }
+
+    fn initial_environment(&self, tunables: RuleTunables) -> EnvironmentState {
+        let metadata = &self.metadata;
+        let seed = self.world_seed;
+        EnvironmentState {
+            seed,
+            next_tick: self.next_tick,
+            world_time: metadata.world_time_ticks,
+            day_phase_offset: metadata.day_phase_offset as u16,
+            season_offset: season_offset_from_seed(seed),
+            weather: Weather::try_new(metadata.weather_kind).unwrap_or(Weather::Clear),
+            weather_remaining: metadata.weather_ticks_remaining,
+            difficulty: metadata.difficulty,
+            tunables,
+        }
+    }
+
     /// Replaces committed leases with the tick's complete net viewer set.
     /// The reducer owns this commit and retired-session pruning.
     pub fn commit_viewers(&mut self, overlay: BTreeMap<SessionKey, ViewLease>) {
@@ -805,13 +831,7 @@ impl AuthorityState {
         if self.phase != ServerPhase::Running {
             return Err(ServerError::InvalidState { phase: self.phase });
         }
-        TickBudget::try_new(
-            work.commands(),
-            work.fluid_updates_per_dimension(),
-            work.fluid_rescan_target_per_dimension(),
-            work.farmland_checks(),
-            work.farmland_block_reads(),
-        )?;
+        work.validate()?;
         // Providers execute with the pre-bump tick: the reducer reads the
         // current counter as the executing tick, and the bump lands only
         // after it returns, so staged event ticks name the tick the
@@ -831,13 +851,7 @@ impl AuthorityState {
         if self.phase != ServerPhase::Running {
             return Err(ServerError::InvalidState { phase: self.phase });
         }
-        TickBudget::try_new(
-            work.commands(),
-            work.fluid_updates_per_dimension(),
-            work.fluid_rescan_target_per_dimension(),
-            work.farmland_checks(),
-            work.farmland_block_reads(),
-        )?;
+        work.validate()?;
         self.require_live_chunks(true)
     }
 
@@ -940,6 +954,7 @@ impl AuthorityState {
             &self.source_players,
             &self.source_companions,
             |session| self.source_session_radius(session),
+            self.trusted_observer_view_facts(),
         )
     }
 
@@ -2919,7 +2934,11 @@ impl AuthorityState {
 
     pub fn replace_chunk_wants(&mut self, wants: BTreeSet<ChunkKey>) -> Result<(), ServerError> {
         self.require_live_chunks(true)?;
-        self.acquisition.replace_wants(wants)
+        if self.trusted_observers.is_empty() {
+            self.acquisition.replace_wants(wants)
+        } else {
+            self.acquisition.replace_observer_wants(wants)
+        }
     }
     pub fn live_chunk_facts(&self, key: ChunkKey) -> Option<LiveChunkFacts> {
         self.acquisition.facts(key)
@@ -3096,8 +3115,9 @@ impl AuthorityState {
     ) -> Result<TickPublication, ServerError> {
         let (publication, snapshots, mut markers) = batch.into_parts();
         let mut snapshots = snapshots.into_iter().peekable();
+        let refusal_limit = super::publication::MAX_SOURCE_REFUSALS + self.trusted_observer_count();
         if before > publication.events.len()
-            || refusals.len() > super::publication::MAX_SOURCE_REFUSALS
+            || refusals.len() > refusal_limit
             || refusals.windows(2).any(|pair| pair[0] >= pair[1])
         {
             return Err(ServerError::InvalidInput {
@@ -3106,7 +3126,7 @@ impl AuthorityState {
         }
         markers.extend(refusals.into_iter().map(|session| (before, session)));
         let mut owners = BTreeSet::new();
-        if markers.len() > super::publication::MAX_SOURCE_REFUSALS
+        if markers.len() > refusal_limit
             || markers.iter().any(|(position, session)| {
                 *position > publication.events.len() || !owners.insert(*session)
             })
@@ -4771,6 +4791,13 @@ impl<'a> AuthorityReadView<'a> {
     pub fn ready_chunk(&self, key: ChunkKey) -> bool {
         self.available(key) && self.ready.contains_key(&key)
     }
+    pub(crate) fn ready_blocks(&self, key: ChunkKey) -> Option<&ReadyChunk> {
+        if !self.available(key) {
+            return None;
+        }
+        self.ready.get(&key)
+    }
+
     /// Exact Ready identity including accepted work in this tick. Sparse
     /// observations cannot supply a revision for an unavailable chunk.
     pub fn ready_chunk_revision(&self, key: ChunkKey) -> Option<u64> {
@@ -5436,9 +5463,13 @@ impl<'a> TickContext<'a> {
         companions: &SourceCompanionBook,
     ) -> Result<SourceInputs, ServerError> {
         let view = self.read();
-        SourceInputs::collect(&view, players, companions, |session| {
-            self.authority.source_session_radius(session)
-        })
+        SourceInputs::collect(
+            &view,
+            players,
+            companions,
+            |session| self.authority.source_session_radius(session),
+            self.authority.trusted_observer_view_facts(),
+        )
     }
 
     /// Whether staged acquisition completions wait for the Acquire row.
@@ -5641,22 +5672,8 @@ impl<'a> TickContext<'a> {
     /// durability reads.
     pub(crate) fn freeze_environment(&mut self, tick: u64) {
         let mut frozen = self.environment.clone().unwrap_or_else(|| {
-            let metadata = &self.authority.metadata;
-            let seed = self.authority.world_seed;
-            EnvironmentState {
-                seed,
-                next_tick: tick,
-                world_time: metadata.world_time_ticks,
-                // The stored offset is the metadata u64; the snapshot carries
-                // the u16 display range with the same wrapping conversion the
-                // source restore boundary applies.
-                day_phase_offset: metadata.day_phase_offset as u16,
-                season_offset: season_offset_from_seed(seed),
-                weather: Weather::try_new(metadata.weather_kind).unwrap_or(Weather::Clear),
-                weather_remaining: metadata.weather_ticks_remaining,
-                difficulty: metadata.difficulty,
-                tunables: RuleTunables::source_defaults(),
-            }
+            self.authority
+                .initial_environment(RuleTunables::source_defaults())
         });
         frozen.next_tick = tick;
         self.environment = Some(frozen);
@@ -6904,6 +6921,10 @@ impl<'a> TickContext<'a> {
     /// order the settlement scans rely on.
     pub fn set_sleeping(&mut self, sessions: Vec<SessionKey>) {
         self.sleeping = sessions.into_iter().collect();
+    }
+
+    pub(crate) fn can_rescan_section(&self) -> bool {
+        self.spent_rescan.iter().sum::<usize>() < self.budget.fluid_rescan_target_per_dimension()
     }
 
     pub fn charge(&mut self, kind: WorkKind, units: usize) -> Result<(), ServerError> {

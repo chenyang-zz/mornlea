@@ -290,10 +290,9 @@ impl SourceProjectionWork {
                 )
             })
             .collect::<Result<_, _>>()?;
-        for (session, dimension, center, radius) in state.trusted_observer_view_facts() {
-            let Ok(wanted) = wanted_square(dimension, center, radius) else {
-                continue;
-            };
+        if let Some((session, dimension, center, radius)) = state.trusted_observer_view_facts()
+            && let Ok(wanted) = wanted_square(dimension, center, radius)
+        {
             observers.push(Observer {
                 session,
                 wanted,

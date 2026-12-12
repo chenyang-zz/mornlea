@@ -22,18 +22,23 @@ use mornlea_domain::{ChunkPos, CompanionId, Dimension};
 use mornlea_protocol::{LoginStart, admit_login};
 use mornlea_server::agent::lease::ControlPhase;
 use mornlea_server::contracts::*;
-use mornlea_server::core::{chunk_driver::ChunkDriver, generation_worker::GenerationPool};
+use mornlea_server::core::{
+    chunk_driver::ChunkDriver, generation_worker::GenerationPool, step::AuthoritativeFinalReducer,
+};
 use mornlea_server::runtime::RuntimeConfig;
 use mornlea_server::runtime::companion::{
     CompanionRuntime, CompanionStartError, CompanionStartupPorts, SystemClock, start_companions,
 };
-use mornlea_server::runtime::shutdown::{TickOutcome, outcome_from_step};
+use mornlea_server::runtime::shutdown::{
+    RuntimeShutdownPorts, TickOutcome, outcome_from_step, run_shutdown,
+};
 use mornlea_server::runtime::tick_loop::{ServerTick, TickStartup};
 use mornlea_server::state::AuthorityState;
 use mornlea_server::store::disk::{DiskOptions, DiskStore};
 use mornlea_server::store::io::{DiskIo, IoPhase};
 use mornlea_server::store::mailbox::StoreMailbox;
 use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+use mornlea_server::store::shutdown::SharedScheduler;
 use mornlea_storage::{CompanionBody, Inventory, PlayerId, StoredCompanions};
 
 static ROOTS: AtomicU64 = AtomicU64::new(0);
@@ -1189,4 +1194,56 @@ fn server_tick_closing_error_is_the_shutdown_trigger() {
             phase: ServerPhase::Closing
         }
     );
+}
+
+#[test]
+fn configured_shutdown_hands_off_memory_before_durable_close() {
+    let root = Root::new();
+    let mut disk = open_world(&root);
+    let mut state = authority(&disk);
+    let mut ids = Identities::new();
+    let mut runtime = start(
+        &config(&[(1, "Mira")], &dead_endpoint()),
+        &mut disk,
+        &mut state,
+        &mut ids,
+    )
+    .unwrap()
+    .expect("configured runtime");
+    let scheduler = first_tick(&mut state, disk);
+    let shared = SharedScheduler::new(scheduler);
+    let clock: Arc<dyn Clock + Send + Sync> = Arc::new(SystemClock);
+    runtime.prepare_shutdown_memory(Vec::new()).unwrap();
+
+    let report = {
+        let mut reducer = AuthoritativeFinalReducer;
+        let mut workers = GenerationPool::try_new(42, false, 1).unwrap();
+        let mut actors = shared.actors(clock.as_ref());
+        let mut store = shared.store();
+        let (owner, agent, mcp) = runtime.shutdown_handles_with_memory();
+        let mut memory = owner.authoritative_finalizer();
+        let mut ports = RuntimeShutdownPorts {
+            reducer: &mut reducer,
+            workers: &mut workers,
+            actors: &mut actors,
+            memory: &mut memory,
+            store: &mut store,
+            agent,
+            mcp,
+            clock: clock.as_ref(),
+        };
+        run_shutdown(&mut state, &mut ports, deadline(), None).unwrap()
+    };
+
+    assert!(report.completed.contains(&ShutdownPhase::FinalizeMemory));
+    assert!(report.completed.contains(&ShutdownPhase::FlushCompanions));
+    assert!(report.completed.contains(&ShutdownPhase::StoreSync));
+    assert!(report.completed.contains(&ShutdownPhase::AgentClose));
+    assert!(report.completed.contains(&ShutdownPhase::McpClose));
+    assert!(report.completed.contains(&ShutdownPhase::StoreClose));
+    assert_eq!(runtime.agent().lease_phase(), ControlPhase::Closed);
+
+    let mut reopened = DiskStore::open(&root.0, options()).unwrap();
+    assert_eq!(load(&mut reopened).records.len(), 1);
+    reopened.close().unwrap();
 }

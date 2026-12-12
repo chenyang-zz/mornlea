@@ -137,8 +137,58 @@ fn drain_queue(
 }
 
 impl TcpConn {
+    fn fill_prepared(
+        &mut self,
+        session: SessionKey,
+        endpoint: &mut dyn PreparedPublicationPort,
+        max_frames: usize,
+        max_bytes: usize,
+    ) -> io::Result<usize> {
+        let available = MAX_QUEUED_SEND_FRAMES.saturating_sub(self.queue.len());
+        if available == 0 || max_frames == 0 {
+            return Ok(0);
+        }
+        let envelopes = endpoint
+            .take_prepared_outbox(session, max_frames.min(available), max_bytes)
+            .map_err(|_| io::Error::new(io::ErrorKind::NotConnected, "session outbox is gone"))?;
+        let moved = envelopes.len();
+        for frame in envelopes {
+            self.queue.push_back(Queued::Prepared(frame));
+        }
+        debug_assert!(self.queue.len() <= MAX_QUEUED_SEND_FRAMES);
+        Ok(moved)
+    }
+
     fn drain_queue(&mut self) -> DrainResult {
         drain_queue(&mut self.stream, &mut self.queue, &mut self.head)
+    }
+}
+
+/// A read-only peer has no login reservation or player ingress.
+pub(crate) struct TcpObserver(TcpConn);
+
+impl TcpObserver {
+    pub(crate) fn forward(
+        &mut self,
+        session: SessionKey,
+        source: &mut dyn PreparedPublicationPort,
+    ) -> io::Result<()> {
+        match self.0.stream.peek(&mut [0; 1]) {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(()),
+            Err(error) => return Err(error),
+            Ok(_) => return Err(io::ErrorKind::ConnectionAborted.into()),
+        }
+        self.0
+            .fill_prepared(session, source, FLUSH_FRAME_BUDGET, FLUSH_BYTE_BUDGET)?;
+        match self.0.drain_queue().fatal {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn close(&self) -> io::Result<()> {
+        self.0.stream.shutdown(Shutdown::Both)
     }
 }
 
@@ -177,6 +227,24 @@ impl TcpTransport {
         self.core.active_session(id)
     }
 
+    fn accept_peer(&self) -> io::Result<Option<TcpConn>> {
+        let (stream, _) = match self.listener.accept() {
+            Ok(pair) => pair,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        stream.set_nonblocking(true)?;
+        Ok(Some(TcpConn {
+            stream,
+            queue: VecDeque::new(),
+            head: 0,
+        }))
+    }
+
+    pub(crate) fn accept_observer(&self) -> io::Result<Option<TcpObserver>> {
+        self.accept_peer().map(|peer| peer.map(TcpObserver))
+    }
+
     /// Accepts one pending peer and reserves its prelogin slot. Returns
     /// `None` when no peer is waiting; a refused reservation drops the peer
     /// at once and also reports `None`, since the refusal itself is the
@@ -186,25 +254,15 @@ impl TcpTransport {
         endpoint: &mut dyn TransportAuthority,
         clock: &dyn Clock,
     ) -> io::Result<Option<ConnectionId>> {
-        let (stream, _) = match self.listener.accept() {
-            Ok(pair) => pair,
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
-            Err(error) => return Err(error),
+        let Some(peer) = self.accept_peer()? else {
+            return Ok(None);
         };
-        stream.set_nonblocking(true)?;
         let _ = endpoint;
         let id = match self.core.open(TransportKind::Tcp, clock.monotonic()) {
             Ok(id) => id,
             Err(_) => return Ok(None),
         };
-        self.streams.insert(
-            id.get(),
-            TcpConn {
-                stream,
-                queue: VecDeque::new(),
-                head: 0,
-            },
-        );
+        self.streams.insert(id.get(), peer);
         Ok(Some(id))
     }
 
@@ -427,18 +485,10 @@ impl TcpTransport {
                 "connection has no socket",
             ));
         };
-        let available = MAX_QUEUED_SEND_FRAMES.saturating_sub(conn.queue.len());
-        if available == 0 || max_frames == 0 {
+        if max_frames == 0 || conn.queue.len() >= MAX_QUEUED_SEND_FRAMES {
             return Ok(0);
         }
-        let envelopes = endpoint
-            .take_prepared_outbox(session, max_frames.min(available), max_bytes)
-            .map_err(|_| io::Error::new(io::ErrorKind::NotConnected, "session outbox is gone"))?;
-        let moved = envelopes.len();
-        for frame in envelopes {
-            conn.queue.push_back(Queued::Prepared(frame));
-        }
-        debug_assert!(conn.queue.len() <= MAX_QUEUED_SEND_FRAMES);
+        let moved = conn.fill_prepared(session, endpoint, max_frames, max_bytes)?;
         let result = conn.drain_queue();
         let progress = self.core.ack_sent(id, result.sent_core, endpoint);
         if let Some(error) = result.fatal {

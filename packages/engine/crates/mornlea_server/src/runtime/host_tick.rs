@@ -84,10 +84,11 @@ impl<C: HostClock> HostTickScheduler<C> {
             return 0;
         }
         let late = now.duration_since(self.next_due);
-        let periods_behind = (late.as_nanos() / TICK_PERIOD.as_nanos()) as u64;
-        let to_run: u8 = if periods_behind == 0 { 1 } else { 2 };
-        let advance_periods = periods_behind + 1;
-        self.next_due += TICK_PERIOD * advance_periods as u32;
+        let period_nanos = TICK_PERIOD.as_nanos();
+        let remainder_nanos = late.as_nanos() % period_nanos;
+        let to_run: u8 = if late >= TICK_PERIOD { 2 } else { 1 };
+        let until_next = TICK_PERIOD - Duration::from_nanos(remainder_nanos as u64);
+        self.next_due = now + until_next;
         to_run
     }
 }
@@ -147,5 +148,19 @@ mod tests {
         assert_eq!(sched.poll(), 2);
         sched.clock_mut().advance(TICK_PERIOD);
         assert_eq!(sched.poll(), 1, "no backlog remains after the drop");
+    }
+
+    #[test]
+    fn long_pause_preserves_the_original_tick_phase() {
+        let mut sched = HostTickScheduler::new(ManualClock::new(origin()));
+        sched
+            .clock_mut()
+            .advance(TICK_PERIOD * u32::MAX + TICK_PERIOD + Duration::from_millis(7));
+        assert_eq!(sched.poll(), 2);
+        assert_eq!(sched.poll(), 0);
+        sched.clock_mut().advance(Duration::from_millis(42));
+        assert_eq!(sched.poll(), 0);
+        sched.clock_mut().advance(Duration::from_millis(1));
+        assert_eq!(sched.poll(), 1);
     }
 }

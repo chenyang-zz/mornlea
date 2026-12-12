@@ -173,6 +173,15 @@ impl FinalReducer for AuthoritativeFinalReducer {
     }
 }
 
+/// Runs the final authoritative tick with the host's frozen configured budget.
+pub(crate) struct ConfiguredFinalReducer(pub(crate) TickBudget);
+
+impl FinalReducer for ConfiguredFinalReducer {
+    fn reduce_final(&mut self, state: &mut AuthorityState) -> Result<u64, ServerError> {
+        Ok(reduce_tick_mode(state, self.0, false, None)?.tick)
+    }
+}
+
 /// Validation refusals precede execution and do not poison a healthy authority.
 fn reduce_tick_mode(
     state: &mut AuthorityState,
@@ -188,13 +197,7 @@ fn reduce_tick_mode(
             phase: state.phase(),
         });
     }
-    TickBudget::try_new(
-        budget.commands(),
-        budget.fluid_updates_per_dimension(),
-        budget.fluid_rescan_target_per_dimension(),
-        budget.farmland_checks(),
-        budget.farmland_block_reads(),
-    )?;
+    budget.validate()?;
     tick_fence(state, |state| {
         reduce_tick_inner(state, budget, publish, goals)
     })
@@ -404,6 +407,9 @@ fn finish_reduced_tick(
         },
         state.limits(),
     );
+    if state.trusted_observer_count() != 0 {
+        batch.include_observer(state.limits());
+    }
     let (before_snapshots, refused_sessions) = if let Some(projected) = encoded {
         projected.append_to(&mut batch)?
     } else {
@@ -690,9 +696,6 @@ fn dispatch_rows(
     // Rescan reads the carried cursors: sections the scope dropped leave,
     // unstarted ones carry with their cursors for the next tick.
     let mut scope: BTreeSet<ChunkKey> = active_keys.iter().copied().collect();
-    for observed in context.changed_blocks() {
-        scope.insert(observed.key);
-    }
     let fluid_delay = context
         .read()
         .environment()
@@ -701,7 +704,12 @@ fn dispatch_rows(
         })?
         .tunables
         .fluid_delay();
-    fluids::rescan(fluid_schedule, context, &scope, tick, fluid_delay)?;
+    fluids::rescan_active_chunks(fluid_schedule, context, &scope, tick, fluid_delay)?;
+    // Changed blocks extend farmland interest only. Fluid simulation stays
+    // inside the active Ready chunks captured by the rescan.
+    for observed in context.changed_blocks() {
+        scope.insert(observed.key);
+    }
     fluids::run(context, batch_call(RulePhase::FluidUpdate))?;
     feed_fluid_schedule(fluid_schedule, context, tick);
     fluids::update(fluid_schedule, context, tick, fluid_delay)?;

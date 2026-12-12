@@ -346,3 +346,25 @@ fn source_encoded_tick_zero_count() {
     assert_eq!(state.next_tick(), 1);
     assert!(!state.session_views[&sessions[0]].chunks[&snapshot_key()].snapshot_sent);
 }
+
+#[test]
+fn eight_players_and_one_observer_share_the_bounded_encoder() {
+    let (mut state, sessions) = encoded_tick_fixture(8);
+    state.set_trusted_observer_enabled(true).unwrap();
+    let observer = state.attach_trusted_observer().unwrap();
+    let key = snapshot_key();
+    state
+        .set_trusted_observer_center(observer, key.dimension, key.pos)
+        .unwrap();
+    selection_limits(&mut state, 1, 1_048_576);
+    let mut encoding = SourceSnapshotEncoding::try_new(2).unwrap();
+    let observed = encoded_tick_run(&mut state, &mut encoding);
+    encoded_tick_join(&mut encoding);
+    assert_eq!(observed.peak_requests, 8);
+    let publication = observed.publication.unwrap();
+    for recipient in sessions.into_iter().chain([observer]) {
+        assert_eq!(encoded_tick_snapshots(&publication, recipient), [key]);
+        assert_eq!(encoded_tick_snapshot_frames(&mut state, recipient).len(), 1);
+    }
+    assert_eq!(state.next_tick(), 1);
+}

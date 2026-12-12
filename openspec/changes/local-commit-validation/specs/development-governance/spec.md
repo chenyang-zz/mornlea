@@ -2,7 +2,7 @@
 
 ### Requirement: Repository guidance is independent of installed skills
 
-The project SHALL keep guidance in directory guides, documentation and OpenSpec without versioning agent skills or slash commands.
+The project SHALL keep guidance in directory guides and documentation without requiring a tool-specific workflow.
 
 #### Scenario: Clean checkout
 
