@@ -957,6 +957,11 @@ fn region_bank_rejects_corruption() {
         ("past version", put_bank_u32(&valid, 4, 0), file_size),
         ("future version", put_bank_u32(&valid, 4, 2), file_size),
         (
+            "corrupt version",
+            mutate_bank(&valid, 4, 2, false),
+            file_size,
+        ),
+        (
             "wrong sector size",
             put_bank_u32(&valid, 8, 2048),
             file_size,

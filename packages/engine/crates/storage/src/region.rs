@@ -216,6 +216,9 @@ pub fn decode_region_bank(key: RegionKey, encoded: &[u8], file_size: i64) -> Sto
     if encoded[BANK_MAGIC_OFFSET..BANK_MAGIC_OFFSET + 4] != BANK_MAGIC {
         return Err(corrupt("region bank magic", "unexpected magic"));
     }
+    if region_bank_checksum(encoded) != u32_at(encoded, BANK_CRC_OFFSET) {
+        return Err(corrupt("region bank CRC32C", "checksum mismatch"));
+    }
     let version = u32_at(encoded, BANK_VERSION);
     if version > CURRENT_VERSION {
         return Err(future_version("region bank version", version));
@@ -225,9 +228,6 @@ pub fn decode_region_bank(key: RegionKey, encoded: &[u8], file_size: i64) -> Sto
             "region bank version",
             format!("unsupported version {version}"),
         ));
-    }
-    if region_bank_checksum(encoded) != u32_at(encoded, BANK_CRC_OFFSET) {
-        return Err(corrupt("region bank CRC32C", "checksum mismatch"));
     }
     if u32_at(encoded, BANK_SECTOR_SIZE) != SECTOR_SIZE
         || u32_at(encoded, BANK_ENTRY_COUNT) != REGION_SLOTS as u32

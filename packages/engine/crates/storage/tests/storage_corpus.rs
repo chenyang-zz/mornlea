@@ -364,9 +364,9 @@ fn execute_storage_selection(cases: &[FrozenCase]) {
 
 #[test]
 fn storage_corpus_consumer_parse_and_as_str_round_trip() {
-    assert_eq!(CorpusConsumer::Storage.as_str(), "storage");
+    assert_eq!(CorpusConsumer::Storage.as_str(), "mornlea_storage");
     assert_eq!(
-        CorpusConsumer::parse("storage"),
+        CorpusConsumer::parse("mornlea_storage"),
         Some(CorpusConsumer::Storage)
     );
     assert!(CorpusConsumer::parse("storage-unknown").is_none());

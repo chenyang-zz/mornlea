@@ -29,7 +29,7 @@ impl RegionIo {
     }
     pub(super) fn reopen(&mut self) -> Result<(), ServerError> {
         self.bank = None;
-        self.copies = [None, None];
+        self.standby = None;
         self.parent_uncertain = true;
         self.file = Some(
             OpenOptions::new()
@@ -55,7 +55,7 @@ impl RegionIo {
     }
     pub(super) fn refresh(&mut self) -> Result<(), ServerError> {
         self.bank = None;
-        self.copies = [None, None];
+        self.standby = None;
         let file_size = self
             .file()?
             .metadata()
@@ -78,11 +78,19 @@ impl RegionIo {
             &header[bank_offset(1) as usize..bank_offset(1) as usize + BANK_SIZE],
             file_size as i64,
         );
-        let copies = [a.clone().ok(), b.clone().ok()];
-        let (bank, active) = select_region_bank(a, b).map_err(|e| storage_error("region", e))?;
+        for copy in [&a, &b] {
+            if matches!(copy, Err(storage::StorageError::FutureVersion(_))) {
+                return Err(ServerError::Storage {
+                    family: "region",
+                    kind: StorageFailure::FutureVersion,
+                });
+            }
+        }
+        let (bank, active) =
+            select_region_bank(a.clone(), b.clone()).map_err(|e| storage_error("region", e))?;
         self.bank = Some(bank);
         self.active = active;
-        self.copies = copies;
+        self.standby = if active == 0 { b.ok() } else { a.ok() };
         Ok(())
     }
     pub(super) fn load_entry(

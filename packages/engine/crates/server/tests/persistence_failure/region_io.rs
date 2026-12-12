@@ -439,6 +439,7 @@ fn uncertain_bank_retry_refreshes_and_syncs() {
     region.close().unwrap();
     let mut region =
         RegionIo::with_io(&temp.path, region_key(), Box::new(FailFirstBankSync(true))).unwrap();
+    region.sync().unwrap();
     let failed = region.save(&[save(0, 8, 2)], &IoCancellation::new());
     assert!(failed.committed.is_empty());
     assert_eq!(
@@ -474,6 +475,7 @@ fn uncertain_bank_barrier_failure_never_acknowledges() {
         }),
     )
     .unwrap();
+    region.sync().unwrap();
     for _ in 0..2 {
         let result = region.save(&[save(0, 8, 2)], &IoCancellation::new());
         assert!(result.committed.is_empty());
@@ -486,6 +488,52 @@ fn uncertain_bank_barrier_failure_never_acknowledges() {
         );
     }
     assert_eq!(region.load(chunk_key(0)).unwrap().revision, 8);
+}
+
+#[test]
+fn failed_bank_sync_protects_durable_sectors_before_another_slot_is_written() {
+    for reopen in [true, false] {
+        let temp = TempRegion::new();
+        let cancel = IoCancellation::new();
+        let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+        assert_eq!(region.save(&[save(0, 7, 1)], &cancel).error, None);
+        region.close().unwrap();
+        let open = || {
+            RegionIo::with_io(
+                &temp.path,
+                region_key(),
+                Box::new(Fault {
+                    point: IoFaultPoint::BankSync,
+                    phase: IoPhase::Before,
+                    crash: false,
+                }),
+            )
+            .unwrap()
+        };
+        let mut region = open();
+        region.sync().unwrap();
+        let failed = region.save(&[save(0, 8, 2)], &cancel);
+        assert!(failed.committed.is_empty());
+        assert_eq!(region.load(chunk_key(0)).unwrap().revision, 8);
+        let interrupted = fs::read(&temp.path).unwrap();
+        if reopen {
+            region.close().unwrap();
+            region = open();
+        }
+        let retry = region.save(&[save(1, 1, 3)], &cancel);
+        assert!(retry.committed.is_empty());
+        assert_eq!(
+            retry.error,
+            Some(ServerError::Io {
+                operation: Operation::SyncBank,
+                kind: io::ErrorKind::Other,
+            })
+        );
+        assert!(
+            fs::read(&temp.path).unwrap() == interrupted,
+            "reopen={reopen}"
+        );
+    }
 }
 
 #[test]
@@ -548,7 +596,6 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
     region.save(&[save(0, 7, 1)], &IoCancellation::new());
     region.save(&[save(0, 8, 2)], &IoCancellation::new());
-    region.close().unwrap();
     let mut bytes = fs::read(&temp.path).unwrap();
     let active = decode_region_bank(
         region_key(),
@@ -558,13 +605,9 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
     )
     .unwrap();
     let payload_at = active.entries[0].offset_sector as usize * SECTOR_SIZE as usize;
-    bytes[payload_at] ^= 0xff;
+    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
     fs::write(&temp.path, &bytes).unwrap();
-    let before = fs::read(&temp.path).unwrap();
-    let loaded = RegionIo::open(&temp.path, region_key())
-        .unwrap()
-        .load(chunk_key(0))
-        .unwrap();
+    let loaded = region.load(chunk_key(0)).unwrap();
     assert_eq!(
         (
             loaded.revision,
@@ -575,57 +618,264 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
         (9, 7, true, true)
     );
     assert_eq!(loaded.chunk, save(0, 7, 1).chunk);
-    assert_eq!(fs::read(&temp.path).unwrap(), before);
+    assert_eq!(fs::read(&temp.path).unwrap(), bytes);
+    let repaired = region.save(&[save(0, loaded.revision, 1)], &IoCancellation::new());
+    assert_eq!(repaired.error, None);
+    assert_eq!(repaired.committed, committed(0, 9));
+    region.close().unwrap();
+    let mut reopened = RegionIo::open(&temp.path, region_key()).unwrap();
+    let restored = reopened.load(chunk_key(0)).unwrap();
+    assert_eq!(restored.chunk, loaded.chunk);
+    assert_eq!(restored.persisted_revision, 9);
+    assert!(!restored.recovered && !restored.needs_rewrite);
+}
+
+#[test]
+fn interrupted_repair_preserves_standby_payload_and_can_retry() {
+    assert_interrupted_repair_retries(
+        Box::new(Fault {
+            point: IoFaultPoint::PayloadSync,
+            phase: IoPhase::Before,
+            crash: false,
+        }),
+        Operation::SyncPayload,
+        true,
+    );
+}
+
+#[test]
+fn interrupted_repair_can_retry_after_losing_the_standby_bank() {
+    assert_interrupted_repair_retries(Box::new(TornBank), Operation::WriteBank, false);
+}
+
+fn assert_interrupted_repair_retries(
+    fault: Box<dyn DiskIo>,
+    failed_operation: Operation,
+    standby_survives: bool,
+) {
+    let temp = TempRegion::new();
+    let cancel = IoCancellation::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let x = TornBank::UNWRITTEN_SLOT;
+    let standby = save(x, 7, 1);
+    let active = save(x, 8, 2);
+    for snapshot in [&standby, &active] {
+        let outcome = region.save(std::slice::from_ref(snapshot), &cancel);
+        assert_eq!(outcome.error, None);
+        assert_eq!(outcome.committed, committed(x, snapshot.revision));
+    }
+    region.close().unwrap();
+
+    let mut bytes = fs::read(&temp.path).unwrap();
+    let start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
+    let bank = decode_region_bank(
+        region_key(),
+        &bytes[start..start + BANK_SIZE],
+        bytes.len() as i64,
+    )
+    .unwrap();
+    let (_, slot) = storage::region_for(active.key);
+    let payload_at = bank.entries[slot].offset_sector as usize * SECTOR_SIZE as usize;
+    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
+    fs::write(&temp.path, &bytes).unwrap();
+
+    let mut region = RegionIo::with_io(&temp.path, region_key(), fault).unwrap();
+    let recovered = region.load(standby.key).unwrap();
+    assert!(recovered.recovered && recovered.needs_rewrite);
+    assert_eq!(recovered.chunk, standby.chunk);
+    assert_eq!(recovered.revision, 9);
+    let repair = ChunkSave {
+        key: standby.key,
+        revision: recovered.revision,
+        chunk: recovered.chunk.clone(),
+    };
+    let failed = region.save(std::slice::from_ref(&repair), &cancel);
+    assert!(failed.committed.is_empty());
+    assert_eq!(
+        failed.error,
+        Some(ServerError::Io {
+            operation: failed_operation,
+            kind: io::ErrorKind::Other,
+        })
+    );
+    drop(region);
+
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    if standby_survives {
+        assert_eq!(region.load(repair.key).unwrap(), recovered);
+    } else {
+        assert_eq!(
+            region.load(repair.key),
+            Err(ServerError::Storage {
+                family: "region",
+                kind: StorageFailure::Corrupt,
+            })
+        );
+    }
+    let retried = region.save(std::slice::from_ref(&repair), &cancel);
+    assert_eq!(retried.error, None);
+    assert_eq!(retried.committed, committed(x, 9));
+    region.close().unwrap();
+
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let restored = region.load(repair.key).unwrap();
+    assert_eq!(restored.chunk, repair.chunk);
+    assert_eq!(restored.persisted_revision, repair.revision);
+    assert!(!restored.recovered && !restored.needs_rewrite);
 }
 
 #[test]
 fn retired_active_chunk_schema_does_not_recover_or_rewrite_standby() {
+    assert_incompatible_chunk_preserved(
+        1,
+        ServerError::Storage {
+            family: "region",
+            kind: StorageFailure::Corrupt,
+        },
+    );
+}
+
+#[test]
+fn future_active_chunk_schema_does_not_recover_or_rewrite_standby() {
+    assert_incompatible_chunk_preserved(
+        storage::CHUNK_CURRENT_SCHEMA + 1,
+        ServerError::Storage {
+            family: "chunk",
+            kind: StorageFailure::FutureVersion,
+        },
+    );
+}
+
+fn assert_incompatible_chunk_preserved(schema: u32, expected: ServerError) {
     let temp = TempRegion::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    region.save(&[save(0, 7, 1)], &IoCancellation::new());
-    region.save(&[save(0, 8, 2)], &IoCancellation::new());
+    let cancel = IoCancellation::new();
+    assert_eq!(region.save(&[save(0, 7, 1)], &cancel).error, None);
+    assert_eq!(region.save(&[save(0, 8, 2)], &cancel).error, None);
     region.close().unwrap();
 
     let mut bytes = fs::read(&temp.path).unwrap();
-    let file_size = bytes.len() as i64;
-    let a_start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
-    let b_start = BANK_B_START_SECTOR as usize * SECTOR_SIZE as usize;
-    let a = decode_region_bank(
+    let active_start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
+    let mut active = decode_region_bank(
         region_key(),
-        &bytes[a_start..a_start + BANK_SIZE],
-        file_size,
+        &bytes[active_start..active_start + BANK_SIZE],
+        bytes.len() as i64,
     )
     .unwrap();
-    let b = decode_region_bank(
-        region_key(),
-        &bytes[b_start..b_start + BANK_SIZE],
-        file_size,
-    )
-    .unwrap();
-    let (active_start, mut active) = if a.generation > b.generation {
-        (a_start, a)
-    } else {
-        (b_start, b)
-    };
     let entry = &mut active.entries[0];
+    assert_eq!(entry.revision, 8);
     let payload_at = entry.offset_sector as usize * SECTOR_SIZE as usize;
     let payload_end = payload_at + entry.payload_length as usize;
-    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
+    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&schema.to_le_bytes());
     entry.payload_crc32c = crc32c(&bytes[payload_at..payload_end]);
     bytes[active_start..active_start + BANK_SIZE]
         .copy_from_slice(&encode_region_bank(region_key(), &active).unwrap());
     fs::write(&temp.path, &bytes).unwrap();
 
-    let before = fs::read(&temp.path).unwrap();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    assert_eq!(region.load(chunk_key(0)), Err(expected));
+    assert!(fs::read(&temp.path).unwrap() == bytes);
+    let result = region.save(&[save(1, 1, 3), save(0, 9, 3)], &cancel);
+    assert_eq!(result.error, Some(expected));
+    assert!(result.committed.is_empty());
+    region.close().unwrap();
+    assert!(fs::read(&temp.path).unwrap() == bytes);
+}
+
+#[test]
+fn a_corrupt_bank_version_does_not_hide_the_committed_bank() {
+    let temp = TempRegion::new();
+    let cancel = IoCancellation::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let old = save(0, 7, 1);
     assert_eq!(
-        region.load(chunk_key(0)),
-        Err(ServerError::Storage {
-            family: "region",
-            kind: StorageFailure::Corrupt
+        region.save(std::slice::from_ref(&old), &cancel).committed,
+        committed(0, 7)
+    );
+    region.close().unwrap();
+
+    let mut bytes = fs::read(&temp.path).unwrap();
+    let standby_start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
+    bytes[standby_start + 4] ^= 2;
+    fs::write(&temp.path, &bytes).unwrap();
+
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let loaded = region.load(old.key).unwrap();
+    assert_eq!(loaded.persisted_revision, old.revision);
+    assert_eq!(loaded.chunk, old.chunk);
+    assert_eq!(fs::read(&temp.path).unwrap(), bytes);
+    let next = save(0, 8, 2);
+    assert_eq!(region.save(&[next], &cancel).committed, committed(0, 8));
+}
+
+#[test]
+fn a_future_bank_prevents_opening_the_other_bank_for_writes() {
+    let temp = TempRegion::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let saved = region.save(&[save(0, 7, 1)], &IoCancellation::new());
+    assert_eq!(saved.error, None);
+    region.close().unwrap();
+    let original = fs::read(&temp.path).unwrap();
+    for sector in [BANK_A_START_SECTOR, BANK_B_START_SECTOR] {
+        let mut bytes = original.clone();
+        let start = sector as usize * SECTOR_SIZE as usize;
+        let bank = &mut bytes[start..start + BANK_SIZE];
+        bank[4..8].copy_from_slice(&2u32.to_le_bytes());
+        bank[60..64].fill(0);
+        let checksum = crc32c(bank);
+        bank[60..64].copy_from_slice(&checksum.to_le_bytes());
+        fs::write(&temp.path, &bytes).unwrap();
+        assert_eq!(
+            RegionIo::open(&temp.path, region_key()).err(),
+            Some(ServerError::Storage {
+                family: "region",
+                kind: StorageFailure::FutureVersion,
+            })
+        );
+        assert!(fs::read(&temp.path).unwrap() == bytes);
+    }
+}
+
+struct TornBank;
+impl TornBank {
+    const UNWRITTEN_SLOT: i32 = 31;
+}
+impl DiskIo for TornBank {
+    fn write(&mut self, file: &mut File, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.starts_with(b"MCGB") {
+            file.write_all(&bytes[..512])?;
+            return Err(io::ErrorKind::Other.into());
+        }
+        file.write(bytes)
+    }
+}
+
+#[test]
+fn torn_bank_write_preserves_both_acknowledged_chunks() {
+    let temp = TempRegion::new();
+    let cancel = IoCancellation::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let x = TornBank::UNWRITTEN_SLOT;
+    let old = [save(0, 7, 1), save(x, 7, 2)];
+    assert_eq!(region.save(&old, &cancel).committed.len(), 2);
+    region.close().unwrap();
+    let mut region = RegionIo::with_io(&temp.path, region_key(), Box::new(TornBank)).unwrap();
+    let failed = region.save(&[save(0, 8, 3), save(x, 8, 4)], &cancel);
+    assert!(failed.committed.is_empty());
+    assert_eq!(
+        failed.error,
+        Some(ServerError::Io {
+            operation: Operation::WriteBank,
+            kind: io::ErrorKind::Other,
         })
     );
-    assert_eq!(fs::read(&temp.path).unwrap(), before);
+    region.close().unwrap();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    for saved in old {
+        let loaded = region.load(saved.key).unwrap();
+        assert_eq!(loaded.persisted_revision, saved.revision);
+        assert_eq!(loaded.chunk, saved.chunk);
+    }
 }
 
 #[test]
@@ -895,6 +1145,7 @@ fn crash_child() {
         }),
     )
     .unwrap();
+    region.sync().unwrap();
     region.save(&[save(0, 8, 2)], &IoCancellation::new());
     panic!("fault not reached");
 }

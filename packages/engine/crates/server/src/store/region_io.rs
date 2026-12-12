@@ -46,13 +46,11 @@ pub struct RegionIo {
     file: Option<File>,
     bank: Option<RegionBank>,
     active: usize,
-    copies: [Option<RegionBank>; 2],
-    uncertain: bool,
+    standby: Option<RegionBank>,
+    bank_uncertain: bool,
     parent_uncertain: bool,
     closed: bool,
 }
-
-impl RegionIo {}
 
 fn corrupt() -> ServerError {
     ServerError::Storage {
@@ -85,7 +83,11 @@ fn overlaps(a: RegionEntry, b: RegionEntry) -> bool {
     let b0 = b.offset_sector as u64;
     a0 < b0 + b.sector_count as u64 && b0 < a0 + a.sector_count as u64
 }
-fn free_extents(bank: &RegionBank, file_size: u64) -> Result<Vec<(u64, u64)>, ServerError> {
+fn free_extents(
+    bank: &RegionBank,
+    protected_standby: &[RegionEntry],
+    file_size: u64,
+) -> Result<Vec<(u64, u64)>, ServerError> {
     let end = file_size.div_ceil(SECTOR_SIZE as u64);
     if end > u32::MAX as u64 {
         return Err(corrupt());
@@ -93,6 +95,7 @@ fn free_extents(bank: &RegionBank, file_size: u64) -> Result<Vec<(u64, u64)>, Se
     let mut used: Vec<_> = bank
         .entries
         .iter()
+        .chain(protected_standby)
         .filter(|e| e.offset_sector != 0)
         .map(|e| {
             (

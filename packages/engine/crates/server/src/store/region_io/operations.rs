@@ -12,16 +12,16 @@ impl RegionIo {
             file: None,
             bank: None,
             active: 0,
-            copies: [None, None],
-            uncertain: false,
+            standby: None,
+            bank_uncertain: false,
             parent_uncertain: false,
             closed: false,
         };
         match OpenOptions::new().read(true).write(true).open(path) {
             Ok(file) => {
                 owner.file = Some(file);
-                // A prior owner may have published this name without completing
-                // its directory barrier. Loads remain read-only until an ack.
+                // A prior owner may have left the bank or name unsynced.
+                owner.bank_uncertain = true;
                 owner.parent_uncertain = true;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -66,23 +66,14 @@ impl RegionIo {
             )) => Err(error),
             Err(EntryLoadError::Failure(error @ ServerError::Io { .. })) => Err(error),
             Err(EntryLoadError::Failure(_)) => {
-                let standby = self.copies[1 - self.active]
-                    .as_ref()
-                    .map(|bank| bank.entries[slot])
-                    .ok_or(corrupt())?;
-                if standby.offset_sector == 0
-                    || standby.revision >= active.revision
-                    || overlaps(active, standby)
-                    || active.revision == u64::MAX
-                {
-                    return Err(corrupt());
-                }
+                let standby = self.recovery_entry(slot, active).ok_or(corrupt())?;
+                let revision = active.revision.checked_add(1).ok_or(corrupt())?;
                 let old = self
                     .load_entry(key, standby)
                     .map_err(EntryLoadError::into_server_error)?;
                 Ok(RecoveredChunk {
                     chunk: old.chunk,
-                    revision: active.revision + 1,
+                    revision,
                     persisted_revision: standby.revision,
                     needs_rewrite: true,
                     recovered: true,
@@ -90,6 +81,43 @@ impl RegionIo {
             }
         }
     }
+    fn recovery_entry(&self, slot: usize, active: RegionEntry) -> Option<RegionEntry> {
+        self.standby
+            .as_ref()
+            .map(|bank| bank.entries[slot])
+            .filter(|&standby| {
+                standby.offset_sector != 0
+                    && standby.revision < active.revision
+                    && !overlaps(active, standby)
+            })
+    }
+
+    fn validate_replacement(
+        &mut self,
+        key: ChunkKey,
+        slot: usize,
+        active: RegionEntry,
+    ) -> Result<Option<RegionEntry>, ServerError> {
+        let mut header = [0; storage::CHUNK_ENVELOPE_LENGTH];
+        let length = header.len().min(active.payload_length as usize);
+        let offset = u64::from(active.offset_sector) * u64::from(SECTOR_SIZE);
+        self.read_at(offset, &mut header[..length])?;
+        if matches!(
+            inspect_chunk_schema(&header[..length]),
+            Ok(ChunkSchema::Current)
+        ) {
+            return Ok(None);
+        }
+        match self.load_entry(key, active) {
+            Ok(_) => Ok(None),
+            Err(EntryLoadError::Failure(ServerError::Storage {
+                kind: StorageFailure::Corrupt,
+                ..
+            })) => Ok(self.recovery_entry(slot, active)),
+            Err(error) => Err(error.into_server_error()),
+        }
+    }
+
     pub fn save(&mut self, saves: &[ChunkSave], cancel: &IoCancellation) -> DiskWriteOutcome {
         let mut outcome = DiskWriteOutcome::default();
         if let Err(error) = self.save_into(saves, cancel, &mut outcome.committed) {
@@ -133,6 +161,7 @@ impl RegionIo {
         }
         let mut writes = Vec::new();
         let mut known = Vec::new();
+        let mut protected_standby = Vec::new();
         for (slot, (save, payload, _)) in pending {
             let entry = self.bank.as_ref().ok_or(closed())?.entries[slot];
             if entry.offset_sector != 0 && save.revision <= entry.revision {
@@ -143,19 +172,16 @@ impl RegionIo {
                     }
                 }
                 known.push((save_key(save.key)?, entry.revision));
-            } else {
-                writes.push((slot, save, payload));
+                continue;
             }
+            if entry.offset_sector != 0 {
+                protected_standby.extend(self.validate_replacement(save.key, slot, entry)?);
+            }
+            writes.push((slot, save, payload));
         }
-        if self.uncertain && !known.is_empty() {
-            self.at(IoFaultPoint::BankSync, Operation::SyncBank, |owner| {
-                owner
-                    .file
-                    .as_mut()
-                    .ok_or(io::ErrorKind::NotConnected)?
-                    .sync_all()
-            })?;
-            self.uncertain = false;
+        // An older bank may still be durable and reference sectors we would reuse.
+        if self.bank_uncertain && !saves.is_empty() {
+            self.sync_bank()?;
         }
         committed.extend(known);
         if writes.is_empty() {
@@ -168,7 +194,7 @@ impl RegionIo {
             .metadata()
             .map_err(|e| io_error(Operation::Load, e))?
             .len();
-        let mut free = free_extents(&next, file_size)?;
+        let mut free = free_extents(&next, &protected_standby, file_size)?;
         let mut append = file_size.div_ceil(SECTOR_SIZE as u64);
         let mut allocated = Vec::new();
         for (slot, save, payload) in writes {
@@ -205,12 +231,23 @@ impl RegionIo {
         })?;
         cancel.check()?;
         // From this point cancellation cannot unwind a potentially published bank.
-        self.bank = None;
-        self.uncertain = true;
+        self.standby = self.bank.take();
+        self.bank_uncertain = true;
         let inactive = 1 - self.active;
         self.at(IoFaultPoint::BankWrite, Operation::WriteBank, |owner| {
             owner.write_at(bank_offset(inactive), &encoded)
         })?;
+        self.sync_bank()?;
+        self.active = inactive;
+        self.bank = Some(next);
+        committed.extend(
+            allocated
+                .into_iter()
+                .map(|(key, revision, _, _)| (key, revision)),
+        );
+        Ok(())
+    }
+    fn sync_bank(&mut self) -> Result<(), ServerError> {
         self.at(IoFaultPoint::BankSync, Operation::SyncBank, |owner| {
             owner
                 .file
@@ -218,15 +255,7 @@ impl RegionIo {
                 .ok_or(io::ErrorKind::NotConnected)?
                 .sync_all()
         })?;
-        self.active = inactive;
-        self.copies[inactive] = Some(next.clone());
-        self.bank = Some(next);
-        self.uncertain = false;
-        committed.extend(
-            allocated
-                .into_iter()
-                .map(|(key, revision, _, _)| (key, revision)),
-        );
+        self.bank_uncertain = false;
         Ok(())
     }
     pub fn compact(&mut self, cancel: &IoCancellation) -> Result<(), ServerError> {
@@ -300,7 +329,7 @@ impl RegionIo {
         // The canonical descriptor is about to be consumed. A failed reopen
         // must never pair the replacement file with the old allocation view.
         self.bank = None;
-        self.copies = [None, None];
+        self.standby = None;
         let canonical = self.file.take().ok_or(closed())?;
         if let Err(error) = self.io.close(canonical) {
             let _ = self.reopen();
@@ -321,7 +350,9 @@ impl RegionIo {
         self.repair_parent()?;
         self.file()?
             .sync_all()
-            .map_err(|e| io_error(Operation::Sync, e))
+            .map_err(|e| io_error(Operation::Sync, e))?;
+        self.bank_uncertain = false;
+        Ok(())
     }
     /// Use the selected bank and actual file length; unused tail and replaced
     /// extents both count as waste, while malformed lengths never trigger work.
@@ -364,6 +395,7 @@ impl RegionIo {
         self.closed = true;
         if let Some(file) = self.file.take() {
             self.bank = None;
+            self.standby = None;
             self.io
                 .close(file)
                 .map_err(|e| io_error(Operation::Close, e))?;
