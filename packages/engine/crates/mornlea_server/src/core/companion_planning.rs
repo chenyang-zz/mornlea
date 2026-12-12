@@ -67,25 +67,6 @@ impl PlanningProjection {
         Some(self.blocks[(dx * WINDOW_Y + dy as usize) * WINDOW_Z + dz])
     }
 
-    /// Neighbors outside the world height count as air; neighbors outside
-    /// the window or in unready columns are unknown and count as solid.
-    fn has_air_neighbor(&self, pos: BlockPos) -> bool {
-        let (x, y, z) = (pos.x(), pos.y(), pos.z());
-        [
-            (x - 1, y, z),
-            (x + 1, y, z),
-            (x, y - 1, z),
-            (x, y + 1, z),
-            (x, y, z - 1),
-            (x, y, z + 1),
-        ]
-        .into_iter()
-        .any(|(x, y, z)| {
-            !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y)
-                || self.lookup(BlockPos::new(x, y, z)) == Some(0)
-        })
-    }
-
     /// Exposed non-air cells in `(x, y, z)` order, capped at the summary bound.
     fn derive_exposed(&mut self) {
         let mut exposed = Vec::with_capacity(MAX_EXPOSED_BLOCKS);
@@ -100,7 +81,7 @@ impl PlanningProjection {
                     let Some(block) = self.lookup(pos) else {
                         continue;
                     };
-                    if block == 0 || !self.has_air_neighbor(pos) {
+                    if block == 0 || !has_air_neighbor(pos, |neighbor| self.lookup(neighbor)) {
                         continue;
                     }
                     exposed.push(SnapshotBlock {
@@ -115,6 +96,22 @@ impl PlanningProjection {
         }
         self.exposed = exposed;
     }
+}
+
+fn has_air_neighbor(pos: BlockPos, lookup: impl Fn(BlockPos) -> Option<u16>) -> bool {
+    let (x, y, z) = (pos.x(), pos.y(), pos.z());
+    [
+        (x - 1, y, z),
+        (x + 1, y, z),
+        (x, y - 1, z),
+        (x, y + 1, z),
+        (x, y, z - 1),
+        (x, y, z + 1),
+    ]
+    .into_iter()
+    .any(|(x, y, z)| {
+        !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) || lookup(BlockPos::new(x, y, z)) == Some(0)
+    })
 }
 
 /// Live companion facts the projections share.
@@ -162,6 +159,62 @@ fn block_y_valid(pos: Option<BlockPos>) -> bool {
 }
 
 impl AuthorityState {
+    /// Go's `scanEnvObservation` samples nine layers but checks neighbors throughout the ready 3×3 view.
+    pub(crate) fn companion_dialogue_environment(
+        &self,
+        id: CompanionId,
+    ) -> Result<Option<DialogueEnvironment>, ServerError> {
+        const DIALOGUE_RADIUS_Y: i32 = 4;
+        let view = self.settled_read()?;
+        let Some(actor) = view
+            .actor(ActorKey::Companion(id))
+            .filter(|actor| actor.lifecycle == ActorLifecycle::Active)
+        else {
+            return Ok(None);
+        };
+        let Some([cx, cy, cz]) = window_center(actor) else {
+            return Ok(None);
+        };
+        let lookup = |pos| {
+            let key = block_key(actor.dimension, pos);
+            if key.pos.x().abs_diff(cx >> 4) > 1 || key.pos.z().abs_diff(cz >> 4) > 1 {
+                return None;
+            }
+            view.ready_blocks(key)?.block(pos)
+        };
+        let mut heights = Vec::with_capacity(WINDOW_COLUMNS);
+        let mut exposed_blocks = Vec::with_capacity(MAX_EXPOSED_BLOCKS);
+        let low = (cy - DIALOGUE_RADIUS_Y).max(WORLD_MIN_Y);
+        let high = (cy + DIALOGUE_RADIUS_Y).min(WORLD_MAX_Y - 1);
+        for x in cx - RADIUS_XZ..=cx + RADIUS_XZ {
+            for z in cz - RADIUS_XZ..=cz + RADIUS_XZ {
+                if let Some(height) = view.highest_non_air(actor.dimension, x, z) {
+                    heights.push((x, z, height));
+                }
+            }
+        }
+        'cells: for x in cx - RADIUS_XZ..=cx + RADIUS_XZ {
+            for y in low..=high {
+                for z in cz - RADIUS_XZ..=cz + RADIUS_XZ {
+                    let pos = BlockPos::new(x, y, z);
+                    if let Some(block) = lookup(pos)
+                        && block != 0
+                        && has_air_neighbor(pos, lookup)
+                    {
+                        exposed_blocks.push((pos, block));
+                        if exposed_blocks.len() == MAX_EXPOSED_BLOCKS {
+                            break 'cells;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Some(DialogueEnvironment {
+            exposed_blocks,
+            heights,
+        }))
+    }
+
     /// Planning snapshot for one companion's current task.
     ///
     /// Instruction and issuer come from the task frozen at ingress; terrain,
@@ -334,11 +387,7 @@ impl AuthorityState {
     }
 }
 
-/// Dense window around the companion floor cell plus the derived summaries.
-fn planning_projection(
-    view: &AuthorityReadView<'_>,
-    actor: &ActorRecord,
-) -> Result<PlanningProjection, WorldChanged> {
+fn window_center(actor: &ActorRecord) -> Option<[i32; 3]> {
     let [x, y, z] = actor
         .motion
         .position()
@@ -347,9 +396,18 @@ fn planning_projection(
     let horizontal = f64::from(i32::MIN + RADIUS_XZ)..=f64::from(i32::MAX - RADIUS_XZ);
     let vertical = f64::from(i32::MIN + RADIUS_Y)..=f64::from(i32::MAX - RADIUS_Y);
     if !horizontal.contains(&x) || !vertical.contains(&y) || !horizontal.contains(&z) {
-        return Err(WorldChanged::TerrainUnavailable);
+        return None;
     }
-    let (center_x, center_y, center_z) = (x as i32, y as i32, z as i32);
+    Some([x as i32, y as i32, z as i32])
+}
+
+/// Dense window around the companion floor cell plus the derived summaries.
+fn planning_projection(
+    view: &AuthorityReadView<'_>,
+    actor: &ActorRecord,
+) -> Result<PlanningProjection, WorldChanged> {
+    let [center_x, center_y, center_z] =
+        window_center(actor).ok_or(WorldChanged::TerrainUnavailable)?;
     let dimension = actor.dimension;
     let mut projection = PlanningProjection {
         origin: BlockPos::new(

@@ -27,9 +27,11 @@ mod client;
 mod json;
 #[cfg(test)]
 mod parity_tests;
+mod persona;
 mod resolve;
 
 use crate::core::companion_runner::TaskTimeoutMinutes;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -156,6 +158,11 @@ pub enum ConfigWarning {
     UnknownLogLevel { field: String, value: String },
     /// Retired `ai` key ignored because no companion is configured.
     RetiredFieldIgnored { field: String },
+    /// Persona text is never included in diagnostics.
+    PersonaIgnored {
+        source: String,
+        reason: &'static str,
+    },
 }
 
 impl fmt::Display for ConfigWarning {
@@ -179,6 +186,9 @@ impl fmt::Display for ConfigWarning {
             Self::RetiredFieldIgnored { field } => {
                 write!(f, "retired field {field} ignored")
             }
+            Self::PersonaIgnored { source, reason } => {
+                write!(f, "persona {source} ignored ({reason})")
+            }
         }
     }
 }
@@ -187,18 +197,35 @@ impl fmt::Display for ConfigWarning {
 ///
 /// Holds the credential environment variable name, never its value; the
 /// companion runtime reads the value at startup and keeps it out of logs.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct AiConfig {
     companions: Vec<(CompanionId, CompanionName)>,
+    personas: BTreeMap<CompanionId, String>,
     endpoint: String,
     api_key_env: String,
     task_timeout_minutes: TaskTimeoutMinutes,
+}
+
+impl fmt::Debug for AiConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AiConfig")
+            .field("companions", &self.companions)
+            .field("endpoint", &self.endpoint)
+            .field("api_key_env", &self.api_key_env)
+            .field("task_timeout_minutes", &self.task_timeout_minutes)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AiConfig {
     /// Configured companions in file order, at most four, ids and names unique.
     pub fn companions(&self) -> &[(CompanionId, CompanionName)] {
         &self.companions
+    }
+
+    /// Effective dialogue persona frozen at load time, empty when absent or invalid.
+    pub fn persona(&self, id: CompanionId) -> &str {
+        self.personas.get(&id).map_or("", String::as_str)
     }
 
     /// Loopback Agent endpoint exactly as configured.
@@ -254,7 +281,7 @@ impl RuntimeConfig {
     /// Never writes. Warnings are printed to stderr.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         let config = match fs::read(path) {
-            Ok(bytes) => Self::decode(&bytes)?,
+            Ok(bytes) => Self::decode_file(&bytes, path)?,
             Err(err) if err.kind() == io::ErrorKind::NotFound => Self::defaults(),
             Err(err) => return Err(ConfigError::Io(err)),
         };

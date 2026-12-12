@@ -291,11 +291,6 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     )
     .map_err(ServeError::Companions)?;
 
-    let companion_ids: Vec<CompanionId> = companions
-        .as_ref()
-        .map(|runtime| runtime.definitions().iter().map(|(id, _)| *id).collect())
-        .unwrap_or_default();
-
     let mailbox =
         StoreMailbox::try_new_background(store_limits()?, disk).map_err(ServeError::Store)?;
     let mut scheduler = AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox)
@@ -303,7 +298,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
 
     let mut chunks = LiveChunks::new(authority.world_seed(), config.fluid_enabled())
         .map_err(ServeError::Authority)?;
-    let mut tick = ServerTick::new(startup, companion_ids);
+    let mut tick = ServerTick::configured(startup, config.ai());
 
     let ticks = std::cell::Cell::new(0u64);
     let tick_cap = options.max_ticks;
@@ -389,7 +384,8 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                     let client = runtime.agent().client();
                     let namespace = runtime.agent().namespace();
                     let lease = runtime.agent().current_lease();
-                    let (agent, snapshots) = runtime.agent_mut().planning_handles();
+                    let (services, memory) = runtime.planning_services();
+                    let (agent, snapshots) = services.planning_handles();
                     let ports = CompanionPlanningPorts {
                         agent,
                         snapshots,
@@ -399,7 +395,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                         lease,
                         mint_id: &mut mint,
                     };
-                    tick.step_with(&mut authority, ports, advance)
+                    tick.step_with(&mut authority, ports, Some(memory), advance)
                 }
                 None => {
                     let ports = CompanionPlanningPorts {
@@ -411,7 +407,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                         lease: None,
                         mint_id: &mut mint,
                     };
-                    tick.step_with(&mut authority, ports, advance)
+                    tick.step_with(&mut authority, ports, None, advance)
                 }
             };
 

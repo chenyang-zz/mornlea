@@ -280,13 +280,18 @@ pub(crate) fn planning_fixture(text: &str) -> PlanningFixture {
             CompanionName::try_from_canonical("Nova".into()).unwrap(),
         )])
         .unwrap();
+    let session = authority
+        .active_speakers()
+        .into_iter()
+        .find(|player| player.player_id == issuer_id)
+        .map(|player| player.session);
     authority
         .companion_chat
         .try_admit(
             companion,
             CommandText::try_from_canonical(input["command"].as_str().unwrap().to_owned()).unwrap(),
             CompanionChatIssuer {
-                session: None,
+                session,
                 player_id: issuer_id,
                 player_name: DisplayName::try_from_canonical("Issuer".into()).unwrap(),
                 position: FiniteVec3::try_new(vec3(&issuer["position"])).unwrap(),
@@ -568,6 +573,71 @@ pub(crate) fn companion_actor(
 }
 
 #[test]
+fn dialogue_environment_uses_the_shorter_band_but_keeps_full_heights() {
+    let fixture = planning_fixture(FIXTURES[1].1);
+    let digest = fixture
+        .authority
+        .companion_dialogue_environment(fixture.companion)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        digest.exposed_blocks,
+        [
+            (BlockPos::new(-37, -64, 14), 5),
+            (BlockPos::new(-22, -59, 30), 2),
+            (BlockPos::new(-21, -64, 30), 5),
+            (BlockPos::new(-21, -59, 30), 2),
+            (BlockPos::new(-21, -58, 30), 15),
+            (BlockPos::new(-17, -61, 27), 13),
+            (BlockPos::new(-6, -64, 46), 5),
+            (BlockPos::new(-5, -64, 46), 5),
+            (BlockPos::new(-5, -63, 46), 5),
+        ]
+    );
+    assert_eq!(digest.heights.len(), 33 * 33 - 5 * 15);
+    assert_eq!(digest.heights[1], (-37, 15, -65));
+    assert!(digest.heights.contains(&(-20, 31, -52)));
+    assert!(digest.heights.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[test]
+fn dialogue_environment_checks_air_outside_the_band_but_never_infers_it_in_missing_chunks() {
+    let mut input: Value = serde_json::from_str(FIXTURES[0].1).unwrap();
+    input["input"]["chunks"] = serde_json::json!([{
+        "x": -1, "z": -2, "revision": 1,
+        "layers": [{"fromY": 59, "toY": 69, "block": 2}],
+        "blocks": [[-9, 64, -17, 0], [-8, 69, -19, 0]]
+    }]);
+    let fixture = planning_fixture(&input.to_string());
+    let digest = fixture
+        .authority
+        .companion_dialogue_environment(fixture.companion)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        digest.exposed_blocks,
+        [
+            (BlockPos::new(-8, 64, -17), 2),
+            (BlockPos::new(-8, 68, -19), 2),
+        ]
+    );
+    assert_eq!(digest.heights.len(), 8 * 4);
+}
+
+#[test]
+fn dialogue_environment_caps_exposed_blocks_without_truncating_heights() {
+    let fixture = planning_fixture(FIXTURES[0].1);
+    let digest = fixture
+        .authority
+        .companion_dialogue_environment(fixture.companion)
+        .unwrap()
+        .unwrap();
+    assert_eq!(digest.exposed_blocks.len(), 256);
+    assert_eq!(digest.exposed_blocks[0], (BlockPos::new(-8, 63, -20), 4));
+    assert!(digest.heights.contains(&(12, -9, 73)));
+}
+
+#[test]
 fn planning_snapshot_requires_a_current_task() {
     let mut fixture = planning_fixture(FIXTURES[0].1);
     // A live companion the chat book holds no task for.
@@ -591,6 +661,13 @@ fn planning_snapshot_requires_a_current_task() {
             field: "planning_task"
         })
     );
+    assert!(
+        fixture
+            .authority
+            .companion_dialogue_environment(idle)
+            .unwrap()
+            .is_some()
+    );
     // The current-world rebuild does not depend on the task.
     assert!(matches!(
         fixture.authority.companion_current_world(idle),
@@ -603,6 +680,10 @@ fn projections_refuse_an_inactive_companion() {
     let mut fixture = planning_fixture(FIXTURES[0].1);
     let companion = fixture.companion;
     companion_actor(&mut fixture.authority, companion).lifecycle = ActorLifecycle::Dead;
+    assert_eq!(
+        fixture.authority.companion_dialogue_environment(companion),
+        Ok(None)
+    );
     let refused = ServerError::InvalidInput {
         field: "planning_companion",
     };
@@ -647,6 +728,10 @@ fn projections_refuse_a_window_past_the_coordinate_range() {
         let mut fixture = planning_fixture(FIXTURES[0].1);
         let companion = fixture.companion;
         companion_actor(&mut fixture.authority, companion).motion = motion(position);
+        assert_eq!(
+            fixture.authority.companion_dialogue_environment(companion),
+            Ok(None)
+        );
         assert_eq!(
             fixture.authority.companion_current_world(companion),
             Ok(Err(WorldChanged::TerrainUnavailable)),
@@ -721,6 +806,10 @@ fn current_world_closed_or_failed_authority_is_outer_error_unchanged() {
     };
     let stored = fixture.authority.fail_tick(failure);
     assert_eq!(stored, failure);
+    assert_eq!(
+        fixture.authority.companion_dialogue_environment(companion),
+        Err(failure)
+    );
     assert_eq!(
         fixture.authority.companion_current_world(companion),
         Err(failure),

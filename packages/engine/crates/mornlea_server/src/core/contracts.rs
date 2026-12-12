@@ -2536,6 +2536,8 @@ pub enum DialogueFact {
     Progress(DialogueProgress),
     FirstArrival,
     Idle,
+    TimedOut,
+    Stopped,
     Terminal {
         failed: bool,
         reason: DialogueFailure,

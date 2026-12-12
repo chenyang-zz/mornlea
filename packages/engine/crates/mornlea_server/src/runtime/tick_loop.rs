@@ -145,6 +145,19 @@ impl ServerTick {
         }
     }
 
+    pub(crate) fn configured(startup: TickStartup, ai: Option<&super::AiConfig>) -> Self {
+        let mut tick = Self::new(startup, Vec::new());
+        if let Some(ai) = ai {
+            for &(id, _) in ai.companions() {
+                tick.companions.push(id);
+                tick.plan_loop
+                    .personas
+                    .insert(id, ai.persona(id).to_owned());
+            }
+        }
+        tick
+    }
+
     pub(super) fn prepare_shutdown(
         &mut self,
         runtime: &mut CompanionRuntime,
@@ -169,13 +182,14 @@ impl ServerTick {
         state: &mut AuthorityState,
         ports: CompanionPlanningPorts<'_>,
     ) -> Result<TickReport, ServerError> {
-        self.step_with(state, ports, AuthorityState::advance_tick)
+        self.step_with(state, ports, None, AuthorityState::advance_tick)
     }
 
     pub(super) fn step_with(
         &mut self,
         state: &mut AuthorityState,
         ports: CompanionPlanningPorts<'_>,
+        memory: Option<&mut crate::agent::memory::MemoryOwner>,
         advance: impl FnOnce(&mut AuthorityState, TickBudget) -> Result<TickPublication, ServerError>,
     ) -> Result<TickReport, ServerError> {
         if let Some(error) = state.tick_failure() {
@@ -186,9 +200,13 @@ impl ServerTick {
                 phase: state.phase(),
             });
         }
-        let planning =
-            self.plan_loop
-                .drive(state, &self.companions, &mut self.pending_paths, ports)?;
+        let planning = self.plan_loop.drive_with_memory(
+            state,
+            &self.companions,
+            &mut self.pending_paths,
+            ports,
+            memory,
+        )?;
         let path_searches = self.pending_paths.len();
         let submission = state.submit_runner_actions(planning.actions.clone())?;
         let publication = advance(state, self.budget)?;

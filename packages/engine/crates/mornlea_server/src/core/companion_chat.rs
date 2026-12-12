@@ -94,6 +94,7 @@ pub struct CompanionChatQueueView {
 /// One slot: the generation counter and the bounded FIFO.
 #[derive(Clone, Debug, PartialEq)]
 struct ChatSlot {
+    terminal: Option<(u64, TaskState, CompanionChatIssuer)>,
     generation: u64,
     current: Option<CompanionChatTask>,
     pending: VecDeque<(CommandText, CompanionChatIssuer, u64)>,
@@ -191,6 +192,7 @@ impl CompanionChatBook {
         self.slots.retain(|id, _| self.configured.contains_key(id));
         for id in self.configured.keys() {
             self.slots.entry(*id).or_insert(ChatSlot {
+                terminal: None,
                 generation: 0,
                 current: None,
                 pending: VecDeque::new(),
@@ -421,7 +423,16 @@ impl CompanionChatBook {
         self.peek_stoppable(id)?;
         let slot = self.slots.get_mut(&id)?;
         slot.restored_follow = false;
-        slot.current.take()
+        let task = slot.current.take()?;
+        slot.terminal = Some((task.generation, TaskState::Stopped, task.issuer.clone()));
+        Some(task)
+    }
+
+    pub(crate) fn take_terminal(
+        &mut self,
+        id: CompanionId,
+    ) -> Option<(u64, TaskState, CompanionChatIssuer)> {
+        self.slots.get_mut(&id)?.terminal.take()
     }
 
     /// Whether one companion holds a running task of this generation.
@@ -514,7 +525,9 @@ impl CompanionChatBook {
         self.peek_finishable(id, generation, state)?;
         let slot = self.slots.get_mut(&id)?;
         slot.restored_follow = false;
-        slot.current.take()
+        let task = slot.current.take()?;
+        slot.terminal = Some((task.generation, state, task.issuer.clone()));
+        Some(task)
     }
 }
 

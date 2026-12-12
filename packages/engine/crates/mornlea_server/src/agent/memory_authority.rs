@@ -12,7 +12,156 @@ pub struct CommitSettlement {
     pub fulfilled: Option<CommitReservation>,
 }
 
+#[derive(Default)]
+pub(crate) struct MemoryTick {
+    pub settled: usize,
+    pub submitted: usize,
+    pub fulfilled: Vec<CommitReservation>,
+}
+
 impl MemoryOwner {
+    pub(crate) fn drive_authoritative_tick(
+        &mut self,
+        authority: &mut AuthorityState,
+        lease: Option<(LeaseId, u64)>,
+        mint_request: &mut dyn FnMut() -> Result<AgentRequestId, ServerError>,
+    ) -> Result<MemoryTick, ServerError> {
+        let mut report = MemoryTick::default();
+        for settlement in self.poll_commits_authoritative(authority) {
+            report.settled += 1;
+            if let Some(reservation) = settlement.fulfilled {
+                report.fulfilled.push(reservation);
+            } else if let CommitSettled::Failed { companion, .. }
+            | CommitSettled::Fenced { companion } = settlement.outcome
+            {
+                self.ready.insert(companion, false);
+            }
+        }
+        let Some((lease, fence)) = lease else {
+            if self.authoritative_fence.take().is_some() {
+                self.ready.clear();
+            }
+            return Ok(report);
+        };
+        if self.authoritative_fence != Some(fence) {
+            self.ensure_authority(authority)?;
+            self.mirrors =
+                authority
+                    .companion_memory_lifecycles()
+                    .into_iter()
+                    .flatten()
+                    .map(|lifecycle| {
+                        let companion = CompanionId::try_from_bytes(lifecycle.id.to_bytes())
+                            .map_err(|_| ServerError::InvalidInput {
+                                field: "memory_authority",
+                            })?;
+                        Ok((companion, self.authoritative_mirror(authority, companion)?))
+                    })
+                    .collect::<Result<_, ServerError>>()?;
+            for (_, inflight) in std::mem::take(&mut self.reconciles) {
+                self.retire_request(inflight.request_id);
+            }
+            self.ready.clear();
+            self.retries.clear();
+            self.set_lease(lease);
+            self.authoritative_fence = Some(fence);
+        }
+        self.tick();
+        for outcome in self.poll_reconciles_authoritative(authority) {
+            match outcome {
+                ReconcileSettled::Ready {
+                    fulfilled: Some(reservation),
+                    ..
+                } => {
+                    report.fulfilled.push(reservation);
+                }
+                ReconcileSettled::Ready {
+                    companion,
+                    fulfilled: None,
+                } => {
+                    let confirmed_base = self.reservations.get(&companion).is_some_and(|pending| {
+                        let mirror = &self.mirrors[&companion];
+                        mirror.active
+                            && mirror.epoch == pending.memory_epoch
+                            && mirror.revision == pending.base_revision
+                    });
+                    if confirmed_base && !self.commits.contains_key(&companion) {
+                        report.submitted +=
+                            usize::from(self.submit_reserved(companion, mint_request()?)?);
+                    }
+                }
+                ReconcileSettled::Fenced { companion } => self.arm_retry(companion),
+                ReconcileSettled::NotReady { .. } => {}
+            }
+        }
+        let candidates: Vec<_> = self
+            .mirrors
+            .keys()
+            .copied()
+            .filter(|&id| {
+                !self.is_ready(id)
+                    && self.retry_wait(id) == 0
+                    && !self.reconciles.contains_key(&id)
+                    && !self.commits.contains_key(&id)
+            })
+            .collect();
+        for companion in candidates {
+            match self.reconcile(companion, mint_request()?) {
+                Ok(_) => {}
+                Err(ServerError::Agent { .. } | ServerError::Capacity { .. }) => {
+                    self.arm_retry(companion);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(report)
+    }
+
+    pub(crate) fn submit_reserved(
+        &mut self,
+        companion: CompanionId,
+        request: AgentRequestId,
+    ) -> Result<bool, ServerError> {
+        match self.commit(companion, request) {
+            Ok(()) => Ok(true),
+            Err(
+                ServerError::Agent { .. }
+                | ServerError::Capacity { .. }
+                | ServerError::Disconnected,
+            ) => {
+                self.arm_retry(companion);
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn reserve_authoritative(
+        &mut self,
+        authority: &AuthorityState,
+        reservation: CommitReservation,
+    ) -> Result<bool, ServerError> {
+        let companion = reservation.companion;
+        if self.reservations.contains_key(&companion) {
+            return Ok(false);
+        }
+        let mirror = self.authoritative_mirror(authority, companion)?;
+        if !mirror.active
+            || mirror.epoch != reservation.memory_epoch
+            || mirror.revision != reservation.base_revision
+        {
+            return Ok(false);
+        }
+        if !Self::valid_authority_proposal(&reservation) {
+            return Err(ServerError::InvalidInput {
+                field: "memory_proposal",
+            });
+        }
+        self.reserve(reservation)?;
+        self.mirrors.insert(companion, mirror);
+        Ok(true)
+    }
+
     // Public reservation fields remain mutable, so admission boundaries recheck their bounds.
     pub(super) fn valid_authority_proposal(proposal: &CommitReservation) -> bool {
         proposal.memory_epoch != 0

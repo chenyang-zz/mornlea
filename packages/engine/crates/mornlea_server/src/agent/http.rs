@@ -1176,14 +1176,19 @@ fn fact_node_json(fact: &DialogueFact) -> Json {
             ),
         ]),
         DialogueFact::Terminal { failed, reason } => {
-            let state = if *failed { "failed" } else { "completed" };
-            object(&[
-                ("kind", Json::Str("terminal".to_owned())),
-                ("state", Json::Str(state.to_owned())),
-                ("reason", Json::Str(dialogue_failure_text(*reason))),
-            ])
+            terminal_fact_json(if *failed { "failed" } else { "completed" }, *reason)
         }
+        DialogueFact::TimedOut => terminal_fact_json("timed_out", DialogueFailure::None),
+        DialogueFact::Stopped => terminal_fact_json("stopped", DialogueFailure::None),
     }
+}
+
+fn terminal_fact_json(state: &str, reason: DialogueFailure) -> Json {
+    object(&[
+        ("kind", Json::Str("terminal".to_owned())),
+        ("state", Json::Str(state.to_owned())),
+        ("reason", Json::Str(dialogue_failure_text(reason))),
+    ])
 }
 
 fn dialogue_failure_text(reason: DialogueFailure) -> String {

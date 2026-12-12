@@ -1,5 +1,4 @@
-//! Whole-tick companion task wiring, driven only through the public
-//! single-tick function `ServerTick::step`.
+//! Whole-tick runtime wiring through the public `ServerTick::step`.
 //!
 //! Every case runs a real authority: real chunks and physics, the real
 //! task runner and path search, the real `advance_tick` publication and
@@ -10,14 +9,15 @@
 //!
 //! Go references are cited per case (`packages/server/server/...`).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mornlea_domain::{
     BlockPos, ChatBody, ChatIntent, ChunkPos, Command, CommandText, CompanionId, CompanionName,
-    Dimension, Event, EventRecipient, FiniteVec3, HeldActions, LookAngles, MotionState,
-    MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerId, SurvivalState,
-    SurvivalStateParts, TaskState, Weather,
+    Dimension, Event, EventRecipient, FiniteVec3, HeldActions, InventoryMove, LookAngles,
+    MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerId,
+    SurvivalState, SurvivalStateParts, TaskState, Weather,
 };
 use mornlea_protocol::{
     AdmittedLogin, LoginStart, PlayIntent, ProtocolCodec, ServerPacket, State, admit_login,
@@ -26,10 +26,11 @@ use mornlea_protocol::{
 use mornlea_server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, AgentHandle,
     AgentPlan, AgentPoll, AgentRequest, AgentRequestId, AgentResponse, ChunkKey, ClientInstanceId,
-    Clock, CompanionAction, Deadline, EnvironmentState, FrozenLease, InventoryRecord, LeaseId,
-    NamespaceId, PlanRequest, PlanResponse, PlanStep, PlanningSnapshot, RuleEffect, RuleTunables,
-    ServerError, ServerLimits, ServerPhase, SessionKey, SnapshotId, SnapshotPort,
-    SnapshotRegistration, TickBudget, TransportKind,
+    Clock, CompanionAction, Deadline, DialogueFact, DialogueProgress, DialogueResponse,
+    EnvironmentState, FrozenLease, InventoryRecord, LeaseId, NamespaceId, PlanRequest,
+    PlanResponse, PlanStep, PlanningSnapshot, RuleEffect, RuleTunables, ServerError, ServerLimits,
+    ServerPhase, SessionKey, SnapshotId, SnapshotPort, SnapshotRegistration, TickBudget,
+    TransportKind,
 };
 use mornlea_server::core::companion_chat::CompanionChatPhase;
 use mornlea_server::core::companion_runner::{
@@ -37,6 +38,8 @@ use mornlea_server::core::companion_runner::{
 };
 use mornlea_server::core::world::ReadyChunk;
 use mornlea_server::runtime::companion_planning::CompanionPlanningPorts;
+use mornlea_server::runtime::host_tick::{HostTickScheduler, ManualClock, TICK_PERIOD};
+use mornlea_server::runtime::serve::run_paced_loop;
 use mornlea_server::runtime::tick_loop::{ServerTick, TickReport, TickStartup};
 use mornlea_server::state::{AuthorityState, TickContext};
 use mornlea_storage::{
@@ -103,6 +106,30 @@ impl AgentHandle for FakeAgent {
             AgentRequest::Plan(plan) => {
                 let id = plan.leased.base.request_id;
                 self.submitted.push(plan);
+                Ok(id)
+            }
+            AgentRequest::Dialogue(request) => {
+                assert!(!request.terminal);
+                let line = match request.fact_node {
+                    DialogueFact::Start => "Starting now.",
+                    DialogueFact::Progress(DialogueProgress::GoTo) => "Reached the waypoint.",
+                    DialogueFact::FirstArrival => "Caught up.",
+                    DialogueFact::Idle => "Still here.",
+                    other => panic!("unexpected dialogue {other:?}"),
+                };
+                let id = request.leased.base.request_id;
+                self.terminals.insert(
+                    id,
+                    AgentPoll::Completed(AgentResponse::Dialogue(DialogueResponse {
+                        leased: request.leased,
+                        run_id: request.run_id,
+                        companion_id: request.companion_id,
+                        generation: request.generation,
+                        memory_epoch: request.memory_epoch,
+                        line: line.into(),
+                        memory_proposal: None,
+                    })),
+                );
                 Ok(id)
             }
             _ => Err(ServerError::InvalidInput {
@@ -599,6 +626,20 @@ impl World {
         self.state.settled_read().unwrap().world_time()
     }
 
+    fn speech(&mut self) -> Vec<String> {
+        self.outbox(self.issuer)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                ServerPacket::ChatEvent(event)
+                    if event.kind == mornlea_protocol::CHAT_EVENT_COMPANION_SPEECH =>
+                {
+                    Some(event.speech)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Drains and decodes one session's outbox.
     fn outbox(&mut self, session: SessionKey) -> Vec<ServerPacket> {
         std::mem::take(self.received.get_mut(&session).expect("a connected client"))
@@ -612,6 +653,96 @@ impl World {
             })
             .collect()
     }
+}
+
+#[test]
+fn paced_overrun_preserves_world_time_and_admitted_one_shot_commands() {
+    let mut world = World::new(1);
+    let first = world.issuer;
+    let second = world.login(2, "Lin", [4.5, 65.0, 0.5]);
+    let dirt = ItemStack {
+        item: ITEM_DIRT,
+        count: 12,
+        durability: 0,
+    };
+    let stone = ItemStack {
+        item: ITEM_STONE,
+        count: 5,
+        durability: 0,
+    };
+    let start = world.world_time();
+    let world = RefCell::new(world);
+    let mut poll = 0;
+    run_paced_loop(
+        HostTickScheduler::new(ManualClock::new(Instant::now())),
+        |scheduler| {
+            let mut world = world.borrow_mut();
+            assert_eq!(world.world_time(), start + [0, 1, 2, 3, 3, 4][poll]);
+            let clock = scheduler.clock_mut();
+            let elapsed = match poll {
+                0 => TICK_PERIOD,
+                1 => {
+                    stage(&mut world.state, |context| {
+                        for (session, stack) in [(first, dirt), (second, stone)] {
+                            let mut inventory = InventoryRecord::empty();
+                            inventory.slots[0] = stack;
+                            context.preload_inventory(ActorKey::Player(session), inventory);
+                        }
+                    });
+                    for (sequence, moves) in [
+                        (1, [(first, 0, 1), (second, 0, 3)]),
+                        (2, [(second, 3, 4), (first, 1, 2)]),
+                    ] {
+                        clock.advance(TICK_PERIOD * 2);
+                        for (session, from, to) in moves {
+                            world
+                                .state
+                                .submit(
+                                    session,
+                                    PlayIntent::Sequenced {
+                                        sequence,
+                                        command: Command::MoveInventory(
+                                            InventoryMove::try_new(from, to).unwrap(),
+                                        ),
+                                    },
+                                )
+                                .unwrap();
+                        }
+                        assert_eq!(world.world_time(), start + 1);
+                    }
+                    TICK_PERIOD * 2
+                }
+                2 => Duration::ZERO,
+                3 => TICK_PERIOD - Duration::from_millis(1),
+                4 => Duration::from_millis(1),
+                _ => return true,
+            };
+            clock.advance(elapsed);
+            poll += 1;
+            false
+        },
+        || {
+            let mut world = world.borrow_mut();
+            let before = world.world_time();
+            let commands = world.step().publication.counters.commands;
+            assert_eq!(world.world_time(), before + 1);
+            if before == start + 1 {
+                assert_eq!(commands, 4);
+                let settled = world.state.settled_read().unwrap();
+                for (session, slot, stack) in [(first, 2, dirt), (second, 4, stone)] {
+                    let mut expected = [ItemStack::default(); 36];
+                    expected[slot] = stack;
+                    assert_eq!(
+                        settled.inventory(ActorKey::Player(session)).unwrap().slots,
+                        expected
+                    );
+                }
+            } else {
+                assert_eq!(commands, 0);
+            }
+        },
+        None,
+    );
 }
 
 /// The broadcast companion task states one tick published, in order.
@@ -697,6 +828,7 @@ fn install_runs_to_terminal_with_ordered_lifecycle_events() {
             TaskState::Completed
         ]
     );
+    assert_eq!(world.speech(), ["Starting now.", "Reached the waypoint."]);
     assert!(world.phase().is_none(), "the slot is free after completion");
     let stored = world.stored();
     assert_eq!(stored.state, COMPANION_TASK_COMPLETED);
@@ -794,6 +926,7 @@ fn follow_keeps_up_with_a_walking_player() {
     );
     let resumed = follow_settle(&mut world, target, 800);
     assert!(resumed[0] < settled[0], "followed the target back");
+    assert_eq!(world.speech(), ["Starting now.", "Caught up."]);
     assert_eq!(world.stored().deadline_ticks, 0);
     assert_eq!(world.stored().state, COMPANION_TASK_RUNNING);
 

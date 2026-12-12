@@ -38,6 +38,13 @@ mod world_read;
 #[path = "server_contract/drop_store.rs"]
 mod drop_store;
 
+#[path = "server_contract/executable_mobs.rs"]
+mod executable_mobs;
+
+#[cfg(unix)]
+#[path = "support/serve_tcp.rs"]
+mod serve_tcp;
+
 #[path = "server_contract/executable_serve.rs"]
 mod executable_serve;
 
