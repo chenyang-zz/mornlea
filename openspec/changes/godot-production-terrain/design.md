@@ -8,7 +8,7 @@ Interface baseline: the [target runtime interface map](../../../docs/runtime-int
 
 ## Ownership and design decisions
 
-`mornlea_engine` remains the single numerical implementation. `mornlea_client_core` owns chunk interpretation, revisions, visibility, mesh scheduling, and bounded semantic publication; `mornlea_godot` validates the bridge and owns any necessary native bulk resource conversion. Embedded Python in `features/world/` applies typed resources within declared budgets. GPU resource release remains on the Godot owner thread. No per-cell FFI or raw buffers reach Python.
+`engine` remains the single numerical implementation. `client_core` owns chunk interpretation, revisions, visibility, mesh scheduling, and bounded semantic publication; `godot` validates the bridge and owns any necessary native bulk resource conversion. Embedded Python in `features/world/` applies typed resources within declared budgets. GPU resource release remains on the Godot owner thread. No per-cell FFI or raw buffers reach Python.
 
 Reuse the stable project root and catalog. The pure-GDScript Bootstrap stays a migration diagnostic until the later native-launcher cutover; this feature does not promise it as the permanent main scene. Reject a second Go/Python mesher because it duplicates numerical ownership. Reject a monolithic host terrain implementation because it prevents independent disable and teardown tests.
 

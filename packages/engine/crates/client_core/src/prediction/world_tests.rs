@@ -1,0 +1,652 @@
+use super::*;
+use crate::session::WorldConfirmed;
+use domain::{
+    ChunkPos, ChunkSnapshot, ChunkSnapshotParts, FiniteVec3, HeldActions, MotionState,
+    MotionStateParts, Movement, PalettedSection, PlayerStateParts, Season, SurvivalState,
+    SurvivalStateParts, Weather, WorldState, WorldStateParts, chunk_block_index,
+};
+
+fn world(dimension: Dimension, blocks: impl Fn(BlockPos) -> u16) -> WorldConfirmed {
+    let mut world = WorldConfirmed::default();
+    for cx in -1..=2 {
+        for cz in -1..=1 {
+            let mut sections =
+                Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
+            for sy in 3..=4 {
+                let mut words = vec![0u64; 1024];
+                for y in 0..16 {
+                    for z in 0..16 {
+                        for x in 0..16 {
+                            let pos =
+                                BlockPos::new(cx * 16 + x, (sy as i32) * 16 - 64 + y, cz * 16 + z);
+                            let index = chunk_block_index(pos) as usize % 4096;
+                            words[index / 4] |= u64::from(blocks(pos)) << ((index % 4) * 15);
+                        }
+                    }
+                }
+                sections[sy] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
+            }
+            world
+                .apply_snapshot(
+                    &ChunkSnapshot::try_new(ChunkSnapshotParts {
+                        dimension,
+                        chunk: ChunkPos::new(cx, cz),
+                        revision: 1,
+                        sections,
+                    })
+                    .unwrap(),
+                    &ClientLimits::try_new().unwrap(),
+                )
+                .unwrap();
+        }
+    }
+    world
+}
+
+fn authority(
+    tick: u64,
+    ack: u64,
+    dimension: Dimension,
+    position: [f32; 3],
+    velocity: [f32; 3],
+    on_ground: bool,
+) -> PlayerState {
+    PlayerState::new(PlayerStateParts {
+        server_tick: tick,
+        last_input_sequence: ack,
+        dimension,
+        motion: MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new(position).unwrap(),
+            velocity: FiniteVec3::try_new(velocity).unwrap(),
+            on_ground,
+        }),
+        look: LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap(),
+        ready: true,
+        reset: false,
+        mining: MiningState::Idle,
+        survival: SurvivalState::try_new(SurvivalStateParts {
+            health: 20,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+        })
+        .unwrap(),
+        world: WorldState::try_new(WorldStateParts {
+            day_phase_offset: 0,
+            world_time_ticks: 0,
+            weather: Weather::Clear,
+            season: Season::Spring,
+            season_progress: 0,
+            temperature: 0,
+        })
+        .unwrap(),
+    })
+}
+
+fn key(tick: u64) -> ObservationKey {
+    ObservationKey::try_new(
+        SessionEpoch::try_new(1).unwrap(),
+        ConfirmedRevision::new(tick),
+        0,
+    )
+    .unwrap()
+}
+
+fn owner(state: &PlayerState, world: &WorldConfirmed) -> PredictionReplay {
+    let mut owner = PredictionReplay::try_new(
+        SessionEpoch::try_new(1).unwrap(),
+        ClientLimits::try_new().unwrap(),
+    )
+    .unwrap();
+    owner.apply_world(&key(1), state, world).unwrap();
+    owner
+}
+
+fn control() -> PlayerControl {
+    PlayerControl::new(PlayerControlParts {
+        movement: Movement {
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+        },
+        look: LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap(),
+        actions: HeldActions {
+            primary: false,
+            eating: false,
+            sprinting: false,
+            sneaking: false,
+        },
+    })
+}
+
+fn mining_world(block: u16) -> WorldConfirmed {
+    world(Dimension::OVERWORLD, |pos| {
+        if pos == BlockPos::new(5, 2, 0) {
+            block
+        } else {
+            u16::from(pos.y() == 0)
+        }
+    })
+}
+
+fn mine(
+    owner: &mut PredictionReplay,
+    world: &WorldConfirmed,
+    seq: u64,
+    primary: bool,
+) -> MiningFeedback {
+    let control = PlayerControl::new(PlayerControlParts {
+        movement: control().movement(),
+        actions: HeldActions {
+            primary,
+            ..control().actions()
+        },
+        look: control().look(),
+    });
+    owner.admit_through(seq).unwrap();
+    owner
+        .predict_world(seq, control, world, Dimension::OVERWORLD)
+        .unwrap();
+    owner.projection().unwrap().mining_feedback()
+}
+
+#[test]
+fn mining_ray_sees_through_the_upper_half_of_an_open_door() {
+    let dimension = Dimension::OVERWORLD;
+    let world = world(dimension, |p| match (p.x(), p.y(), p.z()) {
+        (3, 1, 0) => 63,
+        (3, 2, 0) => 70,
+        (5, 2, 0) => 3,
+        (_, 0, _) => 1,
+        _ => 0,
+    });
+    let mut owner = owner(
+        &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
+        &world,
+    );
+    assert_eq!(
+        mine(&mut owner, &world, 1, true),
+        MiningFeedback::Crack {
+            target: BlockPos::new(5, 2, 0),
+            stage: 2,
+        }
+    );
+}
+
+#[test]
+fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_world() {
+    use domain::{ActiveMining, ActiveMiningParts};
+    let dimension = Dimension::OVERWORLD;
+    let world = mining_world(3);
+    let target = BlockPos::new(5, 2, 0);
+    let pose = [0.5, 1., 0.5];
+    let initial = authority(1, 0, dimension, pose, [0.; 3], true);
+    let confirmed = MiningState::Active(
+        ActiveMining::try_new(ActiveMiningParts {
+            target,
+            progress: 2,
+            required: 5,
+            harvestable: true,
+        })
+        .unwrap(),
+    );
+    let active = PlayerState::new(PlayerStateParts {
+        server_tick: 1,
+        last_input_sequence: 0,
+        dimension,
+        motion: initial.motion(),
+        look: initial.look(),
+        ready: true,
+        reset: false,
+        mining: confirmed,
+        survival: initial.survival(),
+        world: initial.world(),
+    });
+    let mut owner = owner(&active, &world);
+    let crack = |stage| MiningFeedback::Crack { target, stage };
+    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(4));
+    assert_eq!(mine(&mut owner, &world, 1, true), crack(6));
+    assert_eq!(mine(&mut owner, &world, 2, true), crack(8));
+    assert_eq!(
+        mine(&mut owner, &world, 3, true),
+        MiningFeedback::Broken { target }
+    );
+    assert_eq!(owner.source_mining(), Some(confirmed));
+    assert_eq!(world.block_at(dimension, target), Some(3));
+    owner.reject_world(3, &world, dimension).unwrap();
+    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(8));
+    assert_eq!(
+        mine(&mut owner, &world, 4, true),
+        MiningFeedback::Broken { target }
+    );
+    owner
+        .apply_world(
+            &key(2),
+            &authority(2, 4, dimension, pose, [0.; 3], true),
+            &world,
+        )
+        .unwrap();
+    assert_eq!(
+        owner.projection().unwrap().mining_feedback(),
+        MiningFeedback::Idle
+    );
+    assert_eq!(world.block_at(dimension, target), Some(3));
+}
+
+#[test]
+fn mining_restarts_on_tool_change_and_stops_on_release_or_world_replacement() {
+    let dimension = Dimension::OVERWORLD;
+    let world = mining_world(2);
+    let target = BlockPos::new(5, 2, 0);
+    let mut owner = owner(
+        &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
+        &world,
+    );
+    owner.select_item(11);
+    let crack = |stage| MiningFeedback::Crack { target, stage };
+    assert_eq!(mine(&mut owner, &world, 1, true), crack(1));
+    assert_eq!(mine(&mut owner, &world, 2, true), crack(2));
+    owner.select_item(10);
+    assert_eq!(mine(&mut owner, &world, 3, true), crack(0));
+    owner.reject_world(3, &world, dimension).unwrap();
+    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(2));
+    assert_eq!(mine(&mut owner, &world, 4, false), MiningFeedback::Idle);
+    let crop = mining_world(37);
+    assert_eq!(
+        mine(&mut owner, &crop, 5, true),
+        MiningFeedback::Broken { target }
+    );
+    owner
+        .refresh_world_targets(&world, dimension, ConfirmedRevision::new(2))
+        .unwrap();
+    assert_eq!(
+        owner.projection().unwrap().mining_feedback(),
+        MiningFeedback::Idle
+    );
+}
+
+#[test]
+fn rejection_never_replays_an_old_swing_against_a_replacement_block() {
+    let dimension = Dimension::OVERWORLD;
+    let original = mining_world(3);
+    let replacement = mining_world(37);
+    let mut owner = owner(
+        &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
+        &original,
+    );
+    mine(&mut owner, &original, 1, true);
+    mine(&mut owner, &original, 2, true);
+    owner
+        .refresh_world_targets(&replacement, dimension, ConfirmedRevision::new(2))
+        .unwrap();
+    owner.reject_world(2, &replacement, dimension).unwrap();
+    assert_eq!(
+        owner.projection().unwrap().mining_feedback(),
+        MiningFeedback::Idle
+    );
+    assert_eq!(
+        mine(&mut owner, &replacement, 3, true),
+        MiningFeedback::Broken {
+            target: BlockPos::new(5, 2, 0),
+        }
+    );
+}
+
+#[test]
+fn projection_keeps_the_actual_authority_dimension() {
+    for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
+        let world = world(dimension, |_| 0);
+        let state = authority(1, 0, dimension, [3.5, 2.0, 5.5], [0.0; 3], true);
+        assert_eq!(
+            owner(&state, &world)
+                .projection()
+                .unwrap()
+                .world_dimension(),
+            Some(dimension)
+        );
+    }
+}
+
+#[test]
+fn world_ray_targets_interaction_cells_without_collision_boxes() {
+    for id in [37, 44, 70, 84, 89] {
+        let world = world(Dimension::OVERWORLD, |p| {
+            if p == BlockPos::new(6, 2, 5) { id } else { 0 }
+        });
+        let state = authority(1, 0, Dimension::OVERWORLD, [3.5, 2.5, 5.5], [0.0; 3], true);
+        assert_eq!(
+            owner(&state, &world)
+                .confirmed_target()
+                .map(|hit| hit.position()),
+            Some(BlockPos::new(6, 2, 5)),
+            "id {id}"
+        );
+    }
+}
+
+#[test]
+fn compact_world_steps_land_on_asymmetric_registered_shapes() {
+    for (id, height) in [(2, 1.0), (35, 15.0 / 16.0), (76, 9.0 / 16.0)] {
+        let world = world(Dimension::OVERWORLD, |p| {
+            if p == BlockPos::new(3, 0, 5) { id } else { 0 }
+        });
+        let state = authority(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [3.5, 1.2, 5.5],
+            [5.0, -10.0, 0.0],
+            false,
+        );
+        let mut owner = owner(&state, &world);
+        for sequence in 1..=3 {
+            owner.admit_through(sequence).unwrap();
+            owner
+                .predict_world(sequence, control(), &world, Dimension::OVERWORLD)
+                .unwrap();
+        }
+        let predicted = owner.predicted.unwrap();
+        assert_eq!(predicted.position[1], height, "id {id}");
+        assert!(predicted.on_ground, "id {id}");
+    }
+}
+
+#[test]
+fn water_boundary_is_dry_but_positive_body_volume_uses_fluid_physics() {
+    let world = world(Dimension::OVERWORLD, |p| {
+        if p.x() == 1 && p.y() == 0 { 27 } else { 0 }
+    });
+    for (x, expected) in [(0.7, -1.6), (0.7001, -0.32)] {
+        let mut owner = owner(
+            &authority(1, 0, Dimension::OVERWORLD, [x, 0.0, 0.5], [0.0; 3], false),
+            &world,
+        );
+        owner.admit_through(1).unwrap();
+        let witness = owner
+            .predict_world(1, control(), &world, Dimension::OVERWORLD)
+            .unwrap();
+        assert!((witness.velocity()[1] - expected).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn correction_rebuilds_each_step_and_each_ray_in_the_actual_dimension() {
+    for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
+        let world = world(dimension, |p| {
+            if p.y() == 0 || (p.x() == 20 && (1..=3).contains(&p.y())) {
+                2
+            } else {
+                0
+            }
+        });
+        let mut owner = owner(
+            &authority(1, 0, dimension, [14.0, 1.0, 0.5], [30.0, 0.0, 0.0], true),
+            &world,
+        );
+        for sequence in 1..=8 {
+            owner.begin_frame();
+            owner.admit_through(sequence).unwrap();
+            owner
+                .predict_world(sequence, control(), &world, dimension)
+                .unwrap();
+        }
+        let witness = owner
+            .apply_world(
+                &key(2),
+                &authority(2, 0, dimension, [15.0, 1.0, 0.5], [30.0, 0.0, 0.0], true),
+                &world,
+            )
+            .unwrap();
+        assert_eq!(witness.replayed(), 8);
+        assert!((owner.predicted.unwrap().position[0] - 19.7).abs() < 1e-5);
+        assert_eq!(
+            owner.confirmed_target().unwrap().position(),
+            BlockPos::new(20, 1, 0)
+        );
+        assert_eq!(
+            owner.predicted_target().unwrap().position(),
+            BlockPos::new(20, 1, 0)
+        );
+        assert!(owner.reject_world(8, &world, dimension).unwrap().is_some());
+        assert_eq!(owner.pending.len(), 7);
+        assert!((owner.predicted.unwrap().position[0] - 19.7).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn replay_target_grid_follows_predicted_pose_far_from_confirmed_origin() {
+    let dimension = Dimension::DEPTHS;
+    let world = world(dimension, |p| {
+        if p.y() == 0 || (p.x() == 44 && p.y() == 1) {
+            2
+        } else {
+            0
+        }
+    });
+    let mut owner = owner(
+        &authority(1, 0, dimension, [3.0, 1.0, 0.5], [100.0, 0.0, 0.0], true),
+        &world,
+    );
+    for sequence in 1..=8 {
+        owner.begin_frame();
+        owner.admit_through(sequence).unwrap();
+        owner
+            .predict_world(sequence, control(), &world, dimension)
+            .unwrap();
+    }
+    owner
+        .apply_world(
+            &key(2),
+            &authority(2, 0, dimension, [4.0, 1.0, 0.5], [100.0, 0.0, 0.0], true),
+            &world,
+        )
+        .unwrap();
+    assert!((owner.predicted.unwrap().position[0] - 39.5).abs() < 1e-5);
+    assert!(owner.confirmed_target().is_none());
+    assert_eq!(
+        owner.predicted_target().unwrap().position(),
+        BlockPos::new(44, 1, 0)
+    );
+}
+
+#[test]
+fn nonmovement_admission_acknowledges_without_allowing_future_input() {
+    let world = world(Dimension::OVERWORLD, |_| 0);
+    let state = authority(1, 0, Dimension::OVERWORLD, [0.5, 0.0, 0.5], [0.0; 3], false);
+    let mut owner = owner(&state, &world);
+    owner.admit_through(0).unwrap();
+    assert_eq!(
+        owner.predict_world(1, control(), &world, Dimension::OVERWORLD),
+        Err(ClientError::InvalidInput)
+    );
+    assert!(owner.pending.is_empty());
+    assert_eq!(owner.frame_steps, 0);
+    owner.admit_through(3).unwrap();
+    owner.admit_through(3).unwrap();
+    assert_eq!(owner.admit_through(2), Err(ClientError::InvalidInput));
+    owner
+        .apply_world(
+            &key(2),
+            &authority(2, 3, Dimension::OVERWORLD, [0.5, 0.0, 0.5], [0.0; 3], false),
+            &world,
+        )
+        .unwrap();
+    assert_eq!(owner.last_acknowledged_sequence(), 3);
+    let before = owner.projection().unwrap();
+    assert_eq!(
+        owner.apply_world(
+            &key(3),
+            &authority(3, 4, Dimension::OVERWORLD, [5.0, 0.0, 0.5], [0.0; 3], false),
+            &world
+        ),
+        Err(ClientError::InvalidInput)
+    );
+    assert_eq!(
+        owner.projection().unwrap().confirmed_pose(),
+        before.confirmed_pose()
+    );
+    assert_eq!(owner.last_server_tick, 2);
+    owner
+        .reset_epoch(SessionEpoch::try_new(2).unwrap())
+        .unwrap();
+    assert_eq!(owner.admitted_high_water, 0);
+}
+
+#[test]
+fn missing_world_content_remains_unknown_while_loaded_air_is_empty() {
+    let loaded = world(Dimension::OVERWORLD, |_| 0);
+    let missing = WorldConfirmed::default();
+    let state = authority(1, 0, Dimension::OVERWORLD, [0.5, 1.0, 0.5], [0.0; 3], false);
+    for (world, unknown) in [(&missing, true), (&loaded, false)] {
+        let mut owner = owner(&state, world);
+        owner.admit_through(1).unwrap();
+        let witness = owner
+            .predict_world(1, control(), world, Dimension::OVERWORLD)
+            .unwrap();
+        assert_eq!(witness.hit_unknown(), unknown);
+        assert!(owner.confirmed_target().is_none());
+        assert!(owner.predicted_target().is_none());
+    }
+}
+
+#[test]
+fn world_changes_refresh_targets_without_relabeling_the_confirmed_pose() {
+    use domain::{BlockChange, BlockChanges, BlockChangesParts};
+    let dimension = Dimension::DEPTHS;
+    let target = BlockPos::new(5, 1, 0);
+    let mut world = world(dimension, |p| if p.y() == 0 || p == target { 2 } else { 0 });
+    let mut owner = owner(
+        &authority(1, 0, dimension, [0.5, 1.0, 0.5], [0.0; 3], true),
+        &world,
+    );
+    owner.admit_through(1).unwrap();
+    owner
+        .predict_world(1, control(), &world, dimension)
+        .unwrap();
+    let original = owner.projection().unwrap();
+    assert_eq!(
+        owner.refresh_world_targets(&world, dimension, ConfirmedRevision::new(0)),
+        Err(ClientError::InvalidInput)
+    );
+    assert_eq!(
+        owner.confirmed_target().unwrap().source_revision(),
+        ConfirmedRevision::new(1)
+    );
+    owner
+        .refresh_world_targets(&world, dimension, ConfirmedRevision::new(2))
+        .unwrap();
+    assert_eq!(
+        owner.confirmed_target().unwrap().source_revision(),
+        ConfirmedRevision::new(2)
+    );
+    assert_eq!(
+        owner.predicted_target().unwrap().source_revision(),
+        ConfirmedRevision::new(2)
+    );
+    for (base_revision, block, revision) in [(1, 0, 3), (2, 2, 4)] {
+        world
+            .apply_changes(
+                &BlockChanges::try_new(BlockChangesParts {
+                    dimension,
+                    chunk: ChunkPos::new(0, 0),
+                    base_revision,
+                    new_revision: base_revision + 1,
+                    changes: vec![BlockChange::try_new(target, block).unwrap()].into_boxed_slice(),
+                })
+                .unwrap(),
+                &ClientLimits::try_new().unwrap(),
+            )
+            .unwrap();
+        owner
+            .refresh_world_targets(&world, dimension, ConfirmedRevision::new(revision))
+            .unwrap();
+        assert_eq!(
+            owner.confirmed_target().map(|t| t.position()),
+            (block != 0).then_some(target)
+        );
+        assert_eq!(
+            owner.predicted_target().map(|t| t.position()),
+            (block != 0).then_some(target)
+        );
+    }
+    world.remove_chunk(dimension, ChunkPos::new(0, 0));
+    owner
+        .refresh_world_targets(&world, dimension, ConfirmedRevision::new(5))
+        .unwrap();
+    assert!(owner.confirmed_target().is_none());
+    assert!(owner.predicted_target().is_none());
+    let refreshed = owner.projection().unwrap();
+    assert_eq!(refreshed.confirmed_pose(), original.confirmed_pose());
+    assert_eq!(refreshed.predicted_pose(), original.predicted_pose());
+    assert_eq!(refreshed.journal(), original.journal());
+    assert_eq!(refreshed.revision(), original.revision());
+    assert_eq!(owner.last_server_tick, 1);
+    assert_eq!(
+        owner.confirmed.as_ref().unwrap().revision,
+        ConfirmedRevision::new(1)
+    );
+}
+
+#[test]
+fn coordinate_overflow_refuses_prediction_before_owner_mutation() {
+    let world = world(Dimension::OVERWORLD, |_| 0);
+    let mut owner = owner(
+        &authority(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [0.5, 0.0, 0.5],
+            [50000000000.0, 0.0, 0.0],
+            true,
+        ),
+        &world,
+    );
+    owner.admit_through(1).unwrap();
+    assert_eq!(
+        owner.predict_world(1, control(), &world, Dimension::OVERWORLD),
+        Err(ClientError::InvalidInput)
+    );
+    assert!(owner.pending.is_empty());
+    assert!(owner.predicted.is_none());
+    assert_eq!(owner.frame_steps, 0);
+    assert_eq!(owner.issued_high_water, 0);
+    assert_eq!(owner.last_server_tick, 1);
+}
+
+#[test]
+fn oversized_sweep_preserves_owner_and_sequence_for_retry() {
+    let world = world(Dimension::OVERWORLD, |_| 0);
+    let mut owner = owner(
+        &authority(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [0.5, 0.0, 0.5],
+            [100000.0, 0.0, 0.0],
+            true,
+        ),
+        &world,
+    );
+    owner.admit_through(1).unwrap();
+    assert_eq!(
+        owner.predict_world(1, control(), &world, Dimension::OVERWORLD),
+        Err(ClientError::Capacity)
+    );
+    assert!(owner.pending.is_empty());
+    assert!(owner.predicted.is_none());
+    assert_eq!(owner.frame_steps, 0);
+    assert_eq!(owner.issued_high_water, 0);
+    assert!(owner.snow_cues.is_empty());
+    owner
+        .apply_world(
+            &key(2),
+            &authority(2, 0, Dimension::OVERWORLD, [0.5, 0.0, 0.5], [0.0; 3], false),
+            &world,
+        )
+        .unwrap();
+    owner
+        .predict_world(1, control(), &world, Dimension::OVERWORLD)
+        .unwrap();
+    assert_eq!(owner.pending.len(), 1);
+}

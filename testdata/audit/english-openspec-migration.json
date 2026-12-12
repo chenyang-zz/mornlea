@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "total_files": 112,
-  "total_lines": 10547,
+  "total_lines": 10488,
   "files": [
     {
       "path": "openspec/specs/authoritative-armor/spec.md",
@@ -90,8 +90,8 @@
     },
     {
       "path": "openspec/specs/authoritative-mining/spec.md",
-      "count": 195,
-      "digest": "ca576499f076495e0ed2efe879ea04943e7c716fa7445109c18f15ff96aae968"
+      "count": 193,
+      "digest": "309308f8879e09f684aa99be87b496f1bb06fc81c759125c93f35c0b19b27fa5"
     },
     {
       "path": "openspec/specs/authoritative-player-melee/spec.md",
@@ -305,8 +305,8 @@
     },
     {
       "path": "openspec/specs/mining-crack-presentation/spec.md",
-      "count": 71,
-      "digest": "485369b0f38f17726daf5883068fdf559d332b9ad969c6f3c25a68ee221d1df9"
+      "count": 47,
+      "digest": "35f5eef2180e8b4813e4fd16b6181068a204d8ed8ebe515cda3d1d2d0f905ab3"
     },
     {
       "path": "openspec/specs/module-scoped-logging/spec.md",
@@ -400,28 +400,28 @@
     },
     {
       "path": "openspec/specs/repository-code-organization/spec.md",
-      "count": 449,
-      "digest": "3f29a6bcd26b6d1648a9b2df310eff77b56b86bb4ff97f67528c15643a910bbb"
+      "count": 443,
+      "digest": "77c48c76528ce38017826331f4dcb89f431cb3c63a13b563e3f7913ab5898241"
     },
     {
       "path": "openspec/specs/rust-client-render-cutover/spec.md",
-      "count": 206,
-      "digest": "f0038f8291eb7fc003c94b6b2c2d20b3ce5f12764e865b874af024de47d3d968"
+      "count": 202,
+      "digest": "fa3593bf39ae38a401f6d3e6b5e4cdeff3aa67cae4a8148de56f935baa1186a8"
     },
     {
       "path": "openspec/specs/rust-client-render-entities/spec.md",
-      "count": 63,
-      "digest": "46d4f1a7fa319b1f0bde047ab3c04cb9f7efd29752ba70fb63d9101d0bb63067"
+      "count": 62,
+      "digest": "46136a25377de5402bc552638d53234b652d9c8b648999ce0a207478e083b102"
     },
     {
       "path": "openspec/specs/rust-client-render-terrain/spec.md",
-      "count": 37,
-      "digest": "ca69a061ceea51232c6bbecf69e36aacfbd184214bfbbe4143b9efb54e8c7bd1"
+      "count": 36,
+      "digest": "0833e82d42daad36d0138f44c66e28e5e84d35fe126041364dc477794fb066b2"
     },
     {
       "path": "openspec/specs/rust-client-window/spec.md",
-      "count": 74,
-      "digest": "0e1b2b4a40008229b7adc9a615fe253cd2b8e2e0f45d270ff2f52a8e2daa9e9b"
+      "count": 67,
+      "digest": "2d5c8de52d60ec3cf378555fd76864c84bbdcb7c607c0835a030420025250eaa"
     },
     {
       "path": "openspec/specs/rust-engine-collision-raycast/spec.md",
@@ -435,13 +435,13 @@
     },
     {
       "path": "openspec/specs/rust-engine-lod-shell/spec.md",
-      "count": 102,
-      "digest": "cbf0c480263bf4fbba0a83cf463efe325e4d501d001de536a52aabd58005e0ce"
+      "count": 93,
+      "digest": "8ccf816da0887e633421476986d0516ff0857110b7878c6388b8b91746a97e3f"
     },
     {
       "path": "openspec/specs/rust-engine-mesh/spec.md",
-      "count": 108,
-      "digest": "7abd80e0f2138fbfebc4b8cda451471a41cfe1cdbebeab0a7a60bc4d340bef3a"
+      "count": 106,
+      "digest": "fc3b1360cad584b2fba2e4a564cc5e17aa1e68d4ecb08de0576b14a0def0a4b6"
     },
     {
       "path": "openspec/specs/rust-engine-physics-step/spec.md",
@@ -550,8 +550,8 @@
     },
     {
       "path": "openspec/specs/webview-menu-ui/spec.md",
-      "count": 263,
-      "digest": "b2169e8f09727563da4c9ef3a92257e4cfa53e45d2a1fd8ad10ae983e71e05cf"
+      "count": 260,
+      "digest": "8ed466ed957fb2c44048f944f8013e67440618626b1a435075ff5e2fad070301"
     },
     {
       "path": "openspec/specs/world-loading-screen/spec.md",

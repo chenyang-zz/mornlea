@@ -69,7 +69,7 @@ The first launch generates terrain inside the view distance and is slower than l
 make run ARGS="--world worlds/demo"
 ```
 
-`make run` builds the pinned Rust libraries, then starts the client. Do not mix a binary with a `mornlea_engine` library from another build.
+`make run` builds the pinned Rust libraries, then starts the client. Do not mix a binary with a `engine` library from another build.
 
 ## Usage
 
@@ -120,13 +120,13 @@ packages/
   client/      mirrors, prediction, CPU-side render prep, mornlea
   tools/       perfcheck, agent board, and other dev tools
   audit/       architecture gates
-  engine/      Rust workspace: mornlea_engine, mornlea_client, and migration crates
+  engine/      Rust workspace: engine, client, and migration crates
   agent/       optional Python companion agent
 apps/
   mornlea-godot/   optional Godot desktop pilot
 ```
 
-Today, Go owns the live server, protocol session used by the default client, and storage. `mornlea_engine` is the numerical kernel (mesh, light, collision, raycast, physics, worldgen, fluids). `mornlea_client` owns the Darwin window, input, WebView shell, and GPU rendering. Go does not call WebGPU. The Rust domain, protocol, and storage crates, and the Godot app, are migration work. The intended end state is described in [docs/architecture-target.md](docs/architecture-target.md); the running system is described in [docs/architecture.md](docs/architecture.md).
+Today, Go owns the live server, protocol session used by the default client, and storage. `engine` is the numerical kernel (mesh, light, collision, raycast, physics, worldgen, fluids). `client` owns the Darwin window, input, WebView shell, and GPU rendering. Go does not call WebGPU. The Rust domain, protocol, and storage crates, and the Godot app, are migration work. The intended end state is described in [docs/architecture-target.md](docs/architecture-target.md); the running system is described in [docs/architecture.md](docs/architecture.md).
 
 ## Documentation
 

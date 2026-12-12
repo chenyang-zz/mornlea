@@ -1,6 +1,6 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.4
+doc_revision: 2026-12-12.5
 language: en
 counterpart: runtime-interface-architecture.zh.md
 status: target-not-current
@@ -15,13 +15,13 @@ This map tracks the Rust/Godot migration. It separates accepted interfaces from 
 Godot scenes / devices / embedded Python
             │ typed, owned values; no raw pointer retained
             ▼
-mornlea_godot (Rust GDExtension; one bridge and family registry)
+godot (Rust GDExtension; one bridge and family registry)
             │ semantic input batches / immutable presentation frames
             ▼
-mornlea_client_core (accepted F3; session, mirror, prediction, frame builder)
+client_core (accepted F3; session, mirror, prediction, frame builder)
             │ v45 protocol frames through Memory or TCP
             ▼
-mornlea_server (F2 library and opt-in server, sole authority and tick owner)
+server (F2 library and opt-in server, sole authority and tick owner)
       ├─────┼─────────────┐
       ▼     ▼             ▼
   domain / protocol   storage I/O workers ── versioned save codecs
@@ -31,7 +31,7 @@ mornlea_server (F2 library and opt-in server, sole authority and tick owner)
 Independent Python Agent ── versioned loopback HTTP/MCP ──► server candidate intake
 ```
 
-`mornlea_domain`, `mornlea_protocol`, and `mornlea_storage` contain validated Rust value and codec surfaces. The accepted F3 `mornlea_client_core` owns session, mirror, prediction and immutable semantic publication; `mornlea_godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `mornlea_client` renderer ABI is separate from the client core. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
+`domain`, `protocol`, and `storage` contain validated Rust value and codec surfaces. The accepted F3 `client_core` owns session, mirror, prediction and immutable semantic publication; `godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `client` renderer ABI is separate from the client core. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
 
 The dependency graph is acyclic: domain has no runtime dependency; protocol depends on domain; storage codecs depend on validated values; kernel owns numerical algorithms; server and client core depend downward on these contracts; Godot adapter depends on client core; Python depends only on typed bridge values. The client core never imports server or storage. Neither Python runtime imports the other.
 
@@ -41,17 +41,17 @@ Each row names the **one owner** of a boundary. `Existing` means source and test
 
 | ID | Contract owner / public surface | Consumers | State and predecessor |
 | --- | --- | --- | --- |
-| D0 | `mornlea_domain`: checked IDs, locations, values, closed `Command`, `CommandEnvelope`, `Event`, `RoutedEvent` | protocol, server, client core, replay | Existing; extend only with a reviewed behavioral change. |
-| P0 | `mornlea_protocol`: v45 packet registry, framing, admission, semantic conversion | server, client core, transport tests | Existing; wire schema stays v45 unless separately changed. |
-| S0 | `mornlea_storage`: versioned record codecs and migrations | server persistence worker, offline tooling | Existing codec surface; I/O owner is target. |
-| K0 | `mornlea_engine` safe numerical facade and pathfinding | server, client core, preparation workers | Accepted numerical implementation `9b843bbc`; [complete F1 seal](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d`. No client or server duplicate algorithm. |
-| S1 | `mornlea_server::core`: ingress, ordered tick, routed observations | transport adapters, replay, persistence | Existing. The gameplay host drives the same ordered tick as replay. |
-| S2 | `mornlea_server::transport`: Memory/TCP framing and session admission | local play, LAN, client tests | Existing. Both transports share the authority. |
-| S3 | `mornlea_server::store`: async requests, acknowledgments, recovery | server core, activation tooling | Existing. One writer per world. |
-| S4 | `mornlea_server::agent`: bounded candidate/result adapter | server core, Agent service | Existing. Planning and shutdown use the independent HTTP/MCP contract. |
-| C1 | `mornlea_client_core::session`: state, mirror, prediction, correction | Godot adapter, headless replay | Accepted F3 at `2cea2020091168ea5a6845517bc49ccbdbae0268`, using the accepted F1/F2 session prerequisites. |
-| C2 | `mornlea_client_core::presentation`: immutable frame and bounded preparation | Godot adapter, feature families | Accepted F3 at the same source; one epoch/revision per bounded atomic publication. |
-| G1 | `mornlea_godot`: typed bridge, ABI/family negotiation, lifecycle | embedded Python host | Accepted F3 Rust-core producer at the same source; native qualification covers Darwin arm64. Go ABI remains a separate pilot. |
+| D0 | `domain`: checked IDs, locations, values, closed `Command`, `CommandEnvelope`, `Event`, `RoutedEvent` | protocol, server, client core, replay | Existing; extend only with a reviewed behavioral change. |
+| P0 | `protocol`: v45 packet registry, framing, admission, semantic conversion | server, client core, transport tests | Existing; wire schema stays v45 unless separately changed. |
+| S0 | `storage`: current record codecs and version admission | server persistence worker, offline tooling | Existing codec surface; I/O owner is target. |
+| K0 | `engine` safe numerical facade and pathfinding | server, client core, preparation workers | Accepted numerical implementation `9b843bbc`; [complete F1 seal](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d`. No client or server duplicate algorithm. |
+| S1 | `server::core`: ingress, ordered tick, routed observations | transport adapters, replay, persistence | Target after complete F1; first F2 shared landing. |
+| S2 | `server::transport`: Memory/TCP framing and session admission | local play, LAN, client tests | Target after S1; one core path. |
+| S3 | `server::persistence`: async requests, acknowledgments, recovery | server core, activation tooling | Target after S1/S0; one writable world lease. |
+| S4 | `server::agent`: bounded candidate/result adapter | server core, Agent service | Target after S1; existing HTTP/MCP contract remains independent. |
+| C1 | `client_core::session`: state, mirror, prediction, correction | Godot adapter, headless replay | Accepted F3 at `2cea2020091168ea5a6845517bc49ccbdbae0268`, using the accepted F1/F2 session prerequisites. |
+| C2 | `client_core::presentation`: immutable frame and bounded preparation | Godot adapter, feature families | Accepted F3 at the same source; one epoch/revision per bounded atomic publication. |
+| G1 | `godot`: typed bridge, ABI/family negotiation, lifecycle | embedded Python host | Accepted F3 Rust-core producer at the same source; native qualification covers Darwin arm64. Go ABI remains a separate pilot. |
 | V1 | terrain, actors, UI, audio, input and lifecycle semantic families | Godot/Python features P8–P11 | Ten Rust semantic producer families accepted with C2/G1; P8–P11 feature consumers remain separately gated, individually versioned and disableable. |
 | T1 | replay, diagnostics, assets and desktop activation manifests | P12/P13/P14 tooling | Target after the owning runtime contracts; no second authority. |
 
@@ -59,7 +59,7 @@ Each row names the **one owner** of a boundary. `Existing` means source and test
 
 ## 3. Common identity, versions and value rules
 
-- `PlayerId`, entity IDs, positions, dimensions, finite vectors, display names and bounded text come from `mornlea_domain`; callers use its checked constructors. Do not clone their validation in Python, server transport or Godot.
+- `PlayerId`, entity IDs, positions, dimensions, finite vectors, display names and bounded text come from `domain`; callers use its checked constructors. Do not clone their validation in Python, server transport or Godot.
 - `tick: u64` is the authority's simulation tick. `session: u64` is allocated by the server session owner and is distinct from player identity. `sequence: u64` is the client command sequence. `arrival_index: u64` is assigned by server ingress for an admitted tick. Only server ingress may construct `CommandEnvelope`; protocol conversion never fabricates those fields. The existing `order_commands` rule and stale-sequence policy are the ordering oracle.
 - `session_epoch: u64` identifies one client-core connection generation; it increases on reset/reconnect and never identifies a server tick. `confirmed_revision: u64` identifies the last fully applied authoritative observation in that epoch. A presentation publication carries both and cannot combine records from different pairs. Revision assignment belongs to the client core; Godot merely checks it.
 - Wire compatibility is the protocol version and packet registry, currently v45. Save compatibility is the individual versioned schema, currently player v9, chunk v9, world v6, companions v5, hostile v2, passive v1. Bridge ABI major/minor and each semantic family major/minor are **separate** identities. A bridge minor may add a family or skippable field; changing layout or meaning of an existing required field needs its family major. Save, wire, and ABI numbers never stand in for one another.
@@ -100,7 +100,7 @@ ServerCore::shutdown(deadline: Deadline)
 
 `TransportKind::{Memory,Tcp}` changes only byte transport and supervision. Both adapters call the same frame decoder, `validate_hello`, `admit_login`, semantic conversion, `submit`, and outbound encoder. They may not invoke a direct local mutation API. A named `SessionKey` is retired once; stale, duplicate, wrong-phase and post-disconnect messages are refused with stable outcomes. The server bounds pending logins, active sessions, inbound/outbound frames, and slow receivers; it never pauses the tick for one client. Login and handshake deadlines have the current Go path as compatibility evidence (currently 10 s and 5 s respectively); F2 pins exact phase behavior in its contract test.
 
-`StoreHandle` is an async worker mailbox over `mornlea_storage` codecs: `submit(SaveRequest) -> Result<SaveTicket, CapacityOrState>`, `poll(SaveTicket) -> Pending | Durable | Failed(IoError)`, `flush(deadline) -> Result<FlushReport, IoOrTimeout>`. A durable result is emitted only after the required write/commit boundary; a failed read never creates a blank world. Startup acquires an exclusive writable-world lease before reading mutable state. Crash recovery, schema checks, backups and rollback are tested against disposable copies; an incompatible schema or competing writer is a hard failure.
+`StoreHandle` is an async worker mailbox over `storage` codecs: `submit(SaveRequest) -> Result<SaveTicket, CapacityOrState>`, `poll(SaveTicket) -> Pending | Durable | Failed(IoError)`, `flush(deadline) -> Result<FlushReport, IoOrTimeout>`. A durable result is emitted only after the required write/commit boundary; a failed read never creates a blank world. Startup acquires an exclusive writable-world lease before reading mutable state. Crash recovery, schema checks, backups and rollback are tested against disposable copies; an incompatible schema or competing writer is a hard failure.
 
 `AgentHandle` issues bounded asynchronous requests over the existing versioned loopback service contract. It returns candidate data with request ID and source tick; timeout/cancel/service errors have no world effect. The current `CommandEnvelope` is bound to a human session and does not represent a companion candidate. S1 therefore admits candidates through a separately typed, sessionless companion ingress carrying companion identity and request provenance. At `advance_tick`, the server checks current authority, permissions, target, range, resources and ordering before the candidate joins the same validated world-mutation pipeline as human input. It does not forge a human session or sequence. Dialogue or summary text is presentation data, not a command bypass.
 
@@ -126,7 +126,7 @@ ClientCore::close() -> Result<(), ClientError>;
 
 `PresentationFrame` is immutable and contains `{layout_major, layout_minor, session_epoch, confirmed_revision, frame_index, families}`. `frame_index` increases for client-side presentation publications within a confirmed revision; it is not a server tick. Every family payload repeats the epoch and revision in its validated header or is owned as a child of this frame with no independent clock. The frame builder checks every family, total record/byte quota, removal/upsert order and required capacity before the one atomic swap. A device being unavailable does not change the semantic outcome. GPU mesh bytes and resource handles are never exposed as domain or wire values.
 
-`mornlea_godot` is the sole native adapter. It owns `open_core`, `connect`, `submit_typed_input`, `step`, `pull_typed_frame`, `family_table`, `reset`, and `close` as versioned Godot-callable methods. It validates ABI/layout and every count/length before copying to owned Godot values; a panic or invalid handle maps to a stable boundary error. Only it manages native handle lifetime. The embedded Python host negotiates required families before activation, maps frame views to scenes/resources, and can disable one feature without destroying the session. Python never receives packet bytes, save records, raw C symbols, borrowed pointers or mutable Rust buffers.
+`godot` is the sole native adapter. It owns `open_core`, `connect`, `submit_typed_input`, `step`, `pull_typed_frame`, `family_table`, `reset`, and `close` as versioned Godot-callable methods. It validates ABI/layout and every count/length before copying to owned Godot values; a panic or invalid handle maps to a stable boundary error. Only it manages native handle lifetime. The embedded Python host negotiates required families before activation, maps frame views to scenes/resources, and can disable one feature without destroying the session. Python never receives packet bytes, save records, raw C symbols, borrowed pointers or mutable Rust buffers.
 
 ## 7. Semantic family catalog
 

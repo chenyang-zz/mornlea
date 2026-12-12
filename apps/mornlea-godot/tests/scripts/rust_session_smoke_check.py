@@ -133,7 +133,8 @@ class rust_session_smoke_check(Node):
             )
             assert isinstance(raw, str), raw
             activated = json.loads(raw)
-            assert activated["ok"] and self._host.call("active_count") == 1, activated
+            assert activated["ok"] and self._host.call("active_count") == 2, activated
+            self._exercise_mining_overlay()
             self._consumer = self._host.get_node("RustRuntimeProbe")
             self._token = _success(self._probe.call("current_token"))
             table = _success(self._bridge.call("family_table", _native(self._token)))
@@ -187,6 +188,39 @@ class rust_session_smoke_check(Node):
         if self._finished:
             print("[mornlea-lifecycle] python-deinit=features")
             print("[mornlea-lifecycle] python-deinit=bridge")
+
+    def _exercise_mining_overlay(self) -> None:
+        overlay = self._host.get_node("MiningOverlay")
+        mesh = overlay.get_node("Crack")
+        material: Any = mesh.call("get_material_override")
+        target = {"x": -7, "y": 8, "z": 9}
+
+        def apply(tag: str, value: object) -> None:
+            session = {"phase": "Admitted", "terminal": None}
+            player = {"mining_feedback": {"tag": tag, "value": value}}
+            families = [
+                {"key": {"logical_name": "session"}, "records": [session]},
+                {"key": {"logical_name": "player-view"}, "records": [player]},
+            ]
+            overlay.call("apply_typed_frame", _native({"families": families}))
+
+        for stage in (0, 9):
+            apply("Crack", {"target": target, "stage": stage})
+            assert mesh.call("is_visible") is True
+            assert material.call("get_shader_parameter", "stage") == stage
+        apply("Broken", target)
+        assert mesh.call("is_visible") is False
+        apply("Crack", {"target": target, "stage": 4})
+        assert mesh.call("is_visible") is True
+        overlay.call("set_ui_blocked", True)
+        apply("Crack", {"target": target, "stage": 5})
+        assert mesh.call("is_visible") is False
+        overlay.call("set_ui_blocked", False)
+        assert mesh.call("is_visible") is False
+        apply("Crack", {"target": target, "stage": 5})
+        assert mesh.call("is_visible") is True
+        apply("Idle", None)
+        assert mesh.call("is_visible") is False
 
     def _observe(self, frame: dict[str, Any]) -> None:
         assert frame["session_epoch"] == self._epoch, frame["session_epoch"]

@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.5
 language: en
 counterpart: compatibility.zh.md
 ---
@@ -15,14 +15,14 @@ counterpart: compatibility.zh.md
 | Contract | Current version | Authoritative source constant |
 |---|---|---|
 | protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
-| player schema | v9 | `packages/server/storage/player/player_codec.go` `CurrentSchema`; Rust `mornlea_storage/src/player.rs` `CURRENT_SCHEMA` |
-| chunk schema | v9 | `packages/server/storage/chunk/chunk_codec.go` `currentChunkSchema`; Rust `mornlea_storage/src/chunk.rs` `CURRENT_SCHEMA` |
+| player schema | v9 | `packages/server/storage/player/player_codec.go` `CurrentSchema`; Rust `storage/src/player.rs` `CURRENT_SCHEMA` |
+| chunk schema | v9 | `packages/server/storage/chunk/chunk_codec.go` `currentChunkSchema`; Rust `storage/src/chunk.rs` `CURRENT_SCHEMA` |
 | world metadata | v6 | `packages/server/storage/metadata.go` `currentMetadataVersion` |
-| `companions.ai` schema | v5 | `packages/server/storage/companion/companion_codec.go` `CurrentSchema`; Rust `mornlea_storage/src/companion.rs` `CURRENT_SCHEMA` |
-| `hostile_mobs` schema | v2 | `packages/server/storage/hostile/hostile_codec.go` `CurrentSchema`; Rust `mornlea_storage/src/hostile.rs` `CURRENT_SCHEMA` |
-| `passive_mobs` schema | v1 | `packages/server/storage/passive/passive_codec.go` `CurrentSchema`; Rust `mornlea_storage/src/passive.rs` `CURRENT_SCHEMA` |
-| engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`; Rust `mornlea_engine/src/ffi.rs` `ABI_VERSION` |
-| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `mornlea_client/src/ffi.rs` `CLIENT_ABI_VERSION` |
+| `companions.ai` schema | v5 | `packages/server/storage/companion/companion_codec.go` `CurrentSchema`; Rust `storage/src/companion.rs` `CURRENT_SCHEMA` |
+| `hostile_mobs` schema | v2 | `packages/server/storage/hostile/hostile_codec.go` `CurrentSchema`; Rust `storage/src/hostile.rs` `CURRENT_SCHEMA` |
+| `passive_mobs` schema | v1 | `packages/server/storage/passive/passive_codec.go` `CurrentSchema`; Rust `storage/src/passive.rs` `CURRENT_SCHEMA` |
+| engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`; Rust `engine/src/ffi.rs` `ABI_VERSION` |
+| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 `hostile_mobs.bin`, `passive_mobs.bin`, and `companions.ai` also carry an outer envelope version (currently 1 for each) in a separate constant. The matrix records the record-layout schema version; do not conflate the two.
@@ -50,8 +50,8 @@ counterpart: compatibility.zh.md
 
 ## Engine and client ABI
 
-- The numerical engine ABI version is in the matrix above. A Go binary and `libmornlea_engine` from the same build form one release unit that must not be mixed across versions; `packages/shared/nativeabi`, the C header, and the Rust dynamic library must be replaced together, with no legacy fallback. Per-version changes are in the comment at `ABI_VERSION` in `packages/engine/crates/mornlea_engine/src/ffi.rs`.
-- The graphical client ABI version is in the matrix above. `mornlea` and `libmornlea_client.dylib` from the same build form one release unit that must not be mixed across versions; the headless dedicated server does not link the client library and is unaffected by client ABI changes. The argument-free identity export `mornlea_client_abi_version()` reports only the actual library identity; it takes no expected version and performs no negotiation or client status return. Per-version changes are in the comment at `CLIENT_ABI_VERSION` in `packages/engine/crates/mornlea_client/src/ffi.rs`.
+- The numerical engine ABI version is in the matrix above. A Go binary and `libmornlea_engine` from the same build form one release unit that must not be mixed across versions; `packages/shared/nativeabi`, the C header, and the Rust dynamic library must be replaced together, with no legacy fallback. Per-version changes are in the comment at `ABI_VERSION` in `packages/engine/crates/engine/src/ffi.rs`.
+- The graphical client ABI version is in the matrix above. `mornlea` and `libmornlea_client.dylib` from the same build form one release unit that must not be mixed across versions; the headless dedicated server does not link the client library and is unaffected by client ABI changes. The argument-free identity export `mornlea_client_abi_version()` reports only the actual library identity; it takes no expected version and performs no negotiation or client status return. Per-version changes are in the comment at `CLIENT_ABI_VERSION` in `packages/engine/crates/client/src/ffi.rs`.
 - The protocol, save schemas, and benchmark scenario do not change with either ABI; existing world and player saves load normally on a new client.
 
 ### Historical: engine ABI v10 and client ABI v12–v14 notes
@@ -64,8 +64,14 @@ counterpart: compatibility.zh.md
 
 ## Save versions
 
+### Rust runtime
+
+Rust reads and writes only the current formats. Players and chunks use v9, world metadata v6, companions v5, hostile mobs v2, passive mobs and regions v1. A retired or future version must fail without overwriting the source. Old demo records serve as rejection fixtures. A failed checksum can trigger region recovery from a valid previous chunk. A checksum-valid retired format cannot.
+
+### Transitional Go runtime
+
 - The current world metadata version is in the matrix above. Supported older versions migrate on load and are written as the current version at the next normal autosave or shutdown; a program that only knows older versions must deterministically reject future metadata and must not overwrite the original file. Per-version layouts are documented in the comments of `packages/server/storage/metadata.go`.
-- The current player save schema is in the matrix above. Supported older versions load through the existing migration chain and are rewritten as the current version at the next normal save; future versions must be rejected deterministically and must not be overwritten. Per-version layouts are documented in the comments of `packages/server/storage/player` and `mornlea_storage/src/player.rs`.
+- The current player save schema is in the matrix above. Supported older versions load through the existing migration chain and are rewritten as the current version at the next normal save; future versions must be rejected deterministically and must not be overwritten. Per-version layouts are documented in the comments of `packages/server/storage/player`.
 - Chunk saves stay at schema v9: v1..v8 load through the existing migration chain, where v8→v9 is an identity migration that does not backfill water into old chunks; the accepted cost is a wet/dry seam between old and new chunks. Future versions must be rejected deterministically and must not be overwritten.
 - Night walkers are written separately to `hostile_mobs.bin` in the world root; the current writer emits schema v2 (one trailing kind byte per record): a fixed header plus up to 64 fixed-length records, with CRC and per-field validation over the whole file; any corruption, out-of-range value, or invalid record rejects the whole file and is treated as no valid save (a missing file is an empty set, and a failed restore never overwrites the old file with an empty set). Schema v1 files are accepted read-only (kind 0, upgraded at the next normal save), and future versions must be rejected deterministically.
 - Passive animals are written separately to `passive_mobs.bin` in the world directory at schema v1: magic `PMST`, a fixed 32-byte header plus up to 32 fixed 72-byte records in strictly ascending ID order, with CRC-32C over the identity fields and payload; any length mismatch is corruption. Runtime facts such as the flee timer and birth chunk are not saved and are re-derived on restore. The file has no earlier versions, and future versions must be rejected deterministically.

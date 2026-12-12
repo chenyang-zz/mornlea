@@ -1,13 +1,14 @@
 [workspace]
 members = [
-    "crates/mornlea_engine",
-    "crates/mornlea_client",
-    "crates/mornlea_godot",
-    "crates/mornlea_domain",
-    "crates/mornlea_protocol",
-    "crates/mornlea_storage",
-    "crates/mornlea_server",
-    "crates/mornlea_client_core",
+    "crates/engine",
+    "crates/client",
+    "crates/godot",
+    "crates/domain",
+    "crates/world",
+    "crates/protocol",
+    "crates/storage",
+    "crates/server",
+    "crates/client_core",
 ]
 resolver = "3"
 

@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-12.4
 language: en
 counterpart: continuous-integration.zh.md
 ---
@@ -8,9 +8,9 @@ counterpart: continuous-integration.zh.md
 
 Run `make install-hooks` once in each clone. Git stores `core.hooksPath=scripts/ci` in that repository. The installer refuses to replace custom hooks. Check the result with `git config --local --get core.hooksPath`. To undo this installation, unset that value with `git config --local --unset core.hooksPath` while it still points to `scripts/ci`.
 
-The [pre-commit hook](../scripts/ci/pre-commit) checks whitespace, source length and module placement before running tests in a temporary checkout of the Git index. Partial commits include only the selected changes. A failed check, changed index or generated change to a tracked file stops the commit. The hook removes its checkout on exit. Unstaged edits stay in place.
+The [pre-commit hook](../scripts/ci/pre-commit) checks whitespace, source length and module placement in an isolated checkout of the Git index. Partial commits include only the selected changes. A failed check, changed index or change to a tracked file in the checkout stops the commit. The hook removes the checkout on exit. Unstaged edits stay in place.
 
-Run `scripts/ci/pre-commit` to check exactly what you staged. The hook compares the snapshot with the previous commit. It runs only the [checks selected by the changed paths](../scripts/ci/check-changed.py). For example, a documentation edit selects documentation tests. A change to one pytest file selects that file.
+Run `scripts/ci/pre-commit` to repeat the staged checks. Git hooks must never launch tests. Run the [tests affected by the changed paths](../scripts/ci/check-changed.py) separately before committing.
 
 Use `make check-changed` during development. It includes staged, unstaged and untracked files that Git does not ignore. Preview the commands with `python3 scripts/ci/check-changed.py --dry-run`. For changes that span components, check the list and run any missing [consumer tests](notes/test-quickstart.md) directly.
 

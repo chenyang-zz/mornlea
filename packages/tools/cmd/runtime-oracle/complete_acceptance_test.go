@@ -13,9 +13,9 @@ import (
 // `foundationInputSources` binds authority observations and independent ordering
 // checks to the exact reviewed input contract, including consumer exclusions.
 var foundationInputSources = []string{
-	"packages/engine/crates/mornlea_domain/src/input/order.rs",
-	"packages/engine/crates/mornlea_domain/tests/command_order.rs",
-	"packages/engine/crates/mornlea_domain/tests/corpus_domain.rs",
+	"packages/engine/crates/domain/src/input/order.rs",
+	"packages/engine/crates/domain/tests/command_order.rs",
+	"packages/engine/crates/domain/tests/corpus_domain.rs",
 	"packages/server/sim/runtime/command_order_oracle_test.go",
 	"packages/server/sim/runtime/engine_step.go",
 	"packages/shared/network/protocol/message_command.go",

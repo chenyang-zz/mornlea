@@ -1,38 +1,28 @@
 # mining-crack-presentation Specification
 
 ## Purpose
-为图形客户端定义玩家采掘方块时的世界空间裂纹反馈：以最后确认的权威采掘状态为
-唯一进度来源，在目标方块六面呈现 10 级离散递进的透明裂纹 overlay，并在采掘
-停止、目标切换或方块破坏时立即清理，不残留、不闪烁。
+
+Display ten discrete crack stages on the target block. Rust client core owns prediction and replay. Godot consumes typed feedback and owns the overlay.
+
 ## Requirements
-### Requirement: 采掘裂纹以离散阶段呈现权威采集进度
 
-图形客户端 SHALL 以最后确认的权威采掘状态（active、目标方块位置、
-progressTicks、requiredTicks）作为裂纹呈现的唯一输入：进度比例 MUST 为
-`clamp(progressTicks/requiredTicks, 0, 1)`，裂纹阶段 MUST 为
-`min(9, floor(比例 × 10))` 的 10 个离散阶段之一；阶段切换 MUST 只由权威状态
-更新驱动，客户端 MUST NOT 自建与权威进度脱节的动画计时器或本地预测推进。
-权威采掘非 active、requiredTicks 为 0 或无有效目标时，客户端 MUST NOT 呈现
-任何裂纹。进度比例饱和到 1 时阶段 MUST 呈现为第 9 阶段（最重裂纹）。
+### Requirement: Mining feedback follows submitted controls
 
-#### Scenario: 阶段随权威进度离散递进
+The Rust client SHALL derive feedback from confirmed mining and pending controls. For incomplete mining the stage SHALL be the integer part of ten times the progress fraction, in the range 0 through 9. Predicted completion SHALL clear the cracks and temporarily hide the target in the near mesh. A changed target, block, tool or required duration MUST NOT carry progress into the next swing. Presentation frames alone MUST NOT advance progress. The transitional Go client retains confirmed-only feedback.
 
-- GIVEN 玩家正在采掘一个 requiredTicks 为 30 的方块
-- WHEN 权威状态先后报告 progressTicks 为 1、9、15、30
-- THEN 呈现的裂纹阶段 MUST 依次为第 0、3、5、9 阶段，且同一阶段内裂纹图案
-  MUST 保持不变（阶段之间离散切换，不做纹理渐变）
+#### Scenario: Server rejects a predicted break
 
-#### Scenario: 非 active 或无目标时不呈现裂纹
+- **GIVEN** the server has confirmed two of five ticks and the same block and tool remain in use
+- **WHEN** the player submits three more mining controls
+- **THEN** the Rust client SHALL present stages 6 and 8 followed by a hidden block
+- **WHEN** the server rejects the last control
+- **THEN** the client SHALL restore the block at stage 8 without changing its confirmed revision
 
-- GIVEN 客户端持有上一次采掘的裂纹状态
-- WHEN 权威采掘状态变为非 active、requiredTicks 为 0 或不含有效目标
-- THEN 本帧起 MUST NOT 呈现任何裂纹，且 MUST NOT 沿用上一目标的位置或阶段
+#### Scenario: No new input
 
-#### Scenario: 进度驱动而非计时器驱动
-
-- GIVEN 权威状态长时间停留在同一 progressTicks（如网络暂停）
-- WHEN 客户端连续渲染多帧
-- THEN 裂纹阶段 MUST 保持不变，MUST NOT 随帧数自行加深
+- **GIVEN** an unchanged confirmed state and no new controls
+- **WHEN** additional presentation frames are drawn
+- **THEN** neither cracks nor predicted removal SHALL advance
 
 ### Requirement: 单一可复用 overlay 随状态切换立即清理
 

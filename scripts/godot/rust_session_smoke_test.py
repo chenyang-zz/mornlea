@@ -62,6 +62,26 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(address=address), self.assertRaises(ValueError):
                 runner.loopback_address(address)
 
+    def test_contract_digest_follows_manifest_order_and_requires_nested_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            core = repo / "packages/engine/crates/client_core"
+            frame = "src/presentation/frame/terrain.rs"
+            family = "src/contracts/family.rs"
+            for name in (frame, family):
+                (core / name).parent.mkdir(parents=True, exist_ok=True)
+            manifest = core / "contract-sources.txt"
+            manifest.write_text("")
+            with self.assertRaises(ValueError):
+                runner.contract_sha(repo)
+            manifest.write_text(f"{frame}\n{family}\n")
+            (core / frame).write_bytes(b"terrain")
+            with self.assertRaises(FileNotFoundError):
+                runner.contract_sha(repo)
+            (core / family).write_bytes(b"family")
+            expected = hashlib.sha256(f"{frame}\0terrain{family}\0family".encode())
+            self.assertEqual(runner.contract_sha(repo), expected.hexdigest())
+
     def test_exact_report_rejects_boolean_counts_extra_fields_and_identity(self):
         runner.validate_report(REPORT, SOURCE, CONTRACT)
         for key, value in (

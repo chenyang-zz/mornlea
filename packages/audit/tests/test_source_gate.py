@@ -47,9 +47,9 @@ def staged(repo_root: Path, tmp_path: Path):
     return repo
 
 
-def test_commit_checks_index_before_tests_and_preserves_worktree(staged):
+def test_commit_checks_index_and_preserves_worktree(staged):
     staged.git("config", "core.hooksPath", "scripts/ci")
-    source = "packages/engine/crates/mornlea_server/src/rules/water flow.rs"
+    source = "packages/engine/crates/server/src/rules/water flow.rs"
     path = staged.stage(source, b"// code\n" * 500 + b"last line")
     path.write_bytes(b"short\n")
     failed = staged.git("commit", "-qm", "test: reject oversized module", check=False)
@@ -134,7 +134,7 @@ def test_reducing_legacy_source_restores_the_limit(staged):
 
 
 def test_module_paths_use_staged_directories_and_keep_test_markers(staged):
-    root = "packages/engine/crates/mornlea_server"
+    root = "packages/engine/crates/server"
     staged.stage(f"{root}/src/network.rs")
     staged.stage(f"{root}/src/network_peer.rs")
     nested = f"{root}/src/network/codec/packet.rs"
@@ -221,7 +221,7 @@ def test_source_scope_reports_all_violations_and_skips_nonproduction_lines(stage
         "packages/agent/app/src/service.py",
         "packages/shared/world/terrain.go",
         "packages/tools/agent-board/web/src/view.tsx",
-        "packages/engine/crates/mornlea_client/src/world.wgsl",
+        "packages/engine/crates/client/src/world.wgsl",
     ]
     for name in sources:
         staged.stage(name, oversized)

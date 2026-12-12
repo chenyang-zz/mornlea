@@ -1,0 +1,65 @@
+use super::super::*;
+use super::*;
+
+/// Renders one whole presentation frame as the owned facade value.
+///
+/// The rendering validates first: the complete frame must pass the
+/// accepted C2 validator (mixed epoch or revision headers, duplicate
+/// families, over-cap families and over-cap frames reject) and must
+/// carry the session family every C1 publication carries. A frame that
+/// fails never reaches the caller and never replaces a prior visible
+/// copy, which is the facade's whole-frame atomicity rule.
+pub fn render_frame(
+    frame: &PresentationFrame,
+    limits: &ClientLimits,
+) -> Result<BoundaryValue, ClientError> {
+    frame.validate(limits)?;
+    let has_session = frame
+        .families()
+        .iter()
+        .any(|family| family.key().logical_name == "session");
+    if !has_session {
+        return Err(ClientError::InvalidInput);
+    }
+    Ok(BoundaryValue::fields([
+        (
+            "layout_major",
+            BoundaryValue::Int(i64::from(frame.layout_major())),
+        ),
+        (
+            "layout_minor",
+            BoundaryValue::Int(i64::from(frame.layout_minor())),
+        ),
+        ("session_epoch", u64_text(frame.session_epoch().get())),
+        (
+            "confirmed_revision",
+            u64_text(frame.confirmed_revision().get()),
+        ),
+        ("frame_index", u64_text(frame.frame_index())),
+        (
+            "families",
+            BoundaryValue::List(
+                frame
+                    .families()
+                    .iter()
+                    .map(|family: &FamilyFrame| {
+                        BoundaryValue::fields([
+                            (
+                                "key",
+                                BoundaryValue::fields([
+                                    (
+                                        "logical_name",
+                                        BoundaryValue::Text(family.key().logical_name.to_string()),
+                                    ),
+                                    ("major", BoundaryValue::Int(i64::from(family.key().major))),
+                                    ("minor", BoundaryValue::Int(i64::from(family.key().minor))),
+                                ]),
+                            ),
+                            ("records", render_records(family.records())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ]))
+}

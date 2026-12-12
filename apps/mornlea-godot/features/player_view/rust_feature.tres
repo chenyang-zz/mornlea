@@ -1,0 +1,14 @@
+[gd_resource type="Resource" format=3]
+
+[resource]
+resource_name = "player_view"
+metadata/feature_id = "player_view"
+metadata/host_protocol_major = 1
+metadata/host_protocol_minor = 0
+metadata/entry_scene_path = "res://features/player_view/target_feedback/mining_overlay.tscn"
+metadata/dependencies = PackedStringArray()
+metadata/required_bridge_families = PackedStringArray("session@1.0", "player-view@1.0")
+metadata/required = true
+metadata/enabled = true
+metadata/budget_class = "light"
+metadata/reset_policy = "reset"

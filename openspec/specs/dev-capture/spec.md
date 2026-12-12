@@ -96,7 +96,7 @@ MUST 返回当前窗口合成画面的 PNG（`image/png`），内容 MUST 包含
 
 ### Requirement: 窗口合成捕获桥 ABI 契约
 
-Window capture MUST use the client ABI. The `mornlea_client` export SHALL validate the version, handle, pointers and capacity before writing raw BGRA8 pixels. A failure MUST leave output untouched. Panics MUST NOT cross the FFI boundary. Insufficient capacity SHALL return overflow with the required byte count for a second call. Only `packages/client/client` MAY call this export. The C header, Rust version and Go bridge MUST agree with the [compatibility matrix](../../../docs/notes/compatibility.md).
+Window capture MUST use the client ABI. The `client` export SHALL validate the version, handle, pointers and capacity before writing raw BGRA8 pixels. A failure MUST leave output untouched. Panics MUST NOT cross the FFI boundary. Insufficient capacity SHALL return overflow with the required byte count for a second call. Only `packages/client/client` MAY call this export. The C header, Rust version and Go bridge MUST agree with the [compatibility matrix](../../../docs/notes/compatibility.md).
 
 #### Scenario: 容量不足走两段式溢出
 

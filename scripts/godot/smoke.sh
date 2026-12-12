@@ -78,11 +78,11 @@ if [[ "${core_selected}" == "true" || "${exercise_session}" == "true" ]]; then
   # Qualification builds use the existing native artifact owners and no production fallback.
   export CARGO_TARGET_DIR="${repository_root}/packages/engine/target"
   rustup run 1.97.1 cargo build --manifest-path "${repository_root}/packages/engine/Cargo.toml" \
-    --package mornlea_godot --locked --target aarch64-apple-darwin --features runtime-qualification
-  cp -- "${CARGO_TARGET_DIR}/aarch64-apple-darwin/debug/libmornlea_godot.dylib" \
+    --package godot@0.1.0 --locked --target aarch64-apple-darwin --features runtime-qualification
+  cp -- "${CARGO_TARGET_DIR}/aarch64-apple-darwin/debug/libgodot.dylib" \
     "${project_root}/addons/mornlea_bridge/bin/macos-universal/debug/libmornlea_godot.dylib"
   rustup run 1.97.1 cargo build --manifest-path "${repository_root}/packages/engine/Cargo.toml" \
-    --package mornlea_godot --locked --example rust_session_server
+    --package godot@0.1.0 --locked --example rust_session_server
   godot_binary="$("${script_dir}/godot.sh" --print-path)"
   exec /usr/bin/python3 -I "${script_dir}/rust-session-smoke.py" \
     --repository-root "${repository_root}" --godot "${godot_binary}" --iterations "${iterations}"

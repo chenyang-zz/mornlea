@@ -30,7 +30,7 @@ Existing wire, save and gameplay requirements remain the compatibility oracle; a
 
 ## Impact
 
-- Affected areas: New `packages/engine/crates/mornlea_client_core/`, existing `mornlea_godot`, typed bridge tests and pilot replay fixtures. The legacy Go core and client ABI v19 are distinct rollback surfaces; neither is deleted by this change. No new Go real-time behavior.
+- Affected areas: New `packages/engine/crates/client_core/`, existing `godot`, typed bridge tests and pilot replay fixtures. The legacy Go core and client ABI v19 are distinct rollback surfaces; neither is deleted by this change. No new Go real-time behavior.
 - Compatibility: preserve current protocol/save versions and semantics. Inventory every version from verified code at implementation start. No version bump or silent conversion is authorized by this plan.
 - Concurrency/performance: bounded queues, batches and tick work; no blocking I/O on hot paths. Report performance measurements; overflow, data loss, identity gaps and I/O failures remain hard failures.
 - User outcome: the target Rust owner becomes independently testable with equivalent behavior; default startup remains the current Go application plus Rust renderer until P14.

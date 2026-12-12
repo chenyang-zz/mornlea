@@ -247,6 +247,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
+name = "client"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
+ "objc2-web-kit",
+ "pollster",
+ "raw-window-handle",
+ "serde_json",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
+name = "client_core"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "engine",
+ "protocol",
+ "world",
+]
+
+[[package]]
 name = "codespan-reporting"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -398,6 +423,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -408,6 +442,15 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+
+[[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "equivalent"
@@ -579,6 +622,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c4ee00b289aba7a9e5306d57c2d05499b2e5dc427f84ac708bd2c090212cf3e"
 dependencies = [
  "gl_generator",
+]
+
+[[package]]
+name = "godot"
+version = "0.1.0"
+dependencies = [
+ "client_core",
+ "domain",
+ "godot 0.5.5",
+ "protocol",
+ "serde_json",
+ "server",
+ "storage",
 ]
 
 [[package]]
@@ -937,100 +993,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1219ed1b7f229ee7104d281dd01d6802fe28bb6e95d292942c4daacdeb798c0"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "mornlea_client"
-version = "0.1.0"
-dependencies = [
- "block2 0.6.2",
- "objc2 0.6.4",
- "objc2-foundation 0.3.2",
- "objc2-web-kit",
- "pollster",
- "raw-window-handle",
- "serde_json",
- "wgpu",
- "winit",
-]
-
-[[package]]
-name = "mornlea_client_core"
-version = "0.1.0"
-dependencies = [
- "mornlea_domain",
- "mornlea_engine",
- "mornlea_protocol",
-]
-
-[[package]]
-name = "mornlea_domain"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "mornlea_engine"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "mornlea_godot"
-version = "0.1.0"
-dependencies = [
- "godot",
- "mornlea_client_core",
- "mornlea_domain",
- "mornlea_protocol",
- "mornlea_server",
- "mornlea_storage",
- "serde_json",
-]
-
-[[package]]
-name = "mornlea_protocol"
-version = "0.1.0"
-dependencies = [
- "mornlea_domain",
- "serde",
- "serde_json",
- "sha2",
- "zstd",
-]
-
-[[package]]
-name = "mornlea_server"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "libc",
- "mornlea_domain",
- "mornlea_engine",
- "mornlea_protocol",
- "mornlea_server",
- "mornlea_storage",
- "serde",
- "serde_json",
- "sha2",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "mornlea_storage"
-version = "0.1.0"
-dependencies = [
- "mornlea_domain",
- "serde",
- "serde_json",
- "sha2",
- "zstd",
 ]
 
 [[package]]
@@ -1599,6 +1561,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "protocol"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zstd",
+]
+
+[[package]]
 name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1816,6 +1789,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "engine",
+ "getrandom 0.3.4",
+ "libc",
+ "protocol",
+ "serde",
+ "serde_json",
+ "server",
+ "sha2",
+ "storage",
+ "windows-sys 0.61.2",
+ "world",
+]
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1917,6 +1908,17 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "storage"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zstd",
+]
 
 [[package]]
 name = "strict-num"
@@ -2759,6 +2761,14 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "world"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "engine",
+]
 
 [[package]]
 name = "x11-dl"

@@ -1,0 +1,213 @@
+use super::*;
+
+/// Resolves one held-primary human mining control into the completed-mine
+/// settlement transaction: the block's drop stack, the mined container's
+/// captured contents, the human output capacity preflight and the selected
+/// tool's wear. Released primary and a ray over observed air resolve to
+/// `Ok(None)` — nothing to settle. Snow has an empty output batch and clears
+/// without a drop-capacity gate; other outputs follow the harvest rules.
+pub fn resolve_mine(
+    actor: ActorKey,
+    control: &PlayerControl,
+    view: &AuthorityReadView<'_>,
+) -> Result<Option<ResolvedMining>, RuleReject> {
+    resolve_mine_checked(actor, control, view).map_err(MiningResolveFailure::into_raw)
+}
+
+/// Human completion keeps gameplay preflight separate from owned construction failures.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MiningResolveFailure {
+    Refused(RejectReason),
+    Trusted(RuleReject),
+}
+
+impl MiningResolveFailure {
+    pub(super) fn into_raw(self) -> RuleReject {
+        match self {
+            Self::Refused(reason) => RuleReject::Wire(reason),
+            Self::Trusted(error) => error,
+        }
+    }
+
+    // Only ray and structural preflight helpers may unwrap a semantic wire refusal.
+    fn from_preflight(error: RuleReject) -> Self {
+        match error {
+            RuleReject::Wire(reason) => Self::Refused(reason),
+            other => Self::Trusted(other),
+        }
+    }
+}
+
+/// The bounded trace must pass before an apparent gameplay refusal can escape.
+pub(crate) fn resolve_mine_checked(
+    actor: ActorKey,
+    control: &PlayerControl,
+    view: &AuthorityReadView<'_>,
+) -> Result<Option<ResolvedMining>, MiningResolveFailure> {
+    let trace = RefCell::new(ObservationTrace::default());
+    let result = resolve_mine_inner(actor, control, &view.with_observation_trace(&trace));
+    let trace = trace.into_inner();
+    trace
+        .check_capacity()
+        .map_err(MiningResolveFailure::Trusted)?;
+    let mut resolved = result?;
+    if let Some(resolved) = &mut resolved {
+        resolved.txn.read_basis = Some(
+            view.mutation_basis(actor, &trace)
+                .map_err(MiningResolveFailure::Trusted)?,
+        );
+    }
+    Ok(resolved)
+}
+
+fn resolve_mine_inner(
+    actor: ActorKey,
+    control: &PlayerControl,
+    view: &AuthorityReadView<'_>,
+) -> Result<Option<ResolvedMining>, MiningResolveFailure> {
+    if !control.actions().primary {
+        return Ok(None);
+    }
+    let basis = actor_basis(view, actor).map_err(MiningResolveFailure::Trusted)?;
+    let look = control.look();
+    let direction = look_direction(look.yaw(), look.pitch());
+    let Some(hit) = cast_interaction_ray(
+        view,
+        basis.dimension,
+        basis.eye,
+        direction,
+        basis.reach,
+        RuleReject::Wire(RejectReason::ChunkNotReady),
+    )
+    .map_err(MiningResolveFailure::from_preflight)?
+    else {
+        return Ok(None);
+    };
+    let observed = hit.observed;
+    let inventory = *view
+        .inventory(actor)
+        .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?;
+    let held = inventory.slots[usize::from(inventory.selected.get())];
+    let (required, harvestable) = mining_rule(observed.block, held.item);
+    if required == 0 {
+        return Err(MiningResolveFailure::Refused(RejectReason::ProtectedBlock));
+    }
+    let (writes, anchor) = mining_writes_checked(view, basis.dimension, observed, false)?;
+    let mut stacks = Vec::new();
+    let mut containers = Vec::new();
+    if observed.block == CHEST_BLOCK || observed.block == FURNACE_BLOCK {
+        let record = capture_container(
+            view,
+            basis.dimension,
+            observed.pos,
+            observed.block,
+            RuleReject::Wire(RejectReason::ChunkNotReady),
+        )
+        .map_err(MiningResolveFailure::from_preflight)?;
+        if harvestable {
+            stacks.push(output_stack(
+                block_drop(observed.block).expect("registered container"),
+                1,
+            ));
+        }
+        stacks.extend(container_stacks(&record));
+        containers.push(CapturedContainer {
+            key: chunk_key(basis.dimension, observed.pos),
+            record,
+        });
+    } else if is_door(observed.block) {
+        if harvestable {
+            stacks.push(output_stack(43, 1));
+        }
+    } else if is_bed(observed.block) {
+        if harvestable {
+            stacks.push(output_stack(46, 1));
+        }
+    } else if is_wild_grass(observed.block) {
+        let seed = view
+            .environment()
+            .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+            .seed;
+        if harvest::short_grass(seed, u32::from(basis.dimension.get()), observed.pos) {
+            stacks.push(output_stack(34, 1));
+        }
+    } else if is_snow_layer(observed.block) {
+        // Snow has no item representation, but a durable selected tool still wears.
+    } else if harvestable {
+        let item = block_drop(observed.block)
+            .ok_or(MiningResolveFailure::Refused(RejectReason::ProtectedBlock))?;
+        let seed = view
+            .environment()
+            .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+            .seed;
+        let dimension = u32::from(basis.dimension.get());
+        match observed.block {
+            44 => {
+                let (wheat, seeds) = harvest::wheat(seed, view.tick(), dimension, observed.pos);
+                stacks.push(output_stack(item, wheat));
+                stacks.push(output_stack(34, seeds));
+            }
+            53 => {
+                stacks.push(output_stack(
+                    item,
+                    harvest::potato(seed, view.tick(), dimension, observed.pos),
+                ));
+                if harvest::poison_potato(seed, view.tick(), dimension, observed.pos) {
+                    stacks.push(output_stack(42, 1));
+                }
+            }
+            61 => stacks.push(output_stack(
+                item,
+                harvest::carrot(seed, view.tick(), dimension, observed.pos),
+            )),
+            19 => {
+                stacks.push(output_stack(item, 1));
+                if harvest::leaf_sapling(seed, dimension, observed.pos) {
+                    stacks.push(output_stack(57, 1));
+                }
+            }
+            _ => stacks.push(output_stack(item, 1)),
+        }
+    }
+    let patch = wear_selected_tool(&inventory, observed.block)
+        .map(|after| {
+            InventoryPatch::try_new(actor, inventory, after).map_err(MiningResolveFailure::Trusted)
+        })
+        .transpose()?;
+    // An empty result never reserves a drop slot. For nonempty output the
+    // checked batch and captured world cells revalidate together at commit.
+    let drops = if stacks.is_empty() {
+        None
+    } else {
+        let batch = DropBatch::try_new(
+            DropSource::Mining {
+                actor,
+                target: anchor,
+                tick: view.tick(),
+            },
+            basis.dimension,
+            block_center(anchor),
+            stacks,
+            basis.drop_pickup_delay,
+        )
+        .map_err(MiningResolveFailure::Trusted)?;
+        view.check_drop_batch(&batch).map_err(|error| match error {
+            RuleReject::Wire(
+                reason @ (RejectReason::DropCapacity | RejectReason::ChunkNotReady),
+            ) => MiningResolveFailure::Refused(reason),
+            other => MiningResolveFailure::Trusted(other),
+        })?;
+        Some(batch)
+    };
+    let txn = BlockTxn {
+        producer: MutationProducer::Actor(actor),
+        tick: view.tick(),
+        read_basis: None,
+        writes,
+        inventory: patch,
+        containers,
+        drops,
+        mining: None,
+    };
+    Ok(Some(ResolvedMining { txn }))
+}

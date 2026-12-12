@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-12.4
 language: zh-CN
 counterpart: continuous-integration.md
 ---
@@ -8,9 +8,9 @@ counterpart: continuous-integration.md
 
 每次克隆仓库后，运行一次 `make install-hooks`。安装器将 `core.hooksPath=scripts/ci` 写入当前仓库的 Git 配置，遇到已有的自定义钩子会停止。可用 `git config --local --get core.hooksPath` 确认。需要撤销安装时，先确认配置仍指向 `scripts/ci`，再执行 `git config --local --unset core.hooksPath`。
 
-[提交钩子](../scripts/ci/pre-commit)先检查空白字符、源码行数和模块存放位置，再根据 Git 暂存区生成独立的临时副本运行测试。部分提交只验证选中的改动。任一检查失败、检查期间暂存内容变化，或生成步骤改写已跟踪文件，都会阻止提交。钩子退出时清理临时副本，保留工作区中的未暂存修改。
+[提交钩子](../scripts/ci/pre-commit)在暂存区的独立副本中检查空白字符、源码行数和模块存放位置。部分提交只检查选中的改动。检查失败、暂存区发生变化或检查改写了已跟踪文件时，提交会停止。钩子退出时清理临时副本，保留未暂存的修改。
 
-运行 `scripts/ci/pre-commit` 可复现本次提交的检查。钩子将暂存快照与上一次提交比较，只运行[改动路径对应的检查](../scripts/ci/check-changed.py)。例如，只改文档就只跑文档测试，只改一个 pytest 测试文件就只跑该文件。
+运行 `scripts/ci/pre-commit` 可复现暂存区检查。Git 钩子禁止启动测试。提交前请根据[改动路径](../scripts/ci/check-changed.py)单独运行受影响的测试。
 
 开发时用 `make check-changed` 检查工作区，包括已暂存、未暂存和 Git 未忽略的未跟踪文件。运行 `python3 scripts/ci/check-changed.py --dry-run` 可预览命令。跨组件改动时，对照清单补跑未覆盖的[调用方测试](notes/test-quickstart.zh.md)。
 

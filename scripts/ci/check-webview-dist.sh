@@ -5,6 +5,6 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 output=$(mktemp -d "$(cd "${TMPDIR:-/tmp}" && pwd -P)/mornlea-webview-dist.XXXXXX")
 trap 'rm -rf -- "$output"' EXIT
 
-cd "$root/packages/engine/crates/mornlea_client/frontend"
+cd "$root/packages/engine/crates/client/frontend"
 corepack pnpm build --outDir "$output"
 diff -qr -- dist "$output"

@@ -2,15 +2,13 @@
 
 ## Purpose
 
-把客户端窗口与输入采集交由 Rust winit(`mornlea_client` cdylib)唯一生产实现,Go 保留 `Window` 领域 API 与帧内快照缓存,去除 GLFW 依赖并把每帧输入采集收敛为单次 FFI。
+The Rust `client` cdylib owns windowing and input capture through winit. Go keeps the `Window` API and caches one input snapshot per frame from a single FFI call. This removes GLFW.
 
 ## Requirements
 
 ### Requirement: 窗口与输入采集由 Rust client 库独占生产
 
-darwin 客户端的窗口创建/销毁、事件循环驱动、键盘/鼠标/光标/尺寸/关闭状态采集
-与文本输入队列 MUST 由 `mornlea_client` 库独占生产;Go 生产路径 MUST 不依赖
-GLFW 或其他窗口库,`go.mod` MUST 不含 `go-gl/glfw`。
+On macOS `client` MUST own window creation and destruction, event processing, keyboard and mouse state, cursor position, resize and close events, and the text input queue. Production Go MUST NOT depend on GLFW or any other window library. Its `go.mod` MUST NOT contain `go-gl/glfw`.
 
 #### Scenario: 客户端经 Rust 窗口完成输入驱动
 
@@ -71,9 +69,7 @@ SetCursorCaptured(true) 之后 MUST 隐藏并锁定光标,视角输入 MUST 使�
 
 ### Requirement: client ABI 输入校验拒绝
 
-`mornlea_client` 入口收到非法输入(ABI 版本不匹配、空指针、缓冲长度不符、
-无效窗口句柄)时 MUST 返回错误状态且 MUST 不修改调用方缓冲;Go 侧 MUST 把
-错误状态转换为带稳定中文文案的报告,MUST NOT 以部分快照继续运行。
+The `client` entry points MUST return an error on an ABI mismatch, null pointer, incorrect buffer length or invalid window handle. They MUST leave caller buffers intact. Go MUST report the failure with stable Chinese wording and MUST NOT continue with a partial snapshot.
 
 #### Scenario: 非法调用被拒绝且缓冲不变
 
