@@ -7,7 +7,7 @@ package network
 // its decision tree.
 //
 // The case identities are the same strings the Rust admission suite in
-// `packages/engine/crates/mornlea_protocol/tests/protocol_admission.rs` carries,
+// `packages/engine/crates/protocol/tests/protocol_admission.rs` carries,
 // so a reviewer can match the two suites case by case. The corpus producer in
 // `packages/tools/cmd/runtime-oracle` is deliberately not involved here: this
 // file belongs to the package that owns the decision, hand-builds only the

@@ -97,7 +97,11 @@ BASELINE_VERSION_MAPPINGS = [
 
 def is_english_canonical_markdown(path: str) -> bool:
     """Check if path is a canonical English markdown path (ends with .md and no language suffix)."""
-    return path.endswith(".md") and not path.endswith(".zh.md") and not path.endswith(".en.md")
+    return (
+        path.endswith(".md")
+        and not path.endswith(".zh.md")
+        and not path.endswith(".en.md")
+    )
 
 
 def read_documentation_manifest(repo_root: Path | None = None) -> dict[str, Any]:
@@ -151,11 +155,15 @@ def current_governed_markdown(repo_root: Path | None = None) -> list[str]:
     return current
 
 
-def validate_documentation_manifest_shape(manifest: dict[str, Any], current: list[str]) -> list[str]:
+def validate_documentation_manifest_shape(
+    manifest: dict[str, Any], current: list[str]
+) -> list[str]:
     """Validate documentation manifest schema and coverage against governed markdown files."""
     problems: list[str] = []
     if manifest.get("schema_version") != 1:
-        problems.append(f"documentation manifest schema_version = {manifest.get('schema_version')}, want 1")
+        problems.append(
+            f"documentation manifest schema_version = {manifest.get('schema_version')}, want 1"
+        )
 
     classified: dict[str, str] = {}
     ids: set[str] = set()
@@ -170,7 +178,9 @@ def validate_documentation_manifest_shape(manifest: dict[str, Any], current: lis
 
         classification = entry.get("classification", "")
         if classification not in DOCUMENTATION_CLASSIFICATIONS:
-            problems.append(f'document "{doc_id}" has unknown classification "{classification}"')
+            problems.append(
+                f'document "{doc_id}" has unknown classification "{classification}"'
+            )
 
         paths = entry.get("paths", [])
         if not paths:
@@ -182,35 +192,53 @@ def validate_documentation_manifest_shape(manifest: dict[str, Any], current: lis
 
         if classification == "bilingual":
             if not english_path or not chinese_path or not revision:
-                problems.append(f'bilingual document "{doc_id}" must declare english_path, chinese_path, and revision')
+                problems.append(
+                    f'bilingual document "{doc_id}" must declare english_path, chinese_path, and revision'
+                )
             if english_path and not is_english_canonical_markdown(english_path):
-                problems.append(f'bilingual document "{doc_id}" English path "{english_path}" must be an unsuffixed *.md path')
+                problems.append(
+                    f'bilingual document "{doc_id}" English path "{english_path}" must be an unsuffixed *.md path'
+                )
             if chinese_path and not chinese_path.endswith(".zh.md"):
-                problems.append(f'bilingual document "{doc_id}" Chinese path "{chinese_path}" must use the *.zh.md suffix')
+                problems.append(
+                    f'bilingual document "{doc_id}" Chinese path "{chinese_path}" must use the *.zh.md suffix'
+                )
 
         if classification == "legacy" and (english_path or chinese_path or revision):
-            problems.append(f'legacy document "{doc_id}" must not declare bilingual path or revision metadata')
+            problems.append(
+                f'legacy document "{doc_id}" must not declare bilingual path or revision metadata'
+            )
 
         for raw_path in paths:
             path = Path(raw_path).as_posix()
             if path == "." or path.startswith("../") or Path(raw_path).is_absolute():
-                problems.append(f'document "{doc_id}" has invalid repository-relative path "{path}"')
+                problems.append(
+                    f'document "{doc_id}" has invalid repository-relative path "{path}"'
+                )
                 continue
             if path.endswith(".en.md"):
-                problems.append(f'English-suffixed documentation path "{path}" is forbidden')
+                problems.append(
+                    f'English-suffixed documentation path "{path}" is forbidden'
+                )
             if path in classified:
                 previous = classified[path]
-                problems.append(f'document path "{path}" is classified by both "{previous}" and "{doc_id}"')
+                problems.append(
+                    f'document path "{path}" is classified by both "{previous}" and "{doc_id}"'
+                )
                 continue
             classified[path] = doc_id
 
     for path in current:
         if path not in classified:
-            problems.append(f'current Markdown document "{path}" is not classified in {DOCUMENTATION_MANIFEST_PATH}')
+            problems.append(
+                f'current Markdown document "{path}" is not classified in {DOCUMENTATION_MANIFEST_PATH}'
+            )
 
     for path, doc_id in classified.items():
         if path not in current:
-            problems.append(f'document "{doc_id}" classifies "{path}", which is outside the current governed Markdown set')
+            problems.append(
+                f'document "{doc_id}" classifies "{path}", which is outside the current governed Markdown set'
+            )
 
     return problems
 
@@ -228,7 +256,9 @@ def verify_doc_manifest(repo_root: Path | None = None) -> list[str]:
             norm_path = Path(path).as_posix()
             full_path = repo_root / norm_path
             if not full_path.is_file():
-                problems.append(f'classified document path "{norm_path}" must exist as a file')
+                problems.append(
+                    f'classified document path "{norm_path}" must exist as a file'
+                )
 
     return problems
 
@@ -240,7 +270,10 @@ def changed_repository_paths(repo_root: Path | None = None) -> set[str]:
     changed: set[str] = set()
     # A hook checkout is clean, with the staged tree already at HEAD.
     base = os.environ.get("MORNLEA_VALIDATION_BASE", "HEAD")
-    for args in [["diff", "--name-only", base, "--"], ["ls-files", "--others", "--exclude-standard"]]:
+    for args in [
+        ["diff", "--name-only", base, "--"],
+        ["ls-files", "--others", "--exclude-standard"],
+    ]:
         proc = run_cmd(["git", *args], cwd=repo_root)
         if proc.returncode == 0:
             for line in proc.stdout.strip().splitlines():
@@ -250,7 +283,9 @@ def changed_repository_paths(repo_root: Path | None = None) -> set[str]:
     return changed
 
 
-def legacy_documentation_change_problems(manifest: dict[str, Any], changed: set[str] | dict[str, bool]) -> list[str]:
+def legacy_documentation_change_problems(
+    manifest: dict[str, Any], changed: set[str] | dict[str, bool]
+) -> list[str]:
     """Check that legacy documents in manifest have not changed without migrating to bilingual pairs."""
     problems: list[str] = []
     for entry in manifest.get("documents", []):
@@ -258,14 +293,22 @@ def legacy_documentation_change_problems(manifest: dict[str, Any], changed: set[
             continue
         doc_id = entry.get("id", "")
         for path in entry.get("paths", []):
-            is_changed = changed.get(path, False) if isinstance(changed, dict) else (path in changed)
+            is_changed = (
+                changed.get(path, False)
+                if isinstance(changed, dict)
+                else (path in changed)
+            )
             if is_changed:
-                problems.append(f'legacy document "{doc_id}" at {path} changed and must migrate to an English *.md and Chinese *.zh.md pair')
+                problems.append(
+                    f'legacy document "{doc_id}" at {path} changed and must migrate to an English *.md and Chinese *.zh.md pair'
+                )
     problems.sort()
     return problems
 
 
-def read_documentation_front_matter(repo_root: Path, relative: str) -> tuple[dict[str, Any], list[str]]:
+def read_documentation_front_matter(
+    repo_root: Path, relative: str
+) -> tuple[dict[str, Any], list[str]]:
     """Read and parse YAML front matter from a markdown file."""
     path = repo_root / relative
     if not path.is_file():
@@ -305,9 +348,13 @@ def validate_documentation_pair(repo_root: Path, entry: dict[str, Any]) -> list[
     chinese_path = entry.get("chinese_path", "")
 
     if not is_english_canonical_markdown(english_path):
-        problems.append(f"{english_path} must be an unsuffixed *.md English canonical path")
+        problems.append(
+            f"{english_path} must be an unsuffixed *.md English canonical path"
+        )
     if not chinese_path.endswith(".zh.md"):
-        problems.append(f"{chinese_path} must use the *.zh.md Chinese counterpart suffix")
+        problems.append(
+            f"{chinese_path} must use the *.zh.md Chinese counterpart suffix"
+        )
 
     # Public repository README pair omits internal YAML front matter
     if entry.get("id") == "root-readme":
@@ -316,8 +363,12 @@ def validate_documentation_pair(repo_root: Path, entry: dict[str, Any]) -> list[
                 problems.append(f"read {rel}: file does not exist")
         return problems
 
-    english_meta, english_problems = read_documentation_front_matter(repo_root, english_path)
-    chinese_meta, chinese_problems = read_documentation_front_matter(repo_root, chinese_path)
+    english_meta, english_problems = read_documentation_front_matter(
+        repo_root, english_path
+    )
+    chinese_meta, chinese_problems = read_documentation_front_matter(
+        repo_root, chinese_path
+    )
     metadata_problems = [*english_problems, *chinese_problems]
     problems.extend(metadata_problems)
     if metadata_problems:
@@ -325,19 +376,37 @@ def validate_documentation_pair(repo_root: Path, entry: dict[str, Any]) -> list[
 
     for path, meta in [(english_path, english_meta), (chinese_path, chinese_meta)]:
         if meta.get("doc_id") != entry.get("id"):
-            problems.append(f'{path} doc_id = "{meta.get("doc_id")}", want "{entry.get("id")}"')
+            problems.append(
+                f'{path} doc_id = "{meta.get("doc_id")}", want "{entry.get("id")}"'
+            )
         if meta.get("doc_revision") != entry.get("revision"):
-            problems.append(f'{path} doc_revision = "{meta.get("doc_revision")}", want "{entry.get("revision")}"')
+            problems.append(
+                f'{path} doc_revision = "{meta.get("doc_revision")}", want "{entry.get("revision")}"'
+            )
 
     if english_meta.get("language") != "en":
-        problems.append(f'{english_path} language = "{english_meta.get("language")}", want en')
+        problems.append(
+            f'{english_path} language = "{english_meta.get("language")}", want en'
+        )
     if chinese_meta.get("language") != "zh-CN":
-        problems.append(f'{chinese_path} language = "{chinese_meta.get("language")}", want zh-CN')
+        problems.append(
+            f'{chinese_path} language = "{chinese_meta.get("language")}", want zh-CN'
+        )
 
-    if resolved_counterpart(english_path, english_meta.get("counterpart", "")) != chinese_path:
-        problems.append(f'{english_path} counterpart = "{english_meta.get("counterpart")}", want "{chinese_path}"')
-    if resolved_counterpart(chinese_path, chinese_meta.get("counterpart", "")) != english_path:
-        problems.append(f'{chinese_path} counterpart = "{chinese_meta.get("counterpart")}", want "{english_path}"')
+    if (
+        resolved_counterpart(english_path, english_meta.get("counterpart", ""))
+        != chinese_path
+    ):
+        problems.append(
+            f'{english_path} counterpart = "{english_meta.get("counterpart")}", want "{chinese_path}"'
+        )
+    if (
+        resolved_counterpart(chinese_path, chinese_meta.get("counterpart", ""))
+        != english_path
+    ):
+        problems.append(
+            f'{chinese_path} counterpart = "{chinese_meta.get("counterpart")}", want "{english_path}"'
+        )
 
     return problems
 
@@ -383,7 +452,10 @@ def documentation_link_scope(repo_root: Path | None = None) -> list[str]:
     """Enumerate Markdown files whose local links must resolve."""
     if repo_root is None:
         repo_root = get_repo_root()
-    paths = [*current_normative_documentation(repo_root), *active_openspec_markdown(repo_root)]
+    paths = [
+        *current_normative_documentation(repo_root),
+        *active_openspec_markdown(repo_root),
+    ]
     return sorted(set(paths))
 
 
@@ -407,7 +479,9 @@ def documentation_link_problems(repo_root: Path, relative: str, text: str) -> li
             continue
         absolute = (repo_root / relative).parent / target
         if not absolute.exists():
-            problems.append(f'{relative} has broken local link "{raw_target}": {target} does not exist')
+            problems.append(
+                f'{relative} has broken local link "{raw_target}": {target} does not exist'
+            )
     return problems
 
 
@@ -435,7 +509,7 @@ def strip_historical_markdown_sections(text: str) -> str:
             count += 1
         if count > 0 and count < len(trimmed) and trimmed[count] == " ":
             level = count
-            heading = trimmed[count + 1:].strip()
+            heading = trimmed[count + 1 :].strip()
             if skip_level > 0 and level <= skip_level:
                 skip_level = 0
             lower = heading.lower()
@@ -522,7 +596,14 @@ def is_repository_path_claim(candidate: str) -> bool:
     ]
     if any(candidate.startswith(p) for p in prefixes):
         return True
-    exact = ["AGENTS.md", "CLAUDE.md", "Makefile", "README.md", "README.zh.md", "go.work"]
+    exact = [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "Makefile",
+        "README.md",
+        "README.zh.md",
+        "go.work",
+    ]
     return candidate in exact
 
 
@@ -640,16 +721,22 @@ def resolve_baseline_constant(source_text: str, code_pattern: str) -> str:
     for _ in range(max_hops):
         if val.isdigit():
             return val
-        indirect_pattern = rf"(?m)^\s*(?:const\s+)?{re.escape(val)}\s+(?:uint32\s*=\s*|\s*=\s*)(\w+)"
+        indirect_pattern = (
+            rf"(?m)^\s*(?:const\s+)?{re.escape(val)}\s+(?:uint32\s*=\s*|\s*=\s*)(\w+)"
+        )
         next_match = re.search(indirect_pattern, source_text)
         if not next_match:
-            next_match = re.search(rf"\b{re.escape(val)}\s+uint32\s*=\s*(\w+)", source_text)
+            next_match = re.search(
+                rf"\b{re.escape(val)}\s+uint32\s*=\s*(\w+)", source_text
+            )
             if not next_match:
                 raise ValueError(f"Indirect constant {val} not found in source text")
         val = next_match.group(1).strip()
 
     if not val.isdigit():
-        raise ValueError(f"Constant {val} could not be resolved to digits within {max_hops} hops")
+        raise ValueError(
+            f"Constant {val} could not be resolved to digits within {max_hops} hops"
+        )
     return val
 
 
@@ -678,11 +765,11 @@ def remove_explicit_localized_literals(line: str) -> str:
         start = line.find(marker)
         if start < 0:
             return line
-        rest = line[start + len(marker):]
+        rest = line[start + len(marker) :]
         end = rest.find('")')
         if end < 0:
             return line
-        line = line[:start] + rest[end + 2:]
+        line = line[:start] + rest[end + 2 :]
 
 
 def non_english_markdown_prose_lines(text: str) -> list[str]:
@@ -729,11 +816,13 @@ def current_openspec_language_debt(repo_root: Path | None = None) -> dict[str, A
         if not lines:
             continue
         digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
-        migration["files"].append({
-            "path": path,
-            "count": len(lines),
-            "digest": digest,
-        })
+        migration["files"].append(
+            {
+                "path": path,
+                "count": len(lines),
+                "digest": digest,
+            }
+        )
         migration["total_lines"] += len(lines)
     migration["total_files"] = len(migration["files"])
     return migration
@@ -756,12 +845,19 @@ def compare_planning_language_debt(
 
     for path, curr_file in current_files.items():
         if path not in baseline_files:
-            problems.append(f"{path} has new non-English planning debt ({curr_file['count']} lines)")
+            problems.append(
+                f"{path} has new non-English planning debt ({curr_file['count']} lines)"
+            )
             continue
         base_file = baseline_files[path]
         if curr_file["count"] > base_file["count"]:
-            problems.append(f"{path} increased from {base_file['count']} to {curr_file['count']} lines")
-        elif curr_file["count"] == base_file["count"] and curr_file["digest"] != base_file["digest"]:
+            problems.append(
+                f"{path} increased from {base_file['count']} to {curr_file['count']} lines"
+            )
+        elif (
+            curr_file["count"] == base_file["count"]
+            and curr_file["digest"] != base_file["digest"]
+        ):
             problems.append(f"{path} planning debt changed without decreasing")
         elif curr_file["count"] < base_file["count"] and not allow_decrease:
             problems.append(
@@ -776,9 +872,13 @@ def compare_planning_language_debt(
 
     if not allow_decrease:
         if baseline.get("total_files") != current.get("total_files"):
-            problems.append(f"total_files changed from {baseline.get('total_files')} to {current.get('total_files')}")
+            problems.append(
+                f"total_files changed from {baseline.get('total_files')} to {current.get('total_files')}"
+            )
         if baseline.get("total_lines") != current.get("total_lines"):
-            problems.append(f"total_lines changed from {baseline.get('total_lines')} to {current.get('total_lines')}")
+            problems.append(
+                f"total_lines changed from {baseline.get('total_lines')} to {current.get('total_lines')}"
+            )
 
     problems.sort()
     return problems
@@ -798,7 +898,9 @@ def verify_openspec_language(repo_root: Path | None = None) -> list[str]:
     if debt_path.is_file():
         baseline = json.loads(debt_path.read_text(encoding="utf-8"))
         current = current_openspec_language_debt(repo_root)
-        problems.extend(compare_planning_language_debt(baseline, current, allow_decrease=False))
+        problems.extend(
+            compare_planning_language_debt(baseline, current, allow_decrease=False)
+        )
 
     return problems
 
@@ -825,7 +927,7 @@ def validate_visual_evidence_route(
 
 PILOT_GO_CLIENT_CORE_PACKAGE = "packages/client/cmd/mornlea-godot-core"
 GODOT_PROJECT_ROOT = "apps/mornlea-godot"
-GODOT_RUST_CRATE_ROOT = "packages/engine/crates/mornlea_godot"
+GODOT_RUST_CRATE_ROOT = "packages/engine/crates/godot"
 
 GRANDFATHERED_GO_REALTIME_PACKAGES = [
     "packages/client/client",
@@ -870,7 +972,11 @@ def is_go_realtime_import(imported: str) -> bool:
 
 def package_owns_go_realtime(pkg: str, imports: list[str] | set[str]) -> bool:
     """Determine whether Go package owns real-time responsibilities."""
-    if pkg.startswith("packages/tools") or pkg == "packages/audit" or pkg.startswith("packages/contracts"):
+    if (
+        pkg.startswith("packages/tools")
+        or pkg == "packages/audit"
+        or pkg.startswith("packages/contracts")
+    ):
         return False
     if pkg == PILOT_GO_CLIENT_CORE_PACKAGE:
         return True
@@ -878,9 +984,19 @@ def package_owns_go_realtime(pkg: str, imports: list[str] | set[str]) -> bool:
         if is_go_realtime_import(imported):
             return True
     return (
-        pkg in ("packages/client/client", "packages/client/runtime", "packages/client/presentation")
+        pkg
+        in (
+            "packages/client/client",
+            "packages/client/runtime",
+            "packages/client/presentation",
+        )
         or pkg.startswith("packages/server/sim/")
-        or pkg in ("packages/server/server", "packages/server/server/persistence", "packages/shared/nativeabi")
+        or pkg
+        in (
+            "packages/server/server",
+            "packages/server/server/persistence",
+            "packages/shared/nativeabi",
+        )
         or pkg.startswith("packages/shared/network")
     )
 
@@ -899,13 +1015,17 @@ def architecture_realtime_growth_violations(
             if profile == "target" and pkg == PILOT_GO_CLIENT_CORE_PACKAGE:
                 continue
             continue
-        violations.append(f"new Go real-time ownership {pkg} is not in the grandfathered inventory")
+        violations.append(
+            f"new Go real-time ownership {pkg} is not in the grandfathered inventory"
+        )
     if profile == "pilot" and PILOT_GO_CLIENT_CORE_PACKAGE not in inventory:
         violations.append("pilot profile lost the Go client-core transition exception")
     return violations
 
 
-def architecture_gdscript_violations(repo_root: Path | None = None, profile: str = "target") -> list[str]:
+def architecture_gdscript_violations(
+    repo_root: Path | None = None, profile: str = "target"
+) -> list[str]:
     """Scan Godot project scripts for GDScript files outside approved Bootstrap allowlist."""
     if repo_root is None:
         repo_root = get_repo_root()
@@ -921,7 +1041,9 @@ def architecture_gdscript_violations(repo_root: Path | None = None, profile: str
                 if f.endswith(".gd"):
                     rel = Path(dirpath, f).relative_to(project_root).as_posix()
                     if rel not in allow:
-                        violations.append(f"production GDScript outside Bootstrap: {rel}")
+                        violations.append(
+                            f"production GDScript outside Bootstrap: {rel}"
+                        )
     if profile == "pilot":
         for rel in PILOT_BOOTSTRAP_GDSCRIPT:
             if not (project_root / rel).is_file():
@@ -930,20 +1052,31 @@ def architecture_gdscript_violations(repo_root: Path | None = None, profile: str
 
 
 def architecture_engine_access_from_texts(cargo: str, sources: list[str]) -> list[str]:
-    """Detect direct mornlea_engine references in Godot Rust extension crate."""
+    """Detect direct engine references in Godot Rust extension crate."""
     violations: list[str] = []
+    if re.search(r'(?m)^\s*engine\s*=|\bpackage\s*=\s*["\']engine["\']', cargo):
+        violations.append("Godot Cargo.toml references engine")
     for marker in ["mornlea_engine", "mornlea_engine.h", "nativeabi"]:
         if marker in cargo:
-            violations.append(f"mornlea_godot Cargo.toml references {marker}")
+            violations.append(f"Godot Cargo.toml references {marker}")
     for source in sources:
-        for marker in ["mornlea_engine", "mornlea_engine.h", "FluidEvalBatch", "nativeabi"]:
+        if re.search(r"\bengine\s*::|\bextern\s+crate\s+engine\b", source):
+            violations.append("Godot source references engine")
+        for marker in [
+            "mornlea_engine",
+            "mornlea_engine.h",
+            "FluidEvalBatch",
+            "nativeabi",
+        ]:
             if marker in source:
-                violations.append(f"mornlea_godot source references {marker}")
+                violations.append(f"Godot source references {marker}")
     return violations
 
 
-def architecture_godot_engine_access_violations(repo_root: Path | None = None) -> list[str]:
-    """Verify mornlea_godot crate does not call numerical engine directly."""
+def architecture_godot_engine_access_violations(
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Verify the Godot crate does not call numerical engine directly."""
     if repo_root is None:
         repo_root = get_repo_root()
     cargo_path = repo_root / GODOT_RUST_CRATE_ROOT / "Cargo.toml"
@@ -957,7 +1090,9 @@ def architecture_godot_engine_access_violations(repo_root: Path | None = None) -
     return architecture_engine_access_from_texts(cargo, sources)
 
 
-def architecture_go_host_boundary_from_imports(imports: dict[str, list[str] | set[str]]) -> list[str]:
+def architecture_go_host_boundary_from_imports(
+    imports: dict[str, list[str] | set[str]],
+) -> list[str]:
     """Check that Go packages do not import Godot, Python, or GPU bindings."""
     violations: list[str] = []
     for pkg in sorted(imports.keys()):
@@ -972,4 +1107,3 @@ def architecture_go_host_boundary_from_imports(imports: dict[str, list[str] | se
             elif "webgpu" in lower or "vulkan" in lower:
                 violations.append(f"{pkg} imports GPU binding {imported}")
     return violations
-

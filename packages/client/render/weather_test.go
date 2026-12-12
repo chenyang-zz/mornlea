@@ -167,7 +167,7 @@ func TestSnowLineAnchorMatchesSummerClearNoonZeroIsotherm(t *testing.T) {
 // TestSnowLineMatchesEngineContract 校准锚复用既有地表雪线常量：Go 侧锚值
 // 必须与 Rust 世界生成 `SNOW_LINE` 同值，纯本地只读、不进权威不同步。
 func TestSnowLineMatchesEngineContract(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "engine", "crates", "mornlea_engine", "src", "worldgen.rs"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "engine", "crates", "engine", "src", "worldgen.rs"))
 	if err != nil {
 		t.Skipf("读不到 Rust 世界生成源码：%v", err)
 	}

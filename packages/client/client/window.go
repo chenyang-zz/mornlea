@@ -3,7 +3,7 @@
 package client
 
 // 本文件是 `mornlea_client` C ABI 的唯一 Go 调用方:窗口与输入采集的生产
-// 实现位于 Rust winit(见 packages/engine/crates/mornlea_client),Go 侧只保留领域
+// 实现位于 Rust winit(见 packages/engine/crates/client),Go 侧只保留领域
 // API、快照解码与帧内缓存。`Poll` 每帧恰好一次 FFI 取回固定布局输入快照,
 // 同帧内的按键/鼠标/光标/尺寸读取全部来自缓存,不产生额外窗口 FFI 调用。
 

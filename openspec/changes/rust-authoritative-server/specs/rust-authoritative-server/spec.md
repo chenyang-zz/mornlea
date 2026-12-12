@@ -47,7 +47,7 @@ Memory and TCP sessions SHALL use identical login, packet, validation, sequencin
 
 ### Requirement: Persistence failures preserve recoverability
 
-The Rust server SHALL preserve supported save migration, crash consistency and explicit I/O error behavior. A failed read or write MUST NOT silently reset a world, discard data, downgrade a schema or publish a successful durable result.
+The Rust server SHALL preserve current save formats, reject retired and future versions without rewriting them, and maintain crash consistency and explicit I/O error behavior. A failed read or write MUST NOT silently reset a world, discard data, downgrade a schema or publish a successful durable result.
 
 #### Scenario: Interrupted save
 

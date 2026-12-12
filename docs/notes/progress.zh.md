@@ -1,6 +1,6 @@
 ---
 doc_id: implementation-progress
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.5
 language: zh-CN
 counterpart: progress.md
 ---
@@ -11,7 +11,7 @@ counterpart: progress.md
 ## 当前可玩内容
 
 - [生存玩法](gameplay.zh.md)包括采集、合成、建造、耕种、战斗和世界存档。单人模式在进程内运行服务端。[局域网服务端](lan-server.zh.md)支持可信网络内最多八人联机。
-- [默认运行时](../architecture.zh.md)由 Go 负责权威模拟、存储和客户端会话。Rust 提供数值引擎 `mornlea_engine` 和 macOS 渲染器 `mornlea_client`。伙伴服务在独立的 Python 进程中运行。
+- [默认运行时](../architecture.zh.md)由 Go 负责权威模拟、存储和客户端会话。Rust 提供数值引擎 `engine` 和 macOS 渲染器 `client`。伙伴服务在独立的 Python 进程中运行。
 - 现行协议、存档和 ABI 版本见[兼容性矩阵](compatibility.zh.md)。
 
 ## 迁移进展

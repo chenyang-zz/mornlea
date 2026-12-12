@@ -23,7 +23,7 @@ export MORNLEA_PREVIOUS_SERVER_BIN="$quality_run/previous-server"
 export MORNLEA_PREVIOUS_PACKAGE="$quality_run/previous-runtime.json"
 export MORNLEA_AGENT_PYTHON="$root/packages/agent/.venv/bin/python"
 if [[ ${1:-} == --persistence ]]; then
-    (cd packages/engine && cargo test --locked -p mornlea_server --test persistence_failure)
+    (cd packages/engine && cargo test --locked -p server --test persistence_failure)
 else
     make rust-check
 fi

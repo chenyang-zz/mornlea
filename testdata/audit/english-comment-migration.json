@@ -2044,442 +2044,442 @@
       "digest": "3d957729bda02f9d2c6ad042db9000e82692c449f88d094c46864d5d267adc39"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/postcss.config.js",
+      "path": "packages/engine/crates/client/frontend/postcss.config.js",
       "count": 3,
       "digest": "7c45fcf1649c186d721c5c404fa1aa665c3fc18a74ec6d015f845105eb8fb456"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/bridge/client.test.ts",
+      "path": "packages/engine/crates/client/frontend/src/bridge/client.test.ts",
       "count": 10,
       "digest": "479706787d6a67dab15c84d88801bb04ccc337b8aab1bb6e06b87aa27398b802"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/bridge/client.ts",
+      "path": "packages/engine/crates/client/frontend/src/bridge/client.ts",
       "count": 74,
       "digest": "26e6adde4b09351325af4d4c3454a63b543697b919ef11450a9a129491eeb5bc"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/bridge/game.test.ts",
+      "path": "packages/engine/crates/client/frontend/src/bridge/game.test.ts",
       "count": 1,
       "digest": "ac19f4e8e57db5bc041deea026d8fade8b735008230fb420a7dcce308ad4ea4c"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/bridge/game.ts",
+      "path": "packages/engine/crates/client/frontend/src/bridge/game.ts",
       "count": 2,
       "digest": "bbd469895a4b513e2f57975ca5bccb0ab25c41bb982adbc6025a342818a7e4ca"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/bridge/schema.test.ts",
+      "path": "packages/engine/crates/client/frontend/src/bridge/schema.test.ts",
       "count": 13,
       "digest": "3510e3f131604c56c47829a358b1b80fb51fffe662b59bb8580c32b238ae0fd4"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/ChatLog.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/ChatLog.tsx",
       "count": 5,
       "digest": "b80e8f4e7a7e11bbe8aff71f4d7dd1caa706f13fca911101bcbb326e144e4268"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/Crosshair.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/Crosshair.tsx",
       "count": 6,
       "digest": "3c502fa9b0a4c6146084ce0a8f5ebb52eb8e0eaa16dc638e016ea209b369adf2"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/Hotbar.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/Hotbar.tsx",
       "count": 9,
       "digest": "0d88b7d6849125a48507ac5529a963172d5552d39c1cd945760db2a669637dc9"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/HudRoot.test.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/HudRoot.test.tsx",
       "count": 14,
       "digest": "caa90f668f8acee318f23cd29b374a5523d1eceb058fa432c8f7ce12165fccc8"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/HudRoot.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/HudRoot.tsx",
       "count": 24,
       "digest": "dc5438df10b456833f9e06a26d9215d8a5d53603abdb998cc2b62e2e9bacfab0"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/ItemPopup.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/ItemPopup.tsx",
       "count": 3,
       "digest": "fe51cfb5ddfd966cbddc879ebfaa4f7b2ff71bcb6f6b3843f4ef4f88f5a32f03"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/ProgressTrack.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/ProgressTrack.tsx",
       "count": 10,
       "digest": "94c68cea6af03a05215b9ae6c743414e3afcf1b579abf5bb1f746d73f1d08eaa"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/SlotIcon.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/SlotIcon.tsx",
       "count": 1,
       "digest": "6196deef86440450daa604c401f699d86e45d4b5e1b11eab8f7dfc2d7a6abd1d"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/StatusRow.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/StatusRow.tsx",
       "count": 19,
       "digest": "56eb3267bd0d5f750611efb161414cfe58a1f3595cc28a3802ddcefcee67702d"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/geometry.test.ts",
+      "path": "packages/engine/crates/client/frontend/src/hud/geometry.test.ts",
       "count": 35,
       "digest": "6dbef139a6b3b6816f3ba9ee5bdd7daa338a1eedaae71d94b6e886ce20673f15"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/geometry.ts",
+      "path": "packages/engine/crates/client/frontend/src/hud/geometry.ts",
       "count": 58,
       "digest": "dac8565978c5dea768bfec542d410e74339cb7cb117f8f3939b1adc3387508b1"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/hud.assert.test.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/hud.assert.test.tsx",
       "count": 45,
       "digest": "155987361eb6ee8d98f9f2e3690ac7511a305f119a50eabe6d7a6845676c71b6"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/icons.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/icons.tsx",
       "count": 36,
       "digest": "42a6d89bf5528c0da7d6b38a2af831b4840e95cc3b37c6b9defcd7626fd44976"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/hud/slotDoodles.tsx",
+      "path": "packages/engine/crates/client/frontend/src/hud/slotDoodles.tsx",
       "count": 22,
       "digest": "81705b00b4fa542571adc343607517cb70fa15c7569ecf6b668c257be2f57cb7"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/main.tsx",
+      "path": "packages/engine/crates/client/frontend/src/main.tsx",
       "count": 2,
       "digest": "cdad875ee37f0a02cb3f6e2e54c3f7c2ec47694591eb26d05e48e41f7b896419"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/App.test.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/App.test.tsx",
       "count": 6,
       "digest": "1e27bb9515adba52e8dfa8cf0780b1e40473178887dc93418b7278b54a1ed52a"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/App.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/App.tsx",
       "count": 38,
       "digest": "5f43371bfb149414fb98e54924b56dcc8be2a9454e8776e931a9699d018cde2e"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/DebugPanel.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/DebugPanel.tsx",
       "count": 17,
       "digest": "b6e5576801b44d27fa6f8d5e9d720bc10fd28069a1bb9e56231484b13f8c0c52"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/GamePanels.test.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/GamePanels.test.tsx",
       "count": 3,
       "digest": "8be6254eee38ab1897f1e95cf0a0e28caef64313591ba61857d7779b118e94f6"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/GamePanels.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/GamePanels.tsx",
       "count": 5,
       "digest": "a60f747d99a61744ef4e941fad75b278acf5f906227801038c2064fb941b6f98"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/LoadingScreen.test.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/LoadingScreen.test.tsx",
       "count": 7,
       "digest": "f5d4263acf6198d091e1b5bf6f8a53b434283422ce48cd0400f90910c5fa2f79"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/LoadingScreen.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/LoadingScreen.tsx",
       "count": 13,
       "digest": "48baf2f270cced5876503466f3af540297b97c68e476195151883b8f0f108807"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/MainMenu.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/MainMenu.tsx",
       "count": 4,
       "digest": "ddea74ca052762da55bf73c47ca8e2a04267cdc7b952e67ad8c13d0e106ba850"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/PauseMenu.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/PauseMenu.tsx",
       "count": 5,
       "digest": "a7b59f2c80f942f16f71c7d68d6be81c93a8c23d05116301dbf8b3a0e87d1489"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/SettingsPanel.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/SettingsPanel.tsx",
       "count": 8,
       "digest": "fb001cc177f08a87881a6b96f52f3322718b81c029627f4eb404dcbd7feccf04"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/copy.ts",
+      "path": "packages/engine/crates/client/frontend/src/ui/copy.ts",
       "count": 7,
       "digest": "a3d660a870661599611c00d6dd3660cc2f3c3340dc3a6892cbc82d9876ee2c2f"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/pixel.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/pixel.tsx",
       "count": 34,
       "digest": "3d2f60077f5bc3b93b4c88fe143cbddbb5ced21d6ce9ba66384a8f52b9caccfb"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/src/ui/retroui_smoke.test.tsx",
+      "path": "packages/engine/crates/client/frontend/src/ui/retroui_smoke.test.tsx",
       "count": 4,
       "digest": "3c0892597015df355c1c1e6477a459dd197f1e0653e225fd50a3d94c63c1400c"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/tailwind.config.js",
+      "path": "packages/engine/crates/client/frontend/tailwind.config.js",
       "count": 4,
       "digest": "d43aae1f4ffc73b02255582c86a4ffe0abd9511c4dcf614d42d19a95676c34a5"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/visual/export-catalog.mjs",
+      "path": "packages/engine/crates/client/frontend/visual/export-catalog.mjs",
       "count": 1,
       "digest": "0751da422b2267c275d432250c11f9bb58f26e11bbb126fa3f3d0c3e5c128c3c"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/visual/fixture-names.ts",
+      "path": "packages/engine/crates/client/frontend/visual/fixture-names.ts",
       "count": 4,
       "digest": "eee9307827c3efd51c7bf0024b766e5ef952fd3b88dc3c5ca4b076f29b446fd2"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/visual/fixtures.tsx",
+      "path": "packages/engine/crates/client/frontend/visual/fixtures.tsx",
       "count": 63,
       "digest": "a34a068d9807400d673f039f5305faff08869251113c28746f253bc938f42c96"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/visual/main.tsx",
+      "path": "packages/engine/crates/client/frontend/visual/main.tsx",
       "count": 3,
       "digest": "377f73f2bc4374f8bd4923bfe10b1d9ebe54df18c30e8e0245752e4a577513f5"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/visual/visual.mjs",
+      "path": "packages/engine/crates/client/frontend/visual/visual.mjs",
       "count": 67,
       "digest": "5604042ab4ba9a1a9e35ea035283fbaadba4376e15859c0acb0a11db71210763"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/visual/visual.vite.config.ts",
+      "path": "packages/engine/crates/client/frontend/visual/visual.vite.config.ts",
       "count": 8,
       "digest": "d6abe3ab14d41358761f7f6db74f47287cb708c90c463c1ccd6f8b49acdccc38"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/frontend/vite.config.ts",
+      "path": "packages/engine/crates/client/frontend/vite.config.ts",
       "count": 3,
       "digest": "c1477893c407ecbd4378f1104dd695997caaa9e6e828db61739e0dc0c0a9963a"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/bridge.rs",
+      "path": "packages/engine/crates/client/src/bridge.rs",
       "count": 74,
       "digest": "304ae4e5591192819350a38ffd3f37dde64cf4b541c1754344f73407cd5121fd"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/camera.rs",
+      "path": "packages/engine/crates/client/src/camera.rs",
       "count": 62,
       "digest": "e9c92ac819a04f78bcaad6e0d4db94dbe92e5f7114fc7bde297642bd19d22aed"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/capture.rs",
+      "path": "packages/engine/crates/client/src/capture.rs",
       "count": 131,
       "digest": "6d996a0ed3bb7b735ef436ffb80796154fce52d8aa5c9553b3d7b0f5ca85413f"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/ffi.rs",
+      "path": "packages/engine/crates/client/src/ffi.rs",
       "count": 404,
       "digest": "49778d5d6ddbc6546f5a9d74db0ab0f23be5106c5dc7ff98a94457adf40c3291"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/input.rs",
+      "path": "packages/engine/crates/client/src/input.rs",
       "count": 72,
       "digest": "39e35894dd5478c2716dba7fe285a3062a027014f8e837a4e5a2fb37c4fde687"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/lib.rs",
+      "path": "packages/engine/crates/client/src/lib.rs",
       "count": 14,
       "digest": "28d4b267d867d219fc9623d74ca179b2a2131c6fc12fcfdf3318548c76aee0eb"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/overlay.rs",
+      "path": "packages/engine/crates/client/src/overlay.rs",
       "count": 121,
       "digest": "0f3c2ece632409aabf3ab41361979e4b8b508b5a308f115a38de9b1dc0f140e7"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/overlay_spike.rs",
+      "path": "packages/engine/crates/client/src/overlay_spike.rs",
       "count": 108,
       "digest": "7e58b3df2d9ef90cb28c7fea93cea782201398509abca32a134c9c3db072f6e0"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/crack.rs",
+      "path": "packages/engine/crates/client/src/render/crack.rs",
       "count": 65,
       "digest": "9b83ce7960a728eaff6dec83306c006280959beed70a6c3ca2c38cbd8c4eea06"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/cull_tests.rs",
+      "path": "packages/engine/crates/client/src/render/cull_tests.rs",
       "count": 83,
       "digest": "09f7d11213d2b0e9b5fe776f3a5e50eb4fd9dbf41a3d997d197619a1b1a7ce46"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/entity.rs",
+      "path": "packages/engine/crates/client/src/render/entity.rs",
       "count": 43,
       "digest": "d0b69d3d58fa49861cee85afb6cae9b28bf1c73a8de85c309e939cb1a45ca248"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/farmland_tests.rs",
+      "path": "packages/engine/crates/client/src/render/farmland_tests.rs",
       "count": 147,
       "digest": "2bc8e1d5ab5eac4fa54cb929940b4d23c7208d1ad7f3b6bf84eeba32dd0c28b0"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/lod.rs",
+      "path": "packages/engine/crates/client/src/render/lod.rs",
       "count": 143,
       "digest": "4f149307ef78f8e6bae643b02f41cb1c65253df54b7036293580f0247adb754c"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/mod.rs",
+      "path": "packages/engine/crates/client/src/render/mod.rs",
       "count": 396,
       "digest": "891c00b43548bd9efad7922974fdf7781a1b7e5002a9331e14c6d05d7a05d087"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/plant_tests.rs",
+      "path": "packages/engine/crates/client/src/render/plant_tests.rs",
       "count": 84,
       "digest": "29a8b805170e4bf4caa80ac97ad540101948417907cf808168918b49fb8a075b"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/pool.rs",
+      "path": "packages/engine/crates/client/src/render/pool.rs",
       "count": 11,
       "digest": "f8c2fa90b3a2ab9b83918bcc3fa13a1317bee43d6ec52698a59b01a84e8a7c5d"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/projectile.rs",
+      "path": "packages/engine/crates/client/src/render/projectile.rs",
       "count": 49,
       "digest": "d3e016146f0252a7c82409ecc83316149601d3f2f4ba4824b3a3ac6e3a2a7da3"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/quads.rs",
+      "path": "packages/engine/crates/client/src/render/quads.rs",
       "count": 23,
       "digest": "1cee647e358c0a21e13cb4a55a14e82327dcf9254ea4e3c0bc001ed48e5c4ce9"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/shaders.rs",
+      "path": "packages/engine/crates/client/src/render/shaders.rs",
       "count": 54,
       "digest": "1702e86d30e33fef659a4d20ffb4cb85a3fca51e16954dd4f7a74f3dfcf76867"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/side_tests.rs",
+      "path": "packages/engine/crates/client/src/render/side_tests.rs",
       "count": 70,
       "digest": "2b5308f9918c28774c47e2ad11bde53a3ceb43491aa43d240270c58d4bc3c87c"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/viewmodel.rs",
+      "path": "packages/engine/crates/client/src/render/viewmodel.rs",
       "count": 51,
       "digest": "cf7ee5544b0a14bc246d23628f2a538121a0d2c31e09ac91f1e9a7f0b0be0edd"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/water_tests.rs",
+      "path": "packages/engine/crates/client/src/render/water_tests.rs",
       "count": 181,
       "digest": "5114924ea8a2c55e2533de8e480bdbf511b8330b8f2e7610c333a954a908b95b"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/render/weather.rs",
+      "path": "packages/engine/crates/client/src/render/weather.rs",
       "count": 57,
       "digest": "cb781cbf01d8efe965a4d3aaf6b9baad9ec569091414c0533dd3f576fca4e42a"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/spike_auto.rs",
+      "path": "packages/engine/crates/client/src/spike_auto.rs",
       "count": 320,
       "digest": "0306361aa9ca43113951cfe65e00cb413ebb8a15956f325a70850220242b525e"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/webview.rs",
+      "path": "packages/engine/crates/client/src/webview.rs",
       "count": 266,
       "digest": "ae45b5993891b68a45f2dc28418a6627cac532083418ac19d4ecd3c48f41a5c8"
     },
     {
-      "path": "packages/engine/crates/mornlea_client/src/window.rs",
+      "path": "packages/engine/crates/client/src/window.rs",
       "count": 147,
       "digest": "4a0eb24a90c9c13fc3b262f2196d4512c1f1662f8866ef83f9db38c7a52f0eec"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/collision.rs",
+      "path": "packages/engine/crates/engine/src/collision.rs",
       "count": 1,
       "digest": "8326dd467e704d6f00624974dbb2d8e5d175a39d09885b7e7fc8e6b1bbe353be"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/ffi.rs",
+      "path": "packages/engine/crates/engine/src/ffi.rs",
       "count": 303,
       "digest": "cefeee6250d96a723ffa0bcf7af8dc9d9d60d46d51fc0ff8c3962c74f3529590"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/fluid_eval.rs",
+      "path": "packages/engine/crates/engine/src/fluid_eval.rs",
       "count": 150,
       "digest": "bf85d9034782738532fb63969cec295e584f7bcc76a52348e2a0445626a09b6c"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/fluid_rescan.rs",
+      "path": "packages/engine/crates/engine/src/fluid_rescan.rs",
       "count": 169,
       "digest": "1a4b989c55a2a667631c722e6e58d7d7e45ae076baf5d17db108b24dcf0eea31"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/bed.rs",
+      "path": "packages/engine/crates/engine/src/greedy/bed.rs",
       "count": 44,
       "digest": "e18811dcfe14974adedaf07e0a83c5c9c3716c2e728340ea2d0115709c1638f9"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/farmland_top_tests.rs",
+      "path": "packages/engine/crates/engine/src/greedy/farmland_top_tests.rs",
       "count": 49,
       "digest": "abcd18a417b31680b5aae2b345d3352b52b4c831bc5054efeae4d16a4e907472"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/merge_tests.rs",
+      "path": "packages/engine/crates/engine/src/greedy/merge_tests.rs",
       "count": 4,
       "digest": "3daad0a2ad67714fb944205f585307b54e4a8da32ec35137efb94375186d9c4c"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/mod.rs",
+      "path": "packages/engine/crates/engine/src/greedy/mod.rs",
       "count": 61,
       "digest": "134da4c6ef0db7efcf736ecc84244ae85edfc7602c35cbde67d51ed059b3ea25"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/plant_tests.rs",
+      "path": "packages/engine/crates/engine/src/greedy/plant_tests.rs",
       "count": 34,
       "digest": "c46819a291d5dbb826720400decd700694d0100b950ef1022bab892fbfe433cb"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/section_boundary_tests.rs",
+      "path": "packages/engine/crates/engine/src/greedy/section_boundary_tests.rs",
       "count": 4,
       "digest": "beb322b0738f1cc4ded0c970ef33ba2b40477be76f8f46ae5b030e403a1c3395"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/test_support.rs",
+      "path": "packages/engine/crates/engine/src/greedy/test_support.rs",
       "count": 7,
       "digest": "d3c38bac90497a7ed88839e138f96143dad37387f9b4e1c8113fdcb842c9eba8"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/torch.rs",
+      "path": "packages/engine/crates/engine/src/greedy/torch.rs",
       "count": 42,
       "digest": "ed041c6e760e66df3dc7edb6d8943efe34e9e310668f1157dd72a94d0cea8df2"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/torch_tests.rs",
+      "path": "packages/engine/crates/engine/src/greedy/torch_tests.rs",
       "count": 42,
       "digest": "2617bc20479fb6cba5af0cc32c1cd2f32c23b6e78c32a296dcaea01dec5b75b9"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/greedy/water_corner_tests.rs",
+      "path": "packages/engine/crates/engine/src/greedy/water_corner_tests.rs",
       "count": 45,
       "digest": "7168332dfcb0acfb87fb91af6c736af592dd97583e4feb4960adcd93a6221cbf"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/input.rs",
+      "path": "packages/engine/crates/engine/src/input.rs",
       "count": 105,
       "digest": "9445f81e07e554eeac7aeb6b08bf720ed2f74543b3ae74f028364d9f8da2c84f"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/light.rs",
+      "path": "packages/engine/crates/engine/src/light.rs",
       "count": 88,
       "digest": "4424984eb4a69ca602ce9adcad9c451236c591a64b7784ed43f144b3b035474c"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/lod.rs",
+      "path": "packages/engine/crates/engine/src/lod.rs",
       "count": 190,
       "digest": "ed08f764ef3e30fafb91db23cc096ef6d28d6243d744c3787cc7441d99e670f6"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/quad.rs",
+      "path": "packages/engine/crates/engine/src/quad.rs",
       "count": 72,
       "digest": "27dcf1304cee240260f9b7987a85aeb3e45d38919fc7a70436e24b79c923a4b9"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/step.rs",
+      "path": "packages/engine/crates/engine/src/step.rs",
       "count": 70,
       "digest": "9c43e4096fc0884e0d316e4b50506bd41f5fcc56c0b35f109972a887792b4398"
     },
     {
-      "path": "packages/engine/crates/mornlea_engine/src/worldgen.rs",
+      "path": "packages/engine/crates/engine/src/worldgen.rs",
       "count": 370,
       "digest": "62ee0d3754d1153254de98c40595ab9de367e0c85b2f9291bec5110f4ffbc6b0"
     },

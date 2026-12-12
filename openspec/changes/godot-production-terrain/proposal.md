@@ -26,7 +26,7 @@ None. The current pilot contract remains scoped to the pilot; this new capabilit
 
 ## Impact
 
-- Affected: `packages/engine/crates/mornlea_client_core`, existing `mornlea_engine` and `mornlea_godot`, `apps/mornlea-godot/features/world/`, and terrain evidence/harness files.
+- Affected: `packages/engine/crates/client_core`, existing `engine` and `godot`, `apps/mornlea-godot/features/world/`, and terrain evidence/harness files.
 - Compatibility: consume F1/F3 versions; no new network/save schema or legacy client ABI change is planned. An incompatible semantic-family extension requires explicit contract revision before implementation.
 - Concurrency/performance: bounded immutable publications and upload queues; thresholds remain unchanged and measurements are informational.
 - Rollback: disable this feature or restore its previous catalog entry and producer; existing default startup remains available.

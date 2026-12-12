@@ -33,7 +33,7 @@ EXPECTED_BUDGETS = {
 ALLOWED_FAMILIES = frozenset(range(1, 9))
 # The frozen rust-client-core descriptor table, mirroring the Rust
 # `RUST_PRODUCER_FAMILIES` table in
-# packages/engine/crates/mornlea_godot/src/feature_negotiation.rs: ten logical
+# packages/engine/crates/godot/src/feature_negotiation.rs: ten logical
 # families in contract order with numeric IDs 1..10, every family at major
 # 1 / minor 0. The per-family record limit mirrors the accepted client-core
 # `ClientLimits::MAX_FAMILY_RECORDS` (4096); records are variable-length
@@ -54,7 +54,9 @@ RUST_PRODUCER_FAMILIES = (
 )
 RUST_PRODUCER_FAMILY_RECORD_LIMIT = 4096
 RUST_PRODUCER_FAMILY_RECORD_BYTES = 0
-RUST_PRODUCER_TOKEN = re.compile(r"([a-z-]+)@([0-9]+)\.([0-9]+):([0-9]+):([0-9]+):([0-9]+)")
+RUST_PRODUCER_TOKEN = re.compile(
+    r"([a-z-]+)@([0-9]+)\.([0-9]+):([0-9]+):([0-9]+):([0-9]+)"
+)
 METADATA = re.compile(r"^metadata/([a-z_]+)\s*=\s*(.*)$", re.MULTILINE)
 QUOTED = re.compile(r'"([^"\\]*(?:\\.[^"\\]*)*)"')
 
@@ -81,13 +83,17 @@ def scalar(fields: dict[str, str], name: str, expected: str) -> None:
         raise ValueError(f"{name} = {fields.get(name)!r}, want {expected!r}")
 
 
-def validate_manifest(root: Path, name: str, path: Path, expected_families: tuple[str, ...]) -> None:
+def validate_manifest(
+    root: Path, name: str, path: Path, expected_families: tuple[str, ...]
+) -> None:
     if not path.is_file():
         raise ValueError(f"{name}: missing manifest {path}")
     feature_dir = path.parent
     files = sorted(item.name for item in feature_dir.iterdir() if item.is_file())
     if files != ["feature.tres"]:
-        raise ValueError(f"{name}: capability directory contains implementation files {files}")
+        raise ValueError(
+            f"{name}: capability directory contains implementation files {files}"
+        )
     fields = metadata(path.read_text(encoding="utf-8"))
     scalar(fields, "feature_id", f'"{name}"')
     scalar(fields, "host_protocol_major", "1")
@@ -103,11 +109,15 @@ def validate_manifest(root: Path, name: str, path: Path, expected_families: tupl
         raise ValueError(f"{name}: reserved capability has feature dependencies")
     actual_families = strings(fields.get("required_bridge_families", ""))
     if actual_families != expected_families:
-        raise ValueError(f"{name}: family dependencies {actual_families}, want {expected_families}")
+        raise ValueError(
+            f"{name}: family dependencies {actual_families}, want {expected_families}"
+        )
     for family in actual_families:
         match = re.fullmatch(r"([0-9]+)@1\.0", family)
         if match is None or int(match.group(1)) not in ALLOWED_FAMILIES:
-            raise ValueError(f"{name}: family dependency is not a known numeric v1 family: {family}")
+            raise ValueError(
+                f"{name}: family dependency is not a known numeric v1 family: {family}"
+            )
 
 
 def validate_rust_producer(fields: dict[str, str]) -> None:
@@ -115,7 +125,9 @@ def validate_rust_producer(fields: dict[str, str]) -> None:
     resolution: exactly ten descriptors in contract order, unique numeric
     IDs, and the registered family contract versions and record limits."""
     if quoted(fields.get("rust_producer", "")) != RUST_PRODUCER:
-        raise ValueError(f"rust producer {fields.get('rust_producer')!r}, want {RUST_PRODUCER!r}")
+        raise ValueError(
+            f"rust producer {fields.get('rust_producer')!r}, want {RUST_PRODUCER!r}"
+        )
     tokens = strings(fields.get("rust_producer_families", ""))
     if len(tokens) != len(RUST_PRODUCER_FAMILIES):
         raise ValueError(
@@ -125,7 +137,9 @@ def validate_rust_producer(fields: dict[str, str]) -> None:
     for index, token in enumerate(tokens):
         match = RUST_PRODUCER_TOKEN.fullmatch(token)
         if match is None:
-            raise ValueError(f"rust producer descriptor {index} is not a family token: {token}")
+            raise ValueError(
+                f"rust producer descriptor {index} is not a family token: {token}"
+            )
         name, major, minor, numeric_id, record_limit, record_bytes = match.groups()
         expected_name, expected_id = RUST_PRODUCER_FAMILIES[index]
         if name != expected_name or int(numeric_id) != expected_id:
@@ -134,7 +148,9 @@ def validate_rust_producer(fields: dict[str, str]) -> None:
                 f"want {expected_name}:{expected_id}"
             )
         if (int(major), int(minor)) != (1, 0):
-            raise ValueError(f"{name}: family contract version {major}.{minor}, want 1.0")
+            raise ValueError(
+                f"{name}: family contract version {major}.{minor}, want 1.0"
+            )
         if int(record_limit) != RUST_PRODUCER_FAMILY_RECORD_LIMIT:
             raise ValueError(
                 f"{name}: record limit {record_limit}, want {RUST_PRODUCER_FAMILY_RECORD_LIMIT}"
@@ -150,7 +166,9 @@ def validate_rust_producer(fields: dict[str, str]) -> None:
     # feature is instantiated; these two names must resolve through the table.
     for name in ("audio-cues", "lifecycle"):
         if name not in resolved:
-            raise ValueError(f"rust producer table does not resolve symbolic family {name}")
+            raise ValueError(
+                f"rust producer table does not resolve symbolic family {name}"
+            )
 
 
 def validate(root: Path) -> None:
@@ -160,7 +178,9 @@ def validate(root: Path) -> None:
     manifest_paths = strings(fields.get("manifest_paths", ""))
     expected_paths = tuple(f"res://features/{name}/feature.tres" for name in EXPECTED)
     if manifest_paths != expected_paths:
-        raise ValueError(f"registry manifest paths {manifest_paths}, want {expected_paths}")
+        raise ValueError(
+            f"registry manifest paths {manifest_paths}, want {expected_paths}"
+        )
     if len(set(manifest_paths)) != len(manifest_paths):
         raise ValueError("registry contains duplicate manifest paths")
     for name, resource_path in zip(EXPECTED, manifest_paths):

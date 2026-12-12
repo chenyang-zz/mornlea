@@ -1,6 +1,6 @@
 ---
 doc_id: implementation-progress
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.5
 language: en
 counterpart: progress.zh.md
 ---
@@ -11,7 +11,7 @@ counterpart: progress.zh.md
 ## Playable today
 
 - [Survival](gameplay.md) includes gathering, crafting, building, farming, combat and persistent worlds. Single-player runs an in-process server. The [LAN server](lan-server.md) supports up to eight players on a trusted network.
-- In the [default runtime](../architecture.md), Go owns authoritative simulation, storage and the client session. Rust supplies the numerical engine `mornlea_engine` and the macOS renderer `mornlea_client`. The companion service runs in a separate Python process.
+- In the [default runtime](../architecture.md), Go owns authoritative simulation, storage and the client session. Rust supplies the numerical engine `engine` and the macOS renderer `client`. The companion service runs in a separate Python process.
 - The [compatibility matrix](compatibility.md) lists current protocol, save and ABI versions.
 
 ## Migration

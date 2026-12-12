@@ -401,7 +401,7 @@ func kernelSemantics(name string) string {
 // `kernelFixtures` names the complete live implementation and replay boundary.
 // A frozen family must retain this exact set so omitted providers cannot hide drift.
 func kernelFixtures(name string) []string {
-	const engine = "packages/engine/crates/mornlea_engine/"
+	const engine = "packages/engine/crates/engine/"
 	fixtures := []string{
 		engine + "src/lib.rs", engine + "src/native/mod.rs", engine + "src/native/contracts/mod.rs",
 		engine + "tests/numerical_migration.rs", "packages/engine/tests/runtime_corpus.rs",

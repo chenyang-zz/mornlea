@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-12.5
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -15,7 +15,7 @@ counterpart: test-quickstart.md
 | 仅暂存内容 | `scripts/ci/pre-commit` |
 | 存储 | `go test -race ./packages/server/storage/...` |
 | 自分支分叉以来改动的 Go 包及其依赖方 | `make test-race-changed` |
-| Rust 服务端契约 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p mornlea_server --test server_contract` |
+| Rust 服务端契约 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test server_contract` |
 | Python 规划器 | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |
 | 文档链接 | `uv run --project packages/audit --locked pytest packages/audit/tests/test_documentation.py::test_documentation_links` |
 

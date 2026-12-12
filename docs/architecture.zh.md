@@ -1,6 +1,6 @@
 ---
 doc_id: architecture
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.5
 language: zh-CN
 counterpart: architecture.md
 ---
@@ -14,7 +14,7 @@ counterpart: architecture.md
 
 ## 1. 系统总览
 
-Mornlea 由 Go 应用、独立 Python 伙伴 Agent 服务与两个 Rust `cdylib` 组成。Go 持有应用装配、世界与权威模拟、协议与传输、存储、客户端镜像，以及渲染的 CPU 布局和上传编排；Python 只运行 Planner、Dialogue 与 compact memory；Rust `mornlea_engine` 提供无窗口数值内核，Rust `mornlea_client` 提供 Darwin 窗口、事件和 GPU 后端。Go 与 Rust 只经既定 C ABI bridge 协作；Go 与 Python 只经 loopback HTTP/MCP 合同协作，不存在可切换的第二套权威实现。
+Mornlea 由 Go 应用、独立 Python 伙伴 Agent 服务与两个 Rust `cdylib` 组成。Go 持有应用装配、世界与权威模拟、协议与传输、存储、客户端镜像，以及渲染的 CPU 布局和上传编排；Python 只运行 Planner、Dialogue 与 compact memory；Rust `engine` 提供无窗口数值内核，Rust `client` 提供 Darwin 窗口、事件和 GPU 后端。Go 与 Rust 只经既定 C ABI bridge 协作；Go 与 Python 只经 loopback HTTP/MCP 合同协作，不存在可切换的第二套权威实现。
 
 ## 2. 服务端权威与客户端镜像
 
@@ -55,15 +55,15 @@ Go 与 Python 各自限制全局 4 个 Planner/Dialogue run、同一伙伴 1 个
 
 [Python 审计包](../packages/audit/AGENTS.md)独立检查模块依赖、运行时隔离与兼容性。[版本矩阵](notes/compatibility.zh.md)列出当前协议、存档和 ABI 版本。
 
-## 6. `mornlea_engine`
+## 6. `engine`
 
-`mornlea_engine` 是 mesh/light、collision、raycast、physics tick 积分、worldgen、LOD shell 与流体规则求值/重扫扫描的唯一生产实现；流体的队列、预算、游标与冲毁结算编排仍在 Go（`packages/server/fluid` 与 `packages/server/sim/realm` 经 `packages/shared/nativeabi` 调用流体 kernel）。该 crate 保持无窗口，不拥有权威世界状态，不执行文件或网络 I/O，也不承载伤害、库存、权限或 tick 编排等业务规则。
+`engine` 是 mesh/light、collision、raycast、physics tick 积分、worldgen、LOD shell 与流体规则求值/重扫扫描的唯一生产实现；流体的队列、预算、游标与冲毁结算编排仍在 Go（`packages/server/fluid` 与 `packages/server/sim/realm` 经 `packages/shared/nativeabi` 调用流体 kernel）。该 crate 保持无窗口，不拥有权威世界状态，不执行文件或网络 I/O，也不承载伤害、库存、权限或 tick 编排等业务规则。
 
 Go 侧只有 `packages/shared/nativeabi` 可以接触该 ABI；领域包构造语义输入并解码结果。header、Rust FFI、Go bridge、ABI 版本和跨语言一致性检查必须成套演进，调用结束后任一侧都不得保留对方指针。
 
-## 7. `mornlea_client`
+## 7. `client`
 
-`mornlea_client` 持有 Darwin 窗口与事件采集、进程内 WKWebView 菜单层、GPU 资源、shader、render pass、窗口 surface 和离屏渲染。窗口型 UI（主菜单/设置/暂停/F3）由内嵌的 Vite + TypeScript + React 前端经 WKWebView 呈现，资产经 `mornlea://` scheme handler 从 Rust 内嵌字节供给；常显 HUD、背包/合成、人物页、工作台、箱子、熔炉及 tooltip 同样由前端呈现，生产帧不再准备或提交面板 GPU 实例。`-connect` 是交互联机入口，首次下行即挂载同一前端；只有 capture/benchmark 保持无窗口、无 WebView。Go 不导入 WebGPU 绑定，只通过 `packages/client/client` 提供的 client ABI bridge 使用窗口和 renderer 领域接口。
+`client` 持有 Darwin 窗口与事件采集、进程内 WKWebView 菜单层、GPU 资源、shader、render pass、窗口 surface 和离屏渲染。窗口型 UI（主菜单/设置/暂停/F3）由内嵌的 Vite + TypeScript + React 前端经 WKWebView 呈现，资产经 `mornlea://` scheme handler 从 Rust 内嵌字节供给；常显 HUD、背包/合成、人物页、工作台、箱子、熔炉及 tooltip 同样由前端呈现，生产帧不再准备或提交面板 GPU 实例。`-connect` 是交互联机入口，首次下行即挂载同一前端；只有 capture/benchmark 保持无窗口、无 WebView。Go 不导入 WebGPU 绑定，只通过 `packages/client/client` 提供的 client ABI bridge 使用窗口和 renderer 领域接口。
 
 客户端 ABI 与引擎 ABI 独立演进。header、Rust FFI、`packages/client/client` bridge、版本和跨语言检查必须同步更新；失败或容量不足不能发布部分输出。
 
@@ -71,7 +71,7 @@ renderer 已拥有由 MRW1 原子更新的紧凑 `RenderWorld` 派生缓存，Go
 
 ## 8. 图形客户端与无图形专服 release unit
 
-Darwin 图形客户端 `mornlea` 同时依赖同一次构建的 `mornlea_engine` 与 `mornlea_client`，不能跨构建混装 ABI 组件。无图形专服 `mornlea-server` 不依赖 `mornlea_client`、窗口或 GPU 栈，但权威物理和空间查询仍依赖同次构建的 `mornlea_engine`。
+Darwin 图形客户端 `mornlea` 同时依赖同一次构建的 `engine` 与 `client`，不能跨构建混装 ABI 组件。无图形专服 `mornlea-server` 不依赖 `client`、窗口或 GPU 栈，但权威物理和空间查询仍依赖同次构建的 `engine`。
 
 Linux 专服发布单元由 `mornlea-server` 与相邻的 `libmornlea_engine.so` 组成，并通过 `$ORIGIN` 加载。二者必须作为一个不可跨版本混装的 release unit 分发。
 

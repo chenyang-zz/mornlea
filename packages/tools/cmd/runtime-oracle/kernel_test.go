@@ -1670,7 +1670,7 @@ func TestKernelProvenanceRequiresLiveImplementation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const crate = "packages/engine/crates/mornlea_engine/"
+	const crate = "packages/engine/crates/engine/"
 	providers := map[string]string{
 		"collision_resolve": "collision", "physics_step": "physics", "raycast_batch": "raycast",
 		"worldgen_chunk": "worldgen", "worldgen_probe": "world_probe", "tree_blocks": "tree",
@@ -1709,7 +1709,7 @@ func TestKernelProvenanceRejectsMissingRequiredSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory := inventoryFrom(live, families, cases)
-	const removed = "packages/engine/crates/mornlea_engine/src/collision.rs"
+	const removed = "packages/engine/crates/engine/src/collision.rs"
 	for i := range inventory.Families {
 		if inventory.Families[i].ID != "kernel.mornlea_collision_resolve" {
 			continue

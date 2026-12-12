@@ -11,6 +11,6 @@
 | Font | Noto Sans CJK SC Regular | https://github.com/notofonts/noto-cjk | 源修订 f8d157532fbfaeda587e826d4cd5b21a49186f7c；字体 SHA-256 为 2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b | OFL-1.1 | 每份字体副本都必须保留 SIL 开放字体许可证与已核验的来源记录；Godot 项目内副本只能通过 `sync-assets.sh` 生成。 | 仅允许把仓库已登记字体用于通过生成清单验证的制品；替换字体必须单独进行来源审查。 |
 | Material | Mornlea registered atlas | packages/client/assets | 生成清单中的 `input_revision` 与 `input_checksum` | Project-owned, MIT, and CC0-1.0 | 从权威注册表确定性生成 atlas；保留根许可证，以及由 `sync-assets.sh` 复制的 Pastelcraft 许可证、署名与逐文件来源记录；禁止加入 Mojang 或未登记的第三方美术资源。 | 仅在生成文件清单与校验和验证通过后允许使用。 |
 | Shader | Mornlea project shaders | apps/mornlea-godot | 试点源码，未发布 | MIT (project-owned) | 新着色器源码必须在本仓库内原创并保留根 LICENSE；未来若借用任何片段，必须在使用前单独登记。 | 仅允许新编写的项目自有源码。 |
-| Plugin | mornlea_bridge | packages/engine/crates/mornlea_godot | 试点源码，未发布 | MIT (project-owned) | 只能从已钉定的仓库工作区构建，保留根 LICENSE，并且只打包发布清单声明的目标桌面端库。 | 只允许这个项目自有插件；禁止应用市场或下载插件。 |
+| Plugin | mornlea_bridge | packages/engine/crates/godot | 试点源码，未发布 | MIT (project-owned) | 只能从已钉定的仓库工作区构建，保留根 LICENSE，并且只打包发布清单声明的目标桌面端库。 | 只允许这个项目自有插件；禁止应用市场或下载插件。 |
 
 Godot 可执行文件、导出模板、godot-rust 绑定、Py4Godot 扩展与 CPython 解释器均为独立的上游作品，本仓库不主张其所有权。试点不授权移动端、Web、主机、应用市场、系统搜索路径或运行时下载的组件。

@@ -22,8 +22,9 @@ for f in \
   libmornlea_engine.so \
   libmornlea_client.dylib \
   libmornlea_client.so; do
-  if [ -f "$cargo_release_dir/$f" ]; then
-    cp -f "$cargo_release_dir/$f" "$release_dir/$f"
+  cargo_library=${f/libmornlea_/lib}
+  if [ -f "$cargo_release_dir/$cargo_library" ]; then
+    cp -f "$cargo_release_dir/$cargo_library" "$release_dir/$f"
   fi
 done
 

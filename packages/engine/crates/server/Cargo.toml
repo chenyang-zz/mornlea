@@ -1,0 +1,33 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+getrandom = "=0.3.4"
+domain = { path = "../domain" }
+engine = { path = "../engine" }
+world = { path = "../world" }
+protocol = { path = "../protocol" }
+storage = { path = "../storage" }
+serde = "=1.0.229"
+serde_json = "=1.0.151"
+
+[features]
+# Exposes test-only fixture seams to this crate's integration tests.
+test-support = []
+
+[dev-dependencies]
+# Integration tests build against this crate with the test seams enabled.
+server = { path = ".", features = ["test-support"] }
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.189"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation"] }

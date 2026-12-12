@@ -95,19 +95,19 @@ if [[ "${profile}" == "release" ]]; then
   source_profile_dir="release"
   rustup run 1.97.1 cargo build \
     --manifest-path "${engine_root}/Cargo.toml" \
-    --package mornlea_godot \
+    --package godot@0.1.0 \
     --locked \
     --target "${target}" \
     --release
 else
   rustup run 1.97.1 cargo build \
     --manifest-path "${engine_root}/Cargo.toml" \
-    --package mornlea_godot \
+    --package godot@0.1.0 \
     --locked \
     --target "${target}"
 fi
 
-source_library="${CARGO_TARGET_DIR}/${target}/${source_profile_dir}/${library_name}"
+source_library="${CARGO_TARGET_DIR}/${target}/${source_profile_dir}/${library_name/mornlea_/}"
 destination_dir="${project_root}/addons/mornlea_bridge/bin/${platform_dir}/${profile}"
 destination_library="${destination_dir}/${library_name}"
 [[ -f "${source_library}" ]] || { printf 'built GDExtension is missing: %s\n' "${source_library}" >&2; exit 1; }

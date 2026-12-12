@@ -222,8 +222,9 @@
 - **THEN** 树叶 MUST 被移除并掉落既有树叶物品
 - **AND** 树苗掉落容量 MUST 不被预留或要求
 
-### Requirement: 客户端只呈现权威采掘状态
-图形客户端 SHALL 在屏幕中心下方使用固定容量 HUD 显示最后确认的采掘进度；可取得掉落时显示绿色，完成后不会取得掉落时显示橙色。客户端 MUST NOT 根据本地按键提前推进进度、删除方块或修改物品。
+### Requirement: Confirmed mining progress and predicted terrain
+
+The HUD SHALL use confirmed mining progress and harvestability. Green indicates a drop and orange indicates no drop. Rust client core MAY predict cracks and temporarily hide the target in the near mesh. Only the server MAY change the world, inventory, durability or drops.
 
 #### Scenario: 未确认输入不推进 HUD
 - **GIVEN** 玩家刚按下采掘键但尚未收到新权威玩家状态

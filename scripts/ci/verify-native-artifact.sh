@@ -6,51 +6,15 @@ fail() {
 	exit 1
 }
 
+native_artifact_script_dir=${BASH_SOURCE[0]%/*}
+[[ "$native_artifact_script_dir" != "${BASH_SOURCE[0]}" ]] || native_artifact_script_dir=.
+source "$native_artifact_script_dir/native-artifact-common.sh"
+
 require_commands() {
 	local command
 	for command in bash realpath shasum sort wc mktemp mkdir mv cp tr; do
 		command -v "$command" >/dev/null 2>&1 || fail "missing required command: $command"
 	done
-}
-
-validate_sha() {
-	[[ "$1" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "invalid candidate SHA"
-}
-
-validate_relative_path() {
-	local path=$1 component
-	[[ -n "$path" && "$path" != /* && "$path" != */ && "$path" != *//* ]] || fail "invalid repository-relative path: $path"
-	[[ ! "$path" =~ [[:space:][:cntrl:]] ]] || fail "invalid repository-relative path: $path"
-	IFS=/ read -r -a components <<< "$path"
-	for component in "${components[@]}"; do
-		[[ -n "$component" && "$component" != . && "$component" != .. ]] || fail "invalid repository-relative path: $path"
-	done
-}
-
-resolve_under_root() {
-	local path=$1 resolved
-	resolved=$(realpath "$path") || fail "cannot resolve path: $path"
-	case "$resolved" in
-	"$root_real"|"$root_real"/*) printf '%s\n' "$resolved" ;;
-	*) fail "path escapes repository root: $path" ;;
-	esac
-}
-
-reject_symlink_components() {
-	local path=$1 component candidate=$root_real
-	IFS=/ read -r -a components <<< "$path"
-	for component in "${components[@]}"; do
-		candidate="$candidate/$component"
-		[[ ! -L "$candidate" ]] || fail "repository path contains symlink component: $path"
-	done
-}
-
-sha256_file() {
-	local output digest
-	output=$(shasum -a 256 "$1") || return 1
-	read -r digest _ <<< "$output"
-	[[ "$digest" =~ ^[0-9a-f]{64}$ ]] || return 1
-	printf '%s\n' "$digest"
 }
 
 require_commands
@@ -77,8 +41,8 @@ done
 
 [[ "$root" == /* ]] || fail "repository root must be absolute"
 [[ -d "$root" ]] || fail "repository root is not a directory"
-validate_sha "$sha"
-validate_relative_path "$manifest"
+native_validate_sha "$sha"
+native_validate_relative_path "$manifest"
 root_real=$(realpath "$root") || fail "cannot resolve repository root"
 
 case "$platform" in
@@ -102,8 +66,8 @@ esac
 
 manifest_file="$root_real/$manifest"
 [[ -f "$manifest_file" && ! -L "$manifest_file" ]] || fail "manifest is not a regular file"
-reject_symlink_components "$manifest"
-resolve_under_root "$manifest_file" >/dev/null
+native_reject_symlink_components "$root_real" "$manifest"
+native_resolve_under_root "$root_real" "$manifest_file" >/dev/null
 # This verifier owns manifest v1 compatibility and fails closed before any consumer trusts downloaded bytes.
 raw_manifest_size=$(wc -c < "$manifest_file")
 raw_manifest_size=${raw_manifest_size//[[:space:]]/}
@@ -123,18 +87,18 @@ while IFS= read -r record || [[ -n "$record" ]]; do
 		path=${BASH_REMATCH[1]}
 		size=${BASH_REMATCH[2]}
 		digest=${BASH_REMATCH[3]}
-		validate_relative_path "$path"
+		native_validate_relative_path "$path"
 		[[ "$size" == 0 || "$size" != 0* ]] || fail "file size is not decimal"
 		((file_index < ${#expected_paths[@]})) || fail "manifest contains unexpected file record"
 		[[ "$path" == "${expected_paths[$file_index]}" ]] || fail "manifest file order or set is invalid"
 		artifact_file="$root_real/$path"
 		[[ -f "$artifact_file" && ! -L "$artifact_file" ]] || fail "artifact is not a regular file: $path"
-		reject_symlink_components "$path"
-		resolve_under_root "$artifact_file" >/dev/null
+		native_reject_symlink_components "$root_real" "$path"
+		native_resolve_under_root "$root_real" "$artifact_file" >/dev/null
 		actual_size=$(wc -c < "$artifact_file")
 		actual_size=${actual_size//[[:space:]]/}
 		[[ "$size" == "$actual_size" ]] || fail "artifact size does not match: $path"
-		actual_digest=$(sha256_file "$artifact_file") || fail "cannot hash artifact: $path"
+		actual_digest=$(native_sha256_file "$artifact_file") || fail "cannot hash artifact: $path"
 		[[ "$digest" == "$actual_digest" ]] || fail "artifact digest does not match: $path"
 		file_index=$((file_index + 1))
 		;;
@@ -147,16 +111,16 @@ done < "$manifest_file"
 
 # Publish only after full validation, so native consumers never receive partial or untrusted library copies.
 deps_relative=packages/engine/target/release/deps
-reject_symlink_components "$deps_relative"
+native_reject_symlink_components "$root_real" "$deps_relative"
 deps_dir="$root_real/$deps_relative"
 [[ ! -e "$deps_dir" && ! -L "$deps_dir" || -d "$deps_dir" && ! -L "$deps_dir" ]] || fail "unsafe publication directory"
 mkdir -p "$deps_dir"
-resolve_under_root "$deps_dir" >/dev/null
+native_resolve_under_root "$root_real" "$deps_dir" >/dev/null
 for path in "${copy_paths[@]}"; do
 	destination="$deps_dir/${path##*/}"
 	[[ ! -L "$destination" ]] || fail "unsafe publication destination is a symlink"
 	[[ ! -e "$destination" || -f "$destination" ]] || fail "unsafe publication destination is not a regular file"
-	[[ ! -e "$destination" || "$(resolve_under_root "$destination")" == "$destination" ]] || fail "unsafe publication destination escapes repository root"
+	[[ ! -e "$destination" || "$(native_resolve_under_root "$root_real" "$destination")" == "$destination" ]] || fail "unsafe publication destination escapes repository root"
 done
 for path in "${copy_paths[@]}"; do
 	cp "$root_real/$path" "$deps_dir/"

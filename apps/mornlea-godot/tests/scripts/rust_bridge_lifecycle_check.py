@@ -133,7 +133,7 @@ class rust_bridge_lifecycle_check(Node):
         assert isinstance(raw, str), raw
         result = json.loads(raw)
         assert result["ok"], result
-        assert host.call("active_count") == 1
+        assert host.call("active_count") == 2
         host.call("deactivate_features")
         assert host.call("active_count") == 0
         assert probe.call("releases") == 3

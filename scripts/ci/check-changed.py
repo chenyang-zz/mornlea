@@ -9,15 +9,15 @@ from pathlib import Path
 AUDIT = "packages/audit"
 AGENT = "packages/agent"
 ENGINE = "packages/engine"
-WEBVIEW = f"{ENGINE}/crates/mornlea_client/frontend"
+WEBVIEW = f"{ENGINE}/crates/client/frontend"
 FRONTENDS = (WEBVIEW, "packages/tools/agent-board/web")
 FLUID_REPLAY_INPUTS = {
-    f"{ENGINE}/crates/mornlea_server/src/rules/fluids.rs",
-    f"{ENGINE}/crates/mornlea_server/src/core/step.rs",
-    f"{ENGINE}/crates/mornlea_engine/src/fluid_eval.rs",
-    f"{ENGINE}/crates/mornlea_engine/src/fluid_rescan.rs",
-    f"{ENGINE}/crates/mornlea_engine/src/native/fluid_eval.rs",
-    f"{ENGINE}/crates/mornlea_engine/src/native/fluid_rescan.rs",
+    f"{ENGINE}/crates/server/src/rules/fluids.rs",
+    f"{ENGINE}/crates/server/src/core/step.rs",
+    f"{ENGINE}/crates/engine/src/fluid_eval.rs",
+    f"{ENGINE}/crates/engine/src/fluid_rescan.rs",
+    f"{ENGINE}/crates/engine/src/native/fluid_eval.rs",
+    f"{ENGINE}/crates/engine/src/native/fluid_rescan.rs",
 }
 
 AUDIT_TESTS = {
@@ -92,13 +92,14 @@ def python_tests(project, path):
 
 
 def rust_checks(crate, targets, paths):
-    cargo = ["cargo", "test", "--locked", "-p", crate]
+    package = "godot@0.1.0" if crate == "godot" else crate
+    cargo = ["cargo", "test", "--locked", "-p", package]
     # Go helpers in these targets link the engine from this checkout's release
     # directory. A shared Cargo cache alone does not populate that directory.
-    if crate == "mornlea_server" and targets & {"", "server_contract", "persistence_failure"}:
+    if crate == "server" and targets & {"", "server_contract", "persistence_failure"}:
         yield ".", ["make", "rust"]
     if "" in targets:
-        if crate != "mornlea_server":
+        if crate != "server":
             yield ENGINE, cargo
             return
         yield ENGINE, [*cargo, "--lib", "--bins", "--test", "server_contract"]
@@ -191,7 +192,7 @@ def commands(paths):
             elif name.startswith("scripts/engine/"):
                 audit.add("test_identity_and_baseline.py")
             elif name.startswith("scripts/rust-server-"):
-                crates["mornlea_server"].add("persistence_failure")
+                crates["server"].add("persistence_failure")
         elif frontend:
             web[frontend].add(path.relative_to(frontend))
         elif path.is_relative_to(ENGINE) and path.name in {"Cargo.toml", "Cargo.lock"}:
@@ -208,9 +209,9 @@ def commands(paths):
                 target = ""
             crates[root.name].add(target)
         elif name.startswith(ENGINE + "/include/"):
-            crates[path.stem].add("")
+            crates[path.stem.removeprefix("mornlea_")].add("")
         elif name.startswith((ENGINE + "/tests/", "testdata/runtime-migration/")):
-            crates["mornlea_domain"].add("corpus_loader")
+            crates["domain"].add("corpus_loader")
         elif name.startswith(ENGINE + "/"):
             audit.add("test_identity_and_baseline.py")
 
@@ -252,7 +253,7 @@ def commands(paths):
         yield ".", ["make", "ci-rust-quality"]
     else:
         if paths & FLUID_REPLAY_INPUTS:
-            crates["mornlea_server"].add("server_replay")
+            crates["server"].add("server_replay")
         for crate, targets in sorted(crates.items()):
             yield from rust_checks(crate, targets, paths)
     if go:

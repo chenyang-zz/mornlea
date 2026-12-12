@@ -37,8 +37,8 @@ LEGACY_IDENTITY_PATTERN = re.compile(_tok(r"(?i)(?:minecraft[-_]", r"go|mc", r"g
 
 # File path to expected match count in legacy identity allowlist
 EXPECTED_LEGACY_IDENTITY_ALLOWANCES: dict[str, int] = {
-    "packages/engine/crates/mornlea_server/src/store/recovery.rs": 1,
-    "packages/engine/crates/mornlea_server/src/runtime/config/resolve.rs": 1,
+    "packages/engine/crates/server/src/store/recovery.rs": 1,
+    "packages/engine/crates/server/src/runtime/config/resolve.rs": 1,
     "packages/shared/config/config.go": 1,
     "packages/shared/config/migration_test.go": 18,
     "packages/shared/profile/profile.go": 1,
@@ -133,13 +133,34 @@ BASELINE_VERSION_MAPPINGS = [
 ]
 
 COMPATIBILITY_RUST_MIRRORS = {
-    "player_schema": ("packages/engine/crates/mornlea_storage/src/player.rs", r"pub const CURRENT_SCHEMA: u32 = (\d+);"),
-    "chunk_schema": ("packages/engine/crates/mornlea_storage/src/chunk.rs", r"pub const CURRENT_SCHEMA: u32 = (\d+);"),
-    "companion_schema": ("packages/engine/crates/mornlea_storage/src/companion.rs", r"pub const CURRENT_SCHEMA: u32 = (\d+);"),
-    "hostile_schema": ("packages/engine/crates/mornlea_storage/src/hostile.rs", r"pub const CURRENT_SCHEMA: u32 = (\d+);"),
-    "passive_schema": ("packages/engine/crates/mornlea_storage/src/passive.rs", r"pub const CURRENT_SCHEMA: u32 = (\d+);"),
-    "engine_abi": ("packages/engine/crates/mornlea_engine/src/ffi.rs", r"pub\(crate\) const ABI_VERSION: u32 = (\d+);"),
-    "client_abi": ("packages/engine/crates/mornlea_client/src/ffi.rs", r"pub const CLIENT_ABI_VERSION: u32 = (\d+);"),
+    "player_schema": (
+        "packages/engine/crates/storage/src/player.rs",
+        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
+    ),
+    "chunk_schema": (
+        "packages/engine/crates/storage/src/chunk.rs",
+        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
+    ),
+    "companion_schema": (
+        "packages/engine/crates/storage/src/companion.rs",
+        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
+    ),
+    "hostile_schema": (
+        "packages/engine/crates/storage/src/hostile.rs",
+        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
+    ),
+    "passive_schema": (
+        "packages/engine/crates/storage/src/passive.rs",
+        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
+    ),
+    "engine_abi": (
+        "packages/engine/crates/engine/src/ffi.rs",
+        r"pub\(crate\) const ABI_VERSION: u32 = (\d+);",
+    ),
+    "client_abi": (
+        "packages/engine/crates/client/src/ffi.rs",
+        r"pub const CLIENT_ABI_VERSION: u32 = (\d+);",
+    ),
 }
 
 HARDCODED_VERSION_CLAIM_PATTERN = re.compile(
@@ -159,17 +180,23 @@ def resolve_baseline_constant(source_text: str, code_pattern: str) -> str:
     for _ in range(max_hops):
         if val.isdigit():
             return val
-        indirect_pattern = rf"(?m)^\s*(?:const\s+)?{re.escape(val)}\s+(?:uint32\s*=\s*|\s*=\s*)(\w+)"
+        indirect_pattern = (
+            rf"(?m)^\s*(?:const\s+)?{re.escape(val)}\s+(?:uint32\s*=\s*|\s*=\s*)(\w+)"
+        )
         next_match = re.search(indirect_pattern, source_text)
         if not next_match:
             # Fallback pattern for indirect definitions
-            next_match = re.search(rf"\b{re.escape(val)}\s+uint32\s*=\s*(\w+)", source_text)
+            next_match = re.search(
+                rf"\b{re.escape(val)}\s+uint32\s*=\s*(\w+)", source_text
+            )
             if not next_match:
                 raise ValueError(f"Indirect constant {val} not found in source text")
         val = next_match.group(1).strip()
 
     if not val.isdigit():
-        raise ValueError(f"Constant {val} could not be resolved to digits within {max_hops} hops")
+        raise ValueError(
+            f"Constant {val} could not be resolved to digits within {max_hops} hops"
+        )
     return val
 
 
@@ -202,18 +229,20 @@ def strip_historical_markdown_sections(text: str) -> str:
 
 def test_native_engine_library_identity(repo_root: Path) -> None:
     """Verify native engine library naming and absence of legacy identifiers."""
-    engine_crate = repo_root / "packages" / "engine" / "crates" / "mornlea_engine"
-    assert (engine_crate / "Cargo.toml").is_file(), "mornlea_engine Cargo.toml must exist"
+    engine_crate = repo_root / "packages" / "engine" / "crates" / "engine"
+    assert (engine_crate / "Cargo.toml").is_file(), "engine Cargo.toml must exist"
 
     old_crate = repo_root / "packages" / "engine" / "crates" / "mornlea_mesh"
     assert not old_crate.exists(), "Legacy mornlea_mesh crate must not exist"
 
-    cargo_root = (repo_root / "packages" / "engine" / "Cargo.toml").read_text(encoding="utf-8")
-    assert "crates/mornlea_engine" in cargo_root
+    cargo_root = (repo_root / "packages" / "engine" / "Cargo.toml").read_text(
+        encoding="utf-8"
+    )
+    assert "crates/engine" in cargo_root
     assert "crates/mornlea_mesh" not in cargo_root
 
     engine_cargo = (engine_crate / "Cargo.toml").read_text(encoding="utf-8")
-    assert 'name = "mornlea_engine"' in engine_cargo
+    assert 'name = "engine"' in engine_cargo
     assert 'name = "mornlea_mesh"' not in engine_cargo
 
     build_rs = (engine_crate / "build.rs").read_text(encoding="utf-8")
@@ -224,14 +253,23 @@ def test_native_engine_library_identity(repo_root: Path) -> None:
     assert "libmornlea_engine.dylib" in makefile
     assert "libmornlea_mesh.dylib" not in makefile
 
-    native_go = (repo_root / "packages" / "shared" / "nativeabi" / "native.go").read_text(encoding="utf-8")
+    native_go = (
+        repo_root / "packages" / "shared" / "nativeabi" / "native.go"
+    ).read_text(encoding="utf-8")
     assert "-lmornlea_engine" in native_go
     assert "-lmornlea_mesh" not in native_go
 
-    for rel in ["instructions/architecture.md", "README.md", "README.zh.md", "docs/notes/progress.md"]:
+    for rel in [
+        "instructions/architecture.md",
+        "README.md",
+        "README.zh.md",
+        "docs/notes/progress.md",
+    ]:
         doc_text = (repo_root / rel).read_text(encoding="utf-8")
-        assert "mornlea_engine" in doc_text, f"{rel} must mention mornlea_engine"
-        assert "libmornlea_mesh" not in doc_text, f"{rel} must not contain libmornlea_mesh"
+        assert "`engine`" in doc_text, f"{rel} must mention the engine crate"
+        assert "libmornlea_mesh" not in doc_text, (
+            f"{rel} must not contain libmornlea_mesh"
+        )
 
 
 def test_mornlea_current_identity(repo_root: Path) -> None:
@@ -241,7 +279,10 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
 
     help_res = run_cmd(["make", "help"], cwd=repo_root)
     assert help_res.returncode == 0
-    assert "make build-linux-server 构建 Linux amd64 专服与同目录 Rust .so" in help_res.stdout
+    assert (
+        "make build-linux-server 构建 Linux amd64 专服与同目录 Rust .so"
+        in help_res.stdout
+    )
 
     local_check = (repo_root / "scripts/ci/local-check.sh").read_text(encoding="utf-8")
     assert "make ci-native-linux" in local_check
@@ -251,7 +292,9 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
     assert len(EXPECTED_LEGACY_IDENTITY_ALLOWANCES) == 10  # 10 distinct files
     assert total_expected_matches == 47
 
-    actual_allowance_matches: dict[str, int] = {k: 0 for k in EXPECTED_LEGACY_IDENTITY_ALLOWANCES}
+    actual_allowance_matches: dict[str, int] = {
+        k: 0 for k in EXPECTED_LEGACY_IDENTITY_ALLOWANCES
+    }
 
     for root_rel in CURRENT_IDENTITY_ROOTS:
         target = repo_root / root_rel
@@ -266,7 +309,15 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
                 dirs[:] = [
                     d
                     for d in dirs
-                    if d not in {".git", ".venv", ".pytest_cache", "node_modules", "target", "__pycache__"}
+                    if d
+                    not in {
+                        ".git",
+                        ".venv",
+                        ".pytest_cache",
+                        "node_modules",
+                        "target",
+                        "__pycache__",
+                    }
                 ]
                 for file_name in files:
                     ext = Path(file_name).suffix.lower()
@@ -278,12 +329,14 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
             rel_str = file_path.relative_to(repo_root).as_posix()
 
             for forbidden in FORBIDDEN_CURRENT_IDENTITY:
-                assert forbidden not in rel_str, f"Path {rel_str} contains forbidden identity token: {forbidden}"
+                assert forbidden not in rel_str, (
+                    f"Path {rel_str} contains forbidden identity token: {forbidden}"
+                )
 
             legacy_path_match = LEGACY_IDENTITY_PATTERN.search(rel_str)
-            assert (
-                legacy_path_match is None
-            ), f"Path {rel_str} contains unapproved legacy identity match: {legacy_path_match.group(0)}"
+            assert legacy_path_match is None, (
+                f"Path {rel_str} contains unapproved legacy identity match: {legacy_path_match.group(0)}"
+            )
 
             try:
                 content = file_path.read_text(encoding="utf-8", errors="replace")
@@ -291,20 +344,23 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
                 continue
 
             for forbidden in FORBIDDEN_CURRENT_IDENTITY:
-                assert forbidden not in content, f"File {rel_str} contains forbidden identity token: {forbidden}"
+                assert forbidden not in content, (
+                    f"File {rel_str} contains forbidden identity token: {forbidden}"
+                )
 
             matches = LEGACY_IDENTITY_PATTERN.findall(content)
             if matches:
                 if rel_str not in EXPECTED_LEGACY_IDENTITY_ALLOWANCES:
-                    pytest.fail(f"File {rel_str} contains unapproved legacy identity matches: {matches}")
+                    pytest.fail(
+                        f"File {rel_str} contains unapproved legacy identity matches: {matches}"
+                    )
                 actual_allowance_matches[rel_str] += len(matches)
 
     for path, expected_count in EXPECTED_LEGACY_IDENTITY_ALLOWANCES.items():
         actual_count = actual_allowance_matches[path]
-        assert (
-            actual_count == expected_count
-        ), f"Legacy identity allowlist match mismatch for {path}: got {actual_count}, expected {expected_count}"
-
+        assert actual_count == expected_count, (
+            f"Legacy identity allowlist match mismatch for {path}: got {actual_count}, expected {expected_count}"
+        )
 
 
 def test_claude_imports_agent_guidance(repo_root: Path) -> None:
@@ -317,7 +373,9 @@ def test_claude_imports_agent_guidance(repo_root: Path) -> None:
     for p in claude_paths:
         assert p.is_file(), f"{p} must exist"
         content = p.read_text(encoding="utf-8")
-        assert content == CLAUDE_AGENT_IMPORT, f"{p} must match standard thin AGENTS.md import exactly"
+        assert content == CLAUDE_AGENT_IMPORT, (
+            f"{p} must match standard thin AGENTS.md import exactly"
+        )
 
 
 def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
@@ -359,7 +417,9 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
                 continue  # header or divider
             rows.append((cells[0], cells[1], cells[2]))
 
-        assert len(rows) == len(BASELINE_VERSION_MAPPINGS), f"{doc_rel} has {len(rows)} matrix rows"
+        assert len(rows) == len(BASELINE_VERSION_MAPPINGS), (
+            f"{doc_rel} has {len(rows)} matrix rows"
+        )
 
         matched_names = set()
         for label, version, source_cite in rows:
@@ -372,11 +432,15 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
                 if re.match(f"^{clean_pat}$", claim):
                     matched_mapping = m
                     break
-            assert matched_mapping is not None, f"Matrix row {label} {version} in {doc_rel} matches no baseline contract"
+            assert matched_mapping is not None, (
+                f"Matrix row {label} {version} in {doc_rel} matches no baseline contract"
+            )
 
             source_file = repo_root / matched_mapping["source_path"]
             source_text = source_file.read_text(encoding="utf-8")
-            code_val = resolve_baseline_constant(source_text, matched_mapping["code_pattern"])
+            code_val = resolve_baseline_constant(
+                source_text, matched_mapping["code_pattern"]
+            )
 
             assert version == f"v{code_val}", (
                 f"Matrix row {label} in {doc_rel} has version {version}, "
@@ -402,14 +466,19 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
         if index == 0:
             canonical_rows = rows
         else:
-            assert [r[1] for r in rows] == [r[1] for r in canonical_rows], f"{doc_rel} versions differ from canonical"
+            assert [r[1] for r in rows] == [r[1] for r in canonical_rows], (
+                f"{doc_rel} versions differ from canonical"
+            )
 
     # Bilingual notes outside compatibility matrix must not hardcode current versions
     manifest_file = repo_root / "docs" / "documentation-manifest.json"
     if manifest_file.is_file():
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
         for entry in manifest.get("documents", []):
-            if entry.get("classification") != "bilingual" or entry.get("id") == "compatibility-guide":
+            if (
+                entry.get("classification") != "bilingual"
+                or entry.get("id") == "compatibility-guide"
+            ):
                 continue
             for rel in entry.get("paths", []):
                 if not rel.startswith("docs/notes/"):
@@ -454,5 +523,7 @@ def test_native_artifact_platform_identity(repo_root: Path) -> None:
             assert proc.returncode != 0, f"Expected failure for {sys_name}/{machine}"
             assert expected_out in proc.stdout or expected_out in proc.stderr
         else:
-            assert proc.returncode == 0, f"Failed for {sys_name}/{machine}: {proc.stderr}"
+            assert proc.returncode == 0, (
+                f"Failed for {sys_name}/{machine}: {proc.stderr}"
+            )
             assert proc.stdout.strip() == expected_out

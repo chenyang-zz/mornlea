@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-12.5
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -15,7 +15,7 @@ Run `make check-changed` from the repository root. To narrow a test to one case,
 | Staged files only | `scripts/ci/pre-commit` |
 | Storage | `go test -race ./packages/server/storage/...` |
 | Changed Go packages and dependents since a branch point | `make test-race-changed` |
-| Rust server contract | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p mornlea_server --test server_contract` |
+| Rust server contract | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test server_contract` |
 | Python planner | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |
 | Documentation links | `uv run --project packages/audit --locked pytest packages/audit/tests/test_documentation.py::test_documentation_links` |
 

@@ -1,0 +1,24 @@
+[package]
+name = "client_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+domain = { path = "../domain" }
+engine = { path = "../engine" }
+world = { path = "../world" }
+protocol = { path = "../protocol" }
+
+[lints.rust]
+# The contract landing declares checked constructors and state owners whose
+# first consumer is a later provider node; unused-until-consumed items are
+# therefore expected instead of a defect.
+dead_code = "allow"
+
+[lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"

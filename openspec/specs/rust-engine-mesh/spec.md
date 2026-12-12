@@ -48,15 +48,15 @@
 - **THEN** MUST 只存在 Mornlea C ABI 身份且 MUST 不存在旧 `mcgo` C symbol
 
 ### Requirement: clean checkout 使用 Rust-first 构建
-Local native builds MUST use the pinned Rust toolchain and `cargo build --locked --release` from the `packages/engine/` workspace before Go checks that link its libraries. The `mornlea_engine` crate MUST use only `std` in production.
+Local native builds MUST use the pinned Rust toolchain and `cargo build --locked --release` from the `packages/engine/` workspace before Go checks that link its libraries. The `engine` crate MUST use only `std` in production.
 
 #### Scenario: 无预编译 artifact 的构建
 - **GIVEN** clean checkout 不含 Cargo target 或 native library
 - **WHEN** 运行 `make test-race`
 - **THEN** 系统 MUST 先在 `packages/engine/` 目录中以 Rust 1.97.1 执行 `cargo build --locked --release`，再执行 Go race tests
 - **AND** `cd packages/engine && rustup show active-toolchain` MUST 报告 `1.97.1` directory override
-- **AND** `cargo metadata --no-deps --format-version 1 --manifest-path packages/engine/Cargo.toml` MUST 只报告 workspace member `mornlea_engine`
-- **AND** `cargo tree --manifest-path packages/engine/Cargo.toml --workspace --edges normal` MUST 只含 workspace root，且不得报告第三方 dependency
+- **AND** `cargo metadata --no-deps --format-version 1 --manifest-path packages/engine/Cargo.toml` MUST register the numerical crate as `engine` under `crates/engine`
+- **AND** `cargo tree --manifest-path packages/engine/Cargo.toml -p engine --edges normal` MUST report only the numerical crate with no third-party production dependencies
 
 #### Scenario: 本地客户端产物不依赖 Cargo target 位置
 - **GIVEN** `make build` 已生成本地客户端产物
