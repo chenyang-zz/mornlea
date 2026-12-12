@@ -47,6 +47,11 @@ fn workspace() -> &'static Graph {
         let metadata: Value = serde_json::from_slice(&result.stdout).expect("Cargo metadata");
         for package in metadata["packages"].as_array().unwrap() {
             let name = package["name"].as_str().unwrap();
+            let manifest = Path::new(package["manifest_path"].as_str().unwrap());
+            assert!(
+                manifest.ends_with(Path::new("crates").join(name).join("Cargo.toml")),
+                "{name} has a mismatched crate directory: {manifest:?}"
+            );
             for target in package["targets"].as_array().unwrap() {
                 let source = Path::new(target["src_path"].as_str().unwrap());
                 if source.ends_with("src/lib.rs") {

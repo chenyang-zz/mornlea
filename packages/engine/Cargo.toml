@@ -7,7 +7,7 @@ members = [
     "crates/world",
     "crates/protocol",
     "crates/storage",
-    "crates/mornlea_server",
+    "crates/server",
     "crates/client_core",
 ]
 resolver = "3"
