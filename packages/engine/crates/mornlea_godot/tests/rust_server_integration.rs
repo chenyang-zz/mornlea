@@ -189,7 +189,7 @@ fn all_families(tcp: bool) {
                 companion,
                 planning.generation,
                 plan,
-                server::core::companion_runner::TaskTimeoutMinutes::DEFAULT
+                server::core::companion_runner::TaskTimeoutMinutes::DEFAULT,
             )
             .unwrap()
     );
@@ -956,7 +956,14 @@ fn actual_tcp_two_clients_with_earlier_bare_probe_keep_connection_ownership() {
         );
         std::thread::yield_now();
     }
-    server.server.tick();
+    let ticks = server.server.ticks;
+    let packets = server.server.packets;
+    let publication = server.server.tick();
+    assert_eq!(server.server.ticks, ticks + 1);
+    assert_eq!(
+        server.server.packets - packets,
+        (publication.events.len() + publication.control.len()) as u64
+    );
     for tag in [1, 3] {
         let session = server.server.session(rust_server::player(tag)).unwrap();
         server.server.stage(move |ctx| {

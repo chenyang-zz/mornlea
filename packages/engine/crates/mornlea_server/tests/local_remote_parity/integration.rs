@@ -78,14 +78,14 @@ impl Clock for StepClock {
 #[derive(Default)]
 struct ImmediateLoad {
     next_ticket: u64,
-    live: BTreeMap<u64, Option<storage::StoredPlayer>>,
-    staged: BTreeMap<[u8; 16], storage::StoredPlayer>,
+    live: BTreeMap<u64, Option<storage::PlayerSave>>,
+    staged: BTreeMap<[u8; 16], storage::PlayerSave>,
     last: Option<LoginTicket>,
 }
 
 impl ImmediateLoad {
     /// Stages one stored record for the named player's next login.
-    fn stage_player(&mut self, player: PlayerId, stored: storage::StoredPlayer) {
+    fn stage_player(&mut self, player: PlayerId, stored: storage::PlayerSave) {
         self.staged.insert(player.bytes(), stored);
     }
 }
@@ -1611,8 +1611,8 @@ use server::core::world::ReadyChunk;
 use server::state::TickContext;
 use storage::{
     ChestSlot, Chunk, CompanionBody, ContainerSnapshot, FurnaceSlot, HostileMob, Inventory,
-    ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, StorageKind,
-    StoredCompanionTask, StoredPlayer,
+    ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, PlayerSave,
+    StorageKind, StoredCompanionTask,
 };
 
 const GRASS_BLOCK: u16 = 4;
@@ -1948,9 +1948,9 @@ fn stored_player(
     position: [f32; 3],
     yaw: f32,
     pitch: f32,
-    customize: impl FnOnce(&mut StoredPlayer),
-) -> StoredPlayer {
-    let mut player = StoredPlayer {
+    customize: impl FnOnce(&mut PlayerSave),
+) -> PlayerSave {
+    let mut player = PlayerSave {
         player_id: SavePlayerId::from_bytes(uuid(tag)),
         revision: 1,
         display_name: name.to_owned(),
@@ -1970,7 +1970,6 @@ fn stored_player(
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
         armor: [StorageStack::default(); 4],
-        needs_rewrite: false,
     };
     customize(&mut player);
     player
@@ -2027,7 +2026,7 @@ trait ParityAdapter {
     fn close_peer(&mut self, conn: ConnectionId);
 
     /// Stages one stored player for the named tag's next login.
-    fn stage_login(&mut self, tag: u8, stored: StoredPlayer) {
+    fn stage_login(&mut self, tag: u8, stored: PlayerSave) {
         self.endpoint().loads.stage_player(player(tag), stored);
     }
 

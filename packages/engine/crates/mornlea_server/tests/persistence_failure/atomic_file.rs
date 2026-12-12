@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use storage::{
-    CompanionSave, HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata,
-    MetadataChunkPos, PassiveMobsSave, PlayerLocation, PlayerSave,
+    CompanionSave, HostileMobs, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata,
+    MetadataChunkPos, PassiveMobs, PlayerLocation, PlayerSave,
 };
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -110,14 +110,14 @@ fn all(revision: u64) -> Vec<OwnedSnapshot> {
             revision,
         ),
         snapshot(
-            SaveValue::Hostiles(HostileMobsSave {
+            SaveValue::Hostiles(HostileMobs {
                 revision,
                 records: vec![],
             }),
             revision,
         ),
         snapshot(
-            SaveValue::Passives(PassiveMobsSave {
+            SaveValue::Passives(PassiveMobs {
                 revision,
                 records: vec![],
             }),
@@ -327,7 +327,7 @@ fn future_and_corrupt_preserved() {
 }
 
 #[test]
-fn legacy_load_keeps_migration_facts_without_write() {
+fn retired_records_are_rejected_without_write() {
     let root = TestRoot::new();
     let mut files = AtomicFiles::open(&root.0).unwrap();
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../server/storage");
@@ -335,17 +335,25 @@ fn legacy_load_keeps_migration_facts_without_write() {
     let id = PlayerId::try_from_bytes(player_bytes[12..28].try_into().unwrap()).unwrap();
     let path = player_path(&root, id);
     fs::write(&path, &player_bytes).unwrap();
-    assert!(
-        matches!(files.load(SaveKey::Player(id)).unwrap(), LoadedValue::Player(value) if value.needs_rewrite)
-    );
+    assert!(matches!(
+        files.load(SaveKey::Player(id)),
+        Err(ServerError::Storage {
+            kind: StorageFailure::Corrupt,
+            ..
+        })
+    ));
     assert_eq!(fs::read(path).unwrap(), player_bytes);
 
     let companion_bytes = fs::read(fixtures.join("companion/testdata/companions-v4.bin")).unwrap();
     let path = canonical(&root, &SaveKey::Companions);
     fs::write(&path, &companion_bytes).unwrap();
-    assert!(
-        matches!(files.load(SaveKey::Companions).unwrap(), LoadedValue::Companions(value) if value.source_schema == storage::COMPANION_SCHEMA_V4)
-    );
+    assert!(matches!(
+        files.load(SaveKey::Companions),
+        Err(ServerError::Storage {
+            kind: StorageFailure::Corrupt,
+            ..
+        })
+    ));
     assert_eq!(fs::read(path).unwrap(), companion_bytes);
 }
 

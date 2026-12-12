@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use storage::{
     BANK_A_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot,
-    DropSlot, FurnaceSlot, HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION,
-    Metadata, MetadataChunkPos, PassiveMobsSave, PlayerLocation, PlayerSave, RegionKey,
-    SECTOR_SIZE, StorageKind, decode_region_bank,
+    DropSlot, FurnaceSlot, HostileMobs, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata,
+    MetadataChunkPos, PassiveMobs, PlayerLocation, PlayerSave, RegionKey, SECTOR_SIZE, StorageKind,
+    decode_region_bank,
 };
 
 static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
@@ -147,14 +147,14 @@ fn all_families(revision: u64) -> Vec<OwnedSnapshot> {
         ),
         (
             SaveKey::Hostiles,
-            SaveValue::Hostiles(HostileMobsSave {
+            SaveValue::Hostiles(HostileMobs {
                 revision,
                 records: vec![],
             }),
         ),
         (
             SaveKey::Passives,
-            SaveValue::Passives(PassiveMobsSave {
+            SaveValue::Passives(PassiveMobs {
                 revision,
                 records: vec![],
             }),

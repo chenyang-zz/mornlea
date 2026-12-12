@@ -225,13 +225,7 @@ fn with_task(phase: u8) -> StoredCompanions {
             command: "work".into(),
             state: phase,
             plan_steps: if phase == 4 {
-                vec![storage::PlanStep {
-                    kind: 1,
-                    x: 12,
-                    y: 65,
-                    z: 8,
-                    ..Default::default()
-                }]
+                vec![storage::PlanStep::GoTo(domain::BlockPos::new(12, 65, 8))]
             } else {
                 Vec::new()
             },
@@ -240,7 +234,6 @@ fn with_task(phase: u8) -> StoredCompanions {
             ..Default::default()
         },
         pending: vec![" next ".into()],
-        summary: String::new(),
     });
     aggregate
 }
@@ -523,7 +516,8 @@ fn oversized_running_task_refuses_without_replacing_any_body_or_old_flight() {
     else {
         panic!("companion")
     };
-    task.plan_steps.resize(5001, storage::PlanStep::default());
+    task.plan_steps
+        .resize(5001, storage::PlanStep::GoTo(domain::BlockPos::ORIGIN));
     state.commit_residents(residents);
     assert!(state.advance_tick(TickBudget::full()).is_err());
     assert_eq!(current(&state), &old);
@@ -920,57 +914,66 @@ mod actual_disk {
         reopen(&root, expected);
     }
     #[test]
-    fn missing_and_legacy_merge_are_saved_by_actual_startup_caller_before_enable() {
-        for legacy in [false, true] {
-            let root = Root::new();
-            let mut disk = DiskStore::open(&root.0, options()).unwrap();
-            assert!(disk.load(SaveKey::Companions).is_err());
-            let input = if legacy {
-                let mut input = loaded(1, 1);
-                input.source_schema = 4;
-                input.agent_namespace_id = PlayerId::default();
-                input.lifecycles.clear();
-                input.queues.clear();
-                input
-            } else {
-                StoredCompanions::default()
-            };
-            let active = vec![loaded(1, 1).records.remove(0)];
-            let mut tag = 200;
-            let mut generate = || {
-                tag += 1;
-                Ok::<_, std::convert::Infallible>(save_id(tag))
-            };
-            let (merged, changed) =
-                storage::merge_companions_v5(&input, &active, Some(&mut generate)).unwrap();
-            assert!(changed);
-            let completion = disk.write(
-                SaveTicket::try_from_raw(1).unwrap(),
-                SaveRequest {
-                    snapshots: vec![target(SaveValue::Companions(save(merged)))],
-                },
-            );
-            assert_eq!(completion.error, None);
-            assert_eq!(completion.committed.len(), 1);
-            let LoadedValue::Companions(durable) = disk.load(SaveKey::Companions).unwrap() else {
-                panic!("companions")
-            };
-            let expected = durable.clone();
-            let mut state = base();
-            state
-                .enable_companion_persistence(&definitions(1), durable)
-                .unwrap();
-            assert_eq!(
-                state.actor_save_current(&SaveKey::Companions).unwrap().0,
-                expected.revision
-            );
-            assert_eq!(
-                current(&state).agent_namespace_id,
-                expected.agent_namespace_id
-            );
-            assert_eq!(current(&state).lifecycles, expected.lifecycles);
-            disk.close().unwrap();
-        }
+    fn retired_companions_cannot_be_mistaken_for_a_missing_world_during_startup() {
+        let root = Root::new();
+        let path = root.0.join("companions.ai");
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../server/storage/companion/testdata/companions-v4.bin");
+        let bytes = fs::read(fixture).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let mut disk = DiskStore::open(&root.0, options()).unwrap();
+        assert!(matches!(
+            disk.load(SaveKey::Companions),
+            Err(ServerError::Storage {
+                kind: StorageFailure::Corrupt,
+                ..
+            })
+        ));
+        disk.close().unwrap();
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn missing_companions_are_saved_before_enable() {
+        let root = Root::new();
+        let mut disk = DiskStore::open(&root.0, options()).unwrap();
+        assert!(disk.load(SaveKey::Companions).is_err());
+        let input = StoredCompanions::default();
+        let active = vec![loaded(1, 1).records.remove(0)];
+        let mut tag = 200;
+        let mut generate = || {
+            tag += 1;
+            Ok::<_, std::convert::Infallible>(save_id(tag))
+        };
+        let (merged, changed) =
+            storage::merge_companions_v5(&input, &active, Some(&mut generate)).unwrap();
+        assert!(changed);
+        let completion = disk.write(
+            SaveTicket::try_from_raw(1).unwrap(),
+            SaveRequest {
+                snapshots: vec![target(SaveValue::Companions(save(merged)))],
+            },
+        );
+        assert_eq!(completion.error, None);
+        assert_eq!(completion.committed.len(), 1);
+        let LoadedValue::Companions(durable) = disk.load(SaveKey::Companions).unwrap() else {
+            panic!("companions")
+        };
+        let expected = durable.clone();
+        let mut state = base();
+        state
+            .enable_companion_persistence(&definitions(1), durable)
+            .unwrap();
+        assert_eq!(
+            state.actor_save_current(&SaveKey::Companions).unwrap().0,
+            expected.revision
+        );
+        assert_eq!(
+            current(&state).agent_namespace_id,
+            expected.agent_namespace_id
+        );
+        assert_eq!(current(&state).lifecycles, expected.lifecycles);
+        disk.close().unwrap();
     }
 
     // The hook fails one real companion temporary-file sync, never replacing the disk backend.

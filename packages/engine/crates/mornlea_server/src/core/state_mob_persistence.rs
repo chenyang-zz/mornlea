@@ -2,10 +2,7 @@
 use super::*;
 use crate::core::actor_projection::{project_hostile, project_passive};
 use domain::{HostileId, SurvivalState, SurvivalStateParts};
-use storage::{
-    HostileMobs, HostileMobsSave, PassiveMobs, PassiveMobsSave, hostile_mobs_encoded_len,
-    passive_mobs_encoded_len,
-};
+use storage::{HostileMobs, PassiveMobs, hostile_mobs_encoded_len, passive_mobs_encoded_len};
 const INVALID: ServerError = ServerError::InvalidInput {
     field: "mob_startup",
 };
@@ -74,20 +71,13 @@ impl AuthorityState {
         passives.records.sort_by_key(|m| m.id);
         let hostile_persisted = hostiles.revision;
         let passive_persisted = passives.revision;
-        let hostile_save = HostileMobsSave {
-            revision: hostile_persisted.max(1),
-            records: hostiles.records,
-        };
-        let passive_save = PassiveMobsSave {
-            revision: passive_persisted.max(1),
-            records: passives.records,
-        };
-        hostile_mobs_encoded_len(&hostile_save).map_err(|_| INVALID)?;
-        passive_mobs_encoded_len(&passive_save).map_err(|_| INVALID)?;
-        let mut actors =
-            Vec::with_capacity(hostile_save.records.len() + passive_save.records.len());
+        hostiles.revision = hostile_persisted.max(1);
+        passives.revision = passive_persisted.max(1);
+        hostile_mobs_encoded_len(&hostiles).map_err(|_| INVALID)?;
+        passive_mobs_encoded_len(&passives).map_err(|_| INVALID)?;
+        let mut actors = Vec::with_capacity(hostiles.records.len() + passives.records.len());
         let mut runtimes = BTreeMap::new();
-        for body in &hostile_save.records {
+        for body in &hostiles.records {
             let key = ActorKey::Hostile(HostileId::try_new(body.id).map_err(|_| INVALID)?);
             actors.push(restored_actor(
                 key,
@@ -109,7 +99,7 @@ impl AuthorityState {
             runtime.burn_cooldown = u32::from(body.burn_cooldown);
             runtimes.insert(key, runtime);
         }
-        for body in &passive_save.records {
+        for body in &passives.records {
             let key = ActorKey::Passive(PassiveId::try_new(body.id).map_err(|_| INVALID)?);
             actors.push(restored_actor(
                 key,
@@ -143,9 +133,9 @@ impl AuthorityState {
         }
         // All fallible construction and both ledger admissions precede resident transfer.
         self.actor_saves.as_mut().unwrap().retain_mob_pair(
-            hostile_save,
+            hostiles,
             hostile_persisted,
-            passive_save,
+            passives,
             passive_persisted,
         )?;
         self.residents.actors.extend(actors);
@@ -222,11 +212,11 @@ impl AuthorityState {
             return Ok(());
         }
         self.preflight_mob_persistence()?;
-        let mut hostiles = HostileMobsSave {
+        let mut hostiles = HostileMobs {
             revision: 1,
             records: Vec::new(),
         };
-        let mut passives = PassiveMobsSave {
+        let mut passives = PassiveMobs {
             revision: 1,
             records: Vec::new(),
         };

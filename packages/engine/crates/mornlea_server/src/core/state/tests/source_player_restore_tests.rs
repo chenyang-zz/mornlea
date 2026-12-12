@@ -50,30 +50,9 @@ fn saved(tag: u8) -> PlayerSave {
     save.respawn_position = [-0.5, 1.5, 0.49];
     save
 }
-fn stored(s: PlayerSave) -> StoredPlayer {
-    StoredPlayer {
-        player_id: s.player_id,
-        revision: s.revision,
-        display_name: s.display_name,
-        current: s.current,
-        yaw: s.yaw,
-        pitch: s.pitch,
-        safe: s.safe,
-        inventory: s.inventory,
-        health: s.health,
-        hunger: s.hunger,
-        saturation_milli: s.saturation_milli,
-        exhaustion_milli: s.exhaustion_milli,
-        respawn_present: s.respawn_present,
-        respawn_position: s.respawn_position,
-        respawn_dimension: s.respawn_dimension,
-        armor: s.armor,
-        needs_rewrite: false,
-    }
-}
 fn register(a: &mut AuthorityState, tag: u8, save: Option<PlayerSave>) -> SessionKey {
     let s = a.prepare(login(tag), TransportKind::Memory).unwrap();
-    a.install(s, save.map(stored)).unwrap();
+    a.install(s, save).unwrap();
     a.activate(s).unwrap();
     s
 }
@@ -426,8 +405,7 @@ fn loaded_registration_preserves_source_fields_and_rounds_bed() {
     assert_eq!(a.residents.inventories[&p.key].slots[3].count, 7);
     assert!(a.sessions[&s].loaded_current);
     assert!(
-        format!("{:?}", a.source_players.entries[&s].restore)
-            .contains("require_support: false")
+        format!("{:?}", a.source_players.entries[&s].restore).contains("require_support: false")
     );
     assert!(
         format!("{:?}", a.source_players.entries[&s].restore).contains("require_support: true")
@@ -441,14 +419,14 @@ fn failed_install_and_registration_leave_prepared_owners_intact() {
     a.install(s, None).unwrap();
     let old = a.sessions[&s].body.clone();
     assert_eq!(
-        a.install(s, Some(stored(saved(2)))),
+        a.install(s, Some(saved(2))),
         Err(ServerError::InvalidInput { field: "player_id" })
     );
     assert_eq!(a.sessions[&s].body, old);
     assert!(!a.sessions[&s].loaded_current);
     let mut invalid = saved(1);
     invalid.current.dimension = 2;
-    assert!(a.install(s, Some(stored(invalid))).is_err());
+    assert!(a.install(s, Some(invalid)).is_err());
     assert_eq!(a.sessions[&s].body, old);
     assert!(!a.sessions[&s].loaded_current);
     a.residents.inventories.insert(
@@ -1523,7 +1501,7 @@ fn activate_during_a_running_tick_is_rejected_without_effect() {
     let (mut a, _) = fixture();
     a.advance_tick(TickBudget::full()).unwrap();
     let s = prepared(&mut a, 2);
-    a.install(s, Some(stored(saved(2)))).unwrap();
+    a.install(s, Some(saved(2))).unwrap();
     let actors = a.residents.actors.len();
     MID_TICK_SESSION.with(|slot| slot.set(Some(s)));
     set_dispatch_hook(Some(activate_during));

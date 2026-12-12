@@ -1,5 +1,5 @@
 use storage::{
-    PassiveMob, PassiveMobsSave, StorageError, decode_passive_mobs, encode_passive_mobs,
+    PassiveMob, PassiveMobs, StorageError, decode_passive_mobs, encode_passive_mobs,
     encode_passive_mobs_into, passive_mobs_encoded_len,
 };
 
@@ -15,8 +15,8 @@ fn base_mob(id: u64) -> PassiveMob {
     }
 }
 
-fn valid_save(records: Vec<PassiveMob>) -> PassiveMobsSave {
-    PassiveMobsSave {
+fn valid_save(records: Vec<PassiveMob>) -> PassiveMobs {
+    PassiveMobs {
         revision: 1,
         records,
     }
@@ -24,7 +24,7 @@ fn valid_save(records: Vec<PassiveMob>) -> PassiveMobsSave {
 
 #[test]
 fn empty_save_revision_one_accepted_revision_zero_rejected() {
-    let save = PassiveMobsSave {
+    let save = PassiveMobs {
         revision: 1,
         records: vec![],
     };
@@ -34,7 +34,7 @@ fn empty_save_revision_one_accepted_revision_zero_rejected() {
     assert_eq!(encoded.len(), 32);
     decode_passive_mobs(&encoded).expect("decode empty");
 
-    let zero = PassiveMobsSave {
+    let zero = PassiveMobs {
         revision: 0,
         records: vec![],
     };

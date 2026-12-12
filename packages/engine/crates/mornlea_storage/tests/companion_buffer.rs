@@ -8,11 +8,10 @@ use std::path::PathBuf;
 use storage::{
     COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH, COMPANION_MAX_PLAN_STEPS,
     COMPANION_MAX_STORED, COMPANION_MAX_SUMMARY_BYTES, COMPANION_MAX_TASK_COMMAND_BYTES,
-    COMPANION_PLAN_STEP_FOLLOW, COMPANION_PLAN_STEP_GO_TO, COMPANION_PLAN_STEP_MINE,
-    COMPANION_PLAN_STEP_PLACE, COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, CompanionBody,
-    CompanionSave, Inventory, ItemStack, PlanStep, PlayerId, StorageError,
-    StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask, companions_encoded_len,
-    decode_companions, encode_companions, encode_companions_into,
+    COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, CompanionBody, CompanionSave, Inventory,
+    ItemStack, PlanStep, PlayerId, StorageError, StoredCompanionLifecycle, StoredCompanionQueue,
+    StoredCompanionTask, companions_encoded_len, decode_companions, encode_companions,
+    encode_companions_into,
 };
 
 struct MeasuredAllocator;
@@ -259,21 +258,13 @@ fn preflight_rejects_oversized_and_invalid_membership_without_cloning_payloads()
     assert_preflight_corrupt(&fifo, "FIFO");
 
     let mut steps = vec![
-        PlanStep {
-            kind: COMPANION_PLAN_STEP_PLACE,
-            x: 0,
-            y: 64,
-            z: 0,
-            block: 18,
-            ..PlanStep::default()
+        PlanStep::Place {
+            target: domain::BlockPos::new(0, 64, 0),
+            block: 18
         };
         COMPANION_MAX_PLAN_STEPS
     ];
-    steps.push(PlanStep {
-        kind: COMPANION_PLAN_STEP_FOLLOW,
-        player_id: agent_id(0x05),
-        ..PlanStep::default()
-    });
+    steps.push(PlanStep::Follow(agent_id(0x05)));
     assert_preflight_corrupt(
         &save(
             vec![one.clone()],
@@ -305,11 +296,9 @@ fn preflight_rejects_oversized_and_invalid_membership_without_cloning_payloads()
             current: StoredCompanionTask {
                 command: "c".repeat(COMPANION_MAX_TASK_COMMAND_BYTES + 1),
                 state: COMPANION_TASK_RUNNING,
-                plan_steps: vec![PlanStep {
-                    kind: COMPANION_PLAN_STEP_PLACE,
-                    y: 64,
+                plan_steps: vec![PlanStep::Place {
+                    target: domain::BlockPos::new(0, 64, 0),
                     block: 18,
-                    ..PlanStep::default()
                 }],
                 step_index: 0,
                 start_tick: 1,
@@ -356,20 +345,12 @@ fn preflight_maximum_legal_shape_is_exactly_393904_bytes() {
             lifecycle.summary = "s".repeat(COMPANION_MAX_SUMMARY_BYTES);
             let mut steps = Vec::with_capacity(COMPANION_MAX_PLAN_STEPS);
             for step in 0..COMPANION_MAX_PLAN_STEPS - 1 {
-                steps.push(PlanStep {
-                    kind: COMPANION_PLAN_STEP_PLACE,
-                    x: step as i32,
-                    y: 64,
-                    z: -(step as i32),
+                steps.push(PlanStep::Place {
+                    target: domain::BlockPos::new(step as i32, 64, -(step as i32)),
                     block: 18,
-                    ..PlanStep::default()
                 });
             }
-            steps.push(PlanStep {
-                kind: COMPANION_PLAN_STEP_FOLLOW,
-                player_id: agent_id(0x05),
-                ..PlanStep::default()
-            });
+            steps.push(PlanStep::Follow(agent_id(0x05)));
             queues.push(StoredCompanionQueue {
                 id: body.id,
                 has_current: true,
@@ -385,7 +366,6 @@ fn preflight_maximum_legal_shape_is_exactly_393904_bytes() {
                     "p".repeat(COMPANION_MAX_TASK_COMMAND_BYTES);
                     COMPANION_MAX_FIFO_ENTRIES
                 ],
-                summary: String::new(),
             });
         }
         lifecycles.push(lifecycle);
@@ -466,7 +446,7 @@ fn writer_unsorted_records_lifecycles_and_queues_stay_canonical_without_mutation
 }
 
 #[test]
-fn writer_valid_empty_queue_is_omitted_and_legacy_summary_rejected() {
+fn writer_valid_empty_queue_is_omitted() {
     let active = body(1);
     let without_queue = save(
         vec![active.clone()],
@@ -474,20 +454,6 @@ fn writer_valid_empty_queue_is_omitted_and_legacy_summary_rejected() {
         Vec::new(),
     );
     assert_writer_matches_encode(&without_queue);
-
-    let with_legacy = save(
-        vec![active.clone()],
-        vec![lifecycle(active.id, true, 1)],
-        vec![StoredCompanionQueue {
-            id: active.id,
-            summary: "legacy".to_owned(),
-            ..StoredCompanionQueue::default()
-        }],
-    );
-    assert!(matches!(
-        encode_companions_into(&with_legacy, &mut [0u8; 64]),
-        Err(StorageError::Corrupt { .. })
-    ));
 }
 
 #[test]
@@ -553,33 +519,13 @@ fn writer_pins_current_task_step_discriminants_and_lifecycle_alternatives() {
     let task = StoredCompanionTask {
         command: "dig-and-build".to_owned(),
         plan_steps: vec![
-            PlanStep {
-                kind: COMPANION_PLAN_STEP_GO_TO,
-                x: 1,
-                y: 64,
-                z: -1,
-                ..PlanStep::default()
-            },
-            PlanStep {
-                kind: COMPANION_PLAN_STEP_MINE,
-                x: 2,
-                y: 63,
-                z: -2,
-                ..PlanStep::default()
-            },
-            PlanStep {
-                kind: COMPANION_PLAN_STEP_PLACE,
-                x: 3,
-                y: 62,
-                z: -3,
+            PlanStep::GoTo(domain::BlockPos::new(1, 64, -1)),
+            PlanStep::Mine(domain::BlockPos::new(2, 63, -2)),
+            PlanStep::Place {
+                target: domain::BlockPos::new(3, 62, -3),
                 block: 18,
-                ..PlanStep::default()
             },
-            PlanStep {
-                kind: COMPANION_PLAN_STEP_FOLLOW,
-                player_id: agent_id(0x05),
-                ..PlanStep::default()
-            },
+            PlanStep::Follow(agent_id(0x05)),
         ],
         step_index: 3,
         state: COMPANION_TASK_RUNNING,
@@ -595,7 +541,6 @@ fn writer_pins_current_task_step_discriminants_and_lifecycle_alternatives() {
             has_current: true,
             current: task,
             pending: vec!["first".to_owned(), "second".to_owned()],
-            summary: String::new(),
         }],
     );
     let encoded = encode_companions(&input).expect("encode");

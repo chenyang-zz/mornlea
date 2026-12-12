@@ -141,8 +141,6 @@ fn difficulty_three_with_short_buffer_returns_corruption_and_preserves_canaries(
 
 #[test]
 fn legacy_and_malformed_records_stay_rejected() {
-    use storage::crc32c;
-
     let valid = encode_world_metadata(&base_metadata()).expect("encode");
 
     let mut version_zero = valid.clone();
@@ -153,12 +151,11 @@ fn legacy_and_malformed_records_stay_rejected() {
     version_seven[4..8].copy_from_slice(&7u32.to_le_bytes());
     assert!(decode_world_metadata(&version_seven).is_err());
 
-    let mut wrong_dimension_count = valid.clone();
-    wrong_dimension_count[53..57].copy_from_slice(&3u32.to_le_bytes());
-    let checksum_offset = valid.len() - 4;
-    let checksum = crc32c(&wrong_dimension_count[..checksum_offset]);
-    wrong_dimension_count[checksum_offset..].copy_from_slice(&checksum.to_le_bytes());
-    assert!(decode_world_metadata(&wrong_dimension_count).is_err());
+    for version in 1..METADATA_CURRENT_VERSION {
+        let mut old_version = valid.clone();
+        old_version[4..8].copy_from_slice(&version.to_le_bytes());
+        assert!(decode_world_metadata(&old_version).is_err());
+    }
 
     assert!(decode_world_metadata(&valid[..valid.len() - 1]).is_err());
     let mut trailing = valid.clone();

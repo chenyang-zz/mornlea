@@ -69,27 +69,11 @@ fn task(state: u8) -> StoredCompanionTask {
         state,
         plan_steps: if state == 4 {
             vec![
-                SavedStep {
-                    kind: 1,
-                    x: 1,
-                    y: 65,
-                    z: 2,
-                    ..Default::default()
-                },
-                SavedStep {
-                    kind: 3,
-                    x: 2,
-                    y: 65,
-                    z: 2,
-                    ..Default::default()
-                },
-                SavedStep {
-                    kind: 4,
-                    x: 3,
-                    y: 65,
-                    z: 2,
+                SavedStep::GoTo(domain::BlockPos::new(1, 65, 2)),
+                SavedStep::Mine(domain::BlockPos::new(2, 65, 2)),
+                SavedStep::Place {
+                    target: domain::BlockPos::new(3, 65, 2),
                     block: 2,
-                    ..Default::default()
                 },
             ]
         } else {
@@ -113,7 +97,6 @@ fn aggregate(state: u8) -> StoredCompanions {
             has_current: true,
             current: task(state),
             pending: vec![" first ".into(), "second".into()],
-            summary: String::new(),
         }],
     }
 }
@@ -262,11 +245,7 @@ fn terminal_currents_are_omitted_and_fifo_first_generation_stays_fresh() {
 fn restored_follow_stop_does_not_leak_into_the_next_command() {
     let mut loaded = aggregate(4);
     let task = &mut loaded.queues[0].current;
-    task.plan_steps.push(SavedStep {
-        kind: 2,
-        player_id: save_id(71),
-        ..Default::default()
-    });
+    task.plan_steps.push(SavedStep::Follow(save_id(71)));
     task.deadline_ticks = 0;
     let (mut book, _) = CompanionChatBook::from_persisted(&definitions(1), &loaded).unwrap();
     assert!(book.peek_stoppable(id(1)).is_some());
@@ -353,7 +332,10 @@ fn malformed_aggregate_or_configuration_refuses_complete_restore_without_input_m
             2 => loaded.records = (1..=65).map(body).collect(),
             3 => loaded.queues[0].id = save_id(3),
             4 => loaded.queues[0].current.command = "x".repeat(1025),
-            5 => loaded.queues[0].current.plan_steps = vec![SavedStep::default(); 5001],
+            5 => {
+                loaded.queues[0].current.plan_steps =
+                    vec![SavedStep::GoTo(domain::BlockPos::ORIGIN); 5001]
+            }
             6 => loaded.lifecycles.clear(),
             7 => loaded.agent_namespace_id = SaveId::default(),
             8 => defs = definitions(5),
@@ -396,7 +378,7 @@ fn running_snapshot_refuses_wrong_identity_progress_or_generation_without_mutati
                     4 => task.state = 1,
                     5 => task.command = "other".into(),
                     6 => task.step_index = 3,
-                    7 => task.plan_steps = vec![SavedStep::default(); 5001],
+                    7 => task.plan_steps = vec![SavedStep::GoTo(domain::BlockPos::ORIGIN); 5001],
                     8 => task.command = "x".repeat(1025),
                     _ => {}
                 }
@@ -439,7 +421,6 @@ fn four_restored_tasks_have_independent_fresh_generations_and_sorted_snapshots()
             has_current: true,
             current: task(if tag % 2 == 0 { 2 } else { 4 }),
             pending: vec![format!("next{tag}")],
-            summary: String::new(),
         })
         .collect();
     let (book, tasks) = CompanionChatBook::from_persisted(&definitions(4), &loaded).unwrap();

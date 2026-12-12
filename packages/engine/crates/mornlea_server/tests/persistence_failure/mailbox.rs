@@ -27,8 +27,8 @@ use server::contracts::{
 use server::store::mailbox::StoreMailbox;
 use storage::{
     CHUNK_CURRENT_SCHEMA, CHUNK_ENVELOPE_LENGTH, ChestSlot, Chunk, ChunkCodec, ChunkSave,
-    CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot, HostileMobsSave, Inventory, ItemStack,
-    MAX_COMPRESSED_CHUNK, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobsSave,
+    CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot, HostileMobs, Inventory, ItemStack,
+    MAX_COMPRESSED_CHUNK, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobs,
     PlayerLocation, PlayerSave, StorageKind, chunk_logical_len, companions_encoded_len,
     hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
     world_metadata_encoded_len,
@@ -113,8 +113,8 @@ fn companions_snapshot(revision: u64) -> OwnedSnapshot {
     .expect("companions snapshot")
 }
 
-fn hostiles_save(revision: u64) -> HostileMobsSave {
-    HostileMobsSave {
+fn hostiles_save(revision: u64) -> HostileMobs {
+    HostileMobs {
         revision,
         records: Vec::new(),
     }
@@ -134,7 +134,7 @@ fn hostiles_snapshot(revision: u64) -> OwnedSnapshot {
 }
 
 fn passives_snapshot(revision: u64) -> OwnedSnapshot {
-    let save = PassiveMobsSave {
+    let save = PassiveMobs {
         revision,
         records: Vec::new(),
     };

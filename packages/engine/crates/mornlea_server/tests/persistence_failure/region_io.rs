@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use storage::{
     BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkKey, ChunkSave,
-    ContainerSnapshot, DropSlot, FurnaceSlot, RegionKey, SECTOR_SIZE, StorageKind,
+    ContainerSnapshot, DropSlot, FurnaceSlot, RegionKey, SECTOR_SIZE, StorageKind, crc32c,
     decode_region_bank, encode_region_bank,
 };
 
@@ -575,6 +575,56 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
         (9, 7, true, true)
     );
     assert_eq!(loaded.chunk, save(0, 7, 1).chunk);
+    assert_eq!(fs::read(&temp.path).unwrap(), before);
+}
+
+#[test]
+fn retired_active_chunk_schema_does_not_recover_or_rewrite_standby() {
+    let temp = TempRegion::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    region.save(&[save(0, 7, 1)], &IoCancellation::new());
+    region.save(&[save(0, 8, 2)], &IoCancellation::new());
+    region.close().unwrap();
+
+    let mut bytes = fs::read(&temp.path).unwrap();
+    let file_size = bytes.len() as i64;
+    let a_start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
+    let b_start = BANK_B_START_SECTOR as usize * SECTOR_SIZE as usize;
+    let a = decode_region_bank(
+        region_key(),
+        &bytes[a_start..a_start + BANK_SIZE],
+        file_size,
+    )
+    .unwrap();
+    let b = decode_region_bank(
+        region_key(),
+        &bytes[b_start..b_start + BANK_SIZE],
+        file_size,
+    )
+    .unwrap();
+    let (active_start, mut active) = if a.generation > b.generation {
+        (a_start, a)
+    } else {
+        (b_start, b)
+    };
+    let entry = &mut active.entries[0];
+    let payload_at = entry.offset_sector as usize * SECTOR_SIZE as usize;
+    let payload_end = payload_at + entry.payload_length as usize;
+    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
+    entry.payload_crc32c = crc32c(&bytes[payload_at..payload_end]);
+    bytes[active_start..active_start + BANK_SIZE]
+        .copy_from_slice(&encode_region_bank(region_key(), &active).unwrap());
+    fs::write(&temp.path, &bytes).unwrap();
+
+    let before = fs::read(&temp.path).unwrap();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    assert_eq!(
+        region.load(chunk_key(0)),
+        Err(ServerError::Storage {
+            family: "region",
+            kind: StorageFailure::Corrupt
+        })
+    );
     assert_eq!(fs::read(&temp.path).unwrap(), before);
 }
 

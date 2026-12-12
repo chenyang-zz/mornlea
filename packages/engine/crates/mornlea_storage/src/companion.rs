@@ -1,8 +1,7 @@
 //! `save.companion`: the companion aggregate save (`companions.ai`).
 //!
-//! Ported from the Go `companion` storage codec. Schema v5 carries a 16-byte
-//! agent namespace plus per-record lifecycle metadata; v1..v4 stay read-only
-//! migration input. Records are written in strictly ascending ID order and the
+//! Schema v5 carries a 16-byte agent namespace plus per-record lifecycle
+//! metadata. Records are written in strictly ascending ID order and the
 //! CRC-32C covers the identity fields plus the payload, never the magic or the
 //! checksum bytes.
 
@@ -11,6 +10,7 @@ use crate::crc32c::crc32c_join;
 use crate::error::{StorageError, StorageResult, corrupt, future_version};
 use crate::identity::PlayerId;
 use crate::items::{Inventory, ItemStack};
+use domain::BlockPos;
 
 #[path = "companion_merge.rs"]
 mod configuration_merge;
@@ -22,12 +22,6 @@ pub type Identity = PlayerId;
 
 /// Envelope version written by the current encoder.
 pub const ENVELOPE_VERSION: u32 = 1;
-
-/// Legacy schemas still accepted for read-only migration.
-pub const SCHEMA_V1: u32 = 1;
-pub const SCHEMA_V2: u32 = 2;
-pub const SCHEMA_V3: u32 = 3;
-pub const SCHEMA_V4: u32 = 4;
 
 /// Schema written by the current encoder.
 pub const CURRENT_SCHEMA: u32 = 5;
@@ -56,22 +50,17 @@ const SUMMARY_PREFIX_LENGTH: usize = 2;
 /// Byte length of a `go_to`/`mine` step (kind + three int32 coordinates).
 const PLAN_STEP_LENGTH: usize = 13;
 
-// v5 flags pin active, task, and FIFO to bits 0/1/2. Legacy v2..v4 use a
-// different bit assignment, so a v5 lifecycle bit must never be read as an
-// old task bit.
+// v5 flags pin active, task, and FIFO to bits 0, 1, and 2.
 const FLAG_ACTIVE: u8 = 1 << 0;
 const FLAG_HAS_TASK: u8 = 1 << 1;
 const FLAG_HAS_FIFO: u8 = 1 << 2;
-const LEGACY_FLAG_HAS_TASK: u8 = 1 << 0;
-const LEGACY_FLAG_HAS_FIFO: u8 = 1 << 1;
-const LEGACY_FLAG_HAS_SUMMARY: u8 = 1 << 2;
 
 const MAGIC: [u8; 4] = *b"MCAI";
 const OVERWORLD: i32 = 0;
 const MIN_Y: i32 = -64;
 const MAX_Y: i32 = 320;
 
-/// Task lifecycle state. Values are the seven-state domain enum.
+/// Persisted task lifecycle states.
 pub const TASK_QUEUED: u8 = 1;
 pub const TASK_PLANNING: u8 = 2;
 pub const TASK_VALIDATING: u8 = 3;
@@ -138,27 +127,22 @@ pub struct StoredCompanionTask {
     pub fail_reason: u8,
 }
 
-/// One persisted task-domain payload: the current task, the FIFO commands, and
-/// a summary that only carries schema v4 legacy text.
+/// One persisted task-domain payload: the current task and FIFO commands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoredCompanionQueue {
     pub id: PlayerId,
     pub has_current: bool,
     pub current: StoredCompanionTask,
     pub pending: Vec<String>,
-    /// Only carried for schema v4 migration input; a v5 save rejects it.
-    pub summary: String,
 }
 
-/// One atomic plan step. Fields are used per kind.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct PlanStep {
-    pub kind: u8,
-    pub x: i32,
-    pub y: i32,
-    pub z: i32,
-    pub block: u16,
-    pub player_id: PlayerId,
+/// One atomic plan step with only the payload its wire variant carries.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlanStep {
+    GoTo(BlockPos),
+    Mine(BlockPos),
+    Place { target: BlockPos, block: u16 },
+    Follow(PlayerId),
 }
 
 /// A decoded companion aggregate.
@@ -344,7 +328,7 @@ fn prepare_companion_encode_plan(save: &CompanionSave) -> StorageResult<Companio
         ));
     }
 
-    validate_queues(&save.queues, &save.records, CURRENT_SCHEMA)
+    validate_queues(&save.queues, &save.records)
         .map_err(|detail| corrupt("companion queues", detail))?;
 
     let mut queue_indices: Vec<usize> = Vec::new();
@@ -355,12 +339,6 @@ fn prepare_companion_encode_plan(save: &CompanionSave) -> StorageResult<Companio
     queue_indices.sort_by_key(|&index| save.queues[index].id.to_bytes());
     for &index in &queue_indices {
         let queue = &save.queues[index];
-        if !queue.summary.is_empty() {
-            return Err(corrupt(
-                "companion queues",
-                "v5 queue carries legacy summary",
-            ));
-        }
         if !active.contains(&queue.id) {
             return Err(corrupt(
                 "companion queues",
@@ -425,7 +403,7 @@ fn companion_payload_length(
     Ok(payload_length)
 }
 
-/// Decodes a companion aggregate, migrating v1..v4 read-only.
+/// Decodes a current v5 companion aggregate.
 ///
 /// The file-length gate runs before any parsing or allocation.
 pub fn decode(data: &[u8]) -> StorageResult<StoredCompanions> {
@@ -457,16 +435,13 @@ pub fn decode(data: &[u8]) -> StorageResult<StoredCompanions> {
     let schema = reader
         .u32()
         .map_err(|detail| corrupt("companion schema", detail))?;
-    if !schema_readable(schema) {
-        // Rejection still classifies against the current schema: anything
-        // newer is a clear future-version signal, while membership in the
-        // literal read whitelist stays independent of the current value.
-        if schema > CURRENT_SCHEMA {
-            return Err(future_version("companion schema", schema));
-        }
+    if schema > CURRENT_SCHEMA {
+        return Err(future_version("companion schema", schema));
+    }
+    if schema < CURRENT_SCHEMA {
         return Err(corrupt(
             "companion schema",
-            format!("unsupported schema {schema}"),
+            format!("unsupported older schema {schema}"),
         ));
     }
     let revision = reader
@@ -487,11 +462,6 @@ pub fn decode(data: &[u8]) -> StorageResult<StoredCompanions> {
     let payload_length = reader
         .u32()
         .map_err(|detail| corrupt("companion payload length", detail))?;
-    // v1 is a fixed-stride layout; v2 onward varies per record and only bounds
-    // the total payload.
-    if schema == SCHEMA_V1 && payload_length as usize != count as usize * RECORD_LENGTH {
-        return Err(corrupt("companion payload length", "does not match count"));
-    }
     let want_crc = reader
         .u32()
         .map_err(|detail| corrupt("companion CRC32C", detail))?;
@@ -501,64 +471,7 @@ pub fn decode(data: &[u8]) -> StorageResult<StoredCompanions> {
     if crc32c_join(&[&data[8..28], &data[HEADER_LENGTH..]]) != want_crc {
         return Err(corrupt("companion CRC32C", "checksum mismatch"));
     }
-    if schema == CURRENT_SCHEMA {
-        decode_v5_payload(&mut reader, count as usize, revision)
-    } else {
-        decode_legacy_payload(&mut reader, schema, count as usize, revision)
-    }
-}
-
-/// Reports whether `schema` is inside the literal read whitelist v1..v5.
-pub fn schema_readable(schema: u32) -> bool {
-    matches!(
-        schema,
-        SCHEMA_V1 | SCHEMA_V2 | SCHEMA_V3 | SCHEMA_V4 | CURRENT_SCHEMA
-    )
-}
-
-fn decode_legacy_payload(
-    reader: &mut ByteReader<'_>,
-    schema: u32,
-    count: usize,
-    revision: u64,
-) -> StorageResult<StoredCompanions> {
-    let mut records: Vec<CompanionBody> = Vec::with_capacity(count);
-    let mut queues: Vec<StoredCompanionQueue> = Vec::new();
-    for index in 0..count {
-        let body = decode_body(reader)
-            .map_err(|detail| corrupt("companion record", format!("{index}: {detail}")))?;
-        if index > 0 && records[index - 1].id.to_bytes() >= body.id.to_bytes() {
-            return Err(corrupt("companion records", "IDs are not strictly sorted"));
-        }
-        if schema == SCHEMA_V1 {
-            records.push(body);
-            continue;
-        }
-        let mut queue = decode_queue_sections(reader, schema)
-            .map_err(|detail| corrupt("companion record", format!("{index}: {detail}")))?;
-        // The queue section has no owner field. Bind it to this body before
-        // deciding whether the section is empty, so a later consumer cannot
-        // attach the work to the wrong record by queue order.
-        queue.id = body.id;
-        if queue.has_current || !queue.pending.is_empty() || !queue.summary.is_empty() {
-            queues.push(queue);
-        }
-        records.push(body);
-    }
-    if reader.remaining() != 0 {
-        return Err(corrupt(
-            "companion payload",
-            format!("{} trailing bytes", reader.remaining()),
-        ));
-    }
-    Ok(StoredCompanions {
-        source_schema: schema,
-        revision,
-        agent_namespace_id: Identity::default(),
-        records,
-        lifecycles: Vec::new(),
-        queues,
-    })
+    decode_v5_payload(&mut reader, count as usize, revision)
 }
 
 fn decode_v5_payload(
@@ -654,7 +567,7 @@ fn decode_v5_payload(
                 .map_err(|_| corrupt("companion memory summary", "not valid UTF-8"))?;
             let mut queue = StoredCompanionQueue::default();
             if flags & FLAG_HAS_TASK != 0 {
-                queue.current = decode_task(reader, CURRENT_SCHEMA)
+                queue.current = decode_task(reader)
                     .map_err(|detail| corrupt("companion record", format!("{index}: {detail}")))?;
                 queue.has_current = true;
             }
@@ -708,88 +621,19 @@ fn decode_identity(reader: &mut ByteReader<'_>, field: &str) -> Result<Identity,
     Ok(identity)
 }
 
-/// Decodes the trailing flags and optional task, FIFO, and summary sections of
-/// a v2+ record. A zero flag byte yields an empty payload; reserved bits are
-/// corruption. The summary bit is only legal from v4 onward.
-fn decode_queue_sections(
-    reader: &mut ByteReader<'_>,
-    schema: u32,
-) -> Result<StoredCompanionQueue, String> {
-    let flags = reader
-        .u8()
-        .map_err(|detail| format!("companion record flags: {detail}"))?;
-    let mut allowed = LEGACY_FLAG_HAS_TASK | LEGACY_FLAG_HAS_FIFO;
-    if schema >= SCHEMA_V4 {
-        allowed |= LEGACY_FLAG_HAS_SUMMARY;
-    }
-    if flags & !allowed != 0 {
-        return Err(format!("companion record flags {flags:#x} reserved"));
-    }
-    let mut queue = StoredCompanionQueue::default();
-    if flags & LEGACY_FLAG_HAS_TASK != 0 {
-        queue.current = decode_task(reader, schema)?;
-        queue.has_current = true;
-    }
-    if flags & LEGACY_FLAG_HAS_FIFO != 0 {
-        queue.pending = decode_fifo(reader)?;
-    }
-    if flags & LEGACY_FLAG_HAS_SUMMARY != 0 {
-        queue.summary = decode_summary(reader)?;
-    }
-    Ok(queue)
-}
-
-/// Decodes a summary section: a u16 length prefix plus the text bytes.
-///
-/// An over-long, zero-length, NUL-bearing, or non-UTF-8 summary is corruption:
-/// the summary is model-produced free text and the persistence layer never
-/// guesses, cleans, or truncates it.
-fn decode_summary(reader: &mut ByteReader<'_>) -> Result<String, String> {
-    let length = reader
-        .u16()
-        .map_err(|detail| format!("companion summary length: {detail}"))? as usize;
-    if length > MAX_SUMMARY_BYTES {
-        return Err(format!(
-            "companion summary length {length} exceeds limit {MAX_SUMMARY_BYTES}"
-        ));
-    }
-    if length == 0 {
-        return Err("companion summary section without text".to_owned());
-    }
-    let text = reader
-        .take_bytes(length)
-        .map_err(|detail| format!("companion summary: {detail}"))?;
-    if !is_utf8(text) {
-        return Err("companion summary is not valid UTF-8".to_owned());
-    }
-    if text.contains(&0u8) {
-        return Err("companion summary contains NUL".to_owned());
-    }
-    Ok(String::from_utf8(text.to_vec()).expect("summary bytes validated as UTF-8"))
-}
-
-fn is_utf8(bytes: &[u8]) -> bool {
-    std::str::from_utf8(bytes).is_ok()
-}
-
 fn task_encoded_length(task: &StoredCompanionTask) -> usize {
     let mut length = TASK_COMMAND_PREFIX_LENGTH + task.command.len() + 2 + 4 + 1 + 1 + 8 + 8;
     for step in &task.plan_steps {
-        length += plan_step_wire_length(step.kind);
+        length += plan_step_wire_length(step);
     }
     length
 }
 
-/// Byte length of a step in the v3 variable-length layout: `go_to`/`mine` are
-/// 13 bytes, `place` appends a u16 block, and `follow` carries a 16-byte
-/// target player ID instead of coordinates. Unknown kinds cannot pass payload
-/// validation; the defensive maximum keeps the length budget from understating
-/// an unencodable step.
-fn plan_step_wire_length(kind: u8) -> usize {
-    match kind {
-        PLAN_STEP_GO_TO | PLAN_STEP_MINE => PLAN_STEP_LENGTH,
-        PLAN_STEP_PLACE => PLAN_STEP_LENGTH + 2,
-        _ => 1 + 16,
+fn plan_step_wire_length(step: &PlanStep) -> usize {
+    match step {
+        PlanStep::GoTo(_) | PlanStep::Mine(_) => PLAN_STEP_LENGTH,
+        PlanStep::Place { .. } => PLAN_STEP_LENGTH + 2,
+        PlanStep::Follow(_) => 1 + 16,
     }
 }
 
@@ -859,17 +703,31 @@ fn append_task_slice(writer: &mut SliceWriter<'_>, task: &StoredCompanionTask) {
 }
 
 fn append_plan_step_slice(writer: &mut SliceWriter<'_>, step: &PlanStep) {
-    writer.u8(step.kind);
-    if step.kind == PLAN_STEP_FOLLOW {
-        writer.bytes(&step.player_id.to_bytes());
-        return;
+    match step {
+        PlanStep::GoTo(target) => {
+            writer.u8(PLAN_STEP_GO_TO);
+            append_step_target(writer, *target);
+        }
+        PlanStep::Mine(target) => {
+            writer.u8(PLAN_STEP_MINE);
+            append_step_target(writer, *target);
+        }
+        PlanStep::Place { target, block } => {
+            writer.u8(PLAN_STEP_PLACE);
+            append_step_target(writer, *target);
+            writer.u16(*block);
+        }
+        PlanStep::Follow(player_id) => {
+            writer.u8(PLAN_STEP_FOLLOW);
+            writer.bytes(&player_id.to_bytes());
+        }
     }
-    writer.u32(step.x as u32);
-    writer.u32(step.y as u32);
-    writer.u32(step.z as u32);
-    if step.kind == PLAN_STEP_PLACE {
-        writer.u16(step.block);
-    }
+}
+
+fn append_step_target(writer: &mut SliceWriter<'_>, target: BlockPos) {
+    writer.u32(target.x() as u32);
+    writer.u32(target.y() as u32);
+    writer.u32(target.z() as u32);
 }
 
 fn append_fifo_slice(writer: &mut SliceWriter<'_>, pending: &[String]) {
@@ -903,7 +761,7 @@ fn append_stack_slice(writer: &mut SliceWriter<'_>, stack: &ItemStack) {
     writer.u16(stack.durability);
 }
 
-fn decode_task(reader: &mut ByteReader<'_>, schema: u32) -> Result<StoredCompanionTask, String> {
+fn decode_task(reader: &mut ByteReader<'_>) -> Result<StoredCompanionTask, String> {
     let command_length = reader
         .u16()
         .map_err(|detail| format!("companion task command length: {detail}"))?
@@ -924,12 +782,8 @@ fn decode_task(reader: &mut ByteReader<'_>, schema: u32) -> Result<StoredCompani
     }
     let mut plan_steps = Vec::with_capacity(step_count);
     for index in 0..step_count {
-        let step = if schema == SCHEMA_V2 {
-            decode_plan_step_fixed(reader)
-        } else {
-            decode_plan_step_v3(reader)
-        }
-        .map_err(|detail| format!("companion task plan step {index}: {detail}"))?;
+        let step = decode_plan_step(reader)
+            .map_err(|detail| format!("companion task plan step {index}: {detail}"))?;
         plan_steps.push(step);
     }
     let step_index = reader
@@ -957,61 +811,38 @@ fn decode_task(reader: &mut ByteReader<'_>, schema: u32) -> Result<StoredCompani
         deadline_ticks,
         fail_reason,
     };
-    validate_task(&task, schema)?;
+    validate_task(&task)?;
     Ok(task)
 }
 
-/// Decodes a v2 fixed 13-byte step (kind + three int32 coordinates). The v2
-/// encoder only ever wrote `go_to`; any other kind byte is rejected by payload
-/// validation, so no kind dispatch happens here.
-fn decode_plan_step_fixed(reader: &mut ByteReader<'_>) -> Result<PlanStep, String> {
+fn decode_plan_step(reader: &mut ByteReader<'_>) -> Result<PlanStep, String> {
     let kind = reader
         .u8()
         .map_err(|detail| format!("companion plan step kind: {detail}"))?;
-    let x = decode_step_coord(reader, "X")?;
-    let y = decode_step_coord(reader, "Y")?;
-    let z = decode_step_coord(reader, "Z")?;
-    Ok(PlanStep {
-        kind,
-        x,
-        y,
-        z,
-        block: 0,
-        player_id: PlayerId::default(),
-    })
-}
-
-/// Decodes a v3 variable-length step: the kind comes first, then the
-/// kind-specific payload. An illegal kind fails immediately rather than
-/// guessing a stride, which would misread every later field.
-fn decode_plan_step_v3(reader: &mut ByteReader<'_>) -> Result<PlanStep, String> {
-    let kind = reader
-        .u8()
-        .map_err(|detail| format!("companion plan step kind: {detail}"))?;
-    let mut step = PlanStep {
-        kind,
-        ..PlanStep::default()
-    };
     match kind {
-        PLAN_STEP_GO_TO | PLAN_STEP_MINE | PLAN_STEP_PLACE => {
-            step.x = decode_step_coord(reader, "X")?;
-            step.y = decode_step_coord(reader, "Y")?;
-            step.z = decode_step_coord(reader, "Z")?;
-            if kind == PLAN_STEP_PLACE {
-                step.block = reader
-                    .u16()
-                    .map_err(|detail| format!("companion plan step block: {detail}"))?;
-            }
-        }
+        PLAN_STEP_GO_TO => Ok(PlanStep::GoTo(decode_step_target(reader)?)),
+        PLAN_STEP_MINE => Ok(PlanStep::Mine(decode_step_target(reader)?)),
+        PLAN_STEP_PLACE => Ok(PlanStep::Place {
+            target: decode_step_target(reader)?,
+            block: reader
+                .u16()
+                .map_err(|detail| format!("companion plan step block: {detail}"))?,
+        }),
         PLAN_STEP_FOLLOW => {
             let player_id = reader
                 .array::<16>()
                 .map_err(|detail| format!("companion plan step player ID: {detail}"))?;
-            step.player_id = PlayerId::from_bytes(player_id);
+            Ok(PlanStep::Follow(PlayerId::from_bytes(player_id)))
         }
-        _ => return Err(format!("companion plan step kind {kind} is not delivered")),
+        _ => Err(format!("companion plan step kind {kind} is not delivered")),
     }
-    Ok(step)
+}
+
+fn decode_step_target(reader: &mut ByteReader<'_>) -> Result<BlockPos, String> {
+    let x = decode_step_coord(reader, "X")?;
+    let y = decode_step_coord(reader, "Y")?;
+    let z = decode_step_coord(reader, "Z")?;
+    Ok(BlockPos::new(x, y, z))
 }
 
 fn decode_step_coord(reader: &mut ByteReader<'_>, field: &str) -> Result<i32, String> {
@@ -1146,9 +977,8 @@ fn core_half_pi() -> f32 {
 /// Validates one task payload: enum and pairing rules, command bounds, plan
 /// structure, and the "plan only persists while running" field coupling.
 ///
-/// The schema only decides which step kinds exist; every other invariant is
-/// schema independent, so encoding and decoding share this gate.
-fn validate_task(task: &StoredCompanionTask, schema: u32) -> Result<(), String> {
+/// Encoding and decoding share this gate for all current task invariants.
+fn validate_task(task: &StoredCompanionTask) -> Result<(), String> {
     if !(TASK_QUEUED..=TASK_STOPPED).contains(&task.state) {
         return Err(format!("companion task state {} outside enum", task.state));
     }
@@ -1190,18 +1020,15 @@ fn validate_task(task: &StoredCompanionTask, schema: u32) -> Result<(), String> 
             task.plan_steps.len()
         ));
     }
-    let mut has_follow = false;
     for (index, step) in task.plan_steps.iter().enumerate() {
-        validate_plan_step(step, index, task.plan_steps.len(), schema)?;
-        if step.kind == PLAN_STEP_FOLLOW {
-            has_follow = true;
-        }
+        validate_plan_step(step, index, task.plan_steps.len())?;
     }
-    // A sustained follow never persists a deadline: a zero deadline is the
-    // runtime timeout exemption, and a nonzero one would wrongly re-arm the
-    // timer after a restart. v2 payloads carry no follow steps, so this gate
-    // does not affect v2 migration.
-    if has_follow && task.deadline_ticks != 0 {
+    if task
+        .plan_steps
+        .iter()
+        .any(|step| matches!(step, PlanStep::Follow(_)))
+        && task.deadline_ticks != 0
+    {
         return Err(format!(
             "companion follow task keeps deadline {}",
             task.deadline_ticks
@@ -1210,56 +1037,18 @@ fn validate_task(task: &StoredCompanionTask, schema: u32) -> Result<(), String> 
     Ok(())
 }
 
-/// Validates one plan step's structure.
-///
-/// v2 only ever wrote `go_to`; any other kind is impossible v2 bytes and is
-/// rejected as corruption. v3 validates the full delivered kind set: the
-/// coordinate steps must keep Y inside the world, a follow target must be a
-/// valid UUIDv4 and only the last step, and every unused field must be zero so
-/// the variable-length encoding never silently drops a value.
-fn validate_plan_step(
-    step: &PlanStep,
-    index: usize,
-    total: usize,
-    schema: u32,
-) -> Result<(), String> {
-    if schema == SCHEMA_V2 {
-        if step.kind != PLAN_STEP_GO_TO {
-            return Err(format!(
-                "companion task plan step {index} kind {} is not go_to",
-                step.kind
-            ));
-        }
-        if step.y < MIN_Y || step.y >= MAX_Y {
-            return Err(format!(
-                "companion task plan step {index} Y={} outside world",
-                step.y
-            ));
-        }
-        return Ok(());
-    }
-    match step.kind {
-        PLAN_STEP_GO_TO | PLAN_STEP_MINE => {
-            if step.block != 0 || !step.player_id.is_zero() {
+fn validate_plan_step(step: &PlanStep, index: usize, total: usize) -> Result<(), String> {
+    match step {
+        PlanStep::GoTo(target) | PlanStep::Mine(target) | PlanStep::Place { target, .. } => {
+            if !(MIN_Y..MAX_Y).contains(&target.y()) {
                 return Err(format!(
-                    "companion task plan step {index} keeps unused payload"
+                    "companion task plan step {index} Y={} outside world",
+                    target.y()
                 ));
             }
         }
-        PLAN_STEP_PLACE => {
-            if !step.player_id.is_zero() {
-                return Err(format!(
-                    "companion task plan step {index} keeps unused player payload"
-                ));
-            }
-        }
-        PLAN_STEP_FOLLOW => {
-            if step.x != 0 || step.y != 0 || step.z != 0 || step.block != 0 {
-                return Err(format!(
-                    "companion task plan step {index} keeps unused coordinate payload"
-                ));
-            }
-            if !step.player_id.is_valid() {
+        PlanStep::Follow(player_id) => {
+            if !player_id.is_valid() {
                 return Err(format!(
                     "companion task plan step {index} follow target invalid"
                 ));
@@ -1270,18 +1059,6 @@ fn validate_plan_step(
                 ));
             }
         }
-        _ => {
-            return Err(format!(
-                "companion task plan step {index} kind {} is not delivered",
-                step.kind
-            ));
-        }
-    }
-    if step.kind != PLAN_STEP_FOLLOW && (step.y < MIN_Y || step.y >= MAX_Y) {
-        return Err(format!(
-            "companion task plan step {index} Y={} outside world",
-            step.y
-        ));
     }
     Ok(())
 }
@@ -1291,12 +1068,10 @@ fn validate_plan_step(
 fn validate_queues(
     queues: &[StoredCompanionQueue],
     records: &[CompanionBody],
-    schema: u32,
 ) -> Result<(), String> {
     let mut seen: Vec<PlayerId> = Vec::with_capacity(queues.len());
     for (index, queue) in queues.iter().enumerate() {
-        validate_queue(queue, schema)
-            .map_err(|detail| format!("companion queue {index}: {detail}"))?;
+        validate_queue(queue).map_err(|detail| format!("companion queue {index}: {detail}"))?;
         if seen.contains(&queue.id) {
             return Err("duplicate companion queue ID".to_owned());
         }
@@ -1313,15 +1088,15 @@ fn validate_queues(
 /// When `has_current` is false the current task does not reach the disk, so it
 /// must be entirely zero: a nonzero value cannot be expressed on disk and
 /// accepting it would silently drop data.
-fn validate_queue(queue: &StoredCompanionQueue, schema: u32) -> Result<(), String> {
-    if !queue.has_current && queue.pending.is_empty() && queue.summary.is_empty() {
+fn validate_queue(queue: &StoredCompanionQueue) -> Result<(), String> {
+    if !queue.has_current && queue.pending.is_empty() {
         return Err("empty companion queue".to_owned());
     }
     if !queue.id.is_valid() {
         return Err("invalid companion queue ID".to_owned());
     }
     if queue.has_current {
-        validate_task(&queue.current, schema)?;
+        validate_task(&queue.current)?;
     } else if !task_is_zero(&queue.current) {
         return Err("companion queue keeps current task without HasCurrent".to_owned());
     }
@@ -1335,7 +1110,7 @@ fn validate_queue(queue: &StoredCompanionQueue, schema: u32) -> Result<(), Strin
         validate_plan_text(command, MAX_TASK_COMMAND_BYTES, true)
             .map_err(|detail| format!("companion FIFO entry {index}: {detail}"))?;
     }
-    validate_summary(&queue.summary)
+    Ok(())
 }
 
 /// Validates the persisted summary boundary: at most
@@ -1347,9 +1122,6 @@ fn validate_summary(summary: &str) -> Result<(), String> {
             "companion summary {} bytes exceeds limit {MAX_SUMMARY_BYTES}",
             summary.len()
         ));
-    }
-    if !is_utf8(summary.as_bytes()) {
-        return Err("companion summary is not valid UTF-8".to_owned());
     }
     if summary.contains('\0') {
         return Err("companion summary contains NUL".to_owned());
@@ -1499,17 +1271,10 @@ fn canonical_v5_parts_borrowed(
             format!("{} exceeds limit {MAX_ACTIVE}", active.len()),
         ));
     }
-    validate_queues(queues, body_records, CURRENT_SCHEMA)
-        .map_err(|detail| corrupt("companion queues", detail))?;
+    validate_queues(queues, body_records).map_err(|detail| corrupt("companion queues", detail))?;
     let mut queues: Vec<_> = queues.iter().collect();
     queues.sort_by_key(|left| left.id.to_bytes());
     for queue in &queues {
-        if !queue.summary.is_empty() {
-            return Err(corrupt(
-                "companion queues",
-                "v5 queue carries legacy summary",
-            ));
-        }
         if !active.contains(&queue.id) {
             return Err(corrupt(
                 "companion queues",
@@ -1531,9 +1296,6 @@ fn validate_plan_text(
     max_bytes: usize,
     require_non_empty: bool,
 ) -> Result<(), String> {
-    if !is_utf8(value.as_bytes()) {
-        return Err("not valid UTF-8".to_owned());
-    }
     if value.len() > max_bytes {
         return Err(format!("{} bytes exceeds limit {max_bytes}", value.len()));
     }

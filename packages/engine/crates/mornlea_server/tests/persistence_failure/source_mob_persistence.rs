@@ -523,12 +523,12 @@ mod actual_disk {
         };
         OwnedSnapshot::try_new(key, revision, bytes, SaveUrgency::Autosave, value).unwrap()
     }
-    fn stored_player() -> storage::StoredPlayer {
+    fn stored_player() -> storage::PlayerSave {
         let mut bytes = [0; 16];
         bytes[0] = 1;
         bytes[6] = 0x40;
         bytes[8] = 0x80;
-        storage::StoredPlayer {
+        storage::PlayerSave {
             player_id: storage::PlayerId::from_bytes(bytes),
             revision: 9,
             display_name: "Ada".into(),
@@ -548,7 +548,6 @@ mod actual_disk {
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
             armor: [Default::default(); 4],
-            needs_rewrite: false,
         }
     }
     fn setup(
@@ -575,11 +574,11 @@ mod actual_disk {
         p.velocity = [0.0; 3];
         p.on_ground = true;
         let snapshots = vec![
-            target(SaveValue::Hostiles(storage::HostileMobsSave {
+            target(SaveValue::Hostiles(storage::HostileMobs {
                 revision: 9,
                 records: vec![h],
             })),
-            target(SaveValue::Passives(storage::PassiveMobsSave {
+            target(SaveValue::Passives(storage::PassiveMobs {
                 revision: 5,
                 records: vec![p],
             })),

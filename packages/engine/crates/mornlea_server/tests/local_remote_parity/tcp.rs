@@ -39,7 +39,7 @@ use server::contracts::{
 use server::state::AuthorityState;
 use server::transport::common::TransportAuthority;
 use server::transport::tcp::TcpTransport;
-use storage::StoredPlayer;
+use storage::PlayerSave;
 
 fn protocol() -> u32 {
     Identities::current().protocol
@@ -80,7 +80,7 @@ impl Clock for StepClock {
 /// One scripted load outcome per started ticket.
 enum LoadOutcome {
     Pending,
-    Loaded(Box<Option<StoredPlayer>>),
+    Loaded(Box<Option<PlayerSave>>),
 }
 
 /// Executing load double: every started ticket resolves to the next scripted

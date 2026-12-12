@@ -1040,11 +1040,44 @@ fn assert_output_too_small_fields(
     Ok(())
 }
 
+// The frozen Go corpus includes successful conversions of retired Demo records.
+// Feed those same bytes to the current reader and require explicit rejection.
+fn retired_input(case: &FrozenCase) -> bool {
+    use storage::{
+        CHUNK_CURRENT_SCHEMA, COMPANION_CURRENT_SCHEMA, HOSTILE_CURRENT_SCHEMA,
+        METADATA_CURRENT_VERSION, PLAYER_CURRENT_SCHEMA,
+    };
+    // Re-encode fixtures name the output version, so inspect the source header.
+    let (offset, current) = match case.family.as_str() {
+        "save.player" => (8, PLAYER_CURRENT_SCHEMA),
+        "save.chunk" => (8, CHUNK_CURRENT_SCHEMA),
+        "save.companion" => (8, COMPANION_CURRENT_SCHEMA),
+        "save.world-metadata" => (4, METADATA_CURRENT_VERSION),
+        "save.hostile" => (8, HOSTILE_CURRENT_SCHEMA),
+        _ => return false,
+    };
+    case.input
+        .get(offset..offset + 4)
+        .is_some_and(|bytes| u32::from_le_bytes(bytes.try_into().unwrap()) < current)
+}
+
+fn reject_retired<T>(
+    case: &FrozenCase,
+    result: Result<T, storage::StorageError>,
+) -> Result<(), String> {
+    match result {
+        Err(storage::StorageError::Corrupt(_)) => Ok(()),
+        Err(error) => Err(format!("{}: unexpected failure: {error}", case.id)),
+        Ok(_) => Err(format!("{}: accepted a retired record", case.id)),
+    }
+}
+
 fn successful_decode_cases(cases: &[FrozenCase]) -> Vec<&FrozenCase> {
     cases
         .iter()
         .filter(|case| {
-            case.operation == "decode"
+            !retired_input(case)
+                && case.operation == "decode"
                 && case.normalized.get("kind").and_then(|value| value.as_str()) == Some("ok")
         })
         .collect()
@@ -1086,6 +1119,7 @@ fn storage_corpus_rejects_success_on_error_expectation_for_every_encoder() {
             .iter()
             .find(|case| {
                 case.family == *family
+                    && !retired_input(case)
                     && case.operation == "encode"
                     && case.normalized.get("kind").and_then(|value| value.as_str()) == Some("ok")
             })
@@ -1115,6 +1149,7 @@ fn storage_corpus_rejects_error_on_success_expectation_for_every_decoder() {
             .iter()
             .find(|case| {
                 case.family == *family
+                    && !retired_input(case)
                     && case.operation == "decode"
                     && case.normalized.get("kind").and_then(|value| value.as_str()) == Some("error")
             })
@@ -1144,6 +1179,7 @@ fn storage_corpus_rejects_capacity_above_go_encoded_length() {
             .iter()
             .find(|case| {
                 case.family == family
+                    && !retired_input(case)
                     && case.operation == "encode"
                     && case.normalized.get("kind").and_then(|value| value.as_str()) == Some("ok")
             })

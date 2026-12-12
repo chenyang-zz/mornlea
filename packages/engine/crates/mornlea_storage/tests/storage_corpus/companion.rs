@@ -10,9 +10,10 @@ use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use storage::{
-    CompanionBody, CompanionSave, Inventory, ItemStack, PlanStep, StorageError,
-    StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask, StoredCompanions,
-    companions_encoded_len, decode_companions, encode_companions_into,
+    COMPANION_PLAN_STEP_FOLLOW, COMPANION_PLAN_STEP_GO_TO, COMPANION_PLAN_STEP_MINE,
+    COMPANION_PLAN_STEP_PLACE, CompanionBody, CompanionSave, Inventory, ItemStack, PlanStep,
+    PlayerId, StorageError, StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask,
+    StoredCompanions, companions_encoded_len, decode_companions, encode_companions_into,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -175,16 +176,38 @@ fn companion_body_value(body: &CompanionBody) -> Value {
 }
 
 fn plan_step_value(step: &PlanStep) -> Value {
+    let (kind, target, block, player_id) = match step {
+        PlanStep::GoTo(target) => (
+            COMPANION_PLAN_STEP_GO_TO,
+            Some(*target),
+            0,
+            PlayerId::default(),
+        ),
+        PlanStep::Mine(target) => (
+            COMPANION_PLAN_STEP_MINE,
+            Some(*target),
+            0,
+            PlayerId::default(),
+        ),
+        PlanStep::Place { target, block } => (
+            COMPANION_PLAN_STEP_PLACE,
+            Some(*target),
+            *block,
+            PlayerId::default(),
+        ),
+        PlanStep::Follow(player_id) => (COMPANION_PLAN_STEP_FOLLOW, None, 0, *player_id),
+    };
+    let (x, y, z) = target.map_or((0, 0, 0), |target| (target.x(), target.y(), target.z()));
     let mut fields = BTreeMap::new();
-    fields.insert("block".to_string(), Value::Unsigned(step.block as u64));
-    fields.insert("kind".to_string(), Value::Unsigned(step.kind as u64));
+    fields.insert("block".to_string(), Value::Unsigned(block as u64));
+    fields.insert("kind".to_string(), Value::Unsigned(kind as u64));
     fields.insert(
         "player_id".to_string(),
-        Value::Bytes(step.player_id.to_bytes().to_vec()),
+        Value::Bytes(player_id.to_bytes().to_vec()),
     );
-    fields.insert("x".to_string(), Value::Signed(step.x as i64));
-    fields.insert("y".to_string(), Value::Signed(step.y as i64));
-    fields.insert("z".to_string(), Value::Signed(step.z as i64));
+    fields.insert("x".to_string(), Value::Signed(x as i64));
+    fields.insert("y".to_string(), Value::Signed(y as i64));
+    fields.insert("z".to_string(), Value::Signed(z as i64));
     Value::Object(fields)
 }
 
@@ -226,7 +249,8 @@ fn companion_queue_value(queue: &StoredCompanionQueue) -> Value {
     fields.insert("has_current".to_string(), Value::Bool(queue.has_current));
     fields.insert("id".to_string(), Value::Bytes(queue.id.to_bytes().to_vec()));
     fields.insert("pending".to_string(), Value::Array(pending));
-    fields.insert("summary".to_string(), Value::Utf8(queue.summary.clone()));
+    // The frozen Go digest includes an empty queue summary. Only the v5 lifecycle stores text.
+    fields.insert("summary".to_string(), Value::Utf8(String::new()));
     Value::Object(fields)
 }
 
@@ -409,6 +433,9 @@ fn assert_output_too_small_fields(
 
 pub fn execute_companion_case(case: &FrozenCase) -> Result<(), String> {
     let args = parse_companion_arguments(case)?;
+    if super::retired_input(case) && case.normalized["kind"] == "ok" {
+        return super::reject_retired(case, decode_companions(&case.input));
+    }
     match case.operation.as_str() {
         "decode" => execute_companion_decode(case),
         "encode" => execute_companion_encode(case, &args),
@@ -498,17 +525,9 @@ fn read_go_fixture(name: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use storage::crc32c_join;
 
     fn companion_arguments_json() -> JsonValue {
         JsonValue::Object(serde_json::Map::new())
-    }
-
-    fn companion_truncated_wire(wire: &[u8], drop_tail: usize) -> Vec<u8> {
-        if drop_tail == 0 || drop_tail >= wire.len() {
-            return wire.to_vec();
-        }
-        wire[..wire.len() - drop_tail].to_vec()
     }
 
     fn companion_corrupt_crc_wire(wire: &[u8]) -> Vec<u8> {
@@ -519,15 +538,7 @@ mod tests {
         out
     }
 
-    fn companion_wire_with_schema(wire: &[u8], schema: u32) -> Vec<u8> {
-        let mut out = wire.to_vec();
-        if out.len() >= 12 {
-            out[8..12].copy_from_slice(&schema.to_le_bytes());
-        }
-        out
-    }
-
-    fn legacy_decode_ok_case(id: &str, version: &str, input: Vec<u8>) -> FrozenCase {
+    fn decode_ok_case(id: &str, version: &str, input: Vec<u8>) -> FrozenCase {
         let stored = decode_companions(&input)
             .unwrap_or_else(|err| panic!("case {id} decode fixture: {err}"));
         FrozenCase {
@@ -551,12 +562,7 @@ mod tests {
         }
     }
 
-    fn legacy_decode_error_case(
-        id: &str,
-        version: &str,
-        input: Vec<u8>,
-        category: &str,
-    ) -> FrozenCase {
+    fn decode_error_case(id: &str, version: &str, input: Vec<u8>, category: &str) -> FrozenCase {
         FrozenCase {
             id: id.to_string(),
             family: "save.companion".to_string(),
@@ -574,265 +580,6 @@ mod tests {
             }),
             encoded: None,
             category: category.to_string(),
-        }
-    }
-
-    fn companion_v3_two_distinct_queues_wire() -> Vec<u8> {
-        let v3 = read_go_fixture("companions-v3.bin");
-        let v4 = read_go_fixture("companions-v4.bin");
-        let dec_v3 = decode_companions(&v3).expect("decode v3 fixture");
-        let dec_v4 = decode_companions(&v4).expect("decode v4 fixture");
-        encode_companion_legacy_wire(
-            3,
-            dec_v3.revision,
-            &dec_v3.records,
-            &[dec_v3.queues[0].clone(), dec_v4.queues[1].clone()],
-        )
-        .expect("encode v3 dual-queue wire")
-    }
-
-    const LEGACY_FLAG_HAS_TASK: u8 = 1 << 0;
-    const LEGACY_FLAG_HAS_FIFO: u8 = 1 << 1;
-    const LEGACY_FLAG_HAS_SUMMARY: u8 = 1 << 2;
-
-    fn append_plan_step(out: &mut Vec<u8>, step: &PlanStep) {
-        out.push(step.kind);
-        if step.kind == storage::COMPANION_PLAN_STEP_FOLLOW {
-            out.extend_from_slice(&step.player_id.to_bytes());
-        } else {
-            out.extend_from_slice(&step.x.to_le_bytes());
-            out.extend_from_slice(&step.y.to_le_bytes());
-            out.extend_from_slice(&step.z.to_le_bytes());
-            if step.kind == storage::COMPANION_PLAN_STEP_PLACE {
-                out.extend_from_slice(&step.block.to_le_bytes());
-            }
-        }
-    }
-
-    fn append_task(out: &mut Vec<u8>, task: &StoredCompanionTask) {
-        out.extend_from_slice(&(task.command.len() as u16).to_le_bytes());
-        out.extend_from_slice(task.command.as_bytes());
-        out.extend_from_slice(&(task.plan_steps.len() as u16).to_le_bytes());
-        for step in &task.plan_steps {
-            append_plan_step(out, step);
-        }
-        out.extend_from_slice(&(task.step_index as u32).to_le_bytes());
-        out.push(task.state);
-        out.push(task.fail_reason);
-        out.extend_from_slice(&task.start_tick.to_le_bytes());
-        out.extend_from_slice(&task.deadline_ticks.to_le_bytes());
-    }
-
-    fn append_fifo(out: &mut Vec<u8>, pending: &[String]) {
-        out.extend_from_slice(&(pending.len() as u16).to_le_bytes());
-        for entry in pending {
-            out.extend_from_slice(&(entry.len() as u16).to_le_bytes());
-            out.extend_from_slice(entry.as_bytes());
-        }
-    }
-
-    fn append_body(out: &mut Vec<u8>, body: &CompanionBody) {
-        out.extend_from_slice(&body.id.to_bytes());
-        out.extend_from_slice(&(body.dimension as u32).to_le_bytes());
-        for value in body.position {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        out.extend_from_slice(&body.yaw.to_le_bytes());
-        out.extend_from_slice(&body.pitch.to_le_bytes());
-        out.push(body.inventory.hotbar.selected);
-        for stack in &body.inventory.hotbar.slots {
-            out.extend_from_slice(&stack.item.to_le_bytes());
-            out.push(stack.count);
-            out.extend_from_slice(&stack.durability.to_le_bytes());
-        }
-        for stack in &body.inventory.backpack {
-            out.extend_from_slice(&stack.item.to_le_bytes());
-            out.push(stack.count);
-            out.extend_from_slice(&stack.durability.to_le_bytes());
-        }
-    }
-
-    fn append_legacy_queue(out: &mut Vec<u8>, schema: u32, queue: &StoredCompanionQueue) {
-        let mut flags = 0u8;
-        if queue.has_current {
-            flags |= LEGACY_FLAG_HAS_TASK;
-        }
-        if !queue.pending.is_empty() {
-            flags |= LEGACY_FLAG_HAS_FIFO;
-        }
-        if schema >= 4 && !queue.summary.is_empty() {
-            flags |= LEGACY_FLAG_HAS_SUMMARY;
-        }
-        out.push(flags);
-        if flags & LEGACY_FLAG_HAS_TASK != 0 {
-            append_task(out, &queue.current);
-        }
-        if flags & LEGACY_FLAG_HAS_FIFO != 0 {
-            append_fifo(out, &queue.pending);
-        }
-        if flags & LEGACY_FLAG_HAS_SUMMARY != 0 {
-            out.extend_from_slice(&(queue.summary.len() as u16).to_le_bytes());
-            out.extend_from_slice(queue.summary.as_bytes());
-        }
-    }
-
-    fn encode_companion_legacy_wire(
-        schema: u32,
-        revision: u64,
-        records: &[CompanionBody],
-        per_record: &[StoredCompanionQueue],
-    ) -> Result<Vec<u8>, String> {
-        let mut payload = Vec::new();
-        for (index, body) in records.iter().enumerate() {
-            append_body(&mut payload, body);
-            if schema == 1 {
-                continue;
-            }
-            let queue = per_record.get(index).cloned().unwrap_or_default();
-            if queue.has_current || !queue.pending.is_empty() || !queue.summary.is_empty() {
-                append_legacy_queue(&mut payload, schema, &queue);
-            } else {
-                payload.push(0);
-            }
-        }
-        let mut header = Vec::new();
-        header.extend_from_slice(b"MCAI");
-        header.extend_from_slice(&1u32.to_le_bytes());
-        header.extend_from_slice(&schema.to_le_bytes());
-        header.extend_from_slice(&revision.to_le_bytes());
-        header.extend_from_slice(&(records.len() as u32).to_le_bytes());
-        header.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        header.extend_from_slice(&0u32.to_le_bytes());
-        header.extend_from_slice(&payload);
-        let checksum = crc32c_join(&[&header[8..28], &header[32..]]);
-        header[28..32].copy_from_slice(&checksum.to_le_bytes());
-        Ok(header)
-    }
-
-    fn companion_legacy_fixture_cases() -> Vec<FrozenCase> {
-        let v1 = read_go_fixture("companions-v1.bin");
-        let v2 = read_go_fixture("companions-v2.bin");
-        let v3 = read_go_fixture("companions-v3.bin");
-        let v4 = read_go_fixture("companions-v4.bin");
-        vec![
-            legacy_decode_ok_case("save.companion/1/decode/v1-fixture", "1", v1.clone()),
-            legacy_decode_error_case(
-                "save.companion/1/decode/truncated-payload",
-                "1",
-                companion_truncated_wire(&v1, 1),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.companion/2/decode/v2-fixture", "2", v2.clone()),
-            legacy_decode_error_case(
-                "save.companion/2/decode/corrupt-crc",
-                "2",
-                companion_corrupt_crc_wire(&v2),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.companion/3/decode/v3-fixture", "3", v3.clone()),
-            legacy_decode_error_case(
-                "save.companion/3/decode/invalid-version-zero",
-                "3",
-                companion_wire_with_schema(&v3, 0),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.companion/4/decode/v4-fixture", "4", v4.clone()),
-            legacy_decode_error_case(
-                "save.companion/4/decode/invalid-version-future",
-                "4",
-                companion_wire_with_schema(&v4, 10),
-                "future_version",
-            ),
-        ]
-    }
-
-    #[test]
-    fn companion_legacy_routes_recognize_registered_paths() {
-        assert!(route_is_registered(&FrozenCase {
-            id: "save.companion/2/decode/v2-fixture".to_string(),
-            family: "save.companion".to_string(),
-            version: "2".to_string(),
-            consumer: crate::runtime_corpus::CorpusConsumer::Storage,
-            packet_key: None,
-            operation: "decode".to_string(),
-            arguments: companion_arguments_json(),
-            input_format: InputFormat::Binary,
-            input: vec![],
-            input_json: None,
-            normalized: JsonValue::Object(serde_json::Map::new()),
-            encoded: None,
-            category: "save".to_string(),
-        }));
-    }
-
-    #[test]
-    fn companion_legacy_fixture_cases_execute_locally() {
-        let cases = companion_legacy_fixture_cases();
-        assert_eq!(cases.len(), 8);
-        for case in &cases {
-            execute_companion_case(case).expect("local legacy companion fixture");
-        }
-    }
-
-    #[test]
-    fn companion_legacy_queue_digest_mutation_fails_comparison() {
-        let golden = read_go_fixture("companions-v4.bin");
-        let mut stale = decode_companions(&golden).expect("decode v4");
-        if let Some(queue) = stale.queues.first_mut()
-            && let Some(entry) = queue.pending.first_mut()
-        {
-            entry.push('x');
-        }
-        let stale_digest = value_sha256(&companions_value(&stale));
-        let mut case = legacy_decode_ok_case("save.companion/4/decode/v4-fixture", "4", golden);
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": stale_digest
-        });
-        let err = execute_companion_case(&case).expect_err("stale queue digest must fail");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn companion_legacy_input_swap_digest_mutation_fails_comparison() {
-        let v3 = read_go_fixture("companions-v3.bin");
-        let dual = companion_v3_two_distinct_queues_wire();
-        let fixture = decode_companions(&v3).expect("decode v3");
-        let dual_decoded = decode_companions(&dual).expect("decode dual");
-        let fixture_digest = value_sha256(&companions_value(&fixture));
-        let dual_digest = value_sha256(&companions_value(&dual_decoded));
-        assert_ne!(fixture_digest, dual_digest);
-        let mut case = legacy_decode_ok_case("save.companion/3/decode/v3-fixture", "3", v3);
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": fixture_digest
-        });
-        case.input = dual;
-        let err = execute_companion_case(&case).expect_err("swapped input must fail digest");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn companion_legacy_case_ids_match_go_producer() {
-        for id in [
-            "save.companion/1/decode/v1-fixture",
-            "save.companion/1/decode/truncated-payload",
-            "save.companion/2/decode/v2-fixture",
-            "save.companion/2/decode/corrupt-crc",
-            "save.companion/3/decode/v3-fixture",
-            "save.companion/3/decode/invalid-version-zero",
-            "save.companion/4/decode/v4-fixture",
-            "save.companion/4/decode/invalid-version-future",
-        ] {
-            assert!(companion_legacy_case(id), "missing legacy id {id}");
         }
     }
 
@@ -857,14 +604,14 @@ mod tests {
     #[test]
     fn companion_current_executes_fixture_cases() {
         let golden = read_go_fixture("companions-v5.bin");
-        let case = legacy_decode_ok_case("save.companion/5/decode/v5-fixture", "5", golden);
+        let case = decode_ok_case("save.companion/5/decode/v5-fixture", "5", golden);
         execute_companion_case(&case).expect("v5 golden fixture");
     }
 
     #[test]
     fn companion_adversarial_executes_fixture_cases() {
         let golden = read_go_fixture("companions-v5.bin");
-        let case = legacy_decode_error_case(
+        let case = decode_error_case(
             "save.companion/5/decode/corrupt-crc",
             "5",
             companion_corrupt_crc_wire(&golden),
@@ -880,7 +627,7 @@ mod tests {
         if let Some(queue) = stale.queues.first_mut() {
             queue.id = storage::PlayerId::from_bytes([0; 16]);
         }
-        let mut case = legacy_decode_ok_case("save.companion/5/decode/v5-fixture", "5", golden);
+        let mut case = decode_ok_case("save.companion/5/decode/v5-fixture", "5", golden);
         case.normalized = serde_json::json!({
             "kind": "ok",
             "category": "save",
@@ -902,7 +649,7 @@ mod tests {
         {
             entry.push('x');
         }
-        let mut case = legacy_decode_ok_case("save.companion/5/decode/v5-fixture", "5", golden);
+        let mut case = decode_ok_case("save.companion/5/decode/v5-fixture", "5", golden);
         case.normalized = serde_json::json!({
             "kind": "ok",
             "category": "save",

@@ -27,7 +27,7 @@ use server::core::world::ReadyChunk;
 use server::state::{AuthorityState, TickContext};
 use storage::{
     ChestSlot, Chunk, ContainerSnapshot, FurnaceSlot, Inventory, ItemStack,
-    PlayerId as SavePlayerId, PlayerLocation, PlayerSave, StorageKind, StoredPlayer,
+    PlayerId as SavePlayerId, PlayerLocation, PlayerSave, StorageKind,
 };
 
 fn authority() -> AuthorityState {
@@ -78,10 +78,10 @@ fn customized_inventory() -> Inventory {
 /// look, health, the hunger triple, hotbar selection and contents, backpack
 /// contents, and armor. Both records carry identical values; the stored form
 /// feeds `install` while the save form feeds the pure mapping.
-fn customized_save(player: PlayerId) -> (StoredPlayer, PlayerSave) {
+fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
     let mut armor = [ItemStack::default(); 4];
     armor[1] = coal(1);
-    let stored = StoredPlayer {
+    let stored = PlayerSave {
         player_id: save_id(player),
         revision: 1,
         display_name: "Ada".to_owned(),
@@ -101,7 +101,6 @@ fn customized_save(player: PlayerId) -> (StoredPlayer, PlayerSave) {
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
         armor,
-        needs_rewrite: false,
     };
     let save = PlayerSave {
         player_id: save_id(player),
@@ -168,7 +167,7 @@ fn expected_inventory(save: &PlayerSave) -> InventoryRecord {
 fn login_session(
     authority: &mut AuthorityState,
     login: AdmittedLogin,
-    stored: StoredPlayer,
+    stored: PlayerSave,
 ) -> SessionKey {
     let session = authority.prepare(login, TransportKind::Memory).unwrap();
     authority.install(session, Some(stored)).unwrap();
@@ -1013,7 +1012,7 @@ fn consecutive_live_ticks_carry_residents() {
     let mut inventory = Inventory::default();
     inventory.hotbar.slots[0] = coal(1);
     let player = login.player_id();
-    let stored = StoredPlayer {
+    let stored = PlayerSave {
         player_id: save_id(player),
         revision: 1,
         display_name: "Eli".to_owned(),
@@ -1033,7 +1032,6 @@ fn consecutive_live_ticks_carry_residents() {
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
         armor: [ItemStack::default(); 4],
-        needs_rewrite: false,
     };
     let session = login_session(&mut authority, login, stored);
     commit_full_overlay(&mut authority);
@@ -1245,7 +1243,7 @@ fn full_residents_carry_within_caps() {
         let player = authority.session(session).unwrap().player_id;
         let mut inventory = Inventory::default();
         inventory.hotbar.slots[0] = coal(1);
-        let stored = StoredPlayer {
+        let stored = PlayerSave {
             player_id: save_id(player),
             revision: 1,
             display_name: name.to_owned(),
@@ -1265,7 +1263,6 @@ fn full_residents_carry_within_caps() {
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
             armor: [ItemStack::default(); 4],
-            needs_rewrite: false,
         };
         authority.install(session, Some(stored)).unwrap();
         authority.activate(session).unwrap();

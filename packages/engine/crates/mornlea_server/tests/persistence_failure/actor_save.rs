@@ -4,9 +4,8 @@ use server::contracts::*;
 use server::core::actor_save::ActorSaveLedger;
 use server::store::mailbox::StoreMailbox;
 use storage::{
-    CompanionBody, CompanionSave, HostileMob, HostileMobsSave, Inventory, PassiveMob,
-    PassiveMobsSave, PlayerLocation, PlayerSave, StoredCompanionLifecycle, StoredCompanionQueue,
-    player_encoded_len,
+    CompanionBody, CompanionSave, HostileMob, HostileMobs, Inventory, PassiveMob, PassiveMobs,
+    PlayerLocation, PlayerSave, StoredCompanionLifecycle, StoredCompanionQueue, player_encoded_len,
 };
 
 fn id(tag: u8) -> PlayerId {
@@ -399,11 +398,11 @@ fn passive(n: u64) -> PassiveMob {
 #[test]
 fn all_families_select_in_key_order_and_canonicalize_aggregate_membership() {
     let mut ledger = ActorSaveLedger::default();
-    let hostiles = SaveValue::Hostiles(HostileMobsSave {
+    let hostiles = SaveValue::Hostiles(HostileMobs {
         revision: 5,
         records: vec![hostile(2), hostile(1)],
     });
-    let passives = SaveValue::Passives(PassiveMobsSave {
+    let passives = SaveValue::Passives(PassiveMobs {
         revision: 5,
         records: vec![passive(2), passive(1)],
     });
@@ -697,11 +696,11 @@ fn signed_zero_identity(family: u8) {
             });
             SaveValue::Companions(aggregate)
         }
-        2 => SaveValue::Hostiles(HostileMobsSave {
+        2 => SaveValue::Hostiles(HostileMobs {
             revision: 9,
             records: vec![hostile(1)],
         }),
-        3 => SaveValue::Passives(PassiveMobsSave {
+        3 => SaveValue::Passives(PassiveMobs {
             revision: 9,
             records: vec![passive(1)],
         }),
@@ -749,7 +748,7 @@ fn review_eligible_initial_value_requires_an_explicit_save_obligation() {
     let mut ledger = ActorSaveLedger::default();
     assert!(ledger.retain(value(1, 1), 0, false, true, true).is_err());
     assert!(ledger.current(&SaveKey::Player(id(1))).is_none());
-    let initial = SaveValue::Hostiles(HostileMobsSave {
+    let initial = SaveValue::Hostiles(HostileMobs {
         revision: 1,
         records: vec![],
     });
@@ -765,7 +764,7 @@ fn review_eligible_initial_value_requires_an_explicit_save_obligation() {
     assert!(ledger.select(SaveMode::All, budget()).unwrap().is_empty());
     ledger
         .observe(
-            SaveValue::Hostiles(HostileMobsSave {
+            SaveValue::Hostiles(HostileMobs {
                 revision: 1,
                 records: vec![hostile(1)],
             }),

@@ -6,10 +6,9 @@ use std::cell::Cell;
 use storage::{
     COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH, COMPANION_MAX_PLAN_STEPS,
     COMPANION_MAX_STORED, COMPANION_MAX_SUMMARY_BYTES, COMPANION_MAX_TASK_COMMAND_BYTES,
-    COMPANION_PLAN_STEP_FOLLOW, COMPANION_PLAN_STEP_PLACE, COMPANION_TASK_FAIL_NONE,
-    COMPANION_TASK_RUNNING, CompanionBody, CompanionSave, Inventory, ItemStack, PlanStep, PlayerId,
-    StorageError, StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask,
-    decode_companions, encode_companions,
+    COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, CompanionBody, CompanionSave, Inventory,
+    ItemStack, PlanStep, PlayerId, StorageError, StoredCompanionLifecycle, StoredCompanionQueue,
+    StoredCompanionTask, decode_companions, encode_companions,
 };
 
 struct MeasuredAllocator;
@@ -288,21 +287,13 @@ fn membership_and_text_bounds_reject_without_bytes() {
     assert_corrupt(&fifo, "FIFO");
 
     let mut steps = vec![
-        PlanStep {
-            kind: COMPANION_PLAN_STEP_PLACE,
-            x: 0,
-            y: 64,
-            z: 0,
-            block: 18,
-            ..PlanStep::default()
+        PlanStep::Place {
+            target: domain::BlockPos::new(0, 64, 0),
+            block: 18
         };
         COMPANION_MAX_PLAN_STEPS
     ];
-    steps.push(PlanStep {
-        kind: COMPANION_PLAN_STEP_FOLLOW,
-        player_id: agent_id(0x05),
-        ..PlanStep::default()
-    });
+    steps.push(PlanStep::Follow(agent_id(0x05)));
     assert_corrupt(
         &save(
             vec![one.clone()],
@@ -334,11 +325,9 @@ fn membership_and_text_bounds_reject_without_bytes() {
                 current: StoredCompanionTask {
                     command: "c".repeat(COMPANION_MAX_TASK_COMMAND_BYTES + 1),
                     state: COMPANION_TASK_RUNNING,
-                    plan_steps: vec![PlanStep {
-                        kind: COMPANION_PLAN_STEP_PLACE,
-                        y: 64,
+                    plan_steps: vec![PlanStep::Place {
+                        target: domain::BlockPos::new(0, 64, 0),
                         block: 18,
-                        ..PlanStep::default()
                     }],
                     step_index: 0,
                     start_tick: 1,
@@ -392,20 +381,12 @@ fn maximum_legal_aggregate_is_exactly_393904_bytes() {
             lifecycle.summary = "s".repeat(COMPANION_MAX_SUMMARY_BYTES);
             let mut steps = Vec::with_capacity(COMPANION_MAX_PLAN_STEPS);
             for step in 0..COMPANION_MAX_PLAN_STEPS - 1 {
-                steps.push(PlanStep {
-                    kind: COMPANION_PLAN_STEP_PLACE,
-                    x: step as i32,
-                    y: 64,
-                    z: -(step as i32),
+                steps.push(PlanStep::Place {
+                    target: domain::BlockPos::new(step as i32, 64, -(step as i32)),
                     block: 18,
-                    ..PlanStep::default()
                 });
             }
-            steps.push(PlanStep {
-                kind: COMPANION_PLAN_STEP_FOLLOW,
-                player_id: agent_id(0x05),
-                ..PlanStep::default()
-            });
+            steps.push(PlanStep::Follow(agent_id(0x05)));
             queues.push(StoredCompanionQueue {
                 id: body.id,
                 has_current: true,
@@ -421,7 +402,6 @@ fn maximum_legal_aggregate_is_exactly_393904_bytes() {
                     "p".repeat(COMPANION_MAX_TASK_COMMAND_BYTES);
                     COMPANION_MAX_FIFO_ENTRIES
                 ],
-                summary: String::new(),
             });
         }
         lifecycles.push(lifecycle);

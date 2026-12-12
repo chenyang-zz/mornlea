@@ -17,9 +17,8 @@ use domain::{
 use engine::native::contracts::PhysicsTuning;
 use protocol::{AdmittedLogin, PlayIntent, ServerPacket};
 use storage::{
-    Chunk, ChunkSave, CompanionBody, CompanionSave, HostileMob, HostileMobs, HostileMobsSave,
-    ItemStack, Metadata, PassiveMob, PassiveMobs, PassiveMobsSave, PlayerSave, StoredCompanionTask,
-    StoredCompanions, StoredPlayer,
+    Chunk, ChunkSave, CompanionBody, CompanionSave, HostileMob, HostileMobs, ItemStack, Metadata,
+    PassiveMob, PassiveMobs, PlayerSave, StoredCompanionTask, StoredCompanions,
 };
 
 /// Structural ceiling on concurrently online players. Every fixed-capacity
@@ -2163,8 +2162,8 @@ pub enum SaveValue {
     ChunkView(super::world::ChunkSaveView),
     Player(PlayerSave),
     Companions(CompanionSave),
-    Hostiles(HostileMobsSave),
-    Passives(PassiveMobsSave),
+    Hostiles(HostileMobs),
+    Passives(PassiveMobs),
     Metadata(Metadata),
 }
 
@@ -2330,7 +2329,7 @@ pub trait DiskBackend {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoadedValue {
     Chunk(RecoveredChunk),
-    Player(StoredPlayer),
+    Player(PlayerSave),
     Companions(StoredCompanions),
     Hostiles(HostileMobs),
     Passives(PassiveMobs),
@@ -3172,7 +3171,7 @@ pub enum LoginPoll {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoadPoll {
     Pending,
-    Loaded(Option<StoredPlayer>),
+    Loaded(Option<PlayerSave>),
     Failed(ServerError),
 }
 
@@ -3242,7 +3241,7 @@ pub trait SessionPort {
     fn install(
         &mut self,
         session: SessionKey,
-        loaded: Option<StoredPlayer>,
+        loaded: Option<PlayerSave>,
     ) -> Result<(), ServerError>;
     fn activate(&mut self, session: SessionKey) -> Result<(), ServerError>;
     fn session(&self, key: SessionKey) -> Option<SessionFacts>;

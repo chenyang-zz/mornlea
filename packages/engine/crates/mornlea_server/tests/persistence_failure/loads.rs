@@ -966,13 +966,12 @@ impl Clock for HostClock {
 }
 
 #[test]
-fn player_reply_moves_allocation_and_preserves_rewrite_fact() {
+fn player_reply_moves_allocation_and_preserves_fields() {
     let SaveValue::Player(saved) = player_snapshot().value else {
         unreachable!()
     };
     let bytes = storage::encode_player(&saved).unwrap();
-    let mut stored = storage::decode_player(saved.player_id, &bytes).unwrap();
-    stored.needs_rewrite = true;
+    let stored = storage::decode_player(saved.player_id, &bytes).unwrap();
     let name_allocation = stored.display_name.as_ptr() as usize;
     let expected = stored.clone();
     let (mut b, _) = backend();

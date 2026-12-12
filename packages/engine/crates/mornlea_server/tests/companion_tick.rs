@@ -42,7 +42,7 @@ use server::state::{AuthorityState, TickContext};
 use storage::{
     COMPANION_TASK_COMPLETED, COMPANION_TASK_RUNNING, COMPANION_TASK_TIMED_OUT, ChestSlot, Chunk,
     CompanionBody, ContainerSnapshot, FurnaceSlot, Inventory, ItemStack, PlayerId as SavePlayerId,
-    PlayerLocation, PlayerSave, StorageKind, StoredCompanionTask, StoredPlayer,
+    PlayerLocation, PlayerSave, StorageKind, StoredCompanionTask,
 };
 
 const GRASS: u16 = 4;
@@ -189,8 +189,8 @@ fn admitted(tag: u8, name: &str) -> AdmittedLogin {
     admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap()
 }
 
-fn stored_player(tag: u8, name: &str, position: [f32; 3]) -> StoredPlayer {
-    StoredPlayer {
+fn stored_player(tag: u8, name: &str, position: [f32; 3]) -> PlayerSave {
+    PlayerSave {
         player_id: SavePlayerId::from_bytes(uuid(tag)),
         revision: 1,
         display_name: name.to_owned(),
@@ -210,7 +210,6 @@ fn stored_player(tag: u8, name: &str, position: [f32; 3]) -> StoredPlayer {
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
         armor: [ItemStack::default(); 4],
-        needs_rewrite: false,
     }
 }
 

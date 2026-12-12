@@ -1,15 +1,11 @@
-//! Executable `save.chunk` legacy decode routes for `storage`.
-//!
-//! Node 4.3a seeds v1..v4 migration evidence. The shared dispatcher in
-//! `storage_corpus.rs` delegates here once the controller registers the
-//! reviewed routes against integrated manifest assets.
+//! Current schema parity and retired chunk rejection against the frozen corpus.
 
 use super::value_digest::{Value, value_sha256};
 use crate::runtime_corpus::{FrozenCase, InputFormat};
 use storage::{
     CHUNK_MAX_DECODED_CHUNK, ChestSlot, ChunkKey, ChunkSave, ContainerSnapshot, DecodedChunk,
     DropSlot, FurnaceSlot, ItemStack, StorageError, decode_chunk, decode_chunk_envelope,
-    encode_chunk, encode_chunk_logical,
+    encode_chunk,
 };
 const CHUNK_CURRENT_SCHEMA: u32 = 9;
 use serde_json::Value as JsonValue;
@@ -326,7 +322,7 @@ pub fn decoded_chunk_value(decoded: &DecodedChunk) -> Value {
         "schema".to_string(),
         Value::Unsigned(CHUNK_CURRENT_SCHEMA as u64),
     );
-    fields.insert("migrated".to_string(), Value::Bool(decoded.migrated));
+    fields.insert("migrated".to_string(), Value::Bool(false));
     fields.insert("chunk".to_string(), chunk_body_value(&decoded.chunk));
     Value::Object(fields)
 }
@@ -400,6 +396,9 @@ pub fn execute_chunk_cases(cases: &[FrozenCase]) {
 
 pub fn execute_chunk_case(case: &FrozenCase) -> Result<(), String> {
     let args = parse_chunk_arguments(case)?;
+    if super::retired_input(case) && case.normalized["kind"] == "ok" {
+        return super::reject_retired(case, decode_chunk(args.key, args.revision, &case.input));
+    }
     match case.operation.as_str() {
         "decode" => execute_chunk_decode(case, &args),
         "encode" => execute_chunk_encode(case, &args),
@@ -444,8 +443,11 @@ fn execute_chunk_encode(case: &FrozenCase, args: &ChunkArguments) -> Result<(), 
         return Err(format!("case {} logical bytes mismatch", case.id));
     }
     let round = decode_chunk(save.key, save.revision, &frame).map_err(|err| err.to_string())?;
-    if round.migrated {
-        return Err(format!("case {} encoded output marked migrated", case.id));
+    if round != decoded {
+        return Err(format!(
+            "case {} encoded output changed chunk fields",
+            case.id
+        ));
     }
     Ok(())
 }
@@ -507,21 +509,6 @@ mod tests {
             .join("../../../../packages/")
             .join(relative);
         fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
-    }
-
-    fn chunk_truncated_wire(wire: &[u8], drop_tail: usize) -> Vec<u8> {
-        if drop_tail == 0 || drop_tail >= wire.len() {
-            return wire.to_vec();
-        }
-        wire[..wire.len() - drop_tail].to_vec()
-    }
-
-    fn chunk_corrupt_compressed_wire(wire: &[u8]) -> Vec<u8> {
-        let mut out = wire.to_vec();
-        if out.len() > 44 {
-            out[44] ^= 0xff;
-        }
-        out
     }
 
     fn chunk_wire_with_schema(wire: &[u8], schema: u32) -> Vec<u8> {
@@ -699,46 +686,7 @@ mod tests {
         chunk_test_envelope_from_logical(key, fixture_revision(), CHUNK_CURRENT_SCHEMA, &logical)
     }
 
-    fn chunk_insufficient_drop_slots_wire() -> Vec<u8> {
-        let key = fixture_chunk_key();
-        let v4 = read_go_fixture("server/storage/chunk/testdata/chunk-v4.bin");
-        let decoded =
-            decode_chunk(key, fixture_revision(), &v4).expect("decode v4 fixture for template");
-        let mut chunk = decoded.chunk;
-        let block_index = 5 << 8;
-        chunk.drops[0] = DropSlot {
-            generation: 1,
-            active: true,
-            stack: ItemStack {
-                item: 10,
-                count: 2,
-                durability: 0,
-            },
-            block_index,
-            ..DropSlot::default()
-        };
-        for slot in 1..32 {
-            if slot % 2 == 0 {
-                chunk.drops[slot].generation = u32::MAX;
-                continue;
-            }
-            chunk.drops[slot] = DropSlot {
-                generation: slot as u32,
-                active: true,
-                stack: ItemStack {
-                    item: 1,
-                    count: 1,
-                    durability: 0,
-                },
-                block_index,
-                ..DropSlot::default()
-            };
-        }
-        let logical = encode_chunk_logical(key, fixture_revision(), &chunk, 4).expect("v4 logical");
-        chunk_test_envelope_from_logical(key, fixture_revision(), 4, &logical)
-    }
-
-    fn legacy_decode_ok_case(id: &str, version: &str, input: Vec<u8>) -> FrozenCase {
+    fn decode_ok_case(id: &str, version: &str, input: Vec<u8>) -> FrozenCase {
         let decoded = decode_chunk(fixture_chunk_key(), fixture_revision(), &input)
             .unwrap_or_else(|err| panic!("case {id} decode fixture: {err}"));
         FrozenCase {
@@ -762,12 +710,7 @@ mod tests {
         }
     }
 
-    fn legacy_decode_error_case(
-        id: &str,
-        version: &str,
-        input: Vec<u8>,
-        category: &str,
-    ) -> FrozenCase {
+    fn decode_error_case(id: &str, version: &str, input: Vec<u8>, category: &str) -> FrozenCase {
         FrozenCase {
             id: id.to_string(),
             family: "save.chunk".to_string(),
@@ -785,234 +728,6 @@ mod tests {
             }),
             encoded: None,
             category: category.to_string(),
-        }
-    }
-
-    fn chunk_legacy_early_fixture_cases() -> Vec<FrozenCase> {
-        let v1 = read_go_fixture("server/storage/chunk/testdata/chunk-v1.bin");
-        let v2 = read_go_fixture("server/storage/chunk/testdata/chunk-v2.bin");
-        let v3 = read_go_fixture("server/storage/chunk/testdata/chunk-v3.bin");
-        let v4 = read_go_fixture("server/storage/chunk/testdata/chunk-v4.bin");
-        vec![
-            legacy_decode_ok_case("save.chunk/1/decode/v1-fixture", "1", v1.clone()),
-            legacy_decode_error_case(
-                "save.chunk/1/decode/truncated-payload",
-                "1",
-                chunk_truncated_wire(&v1, 1),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.chunk/2/decode/v2-fixture", "2", v2.clone()),
-            legacy_decode_error_case(
-                "save.chunk/2/decode/corrupt-crc",
-                "2",
-                chunk_corrupt_compressed_wire(&v2),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.chunk/3/decode/v3-fixture", "3", v3.clone()),
-            legacy_decode_error_case(
-                "save.chunk/3/decode/invalid-version-zero",
-                "3",
-                chunk_wire_with_schema(&v3, 0),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.chunk/4/decode/v4-fixture", "4", v4.clone()),
-            legacy_decode_error_case(
-                "save.chunk/4/decode/invalid-version-future",
-                "4",
-                chunk_wire_with_schema(&v4, 10),
-                "future_version",
-            ),
-        ]
-    }
-
-    #[test]
-    fn chunk_legacy_early_routes_recognize_registered_paths() {
-        assert!(route_is_registered(&FrozenCase {
-            id: "save.chunk/2/decode/v2-fixture".to_string(),
-            family: "save.chunk".to_string(),
-            version: "2".to_string(),
-            consumer: crate::runtime_corpus::CorpusConsumer::Storage,
-            packet_key: None,
-            operation: "decode".to_string(),
-            arguments: chunk_arguments_json(),
-            input_format: InputFormat::Binary,
-            input: vec![],
-            input_json: None,
-            normalized: JsonValue::Object(serde_json::Map::new()),
-            encoded: None,
-            category: "save".to_string(),
-        }));
-    }
-
-    #[test]
-    fn chunk_legacy_early_fixture_cases_execute_locally() {
-        let cases = chunk_legacy_early_fixture_cases();
-        assert_eq!(cases.len(), 8);
-        for case in &cases {
-            execute_chunk_case(case).expect("local early chunk fixture");
-        }
-    }
-
-    #[test]
-    fn chunk_legacy_early_section_digest_mutation_fails_comparison() {
-        let golden = read_go_fixture("server/storage/chunk/testdata/chunk-v1.bin");
-        let decoded =
-            decode_chunk(fixture_chunk_key(), fixture_revision(), &golden).expect("decode v1");
-        let mut stale = decoded.clone();
-        if let Some(section) = stale.chunk.sections.first_mut() {
-            if !section.palette.is_empty() {
-                section.palette[0] = section.palette[0].saturating_add(1);
-            } else {
-                section.single = section.single.saturating_add(1);
-            }
-        }
-        let stale_digest = value_sha256(&decoded_chunk_value(&stale));
-        let ok_digest = value_sha256(&decoded_chunk_value(&decoded));
-        assert_ne!(stale_digest, ok_digest);
-        let mut case = legacy_decode_ok_case("save.chunk/1/decode/v1-fixture", "1", golden);
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": stale_digest
-        });
-        let err = execute_chunk_case(&case).expect_err("stale section digest must fail");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn chunk_legacy_early_drop_digest_mutation_fails_comparison() {
-        let golden = read_go_fixture("server/storage/chunk/testdata/chunk-v2.bin");
-        let decoded =
-            decode_chunk(fixture_chunk_key(), fixture_revision(), &golden).expect("decode v2");
-        let mut stale = decoded.clone();
-        let slot = stale
-            .chunk
-            .drops
-            .iter()
-            .position(|drop| drop.active)
-            .expect("v2 fixture must carry an active drop");
-        stale.chunk.drops[slot].age_ticks += 1;
-        let stale_digest = value_sha256(&decoded_chunk_value(&stale));
-        let mut case = legacy_decode_ok_case("save.chunk/2/decode/v2-fixture", "2", golden);
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": stale_digest
-        });
-        let err = execute_chunk_case(&case).expect_err("stale drop digest must fail");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn chunk_legacy_early_case_ids_match_go_producer() {
-        for id in [
-            "save.chunk/1/decode/v1-fixture",
-            "save.chunk/1/decode/truncated-payload",
-            "save.chunk/2/decode/v2-fixture",
-            "save.chunk/2/decode/corrupt-crc",
-            "save.chunk/3/decode/v3-fixture",
-            "save.chunk/3/decode/invalid-version-zero",
-            "save.chunk/4/decode/v4-fixture",
-            "save.chunk/4/decode/invalid-version-future",
-        ] {
-            assert!(chunk_legacy_early_case(id), "missing early id {id}");
-        }
-    }
-
-    fn chunk_legacy_late_fixture_cases() -> Vec<FrozenCase> {
-        let v5 = read_go_fixture("server/storage/chunk/testdata/chunk-v5.bin");
-        let v6 = read_go_fixture("server/storage/chunk/testdata/chunk-v6.bin");
-        let v7 = read_go_fixture("server/storage/chunk/testdata/chunk-v7.bin");
-        let v8 = read_go_fixture("server/storage/chunk/testdata/chunk-v8.bin");
-        let v9 = read_go_fixture("server/storage/chunk/testdata/chunk-v9.bin");
-        vec![
-            legacy_decode_ok_case("save.chunk/5/decode/v5-fixture", "5", v5.clone()),
-            legacy_decode_error_case(
-                "save.chunk/5/decode/corrupt-crc",
-                "5",
-                chunk_corrupt_compressed_wire(&v5),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.chunk/6/decode/v6-fixture", "6", v6.clone()),
-            legacy_decode_error_case(
-                "save.chunk/6/decode/truncated-payload",
-                "6",
-                chunk_truncated_wire(&v6, 1),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.chunk/7/decode/v7-fixture", "7", v7.clone()),
-            legacy_decode_error_case(
-                "save.chunk/7/decode/invalid-version-zero",
-                "7",
-                chunk_wire_with_schema(&v7, 0),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.chunk/8/decode/v8-fixture", "8", v8.clone()),
-            legacy_decode_error_case(
-                "save.chunk/8/decode/invalid-version-future",
-                "8",
-                chunk_wire_with_schema(&v8, 10),
-                "future_version",
-            ),
-            legacy_decode_ok_case("save.chunk/9/decode/v9-fixture", "9", v9.clone()),
-            legacy_decode_error_case(
-                "save.chunk/9/decode/truncated-payload",
-                "9",
-                chunk_truncated_wire(&v9, 1),
-                "corrupt",
-            ),
-        ]
-    }
-
-    #[test]
-    fn chunk_legacy_late_routes_recognize_registered_paths() {
-        assert!(route_is_registered(&FrozenCase {
-            id: "save.chunk/7/decode/v7-fixture".to_string(),
-            family: "save.chunk".to_string(),
-            version: "7".to_string(),
-            consumer: crate::runtime_corpus::CorpusConsumer::Storage,
-            packet_key: None,
-            operation: "decode".to_string(),
-            arguments: chunk_arguments_json(),
-            input_format: InputFormat::Binary,
-            input: vec![],
-            input_json: None,
-            normalized: JsonValue::Object(serde_json::Map::new()),
-            encoded: None,
-            category: "save".to_string(),
-        }));
-    }
-
-    #[test]
-    fn chunk_legacy_late_fixture_cases_execute_locally() {
-        let cases = chunk_legacy_late_fixture_cases();
-        assert_eq!(cases.len(), 10);
-        for case in &cases {
-            execute_chunk_case(case).expect("local late chunk fixture");
-        }
-    }
-
-    #[test]
-    fn chunk_legacy_late_case_ids_match_go_producer() {
-        for id in [
-            "save.chunk/5/decode/v5-fixture",
-            "save.chunk/5/decode/corrupt-crc",
-            "save.chunk/6/decode/v6-fixture",
-            "save.chunk/6/decode/truncated-payload",
-            "save.chunk/7/decode/v7-fixture",
-            "save.chunk/7/decode/invalid-version-zero",
-            "save.chunk/8/decode/v8-fixture",
-            "save.chunk/8/decode/invalid-version-future",
-            "save.chunk/9/decode/v9-fixture",
-            "save.chunk/9/decode/truncated-payload",
-        ] {
-            assert!(chunk_legacy_late_case(id), "missing late id {id}");
         }
     }
 
@@ -1051,13 +766,13 @@ mod tests {
             "revision": "20"
         });
         vec![
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/invalid-version-zero",
                 "9",
                 chunk_wire_with_schema(&base, 0),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/invalid-version-future",
                 "9",
                 chunk_wire_with_schema(&base, 10),
@@ -1099,58 +814,52 @@ mod tests {
                 encoded: None,
                 category: "corrupt".to_string(),
             },
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/truncated-envelope",
                 "9",
                 chunk_truncated_envelope_wire(&base),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/truncated-frame",
                 "9",
                 chunk_truncated_frame_wire(&base),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/trailing-byte",
                 "9",
                 chunk_trailing_byte_wire(&base),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/checksum",
                 "9",
                 chunk_broken_zstd_checksum_wire(&base),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/declared-logical-oversize",
                 "9",
                 chunk_declared_logical_oversize_wire(&base),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/compressed-oversize",
                 "9",
                 chunk_declared_compressed_oversize_wire(&base),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/palette-error",
                 "9",
                 chunk_palette_error_wire(),
                 "corrupt",
             ),
-            legacy_decode_error_case(
+            decode_error_case(
                 "save.chunk/9/decode/active-container-mismatch",
                 "9",
                 chunk_active_container_mismatch_wire(),
-                "corrupt",
-            ),
-            legacy_decode_error_case(
-                "save.chunk/4/decode/insufficient-drop-slots",
-                "4",
-                chunk_insufficient_drop_slots_wire(),
                 "corrupt",
             ),
         ]
@@ -1166,7 +875,7 @@ mod tests {
     #[test]
     fn chunk_adversarial_fixture_cases_execute_locally() {
         let cases = chunk_adversarial_fixture_cases();
-        assert_eq!(cases.len(), 13);
+        assert_eq!(cases.len(), 12);
         for case in &cases {
             execute_chunk_case(case).expect("local adversarial chunk fixture");
         }
@@ -1177,7 +886,7 @@ mod tests {
         let frame = fixture_air_wire();
         let decoded = decode_chunk(fixture_chunk_key(), fixture_revision(), &frame)
             .expect("decode local air frame");
-        let case = legacy_decode_ok_case("save.chunk/9/decode/rust-v9-frame", "9", frame);
+        let case = decode_ok_case("save.chunk/9/decode/rust-v9-frame", "9", frame);
         execute_chunk_case(&case).expect("local rust-v9-frame case");
         let digest = value_sha256(&decoded_chunk_value(&decoded));
         assert_eq!(
@@ -1188,25 +897,19 @@ mod tests {
         );
     }
 
-    fn chunk_chest_registry_wire() -> Vec<u8> {
-        let v6 = read_go_fixture("server/storage/chunk/testdata/chunk-v6.bin");
-        let decoded = decode_chunk(fixture_chunk_key(), fixture_revision(), &v6)
-            .expect("decode v6 for chest registry wire");
-        encode_chunk(&ChunkSave {
-            key: fixture_chunk_key(),
-            revision: fixture_revision(),
-            chunk: decoded.chunk,
-        })
-        .expect("encode chest registry wire")
-    }
-
     #[test]
     fn chunk_current_valid_input_swap_changes_expected_digest() {
         let v9 = read_go_fixture("server/storage/chunk/testdata/chunk-v9.bin");
-        let chest = chunk_chest_registry_wire();
-        let fixture = legacy_decode_ok_case("save.chunk/9/decode/v9-fixture", "9", v9.clone());
+        let chest = crate::runtime_corpus::load_cases_for_consumer(
+            crate::runtime_corpus::CorpusConsumer::Storage,
+        )
+        .into_iter()
+        .find(|case| case.id == "save.chunk/9/decode/v9-chest-registry")
+        .expect("current chest fixture")
+        .input;
+        let fixture = decode_ok_case("save.chunk/9/decode/v9-fixture", "9", v9.clone());
         let chest_case =
-            legacy_decode_ok_case("save.chunk/9/decode/v9-chest-registry", "9", chest.clone());
+            decode_ok_case("save.chunk/9/decode/v9-chest-registry", "9", chest.clone());
         let mut swapped = fixture.clone();
         swapped.input = chest.clone();
         let err = execute_chunk_case(&swapped).expect_err("swapped v9-fixture input must fail");

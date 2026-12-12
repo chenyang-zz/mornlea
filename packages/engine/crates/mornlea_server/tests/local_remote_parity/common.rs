@@ -34,7 +34,7 @@ use server::state::AuthorityState;
 use server::transport::common::{
     ConnectionCore, HandshakeLimits, MAX_PENDING_LOGINS, RECEIVE_BUFFER_CAP, TransportAuthority,
 };
-use storage::StoredPlayer;
+use storage::PlayerSave;
 
 fn protocol() -> u32 {
     Identities::current().protocol
@@ -74,7 +74,7 @@ impl Clock for StepClock {
 /// to keep the script queue small beside the pending and failed markers.
 enum LoadOutcome {
     Pending,
-    Loaded(Box<Option<StoredPlayer>>),
+    Loaded(Box<Option<PlayerSave>>),
     Failed(ServerError),
 }
 

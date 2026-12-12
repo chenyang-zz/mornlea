@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use storage::{
     ChestSlot, Chunk, CompanionBody, ContainerSnapshot, FurnaceSlot, HostileMob, Inventory,
-    ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, StorageKind,
-    StoredCompanionTask, StoredPlayer,
+    ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, PlayerSave,
+    StorageKind, StoredCompanionTask,
 };
 const WORLD_SEED: i64 = 7;
 const GRASS_BLOCK: u16 = 4;
@@ -43,7 +43,7 @@ impl Clock for RealClock {
 #[derive(Default)]
 pub struct ImmediateLoad {
     next: u64,
-    tickets: BTreeMap<u64, StoredPlayer>,
+    tickets: BTreeMap<u64, PlayerSave>,
     spawn_y: Option<f32>,
 }
 impl PlayerLoadPort for ImmediateLoad {
@@ -367,9 +367,9 @@ fn stored_player(
     position: [f32; 3],
     yaw: f32,
     pitch: f32,
-    customize: impl FnOnce(&mut StoredPlayer),
-) -> StoredPlayer {
-    let mut player = StoredPlayer {
+    customize: impl FnOnce(&mut PlayerSave),
+) -> PlayerSave {
+    let mut player = PlayerSave {
         player_id: SavePlayerId::from_bytes(uuid(tag)),
         revision: 1,
         display_name: name.to_owned(),
@@ -389,7 +389,6 @@ fn stored_player(
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
         armor: [StorageStack::default(); 4],
-        needs_rewrite: false,
     };
     customize(&mut player);
     player
@@ -668,45 +667,19 @@ impl Server {
         self.authority.commit_residents(residents);
     }
     pub fn tick(&mut self) -> TickPublication {
-        self.tick_full()
-    }
-    pub fn tick_full(&mut self) -> TickPublication {
-        self.authority.advance_tick_full().expect("tick")
+        let publication = self.authority.advance_tick_full().expect("tick");
+        self.finish_tick(publication)
     }
 
     pub fn tick_commands(&mut self, commands: usize) -> TickPublication {
-        self.authority
+        let publication = self
+            .authority
             .advance_tick_commands(commands)
-            .expect("tick")
+            .expect("tick");
+        self.finish_tick(publication)
     }
 
-    pub fn tick_budget(&mut self, budget: TickBudget) -> TickPublication {
-        // Only the external planner completion is immediate; task installation and publication stay authoritative.
-        let companion = CompanionId::try_from_bytes(uuid(9)).unwrap();
-        if let Some(planning) = self
-            .authority
-            .take_companion_chat_planning(companion)
-            .unwrap()
-        {
-            let plan = AgentPlan::try_new(
-                "follow".to_owned(),
-                vec![PlanStep::Follow {
-                    player_id: planning.issuer.player_id,
-                }],
-            )
-            .unwrap();
-            assert!(
-                self.authority
-                    .install_companion_chat_plan_with_timeout(
-                        companion,
-                        planning.generation,
-                        plan,
-                        server::core::companion_runner::TaskTimeoutMinutes::DEFAULT
-                    )
-                    .unwrap()
-            );
-        }
-        let publication = self.authority.advance_tick(budget).unwrap();
+    fn finish_tick(&mut self, publication: TickPublication) -> TickPublication {
         self.ticks += 1;
         self.packets += (publication.events.len() + publication.control.len()) as u64;
         // The fixture peer consumes its output too, so it cannot become a slow receiver.
@@ -1313,24 +1286,15 @@ mod client {
             self.tick();
         }
         pub fn tick(&mut self) -> Arc<PresentationFrame> {
-            self.tick_full()
-        }
-        pub fn tick_full(&mut self) -> Arc<PresentationFrame> {
             self.pump();
             let wire_start = self.wire.len();
-            let publication = self.server.tick_full();
+            let publication = self.server.tick();
             self.finish_tick_publication(wire_start, publication)
         }
         pub fn tick_commands(&mut self, commands: usize) -> Arc<PresentationFrame> {
             self.pump();
             let wire_start = self.wire.len();
             let publication = self.server.tick_commands(commands);
-            self.finish_tick_publication(wire_start, publication)
-        }
-        pub fn tick_budget(&mut self, budget: TickBudget) -> Arc<PresentationFrame> {
-            self.pump();
-            let wire_start = self.wire.len();
-            let publication = self.server.tick_budget(budget);
             self.finish_tick_publication(wire_start, publication)
         }
         fn finish_tick_publication(

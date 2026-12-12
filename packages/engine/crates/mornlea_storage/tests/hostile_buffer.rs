@@ -1,5 +1,5 @@
 use storage::{
-    HostileMob, HostileMobsSave, PlayerId, StorageError, decode_hostile_mobs, encode_hostile_mobs,
+    HostileMob, HostileMobs, PlayerId, StorageError, decode_hostile_mobs, encode_hostile_mobs,
     encode_hostile_mobs_into, hostile_mobs_encoded_len,
 };
 
@@ -23,8 +23,8 @@ fn base_mob(id: u64) -> HostileMob {
     }
 }
 
-fn valid_save(records: Vec<HostileMob>) -> HostileMobsSave {
-    HostileMobsSave {
+fn valid_save(records: Vec<HostileMob>) -> HostileMobs {
+    HostileMobs {
         revision: 1,
         records,
     }
@@ -32,7 +32,7 @@ fn valid_save(records: Vec<HostileMob>) -> HostileMobsSave {
 
 #[test]
 fn empty_save_revision_one_accepted_revision_zero_rejected() {
-    let save = HostileMobsSave {
+    let save = HostileMobs {
         revision: 1,
         records: vec![],
     };
@@ -42,7 +42,7 @@ fn empty_save_revision_one_accepted_revision_zero_rejected() {
     assert_eq!(encoded.len(), 32);
     decode_hostile_mobs(&encoded).expect("decode empty");
 
-    let zero = HostileMobsSave {
+    let zero = HostileMobs {
         revision: 0,
         records: vec![],
     };

@@ -22,8 +22,8 @@ use server::state::AuthorityState;
 use server::store::disk::{DiskOptions, DiskStore};
 use storage::{
     ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot,
-    HostileMobsSave, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos,
-    PassiveMobsSave, PlayerLocation, PlayerSave, StorageKind,
+    HostileMobs, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos,
+    PassiveMobs, PlayerLocation, PlayerSave, StorageKind,
 };
 
 static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
@@ -168,14 +168,14 @@ fn family_snapshots() -> Vec<OwnedSnapshot> {
         ),
         (
             SaveKey::Hostiles,
-            SaveValue::Hostiles(HostileMobsSave {
+            SaveValue::Hostiles(HostileMobs {
                 revision: 9,
                 records: vec![],
             }),
         ),
         (
             SaveKey::Passives,
-            SaveValue::Passives(PassiveMobsSave {
+            SaveValue::Passives(PassiveMobs {
                 revision: 9,
                 records: vec![],
             }),

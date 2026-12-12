@@ -257,6 +257,8 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     let section4 = checked_section(&raw4).expect("4-bit section");
     let (bits, palette, words) = section4.as_indexed().expect("indexed view");
     assert_eq!(bits, 4);
+    assert!(std::ptr::eq(palette, raw4.palette.as_slice()));
+    assert!(std::ptr::eq(words, raw4.packed.as_slice()));
     assert_eq!(palette, palette4.as_slice());
     assert_eq!(words, packed4.as_slice());
     assert_eq!(section4.as_single(), None);

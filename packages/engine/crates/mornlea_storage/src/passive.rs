@@ -7,23 +7,22 @@
 //! the payload, never the magic or the checksum bytes themselves.
 
 use crate::bytes::{ByteReader, SliceWriter, is_zero};
-use crate::crc32c::crc32c_join;
-use crate::error::{StorageError, StorageResult, corrupt, future_version};
+use crate::error::{StorageResult, corrupt};
+use crate::mob::MobCodec;
 
 /// Maximum number of records one passive-mob save may hold.
 pub const MAX_PASSIVE_MOBS: usize = 32;
 
 /// Envelope version written by the current encoder.
-pub const ENVELOPE_VERSION: u32 = 1;
+pub use crate::mob::ENVELOPE_VERSION;
 
-/// Schema written by the current encoder; older schemas are read-only input.
+/// Current passive-mob schema.
 pub const CURRENT_SCHEMA: u32 = 1;
 
-const HEADER_LENGTH: usize = 32;
 const RECORD_LENGTH: usize = 72;
 const RESERVED_LENGTH: usize = 30;
 /// Physical byte ceiling for the aggregate file.
-pub const MAX_FILE_LENGTH: usize = HEADER_LENGTH + MAX_PASSIVE_MOBS * RECORD_LENGTH;
+pub const MAX_FILE_LENGTH: usize = CODEC.max_length();
 
 const MAGIC: [u8; 4] = *b"PMST";
 const OVERWORLD: i32 = 0;
@@ -44,205 +43,44 @@ pub struct PassiveMob {
     pub health: u8,
 }
 
-/// A decoded passive-mob aggregate.
+/// A passive-mob aggregate. Encoding borrows records and writes ascending IDs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveMobs {
     pub revision: u64,
     pub records: Vec<PassiveMob>,
 }
 
-/// A passive-mob aggregate save request. Record order is irrelevant; the
-/// encoder always emits canonical ascending-ID order.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PassiveMobsSave {
-    pub revision: u64,
-    pub records: Vec<PassiveMob>,
+const CODEC: MobCodec<PassiveMob, MAX_PASSIVE_MOBS> = MobCodec {
+    name: "passive",
+    magic: MAGIC,
+    schema: CURRENT_SCHEMA,
+    stride: RECORD_LENGTH,
+    id: |record| record.id,
+    validate: validate_record,
+    read: decode_record,
+    write: append_record_slice,
+};
+
+impl PassiveMob {
+    pub fn validate(&self) -> StorageResult<()> {
+        validate_record(self).map_err(|detail| corrupt("passive record", detail))
+    }
 }
 
-/// Reports the exact on-disk byte length for a valid passive-mob aggregate.
-pub fn passive_mobs_encoded_len(save: &PassiveMobsSave) -> StorageResult<usize> {
-    let sorted_indices = prepare_encode_indices(save)?;
-    let count = sorted_indices.len();
-    let payload_length = count
-        .checked_mul(RECORD_LENGTH)
-        .ok_or_else(|| corrupt("passive payload length", "overflow"))?;
-    let total = HEADER_LENGTH
-        .checked_add(payload_length)
-        .ok_or_else(|| corrupt("passive file length", "overflow"))?;
-    if total > MAX_FILE_LENGTH {
-        return Err(corrupt(
-            "passive file length",
-            format!("{total} exceeds limit {MAX_FILE_LENGTH}"),
-        ));
-    }
-    Ok(total)
+pub fn passive_mobs_encoded_len(save: &PassiveMobs) -> StorageResult<usize> {
+    Ok(CODEC.prepare(save.revision, &save.records)?.len())
 }
 
-/// Writes a complete passive-mob aggregate into `dst`, preserving any tail
-/// beyond the returned length. Validation and capacity checks precede the
-/// first write, so failure publishes no bytes.
-pub fn encode_passive_mobs_into(save: &PassiveMobsSave, dst: &mut [u8]) -> StorageResult<usize> {
-    let sorted_indices = prepare_encode_indices(save)?;
-    let needed = passive_mobs_encoded_len(save)?;
-    if dst.len() < needed {
-        return Err(StorageError::OutputTooSmall {
-            needed,
-            available: dst.len(),
-        });
-    }
-    let count = sorted_indices.len();
-    let payload_length = count * RECORD_LENGTH;
-    const CRC_OFFSET: usize = 28;
-    {
-        let mut writer = SliceWriter::new(&mut dst[..needed]);
-        writer.bytes(&MAGIC);
-        writer.u32(ENVELOPE_VERSION);
-        writer.u32(CURRENT_SCHEMA);
-        writer.u64(save.revision);
-        writer.u32(count as u32);
-        writer.u32(payload_length as u32);
-        writer.u32(0);
-        debug_assert_eq!(writer.pos(), HEADER_LENGTH);
-    }
-    {
-        let mut writer = SliceWriter::new(&mut dst[HEADER_LENGTH..needed]);
-        for index in &sorted_indices {
-            append_record_slice(&mut writer, &save.records[*index]);
-        }
-        debug_assert_eq!(writer.pos(), payload_length);
-    }
-    let checksum = crc32c_join(&[&dst[8..CRC_OFFSET], &dst[HEADER_LENGTH..needed]]);
-    SliceWriter::new(&mut dst[..needed]).patch_u32(CRC_OFFSET, checksum);
-    Ok(needed)
+pub fn encode_passive_mobs_into(save: &PassiveMobs, dst: &mut [u8]) -> StorageResult<usize> {
+    CODEC.prepare(save.revision, &save.records)?.write_into(dst)
 }
 
-/// Encodes a passive-mob aggregate into its canonical on-disk form.
-///
-/// The caller's `records` slice is never mutated: emission order is canonical
-/// ascending ID only.
-pub fn encode(save: &PassiveMobsSave) -> StorageResult<Vec<u8>> {
-    let needed = passive_mobs_encoded_len(save)?;
-    let mut bytes = vec![0u8; needed];
-    encode_passive_mobs_into(save, &mut bytes)?;
-    Ok(bytes)
+pub fn encode(save: &PassiveMobs) -> StorageResult<Vec<u8>> {
+    CODEC.prepare(save.revision, &save.records)?.encode()
 }
 
-/// Validates count and records, then returns indices sorted by passive ID.
-fn prepare_encode_indices(save: &PassiveMobsSave) -> StorageResult<Vec<usize>> {
-    if save.revision == 0 {
-        return Err(corrupt("passive revision", "zero revision"));
-    }
-    if save.records.len() > MAX_PASSIVE_MOBS {
-        return Err(corrupt(
-            "passive count",
-            format!("{} exceeds limit {MAX_PASSIVE_MOBS}", save.records.len()),
-        ));
-    }
-    for (index, record) in save.records.iter().enumerate() {
-        validate_record(record)
-            .map_err(|detail| corrupt("passive record", format!("{index}: {detail}")))?;
-    }
-    let mut sorted_indices: Vec<usize> = Vec::new();
-    sorted_indices
-        .try_reserve_exact(save.records.len())
-        .map_err(|_| corrupt("passive count", "index reservation failed"))?;
-    sorted_indices.extend(0..save.records.len());
-    sorted_indices.sort_by_key(|&index| save.records[index].id);
-    for index in 1..sorted_indices.len() {
-        let prev = save.records[sorted_indices[index - 1]].id;
-        let current = save.records[sorted_indices[index]].id;
-        if prev == current {
-            return Err(corrupt("passive records", "duplicate passive ID"));
-        }
-    }
-    Ok(sorted_indices)
-}
-
-/// Decodes a passive-mob aggregate. File length, count, and payload length are
-/// checked before any record is parsed or allocated.
 pub fn decode(data: &[u8]) -> StorageResult<PassiveMobs> {
-    if data.len() > MAX_FILE_LENGTH {
-        return Err(corrupt(
-            "passive file length",
-            format!("{} exceeds limit {MAX_FILE_LENGTH}", data.len()),
-        ));
-    }
-    let mut reader = ByteReader::new(data);
-    let magic = reader
-        .array::<4>()
-        .map_err(|detail| corrupt("passive envelope magic", detail))?;
-    if magic != MAGIC {
-        return Err(corrupt("passive envelope magic", "unexpected magic"));
-    }
-    let version = reader
-        .u32()
-        .map_err(|detail| corrupt("passive envelope version", detail))?;
-    if version != ENVELOPE_VERSION {
-        if version > ENVELOPE_VERSION {
-            return Err(future_version("passive envelope version", version));
-        }
-        return Err(corrupt(
-            "passive envelope version",
-            format!("unsupported version {version}"),
-        ));
-    }
-    let schema = reader
-        .u32()
-        .map_err(|detail| corrupt("passive schema", detail))?;
-    if schema != CURRENT_SCHEMA {
-        if schema > CURRENT_SCHEMA {
-            return Err(future_version("passive schema", schema));
-        }
-        return Err(corrupt(
-            "passive schema",
-            format!("unsupported schema {schema}"),
-        ));
-    }
-    let revision = reader
-        .u64()
-        .map_err(|detail| corrupt("passive revision", detail))?;
-    if revision == 0 {
-        return Err(corrupt("passive revision", "zero revision"));
-    }
-    let count = reader
-        .u32()
-        .map_err(|detail| corrupt("passive count", detail))?;
-    if count as usize > MAX_PASSIVE_MOBS {
-        return Err(corrupt(
-            "passive count",
-            format!("{count} exceeds limit {MAX_PASSIVE_MOBS}"),
-        ));
-    }
-    let payload_length = reader
-        .u32()
-        .map_err(|detail| corrupt("passive payload length", detail))?;
-    if payload_length as usize != count as usize * RECORD_LENGTH {
-        return Err(corrupt("passive payload length", "does not match count"));
-    }
-    let want_crc = reader
-        .u32()
-        .map_err(|detail| corrupt("passive CRC32C", detail))?;
-    if reader.remaining() != payload_length as usize {
-        return Err(corrupt("passive payload length", "does not match file"));
-    }
-    let mut records: Vec<PassiveMob> = Vec::with_capacity(count as usize);
-    for index in 0..count as usize {
-        let record = decode_record(&mut reader)
-            .map_err(|detail| corrupt("passive record", format!("{index}: {detail}")))?;
-        if index > 0 && records[index - 1].id >= record.id {
-            return Err(corrupt("passive records", "IDs are not strictly sorted"));
-        }
-        records.push(record);
-    }
-    if reader.remaining() != 0 {
-        return Err(corrupt(
-            "passive payload",
-            format!("{} trailing bytes", reader.remaining()),
-        ));
-    }
-    if crc32c_join(&[&data[8..28], &data[HEADER_LENGTH..]]) != want_crc {
-        return Err(corrupt("passive CRC32C", "checksum mismatch"));
-    }
+    let (revision, records) = CODEC.decode(data)?;
     Ok(PassiveMobs { revision, records })
 }
 

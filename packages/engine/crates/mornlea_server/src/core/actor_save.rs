@@ -84,9 +84,9 @@ impl ActorSaveLedger {
     /// Prepares both startup singleton owners before either enters the live ledger.
     pub(crate) fn retain_mob_pair(
         &mut self,
-        hostiles: storage::HostileMobsSave,
+        hostiles: storage::HostileMobs,
         hostile_persisted: u64,
-        passives: storage::PassiveMobsSave,
+        passives: storage::PassiveMobs,
         passive_persisted: u64,
     ) -> Result<(), ServerError> {
         self.check_open()?;

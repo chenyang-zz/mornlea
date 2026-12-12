@@ -11,7 +11,7 @@ use server::contracts::{
 };
 use server::state::AuthorityState;
 use server::store::mailbox::StoreMailbox;
-use storage::HostileMobsSave;
+use storage::HostileMobs;
 
 const BOUND: Duration = Duration::from_secs(5);
 
@@ -31,7 +31,7 @@ fn snapshot(revision: u64) -> OwnedSnapshot {
         revision,
         1,
         SaveUrgency::Autosave,
-        SaveValue::Hostiles(HostileMobsSave {
+        SaveValue::Hostiles(HostileMobs {
             revision,
             records: vec![],
         }),
@@ -350,7 +350,7 @@ fn slots_cancellation_partial_results_and_occupancy_are_retained() {
         4,
         1,
         SaveUrgency::Autosave,
-        SaveValue::Passives(PassiveMobsSave {
+        SaveValue::Passives(PassiveMobs {
             revision: 4,
             records: vec![],
         }),
@@ -584,7 +584,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use storage::{
     ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot,
-    Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobsSave,
+    Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobs,
     PlayerLocation, PlayerSave, StorageKind,
 };
 
@@ -845,7 +845,7 @@ fn scheduler_flush_waits_for_real_final_metadata_and_all_families() {
                 9,
                 1,
                 SaveUrgency::Autosave,
-                Value::Passives(PassiveMobsSave {
+                Value::Passives(PassiveMobs {
                     revision: 9,
                     records: vec![],
                 }),

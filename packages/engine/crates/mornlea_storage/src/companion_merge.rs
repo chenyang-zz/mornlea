@@ -1,4 +1,4 @@
-//! Pure configuration migration prepares a complete v5 result before caller-owned durability.
+//! Pure v5 configuration merge prepares a complete result before caller-owned durability.
 use super::*;
 use std::collections::BTreeMap;
 
@@ -38,7 +38,6 @@ impl<E: std::error::Error + 'static> std::error::Error for CompanionMergeError<E
 #[derive(Clone, Copy)]
 enum PendingIdentity {
     None,
-    Mirror,
     Tombstone,
 }
 
@@ -83,25 +82,7 @@ pub fn merge_companions_v5<E>(
         let old = old_lifecycles.get(&id).copied();
         let mut identity = PendingIdentity::None;
         let next;
-        if input.source_schema != CURRENT_SCHEMA {
-            let mut lifecycle = zero_lifecycle(body.id, should_be_active, 1);
-            if should_be_active {
-                if let Some(&old_queue) = old_queues.get(&id) {
-                    let mut queue = old_queue.clone();
-                    if !queue.summary.is_empty() {
-                        lifecycle.memory_revision = 1;
-                        lifecycle.summary = std::mem::take(&mut queue.summary);
-                        identity = PendingIdentity::Mirror;
-                    }
-                    if queue.has_current || !queue.pending.is_empty() {
-                        queues.push(queue);
-                    }
-                }
-            } else {
-                identity = PendingIdentity::Tombstone;
-            }
-            next = lifecycle;
-        } else if let Some(old) = old {
+        if let Some(old) = old {
             if old.active == should_be_active {
                 next = old.clone();
                 if should_be_active && let Some(&queue) = old_queues.get(&id) {
@@ -141,9 +122,6 @@ pub fn merge_companions_v5<E>(
     for (lifecycle, identity) in lifecycles.iter_mut().zip(pending) {
         match identity {
             PendingIdentity::None => {}
-            PendingIdentity::Mirror => {
-                lifecycle.memory_operation_id = generated_identity(generate, "memory operation")?
-            }
             PendingIdentity::Tombstone => {
                 lifecycle.tombstone_operation_id =
                     generated_identity(generate, "tombstone operation")?
@@ -201,45 +179,6 @@ fn canonical_input(loaded: &StoredCompanions) -> StorageResult<StoredCompanions>
             }
             Ok(StoredCompanions::default())
         }
-        SCHEMA_V1..=SCHEMA_V4 => {
-            if loaded.revision == 0
-                || !loaded.agent_namespace_id.is_zero()
-                || !loaded.lifecycles.is_empty()
-            {
-                return Err(corrupt("companion legacy metadata", "invalid"));
-            }
-            if loaded.records.len() > MAX_STORED || loaded.queues.len() > MAX_ACTIVE {
-                return Err(corrupt("companion legacy count", "exceeds limit"));
-            }
-            let mut records: Vec<_> = loaded.records.iter().collect();
-            records.sort_by_key(|b| b.id.to_bytes());
-            for (index, body) in records.iter().enumerate() {
-                validate_body(body).map_err(|detail| corrupt("companion legacy body", detail))?;
-                if index > 0 && records[index - 1].id == body.id {
-                    return Err(corrupt("companion legacy body", "duplicate ID"));
-                }
-            }
-            if loaded.source_schema == SCHEMA_V1 && !loaded.queues.is_empty() {
-                return Err(corrupt("companion legacy queues", "schema one has queues"));
-            }
-            validate_queues(&loaded.queues, &loaded.records, loaded.source_schema)
-                .map_err(|detail| corrupt("companion legacy queues", detail))?;
-            if loaded.source_schema < SCHEMA_V4
-                && loaded.queues.iter().any(|q| !q.summary.is_empty())
-            {
-                return Err(corrupt("companion legacy summary", "before schema four"));
-            }
-            let mut queues = loaded.queues.clone();
-            queues.sort_by_key(|q| q.id.to_bytes());
-            Ok(StoredCompanions {
-                source_schema: loaded.source_schema,
-                revision: loaded.revision,
-                agent_namespace_id: Identity::default(),
-                records: records.into_iter().cloned().collect(),
-                lifecycles: vec![],
-                queues,
-            })
-        }
         CURRENT_SCHEMA => {
             let (records, lifecycles, queues) = canonical_v5_parts_borrowed(
                 loaded.revision,
@@ -257,6 +196,10 @@ fn canonical_input(loaded: &StoredCompanions) -> StorageResult<StoredCompanions>
                 queues,
             })
         }
-        other => Err(future_version("companion schema", other)),
+        other if other > CURRENT_SCHEMA => Err(future_version("companion schema", other)),
+        other => Err(corrupt(
+            "companion schema",
+            format!("unsupported older schema {other}"),
+        )),
     }
 }

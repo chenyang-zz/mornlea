@@ -19,9 +19,9 @@ use server::contracts::{
 use server::store::disk::{DiskOptions, DiskStore};
 use server::transport::memory::MemoryTransport;
 use storage::{
-    COMPANION_PLAN_STEP_GO_TO, COMPANION_TASK_RUNNING, CompanionBody, Inventory,
-    METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlanStep, PlayerId, StoredCompanionQueue,
-    StoredCompanionTask, StoredCompanions,
+    COMPANION_TASK_RUNNING, CompanionBody, Inventory, METADATA_CURRENT_VERSION, Metadata,
+    MetadataChunkPos, PlanStep, PlayerId, StoredCompanionQueue, StoredCompanionTask,
+    StoredCompanions,
 };
 
 fn service_command(root: &Path) -> Command {
@@ -226,7 +226,7 @@ fn serve_mode_without_max_ticks_stops_on_sigterm() {
 #[test]
 fn serve_cross_peer_remote_player_despawn() {
     let root = tempfile_world("cross-peer-despawn");
-    let passives = storage::PassiveMobsSave {
+    let passives = storage::PassiveMobs {
         revision: 5,
         records: vec![storage::PassiveMob {
             id: 701,
@@ -580,19 +580,12 @@ fn seed_companion_running_goto(world: &Path) {
         current: StoredCompanionTask {
             command: "walk".into(),
             state: COMPANION_TASK_RUNNING,
-            plan_steps: vec![PlanStep {
-                kind: COMPANION_PLAN_STEP_GO_TO,
-                x: 14,
-                y: 72,
-                z: 8,
-                ..Default::default()
-            }],
+            plan_steps: vec![PlanStep::GoTo(domain::BlockPos::new(14, 72, 8))],
             start_tick: 1,
             deadline_ticks: 50_000,
             ..Default::default()
         },
         pending: Vec::new(),
-        summary: String::new(),
     }];
     let save = storage::CompanionSave {
         revision: aggregate.revision.max(1),

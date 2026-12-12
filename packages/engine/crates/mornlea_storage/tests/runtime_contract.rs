@@ -6,66 +6,42 @@ use std::fs;
 use std::path::PathBuf;
 use storage::{
     BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, CHUNK_CURRENT_SCHEMA,
-    CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, CHUNK_OLDEST_SCHEMA, COMPANION_CURRENT_SCHEMA,
+    CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, COMPANION_CURRENT_SCHEMA,
     COMPANION_ENVELOPE_VERSION, COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH,
-    COMPANION_MAX_STORED, COMPANION_PLAN_STEP_FOLLOW, COMPANION_PLAN_STEP_GO_TO,
-    COMPANION_PLAN_STEP_MINE, COMPANION_PLAN_STEP_PLACE, COMPANION_SCHEMA_V1, COMPANION_SCHEMA_V2,
-    COMPANION_SCHEMA_V3, COMPANION_SCHEMA_V4, COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING,
-    ChestSlot, Chunk, ChunkKey, ChunkSave, CompanionBody, CompanionSave, ContainerSnapshot,
-    DATA_START_SECTOR, DecodedChunk, DropSlot, FurnaceSlot, HOSTILE_CURRENT_SCHEMA,
-    HOSTILE_ENVELOPE_VERSION, HOSTILE_MAX_FILE_LENGTH, HOSTILE_SCHEMA_V1, HostileMob,
-    HostileMobsSave, Inventory, ItemStack, MAX_COMPRESSED_CHUNK, MAX_HOSTILE_MOBS,
-    MAX_PASSIVE_MOBS, METADATA_CURRENT_VERSION, METADATA_V1, METADATA_V2, METADATA_V3, METADATA_V4,
-    METADATA_V5, Metadata, MetadataChunkPos, PASSIVE_CURRENT_SCHEMA, PASSIVE_ENVELOPE_VERSION,
-    PASSIVE_MAX_FILE_LENGTH, PLAYER_CURRENT_SCHEMA, PLAYER_ENVELOPE_LENGTH, PLAYER_MAX_PAYLOAD,
-    PassiveMob, PassiveMobsSave, PlanStep, PlayerId, PlayerLocation, PlayerSave, REGION_SLOTS,
-    RegionBank, RegionEntry, RegionKey, SECTOR_SIZE, StorageError, StorageKind,
-    StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask, StoredPlayer, crc32c,
-    crc32c_join, decode_chunk, decode_chunk_envelope, decode_chunk_logical, decode_companions,
-    decode_hostile_mobs, decode_passive_mobs, decode_player, decode_region_bank, decode_superblock,
-    decode_world_metadata, encode_chunk, encode_chunk_at_schema, encode_chunk_logical,
-    encode_companions, encode_hostile_mobs, encode_passive_mobs, encode_player, encode_region_bank,
+    COMPANION_MAX_STORED, COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, ChestSlot, Chunk,
+    ChunkKey, ChunkSave, CompanionBody, CompanionSave, ContainerSnapshot, DATA_START_SECTOR,
+    DecodedChunk, DropSlot, FurnaceSlot, HOSTILE_CURRENT_SCHEMA, HOSTILE_ENVELOPE_VERSION,
+    HOSTILE_MAX_FILE_LENGTH, HostileMob, HostileMobs, Inventory, ItemStack, MAX_COMPRESSED_CHUNK,
+    MAX_HOSTILE_MOBS, MAX_PASSIVE_MOBS, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos,
+    PASSIVE_CURRENT_SCHEMA, PASSIVE_ENVELOPE_VERSION, PASSIVE_MAX_FILE_LENGTH,
+    PLAYER_CURRENT_SCHEMA, PLAYER_ENVELOPE_LENGTH, PLAYER_MAX_PAYLOAD, PassiveMob, PassiveMobs,
+    PlanStep, PlayerId, PlayerLocation, PlayerSave, REGION_SLOTS, RegionBank, RegionEntry,
+    RegionKey, SECTOR_SIZE, StorageError, StorageKind, StoredCompanionLifecycle,
+    StoredCompanionQueue, StoredCompanionTask, crc32c, crc32c_join, decode_chunk,
+    decode_chunk_envelope, decode_chunk_logical, decode_companions, decode_hostile_mobs,
+    decode_passive_mobs, decode_player, decode_region_bank, decode_superblock,
+    decode_world_metadata, encode_chunk, encode_chunk_logical, encode_companions,
+    encode_hostile_mobs, encode_passive_mobs, encode_player, encode_region_bank,
     encode_region_bank_into, encode_superblock, encode_superblock_into, encode_world_metadata,
-    item_max_durability, region_for, select_region_bank,
+    region_for, select_region_bank,
 };
 
-const FORBIDDEN_PRODUCTION_DEPS: &[&str] =
-    &["mornlea_protocol", "mornlea_engine", "client", "godot"];
+#[path = "../../../tests/layers.rs"]
+mod layers;
 
 #[test]
 fn crate_identity_matches_workspace_name() {
     assert_eq!(storage::CRATE_NAME, env!("CARGO_PKG_NAME"));
 }
 
-/// `storage` may depend only on `domain` plus the single
-/// approved compression crate. The `save.chunk` envelope is a zstd frame, so
-/// decoding the committed Go fixtures needs a zstd decoder, and re-encoding was
-/// approved to attempt byte-exact parity with the Go `Encode` output (content
-/// checksum included). `zstd` — the crate that binds the reference libzstd C
-/// implementation — is therefore the one permitted non-domain production
-/// dependency. Everything else stays forbidden: protocol codecs, the numerical
-/// kernel, a graphical host, and the Godot bridge. The permitted set is pinned
-/// exactly so the dependency surface cannot drift silently.
 #[test]
 fn production_manifest_depends_only_on_domain() {
-    let keys = production_dependency_keys(&read_manifest(env!("CARGO_MANIFEST_DIR")));
-    assert_eq!(keys, ["mornlea_domain", "zstd"]);
-    for forbidden in FORBIDDEN_PRODUCTION_DEPS {
-        assert!(
-            !keys.iter().any(|key| key == forbidden),
-            "storage must not depend on {forbidden}"
-        );
-    }
+    layers::check(env!("CARGO_PKG_NAME"));
 }
 
 #[test]
 fn domain_does_not_depend_on_storage() {
-    let domain_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../domain");
-    let keys = production_dependency_keys(&read_manifest(domain_dir.to_str().unwrap()));
-    assert!(
-        !keys.iter().any(|key| key == "mornlea_storage"),
-        "domain must not depend on storage"
-    );
+    layers::check("domain");
 }
 
 #[test]
@@ -95,7 +71,7 @@ fn inventory_assigns_save_families_to_this_crate() {
 
 #[test]
 fn passive_current_schema_round_trip_preserves_bytes() {
-    let save = PassiveMobsSave {
+    let save = PassiveMobs {
         revision: 41,
         records: vec![
             passive_mob(7, 1.5, -3.25, 12.0),
@@ -109,7 +85,7 @@ fn passive_current_schema_round_trip_preserves_bytes() {
     expected.sort_by_key(|record| record.id);
     assert_eq!(decoded.revision, 41);
     assert_eq!(decoded.records, expected);
-    let reencoded = encode_passive_mobs(&PassiveMobsSave {
+    let reencoded = encode_passive_mobs(&PassiveMobs {
         revision: decoded.revision,
         records: decoded.records.clone(),
     })
@@ -119,7 +95,7 @@ fn passive_current_schema_round_trip_preserves_bytes() {
 
 #[test]
 fn passive_encode_is_canonical_regardless_of_input_order() {
-    let forward = PassiveMobsSave {
+    let forward = PassiveMobs {
         revision: 5,
         records: vec![passive_mob(1, 0.0, 0.0, 0.0), passive_mob(2, 1.0, 1.0, 1.0)],
     };
@@ -136,7 +112,7 @@ fn passive_maximum_records_fit_the_file_ceiling() {
     let records: Vec<PassiveMob> = (1..=MAX_PASSIVE_MOBS as u64)
         .map(|id| passive_mob(id, 0.5, 64.0, 100.0))
         .collect();
-    let save = PassiveMobsSave {
+    let save = PassiveMobs {
         revision: 9,
         records,
     };
@@ -148,7 +124,7 @@ fn passive_maximum_records_fit_the_file_ceiling() {
 
 #[test]
 fn passive_decode_rejects_future_versions() {
-    let encoded = encode_passive_mobs(&PassiveMobsSave {
+    let encoded = encode_passive_mobs(&PassiveMobs {
         revision: 1,
         records: vec![passive_mob(1, 0.0, 0.0, 0.0)],
     })
@@ -171,7 +147,7 @@ fn passive_decode_rejects_future_versions() {
 
 #[test]
 fn passive_decode_rejects_corrupt_and_partial_records() {
-    let encoded = encode_passive_mobs(&PassiveMobsSave {
+    let encoded = encode_passive_mobs(&PassiveMobs {
         revision: 3,
         records: vec![passive_mob(1, 0.0, 0.0, 0.0), passive_mob(2, 1.0, 1.0, 1.0)],
     })
@@ -232,7 +208,7 @@ fn reseal_passive(bytes: &mut [u8]) {
 #[test]
 fn passive_encode_rejects_invalid_saves() {
     assert!(
-        encode_passive_mobs(&PassiveMobsSave {
+        encode_passive_mobs(&PassiveMobs {
             revision: 0,
             records: vec![passive_mob(1, 0.0, 0.0, 0.0)],
         })
@@ -243,14 +219,14 @@ fn passive_encode_rejects_invalid_saves() {
         .map(|id| passive_mob(id, 0.0, 0.0, 0.0))
         .collect();
     assert!(
-        encode_passive_mobs(&PassiveMobsSave {
+        encode_passive_mobs(&PassiveMobs {
             revision: 1,
             records: too_many,
         })
         .is_err()
     );
 
-    let duplicate = PassiveMobsSave {
+    let duplicate = PassiveMobs {
         revision: 1,
         records: vec![passive_mob(1, 0.0, 0.0, 0.0), passive_mob(1, 1.0, 1.0, 1.0)],
     };
@@ -258,7 +234,7 @@ fn passive_encode_rejects_invalid_saves() {
 
     let mut outside_world = passive_mob(1, 0.0, 320.0, 0.0);
     assert!(
-        encode_passive_mobs(&PassiveMobsSave {
+        encode_passive_mobs(&PassiveMobs {
             revision: 1,
             records: vec![outside_world.clone()],
         })
@@ -266,7 +242,7 @@ fn passive_encode_rejects_invalid_saves() {
     );
     outside_world.position[1] = -64.001;
     assert!(
-        encode_passive_mobs(&PassiveMobsSave {
+        encode_passive_mobs(&PassiveMobs {
             revision: 1,
             records: vec![outside_world],
         })
@@ -275,7 +251,7 @@ fn passive_encode_rejects_invalid_saves() {
 
     let mut zero_id = passive_mob(0, 0.0, 0.0, 0.0);
     assert!(
-        encode_passive_mobs(&PassiveMobsSave {
+        encode_passive_mobs(&PassiveMobs {
             revision: 1,
             records: vec![zero_id.clone()],
         })
@@ -284,7 +260,7 @@ fn passive_encode_rejects_invalid_saves() {
     zero_id.health = 0;
     zero_id.id = 1;
     assert!(
-        encode_passive_mobs(&PassiveMobsSave {
+        encode_passive_mobs(&PassiveMobs {
             revision: 1,
             records: vec![zero_id],
         })
@@ -305,7 +281,7 @@ fn passive_committed_go_fixture_round_trips_byte_for_byte() {
     assert_eq!(decoded.records[0].id, 1);
     assert_eq!(decoded.records[0].position, [8.5, 65.5, 9.75]);
     assert_eq!(decoded.records[0].health, 1);
-    let reencoded = encode_passive_mobs(&PassiveMobsSave {
+    let reencoded = encode_passive_mobs(&PassiveMobs {
         revision: decoded.revision,
         records: decoded.records.clone(),
     })
@@ -330,7 +306,7 @@ fn passive_mob(id: u64, x: f32, y: f32, z: f32) -> PassiveMob {
 
 #[test]
 fn hostile_current_schema_round_trip_preserves_bytes() {
-    let save = HostileMobsSave {
+    let save = HostileMobs {
         revision: 31,
         records: vec![
             hostile_bone_thrower(0x8000_0000_0000_0002),
@@ -345,7 +321,7 @@ fn hostile_current_schema_round_trip_preserves_bytes() {
     expected.sort_by_key(|record| record.id);
     assert_eq!(decoded.revision, 31);
     assert_eq!(decoded.records, expected);
-    let reencoded = encode_hostile_mobs(&HostileMobsSave {
+    let reencoded = encode_hostile_mobs(&HostileMobs {
         revision: decoded.revision,
         records: decoded.records.clone(),
     })
@@ -356,7 +332,7 @@ fn hostile_current_schema_round_trip_preserves_bytes() {
 
 #[test]
 fn hostile_encode_is_canonical_regardless_of_input_order() {
-    let forward = HostileMobsSave {
+    let forward = HostileMobs {
         revision: 5,
         records: vec![hostile_nightcrawler(1), hostile_nightcrawler(2)],
     };
@@ -370,7 +346,7 @@ fn hostile_encode_is_canonical_regardless_of_input_order() {
 
 #[test]
 fn hostile_empty_collection_round_trips() {
-    let encoded = encode_hostile_mobs(&HostileMobsSave {
+    let encoded = encode_hostile_mobs(&HostileMobs {
         revision: 4,
         records: Vec::new(),
     })
@@ -386,7 +362,7 @@ fn hostile_maximum_records_fit_the_file_ceiling() {
     let records: Vec<HostileMob> = (1..=MAX_HOSTILE_MOBS as u64)
         .map(hostile_nightcrawler)
         .collect();
-    let encoded = encode_hostile_mobs(&HostileMobsSave {
+    let encoded = encode_hostile_mobs(&HostileMobs {
         revision: 23,
         records,
     })
@@ -403,7 +379,7 @@ fn hostile_maximum_records_fit_the_file_ceiling() {
         .map(hostile_nightcrawler)
         .collect();
     assert!(
-        encode_hostile_mobs(&HostileMobsSave {
+        encode_hostile_mobs(&HostileMobs {
             revision: 1,
             records: too_many,
         })
@@ -415,64 +391,13 @@ fn hostile_maximum_records_fit_the_file_ceiling() {
 }
 
 #[test]
-fn hostile_v1_fixture_migrates_to_kind_zero_and_rewrites_as_v2() {
-    let golden = read_go_fixture("server/storage/hostile/testdata/hostile-mobs-v1.bin");
-    assert_eq!(golden.len(), 32 + 3 * 72);
+fn hostile_v1_fixture_is_rejected_before_record_decode() {
+    let old = read_go_fixture("server/storage/hostile/testdata/hostile-mobs-v1.bin");
+    assert_eq!(u32_at(&old, 8), 1);
     assert_eq!(
-        u32::from_le_bytes(golden[8..12].try_into().unwrap()),
-        HOSTILE_SCHEMA_V1,
-        "the frozen v1 golden must stay on schema 1"
+        decode_hostile_mobs(&old).unwrap_err(),
+        StorageError::Corrupt("hostile schema: unsupported schema 1".to_owned())
     );
-    let before = golden.clone();
-    let decoded = decode_hostile_mobs(&golden).expect("decode committed hostile v1 fixture");
-    assert_eq!(
-        golden, before,
-        "v1 migration must not rewrite the input bytes"
-    );
-    assert_eq!(decoded.revision, 19);
-    let expected = [
-        hostile_far(1),
-        hostile_idle(0x4000_0000_0000_0001),
-        hostile_bone_thrower(0x8000_0000_0000_0002),
-    ];
-    for (record, want) in decoded.records.iter().zip(expected.iter()) {
-        let mut migrated = want.clone();
-        migrated.kind = 0;
-        assert_eq!(
-            record, &migrated,
-            "v1 migration must keep every field but kind"
-        );
-    }
-
-    let rewritten = encode_hostile_mobs(&HostileMobsSave {
-        revision: decoded.revision,
-        records: decoded.records.clone(),
-    })
-    .expect("rewrite migrated hostile mobs");
-    assert_eq!(
-        u32::from_le_bytes(rewritten[8..12].try_into().unwrap()),
-        HOSTILE_CURRENT_SCHEMA,
-    );
-    assert_eq!(
-        &rewritten[0..8],
-        &golden[0..8],
-        "envelope magic and version"
-    );
-    assert_eq!(&rewritten[12..24], &golden[12..24], "revision and count");
-    assert_eq!(
-        u32::from_le_bytes(rewritten[24..28].try_into().unwrap()) as usize,
-        (golden.len() - 32) + expected.len(),
-    );
-    for index in 0..expected.len() {
-        let v1_record = &golden[32 + index * 72..32 + (index + 1) * 72];
-        let v2_record = &rewritten[32 + index * 73..32 + (index + 1) * 73];
-        assert_eq!(
-            &v2_record[..72],
-            v1_record,
-            "v1 record {index} must be preserved byte-for-byte as the v2 prefix"
-        );
-        assert_eq!(v2_record[72], 0, "migrated kind must stay zero");
-    }
 }
 
 #[test]
@@ -484,7 +409,7 @@ fn hostile_v2_fixture_round_trips_byte_for_byte() {
         HOSTILE_CURRENT_SCHEMA,
     );
     let decoded = decode_hostile_mobs(&golden).expect("decode committed hostile v2 fixture");
-    let reencoded = encode_hostile_mobs(&HostileMobsSave {
+    let reencoded = encode_hostile_mobs(&HostileMobs {
         revision: decoded.revision,
         records: decoded.records.clone(),
     })
@@ -497,7 +422,7 @@ fn hostile_v2_fixture_round_trips_byte_for_byte() {
 
 #[test]
 fn hostile_decode_rejects_future_versions() {
-    let encoded = encode_hostile_mobs(&HostileMobsSave {
+    let encoded = encode_hostile_mobs(&HostileMobs {
         revision: 1,
         records: vec![hostile_nightcrawler(1)],
     })
@@ -520,7 +445,7 @@ fn hostile_decode_rejects_future_versions() {
 
 #[test]
 fn hostile_decode_rejects_corrupt_and_partial_records() {
-    let encoded = encode_hostile_mobs(&HostileMobsSave {
+    let encoded = encode_hostile_mobs(&HostileMobs {
         revision: 3,
         records: vec![hostile_nightcrawler(1), hostile_bone_thrower(2)],
     })
@@ -575,14 +500,14 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
 #[test]
 fn hostile_encode_rejects_invalid_saves() {
     assert!(
-        encode_hostile_mobs(&HostileMobsSave {
+        encode_hostile_mobs(&HostileMobs {
             revision: 0,
             records: vec![hostile_nightcrawler(1)],
         })
         .is_err()
     );
 
-    let duplicate = HostileMobsSave {
+    let duplicate = HostileMobs {
         revision: 1,
         records: vec![hostile_nightcrawler(1), hostile_nightcrawler(1)],
     };
@@ -590,7 +515,7 @@ fn hostile_encode_rejects_invalid_saves() {
 
     let mut zero_id = hostile_nightcrawler(0);
     assert!(
-        encode_hostile_mobs(&HostileMobsSave {
+        encode_hostile_mobs(&HostileMobs {
             revision: 1,
             records: vec![zero_id.clone()],
         })
@@ -599,7 +524,7 @@ fn hostile_encode_rejects_invalid_saves() {
     zero_id.id = 1;
     zero_id.health = 0;
     assert!(
-        encode_hostile_mobs(&HostileMobsSave {
+        encode_hostile_mobs(&HostileMobs {
             revision: 1,
             records: vec![zero_id],
         })
@@ -610,7 +535,7 @@ fn hostile_encode_rejects_invalid_saves() {
     stale_target.player_id =
         PlayerId::from_bytes([0x6f, 0xce, 0x82, 0x77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert!(
-        encode_hostile_mobs(&HostileMobsSave {
+        encode_hostile_mobs(&HostileMobs {
             revision: 1,
             records: vec![stale_target],
         })
@@ -642,31 +567,6 @@ fn hostile_nightcrawler(id: u64) -> HostileMob {
         next_repath_ticks: 0,
         distant_ticks: 0,
         kind: 0,
-    }
-}
-
-/// The committed fixture's "idle" nightcrawler.
-fn hostile_idle(id: u64) -> HostileMob {
-    HostileMob {
-        position: [0.5, 64.0, -9.75],
-        velocity: [0.0, -3.25, 0.0],
-        yaw: -2.5,
-        health: 20,
-        ..hostile_nightcrawler(id)
-    }
-}
-
-/// The committed fixture's "far" nightcrawler.
-fn hostile_far(id: u64) -> HostileMob {
-    HostileMob {
-        position: [8.5, 65.5, 9.75],
-        velocity: [2.0, 0.0, -2.0],
-        on_ground: true,
-        yaw: 3.0,
-        health: 1,
-        burn_cooldown: 19,
-        distant_ticks: 600,
-        ..hostile_nightcrawler(id)
     }
 }
 
@@ -1456,95 +1356,17 @@ fn metadata_rejects_malformed_bytes() {
 }
 
 #[test]
-fn metadata_legacy_versions_migrate_to_the_same_normalized_result() {
-    let spawn_anchor = MetadataChunkPos { x: 5, z: -6 };
-    // Each legacy payload is a pure tail prefix of v6, so the shared fields
-    // must survive and the missing tails must take their documented defaults.
-    let mut v1 = Vec::new();
-    append_u64(&mut v1, 123_456_789);
-    append_u32(&mut v1, 0);
-    append_u32(&mut v1, spawn_anchor.x as u32);
-    append_u32(&mut v1, spawn_anchor.z as u32);
-
-    let mut v2 = v1.clone();
-    append_u64(&mut v2, 123_456);
-
-    let mut v3 = v2.clone();
-    append_u64(&mut v3, 678);
-
-    let mut v4 = v3.clone();
-    append_u8(&mut v4, 1);
-    append_u32(&mut v4, 5_000);
-
-    let mut v5 = v4.clone();
-    append_u32(&mut v5, 2);
-    append_u32(&mut v5, spawn_anchor.x as u32);
-    append_u32(&mut v5, spawn_anchor.z as u32);
-    append_u64(&mut v5, 0x9E37_79B9_7F4A_7C15);
-
-    let expected_common = Metadata {
-        format_version: METADATA_CURRENT_VERSION,
-        seed: 123_456_789,
-        spawn_dimension: 0,
-        spawn_anchor,
-        ..default_metadata()
-    };
-
-    let decoded_v1 = decode_world_metadata(&seal_metadata(METADATA_V1, v1)).expect("decode v1");
-    let mut want_v1 = expected_common.clone();
-    want_v1.depths_spawn_anchor = spawn_anchor;
-    assert_eq!(decoded_v1, want_v1);
-
-    let decoded_v2 = decode_world_metadata(&seal_metadata(METADATA_V2, v2)).expect("decode v2");
-    let mut want_v2 = expected_common.clone();
-    want_v2.world_time_ticks = 123_456;
-    want_v2.depths_spawn_anchor = spawn_anchor;
-    assert_eq!(decoded_v2, want_v2);
-
-    let decoded_v3 = decode_world_metadata(&seal_metadata(METADATA_V3, v3)).expect("decode v3");
-    let mut want_v3 = expected_common.clone();
-    want_v3.world_time_ticks = 123_456;
-    want_v3.day_phase_offset = 678;
-    want_v3.depths_spawn_anchor = spawn_anchor;
-    assert_eq!(decoded_v3, want_v3);
-
-    let decoded_v4 = decode_world_metadata(&seal_metadata(METADATA_V4, v4)).expect("decode v4");
-    let mut want_v4 = expected_common.clone();
-    want_v4.world_time_ticks = 123_456;
-    want_v4.day_phase_offset = 678;
-    want_v4.weather_kind = 1;
-    want_v4.weather_ticks_remaining = 5_000;
-    want_v4.depths_spawn_anchor = spawn_anchor;
-    assert_eq!(decoded_v4, want_v4);
-
-    let decoded_v5 = decode_world_metadata(&seal_metadata(METADATA_V5, v5)).expect("decode v5");
-    let mut want_v5 = expected_common.clone();
-    want_v5.world_time_ticks = 123_456;
-    want_v5.day_phase_offset = 678;
-    want_v5.weather_kind = 1;
-    want_v5.weather_ticks_remaining = 5_000;
-    want_v5.depths_spawn_anchor = spawn_anchor;
-    assert_eq!(decoded_v5, want_v5);
-}
-
-#[test]
-fn metadata_v5_with_wrong_dimension_count_is_rejected() {
-    let mut payload = Vec::new();
-    append_u64(&mut payload, 1);
-    append_u32(&mut payload, 0);
-    append_u32(&mut payload, 0);
-    append_u32(&mut payload, 0);
-    append_u64(&mut payload, 0);
-    append_u64(&mut payload, 0);
-    append_u8(&mut payload, 1);
-    append_u32(&mut payload, 0);
-    append_u32(&mut payload, 3);
-    append_u32(&mut payload, 0);
-    append_u32(&mut payload, 0);
-    append_u64(&mut payload, 0);
-    let err = decode_world_metadata(&seal_metadata(METADATA_V5, payload))
-        .expect_err("wrong dimension count must be rejected");
-    assert!(matches!(err, StorageError::Corrupt(_)), "{err:?}");
+fn metadata_old_versions_are_rejected_before_payload_decode() {
+    for version in 1..METADATA_CURRENT_VERSION {
+        let mut bytes = b"MCGM".to_vec();
+        append_u32(&mut bytes, version);
+        append_u32(&mut bytes, 0);
+        assert_eq!(
+            decode_world_metadata(&bytes).unwrap_err(),
+            StorageError::Corrupt(format!("metadata version: unsupported version {version}")),
+            "metadata v{version} must be rejected before payload parsing"
+        );
+    }
 }
 
 #[test]
@@ -1669,79 +1491,20 @@ fn companion_v5_golden_fixture_round_trips_byte_for_byte() {
 }
 
 #[test]
-fn companion_v1_fixture_migrates_to_v5_with_namespace_and_lifecycles() {
-    let golden = read_go_fixture("server/storage/companion/testdata/companions-v1.bin");
-    assert_eq!(golden.len(), 32 + 2 * 221);
-    assert_eq!(u32_at(&golden, 8), COMPANION_SCHEMA_V1);
-    let before = golden.clone();
-    let decoded = decode_companions(&golden).expect("decode committed companion v1 fixture");
-    assert_eq!(
-        golden, before,
-        "v1 migration must not rewrite the input bytes"
-    );
-    assert_eq!(decoded.source_schema, COMPANION_SCHEMA_V1);
-    assert_eq!(decoded.revision, 19);
-    assert_eq!(decoded.records.len(), 2);
-    assert_eq!(decoded.records[0].id, companion_id(1));
-    assert_eq!(decoded.records[1].id, companion_id(2));
-    assert!(decoded.queues.is_empty());
-    assert!(decoded.lifecycles.is_empty());
-
-    let mut lifecycles: Vec<StoredCompanionLifecycle> = decoded
-        .records
-        .iter()
-        .enumerate()
-        .map(|(index, body)| StoredCompanionLifecycle {
-            id: body.id,
-            active: true,
-            memory_epoch: 1,
-            ..fixture_lifecycle(body.id, index < 4)
-        })
-        .collect();
-    // The canonical-zero mirror keeps an empty string and a zero operation ID.
-    for lifecycle in &mut lifecycles {
-        lifecycle.memory_revision = 0;
-        lifecycle.memory_operation_id = PlayerId::default();
-        lifecycle.summary = String::new();
-    }
-    let reencoded = encode_companions(&CompanionSave {
-        revision: 19,
-        agent_namespace_id: agent_identity(0x70),
-        records: decoded.records.clone(),
-        lifecycles,
-        queues: Vec::new(),
-    })
-    .expect("rewrite migrated companion aggregate");
-    assert_eq!(reencoded.len(), 560);
-    assert_eq!(u32_at(&reencoded, 8), COMPANION_CURRENT_SCHEMA);
-    let migrated = decode_companions(&reencoded).expect("decode rewritten companion aggregate");
-    assert_eq!(migrated.revision, 19);
-    assert_eq!(migrated.records, decoded.records);
-    assert!(migrated.queues.is_empty());
-}
-
-#[test]
-fn companion_legacy_v2_v3_v4_fixtures_decode_without_repair() {
-    // Each legacy fixture carries a different number of task/FIFO sections and
-    // only v4 adds a summary section.
-    for (name, schema, revision, queues) in [
-        ("companions-v2.bin", COMPANION_SCHEMA_V2, 41, 1),
-        ("companions-v3.bin", COMPANION_SCHEMA_V3, 43, 1),
-        ("companions-v4.bin", COMPANION_SCHEMA_V4, 47, 2),
-    ] {
-        let golden = read_go_fixture(&format!("server/storage/companion/testdata/{name}"));
-        assert_eq!(u32_at(&golden, 8), schema, "{name} schema");
-        let before = golden.clone();
-        let decoded = decode_companions(&golden).unwrap_or_else(|err| panic!("{name}: {err}"));
+fn companion_old_schema_fixtures_are_rejected_before_payload_decode() {
+    for schema in 1..COMPANION_CURRENT_SCHEMA {
+        let mut bytes = read_go_fixture(&format!(
+            "server/storage/companion/testdata/companions-v{schema}.bin"
+        ));
+        assert_eq!(u32_at(&bytes, 8), schema);
+        bytes[28..32].fill(0);
         assert_eq!(
-            golden, before,
-            "{name}: decode must not rewrite the input bytes"
+            decode_companions(&bytes).unwrap_err(),
+            StorageError::Corrupt(format!(
+                "companion schema: unsupported older schema {schema}"
+            )),
+            "schema {schema} must fail before payload or CRC decoding",
         );
-        assert_eq!(decoded.source_schema, schema, "{name} source schema");
-        assert_eq!(decoded.revision, revision, "{name} revision");
-        assert_eq!(decoded.records.len(), 2, "{name} record count");
-        assert!(decoded.lifecycles.is_empty(), "{name} lifecycles");
-        assert_eq!(decoded.queues.len(), queues, "{name} queue count");
     }
 }
 
@@ -1764,11 +1527,10 @@ fn companion_decode_rejects_future_and_unsupported_versions() {
     );
 
     let mut unsupported_schema = encoded.clone();
-    unsupported_schema[8..12].copy_from_slice(&6u32.to_le_bytes());
-    unsupported_schema[8..12].copy_from_slice(&7u32.to_le_bytes());
+    unsupported_schema[8..12].copy_from_slice(&4u32.to_le_bytes());
     assert!(matches!(
         decode_companions(&unsupported_schema).unwrap_err(),
-        StorageError::FutureVersion(_)
+        StorageError::Corrupt(_)
     ));
 }
 
@@ -1847,10 +1609,31 @@ fn companion_encode_rejects_invalid_couplings() {
     };
     assert!(encode_companions(&inactive_with_queue).is_err());
 
-    // A v5 queue may not carry a legacy summary.
-    inactive_with_queue.lifecycles[0].active = true;
-    inactive_with_queue.queues[0].summary = "legacy summary".to_owned();
-    assert!(encode_companions(&inactive_with_queue).is_err());
+    // An active queue with task data is part of the persisted v5 shape.
+    inactive_with_queue.lifecycles[0] = fixture_lifecycle(bodies[1].id, true);
+    assert!(encode_companions(&inactive_with_queue).is_ok());
+
+    let follow_with_deadline = CompanionSave {
+        revision: 1,
+        agent_namespace_id: agent_identity(0x70),
+        records: vec![bodies[1].clone()],
+        lifecycles: vec![fixture_lifecycle(bodies[1].id, true)],
+        queues: vec![StoredCompanionQueue {
+            id: bodies[1].id,
+            has_current: true,
+            current: StoredCompanionTask {
+                command: "follow".to_owned(),
+                plan_steps: vec![PlanStep::Follow(agent_identity(0x05))],
+                step_index: 0,
+                state: COMPANION_TASK_RUNNING,
+                start_tick: 1,
+                deadline_ticks: 2,
+                fail_reason: COMPANION_TASK_FAIL_NONE,
+            },
+            ..StoredCompanionQueue::default()
+        }],
+    };
+    assert!(encode_companions(&follow_with_deadline).is_err());
 
     // Zero revision and an invalid namespace are rejected up front.
     let mut zero_revision = CompanionSave {
@@ -1969,36 +1752,16 @@ fn companion_v3_queues() -> Vec<StoredCompanionQueue> {
         current: StoredCompanionTask {
             command: "去橡树旁挖一格垫一块再跟着我".to_owned(),
             plan_steps: vec![
-                PlanStep {
-                    kind: COMPANION_PLAN_STEP_GO_TO,
-                    x: -8,
-                    y: 70,
-                    z: 6,
-                    ..PlanStep::default()
-                },
-                PlanStep {
-                    kind: COMPANION_PLAN_STEP_MINE,
-                    x: -7,
-                    y: 69,
-                    z: 6,
-                    ..PlanStep::default()
-                },
-                PlanStep {
-                    kind: COMPANION_PLAN_STEP_PLACE,
-                    x: -6,
-                    y: 69,
-                    z: 6,
+                PlanStep::GoTo(domain::BlockPos::new(-8, 70, 6)),
+                PlanStep::Mine(domain::BlockPos::new(-7, 69, 6)),
+                PlanStep::Place {
+                    target: domain::BlockPos::new(-6, 69, 6),
                     block: 18,
-                    ..PlanStep::default()
                 },
-                PlanStep {
-                    kind: COMPANION_PLAN_STEP_FOLLOW,
-                    player_id: PlayerId::from_bytes([
-                        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb,
-                        0xcc, 0xdd, 0xee, 0x05,
-                    ]),
-                    ..PlanStep::default()
-                },
+                PlanStep::Follow(PlayerId::from_bytes([
+                    0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc,
+                    0xdd, 0xee, 0x05,
+                ])),
             ],
             step_index: 2,
             state: COMPANION_TASK_RUNNING,
@@ -2007,7 +1770,6 @@ fn companion_v3_queues() -> Vec<StoredCompanionQueue> {
             fail_reason: COMPANION_TASK_FAIL_NONE,
         },
         pending,
-        summary: String::new(),
     }]
 }
 
@@ -2048,9 +1810,7 @@ fn player_v9_fixture_round_trips_byte_for_byte() {
     let decoded = decode_player(player_id(), &golden).expect("decode committed player v9 fixture");
     assert_eq!(golden, before, "decoding must not rewrite the input bytes");
     assert_eq!(decoded.revision, 19);
-    assert!(!decoded.needs_rewrite);
-    let save = stored_to_save(&decoded);
-    let reencoded = encode_player(&save).expect("re-encode committed player v9 fixture");
+    let reencoded = encode_player(&decoded).expect("re-encode committed player v9 fixture");
     assert_eq!(
         reencoded, golden,
         "the Rust encoder must reproduce the committed Go bytes exactly"
@@ -2083,7 +1843,6 @@ fn player_current_schema_round_trip_preserves_fields() {
     assert_eq!(got.respawn_position, save.respawn_position);
     assert_eq!(got.respawn_dimension, 0);
     assert_eq!(got.armor, save.armor);
-    assert!(!got.needs_rewrite);
     // The decoded safe location must not alias the save payload.
     assert!(save.safe.is_some());
 }
@@ -2150,82 +1909,18 @@ fn player_depths_locations_round_trip() {
 }
 
 #[test]
-fn player_legacy_fixtures_decode_without_repair() {
-    for schema in 1..=8u32 {
-        let golden = read_go_fixture(&format!(
+fn player_old_schemas_are_rejected_before_payload_decode() {
+    for schema in 1..PLAYER_CURRENT_SCHEMA {
+        let old = read_go_fixture(&format!(
             "server/storage/player/testdata/player-v{schema}.bin"
         ));
-        assert_eq!(u32_at(&golden, 8), schema, "player-v{schema}.bin schema");
-        let before = golden.clone();
-        let decoded = decode_player(player_id(), &golden)
-            .unwrap_or_else(|err| panic!("player-v{schema}.bin: {err}"));
+        assert_eq!(u32_at(&old, 8), schema);
         assert_eq!(
-            golden, before,
-            "player-v{schema}.bin: decode must not rewrite the input bytes"
-        );
-        assert_eq!(decoded.revision, 19, "player-v{schema}.bin revision");
-        assert!(
-            decoded.needs_rewrite,
-            "player-v{schema}.bin: a legacy schema must be marked for rewrite"
+            decode_player(player_id(), &old).unwrap_err(),
+            StorageError::Corrupt(format!("player schema: unsupported schema {schema}")),
+            "player v{schema} must be rejected before payload parsing"
         );
     }
-}
-
-#[test]
-fn player_legacy_migrations_normalize_documented_defaults() {
-    let v1 = read_go_fixture("server/storage/player/testdata/player-v1.bin");
-    let decoded = decode_player(player_id(), &v1).expect("decode player v1");
-    assert_eq!(decoded.inventory.hotbar.selected, 0);
-    assert!(
-        decoded
-            .inventory
-            .hotbar
-            .slots
-            .iter()
-            .all(|slot| *slot == ItemStack::default()),
-        "v1 has no item payload and must migrate to an empty hotbar"
-    );
-
-    // v6 shares the v5 payload layout and gains only the item registry, so the
-    // v6 migration step fills the hunger defaults.
-    let v6 = read_go_fixture("server/storage/player/testdata/player-v6.bin");
-    let decoded = decode_player(player_id(), &v6).expect("decode player v6");
-    // Health is persisted from v5, so the v6 fixture keeps its own value; only
-    // the hunger state is a migration default.
-    assert_eq!(decoded.hunger, 20);
-    assert_eq!(decoded.saturation_milli, 5000);
-    assert_eq!(decoded.exhaustion_milli, 0);
-
-    // v8 still lacks the armor section, which migrates to four empty slots;
-    // the respawn point it carries survives untouched.
-    let v8 = read_go_fixture("server/storage/player/testdata/player-v8.bin");
-    let decoded = decode_player(player_id(), &v8).expect("decode player v8");
-    assert_eq!(decoded.armor, [ItemStack::default(); 4]);
-
-    // v7 has no personal respawn point, which migrates to "no respawn".
-    let v7 = read_go_fixture("server/storage/player/testdata/player-v7.bin");
-    let decoded = decode_player(player_id(), &v7).expect("decode player v7");
-    assert!(!decoded.respawn_present);
-    assert_eq!(decoded.respawn_position, [0.0; 3]);
-    assert_eq!(decoded.respawn_dimension, 0);
-    assert_eq!(decoded.hunger, 12);
-    assert_eq!(decoded.saturation_milli, 2500);
-    assert_eq!(decoded.exhaustion_milli, 1750);
-
-    // v3 stacks carry no durability, so tools migrate to full durability.
-    let v3 = read_go_fixture("server/storage/player/testdata/player-v3.bin");
-    let decoded = decode_player(player_id(), &v3).expect("decode player v3");
-    assert!(
-        decoded
-            .inventory
-            .hotbar
-            .slots
-            .iter()
-            .chain(decoded.inventory.backpack.iter())
-            .all(|slot| slot.item == 0
-                || slot.durability != 0
-                || item_max_durability(slot.item).is_none())
-    );
 }
 
 #[test]
@@ -2314,7 +2009,7 @@ fn player_encode_rejects_invalid_saves() {
     assert!(encode_player(&zero_revision).is_err());
 }
 
-/// Identity every committed `chunk-v*.bin` fixture carries.
+/// Identity of the current reference chunk.
 const CHUNK_FIXTURE_KEY: ChunkKey = ChunkKey {
     dimension: 0,
     x: -3,
@@ -2322,19 +2017,15 @@ const CHUNK_FIXTURE_KEY: ChunkKey = ChunkKey {
 };
 const CHUNK_FIXTURE_REVISION: u64 = 19;
 
-fn chunk_fixture(schema: u32) -> Vec<u8> {
+fn chunk_fixture() -> Vec<u8> {
     read_go_fixture(&format!(
-        "server/storage/chunk/testdata/chunk-v{schema}.bin"
+        "server/storage/chunk/testdata/chunk-v{CHUNK_CURRENT_SCHEMA}.bin"
     ))
 }
 
-fn chunk_fixture_chunk(schema: u32) -> DecodedChunk {
-    decode_chunk(
-        CHUNK_FIXTURE_KEY,
-        CHUNK_FIXTURE_REVISION,
-        &chunk_fixture(schema),
-    )
-    .unwrap_or_else(|err| panic!("decode chunk-v{schema}.bin: {err}"))
+fn chunk_fixture_chunk() -> DecodedChunk {
+    decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &chunk_fixture())
+        .unwrap_or_else(|err| panic!("decode chunk-v{CHUNK_CURRENT_SCHEMA}.bin: {err}"))
 }
 
 /// Packs `values` into the non-crossing word layout the paletted container
@@ -2467,34 +2158,33 @@ fn synthetic_chunk() -> Chunk {
     }
 }
 
-/// Decode exactness: every committed fixture must reproduce its exact logical
+/// Decode exactness: the current fixture must reproduce its exact logical
 /// payload byte for byte. The comparison re-serializes the decoded chunk at the
 /// schema the fixture itself declares, so a field the codec misreads, reorders
 /// or drops fails here even though the zstd frame still decompresses.
 #[test]
 fn chunk_committed_fixtures_decode_to_the_exact_logical_payload() {
-    for schema in CHUNK_OLDEST_SCHEMA..=CHUNK_CURRENT_SCHEMA {
-        let payload = chunk_fixture(schema);
-        let envelope = decode_chunk_envelope(&payload)
-            .unwrap_or_else(|err| panic!("chunk-v{schema} envelope: {err}"));
-        assert_eq!(envelope.schema, schema, "chunk-v{schema} declared schema");
-        assert_eq!(envelope.key, CHUNK_FIXTURE_KEY);
-        assert_eq!(envelope.revision, CHUNK_FIXTURE_REVISION);
-        let logical = decode_chunk_logical(
-            envelope.key,
-            envelope.revision,
-            envelope.schema,
-            &envelope.bytes,
-        )
-        .unwrap_or_else(|err| panic!("chunk-v{schema} logical: {err}"));
-        let reserialized =
-            encode_chunk_logical(envelope.key, envelope.revision, &logical, envelope.schema)
-                .unwrap_or_else(|err| panic!("chunk-v{schema} logical re-encode: {err}"));
-        assert_eq!(
-            reserialized, envelope.bytes,
-            "chunk-v{schema} logical payload is not reproduced byte for byte"
-        );
-    }
+    let schema = CHUNK_CURRENT_SCHEMA;
+    let payload = chunk_fixture();
+    let envelope = decode_chunk_envelope(&payload)
+        .unwrap_or_else(|err| panic!("chunk-v{schema} envelope: {err}"));
+    assert_eq!(envelope.schema, schema, "chunk-v{schema} declared schema");
+    assert_eq!(envelope.key, CHUNK_FIXTURE_KEY);
+    assert_eq!(envelope.revision, CHUNK_FIXTURE_REVISION);
+    let logical = decode_chunk_logical(
+        envelope.key,
+        envelope.revision,
+        envelope.schema,
+        &envelope.bytes,
+    )
+    .unwrap_or_else(|err| panic!("chunk-v{schema} logical: {err}"));
+    let reserialized =
+        encode_chunk_logical(envelope.key, envelope.revision, &logical, envelope.schema)
+            .unwrap_or_else(|err| panic!("chunk-v{schema} logical re-encode: {err}"));
+    assert_eq!(
+        reserialized, envelope.bytes,
+        "chunk-v{schema} logical payload is not reproduced byte for byte"
+    );
 }
 
 /// Encode/decode losslessness plus the fixture round trip: encoding the chunk
@@ -2502,23 +2192,21 @@ fn chunk_committed_fixtures_decode_to_the_exact_logical_payload() {
 /// same logical chunk.
 #[test]
 fn chunk_encode_decode_round_trip_is_lossless() {
-    for schema in CHUNK_OLDEST_SCHEMA..=CHUNK_CURRENT_SCHEMA {
-        let decoded = chunk_fixture_chunk(schema);
-        let save = ChunkSave {
-            key: decoded.key,
-            revision: decoded.revision,
-            chunk: decoded.chunk.clone(),
-        };
-        let encoded = encode_chunk(&save)
-            .unwrap_or_else(|err| panic!("encode decoded chunk-v{schema}: {err}"));
-        let again = decode_chunk(save.key, save.revision, &encoded)
-            .unwrap_or_else(|err| panic!("decode re-encoded chunk-v{schema}: {err}"));
-        assert_eq!(again.chunk, decoded.chunk, "chunk-v{schema} round trip");
-        assert_eq!(again.key, decoded.key);
-        assert_eq!(again.revision, decoded.revision);
-        assert_eq!(again.schema, CHUNK_CURRENT_SCHEMA);
-        assert!(!again.migrated, "a freshly encoded chunk is not migrated");
-    }
+    let schema = CHUNK_CURRENT_SCHEMA;
+    let decoded = chunk_fixture_chunk();
+    let save = ChunkSave {
+        key: decoded.key,
+        revision: decoded.revision,
+        chunk: decoded.chunk.clone(),
+    };
+    let encoded =
+        encode_chunk(&save).unwrap_or_else(|err| panic!("encode decoded chunk-v{schema}: {err}"));
+    let again = decode_chunk(save.key, save.revision, &encoded)
+        .unwrap_or_else(|err| panic!("decode re-encoded chunk-v{schema}: {err}"));
+    assert_eq!(again.chunk, decoded.chunk, "chunk-v{schema} round trip");
+    assert_eq!(again.key, decoded.key);
+    assert_eq!(again.revision, decoded.revision);
+    assert_eq!(again.schema, CHUNK_CURRENT_SCHEMA);
 }
 
 /// A synthetic chunk exercises drops, furnaces and chests together with all
@@ -2537,99 +2225,53 @@ fn chunk_synthetic_chunk_round_trip_preserves_every_section() {
     assert_eq!(decoded.key, save.key);
     assert_eq!(decoded.revision, save.revision);
     assert_eq!(decoded.schema, CHUNK_CURRENT_SCHEMA);
-    assert!(!decoded.migrated);
-}
-
-/// Migration convergence: one logical chunk encoded at every supported schema
-/// must decode and migrate to the same normalized chunk.
-#[test]
-fn chunk_supported_versions_converge_on_one_normalized_result() {
-    let normalized = chunk_fixture_chunk(CHUNK_CURRENT_SCHEMA).chunk;
-    // Schemas below 2 carry no drops, below 4 no furnaces and below 6 no
-    // chests, so the shared logical chunk leaves those sections empty.
-    let bare = Chunk {
-        drops: vec![DropSlot::default(); normalized.drops.len()],
-        furnaces: vec![FurnaceSlot::default(); normalized.furnaces.len()],
-        chests: vec![ChestSlot::default(); normalized.chests.len()],
-        ..normalized.clone()
-    };
-    for schema in CHUNK_OLDEST_SCHEMA..=CHUNK_CURRENT_SCHEMA {
-        let save = ChunkSave {
-            key: CHUNK_FIXTURE_KEY,
-            revision: CHUNK_FIXTURE_REVISION,
-            chunk: bare.clone(),
-        };
-        let encoded = encode_chunk_at_schema(&save, schema)
-            .unwrap_or_else(|err| panic!("encode chunk at schema {schema}: {err}"));
-        let decoded = decode_chunk(save.key, save.revision, &encoded)
-            .unwrap_or_else(|err| panic!("decode chunk at schema {schema}: {err}"));
-        assert_eq!(decoded.chunk, bare, "schema {schema} did not converge");
-        assert_eq!(decoded.schema, CHUNK_CURRENT_SCHEMA);
-        assert_eq!(
-            decoded.migrated,
-            schema < CHUNK_CURRENT_SCHEMA,
-            "schema {schema} migration flag"
-        );
-    }
-}
-
-/// Every committed fixture decodes, migrates to the current schema, and reports
-/// whether it needs a rewrite.
-#[test]
-fn chunk_committed_fixtures_migrate_to_the_current_schema() {
-    for schema in CHUNK_OLDEST_SCHEMA..=CHUNK_CURRENT_SCHEMA {
-        let decoded = chunk_fixture_chunk(schema);
-        assert_eq!(decoded.schema, CHUNK_CURRENT_SCHEMA);
-        assert_eq!(decoded.migrated, schema < CHUNK_CURRENT_SCHEMA);
-        assert_eq!(decoded.key, CHUNK_FIXTURE_KEY);
-        assert_eq!(decoded.revision, CHUNK_FIXTURE_REVISION);
-    }
 }
 
 #[test]
-fn chunk_decode_rejects_future_and_unsupported_versions() {
-    for schema in CHUNK_OLDEST_SCHEMA..=CHUNK_CURRENT_SCHEMA {
-        let mut payload = chunk_fixture(schema);
-        payload[8..12].copy_from_slice(&(CHUNK_CURRENT_SCHEMA + 1).to_le_bytes());
-        let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &payload)
-            .expect_err("future chunk schema was accepted");
-        assert!(
-            matches!(err, StorageError::FutureVersion(_)),
-            "future schema error = {err}"
-        );
-
-        payload[8..12].copy_from_slice(&0u32.to_le_bytes());
-        let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &payload)
-            .expect_err("unsupported chunk schema was accepted");
-        assert!(
-            matches!(err, StorageError::Corrupt(_)),
-            "unsupported schema error = {err}"
-        );
-
+fn chunk_decode_rejects_retired_and_future_versions_before_payload_decode() {
+    let current = chunk_fixture();
+    for schema in 1..CHUNK_CURRENT_SCHEMA {
+        let mut payload = current.clone();
         payload[8..12].copy_from_slice(&schema.to_le_bytes());
-        payload[4..8].copy_from_slice(&2u32.to_le_bytes());
         let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &payload)
-            .expect_err("future envelope version was accepted");
-        assert!(
-            matches!(err, StorageError::FutureVersion(_)),
-            "future envelope version error = {err}"
-        );
-        payload[4..8].copy_from_slice(&0u32.to_le_bytes());
-        let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &payload)
-            .expect_err("unsupported envelope version was accepted");
+            .expect_err("retired chunk schema was accepted");
         assert!(
             matches!(err, StorageError::Corrupt(_)),
-            "unsupported envelope version error = {err}"
+            "schema {schema}: {err}"
         );
+        assert!(matches!(
+            decode_chunk_logical(
+                CHUNK_FIXTURE_KEY,
+                CHUNK_FIXTURE_REVISION,
+                schema,
+                &decode_chunk_envelope(&current)
+                    .expect("current envelope")
+                    .bytes,
+            ),
+            Err(StorageError::Corrupt(_))
+        ));
     }
-}
 
+    let mut future = current.clone();
+    future[8..12].copy_from_slice(&(CHUNK_CURRENT_SCHEMA + 1).to_le_bytes());
+    assert!(matches!(
+        decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &future),
+        Err(StorageError::FutureVersion(_))
+    ));
+
+    let mut future_envelope = current.clone();
+    future_envelope[4..8].copy_from_slice(&2u32.to_le_bytes());
+    assert!(matches!(
+        decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &future_envelope),
+        Err(StorageError::FutureVersion(_))
+    ));
+}
 #[test]
 fn chunk_decode_rejects_corrupt_and_partial_payloads() {
     let encoded = encode_chunk(&ChunkSave {
         key: CHUNK_FIXTURE_KEY,
         revision: CHUNK_FIXTURE_REVISION,
-        chunk: chunk_fixture_chunk(CHUNK_CURRENT_SCHEMA).chunk,
+        chunk: chunk_fixture_chunk().chunk,
     })
     .expect("encode chunk");
     let logical = decode_chunk_envelope(&encoded).expect("envelope").bytes;
@@ -2746,7 +2388,7 @@ fn chunk_encode_rejects_invalid_saves() {
     let valid = ChunkSave {
         key: CHUNK_FIXTURE_KEY,
         revision: 19,
-        chunk: chunk_fixture_chunk(CHUNK_CURRENT_SCHEMA).chunk,
+        chunk: chunk_fixture_chunk().chunk,
     };
 
     let mut zero_revision = valid.clone();
@@ -2844,33 +2486,20 @@ fn chunk_decode_rejects_container_slots_pointing_at_the_wrong_block() {
 /// compressed block payload between them intentionally differs.
 #[test]
 fn chunk_frame_header_and_content_checksum_match_the_reference_frame() {
-    for schema in CHUNK_OLDEST_SCHEMA..=CHUNK_CURRENT_SCHEMA {
-        let payload = chunk_fixture(schema);
-        let frame = &payload[CHUNK_ENVELOPE_LENGTH..];
-        assert_frame_header(frame, &payload[36..40]);
-        // The checksum occupies the last four bytes of the frame; corrupting it
-        // must be rejected rather than silently ignored.
-        let mut broken = payload.clone();
-        let last = broken.len() - 1;
-        broken[last] ^= 0xff;
-        let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &broken)
-            .expect_err("corrupted content checksum was accepted");
-        assert!(matches!(err, StorageError::Corrupt(_)), "error = {err}");
-    }
-
     let encoded = encode_chunk(&ChunkSave {
         key: CHUNK_FIXTURE_KEY,
         revision: CHUNK_FIXTURE_REVISION,
-        chunk: chunk_fixture_chunk(CHUNK_CURRENT_SCHEMA).chunk,
+        chunk: chunk_fixture_chunk().chunk,
     })
     .expect("encode chunk");
-    assert_frame_header(&encoded[CHUNK_ENVELOPE_LENGTH..], &encoded[36..40]);
-    let mut broken = encoded.clone();
-    let last = broken.len() - 1;
-    broken[last] ^= 0xff;
-    let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &broken)
-        .expect_err("corrupted content checksum was accepted");
-    assert!(matches!(err, StorageError::Corrupt(_)), "error = {err}");
+    for mut payload in [chunk_fixture(), encoded] {
+        assert_frame_header(&payload[CHUNK_ENVELOPE_LENGTH..], &payload[36..40]);
+        // The final four bytes hold the content checksum for both writers.
+        *payload.last_mut().unwrap() ^= 0xff;
+        let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &payload)
+            .expect_err("corrupted content checksum was accepted");
+        assert!(matches!(err, StorageError::Corrupt(_)), "error = {err}");
+    }
 }
 
 /// Asserts the reference zstd frame header: magic, a single-segment descriptor
@@ -2914,27 +2543,6 @@ fn player_id() -> PlayerId {
         0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
         0xff,
     ])
-}
-
-fn stored_to_save(stored: &StoredPlayer) -> PlayerSave {
-    PlayerSave {
-        player_id: stored.player_id,
-        revision: stored.revision,
-        display_name: stored.display_name.clone(),
-        current: stored.current.clone(),
-        yaw: stored.yaw,
-        pitch: stored.pitch,
-        safe: stored.safe.clone(),
-        inventory: stored.inventory,
-        health: stored.health,
-        hunger: stored.hunger,
-        saturation_milli: stored.saturation_milli,
-        exhaustion_milli: stored.exhaustion_milli,
-        respawn_present: stored.respawn_present,
-        respawn_position: stored.respawn_position,
-        respawn_dimension: stored.respawn_dimension,
-        armor: stored.armor,
-    }
 }
 
 fn fixture_player_save(revision: u64) -> PlayerSave {
@@ -3023,33 +2631,8 @@ fn read_go_fixture(relative: &str) -> Vec<u8> {
     fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }
 
-fn read_manifest(dir: &str) -> String {
-    fs::read_to_string(PathBuf::from(dir).join("Cargo.toml")).expect("crate manifest")
-}
-
 fn read_inventory() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../testdata/runtime-migration/contracts.json");
     fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
-}
-
-fn production_dependency_keys(manifest: &str) -> Vec<String> {
-    let Some(rest) = manifest.split("[dependencies]\n").nth(1) else {
-        return Vec::new();
-    };
-    let section = rest.split("\n[").next().unwrap_or(rest);
-    section
-        .lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                return None;
-            }
-            line.split('=')
-                .next()
-                .map(str::trim)
-                .filter(|key| !key.is_empty())
-                .map(str::to_string)
-        })
-        .collect()
 }

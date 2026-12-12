@@ -1093,20 +1093,10 @@ fn storage_inventory(inventory: &InventoryRecord) -> storage::Inventory {
 
 fn stored_step(step: &PlanStep) -> StoredPlanStep {
     match *step {
-        PlanStep::Mine { x, y, z } => StoredPlanStep {
-            kind: COMPANION_PLAN_STEP_MINE,
-            x,
-            y,
-            z,
-            ..StoredPlanStep::default()
-        },
-        PlanStep::Place { x, y, z, block } => StoredPlanStep {
-            kind: COMPANION_PLAN_STEP_PLACE,
-            x,
-            y,
-            z,
+        PlanStep::Mine { x, y, z } => StoredPlanStep::Mine(BlockPos::new(x, y, z)),
+        PlanStep::Place { x, y, z, block } => StoredPlanStep::Place {
+            target: BlockPos::new(x, y, z),
             block: super::super::companion_runner::plan_block_id(block),
-            ..StoredPlanStep::default()
         },
         _ => unreachable!("restore scenarios use mine and place steps"),
     }
@@ -1156,7 +1146,6 @@ fn first_boot(
                 fail_reason: COMPANION_TASK_FAIL_NONE,
             },
             pending: Vec::new(),
-            summary: String::new(),
         }],
     };
     persisted((id, name), loaded, floor_window(blocks))
@@ -1358,7 +1347,7 @@ fn with_mining_player(
     save.inventory.backpack[2] = stack(ITEM_STONE, 3);
     a.install(
         session,
-        Some(StoredPlayer {
+        Some(PlayerSave {
             player_id: save.player_id,
             revision: save.revision,
             display_name: save.display_name,
@@ -1375,7 +1364,6 @@ fn with_mining_player(
             respawn_position: save.respawn_position,
             respawn_dimension: save.respawn_dimension,
             armor: save.armor,
-            needs_rewrite: false,
         }),
     )
     .unwrap();

@@ -26,7 +26,7 @@ use std::{
 };
 use storage::{
     Chunk, ChunkSave, ContainerSnapshot, Inventory, ItemStack, Metadata, MetadataChunkPos,
-    PlayerLocation, PlayerSave, StorageKind, StoredPlayer, player_encoded_len,
+    PlayerLocation, PlayerSave, StorageKind, player_encoded_len,
 };
 
 const BOUND: Duration = Duration::from_secs(5);
@@ -513,7 +513,7 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
     };
     assert_eq!(
         loaded,
-        StoredPlayer {
+        PlayerSave {
             player_id: projected.player_id,
             revision: projected.revision,
             display_name: projected.display_name,
@@ -530,7 +530,6 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
             respawn_position: projected.respawn_position,
             respawn_dimension: projected.respawn_dimension,
             armor: projected.armor,
-            needs_rewrite: false
         }
     );
 }

@@ -8,10 +8,7 @@
 use super::contracts::{
     ActorAux, ActorBody, ActorKey, ActorRecord, ActorRuntime, InventoryRecord, ServerError,
 };
-use storage::{
-    CompanionBody, HostileMob, HostileMobsSave, Inventory, PassiveMob, PassiveMobsSave, PlayerSave,
-    hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
-};
+use storage::{CompanionBody, HostileMob, Inventory, PassiveMob, PlayerSave, player_encoded_len};
 
 const INVALID: ServerError = ServerError::InvalidInput {
     field: "actor_save",
@@ -129,14 +126,8 @@ pub fn project_hostile(
         output.burn_cooldown = u8::try_from(runtime.burn_cooldown).map_err(|_| INVALID)?;
         output.distant_ticks = *distant_ticks;
     }
-    // This one-record aggregate only invokes the actual codec validation;
-    // revision 1 is not an allocated save target or aggregate history.
-    let mut validation = HostileMobsSave {
-        revision: 1,
-        records: vec![output],
-    };
-    hostile_mobs_encoded_len(&validation).map_err(|_| INVALID)?;
-    Ok(validation.records.pop().expect("one validation record"))
+    output.validate().map_err(|_| INVALID)?;
+    Ok(output)
 }
 
 /// Projects passive motion while preserving the damage provider's body health.
@@ -155,12 +146,8 @@ pub fn project_passive(actor: &ActorRecord) -> Result<PassiveMob, ServerError> {
     output.velocity = actor.motion.velocity().get();
     output.on_ground = actor.motion.on_ground();
     output.yaw = actor.look.yaw();
-    let mut validation = PassiveMobsSave {
-        revision: 1,
-        records: vec![output],
-    };
-    passive_mobs_encoded_len(&validation).map_err(|_| INVALID)?;
-    Ok(validation.records.pop().expect("one validation record"))
+    output.validate().map_err(|_| INVALID)?;
+    Ok(output)
 }
 
 fn project_inventory(output: &mut Inventory, inventory: &InventoryRecord) {

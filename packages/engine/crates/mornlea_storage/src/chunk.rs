@@ -1,49 +1,21 @@
 //! `save.chunk`: the chunk save record (`CHNK` zstd envelope).
 //!
-//! Ported from the Go `chunk` storage codec. One envelope is a fixed 44-byte
+//! One envelope is a fixed 44-byte
 //! header followed by a zstd frame carrying an `MCGC` logical payload: the
 //! chunk identity, one paletted-container snapshot per section, and the fixed
 //! drop, furnace and chest slot arrays.
 //!
-//! # Encoder output is intentionally not byte-identical to the Go encoder
-//!
-//! This was verified and ruled on; it is not an unresolved defect and must not
-//! be "fixed". The Go envelope is built by `github.com/klauspost/compress/zstd`,
-//! a pure-Go zstd implementation whose compressed block payload differs from the
-//! reference libzstd bound here at every compression level, even though the frame
-//! header and the trailing content checksum are byte-identical and the total
-//! frame length can match. A standalone Go program re-encodes all nine committed
-//! fixtures exactly, so the divergence is exclusively a Rust-versus-Go encoder
-//! difference, and no crate available here binds klauspost.
-//!
-//! Cross-implementation compatibility is therefore defined at the logical/decode
-//! level: zstd frames are self-describing, so the Go decoder reads what this
-//! encoder writes and this decoder reads what the Go encoder wrote. Acceptance
-//! for this family is semantic round-trip — exact decode of every committed
-//! fixture, lossless encode/decode, migration convergence, and rejection without
-//! implicit repair — never byte-identical re-encode. Do not add an assertion that
-//! a frame produced here equals a committed fixture's compressed bytes.
-//!
-//! # Layers
-//!
-//! The module keeps the Go decomposition: [`encode`]/[`decode`] are the whole
-//! envelope, [`decode_envelope`] is the header plus zstd frame on its own,
-//! [`encode_logical`]/[`decode_logical`] are the `MCGC` payload, and `migrate`
-//! normalizes an older schema. The intermediate layers are public so contract
-//! tests can prove decode exactness byte for byte and migration convergence
-//! without reaching into private state, following the precedent set by
-//! [`crate::crc32c`].
+//! Cross-language compatibility is defined at the logical/decode level. zstd
+//! frames are self-describing, so each runtime reads the other's compressed
+//! bytes while the `CHNK` and `MCGC` layouts remain fixed at schema 9.
 
 use crate::bytes::{ByteReader, ByteWriter, SliceWriter};
 use crate::error::{StorageError, StorageResult, corrupt, future_version};
-use crate::items::{ITEM_COAL, ITEM_NONE, ItemStack, item_max_durability};
+use crate::items::{ITEM_COAL, ITEM_NONE, ItemStack};
 use crate::region::{ChunkKey, MAX_COMPRESSED_CHUNK};
 
 /// Schema written by the current encoder.
 pub const CURRENT_SCHEMA: u32 = 9;
-
-/// Oldest schema the decoder still accepts.
-pub const OLDEST_SCHEMA: u32 = 1;
 
 /// `CHNK` envelope version. A larger value is a future version; a smaller one is
 /// unsupported rather than repairable.
@@ -58,11 +30,21 @@ pub const COMPRESSION_ZSTD: u32 = 1;
 /// Decoded ceiling for one chunk payload, shared by the encoder and the decoder.
 pub const MAX_DECODED_CHUNK: usize = 2 << 20;
 
+/// A chunk schema declared by a `CHNK` envelope.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChunkSchema {
+    /// A schema this reader deliberately retired.
+    Retired(u32),
+    /// The schema this reader accepts.
+    Current,
+    /// A schema newer than this reader.
+    Future(u32),
+}
+
 const ENVELOPE_MAGIC: [u8; 4] = *b"CHNK";
 const LOGICAL_MAGIC: [u8; 4] = *b"MCGC";
 
-const SECTIONS_PER_CHUNK: usize = 24;
-const BLOCKS_PER_SECTION: usize = 4096;
+use domain::{BLOCKS_PER_SECTION, SECTIONS_PER_CHUNK, SectionView};
 const DROPS_PER_CHUNK: usize = 32;
 const FURNACES_PER_CHUNK: usize = 32;
 const CHESTS_PER_CHUNK: usize = 16;
@@ -269,8 +251,7 @@ impl ChunkCodec {
     pub fn encode_into(&mut self, save: &ChunkSave, dst: &mut [u8]) -> StorageResult<usize> {
         self.logical_scratch.clear();
         self.compressed_scratch.clear();
-        let schema = CURRENT_SCHEMA;
-        let logical_len = match chunk_logical_len(save, schema) {
+        let logical_len = match chunk_logical_len(save, CURRENT_SCHEMA) {
             Ok(len) => len,
             Err(err) => {
                 self.clear_visible_scratch();
@@ -282,7 +263,6 @@ impl ChunkCodec {
             save.key,
             save.revision,
             &save.chunk,
-            schema,
         );
         debug_assert_eq!(self.logical_scratch.len(), logical_len);
 
@@ -312,7 +292,7 @@ impl ChunkCodec {
 
         write_envelope(
             &mut dst[..total],
-            schema,
+            CURRENT_SCHEMA,
             save.key,
             save.revision,
             logical_len,
@@ -321,7 +301,7 @@ impl ChunkCodec {
         Ok(total)
     }
 
-    /// Verifies one envelope and returns an owned chunk normalized to the current schema.
+    /// Verifies one current-schema envelope and returns its owned chunk.
     pub fn decode(
         &mut self,
         key: ChunkKey,
@@ -360,13 +340,6 @@ impl ChunkCodec {
                 return Err(err);
             }
         };
-        let (chunk, migrated) = match migrate(envelope.schema, chunk) {
-            Ok(pair) => pair,
-            Err(err) => {
-                self.clear_visible_scratch();
-                return Err(err);
-            }
-        };
         if let Err(err) = validate_chunk(&chunk) {
             self.clear_visible_scratch();
             return Err(err);
@@ -376,7 +349,6 @@ impl ChunkCodec {
             revision: envelope.revision,
             schema: CURRENT_SCHEMA,
             chunk,
-            migrated,
         })
     }
 
@@ -415,16 +387,14 @@ impl ChunkCodec {
     }
 }
 
-/// A decoded chunk normalized to the current schema.
+/// A decoded current-schema chunk.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DecodedChunk {
     pub key: ChunkKey,
     pub revision: u64,
-    /// Always [`CURRENT_SCHEMA`]: older schemas are migrated on decode.
+    /// Always [`CURRENT_SCHEMA`].
     pub schema: u32,
     pub chunk: Chunk,
-    /// Set when the record was read at an older schema and needs a rewrite.
-    pub migrated: bool,
 }
 
 /// One verified `CHNK` envelope: the identity it declares plus the decompressed
@@ -443,23 +413,11 @@ pub fn encode(save: &ChunkSave) -> StorageResult<Vec<u8>> {
     encode_at_schema(save, CURRENT_SCHEMA)
 }
 
-/// Encodes one chunk as a `CHNK` envelope at `schema`.
-///
-/// Production callers use [`encode`], which always writes the current schema.
-/// The older schemas are accepted so a contract test can encode one logical
-/// chunk at every supported version and prove that decoding and migrating each
-/// converges on the same normalized result. Bounds are checked before any
-/// allocation or compression, and a payload that cannot be read back is rejected
-/// rather than truncated.
+/// Encodes at the current schema. Any other schema is rejected.
 pub fn encode_at_schema(save: &ChunkSave, schema: u32) -> StorageResult<Vec<u8>> {
-    if !(OLDEST_SCHEMA..=CURRENT_SCHEMA).contains(&schema) {
-        return Err(corrupt(
-            "chunk schema",
-            format!("unsupported schema {schema}"),
-        ));
-    }
+    require_current_schema(schema)?;
     let logical_len = chunk_logical_len(save, schema)?;
-    let logical = append_logical(save.key, save.revision, &save.chunk, schema);
+    let logical = append_logical(save.key, save.revision, &save.chunk);
     debug_assert_eq!(logical.len(), logical_len);
     let compressed = compress(&logical)?;
     if compressed.len() > MAX_COMPRESSED_CHUNK as usize {
@@ -505,14 +463,12 @@ pub fn decode(key: ChunkKey, revision: u64, payload: &[u8]) -> StorageResult<Dec
         envelope.schema,
         &envelope.bytes,
     )?;
-    let (chunk, migrated) = migrate(envelope.schema, chunk)?;
     validate_chunk(&chunk)?;
     Ok(DecodedChunk {
         key: envelope.key,
         revision: envelope.revision,
         schema: CURRENT_SCHEMA,
         chunk,
-        migrated,
     })
 }
 
@@ -527,11 +483,23 @@ pub fn decode_envelope(payload: &[u8]) -> StorageResult<LogicalPayload> {
     parse_and_decompress_envelope(payload, None)
 }
 
-fn parse_and_decompress_envelope(
-    payload: &[u8],
-    decompressor: Option<&mut zstd::bulk::Decompressor<'_>>,
-) -> StorageResult<LogicalPayload> {
-    let mut envelope = ByteReader::new(payload);
+/// Inspects the `CHNK` magic, envelope version, and declared schema without
+/// decompressing the record.
+pub fn inspect_schema(payload: &[u8]) -> StorageResult<ChunkSchema> {
+    let schema = read_schema(&mut ByteReader::new(payload))?;
+    if schema == 0 {
+        return Err(corrupt("chunk schema", "zero schema"));
+    }
+    Ok(if schema > CURRENT_SCHEMA {
+        ChunkSchema::Future(schema)
+    } else if schema < CURRENT_SCHEMA {
+        ChunkSchema::Retired(schema)
+    } else {
+        ChunkSchema::Current
+    })
+}
+
+fn read_schema(envelope: &mut ByteReader<'_>) -> StorageResult<u32> {
     let magic = envelope
         .array::<4>()
         .map_err(|detail| corrupt("envelope magic", detail))?;
@@ -547,21 +515,21 @@ fn parse_and_decompress_envelope(
     if version != ENVELOPE_VERSION {
         return Err(corrupt(
             "envelope version",
-            format!("unsupported envelope version {version}"),
+            format!("unsupported version {version}"),
         ));
     }
-    let schema = envelope
+    envelope
         .u32()
-        .map_err(|detail| corrupt("envelope schema", detail))?;
-    if schema > CURRENT_SCHEMA {
-        return Err(future_version("chunk schema", schema));
-    }
-    if schema < OLDEST_SCHEMA {
-        return Err(corrupt(
-            "chunk schema",
-            format!("unsupported chunk schema {schema}"),
-        ));
-    }
+        .map_err(|detail| corrupt("envelope schema", detail))
+}
+
+fn parse_and_decompress_envelope(
+    payload: &[u8],
+    decompressor: Option<&mut zstd::bulk::Decompressor<'_>>,
+) -> StorageResult<LogicalPayload> {
+    let mut envelope = ByteReader::new(payload);
+    let schema = read_schema(&mut envelope)?;
+    require_current_schema(schema)?;
     let key = decode_key(&mut envelope).map_err(|detail| corrupt("envelope key", detail))?;
     let revision = envelope
         .u64()
@@ -622,29 +590,15 @@ fn parse_and_decompress_envelope(
     })
 }
 
-/// Serializes one chunk as an `MCGC` logical payload at `schema`.
-///
-/// [`encode_at_schema`] writes the current schema; the older schemas exist so a
-/// contract test can re-serialize a decoded legacy chunk and compare it byte for
-/// byte with the logical bytes its fixture carried.
-/// Reports the exact `MCGC` logical payload length for a current [`ChunkSave`]
-/// at `schema`, after one aggregate and representability check.
-///
-/// Direct [`encode_logical`] keeps separate raw admission for historical tool
-/// drops; this preflight is for current-value envelope encoding only.
+/// Reports the exact current `MCGC` payload length for a [`ChunkSave`].
 pub fn chunk_logical_len(save: &ChunkSave, schema: u32) -> StorageResult<usize> {
-    if !(OLDEST_SCHEMA..=CURRENT_SCHEMA).contains(&schema) {
-        return Err(corrupt(
-            "chunk schema",
-            format!("unsupported schema {schema}"),
-        ));
-    }
-    validate_save(save, schema)?;
-    logical_payload_len(&save.chunk, schema)
+    require_current_schema(schema)?;
+    validate_save(save)?;
+    logical_payload_len(&save.chunk)
 }
 
 /// Wire length of one logical payload after validation; no dense block expansion.
-fn logical_payload_len(chunk: &Chunk, schema: u32) -> StorageResult<usize> {
+fn logical_payload_len(chunk: &Chunk) -> StorageResult<usize> {
     let mut total = LOGICAL_HEADER_LEN;
     for (index, section) in chunk.sections.iter().enumerate() {
         total = total
@@ -657,62 +611,26 @@ fn logical_payload_len(chunk: &Chunk, schema: u32) -> StorageResult<usize> {
             ));
         }
     }
-    if schema >= 2 {
-        let drop_bytes = if schema >= 5 {
-            DROP_SLOT_WITH_DURABILITY_LEN
-        } else {
-            DROP_SLOT_LEGACY_LEN
-        };
-        total = total
-            .checked_add(
-                DROPS_PER_CHUNK
-                    .checked_mul(drop_bytes)
-                    .ok_or_else(|| corrupt("logical payload length", "overflow"))?,
-            )
-            .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
-        if total > MAX_DECODED_CHUNK {
-            return Err(corrupt(
-                "decoded chunk",
-                format!("{total} exceeds limit {MAX_DECODED_CHUNK} after drops"),
-            ));
-        }
-    }
-    if schema >= 4 {
-        total = total
-            .checked_add(
-                FURNACES_PER_CHUNK
-                    .checked_mul(FURNACE_SLOT_LEN)
-                    .ok_or_else(|| corrupt("logical payload length", "overflow"))?,
-            )
-            .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
-        if total > MAX_DECODED_CHUNK {
-            return Err(corrupt(
-                "decoded chunk",
-                format!("{total} exceeds limit {MAX_DECODED_CHUNK} after furnaces"),
-            ));
-        }
-    }
-    if schema >= 6 {
-        total = total
-            .checked_add(
-                CHESTS_PER_CHUNK
-                    .checked_mul(CHEST_SLOT_LEN)
-                    .ok_or_else(|| corrupt("logical payload length", "overflow"))?,
-            )
-            .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
-        if total > MAX_DECODED_CHUNK {
-            return Err(corrupt(
-                "decoded chunk",
-                format!("{total} exceeds limit {MAX_DECODED_CHUNK} after chests"),
-            ));
-        }
+    total = total
+        .checked_add(
+            DROPS_PER_CHUNK
+                .checked_mul(DROP_SLOT_WITH_DURABILITY_LEN)
+                .ok_or_else(|| corrupt("logical payload length", "overflow"))?,
+        )
+        .and_then(|n| n.checked_add(FURNACES_PER_CHUNK.checked_mul(FURNACE_SLOT_LEN)?))
+        .and_then(|n| n.checked_add(CHESTS_PER_CHUNK.checked_mul(CHEST_SLOT_LEN)?))
+        .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
+    if total > MAX_DECODED_CHUNK {
+        return Err(corrupt(
+            "decoded chunk",
+            format!("{total} exceeds limit {MAX_DECODED_CHUNK}"),
+        ));
     }
     Ok(total)
 }
 
 /// `MCGC` header: magic, schema, key, revision, and section count.
 const LOGICAL_HEADER_LEN: usize = 32;
-const DROP_SLOT_LEGACY_LEN: usize = 17;
 const DROP_SLOT_WITH_DURABILITY_LEN: usize = 19;
 const FURNACE_SLOT_LEN: usize = 21;
 const CHEST_SLOT_LEN: usize = 144;
@@ -739,7 +657,8 @@ fn section_wire_len(section: &ContainerSnapshot) -> StorageResult<usize> {
 /// decoded cap and checked arithmetic on impossible shapes.
 #[doc(hidden)]
 pub fn chunk_logical_wire_len_for_test(chunk: &Chunk, schema: u32) -> StorageResult<usize> {
-    logical_payload_len(chunk, schema)
+    require_current_schema(schema)?;
+    logical_payload_len(chunk)
 }
 
 pub fn encode_logical(
@@ -748,12 +667,7 @@ pub fn encode_logical(
     chunk: &Chunk,
     schema: u32,
 ) -> StorageResult<Vec<u8>> {
-    if !(OLDEST_SCHEMA..=CURRENT_SCHEMA).contains(&schema) {
-        return Err(corrupt(
-            "chunk schema",
-            format!("unsupported schema {schema}"),
-        ));
-    }
+    require_current_schema(schema)?;
     if key.dimension != OVERWORLD && key.dimension != DEPTHS {
         return Err(corrupt(
             "chunk dimension",
@@ -763,40 +677,25 @@ pub fn encode_logical(
     if revision == 0 {
         return Err(corrupt("chunk revision", "zero revision"));
     }
-    // A logical payload may be raw historical data, including pre-v5 tool
-    // drops. Admission uses its declared layout before appending bytes.
-    validate_chunk_at_schema(chunk, schema, schema)?;
-    Ok(append_logical(key, revision, chunk, schema))
+    validate_chunk(chunk)?;
+    Ok(append_logical(key, revision, chunk))
 }
 
-/// Appends only after the caller has admitted both values and schema fidelity.
-fn append_logical(key: ChunkKey, revision: u64, chunk: &Chunk, schema: u32) -> Vec<u8> {
+fn append_logical(key: ChunkKey, revision: u64, chunk: &Chunk) -> Vec<u8> {
     let mut logical = ByteWriter::new();
-    write_logical_payload(&mut logical, key, revision, chunk, schema);
+    write_logical_payload(&mut logical, key, revision, chunk);
     logical.into_vec()
 }
 
-fn fill_logical_scratch(
-    scratch: &mut Vec<u8>,
-    key: ChunkKey,
-    revision: u64,
-    chunk: &Chunk,
-    schema: u32,
-) {
+fn fill_logical_scratch(scratch: &mut Vec<u8>, key: ChunkKey, revision: u64, chunk: &Chunk) {
     let mut logical = ByteWriter::from_vec(std::mem::take(scratch));
-    write_logical_payload(&mut logical, key, revision, chunk, schema);
+    write_logical_payload(&mut logical, key, revision, chunk);
     *scratch = logical.into_vec();
 }
 
-fn write_logical_payload(
-    logical: &mut ByteWriter,
-    key: ChunkKey,
-    revision: u64,
-    chunk: &Chunk,
-    schema: u32,
-) {
+fn write_logical_payload(logical: &mut ByteWriter, key: ChunkKey, revision: u64, chunk: &Chunk) {
     logical.bytes(&LOGICAL_MAGIC);
-    logical.u32(schema);
+    logical.u32(CURRENT_SCHEMA);
     logical.u32(key.dimension as u32);
     logical.u32(key.x as u32);
     logical.u32(key.z as u32);
@@ -805,20 +704,14 @@ fn write_logical_payload(
     for (index, section) in chunk.sections.iter().enumerate() {
         append_section(logical, index as u32, section);
     }
-    if schema >= 2 {
-        for drop in &chunk.drops {
-            append_drop_slot(logical, drop, schema >= 5);
-        }
+    for drop in &chunk.drops {
+        append_drop_slot(logical, drop);
     }
-    if schema >= 4 {
-        for furnace in &chunk.furnaces {
-            append_furnace_slot(logical, furnace);
-        }
+    for furnace in &chunk.furnaces {
+        append_furnace_slot(logical, furnace);
     }
-    if schema >= 6 {
-        for chest in &chunk.chests {
-            append_chest_slot(logical, chest);
-        }
+    for chest in &chunk.chests {
+        append_chest_slot(logical, chest);
     }
 }
 
@@ -846,7 +739,7 @@ fn write_envelope(
     Ok(())
 }
 
-/// Parses one `MCGC` logical payload at `schema` without migrating it.
+/// Parses one current-schema `MCGC` logical payload.
 ///
 /// The chunk identity inside the payload must match the requested one, and the
 /// declared schema must match `schema`; a mismatch is corruption rather than a
@@ -857,12 +750,7 @@ pub fn decode_logical(
     schema: u32,
     data: &[u8],
 ) -> StorageResult<Chunk> {
-    if !(OLDEST_SCHEMA..=CURRENT_SCHEMA).contains(&schema) {
-        return Err(corrupt(
-            "chunk schema",
-            format!("unsupported chunk schema {schema}"),
-        ));
-    }
+    require_current_schema(schema)?;
     let mut logical = ByteReader::new(data);
     let magic = logical
         .array::<4>()
@@ -915,30 +803,26 @@ pub fn decode_logical(
             .map_err(|detail| corrupt("section", format!("{index}: {detail}")))?;
         sections.push(section);
     }
-    let mut drops = vec![DropSlot::default(); DROPS_PER_CHUNK];
-    if schema >= 2 {
-        for (slot, drop) in drops.iter_mut().enumerate() {
-            *drop = if schema >= 5 {
-                decode_drop_slot(&mut logical)
-            } else {
-                decode_legacy_drop_slot(&mut logical)
-            }
-            .map_err(|detail| corrupt("drop slot", format!("{slot}: {detail}")))?;
-        }
+    let mut drops = Vec::with_capacity(DROPS_PER_CHUNK);
+    for slot in 0..DROPS_PER_CHUNK {
+        drops.push(
+            decode_drop_slot(&mut logical)
+                .map_err(|detail| corrupt("drop slot", format!("{slot}: {detail}")))?,
+        );
     }
-    let mut furnaces = vec![FurnaceSlot::default(); FURNACES_PER_CHUNK];
-    if schema >= 4 {
-        for (slot, furnace) in furnaces.iter_mut().enumerate() {
-            *furnace = decode_furnace_slot(&mut logical)
-                .map_err(|detail| corrupt("furnace slot", format!("{slot}: {detail}")))?;
-        }
+    let mut furnaces = Vec::with_capacity(FURNACES_PER_CHUNK);
+    for slot in 0..FURNACES_PER_CHUNK {
+        furnaces.push(
+            decode_furnace_slot(&mut logical)
+                .map_err(|detail| corrupt("furnace slot", format!("{slot}: {detail}")))?,
+        );
     }
-    let mut chests = vec![ChestSlot::default(); CHESTS_PER_CHUNK];
-    if schema >= 6 {
-        for (slot, chest) in chests.iter_mut().enumerate() {
-            *chest = decode_chest_slot(&mut logical)
-                .map_err(|detail| corrupt("chest slot", format!("{slot}: {detail}")))?;
-        }
+    let mut chests = Vec::with_capacity(CHESTS_PER_CHUNK);
+    for slot in 0..CHESTS_PER_CHUNK {
+        chests.push(
+            decode_chest_slot(&mut logical)
+                .map_err(|detail| corrupt("chest slot", format!("{slot}: {detail}")))?,
+        );
     }
     if logical.remaining() != 0 {
         return Err(corrupt("logical payload", "trailing bytes"));
@@ -951,117 +835,15 @@ pub fn decode_logical(
     })
 }
 
-/// Normalizes a chunk read at `schema` to the current schema.
-///
-/// Every step from `schema` up to [`CURRENT_SCHEMA`] runs in order, so a chunk
-/// read at the oldest schema and one read one step before the current schema
-/// converge on the same normalized value. The chunk is taken by value, so a
-/// rejected migration cannot leave a half-migrated record behind.
-fn migrate(schema: u32, chunk: Chunk) -> StorageResult<(Chunk, bool)> {
+fn require_current_schema(schema: u32) -> StorageResult<()> {
     if schema > CURRENT_SCHEMA {
         return Err(future_version("chunk schema", schema));
     }
-    let mut migrated = false;
-    let mut current = chunk;
-    for version in schema..CURRENT_SCHEMA {
-        current = match version {
-            // v1 carries no drop payload; the deterministic migration is an
-            // empty drop set.
-            1 => Chunk {
-                drops: vec![DropSlot::default(); DROPS_PER_CHUNK],
-                ..current
-            },
-            // v2 and v3 share the v3 layout; the step only lets older readers
-            // reject records with newer blocks.
-            2 => current,
-            // v3 carries no furnace payload; the deterministic migration is an
-            // empty furnace set.
-            3 => Chunk {
-                furnaces: vec![FurnaceSlot::default(); FURNACES_PER_CHUNK],
-                ..current
-            },
-            // v4 drops carry no durability and may hold legacy multi-item tool
-            // stacks.
-            4 => migrate_v4_drops(current)?,
-            // v5 carries no chest payload; the deterministic migration is an
-            // empty chest set.
-            5 => Chunk {
-                chests: vec![ChestSlot::default(); CHESTS_PER_CHUNK],
-                ..current
-            },
-            // v6, v7 and v8 share their successors' layouts and only add block
-            // semantics, so their steps are identities. v9 likewise keeps the
-            // v8 payload layout and only appends fluid block numbers, so no
-            // block data is rewritten and no water is injected into old chunks.
-            6..=8 => current,
-            other => {
-                return Err(corrupt(
-                    "chunk migration",
-                    format!("missing migration from schema {other}"),
-                ));
-            }
-        };
-        migrated = true;
-    }
-    Ok((current, migrated))
-}
-
-/// Applies the v4 drop migration: missing durability is filled with the tool's
-/// full durability, and legacy multi-item tool stacks are split into one slot
-/// per item.
-fn migrate_v4_drops(chunk: Chunk) -> StorageResult<Chunk> {
-    let mut drops = chunk.drops;
-    for drop in &mut drops {
-        drop.stack = fill_full_durability(drop.stack);
-    }
-    split_legacy_tool_drop_stacks(&mut drops)?;
-    Ok(Chunk { drops, ..chunk })
-}
-
-/// Fills a missing durability on a tool stack; non-tools keep the zero value.
-fn fill_full_durability(mut stack: ItemStack) -> ItemStack {
-    if let Some(full) = item_max_durability(stack.item)
-        && stack.durability == 0
-    {
-        stack.durability = full;
-    }
-    stack
-}
-
-/// Splits a legacy multi-item tool drop into one slot per item, reusing the
-/// lowest inactive slot that has not been exhausted.
-///
-/// The split is rejected when no reusable slot remains: the record is corrupt
-/// rather than repairable by dropping items.
-fn split_legacy_tool_drop_stacks(drops: &mut [DropSlot]) -> StorageResult<()> {
-    let sources = drops.to_vec();
-    for (source_slot, source) in sources.iter().enumerate() {
-        if !source.active || source.stack.count <= 1 {
-            continue;
-        }
-        if item_max_durability(source.stack.item).is_none() {
-            continue;
-        }
-        drops[source_slot].stack.count = 1;
-        for _ in 1..source.stack.count {
-            let Some(target_slot) = drops
-                .iter()
-                .position(|candidate| !candidate.active && candidate.generation != u32::MAX)
-            else {
-                return Err(corrupt(
-                    "legacy tool drop",
-                    format!("slot {source_slot} has insufficient reusable drop slots"),
-                ));
-            };
-            drops[target_slot] = DropSlot {
-                generation: drops[target_slot].generation + 1,
-                stack: ItemStack {
-                    count: 1,
-                    ..source.stack
-                },
-                ..*source
-            };
-        }
+    if schema != CURRENT_SCHEMA {
+        return Err(corrupt(
+            "chunk schema",
+            format!("unsupported schema {schema}"),
+        ));
     }
     Ok(())
 }
@@ -1071,7 +853,7 @@ fn split_legacy_tool_drop_stacks(drops: &mut [DropSlot]) -> StorageResult<()> {
 /// Key and revision admission stay here. Section, drop, furnace, chest, and
 /// active-container checks are the same `validate_chunk` path decode uses, so
 /// an encoder cannot publish a chunk the decoder would reject.
-fn validate_save(save: &ChunkSave, output_schema: u32) -> StorageResult<()> {
+fn validate_save(save: &ChunkSave) -> StorageResult<()> {
     if save.revision == 0 {
         return Err(corrupt("chunk revision", "zero revision"));
     }
@@ -1081,7 +863,7 @@ fn validate_save(save: &ChunkSave, output_schema: u32) -> StorageResult<()> {
             format!("unsupported chunk dimension {}", save.key.dimension),
         ));
     }
-    validate_chunk_at_schema(&save.chunk, CURRENT_SCHEMA, output_schema)
+    validate_chunk(&save.chunk)
 }
 
 /// Rejects a chunk whose fixed slot arrays have the wrong length.
@@ -1120,17 +902,6 @@ fn validate_chunk_shape(chunk: &Chunk) -> StorageResult<()> {
 /// The derived height map the Go side rebuilds here is not persisted, so it is
 /// not modeled.
 fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
-    validate_chunk_at_schema(chunk, CURRENT_SCHEMA, CURRENT_SCHEMA)
-}
-
-/// Validates one raw aggregate and refuses fields its output layout would lose.
-/// A whole-envelope writer admits current values; a direct logical writer
-/// admits historical values using their own drop rule.
-fn validate_chunk_at_schema(
-    chunk: &Chunk,
-    value_schema: u32,
-    output_schema: u32,
-) -> StorageResult<()> {
     validate_chunk_shape(chunk)?;
     // One domain section per snapshot. Active containers read `block_at`
     // instead of scanning the 98,304 cells into a dense buffer.
@@ -1145,38 +916,8 @@ fn validate_chunk_at_schema(
         })?);
     }
     for (slot, drop) in chunk.drops.iter().enumerate() {
-        (if value_schema < 5 {
-            validate_legacy_drop_slot(drop)
-        } else {
-            validate_drop_slot(drop)
-        })
-        .map_err(|detail| corrupt("drop slot", format!("{slot}: {detail}")))?;
-        if output_schema < 2 && *drop != DropSlot::default() {
-            return Err(corrupt(
-                "drop slot",
-                format!("{slot}: schema omits nondefault drop"),
-            ));
-        }
-        if output_schema < 5 && drop.stack.durability != 0 {
-            return Err(corrupt(
-                "drop slot",
-                format!("{slot}: schema omits durability"),
-            ));
-        }
-        // Pre-v5 migration fills zero durability even in inactive tool drops.
-        // Current-value envelope encoding must not publish bytes that decode
-        // into a different inactive slot; raw logical reserialization is exempt.
-        if value_schema == CURRENT_SCHEMA
-            && (2..5).contains(&output_schema)
-            && !drop.active
-            && drop.stack.durability == 0
-            && item_max_durability(drop.stack.item).is_some()
-        {
-            return Err(corrupt(
-                "drop slot",
-                format!("{slot}: legacy migration would change inactive tool durability"),
-            ));
-        }
+        validate_drop_slot(drop)
+            .map_err(|detail| corrupt("drop slot", format!("{slot}: {detail}")))?;
     }
     let mut seen_furnaces: Vec<u32> = Vec::new();
     for (slot, furnace) in chunk.furnaces.iter().enumerate() {
@@ -1184,12 +925,6 @@ fn validate_chunk_at_schema(
             return Err(corrupt(
                 "furnace slot",
                 format!("{slot} is not a valid fixed slot"),
-            ));
-        }
-        if output_schema < 4 && *furnace != FurnaceSlot::default() {
-            return Err(corrupt(
-                "furnace slot",
-                format!("{slot}: schema omits nondefault furnace"),
             ));
         }
         if !furnace.active {
@@ -1221,12 +956,6 @@ fn validate_chunk_at_schema(
             return Err(corrupt(
                 "chest slot",
                 format!("{slot} is not a valid fixed slot"),
-            ));
-        }
-        if output_schema < 6 && *chest != ChestSlot::default() {
-            return Err(corrupt(
-                "chest slot",
-                format!("{slot}: schema omits nondefault chest"),
             ));
         }
         if !chest.active {
@@ -1284,122 +1013,23 @@ fn split_block_index(index: u32) -> Option<(usize, usize)> {
     Some((index / BLOCKS_PER_SECTION, index % BLOCKS_PER_SECTION))
 }
 
-/// Reads the raw slot at a section-linear index from the non-crossing word
-/// layout: `64 / bits` slots per word, the remaining bits unused.
-///
-/// Production association reads `PalettedSection::block_at`. This helper stays
-/// for the layout unit test.
-#[cfg(test)]
-fn read_packed(packed: &[u64], bits: u8, index: usize) -> Option<u32> {
-    // Only the three storage widths reach here, but the shift and mask below
-    // would be undefined for a zero or out-of-range width, so guard anyway.
-    if bits == 0 || bits > 63 {
-        return None;
+/// Borrows a checked snapshot without copying its palette or packed words.
+pub fn checked_section(raw: &ContainerSnapshot) -> StorageResult<SectionView<'_>> {
+    match raw.kind {
+        StorageKind::Single if raw.bits == 0 && raw.palette.is_empty() && raw.packed.is_empty() => {
+            SectionView::single(raw.single)
+        }
+        StorageKind::Indexed if raw.single == 0 => {
+            SectionView::indexed(raw.bits, &raw.palette, &raw.packed)
+        }
+        StorageKind::Direct
+            if raw.bits == DIRECT_BITS && raw.single == 0 && raw.palette.is_empty() =>
+        {
+            SectionView::direct(&raw.packed)
+        }
+        _ => return Err(corrupt("section", "fields do not match storage mode")),
     }
-    let per_word = 64 / bits as usize;
-    let word = *packed.get(index / per_word)?;
-    let shift = ((index % per_word) * bits as usize) as u32;
-    let mask = (1u64 << bits) - 1;
-    Some(((word >> shift) & mask) as u32)
-}
-
-/// Number of words needed for `BLOCKS_PER_SECTION` slots of `bits` bits each.
-fn words_for(bits: u8) -> usize {
-    let per_word = 64 / bits as usize;
-    BLOCKS_PER_SECTION.div_ceil(per_word)
-}
-
-/// Converts one raw section into a domain section.
-///
-/// Mode residue is checked once here. Palette order, packed bits, registered
-/// blocks, and palette indexes are decided by the domain constructors, which
-/// read the compact arrays directly and do not expand the section.
-pub fn checked_section(raw: &ContainerSnapshot) -> StorageResult<domain::PalettedSection> {
-    reject_section_residue(raw)?;
-    let converted = match raw.kind {
-        StorageKind::Single => domain::PalettedSection::single(raw.single),
-        StorageKind::Indexed => domain::PalettedSection::indexed(
-            raw.bits,
-            raw.palette.clone().into_boxed_slice(),
-            raw.packed.clone().into_boxed_slice(),
-        ),
-        StorageKind::Direct => {
-            domain::PalettedSection::direct(raw.packed.clone().into_boxed_slice())
-        }
-    };
-    converted.map_err(|_| corrupt("section", "domain section rejected the snapshot"))
-}
-
-/// Rejects mode residue before a domain constructor sees the snapshot.
-///
-/// A single section must carry no packed payload, an indexed section must
-/// carry no single value and the exact palette/word shape, and a direct
-/// section must carry no single value and no palette. Registration and
-/// per-cell scans stay in the domain constructor.
-fn reject_section_residue(snapshot: &ContainerSnapshot) -> StorageResult<()> {
-    match snapshot.kind {
-        StorageKind::Single => {
-            if snapshot.bits != 0 || !snapshot.palette.is_empty() || !snapshot.packed.is_empty() {
-                return Err(corrupt("section", "single storage has compressed payload"));
-            }
-        }
-        StorageKind::Indexed => {
-            if snapshot.bits != 4 && snapshot.bits != 8 {
-                return Err(corrupt(
-                    "section",
-                    format!("indexed bits {} is invalid", snapshot.bits),
-                ));
-            }
-            if snapshot.single != 0 {
-                return Err(corrupt("section", "indexed storage has a single value"));
-            }
-            if snapshot.palette.is_empty() || snapshot.palette.len() > 1usize << snapshot.bits {
-                return Err(corrupt(
-                    "section",
-                    format!(
-                        "palette length {} is invalid for {} bits",
-                        snapshot.palette.len(),
-                        snapshot.bits
-                    ),
-                ));
-            }
-            if snapshot.packed.len() != words_for(snapshot.bits) {
-                return Err(corrupt(
-                    "section",
-                    format!(
-                        "packed length {}, want {}",
-                        snapshot.packed.len(),
-                        words_for(snapshot.bits)
-                    ),
-                ));
-            }
-        }
-        StorageKind::Direct => {
-            if snapshot.bits != DIRECT_BITS {
-                return Err(corrupt(
-                    "section",
-                    format!("direct bits {} is invalid", snapshot.bits),
-                ));
-            }
-            if snapshot.single != 0 || !snapshot.palette.is_empty() {
-                return Err(corrupt(
-                    "section",
-                    "direct storage has a palette or single value",
-                ));
-            }
-            if snapshot.packed.len() != words_for(DIRECT_BITS) {
-                return Err(corrupt(
-                    "section",
-                    format!(
-                        "packed length {}, want {}",
-                        snapshot.packed.len(),
-                        words_for(DIRECT_BITS)
-                    ),
-                ));
-            }
-        }
-    }
-    Ok(())
+    .map_err(|error| corrupt("section", format!("{error:?}")))
 }
 
 /// Decodes one section snapshot, checking every bound before the matching
@@ -1474,16 +1104,12 @@ fn append_section(dst: &mut ByteWriter, index: u32, snapshot: &ContainerSnapshot
     }
 }
 
-/// Appends one drop slot. `with_durability` selects the schema-5 layout; older
-/// schemas omit the durability field.
-fn append_drop_slot(dst: &mut ByteWriter, drop: &DropSlot, with_durability: bool) {
+fn append_drop_slot(dst: &mut ByteWriter, drop: &DropSlot) {
     dst.u32(drop.generation);
     dst.u8(u8::from(drop.active));
     dst.u16(drop.stack.item);
     dst.u8(drop.stack.count);
-    if with_durability {
-        dst.u16(drop.stack.durability);
-    }
+    dst.u16(drop.stack.durability);
     dst.u32(drop.block_index);
     dst.u32(drop.age_ticks);
     dst.u8(drop.pickup_delay_ticks);
@@ -1531,55 +1157,6 @@ fn decode_drop_slot(reader: &mut ByteReader<'_>) -> Result<DropSlot, String> {
     drop.pickup_delay_ticks = reader.u8()?;
     validate_drop_slot(&drop)?;
     Ok(drop)
-}
-
-/// Decodes one drop slot at the pre-schema-5 layout, which has no durability and
-/// may hold a legacy multi-item tool stack.
-fn decode_legacy_drop_slot(reader: &mut ByteReader<'_>) -> Result<DropSlot, String> {
-    let mut drop = DropSlot {
-        generation: reader.u32()?,
-        ..DropSlot::default()
-    };
-    let active = reader.u8()?;
-    if active > 1 {
-        return Err(format!("invalid drop active flag {active}"));
-    }
-    drop.active = active == 1;
-    drop.stack.item = reader.u16()?;
-    drop.stack.count = reader.u8()?;
-    drop.block_index = reader.u32()?;
-    drop.age_ticks = reader.u32()?;
-    drop.pickup_delay_ticks = reader.u8()?;
-    validate_legacy_drop_slot(&drop)?;
-    Ok(drop)
-}
-
-/// Applies the pre-v5 drop rule before durability and tool-count migration.
-fn validate_legacy_drop_slot(drop: &DropSlot) -> Result<(), String> {
-    if !drop.active {
-        return Ok(());
-    }
-    if drop.generation == 0 {
-        return Err("active drop slot has zero generation".to_owned());
-    }
-    if drop.block_index >= (SECTIONS_PER_CHUNK * BLOCKS_PER_SECTION) as u32 {
-        return Err(format!(
-            "drop block index {} is outside the chunk",
-            drop.block_index
-        ));
-    }
-    if item_max_durability(drop.stack.item).is_some() {
-        // Legacy tool stacks are bounded by the general stack limit; the split
-        // into single-item slots is the v4 migration's job.
-        if drop.stack.count < 1 || drop.stack.count > crate::items::MAX_STACK_COUNT {
-            return Err("legacy tool drop stack is invalid".to_owned());
-        }
-        return Ok(());
-    }
-    if !drop.stack.is_valid() {
-        return Err("drop stack is invalid".to_owned());
-    }
-    Ok(())
 }
 
 /// Checks an active drop slot's fixed field bounds; an inactive slot keeps only
@@ -1789,7 +1366,6 @@ mod tests {
         let decoded = decode(save.key, save.revision, &encoded).expect("decode");
         assert_eq!(decoded.chunk, save.chunk);
         assert_eq!(decoded.schema, CURRENT_SCHEMA);
-        assert!(!decoded.migrated);
     }
 
     #[test]
@@ -1818,15 +1394,13 @@ mod tests {
 
     #[test]
     fn packed_word_layout_never_crosses_a_word_boundary() {
-        assert_eq!(words_for(4), 256);
-        assert_eq!(words_for(8), 512);
-        assert_eq!(words_for(DIRECT_BITS), 1024);
-        let packed = vec![u64::MAX; words_for(4)];
-        assert_eq!(read_packed(&packed, 4, 0), Some(0x0f));
-        assert_eq!(read_packed(&packed, 4, 15), Some(0x0f));
-        assert_eq!(read_packed(&packed, 4, 16), Some(0x0f));
-        assert_eq!(read_packed(&[], 4, 0), None);
-        assert_eq!(read_packed(&packed, 0, 0), None);
+        let mut packed = vec![0; 256];
+        packed[0] = 1u64 << 60;
+        packed[1] = 2;
+        let section = SectionView::indexed(4, &[0, 18, 89], &packed).unwrap();
+        assert_eq!(section.block_at(15), Some(18));
+        assert_eq!(section.block_at(16), Some(89));
+        assert_eq!(section.block_at(4096), None);
     }
 
     #[test]
@@ -1942,27 +1516,6 @@ mod tests {
         assert!(encode(&save).is_ok());
         save.key.dimension = 2;
         assert!(matches!(encode(&save), Err(StorageError::Corrupt(_))));
-    }
-
-    #[test]
-    fn legacy_tool_split_rejects_insufficient_capacity() {
-        let mut drops = vec![DropSlot::default(); DROPS_PER_CHUNK];
-        drops[0] = DropSlot {
-            generation: 1,
-            active: true,
-            stack: ItemStack {
-                item: ITEM_STONE_PICKAXE,
-                count: 2,
-                durability: 131,
-            },
-            block_index: 0,
-            age_ticks: 0,
-            pickup_delay_ticks: 0,
-        };
-        for slot in drops.iter_mut().skip(1) {
-            slot.generation = u32::MAX;
-        }
-        assert!(split_legacy_tool_drop_stacks(&mut drops).is_err());
     }
 
     /// An active slot that points at air is not a readable aggregate, so the

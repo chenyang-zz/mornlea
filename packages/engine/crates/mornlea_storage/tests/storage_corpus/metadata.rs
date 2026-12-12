@@ -229,6 +229,9 @@ pub fn execute_metadata_cases(cases: &[FrozenCase]) {
 
 pub fn execute_metadata_case(case: &FrozenCase) -> Result<(), String> {
     let args = parse_metadata_arguments(case)?;
+    if super::retired_input(case) && case.normalized["kind"] == "ok" {
+        return super::reject_retired(case, decode_world_metadata(&case.input));
+    }
     match case.operation.as_str() {
         "decode" => execute_metadata_decode(case, &args),
         "encode" => execute_metadata_encode(case, &args),

@@ -55,17 +55,17 @@ fn assert_preflight_corrupt(save: &storage::ChunkSave, schema: u32) {
 }
 
 #[test]
-fn logical_air_chunk_length_matches_encode_for_all_schemas() {
+fn logical_air_chunk_length_matches_current_encode() {
     let save = all_air_save();
-    for schema in 1u32..=9 {
+    for schema in [9u32] {
         assert_len_matches_encode(&save, schema);
     }
 }
 
 #[test]
-fn logical_worst_indexed_palette_length_matches_encode_for_all_schemas() {
+fn logical_worst_indexed_palette_length_matches_current_encode() {
     let save = worst_indexed_palette_save();
-    for schema in 1u32..=9 {
+    for schema in [9u32] {
         assert_len_matches_encode(&save, schema);
     }
 }
@@ -74,13 +74,31 @@ fn logical_worst_indexed_palette_length_matches_encode_for_all_schemas() {
 fn logical_rejects_unsupported_schema_and_revision_zero() {
     let save = all_air_save();
     assert_preflight_corrupt(&save, 0);
-    assert_preflight_corrupt(&save, 10);
+    assert!(matches!(
+        chunk_logical_len(&save, 10),
+        Err(StorageError::FutureVersion(_))
+    ));
     let zero = storage::ChunkSave {
         revision: 0,
         ..save.clone()
     };
-    for schema in 1..=9 {
+    for schema in [9] {
         assert_preflight_corrupt(&zero, schema);
+    }
+}
+
+#[test]
+fn chunk_writers_reject_every_retired_schema() {
+    let save = all_air_save();
+    for schema in 1..9 {
+        assert!(matches!(
+            encode_chunk_at_schema(&save, schema),
+            Err(StorageError::Corrupt(_))
+        ));
+        assert!(matches!(
+            encode_chunk_logical(save.key, save.revision, &save.chunk, schema),
+            Err(StorageError::Corrupt(_))
+        ));
     }
 }
 
@@ -88,7 +106,7 @@ fn logical_rejects_unsupported_schema_and_revision_zero() {
 fn logical_rejects_invalid_dimension() {
     let mut save = all_air_save();
     save.key.dimension = 2;
-    for schema in 1..=9 {
+    for schema in [9] {
         assert_preflight_corrupt(&save, schema);
     }
 }
@@ -107,7 +125,7 @@ fn logical_rejects_wrong_section_count() {
                 packed: Vec::new(),
             });
         }
-        for schema in 1..=9 {
+        for schema in [9] {
             assert_preflight_corrupt(&save, schema);
         }
     }
@@ -123,7 +141,7 @@ fn logical_rejects_invalid_palette() {
         palette: vec![0],
         packed: vec![1; 256],
     };
-    for schema in 1..=9 {
+    for schema in [9] {
         assert_preflight_corrupt(&save, schema);
     }
 }
@@ -132,15 +150,19 @@ fn logical_rejects_invalid_palette() {
 fn logical_rejects_active_furnace_on_air() {
     let mut save = all_air_save();
     activate_furnace(&mut save, 0, 0);
-    for schema in 1..=9 {
+    for schema in [9] {
         assert_preflight_corrupt(&save, schema);
     }
 }
 
 #[test]
-fn logical_rejects_omitted_nondefault_state() {
-    let mut drop = all_air_save();
-    drop.chunk.drops[0] = DropSlot {
+fn logical_current_container_slots_round_trip() {
+    let mut save = all_air_save();
+    set_section_block(&mut save, 0, 9);
+    set_section_block(&mut save, 4096, 11);
+    activate_furnace(&mut save, 0, 0);
+    activate_chest(&mut save, 0, 4096);
+    save.chunk.drops[0] = DropSlot {
         generation: 1,
         active: true,
         stack: ItemStack {
@@ -148,67 +170,18 @@ fn logical_rejects_omitted_nondefault_state() {
             count: 1,
             durability: 0,
         },
+        block_index: 2,
         ..DropSlot::default()
     };
-    let mut furnace = all_air_save();
-    set_section_block(&mut furnace, 0, 9);
-    activate_furnace(&mut furnace, 0, 0);
-    let mut chest = all_air_save();
-    set_section_block(&mut chest, 0, 11);
-    activate_chest(&mut chest, 0, 0);
-    for (save, schemas) in [(&drop, 1..=1), (&furnace, 1..=3), (&chest, 1..=5)] {
-        for schema in schemas {
-            assert_preflight_corrupt(save, schema);
-        }
-    }
-}
-
-#[test]
-fn logical_rejects_v4_mutable_inactive_tool_drop() {
-    let mut save = all_air_save();
-    save.chunk.drops[0] = DropSlot {
-        generation: 1,
-        stack: ItemStack {
-            item: 10,
-            count: 1,
-            durability: 0,
-        },
-        ..DropSlot::default()
-    };
-    encode_chunk_at_schema(&save, 9).expect("current schema accepts inactive tool");
-    for schema in 2..=4 {
-        assert_preflight_corrupt(&save, schema);
-    }
-}
-
-#[test]
-fn logical_legacy_multi_item_tool_drop_encodes_but_preflight_fails() {
-    let mut save = all_air_save();
-    save.chunk.drops[0] = DropSlot {
-        generation: 1,
-        active: true,
-        stack: ItemStack {
-            item: 10,
-            count: 2,
-            durability: 0,
-        },
-        ..DropSlot::default()
-    };
-    for schema in 2..=4 {
-        encode_chunk_logical(save.key, save.revision, &save.chunk, schema)
-            .expect("raw logical reserializes");
-        assert_preflight_corrupt(&save, schema);
-        assert!(matches!(
-            encode_chunk_at_schema(&save, schema),
-            Err(StorageError::Corrupt(_))
-        ));
-    }
+    let bytes = encode_chunk(&save).expect("encode current slots");
+    let decoded = decode_chunk(save.key, save.revision, &bytes).expect("decode current slots");
+    assert_eq!(decoded.chunk, save.chunk);
 }
 
 #[test]
 fn logical_worst_legal_payload_stays_below_decoded_cap() {
     let save = worst_indexed_palette_save();
-    for schema in 1..=9 {
+    for schema in [9] {
         let len = chunk_logical_len(&save, schema).expect("worst legal representable");
         assert!(len < CHUNK_MAX_DECODED_CHUNK);
     }
@@ -232,7 +205,7 @@ fn logical_preflight_rejects_wire_length_above_decoded_cap() {
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
     };
-    match chunk_logical_wire_len_for_test(&chunk, 1) {
+    match chunk_logical_wire_len_for_test(&chunk, 9) {
         Err(StorageError::Corrupt(detail)) => {
             assert!(detail.contains("exceeds limit") || detail.contains("overflow"));
         }
@@ -241,25 +214,13 @@ fn logical_preflight_rejects_wire_length_above_decoded_cap() {
 }
 
 #[test]
-fn logical_air_lengths_follow_versioned_slot_layout() {
+fn logical_air_length_matches_current_slot_layout() {
     let save = all_air_save();
     let section_bytes = 16 * 24;
-    let expected = [
-        (1u32, 32 + section_bytes),
-        (2, 32 + section_bytes + 32 * 17),
-        (3, 32 + section_bytes + 32 * 17),
-        (4, 32 + section_bytes + 32 * 17 + 32 * 21),
-        (5, 32 + section_bytes + 32 * 19 + 32 * 21),
-        (6, 32 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144),
-        (7, 32 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144),
-        (8, 32 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144),
-        (9, 32 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144),
-    ];
-    for (schema, want) in expected {
-        let len = chunk_logical_len(&save, schema).expect("air chunk");
-        assert_eq!(len, want, "schema {schema}");
-        assert_len_matches_encode(&save, schema);
-    }
+    let expected = 32 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144;
+    let len = chunk_logical_len(&save, 9).expect("air chunk");
+    assert_eq!(len, expected);
+    assert_len_matches_encode(&save, 9);
 }
 
 fn assert_frame_header(frame: &[u8], declared_decoded_length: &[u8]) {

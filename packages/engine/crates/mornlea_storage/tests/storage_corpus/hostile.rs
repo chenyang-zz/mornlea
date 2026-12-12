@@ -9,8 +9,8 @@ use crate::runtime_corpus::{FrozenCase, InputFormat};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use storage::{
-    HostileMob, HostileMobsSave, PlayerId, StorageError, decode_hostile_mobs,
-    encode_hostile_mobs_into, hostile_mobs_encoded_len,
+    HostileMob, HostileMobs, PlayerId, StorageError, decode_hostile_mobs, encode_hostile_mobs_into,
+    hostile_mobs_encoded_len,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -241,6 +241,9 @@ pub fn execute_hostile_cases(cases: &[FrozenCase]) {
 
 pub fn execute_hostile_case(case: &FrozenCase) -> Result<(), String> {
     let args = parse_hostile_arguments(case)?;
+    if super::retired_input(case) && case.normalized["kind"] == "ok" {
+        return super::reject_retired(case, decode_hostile_mobs(&case.input));
+    }
     match case.operation.as_str() {
         "decode" => execute_hostile_decode(case, &args),
         "encode" => execute_hostile_encode(case, &args),
@@ -279,7 +282,7 @@ fn execute_hostile_encode(case: &FrozenCase, args: &HostileArguments) -> Result<
             .map(hostile_nightcrawler)
             .collect::<Vec<HostileMob>>();
         return match encode_hostile_mobs_into(
-            &HostileMobsSave {
+            &HostileMobs {
                 revision: 1,
                 records,
             },
@@ -296,7 +299,7 @@ fn execute_hostile_encode(case: &FrozenCase, args: &HostileArguments) -> Result<
 
     let mobs = decode_hostile_mobs(&case.input).map_err(|err| err.to_string())?;
     let digest = value_sha256(&hostile_mobs_value(&mobs));
-    let mut save = HostileMobsSave {
+    let mut save = HostileMobs {
         revision: mobs.revision,
         records: mobs.records.clone(),
     };
@@ -548,11 +551,11 @@ mod tests {
 
     #[test]
     fn hostile_unsorted_encode_matches_canonical_bytes() {
-        let shuffled = HostileMobsSave {
+        let shuffled = HostileMobs {
             revision: 3,
             records: fixture_hostile_records_shuffled(),
         };
-        let canonical = encode_hostile_mobs(&HostileMobsSave {
+        let canonical = encode_hostile_mobs(&HostileMobs {
             revision: 3,
             records: {
                 let mut sorted = fixture_hostile_records_shuffled();

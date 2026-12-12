@@ -22,14 +22,12 @@ use protocol::{
     AdmittedLogin, Direction, PlayIntent, ProtocolCodec, ProtocolError, ServerPacket, State,
 };
 use storage::{
-    COMPANION_PLAN_STEP_FOLLOW, COMPANION_PLAN_STEP_GO_TO, COMPANION_PLAN_STEP_MINE,
-    COMPANION_PLAN_STEP_PLACE, COMPANION_TASK_COMPLETED, COMPANION_TASK_FAIL_INVALID_PLAN,
-    COMPANION_TASK_FAIL_INVENTORY_FULL, COMPANION_TASK_FAIL_NONE,
-    COMPANION_TASK_FAIL_PATH_UNREACHABLE, COMPANION_TASK_FAIL_PLANNER_UNAVAILABLE,
-    COMPANION_TASK_FAIL_WORLD_CHANGED, COMPANION_TASK_FAILED, COMPANION_TASK_RUNNING,
-    COMPANION_TASK_STOPPED, COMPANION_TASK_TIMED_OUT, Chunk, CompanionBody, Metadata,
-    PlanStep as StoredPlanStep, PlayerId as StoredPlayerId, PlayerLocation, PlayerSave,
-    StoredCompanionTask, StoredPlayer,
+    COMPANION_TASK_COMPLETED, COMPANION_TASK_FAIL_INVALID_PLAN, COMPANION_TASK_FAIL_INVENTORY_FULL,
+    COMPANION_TASK_FAIL_NONE, COMPANION_TASK_FAIL_PATH_UNREACHABLE,
+    COMPANION_TASK_FAIL_PLANNER_UNAVAILABLE, COMPANION_TASK_FAIL_WORLD_CHANGED,
+    COMPANION_TASK_FAILED, COMPANION_TASK_RUNNING, COMPANION_TASK_STOPPED,
+    COMPANION_TASK_TIMED_OUT, Chunk, CompanionBody, Metadata, PlanStep as StoredPlanStep,
+    PlayerId as StoredPlayerId, PlayerLocation, PlayerSave, StoredCompanionTask,
 };
 
 use super::acquisition::{
@@ -75,6 +73,9 @@ pub(crate) mod companion_planning;
 mod mob_persistence;
 #[path = "state_player_persistence.rs"]
 mod player_persistence;
+#[path = "state/player_values.rs"]
+mod player_values;
+use player_values::canonical_player;
 #[path = "state_shutdown_flush.rs"]
 mod shutdown_flush;
 #[path = "state_source_snapshot.rs"]
@@ -1069,7 +1070,7 @@ impl AuthorityState {
     pub fn install(
         &mut self,
         session: SessionKey,
-        loaded: Option<StoredPlayer>,
+        loaded: Option<PlayerSave>,
     ) -> Result<(), ServerError> {
         self.require_between_ticks()?;
         if self.player_persistence.is_some() {
@@ -1093,7 +1094,7 @@ impl AuthorityState {
                 if stored.player_id.to_bytes() != player_id.bytes() {
                     return Err(ServerError::InvalidInput { field: "player_id" });
                 }
-                save_from_stored(stored)?
+                player_values::checked_player_save(stored)?
             }
         };
         let record = self
@@ -2333,27 +2334,26 @@ impl AuthorityState {
     fn stored_plan_steps(task: &StoredCompanionTask) -> Vec<PlanStep> {
         task.plan_steps
             .iter()
-            .filter_map(|step| match step.kind {
-                COMPANION_PLAN_STEP_GO_TO => Some(PlanStep::GoTo {
-                    x: step.x,
-                    y: step.y,
-                    z: step.z,
+            .filter_map(|step| match *step {
+                StoredPlanStep::GoTo(target) => Some(PlanStep::GoTo {
+                    x: target.x(),
+                    y: target.y(),
+                    z: target.z(),
                 }),
-                COMPANION_PLAN_STEP_MINE => Some(PlanStep::Mine {
-                    x: step.x,
-                    y: step.y,
-                    z: step.z,
+                StoredPlanStep::Mine(target) => Some(PlanStep::Mine {
+                    x: target.x(),
+                    y: target.y(),
+                    z: target.z(),
                 }),
-                COMPANION_PLAN_STEP_PLACE => Some(PlanStep::Place {
-                    x: step.x,
-                    y: step.y,
-                    z: step.z,
-                    block: Self::plan_block_from_stored_id(step.block)?,
+                StoredPlanStep::Place { target, block } => Some(PlanStep::Place {
+                    x: target.x(),
+                    y: target.y(),
+                    z: target.z(),
+                    block: Self::plan_block_from_stored_id(block)?,
                 }),
-                COMPANION_PLAN_STEP_FOLLOW => Some(PlanStep::Follow {
-                    player_id: PlayerId::try_from_bytes(step.player_id.to_bytes()).ok()?,
+                StoredPlanStep::Follow(player_id) => Some(PlanStep::Follow {
+                    player_id: PlayerId::try_from_bytes(player_id.to_bytes()).ok()?,
                 }),
-                _ => None,
             })
             .collect()
     }
@@ -2514,38 +2514,15 @@ impl AuthorityState {
             .steps
             .iter()
             .map(|step| match step {
-                PlanStep::GoTo { x, y, z } => StoredPlanStep {
-                    kind: COMPANION_PLAN_STEP_GO_TO,
-                    x: *x,
-                    y: *y,
-                    z: *z,
-                    block: 0,
-                    player_id: StoredPlayerId::from_bytes([0; 16]),
-                },
-                PlanStep::Mine { x, y, z } => StoredPlanStep {
-                    kind: COMPANION_PLAN_STEP_MINE,
-                    x: *x,
-                    y: *y,
-                    z: *z,
-                    block: 0,
-                    player_id: StoredPlayerId::from_bytes([0; 16]),
-                },
-                PlanStep::Place { x, y, z, block } => StoredPlanStep {
-                    kind: COMPANION_PLAN_STEP_PLACE,
-                    x: *x,
-                    y: *y,
-                    z: *z,
+                PlanStep::GoTo { x, y, z } => StoredPlanStep::GoTo(BlockPos::new(*x, *y, *z)),
+                PlanStep::Mine { x, y, z } => StoredPlanStep::Mine(BlockPos::new(*x, *y, *z)),
+                PlanStep::Place { x, y, z, block } => StoredPlanStep::Place {
+                    target: BlockPos::new(*x, *y, *z),
                     block: super::companion_runner::plan_block_id(*block),
-                    player_id: StoredPlayerId::from_bytes([0; 16]),
                 },
-                PlanStep::Follow { player_id } => StoredPlanStep {
-                    kind: COMPANION_PLAN_STEP_FOLLOW,
-                    x: 0,
-                    y: 0,
-                    z: 0,
-                    block: 0,
-                    player_id: StoredPlayerId::from_bytes(player_id.bytes()),
-                },
+                PlanStep::Follow { player_id } => {
+                    StoredPlanStep::Follow(StoredPlayerId::from_bytes(player_id.bytes()))
+                }
             })
             .collect();
         StoredCompanionTask {
@@ -4153,57 +4130,6 @@ pub struct ShutdownIo<'a> {
     pub memory: &'a mut dyn MemoryFinalizer,
 }
 
-fn canonical_player(player_id: PlayerId, display_name: &str) -> Result<PlayerSave, ServerError> {
-    let save = PlayerSave {
-        player_id: storage::PlayerId::from_bytes(player_id.bytes()),
-        revision: 1,
-        display_name: display_name.to_owned(),
-        current: PlayerLocation {
-            dimension: 0,
-            position: [0.0, 64.0, 0.0],
-        },
-        yaw: 0.0,
-        pitch: 0.0,
-        safe: None,
-        inventory: storage::Inventory::default(),
-        health: 20,
-        hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
-        respawn_present: false,
-        respawn_position: [0.0, 0.0, 0.0],
-        respawn_dimension: 0,
-        armor: [storage::ItemStack::default(); 4],
-    };
-    storage::player_encoded_len(&save)
-        .map_err(|_| ServerError::InvalidInput { field: "player" })?;
-    Ok(save)
-}
-
-fn save_from_stored(stored: StoredPlayer) -> Result<PlayerSave, ServerError> {
-    let save = PlayerSave {
-        player_id: stored.player_id,
-        revision: stored.revision,
-        display_name: stored.display_name,
-        current: stored.current,
-        yaw: stored.yaw,
-        pitch: stored.pitch,
-        safe: stored.safe,
-        inventory: stored.inventory,
-        health: stored.health,
-        hunger: stored.hunger,
-        saturation_milli: stored.saturation_milli,
-        exhaustion_milli: stored.exhaustion_milli,
-        respawn_present: stored.respawn_present,
-        respawn_position: stored.respawn_position,
-        respawn_dimension: stored.respawn_dimension,
-        armor: stored.armor,
-    };
-    storage::player_encoded_len(&save)
-        .map_err(|_| ServerError::InvalidInput { field: "player" })?;
-    Ok(save)
-}
-
 /// A closed FIFO and a newly overflowing FIFO have different retirement owners.
 enum AppendOutcome {
     Queued,
@@ -4508,7 +4434,7 @@ impl SessionPort for AuthorityState {
     fn install(
         &mut self,
         session: SessionKey,
-        loaded: Option<StoredPlayer>,
+        loaded: Option<PlayerSave>,
     ) -> Result<(), ServerError> {
         AuthorityState::install(self, session, loaded)
     }

@@ -143,9 +143,9 @@ impl DiskBackend for LoadDouble {
 }
 
 #[test]
-fn decoded_migration_and_partial_commit() {
+fn decoded_records_and_partial_commit() {
     let old = storage::StoredCompanions {
-        source_schema: 4,
+        source_schema: storage::COMPANION_CURRENT_SCHEMA,
         revision: 7,
         ..Default::default()
     };
@@ -161,7 +161,7 @@ fn decoded_migration_and_partial_commit() {
     player_id[6] = 0x40;
     player_id[8] = 0x80;
     let player_key = SaveKey::Player(domain::PlayerId::try_from_bytes(player_id).unwrap());
-    let body = storage::StoredPlayer {
+    let body = storage::PlayerSave {
         player_id: storage::PlayerId::from_bytes(player_id),
         revision: 7,
         display_name: "Player".into(),
@@ -181,7 +181,6 @@ fn decoded_migration_and_partial_commit() {
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
         armor: Default::default(),
-        needs_rewrite: true,
     };
     let mut backend = LoadDouble {
         value: Some(LoadedValue::Player(body.clone())),

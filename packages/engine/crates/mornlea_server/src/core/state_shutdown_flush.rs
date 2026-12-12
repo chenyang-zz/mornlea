@@ -105,7 +105,7 @@ impl AuthorityState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use storage::{HostileMobsSave, PassiveMobsSave};
+    use storage::{HostileMobs, PassiveMobs};
 
     fn authority() -> AuthorityState {
         AuthorityState::try_new(
@@ -117,11 +117,11 @@ mod tests {
 
     fn snapshot(key: SaveKey) -> OwnedSnapshot {
         let value = match key {
-            SaveKey::Hostiles => SaveValue::Hostiles(HostileMobsSave {
+            SaveKey::Hostiles => SaveValue::Hostiles(HostileMobs {
                 revision: 2,
                 records: vec![],
             }),
-            _ => SaveValue::Passives(PassiveMobsSave {
+            _ => SaveValue::Passives(PassiveMobs {
                 revision: 2,
                 records: vec![],
             }),

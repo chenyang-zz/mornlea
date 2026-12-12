@@ -4,8 +4,8 @@ use server::core::{acquisition::AcquiredChunkEvent, world::PreparedChunk};
 use server::{contracts::*, state::AuthorityState};
 use std::collections::BTreeSet;
 use storage::{
-    Chunk, CompanionSave, ContainerSnapshot, HostileMobsSave, Inventory, PassiveMobsSave,
-    PlayerLocation, PlayerSave, StorageKind,
+    Chunk, CompanionSave, ContainerSnapshot, HostileMobs, Inventory, PassiveMobs, PlayerLocation,
+    PlayerSave, StorageKind,
 };
 
 pub(super) fn id(tag: u8) -> PlayerId {
@@ -47,11 +47,11 @@ pub(super) fn aggregates() -> Vec<SaveValue> {
             lifecycles: vec![],
             queues: vec![],
         }),
-        SaveValue::Hostiles(HostileMobsSave {
+        SaveValue::Hostiles(HostileMobs {
             revision: 5,
             records: vec![],
         }),
-        SaveValue::Passives(PassiveMobsSave {
+        SaveValue::Passives(PassiveMobs {
             revision: 5,
             records: vec![],
         }),

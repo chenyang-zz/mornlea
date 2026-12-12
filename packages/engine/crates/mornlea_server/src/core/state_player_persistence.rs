@@ -1,5 +1,6 @@
 //! Source player lifecycle owns cache leases; the actor ledger exclusively owns bodies and flights.
 use super::super::actor_projection::project_player;
+use super::player_values::{canonical_player, checked_player_save};
 use super::*;
 
 const CACHE_PLAYERS: usize = 16;
@@ -140,7 +141,7 @@ impl AuthorityState {
     pub(super) fn install_player_cache(
         &mut self,
         session: SessionKey,
-        loaded: Option<StoredPlayer>,
+        loaded: Option<PlayerSave>,
     ) -> Result<(), ServerError> {
         self.require_live_chunks(true)?;
         let record = self
@@ -161,14 +162,13 @@ impl AuthorityState {
             return Err(CACHE_IDENTITY);
         }
         let missing = loaded.is_none();
-        let (body, persisted, rewrite) = match loaded {
+        let (body, persisted) = match loaded {
             Some(stored) => {
                 if stored.player_id.to_bytes() != player.bytes() {
                     return Err(ServerError::InvalidInput { field: "player_id" });
                 }
                 let persisted = stored.revision;
-                let rewrite = stored.needs_rewrite;
-                (save_from_stored(stored)?, persisted, rewrite)
+                (checked_player_save(stored)?, persisted)
             }
             None => {
                 let mut body = canonical_player(player, &name)?;
@@ -181,13 +181,13 @@ impl AuthorityState {
                     ],
                 };
                 body.health = 0;
-                (body, 0, false)
+                (body, 0)
             }
         };
         self.actor_saves.as_mut().unwrap().retain(
             SaveValue::Player(body.clone()),
             persisted,
-            rewrite,
+            false,
             !missing,
             true,
         )?;

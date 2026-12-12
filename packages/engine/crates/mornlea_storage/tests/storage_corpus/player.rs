@@ -9,8 +9,8 @@ use crate::runtime_corpus::{FrozenCase, InputFormat};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use storage::{
-    Inventory, ItemStack, PlayerId, PlayerLocation, PlayerSave, StorageError, StoredPlayer,
-    decode_player, encode_player_into, player_encoded_len,
+    Inventory, ItemStack, PlayerId, PlayerLocation, PlayerSave, StorageError, decode_player,
+    encode_player_into, player_encoded_len,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -235,7 +235,7 @@ fn inventory_value(inventory: &Inventory) -> Value {
     Value::Object(fields)
 }
 
-fn stored_player_value(stored: &StoredPlayer) -> Value {
+fn stored_player_value(stored: &PlayerSave) -> Value {
     let safe = match &stored.safe {
         None => Value::Null,
         Some(location) => location_value(location),
@@ -259,10 +259,7 @@ fn stored_player_value(stored: &StoredPlayer) -> Value {
     fields.insert("health".to_string(), Value::Unsigned(stored.health as u64));
     fields.insert("hunger".to_string(), Value::Unsigned(stored.hunger as u64));
     fields.insert("inventory".to_string(), inventory_value(&stored.inventory));
-    fields.insert(
-        "needs_rewrite".to_string(),
-        Value::Bool(stored.needs_rewrite),
-    );
+    fields.insert("needs_rewrite".to_string(), Value::Bool(false));
     fields.insert("pitch".to_string(), Value::F32(stored.pitch));
     fields.insert(
         "player_id".to_string(),
@@ -294,27 +291,6 @@ fn stored_player_value(stored: &StoredPlayer) -> Value {
     );
     fields.insert("yaw".to_string(), Value::F32(stored.yaw));
     Value::Object(fields)
-}
-
-fn stored_to_save(stored: &StoredPlayer) -> PlayerSave {
-    PlayerSave {
-        player_id: stored.player_id,
-        revision: stored.revision,
-        display_name: stored.display_name.clone(),
-        current: stored.current.clone(),
-        yaw: stored.yaw,
-        pitch: stored.pitch,
-        safe: stored.safe.clone(),
-        inventory: stored.inventory,
-        health: stored.health,
-        hunger: stored.hunger,
-        saturation_milli: stored.saturation_milli,
-        exhaustion_milli: stored.exhaustion_milli,
-        respawn_present: stored.respawn_present,
-        respawn_position: stored.respawn_position,
-        respawn_dimension: stored.respawn_dimension,
-        armor: stored.armor,
-    }
 }
 
 fn expected_value_digest(case: &FrozenCase, value: &Value) -> Result<(), String> {
@@ -385,6 +361,9 @@ pub fn execute_player_cases(cases: &[FrozenCase]) {
 
 pub fn execute_player_case(case: &FrozenCase) -> Result<(), String> {
     let args = parse_player_arguments(case)?;
+    if super::retired_input(case) && case.normalized["kind"] == "ok" {
+        return super::reject_retired(case, decode_player(args.player_id, &case.input));
+    }
     match case.operation.as_str() {
         "decode" => execute_player_decode(case, &args),
         "encode" => execute_player_encode(case, &args),
@@ -450,7 +429,7 @@ fn assert_output_too_small_fields(
 fn execute_player_encode(case: &FrozenCase, args: &PlayerArguments) -> Result<(), String> {
     let stored = decode_player(args.player_id, &case.input).map_err(|err| err.to_string())?;
     let digest_value = stored_player_value(&stored);
-    let save = stored_to_save(&stored);
+    let save = stored;
     let needed = player_encoded_len(&save).map_err(|err| err.to_string())?;
     let buf_len = super::checked_output_capacity(case, args.capacity, needed)?;
     let mut encoded = vec![0u8; buf_len];
@@ -488,8 +467,11 @@ fn execute_player_encode(case: &FrozenCase, args: &PlayerArguments) -> Result<()
         return Err(format!("case {} encoded bytes mismatch", case.id));
     }
     let round = decode_player(save.player_id, &encoded).map_err(|err| err.to_string())?;
-    if round.needs_rewrite {
-        return Err(format!("case {} encoded output needs rewrite", case.id));
+    if round != save {
+        return Err(format!(
+            "case {} encoded output changed player fields",
+            case.id
+        ));
     }
     Ok(())
 }
@@ -498,16 +480,6 @@ fn execute_player_encode(case: &FrozenCase, args: &PlayerArguments) -> Result<()
 mod tests {
     use super::*;
     use crate::runtime_corpus::{CorpusConsumer, load_cases_for_consumer};
-    use std::fs;
-    use std::path::PathBuf;
-
-    fn read_go_fixture(relative: &str) -> Vec<u8> {
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../packages/")
-            .join(relative);
-        fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
-    }
-
     fn fixture_player_id() -> PlayerId {
         PlayerId::from_bytes([
             0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
@@ -542,204 +514,6 @@ mod tests {
             out[8..12].copy_from_slice(&schema.to_le_bytes());
         }
         out
-    }
-
-    fn legacy_decode_ok_case(id: &str, version: &str, input: Vec<u8>) -> FrozenCase {
-        let player_id = fixture_player_id();
-        let stored = decode_player(player_id, &input).unwrap_or_else(|err| {
-            panic!("case {id} decode fixture: {err}");
-        });
-        FrozenCase {
-            id: id.to_string(),
-            family: "save.player".to_string(),
-            version: version.to_string(),
-            consumer: CorpusConsumer::Storage,
-            packet_key: None,
-            operation: "decode".to_string(),
-            arguments: player_arguments_json(),
-            input_format: InputFormat::Binary,
-            input: input.clone(),
-            input_json: None,
-            normalized: serde_json::json!({
-                "kind": "ok",
-                "category": "save",
-                "value_sha256": value_sha256(&stored_player_value(&stored))
-            }),
-            encoded: None,
-            category: "save".to_string(),
-        }
-    }
-
-    fn legacy_decode_error_case(
-        id: &str,
-        version: &str,
-        input: Vec<u8>,
-        category: &str,
-    ) -> FrozenCase {
-        FrozenCase {
-            id: id.to_string(),
-            family: "save.player".to_string(),
-            version: version.to_string(),
-            consumer: CorpusConsumer::Storage,
-            packet_key: None,
-            operation: "decode".to_string(),
-            arguments: player_arguments_json(),
-            input_format: InputFormat::Binary,
-            input,
-            input_json: None,
-            normalized: serde_json::json!({
-                "kind": "error",
-                "category": category
-            }),
-            encoded: None,
-            category: category.to_string(),
-        }
-    }
-
-    fn legacy_encode_v8_reencode_case(v8_fixture: Vec<u8>) -> FrozenCase {
-        let player_id = fixture_player_id();
-        let stored = decode_player(player_id, &v8_fixture).expect("decode v8 fixture");
-        assert!(
-            stored.needs_rewrite,
-            "historical v8 input must decode with needs_rewrite true"
-        );
-        let digest_value = stored_player_value(&stored);
-        let save = stored_to_save(&stored);
-        let needed = player_encoded_len(&save).expect("encoded len");
-        let mut encoded = vec![0u8; needed];
-        let written = encode_player_into(&save, &mut encoded).expect("encode v8 migration");
-        encoded.truncate(written);
-        FrozenCase {
-            id: "save.player/9/encode/v8-fixture-reencode".to_string(),
-            family: "save.player".to_string(),
-            version: "9".to_string(),
-            consumer: CorpusConsumer::Storage,
-            packet_key: None,
-            operation: "encode".to_string(),
-            arguments: player_arguments_json(),
-            input_format: InputFormat::Binary,
-            input: v8_fixture,
-            input_json: None,
-            normalized: serde_json::json!({
-                "kind": "ok",
-                "category": "save",
-                "value_sha256": value_sha256(&digest_value),
-                "length": encoded.len()
-            }),
-            encoded: Some(encoded),
-            category: "save".to_string(),
-        }
-    }
-
-    fn legacy_encode_v4_reencode_case(v4_fixture: Vec<u8>) -> FrozenCase {
-        let player_id = fixture_player_id();
-        let stored = decode_player(player_id, &v4_fixture).expect("decode v4 fixture");
-        assert!(
-            stored.needs_rewrite,
-            "historical v4 input must decode with needs_rewrite true"
-        );
-        let digest_value = stored_player_value(&stored);
-        let save = stored_to_save(&stored);
-        let needed = player_encoded_len(&save).expect("encoded len");
-        let mut encoded = vec![0u8; needed];
-        let written = encode_player_into(&save, &mut encoded).expect("encode v4 migration");
-        encoded.truncate(written);
-        FrozenCase {
-            id: "save.player/9/encode/v4-fixture-reencode".to_string(),
-            family: "save.player".to_string(),
-            version: "9".to_string(),
-            consumer: CorpusConsumer::Storage,
-            packet_key: None,
-            operation: "encode".to_string(),
-            arguments: player_arguments_json(),
-            input_format: InputFormat::Binary,
-            input: v4_fixture,
-            input_json: None,
-            normalized: serde_json::json!({
-                "kind": "ok",
-                "category": "save",
-                "value_sha256": value_sha256(&digest_value),
-                "length": encoded.len()
-            }),
-            encoded: Some(encoded),
-            category: "save".to_string(),
-        }
-    }
-
-    fn player_legacy_late_fixture_cases() -> Vec<FrozenCase> {
-        let v5 = read_go_fixture("server/storage/player/testdata/player-v5.bin");
-        let v6 = read_go_fixture("server/storage/player/testdata/player-v6.bin");
-        let v7 = read_go_fixture("server/storage/player/testdata/player-v7.bin");
-        let v8 = read_go_fixture("server/storage/player/testdata/player-v8.bin");
-        vec![
-            legacy_decode_ok_case("save.player/5/decode/v5-fixture", "5", v5.clone()),
-            legacy_decode_error_case(
-                "save.player/5/decode/corrupt-crc",
-                "5",
-                player_corrupt_crc_wire(&v5),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.player/6/decode/v6-fixture", "6", v6.clone()),
-            legacy_decode_error_case(
-                "save.player/6/decode/truncated-payload",
-                "6",
-                player_truncated_wire(&v6, 1),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.player/7/decode/v7-fixture", "7", v7.clone()),
-            legacy_decode_error_case(
-                "save.player/7/decode/invalid-version-zero",
-                "7",
-                player_wire_with_schema(&v7, 0),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.player/8/decode/v8-fixture", "8", v8.clone()),
-            legacy_decode_error_case(
-                "save.player/8/decode/invalid-version-future",
-                "8",
-                player_wire_with_schema(&v8, 10),
-                "future_version",
-            ),
-            legacy_encode_v8_reencode_case(v8),
-        ]
-    }
-
-    fn player_legacy_early_fixture_cases() -> Vec<FrozenCase> {
-        let v1 = read_go_fixture("server/storage/player/testdata/player-v1.bin");
-        let v2 = read_go_fixture("server/storage/player/testdata/player-v2.bin");
-        let v3 = read_go_fixture("server/storage/player/testdata/player-v3.bin");
-        let v4 = read_go_fixture("server/storage/player/testdata/player-v4.bin");
-        vec![
-            legacy_decode_ok_case("save.player/1/decode/v1-fixture", "1", v1.clone()),
-            legacy_decode_error_case(
-                "save.player/1/decode/truncated-payload",
-                "1",
-                player_truncated_wire(&v1, 1),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.player/2/decode/v2-fixture", "2", v2.clone()),
-            legacy_decode_error_case(
-                "save.player/2/decode/corrupt-crc",
-                "2",
-                player_corrupt_crc_wire(&v2),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.player/3/decode/v3-fixture", "3", v3.clone()),
-            legacy_decode_error_case(
-                "save.player/3/decode/invalid-version-zero",
-                "3",
-                player_wire_with_schema(&v3, 0),
-                "corrupt",
-            ),
-            legacy_decode_ok_case("save.player/4/decode/v4-fixture", "4", v4.clone()),
-            legacy_decode_error_case(
-                "save.player/4/decode/invalid-version-future",
-                "4",
-                player_wire_with_schema(&v4, 10),
-                "future_version",
-            ),
-            legacy_encode_v4_reencode_case(v4),
-        ]
     }
 
     fn player_cases_from_manifest() -> Vec<FrozenCase> {
@@ -781,12 +555,6 @@ mod tests {
                 LEGACY_EARLY_INTEGRATED_CASE_IDS.len()
             );
         }
-        execute_player_cases(&cases);
-    }
-
-    #[test]
-    fn player_legacy_early_executes_fixture_cases() {
-        let cases = player_legacy_early_fixture_cases();
         execute_player_cases(&cases);
     }
 
@@ -832,133 +600,6 @@ mod tests {
             );
         }
         execute_player_cases(&cases);
-    }
-
-    #[test]
-    fn player_legacy_late_executes_fixture_cases() {
-        let cases = player_legacy_late_fixture_cases();
-        execute_player_cases(&cases);
-    }
-
-    #[test]
-    fn player_legacy_late_v5_health_pinned_from_decode() {
-        let v5 = read_go_fixture("server/storage/player/testdata/player-v5.bin");
-        let player_id = fixture_player_id();
-        let stored = decode_player(player_id, &v5).expect("decode v5 fixture");
-        assert!(
-            stored.needs_rewrite,
-            "historical v5 decode must set needs_rewrite"
-        );
-        assert_eq!(
-            stored.health, 13,
-            "v5 health must decode to 13 from fixture"
-        );
-        let case = legacy_decode_ok_case("save.player/5/decode/v5-fixture", "5", v5);
-        let digest = value_sha256(&stored_player_value(&stored));
-        assert_eq!(
-            case.normalized.get("value_sha256").and_then(|v| v.as_str()),
-            Some(digest.as_str()),
-            "v5 digest must pin decoded health"
-        );
-    }
-
-    #[test]
-    fn player_legacy_late_v7_hunger_saturation_exhaustion_pinned_from_decode() {
-        let v7 = read_go_fixture("server/storage/player/testdata/player-v7.bin");
-        let player_id = fixture_player_id();
-        let stored = decode_player(player_id, &v7).expect("decode v7 fixture");
-        assert!(stored.needs_rewrite);
-        assert_eq!(stored.hunger, 12);
-        assert_eq!(stored.saturation_milli, 2500);
-        assert_eq!(stored.exhaustion_milli, 1750);
-        assert!(!stored.respawn_present);
-        assert_eq!(stored.respawn_position, [0.0, 0.0, 0.0]);
-        assert_eq!(stored.respawn_dimension, 0);
-    }
-
-    #[test]
-    fn player_legacy_late_v8_respawn_present_pinned_from_decode() {
-        let v8 = read_go_fixture("server/storage/player/testdata/player-v8.bin");
-        let player_id = fixture_player_id();
-        let stored = decode_player(player_id, &v8).expect("decode v8 fixture");
-        assert!(stored.needs_rewrite);
-        assert!(stored.respawn_present);
-    }
-
-    #[test]
-    fn player_legacy_late_health_digest_mutation_fails_comparison() {
-        let v5 = read_go_fixture("server/storage/player/testdata/player-v5.bin");
-        let mut case = legacy_decode_ok_case("save.player/5/decode/v5-fixture", "5", v5);
-        let player_id = fixture_player_id();
-        let mut stored = decode_player(player_id, &case.input).expect("decode v5 fixture");
-        stored.health += 1;
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": value_sha256(&stored_player_value(&stored))
-        });
-        let err = execute_player_case(&case).expect_err("stale health digest must fail");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn player_legacy_late_needs_rewrite_digest_mutation_fails_comparison() {
-        let v8 = read_go_fixture("server/storage/player/testdata/player-v8.bin");
-        let mut case = legacy_decode_ok_case("save.player/8/decode/v8-fixture", "8", v8);
-        let player_id = fixture_player_id();
-        let mut stored = decode_player(player_id, &case.input).expect("decode v8 fixture");
-        stored.needs_rewrite = false;
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": value_sha256(&stored_player_value(&stored))
-        });
-        let err = execute_player_case(&case).expect_err("stale needs_rewrite digest must fail");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn player_legacy_early_armor_digest_mutation_fails_comparison() {
-        let v3 = read_go_fixture("server/storage/player/testdata/player-v3.bin");
-        let mut case = legacy_decode_ok_case("save.player/3/decode/v3-fixture", "3", v3);
-        let player_id = fixture_player_id();
-        let mut stored = decode_player(player_id, &case.input).expect("decode v3 fixture");
-        stored.armor[0].item += 1;
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": value_sha256(&stored_player_value(&stored))
-        });
-        let err = execute_player_case(&case).expect_err("stale armor digest must fail");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn player_legacy_early_needs_rewrite_digest_mutation_fails_comparison() {
-        let v4 = read_go_fixture("server/storage/player/testdata/player-v4.bin");
-        let mut case = legacy_decode_ok_case("save.player/4/decode/v4-fixture", "4", v4);
-        let player_id = fixture_player_id();
-        let mut stored = decode_player(player_id, &case.input).expect("decode v4 fixture");
-        stored.needs_rewrite = false;
-        case.normalized = serde_json::json!({
-            "kind": "ok",
-            "category": "save",
-            "value_sha256": value_sha256(&stored_player_value(&stored))
-        });
-        let err = execute_player_case(&case).expect_err("stale needs_rewrite digest must fail");
-        assert!(
-            err.contains("value digest mismatch"),
-            "unexpected error: {err}"
-        );
     }
 
     #[test]
@@ -1375,8 +1016,11 @@ mod tests {
         let base = encode_player_fixture(&fixture_player_save(7));
         let player_id = fixture_player_id();
         let stored = decode_player(player_id, &base).expect("decode adversarial base");
-        let mut stale = stored;
-        stale.needs_rewrite = true;
+        let mut stale = stored_player_value(&stored);
+        let Value::Object(ref mut fields) = stale else {
+            unreachable!()
+        };
+        fields.insert("needs_rewrite".to_owned(), Value::Bool(true));
         let case = FrozenCase {
             id: "save.player/9/decode/v9-roundtrip-alt".to_string(),
             family: "save.player".to_string(),
@@ -1391,7 +1035,7 @@ mod tests {
             normalized: serde_json::json!({
                 "kind": "ok",
                 "category": "save",
-                "value_sha256": value_sha256(&stored_player_value(&stale))
+                "value_sha256": value_sha256(&stale)
             }),
             encoded: None,
             category: "save".to_string(),

@@ -1,32 +1,11 @@
-//! Item and inventory value rules shared by the entity save families.
-//!
-//! Ordinary stack, limit, and durability rules come from `domain`.
-//! The numeric constants that remain name furnace fuel, test wire items, or
-//! fixed slot counts. Player armor is not an ordinary stack and is not admitted here.
+//! Save slots keep the raw armor representation. Ordinary slots validate against the domain.
 
-/// Stable global item number. Numbering is protocol-stable and append-only.
+pub use domain::items::{BACKPACK_SLOTS, HOTBAR_SLOTS, ITEM_ID_MAX, MAX_STACK_COUNT};
+pub(crate) use domain::items::{ITEM_COAL, ITEM_NONE};
+#[cfg(test)]
+pub(crate) use domain::items::{ITEM_STONE, ITEM_STONE_PICKAXE};
+
 pub type ItemId = u16;
-
-/// Empty slot and list terminator.
-pub const ITEM_NONE: ItemId = 0;
-/// Stone and the stone pickaxe are named because chunk slot tests spell those
-/// wire item numbers. The limit and durability tables do not live here.
-#[cfg(test)]
-pub(crate) const ITEM_STONE: ItemId = 1;
-#[cfg(test)]
-pub(crate) const ITEM_STONE_PICKAXE: ItemId = 10;
-/// Furnace fuel and the empty-fuel sentinel used by the chunk slot layout.
-pub(crate) const ITEM_COAL: ItemId = 5;
-
-/// Exclusive upper bound of the legal item numbering.
-pub const ITEM_ID_MAX: ItemId = 66;
-
-/// Fixed number of hotbar slots.
-pub const HOTBAR_SLOTS: usize = 9;
-/// Fixed number of backpack slots beyond the hotbar.
-pub const BACKPACK_SLOTS: usize = 27;
-/// Maximum stack size for a stackable item.
-pub const MAX_STACK_COUNT: u8 = 64;
 
 /// One hotbar or backpack slot. The zero value is an empty slot.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

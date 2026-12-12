@@ -13,14 +13,28 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use storage::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChunkKey, ChunkSave, DATA_START_SECTOR,
-    RegionBank, RegionEntry, RegionKey, SECTOR_SIZE, crc32c, decode_chunk, decode_region_bank,
-    decode_superblock, encode_chunk, encode_region_bank, encode_superblock, region_for,
-    select_region_bank,
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChunkKey, ChunkSave, ChunkSchema,
+    DATA_START_SECTOR, RegionBank, RegionEntry, RegionKey, SECTOR_SIZE, crc32c, decode_chunk,
+    decode_region_bank, decode_superblock, encode_chunk, encode_region_bank, encode_superblock,
+    inspect_chunk_schema, region_for, select_region_bank,
 };
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const HEADER_LEN: usize = DATA_START_SECTOR as usize * SECTOR_SIZE as usize;
+
+enum EntryLoadError {
+    RetiredSchema,
+    Failure(ServerError),
+}
+
+impl EntryLoadError {
+    fn into_server_error(self) -> ServerError {
+        match self {
+            Self::RetiredSchema => corrupt(),
+            Self::Failure(error) => error,
+        }
+    }
+}
 
 /// The sole mutable owner of a region descriptor and its selected bank.
 /// A possible bank publication invalidates the cached allocation view until
@@ -94,17 +108,18 @@ impl RegionIo {
                 chunk: decoded.chunk,
                 revision: decoded.revision,
                 persisted_revision: active.revision,
-                needs_rewrite: decoded.migrated,
+                needs_rewrite: false,
                 recovered: false,
             }),
-            Err(
+            Err(EntryLoadError::RetiredSchema) => Err(corrupt()),
+            Err(EntryLoadError::Failure(
                 error @ ServerError::Storage {
                     kind: StorageFailure::FutureVersion,
                     ..
                 },
-            ) => Err(error),
-            Err(error @ ServerError::Io { .. }) => Err(error),
-            Err(_) => {
+            )) => Err(error),
+            Err(EntryLoadError::Failure(error @ ServerError::Io { .. })) => Err(error),
+            Err(EntryLoadError::Failure(_)) => {
                 let standby = self.copies[1 - self.active]
                     .as_ref()
                     .map(|bank| bank.entries[slot])
@@ -116,7 +131,9 @@ impl RegionIo {
                 {
                     return Err(corrupt());
                 }
-                let old = self.load_entry(key, standby)?;
+                let old = self
+                    .load_entry(key, standby)
+                    .map_err(EntryLoadError::into_server_error)?;
                 Ok(RecoveredChunk {
                     chunk: old.chunk,
                     revision: active.revision + 1,
@@ -507,18 +524,26 @@ impl RegionIo {
         &mut self,
         key: ChunkKey,
         entry: RegionEntry,
-    ) -> Result<storage::DecodedChunk, ServerError> {
+    ) -> Result<storage::DecodedChunk, EntryLoadError> {
         let payload = self.read_payload(entry).map_err(|error| match error {
             ServerError::Io {
                 kind: io::ErrorKind::UnexpectedEof,
                 ..
-            } => corrupt(),
-            other => other,
+            } => EntryLoadError::Failure(corrupt()),
+            other => EntryLoadError::Failure(other),
         })?;
         if crc32c(&payload) != entry.payload_crc32c {
-            return Err(corrupt());
+            return Err(EntryLoadError::Failure(corrupt()));
         }
-        decode_chunk(key, entry.revision, &payload).map_err(|e| storage_error("chunk", e))
+        decode_chunk(key, entry.revision, &payload).map_err(|error| {
+            if matches!(&error, storage::StorageError::Corrupt(_))
+                && matches!(inspect_chunk_schema(&payload), Ok(ChunkSchema::Retired(_)))
+            {
+                EntryLoadError::RetiredSchema
+            } else {
+                EntryLoadError::Failure(storage_error("chunk", error))
+            }
+        })
     }
 
     fn read_payload(&mut self, entry: RegionEntry) -> Result<Vec<u8>, ServerError> {

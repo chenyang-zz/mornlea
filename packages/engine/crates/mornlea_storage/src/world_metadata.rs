@@ -1,9 +1,7 @@
 //! `save.world-metadata`: the world metadata record (`world.meta`).
 //!
-//! Ported from the Go `storage` metadata codec. Every version is a pure tail
-//! append over v1, so a legacy file keeps its byte layout and simply reads
-//! missing fields as their documented migration defaults. Decoding normalizes
-//! to the current version; encoding only ever writes the current version.
+//! The world metadata record (`world.meta`). Only version v6 is accepted and
+//! written.
 
 use crate::bytes::SliceWriter;
 use crate::crc32c::crc32c;
@@ -12,25 +10,11 @@ use crate::error::{StorageError, StorageResult, corrupt, future_version};
 /// Schema written by the current encoder.
 pub const CURRENT_VERSION: u32 = 6;
 
-/// Legacy schemas still accepted for read-only migration.
-pub const V1: u32 = 1;
-pub const V2: u32 = 2;
-pub const V3: u32 = 3;
-pub const V4: u32 = 4;
-pub const V5: u32 = 5;
-
 const HEADER_LENGTH: usize = 12;
 const CHECKSUM_LENGTH: usize = 4;
 const PAYLOAD_LENGTH: usize = 62;
-const V5_PAYLOAD_LENGTH: usize = 61;
-const V4_PAYLOAD_LENGTH: usize = 41;
-const V3_PAYLOAD_LENGTH: usize = 36;
-const V2_PAYLOAD_LENGTH: usize = 28;
-const V1_PAYLOAD_LENGTH: usize = 20;
 /// Fixed dimension-table size persisted from v5 onward: overworld plus depths.
 const DIMENSION_COUNT: u32 = 2;
-/// Seed salt used when a legacy file carries no dimension table.
-const DEPTHS_SEED_SALT: u64 = 0x9E37_79B9_7F4A_7C15;
 /// Exact on-disk byte length for a valid current-schema metadata record.
 const RECORD_LENGTH: usize = HEADER_LENGTH + PAYLOAD_LENGTH + CHECKSUM_LENGTH;
 
@@ -136,9 +120,6 @@ pub fn encode_into(metadata: &Metadata, dst: &mut [u8]) -> StorageResult<usize> 
 }
 
 /// Encodes `metadata` as the current-schema world metadata record.
-///
-/// Only the current version may be written: re-encoding a legacy record at its
-/// old version would freeze the migration gap onto disk.
 pub fn encode(metadata: &Metadata) -> StorageResult<Vec<u8>> {
     let needed = encoded_len(metadata)?;
     let mut bytes = vec![0u8; needed];
@@ -146,10 +127,7 @@ pub fn encode(metadata: &Metadata) -> StorageResult<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Decodes a world metadata record and normalizes it to the current version.
-///
-/// File length, payload length, and checksum are all verified before any field
-/// is read, so a truncated file never yields a half-parsed record.
+/// Decodes a current world metadata record after checking its length and checksum.
 pub fn decode(encoded: &[u8]) -> StorageResult<Metadata> {
     if encoded.len() < HEADER_LENGTH {
         return Err(corrupt("metadata header", "short"));
@@ -161,25 +139,17 @@ pub fn decode(encoded: &[u8]) -> StorageResult<Metadata> {
     if version > CURRENT_VERSION {
         return Err(future_version("metadata version", version));
     }
-    let want_payload_length = match version {
-        CURRENT_VERSION => PAYLOAD_LENGTH,
-        V5 => V5_PAYLOAD_LENGTH,
-        V4 => V4_PAYLOAD_LENGTH,
-        V3 => V3_PAYLOAD_LENGTH,
-        V2 => V2_PAYLOAD_LENGTH,
-        V1 => V1_PAYLOAD_LENGTH,
-        _ => {
-            return Err(corrupt(
-                "metadata version",
-                format!("unsupported version {version}"),
-            ));
-        }
-    };
+    if version != CURRENT_VERSION {
+        return Err(corrupt(
+            "metadata version",
+            format!("unsupported version {version}"),
+        ));
+    }
     let payload_length = u32_at(encoded, 8);
-    if payload_length as usize != want_payload_length {
+    if payload_length as usize != PAYLOAD_LENGTH {
         return Err(corrupt(
             "metadata payload length",
-            format!("{payload_length}, want {want_payload_length}"),
+            format!("{payload_length}, want {PAYLOAD_LENGTH}"),
         ));
     }
     let want_length = HEADER_LENGTH + payload_length as usize + CHECKSUM_LENGTH;
@@ -195,7 +165,7 @@ pub fn decode(encoded: &[u8]) -> StorageResult<Metadata> {
     }
 
     let payload = &encoded[HEADER_LENGTH..checksum_offset];
-    let mut metadata = Metadata {
+    let metadata = Metadata {
         format_version: CURRENT_VERSION,
         seed: i64::from_le_bytes(payload[0..8].try_into().expect("eight bytes")),
         spawn_dimension: u32_at(payload, 8) as i32,
@@ -203,53 +173,22 @@ pub fn decode(encoded: &[u8]) -> StorageResult<Metadata> {
             x: u32_at(payload, 12) as i32,
             z: u32_at(payload, 16) as i32,
         },
-        world_time_ticks: 0,
-        day_phase_offset: 0,
-        weather_kind: WEATHER_CLEAR,
-        weather_ticks_remaining: 0,
-        depths_spawn_anchor: ChunkPos { x: 0, z: 0 },
-        depths_seed_salt: DEPTHS_SEED_SALT,
-        difficulty: DIFFICULTY_NORMAL,
-    };
-    // World time is persisted from v2, the day phase offset from v3, weather
-    // from v4, the dimension table from v5, and difficulty from v6. Missing
-    // tails keep their documented migration defaults: zero time, clear weather
-    // with zero remaining ticks, the overworld anchor and the fixed seed salt
-    // for depths, and normal difficulty.
-    if version >= V2 {
-        metadata.world_time_ticks = u64_at(payload, 20);
-    }
-    if version >= V3 {
-        metadata.day_phase_offset = u64_at(payload, 28);
-    }
-    if version >= V4 {
-        metadata.weather_kind = payload[36];
-        metadata.weather_ticks_remaining = u32_at(payload, 37);
-    }
-    if version >= V5 {
-        let dimension_count = u32_at(payload, 41);
-        if dimension_count != DIMENSION_COUNT {
-            return Err(corrupt(
-                "metadata dimension count",
-                format!("{dimension_count}"),
-            ));
-        }
-        metadata.depths_spawn_anchor = ChunkPos {
+        world_time_ticks: u64_at(payload, 20),
+        day_phase_offset: u64_at(payload, 28),
+        weather_kind: payload[36],
+        weather_ticks_remaining: u32_at(payload, 37),
+        depths_spawn_anchor: ChunkPos {
             x: u32_at(payload, 45) as i32,
             z: u32_at(payload, 49) as i32,
-        };
-        metadata.depths_seed_salt = u64_at(payload, 53);
-    } else {
-        metadata.depths_spawn_anchor = metadata.spawn_anchor;
-    }
-    if version == CURRENT_VERSION {
-        metadata.difficulty = payload[61];
-        if !valid_difficulty(metadata.difficulty) {
-            return Err(corrupt(
-                "metadata difficulty",
-                format!("{}", metadata.difficulty),
-            ));
-        }
+        },
+        depths_seed_salt: u64_at(payload, 53),
+        difficulty: payload[61],
+    };
+    if !valid_difficulty(metadata.difficulty) {
+        return Err(corrupt(
+            "metadata difficulty",
+            format!("{}", metadata.difficulty),
+        ));
     }
     Ok(metadata)
 }

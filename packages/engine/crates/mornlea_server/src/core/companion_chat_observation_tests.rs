@@ -17,13 +17,7 @@ fn fixture() -> (CompanionChatBook, CompanionId, Vec<StoredCompanionQueue>) {
         current: StoredCompanionTask {
             command: "work".into(),
             state: 4,
-            plan_steps: vec![storage::PlanStep {
-                kind: 1,
-                x: 1,
-                y: 65,
-                z: 2,
-                ..Default::default()
-            }],
+            plan_steps: vec![storage::PlanStep::GoTo(domain::BlockPos::new(1, 65, 2))],
             start_tick: 23,
             deadline_ticks: 1000,
             ..Default::default()

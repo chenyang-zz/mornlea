@@ -3,8 +3,8 @@ use super::*;
 use crate::core::contracts::{ActorAux, ActorKey, ActorRuntime};
 use std::convert::Infallible;
 use storage::{
-    COMPANION_MAX_PLAN_STEPS, COMPANION_PLAN_STEP_FOLLOW, COMPANION_TASK_PLANNING,
-    COMPANION_TASK_QUEUED, COMPANION_TASK_RUNNING, COMPANION_TASK_VALIDATING, CompanionSave,
+    COMPANION_MAX_PLAN_STEPS, COMPANION_TASK_PLANNING, COMPANION_TASK_QUEUED,
+    COMPANION_TASK_RUNNING, COMPANION_TASK_VALIDATING, CompanionSave, PlanStep as StoredPlanStep,
     StoredCompanionQueue, StoredCompanionTask, StoredCompanions, companions_encoded_len,
     merge_companions_v5,
 };
@@ -107,7 +107,7 @@ impl CompanionChatBook {
                         && task
                             .plan_steps
                             .last()
-                            .is_some_and(|step| step.kind == COMPANION_PLAN_STEP_FOLLOW);
+                            .is_some_and(|step| matches!(step, StoredPlanStep::Follow(_)));
                     slot.current = Some(CompanionChatTask {
                         generation: 1,
                         command: CommandText::try_from_persisted(task.command.clone())

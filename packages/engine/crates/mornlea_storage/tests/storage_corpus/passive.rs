@@ -9,7 +9,7 @@ use crate::runtime_corpus::{FrozenCase, InputFormat};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use storage::{
-    PassiveMob, PassiveMobsSave, StorageError, decode_passive_mobs, encode_passive_mobs_into,
+    PassiveMob, PassiveMobs, StorageError, decode_passive_mobs, encode_passive_mobs_into,
     passive_mobs_encoded_len,
 };
 
@@ -248,7 +248,7 @@ fn execute_passive_encode(case: &FrozenCase, args: &PassiveArguments) -> Result<
             .map(passive_mob_minimal)
             .collect::<Vec<PassiveMob>>();
         return match encode_passive_mobs_into(
-            &PassiveMobsSave {
+            &PassiveMobs {
                 revision: 1,
                 records,
             },
@@ -264,7 +264,7 @@ fn execute_passive_encode(case: &FrozenCase, args: &PassiveArguments) -> Result<
     }
 
     let mobs = decode_passive_mobs(&case.input).map_err(|err| err.to_string())?;
-    let mut save = PassiveMobsSave {
+    let mut save = PassiveMobs {
         revision: mobs.revision,
         records: mobs.records.clone(),
     };
@@ -479,11 +479,11 @@ mod tests {
 
     #[test]
     fn passive_unsorted_encode_matches_canonical_bytes() {
-        let shuffled = PassiveMobsSave {
+        let shuffled = PassiveMobs {
             revision: 3,
             records: fixture_passive_records_shuffled(),
         };
-        let canonical = encode_passive_mobs(&PassiveMobsSave {
+        let canonical = encode_passive_mobs(&PassiveMobs {
             revision: 3,
             records: {
                 let mut sorted = fixture_passive_records_shuffled();

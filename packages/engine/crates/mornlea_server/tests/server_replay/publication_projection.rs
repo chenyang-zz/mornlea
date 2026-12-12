@@ -43,7 +43,7 @@ use storage::{
     COMPANION_TASK_FAIL_WORLD_CHANGED, COMPANION_TASK_FAILED, COMPANION_TASK_RUNNING,
     COMPANION_TASK_STOPPED, ChestSlot, Chunk, CompanionBody, ContainerSnapshot, FurnaceSlot,
     HostileMob, Inventory, ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId,
-    PlayerLocation, StorageKind, StoredCompanionTask, StoredPlayer,
+    PlayerLocation, PlayerSave, StorageKind, StoredCompanionTask,
 };
 
 const GRASS: u16 = 4;
@@ -100,9 +100,9 @@ fn stored_with(
     position: [f32; 3],
     yaw: f32,
     pitch: f32,
-    customize: impl FnOnce(&mut StoredPlayer),
-) -> StoredPlayer {
-    let mut player = StoredPlayer {
+    customize: impl FnOnce(&mut PlayerSave),
+) -> PlayerSave {
+    let mut player = PlayerSave {
         player_id: SavePlayerId::from_bytes(uuid(tag)),
         revision: 1,
         display_name: name.to_owned(),
@@ -122,7 +122,6 @@ fn stored_with(
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
         armor: [StorageStack::default(); 4],
-        needs_rewrite: false,
     };
     customize(&mut player);
     player
@@ -146,7 +145,7 @@ fn login_with(
     position: [f32; 3],
     yaw: f32,
     pitch: f32,
-    customize: impl FnOnce(&mut StoredPlayer),
+    customize: impl FnOnce(&mut PlayerSave),
 ) -> SessionKey {
     let login = admitted(tag, name);
     let stored = stored_with(tag, name, position, yaw, pitch, customize);
@@ -1001,7 +1000,7 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
         [0.5, 65.0, 0.5],
         0.0,
         0.0,
-        |player: &mut StoredPlayer| {
+        |player: &mut PlayerSave| {
             player.inventory.hotbar.slots[0] = storage(ITEM_DIRT, 3);
         },
     );
@@ -3399,7 +3398,7 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         [0.5, 65.0, 0.5],
         0.0,
         0.0,
-        |player: &mut StoredPlayer| {
+        |player: &mut PlayerSave| {
             player.inventory.backpack[0] = storage(ITEM_DIRT, 5);
         },
     );
@@ -4510,7 +4509,7 @@ fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
         [0.5, 65.0, 0.5],
         0.0,
         0.0,
-        |player: &mut StoredPlayer| {
+        |player: &mut PlayerSave| {
             let helmet = StorageStack {
                 item: PROJECTION_IRON_HELMET,
                 count: 1,

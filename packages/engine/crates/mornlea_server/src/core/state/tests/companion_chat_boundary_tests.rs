@@ -548,35 +548,13 @@ fn stored_plan_steps_restore_mine_and_place_in_order() {
         ..StoredCompanionTask::default()
     };
     task.plan_steps = vec![
-        StoredPlanStep {
-            kind: COMPANION_PLAN_STEP_GO_TO,
-            x: 1,
-            y: 64,
-            z: 2,
-            ..StoredPlanStep::default()
-        },
-        StoredPlanStep {
-            kind: COMPANION_PLAN_STEP_MINE,
-            x: 3,
-            y: 64,
-            z: 4,
-            ..StoredPlanStep::default()
-        },
-        StoredPlanStep {
-            kind: COMPANION_PLAN_STEP_PLACE,
-            x: 5,
-            y: 64,
-            z: 6,
+        StoredPlanStep::GoTo(BlockPos::new(1, 64, 2)),
+        StoredPlanStep::Mine(BlockPos::new(3, 64, 4)),
+        StoredPlanStep::Place {
+            target: BlockPos::new(5, 64, 6),
             block: 2,
-            ..StoredPlanStep::default()
         },
-        StoredPlanStep {
-            kind: COMPANION_PLAN_STEP_GO_TO,
-            x: 7,
-            y: 64,
-            z: 8,
-            ..StoredPlanStep::default()
-        },
+        StoredPlanStep::GoTo(BlockPos::new(7, 64, 8)),
     ];
     assert_eq!(
         AuthorityState::stored_plan_steps(&task),
@@ -625,19 +603,12 @@ fn restored_mine_only_task_still_times_out() {
             current: StoredCompanionTask {
                 command: "mine".to_owned(),
                 state: COMPANION_TASK_RUNNING,
-                plan_steps: vec![StoredPlanStep {
-                    kind: COMPANION_PLAN_STEP_MINE,
-                    x: 9,
-                    y: 65,
-                    z: 8,
-                    ..StoredPlanStep::default()
-                }],
+                plan_steps: vec![StoredPlanStep::Mine(BlockPos::new(9, 65, 8))],
                 start_tick: 7,
                 deadline_ticks: 50,
                 ..StoredCompanionTask::default()
             },
             pending: Vec::new(),
-            summary: String::new(),
         }],
     };
     let (book, tasks) = CompanionChatBook::from_persisted(&[(id, name)], &loaded).unwrap();
@@ -802,16 +773,11 @@ fn restored_padded_terminal_fact_consumes_id_and_preserves_later_publication() {
             current: StoredCompanionTask {
                 command: " follow ".into(),
                 state: COMPANION_TASK_RUNNING,
-                plan_steps: vec![StoredPlanStep {
-                    kind: COMPANION_PLAN_STEP_FOLLOW,
-                    player_id: raw,
-                    ..Default::default()
-                }],
+                plan_steps: vec![StoredPlanStep::Follow(raw)],
                 start_tick: 7,
                 ..Default::default()
             },
             pending: vec!["dig".into()],
-            summary: String::new(),
         }],
     };
     let (book, tasks) =

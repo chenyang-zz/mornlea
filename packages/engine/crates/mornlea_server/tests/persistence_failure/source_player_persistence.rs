@@ -5,7 +5,7 @@ use server::core::actor_save::ActorSaveLedger;
 use server::transport::{common::TransportAuthority, live::LoginDriver};
 use server::{contracts::*, state::AuthorityState};
 use std::time::{Duration, Instant};
-use storage::{Inventory, PlayerLocation, PlayerSave, StoredPlayer};
+use storage::{Inventory, PlayerLocation, PlayerSave};
 fn id(tag: u8) -> PlayerId {
     let mut b = [0; 16];
     b[0] = tag;
@@ -61,33 +61,7 @@ fn save(tag: u8) -> PlayerSave {
         armor: [Default::default(); 4],
     }
 }
-fn stored(p: PlayerSave, rewrite: bool) -> StoredPlayer {
-    StoredPlayer {
-        player_id: p.player_id,
-        revision: p.revision,
-        display_name: p.display_name,
-        current: p.current,
-        yaw: p.yaw,
-        pitch: p.pitch,
-        safe: p.safe,
-        inventory: p.inventory,
-        health: p.health,
-        hunger: p.hunger,
-        saturation_milli: p.saturation_milli,
-        exhaustion_milli: p.exhaustion_milli,
-        respawn_present: p.respawn_present,
-        respawn_position: p.respawn_position,
-        respawn_dimension: p.respawn_dimension,
-        armor: p.armor,
-        needs_rewrite: rewrite,
-    }
-}
-fn prepare(
-    s: &mut AuthorityState,
-    tag: u8,
-    name: &str,
-    loaded: Option<StoredPlayer>,
-) -> SessionKey {
+fn prepare(s: &mut AuthorityState, tag: u8, name: &str, loaded: Option<PlayerSave>) -> SessionKey {
     let k = s.prepare(login(tag, name), TransportKind::Memory).unwrap();
     assert!(!s.prepare_player_cache(k).unwrap());
     s.install(k, loaded).unwrap();
@@ -179,7 +153,15 @@ fn eighteen_unconfirmed_aborts_leave_no_cache_or_save_residue() {
 #[test]
 fn never_spawned_loaded_pending_preserves_original_pose_and_safe() {
     let mut s = enabled();
-    let session = prepare(&mut s, 1, "Ada", Some(stored(save(1), true)));
+    let session = prepare(
+        &mut s,
+        1,
+        "Ada",
+        Some(PlayerSave {
+            display_name: "Prior".into(),
+            ..save(1)
+        }),
+    );
     s.activate(session).unwrap();
     s.advance_tick(TickBudget::full()).unwrap();
     let p = current(&s, 1);
@@ -197,7 +179,15 @@ fn never_spawned_loaded_pending_preserves_original_pose_and_safe() {
 #[test]
 fn cached_rename_abort_preserves_old_name_and_confirm_changes_it_once() {
     let mut s = enabled();
-    let first = prepare(&mut s, 1, "Ada", Some(stored(save(1), true)));
+    let first = prepare(
+        &mut s,
+        1,
+        "Ada",
+        Some(PlayerSave {
+            display_name: "Prior".into(),
+            ..save(1)
+        }),
+    );
     s.activate(first).unwrap();
     s.retire(first, CloseReason::PeerGone).unwrap();
     let next = s.prepare(login(1, "Grace"), TransportKind::Memory).unwrap();
@@ -273,7 +263,7 @@ fn actual_shared_login_driver_uses_latest_cache_before_load_start() {
     let mut l = Loads {
         starts: 0,
         cancels: 0,
-        outcome: Some(LoadPoll::Loaded(Some(stored(save(1), false)))),
+        outcome: Some(LoadPoll::Loaded(Some(save(1)))),
         refuse: false,
     };
     let t = d
@@ -950,7 +940,7 @@ mod physical {
         let LoadedValue::Player(actual) = disk.load(SaveKey::Player(player())).unwrap() else {
             panic!("actual player")
         };
-        let mut expected = super::stored(expected, false);
+        let mut expected = expected;
         expected.revision = state
             .actor_save_current(&SaveKey::Player(player()))
             .unwrap()
@@ -1064,7 +1054,7 @@ mod physical {
             options(Dimension::OVERWORLD, ChunkPos::new(0, 0)),
         )
         .unwrap();
-        let mut actual = super::stored(expected.clone(), false);
+        let mut actual = expected.clone();
         actual.revision = state
             .actor_save_current(&SaveKey::Player(player()))
             .unwrap()
@@ -1156,7 +1146,7 @@ mod physical {
             panic!("durable player")
         };
         assert_eq!(durable.inventory.hotbar.selected, 5);
-        let mut expected = super::stored(settled, false);
+        let mut expected = settled;
         expected.revision = durable.revision;
         assert_eq!(durable, expected);
         reopened.close().unwrap();
