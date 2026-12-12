@@ -439,6 +439,7 @@ fn uncertain_bank_retry_refreshes_and_syncs() {
     region.close().unwrap();
     let mut region =
         RegionIo::with_io(&temp.path, region_key(), Box::new(FailFirstBankSync(true))).unwrap();
+    region.sync().unwrap();
     let failed = region.save(&[save(0, 8, 2)], &IoCancellation::new());
     assert!(failed.committed.is_empty());
     assert_eq!(
@@ -474,6 +475,7 @@ fn uncertain_bank_barrier_failure_never_acknowledges() {
         }),
     )
     .unwrap();
+    region.sync().unwrap();
     for _ in 0..2 {
         let result = region.save(&[save(0, 8, 2)], &IoCancellation::new());
         assert!(result.committed.is_empty());
@@ -486,6 +488,52 @@ fn uncertain_bank_barrier_failure_never_acknowledges() {
         );
     }
     assert_eq!(region.load(chunk_key(0)).unwrap().revision, 8);
+}
+
+#[test]
+fn failed_bank_sync_protects_durable_sectors_before_another_slot_is_written() {
+    for reopen in [true, false] {
+        let temp = TempRegion::new();
+        let cancel = IoCancellation::new();
+        let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+        assert_eq!(region.save(&[save(0, 7, 1)], &cancel).error, None);
+        region.close().unwrap();
+        let open = || {
+            RegionIo::with_io(
+                &temp.path,
+                region_key(),
+                Box::new(Fault {
+                    point: IoFaultPoint::BankSync,
+                    phase: IoPhase::Before,
+                    crash: false,
+                }),
+            )
+            .unwrap()
+        };
+        let mut region = open();
+        region.sync().unwrap();
+        let failed = region.save(&[save(0, 8, 2)], &cancel);
+        assert!(failed.committed.is_empty());
+        assert_eq!(region.load(chunk_key(0)).unwrap().revision, 8);
+        let interrupted = fs::read(&temp.path).unwrap();
+        if reopen {
+            region.close().unwrap();
+            region = open();
+        }
+        let retry = region.save(&[save(1, 1, 3)], &cancel);
+        assert!(retry.committed.is_empty());
+        assert_eq!(
+            retry.error,
+            Some(ServerError::Io {
+                operation: Operation::SyncBank,
+                kind: io::ErrorKind::Other,
+            })
+        );
+        assert!(
+            fs::read(&temp.path).unwrap() == interrupted,
+            "reopen={reopen}"
+        );
+    }
 }
 
 #[test]
@@ -895,6 +943,7 @@ fn crash_child() {
         }),
     )
     .unwrap();
+    region.sync().unwrap();
     region.save(&[save(0, 8, 2)], &IoCancellation::new());
     panic!("fault not reached");
 }
