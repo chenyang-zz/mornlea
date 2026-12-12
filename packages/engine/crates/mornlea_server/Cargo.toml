@@ -31,3 +31,31 @@ libc = "=0.2.189"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation"] }
+
+[[test]]
+name = "agent_process"
+path = "../server/tests/agent_process.rs"
+
+[[test]]
+name = "companion_tick"
+path = "../server/tests/companion_tick.rs"
+
+[[test]]
+name = "host_overload"
+path = "../server/tests/host_overload.rs"
+
+[[test]]
+name = "local_remote_parity"
+path = "../server/tests/local_remote_parity.rs"
+
+[[test]]
+name = "persistence_failure"
+path = "../server/tests/persistence_failure.rs"
+
+[[test]]
+name = "server_contract"
+path = "../server/tests/server_contract.rs"
+
+[[test]]
+name = "server_replay"
+path = "../server/tests/server_replay.rs"

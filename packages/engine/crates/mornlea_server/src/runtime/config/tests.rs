@@ -167,7 +167,11 @@ fn dependency_direction_forbids_runtime_imports() {
     let forbidden = ["core", "rules", "store", "transport", "agent"];
     let mut offenders = Vec::new();
     for name in forbidden {
-        let root = crate_src.join(name);
+        let mut root = crate_src.join(name);
+        if !root.is_dir() {
+            root = crate_src.join("../../server/src").join(name);
+        }
+        assert!(root.is_dir());
         for entry in walkdir(&root) {
             let text = fs::read_to_string(&entry).unwrap_or_default();
             for (idx, line) in text.lines().enumerate() {
@@ -730,6 +734,9 @@ fn code_tokens(text: &str) -> String {
 fn walkdir(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
+    if root.ends_with("src") {
+        stack.push(root.join("../../server/src"));
+    }
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;

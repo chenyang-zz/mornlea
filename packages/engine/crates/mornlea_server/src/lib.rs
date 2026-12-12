@@ -7,6 +7,7 @@
 
 #![deny(unsafe_code)]
 
+#[path = "../../server/src/agent/mod.rs"]
 pub mod agent;
 pub mod core;
 pub mod rules;
