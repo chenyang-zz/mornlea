@@ -36,7 +36,6 @@ pub(crate) struct NearScheduler {
     epoch: SessionEpoch,
     limits: ClientLimits,
     admitted: BTreeMap<SectionKey, Admission>,
-    predicted_break: Option<BlockPos>,
     cursor: Option<(i32, i32, u8)>,
     next_job_id: u64,
 }
@@ -47,20 +46,16 @@ impl NearScheduler {
             epoch,
             limits,
             admitted: BTreeMap::new(),
-            predicted_break: None,
             cursor: None,
             next_job_id: 1,
         }
-    }
-
-    pub(crate) fn set_predicted_break(&mut self, target: Option<BlockPos>) {
-        self.predicted_break = target;
     }
 
     pub(crate) fn dispatch(
         &mut self,
         world: &WorldConfirmed,
         dimension: Dimension,
+        predicted_break: Option<BlockPos>,
         registry: &Arc<MeshRegistry>,
         publisher: &mut TerrainPublisher,
         queue: &mut PreparationQueue,
@@ -70,7 +65,7 @@ impl NearScheduler {
         if allowance == 0 {
             return Ok(0);
         }
-        let target = self.predicted_break.filter(|&pos| {
+        let target = predicted_break.filter(|&pos| {
             world
                 .block_at(dimension, pos)
                 .is_some_and(|block| block != registry.air())

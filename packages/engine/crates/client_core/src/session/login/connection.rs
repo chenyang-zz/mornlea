@@ -112,16 +112,14 @@ impl LoginSession {
         {
             session.select_terrain_dimension(dimension)?;
         }
-        session
-            .near
-            .set_predicted_break(match player.mining_feedback() {
-                MiningFeedback::Broken { target } => Some(target),
-                _ => None,
-            });
         let near_jobs = if ready {
             session.near.dispatch(
                 session.mirror.mirror().world(),
                 session.player_source.expect("authority").1,
+                match player.mining_feedback() {
+                    MiningFeedback::Broken { target } => Some(target),
+                    _ => None,
+                },
                 &session.registry,
                 &mut session.terrain,
                 &mut session.preparation,
