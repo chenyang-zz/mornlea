@@ -50,11 +50,11 @@ fn main() {
         );
     }
     let mut bytes = Vec::new();
-    for name in [
-        "src/contracts.rs",
-        "src/presentation/frame.rs",
-        "src/presentation/mod.rs",
-    ] {
+    // Keep the digest order shared with the independent Godot session check.
+    println!("cargo:rerun-if-changed=contract-sources.txt");
+    let sources = include_str!("contract-sources.txt");
+    assert!(!sources.is_empty(), "empty contract source list");
+    for name in sources.lines() {
         let path = manifest.join(name);
         println!("cargo:rerun-if-changed={}", path.display());
         bytes.extend_from_slice(name.as_bytes());
