@@ -108,7 +108,7 @@ pub fn reduce_tick(
     state: &mut AuthorityState,
     budget: TickBudget,
 ) -> Result<TickPublication, ServerError> {
-    reduce_tick_mode(state, budget, true, None)
+    reduce_tick_inner(state, budget, TickMode::Running)
 }
 
 /// Runs the actual full phase engine once without appending publication frames.
@@ -117,7 +117,7 @@ pub struct AuthoritativeFinalReducer;
 
 impl FinalReducer for AuthoritativeFinalReducer {
     fn reduce_final(&mut self, state: &mut AuthorityState) -> Result<u64, ServerError> {
-        Ok(reduce_tick_mode(state, TickBudget::full(), false, None)?.tick)
+        Ok(reduce_tick_inner(state, TickBudget::full(), TickMode::Final)?.tick)
     }
 }
 
@@ -126,29 +126,39 @@ pub(crate) struct ConfiguredFinalReducer(pub(crate) TickBudget);
 
 impl FinalReducer for ConfiguredFinalReducer {
     fn reduce_final(&mut self, state: &mut AuthorityState) -> Result<u64, ServerError> {
-        Ok(reduce_tick_mode(state, self.0, false, None)?.tick)
+        Ok(reduce_tick_inner(state, self.0, TickMode::Final)?.tick)
     }
 }
 
-/// Validation refusals precede execution and do not poison a healthy authority.
-fn reduce_tick_mode(
-    state: &mut AuthorityState,
-    budget: TickBudget,
-    publish: bool,
-    goals: Option<&mut SourceGoals>,
-) -> Result<TickPublication, ServerError> {
-    if let Some(error) = state.tick_failure() {
-        return Err(error);
+#[derive(Clone, Copy)]
+pub(super) enum TickMode {
+    Running,
+    Final,
+}
+
+impl TickMode {
+    pub(super) fn validate(
+        self,
+        state: &AuthorityState,
+        budget: TickBudget,
+    ) -> Result<(), ServerError> {
+        if let Some(error) = state.tick_failure() {
+            return Err(error);
+        }
+        let phase = state.phase();
+        match (self, phase) {
+            (_, ServerPhase::Running) | (Self::Final, ServerPhase::Closing) => budget.validate(),
+            _ => Err(ServerError::InvalidState { phase }),
+        }
     }
-    if state.phase() == ServerPhase::Closed || (publish && state.phase() != ServerPhase::Running) {
-        return Err(ServerError::InvalidState {
-            phase: state.phase(),
-        });
-    }
-    budget.validate()?;
-    tick_fence(state, |state| {
-        reduce_tick_inner(state, budget, publish, goals)
-    })
+}
+
+enum TickCompletion<'a> {
+    Direct(TickMode),
+    Source {
+        goals: &'a mut SourceGoals,
+        encoded: Option<super::publication_project::EncodedSourceProjection>,
+    },
 }
 
 /// Trusted errors and unwinds retain the same authority failure across both halves.
@@ -191,7 +201,14 @@ pub(crate) fn finish_source_tick(
     goals: &mut SourceGoals,
 ) -> Result<TickPublication, ServerError> {
     tick_fence(state, |state| {
-        finish_reduced_tick(state, reduced, true, Some(goals), None)
+        finish_reduced_tick(
+            state,
+            reduced,
+            TickCompletion::Source {
+                goals,
+                encoded: None,
+            },
+        )
     })
 }
 
@@ -203,18 +220,27 @@ pub(crate) fn finish_encoded_source_tick(
     projection: super::publication_project::EncodedSourceProjection,
 ) -> Result<TickPublication, ServerError> {
     tick_fence(state, |state| {
-        finish_reduced_tick(state, reduced, true, Some(goals), Some(projection))
+        finish_reduced_tick(
+            state,
+            reduced,
+            TickCompletion::Source {
+                goals,
+                encoded: Some(projection),
+            },
+        )
     })
 }
 
 fn reduce_tick_inner(
     state: &mut AuthorityState,
     budget: TickBudget,
-    publish: bool,
-    mut goals: Option<&mut SourceGoals>,
+    mode: TickMode,
 ) -> Result<TickPublication, ServerError> {
-    let reduced = reduce_tick_to_commit(state, budget, goals.as_deref_mut())?;
-    finish_reduced_tick(state, reduced, publish, goals, None)
+    mode.validate(state, budget)?;
+    tick_fence(state, |state| {
+        let reduced = reduce_tick_to_commit(state, budget, None)?;
+        finish_reduced_tick(state, reduced, TickCompletion::Direct(mode))
+    })
 }
 
 fn reduce_tick_to_commit(
@@ -274,10 +300,8 @@ fn reduce_tick_to_commit(
         // Private observations are projected after every settlement. Provider
         // observations remain useful to fixtures but cannot publish an early pose.
         let (hits, events): (Vec<_>, Vec<_>) = context
-            .events()
-            .iter()
+            .drain_events()
             .filter(|event| !matches!(event.event(), domain::Event::PlayerState(_)))
-            .cloned()
             .partition(|event| matches!(event.event(), domain::Event::CombatHit(_)));
         // Source refusals precede every success and final state family.
         let mut refusals = context.take_command_rejections()?;
@@ -332,14 +356,16 @@ fn reduce_tick_to_commit(
 fn finish_reduced_tick(
     state: &mut AuthorityState,
     reduced: ReducedTick,
-    publish: bool,
-    goals: Option<&mut SourceGoals>,
-    encoded: Option<super::publication_project::EncodedSourceProjection>,
+    completion: TickCompletion<'_>,
 ) -> Result<TickPublication, ServerError> {
+    let (mode, goals, encoded) = match completion {
+        TickCompletion::Direct(mode) => (mode, None, None),
+        TickCompletion::Source { goals, encoded } => (TickMode::Running, Some(goals), encoded),
+    };
     let ReducedTick {
         tick,
         hits,
-        mut events,
+        events,
         counters,
         outcome,
     } = reduced;
@@ -349,7 +375,7 @@ fn finish_reduced_tick(
     let mut batch = super::publication::PreparedSourcePublication::for_source_tick(
         TickPublication {
             tick,
-            events: std::mem::take(&mut events),
+            events,
             control: Vec::new(),
             counters,
         },
@@ -379,10 +405,11 @@ fn finish_reduced_tick(
     }
     // Reset consumption precedes delivery even with no observer.
     state.finish_source_companion_resets();
-    let publication = if publish {
-        state.publish_prepared_source(batch, before_snapshots, refused_sessions)?
-    } else {
-        batch.into_publication()
+    let publication = match mode {
+        TickMode::Running => {
+            state.publish_prepared_source(batch, before_snapshots, refused_sessions)?
+        }
+        TickMode::Final => batch.into_publication(),
     };
     // The final small-input capture stays inside the same trusted-error
     // fence: a late refusal or panic keeps the counter unbumped through the

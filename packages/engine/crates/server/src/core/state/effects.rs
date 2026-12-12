@@ -47,6 +47,10 @@ impl<'a> TickContext<'a> {
         &self.events
     }
 
+    pub(crate) fn drain_events(&mut self) -> impl Iterator<Item = RoutedEvent> {
+        self.events.drain(..)
+    }
+
     /// Copies the staged overlay into a fixture state for the replay helper.
     /// The hash input is these logical fields, not the process layout.
     pub fn snapshot_state(&self, fallback_world: WorldState) -> FixtureState {
