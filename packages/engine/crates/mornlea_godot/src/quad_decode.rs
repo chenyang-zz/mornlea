@@ -726,7 +726,7 @@ mod tests {
     const TERRAIN_WGSL: &str = include_str!("../../mornlea_client/shaders/terrain.wgsl");
     const WATER_WGSL: &str = include_str!("../../mornlea_client/shaders/water.wgsl");
     const CULL_WGSL: &str = include_str!("../../mornlea_client/shaders/cull.wgsl");
-    const RENDER_MOD_RS: &str = include_str!("../../mornlea_client/src/render/mod.rs");
+    const RENDER_MOD_RS: &str = include_str!("../../mornlea_client/src/render/setup.rs");
 
     /// Parse one Go const declaration whose value is a decimal literal,
     /// typed (`Name uint16 = 31`) or untyped (`shiftX = 0`). Mirrors the
