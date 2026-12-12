@@ -392,6 +392,7 @@ cmd_activate() {
     local socket="$run_canon/$CONTROL_BASENAME"
     local nonce=""
     local backup_tree=""
+    local previous_manifest=""
     if [ -e "$manifest" ] || [ -L "$manifest" ]; then
         manifest_require "$manifest"
         local recorded_rust
@@ -435,6 +436,7 @@ EOF
         esac
         backup_tree="$(manifest_get "$manifest" "backup_tree_sha256")"
         backup_verify "$backup_canon" "$world_canon" "$backup_tree"
+        previous_manifest="$manifest"
     else
         nonce="$(fresh_nonce)"
         if [ -e "$backup_canon" ]; then
@@ -487,9 +489,14 @@ EOF
     fi
 
     source_sha="$(git -C "$(dirname "$SCRIPT_PATH")" rev-parse HEAD 2>/dev/null || true)"
-    record="$(py "$world_canon" "$backup_canon" "$socket" "$nonce" "$rust_hash" "$world_tree" "$backup_tree" "$source_sha" <<'EOF'
+    record="$(py "$world_canon" "$backup_canon" "$socket" "$nonce" "$rust_hash" \
+        "$world_tree" "$backup_tree" "$source_sha" "$previous_manifest" <<'EOF'
 import json, sys, time
-world, backup, socket, nonce, rust_hash, world_tree, backup_tree, source_sha = sys.argv[1:]
+world, backup, socket, nonce, rust_hash, world_tree, backup_tree, source_sha, previous = sys.argv[1:]
+prior_lease = None
+if previous:
+    with open(previous) as handle:
+        prior_lease = json.load(handle).get("lease_identity")
 print(json.dumps({
     "source_sha": source_sha,
     "executable_sha256": rust_hash,
@@ -500,7 +507,7 @@ print(json.dumps({
     "control_socket": socket,
     "pid": None,
     "start_nonce": nonce,
-    "lease_identity": None,
+    "lease_identity": prior_lease,
     "phase": "Prepared",
     "restore_stage": None,
     "last_error": None,
