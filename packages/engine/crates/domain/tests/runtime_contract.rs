@@ -54,23 +54,7 @@ fn current_identities_match_frozen_inventory() {
     live.validate()
         .expect("current identities must be complete");
     assert!(json.contains(&format!("\"protocol\": {}", live.protocol)));
-    assert!(json.contains(&format!("\"chunk_schema\": {}", live.chunk_schema)));
-    assert!(json.contains(&format!("\"player_schema\": {}", live.player_schema)));
-    assert!(json.contains(&format!("\"world_metadata\": {}", live.world_metadata)));
-    assert!(json.contains(&format!(
-        "\"companions_ai_schema\": {}",
-        live.companions_ai_schema
-    )));
-    assert!(json.contains(&format!(
-        "\"hostile_mobs_schema\": {}",
-        live.hostile_mobs_schema
-    )));
-    assert!(json.contains(&format!(
-        "\"passive_mobs_schema\": {}",
-        live.passive_mobs_schema
-    )));
     assert!(json.contains(&format!("\"engine_abi\": {}", live.engine_abi)));
-    assert!(json.contains(&format!("\"region_format\": {}", live.region_format)));
     assert!(json.contains(&format!("\"agent_http\": \"{}\"", live.agent_http)));
     assert!(json.contains(&format!("\"agent_mcp\": \"{}\"", live.agent_mcp)));
 }

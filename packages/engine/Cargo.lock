@@ -1914,9 +1914,7 @@ name = "storage"
 version = "0.1.0"
 dependencies = [
  "domain",
- "serde",
  "serde_json",
- "sha2",
  "zstd",
 ]
 

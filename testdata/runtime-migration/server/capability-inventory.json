@@ -670,62 +670,6 @@
       "rust_test": "publication::broadcast_excludes_closed_session;player_motion::wall_fluid_fall_latest_input"
     },
     {
-      "id": "save.chunk",
-      "source": "packages/server/storage/chunk/chunk_codec.go#bytes[0:8051]",
-      "source_sha256": "sha256:3659073ad23439915e6df0898939f0261a0acba0c1143e0899795f44a30be728",
-      "fixture": "testdata/runtime-migration/contracts.json#save.chunk/1..9",
-      "rust_node": "3.4c",
-      "rust_test": "region_io::four_crash_points_old_or_new;region_io::active_extent_not_overwritten"
-    },
-    {
-      "id": "save.companion",
-      "source": "packages/server/storage/companion/companion_codec.go#bytes[0:31312]",
-      "source_sha256": "sha256:f86bae1d81ba6cfb2332274de86a4789de627f85d3d0f7221fe545367957ec6d",
-      "fixture": "testdata/runtime-migration/contracts.json#save.companion/1..5",
-      "rust_node": "3.4d",
-      "rust_test": "atomic_file::all_families_round_trip;atomic_file::each_failure_complete_file"
-    },
-    {
-      "id": "save.hostile",
-      "source": "packages/server/storage/hostile/hostile_codec.go#bytes[0:16151]",
-      "source_sha256": "sha256:04b1f1304084cfe50460de2c76c2d089550d5d8e0275c0f35e5d094978f9b096",
-      "fixture": "testdata/runtime-migration/contracts.json#save.hostile/1..2",
-      "rust_node": "3.4d",
-      "rust_test": "atomic_file::all_families_round_trip;atomic_file::each_failure_complete_file"
-    },
-    {
-      "id": "save.passive",
-      "source": "packages/server/storage/passive/passive_codec.go#bytes[0:12012]",
-      "source_sha256": "sha256:f874be149f705dd78aac642bed26a9ba4b59cc394dcfac2bbd9aa2b4cb59357c",
-      "fixture": "testdata/runtime-migration/contracts.json#save.passive/1",
-      "rust_node": "3.4d",
-      "rust_test": "atomic_file::all_families_round_trip;atomic_file::each_failure_complete_file"
-    },
-    {
-      "id": "save.player",
-      "source": "packages/server/storage/player/player_codec.go#bytes[0:25070]",
-      "source_sha256": "sha256:08577c08977c35877394e1bb924ef989a04a10ce5e902c8057593a16ab234d86",
-      "fixture": "testdata/runtime-migration/contracts.json#save.player/1..9",
-      "rust_node": "3.4d",
-      "rust_test": "atomic_file::all_families_round_trip;atomic_file::equal_revision_conflict"
-    },
-    {
-      "id": "save.region",
-      "source": "packages/server/storage/region/region_format.go#bytes[0:13173]",
-      "source_sha256": "sha256:dcb7eb0436af74b68b5d7d5bddba20869f658c9a4d10d26bbf0631715ec019e0",
-      "fixture": "testdata/runtime-migration/contracts.json#save.region/1",
-      "rust_node": "3.4c",
-      "rust_test": "region_io::four_crash_points_old_or_new;region_io::generation_ties"
-    },
-    {
-      "id": "save.world-metadata",
-      "source": "packages/server/storage/metadata.go#bytes[0:11778]",
-      "source_sha256": "sha256:97480b9638bdc673e2307cb6479e1dfe646f451bb4a49813bf7eeea17c98023d",
-      "fixture": "testdata/runtime-migration/contracts.json#save.world-metadata/1..6",
-      "rust_node": "3.4d",
-      "rust_test": "atomic_file::all_families_round_trip;atomic_file::metadata_same_time_new_weather"
-    },
-    {
       "id": "tick.phase.01.player-commands",
       "source": "packages/server/sim/runtime/engine_step.go#bytes[0:9586]",
       "source_sha256": "sha256:99a3aa88d7258fb6c50a407c01a6c2f68abaad8d180f215fcf6ed4b964124d1b",

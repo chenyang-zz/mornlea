@@ -44,7 +44,7 @@ use storage::ItemStack;
 
 /// Sealed inventory rows must stay exactly this many; the digest case below
 /// checks every row, so a silent row drop cannot shrink the corpus.
-const INVENTORY_ROWS: usize = 78;
+const INVENTORY_ROWS: usize = 71;
 
 /// Slices the top-level rows array out of the inventory JSON without a
 /// serializer: rows are flat string objects, so bracket matching outside

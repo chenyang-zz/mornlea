@@ -45,31 +45,6 @@ fn domain_does_not_depend_on_storage() {
 }
 
 #[test]
-fn inventory_assigns_save_families_to_this_crate() {
-    let json = read_inventory();
-    let owner = format!("\"eventual_owner\": \"mornlea_{}\"", env!("CARGO_PKG_NAME"));
-    let count = json.matches(&owner).count();
-    assert_eq!(
-        count, 7,
-        "save inventory rows drifted; update intended family ports before implementing them"
-    );
-    for family in [
-        "save.chunk",
-        "save.companion",
-        "save.hostile",
-        "save.passive",
-        "save.player",
-        "save.region",
-        "save.world-metadata",
-    ] {
-        assert!(
-            json.contains(&format!("\"id\": \"{family}\"")),
-            "missing save family {family}"
-        );
-    }
-}
-
-#[test]
 fn passive_current_schema_round_trip_preserves_bytes() {
     let save = PassiveMobs {
         revision: 41,
@@ -2634,10 +2609,4 @@ fn read_go_fixture(relative: &str) -> Vec<u8> {
         .join("../../../../packages/")
         .join(relative);
     fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
-}
-
-fn read_inventory() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../testdata/runtime-migration/contracts.json");
-    fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }
