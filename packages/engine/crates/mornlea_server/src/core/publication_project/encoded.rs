@@ -1,5 +1,6 @@
 //! Sequential per-recipient selection over actual CPU results and retained view books.
 
+use super::terrain::snapshot_candidates;
 use super::*;
 use crate::core::chunk_encoding::{
     ChunkEncodeRequestId, EncodedChunkSnapshot, MAX_CHUNK_ENCODE_REQUESTS,
