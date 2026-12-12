@@ -2,18 +2,23 @@ use super::*;
 
 impl<'a> TickContext<'a> {
     pub(super) fn apply_effect(&mut self, effect: RuleEffect) -> Result<(), RuleReject> {
-        check_effect_work(&effect)?;
-        match effect {
-            RuleEffect::Compound(parts) => {
-                let undo = CompoundUndo::capture(self, &parts);
-                for part in parts {
-                    if let Err(error) = self.apply_effect(part) {
-                        undo.restore(self);
-                        return Err(error);
-                    }
-                }
-                Ok(())
+        checked_effect_parts(&effect)?;
+        let RuleEffect::Compound(parts) = effect else {
+            return self.apply_part(effect);
+        };
+        let undo = CompoundUndo::capture(self, &parts);
+        for part in parts {
+            if let Err(error) = self.apply_part(part) {
+                undo.restore(self);
+                return Err(error);
             }
+        }
+        Ok(())
+    }
+
+    fn apply_part(&mut self, effect: RuleEffect) -> Result<(), RuleReject> {
+        match effect {
+            RuleEffect::Compound(_) => unreachable!("checked parts cannot nest"),
             RuleEffect::Actor(record) => {
                 self.admit_mob_actor(&record)?;
                 // Latest-wins overlay replace, mirroring the inventory arm: a

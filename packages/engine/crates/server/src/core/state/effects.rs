@@ -2,35 +2,23 @@ use super::*;
 
 impl<'a> TickContext<'a> {
     pub fn stage(&mut self, effect: RuleEffect) -> Result<(), RuleReject> {
-        check_effect_work(&effect)?;
-        let mut pending_projectiles = None;
-        let mut pending_damage = 0;
-        let mut pending_drops = BTreeMap::new();
-        let mut pending_containers = BTreeMap::new();
-        let mut pending_inventories = BTreeMap::new();
-        self.validate_effect(
-            &effect,
-            false,
-            &mut pending_projectiles,
-            &mut pending_damage,
-            &mut pending_drops,
-            &mut pending_containers,
-            &mut pending_inventories,
-        )?;
+        let pending = self.rehearse(&effect)?;
         self.apply_effect(effect)?;
         // Publish only the affected fixed slot copies after every other arm succeeds.
         self.dirty_chunks.extend(
-            pending_drops
+            pending
+                .drops
                 .iter()
                 .filter_map(|(key, state)| state.dirty.then_some(*key)),
         );
         self.dirty_chunks.extend(
-            pending_containers
+            pending
+                .containers
                 .iter()
                 .filter_map(|(key, state)| state.dirty.then_some(*key)),
         );
-        self.drops.extend(pending_drops);
-        self.container_chunks.extend(pending_containers);
+        self.drops.extend(pending.drops);
+        self.container_chunks.extend(pending.containers);
         Ok(())
     }
 

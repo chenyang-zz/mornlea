@@ -270,6 +270,18 @@ fn container_and_drop_work_share_revision_and_clear_committed_dirty_flags() {
         5,
     )
     .unwrap();
+    let rejected = RuleEffect::Compound(vec![
+        RuleEffect::Drops(drops.clone()),
+        RuleEffect::Projectile {
+            before: None,
+            after: None,
+        },
+    ]);
+    assert_eq!(
+        ctx.stage(rejected),
+        Err(RuleReject::Wire(RejectReason::InvalidInput))
+    );
+    assert!(ctx.read().drops(key()).is_empty());
     ctx.transaction()
         .try_system_with_drops(SystemRule::Support, Vec::new(), drops)
         .unwrap();
@@ -283,6 +295,7 @@ fn container_and_drop_work_share_revision_and_clear_committed_dirty_flags() {
     assert_eq!(saved.2, 6);
     assert_eq!(saved.3.chests[0].items[0].count, 3);
     assert!(saved.3.drops[0].active);
+    assert_eq!(saved.3.drops[0].stack.count, 1);
     assert!(!residents.drops[&key()].dirty);
     assert!(!residents.container_chunks[&key()].dirty);
     assert_eq!(
