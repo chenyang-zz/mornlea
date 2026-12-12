@@ -1243,8 +1243,7 @@ func domainIdentityAssertOutcomesDistinguishCases(t *testing.T, records []domain
 		case "error":
 			rejected++
 			if !corpusStructuralCategories[record.outcome.Category] &&
-				!corpusAdmissionCategories[record.outcome.Category] &&
-				!corpusStorageCategories[record.outcome.Category] {
+				!corpusAdmissionCategories[record.outcome.Category] {
 				t.Fatalf("record %s publishes rejection category %q, which is not in the frozen vocabulary", record.label, record.outcome.Category)
 			}
 			if record.outcome.Fields["rule"] == nil {

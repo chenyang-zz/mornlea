@@ -973,7 +973,6 @@ fn planning_snapshot(tag: u8) -> PlanningSnapshot {
 
 fn metadata_value() -> Metadata {
     Metadata {
-        format_version: storage::METADATA_CURRENT_VERSION,
         seed: 1,
         spawn_dimension: 0,
         spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },

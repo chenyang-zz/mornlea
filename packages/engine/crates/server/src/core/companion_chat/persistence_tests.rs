@@ -3,8 +3,8 @@ use super::*;
 use crate::core::contracts::{ActorAux, ActorKey, ActorRuntime};
 use storage::{
     CompanionBody, CompanionSave, Inventory, PlanStep as SavedStep, PlayerId as SaveId,
-    StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask, StoredCompanions,
-    decode_companions, encode_companions,
+    StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask, decode_companions,
+    encode_companions,
 };
 
 fn raw_id(tag: u8) -> [u8; 16] {
@@ -85,9 +85,8 @@ fn task(state: u8) -> StoredCompanionTask {
         fail_reason: if state == 6 { 1 } else { 0 },
     }
 }
-fn aggregate(state: u8) -> StoredCompanions {
-    StoredCompanions {
-        source_schema: 5,
+fn aggregate(state: u8) -> CompanionSave {
+    CompanionSave {
         revision: 9,
         agent_namespace_id: save_id(240),
         records: vec![body(2), body(1)],
@@ -139,16 +138,6 @@ fn runtimes(
         })
         .collect()
 }
-fn save(value: StoredCompanions) -> CompanionSave {
-    CompanionSave {
-        revision: value.revision,
-        agent_namespace_id: value.agent_namespace_id,
-        records: value.records,
-        lifecycles: value.lifecycles,
-        queues: value.queues,
-    }
-}
-
 #[test]
 fn restores_running_exact_progress_fifo_and_synthetic_issuer_without_started() {
     let loaded = aggregate(4);
@@ -210,7 +199,7 @@ fn running_snapshot_round_trips_codec_and_preserves_memory_and_progress() {
     assert_eq!(queues, loaded.queues);
     let mut complete = loaded.clone();
     complete.queues = queues;
-    let decoded = decode_companions(&encode_companions(&save(complete)).unwrap()).unwrap();
+    let decoded = decode_companions(&encode_companions(&complete).unwrap()).unwrap();
     assert_eq!(decoded.queues, loaded.queues);
     assert_eq!(
         decoded.lifecycles.iter().find(|v| v.active).unwrap(),
@@ -323,11 +312,10 @@ fn four_configured_and_sixty_four_retained_preserve_empty_queues() {
 
 #[test]
 fn malformed_aggregate_or_configuration_refuses_complete_restore_without_input_mutation() {
-    for mode in 0..12 {
+    for mode in 1..12 {
         let mut loaded = aggregate(4);
         let mut defs = definitions(1);
         match mode {
-            0 => loaded.source_schema = 4,
             1 => loaded.revision = 0,
             2 => loaded.records = (1..=65).map(body).collect(),
             3 => loaded.queues[0].id = save_id(3),

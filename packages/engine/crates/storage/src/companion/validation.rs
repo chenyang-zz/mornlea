@@ -197,8 +197,7 @@ fn task_is_zero(task: &StoredCompanionTask) -> bool {
         && task.fail_reason == TASK_FAIL_NONE
 }
 
-/// Validates one v5 lifecycle record.
-pub(super) fn validate_v5_lifecycle(lifecycle: &StoredCompanionLifecycle) -> Result<(), String> {
+pub(super) fn validate_lifecycle(lifecycle: &StoredCompanionLifecycle) -> Result<(), String> {
     if !lifecycle.id.is_valid() {
         return Err("invalid companion lifecycle ID".to_owned());
     }
@@ -233,35 +232,13 @@ pub(super) fn validate_v5_lifecycle(lifecycle: &StoredCompanionLifecycle) -> Res
     Ok(())
 }
 
-/// Canonicalizes a save request into sorted, validated parts.
-pub(super) fn canonical_v5_parts(
-    save: &CompanionSave,
-) -> StorageResult<(
-    Vec<CompanionBody>,
-    Vec<StoredCompanionLifecycle>,
-    Vec<StoredCompanionQueue>,
-)> {
-    canonical_v5_parts_borrowed(
-        save.revision,
-        save.agent_namespace_id,
-        &save.records,
-        &save.lifecycles,
-        &save.queues,
-    )
-}
-
-// Bootstrap borrows the decoded fields so malformed task payloads never need an unchecked clone.
-pub(super) fn canonical_v5_parts_borrowed(
+pub(super) fn canonical_save(
     revision: u64,
     namespace: Identity,
     body_records: &[CompanionBody],
     lifecycles: &[StoredCompanionLifecycle],
     queues: &[StoredCompanionQueue],
-) -> StorageResult<(
-    Vec<CompanionBody>,
-    Vec<StoredCompanionLifecycle>,
-    Vec<StoredCompanionQueue>,
-)> {
+) -> StorageResult<CompanionSave> {
     if revision == 0 {
         return Err(corrupt("companion revision", "zero revision"));
     }
@@ -316,7 +293,7 @@ pub(super) fn canonical_v5_parts_borrowed(
                 "set does not match records",
             ));
         }
-        validate_v5_lifecycle(lifecycle)
+        validate_lifecycle(lifecycle)
             .map_err(|detail| corrupt("companion lifecycle", format!("{index}: {detail}")))?;
         if lifecycle.active {
             active.push(lifecycle.id);
@@ -339,11 +316,13 @@ pub(super) fn canonical_v5_parts_borrowed(
             ));
         }
     }
-    Ok((
-        records.into_iter().cloned().collect(),
-        lifecycles.into_iter().cloned().collect(),
-        queues.into_iter().cloned().collect(),
-    ))
+    Ok(CompanionSave {
+        revision,
+        agent_namespace_id: namespace,
+        records: records.into_iter().cloned().collect(),
+        lifecycles: lifecycles.into_iter().cloned().collect(),
+        queues: queues.into_iter().cloned().collect(),
+    })
 }
 
 /// Validates bounded plan text: valid UTF-8, no control characters, within the

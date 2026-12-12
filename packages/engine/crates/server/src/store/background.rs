@@ -349,7 +349,7 @@ pub(super) fn internal(invariant: &'static str) -> ServerError {
 fn store_io_error(error: StorageError) -> ServerError {
     match error {
         StorageError::OutputTooSmall { .. } => internal("store chunk scratch"),
-        StorageError::Corrupt(_) | StorageError::FutureVersion(_) => ServerError::Io {
+        StorageError::Corrupt(_) => ServerError::Io {
             operation: Operation::WritePayload,
             kind: std::io::ErrorKind::InvalidData,
         },

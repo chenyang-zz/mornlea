@@ -4,7 +4,7 @@ mod support;
 
 use storage::{
     ContainerSnapshot, DropSlot, StorageError, StorageKind, decode_chunk, decode_chunk_logical,
-    encode_chunk, encode_chunk_at_schema, encode_chunk_logical,
+    encode_chunk, encode_chunk_logical,
 };
 use support::chunk_safety::{
     LAST_BLOCK_INDEX, activate_chest, activate_furnace, empty_save, set_section_block,
@@ -129,7 +129,7 @@ fn current_encoder_rejects_unreadable_aggregates_and_keeps_valid_ones() {
 }
 
 #[test]
-fn logical_encoders_reject_the_same_invalid_aggregates() {
+fn logical_encoder_rejects_the_same_invalid_aggregates() {
     let mut furnace_on_air = empty_save();
     activate_furnace(&mut furnace_on_air, 0, 0);
     let mut duplicate_chests = empty_save();
@@ -138,54 +138,31 @@ fn logical_encoders_reject_the_same_invalid_aggregates() {
     activate_chest(&mut duplicate_chests, 1, 0);
     for save in [&furnace_on_air, &duplicate_chests] {
         let before = save.chunk.clone();
-        assert_corrupt_logical(save.key, save.revision, &save.chunk, 9);
         assert!(matches!(
-            encode_chunk_at_schema(save, 9),
+            encode_chunk_logical(save.key, save.revision, &save.chunk),
             Err(StorageError::Corrupt(_))
         ));
         assert_eq!(save.chunk, before);
     }
 
     let valid = empty_save();
-    assert!(encode_chunk_logical(valid.key, 0, &valid.chunk, 9).is_err());
+    assert!(encode_chunk_logical(valid.key, 0, &valid.chunk).is_err());
     let mut bad_dimension = valid.clone();
     bad_dimension.key.dimension = 2;
-    assert!(encode_chunk_logical(bad_dimension.key, 1, &bad_dimension.chunk, 9).is_err());
-    assert!(encode_chunk_logical(valid.key, 1, &valid.chunk, 0).is_err());
-    assert!(encode_chunk_logical(valid.key, 1, &valid.chunk, 10).is_err());
+    assert!(encode_chunk_logical(bad_dimension.key, 1, &bad_dimension.chunk).is_err());
 
     let mut last = empty_save();
     set_section_block(&mut last, LAST_BLOCK_INDEX, 9);
     activate_furnace(&mut last, 0, LAST_BLOCK_INDEX);
     let before = last.chunk.clone();
-    let encoded =
-        encode_chunk_logical(last.key, last.revision, &last.chunk, 9).expect("last index");
+    let encoded = encode_chunk_logical(last.key, last.revision, &last.chunk).expect("last index");
     assert_eq!(last.chunk, before);
-    let decoded = decode_chunk_logical(last.key, last.revision, 9, &encoded).expect("decode last");
+    let decoded = decode_chunk_logical(last.key, last.revision, &encoded).expect("decode last");
     assert_eq!(decoded, last.chunk);
 
-    let encoded = encode_chunk_logical(valid.key, valid.revision, &valid.chunk, 9)
+    let encoded = encode_chunk_logical(valid.key, valid.revision, &valid.chunk)
         .expect("current logical encoding");
-    let decoded = decode_chunk_logical(valid.key, valid.revision, 9, &encoded)
+    let decoded = decode_chunk_logical(valid.key, valid.revision, &encoded)
         .expect("current logical decoding");
     assert_eq!(decoded, valid.chunk);
-    for schema in 1u32..9 {
-        assert_corrupt_logical(valid.key, valid.revision, &valid.chunk, schema);
-        assert!(matches!(
-            encode_chunk_at_schema(&valid, schema),
-            Err(StorageError::Corrupt(_))
-        ));
-    }
-}
-
-fn assert_corrupt_logical(
-    key: storage::ChunkKey,
-    revision: u64,
-    chunk: &storage::Chunk,
-    schema: u32,
-) {
-    match encode_chunk_logical(key, revision, chunk, schema) {
-        Err(StorageError::Corrupt(_)) => {}
-        other => panic!("schema {schema}: expected corrupt, got {other:?}"),
-    }
 }

@@ -5,7 +5,7 @@ mod memory;
 mod memory_agent;
 use domain::{CompanionId, CompanionName};
 use server::{contracts::*, state::AuthorityState};
-use storage::{CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions};
+use storage::{CompanionBody, CompanionSave, Inventory, PlayerId, StoredCompanionLifecycle};
 
 fn raw_id(tag: u8) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -30,9 +30,8 @@ fn definitions(count: u8) -> Vec<(CompanionId, CompanionName)> {
         })
         .collect()
 }
-fn loaded(active: u8, retained: u8) -> StoredCompanions {
-    StoredCompanions {
-        source_schema: 5,
+fn loaded(active: u8, retained: u8) -> CompanionSave {
+    CompanionSave {
         revision: 9,
         agent_namespace_id: save_id(240),
         records: (1..=retained)
@@ -216,7 +215,7 @@ fn startup_is_one_shot_and_refuses_closing_or_existing_source_registration() {
     assert_eq!(state.residents().actors.len(), 1);
 }
 
-fn with_task(phase: u8) -> StoredCompanions {
+fn with_task(phase: u8) -> CompanionSave {
     let mut aggregate = loaded(1, 2);
     aggregate.queues.push(storage::StoredCompanionQueue {
         id: save_id(1),
@@ -237,7 +236,7 @@ fn with_task(phase: u8) -> StoredCompanions {
     });
     aggregate
 }
-fn enabled(aggregate: StoredCompanions) -> AuthorityState {
+fn enabled(aggregate: CompanionSave) -> AuthorityState {
     let mut state = base();
     state
         .enable_companion_persistence(&definitions(1), aggregate)
@@ -619,54 +618,6 @@ fn startup_reserves_runtime_and_inventory_capacity_before_any_owned_transfer() {
     }
 }
 
-#[test]
-fn complete_source_raw_observation_outcomes_emit_actual_encoded_targets_for_go_pairing() {
-    fn row(snapshot: &OwnedSnapshot) -> serde_json::Value {
-        let SaveValue::Companions(save) = &snapshot.value else {
-            panic!("companions")
-        };
-        let encode = |value: &storage::CompanionSave| {
-            storage::encode_companions(value)
-                .unwrap()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        };
-        let mut normalized = save.clone();
-        normalized.revision = 1;
-        serde_json::json!({"revision":snapshot.revision,"encoded":encode(save),"normalized":encode(&normalized)})
-    }
-    let mut idle = enabled(loaded(1, 2));
-    idle.advance_tick(TickBudget::full()).unwrap();
-    assert!(idle.select(SaveMode::All, SaveBudget::default()).is_empty());
-    let mut state = enabled(with_task(1));
-    state.advance_tick(TickBudget::full()).unwrap();
-    let first = state.select(SaveMode::All, SaveBudget::default());
-    assert_eq!(first.len(), 1);
-    let first_row = row(&first[0]);
-    acknowledge(&mut state, first);
-    take_planning_without_body_change(&mut state);
-    state.advance_tick(TickBudget::full()).unwrap();
-    let next = state.select(SaveMode::All, SaveBudget::default());
-    assert_eq!(next.len(), 1);
-    let second_row = row(&next[0]);
-    assert_eq!(first_row["normalized"], second_row["normalized"]);
-    assert_eq!(next[0].revision, 11);
-    let mut held = enabled(with_task(1));
-    held.advance_tick(TickBudget::full()).unwrap();
-    let target = held.select(SaveMode::All, SaveBudget::default());
-    assert_eq!(target.len(), 1);
-    let held_row = row(&target[0]);
-    take_planning_without_body_change(&mut held);
-    held.advance_tick(TickBudget::full()).unwrap();
-    acknowledge(&mut held, target);
-    assert!(held.select(SaveMode::All, SaveBudget::default()).is_empty());
-    println!(
-        "COMPANION_RAW_ORACLE {}",
-        serde_json::json!({"idle":[],"queued_phase":[first_row,second_row],"held":[held_row]})
-    );
-}
-
 mod actual_disk {
     use super::*;
     use domain::{ChunkPos, Dimension};
@@ -718,7 +669,6 @@ mod actual_disk {
         DiskOptions {
             region_handle_cap: 1,
             create: storage::Metadata {
-                format_version: storage::METADATA_CURRENT_VERSION,
                 seed: 42,
                 spawn_dimension: 0,
                 spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
@@ -736,15 +686,6 @@ mod actual_disk {
         ChunkKey {
             dimension: Dimension::OVERWORLD,
             pos: ChunkPos::new(0, 0),
-        }
-    }
-    fn save(aggregate: StoredCompanions) -> storage::CompanionSave {
-        storage::CompanionSave {
-            revision: aggregate.revision,
-            agent_namespace_id: aggregate.agent_namespace_id,
-            records: aggregate.records,
-            lifecycles: aggregate.lifecycles,
-            queues: aggregate.queues,
         }
     }
     fn target(value: SaveValue) -> OwnedSnapshot {
@@ -772,7 +713,7 @@ mod actual_disk {
     }
     pub(super) fn setup(
         root: &Root,
-        aggregate: StoredCompanions,
+        aggregate: CompanionSave,
     ) -> (AuthorityState, AutosaveScheduler<DiskStore>) {
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
         let flat = storage::Chunk {
@@ -793,7 +734,7 @@ mod actual_disk {
             SaveTicket::try_from_raw(1).unwrap(),
             SaveRequest {
                 snapshots: vec![
-                    target(SaveValue::Companions(save(aggregate))),
+                    target(SaveValue::Companions(aggregate)),
                     target(SaveValue::Chunk(storage::ChunkSave {
                         key: storage::ChunkKey {
                             dimension: 0,
@@ -873,14 +814,7 @@ mod actual_disk {
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
         assert_eq!(
             disk.load(SaveKey::Companions).unwrap(),
-            LoadedValue::Companions(StoredCompanions {
-                source_schema: 5,
-                revision: expected.revision,
-                agent_namespace_id: expected.agent_namespace_id,
-                records: expected.records,
-                lifecycles: expected.lifecycles,
-                queues: expected.queues
-            })
+            LoadedValue::Companions(expected)
         );
         disk.close().unwrap();
     }
@@ -914,12 +848,11 @@ mod actual_disk {
         reopen(&root, expected);
     }
     #[test]
-    fn retired_companions_cannot_be_mistaken_for_a_missing_world_during_startup() {
+    fn corrupt_companions_cannot_be_mistaken_for_a_missing_world_during_startup() {
         let root = Root::new();
         let path = root.0.join("companions.ai");
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../server/storage/companion/testdata/companions-v4.bin");
-        let bytes = fs::read(fixture).unwrap();
+        let mut bytes = storage::encode_companions(&loaded(1, 1)).unwrap();
+        bytes.pop();
         fs::write(&path, &bytes).unwrap();
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
         assert!(matches!(
@@ -938,7 +871,7 @@ mod actual_disk {
         let root = Root::new();
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
         assert!(disk.load(SaveKey::Companions).is_err());
-        let input = StoredCompanions::default();
+        let input = CompanionSave::default();
         let active = vec![loaded(1, 1).records.remove(0)];
         let mut tag = 200;
         let mut generate = || {
@@ -946,12 +879,12 @@ mod actual_disk {
             Ok::<_, std::convert::Infallible>(save_id(tag))
         };
         let (merged, changed) =
-            storage::merge_companions_v5(&input, &active, Some(&mut generate)).unwrap();
+            storage::merge_companions(&input, &active, Some(&mut generate)).unwrap();
         assert!(changed);
         let completion = disk.write(
             SaveTicket::try_from_raw(1).unwrap(),
             SaveRequest {
-                snapshots: vec![target(SaveValue::Companions(save(merged)))],
+                snapshots: vec![target(SaveValue::Companions(merged))],
             },
         );
         assert_eq!(completion.error, None);
@@ -1032,7 +965,7 @@ mod actual_disk {
         let completion = disk.write(
             SaveTicket::try_from_raw(1).unwrap(),
             SaveRequest {
-                snapshots: vec![target(SaveValue::Companions(save(loaded(1, 1))))],
+                snapshots: vec![target(SaveValue::Companions(loaded(1, 1)))],
             },
         );
         assert_eq!(

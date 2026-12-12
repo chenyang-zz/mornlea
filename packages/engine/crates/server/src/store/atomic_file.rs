@@ -219,7 +219,11 @@ impl AtomicFiles {
                 "passives",
                 storage::PASSIVE_MAX_FILE_LENGTH,
             ),
-            SaveKey::Metadata => (self.root.join("world.meta"), "metadata", 78),
+            SaveKey::Metadata => (
+                self.root.join("world.meta"),
+                "metadata",
+                storage::METADATA_RECORD_LENGTH,
+            ),
         };
         Ok(result)
     }
@@ -237,14 +241,10 @@ impl AtomicFiles {
         read_result.map_err(|error| io_error(Operation::Load, error))?;
         close_result.map_err(|error| io_error(Operation::Load, error))?;
         if bytes.len() > limit {
-            // The prefix is enough to keep a future schema distinguishable
-            // from an oversized corrupt current file without reading it all.
-            let kind = if future_header(family, &bytes) {
-                StorageFailure::FutureVersion
-            } else {
-                StorageFailure::Corrupt
-            };
-            return Err(ServerError::Storage { family, kind });
+            return Err(ServerError::Storage {
+                family,
+                kind: StorageFailure::Corrupt,
+            });
         }
         Ok(bytes)
     }
@@ -357,46 +357,6 @@ impl AtomicFiles {
             .close(file)
             .map_err(|error| io_error(Operation::DirectorySync, error));
         barrier.and(closed)
-    }
-}
-
-fn future_header(family: &str, bytes: &[u8]) -> bool {
-    let field = |offset: usize| {
-        bytes
-            .get(offset..offset + 4)
-            .and_then(|value| value.try_into().ok())
-            .map(u32::from_le_bytes)
-    };
-    match family {
-        "metadata" => {
-            bytes.starts_with(b"MCGM")
-                && field(4).is_some_and(|v| v > storage::METADATA_CURRENT_VERSION)
-        }
-        "player" => {
-            bytes.starts_with(b"MCPL")
-                && (field(4).is_some_and(|v| v > 1)
-                    || (field(4) == Some(1)
-                        && field(8).is_some_and(|v| v > storage::PLAYER_CURRENT_SCHEMA)))
-        }
-        "companions" => {
-            bytes.starts_with(b"MCAI")
-                && (field(4).is_some_and(|v| v > storage::COMPANION_ENVELOPE_VERSION)
-                    || (field(4) == Some(storage::COMPANION_ENVELOPE_VERSION)
-                        && field(8).is_some_and(|v| v > storage::COMPANION_CURRENT_SCHEMA)))
-        }
-        "hostiles" => {
-            bytes.starts_with(b"MHST")
-                && (field(4).is_some_and(|v| v > storage::HOSTILE_ENVELOPE_VERSION)
-                    || (field(4) == Some(storage::HOSTILE_ENVELOPE_VERSION)
-                        && field(8).is_some_and(|v| v > storage::HOSTILE_CURRENT_SCHEMA)))
-        }
-        "passives" => {
-            bytes.starts_with(b"PMST")
-                && (field(4).is_some_and(|v| v > storage::PASSIVE_ENVELOPE_VERSION)
-                    || (field(4) == Some(storage::PASSIVE_ENVELOPE_VERSION)
-                        && field(8).is_some_and(|v| v > storage::PASSIVE_CURRENT_SCHEMA)))
-        }
-        _ => false,
     }
 }
 

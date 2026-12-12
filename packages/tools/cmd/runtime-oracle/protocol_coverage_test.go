@@ -665,7 +665,7 @@ func TestProtocolCorpusNonProtocolEvidenceUnchanged(t *testing.T) {
 	defer assertTrackedCorpusUnchanged(t, root, before)
 	frozen := loadProtocolClosureInventory(t, root)
 
-	domainCases, agentCases, protocolCases, saveCases, kernelCases := 0, 0, 0, 0, 0
+	domainCases, agentCases, protocolCases, kernelCases := 0, 0, 0, 0
 	for _, c := range frozen.Cases {
 		switch {
 		case strings.HasPrefix(c.Family, "domain."):
@@ -676,21 +676,13 @@ func TestProtocolCorpusNonProtocolEvidenceUnchanged(t *testing.T) {
 			protocolCases++
 		case strings.HasPrefix(c.Family, "kernel."):
 			kernelCases++
-		case strings.HasPrefix(c.Family, "save."):
-			saveCases++
-			if c.Family != "save.region" && c.Family != "save.player" && c.Family != "save.world-metadata" && c.Family != "save.hostile" && c.Family != "save.passive" && c.Family != "save.chunk" && c.Family != "save.companion" {
-				t.Fatalf("save case %s has family %s, want save.region, save.player, save.world-metadata, save.hostile, save.passive, save.chunk, or save.companion", c.ID, c.Family)
-			}
 		default:
 			t.Fatalf("case %s belongs to no reviewed corpus slice", c.ID)
 		}
 	}
-	if domainCases != 535 || agentCases != 154 || protocolCases != 436 || saveCases != 269 {
-		t.Fatalf("corpus totals drifted: domain %d, agent %d, protocol %d, save %d", domainCases, agentCases, protocolCases, saveCases)
+	if domainCases != 535 || agentCases != 154 || protocolCases != 436 {
+		t.Fatalf("corpus totals drifted: domain %d, agent %d, protocol %d", domainCases, agentCases, protocolCases)
 	}
-	// The numerical kernel slice is owned by the native closure node: it grows
-	// from zero to its closed total there, so this gate only counts it today
-	// and the closure node pins the final total beside these four.
 	if kernelCases != closedKernelCaseTotal {
 		t.Fatalf("kernel corpus total drifted: %d, want %d", kernelCases, closedKernelCaseTotal)
 	}

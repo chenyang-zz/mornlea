@@ -2050,8 +2050,7 @@ func domainEventPeopleAssertOutcomesDistinguishCases(t *testing.T, records []dom
 		case "error":
 			rejected++
 			if !corpusStructuralCategories[record.outcome.Category] &&
-				!corpusAdmissionCategories[record.outcome.Category] &&
-				!corpusStorageCategories[record.outcome.Category] {
+				!corpusAdmissionCategories[record.outcome.Category] {
 				t.Fatalf("record %s publishes rejection category %q, which is outside the frozen vocabulary", record.label, record.outcome.Category)
 			}
 			if strings.TrimSpace(record.outcome.Fields["rule"].(string)) == "" {

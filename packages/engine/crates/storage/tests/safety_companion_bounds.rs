@@ -1,4 +1,4 @@
-//! Constructed v5 companion saves reject unbounded aggregates before cloning.
+//! Constructed companion saves reject unbounded aggregates before cloning.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -8,7 +8,7 @@ use storage::{
     COMPANION_MAX_STORED, COMPANION_MAX_SUMMARY_BYTES, COMPANION_MAX_TASK_COMMAND_BYTES,
     COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, CompanionBody, CompanionSave, Inventory,
     ItemStack, PlanStep, PlayerId, StorageError, StoredCompanionLifecycle, StoredCompanionQueue,
-    StoredCompanionTask, decode_companions, encode_companions,
+    StoredCompanionTask, crc32c_join, decode_companions, encode_companions,
 };
 
 struct MeasuredAllocator;
@@ -193,7 +193,19 @@ fn four_active_queues_encode_and_a_fifth_active_rejects() {
         .iter()
         .map(|body| lifecycle(body.id, true, 1))
         .collect();
-    assert_corrupt(&save(records, lifecycles, Vec::new()), "active");
+    let mut input = save(records, lifecycles, Vec::new());
+    assert_corrupt(&input, "active");
+
+    input.lifecycles[4] = lifecycle(input.records[4].id, false, 1);
+    let mut encoded = encode_companions(&input).expect("four active and one inactive");
+    let last_flags = encoded.len() - 16 - 8 - 1;
+    encoded[last_flags] = 1;
+    let checksum = crc32c_join(&[&encoded[4..20], &encoded[24..]]);
+    encoded[20..24].copy_from_slice(&checksum.to_le_bytes());
+    assert!(matches!(
+        decode_companions(&encoded),
+        Err(StorageError::Corrupt(detail)) if detail.contains("active count")
+    ));
 }
 
 #[test]
@@ -366,7 +378,7 @@ fn unsorted_ids_encode_canonically_without_mutating_input() {
 }
 
 #[test]
-fn maximum_legal_aggregate_is_exactly_393904_bytes() {
+fn maximum_legal_aggregate_matches_file_ceiling() {
     let records: Vec<_> = (1..=COMPANION_MAX_STORED)
         .map(|index| body(index as u8))
         .collect();

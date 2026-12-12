@@ -17,10 +17,7 @@ use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
 
 use server::transport::live::LoginDriver;
 use server::transport::memory::MemoryTransport;
-use storage::{
-    Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlayerLocation,
-    PlayerSave,
-};
+use storage::{Inventory, ItemStack, Metadata, MetadataChunkPos, PlayerLocation, PlayerSave};
 
 const BOUND: Duration = Duration::from_secs(5);
 static ROOT_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -56,7 +53,6 @@ fn player(tag: u8) -> PlayerId {
 }
 fn metadata() -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: -57,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -844,22 +840,16 @@ fn actual_saved_and_missing_players_share_memory_tcp_login_tick_and_bytes() {
 }
 
 #[test]
-fn actual_corrupt_and_future_players_reject_across_memory_and_tcp() {
+fn actual_corrupt_players_reject_across_memory_and_tcp() {
     for kind in [TransportKind::Memory, TransportKind::Tcp] {
-        for failure in [StorageFailure::Corrupt, StorageFailure::FutureVersion] {
+        for damage in [0, storage::PLAYER_ENVELOPE_LENGTH] {
             let root = Root::new();
             seed(&root);
             let path = root
                 .0
                 .join("players/01000000-0000-4000-8000-000000000000.player");
             let mut bytes = fs::read(&path).unwrap();
-            match failure {
-                StorageFailure::Corrupt => bytes[0] ^= 0xff,
-                StorageFailure::FutureVersion => {
-                    bytes[8..12].copy_from_slice(&u32::MAX.to_le_bytes())
-                }
-                _ => unreachable!(),
-            }
+            bytes[damage] ^= 0xff;
             fs::write(&path, &bytes).unwrap();
             let disk = DiskStore::open(&root.0, options()).unwrap();
             let mut state =
@@ -884,9 +874,16 @@ fn actual_corrupt_and_future_players_reject_across_memory_and_tcp() {
                 assert!(Instant::now() < until);
                 thread::yield_now();
             };
-            assert!(
-                matches!(progress,ConnectionProgress::Closed { class:Some(ServerError::Storage { family:"player",kind:observed }),.. } if observed == failure)
-            );
+            assert!(matches!(
+                progress,
+                ConnectionProgress::Closed {
+                    class: Some(ServerError::Storage {
+                        family: "player",
+                        kind: StorageFailure::Corrupt
+                    }),
+                    ..
+                }
+            ));
             let frames = wait_frames(
                 &mut wire,
                 1,

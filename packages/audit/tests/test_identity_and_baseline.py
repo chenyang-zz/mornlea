@@ -77,30 +77,6 @@ BASELINE_VERSION_MAPPINGS = [
         "code_pattern": r"const\s+ProtocolVersion\s+uint32\s*=\s*(\w+)",
     },
     {
-        "name": "chunk_schema",
-        "doc_pattern": r"chunk schema v(\d+)",
-        "source_path": "packages/server/storage/chunk/chunk_codec.go",
-        "code_pattern": r"currentChunkSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "player_schema",
-        "doc_pattern": r"player schema v(\d+)",
-        "source_path": "packages/server/storage/player/player_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "companion_schema",
-        "doc_pattern": r"`companions\.ai` schema v(\d+)",
-        "source_path": "packages/server/storage/companion/companion_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "world_metadata",
-        "doc_pattern": r"world metadata v(\d+)",
-        "source_path": "packages/server/storage/metadata.go",
-        "code_pattern": r"currentMetadataVersion\s+uint32\s*=\s*(\w+)",
-    },
-    {
         "name": "engine_abi",
         "doc_pattern": r"engine ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_engine.h",
@@ -113,18 +89,6 @@ BASELINE_VERSION_MAPPINGS = [
         "code_pattern": r"#define\s+MORNLEA_CLIENT_ABI_VERSION\s+(\d+)u",
     },
     {
-        "name": "hostile_schema",
-        "doc_pattern": r"`hostile_mobs` schema v(\d+)",
-        "source_path": "packages/server/storage/hostile/hostile_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
-        "name": "passive_schema",
-        "doc_pattern": r"`passive_mobs` schema v(\d+)",
-        "source_path": "packages/server/storage/passive/passive_codec.go",
-        "code_pattern": r"CurrentSchema\s+uint32\s*=\s*(\w+)",
-    },
-    {
         "name": "benchmark_scenario",
         "doc_pattern": r"benchmark scenario v(\d+)",
         "source_path": "packages/client/cmd/mornlea/benchmark/benchmark.go",
@@ -133,26 +97,6 @@ BASELINE_VERSION_MAPPINGS = [
 ]
 
 COMPATIBILITY_RUST_MIRRORS = {
-    "player_schema": (
-        "packages/engine/crates/storage/src/player.rs",
-        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
-    ),
-    "chunk_schema": (
-        "packages/engine/crates/storage/src/chunk.rs",
-        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
-    ),
-    "companion_schema": (
-        "packages/engine/crates/storage/src/companion.rs",
-        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
-    ),
-    "hostile_schema": (
-        "packages/engine/crates/storage/src/hostile.rs",
-        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
-    ),
-    "passive_schema": (
-        "packages/engine/crates/storage/src/passive.rs",
-        r"pub const CURRENT_SCHEMA: u32 = (\d+);",
-    ),
     "engine_abi": (
         "packages/engine/crates/engine/src/ffi.rs",
         r"pub\(crate\) const ABI_VERSION: u32 = (\d+);",

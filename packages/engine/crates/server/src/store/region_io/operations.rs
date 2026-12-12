@@ -57,20 +57,11 @@ impl RegionIo {
                 needs_rewrite: false,
                 recovered: false,
             }),
-            Err(EntryLoadError::RetiredSchema) => Err(corrupt()),
-            Err(EntryLoadError::Failure(
-                error @ ServerError::Storage {
-                    kind: StorageFailure::FutureVersion,
-                    ..
-                },
-            )) => Err(error),
-            Err(EntryLoadError::Failure(error @ ServerError::Io { .. })) => Err(error),
-            Err(EntryLoadError::Failure(_)) => {
+            Err(error @ ServerError::Io { .. }) => Err(error),
+            Err(_) => {
                 let standby = self.recovery_entry(slot, active).ok_or(corrupt())?;
                 let revision = active.revision.checked_add(1).ok_or(corrupt())?;
-                let old = self
-                    .load_entry(key, standby)
-                    .map_err(EntryLoadError::into_server_error)?;
+                let old = self.load_entry(key, standby)?;
                 Ok(RecoveredChunk {
                     chunk: old.chunk,
                     revision,
@@ -90,32 +81,6 @@ impl RegionIo {
                     && standby.revision < active.revision
                     && !overlaps(active, standby)
             })
-    }
-
-    fn validate_replacement(
-        &mut self,
-        key: ChunkKey,
-        slot: usize,
-        active: RegionEntry,
-    ) -> Result<Option<RegionEntry>, ServerError> {
-        let mut header = [0; storage::CHUNK_ENVELOPE_LENGTH];
-        let length = header.len().min(active.payload_length as usize);
-        let offset = u64::from(active.offset_sector) * u64::from(SECTOR_SIZE);
-        self.read_at(offset, &mut header[..length])?;
-        if matches!(
-            inspect_chunk_schema(&header[..length]),
-            Ok(ChunkSchema::Current)
-        ) {
-            return Ok(None);
-        }
-        match self.load_entry(key, active) {
-            Ok(_) => Ok(None),
-            Err(EntryLoadError::Failure(ServerError::Storage {
-                kind: StorageFailure::Corrupt,
-                ..
-            })) => Ok(self.recovery_entry(slot, active)),
-            Err(error) => Err(error.into_server_error()),
-        }
     }
 
     pub fn save(&mut self, saves: &[ChunkSave], cancel: &IoCancellation) -> DiskWriteOutcome {
@@ -161,7 +126,7 @@ impl RegionIo {
         }
         let mut writes = Vec::new();
         let mut known = Vec::new();
-        let mut protected_standby = Vec::new();
+        let mut reserved_recovery_entries = Vec::new();
         for (slot, (save, payload, _)) in pending {
             let entry = self.bank.as_ref().ok_or(closed())?.entries[slot];
             if entry.offset_sector != 0 && save.revision <= entry.revision {
@@ -175,7 +140,7 @@ impl RegionIo {
                 continue;
             }
             if entry.offset_sector != 0 {
-                protected_standby.extend(self.validate_replacement(save.key, slot, entry)?);
+                reserved_recovery_entries.extend(self.recovery_entry(slot, entry));
             }
             writes.push((slot, save, payload));
         }
@@ -194,7 +159,7 @@ impl RegionIo {
             .metadata()
             .map_err(|e| io_error(Operation::Load, e))?
             .len();
-        let mut free = free_extents(&next, &protected_standby, file_size)?;
+        let mut free = free_extents(&next, &reserved_recovery_entries, file_size)?;
         let mut append = file_size.div_ceil(SECTOR_SIZE as u64);
         let mut allocated = Vec::new();
         for (slot, save, payload) in writes {

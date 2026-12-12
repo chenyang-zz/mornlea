@@ -1335,8 +1335,7 @@ func domainValuesAssertOutcomesDistinguishCases(t *testing.T, records []domainVa
 // domainValuesRejectionCategoryKnown reports whether one rejection category is
 // inside the frozen execution-contract vocabulary.
 func domainValuesRejectionCategoryKnown(category string) bool {
-	return corpusStructuralCategories[category] || corpusAdmissionCategories[category] ||
-		corpusStorageCategories[category]
+	return corpusStructuralCategories[category] || corpusAdmissionCategories[category]
 }
 
 // domainValuesFamilySpec resolves one family from a manifest selection.

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Offline backup restore: one native lease spans copy and durable installation."""
 
+from __future__ import annotations
+
 import ctypes
 import errno
 import fcntl
@@ -16,7 +18,7 @@ import tempfile
 from typing import Callable
 
 LOCK = "world.lock"
-IDENTITY = ".mcgo-world-backup-v1.json"
+IDENTITY = ".mornlea-world-backup.json"
 CHUNK = 1024 * 1024
 
 
@@ -83,10 +85,14 @@ def _id(info) -> str:
     return f"{info.st_dev}:{info.st_ino}"
 
 
+def _walk_error(error):
+    raise error
+
+
 def _entries(root: Path) -> list[Path]:
     _directory(root)
     files = []
-    for directory, dirs, names in os.walk(root, followlinks=False):
+    for directory, dirs, names in os.walk(root, onerror=_walk_error):
         for name in dirs:
             _directory(Path(directory) / name)
         for name in names:
@@ -99,7 +105,7 @@ def _entries(root: Path) -> list[Path]:
 def _tree(root: Path, *, backup: bool = False) -> str:
     digest = hashlib.sha256()
     for path in _entries(root):
-        if path.name == LOCK or (backup and path.name == IDENTITY):
+        if path.parent == root and (path.name == LOCK or (backup and path.name == IDENTITY)):
             continue
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
         with os.fdopen(fd, "rb") as handle:
@@ -175,10 +181,10 @@ class _NativeRename:
             raise OSError(cause, os.strerror(cause), str(old), str(new))
 
 
-def _copy(backup: Path, staged: Path):
+def _copy(backup: Path, staged: Path, *, identity: dict | None = None):
     _entries(backup)
     staged.mkdir()
-    for directory, dirs, files in os.walk(backup, followlinks=False):
+    for directory, dirs, files in os.walk(backup, onerror=_walk_error):
         destination = staged / Path(directory).relative_to(backup)
         for name in dirs:
             (destination / name).mkdir()
@@ -192,11 +198,88 @@ def _copy(backup: Path, staged: Path):
                 writer.flush()
                 shutil.copystat(source, target, follow_symlinks=False)
                 os.fsync(writer.fileno())
+    if identity is not None:
+        _publish(staged / IDENTITY, identity)
     # Children reach their barriers before the parent directory that names them.
-    for directory, _, _ in os.walk(staged, topdown=False):
+    for directory, _, _ in os.walk(staged, topdown=False, onerror=_walk_error):
         target = Path(directory)
         shutil.copystat(backup / target.relative_to(staged), target, follow_symlinks=False)
         _sync(target)
+
+
+def _world_seed(world: Path) -> int:
+    path = world / "world.meta"
+    _regular(path, "backup_mismatch")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as handle:
+        raw = handle.read(75)
+    if len(raw) != 74 or raw[:4] != b"MCGM" or int.from_bytes(raw[4:8], "little") != 62:
+        _refuse("backup_mismatch", "world metadata header or length is invalid")
+    checksum = 0xffffffff
+    for byte in raw[:-4]:
+        checksum ^= byte
+        for _ in range(8):
+            checksum = (checksum >> 1) ^ (0x82f63b78 if checksum & 1 else 0)
+    if (checksum ^ 0xffffffff) != int.from_bytes(raw[-4:], "little"):
+        _refuse("backup_mismatch", "world metadata checksum differs")
+    return int.from_bytes(raw[8:16], "little", signed=True)
+
+
+def _backup_hash(backup: Path, source: Path) -> str:
+    try:
+        _directory(backup, "backup_mismatch")
+        identity = _json(backup / IDENTITY, 4096, "backup_mismatch")
+        name, seed = identity.get("source"), identity.get("seed")
+        if (identity.keys() != {"source", "seed"} or type(name) is not str
+                or not Path(name).is_absolute() or Path(name).resolve() != source
+                or type(seed) is not int or seed != _world_seed(backup)):
+            _refuse("backup_mismatch", "backup identity differs from its source or stored seed")
+        return _tree(backup, backup=True)
+    except (OSError, ValueError, RuntimeError, Refusal) as error:
+        _refuse("backup_mismatch", str(error))
+
+
+def _backup_copy(source: Path, destination: Path, expected_hash: str):
+    try:
+        fd = os.open(source / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+                     | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "rb") as lock:
+            info = os.fstat(lock.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                _refuse("backup_mismatch", "world lease is not a regular file")
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                _refuse("writer_live", "native world lease is already owned")
+            if _id(_regular(source / LOCK)) != _id(info):
+                _refuse("identity_mismatch", "world lease changed before backup")
+            identity = {"source": str(source), "seed": _world_seed(source)}
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+                stage = Path(temporary) / "backup"
+                _copy(source, stage, identity=identity)
+                if _backup_hash(stage, source) != expected_hash:
+                    _refuse("backup_mismatch", "staged backup differs from the source digest")
+                _NativeRename().rename(stage, destination, exchange=False)
+                _sync(destination.parent)
+    except (OSError, ValueError) as error:
+        _refuse("backup_mismatch", str(error))
+
+
+def _manifest(path: Path) -> dict:
+    manifest = _json(path, CHUNK, "invalid_manifest")
+    for field in ("start_nonce", "world_path", "backup_path", "control_socket", "executable_sha256",
+                  "world_tree_sha256", "backup_tree_sha256", "phase"):
+        value = manifest.get(field)
+        if type(value) is not str or not value or "\0" in value:
+            _refuse("invalid_manifest", "missing or invalid " + field)
+    if re.fullmatch(r"[0-9a-f]{32}", manifest["start_nonce"]) is None:
+        _refuse("invalid_manifest", "invalid restore nonce")
+    if "restore_stage" not in manifest:
+        _refuse("invalid_manifest", "restore stage is absent")
+    if manifest["restore_stage"] not in (None, "staged", "swapped", "backup_installed"):
+        _refuse("invalid_manifest", "unrecognized restore stage")
+    return manifest
 
 
 def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
@@ -218,8 +301,10 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
                            Path("/var/tmp").resolve())
         if not any(run != root and run.is_relative_to(root) for root in temporary_roots):
             _refuse("invalid_manifest", "run directory escapes temporary roots")
-        if re.fullmatch(r"[0-9a-f]{32}", nonce) is None:
-            _refuse("invalid_manifest", "invalid restore nonce")
+        manifest = _manifest(manifest_path)
+        if (manifest["world_path"] != str(world) or manifest["backup_path"] != str(backup)
+                or manifest["start_nonce"] != nonce):
+            _refuse("identity_mismatch", "restore arguments differ from the manifest")
         staged = Path(f"{world}.restore.{nonce}")
         retired = Path(f"{world}.retired.{nonce}")
         roots = (world, backup, staged, retired)
@@ -232,41 +317,19 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
             for other in roots[index + 1:]:
                 if root.is_relative_to(other) or other.is_relative_to(root):
                     _refuse("invalid_manifest", "managed restore roots overlap")
-        manifest = _json(manifest_path, CHUNK, "invalid_manifest")
-        if (manifest.get("schema_version") != 1 or manifest.get("world_path") != str(world)
-                or manifest.get("backup_path") != str(backup)
-                or manifest.get("start_nonce") != nonce):
-            _refuse("identity_mismatch", "restore arguments differ from the manifest")
-        if "restore_stage" not in manifest:
-            _refuse("invalid_manifest", "restore stage is absent")
         stage = manifest["restore_stage"]
-        if stage not in (None, "staged", "swapped", "old_retired", "backup_installed"):
-            _refuse("invalid_manifest", "unrecognized restore stage")
-        backup_hash = manifest.get("backup_tree_sha256")
-        if not isinstance(backup_hash, str) or re.fullmatch(r"[0-9a-f]{64}", backup_hash) is None:
+        backup_hash = manifest["backup_tree_sha256"]
+        if re.fullmatch(r"[0-9a-f]{64}", backup_hash) is None:
             _refuse("invalid_manifest", "invalid backup digest")
-        try:
-            _directory(backup, "backup_mismatch")
-            identity = _json(backup / IDENTITY, 4096, "backup_mismatch")
-            if identity.get("migration_version") != 1 or not identity.get("source"):
-                _refuse("backup_mismatch", "backup identity does not bind its source")
-            if _tree(backup, backup=True) != backup_hash:
-                _refuse("backup_mismatch", "backup tree differs from the manifest")
-        except OSError as error:
-            _refuse("backup_mismatch", str(error))
-        except Refusal as error:
-            _refuse("backup_mismatch", str(error))
+        if _backup_hash(backup, world) != backup_hash:
+            _refuse("backup_mismatch", "backup tree differs from the manifest")
         for path in (world, staged, retired):
             if not _canonical(path):
                 _refuse("invalid_manifest", "restore sibling is a symlink alias")
             if path.exists():
                 _directory(path, "invalid_manifest")
-        missing_current = not world.exists()
-        if missing_current and stage not in ("staged", "old_retired"):
-            _refuse("invalid_manifest", "current world is absent outside a legacy checkpoint")
-        owner_root = retired if missing_current else world
-        if not owner_root.exists():
-            _refuse("invalid_manifest", "original world and lease are absent")
+        if not world.exists():
+            _refuse("invalid_manifest", "current world is absent")
 
         protected = set()
 
@@ -293,7 +356,7 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
             protected.add(_id(info))
             return info
 
-        held = hold(owner_root / LOCK, manifest.get("lease_identity", ""))
+        held = hold(world / LOCK, manifest.get("lease_identity", ""))
         if manifest.get("lease_identity") != "world.lock:" + _id(held):
             _refuse("identity_mismatch", "original world lease differs from the manifest")
 
@@ -322,14 +385,15 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
                     return
                 lock.unlink()
             os.link(world / LOCK, lock, follow_symlinks=False)
+            shutil.copystat(backup, staged, follow_symlinks=False)
             _sync(staged)
             _sync(world.parent)
 
-        def role(root, directory_id, digest, *, installed=False):
+        def role(root, directory_id, digest):
             if _id(_directory(root)) != directory_id:
                 _refuse("restore_failed", "original directory identity changed")
             lease(root)
-            if _tree(root, backup=installed) != digest:
+            if _tree(root) != digest:
                 _refuse("restore_failed", "recorded directory role hash changed")
 
         def installed():
@@ -342,9 +406,7 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
         native = _NativeRename()
         original_id = manifest.get("restore_directory_identity")
         original_hash = manifest.get("restore_original_tree_sha256")
-        if (original_id is None) != (original_hash is None):
-            _refuse("invalid_manifest", "incomplete original restore role checkpoint")
-        if original_id is not None and (
+        if stage is not None and (
                 not isinstance(original_id, str) or re.fullmatch(r"[0-9]+:[0-9]+", original_id) is None
                 or not isinstance(original_hash, str)
                 or re.fullmatch(r"[0-9a-f]{64}", original_hash) is None):
@@ -355,12 +417,7 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
                 lease(retired)
                 if _id(_directory(retired)) == _id(_directory(world)):
                     _refuse("identity_mismatch", "retired and current directory identities coincide")
-                if original_id is not None:
-                    role(retired, original_id, original_hash)
-                else:
-                    manifest.update(restore_directory_identity=_id(_directory(retired)),
-                                    restore_original_tree_sha256=_tree(retired))
-                    _publish(manifest_path, manifest)
+                role(retired, original_id, original_hash)
             # Physical roles can survive an interrupted barrier. Requalify
             # their parent entries and the already-published checkpoint before
             # returning idempotently; existence alone is not durability.
@@ -368,35 +425,6 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
             _sync(manifest_path.parent)
             observe("installed")
             return retired
-        normalize_legacy_stage = False
-        if missing_current:
-            # Publish the original role before returning its canonical name.
-            # A crash before the following barrier can then qualify that exact
-            # directory again without adopting a foreign recreated world.
-            if original_id is not None:
-                role(retired, original_id, original_hash)
-            else:
-                original_id = _id(_directory(retired))
-                original_hash = _tree(retired)
-                lease(retired)
-            protect_stage()
-            if staged.exists() and _tree(staged, backup=True) != backup_hash:
-                _refuse("restore_failed", "legacy staged copy differs from backup")
-            manifest.update(restore_stage="old_retired", restore_directory_identity=original_id,
-                            restore_original_tree_sha256=original_hash)
-            _publish(manifest_path, manifest)
-            native.rename(retired, world, exchange=False)
-            observe("legacy_returned")
-            _sync(world.parent)
-            stage = "staged"
-            normalize_legacy_stage = True
-        elif stage == "old_retired":
-            if retired.exists() or original_id is None:
-                _refuse("restore_failed", "legacy current world is collided or unqualified")
-            role(world, original_id, original_hash)
-            _sync(world.parent)
-            stage = "staged"
-            normalize_legacy_stage = True
         if stage is None:
             if retired.exists():
                 _refuse("restore_failed", "fresh restore has an existing retired world")
@@ -405,34 +433,16 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
                 shutil.rmtree(staged)
                 _sync(world.parent)
             _copy(backup, staged)
-            original_id = original_hash = None
-            stage = "staged"
-        if stage == "staged" and (original_id is None or normalize_legacy_stage):
-            if retired.exists():
-                _refuse("restore_failed", "legacy current and retired worlds collide")
-            if original_id is None:
-                original_id = _id(_directory(world))
-                original_hash = _tree(world)
-            else:
-                role(world, original_id, original_hash)
-            if not staged.exists():
-                if not normalize_legacy_stage:
-                    _refuse("restore_failed", "staged copy vanished")
-                _copy(backup, staged)
-            if _tree(staged, backup=True) != backup_hash:
+            original_id = _id(_directory(world))
+            original_hash = _tree(world)
+            if _tree(staged) != backup_hash:
                 _refuse("restore_failed", "staged copy differs from backup")
             bind_stage()
-            record = staged / IDENTITY
-            if record.exists():
-                _regular(record)
-                record.unlink()
-                _sync(staged)
-            shutil.copystat(backup, staged, follow_symlinks=False)
-            _sync(staged)
             manifest.update(restore_stage="staged", restore_directory_identity=original_id,
                             restore_original_tree_sha256=original_hash)
             _publish(manifest_path, manifest)
             observe("staged")
+            stage = "staged"
         if stage == "staged":
             if retired.exists():
                 _refuse("restore_failed", "retired sibling collides before exchange")
@@ -440,7 +450,7 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
             staged_id = _id(_directory(staged))
             if current_id == original_id:
                 role(world, original_id, original_hash)
-                if _tree(staged, backup=True) != backup_hash:
+                if _tree(staged) != backup_hash:
                     _refuse("restore_failed", "staged backup differs before exchange")
                 bind_stage()
                 lease(staged)
@@ -467,7 +477,8 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
             role(retired, original_id, original_hash)
             installed()
             _sync(world.parent)
-            manifest.update(restore_stage="backup_installed", world_tree_sha256=backup_hash)
+            manifest.update(phase="Quiescent", restore_stage="backup_installed",
+                            world_tree_sha256=backup_hash)
             _publish(manifest_path, manifest)
             observe("installed")
             return retired
@@ -485,9 +496,22 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 5:
+        args = sys.argv[1:]
+        if len(args) == 2 and args[0] == "check-manifest":
+            _manifest(Path(args[1]))
+        elif len(args) == 2 and args[0] == "tree-hash":
+            print(_tree(Path(args[1])))
+        elif len(args) == 3 and args[0] == "backup-hash":
+            print(_backup_hash(Path(args[1]), Path(args[2])))
+        elif len(args) == 4 and args[0] == "backup-copy":
+            _backup_copy(Path(args[1]), Path(args[2]), args[3])
+        elif len(args) == 4:
+            _restore(Path(args[0]), Path(args[1]), Path(args[2]), args[3])
+        else:
             _refuse("invalid_manifest", "restore requires manifest, world, backup and nonce")
-        _restore(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
     except Refusal as error:
         print(f"FAIL {error.code} {error}", file=sys.stderr)
+        sys.exit(1)
+    except (OSError, ValueError) as error:
+        print(f"FAIL restore_failed {error}", file=sys.stderr)
         sys.exit(1)

@@ -1,5 +1,3 @@
-//! Exclusive native world-lock ownership shared with the Go server.
-
 use crate::core::contracts::{Operation, ServerError};
 use crate::store::io::io_error;
 use std::fs::{self, File, OpenOptions};

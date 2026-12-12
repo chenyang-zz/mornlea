@@ -4,12 +4,12 @@ use super::*;
 /// merge changed it, saves the result durably before returning it.
 pub(super) fn merge_and_save(
     disk: &mut dyn DiskBackend,
-    loaded: &StoredCompanions,
+    loaded: &CompanionSave,
     active: &[storage::CompanionBody],
     identity: &mut dyn FnMut() -> Result<[u8; 16], ServerError>,
-) -> Result<StoredCompanions, CompanionStartError> {
+) -> Result<CompanionSave, CompanionStartError> {
     let mut generate = || identity().map(PlayerId::from_bytes);
-    let (merged, changed) = storage::merge_companions_v5(loaded, active, Some(&mut generate))
+    let (merged, changed) = storage::merge_companions(loaded, active, Some(&mut generate))
         .map_err(|error| match error {
             CompanionMergeError::Identity(error) => CompanionStartError::Identity(error),
             CompanionMergeError::Storage(error) => CompanionStartError::Merge(error.to_string()),
@@ -19,18 +19,12 @@ pub(super) fn merge_and_save(
     }
     Ok(merged)
 }
-pub(super) fn save_companions(
+
+fn save_companions(
     disk: &mut dyn DiskBackend,
-    merged: &StoredCompanions,
+    merged: &CompanionSave,
 ) -> Result<(), CompanionStartError> {
-    let save = CompanionSave {
-        revision: merged.revision,
-        agent_namespace_id: merged.agent_namespace_id,
-        records: merged.records.clone(),
-        lifecycles: merged.lifecycles.clone(),
-        queues: merged.queues.clone(),
-    };
-    let bytes = storage::companions_encoded_len(&save).map_err(|_| {
+    let bytes = storage::companions_encoded_len(merged).map_err(|_| {
         CompanionStartError::Save(ServerError::InvalidInput {
             field: "companions",
         })
@@ -40,7 +34,7 @@ pub(super) fn save_companions(
         merged.revision,
         bytes,
         SaveUrgency::Autosave,
-        SaveValue::Companions(save),
+        SaveValue::Companions(merged.clone()),
     )
     .map_err(CompanionStartError::Save)?;
     let ticket = SaveTicket::try_from_raw(1).map_err(CompanionStartError::Save)?;

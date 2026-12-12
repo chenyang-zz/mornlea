@@ -21,13 +21,10 @@ pub fn encode_into(save: &CompanionSave, dst: &mut [u8]) -> StorageResult<usize>
             available: dst.len(),
         });
     }
-    const CRC_OFFSET: usize = 28;
     let count = plan.record_indices.len();
     {
         let mut writer = SliceWriter::new(&mut dst[..needed]);
         writer.bytes(&MAGIC);
-        writer.u32(ENVELOPE_VERSION);
-        writer.u32(CURRENT_SCHEMA);
         writer.u64(save.revision);
         writer.u32(count as u32);
         writer.u32(payload_length as u32);
@@ -40,12 +37,12 @@ pub fn encode_into(save: &CompanionSave, dst: &mut [u8]) -> StorageResult<usize>
         write_companion_payload_records(save, &plan, &mut writer);
         debug_assert_eq!(writer.pos(), payload_length);
     }
-    let checksum = crc32c_join(&[&dst[8..CRC_OFFSET], &dst[HEADER_LENGTH..needed]]);
+    let checksum = crc32c_join(&[&dst[MAGIC.len()..CRC_OFFSET], &dst[HEADER_LENGTH..needed]]);
     SliceWriter::new(&mut dst[..needed]).patch_u32(CRC_OFFSET, checksum);
     Ok(needed)
 }
 
-/// Encodes a companion aggregate into its canonical v5 on-disk form.
+/// Encodes a companion aggregate into its canonical on-disk form.
 pub fn encode(save: &CompanionSave) -> StorageResult<Vec<u8>> {
     let needed = encoded_len(save)?;
     let mut bytes = vec![0u8; needed];
@@ -61,7 +58,7 @@ struct CompanionEncodePlan {
     queue_indices: Vec<usize>,
 }
 
-/// Reports the exact on-disk byte length for a valid v5 companion aggregate,
+/// Reports the exact on-disk byte length for a valid companion aggregate,
 /// including the envelope, without materializing encoded bytes.
 pub fn encoded_len(save: &CompanionSave) -> StorageResult<usize> {
     let plan = prepare_companion_encode_plan(save)?;
@@ -145,7 +142,7 @@ fn prepare_companion_encode_plan(save: &CompanionSave) -> StorageResult<Companio
                 "set does not match records",
             ));
         }
-        validate_v5_lifecycle(lifecycle)
+        validate_lifecycle(lifecycle)
             .map_err(|detail| corrupt("companion lifecycle", format!("{position}: {detail}")))?;
         if lifecycle.active {
             active.push(lifecycle.id);

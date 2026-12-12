@@ -78,14 +78,6 @@ impl RegionIo {
             &header[bank_offset(1) as usize..bank_offset(1) as usize + BANK_SIZE],
             file_size as i64,
         );
-        for copy in [&a, &b] {
-            if matches!(copy, Err(storage::StorageError::FutureVersion(_))) {
-                return Err(ServerError::Storage {
-                    family: "region",
-                    kind: StorageFailure::FutureVersion,
-                });
-            }
-        }
         let (bank, active) =
             select_region_bank(a.clone(), b.clone()).map_err(|e| storage_error("region", e))?;
         self.bank = Some(bank);
@@ -97,26 +89,18 @@ impl RegionIo {
         &mut self,
         key: ChunkKey,
         entry: RegionEntry,
-    ) -> Result<storage::DecodedChunk, EntryLoadError> {
+    ) -> Result<ChunkSave, ServerError> {
         let payload = self.read_payload(entry).map_err(|error| match error {
             ServerError::Io {
                 kind: io::ErrorKind::UnexpectedEof,
                 ..
-            } => EntryLoadError::Failure(corrupt()),
-            other => EntryLoadError::Failure(other),
+            } => corrupt(),
+            other => other,
         })?;
         if crc32c(&payload) != entry.payload_crc32c {
-            return Err(EntryLoadError::Failure(corrupt()));
+            return Err(corrupt());
         }
-        decode_chunk(key, entry.revision, &payload).map_err(|error| {
-            if matches!(&error, storage::StorageError::Corrupt(_))
-                && matches!(inspect_chunk_schema(&payload), Ok(ChunkSchema::Retired(_)))
-            {
-                EntryLoadError::RetiredSchema
-            } else {
-                EntryLoadError::Failure(storage_error("chunk", error))
-            }
-        })
+        decode_chunk(key, entry.revision, &payload).map_err(|error| storage_error("chunk", error))
     }
     pub(super) fn read_payload(&mut self, entry: RegionEntry) -> Result<Vec<u8>, ServerError> {
         let mut payload = vec![0; entry.payload_length as usize];

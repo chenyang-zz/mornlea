@@ -22,8 +22,8 @@ use server::state::AuthorityState;
 use server::store::disk::{DiskOptions, DiskStore};
 use storage::{
     ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot,
-    HostileMobs, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos,
-    PassiveMobs, PlayerLocation, PlayerSave, StorageKind,
+    HostileMobs, Inventory, ItemStack, Metadata, MetadataChunkPos, PassiveMobs, PlayerLocation,
+    PlayerSave, StorageKind,
 };
 
 static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
@@ -52,7 +52,6 @@ impl Drop for Root {
 
 fn metadata(seed: i64) -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

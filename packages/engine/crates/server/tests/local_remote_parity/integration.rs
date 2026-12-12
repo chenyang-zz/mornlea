@@ -1451,13 +1451,12 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
     };
     use server::store::disk::{DiskOptions, DiskStore};
     use storage::{
-        ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, METADATA_CURRENT_VERSION,
-        Metadata, MetadataChunkPos, StorageKind,
+        ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, Metadata, MetadataChunkPos,
+        StorageKind,
     };
 
     let options = |seed: i64| DiskOptions {
         create: Metadata {
-            format_version: METADATA_CURRENT_VERSION,
             seed,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

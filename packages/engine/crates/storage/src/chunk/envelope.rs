@@ -1,15 +1,8 @@
 use super::*;
 
-/// Encodes one chunk as the bounded, versioned `CHNK` envelope at the current
-/// schema.
+/// Encodes one chunk as a bounded `CHNK` envelope.
 pub fn encode(save: &ChunkSave) -> StorageResult<Vec<u8>> {
-    encode_at_schema(save, CURRENT_SCHEMA)
-}
-
-/// Encodes at the current schema. Any other schema is rejected.
-pub fn encode_at_schema(save: &ChunkSave, schema: u32) -> StorageResult<Vec<u8>> {
-    require_current_schema(schema)?;
-    let logical_len = chunk_logical_len(save, schema)?;
+    let logical_len = chunk_logical_len(save)?;
     let logical = append_logical(save.key, save.revision, &save.chunk);
     debug_assert_eq!(logical.len(), logical_len);
     let compressed = compress(&logical)?;
@@ -20,109 +13,64 @@ pub fn encode_at_schema(save: &ChunkSave, schema: u32) -> StorageResult<Vec<u8>>
         ));
     }
 
-    let mut payload = ByteWriter::new();
-    payload.bytes(&ENVELOPE_MAGIC);
-    payload.u32(ENVELOPE_VERSION);
-    payload.u32(schema);
-    payload.u32(save.key.dimension as u32);
-    payload.u32(save.key.x as u32);
-    payload.u32(save.key.z as u32);
-    payload.u64(save.revision);
-    payload.u32(COMPRESSION_ZSTD);
-    payload.u32(logical.len() as u32);
-    payload.u32(compressed.len() as u32);
-    payload.bytes(&compressed);
-    Ok(payload.into_vec())
+    let mut payload = vec![0; ENVELOPE_LENGTH + compressed.len()];
+    write_envelope(
+        &mut payload,
+        save.key,
+        save.revision,
+        logical_len,
+        &compressed,
+    );
+    Ok(payload)
 }
 
-/// Verifies one `CHNK` envelope and reconstructs an independent chunk.
-///
-/// `key` and `revision` must be the requested identity: a record for a different
-/// chunk is rejected rather than silently loaded.
-pub fn decode(key: ChunkKey, revision: u64, payload: &[u8]) -> StorageResult<DecodedChunk> {
+/// Verifies one `CHNK` envelope and reconstructs the requested chunk.
+pub fn decode(key: ChunkKey, revision: u64, payload: &[u8]) -> StorageResult<ChunkSave> {
+    decode_with(key, revision, payload, None)
+}
+
+pub(super) fn decode_with(
+    key: ChunkKey,
+    revision: u64,
+    payload: &[u8],
+    decompressor: Option<&mut zstd::bulk::Decompressor<'_>>,
+) -> StorageResult<ChunkSave> {
     if revision == 0 {
         return Err(corrupt("chunk revision", "zero requested revision"));
     }
-    let envelope = decode_envelope(payload)?;
+    let envelope = parse_and_decompress_envelope(payload, decompressor)?;
     if envelope.key != key || envelope.revision != revision {
         return Err(corrupt(
             "chunk envelope",
             "key or revision does not match request",
         ));
     }
-    let chunk = decode_logical(
-        envelope.key,
-        envelope.revision,
-        envelope.schema,
-        &envelope.bytes,
-    )?;
+    let chunk = decode_logical(key, revision, &envelope.bytes)?;
     validate_chunk(&chunk)?;
-    Ok(DecodedChunk {
-        key: envelope.key,
-        revision: envelope.revision,
-        schema: CURRENT_SCHEMA,
+    Ok(ChunkSave {
+        key,
+        revision,
         chunk,
     })
 }
 
-/// Verifies one `CHNK` envelope and returns the decompressed `MCGC` logical
-/// payload with the identity and schema it declares.
-///
-/// This is the envelope layer standing on its own. Contract tests use it to
-/// obtain the exact logical bytes a committed Go fixture carries, so decode
-/// exactness can be proven byte for byte against [`encode_logical`]. Every
-/// length and version bound is checked before any allocation or decompression.
+/// Verifies one `CHNK` envelope and returns its identity and decompressed
+/// `MCGC` logical payload. Length bounds are checked before decompression.
 pub fn decode_envelope(payload: &[u8]) -> StorageResult<LogicalPayload> {
     parse_and_decompress_envelope(payload, None)
 }
 
-/// Inspects the `CHNK` magic, envelope version, and declared schema without
-/// decompressing the record.
-pub fn inspect_schema(payload: &[u8]) -> StorageResult<ChunkSchema> {
-    let schema = read_schema(&mut ByteReader::new(payload))?;
-    if schema == 0 {
-        return Err(corrupt("chunk schema", "zero schema"));
-    }
-    Ok(if schema > CURRENT_SCHEMA {
-        ChunkSchema::Future(schema)
-    } else if schema < CURRENT_SCHEMA {
-        ChunkSchema::Retired(schema)
-    } else {
-        ChunkSchema::Current
-    })
-}
-
-fn read_schema(envelope: &mut ByteReader<'_>) -> StorageResult<u32> {
+fn parse_and_decompress_envelope(
+    payload: &[u8],
+    decompressor: Option<&mut zstd::bulk::Decompressor<'_>>,
+) -> StorageResult<LogicalPayload> {
+    let mut envelope = ByteReader::new(payload);
     let magic = envelope
         .array::<4>()
         .map_err(|detail| corrupt("envelope magic", detail))?;
     if magic != ENVELOPE_MAGIC {
         return Err(corrupt("envelope magic", "unexpected magic"));
     }
-    let version = envelope
-        .u32()
-        .map_err(|detail| corrupt("envelope version", detail))?;
-    if version > ENVELOPE_VERSION {
-        return Err(future_version("envelope version", version));
-    }
-    if version != ENVELOPE_VERSION {
-        return Err(corrupt(
-            "envelope version",
-            format!("unsupported version {version}"),
-        ));
-    }
-    envelope
-        .u32()
-        .map_err(|detail| corrupt("envelope schema", detail))
-}
-
-pub(super) fn parse_and_decompress_envelope(
-    payload: &[u8],
-    decompressor: Option<&mut zstd::bulk::Decompressor<'_>>,
-) -> StorageResult<LogicalPayload> {
-    let mut envelope = ByteReader::new(payload);
-    let schema = read_schema(&mut envelope)?;
-    require_current_schema(schema)?;
     let key = decode_key(&mut envelope).map_err(|detail| corrupt("envelope key", detail))?;
     let revision = envelope
         .u64()
@@ -178,23 +126,19 @@ pub(super) fn parse_and_decompress_envelope(
     Ok(LogicalPayload {
         key,
         revision,
-        schema,
         bytes,
     })
 }
 
 pub(super) fn write_envelope(
     dst: &mut [u8],
-    schema: u32,
     key: ChunkKey,
     revision: u64,
     logical_len: usize,
     compressed: &[u8],
-) -> StorageResult<()> {
+) {
     let mut writer = SliceWriter::new(dst);
     writer.bytes(&ENVELOPE_MAGIC);
-    writer.u32(ENVELOPE_VERSION);
-    writer.u32(schema);
     writer.u32(key.dimension as u32);
     writer.u32(key.x as u32);
     writer.u32(key.z as u32);
@@ -204,15 +148,12 @@ pub(super) fn write_envelope(
     writer.u32(compressed.len() as u32);
     writer.bytes(compressed);
     debug_assert_eq!(writer.pos(), ENVELOPE_LENGTH + compressed.len());
-    Ok(())
 }
 
 /// Decodes one chunk key: a dimension inside the allowlist plus coordinates.
 pub(super) fn decode_key(reader: &mut ByteReader<'_>) -> Result<ChunkKey, String> {
     let dimension = reader.u32()? as i32;
-    // Only the overworld and `Depths` may be persisted; anything else is
-    // corruption rather than a value to guess a dimension for.
-    if dimension > DEPTHS {
+    if !valid_dimension(dimension) {
         return Err(format!("unsupported dimension {dimension}"));
     }
     let x = reader.u32()? as i32;

@@ -1,8 +1,7 @@
 use super::*;
 
 /// Reports the exact current `MCGC` payload length for a [`ChunkSave`].
-pub fn chunk_logical_len(save: &ChunkSave, schema: u32) -> StorageResult<usize> {
-    require_current_schema(schema)?;
+pub fn chunk_logical_len(save: &ChunkSave) -> StorageResult<usize> {
     validate_save(save)?;
     logical_payload_len(&save.chunk)
 }
@@ -39,8 +38,7 @@ fn logical_payload_len(chunk: &Chunk) -> StorageResult<usize> {
     Ok(total)
 }
 
-/// `MCGC` header: magic, schema, key, revision, and section count.
-const LOGICAL_HEADER_LEN: usize = 32;
+const LOGICAL_HEADER_LEN: usize = 28;
 
 const DROP_SLOT_WITH_DURABILITY_LEN: usize = 19;
 
@@ -69,19 +67,12 @@ fn section_wire_len(section: &ContainerSnapshot) -> StorageResult<usize> {
 /// Hidden wire sum without validation; contract tests use this to prove the
 /// decoded cap and checked arithmetic on impossible shapes.
 #[doc(hidden)]
-pub fn chunk_logical_wire_len_for_test(chunk: &Chunk, schema: u32) -> StorageResult<usize> {
-    require_current_schema(schema)?;
+pub fn chunk_logical_wire_len_for_test(chunk: &Chunk) -> StorageResult<usize> {
     logical_payload_len(chunk)
 }
 
-pub fn encode_logical(
-    key: ChunkKey,
-    revision: u64,
-    chunk: &Chunk,
-    schema: u32,
-) -> StorageResult<Vec<u8>> {
-    require_current_schema(schema)?;
-    if key.dimension != OVERWORLD && key.dimension != DEPTHS {
+pub fn encode_logical(key: ChunkKey, revision: u64, chunk: &Chunk) -> StorageResult<Vec<u8>> {
+    if !valid_dimension(key.dimension) {
         return Err(corrupt(
             "chunk dimension",
             format!("unsupported chunk dimension {}", key.dimension),
@@ -113,7 +104,6 @@ pub(super) fn fill_logical_scratch(
 
 fn write_logical_payload(logical: &mut ByteWriter, key: ChunkKey, revision: u64, chunk: &Chunk) {
     logical.bytes(&LOGICAL_MAGIC);
-    logical.u32(CURRENT_SCHEMA);
     logical.u32(key.dimension as u32);
     logical.u32(key.x as u32);
     logical.u32(key.z as u32);
@@ -133,33 +123,14 @@ fn write_logical_payload(logical: &mut ByteWriter, key: ChunkKey, revision: u64,
     }
 }
 
-/// Parses one current-schema `MCGC` logical payload.
-///
-/// The chunk identity inside the payload must match the requested one, and the
-/// declared schema must match `schema`; a mismatch is corruption rather than a
-/// reason to guess.
-pub fn decode_logical(
-    key: ChunkKey,
-    revision: u64,
-    schema: u32,
-    data: &[u8],
-) -> StorageResult<Chunk> {
-    require_current_schema(schema)?;
+/// Parses one `MCGC` logical payload and checks its chunk identity.
+pub fn decode_logical(key: ChunkKey, revision: u64, data: &[u8]) -> StorageResult<Chunk> {
     let mut logical = ByteReader::new(data);
     let magic = logical
         .array::<4>()
         .map_err(|detail| corrupt("logical magic", detail))?;
     if magic != LOGICAL_MAGIC {
         return Err(corrupt("logical magic", "unexpected magic"));
-    }
-    let declared = logical
-        .u32()
-        .map_err(|detail| corrupt("logical schema", detail))?;
-    if declared != schema {
-        return Err(corrupt(
-            "logical schema",
-            "does not match the envelope schema",
-        ));
     }
     let payload_key = decode_key(&mut logical).map_err(|detail| corrupt("logical key", detail))?;
     let payload_revision = logical

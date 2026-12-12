@@ -162,10 +162,6 @@ pub(super) fn current_phase(args: &Args) -> &'static str {
         _ => "RustRunning",
     }
 }
-/// Marks `StopRequested`, closes the store without releasing the process
-/// lock, reports `Quiescent`, records the manifest, and exits. A close
-/// failure retains `StopRequested` with the named error and a nonzero exit
-/// so rollback refuses to start the previous writer.
 pub(super) fn orderly_shutdown(
     args: &Args,
     nonce: &str,

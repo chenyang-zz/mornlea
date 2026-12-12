@@ -17,7 +17,7 @@ use server::state::AuthorityState;
 use server::store::disk::{DiskOptions, DiskStore};
 use server::store::mailbox::StoreMailbox;
 use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
-use storage::{METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, world_metadata_encoded_len};
+use storage::{Metadata, MetadataChunkPos, world_metadata_encoded_len};
 
 fn limits() -> ServerLimits {
     ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap()
@@ -25,7 +25,6 @@ fn limits() -> ServerLimits {
 
 fn metadata() -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 42,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 3, z: -4 },

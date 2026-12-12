@@ -502,7 +502,6 @@ fn invalid_values_and_revision_overflow_leave_selection_atomic() {
     assert!(ledger.retain(value(2, 9), 8, false, true, true).is_err());
     assert!(ledger.retain(value(2, 0), 0, false, false, true).is_err());
     let metadata = storage::Metadata {
-        format_version: storage::METADATA_CURRENT_VERSION,
         seed: 42,
         spawn_dimension: 0,
         spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
@@ -617,6 +616,13 @@ fn companion_full_lifecycle_and_queue_content_remain_owned() {
             true,
         )
         .unwrap();
+    aggregate.revision = 99;
+    assert!(
+        !ledger
+            .observe(SaveValue::Companions(aggregate.clone()), true, false)
+            .unwrap()
+    );
+    assert!(ledger.select(SaveMode::All, budget()).unwrap().is_empty());
     aggregate.queues[0].pending.push("return home".into());
     ledger
         .observe(SaveValue::Companions(aggregate.clone()), true, false)
@@ -629,6 +635,7 @@ fn companion_full_lifecycle_and_queue_content_remain_owned() {
     assert_eq!(captured.queues, aggregate.queues);
     assert_eq!(captured.agent_namespace_id, aggregate.agent_namespace_id);
     assert_eq!(target.revision, 6);
+    assert_eq!(captured.revision, 6);
     aggregate.lifecycles[0].summary = "settled memory".into();
     aggregate.lifecycles[0].memory_revision = 1;
     aggregate.lifecycles[0].memory_operation_id = storage::PlayerId::from_bytes(id(51).bytes());

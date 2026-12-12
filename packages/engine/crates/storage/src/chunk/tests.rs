@@ -31,7 +31,7 @@ fn air_chunk() -> Chunk {
 }
 
 #[test]
-fn envelope_layout_is_the_frozen_forty_four_bytes() {
+fn envelope_layout_is_thirty_six_bytes() {
     let save = ChunkSave {
         key: ChunkKey {
             dimension: OVERWORLD,
@@ -43,39 +43,31 @@ fn envelope_layout_is_the_frozen_forty_four_bytes() {
     };
     let encoded = encode(&save).expect("encode air chunk");
     assert_eq!(&encoded[..4], b"CHNK");
-    assert_eq!(
-        u32::from_le_bytes(encoded[4..8].try_into().unwrap()),
-        ENVELOPE_VERSION
-    );
+    assert_eq!(u32::from_le_bytes(encoded[4..8].try_into().unwrap()), 0);
     assert_eq!(
         u32::from_le_bytes(encoded[8..12].try_into().unwrap()),
-        CURRENT_SCHEMA
-    );
-    assert_eq!(u32::from_le_bytes(encoded[12..16].try_into().unwrap()), 0);
-    assert_eq!(
-        u32::from_le_bytes(encoded[16..20].try_into().unwrap()),
         (-3i32) as u32
     );
-    assert_eq!(u32::from_le_bytes(encoded[20..24].try_into().unwrap()), 7);
-    assert_eq!(u64::from_le_bytes(encoded[24..32].try_into().unwrap()), 19);
+    assert_eq!(u32::from_le_bytes(encoded[12..16].try_into().unwrap()), 7);
+    assert_eq!(u64::from_le_bytes(encoded[16..24].try_into().unwrap()), 19);
     assert_eq!(
-        u32::from_le_bytes(encoded[32..36].try_into().unwrap()),
+        u32::from_le_bytes(encoded[24..28].try_into().unwrap()),
         COMPRESSION_ZSTD
     );
-    // The current schema always writes every container section: 24 fixed
+    // The payload writes every container section: 24 fixed
     // sixteen-byte single-storage records, then the fixed drop, furnace and
     // chest slot arrays.
-    let logical_length = 32
+    let logical_length = 28
         + SECTIONS_PER_CHUNK * 16
         + DROPS_PER_CHUNK * 19
         + FURNACES_PER_CHUNK * 21
         + CHESTS_PER_CHUNK * (9 + CHEST_SLOTS * 5);
     assert_eq!(
-        u32::from_le_bytes(encoded[36..40].try_into().unwrap()) as usize,
+        u32::from_le_bytes(encoded[28..32].try_into().unwrap()) as usize,
         logical_length
     );
     assert_eq!(
-        u32::from_le_bytes(encoded[40..44].try_into().unwrap()) as usize,
+        u32::from_le_bytes(encoded[32..36].try_into().unwrap()) as usize,
         encoded.len() - ENVELOPE_LENGTH
     );
 }
@@ -94,7 +86,8 @@ fn air_chunk_round_trips() {
     let encoded = encode(&save).expect("encode");
     let decoded = decode(save.key, save.revision, &encoded).expect("decode");
     assert_eq!(decoded.chunk, save.chunk);
-    assert_eq!(decoded.schema, CURRENT_SCHEMA);
+    assert_eq!(decoded.key, save.key);
+    assert_eq!(decoded.revision, save.revision);
 }
 
 #[test]
@@ -232,7 +225,7 @@ fn furnace_fuel_and_output_whitelists_are_enforced() {
 }
 
 #[test]
-fn dimension_allowlist_rejects_beyond_depths() {
+fn dimension_allowlist_rejects_unknown_dimensions() {
     let mut save = ChunkSave {
         key: ChunkKey {
             dimension: DEPTHS,
@@ -242,9 +235,16 @@ fn dimension_allowlist_rejects_beyond_depths() {
         revision: 1,
         chunk: air_chunk(),
     };
-    assert!(encode(&save).is_ok());
-    save.key.dimension = 2;
-    assert!(matches!(encode(&save), Err(StorageError::Corrupt(_))));
+    let mut encoded = encode(&save).unwrap();
+    for dimension in [2, -1] {
+        save.key.dimension = dimension;
+        assert!(matches!(encode(&save), Err(StorageError::Corrupt(_))));
+        encoded[4..8].copy_from_slice(&dimension.to_le_bytes());
+        assert!(matches!(
+            decode_envelope(&encoded),
+            Err(StorageError::Corrupt(_))
+        ));
+    }
 }
 
 /// An active slot that points at air is not a readable aggregate, so the

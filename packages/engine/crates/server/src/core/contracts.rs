@@ -18,7 +18,7 @@ use engine::native::contracts::PhysicsTuning;
 use protocol::{AdmittedLogin, PlayIntent, ServerPacket};
 use storage::{
     Chunk, ChunkSave, CompanionBody, CompanionSave, HostileMob, HostileMobs, ItemStack, Metadata,
-    PassiveMob, PassiveMobs, PlayerSave, StoredCompanionTask, StoredCompanions,
+    PassiveMob, PassiveMobs, PlayerSave, StoredCompanionTask,
 };
 
 mod errors;

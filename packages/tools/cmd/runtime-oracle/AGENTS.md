@@ -15,5 +15,5 @@
 
 - Run the inventory, protocol-closure and numerical-kernel contracts with `go test ./packages/tools/cmd/runtime-oracle -run '^(TestContractInventoryReconcilesFrozenCorpus|TestProtocolCorpusComplete|TestKernelOracle)$' -count=1`.
 - Run the package suite with `go test ./packages/tools/cmd/runtime-oracle -race -count=1`.
-- Inventory, trace isolation and kernel contracts live in `inventory.go`, `trace.go` and `kernel_test.go`. Protocol and storage producers have matching `*_test.go` files.
+- Inventory, trace isolation and kernel contracts live in `inventory.go`, `trace.go` and `kernel_test.go`. Protocol and domain producers have matching `*_test.go` files.
 - The runtime contract inventory is defined in [the acceptance specification](../../../../openspec/specs/rust-runtime-foundation-acceptance/spec.md).

@@ -57,7 +57,6 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -405,7 +404,7 @@ fn typed_start_refusals_abort_exactly_without_cancellation() {
         },
         ServerError::Storage {
             family: "chunk",
-            kind: StorageFailure::FutureVersion,
+            kind: StorageFailure::Corrupt,
         },
     ] {
         let mut state = live([key(0)]);
@@ -936,81 +935,71 @@ fn actual_staged_loads_keep_eight_aliases_charged_until_tick() {
     assert_eq!(driver.pending_loads(), 0);
 }
 #[test]
-fn actual_corrupt_future_reads_offer_typed_failure_and_never_start_generation() {
+fn actual_corrupt_reads_offer_typed_failure_and_never_start_generation() {
     use storage::{
         BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE, crc32c,
         decode_region_bank, encode_region_bank,
     };
-    for failure in [StorageFailure::Corrupt, StorageFailure::FutureVersion] {
-        let root = Root::new();
-        let mut initial = StoreGuard::new(store(&root));
-        save(&mut initial.owner, key(0), chunk());
-        initial.finish().unwrap();
-        let path = root.0.join("dimensions/0/regions/r.0.0.region");
-        let mut bytes = fs::read(&path).unwrap();
-        let rk = RegionKey {
-            dimension: 0,
-            x: 0,
-            z: 0,
-        };
-        for sector in [BANK_A_START_SECTOR, BANK_B_START_SECTOR] {
-            let at = sector as usize * SECTOR_SIZE as usize;
-            let mut bank =
-                decode_region_bank(rk, &bytes[at..at + BANK_SIZE], bytes.len() as i64).unwrap();
-            let e = &mut bank.entries[0];
-            if e.offset_sector == 0 {
-                continue;
-            }
-            let payload = e.offset_sector as usize * SECTOR_SIZE as usize;
-            let end = payload + e.payload_length as usize;
-            if failure == StorageFailure::Corrupt {
-                bytes[payload] ^= 0xff;
-            } else {
-                bytes[payload + 8..payload + 12].copy_from_slice(&u32::MAX.to_le_bytes());
-            }
-            e.payload_crc32c = crc32c(&bytes[payload..end]);
-            bytes[at..at + BANK_SIZE].copy_from_slice(&encode_region_bank(rk, &bank).unwrap());
+    let root = Root::new();
+    let mut initial = StoreGuard::new(store(&root));
+    save(&mut initial.owner, key(0), chunk());
+    initial.finish().unwrap();
+    let path = root.0.join("dimensions/0/regions/r.0.0.region");
+    let mut bytes = fs::read(&path).unwrap();
+    let rk = RegionKey {
+        dimension: 0,
+        x: 0,
+        z: 0,
+    };
+    for sector in [BANK_A_START_SECTOR, BANK_B_START_SECTOR] {
+        let at = sector as usize * SECTOR_SIZE as usize;
+        let mut bank =
+            decode_region_bank(rk, &bytes[at..at + BANK_SIZE], bytes.len() as i64).unwrap();
+        let e = &mut bank.entries[0];
+        if e.offset_sector == 0 {
+            continue;
         }
-        fs::write(&path, &bytes).unwrap();
-        let mut store = StoreGuard::new(store(&root));
-        let mut pool = PoolGuard::new();
-        let mut state = live([key(0)]);
-        let mut driver = ChunkDriver::new();
-        driver
-            .start_load(&mut state, &mut store.owner, key(0), deadline())
-            .unwrap();
-        let report = drive_until_empty(&mut driver, &mut state, &mut store.owner, &mut pool.owner);
-        let tick = state.advance_tick(TickBudget::full());
-        let generation = driver.start_generation(&mut state, &mut pool.owner, key(0));
-        let native_jobs = pool.owner.owned_jobs();
-        let store_closed = store.finish();
-        let pool_closed = pool.finish();
-        store_closed.unwrap();
-        pool_closed.unwrap();
-        tick.unwrap();
-        assert_eq!(
-            (report.offered, report.first_error, driver.last_error()),
-            (1, None, None)
-        );
-        assert_eq!(
-            state.live_chunk_error(key(0)),
-            Some(&ServerError::Storage {
-                family: if failure == StorageFailure::Corrupt {
-                    "region"
-                } else {
-                    "chunk"
-                },
-                kind: failure
-            })
-        );
-        assert_eq!(
-            state.live_chunk_facts(key(0)).unwrap().phase,
-            LiveChunkPhase::Failed
-        );
-        assert!(generation.is_err());
-        assert_eq!(native_jobs, 0);
-        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let payload = e.offset_sector as usize * SECTOR_SIZE as usize;
+        let end = payload + e.payload_length as usize;
+        bytes[payload] ^= 0xff;
+        e.payload_crc32c = crc32c(&bytes[payload..end]);
+        bytes[at..at + BANK_SIZE].copy_from_slice(&encode_region_bank(rk, &bank).unwrap());
     }
+    fs::write(&path, &bytes).unwrap();
+    let mut store = StoreGuard::new(store(&root));
+    let mut pool = PoolGuard::new();
+    let mut state = live([key(0)]);
+    let mut driver = ChunkDriver::new();
+    driver
+        .start_load(&mut state, &mut store.owner, key(0), deadline())
+        .unwrap();
+    let report = drive_until_empty(&mut driver, &mut state, &mut store.owner, &mut pool.owner);
+    let tick = state.advance_tick(TickBudget::full());
+    let generation = driver.start_generation(&mut state, &mut pool.owner, key(0));
+    let native_jobs = pool.owner.owned_jobs();
+    let store_closed = store.finish();
+    let pool_closed = pool.finish();
+    store_closed.unwrap();
+    pool_closed.unwrap();
+    tick.unwrap();
+    assert_eq!(
+        (report.offered, report.first_error, driver.last_error()),
+        (1, None, None)
+    );
+    assert_eq!(
+        state.live_chunk_error(key(0)),
+        Some(&ServerError::Storage {
+            family: "region",
+            kind: StorageFailure::Corrupt
+        })
+    );
+    assert_eq!(
+        state.live_chunk_facts(key(0)).unwrap().phase,
+        LiveChunkPhase::Failed
+    );
+    assert!(generation.is_err());
+    assert_eq!(native_jobs, 0);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
 #[test]

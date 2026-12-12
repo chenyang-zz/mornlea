@@ -1,6 +1,6 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-13.1
 language: zh-CN
 counterpart: architecture-target.md
 status: target-not-current
@@ -150,7 +150,7 @@ Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里�
 |---|---|---|
 | 规则、tick 顺序、权威性、存档 | Rust server/domain/storage | unit、property、fuzz、故障注入和确定性 replay |
 | 物理、世界生成、流体、mesh、light | Rust kernel | 数值 oracle、property、benchmark 和跨平台确定性检查 |
-| 协议与存档兼容 | Rust protocol/storage | wire/save golden、旧版本与未来版本拒绝、畸形输入和 replay corpus |
+| 协议与存档 | Rust protocol/storage | 协议样本与回放、存档往返读写、畸形输入、校验和与故障恢复 |
 | client mirror、prediction、reconciliation | Rust client-core | transcript parity、修正/replay、bounded queue 和 race 测试 |
 | Godot 表现 | Godot/Python harness | typed bridge、场景生命周期、输入/UI/音频行为和语义视觉证据 |
 | AI 服务 | 独立 Python 服务 | HTTP/MCP 契约、候选校验、取消和存储隔离测试 |
@@ -160,7 +160,7 @@ Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里�
 
 ## 8. 迁移顺序
 
-迁移先经过 Rust foundation stages F1–F3，再进入可逆的呈现、工具链和发行阶段 P8–P14。回滚使用上一发行或离线 replay/oracle 路径。Go 与 Rust 不会同时成为在线权威，迁移也不会静默改写存档。
+迁移先经过 Rust foundation stages F1–F3，再进入可逆的呈现、工具链和发行阶段 P8–P14。Rust 服务端独占世界写入权。故障恢复使用当前格式的备份。离线回放用于诊断。
 
 ## 9. 明确禁止的方向
 
@@ -181,8 +181,8 @@ P7 只批准远程 TCP pilot 为 Go。该决定不授权切换默认客户端，
 
 | Stage | Owner | Prerequisite | Exit condition | Rollback |
 |---|---|---|---|---|
-| [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | Rust domain、protocol、storage contract 与 numerical kernel | P7 Go | 与 Go 的 replay/oracle 一致；没有第二个在线写者 | 保留 Go 生产路径 |
-| [F2](../openspec/changes/rust-authoritative-server/proposal.md) | Rust authoritative server | [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | 确定性 replay、当前存档读写、故障路径 parity、共享 Memory/TCP 语义 | 保留 Go 权威；禁止 dual-write |
+| [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | Rust domain、protocol、storage contract 与 numerical kernel | P7 Go | Rust 契约测试与数值回放 | 只允许离线回放 |
+| [F2](../openspec/changes/rust-authoritative-server/proposal.md) | Rust authoritative server | [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | 确定性回放、存档往返读写、故障恢复、共享 Memory/TCP 语义 | 停止写入并还原当前格式的备份 |
 | [F3](../openspec/changes/rust-client-core/proposal.md) | Rust client-core 与 typed Godot bridge | F1；F2 protocol | Transcript parity、correction/replay、有界 bridge、重复生命周期 | 保留 pilot Go core 且不再扩展 feature |
 | [P8](../openspec/changes/godot-production-terrain/proposal.md) | 生产地形呈现 | [F3](../openspec/changes/rust-client-core/proposal.md) | 独立 world feature 消费 Rust semantic family | 禁用 catalog 项；旧客户端保持默认 |
 | [P9](../openspec/changes/godot-complete-actors/proposal.md) | 完整实体与效果 | [F3](../openspec/changes/rust-client-core/proposal.md) | 可独立禁用的 actor feature | 按 catalog 禁用 |

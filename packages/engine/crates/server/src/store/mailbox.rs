@@ -39,8 +39,8 @@ use std::sync::{Arc, mpsc};
 use super::background::{Background, Handoff, LifecycleKind, SaveExecutor, SaveResult, internal};
 
 use storage::{
-    CHUNK_CURRENT_SCHEMA, CHUNK_ENVELOPE_LENGTH, MAX_COMPRESSED_CHUNK, chunk_logical_len,
-    companions_encoded_len, hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
+    CHUNK_ENVELOPE_LENGTH, MAX_COMPRESSED_CHUNK, chunk_logical_len, companions_encoded_len,
+    hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
     world_metadata_encoded_len,
 };
 
@@ -393,10 +393,8 @@ impl<B: DiskBackend> StoreMailbox<B> {
                 Ok(CHUNK_MAX_RESERVATION)
             }
             SaveValue::Chunk(save) => {
-                chunk_logical_len(save, CHUNK_CURRENT_SCHEMA).map_err(|_| {
-                    ServerError::InvalidInput {
-                        field: "save_value",
-                    }
+                chunk_logical_len(save).map_err(|_| ServerError::InvalidInput {
+                    field: "save_value",
                 })?;
                 Ok(CHUNK_MAX_RESERVATION)
             }

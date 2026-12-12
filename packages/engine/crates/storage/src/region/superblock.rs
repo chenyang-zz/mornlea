@@ -19,7 +19,6 @@ pub fn encode_superblock_into(key: RegionKey, dst: &mut [u8]) -> StorageResult<u
     let encoded = &mut dst[..SUPERBLOCK_LENGTH];
     encoded.fill(0);
     encoded[SUPER_MAGIC..SUPER_MAGIC + 4].copy_from_slice(&SUPERBLOCK_MAGIC);
-    put_u32(encoded, SUPER_VERSION, CURRENT_VERSION);
     put_u32(encoded, SUPER_SECTOR_SIZE, SECTOR_SIZE);
     put_u32(encoded, SUPER_DIMENSION, key.dimension as u32);
     put_u32(encoded, SUPER_REGION_X, key.x as u32);
@@ -43,16 +42,6 @@ pub fn decode_superblock(key: RegionKey, encoded: &[u8]) -> StorageResult<()> {
     }
     if encoded[SUPER_MAGIC..SUPER_MAGIC + 4] != SUPERBLOCK_MAGIC {
         return Err(corrupt("superblock magic", "unexpected magic"));
-    }
-    let version = u32_at(encoded, SUPER_VERSION);
-    if version > CURRENT_VERSION {
-        return Err(future_version("region version", version));
-    }
-    if version != CURRENT_VERSION {
-        return Err(corrupt(
-            "region version",
-            format!("unsupported version {version}"),
-        ));
     }
     if crc32c(&encoded[..SUPERBLOCK_CRC_OFFSET]) != u32_at(encoded, SUPERBLOCK_CRC_OFFSET) {
         return Err(corrupt("superblock CRC32C", "checksum mismatch"));

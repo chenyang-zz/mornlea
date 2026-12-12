@@ -37,9 +37,9 @@ fn empty_save_revision_one_accepted_revision_zero_rejected() {
         records: vec![],
     };
     let n = hostile_mobs_encoded_len(&save).expect("length");
-    assert_eq!(n, 32);
+    assert_eq!(n, 24);
     let encoded = encode_hostile_mobs(&save).expect("encode");
-    assert_eq!(encoded.len(), 32);
+    assert_eq!(encoded.len(), 24);
     decode_hostile_mobs(&encoded).expect("decode empty");
 
     let zero = HostileMobs {
@@ -198,7 +198,7 @@ fn next_repath_ticks_max_preserved() {
 fn buffer_canaries_at_exact_encoded_length() {
     let save = valid_save(vec![base_mob(1)]);
     let n = hostile_mobs_encoded_len(&save).expect("length");
-    assert_eq!(n, 32 + 73);
+    assert_eq!(n, 24 + 73);
     let expected = encode_hostile_mobs(&save).expect("encode");
 
     let mut short = vec![0xA5; n - 1];

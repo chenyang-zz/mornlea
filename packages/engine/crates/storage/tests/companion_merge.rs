@@ -1,8 +1,8 @@
-//! Current v5 configuration merges preserve stored state and publish atomically.
+//! Companion configuration merges preserve stored state and publish atomically.
 use storage::{
-    COMPANION_TASK_RUNNING, CompanionBody, CompanionMergeError, Inventory, PlanStep, PlayerId,
-    StorageError, StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask,
-    StoredCompanions, merge_companions_v5,
+    COMPANION_TASK_RUNNING, CompanionBody, CompanionMergeError, CompanionSave, Inventory, PlanStep,
+    PlayerId, StorageError, StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask,
+    merge_companions,
 };
 
 fn id(tag: u8) -> PlayerId {
@@ -48,9 +48,8 @@ fn lifecycle(tag: u8, active: bool) -> StoredCompanionLifecycle {
     }
 }
 
-fn current() -> StoredCompanions {
-    StoredCompanions {
-        source_schema: 5,
+fn current() -> CompanionSave {
+    CompanionSave {
         revision: 9,
         agent_namespace_id: id(240),
         records: vec![body(1)],
@@ -82,14 +81,9 @@ fn generator() -> impl FnMut() -> Result<PlayerId, StorageError> {
 #[test]
 fn missing_aggregate_adds_current_companions_and_generates_namespace() {
     let active = [body(1)];
-    let (merged, changed) = merge_companions_v5(
-        &StoredCompanions::default(),
-        &active,
-        Some(&mut generator()),
-    )
-    .unwrap();
+    let (merged, changed) =
+        merge_companions(&CompanionSave::default(), &active, Some(&mut generator())).unwrap();
     assert!(changed);
-    assert_eq!(merged.source_schema, 5);
     assert_eq!(merged.revision, 1);
     assert_eq!(merged.agent_namespace_id, id(201));
     assert_eq!(merged.records, active);
@@ -108,11 +102,11 @@ fn missing_aggregate_adds_current_companions_and_generates_namespace() {
 }
 
 #[test]
-fn unchanged_v5_needs_no_entropy_even_at_max_revision() {
+fn unchanged_aggregate_needs_no_entropy_even_at_max_revision() {
     let mut loaded = current();
     loaded.revision = u64::MAX;
     let (merged, changed) =
-        merge_companions_v5::<std::convert::Infallible>(&loaded, &[body(1)], None).unwrap();
+        merge_companions::<std::convert::Infallible>(&loaded, &[body(1)], None).unwrap();
     assert!(!changed);
     assert_eq!(merged.revision, u64::MAX);
     assert_eq!(merged.queues, loaded.queues);
@@ -122,7 +116,7 @@ fn unchanged_v5_needs_no_entropy_even_at_max_revision() {
 fn deactivation_preserves_saved_body_and_drops_task_queue() {
     let loaded = current();
     let saved_body = loaded.records[0].clone();
-    let (merged, changed) = merge_companions_v5(&loaded, &[], Some(&mut generator())).unwrap();
+    let (merged, changed) = merge_companions(&loaded, &[], Some(&mut generator())).unwrap();
     assert!(changed);
     assert_eq!(merged.revision, 10);
     assert_eq!(merged.records, [saved_body]);
@@ -133,32 +127,35 @@ fn deactivation_preserves_saved_body_and_drops_task_queue() {
 }
 
 #[test]
-fn old_and_future_schemas_are_rejected_before_entropy() {
-    for (schema, future) in [(4, false), (6, true)] {
-        let mut loaded = current();
-        loaded.source_schema = schema;
-        let mut calls = 0;
-        let mut generate = || {
-            calls += 1;
-            Ok::<_, StorageError>(id(201))
-        };
-        let error = merge_companions_v5(&loaded, &[], Some(&mut generate)).unwrap_err();
-        assert_eq!(calls, 0);
-        assert!(matches!(
-            (future, error),
-            (
-                true,
-                CompanionMergeError::Storage(StorageError::FutureVersion(_))
-            ) | (
-                false,
-                CompanionMergeError::Storage(StorageError::Corrupt(_))
-            )
-        ));
-    }
+fn missing_aggregate_generates_namespace_even_without_configured_companions() {
+    let (merged, changed) =
+        merge_companions(&CompanionSave::default(), &[], Some(&mut generator())).unwrap();
+    assert!(changed);
+    assert_eq!(merged.revision, 1);
+    assert_eq!(merged.agent_namespace_id, id(201));
+    assert!(merged.records.is_empty());
+    assert!(merged.lifecycles.is_empty());
+    assert!(merged.queues.is_empty());
 }
 
 #[test]
-fn invalid_v5_input_is_rejected_without_entropy() {
+fn zero_revision_with_saved_data_is_rejected_without_entropy() {
+    let mut loaded = current();
+    loaded.revision = 0;
+    let mut calls = 0;
+    let mut generate = || {
+        calls += 1;
+        Ok::<_, StorageError>(id(201))
+    };
+    assert!(matches!(
+        merge_companions(&loaded, &[], Some(&mut generate)),
+        Err(CompanionMergeError::Storage(StorageError::Corrupt(_)))
+    ));
+    assert_eq!(calls, 0);
+}
+
+#[test]
+fn invalid_aggregate_is_rejected_without_entropy() {
     let mut loaded = current();
     loaded.lifecycles.clear();
     let mut calls = 0;
@@ -167,7 +164,7 @@ fn invalid_v5_input_is_rejected_without_entropy() {
         Ok::<_, StorageError>(id(201))
     };
     assert!(matches!(
-        merge_companions_v5(&loaded, &[body(1)], Some(&mut generate)),
+        merge_companions(&loaded, &[body(1)], Some(&mut generate)),
         Err(CompanionMergeError::Storage(StorageError::Corrupt(_)))
     ));
     assert_eq!(calls, 0);
@@ -182,7 +179,7 @@ fn identity_failure_keeps_its_error_variant_and_does_not_mutate_input() {
         calls += 1;
         Err::<PlayerId, _>(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
     };
-    let error = merge_companions_v5(&loaded, &[], Some(&mut generate)).unwrap_err();
+    let error = merge_companions(&loaded, &[], Some(&mut generate)).unwrap_err();
     assert!(matches!(error, CompanionMergeError::Identity(_)));
     assert_eq!(calls, 1);
     assert_eq!(loaded, before);

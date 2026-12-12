@@ -290,11 +290,14 @@ def test_server_go_helpers_prepare_native_libraries(repo_root: Path, tmp_path: P
 
     monkeypatch.chdir(tmp_path)
     checks = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))["rust_checks"]
-    for targets in [{""}, {"persistence_failure"}, {"", "server_contract", "server_replay"}]:
-        commands = list(checks("server", targets, set()))
+    for targets in [{""}, {"", "server_contract", "server_replay"}]:
+        commands = list(checks("server", targets))
         assert commands[0] == (".", ["make", "rust"])
         assert commands.count(commands[0]) == 1
-    replay = list(checks("server", {"server_replay"}, set()))
+    assert list(checks("server", {"persistence_failure"})) == [
+        ("packages/engine", ["cargo", "test", "--locked", "-p", "server", "--test", "persistence_failure"])
+    ]
+    replay = list(checks("server", {"server_replay"}))
     assert (".", ["make", "rust"]) not in replay
 
 

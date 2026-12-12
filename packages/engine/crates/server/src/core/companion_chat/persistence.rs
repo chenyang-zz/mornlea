@@ -5,8 +5,7 @@ use std::convert::Infallible;
 use storage::{
     COMPANION_MAX_PLAN_STEPS, COMPANION_TASK_PLANNING, COMPANION_TASK_QUEUED,
     COMPANION_TASK_RUNNING, COMPANION_TASK_VALIDATING, CompanionSave, PlanStep as StoredPlanStep,
-    StoredCompanionQueue, StoredCompanionTask, StoredCompanions, companions_encoded_len,
-    merge_companions_v5,
+    StoredCompanionQueue, StoredCompanionTask, companions_encoded_len, merge_companions,
 };
 
 /// Fresh task generations and saved runtime payloads, independent of actor placement.
@@ -72,10 +71,10 @@ impl CompanionChatBook {
     }
 
     /// Prepares the whole configured owner and runtime handoff without events or partial mutation.
-    /// The caller must first durably accept the v5 merge, then install neutral actor runtimes.
+    /// The caller must first durably accept the merge, then install neutral actor runtimes.
     pub fn from_persisted(
         definitions: &[(CompanionId, CompanionName)],
-        loaded: &StoredCompanions,
+        loaded: &CompanionSave,
     ) -> Result<(Self, RestoredCompanionTasks), ServerError> {
         let mut book = Self::new();
         book.apply_configuration(definitions).map_err(|_| INVALID)?;
@@ -140,7 +139,7 @@ impl CompanionChatBook {
     /// Planning saves as queued; running progress comes only from its matching authoritative runtime.
     pub fn snapshot_persisted(
         &self,
-        aggregate: &StoredCompanions,
+        aggregate: &CompanionSave,
         runtimes: &BTreeMap<ActorKey, ActorRuntime>,
     ) -> Result<Vec<StoredCompanionQueue>, ServerError> {
         let mut candidate = self.checked_persisted_aggregate(aggregate)?;
@@ -206,24 +205,16 @@ impl CompanionChatBook {
             }
         }
         candidate.queues = queues;
-        let save = CompanionSave {
-            revision: candidate.revision,
-            agent_namespace_id: candidate.agent_namespace_id,
-            records: candidate.records,
-            lifecycles: candidate.lifecycles,
-            queues: candidate.queues,
-        };
-        companions_encoded_len(&save).map_err(|_| INVALID)?;
-        Ok(save.queues)
+        companions_encoded_len(&candidate).map_err(|_| INVALID)?;
+        Ok(candidate.queues)
     }
 
     fn checked_persisted_aggregate(
         &self,
-        loaded: &StoredCompanions,
-    ) -> Result<StoredCompanions, ServerError> {
+        loaded: &CompanionSave,
+    ) -> Result<CompanionSave, ServerError> {
         // The fixed-size body union can be prepared only after every collection count is bounded.
         if self.configured.len() > MAX_CONFIGURED_COMPANIONS
-            || loaded.source_schema != 5
             || loaded.records.len() > storage::COMPANION_MAX_STORED
             || loaded.lifecycles.len() > storage::COMPANION_MAX_STORED
             || loaded.queues.len() > MAX_CONFIGURED_COMPANIONS
@@ -240,7 +231,7 @@ impl CompanionChatBook {
             active.push(body.clone());
         }
         let (value, changed) =
-            merge_companions_v5::<Infallible>(loaded, &active, None).map_err(|_| INVALID)?;
+            merge_companions::<Infallible>(loaded, &active, None).map_err(|_| INVALID)?;
         if changed {
             return Err(INVALID);
         }

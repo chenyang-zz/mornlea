@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-13.1
 language: zh-CN
 counterpart: compatibility.md
 ---
@@ -15,17 +15,9 @@ counterpart: compatibility.md
 | 契约 | 当前版本 | 权威源码常量 |
 |---|---|---|
 | protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
-| player schema | v9 | `packages/server/storage/player/player_codec.go` `CurrentSchema`；Rust `storage/src/player.rs` `CURRENT_SCHEMA` |
-| chunk schema | v9 | `packages/server/storage/chunk/chunk_codec.go` `currentChunkSchema`；Rust `storage/src/chunk.rs` `CURRENT_SCHEMA` |
-| world metadata | v6 | `packages/server/storage/metadata.go` `currentMetadataVersion` |
-| `companions.ai` schema | v5 | `packages/server/storage/companion/companion_codec.go` `CurrentSchema`；Rust `storage/src/companion.rs` `CURRENT_SCHEMA` |
-| `hostile_mobs` schema | v2 | `packages/server/storage/hostile/hostile_codec.go` `CurrentSchema`；Rust `storage/src/hostile.rs` `CURRENT_SCHEMA` |
-| `passive_mobs` schema | v1 | `packages/server/storage/passive/passive_codec.go` `CurrentSchema`；Rust `storage/src/passive.rs` `CURRENT_SCHEMA` |
 | engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`；Rust `engine/src/ffi.rs` `ABI_VERSION` |
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`；Rust `client/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
-
-`hostile_mobs.bin`、`passive_mobs.bin` 与 `companions.ai` 的外层 envelope 版本另有常量（当前均为 1），表中记的是记录布局的 schema 版本，两者不要混写。
 
 ## 线上协议
 
@@ -52,7 +44,7 @@ counterpart: compatibility.md
 
 - 数值引擎的 engine ABI 版本见上方矩阵：同一次构建的 Go binary 与 `libmornlea_engine` 是不可跨版本混装的 release unit；`packages/shared/nativeabi`、C header 和 Rust 动态库必须同步替换，不提供旧版 fallback；逐版变化见 `packages/engine/crates/engine/src/ffi.rs` 中 `ABI_VERSION` 处的注释；
 - 图形客户端的 client ABI 版本见上方矩阵：同一次构建的 `mornlea` 与 `libmornlea_client.dylib` 是不可跨版本混装的 release unit；无图形专服不链接 client 库，不受 client ABI 演进影响；无参数 identity export `mornlea_client_abi_version()` 只报告实际动态库身份，不接收期望版本，也不执行协商或返回 client status；逐版变化见 `packages/engine/crates/client/src/ffi.rs` 中 `CLIENT_ABI_VERSION` 处的注释；
-- 协议、存档 schema 与 benchmark scenario 不随两条 ABI 演进，既有世界与玩家存档在新客户端上照常读取。
+- 协议、服务端存档格式和 benchmark scenario 分别独立于两条 ABI。
 
 ### 历史：engine ABI v10 与 client ABI v12–v14 说明（原文）
 
@@ -64,33 +56,17 @@ counterpart: compatibility.md
 - v13 引入 window composite capture：保留两段式容量查询、紧凑 top-down BGRA8 输出与 Go `Window.Capture` bridge；v14 原样保留该 surface 及菜单/游戏帧循环中 poll 后、render 前的 single-outstanding capture pump；
 - v12 引入进程内 WKWebView 菜单桥：`render_upload_ui_font` 出口与帧 TLV tag 9 UI 段（layout v1–v4 编解码）退役（下发即 `INVALID_ARGUMENT`），新增 `ui_push_state` JSON 状态下行出口，`render_drain_ui_events` 签名不变、字节格式改为版本化 JSON 事件信封（空队列 0 字节）；这些 surface 在 v13 与 v14 中继续保留；
 
-## 存档版本
+## Rust 存档
 
-### Rust 运行时
+Rust 服务端独占写入权。世界元数据、玩家、伙伴、敌对生物、被动生物、区块和 Region 索引都只保留一种当前格式，不记录格式版本号。开发期间布局可能改变。请重新生成旧开发存档和备份，服务端不提供迁移。
 
-Rust 仅读写当前格式。玩家和区块用 v9，世界 metadata v6，伙伴用 v5，敌对生物用 v2，被动生物和区域文件用 v1。读取旧版或未来版本时必须报错并保留原件。旧版 Demo 记录只用于验证拒绝路径。区块校验失败时可按区域恢复规则读取上一份有效记录，校验通过的旧格式不能触发这种恢复。
+读取时校验记录标识、长度、CRC-32C 和各字段的取值。写入修订号用于排序和重试。Region 从两份索引中选择代次最高的有效提交。当前区块损坏时，服务端可从仍然有效的备用记录恢复，并用更高的修订号重写。异常退出后，各文件可以分别恢复，多个文件之间没有统一的事务。
 
-### 迁移期 Go 运行时
+## 备份与还原
 
-- 世界 metadata 的当前版本见上方矩阵：受支持的旧版本读入即迁移，并在下一次正常自动保存或关服时写为当前版本；只认识旧版本的程序遇到未来 metadata 必须稳定拒绝且不得覆盖原文件；逐版布局见 `packages/server/storage/metadata.go` 注释；
-- 玩家存档的当前 schema 见上方矩阵：受支持的旧版本沿既有迁移链读取，迁移结果在下一次正常保存时改写为当前版本；未来版本必须稳定拒绝且不得覆盖；逐版布局见 `packages/server/storage/player` 的注释；
-- 区块存档保持 schema v9：v1..v8 沿既有迁移链读取，其中 v8→v9 是恒等迁移，不为旧区块追注水，已接受的代价是新旧区块之间出现干湿边界；未来版本必须稳定拒绝且不得覆盖；
-- 夜行者独立写入世界根目录的 `hostile_mobs.bin`，当前写出 schema v2（记录尾部追加 1 字节 kind）：固定头加至多 64 条定长记录，CRC 与逐项合法性校验覆盖全文件，任何损坏、越界或非法记录都整份拒绝且视为无有效存档（缺失文件视为空集合，恢复失败不会以空集合覆盖旧文件）；v1 旧文件只读放行（kind 取 0，下次正常保存才升级），未来版本必须稳定拒绝；
-- 被动动物独立写入世界目录的 `passive_mobs.bin` schema v1：魔数 `PMST`，固定 32 字节头加至多 32 条 72 字节定长记录，记录按 ID 严格升序，CRC-32C 覆盖身份字段与载荷；长度不符即视为损坏；逃跑计时、出生区块等运行期事实不入档，恢复时重新派生；该文件没有历史版本，未来版本必须稳定拒绝；
-- 伙伴状态独立写入世界根目录的 `companions.ai` schema v5：v1..v4 只读迁移、encoder 只写 v5，物理上限 393,904 bytes；active 与 inactive 身体记录合计最多 64 条；active 记录可持久化当前任务、FIFO 与恢复镜像，inactive 只保留停用 tombstone，名称和生效 persona 始终来自当前配置；
-- 列顶高度表、天空光和静态方块光只从权威方块镜像派生，不写入区块、玩家或伙伴存档，也不进入网络 payload；程序化天空只消费权威世界时间。
+请在正常关服并完成写盘后复制整个世界目录，或让持有世界锁的服务端创建具名备份。`.mornlea-world-backup.json` 记录源目录和世界种子。
 
-### 历史：世界 metadata v3、玩家 schema v8 与 `hostile_mobs` schema v1 说明（原文）
-
-- 世界 metadata 保持 v3，在 v2 载荷末尾追加 8 字节 `DayPhaseOffset`（u64，值域 `0..23999`，越界旧值读入时归一），既有段布局一字不动；v1/v2 世界读入即迁移：世界时间保持原值、偏移取 `0`（显示相位行为不变），并在下一次正常自动保存或关服时写为 v3；只认识旧版本的程序遇到未来 metadata 必须稳定拒绝且不得覆盖原文件；
-- 玩家存档保持 schema v8：在饥饿状态之后追加定长 17 字节重生点尾段（present 标志 1 字节 + 床尾格坐标 3×f32 12 字节 + 维度 u32 4 字节，无重生点时以 present=0 占满 17 字节）；受支持的 v1..v7 沿既有迁移链读取（例如 v4 一律补为满血、v6 按新玩家初值补齐三层饥饿状态、v7 一律迁移为「无重生点」，死亡重生沿用世界出生锚点语义），迁移结果在下一次正常保存时改写为当前版本；未来版本必须稳定拒绝且不得覆盖；
-- 夜行者独立写入世界根目录的 `hostile_mobs.bin` schema v1：固定头加至多 64 条定长记录，CRC 与逐项合法性校验覆盖全文件，任何损坏、越界或非法记录都整份拒绝且视为无有效存档（缺失文件视为空集合，恢复失败不会以空集合覆盖旧文件）；该文件没有历史版本，未来版本必须稳定拒绝；
-
-## 备份与回退
-
-- 升级前必须正常关服，等待玩家、伙伴与世界存储刷写完成并备份完整世界目录，再启动新版本程序；
-- 回退时必须先停服，再恢复升级前的完整备份；不承诺把上方矩阵中任何当前版本的 metadata、区块、玩家档、`hostile_mobs.bin`、`passive_mobs.bin`、`companions.ai` 或新物品降级写回，不能让旧程序直接打开已升级目录后继续写入；
-- 异常退出时玩家、伙伴与区块文件各自原子，但它们之间没有跨文件事务。
+在临时运行目录下为世界副本和备份分别指定独立目录。用 `scripts/rust-server-opt-in.sh activate --world <world> --backup <backup> --run-dir <run> --rust-bin <binary>` 创建或校验备份并启动服务端。加上 `--dry-run` 可预检。执行 `scripts/rust-server-opt-in.sh restore --manifest <run>/activation-manifest.json` 时，工具先核对备份身份和内容摘要，再停止写入、原子交换目录并保留被替换的世界。还原完成后服务端保持停止。中断后用同一份清单重试。
 
 ## 内嵌默认材质包
 

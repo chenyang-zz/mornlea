@@ -348,13 +348,6 @@ fn typed_load_failures_preserve_original_error_and_never_install_absence() {
         ),
         (
             ServerError::Storage {
-                family: "player",
-                kind: StorageFailure::FutureVersion,
-            },
-            LOGIN_PLAYER_DATA_CORRUPT,
-        ),
-        (
-            ServerError::Storage {
                 family: "chunk",
                 kind: StorageFailure::Corrupt,
             },

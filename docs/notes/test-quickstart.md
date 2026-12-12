@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-12.6
+doc_revision: 2026-12-13.1
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -13,7 +13,8 @@ Run `make check-changed` from the repository root. To narrow a test to one case,
 | Scope | Command |
 | --- | --- |
 | Staged whitespace and source checks (no tests) | `scripts/ci/pre-commit` |
-| Storage | `go test -race ./packages/server/storage/...` |
+| Storage codecs | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p storage` |
+| Server persistence and restore | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test persistence_failure` |
 | Changed Go packages and dependents since a branch point | `make test-race-changed` |
 | Rust server contract | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test server_contract` |
 | Python planner | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |

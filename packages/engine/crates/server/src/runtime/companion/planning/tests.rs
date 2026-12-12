@@ -1478,7 +1478,7 @@ fn matching_commit_updates_the_live_mirror_before_shutdown() {
     let id = CompanionId::try_from_bytes(uuid(1)).unwrap();
     let name = domain::CompanionName::try_from_canonical("Nova".into()).unwrap();
     let body = crate::core::anchor_body(id, 0, domain::ChunkPos::new(0, 0));
-    let (save, _) = storage::merge_companions_v5(
+    let (save, _) = storage::merge_companions(
         &Default::default(),
         &[body],
         Some(&mut || Ok::<_, ServerError>(storage::PlayerId::from_bytes(uuid(3)))),

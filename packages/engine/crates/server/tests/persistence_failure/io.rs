@@ -38,10 +38,6 @@ fn error_classes() {
             StorageFailure::Corrupt,
         ),
         (
-            storage::StorageError::FutureVersion("opaque description".into()),
-            StorageFailure::FutureVersion,
-        ),
-        (
             storage::StorageError::OutputTooSmall {
                 needed: 2,
                 available: 1,
@@ -144,8 +140,7 @@ impl DiskBackend for LoadDouble {
 
 #[test]
 fn decoded_records_and_partial_commit() {
-    let old = storage::StoredCompanions {
-        source_schema: storage::COMPANION_CURRENT_SCHEMA,
+    let old = storage::CompanionSave {
         revision: 7,
         ..Default::default()
     };

@@ -24,7 +24,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use storage::{METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos};
+use storage::{Metadata, MetadataChunkPos};
 
 const BOUND: Duration = Duration::from_secs(5);
 static ROOT_COUNT: AtomicU64 = AtomicU64::new(0);
@@ -59,7 +59,6 @@ fn login(tag: u8) -> protocol::AdmittedLogin {
 fn options() -> DiskOptions {
     DiskOptions {
         create: Metadata {
-            format_version: METADATA_CURRENT_VERSION,
             seed: -57,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

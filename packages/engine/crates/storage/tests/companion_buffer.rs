@@ -1,9 +1,7 @@
-//! Companion v5 length preflight matches `encode_companions` without allocating bytes.
+//! Companion length preflight matches `encode_companions` without allocating bytes.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::fs;
-use std::path::PathBuf;
 
 use storage::{
     COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH, COMPANION_MAX_PLAN_STEPS,
@@ -46,13 +44,6 @@ fn largest_allocation_during(f: impl FnOnce()) -> usize {
     f();
     MEASURE_ALLOCATIONS.with(|enabled| enabled.set(false));
     LARGEST_ALLOCATION.with(Cell::get)
-}
-
-fn read_go_fixture(relative: &str) -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/")
-        .join(relative);
-    fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }
 
 fn companion_id(last: u8) -> PlayerId {
@@ -145,21 +136,6 @@ fn assert_preflight_corrupt(save: &CompanionSave, needle: &str) {
         }
         other => panic!("expected corrupt containing {needle:?}, got {other:?}"),
     }
-}
-
-#[test]
-fn preflight_golden_v5_fixture_matches_encode() {
-    let golden = read_go_fixture("server/storage/companion/testdata/companions-v5.bin");
-    let decoded = decode_companions(&golden).expect("decode golden");
-    let save = CompanionSave {
-        revision: decoded.revision,
-        agent_namespace_id: decoded.agent_namespace_id,
-        records: decoded.records,
-        lifecycles: decoded.lifecycles,
-        queues: decoded.queues,
-    };
-    assert_preflight_matches_encode(&save);
-    assert_eq!(companions_encoded_len(&save).expect("length"), golden.len());
 }
 
 #[test]
@@ -330,7 +306,7 @@ fn preflight_rejects_oversized_and_invalid_membership_without_cloning_payloads()
 }
 
 #[test]
-fn preflight_maximum_legal_shape_is_exactly_393904_bytes() {
+fn preflight_maximum_legal_shape_matches_file_ceiling() {
     let records: Vec<_> = (1..=COMPANION_MAX_STORED)
         .map(|index| body(index as u8))
         .collect();
@@ -402,24 +378,6 @@ fn assert_writer_matches_encode(save: &CompanionSave) {
     let written = encode_companions_into(save, &mut buf).expect("encode_into");
     assert_eq!(written, n);
     assert_eq!(buf, expected);
-}
-
-#[test]
-fn writer_golden_v5_fixture_matches_encode_bytes() {
-    let golden = read_go_fixture("server/storage/companion/testdata/companions-v5.bin");
-    let decoded = decode_companions(&golden).expect("decode golden");
-    let save = CompanionSave {
-        revision: decoded.revision,
-        agent_namespace_id: decoded.agent_namespace_id,
-        records: decoded.records,
-        lifecycles: decoded.lifecycles,
-        queues: decoded.queues,
-    };
-    assert_writer_matches_encode(&save);
-    let n = golden.len();
-    let mut buf = vec![0u8; n];
-    encode_companions_into(&save, &mut buf).expect("into golden length");
-    assert_eq!(buf, golden);
 }
 
 #[test]

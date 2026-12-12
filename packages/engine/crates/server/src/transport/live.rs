@@ -349,7 +349,7 @@ fn reject(error: ServerError) -> u8 {
         | ServerError::InvalidInput { .. }
         | ServerError::Storage {
             family: "player",
-            kind: StorageFailure::Corrupt | StorageFailure::FutureVersion,
+            kind: StorageFailure::Corrupt,
         } => LOGIN_PLAYER_DATA_CORRUPT,
         ServerError::Timeout {
             operation: Operation::Load,

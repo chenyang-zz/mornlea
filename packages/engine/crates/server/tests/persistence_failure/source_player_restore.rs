@@ -75,7 +75,6 @@ fn options(dimension: Dimension, anchor: ChunkPos) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
@@ -4443,7 +4442,6 @@ fn source_acquisition_fixture(
             .unwrap()
             .with_view_radius(1),
         Metadata {
-            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
@@ -5133,14 +5131,8 @@ fn source_acquisition_handshake_ticket(
     (login, transport, connection, session, clock)
 }
 
-/// Closes the fixture's real background store to release its world lease and
-/// region cache, corrupts the saved payload of one entry (chunk `entry` of
-/// region r.0.0.0 in `dimension`) into a typed `FutureVersion` body exactly
-/// like the verified chunk_driver pattern, writes the file back and reopens a
-/// fresh real `DiskStore` owner over the same tree. The closed owner is
-/// replaced, never mutated while cached live. Returns the path and corrupt
-/// bytes so the caller can prove the file stays unchanged.
-fn source_acquisition_corrupt_future(
+/// Reopen after corrupting the payload so the store must read the on-disk record.
+fn source_acquisition_corrupt_chunk(
     fixture: &mut Fixture,
     dimension: Dimension,
     entry: usize,
@@ -5170,7 +5162,7 @@ fn source_acquisition_corrupt_future(
         }
         let payload = e.offset_sector as usize * SECTOR_SIZE as usize;
         let end = payload + e.payload_length as usize;
-        bytes[payload + 8..payload + 12].copy_from_slice(&u32::MAX.to_le_bytes());
+        bytes[payload] ^= 0xff;
         e.payload_crc32c = crc32c(&bytes[payload..end]);
         bytes[at..at + BANK_SIZE].copy_from_slice(&encode_region_bank(rk, &bank).unwrap());
     }
@@ -5191,12 +5183,6 @@ fn source_acquisition_corrupt_future(
     (path, bytes)
 }
 
-/// A5: the saved player's real Depths target chunk is corrupted on disk into
-/// a typed `FutureVersion` load failure. The Pending saved-restore candidate
-/// produces Failed, never NeedsGeneration/Generate; three unchanged extra
-/// automatic ticks stay quiet with one target load start. Retiring the Memory
-/// session and admitting a fresh identical saved login is a real owner change
-/// that dirties the inputs and issues a new target Load generation.
 #[test]
 fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
     let mut save = saved_player();
@@ -5211,7 +5197,7 @@ fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
     );
     // Corrupt (closing and reopening the store) before the first handshake, so
     // ticket 1 and the later ticket 2 both refer to the same reopened owner.
-    let (path, corrupt) = source_acquisition_corrupt_future(&mut fixture, Dimension::DEPTHS, 10);
+    let (path, corrupt) = source_acquisition_corrupt_chunk(&mut fixture, Dimension::DEPTHS, 10);
     let (_login, _transport, _connection, session, _clock) = handshake(&mut fixture, &mut state);
     let load = server::core::source_acquisition::SourceChunkKind::Load;
     let generate = server::core::source_acquisition::SourceChunkKind::Generate;
@@ -5250,8 +5236,8 @@ fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
     let failed_generation = facts.generation;
     let typed = || {
         Some(&ServerError::Storage {
-            family: "chunk",
-            kind: StorageFailure::FutureVersion,
+            family: "region",
+            kind: StorageFailure::Corrupt,
         })
     };
     assert_eq!(state.live_chunk_error(target), typed());
@@ -5318,7 +5304,7 @@ fn source_acquisition_actual_pending_spawn_failed_retries() {
         ChunkPos::new(0, 0),
         vec![(target, floor())],
     );
-    let (path, corrupt) = source_acquisition_corrupt_future(&mut fixture, Dimension::OVERWORLD, 0);
+    let (path, corrupt) = source_acquisition_corrupt_chunk(&mut fixture, Dimension::OVERWORLD, 0);
     let id = source_companion_id(8);
     state
         .register_source_companion(id, ChunkPos::new(0, 0), None)

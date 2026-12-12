@@ -24,8 +24,7 @@ fn fixture() -> (CompanionChatBook, CompanionId, Vec<StoredCompanionQueue>) {
         },
         ..Default::default()
     };
-    let aggregate = StoredCompanions {
-        source_schema: 5,
+    let aggregate = CompanionSave {
         revision: 9,
         agent_namespace_id: save_id(240),
         records: vec![CompanionBody {

@@ -1,9 +1,8 @@
 use super::*;
 
-/// Decodes a current v5 companion aggregate.
 ///
 /// The file-length gate runs before any parsing or allocation.
-pub fn decode(data: &[u8]) -> StorageResult<StoredCompanions> {
+pub fn decode(data: &[u8]) -> StorageResult<CompanionSave> {
     if data.len() > MAX_FILE_LENGTH {
         return Err(corrupt(
             "companion file length",
@@ -16,30 +15,6 @@ pub fn decode(data: &[u8]) -> StorageResult<StoredCompanions> {
         .map_err(|detail| corrupt("companion envelope magic", detail))?;
     if magic != MAGIC {
         return Err(corrupt("companion envelope magic", "unexpected magic"));
-    }
-    let version = reader
-        .u32()
-        .map_err(|detail| corrupt("companion envelope version", detail))?;
-    if version != ENVELOPE_VERSION {
-        if version > ENVELOPE_VERSION {
-            return Err(future_version("companion envelope version", version));
-        }
-        return Err(corrupt(
-            "companion envelope version",
-            format!("unsupported version {version}"),
-        ));
-    }
-    let schema = reader
-        .u32()
-        .map_err(|detail| corrupt("companion schema", detail))?;
-    if schema > CURRENT_SCHEMA {
-        return Err(future_version("companion schema", schema));
-    }
-    if schema < CURRENT_SCHEMA {
-        return Err(corrupt(
-            "companion schema",
-            format!("unsupported older schema {schema}"),
-        ));
     }
     let revision = reader
         .u64()
@@ -65,17 +40,17 @@ pub fn decode(data: &[u8]) -> StorageResult<StoredCompanions> {
     if reader.remaining() != payload_length as usize {
         return Err(corrupt("companion payload length", "does not match file"));
     }
-    if crc32c_join(&[&data[8..28], &data[HEADER_LENGTH..]]) != want_crc {
+    if crc32c_join(&[&data[MAGIC.len()..CRC_OFFSET], &data[HEADER_LENGTH..]]) != want_crc {
         return Err(corrupt("companion CRC32C", "checksum mismatch"));
     }
-    decode_v5_payload(&mut reader, count as usize, revision)
+    decode_payload(&mut reader, count as usize, revision)
 }
 
-fn decode_v5_payload(
+fn decode_payload(
     reader: &mut ByteReader<'_>,
     count: usize,
     revision: u64,
-) -> StorageResult<StoredCompanions> {
+) -> StorageResult<CompanionSave> {
     let namespace_bytes = reader
         .array::<16>()
         .map_err(|detail| corrupt("companion agent namespace", detail))?;
@@ -177,7 +152,7 @@ fn decode_v5_payload(
                 queues.push(queue);
             }
         }
-        validate_v5_lifecycle(&lifecycle)
+        validate_lifecycle(&lifecycle)
             .map_err(|detail| corrupt("companion record", format!("{index}: {detail}")))?;
         records.push(body);
         lifecycles.push(lifecycle);
@@ -190,21 +165,7 @@ fn decode_v5_payload(
     }
     // The decoded aggregate must round-trip through the canonical encoder, so
     // a file that decodes can always be rewritten without silent repair.
-    canonical_v5_parts(&CompanionSave {
-        revision,
-        agent_namespace_id: namespace,
-        records: records.clone(),
-        lifecycles: lifecycles.clone(),
-        queues: queues.clone(),
-    })?;
-    Ok(StoredCompanions {
-        source_schema: CURRENT_SCHEMA,
-        revision,
-        agent_namespace_id: namespace,
-        records,
-        lifecycles,
-        queues,
-    })
+    canonical_save(revision, namespace, &records, &lifecycles, &queues)
 }
 
 fn decode_identity(reader: &mut ByteReader<'_>, field: &str) -> Result<Identity, String> {

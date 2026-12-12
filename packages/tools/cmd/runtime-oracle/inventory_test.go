@@ -176,7 +176,7 @@ func assertRequiredCoverage(t *testing.T, families []Family) {
 		roles[family.Role]++
 		owners[family.EventualOwner]++
 	}
-	for _, kind := range []string{"domain", "protocol", "save", "kernel", "agent"} {
+	for _, kind := range []string{"domain", "protocol", "kernel", "agent"} {
 		if seen[kind] == 0 {
 			t.Fatalf("inventory is missing kind %s", kind)
 		}
@@ -186,7 +186,7 @@ func assertRequiredCoverage(t *testing.T, families []Family) {
 			t.Fatalf("inventory is missing semantic role %s", role)
 		}
 	}
-	for _, owner := range []string{ownerDomain, ownerProtocol, ownerStorage, ownerEngine, ownerAgent} {
+	for _, owner := range []string{ownerDomain, ownerProtocol, ownerEngine, ownerAgent} {
 		if owners[owner] == 0 {
 			t.Fatalf("inventory is missing eventual owner %s", owner)
 		}
@@ -575,52 +575,6 @@ func TestContractInventoryRejectsKnownConsumerOnUnsupportedRoute(t *testing.T) {
 				{FamilyID: "domain.command_control", Version: "current", Operation: "admit"}:   {},
 				{FamilyID: "domain.command_inventory", Version: "current", Operation: "admit"}: {},
 				{FamilyID: "domain.event", Version: "1", Operation: "admit"}:                   {},
-			},
-		},
-		"mornlea_storage": {
-			Kind: ConsumerRust,
-			Routes: map[ConsumerRoute]struct{}{
-				{FamilyID: "save.player", Version: "1", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "2", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "3", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "4", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "5", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "6", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "7", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "8", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "9", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "9", Operation: "encode"}:         {},
-				{FamilyID: "save.region", Version: "1", Operation: "decode"}:         {},
-				{FamilyID: "save.region", Version: "1", Operation: "encode"}:         {},
-				{FamilyID: "save.region", Version: "1", Operation: "order"}:          {},
-				{FamilyID: "save.world-metadata", Version: "1", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "2", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "3", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "4", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "5", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "6", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "6", Operation: "encode"}: {},
-				{FamilyID: "save.hostile", Version: "1", Operation: "decode"}:        {},
-				{FamilyID: "save.hostile", Version: "2", Operation: "decode"}:        {},
-				{FamilyID: "save.hostile", Version: "2", Operation: "encode"}:        {},
-				{FamilyID: "save.passive", Version: "1", Operation: "decode"}:        {},
-				{FamilyID: "save.passive", Version: "1", Operation: "encode"}:        {},
-				{FamilyID: "save.chunk", Version: "1", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "2", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "3", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "4", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "5", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "6", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "7", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "8", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "9", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "9", Operation: "encode"}:          {},
-				{FamilyID: "save.companion", Version: "1", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "2", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "3", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "4", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "5", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "5", Operation: "encode"}:      {},
 			},
 		},
 		"external:agent-contract": {

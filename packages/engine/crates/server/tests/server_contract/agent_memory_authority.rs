@@ -5,11 +5,10 @@ use server::{
     contracts::{SaveBudget, SaveKey, SaveMode, SaveValue, ServerLimits},
     state::AuthorityState,
 };
-use storage::{CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions};
+use storage::{CompanionBody, CompanionSave, Inventory, PlayerId, StoredCompanionLifecycle};
 
-fn loaded(revision: u64) -> StoredCompanions {
-    StoredCompanions {
-        source_schema: 5,
+fn loaded(revision: u64) -> CompanionSave {
+    CompanionSave {
         revision,
         agent_namespace_id: PlayerId::from_bytes(uuid(3)),
         records: vec![CompanionBody {
@@ -32,7 +31,7 @@ fn loaded(revision: u64) -> StoredCompanions {
         queues: Vec::new(),
     }
 }
-fn authority_from(loaded: StoredCompanions) -> AuthorityState {
+fn authority_from(loaded: CompanionSave) -> AuthorityState {
     let mut state = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         42,
@@ -211,7 +210,7 @@ fn remote(epoch: u64, revision: u64, op: u8, summary: &str) -> AgentResponse {
         },
     })
 }
-fn inactive_loaded() -> StoredCompanions {
+fn inactive_loaded() -> CompanionSave {
     let mut aggregate = loaded(9);
     let second = PlayerId::from_bytes(uuid(21));
     let mut body = aggregate.records[0].clone();

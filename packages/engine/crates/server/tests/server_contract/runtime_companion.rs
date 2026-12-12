@@ -3,7 +3,7 @@
 //!
 //! Expected values mirror `packages/server/server/companion_bootstrap_test.go`:
 //! the bootstrap merge saves before any runtime starts, inactive records keep
-//! their metadata, a retired configuration tombstones once, corrupt or future
+//! their metadata, a retired configuration tombstones once, corrupt
 //! aggregates refuse before any write, and a failed save stops startup. The
 //! namespace lease runs on its own control worker, so a refused acquire never
 //! blocks startup or a tick.
@@ -39,7 +39,7 @@ use server::store::io::{DiskIo, IoPhase};
 use server::store::mailbox::StoreMailbox;
 use server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
 use server::store::shutdown::SharedScheduler;
-use storage::{CompanionBody, Inventory, PlayerId, StoredCompanions};
+use storage::{CompanionBody, CompanionSave, Inventory, PlayerId};
 
 static ROOTS: AtomicU64 = AtomicU64::new(0);
 
@@ -126,7 +126,6 @@ fn options_in(spawn_dimension: i32) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: storage::Metadata {
-            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension,
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
@@ -159,16 +158,6 @@ fn snapshot(value: SaveValue) -> OwnedSnapshot {
         _ => panic!("fixture target"),
     };
     OwnedSnapshot::try_new(key, revision, bytes, SaveUrgency::Autosave, value).unwrap()
-}
-
-fn as_save(aggregate: StoredCompanions) -> storage::CompanionSave {
-    storage::CompanionSave {
-        revision: aggregate.revision,
-        agent_namespace_id: aggregate.agent_namespace_id,
-        records: aggregate.records,
-        lifecycles: aggregate.lifecycles,
-        queues: aggregate.queues,
-    }
 }
 
 fn write(disk: &mut DiskStore, value: SaveValue) {
@@ -255,16 +244,16 @@ impl Identities {
     }
 }
 
-/// Builds a canonical v5 aggregate through the production merge: `active`
+/// Builds a canonical aggregate through the production merge: `active`
 /// bodies are configured, `retired` bodies were configured earlier (at most
 /// four at a time) and are now inactive tombstones.
-fn seeded(active: &[CompanionBody], retired: &[CompanionBody]) -> StoredCompanions {
+fn seeded(active: &[CompanionBody], retired: &[CompanionBody]) -> CompanionSave {
     let mut ids = Identities::new();
     ids.next = 0xa0;
     let mut generate = || ids.mint().map(PlayerId::from_bytes);
-    let mut aggregate = StoredCompanions::default();
+    let mut aggregate = CompanionSave::default();
     for configured in retired.chunks(4).chain(std::iter::once(active)) {
-        aggregate = storage::merge_companions_v5(&aggregate, configured, Some(&mut generate))
+        aggregate = storage::merge_companions(&aggregate, configured, Some(&mut generate))
             .unwrap()
             .0;
     }
@@ -346,7 +335,7 @@ fn deadline() -> Deadline {
     Deadline::after(Instant::now(), Duration::from_secs(10)).unwrap()
 }
 
-fn load(disk: &mut DiskStore) -> StoredCompanions {
+fn load(disk: &mut DiskStore) -> CompanionSave {
     let LoadedValue::Companions(aggregate) = disk.load(SaveKey::Companions).unwrap() else {
         panic!("companions")
     };
@@ -443,15 +432,15 @@ fn unconfigured_world_without_aggregate_starts_nothing() {
 }
 
 /// Go `TestNewHostRestoresConfiguredBodiesAndPreservesInactiveRecords`, with
-/// two configured companions: the canonical v5 aggregate is not rewritten,
+/// two configured companions: the canonical aggregate is not rewritten,
 /// the inactive record keeps its metadata, and the first tick activates both
 /// configured bodies.
 #[test]
-fn two_configured_companions_restore_from_v5_save_and_activate_on_first_tick() {
+fn two_configured_companions_restore_from_save_and_activate_on_first_tick() {
     let root = Root::new();
     let mut disk = open_world(&root);
     let aggregate = seeded(&[body(1, 8.5), body(2, 9.5)], &[body(3, 20.5)]);
-    write(&mut disk, SaveValue::Companions(as_save(aggregate.clone())));
+    write(&mut disk, SaveValue::Companions(aggregate.clone()));
     let before = fs::read(root.companions_file()).unwrap();
     let mut state = authority(&disk);
     let mut ids = Identities::new();
@@ -519,7 +508,7 @@ fn missing_definition_keeps_metadata_and_does_not_block_startup() {
     let mut disk = open_world(&root);
     let stored = body(4, 20.5);
     let aggregate = seeded(std::slice::from_ref(&stored), &[]);
-    write(&mut disk, SaveValue::Companions(as_save(aggregate.clone())));
+    write(&mut disk, SaveValue::Companions(aggregate.clone()));
     let mut state = authority(&disk);
     let mut ids = Identities::new();
     let runtime = start(
@@ -668,19 +657,18 @@ fn bootstrap_save_failure_stops_startup_before_agent_and_authority() {
     disk.close().unwrap();
 }
 
-/// Go `TestNewHostRejectsCorruptOrFutureCompanionStoreBeforeWorkersStart`.
 #[test]
-fn corrupt_or_future_aggregate_refuses_before_any_write() {
-    for future in [false, true] {
+fn corrupt_aggregate_refuses_before_any_write() {
+    for truncate in [false, true] {
         let root = Root::new();
         let mut disk = open_world(&root);
         write(
             &mut disk,
-            SaveValue::Companions(as_save(seeded(&[body(1, 8.5)], &[]))),
+            SaveValue::Companions(seeded(&[body(1, 8.5)], &[])),
         );
         let mut bytes = fs::read(root.companions_file()).unwrap();
-        if future {
-            bytes[4..8].copy_from_slice(&[0xff; 4]);
+        if truncate {
+            bytes.pop();
         } else {
             *bytes.last_mut().unwrap() ^= 0xff;
         }
@@ -695,16 +683,11 @@ fn corrupt_or_future_aggregate_refuses_before_any_write() {
         )
         .err()
         .expect("unreadable aggregate refuses startup");
-        let kind = if future {
-            StorageFailure::FutureVersion
-        } else {
-            StorageFailure::Corrupt
-        };
         assert_eq!(
             error,
             CompanionStartError::Load(ServerError::Storage {
                 family: "companions",
-                kind,
+                kind: StorageFailure::Corrupt,
             })
         );
         assert_eq!(fs::read(root.companions_file()).unwrap(), bytes);
@@ -721,7 +704,7 @@ fn sixty_fifth_distinct_companion_refuses_without_write() {
     let mut disk = open_world(&root);
     let stored: Vec<CompanionBody> = (1..=64).map(|tag| body(tag, 8.5)).collect();
     let aggregate = seeded(&stored[..4], &stored[4..]);
-    write(&mut disk, SaveValue::Companions(as_save(aggregate)));
+    write(&mut disk, SaveValue::Companions(aggregate));
     let before = fs::read(root.companions_file()).unwrap();
     let mut state = authority(&disk);
     let mut ids = Identities::new();
@@ -747,7 +730,7 @@ fn unconfigured_world_retires_active_companions_exactly_once() {
     let mut disk = open_world(&root);
     let stored = body(1, 4.5);
     let aggregate = seeded(std::slice::from_ref(&stored), &[]);
-    write(&mut disk, SaveValue::Companions(as_save(aggregate.clone())));
+    write(&mut disk, SaveValue::Companions(aggregate.clone()));
     let mut state = authority(&disk);
     let mut ids = Identities::new();
     assert!(
@@ -1029,7 +1012,7 @@ fn non_overworld_spawn_refuses_configured_startup_without_write() {
     let root = Root::new();
     let mut disk = open_world_in(&root, 1);
     let aggregate = seeded(&[body(1, 8.5), body(2, 9.5)], &[]);
-    write(&mut disk, SaveValue::Companions(as_save(aggregate)));
+    write(&mut disk, SaveValue::Companions(aggregate));
     let before = fs::read(root.companions_file()).unwrap();
     let mut state = authority(&disk);
     let mut ids = Identities::new();
@@ -1097,7 +1080,7 @@ fn unconfigured_non_overworld_spawn_still_retires_without_refusal() {
     let mut disk = open_world_in(&root, 1);
     let stored = body(1, 4.5);
     let aggregate = seeded(std::slice::from_ref(&stored), &[]);
-    write(&mut disk, SaveValue::Companions(as_save(aggregate.clone())));
+    write(&mut disk, SaveValue::Companions(aggregate.clone()));
     let mut state = authority(&disk);
     let mut ids = Identities::new();
     assert!(
@@ -1144,7 +1127,7 @@ fn non_overworld_spawn_keeps_credential_and_load_order() {
     let mut disk = open_world_in(&root, 1);
     write(
         &mut disk,
-        SaveValue::Companions(as_save(seeded(&[body(1, 8.5)], &[]))),
+        SaveValue::Companions(seeded(&[body(1, 8.5)], &[])),
     );
     let mut bytes = fs::read(root.companions_file()).unwrap();
     *bytes.last_mut().unwrap() ^= 0xff;

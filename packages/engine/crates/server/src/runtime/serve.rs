@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use domain::{ChunkPos, CompanionId, Dimension};
-use storage::{HostileMobs, METADATA_CURRENT_VERSION, Metadata, PassiveMobs};
+use storage::{HostileMobs, Metadata, PassiveMobs};
 
 use crate::contracts::{
     AgentHandle, AgentPoll, AgentRequest, AgentRequestId, ClientInstanceId, Clock, ConnectionId,
@@ -158,7 +158,6 @@ fn uuid_v4(tag: u8) -> [u8; 16] {
 
 fn default_metadata() -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 42,
         spawn_dimension: 0,
         spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },

@@ -1,20 +1,13 @@
 //! Foundation registration and dependency-direction contracts for `storage`.
-//! Save-family ports remain recorded in the change ledger until each family
-//! has a failing behavioral case of its own.
 
-use std::fs;
-use std::path::PathBuf;
 use storage::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, CHUNK_CURRENT_SCHEMA,
-    CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, COMPANION_CURRENT_SCHEMA,
-    COMPANION_ENVELOPE_VERSION, COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH,
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, CHUNK_ENVELOPE_LENGTH,
+    CHUNK_MAX_DECODED_CHUNK, COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH,
     COMPANION_MAX_STORED, COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, ChestSlot, Chunk,
     ChunkKey, ChunkSave, CompanionBody, CompanionSave, ContainerSnapshot, DATA_START_SECTOR,
-    DecodedChunk, DropSlot, FurnaceSlot, HOSTILE_CURRENT_SCHEMA, HOSTILE_ENVELOPE_VERSION,
-    HOSTILE_MAX_FILE_LENGTH, HostileMob, HostileMobs, Inventory, ItemStack, MAX_COMPRESSED_CHUNK,
-    MAX_HOSTILE_MOBS, MAX_PASSIVE_MOBS, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos,
-    PASSIVE_CURRENT_SCHEMA, PASSIVE_ENVELOPE_VERSION, PASSIVE_MAX_FILE_LENGTH,
-    PLAYER_CURRENT_SCHEMA, PLAYER_ENVELOPE_LENGTH, PLAYER_MAX_PAYLOAD, PassiveMob, PassiveMobs,
+    DropSlot, FurnaceSlot, HOSTILE_MAX_FILE_LENGTH, HostileMob, HostileMobs, Inventory, ItemStack,
+    MAX_COMPRESSED_CHUNK, MAX_HOSTILE_MOBS, MAX_PASSIVE_MOBS, Metadata, MetadataChunkPos,
+    PASSIVE_MAX_FILE_LENGTH, PLAYER_ENVELOPE_LENGTH, PLAYER_MAX_PAYLOAD, PassiveMob, PassiveMobs,
     PlanStep, PlayerId, PlayerLocation, PlayerSave, REGION_SLOTS, RegionBank, RegionEntry,
     RegionKey, SECTOR_SIZE, StorageError, StorageKind, StoredCompanionLifecycle,
     StoredCompanionQueue, StoredCompanionTask, crc32c, crc32c_join, decode_chunk,
@@ -45,32 +38,7 @@ fn domain_does_not_depend_on_storage() {
 }
 
 #[test]
-fn inventory_assigns_save_families_to_this_crate() {
-    let json = read_inventory();
-    let owner = format!("\"eventual_owner\": \"mornlea_{}\"", env!("CARGO_PKG_NAME"));
-    let count = json.matches(&owner).count();
-    assert_eq!(
-        count, 7,
-        "save inventory rows drifted; update intended family ports before implementing them"
-    );
-    for family in [
-        "save.chunk",
-        "save.companion",
-        "save.hostile",
-        "save.passive",
-        "save.player",
-        "save.region",
-        "save.world-metadata",
-    ] {
-        assert!(
-            json.contains(&format!("\"id\": \"{family}\"")),
-            "missing save family {family}"
-        );
-    }
-}
-
-#[test]
-fn passive_current_schema_round_trip_preserves_bytes() {
+fn passive_envelope_layout_and_round_trip() {
     let save = PassiveMobs {
         revision: 41,
         records: vec![
@@ -79,7 +47,15 @@ fn passive_current_schema_round_trip_preserves_bytes() {
         ],
     };
     let encoded = encode_passive_mobs(&save).expect("encode passive mobs");
-    assert_eq!(encoded.len(), 32 + 2 * 72);
+    assert_eq!(encoded.len(), 24 + 2 * 72);
+    assert_eq!(&encoded[..4], b"PMST");
+    assert_eq!(u64_at(&encoded, 4), 41);
+    assert_eq!(u32_at(&encoded, 12), 2);
+    assert_eq!(u32_at(&encoded, 16), 2 * 72);
+    assert_eq!(
+        u32_at(&encoded, 20),
+        crc32c_join(&[&encoded[4..20], &encoded[24..]])
+    );
     let decoded = decode_passive_mobs(&encoded).expect("decode passive mobs");
     let mut expected = save.records.clone();
     expected.sort_by_key(|record| record.id);
@@ -123,29 +99,6 @@ fn passive_maximum_records_fit_the_file_ceiling() {
 }
 
 #[test]
-fn passive_decode_rejects_future_versions() {
-    let encoded = encode_passive_mobs(&PassiveMobs {
-        revision: 1,
-        records: vec![passive_mob(1, 0.0, 0.0, 0.0)],
-    })
-    .expect("encode passive mobs");
-
-    let mut future_schema = encoded.clone();
-    future_schema[8..12].copy_from_slice(&(PASSIVE_CURRENT_SCHEMA + 1).to_le_bytes());
-    assert_eq!(
-        decode_passive_mobs(&future_schema).unwrap_err(),
-        StorageError::FutureVersion("passive schema: 2".to_owned()),
-    );
-
-    let mut future_envelope = encoded.clone();
-    future_envelope[4..8].copy_from_slice(&(PASSIVE_ENVELOPE_VERSION + 1).to_le_bytes());
-    assert_eq!(
-        decode_passive_mobs(&future_envelope).unwrap_err(),
-        StorageError::FutureVersion("passive envelope version: 2".to_owned()),
-    );
-}
-
-#[test]
 fn passive_decode_rejects_corrupt_and_partial_records() {
     let encoded = encode_passive_mobs(&PassiveMobs {
         revision: 3,
@@ -153,56 +106,83 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
     })
     .expect("encode passive mobs");
 
-    for length in [0, 4, 31, 32, 40, encoded.len() - 1] {
+    for length in [0, 4, 23, 24, 32, encoded.len() - 1] {
         assert!(
             decode_passive_mobs(&encoded[..length]).is_err(),
             "truncated passive file of {length} bytes must be rejected"
         );
     }
 
-    let mut oversized_count = encoded.clone();
-    oversized_count[20..24].copy_from_slice(&(MAX_PASSIVE_MOBS as u32 + 1).to_le_bytes());
-    assert!(decode_passive_mobs(&oversized_count).is_err());
+    for (field, offset, raw) in [
+        ("magic", 0, 0),
+        ("revision", 4, 0),
+        ("count cap", 12, MAX_PASSIVE_MOBS as u8 + 1),
+        ("count mismatch", 12, 1),
+        ("length", 16, 0),
+    ] {
+        let mut invalid = encoded.clone();
+        invalid[offset] = raw;
+        reseal_passive(&mut invalid);
+        assert!(decode_passive_mobs(&invalid).is_err(), "{field}");
+    }
 
     let mut oversized_file = encoded.clone();
     oversized_file.extend_from_slice(&[0u8; 8]);
     assert!(decode_passive_mobs(&oversized_file).is_err());
 
     let mut nonzero_reserved = encoded.clone();
-    nonzero_reserved[32 + 42] = 1;
+    nonzero_reserved[24 + 42] = 1;
     reseal_passive(&mut nonzero_reserved);
     assert!(decode_passive_mobs(&nonzero_reserved).is_err());
 
     let mut broken_crc = encoded.clone();
-    broken_crc[60] ^= 0xff;
-    assert!(decode_passive_mobs(&broken_crc).is_err());
+    broken_crc[24 + 41] = 19;
+    assert!(matches!(
+        decode_passive_mobs(&broken_crc),
+        Err(StorageError::Corrupt(detail)) if detail.contains("CRC32C")
+    ));
 
-    let mut unsorted = encoded.clone();
-    unsorted[32..40].copy_from_slice(&9u64.to_le_bytes());
-    reseal_passive(&mut unsorted);
-    assert!(decode_passive_mobs(&unsorted).is_err());
+    for id in [0u64, 2, 9] {
+        let mut invalid = encoded.clone();
+        invalid[24..32].copy_from_slice(&id.to_le_bytes());
+        reseal_passive(&mut invalid);
+        assert!(decode_passive_mobs(&invalid).is_err(), "first ID {id}");
+    }
 
-    let mut bad_bool = encoded.clone();
-    bad_bool[32 + 36] = 2;
-    reseal_passive(&mut bad_bool);
-    assert!(decode_passive_mobs(&bad_bool).is_err());
+    let invalid_fields = [
+        ("dimension", 8, 1u32.to_le_bytes()),
+        ("position", 12, f32::NAN.to_le_bytes()),
+        ("below world", 16, (-64.001f32).to_le_bytes()),
+        ("above world", 16, 320.0f32.to_le_bytes()),
+        ("velocity", 24, f32::INFINITY.to_le_bytes()),
+        ("yaw", 37, f32::NAN.to_le_bytes()),
+    ];
+    for (field, offset, raw) in invalid_fields {
+        let mut invalid = encoded.clone();
+        invalid[24 + offset..24 + offset + 4].copy_from_slice(&raw);
+        reseal_passive(&mut invalid);
+        assert!(decode_passive_mobs(&invalid).is_err(), "{field}");
+    }
 
-    let mut bad_dimension = encoded.clone();
-    bad_dimension[32 + 8..32 + 12].copy_from_slice(&1u32.to_le_bytes());
-    reseal_passive(&mut bad_dimension);
-    assert!(decode_passive_mobs(&bad_dimension).is_err());
-
-    let mut bad_health = encoded.clone();
-    bad_health[32 + 41] = 21;
-    reseal_passive(&mut bad_health);
-    assert!(decode_passive_mobs(&bad_health).is_err());
+    for (offset, raw) in [(36, 2), (41, 0), (41, 21)]
+        .into_iter()
+        .chain((42..72).map(|i| (i, 1)))
+    {
+        let mut invalid = encoded.clone();
+        invalid[24 + offset] = raw;
+        reseal_passive(&mut invalid);
+        assert!(
+            decode_passive_mobs(&invalid).is_err(),
+            "record byte {offset} = {raw}"
+        );
+    }
 }
 
 /// Recomputes the passive envelope checksum in place so a semantic mutation
 /// is rejected by the record validator rather than the CRC gate.
 fn reseal_passive(bytes: &mut [u8]) {
-    let checksum = crc32c_join(&[&bytes[8..28], &bytes[32..]]);
-    bytes[28..32].copy_from_slice(&checksum.to_le_bytes());
+    let checksum = crc32c_join(&[&bytes[4..20], &bytes[24..]]);
+    bytes[20..24].copy_from_slice(&checksum.to_le_bytes());
 }
 
 #[test]
@@ -268,30 +248,6 @@ fn passive_encode_rejects_invalid_saves() {
     );
 }
 
-#[test]
-fn passive_committed_go_fixture_round_trips_byte_for_byte() {
-    let golden = read_go_fixture("server/storage/passive/testdata/passive-mobs-v1.bin");
-    assert_eq!(golden.len(), 32 + 3 * 72);
-    assert_eq!(&golden[0..4], b"PMST");
-    let before = golden.clone();
-    let decoded = decode_passive_mobs(&golden).expect("decode committed passive fixture");
-    assert_eq!(golden, before, "decoding must not rewrite the input bytes");
-    assert_eq!(decoded.revision, 11);
-    assert_eq!(decoded.records.len(), 3);
-    assert_eq!(decoded.records[0].id, 1);
-    assert_eq!(decoded.records[0].position, [8.5, 65.5, 9.75]);
-    assert_eq!(decoded.records[0].health, 1);
-    let reencoded = encode_passive_mobs(&PassiveMobs {
-        revision: decoded.revision,
-        records: decoded.records.clone(),
-    })
-    .expect("re-encode committed passive fixture");
-    assert_eq!(
-        reencoded, golden,
-        "the Rust encoder must reproduce the committed Go bytes exactly"
-    );
-}
-
 fn passive_mob(id: u64, x: f32, y: f32, z: f32) -> PassiveMob {
     PassiveMob {
         id,
@@ -305,7 +261,7 @@ fn passive_mob(id: u64, x: f32, y: f32, z: f32) -> PassiveMob {
 }
 
 #[test]
-fn hostile_current_schema_round_trip_preserves_bytes() {
+fn hostile_envelope_layout_and_round_trip() {
     let save = HostileMobs {
         revision: 31,
         records: vec![
@@ -315,7 +271,15 @@ fn hostile_current_schema_round_trip_preserves_bytes() {
         ],
     };
     let encoded = encode_hostile_mobs(&save).expect("encode hostile mobs");
-    assert_eq!(encoded.len(), 32 + 3 * 73);
+    assert_eq!(encoded.len(), 24 + 3 * 73);
+    assert_eq!(&encoded[..4], b"MHST");
+    assert_eq!(u64_at(&encoded, 4), 31);
+    assert_eq!(u32_at(&encoded, 12), 3);
+    assert_eq!(u32_at(&encoded, 16), 3 * 73);
+    assert_eq!(
+        u32_at(&encoded, 20),
+        crc32c_join(&[&encoded[4..20], &encoded[24..]])
+    );
     let decoded = decode_hostile_mobs(&encoded).expect("decode hostile mobs");
     let mut expected = save.records.clone();
     expected.sort_by_key(|record| record.id);
@@ -327,7 +291,7 @@ fn hostile_current_schema_round_trip_preserves_bytes() {
     })
     .expect("re-encode hostile mobs");
     assert_eq!(reencoded, encoded, "canonical form must be byte-stable");
-    assert_eq!(HOSTILE_MAX_FILE_LENGTH, 4704);
+    assert_eq!(HOSTILE_MAX_FILE_LENGTH, 4696);
 }
 
 #[test]
@@ -351,7 +315,7 @@ fn hostile_empty_collection_round_trips() {
         records: Vec::new(),
     })
     .expect("encode empty hostile mobs");
-    assert_eq!(encoded.len(), 32);
+    assert_eq!(encoded.len(), 24);
     let decoded = decode_hostile_mobs(&encoded).expect("decode empty hostile mobs");
     assert_eq!(decoded.revision, 4);
     assert!(decoded.records.is_empty());
@@ -391,59 +355,6 @@ fn hostile_maximum_records_fit_the_file_ceiling() {
 }
 
 #[test]
-fn hostile_v1_fixture_is_rejected_before_record_decode() {
-    let old = read_go_fixture("server/storage/hostile/testdata/hostile-mobs-v1.bin");
-    assert_eq!(u32_at(&old, 8), 1);
-    assert_eq!(
-        decode_hostile_mobs(&old).unwrap_err(),
-        StorageError::Corrupt("hostile schema: unsupported schema 1".to_owned())
-    );
-}
-
-#[test]
-fn hostile_v2_fixture_round_trips_byte_for_byte() {
-    let golden = read_go_fixture("server/storage/hostile/testdata/hostile-mobs-v2.bin");
-    assert_eq!(golden.len(), 32 + 3 * 73);
-    assert_eq!(
-        u32::from_le_bytes(golden[8..12].try_into().unwrap()),
-        HOSTILE_CURRENT_SCHEMA,
-    );
-    let decoded = decode_hostile_mobs(&golden).expect("decode committed hostile v2 fixture");
-    let reencoded = encode_hostile_mobs(&HostileMobs {
-        revision: decoded.revision,
-        records: decoded.records.clone(),
-    })
-    .expect("re-encode committed hostile v2 fixture");
-    assert_eq!(
-        reencoded, golden,
-        "the Rust encoder must reproduce the committed Go bytes exactly"
-    );
-}
-
-#[test]
-fn hostile_decode_rejects_future_versions() {
-    let encoded = encode_hostile_mobs(&HostileMobs {
-        revision: 1,
-        records: vec![hostile_nightcrawler(1)],
-    })
-    .expect("encode hostile mobs");
-
-    let mut future_schema = encoded.clone();
-    future_schema[8..12].copy_from_slice(&(HOSTILE_CURRENT_SCHEMA + 1).to_le_bytes());
-    assert_eq!(
-        decode_hostile_mobs(&future_schema).unwrap_err(),
-        StorageError::FutureVersion("hostile schema: 3".to_owned()),
-    );
-
-    let mut future_envelope = encoded.clone();
-    future_envelope[4..8].copy_from_slice(&(HOSTILE_ENVELOPE_VERSION + 1).to_le_bytes());
-    assert_eq!(
-        decode_hostile_mobs(&future_envelope).unwrap_err(),
-        StorageError::FutureVersion("hostile envelope version: 2".to_owned()),
-    );
-}
-
-#[test]
 fn hostile_decode_rejects_corrupt_and_partial_records() {
     let encoded = encode_hostile_mobs(&HostileMobs {
         revision: 3,
@@ -451,50 +362,82 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
     })
     .expect("encode hostile mobs");
 
-    for length in [0, 4, 31, 32, 40, 33, encoded.len() - 1] {
+    for length in [0, 4, 23, 24, 32, 25, encoded.len() - 1] {
         assert!(
             decode_hostile_mobs(&encoded[..length]).is_err(),
             "truncated hostile file of {length} bytes must be rejected"
         );
     }
 
-    let mut oversized_count = encoded.clone();
-    oversized_count[20..24].copy_from_slice(&(MAX_HOSTILE_MOBS as u32 + 1).to_le_bytes());
-    assert!(decode_hostile_mobs(&oversized_count).is_err());
+    for (field, offset, raw) in [
+        ("magic", 0, 0),
+        ("revision", 4, 0),
+        ("count cap", 12, MAX_HOSTILE_MOBS as u8 + 1),
+        ("count mismatch", 12, 1),
+        ("length", 16, 0),
+    ] {
+        let mut invalid = encoded.clone();
+        invalid[offset] = raw;
+        reseal_hostile(&mut invalid);
+        assert!(decode_hostile_mobs(&invalid).is_err(), "{field}");
+    }
 
     let mut bad_crc = encoded.clone();
-    bad_crc[60] ^= 0xff;
-    assert!(decode_hostile_mobs(&bad_crc).is_err());
+    bad_crc[24 + 41] = 19;
+    assert!(matches!(
+        decode_hostile_mobs(&bad_crc),
+        Err(StorageError::Corrupt(detail)) if detail.contains("CRC32C")
+    ));
 
-    let mut unsorted = encoded.clone();
-    unsorted[32..40].copy_from_slice(&9u64.to_le_bytes());
-    reseal_hostile(&mut unsorted);
-    assert!(decode_hostile_mobs(&unsorted).is_err());
+    for id in [0u64, 2, 9] {
+        let mut invalid = encoded.clone();
+        invalid[24..32].copy_from_slice(&id.to_le_bytes());
+        reseal_hostile(&mut invalid);
+        assert!(decode_hostile_mobs(&invalid).is_err(), "first ID {id}");
+    }
 
-    let mut bad_cooldown = encoded.clone();
-    bad_cooldown[32 + 42] = 21;
-    reseal_hostile(&mut bad_cooldown);
-    assert!(decode_hostile_mobs(&bad_cooldown).is_err());
+    let invalid_fields = [
+        ("dimension", 8, 1u32.to_le_bytes()),
+        ("position", 12, f32::NAN.to_le_bytes()),
+        ("below world", 16, (-64.001f32).to_le_bytes()),
+        ("above world", 16, 320.0f32.to_le_bytes()),
+        ("velocity", 24, f32::INFINITY.to_le_bytes()),
+        ("yaw", 37, f32::NAN.to_le_bytes()),
+    ];
+    for (field, offset, raw) in invalid_fields {
+        let mut invalid = encoded.clone();
+        invalid[24 + offset..24 + offset + 4].copy_from_slice(&raw);
+        reseal_hostile(&mut invalid);
+        assert!(decode_hostile_mobs(&invalid).is_err(), "{field}");
+    }
 
-    let mut bad_distant = encoded.clone();
-    bad_distant[32 + 70..32 + 72].copy_from_slice(&601u16.to_le_bytes());
-    reseal_hostile(&mut bad_distant);
-    assert!(decode_hostile_mobs(&bad_distant).is_err());
+    let invalid_bytes = [
+        (36, 2),
+        (41, 0),
+        (41, 21),
+        (42, 21),
+        (43, 21),
+        (44, 21),
+        (72, 2),
+        (73 + 45, 0),
+        (73 + 45, 2),
+        (73 + 46 + 6, 0),
+        (73 + 46 + 8, 0),
+    ];
+    for (offset, raw) in invalid_bytes {
+        let mut invalid = encoded.clone();
+        invalid[24 + offset] = raw;
+        reseal_hostile(&mut invalid);
+        assert!(
+            decode_hostile_mobs(&invalid).is_err(),
+            "record byte {offset} = {raw}"
+        );
+    }
 
-    let mut bad_kind = encoded.clone();
-    bad_kind[32 + 72] = 2;
-    reseal_hostile(&mut bad_kind);
-    assert!(decode_hostile_mobs(&bad_kind).is_err());
-
-    let mut bad_bool = encoded.clone();
-    bad_bool[32 + 36] = 2;
-    reseal_hostile(&mut bad_bool);
-    assert!(decode_hostile_mobs(&bad_bool).is_err());
-
-    let mut bad_target = encoded.clone();
-    bad_target[32 + 73 + 45] = 0;
-    reseal_hostile(&mut bad_target);
-    assert!(decode_hostile_mobs(&bad_target).is_err());
+    let mut distant_ticks = encoded.clone();
+    distant_ticks[24 + 70..24 + 72].copy_from_slice(&601u16.to_le_bytes());
+    reseal_hostile(&mut distant_ticks);
+    assert!(decode_hostile_mobs(&distant_ticks).is_err());
 }
 
 #[test]
@@ -546,8 +489,8 @@ fn hostile_encode_rejects_invalid_saves() {
 /// Recomputes the hostile envelope checksum in place so a semantic mutation is
 /// rejected by the record validator rather than the CRC gate.
 fn reseal_hostile(bytes: &mut [u8]) {
-    let checksum = crc32c_join(&[&bytes[8..28], &bytes[32..]]);
-    bytes[28..32].copy_from_slice(&checksum.to_le_bytes());
+    let checksum = crc32c_join(&[&bytes[4..20], &bytes[24..]]);
+    bytes[20..24].copy_from_slice(&checksum.to_le_bytes());
 }
 
 fn hostile_nightcrawler(id: u64) -> HostileMob {
@@ -714,32 +657,6 @@ fn region_superblock_into_preserves_tail() {
 }
 
 #[test]
-fn region_go_crc_reference() {
-    let key = RegionKey {
-        dimension: -3,
-        x: -1,
-        z: 2,
-    };
-    let superblock = encode_superblock(key);
-    assert_eq!(u32_at(&superblock, 12), (-3i32) as u32);
-    assert_eq!(u32_at(&superblock, 16), (-1i32) as u32);
-    assert_eq!(u32_at(&superblock, 20), 2);
-    assert_eq!(u32_at(&superblock, 4092), 0xef55_4c52);
-
-    let mut bank = RegionBank::empty();
-    bank.generation = 1;
-    bank.entries[0] = RegionEntry {
-        offset_sector: DATA_START_SECTOR,
-        sector_count: 1,
-        payload_length: 0,
-        revision: 1,
-        payload_crc32c: 0,
-    };
-    let encoded = encode_region_bank(key, &bank).expect("encode region bank");
-    assert_eq!(u32_at(&encoded, 60), 0x24d2_71a5);
-}
-
-#[test]
 fn region_superblock_exact_layout_and_round_trip() {
     let key = RegionKey {
         dimension: -7,
@@ -748,16 +665,15 @@ fn region_superblock_exact_layout_and_round_trip() {
     };
     let encoded = encode_superblock(key);
     assert_eq!(&encoded[0..4], b"MCGR");
-    let fields: [(usize, u32); 9] = [
-        (4, 1),
-        (8, 4096),
-        (12, 0xffff_fff9),
-        (16, 0xffff_fffe),
-        (20, 3),
-        (24, 1),
-        (28, 8),
-        (32, 7),
-        (36, 15),
+    let fields: [(usize, u32); 8] = [
+        (4, 4096),
+        (8, 0xffff_fff9),
+        (12, 0xffff_fffe),
+        (16, 3),
+        (20, 1),
+        (24, 8),
+        (28, 7),
+        (32, 15),
     ];
     for (offset, want) in fields {
         assert_eq!(
@@ -766,7 +682,7 @@ fn region_superblock_exact_layout_and_round_trip() {
             "superblock field at {offset}"
         );
     }
-    assert!(encoded[40..4092].iter().all(|byte| *byte == 0));
+    assert!(encoded[36..4092].iter().all(|byte| *byte == 0));
     assert_eq!(u32_at(&encoded, 4092), crc32c(&encoded[..4092]));
     // Frozen layout constants the format contract depends on.
     assert_eq!(BANK_A_START_SECTOR, 1);
@@ -795,9 +711,7 @@ fn region_superblock_rejects_corruption() {
             mutate_superblock(&valid, 0, 0xff, false),
             key,
         ),
-        ("past version", put_super_u32(&valid, 4, 0), key),
-        ("future version", put_super_u32(&valid, 4, 2), key),
-        ("wrong sector size", put_super_u32(&valid, 8, 2048), key),
+        ("wrong sector size", put_super_u32(&valid, 4, 2048), key),
         (
             "wrong dimension",
             valid.to_vec(),
@@ -825,16 +739,20 @@ fn region_superblock_rejects_corruption() {
                 z: 4,
             },
         ),
-        ("wrong bank A sector", put_super_u32(&valid, 24, 2), key),
-        ("wrong bank B sector", put_super_u32(&valid, 28, 9), key),
-        ("wrong bank size", put_super_u32(&valid, 32, 6), key),
-        ("wrong data start", put_super_u32(&valid, 36, 14), key),
+        ("wrong bank A sector", put_super_u32(&valid, 20, 2), key),
+        ("wrong bank B sector", put_super_u32(&valid, 24, 9), key),
+        ("wrong bank size", put_super_u32(&valid, 28, 6), key),
+        ("wrong data start", put_super_u32(&valid, 32, 14), key),
         (
             "nonzero reserved byte",
-            mutate_superblock(&valid, 40, 1, true),
+            mutate_superblock(&valid, 36, 1, true),
             key,
         ),
-        ("invalid CRC", mutate_superblock(&valid, 100, 1, false), key),
+        (
+            "invalid CRC",
+            mutate_superblock(&valid, 4092, 1, false),
+            key,
+        ),
         ("short", valid[..4095].to_vec(), key),
         ("trailing", trailing, key),
     ];
@@ -842,9 +760,8 @@ fn region_superblock_rejects_corruption() {
         let err = decode_superblock(key, &bytes)
             .err()
             .unwrap_or_else(|| panic!("{name}: expected rejection"));
-        assert_eq!(
-            matches!(err, StorageError::FutureVersion(_)),
-            name == "future version",
+        assert!(
+            matches!(err, StorageError::Corrupt(_)),
             "{name}: unexpected error class {err:?}"
         );
     }
@@ -892,22 +809,21 @@ fn region_bank_exact_layout() {
     };
     let encoded = encode_region_bank(key, &bank).expect("encode region bank");
     assert_eq!(&encoded[0..4], b"MCGB");
-    let fields: [(usize, u32); 9] = [
-        (4, 1),
-        (8, 4096),
-        (12, 0xffff_fff9),
-        (16, 0xffff_fffe),
-        (20, 3),
-        (32, 1024),
-        (36, 24),
-        (40, 7),
-        (44, 15),
+    let fields: [(usize, u32); 8] = [
+        (4, 4096),
+        (8, 0xffff_fff9),
+        (12, 0xffff_fffe),
+        (16, 3),
+        (28, 1024),
+        (32, 24),
+        (36, 7),
+        (40, 15),
     ];
     for (offset, want) in fields {
         assert_eq!(u32_at(&encoded, offset), want, "bank field at {offset}");
     }
-    assert_eq!(u64_at(&encoded, 24), 9);
-    assert!(encoded[48..60].iter().all(|byte| *byte == 0));
+    assert_eq!(u64_at(&encoded, 20), 9);
+    assert!(encoded[44..60].iter().all(|byte| *byte == 0));
 
     let entry = 64 + 31 * 24;
     assert_eq!(u32_at(&encoded, entry), 15);
@@ -954,35 +870,28 @@ fn region_bank_rejects_corruption() {
     trailing.push(0);
     let cases: Vec<(&str, Vec<u8>, i64)> = vec![
         ("wrong magic", mutate_bank(&valid, 0, 1, false), file_size),
-        ("past version", put_bank_u32(&valid, 4, 0), file_size),
-        ("future version", put_bank_u32(&valid, 4, 2), file_size),
-        (
-            "corrupt version",
-            mutate_bank(&valid, 4, 2, false),
-            file_size,
-        ),
         (
             "wrong sector size",
-            put_bank_u32(&valid, 8, 2048),
+            put_bank_u32(&valid, 4, 2048),
             file_size,
         ),
         (
             "wrong entry count",
-            put_bank_u32(&valid, 32, 1023),
+            put_bank_u32(&valid, 28, 1023),
             file_size,
         ),
-        ("wrong entry size", put_bank_u32(&valid, 36, 20), file_size),
-        ("wrong bank sectors", put_bank_u32(&valid, 40, 6), file_size),
-        ("wrong data start", put_bank_u32(&valid, 44, 14), file_size),
+        ("wrong entry size", put_bank_u32(&valid, 32, 20), file_size),
+        ("wrong bank sectors", put_bank_u32(&valid, 36, 6), file_size),
+        ("wrong data start", put_bank_u32(&valid, 40, 14), file_size),
         (
             "nonzero header reserved byte",
-            mutate_bank(&valid, 48, 1, true),
+            mutate_bank(&valid, 44, 1, true),
             file_size,
         ),
-        ("invalid CRC", mutate_bank(&valid, 100, 1, false), file_size),
+        ("invalid CRC", mutate_bank(&valid, 20, 1, false), file_size),
         (
             "generation zero with entry",
-            put_bank_u64(&valid, 24, 0),
+            put_bank_u64(&valid, 20, 0),
             file_size,
         ),
         (
@@ -1037,9 +946,8 @@ fn region_bank_rejects_corruption() {
         let err = decode_region_bank(key, &bytes, size)
             .err()
             .unwrap_or_else(|| panic!("{name}: expected rejection"));
-        assert_eq!(
-            matches!(err, StorageError::FutureVersion(_)),
-            name == "future version",
+        assert!(
+            matches!(err, StorageError::Corrupt(_)),
             "{name}: unexpected error class {err:?}"
         );
     }
@@ -1290,9 +1198,8 @@ fn u64_at(encoded: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(encoded[offset..offset + 8].try_into().expect("eight bytes"))
 }
 #[test]
-fn metadata_current_schema_round_trip_preserves_bytes() {
+fn metadata_round_trip_preserves_bytes() {
     let metadata = Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: -42,
         spawn_dimension: -3,
         spawn_anchor: MetadataChunkPos { x: 7, z: -11 },
@@ -1307,10 +1214,10 @@ fn metadata_current_schema_round_trip_preserves_bytes() {
     let one = encode_world_metadata(&metadata).expect("encode metadata");
     let two = encode_world_metadata(&metadata).expect("encode metadata again");
     assert_eq!(one, two, "same metadata must encode deterministically");
-    assert_eq!(one.len(), 12 + 62 + 4);
+    assert_eq!(one.len(), 8 + 62 + 4);
     assert_eq!(&one[0..4], b"MCGM");
-    assert_eq!(u32_at(&one, 4), METADATA_CURRENT_VERSION);
-    assert_eq!(u32_at(&one, 8), 62);
+    assert_eq!(u32_at(&one, 4), 62);
+    assert_eq!(&one[8..16], &metadata.seed.to_le_bytes());
     assert_eq!(u32_at(&one, one.len() - 4), crc32c(&one[..one.len() - 4]));
     assert_eq!(
         decode_world_metadata(&one).expect("decode metadata"),
@@ -1321,7 +1228,6 @@ fn metadata_current_schema_round_trip_preserves_bytes() {
 #[test]
 fn metadata_rejects_malformed_bytes() {
     let valid = encode_world_metadata(&Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 42,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 3, z: -2 },
@@ -1331,104 +1237,42 @@ fn metadata_rejects_malformed_bytes() {
 
     let mut crc_corrupt = valid.clone();
     crc_corrupt[12] ^= 0xff;
-    let mut future_version = valid.clone();
-    future_version[4..8].copy_from_slice(&(METADATA_CURRENT_VERSION + 1).to_le_bytes());
-    let mut past_version = valid.clone();
-    past_version[4..8].copy_from_slice(&0u32.to_le_bytes());
     let mut wrong_payload_length = valid.clone();
-    wrong_payload_length[8..12].copy_from_slice(&19u32.to_le_bytes());
+    wrong_payload_length[4..8].copy_from_slice(&19u32.to_le_bytes());
     let mut trailing = valid.clone();
     trailing.push(0);
 
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("CRC corruption", crc_corrupt),
-        ("future version", future_version),
-        ("past version", past_version),
         ("short", valid[..valid.len() - 1].to_vec()),
         ("trailing", trailing),
         ("wrong payload length", wrong_payload_length),
     ];
     for (name, bytes) in cases {
-        let err = decode_world_metadata(&bytes)
-            .err()
-            .unwrap_or_else(|| panic!("{name}: expected rejection"));
-        assert_eq!(
-            matches!(err, StorageError::FutureVersion(_)),
-            name == "future version",
-            "{name}: unexpected error class {err:?}"
+        assert!(
+            matches!(decode_world_metadata(&bytes), Err(StorageError::Corrupt(_))),
+            "{name}"
         );
     }
 }
 
 #[test]
-fn metadata_old_versions_are_rejected_before_payload_decode() {
-    for version in 1..METADATA_CURRENT_VERSION {
-        let mut bytes = b"MCGM".to_vec();
-        append_u32(&mut bytes, version);
-        append_u32(&mut bytes, 0);
-        assert_eq!(
-            decode_world_metadata(&bytes).unwrap_err(),
-            StorageError::Corrupt(format!("metadata version: unsupported version {version}")),
-            "metadata v{version} must be rejected before payload parsing"
-        );
-    }
-}
-
-#[test]
-fn metadata_v6_rejects_invalid_difficulty_and_preserves_raw_weather() {
+fn metadata_rejects_invalid_difficulty_after_checksum_verification() {
     for difficulty in [3u8, 255] {
-        let mut payload = Vec::new();
-        append_u64(&mut payload, 1);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 0);
-        append_u64(&mut payload, 0);
-        append_u64(&mut payload, 0);
-        append_u8(&mut payload, 1);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 2);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 0);
-        append_u64(&mut payload, 0);
-        append_u8(&mut payload, difficulty);
-        assert!(decode_world_metadata(&seal_metadata(METADATA_CURRENT_VERSION, payload)).is_err());
+        let mut bytes = encode_world_metadata(&default_metadata()).unwrap();
+        let end = bytes.len() - 4;
+        bytes[end - 1] = difficulty;
+        let checksum = crc32c(&bytes[..end]);
+        bytes[end..].copy_from_slice(&checksum.to_le_bytes());
+        assert!(matches!(
+            decode_world_metadata(&bytes),
+            Err(StorageError::Corrupt(_))
+        ));
     }
-    for weather in [3u8, 255] {
-        let mut payload = Vec::new();
-        append_u64(&mut payload, 1);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 0);
-        append_u64(&mut payload, 0);
-        append_u64(&mut payload, 0);
-        append_u8(&mut payload, weather);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 2);
-        append_u32(&mut payload, 0);
-        append_u32(&mut payload, 0);
-        append_u64(&mut payload, 0);
-        append_u8(&mut payload, 0);
-        let decoded = decode_world_metadata(&seal_metadata(METADATA_CURRENT_VERSION, payload))
-            .expect("raw weather bytes must decode");
-        assert_eq!(decoded.weather_kind, weather);
-    }
-}
-
-#[test]
-fn metadata_encode_rejects_non_current_version() {
-    for version in [0u32, 1, 5, 7] {
-        let mut metadata = default_metadata();
-        metadata.format_version = version;
-        assert!(encode_world_metadata(&metadata).is_err());
-    }
-    let mut invalid_difficulty = default_metadata();
-    invalid_difficulty.difficulty = 3;
-    assert!(encode_world_metadata(&invalid_difficulty).is_err());
 }
 
 fn default_metadata() -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 0,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -1442,108 +1286,37 @@ fn default_metadata() -> Metadata {
     }
 }
 
-/// Wraps a legacy payload in the fixed metadata header and seals the CRC-32C.
-fn seal_metadata(version: u32, mut payload: Vec<u8>) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"MCGM");
-    bytes.extend_from_slice(&version.to_le_bytes());
-    bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes.append(&mut payload);
-    let checksum = crc32c(&bytes);
-    bytes.extend_from_slice(&checksum.to_le_bytes());
-    bytes
-}
-
-fn append_u8(bytes: &mut Vec<u8>, value: u8) {
-    bytes.push(value);
-}
-
-fn append_u32(bytes: &mut Vec<u8>, value: u32) {
-    bytes.extend_from_slice(&value.to_le_bytes());
-}
-
-fn append_u64(bytes: &mut Vec<u8>, value: u64) {
-    bytes.extend_from_slice(&value.to_le_bytes());
-}
 #[test]
-fn companion_v5_golden_fixture_round_trips_byte_for_byte() {
-    let golden = read_go_fixture("server/storage/companion/testdata/companions-v5.bin");
-    assert_eq!(u32_at(&golden, 8), COMPANION_CURRENT_SCHEMA);
-    assert_eq!(COMPANION_MAX_FILE_LENGTH, 393_904);
-
-    let save = companion_golden_save();
-    let encoded = encode_companions(&save).expect("encode golden companion save");
+fn companion_envelope_layout_and_round_trip() {
+    let save = companion_fixture();
+    let encoded = encode_companions(&save).expect("encode companion save");
+    assert_eq!(&encoded[..4], b"MCAI");
+    assert_eq!(u64_at(&encoded, 4), 47);
+    assert_eq!(u32_at(&encoded, 12), 3);
+    assert_eq!(u32_at(&encoded, 16) as usize, encoded.len() - 24);
     assert_eq!(
-        encoded, golden,
-        "the Rust encoder must reproduce the committed Go v5 bytes exactly"
+        u32_at(&encoded, 20),
+        crc32c_join(&[&encoded[4..20], &encoded[24..]])
     );
-    let decoded = decode_companions(&golden).expect("decode golden companion save");
-    assert_eq!(decoded.source_schema, COMPANION_CURRENT_SCHEMA);
-    assert_eq!(decoded.revision, 47);
-    assert_eq!(decoded.agent_namespace_id, agent_identity(0x70));
-    assert_eq!(decoded.records.len(), 3);
-    assert_eq!(decoded.lifecycles.len(), 3);
-    assert_eq!(decoded.queues.len(), 1);
-    assert_eq!(decoded.lifecycles[0].memory_revision, 11);
-    assert_eq!(decoded.lifecycles[0].summary, "阿木记得北边橡树旁的小路。");
-    assert_eq!(decoded.lifecycles[1].memory_revision, 0);
-    assert!(decoded.lifecycles[1].summary.is_empty());
-    assert!(!decoded.lifecycles[2].active);
-    assert_eq!(
-        decoded.lifecycles[2].tombstone_operation_id,
-        agent_identity(0x73)
-    );
-}
+    assert_eq!(&encoded[24..40], &agent_identity(0x70).to_bytes());
+    assert_eq!(COMPANION_MAX_FILE_LENGTH, 393_896);
 
-#[test]
-fn companion_old_schema_fixtures_are_rejected_before_payload_decode() {
-    for schema in 1..COMPANION_CURRENT_SCHEMA {
-        let mut bytes = read_go_fixture(&format!(
-            "server/storage/companion/testdata/companions-v{schema}.bin"
-        ));
-        assert_eq!(u32_at(&bytes, 8), schema);
-        bytes[28..32].fill(0);
-        assert_eq!(
-            decode_companions(&bytes).unwrap_err(),
-            StorageError::Corrupt(format!(
-                "companion schema: unsupported older schema {schema}"
-            )),
-            "schema {schema} must fail before payload or CRC decoding",
-        );
-    }
-}
-
-#[test]
-fn companion_decode_rejects_future_and_unsupported_versions() {
-    let encoded = encode_companions(&companion_golden_save()).expect("encode companion save");
-
-    let mut future_schema = encoded.clone();
-    future_schema[8..12].copy_from_slice(&(COMPANION_CURRENT_SCHEMA + 1).to_le_bytes());
-    assert_eq!(
-        decode_companions(&future_schema).unwrap_err(),
-        StorageError::FutureVersion("companion schema: 6".to_owned()),
-    );
-
-    let mut future_envelope = encoded.clone();
-    future_envelope[4..8].copy_from_slice(&(COMPANION_ENVELOPE_VERSION + 1).to_le_bytes());
-    assert_eq!(
-        decode_companions(&future_envelope).unwrap_err(),
-        StorageError::FutureVersion("companion envelope version: 2".to_owned()),
-    );
-
-    let mut unsupported_schema = encoded.clone();
-    unsupported_schema[8..12].copy_from_slice(&4u32.to_le_bytes());
-    assert!(matches!(
-        decode_companions(&unsupported_schema).unwrap_err(),
-        StorageError::Corrupt(_)
-    ));
+    let decoded = decode_companions(&encoded).expect("decode companion save");
+    assert_eq!(decoded.revision, save.revision);
+    assert_eq!(decoded.agent_namespace_id, save.agent_namespace_id);
+    assert_eq!(decoded.records, save.records);
+    assert_eq!(decoded.lifecycles, save.lifecycles);
+    assert_eq!(decoded.queues, save.queues);
+    let reencoded = encode_companions(&decoded).expect("re-encode companion save");
+    assert_eq!(reencoded, encoded);
 }
 
 #[test]
 fn companion_decode_rejects_corrupt_and_partial_bytes() {
-    let encoded = encode_companions(&companion_golden_save()).expect("encode companion save");
+    let save = companion_fixture();
+    let encoded = encode_companions(&save).expect("encode companion save");
 
-    for length in [0, 4, 31, 32, 33, 48, encoded.len() - 1] {
+    for length in [0, 4, 23, 24, 25, 40, encoded.len() - 1] {
         assert!(
             decode_companions(&encoded[..length]).is_err(),
             "truncated companion file of {length} bytes must be rejected"
@@ -1555,20 +1328,61 @@ fn companion_decode_rejects_corrupt_and_partial_bytes() {
     assert!(decode_companions(&oversized).is_err());
 
     let mut broken_crc = encoded.clone();
-    broken_crc[60] ^= 0xff;
-    assert!(decode_companions(&broken_crc).is_err());
+    broken_crc[52] ^= 0xff;
+    assert!(matches!(
+        decode_companions(&broken_crc),
+        Err(StorageError::Corrupt(detail)) if detail.contains("CRC32C")
+    ));
 
-    // A count that the payload cannot back is rejected before any allocation.
+    // Reject counts above the record cap before allocation.
     let mut oversized_count = encoded.clone();
-    oversized_count[20..24].copy_from_slice(&(COMPANION_MAX_STORED as u32 + 1).to_le_bytes());
+    oversized_count[12..16].copy_from_slice(&(COMPANION_MAX_STORED as u32 + 1).to_le_bytes());
     assert!(decode_companions(&oversized_count).is_err());
 
     // Resealing after the mutation proves the rejection comes from the record
     // validator rather than the CRC gate.
     let mut unsorted = encoded.clone();
-    unsorted[32 + 16..32 + 32].copy_from_slice(&companion_id(9).to_bytes());
+    unsorted[24 + 16..24 + 32].copy_from_slice(&companion_id(9).to_bytes());
     reseal_companion(&mut unsorted);
     assert!(decode_companions(&unsorted).is_err());
+
+    let flags = 24 + 16 + 221;
+    let summary_length = flags + 1 + 8 + 8 + 16;
+    let command_length = summary_length + 2 + save.lifecycles[0].summary.len();
+    let step_count = command_length + 2 + save.queues[0].current.command.len();
+    let fifo_count = step_count + 2 + 13 + 13 + 15 + 17 + 4 + 1 + 1 + 8 + 8;
+    for (offset, raw, field) in [
+        (
+            summary_length,
+            storage::COMPANION_MAX_SUMMARY_BYTES + 1,
+            "summary length",
+        ),
+        (
+            step_count,
+            storage::COMPANION_MAX_PLAN_STEPS + 1,
+            "plan steps",
+        ),
+        (fifo_count, COMPANION_MAX_FIFO_ENTRIES + 1, "FIFO depth"),
+    ] {
+        let mut invalid = encoded.clone();
+        invalid[offset..offset + 2].copy_from_slice(&(raw as u16).to_le_bytes());
+        reseal_companion(&mut invalid);
+        assert!(
+            matches!(
+                decode_companions(&invalid),
+                Err(StorageError::Corrupt(detail)) if detail.contains(field)
+            ),
+            "{field}"
+        );
+    }
+
+    let mut inactive_with_queue = encoded.clone();
+    inactive_with_queue[flags] &= !1;
+    reseal_companion(&mut inactive_with_queue);
+    assert!(matches!(
+        decode_companions(&inactive_with_queue),
+        Err(StorageError::Corrupt(detail)) if detail.contains("inactive record")
+    ));
 }
 
 #[test]
@@ -1614,7 +1428,7 @@ fn companion_encode_rejects_invalid_couplings() {
     };
     assert!(encode_companions(&inactive_with_queue).is_err());
 
-    // An active queue with task data is part of the persisted v5 shape.
+    // An active queue with task data is persisted.
     inactive_with_queue.lifecycles[0] = fixture_lifecycle(bodies[1].id, true);
     assert!(encode_companions(&inactive_with_queue).is_ok());
 
@@ -1657,8 +1471,8 @@ fn companion_encode_rejects_invalid_couplings() {
 /// Recomputes the companion envelope checksum in place so a semantic mutation
 /// is rejected by the record validator rather than the CRC gate.
 fn reseal_companion(bytes: &mut [u8]) {
-    let checksum = crc32c_join(&[&bytes[8..28], &bytes[32..]]);
-    bytes[28..32].copy_from_slice(&checksum.to_le_bytes());
+    let checksum = crc32c_join(&[&bytes[4..20], &bytes[24..]]);
+    bytes[20..24].copy_from_slice(&checksum.to_le_bytes());
 }
 
 fn agent_identity(last: u8) -> PlayerId {
@@ -1709,7 +1523,7 @@ fn companion_stack(item: u16, count: u8, durability: u16) -> ItemStack {
     }
 }
 
-/// The committed fixture's "high" companion body.
+/// The fixture's "high" companion body.
 fn companion_high() -> CompanionBody {
     let mut body = CompanionBody {
         id: companion_id(2),
@@ -1726,7 +1540,7 @@ fn companion_high() -> CompanionBody {
     body
 }
 
-/// The committed fixture's "low" companion body.
+/// The fixture's "low" companion body.
 fn companion_low() -> CompanionBody {
     let mut body = CompanionBody {
         id: companion_id(1),
@@ -1747,9 +1561,9 @@ fn companion_bodies() -> Vec<CompanionBody> {
     vec![companion_high(), companion_low()]
 }
 
-fn companion_v3_queues() -> Vec<StoredCompanionQueue> {
+fn companion_queues() -> Vec<StoredCompanionQueue> {
     let pending: Vec<String> = (1..=COMPANION_MAX_FIFO_ENTRIES)
-        .map(|index| format!("v3排队第{index}条"))
+        .map(|index| format!("排队第{index}条"))
         .collect();
     vec![StoredCompanionQueue {
         id: companion_id(1),
@@ -1778,9 +1592,9 @@ fn companion_v3_queues() -> Vec<StoredCompanionQueue> {
     }]
 }
 
-/// The committed v5 golden save, with a nonzero mirror, a canonical-zero
+/// A companion aggregate, with a nonzero mirror, a canonical-zero
 /// mirror, an inactive tombstone, and one task-bearing queue.
-fn companion_golden_save() -> CompanionSave {
+fn companion_fixture() -> CompanionSave {
     let bodies = companion_bodies();
     let mut inactive_body = bodies[0].clone();
     inactive_body.id = companion_id(3);
@@ -1803,53 +1617,30 @@ fn companion_golden_save() -> CompanionSave {
         agent_namespace_id: agent_identity(0x70),
         records,
         lifecycles: vec![nonzero, zero, inactive],
-        queues: companion_v3_queues(),
+        queues: companion_queues(),
     }
 }
 #[test]
-fn player_v9_fixture_round_trips_byte_for_byte() {
-    let golden = read_go_fixture("server/storage/player/testdata/player-v9.bin");
-    assert_eq!(u32_at(&golden, 8), PLAYER_CURRENT_SCHEMA);
-    assert_eq!(golden.len(), PLAYER_ENVELOPE_LENGTH + 273);
-    let before = golden.clone();
-    let decoded = decode_player(player_id(), &golden).expect("decode committed player v9 fixture");
-    assert_eq!(golden, before, "decoding must not rewrite the input bytes");
-    assert_eq!(decoded.revision, 19);
-    let reencoded = encode_player(&decoded).expect("re-encode committed player v9 fixture");
-    assert_eq!(
-        reencoded, golden,
-        "the Rust encoder must reproduce the committed Go bytes exactly"
-    );
-    let round = decode_player(player_id(), &reencoded).expect("decode re-encoded player");
-    assert_eq!(round, decoded);
-}
-
-#[test]
-fn player_current_schema_round_trip_preserves_fields() {
+fn player_envelope_layout_and_round_trip() {
     let mut save = fixture_player_save(7);
     save.respawn_present = true;
     save.respawn_position = [7.0, 65.0, -9.0];
     save.respawn_dimension = 0;
     save.armor = armor_fixture_stacks();
     let encoded = encode_player(&save).expect("encode player");
-    assert_eq!(u32_at(&encoded, 8), PLAYER_CURRENT_SCHEMA);
-    let got = decode_player(save.player_id, &encoded).expect("decode player");
-    assert_eq!(got.display_name, "Chen");
-    assert_eq!(got.current, save.current);
-    assert_eq!(got.safe, save.safe);
-    assert_eq!(got.yaw, 1.25);
-    assert_eq!(got.pitch, -0.5);
-    assert_eq!(got.inventory, save.inventory);
-    assert_eq!(got.health, 13);
-    assert_eq!(got.hunger, 12);
-    assert_eq!(got.saturation_milli, 2500);
-    assert_eq!(got.exhaustion_milli, 1750);
-    assert!(got.respawn_present);
-    assert_eq!(got.respawn_position, save.respawn_position);
-    assert_eq!(got.respawn_dimension, 0);
-    assert_eq!(got.armor, save.armor);
-    // The decoded safe location must not alias the save payload.
-    assert!(save.safe.is_some());
+    assert_eq!(PLAYER_ENVELOPE_LENGTH, 36);
+    assert_eq!(encoded.len(), PLAYER_ENVELOPE_LENGTH + 273);
+    assert_eq!(&encoded[..4], b"MCPL");
+    assert_eq!(&encoded[4..20], &player_id().to_bytes());
+    assert_eq!(u64_at(&encoded, 20), 7);
+    assert_eq!(u32_at(&encoded, 28), 273);
+    assert_eq!(
+        u32_at(&encoded, 32),
+        crc32c_join(&[&encoded[4..32], &encoded[PLAYER_ENVELOPE_LENGTH..]])
+    );
+    let decoded = decode_player(save.player_id, &encoded).expect("decode player");
+    assert_eq!(decoded, save);
+    assert_eq!(encode_player(&decoded).expect("re-encode player"), encoded);
 }
 
 #[test]
@@ -1868,6 +1659,16 @@ fn player_without_respawn_encodes_independently_of_residue() {
     assert_eq!(
         encoded, residue_encoded,
         "present=0 must encode deterministically regardless of residue"
+    );
+
+    let mut dirty_bytes = encoded;
+    let respawn_flag = dirty_bytes.len() - 20 - 17;
+    let armor_start = dirty_bytes.len() - 20;
+    dirty_bytes[respawn_flag + 1..armor_start].fill(0xff);
+    reseal_player(&mut dirty_bytes);
+    assert_eq!(
+        decode_player(save.player_id, &dirty_bytes).expect("decode"),
+        save
     );
 }
 
@@ -1914,44 +1715,10 @@ fn player_depths_locations_round_trip() {
 }
 
 #[test]
-fn player_old_schemas_are_rejected_before_payload_decode() {
-    for schema in 1..PLAYER_CURRENT_SCHEMA {
-        let old = read_go_fixture(&format!(
-            "server/storage/player/testdata/player-v{schema}.bin"
-        ));
-        assert_eq!(u32_at(&old, 8), schema);
-        assert_eq!(
-            decode_player(player_id(), &old).unwrap_err(),
-            StorageError::Corrupt(format!("player schema: unsupported schema {schema}")),
-            "player v{schema} must be rejected before payload parsing"
-        );
-    }
-}
-
-#[test]
-fn player_decode_rejects_future_versions() {
-    let encoded = encode_player(&fixture_player_save(7)).expect("encode player");
-
-    let mut future_schema = encoded.clone();
-    future_schema[8..12].copy_from_slice(&(PLAYER_CURRENT_SCHEMA + 1).to_le_bytes());
-    assert_eq!(
-        decode_player(player_id(), &future_schema).unwrap_err(),
-        StorageError::FutureVersion("player schema: 10".to_owned()),
-    );
-
-    let mut future_envelope = encoded.clone();
-    future_envelope[4..8].copy_from_slice(&2u32.to_le_bytes());
-    assert_eq!(
-        decode_player(player_id(), &future_envelope).unwrap_err(),
-        StorageError::FutureVersion("player envelope version: 2".to_owned()),
-    );
-}
-
-#[test]
 fn player_decode_rejects_corrupt_and_partial_bytes() {
     let encoded = encode_player(&fixture_player_save(7)).expect("encode player");
 
-    for length in [0, 4, 43, 44, 45, encoded.len() - 1] {
+    for length in [0, 4, 35, 36, 37, encoded.len() - 1] {
         assert!(
             decode_player(player_id(), &encoded[..length]).is_err(),
             "truncated player file of {length} bytes must be rejected"
@@ -1967,17 +1734,17 @@ fn player_decode_rejects_corrupt_and_partial_bytes() {
     broken_crc[last] ^= 0xff;
     assert!(decode_player(player_id(), &broken_crc).is_err());
 
-    // A payload longer than the declared envelope length is rejected before
-    // any allocation.
+    // A declared payload above the size limit is rejected before allocation.
     let mut oversized_payload = encoded.clone();
-    oversized_payload[36..40].copy_from_slice(&(PLAYER_MAX_PAYLOAD as u32 + 1).to_le_bytes());
+    oversized_payload[28..32].copy_from_slice(&(PLAYER_MAX_PAYLOAD as u32 + 1).to_le_bytes());
     assert!(decode_player(player_id(), &oversized_payload).is_err());
 
-    // A payload that is one byte shorter than the inventory requires is a
-    // layout mismatch, not a record.
+    // A truncated payload fails layout validation even with a valid checksum.
     let mut short_inventory = encoded.clone();
-    let declared = u32::from_le_bytes(short_inventory[36..40].try_into().expect("four bytes"));
-    short_inventory[36..40].copy_from_slice(&(declared - 1).to_le_bytes());
+    short_inventory.pop();
+    let declared = u32_at(&short_inventory, 28);
+    short_inventory[28..32].copy_from_slice(&(declared - 1).to_le_bytes());
+    reseal_player(&mut short_inventory);
     assert!(decode_player(player_id(), &short_inventory).is_err());
 
     let mut bad_safe_flag = encoded.clone();
@@ -1985,6 +1752,15 @@ fn player_decode_rejects_corrupt_and_partial_bytes() {
     bad_safe_flag[safe_flag_offset] = 2;
     reseal_player(&mut bad_safe_flag);
     assert!(decode_player(player_id(), &bad_safe_flag).is_err());
+
+    let mut bad_respawn_flag = encoded.clone();
+    let respawn_flag = bad_respawn_flag.len() - 20 - 17;
+    bad_respawn_flag[respawn_flag] = 2;
+    reseal_player(&mut bad_respawn_flag);
+    assert!(matches!(
+        decode_player(player_id(), &bad_respawn_flag),
+        Err(StorageError::Corrupt(detail)) if detail.contains("respawn flag")
+    ));
 }
 
 #[test]
@@ -2014,24 +1790,13 @@ fn player_encode_rejects_invalid_saves() {
     assert!(encode_player(&zero_revision).is_err());
 }
 
-/// Identity of the current reference chunk.
+/// Identity used by the generated chunk records.
 const CHUNK_FIXTURE_KEY: ChunkKey = ChunkKey {
     dimension: 0,
     x: -3,
     z: 7,
 };
 const CHUNK_FIXTURE_REVISION: u64 = 19;
-
-fn chunk_fixture() -> Vec<u8> {
-    read_go_fixture(&format!(
-        "server/storage/chunk/testdata/chunk-v{CHUNK_CURRENT_SCHEMA}.bin"
-    ))
-}
-
-fn chunk_fixture_chunk() -> DecodedChunk {
-    decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &chunk_fixture())
-        .unwrap_or_else(|err| panic!("decode chunk-v{CHUNK_CURRENT_SCHEMA}.bin: {err}"))
-}
 
 /// Packs `values` into the non-crossing word layout the paletted container
 /// uses: `64 / bits` slots per word, the remaining bits unused.
@@ -2163,55 +1928,23 @@ fn synthetic_chunk() -> Chunk {
     }
 }
 
-/// Decode exactness: the current fixture must reproduce its exact logical
-/// payload byte for byte. The comparison re-serializes the decoded chunk at the
-/// schema the fixture itself declares, so a field the codec misreads, reorders
-/// or drops fails here even though the zstd frame still decompresses.
 #[test]
-fn chunk_committed_fixtures_decode_to_the_exact_logical_payload() {
-    let schema = CHUNK_CURRENT_SCHEMA;
-    let payload = chunk_fixture();
-    let envelope = decode_chunk_envelope(&payload)
-        .unwrap_or_else(|err| panic!("chunk-v{schema} envelope: {err}"));
-    assert_eq!(envelope.schema, schema, "chunk-v{schema} declared schema");
-    assert_eq!(envelope.key, CHUNK_FIXTURE_KEY);
-    assert_eq!(envelope.revision, CHUNK_FIXTURE_REVISION);
-    let logical = decode_chunk_logical(
-        envelope.key,
-        envelope.revision,
-        envelope.schema,
-        &envelope.bytes,
-    )
-    .unwrap_or_else(|err| panic!("chunk-v{schema} logical: {err}"));
-    let reserialized =
-        encode_chunk_logical(envelope.key, envelope.revision, &logical, envelope.schema)
-            .unwrap_or_else(|err| panic!("chunk-v{schema} logical re-encode: {err}"));
-    assert_eq!(
-        reserialized, envelope.bytes,
-        "chunk-v{schema} logical payload is not reproduced byte for byte"
-    );
-}
-
-/// Encode/decode losslessness plus the fixture round trip: encoding the chunk
-/// a fixture decodes to, then decoding that envelope again, must give back the
-/// same logical chunk.
-#[test]
-fn chunk_encode_decode_round_trip_is_lossless() {
-    let schema = CHUNK_CURRENT_SCHEMA;
-    let decoded = chunk_fixture_chunk();
+fn chunk_envelope_contains_the_logical_payload() {
     let save = ChunkSave {
-        key: decoded.key,
-        revision: decoded.revision,
-        chunk: decoded.chunk.clone(),
+        key: CHUNK_FIXTURE_KEY,
+        revision: CHUNK_FIXTURE_REVISION,
+        chunk: synthetic_chunk(),
     };
-    let encoded =
-        encode_chunk(&save).unwrap_or_else(|err| panic!("encode decoded chunk-v{schema}: {err}"));
-    let again = decode_chunk(save.key, save.revision, &encoded)
-        .unwrap_or_else(|err| panic!("decode re-encoded chunk-v{schema}: {err}"));
-    assert_eq!(again.chunk, decoded.chunk, "chunk-v{schema} round trip");
-    assert_eq!(again.key, decoded.key);
-    assert_eq!(again.revision, decoded.revision);
-    assert_eq!(again.schema, CHUNK_CURRENT_SCHEMA);
+    let encoded = encode_chunk(&save).expect("encode chunk");
+    let envelope = decode_chunk_envelope(&encoded).expect("decode envelope");
+    assert_eq!(envelope.key, save.key);
+    assert_eq!(envelope.revision, save.revision);
+    let expected =
+        encode_chunk_logical(save.key, save.revision, &save.chunk).expect("encode logical payload");
+    assert_eq!(envelope.bytes, expected);
+    let decoded = decode_chunk_logical(save.key, save.revision, &envelope.bytes)
+        .expect("decode logical payload");
+    assert_eq!(decoded, save.chunk);
 }
 
 /// A synthetic chunk exercises drops, furnaces and chests together with all
@@ -2229,54 +1962,14 @@ fn chunk_synthetic_chunk_round_trip_preserves_every_section() {
     assert_eq!(decoded.chunk, chunk);
     assert_eq!(decoded.key, save.key);
     assert_eq!(decoded.revision, save.revision);
-    assert_eq!(decoded.schema, CHUNK_CURRENT_SCHEMA);
 }
 
-#[test]
-fn chunk_decode_rejects_retired_and_future_versions_before_payload_decode() {
-    let current = chunk_fixture();
-    for schema in 1..CHUNK_CURRENT_SCHEMA {
-        let mut payload = current.clone();
-        payload[8..12].copy_from_slice(&schema.to_le_bytes());
-        let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &payload)
-            .expect_err("retired chunk schema was accepted");
-        assert!(
-            matches!(err, StorageError::Corrupt(_)),
-            "schema {schema}: {err}"
-        );
-        assert!(matches!(
-            decode_chunk_logical(
-                CHUNK_FIXTURE_KEY,
-                CHUNK_FIXTURE_REVISION,
-                schema,
-                &decode_chunk_envelope(&current)
-                    .expect("current envelope")
-                    .bytes,
-            ),
-            Err(StorageError::Corrupt(_))
-        ));
-    }
-
-    let mut future = current.clone();
-    future[8..12].copy_from_slice(&(CHUNK_CURRENT_SCHEMA + 1).to_le_bytes());
-    assert!(matches!(
-        decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &future),
-        Err(StorageError::FutureVersion(_))
-    ));
-
-    let mut future_envelope = current.clone();
-    future_envelope[4..8].copy_from_slice(&2u32.to_le_bytes());
-    assert!(matches!(
-        decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &future_envelope),
-        Err(StorageError::FutureVersion(_))
-    ));
-}
 #[test]
 fn chunk_decode_rejects_corrupt_and_partial_payloads() {
     let encoded = encode_chunk(&ChunkSave {
         key: CHUNK_FIXTURE_KEY,
         revision: CHUNK_FIXTURE_REVISION,
-        chunk: chunk_fixture_chunk().chunk,
+        chunk: synthetic_chunk(),
     })
     .expect("encode chunk");
     let logical = decode_chunk_envelope(&encoded).expect("envelope").bytes;
@@ -2294,17 +1987,17 @@ fn chunk_decode_rejects_corrupt_and_partial_payloads() {
         }),
         ("unknown compression ID", {
             let mut payload = encoded.clone();
-            payload[32..36].copy_from_slice(&99u32.to_le_bytes());
+            payload[24..28].copy_from_slice(&99u32.to_le_bytes());
             payload
         }),
         ("compressed length over limit", {
             let mut payload = encoded.clone();
-            payload[40..44].copy_from_slice(&(MAX_COMPRESSED_CHUNK + 1).to_le_bytes());
+            payload[32..36].copy_from_slice(&(MAX_COMPRESSED_CHUNK + 1).to_le_bytes());
             payload
         }),
         ("decoded length over limit", {
             let mut payload = encoded.clone();
-            payload[36..40].copy_from_slice(&(CHUNK_MAX_DECODED_CHUNK as u32 + 1).to_le_bytes());
+            payload[28..32].copy_from_slice(&(CHUNK_MAX_DECODED_CHUNK as u32 + 1).to_le_bytes());
             payload
         }),
         (
@@ -2355,12 +2048,12 @@ fn chunk_decode_rejects_corrupt_and_partial_payloads() {
         }),
         ("section count mismatch", {
             let mut bytes = logical.clone();
-            bytes[28..32].copy_from_slice(&23u32.to_le_bytes());
+            bytes[24..28].copy_from_slice(&23u32.to_le_bytes());
             bytes
         }),
         ("section order mismatch", {
             let mut bytes = logical.clone();
-            bytes[32..36].copy_from_slice(&1u32.to_le_bytes());
+            bytes[28..32].copy_from_slice(&1u32.to_le_bytes());
             bytes
         }),
         ("trailing logical bytes", {
@@ -2374,13 +2067,8 @@ fn chunk_decode_rejects_corrupt_and_partial_payloads() {
         ),
     ];
     for (name, bytes) in logical_cases {
-        let err = decode_chunk_logical(
-            CHUNK_FIXTURE_KEY,
-            CHUNK_FIXTURE_REVISION,
-            CHUNK_CURRENT_SCHEMA,
-            &bytes,
-        )
-        .expect_err("{name}: logical payload was accepted");
+        let err = decode_chunk_logical(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &bytes)
+            .expect_err("{name}: logical payload was accepted");
         assert!(
             matches!(err, StorageError::Corrupt(_)),
             "{name}: error = {err:?}"
@@ -2393,7 +2081,7 @@ fn chunk_encode_rejects_invalid_saves() {
     let valid = ChunkSave {
         key: CHUNK_FIXTURE_KEY,
         revision: 19,
-        chunk: chunk_fixture_chunk().chunk,
+        chunk: synthetic_chunk(),
     };
 
     let mut zero_revision = valid.clone();
@@ -2485,31 +2173,22 @@ fn chunk_decode_rejects_container_slots_pointing_at_the_wrong_block() {
     assert!(matches!(encode_chunk(&save), Err(StorageError::Corrupt(_))));
 }
 
-/// The frame header and the trailing content checksum are the two parts of the
-/// zstd frame both implementations were verified to write identically. They are
-/// pinned here so a real regression in either is still caught, even though the
-/// compressed block payload between them intentionally differs.
 #[test]
-fn chunk_frame_header_and_content_checksum_match_the_reference_frame() {
-    let encoded = encode_chunk(&ChunkSave {
+fn chunk_frame_declares_content_length_and_checks_checksum() {
+    let mut encoded = encode_chunk(&ChunkSave {
         key: CHUNK_FIXTURE_KEY,
         revision: CHUNK_FIXTURE_REVISION,
-        chunk: chunk_fixture_chunk().chunk,
+        chunk: synthetic_chunk(),
     })
     .expect("encode chunk");
-    for mut payload in [chunk_fixture(), encoded] {
-        assert_frame_header(&payload[CHUNK_ENVELOPE_LENGTH..], &payload[36..40]);
-        // The final four bytes hold the content checksum for both writers.
-        *payload.last_mut().unwrap() ^= 0xff;
-        let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &payload)
-            .expect_err("corrupted content checksum was accepted");
-        assert!(matches!(err, StorageError::Corrupt(_)), "error = {err}");
-    }
+    assert_frame_header(&encoded[CHUNK_ENVELOPE_LENGTH..], &encoded[28..32]);
+    *encoded.last_mut().unwrap() ^= 0xff;
+    let err = decode_chunk(CHUNK_FIXTURE_KEY, CHUNK_FIXTURE_REVISION, &encoded)
+        .expect_err("corrupted content checksum was accepted");
+    assert!(matches!(err, StorageError::Corrupt(_)), "error = {err}");
 }
 
-/// Asserts the reference zstd frame header: magic, a single-segment descriptor
-/// with the content checksum and a two-byte content size, no dictionary ID, and
-/// a content size equal to the envelope's declared decoded length.
+/// Asserts the zstd frame header for the generated chunk.
 fn assert_frame_header(frame: &[u8], declared_decoded_length: &[u8]) {
     assert_eq!(&frame[..4], &[0x28, 0xB5, 0x2F, 0xFD], "zstd frame magic");
     // Single segment (bit 5), content checksum (bit 2), two-byte content size
@@ -2525,7 +2204,7 @@ fn assert_frame_header(frame: &[u8], declared_decoded_length: &[u8]) {
 }
 
 fn payload_prefix_length(encoded: &[u8]) -> usize {
-    // Name length prefix plus the name bytes, ending at the yaw field.
+    // Name, location, and rotation precede the safe-location flag.
     let name_length = u32::from_le_bytes(
         encoded[PLAYER_ENVELOPE_LENGTH..PLAYER_ENVELOPE_LENGTH + 4]
             .try_into()
@@ -2537,10 +2216,8 @@ fn payload_prefix_length(encoded: &[u8]) -> usize {
 /// Recomputes the MCPL envelope checksum in place so a semantic mutation is
 /// rejected by the record validator rather than the CRC gate.
 fn reseal_player(bytes: &mut [u8]) {
-    let payload_length = u32::from_le_bytes(bytes[36..40].try_into().expect("four bytes")) as usize;
-    let checksum = crc32c_join(&[&bytes[8..40], &bytes[PLAYER_ENVELOPE_LENGTH..]]);
-    let _ = payload_length;
-    bytes[40..44].copy_from_slice(&checksum.to_le_bytes());
+    let checksum = crc32c_join(&[&bytes[4..32], &bytes[PLAYER_ENVELOPE_LENGTH..]]);
+    bytes[32..36].copy_from_slice(&checksum.to_le_bytes());
 }
 
 fn player_id() -> PlayerId {
@@ -2628,16 +2305,4 @@ fn armor_fixture_stacks() -> [ItemStack; 4] {
         },
         ItemStack::default(),
     ]
-}
-fn read_go_fixture(relative: &str) -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/")
-        .join(relative);
-    fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
-}
-
-fn read_inventory() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../testdata/runtime-migration/contracts.json");
-    fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }

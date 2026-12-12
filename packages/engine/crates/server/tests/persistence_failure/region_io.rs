@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use storage::{
     BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkKey, ChunkSave,
-    ContainerSnapshot, DropSlot, FurnaceSlot, RegionKey, SECTOR_SIZE, StorageKind, crc32c,
-    decode_region_bank, encode_region_bank,
+    ContainerSnapshot, DATA_START_SECTOR, DropSlot, FurnaceSlot, RegionKey, SECTOR_SIZE,
+    StorageKind, decode_region_bank, encode_region_bank,
 };
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -410,15 +410,23 @@ fn directory_close_failure_is_not_durable_success() {
 fn active_extent_not_overwritten() {
     let temp = TempRegion::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    region.save(&[save(0, 7, 1)], &IoCancellation::new());
+    let cancel = IoCancellation::new();
+    let batch = |revision| [save(0, revision, revision as u16), save(1, revision, 2)];
+    for revision in 1..=2 {
+        assert_eq!(region.save(&batch(revision), &cancel).committed.len(), 2);
+    }
     let before = fs::read(&temp.path).unwrap();
-    region.save(&[save(0, 8, 2)], &IoCancellation::new());
+    assert_eq!(region.save(&batch(3), &cancel).committed.len(), 2);
     let after = fs::read(&temp.path).unwrap();
-    assert_eq!(&after[15 * 4096..before.len()], &before[15 * 4096..]);
-    assert_eq!(
-        region.load(chunk_key(0)).unwrap().chunk,
-        save(0, 8, 2).chunk
-    );
+    let start = DATA_START_SECTOR as usize * SECTOR_SIZE as usize;
+    assert_eq!(&after[start..before.len()], &before[start..]);
+    assert_eq!(region.save(&batch(4), &cancel).committed.len(), 2);
+    assert_eq!(fs::metadata(&temp.path).unwrap().len(), after.len() as u64);
+    for expected in batch(4) {
+        let loaded = region.load(expected.key).unwrap();
+        assert_eq!(loaded.chunk, expected.chunk);
+        assert_eq!(loaded.persisted_revision, expected.revision);
+    }
 }
 
 #[test]
@@ -552,6 +560,10 @@ fn compact_atomic() {
         );
     }
     let before = fs::metadata(&temp.path).unwrap().len();
+    assert_eq!(
+        before,
+        u64::from(DATA_START_SECTOR + 3) * u64::from(SECTOR_SIZE)
+    );
     region.compact(&IoCancellation::new()).unwrap();
     let after = fs::metadata(&temp.path).unwrap().len();
     assert!(after < before);
@@ -605,7 +617,7 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
     )
     .unwrap();
     let payload_at = active.entries[0].offset_sector as usize * SECTOR_SIZE as usize;
-    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
+    bytes[payload_at + storage::CHUNK_ENVELOPE_LENGTH] ^= 0xff;
     fs::write(&temp.path, &bytes).unwrap();
     let loaded = region.load(chunk_key(0)).unwrap();
     assert_eq!(
@@ -676,7 +688,7 @@ fn assert_interrupted_repair_retries(
     .unwrap();
     let (_, slot) = storage::region_for(active.key);
     let payload_at = bank.entries[slot].offset_sector as usize * SECTOR_SIZE as usize;
-    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
+    bytes[payload_at + storage::CHUNK_ENVELOPE_LENGTH] ^= 0xff;
     fs::write(&temp.path, &bytes).unwrap();
 
     let mut region = RegionIo::with_io(&temp.path, region_key(), fault).unwrap();
@@ -725,65 +737,7 @@ fn assert_interrupted_repair_retries(
 }
 
 #[test]
-fn retired_active_chunk_schema_does_not_recover_or_rewrite_standby() {
-    assert_incompatible_chunk_preserved(
-        1,
-        ServerError::Storage {
-            family: "region",
-            kind: StorageFailure::Corrupt,
-        },
-    );
-}
-
-#[test]
-fn future_active_chunk_schema_does_not_recover_or_rewrite_standby() {
-    assert_incompatible_chunk_preserved(
-        storage::CHUNK_CURRENT_SCHEMA + 1,
-        ServerError::Storage {
-            family: "chunk",
-            kind: StorageFailure::FutureVersion,
-        },
-    );
-}
-
-fn assert_incompatible_chunk_preserved(schema: u32, expected: ServerError) {
-    let temp = TempRegion::new();
-    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    let cancel = IoCancellation::new();
-    assert_eq!(region.save(&[save(0, 7, 1)], &cancel).error, None);
-    assert_eq!(region.save(&[save(0, 8, 2)], &cancel).error, None);
-    region.close().unwrap();
-
-    let mut bytes = fs::read(&temp.path).unwrap();
-    let active_start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
-    let mut active = decode_region_bank(
-        region_key(),
-        &bytes[active_start..active_start + BANK_SIZE],
-        bytes.len() as i64,
-    )
-    .unwrap();
-    let entry = &mut active.entries[0];
-    assert_eq!(entry.revision, 8);
-    let payload_at = entry.offset_sector as usize * SECTOR_SIZE as usize;
-    let payload_end = payload_at + entry.payload_length as usize;
-    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&schema.to_le_bytes());
-    entry.payload_crc32c = crc32c(&bytes[payload_at..payload_end]);
-    bytes[active_start..active_start + BANK_SIZE]
-        .copy_from_slice(&encode_region_bank(region_key(), &active).unwrap());
-    fs::write(&temp.path, &bytes).unwrap();
-
-    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    assert_eq!(region.load(chunk_key(0)), Err(expected));
-    assert!(fs::read(&temp.path).unwrap() == bytes);
-    let result = region.save(&[save(1, 1, 3), save(0, 9, 3)], &cancel);
-    assert_eq!(result.error, Some(expected));
-    assert!(result.committed.is_empty());
-    region.close().unwrap();
-    assert!(fs::read(&temp.path).unwrap() == bytes);
-}
-
-#[test]
-fn a_corrupt_bank_version_does_not_hide_the_committed_bank() {
+fn a_corrupt_bank_does_not_hide_the_committed_bank() {
     let temp = TempRegion::new();
     let cancel = IoCancellation::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
@@ -796,7 +750,7 @@ fn a_corrupt_bank_version_does_not_hide_the_committed_bank() {
 
     let mut bytes = fs::read(&temp.path).unwrap();
     let standby_start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
-    bytes[standby_start + 4] ^= 2;
+    bytes[standby_start + 20] ^= 2;
     fs::write(&temp.path, &bytes).unwrap();
 
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
@@ -806,34 +760,6 @@ fn a_corrupt_bank_version_does_not_hide_the_committed_bank() {
     assert_eq!(fs::read(&temp.path).unwrap(), bytes);
     let next = save(0, 8, 2);
     assert_eq!(region.save(&[next], &cancel).committed, committed(0, 8));
-}
-
-#[test]
-fn a_future_bank_prevents_opening_the_other_bank_for_writes() {
-    let temp = TempRegion::new();
-    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    let saved = region.save(&[save(0, 7, 1)], &IoCancellation::new());
-    assert_eq!(saved.error, None);
-    region.close().unwrap();
-    let original = fs::read(&temp.path).unwrap();
-    for sector in [BANK_A_START_SECTOR, BANK_B_START_SECTOR] {
-        let mut bytes = original.clone();
-        let start = sector as usize * SECTOR_SIZE as usize;
-        let bank = &mut bytes[start..start + BANK_SIZE];
-        bank[4..8].copy_from_slice(&2u32.to_le_bytes());
-        bank[60..64].fill(0);
-        let checksum = crc32c(bank);
-        bank[60..64].copy_from_slice(&checksum.to_le_bytes());
-        fs::write(&temp.path, &bytes).unwrap();
-        assert_eq!(
-            RegionIo::open(&temp.path, region_key()).err(),
-            Some(ServerError::Storage {
-                family: "region",
-                kind: StorageFailure::FutureVersion,
-            })
-        );
-        assert!(fs::read(&temp.path).unwrap() == bytes);
-    }
 }
 
 struct TornBank;

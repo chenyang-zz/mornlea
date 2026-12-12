@@ -21,7 +21,7 @@ fn capability_inventory_rows_are_unique_and_complete() {
         ids.push(id.to_owned());
         rest = &tail[end..];
     }
-    assert_eq!(ids.len(), 78);
+    assert_eq!(ids.len(), 71);
     let mut seen = BTreeSet::new();
     for id in &ids {
         assert!(seen.insert(id.clone()), "duplicate {id}");
@@ -35,7 +35,7 @@ fn capability_inventory_rows_are_unique_and_complete() {
     ] {
         let needle = format!("\"{field}\":");
         let count = rows.matches(&needle).count();
-        assert_eq!(count, 78, "{field}");
+        assert_eq!(count, ids.len(), "{field}");
     }
 }
 

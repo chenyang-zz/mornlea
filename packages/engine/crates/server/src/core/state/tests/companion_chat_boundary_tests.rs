@@ -577,8 +577,7 @@ fn restored_mine_only_task_still_times_out() {
     let (id, name) = amu();
     let actor = companion_actor(id);
     let raw = storage::PlayerId::from_bytes(id.bytes());
-    let loaded = storage::StoredCompanions {
-        source_schema: 5,
+    let loaded = storage::CompanionSave {
         revision: 1,
         agent_namespace_id: raw,
         records: vec![match &actor.body {
@@ -751,8 +750,7 @@ fn restored_padded_terminal_fact_consumes_id_and_preserves_later_publication() {
         unreachable!()
     };
     let raw = storage::PlayerId::from_bytes(id.bytes());
-    let loaded = storage::StoredCompanions {
-        source_schema: 5,
+    let loaded = storage::CompanionSave {
         revision: 1,
         agent_namespace_id: raw,
         records: vec![body.clone()],

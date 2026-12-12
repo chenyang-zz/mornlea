@@ -43,10 +43,9 @@ use server::store::scheduler::{
     AutosaveScheduler, SchedulerConfig, next_backpressure, retry_delay,
 };
 use storage::{
-    CHUNK_CURRENT_SCHEMA, CHUNK_ENVELOPE_LENGTH, ChestSlot, Chunk, ChunkSave, ContainerSnapshot,
-    DropSlot, FurnaceSlot, Inventory, ItemStack, MAX_COMPRESSED_CHUNK, METADATA_CURRENT_VERSION,
-    Metadata, MetadataChunkPos, PlayerLocation, StorageKind, chunk_logical_len, player_encoded_len,
-    world_metadata_encoded_len,
+    CHUNK_ENVELOPE_LENGTH, ChestSlot, Chunk, ChunkSave, ContainerSnapshot, DropSlot, FurnaceSlot,
+    Inventory, ItemStack, MAX_COMPRESSED_CHUNK, Metadata, MetadataChunkPos, PlayerLocation,
+    StorageKind, chunk_logical_len, player_encoded_len, world_metadata_encoded_len,
 };
 
 /// Chunk reservation the mailbox holds before the worker encodes.
@@ -121,7 +120,7 @@ fn chunk_snapshot_estimated(
     estimated: usize,
 ) -> OwnedSnapshot {
     let save = chunk_save(index, revision);
-    chunk_logical_len(&save, CHUNK_CURRENT_SCHEMA).expect("chunk snapshot validates");
+    chunk_logical_len(&save).expect("chunk snapshot validates");
     OwnedSnapshot::try_new(
         chunk_key(index),
         revision,
@@ -167,7 +166,6 @@ fn player_snapshot(tag: u8, revision: u64) -> OwnedSnapshot {
 
 fn metadata_value(world_time: u64) -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 7,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

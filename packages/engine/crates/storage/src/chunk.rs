@@ -1,24 +1,19 @@
 //! `save.chunk`: the chunk save record (`CHNK` zstd envelope).
 //!
-//! One envelope is a fixed 44-byte
-//! header followed by a zstd frame carrying an `MCGC` logical payload: the
-//! chunk identity, one paletted-container snapshot per section, and the fixed
-//! drop, furnace and chest slot arrays.
-//!
-//! Cross-language compatibility is defined at the logical/decode level. zstd
-//! frames are self-describing, so each runtime reads the other's compressed
-//! bytes while the `CHNK` and `MCGC` layouts remain fixed at schema 9.
+//! A 36-byte envelope header precedes a zstd frame carrying the `MCGC` logical
+//! payload. The payload holds the chunk identity, one paletted-container
+//! snapshot per section, and the fixed drop, furnace and chest slot arrays.
 
 use crate::bytes::{ByteReader, ByteWriter, SliceWriter};
-use crate::error::{StorageError, StorageResult, corrupt, future_version};
+use crate::error::{StorageError, StorageResult, corrupt};
 use crate::items::{ITEM_COAL, ITEM_NONE, ItemStack};
 use crate::region::{ChunkKey, MAX_COMPRESSED_CHUNK};
 
 mod codec;
 use codec::{compress, decompress_with};
 mod envelope;
-pub use envelope::{decode, decode_envelope, encode, encode_at_schema, inspect_schema};
-use envelope::{decode_key, parse_and_decompress_envelope, write_envelope};
+pub use envelope::{decode, decode_envelope, encode};
+use envelope::{decode_key, decode_with, write_envelope};
 mod logical;
 use logical::{append_logical, fill_logical_scratch};
 pub use logical::{
@@ -27,8 +22,7 @@ pub use logical::{
 mod validation;
 pub use validation::checked_section;
 use validation::{
-    require_current_schema, valid_furnace_input, valid_furnace_output, validate_chunk,
-    validate_save,
+    valid_dimension, valid_furnace_input, valid_furnace_output, validate_chunk, validate_save,
 };
 mod slots;
 use slots::{
@@ -36,32 +30,14 @@ use slots::{
     decode_drop_slot, decode_furnace_slot, validate_drop_slot,
 };
 
-/// Schema written by the current encoder.
-pub const CURRENT_SCHEMA: u32 = 9;
-
-/// `CHNK` envelope version. A larger value is a future version; a smaller one is
-/// unsupported rather than repairable.
-pub const ENVELOPE_VERSION: u32 = 1;
-
 /// Fixed `CHNK` envelope header length.
-pub const ENVELOPE_LENGTH: usize = 44;
+pub const ENVELOPE_LENGTH: usize = 36;
 
 /// Compression ID of the frame after the header. Any other value is corrupt.
 pub const COMPRESSION_ZSTD: u32 = 1;
 
 /// Decoded ceiling for one chunk payload, shared by the encoder and the decoder.
 pub const MAX_DECODED_CHUNK: usize = 2 << 20;
-
-/// A chunk schema declared by a `CHNK` envelope.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ChunkSchema {
-    /// A schema this reader deliberately retired.
-    Retired(u32),
-    /// The schema this reader accepts.
-    Current,
-    /// A schema newer than this reader.
-    Future(u32),
-}
 
 const ENVELOPE_MAGIC: [u8; 4] = *b"CHNK";
 const LOGICAL_MAGIC: [u8; 4] = *b"MCGC";
@@ -89,10 +65,8 @@ const DEPTHS: i32 = 1;
 const FURNACE_BLOCK: u16 = 9;
 const CHEST_BLOCK: u16 = 11;
 
-/// Compression level mirroring the Go encoder's default (`SpeedDefault`).
 const COMPRESSION_LEVEL: i32 = 3;
 
-/// Storage form of one paletted section, matching `world.StorageKind`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StorageKind {
     /// One block ID for the whole section.
@@ -205,11 +179,7 @@ impl ChestSlot {
 /// One chunk's persisted content: the section snapshots plus the fixed slot
 /// arrays.
 ///
-/// The chunk position is deliberately not stored here. The Go `world.Chunk`
-/// carries its own `Pos`, so the Go encoder rejects a save whose chunk position
-/// disagrees with the requested key; in this value model the key on
-/// [`ChunkSave`] is the single source of truth, so that disagreement cannot be
-/// constructed in the first place.
+/// [`ChunkSave`] owns the chunk key.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chunk {
     pub sections: Vec<ContainerSnapshot>,
@@ -218,7 +188,7 @@ pub struct Chunk {
     pub chests: Vec<ChestSlot>,
 }
 
-/// One chunk save request.
+/// A persisted chunk and its write revision.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChunkSave {
     pub key: ChunkKey,
@@ -238,23 +208,12 @@ pub struct ChunkCodec {
     compressed_scratch: Vec<u8>,
 }
 
-/// A decoded current-schema chunk.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DecodedChunk {
-    pub key: ChunkKey,
-    pub revision: u64,
-    /// Always [`CURRENT_SCHEMA`].
-    pub schema: u32,
-    pub chunk: Chunk,
-}
-
 /// One verified `CHNK` envelope: the identity it declares plus the decompressed
-/// `MCGC` logical payload, still at the schema the envelope carried.
+/// `MCGC` logical payload.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LogicalPayload {
     pub key: ChunkKey,
     pub revision: u64,
-    pub schema: u32,
     pub bytes: Vec<u8>,
 }
 

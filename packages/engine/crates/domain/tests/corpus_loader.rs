@@ -104,14 +104,7 @@ fn write_corpus(temp: &TempCorpusDir, config: &MinimalCorpusConfig) {
         "source_revision": "60c476645ee6dae1f6392336a7f3c593d2163ae3",
         "identities": {
             "protocol": 45,
-            "chunk_schema": 9,
-            "player_schema": 9,
-            "world_metadata": 6,
-            "companions_ai_schema": 5,
-            "hostile_mobs_schema": 2,
-            "passive_mobs_schema": 1,
             "engine_abi": 11,
-            "region_format": 1,
             "agent_http": "v1",
             "agent_mcp": "v1"
         },
@@ -385,14 +378,7 @@ fn rejects_containment_escape() {
         "source_revision": "60c476645ee6dae1f6392336a7f3c593d2163ae3",
         "identities": {
             "protocol": 45,
-            "chunk_schema": 9,
-            "player_schema": 9,
-            "world_metadata": 6,
-            "companions_ai_schema": 5,
-            "hostile_mobs_schema": 2,
-            "passive_mobs_schema": 1,
             "engine_abi": 11,
-            "region_format": 1,
             "agent_http": "v1",
             "agent_mcp": "v1"
         },

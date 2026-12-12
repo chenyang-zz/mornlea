@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use domain::{ChunkPos, CompanionId, CompanionName, Dimension};
-use storage::{CompanionMergeError, CompanionSave, PlayerId, StoredCompanions};
+use storage::{CompanionMergeError, CompanionSave, PlayerId};
 
 use super::config::AiConfig;
 use crate::agent::http::AgentHttpWire;
@@ -433,7 +433,7 @@ fn retire_unconfigured(
 /// Loads the aggregate; a missing file is `None`, every other failure stops.
 fn load_companions(
     disk: &mut dyn DiskBackend,
-) -> Result<Option<StoredCompanions>, CompanionStartError> {
+) -> Result<Option<CompanionSave>, CompanionStartError> {
     match disk.load(SaveKey::Companions) {
         Ok(LoadedValue::Companions(loaded)) => Ok(Some(loaded)),
         Ok(_) => Err(CompanionStartError::Load(ServerError::Internal {

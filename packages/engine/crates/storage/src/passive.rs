@@ -1,10 +1,8 @@
 //! `save.passive`: the passive-mob aggregate save (`passive_mobs.bin`).
 //!
-//! Ported from the Go `passive` storage codec. The envelope carries a fixed
-//! 32-byte header followed by fixed-stride 72-byte records, so any length
-//! mismatch is corruption rather than a layout variant. Records are written in
-//! strictly ascending ID order and the CRC-32C covers the identity fields plus
-//! the payload, never the magic or the checksum bytes themselves.
+//! The envelope has a 24-byte header followed by 72-byte records.
+//! Records are written in strictly ascending ID order. The CRC-32C covers
+//! the revision, count, payload length, and payload.
 
 use crate::bytes::{ByteReader, SliceWriter, is_zero};
 use crate::error::{StorageResult, corrupt};
@@ -12,12 +10,6 @@ use crate::mob::MobCodec;
 
 /// Maximum number of records one passive-mob save may hold.
 pub const MAX_PASSIVE_MOBS: usize = 32;
-
-/// Envelope version written by the current encoder.
-pub use crate::mob::ENVELOPE_VERSION;
-
-/// Current passive-mob schema.
-pub const CURRENT_SCHEMA: u32 = 1;
 
 const RECORD_LENGTH: usize = 72;
 const RESERVED_LENGTH: usize = 30;
@@ -53,7 +45,6 @@ pub struct PassiveMobs {
 const CODEC: MobCodec<PassiveMob, MAX_PASSIVE_MOBS> = MobCodec {
     name: "passive",
     magic: MAGIC,
-    schema: CURRENT_SCHEMA,
     stride: RECORD_LENGTH,
     id: |record| record.id,
     validate: validate_record,
