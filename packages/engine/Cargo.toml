@@ -2,7 +2,7 @@
 members = [
     "crates/engine",
     "crates/client",
-    "crates/mornlea_godot",
+    "crates/godot",
     "crates/domain",
     "crates/world",
     "crates/protocol",
