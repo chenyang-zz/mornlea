@@ -209,6 +209,94 @@ def test_server_go_helpers_prepare_native_libraries(repo_root: Path, tmp_path: P
     assert (".", ["make", "rust"]) not in replay
 
 
+def test_fluid_changes_select_the_server_replay(repo_root: Path, monkeypatch):
+    import runpy
+
+    monkeypatch.chdir(repo_root)
+    commands = runpy.run_path("scripts/ci/check-changed.py")["commands"]
+    for source in (
+        "crates/mornlea_server/src/rules/fluids.rs",
+        "crates/mornlea_server/src/core/step.rs",
+        "crates/mornlea_engine/src/native/fluid_eval.rs",
+        "crates/mornlea_engine/src/native/fluid_rescan.rs",
+    ):
+        plan = list(commands({f"packages/engine/{source}"}))
+        assert any(cmd[-4:] == ["-p", "mornlea_server", "--test", "server_replay"] for _, cmd in plan)
+
+
+def test_dependency_metadata_selects_runtime_tests(repo_root: Path, monkeypatch):
+    import runpy
+
+    monkeypatch.chdir(repo_root)
+    commands = runpy.run_path("scripts/ci/check-changed.py")["commands"]
+    for name in ("go.work", "go.work.sum", "packages/server/go.mod", "packages/server/go.sum"):
+        plan = list(commands({name}))
+        assert (".", ["scripts/agents/race-changed.sh", "--files", name]) in plan
+        assert any("packages/audit/tests/test_workspace.py" in command for _, command in plan)
+    for name in (
+        "packages/engine/Cargo.toml",
+        "packages/engine/Cargo.lock",
+        "packages/engine/crates/mornlea_protocol/Cargo.toml",
+    ):
+        plan = list(commands({name}))
+        assert plan.count((".", ["make", "ci-rust-quality"])) == 1
+
+
+def test_webview_production_changes_verify_the_bundle(repo_root: Path, tmp_path: Path, monkeypatch):
+    import runpy
+
+    commands = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))["commands"]
+    monkeypatch.chdir(tmp_path)
+    webview = Path("packages/engine/crates/mornlea_client/frontend")
+    board = Path("packages/tools/agent-board/web")
+    for root in (webview, board):
+        (root / "src").mkdir(parents=True)
+        for name in ("menu.tsx", "menu.test.tsx"):
+            (root / "src" / name).touch()
+    bundle_check = (".", ["bash", "scripts/ci/check-webview-dist.sh"])
+    for name in ("src/menu.tsx", "vite.config.ts", "pnpm-lock.yaml", "dist/assets/index.js"):
+        plan = list(commands({str(webview / name)}))
+        assert plan[-1] == bundle_check
+    assert (str(webview), ["corepack", "pnpm", "test", "src/menu.test.tsx"]) in list(
+        commands({str(webview / "src/menu.test.tsx")})
+    )
+    for path in (webview / "src/menu.test.tsx", board / "src/menu.tsx"):
+        assert bundle_check not in list(commands({str(path)}))
+
+
+def test_webview_dist_check_compares_the_complete_build(repo_root: Path, tmp_path: Path, monkeypatch):
+    import os
+    from tests.test_ci_workflows import _write_executable
+
+    script = Path("scripts/ci/check-webview-dist.sh")
+    (tmp_path / script.parent).mkdir(parents=True)
+    shutil.copy(repo_root / script, tmp_path / script)
+    webview = tmp_path / "packages/engine/crates/mornlea_client/frontend"
+    dist = webview / "dist"
+    dist.mkdir(parents=True)
+    bundle = dist / "index.js"
+    bundle.write_text("stale")
+    tools = tmp_path / "tools"
+    _write_executable(
+        tools / "corepack",
+        '#!/bin/sh\nset -eu\ntest "$1 $2 $3" = "pnpm build --outDir"\n'
+        'test -f dist/index.js\nprintf fresh > "$4/index.js"\n',
+    )
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+
+    def check():
+        return subprocess.run(["bash", script], cwd=tmp_path, capture_output=True, text=True)
+
+    stale = check()
+    assert stale.returncode == 1 and "index.js" in stale.stdout
+    assert bundle.read_text() == "stale"
+    bundle.write_text("fresh")
+    assert check().returncode == 0
+    (dist / "obsolete.js").touch()
+    obsolete = check()
+    assert obsolete.returncode == 1 and "obsolete.js" in obsolete.stdout
+
+
 def test_commit_routes_staged_pytest_and_propagates_failure(repo_root: Path, tmp_path: Path, monkeypatch):
     import os
     from tests.test_ci_workflows import _write_executable
@@ -265,3 +353,6 @@ def test_go_test_edits_only_add_their_own_package(repo_root: Path):
     affected = selected(source)
     assert "server/server" in affected
     assert selected(source, dependent) == affected
+    assert {"server/server", "server/storage"} <= selected("packages/server/go.sum")
+    assert {"server/server", "shared/tuning"} <= selected("go.work.sum")
+    assert {"shared/tuning", "server/server"} <= selected("packages/shared/go.mod")

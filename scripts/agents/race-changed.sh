@@ -16,6 +16,7 @@ done
 if [[ -z "$BASE" ]]; then
   BASE="${MORNLEA_VALIDATION_BASE:-HEAD}"
   for file in "$@"; do
+    [[ "$file" == *.go ]] || continue
     [[ -f "$file" ]] || continue
     unformatted=$(gofmt -l "$file")
     if [[ -n "$unformatted" ]]; then
@@ -30,8 +31,9 @@ else
   merge_base=$(git merge-base "$BASE" HEAD)
   changes=$(mktemp)
   trap 'rm -f -- "$changes"' EXIT
-  git diff --no-renames --name-only -z "$merge_base" -- '*.go' > "$changes"
-  git ls-files --others --exclude-standard -z -- '*.go' >> "$changes"
+  inputs=('*.go' 'go.work' 'go.work.sum' '*/go.mod' '*/go.sum')
+  git diff --no-renames --name-only -z "$merge_base" -- "${inputs[@]}" > "$changes"
+  git ls-files --others --exclude-standard -z -- "${inputs[@]}" >> "$changes"
   while IFS= read -r -d '' file; do
     set -- "$@" "$file"
   done < "$changes"
@@ -42,17 +44,22 @@ if [ "$#" -eq 0 ]; then
   exit 0
 fi
 
-# 文件 → 包：go list 一次给出全部包目录与导入路径。根模块已解散、`./...` 在
-# 仓库根不可用，且 go.work 下模式不跨模块：shared、server、client、tools
-# 与 contracts 五个模块必须显式列出，否则其改动映射不到包。
-WORKSPACE_PACKAGES="./packages/contracts/... ./packages/shared/... ./packages/server/... ./packages/client/... ./packages/tools/..."
-pkg_map="$(go list -f '{{.Dir}}|{{.ImportPath}}' ${WORKSPACE_PACKAGES})"
+# Use the validated host inventory so Darwin-only clients cannot break Linux selection.
+workspace_packages="$(scripts/ci/package-inventory.sh --host)"
+pkg_map="$(go list -f '{{.Dir}}|{{.ImportPath}}' $workspace_packages)"
 packages_for_files() {
   local scope="$1" file
   shift
   for file in "$@"; do
     if [[ "$scope" == production && "$file" == *_test.go ]]; then continue; fi
-    printf '%s\n' "$pkg_map" | awk -F'|' -v d="$PWD/${file%/*}" '$1 == d { print $2 }'
+    case "$file" in
+      go.work|go.work.sum)
+        printf '%s\n' "$pkg_map" | cut -d'|' -f2 ;;
+      */go.mod|*/go.sum)
+        printf '%s\n' "$pkg_map" | awk -F'|' -v d="$PWD/${file%/*}/" 'index($1 "/", d) == 1 { print $2 }' ;;
+      *.go)
+        printf '%s\n' "$pkg_map" | awk -F'|' -v d="$PWD/${file%/*}" '$1 == d { print $2 }' ;;
+    esac
   done | sort -u
 }
 changed_pkgs="$(packages_for_files all "$@")"
@@ -65,7 +72,7 @@ fi
 
 # 反向依赖闭包：生产导入边传递扩散；测试导入边只作一层直接依赖。图必须
 # 覆盖全部 workspace 模块，否则跨模块的反向依赖断链。
-imports_graph="$(go list -f '{{.ImportPath}}|{{join .Imports " "}}|{{join .TestImports " "}}|{{join .XTestImports " "}}' ${WORKSPACE_PACKAGES})"
+imports_graph="$(go list -f '{{.ImportPath}}|{{join .Imports " "}}|{{join .TestImports " "}}|{{join .XTestImports " "}}' $workspace_packages)"
 closure="$production_pkgs"
 frontier="$production_pkgs"
 # 生产边可传递：迭代到不动点（包数有限，最多迭代包总数次）。

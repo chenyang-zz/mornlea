@@ -87,6 +87,23 @@ def test_partial_commit_checks_only_selected_files(staged):
     assert f"{large}: 501 physical lines" in staged.check().stderr
 
 
+def test_commit_runs_the_staged_source_checker(staged):
+    staged.git("commit", "-qm", "test: seed checker")
+    staged.git("config", "core.hooksPath", "scripts/ci")
+    checker = "scripts/ci/check-source.py"
+    original = (staged.root / checker).read_bytes()
+    strict = original.replace(b"LIMIT = 500", b"LIMIT = 400")
+    staged.stage("packages/shared/world/cell.go", b"code\n" * 450)
+    path = staged.stage(checker, strict)
+    path.write_bytes(original)
+    rejected = staged.git("commit", "-qm", "test: reject staged violation", check=False)
+    assert "450 physical lines (limit 400)" in rejected.stderr
+    staged.stage(checker, original)
+    path.write_bytes(strict)
+    staged.git("commit", "-qm", "test: accept staged source")
+    assert path.read_bytes() == strict
+
+
 def test_legacy_exemptions_do_not_follow_copies_or_renames(staged):
     old = "packages/server/sim/sim_legacy.go"
     data = b"legacy\n" * 620
@@ -164,6 +181,19 @@ def test_only_directories_in_the_commit_can_trigger_a_move(staged):
     other.touch()
     staged.git("add", "--intent-to-add", str(other))
     assert staged.check().returncode == 0
+
+
+def test_module_paths_prefer_the_longest_matching_compound_prefix(staged):
+    root = "apps/mornlea-godot/features"
+    staged.stage(f"{root}/full/anchor.py")
+    staged.stage(f"{root}/full_weather/anchor.py")
+    staged.stage(f"{root}/full_weather_snow.py")
+    staged.stage(f"{root}/full_weather/test_full_weather_snow.py")
+    staged.stage(f"{root}/full_weather_snow.spec.tsx")
+    result = staged.check()
+    assert result.returncode == 1
+    for name in ("snow.py", "test_snow.py", "snow.spec.tsx"):
+        assert f"use {root}/full_weather/{name}" in result.stderr
 
 
 def test_source_scope_reports_all_violations_and_skips_nonproduction_lines(staged):

@@ -9,7 +9,16 @@ from pathlib import Path
 AUDIT = "packages/audit"
 AGENT = "packages/agent"
 ENGINE = "packages/engine"
-FRONTENDS = (f"{ENGINE}/crates/mornlea_client/frontend", "packages/tools/agent-board/web")
+WEBVIEW = f"{ENGINE}/crates/mornlea_client/frontend"
+FRONTENDS = (WEBVIEW, "packages/tools/agent-board/web")
+FLUID_REPLAY_INPUTS = {
+    f"{ENGINE}/crates/mornlea_server/src/rules/fluids.rs",
+    f"{ENGINE}/crates/mornlea_server/src/core/step.rs",
+    f"{ENGINE}/crates/mornlea_engine/src/fluid_eval.rs",
+    f"{ENGINE}/crates/mornlea_engine/src/fluid_rescan.rs",
+    f"{ENGINE}/crates/mornlea_engine/src/native/fluid_eval.rs",
+    f"{ENGINE}/crates/mornlea_engine/src/native/fluid_rescan.rs",
+}
 
 AUDIT_TESTS = {
     "boundaries": "unit_boundary sim_authority godot documentation",
@@ -127,6 +136,7 @@ def script_test(path):
 def commands(paths):
     audit, agent, scripts, go = set(), set(), set(), set()
     crates, web = defaultdict(set), defaultdict(set)
+    rust_workspace = False
     for name in paths:
         path = Path(name)
         frontend = next((root for root in FRONTENDS if name.startswith(root + "/")), None)
@@ -145,6 +155,7 @@ def commands(paths):
             audit.add("test_companion_agent.py")
         elif name in {"go.work", "go.work.sum"} or path.name in {"go.mod", "go.sum"}:
             audit.update(["test_workspace.py", "test_unit_boundary.py"])
+            go.add(name)
         elif name.startswith("packages/") and name.endswith(".go"):
             go.add(name)
         elif name == "scripts/ci/check-source.py":
@@ -152,6 +163,7 @@ def commands(paths):
         elif name in {
             "scripts/ci/pre-commit",
             "scripts/ci/check-changed.py",
+            "scripts/ci/check-webview-dist.sh",
             "scripts/ci/local-check.sh",
             "scripts/agents/gates.sh",
             "scripts/agents/race-changed.sh",
@@ -182,6 +194,9 @@ def commands(paths):
                 crates["mornlea_server"].add("persistence_failure")
         elif frontend:
             web[frontend].add(path.relative_to(frontend))
+        elif path.is_relative_to(ENGINE) and path.name in {"Cargo.toml", "Cargo.lock"}:
+            # Dependency resolution and features can affect more than the edited crate.
+            rust_workspace = True
         elif name.startswith(ENGINE + "/crates/") and len(path.parts) > 4:
             root = Path(*path.parts[:4])
             if not (root / "Cargo.toml").is_file():
@@ -211,7 +226,8 @@ def commands(paths):
         yield ".", command
     for root, files in sorted(web.items()):
         yield root, ["corepack", "pnpm", "install", "--frozen-lockfile"]
-        if all(".test." in p.name and (Path(root) / p).is_file() for p in files):
+        test_only = all(p.stem.endswith((".test", ".spec")) for p in files)
+        if test_only and all((Path(root) / p).is_file() for p in files):
             yield root, ["corepack", "pnpm", "test", *sorted(map(str, files))]
         elif all(p.parts[0] == "src" and (Path(root) / p).is_file() for p in files):
             yield (
@@ -229,8 +245,15 @@ def commands(paths):
             )
         else:
             yield root, ["corepack", "pnpm", "test"]
-    for crate, targets in sorted(crates.items()):
-        yield from rust_checks(crate, targets, paths)
+        if root == WEBVIEW and not test_only:
+            yield ".", ["bash", "scripts/ci/check-webview-dist.sh"]
+    if rust_workspace:
+        yield ".", ["make", "ci-rust-quality"]
+    else:
+        if paths & FLUID_REPLAY_INPUTS:
+            crates["mornlea_server"].add("server_replay")
+        for crate, targets in sorted(crates.items()):
+            yield from rust_checks(crate, targets, paths)
     if go:
         yield ".", ["scripts/agents/race-changed.sh", "--files", *sorted(go)]
 

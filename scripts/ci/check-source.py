@@ -2,7 +2,6 @@
 
 import argparse
 import os
-import re
 import subprocess
 import sys
 from pathlib import PurePosixPath
@@ -118,11 +117,11 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
-def staged_sources():
+def changed_sources(base):
     # Treat copies and renames as new paths regardless of Git's similarity settings.
     raw = git(
         "diff",
-        "--cached",
+        *((base, "HEAD") if base else ("--cached",)),
         "--raw",
         "-z",
         "--no-abbrev",
@@ -164,33 +163,32 @@ def module_name(path):
     return stem.removeprefix(marker).removesuffix(ending), marker, test
 
 
-def staged_directories():
+def candidate_directories(base):
     # The tree omits intent-to-add entries that git ls-files would include.
-    tree = git("write-tree").strip()
+    tree = "HEAD" if base else git("write-tree").strip()
     names = git("ls-tree", "-r", "-d", "--name-only", "-z", tree, "--", *ROOTS)
     return {PurePosixPath(os.fsdecode(name)) for name in names.split(b"\0") if name}
 
 
 def layout_target(path, stem, marker, directories):
-    match = re.fullmatch(r"([a-z][a-z0-9]*)_(.+)", stem)
-    if not match:
-        return None
-    prefix = match[1]
-    name = marker + path.name.removeprefix(marker).removeprefix(prefix + "_")
-    if prefix == path.parent.name:
-        return path.parent / name
-    if path.parent / prefix in directories:
-        return path.parent / prefix / name
+    # Prefer the longest matching directory name when module names overlap.
+    for boundary in range(len(stem) - 2, 0, -1):
+        if stem[boundary] != "_":
+            continue
+        prefix = stem[:boundary]
+        directory = path.parent if prefix == path.parent.name else path.parent / prefix
+        if directory in directories:
+            return directory / (marker + path.name.removeprefix(marker)[boundary + 1 :])
     return None
 
 
-def violations():
+def violations(base):
     directories = None
-    for path, previous, current in staged_sources():
+    for path, previous, current in changed_sources(base):
         stem, marker, test = module_name(path)
         if previous is None:
             if directories is None:
-                directories = staged_directories()
+                directories = candidate_directories(base)
             target = layout_target(path, stem, marker, directories)
             if target:
                 yield f"{path}: module layout, use {target}"
@@ -203,9 +201,11 @@ def violations():
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="Check HEAD against this parent instead of checking the index.")
+    args = parser.parse_args()
     try:
-        errors = list(violations())
+        errors = list(violations(args.base))
     except (OSError, subprocess.CalledProcessError) as error:
         print(f"source check failed: {error}", file=sys.stderr)
         sys.exit(2)
