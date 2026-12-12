@@ -16,12 +16,21 @@ impl BorrowedEnvironment<'_> {
         state: PhysicsState,
         control: &PlayerControl,
     ) -> Result<(PhysicsState, [bool; 3], bool, bool), ClientError> {
-        match self {
-            Self::Grid(environment) => kernel_step(state, control, &environment),
+        let fluid = match self {
+            Self::Grid(environment) => environment.body_in_fluid(),
+            Self::World(world, dimension) => body_in_fluid(world, dimension, state.position)?,
+        };
+        let map_error = |error| match error {
+            KernelError::InvalidInput => ClientError::InvalidInput,
+            _ => ClientError::Internal,
+        };
+        let motion =
+            PreparedMotion::try_new(state, physics_controls(control, fluid), F1_DEFAULT_TUNING)
+                .map_err(map_error)?;
+        let result = match self {
+            Self::Grid(environment) => motion.resolve(*environment.grid()),
             Self::World(world, dimension) => {
-                let fluid = body_in_fluid(world, dimension, state.position)?;
-                let controls = physics_controls(control, fluid);
-                let sweep = sweep_bounds(state, &controls);
+                let sweep = motion.sweep();
                 let lower = [
                     f64::from(state.position[0]) + f64::from(sweep.minimum[0]) - 0.3,
                     f64::from(state.position[1]) + f64::from(sweep.minimum[1]),
@@ -41,20 +50,17 @@ impl BorrowedEnvironment<'_> {
                     minimum[axis] = checked_integer(lower[axis].floor() - 1.0)?;
                     maximum[axis] = checked_integer(upper[axis].floor() + 1.0)?;
                 }
-                let owned = WorldGrid::new(
-                    world,
-                    dimension,
-                    minimum,
-                    maximum,
-                    runtime_data::collision_cell,
-                )?;
-                kernel_step(
-                    state,
-                    control,
-                    &StepEnvironment::new(owned.borrow()?, fluid),
-                )
+                let owned = WorldGrid::new(world, dimension, minimum, maximum)?;
+                motion.resolve(owned.borrow()?)
             }
         }
+        .map_err(map_error)?;
+        Ok((
+            result.state,
+            result.clipped,
+            result.used_step,
+            result.hit_unknown,
+        ))
     }
 
     pub(super) fn target(
@@ -63,20 +69,26 @@ impl BorrowedEnvironment<'_> {
         look: LookAngles,
         revision: ConfirmedRevision,
     ) -> Result<Option<RayTarget>, ClientError> {
-        match self {
-            Self::Grid(environment) => ray_target(origin, look, revision, environment.grid()),
-            Self::World(world, dimension) => {
-                let mut minimum = [0; 3];
-                let mut maximum = [0; 3];
-                for axis in 0..3 {
-                    let center = f64::from(origin[axis]).floor();
-                    minimum[axis] = checked_integer(center - 7.0)?;
-                    maximum[axis] = checked_integer(center + 7.0)?;
+        ray_target(origin, look, revision, |cell| match self {
+            Self::Grid(environment) => grid_target_cell(environment.grid(), cell),
+            Self::World(..) => match self.block(BlockPos::new(cell[0], cell[1], cell[2])) {
+                None => CellView::Uncovered,
+                Some(block)
+                    if domain::mining::interaction_target(block, || {
+                        self.block(BlockPos::new(cell[0], cell[1].saturating_sub(1), cell[2]))
+                    }) =>
+                {
+                    CellView::Target
                 }
-                let owned =
-                    WorldGrid::new(world, dimension, minimum, maximum, runtime_data::ray_cell)?;
-                ray_target(origin, look, revision, &owned.borrow()?)
-            }
+                Some(_) => CellView::Passes,
+            },
+        })
+    }
+
+    pub(super) fn block(self, position: BlockPos) -> Option<u16> {
+        match self {
+            Self::World(world, dimension) => world.block_at(dimension, position),
+            Self::Grid(_) => None,
         }
     }
 }
@@ -100,7 +112,6 @@ impl WorldGrid {
         dimension: Dimension,
         minimum: [i32; 3],
         maximum: [i32; 3],
-        cell: fn(Option<u16>) -> Result<CollisionCell, ClientError>,
     ) -> Result<Self, ClientError> {
         let mut dimensions = [0; 3];
         let mut count = 1u64;
@@ -119,7 +130,9 @@ impl WorldGrid {
         for y in minimum[1]..=maximum[1] {
             for x in minimum[0]..=maximum[0] {
                 for z in minimum[2]..=maximum[2] {
-                    cells.push(cell(world.block_at(dimension, BlockPos::new(x, y, z)))?);
+                    cells.push(runtime_data::collision_cell(
+                        world.block_at(dimension, BlockPos::new(x, y, z)),
+                    )?);
                 }
             }
         }

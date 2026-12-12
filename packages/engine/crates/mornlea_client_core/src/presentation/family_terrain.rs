@@ -14,8 +14,8 @@ use domain::{ChunkPos, Dimension};
 use engine::native::contracts::world::WorldgenParams;
 
 use crate::contracts::{
-    ClientError, ClientWorkBudget, FAMILY_TERRAIN, FamilyKey, FamilyOperation, PreparationPort,
-    RecordHeader, SessionEpoch,
+    ClientError, ClientWorkBudget, FAMILY_TERRAIN, FamilyOperation, PreparationPort, RecordHeader,
+    SessionEpoch,
 };
 use crate::preparation::lod::LodSelection;
 use crate::preparation::{
@@ -24,9 +24,8 @@ use crate::preparation::{
     RejectedPreparation, TerrainKey, TerrainVisibility, lod,
 };
 use crate::presentation::ProjectionView;
-use crate::presentation::frame::{
-    FamilyFrame, FamilyRecords, PresentationFrame, TerrainMaterial, TerrainRecord,
-};
+use crate::presentation::assembly::validate_family_budget;
+use crate::presentation::frame::{FamilyRecords, TerrainMaterial, TerrainRecord};
 
 /// The far-shell light summary: the procedural shell renders a sky-lit
 /// opaque surface, so the sky channel is full and the block channel has no
@@ -454,23 +453,21 @@ impl TerrainPublisher {
         let mut records = removes;
         records.append(&mut near_upserts);
         records.append(&mut far_upserts);
-        if records.len() > view.limits().family_records() {
-            self.retry = attempted;
-            return Err(ClientError::Capacity);
-        }
-        let candidate = PresentationFrame::try_new(
+        let records = match validate_family_budget(
             view.frame_epoch(),
             view.frame_revision(),
-            view.frame_index(),
-            vec![FamilyFrame::try_new(
-                FamilyKey::try_new(FAMILY_TERRAIN)?,
-                FamilyRecords::Terrain(records.clone()),
-            )?],
-        )?;
-        if candidate.validated_size()? > view.limits().frame_bytes() {
-            self.retry = attempted;
-            return Err(ClientError::Capacity);
-        }
+            FAMILY_TERRAIN,
+            records.len(),
+            view.limits(),
+            || records,
+            |records| FamilyRecords::Terrain(records.to_vec()),
+        ) {
+            Ok(records) => records,
+            Err(error) => {
+                self.retry = attempted;
+                return Err(error);
+            }
+        };
 
         kept.extend(
             records

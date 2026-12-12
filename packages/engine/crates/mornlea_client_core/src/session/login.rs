@@ -22,7 +22,7 @@ use crate::contracts::{
     SessionEpoch, SessionPhase, StepReport, TransportPoll, TransportTicket,
 };
 use crate::input::{ClientIntentKind, InputAdmissionState, InputBatch, InputTranslator};
-use crate::prediction::{PlayerProjectionState, PredictionReplay};
+use crate::prediction::{MiningFeedback, PlayerProjectionState, PredictionReplay};
 use crate::preparation::{LodConfig, LodStep, PreparationQueue};
 use crate::preparation::{lod::LodSelection, near::NearScheduler};
 use crate::presentation::AudioProjectionState;
@@ -199,6 +199,10 @@ impl LiveSession {
                     );
                     self.player_source =
                         Some((state.server_tick(), state.dimension(), state.ready()));
+                }
+                Event::InventoryState(inventory) => {
+                    let slot = usize::from(inventory.selected().get());
+                    self.prediction.select_item(inventory.hotbar()[slot].item());
                 }
                 Event::CommandRejected(rejection)
                     if self.admission.holds_sequence(rejection.sequence()) =>
@@ -397,6 +401,12 @@ impl LoginSession {
         {
             session.select_terrain_dimension(dimension)?;
         }
+        session
+            .near
+            .set_predicted_break(match player.mining_feedback() {
+                MiningFeedback::Broken { target } => Some(target),
+                _ => None,
+            });
         let near_jobs = if ready {
             session.near.dispatch(
                 session.mirror.mirror().world(),

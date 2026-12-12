@@ -1,6 +1,6 @@
 # Rust client core
 
-This crate owns the semantic client session, confirmed mirror, reversible prediction, and complete presentation frames. It depends on `domain`, `protocol`, and `engine`. Keep server, storage, and presentation host code outside this crate.
+This crate owns the semantic client session, confirmed mirror, reversible prediction, and complete presentation frames. It depends on `domain`, `protocol`, `world`, and `engine`. Keep server, storage, and presentation host code outside this crate.
 
 - Start at `ClientCore::new` and the `ClientEndpoint` trait in `src/contracts.rs`. `src/session/` owns login, the confirmed world and other mirrors, and session lifecycle. Numeric TCP and injected Memory use the same login and `protocol` codec.
 - `src/input.rs` translates bounded semantic input batches. Validate the whole batch before advancing the sequence or committing view tokens. `src/prediction.rs` replays pending inputs over confirmed data in the current epoch.

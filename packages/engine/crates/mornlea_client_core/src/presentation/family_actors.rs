@@ -32,11 +32,11 @@
 //! wrapped records are emitted unchanged.
 
 use crate::contracts::{
-    ClientError, ClientLimits, ConfirmedRevision, FAMILY_ACTORS, FamilyKey, FamilyOperation,
-    SessionEpoch,
+    ClientError, ClientLimits, ConfirmedRevision, FAMILY_ACTORS, FamilyOperation, SessionEpoch,
 };
+use crate::presentation::assembly::validate_family_budget;
 use crate::presentation::frame::{ActorDimension, ActorId};
-use crate::presentation::frame::{ActorRecord, FamilyFrame, FamilyRecords, PresentationFrame};
+use crate::presentation::frame::{ActorRecord, FamilyRecords};
 use crate::presentation::{AcceptedObservation, OrderedRecord, ProjectionOrder, StableRecordKey};
 use domain::Event;
 
@@ -145,26 +145,20 @@ pub fn assemble_actors(
     // minimal actors-only frame. Both reject before any record is emitted,
     // so the caller's retained previous output survives an over-limit
     // assembly attempt unchanged.
-    if merged.len() > limits.family_records() {
-        return Err(ClientError::Capacity);
-    }
-    let records: Vec<ActorRecord> = merged
-        .into_iter()
-        .map(|entry| entry.into_record())
-        .collect();
-    let candidate = PresentationFrame::try_new(
+    validate_family_budget(
         epoch,
         revision,
-        0,
-        vec![FamilyFrame::try_new(
-            FamilyKey::try_new(FAMILY_ACTORS)?,
-            FamilyRecords::Actors(records.clone()),
-        )?],
-    )?;
-    if candidate.validated_size()? > limits.frame_bytes() {
-        return Err(ClientError::Capacity);
-    }
-    Ok(records)
+        FAMILY_ACTORS,
+        merged.len(),
+        limits,
+        || {
+            merged
+                .into_iter()
+                .map(|entry| entry.into_record())
+                .collect()
+        },
+        |records| FamilyRecords::Actors(records.to_vec()),
+    )
 }
 
 /// A first removal can refer to a spawn consumed by an earlier frame.

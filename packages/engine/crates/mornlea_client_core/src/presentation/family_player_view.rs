@@ -1,40 +1,4 @@
-//! The player-view projection: one checked summary record of the local
-//! player's confirmed and predicted state.
-//!
-//! This provider turns the prediction owner's checked projection state —
-//! the confirmed pose, the explicitly attributed predicted pose, the last
-//! correction, the finite look ray and the movement intent — into one
-//! `player-view@1` record per projection. The confirmed pose is always the
-//! authority's own pose and the predicted pose stays in its attributed
-//! optional field, so an unconfirmed pose is never labeled confirmed: not
-//! while steps are pending, not after a correction replays them, and not
-//! after a rejection removes one. A correction is republished verbatim with
-//! its exact reason and last input sequence, or not at all when the
-//! authority left none — a not-ready authority publishes no correction and
-//! no prediction.
-//!
-//! Mining ownership: the authoritative mining progress is the persisted
-//! source `MiningState` of the latest confirmed authority, carried by the
-//! prediction projection state itself — the same value the owner's
-//! `source_mining()` reports — not by any retained observation. It therefore
-//! survives a full observation-queue drain unchanged (no idle flap), always
-//! pairs with the confirmed base's own pose, and only an authoritative
-//! confirmation replaces it; a prediction, a rejection, a duplicate delivery
-//! or an advancing frame revision never touches it, and nothing is ever
-//! reconstructed from elapsed local time. Because the record's source is the
-//! owner-persisted summary rather than one retained packet, the header
-//! carries no source tick: none is invented from an observation the
-//! publication cursor may already have consumed.
-//!
-//! Failure policy: a player state or an observation from another epoch
-//! rejects the whole projection with `StaleEpoch` before any record is
-//! returned — an epoch reset clears the projection owner, and nothing of an
-//! old epoch may enter a fresh frame. The emitted look ray is re-derived
-//! through the typed `FiniteRay` constructor, whose zero, NaN and over-range
-//! rejections are the boundary gate of every ray this family publishes. No
-//! prediction math runs here: the prediction owner's checked values are
-//! read-only inputs, and the confirmed mirror remains the sole attribution
-//! and state owner.
+//! The confirmed mining record drives the HUD. Reversible feedback drives terrain and cracks.
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::PlayerViewRecord;
@@ -96,6 +60,7 @@ pub fn project_player_view(
         movement,
         player.correction().copied(),
         *player.mining(),
-    )?;
+    )?
+    .with_mining_feedback(player.mining_feedback())?;
     Ok(vec![record])
 }

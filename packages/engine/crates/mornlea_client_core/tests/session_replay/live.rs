@@ -137,6 +137,10 @@ fn real_keepalive_returns_a_codec_checked_reply() {
 }
 
 fn action(epoch: SessionEpoch) -> client_core::InputBatch {
+    control(epoch, 1, 0.0, false)
+}
+
+fn control(epoch: SessionEpoch, move_x: i8, yaw: f32, primary: bool) -> client_core::InputBatch {
     use client_core::input::{ClientIntent, InputAction, InputBatch};
     use domain::{HeldActions, LookAngles, Movement, PlayerControl, PlayerControlParts};
     InputBatch::try_new(
@@ -144,13 +148,13 @@ fn action(epoch: SessionEpoch) -> client_core::InputBatch {
         vec![InputAction {
             intent: ClientIntent::PlayerInput(PlayerControl::new(PlayerControlParts {
                 movement: Movement {
-                    move_x: 1,
+                    move_x,
                     move_z: 0,
                     jump: false,
                 },
-                look: LookAngles::try_new(0.0, 0.0).unwrap(),
+                look: LookAngles::try_new(yaw, 0.0).unwrap(),
                 actions: HeldActions {
-                    primary: false,
+                    primary,
                     eating: false,
                     sprinting: false,
                     sneaking: false,
@@ -396,11 +400,15 @@ fn duplicate_rejection_does_not_stall_the_real_session() {
 }
 
 fn stone_snapshot(dimension: Dimension) -> ServerPacket {
+    block_snapshot(dimension, 2)
+}
+
+fn block_snapshot(dimension: Dimension, block: u16) -> ServerPacket {
     use domain::{ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Event, PalettedSection};
     let mut sections = Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
     let mut words = vec![0; 1024];
     let index = (8 * 16 + 8) * 16 + 8;
-    words[index / 4] = 2u64 << ((index % 4) * 15);
+    words[index / 4] = u64::from(block) << ((index % 4) * 15);
     sections[4] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
     ServerPacket::try_from(Event::ChunkSnapshot(
         ChunkSnapshot::try_new(ChunkSnapshotParts {
@@ -433,6 +441,74 @@ fn resource_keys(connection: &Connection) -> Vec<client_core::preparation::Prepa
             }
         })
         .collect()
+}
+
+#[test]
+fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
+    use client_core::{FamilyRecords, TerrainKey, prediction::MiningFeedback};
+    use domain::{BlockPos, MiningState};
+    let mut c = Connection::new();
+    let target = BlockPos::new(8, 8, 8);
+    let yaw = -std::f32::consts::FRAC_PI_2;
+    let ServerPacket::PlayerState(mut state) = authority(1, 0, Dimension::OVERWORLD) else {
+        unreachable!()
+    };
+    state.position = [3.5, 7.2, 8.5];
+    state.yaw = yaw;
+    state.mining_active = true;
+    state.mining_target = protocol::BlockPos { x: 8, y: 8, z: 8 };
+    state.mining_progress_ticks = 2;
+    state.mining_required_ticks = 5;
+    state.mining_harvestable = true;
+    c.feed(block_snapshot(Dimension::OVERWORLD, 3));
+    c.feed(ServerPacket::PlayerState(state));
+    let crack = |stage| MiningFeedback::Crack { target, stage };
+    let step = |c: &mut Connection, meshes, feedback, faces: Option<usize>| {
+        c.core
+            .step(c.epoch, ClientWorkBudget::try_new(8, meshes).unwrap())
+            .unwrap();
+        let frame = c.core.snapshot(c.epoch).unwrap();
+        let player = frame
+            .families()
+            .iter()
+            .find_map(|family| match family.records() {
+                FamilyRecords::PlayerView(records) => records.first(),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(player.mining_feedback(), feedback);
+        assert!(matches!(player.mining(), MiningState::Active(a)
+            if a.target() == target && a.progress() == 2 && a.required() == 5));
+        if let Some(faces) = faces {
+            let key = resource_keys(c).into_iter().find(|key|
+                matches!(key.key(), TerrainKey::Section(section) if section.section() == 4)
+            ).unwrap();
+            assert_eq!(key.content_revision(), 1);
+            assert_eq!(c.core.prepared_resource(&key).unwrap().quads(), faces);
+        }
+    };
+    step(&mut c, 5, crack(4), Some(6));
+    for (sequence, feedback, faces) in [
+        (1, crack(6), None),
+        (2, crack(8), None),
+        (3, MiningFeedback::Broken { target }, Some(0)),
+    ] {
+        c.core
+            .submit_input(c.epoch, control(c.epoch, 0, yaw, true))
+            .unwrap();
+        step(&mut c, u16::from(faces.is_some()), feedback, faces);
+        let sent = c.peer.drain_sent();
+        assert_eq!(sent.len(), 1);
+        let wire = read_frame_ref(&sent[0]).unwrap();
+        let packet = protocol::decode_client(State::Play, wire.packet_id, wire.payload).unwrap();
+        assert!(
+            matches!(packet, ClientPacket::PlayerInput(input) if input.sequence == sequence && input.mining)
+        );
+    }
+    c.feed(ServerPacket::CommandRejected(
+        protocol::CommandRejected::new(3, 7).unwrap(),
+    ));
+    step(&mut c, 1, crack(8), Some(6));
 }
 
 #[test]

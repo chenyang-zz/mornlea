@@ -31,17 +31,19 @@ use crate::contracts::{
 use crate::presentation::{Correction, CorrectionReason, FiniteRay, MovementIntent, Pose};
 use crate::session::WorldConfirmed;
 
+mod mining;
 mod world;
 use domain::{
     BlockPos, Dimension, LookAngles, MiningState, PlayerControl, PlayerControlParts, PlayerState,
 };
 use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
 use engine::native::contracts::{
-    CollisionGrid, KernelError, PhysicsControls, PhysicsRequest, PhysicsState, PhysicsTuning,
-    SweepBounds,
+    CollisionGrid, KernelError, PhysicsControls, PhysicsState, PhysicsTuning,
 };
-use engine::native::physics::step_physics;
-use engine::native::raycast::NativeRaycast;
+use engine::native::physics::PreparedMotion;
+use engine::native::raycast::{NativeRaycast, look_direction, normalized_direction};
+pub use mining::MiningFeedback;
+use mining::Swing;
 use world::BorrowedEnvironment;
 
 /// One accepted prediction journal observation, keyed by epoch and local
@@ -106,6 +108,7 @@ pub struct PlayerProjectionState {
     look_ray: Option<FiniteRay>,
     movement: MovementIntent,
     mining: MiningState,
+    mining_feedback: MiningFeedback,
     confirmed_target: Option<RayTarget>,
     predicted_target: Option<RayTarget>,
     predicted_snow_cues: Vec<u64>,
@@ -137,6 +140,7 @@ impl PlayerProjectionState {
             // through `with_mining`, so no caller of the frozen constructor
             // changes behavior.
             mining: MiningState::Idle,
+            mining_feedback: MiningFeedback::Idle,
             confirmed_target: None,
             predicted_target: None,
             predicted_snow_cues: Vec::new(),
@@ -150,7 +154,12 @@ impl PlayerProjectionState {
     /// validate here.
     pub fn with_mining(mut self, mining: MiningState) -> Self {
         self.mining = mining;
+        self.mining_feedback = mining.into();
         self
+    }
+
+    pub fn mining_feedback(&self) -> MiningFeedback {
+        self.mining_feedback
     }
 
     /// Names the confirmed world's actual dimension for derived block readers.
@@ -424,6 +433,8 @@ impl RejectedPrediction {
 /// bit-for-bit.
 #[derive(Clone)]
 struct PendingStep {
+    mined: Option<(BlockPos, u16)>,
+    held: u16,
     sequence: u64,
     control: PlayerControl,
 }
@@ -433,6 +444,7 @@ struct PendingStep {
 /// the observation that carried it, and whether the authority was ready.
 #[derive(Clone)]
 struct ConfirmedBase {
+    swing: Option<Swing>,
     revision: ConfirmedRevision,
     dimension: Dimension,
     state: PhysicsState,
@@ -521,6 +533,8 @@ pub struct PredictionReplay {
     confirmed: Option<ConfirmedBase>,
     predicted: Option<PhysicsState>,
     pending: Vec<PendingStep>,
+    held: u16,
+    swing: Option<Swing>,
     issued_high_water: u64,
     admitted_high_water: u64,
     last_acknowledged: u64,
@@ -545,6 +559,8 @@ impl PredictionReplay {
             confirmed: None,
             predicted: None,
             pending: Vec::new(),
+            held: 0,
+            swing: None,
             issued_high_water: 0,
             admitted_high_water: 0,
             last_acknowledged: 0,
@@ -590,6 +606,10 @@ impl PredictionReplay {
         self.predicted_target
     }
 
+    pub(crate) fn select_item(&mut self, held: u16) {
+        self.held = held;
+    }
+
     /// The immutable projection input for the `player-view` family: the
     /// checked confirmed pose beside the explicitly attributed predicted
     /// pose, the retained correction, the finite look ray, the movement
@@ -633,7 +653,7 @@ impl PredictionReplay {
             .map(|state| state.on_ground)
             .unwrap_or(base.state.on_ground);
         let movement = MovementIntent::try_new(last_control, on_ground)?;
-        PlayerProjectionState::try_new(
+        let mut projection = PlayerProjectionState::try_new(
             self.epoch,
             base.revision,
             confirmed_pose,
@@ -653,7 +673,9 @@ impl PredictionReplay {
         // grid; reporting here is pure, so a repeated projection is equal.
         .with_confirmed_target(self.confirmed_target)
         .with_predicted_target(self.predicted_target)
-        .with_predicted_snow_cues(self.snow_cues.clone())
+        .with_predicted_snow_cues(self.snow_cues.clone())?;
+        projection.mining_feedback = self.swing.map_or(MiningFeedback::Idle, Swing::feedback);
+        Ok(projection)
     }
 
     /// Opens the next rendered frame's step budget. The per-frame ceiling
@@ -802,9 +824,19 @@ impl PredictionReplay {
             used_step,
             hit_unknown,
         };
+        self.swing = Swing::advance(
+            self.swing,
+            &effective,
+            self.held,
+            state.position,
+            environment,
+            base.revision,
+        )?;
         self.pending.push(PendingStep {
             sequence,
             control: effective,
+            held: self.held,
+            mined: self.swing.map(Swing::identity),
         });
         self.issued_high_water = sequence;
         self.frame_steps += 1;
@@ -915,6 +947,7 @@ impl PredictionReplay {
             on_ground: motion.on_ground(),
         };
         let base = ConfirmedBase {
+            swing: Swing::confirmed(state.mining(), self.held, environment),
             revision: key.confirmed_revision(),
             dimension: state.dimension(),
             state: confirmed_state,
@@ -928,6 +961,7 @@ impl PredictionReplay {
             // A not-ready authority clears every prediction and publishes no
             // correction: nothing is attributable until readiness returns.
             self.confirmed = Some(base);
+            self.swing = None;
             self.pending.clear();
             self.predicted = None;
             self.correction = None;
@@ -940,7 +974,7 @@ impl PredictionReplay {
         let reset = self
             .confirmed
             .as_ref()
-            .is_none_or(|previous| !previous.ready)
+            .is_none_or(|previous| !previous.ready || previous.dimension != state.dimension())
             || state.reset();
         let acknowledged = if reset {
             0
@@ -993,7 +1027,7 @@ impl PredictionReplay {
         Ok(witness)
     }
 
-    /// Rejection replays only remaining movement against the confirmed world.
+    /// Replays remaining inputs against the confirmed world.
     pub(crate) fn reject_world(
         &mut self,
         sequence: u64,
@@ -1032,6 +1066,8 @@ impl PredictionReplay {
     pub fn reset_epoch(&mut self, epoch: SessionEpoch) -> Result<(), ClientError> {
         self.epoch = epoch;
         self.confirmed = None;
+        self.swing = None;
+        self.held = 0;
         self.predicted = None;
         self.pending.clear();
         self.issued_high_water = 0;
@@ -1067,8 +1103,18 @@ impl PredictionReplay {
             return Ok(());
         };
         let mut state = base.state;
+        self.swing = base.swing.filter(|s| s.applies(environment));
         for step in &self.pending {
             state = environment.step(state, &step.control)?.0;
+            self.swing = Swing::advance(
+                self.swing,
+                &step.control,
+                step.held,
+                state.position,
+                environment,
+                base.revision,
+            )?
+            .filter(|swing| Some(swing.identity()) == step.mined);
         }
         self.predicted = (!self.pending.is_empty()).then_some(state);
         self.refresh_ray_targets(environment, None)?;
@@ -1093,6 +1139,7 @@ impl PredictionReplay {
             self.predicted_target = None;
             return Ok(());
         };
+        self.swing = self.swing.filter(|s| s.applies(environment));
         let revision = revision.unwrap_or(base.revision);
         self.confirmed_target = environment.target(base.state.position, base.look, revision)?;
         self.predicted_target = match (self.predicted, self.pending.last()) {
@@ -1124,37 +1171,6 @@ fn effective_control(control: PlayerControl, hunger: u8) -> PlayerControl {
     })
 }
 
-/// One fixed step through the frozen F1 kernel: the native physics step whose
-/// integration and collision resolution are the accepted port of the Go
-/// implementation. The sweep envelope is the caller half of that frozen ABI,
-/// computed by the mirrored rule below; the kernel itself validates the
-/// integrated displacement against it and rejects any nonfinite derived
-/// state, so no local integrator or second epsilon exists on this path.
-fn kernel_step(
-    state: PhysicsState,
-    control: &PlayerControl,
-    environment: &StepEnvironment<'_>,
-) -> Result<(PhysicsState, [bool; 3], bool, bool), ClientError> {
-    let controls = physics_controls(control, environment.body_in_fluid());
-    let request = PhysicsRequest {
-        state,
-        controls,
-        tuning: F1_DEFAULT_TUNING,
-        sweep: sweep_bounds(state, &controls),
-        grid: *environment.grid(),
-    };
-    let result = step_physics(&request).map_err(|error| match error {
-        KernelError::InvalidInput => ClientError::InvalidInput,
-        _ => ClientError::Internal,
-    })?;
-    Ok((
-        result.state,
-        result.clipped,
-        result.used_step,
-        result.hit_unknown,
-    ))
-}
-
 fn physics_controls(control: &PlayerControl, body_in_fluid: bool) -> PhysicsControls {
     let look = control.look();
     let yaw = f64::from(look.yaw());
@@ -1168,154 +1184,6 @@ fn physics_controls(control: &PlayerControl, body_in_fluid: bool) -> PhysicsCont
         sprinting: control.actions().sprinting,
         sneaking: control.actions().sneaking,
     }
-}
-
-/// The convex displacement envelope the frozen step ABI requires the caller
-/// to supply, mirrored operation-for-operation from the accepted rule the Go
-/// caller computes and the kernel checks against: the horizontal hull over
-/// the current and accelerated velocity under the sneak/sprint-gated target,
-/// and the vertical hull of the fluid-ascend, jump or gravity branch.
-fn sweep_bounds(state: PhysicsState, controls: &PhysicsControls) -> SweepBounds {
-    let tuning = &F1_DEFAULT_TUNING;
-    let dt = tuning.fixed_delta_seconds;
-    let sneaking_grounded = controls.sneaking && state.on_ground && !controls.body_in_fluid;
-    let effective_walk = if sneaking_grounded {
-        tuning.walk_speed * tuning.sneak_speed_multiplier
-    } else if controls.sprinting
-        && controls.move_z > 0
-        && state.on_ground
-        && !controls.body_in_fluid
-    {
-        tuning.walk_speed * tuning.sprint_speed_multiplier
-    } else {
-        tuning.walk_speed
-    };
-    let target = movement_target(
-        controls.move_x,
-        controls.move_z,
-        effective_walk,
-        controls.yaw_sin,
-        controls.yaw_cos,
-    );
-    let mut horizontal = [state.velocity[0], 0.0, state.velocity[2]];
-    if state.on_ground {
-        if vec3_len(target) == 0.0 {
-            horizontal = move_toward(horizontal, [0.0; 3], tuning.ground_deceleration * dt);
-        } else {
-            horizontal = move_toward(horizontal, target, tuning.ground_acceleration * dt);
-        }
-    } else {
-        horizontal = move_toward(horizontal, target, tuning.air_acceleration * dt);
-        let length = vec3_len(horizontal);
-        if length > tuning.walk_speed {
-            let inverse = 1.0 / length;
-            horizontal = [
-                horizontal[0] * inverse * tuning.walk_speed,
-                horizontal[1] * inverse * tuning.walk_speed,
-                horizontal[2] * inverse * tuning.walk_speed,
-            ];
-        }
-    }
-    if controls.body_in_fluid {
-        let drag = tuning.fluid_horizontal_drag;
-        horizontal = [
-            horizontal[0] * drag,
-            horizontal[1] * drag,
-            horizontal[2] * drag,
-        ];
-    }
-    let mut minimum = [0.0f32; 3];
-    let mut maximum = [0.0f32; 3];
-    minimum[0] = min3(0.0, state.velocity[0], horizontal[0]) * dt;
-    maximum[0] = max3(0.0, state.velocity[0], horizontal[0]) * dt;
-    minimum[2] = min3(0.0, state.velocity[2], horizontal[2]) * dt;
-    maximum[2] = max3(0.0, state.velocity[2], horizontal[2]) * dt;
-    let ascending = controls.body_in_fluid && controls.jump;
-    if ascending {
-        let rise = tuning.fluid_ascend_speed * dt;
-        minimum[1] = 0.0f32.min(rise);
-        maximum[1] = 0.0f32.max(rise);
-    } else if state.on_ground && controls.jump {
-        // The jump branch bounds only the rise; the fall side stays at zero.
-        maximum[1] = tuning.jump_speed * dt;
-    } else {
-        let (gravity, terminal) = if controls.body_in_fluid {
-            (tuning.fluid_gravity, tuning.fluid_sink_speed)
-        } else {
-            (tuning.gravity, tuning.terminal_fall_speed)
-        };
-        let fallen = state.velocity[1] - gravity * dt;
-        let bound = if fallen >= -terminal {
-            fallen
-        } else {
-            -terminal
-        };
-        minimum[1] = min3(0.0, state.velocity[1], bound) * dt;
-        maximum[1] = max3(0.0, state.velocity[1], bound) * dt;
-    }
-    SweepBounds { minimum, maximum }
-}
-
-/// The fused vector length of the frozen kernel: the squared components
-/// accumulate through one fused multiply-add chain and take one wide sqrt.
-fn vec3_len(v: [f32; 3]) -> f32 {
-    let sum = v[2].mul_add(v[2], v[0].mul_add(v[0], v[1] * v[1]));
-    ((sum as f64).sqrt()) as f32
-}
-
-/// Moves one vector toward a target by at most the given delta: at or inside
-/// the delta the target itself is reached, never overshot.
-fn move_toward(current: [f32; 3], target: [f32; 3], maximum_delta: f32) -> [f32; 3] {
-    let delta = [
-        target[0] - current[0],
-        target[1] - current[1],
-        target[2] - current[2],
-    ];
-    let length = vec3_len(delta);
-    if length <= maximum_delta {
-        return target;
-    }
-    let scale = maximum_delta / length;
-    [
-        current[0] + delta[0] * scale,
-        current[1] + delta[1] * scale,
-        current[2] + delta[2] * scale,
-    ]
-}
-
-/// The yaw-relative walking target: the normalized intent of the raw axes
-/// scaled by the effective walk speed, zero when the axes cancel.
-fn movement_target(
-    move_x: i8,
-    move_z: i8,
-    walk_speed: f32,
-    yaw_sin: f32,
-    yaw_cos: f32,
-) -> [f32; 3] {
-    let forward = [-yaw_sin, 0.0, -yaw_cos];
-    let right = [yaw_cos, 0.0, -yaw_sin];
-    let intent = [
-        right[0] * move_x as f32 + forward[0] * move_z as f32,
-        right[1] * move_x as f32 + forward[1] * move_z as f32,
-        right[2] * move_x as f32 + forward[2] * move_z as f32,
-    ];
-    if vec3_len(intent) == 0.0 {
-        return [0.0; 3];
-    }
-    let inverse = 1.0 / vec3_len(intent);
-    [
-        intent[0] * inverse * walk_speed,
-        intent[1] * inverse * walk_speed,
-        intent[2] * inverse * walk_speed,
-    ]
-}
-
-fn min3(first: f32, second: f32, third: f32) -> f32 {
-    first.min(second).min(third)
-}
-
-fn max3(first: f32, second: f32, third: f32) -> f32 {
-    first.max(second).max(third)
 }
 
 /// Walks the accepted engine raycast kernel (`NativeRaycast`, the landed
@@ -1338,7 +1206,7 @@ fn ray_target(
     origin: [f32; 3],
     look: LookAngles,
     source_revision: ConfirmedRevision,
-    grid: &CollisionGrid<'_>,
+    classify: impl Fn([i32; 3]) -> CellView,
 ) -> Result<Option<RayTarget>, ClientError> {
     let direction = look_direction(look.yaw(), look.pitch());
     let Some(direction) = normalized_direction(direction) else {
@@ -1357,7 +1225,7 @@ fn ray_target(
             .next_batch(&mut cursor)
             .map_err(|_| ClientError::Internal)?;
         for record in batch.records() {
-            match grid_target_cell(grid, record.cell) {
+            match classify(record.cell) {
                 CellView::Uncovered => return Ok(None),
                 CellView::Passes => {}
                 CellView::Target => {
@@ -1420,35 +1288,6 @@ fn grid_target_cell(grid: &CollisionGrid<'_>, cell: [i32; 3]) -> CellView {
     } else {
         CellView::Passes
     }
-}
-
-/// The look-ray direction of checked angles, mirrored from the accepted
-/// interaction source the authority's own target walk uses: the f64
-/// trigonometry keeps its float32 casts between the trigonometry and the
-/// multiplication.
-fn look_direction(yaw: f32, pitch: f32) -> [f32; 3] {
-    let cos_pitch = f64::from(pitch).cos() as f32;
-    [
-        -(f64::from(yaw).sin() as f32) * cos_pitch,
-        f64::from(pitch).sin() as f32,
-        -(f64::from(yaw).cos() as f32) * cos_pitch,
-    ]
-}
-
-/// Normalizes a direction without overflowing a float32 squared sum, the
-/// accepted f64-hypot form: a tiny or invalid direction has no unit ray.
-fn normalized_direction(direction: [f32; 3]) -> Option<[f32; 3]> {
-    if direction.iter().any(|component| !component.is_finite()) {
-        return None;
-    }
-    let length = f64::from(direction[0])
-        .hypot(f64::from(direction[1]))
-        .hypot(f64::from(direction[2]));
-    if length < 1e-6 {
-        return None;
-    }
-    let inverse = (1.0 / length) as f32;
-    Some(direction.map(|component| component * inverse))
 }
 
 #[cfg(test)]
@@ -1576,6 +1415,179 @@ mod world_tests {
                 sneaking: false,
             },
         })
+    }
+
+    fn mining_world(block: u16) -> WorldConfirmed {
+        world(Dimension::OVERWORLD, |pos| {
+            if pos == BlockPos::new(5, 2, 0) {
+                block
+            } else {
+                u16::from(pos.y() == 0)
+            }
+        })
+    }
+
+    fn mine(
+        owner: &mut PredictionReplay,
+        world: &WorldConfirmed,
+        seq: u64,
+        primary: bool,
+    ) -> MiningFeedback {
+        let control = PlayerControl::new(PlayerControlParts {
+            movement: control().movement(),
+            actions: HeldActions {
+                primary,
+                ..control().actions()
+            },
+            look: control().look(),
+        });
+        owner.admit_through(seq).unwrap();
+        owner
+            .predict_world(seq, control, world, Dimension::OVERWORLD)
+            .unwrap();
+        owner.projection().unwrap().mining_feedback()
+    }
+
+    #[test]
+    fn mining_ray_sees_through_the_upper_half_of_an_open_door() {
+        let dimension = Dimension::OVERWORLD;
+        let world = world(dimension, |p| match (p.x(), p.y(), p.z()) {
+            (3, 1, 0) => 63,
+            (3, 2, 0) => 70,
+            (5, 2, 0) => 3,
+            (_, 0, _) => 1,
+            _ => 0,
+        });
+        let mut owner = owner(
+            &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
+            &world,
+        );
+        assert_eq!(
+            mine(&mut owner, &world, 1, true),
+            MiningFeedback::Crack {
+                target: BlockPos::new(5, 2, 0),
+                stage: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_world() {
+        use domain::{ActiveMining, ActiveMiningParts};
+        let dimension = Dimension::OVERWORLD;
+        let world = mining_world(3);
+        let target = BlockPos::new(5, 2, 0);
+        let pose = [0.5, 1., 0.5];
+        let initial = authority(1, 0, dimension, pose, [0.; 3], true);
+        let confirmed = MiningState::Active(
+            ActiveMining::try_new(ActiveMiningParts {
+                target,
+                progress: 2,
+                required: 5,
+                harvestable: true,
+            })
+            .unwrap(),
+        );
+        let active = PlayerState::new(PlayerStateParts {
+            server_tick: 1,
+            last_input_sequence: 0,
+            dimension,
+            motion: initial.motion(),
+            look: initial.look(),
+            ready: true,
+            reset: false,
+            mining: confirmed,
+            survival: initial.survival(),
+            world: initial.world(),
+        });
+        let mut owner = owner(&active, &world);
+        let crack = |stage| MiningFeedback::Crack { target, stage };
+        assert_eq!(owner.projection().unwrap().mining_feedback(), crack(4));
+        assert_eq!(mine(&mut owner, &world, 1, true), crack(6));
+        assert_eq!(mine(&mut owner, &world, 2, true), crack(8));
+        assert_eq!(
+            mine(&mut owner, &world, 3, true),
+            MiningFeedback::Broken { target }
+        );
+        assert_eq!(owner.source_mining(), Some(confirmed));
+        assert_eq!(world.block_at(dimension, target), Some(3));
+        owner.reject_world(3, &world, dimension).unwrap();
+        assert_eq!(owner.projection().unwrap().mining_feedback(), crack(8));
+        assert_eq!(
+            mine(&mut owner, &world, 4, true),
+            MiningFeedback::Broken { target }
+        );
+        owner
+            .apply_world(
+                &key(2),
+                &authority(2, 4, dimension, pose, [0.; 3], true),
+                &world,
+            )
+            .unwrap();
+        assert_eq!(
+            owner.projection().unwrap().mining_feedback(),
+            MiningFeedback::Idle
+        );
+        assert_eq!(world.block_at(dimension, target), Some(3));
+    }
+
+    #[test]
+    fn mining_restarts_on_tool_change_and_stops_on_release_or_world_replacement() {
+        let dimension = Dimension::OVERWORLD;
+        let world = mining_world(2);
+        let target = BlockPos::new(5, 2, 0);
+        let mut owner = owner(
+            &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
+            &world,
+        );
+        owner.select_item(11);
+        let crack = |stage| MiningFeedback::Crack { target, stage };
+        assert_eq!(mine(&mut owner, &world, 1, true), crack(1));
+        assert_eq!(mine(&mut owner, &world, 2, true), crack(2));
+        owner.select_item(10);
+        assert_eq!(mine(&mut owner, &world, 3, true), crack(0));
+        owner.reject_world(3, &world, dimension).unwrap();
+        assert_eq!(owner.projection().unwrap().mining_feedback(), crack(2));
+        assert_eq!(mine(&mut owner, &world, 4, false), MiningFeedback::Idle);
+        let crop = mining_world(37);
+        assert_eq!(
+            mine(&mut owner, &crop, 5, true),
+            MiningFeedback::Broken { target }
+        );
+        owner
+            .refresh_world_targets(&world, dimension, ConfirmedRevision::new(2))
+            .unwrap();
+        assert_eq!(
+            owner.projection().unwrap().mining_feedback(),
+            MiningFeedback::Idle
+        );
+    }
+
+    #[test]
+    fn rejection_never_replays_an_old_swing_against_a_replacement_block() {
+        let dimension = Dimension::OVERWORLD;
+        let original = mining_world(3);
+        let replacement = mining_world(37);
+        let mut owner = owner(
+            &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
+            &original,
+        );
+        mine(&mut owner, &original, 1, true);
+        mine(&mut owner, &original, 2, true);
+        owner
+            .refresh_world_targets(&replacement, dimension, ConfirmedRevision::new(2))
+            .unwrap();
+        owner.reject_world(2, &replacement, dimension).unwrap();
+        assert_eq!(
+            owner.projection().unwrap().mining_feedback(),
+            MiningFeedback::Idle
+        );
+        assert_eq!(
+            mine(&mut owner, &replacement, 3, true),
+            MiningFeedback::Broken {
+                target: BlockPos::new(5, 2, 0),
+            }
+        );
     }
 
     #[test]

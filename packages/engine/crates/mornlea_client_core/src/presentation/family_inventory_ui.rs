@@ -56,12 +56,11 @@
 //! wrapped records are emitted unchanged.
 
 use crate::contracts::{
-    ClientError, ClientLimits, ConfirmedRevision, FAMILY_INVENTORY_UI, FamilyKey, FamilyOperation,
+    ClientError, ClientLimits, ConfirmedRevision, FAMILY_INVENTORY_UI, FamilyOperation,
     SessionEpoch,
 };
-use crate::presentation::frame::{
-    FamilyFrame, FamilyRecords, InventoryUiRecord, PresentationFrame,
-};
+use crate::presentation::assembly::validate_family_budget;
+use crate::presentation::frame::{FamilyRecords, InventoryUiRecord};
 use crate::presentation::{
     InventoryTopic, InventoryUiView, OrderedRecord, ProjectionOrder, StableRecordKey, UiOutcome,
 };
@@ -237,24 +236,18 @@ pub fn assemble_inventory_ui(
     // minimal inventory-ui-only frame. Both reject before any record is
     // emitted, so the caller's retained previous output survives an
     // over-limit assembly attempt unchanged.
-    if merged.len() > limits.family_records() {
-        return Err(ClientError::Capacity);
-    }
-    let records: Vec<InventoryUiRecord> = merged
-        .into_iter()
-        .map(|entry| entry.into_record())
-        .collect();
-    let candidate = PresentationFrame::try_new(
+    validate_family_budget(
         epoch,
         revision,
-        0,
-        vec![FamilyFrame::try_new(
-            FamilyKey::try_new(FAMILY_INVENTORY_UI)?,
-            FamilyRecords::InventoryUi(records.clone()),
-        )?],
-    )?;
-    if candidate.validated_size()? > limits.frame_bytes() {
-        return Err(ClientError::Capacity);
-    }
-    Ok(records)
+        FAMILY_INVENTORY_UI,
+        merged.len(),
+        limits,
+        || {
+            merged
+                .into_iter()
+                .map(|entry| entry.into_record())
+                .collect()
+        },
+        |records| FamilyRecords::InventoryUi(records.to_vec()),
+    )
 }

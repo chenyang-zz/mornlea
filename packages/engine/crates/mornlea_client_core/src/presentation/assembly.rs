@@ -36,10 +36,12 @@ use std::sync::Arc;
 use crate::contracts::{
     ClientError, ClientLimits, FAMILY_ACTORS, FAMILY_AUDIO_CUES, FAMILY_DIAGNOSTICS, FAMILY_INPUT,
     FAMILY_INVENTORY_UI, FAMILY_LIFECYCLE, FAMILY_PLAYER_VIEW, FAMILY_SESSION, FAMILY_TERRAIN,
-    FAMILY_WORLD_UI, ObservationKey,
+    FAMILY_WORLD_UI, FamilyKey, ObservationKey,
 };
 use crate::input::{ClientIntentKind, InputProjectionState};
-use crate::presentation::frame::{FamilyRecords, InputReceiptState, PresentationFrame};
+use crate::presentation::frame::{
+    FamilyFrame, FamilyRecords, InputReceiptState, PresentationFrame,
+};
 use crate::presentation::{
     AcceptedObservation, AudioDedupDelta, AudioDedupKey, AudioProjectionState, CueProvenance,
     InputAdmissionOwner, LifecycleProjectionState, PublicationConsumption, PublicationOwners,
@@ -137,6 +139,38 @@ fn check_candidate(
         return Err(ClientError::InvalidInput);
     }
     Ok(())
+}
+
+/// Applies the shared standalone family count and byte bounds before the
+/// whole frame is assembled. The record builder stays lazy so an over-count
+/// proposal rejects before allocating its projected output vector.
+pub(super) fn validate_family_budget<T: Clone>(
+    epoch: crate::contracts::SessionEpoch,
+    revision: crate::contracts::ConfirmedRevision,
+    family: &'static str,
+    record_count: usize,
+    limits: &ClientLimits,
+    build: impl FnOnce() -> Vec<T>,
+    project: impl FnOnce(&[T]) -> FamilyRecords,
+) -> Result<Vec<T>, ClientError> {
+    if record_count > limits.family_records() {
+        return Err(ClientError::Capacity);
+    }
+    let records = build();
+    let projected = project(&records);
+    let candidate = PresentationFrame::try_new(
+        epoch,
+        revision,
+        0,
+        vec![FamilyFrame::try_new(
+            FamilyKey::try_new(family)?,
+            projected,
+        )?],
+    )?;
+    if candidate.validated_size()? > limits.frame_bytes() {
+        return Err(ClientError::Capacity);
+    }
+    Ok(records)
 }
 
 /// Checks one complete candidate and returns it as a prepared immutable

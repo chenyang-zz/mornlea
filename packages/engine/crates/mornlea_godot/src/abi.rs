@@ -352,6 +352,7 @@ pub mod boundary {
     use ::client_core::input::{
         ClientIntent, ClientIntentKind, ContainerToken, CraftingViewToken, InputAction, InputBatch,
     };
+    use ::client_core::prediction::MiningFeedback;
     use ::client_core::presentation::frame::{FamilyFrame, FamilyRecords, PresentationFrame};
     use ::client_core::presentation::{
         CueProvenance, InputReceiptState, InventoryUiView, WorldUiView,
@@ -1727,6 +1728,20 @@ pub mod boundary {
         }
     }
 
+    fn mining_feedback(feedback: MiningFeedback) -> BoundaryValue {
+        match feedback {
+            MiningFeedback::Idle => BoundaryValue::tagged("Idle", BoundaryValue::Null),
+            MiningFeedback::Crack { target, stage } => BoundaryValue::tagged(
+                "Crack",
+                BoundaryValue::fields([
+                    ("target", block_pos(target)),
+                    ("stage", BoundaryValue::Int(i64::from(stage))),
+                ]),
+            ),
+            MiningFeedback::Broken { target } => BoundaryValue::tagged("Broken", block_pos(target)),
+        }
+    }
+
     /// Renders the actor identity union.
     fn actor_id(id: &::client_core::presentation::frame::ActorId) -> BoundaryValue {
         use ::client_core::presentation::frame::ActorId;
@@ -2140,6 +2155,7 @@ pub mod boundary {
                                 }),
                             ),
                             ("mining", mining(record.mining())),
+                            ("mining_feedback", mining_feedback(record.mining_feedback())),
                         ])
                     })
                     .collect(),

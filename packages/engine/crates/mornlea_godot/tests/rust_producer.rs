@@ -947,6 +947,55 @@ mod rust_producer {
     }
 
     #[test]
+    fn predicted_mining_keeps_the_confirmed_swing_separate() {
+        use ::client_core::prediction::MiningFeedback;
+        let target = BlockPos::new(-7, 8, 9);
+        let idle = PlayerViewRecord::try_new(
+            header(2, 1),
+            Pose::try_new([0.0; 3], 0.0, 0.0).unwrap(),
+            None,
+            None,
+            MovementIntent::try_new(None, true).unwrap(),
+            None,
+            MiningState::Idle,
+        )
+        .unwrap();
+        let records = rendered_records(
+            "player-view",
+            FamilyRecords::PlayerView(vec![
+                idle.clone(),
+                idle.clone()
+                    .with_mining_feedback(MiningFeedback::Crack { target, stage: 9 })
+                    .unwrap(),
+                idle.with_mining_feedback(MiningFeedback::Broken { target })
+                    .unwrap(),
+            ]),
+        );
+        let block = BoundaryValue::fields([
+            ("x", BoundaryValue::Int(-7)),
+            ("y", BoundaryValue::Int(8)),
+            ("z", BoundaryValue::Int(9)),
+        ]);
+        let confirmed = BoundaryValue::tagged("Idle", BoundaryValue::Null);
+        let expected = [
+            confirmed.clone(),
+            BoundaryValue::tagged(
+                "Crack",
+                BoundaryValue::fields([
+                    ("target", block.clone()),
+                    ("stage", BoundaryValue::Int(9)),
+                ]),
+            ),
+            BoundaryValue::tagged("Broken", block),
+        ];
+        assert_eq!(records.len(), expected.len());
+        for (record, feedback) in records.iter().zip(expected) {
+            assert_eq!(record.field("mining"), Some(&confirmed));
+            assert_eq!(record.field("mining_feedback"), Some(&feedback));
+        }
+    }
+
+    #[test]
     fn survival_schema_uses_bounded_integer_leaves() {
         use ::client_core::presentation::{WorldUiRecord, WorldUiView};
         use domain::{SurvivalState, SurvivalStateParts};

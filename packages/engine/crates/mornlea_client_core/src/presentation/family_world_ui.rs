@@ -62,10 +62,10 @@
 //! are emitted unchanged.
 
 use crate::contracts::{
-    ClientError, ClientLimits, ConfirmedRevision, FAMILY_WORLD_UI, FamilyKey, FamilyOperation,
-    SessionEpoch,
+    ClientError, ClientLimits, ConfirmedRevision, FAMILY_WORLD_UI, FamilyOperation, SessionEpoch,
 };
-use crate::presentation::frame::{FamilyFrame, FamilyRecords, PresentationFrame, WorldUiRecord};
+use crate::presentation::assembly::validate_family_budget;
+use crate::presentation::frame::{FamilyRecords, WorldUiRecord};
 use crate::presentation::{
     OrderedRecord, ProjectionOrder, StableRecordKey, WorldTopic, WorldUiView,
 };
@@ -177,24 +177,18 @@ pub fn assemble_world_ui(
     // minimal world-ui-only frame. Both reject before any record is emitted,
     // so the caller's retained previous output survives an over-limit
     // assembly attempt unchanged.
-    if merged.len() > limits.family_records() {
-        return Err(ClientError::Capacity);
-    }
-    let records: Vec<WorldUiRecord> = merged
-        .into_iter()
-        .map(|entry| entry.into_record())
-        .collect();
-    let candidate = PresentationFrame::try_new(
+    validate_family_budget(
         epoch,
         revision,
-        0,
-        vec![FamilyFrame::try_new(
-            FamilyKey::try_new(FAMILY_WORLD_UI)?,
-            FamilyRecords::WorldUi(records.clone()),
-        )?],
-    )?;
-    if candidate.validated_size()? > limits.frame_bytes() {
-        return Err(ClientError::Capacity);
-    }
-    Ok(records)
+        FAMILY_WORLD_UI,
+        merged.len(),
+        limits,
+        || {
+            merged
+                .into_iter()
+                .map(|entry| entry.into_record())
+                .collect()
+        },
+        |records| FamilyRecords::WorldUi(records.to_vec()),
+    )
 }

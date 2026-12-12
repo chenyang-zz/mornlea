@@ -10,6 +10,7 @@
 //! carry world records, before one immutable `Arc` is swapped. The real
 //! assembler and the atomic swap are a later serial provider.
 
+use crate::prediction::MiningFeedback;
 use domain::{ChatBody, MiningState, PlayerId};
 
 use crate::contracts::{
@@ -420,6 +421,7 @@ pub struct PlayerViewRecord {
     movement: MovementIntent,
     correction: Option<Correction>,
     mining: MiningState,
+    mining_feedback: MiningFeedback,
 }
 
 impl PlayerViewRecord {
@@ -440,6 +442,7 @@ impl PlayerViewRecord {
             movement,
             correction,
             mining,
+            mining_feedback: mining.into(),
         })
     }
 
@@ -465,6 +468,18 @@ impl PlayerViewRecord {
 
     pub fn correction(&self) -> Option<&Correction> {
         self.correction.as_ref()
+    }
+
+    pub fn with_mining_feedback(mut self, feedback: MiningFeedback) -> Result<Self, ClientError> {
+        if matches!(feedback, MiningFeedback::Crack { stage: 10.., .. }) {
+            return Err(ClientError::InvalidInput);
+        }
+        self.mining_feedback = feedback;
+        Ok(self)
+    }
+
+    pub fn mining_feedback(&self) -> MiningFeedback {
+        self.mining_feedback
     }
 
     pub fn mining(&self) -> &MiningState {
@@ -1098,6 +1113,11 @@ fn player_view_record_bytes(record: &PlayerViewRecord) -> usize {
         + match record.mining() {
             MiningState::Idle => 1,
             MiningState::Active(_) => 1 + 1 + 12 + 2 + 2 + 1,
+        }
+        + match record.mining_feedback() {
+            MiningFeedback::Idle => 1,
+            MiningFeedback::Crack { .. } => 1 + 12 + 1,
+            MiningFeedback::Broken { .. } => 1 + 12,
         }
 }
 

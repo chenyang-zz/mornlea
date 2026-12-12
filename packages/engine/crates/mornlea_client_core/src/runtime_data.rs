@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use domain::Dimension;
-use engine::native::contracts::{CollisionCell, Materials, MeshRegistry, WorldgenParams};
-use engine::native::{mesh::try_new_registry, worldgen::seeded_params};
+use engine::native::contracts::{CollisionCell, MeshRegistry, WorldgenParams};
+use engine::native::mesh::try_new_registry;
 
 use crate::ClientError;
 
@@ -23,41 +23,18 @@ pub(crate) fn collision_cell(block: Option<u16>) -> Result<CollisionCell, Client
     let Some(block) = block else {
         return Ok(CollisionCell::default());
     };
-    let (used, boxes) = generated::COLLISION
-        .get(usize::from(block))
-        .ok_or(ClientError::InvalidInput)?;
-    CollisionCell::try_new(true, *boxes, *used).map_err(|_| ClientError::Internal)
+    if usize::from(block) >= generated::COLLISION.len() {
+        return Err(ClientError::InvalidInput);
+    }
+    world::collision_cell(block).map_err(|_| ClientError::Internal)
 }
 
-/// Dimension selection stays in the client domain; the engine receives only numerical inputs.
 pub(crate) fn worldgen_params(
     seed: i64,
     dimension: Dimension,
     fluid_enabled: bool,
 ) -> Result<Arc<WorldgenParams>, ClientError> {
-    let seed = match dimension.get() {
-        0 => seed,
-        1 => (seed as u64 ^ 0x9e3779b97f4a7c15) as i64,
-        _ => return Err(ClientError::InvalidInput),
-    };
-    let materials = Materials {
-        air: 0,
-        stone: 2,
-        dirt: 3,
-        grass: 4,
-        bedrock: 5,
-        snow: 25,
-        sand: 15,
-        clay: 24,
-        gravel: 16,
-        iron_ore: 8,
-        coal_ore: 7,
-        oak_log: 17,
-        leaves: 19,
-        water: if fluid_enabled { 27 } else { 0 },
-        short_grass: 84,
-    };
-    seeded_params(seed, materials)
+    world::worldgen_params(seed, dimension, fluid_enabled)
         .map(Arc::new)
         .map_err(|_| ClientError::Internal)
 }
@@ -68,25 +45,6 @@ pub(crate) fn interaction_target(block: u16) -> bool {
         .get(usize::from(block))
         .copied()
         .unwrap_or(false)
-}
-
-pub(crate) fn ray_cell(block: Option<u16>) -> Result<CollisionCell, ClientError> {
-    let Some(block) = block else {
-        return Ok(CollisionCell::default());
-    };
-    if !domain::registered_block(block) {
-        return Err(ClientError::InvalidInput);
-    }
-    let mut boxes = [engine::native::contracts::Aabb {
-        minimum: [0.0; 3],
-        maximum: [0.0; 3],
-    }; 8];
-    boxes[0] = engine::native::contracts::Aabb {
-        minimum: [0.0; 3],
-        maximum: [1.0; 3],
-    };
-    CollisionCell::try_new(true, boxes, u8::from(interaction_target(block)))
-        .map_err(|_| ClientError::Internal)
 }
 
 pub(crate) fn is_water(block: u16) -> bool {
@@ -100,6 +58,18 @@ mod tests {
         Aabb, CollisionGrid, CollisionOp, CollisionRequest, MeshOp, MeshQuad, MeshScratch, MeshView,
     };
     use engine::native::{collision::NativeCollision, mesh::NativeMesh};
+
+    #[test]
+    fn all_shared_shapes_match_the_compatibility_registry() {
+        for (id, &(used, boxes)) in generated::COLLISION.iter().enumerate() {
+            let expected = CollisionCell::try_new(true, boxes, used).unwrap();
+            assert_eq!(
+                collision_cell(Some(id as u16)).unwrap(),
+                expected,
+                "block {id}"
+            );
+        }
+    }
 
     #[test]
     fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
