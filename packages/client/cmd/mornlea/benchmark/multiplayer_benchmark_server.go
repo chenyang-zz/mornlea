@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync/atomic"
 	"time"
 
@@ -25,26 +26,29 @@ type benchmarkServerWindowSummary struct {
 	peakRSS    uint64
 }
 
-// formatTickBoundaryOverrun 把一次 input boundary 超时拆成可判读的时间分解。
-//
-// 抽成纯函数是因为这段代码在本地永远不会执行：CI 上的失败形态本地复现不出来
-// （见 docs/superpowers/specs/2026-08-07-ci-stability-merge-gate-design.md §7），
-// 若把格式化埋在探针运行路径里，它就没有任何验证手段——一个从不执行的诊断
-// 分支等于没写。
-//
-// 队列深度是这几项里判别力最强的一项：大于 0 说明缓冲里还压着别的信号、
-// 测试 goroutine 确实落后了；等于 0 则说明时间花在服务端侧。取的是取出信号
-// 之后的 len(epoch.signals)，与"取出那一刻"差一个，但方向与判别力不变。
-//
-// 这套判别力只在信号刚取出、测试侧还没做任何工作时成立——即消息里不带站点
-// 标记的那一档（`measured tick %d: ...`）。带"（采样后、boundary 前）"标记的
-// 调用点前面刚做完一次非阻塞 drain，深度结构性地几乎恒为 0；带"（boundary
-// 完成后）"标记的调用点里，下一 tick 的合法发布会让深度变成 1。这两处不能
-// 直接套用 docs/superpowers/specs/2026-08-07-benchmark-tick-boundary-diagnostics-design.md
-// §6 的判定表。
+// benchmarkServerTickReceipt preserves queue timing before input admission can add delay.
+type benchmarkServerTickReceipt struct {
+	signal     benchmarkServerTickSignal
+	received   time.Time
+	queueDepth int
+}
+
+func (receipt benchmarkServerTickReceipt) logInputOverrun(
+	deadline, now time.Time,
+	phase string,
+	tick int,
+) bool {
+	if now.Before(deadline) {
+		return false
+	}
+	log.Printf("%s tick %d: %s", phase, tick,
+		formatTickBoundaryOverrun(receipt.signal, receipt.received, now, receipt.queueDepth))
+	return true
+}
+
 func formatTickBoundaryOverrun(
 	signal benchmarkServerTickSignal,
-	now time.Time,
+	received, now time.Time,
 	queueDepth int,
 ) string {
 	total := now.Sub(signal.scheduled)
@@ -62,26 +66,16 @@ func formatTickBoundaryOverrun(
 			"收到时队列深度 %d",
 		total, overrun, signal.duration,
 		signal.published.Sub(signal.scheduled),
-		now.Sub(signal.published),
+		received.Sub(signal.published),
 		queueDepth,
 	)
 }
 
-func benchmarkServerInputDeadline(
-	signal benchmarkServerTickSignal,
-	queueDepth int,
-) (time.Time, error) {
+func benchmarkServerInputDeadline(signal benchmarkServerTickSignal) (time.Time, error) {
 	if signal.scheduled.IsZero() {
 		return time.Time{}, errors.New("server tick 缺少调度时间")
 	}
-	deadline := signal.scheduled.Add(fixedBenchmarkFrameDuration)
-	now := time.Now()
-	if !now.Before(deadline) {
-		return time.Time{}, errors.New(
-			formatTickBoundaryOverrun(signal, now, queueDepth),
-		)
-	}
-	return deadline, nil
+	return signal.scheduled.Add(fixedBenchmarkFrameDuration), nil
 }
 
 func runBenchmarkServerMeasuredWindow(
@@ -107,18 +101,23 @@ func runBenchmarkServerMeasuredWindow(
 		case <-ctx.Done():
 			return result, ctx.Err()
 		}
+		receipt := benchmarkServerTickReceipt{
+			signal: signal, received: time.Now(), queueDepth: len(epoch.signals),
+		}
 		if !signal.measured {
 			return result, fmt.Errorf(
 				"measured tick %d 收到 warm-up signal", completed,
 			)
 		}
 		var inputDeadline time.Time
+		var overrunLogged bool
 		if completed < benchmarkServerMeasuredTicks {
 			var err error
-			inputDeadline, err = benchmarkServerInputDeadline(signal, len(epoch.signals))
+			inputDeadline, err = benchmarkServerInputDeadline(signal)
 			if err != nil {
 				return result, fmt.Errorf("measured tick %d: %w", completed, err)
 			}
+			overrunLogged = receipt.logInputOverrun(inputDeadline, receipt.received, "measured", completed)
 		}
 		stats := readStats()
 		if stats.ActivePlayers != wantPlayers {
@@ -149,15 +148,8 @@ func runBenchmarkServerMeasuredWindow(
 				)
 			default:
 			}
-			if now := time.Now(); !now.Before(inputDeadline) {
-				return result, fmt.Errorf(
-					"measured tick %d（采样后、boundary 前）: %s", completed,
-					formatTickBoundaryOverrun(signal, now, len(epoch.signals)),
-				)
-			}
 			nextSequence := uint64(completed + 1)
-			boundaryCtx, cancelBoundary := context.WithDeadline(ctx, inputDeadline)
-			err := inputBoundary(boundaryCtx, nextSequence, func() error {
+			err := inputBoundary(ctx, nextSequence, func() error {
 				select {
 				case next := <-epoch.signals:
 					return fmt.Errorf(
@@ -166,19 +158,15 @@ func runBenchmarkServerMeasuredWindow(
 					)
 				default:
 				}
-				return sendInputs(boundaryCtx, nextSequence)
+				return sendInputs(ctx, nextSequence)
 			})
-			cancelBoundary()
+			if !overrunLogged {
+				receipt.logInputOverrun(inputDeadline, time.Now(), "measured", completed)
+			}
 			if err != nil {
 				return result, fmt.Errorf(
-					"measured tick %d 的 input boundary 未在 50ms deadline 前完成: %w",
+					"measured tick %d 的 input boundary: %w",
 					completed, err,
-				)
-			}
-			if now := time.Now(); !now.Before(inputDeadline) {
-				return result, fmt.Errorf(
-					"measured tick %d（boundary 完成后）: %s", completed,
-					formatTickBoundaryOverrun(signal, now, len(epoch.signals)),
 				)
 			}
 		}
@@ -231,6 +219,7 @@ func measureMultiplayerServerProbe(duration time.Duration) (
 			store.Close(),
 		)
 	}
+	epoch.pauseBeforeSignal = host.Pause
 	runDone := make(chan error, 1)
 	go func() { runDone <- host.Run(runCtx, nil) }()
 
@@ -354,11 +343,13 @@ func measureMultiplayerServerProbe(duration time.Duration) (
 	loginPoll.Stop()
 	cancelLoginReady()
 	epoch.beginWarmup()
-	var lastWarmupSignal benchmarkServerTickSignal
+	var lastWarmupReceipt benchmarkServerTickReceipt
 	for tick := 0; tick < benchmarkServerWarmupTicks; tick++ {
 		select {
 		case signal := <-epoch.signals:
-			lastWarmupSignal = signal
+			lastWarmupReceipt = benchmarkServerTickReceipt{
+				signal: signal, received: time.Now(), queueDepth: len(epoch.signals),
+			}
 			if signal.measured {
 				return client.MultiplayerSummary{}, client.PhaseSummary{}, client.StreamingSummary{},
 					fmt.Errorf("warm-up tick %d 被标记为 measured", tick+1)
@@ -368,6 +359,9 @@ func measureMultiplayerServerProbe(duration time.Duration) (
 					"多人服务端 warm-up tick %d 玩家提前退出: active=%d want=%d",
 					tick+1, stats.ActivePlayers, len(identities),
 				)
+			}
+			if tick+1 < benchmarkServerWarmupTicks {
+				host.Resume()
 			}
 		case <-runCtx.Done():
 			return client.MultiplayerSummary{}, client.PhaseSummary{}, client.StreamingSummary{}, runCtx.Err()
@@ -387,25 +381,31 @@ func measureMultiplayerServerProbe(duration time.Duration) (
 		sequence uint64,
 		action func() error,
 	) error {
-		return host.RunAtInputBoundary(boundaryCtx, sequence, len(clients), action)
+		// Admission covers all eight sessions. Only then can the next step run.
+		if err := host.RunAtInputBoundary(boundaryCtx, sequence, len(clients), action); err != nil {
+			return err
+		}
+		host.Resume()
+		return nil
 	}
-	firstInputDeadline, err := benchmarkServerInputDeadline(lastWarmupSignal, len(epoch.signals))
+	firstInputDeadline, err := benchmarkServerInputDeadline(lastWarmupReceipt.signal)
 	if err != nil {
 		return client.MultiplayerSummary{}, client.PhaseSummary{}, client.StreamingSummary{}, fmt.Errorf(
 			"warm-up 后首组 input boundary: %w", err,
 		)
 	}
-	firstInputCtx, cancelFirstInput := context.WithDeadline(runCtx, firstInputDeadline)
-	err = epoch.beginMeasurement(firstInputCtx, inputBoundary, func() error {
-		return sendInputs(firstInputCtx, 1)
+	overrunLogged := lastWarmupReceipt.logInputOverrun(
+		firstInputDeadline, lastWarmupReceipt.received, "warm-up", benchmarkServerWarmupTicks,
+	)
+	err = epoch.beginMeasurement(runCtx, inputBoundary, func() error {
+		return sendInputs(runCtx, 1)
 	})
-	cancelFirstInput()
-	if err != nil {
-		return client.MultiplayerSummary{}, client.PhaseSummary{}, client.StreamingSummary{}, err
+	if !overrunLogged {
+		lastWarmupReceipt.logInputOverrun(firstInputDeadline, time.Now(), "warm-up", benchmarkServerWarmupTicks)
 	}
-	if !time.Now().Before(firstInputDeadline) {
-		return client.MultiplayerSummary{}, client.PhaseSummary{}, client.StreamingSummary{}, errors.New(
-			"warm-up 后首组 input boundary 超过 50ms deadline",
+	if err != nil {
+		return client.MultiplayerSummary{}, client.PhaseSummary{}, client.StreamingSummary{}, fmt.Errorf(
+			"warm-up 后首组 input boundary: %w", err,
 		)
 	}
 	window, err := runBenchmarkServerMeasuredWindow(

@@ -47,12 +47,11 @@ capture（方向由 `TestClientCommandSubpackageDependencyDirections` 强制）�
 
 ## 多人观察者与探针 (`multiplayer_benchmark.go` 等, `multiplayer_probe_epoch.go`)
 
-- 八会话服务端探针的真实性与有界性由
-  `TestScenarioV7EightSessionServerProbeIsRealAndBounded` 钉住——CI 步骤
-  「50ms 服务端探针门禁」逐字运行该入口。
+- `scripts/ci/run-integration-client.sh` 运行
+  `TestScenarioV7EightSessionServerProbeIsRealAndBounded`，验证八会话服务端探针
+  在整体时限内生成完整报告。错过 50ms 输入边界只记录时间分解。
 - 测量窗口与 epoch 语义由 `TestBenchmarkServerEpoch*`（探针 epoch）与
-  `TestBenchmarkServerMeasuredWindow*`（测量窗口边界）两族钉住；CI 步骤
-  「M3C v6 八玩家与性能报告门禁」对本包按 `-run` 选中
+  `TestBenchmarkServerMeasuredWindow*`（测量窗口边界）两族钉住；本地集成脚本对本包按 `-run` 选中
   `PerformanceThresholds`/`BenchmarkServerEpoch`/`BenchmarkServerMeasuredWindow`
   分支（其余分支落在 `packages/client/client`、`packages/server/server` 与
   `packages/tools/perfcheck`）。

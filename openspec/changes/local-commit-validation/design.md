@@ -11,3 +11,5 @@ For benchmark input admission use the original bounded run context. Keep the sch
 ## Reversal
 
 Each repair is independently reversible. Restore the previous hook setting before removing the local entry point. Recover project configuration from its prior commit if needed. Never restore unrelated deletions during rollback.
+
+The real probe uses Host.Pause before publishing the signal and Host.Resume after receipt handling and admission. A slow collection can miss a ticker event, but it cannot silently consume a simulation step without its inputs. The host and the default product scheduler are unchanged.

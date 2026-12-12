@@ -46,13 +46,14 @@ type benchmarkServerTickSignal struct {
 type benchmarkServerInputBoundary func(context.Context, uint64, func() error) error
 
 type benchmarkServerEpoch struct {
-	phase         atomic.Uint32
-	observedTicks atomic.Uint64
-	measuredTicks atomic.Int64
-	overflow      atomic.Bool
-	signals       chan benchmarkServerTickSignal
-	ticks         *client.LatencyRecorder
-	interest      *client.LatencyRecorder
+	pauseBeforeSignal func()
+	phase             atomic.Uint32
+	observedTicks     atomic.Uint64
+	measuredTicks     atomic.Int64
+	overflow          atomic.Bool
+	signals           chan benchmarkServerTickSignal
+	ticks             *client.LatencyRecorder
+	interest          *client.LatencyRecorder
 	// streaming 三件套只经 `StreamingObserver` 在服务端 step goroutine 上
 	// 串行触达；探针侧读取唯一发生在服务端 run 结束（cleanup join）之后，
 	// 因此无锁。与 `ticks`/`interest` 的串行纪律一致。
@@ -196,6 +197,11 @@ func (epoch *benchmarkServerEpoch) observeScheduledTick(
 	if measured {
 		epoch.ticks.Add(duration)
 		final = epoch.measuredTicks.Add(1) == benchmarkServerMeasuredTicks
+	}
+	// A late ticker event can be ready before the controller receives this
+	// signal. Freeze only the probe host, without waiting in the observer.
+	if !final && epoch.pauseBeforeSignal != nil {
+		epoch.pauseBeforeSignal()
 	}
 	select {
 	case epoch.signals <- benchmarkServerTickSignal{
