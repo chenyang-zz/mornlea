@@ -18,7 +18,7 @@ godot_api = { package = "godot", version = "=0.5.5", features = ["api-4-7"] }
 # dependency is introduced here.
 client_core = { path = "../mornlea_client_core" }
 domain = { path = "../domain" }
-protocol = { path = "../mornlea_protocol" }
+protocol = { path = "../protocol" }
 
 [dev-dependencies]
 server = { path = "../mornlea_server" }
