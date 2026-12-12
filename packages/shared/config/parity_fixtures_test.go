@@ -12,7 +12,7 @@ import (
 )
 
 // The parity fixtures are shared byte-for-byte with the Rust server's
-// `runtime::config` loader (packages/engine/crates/mornlea_server). A config
+// `runtime::config` loader (packages/engine/crates/server). A config
 // file must roll back and forth between the Go and Rust servers, so both sides
 // must accept and reject exactly the same files:
 //
