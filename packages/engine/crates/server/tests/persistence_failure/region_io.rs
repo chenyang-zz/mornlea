@@ -631,6 +631,99 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
 }
 
 #[test]
+fn interrupted_repair_preserves_standby_payload_and_can_retry() {
+    assert_interrupted_repair_retries(
+        Box::new(Fault {
+            point: IoFaultPoint::PayloadSync,
+            phase: IoPhase::Before,
+            crash: false,
+        }),
+        Operation::SyncPayload,
+        true,
+    );
+}
+
+#[test]
+fn interrupted_repair_can_retry_after_losing_the_standby_bank() {
+    assert_interrupted_repair_retries(Box::new(TornBank), Operation::WriteBank, false);
+}
+
+fn assert_interrupted_repair_retries(
+    fault: Box<dyn DiskIo>,
+    failed_operation: Operation,
+    standby_survives: bool,
+) {
+    let temp = TempRegion::new();
+    let cancel = IoCancellation::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    // Slot 31 lies beyond the prefix written by TornBank.
+    let standby = save(31, 7, 1);
+    let active = save(31, 8, 2);
+    for snapshot in [&standby, &active] {
+        let outcome = region.save(std::slice::from_ref(snapshot), &cancel);
+        assert_eq!(outcome.error, None);
+        assert_eq!(outcome.committed, committed(31, snapshot.revision));
+    }
+    region.close().unwrap();
+
+    let mut bytes = fs::read(&temp.path).unwrap();
+    let start = BANK_A_START_SECTOR as usize * SECTOR_SIZE as usize;
+    let bank = decode_region_bank(
+        region_key(),
+        &bytes[start..start + BANK_SIZE],
+        bytes.len() as i64,
+    )
+    .unwrap();
+    let payload_at = bank.entries[31].offset_sector as usize * SECTOR_SIZE as usize;
+    bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
+    fs::write(&temp.path, &bytes).unwrap();
+
+    let mut region = RegionIo::with_io(&temp.path, region_key(), fault).unwrap();
+    let recovered = region.load(standby.key).unwrap();
+    assert!(recovered.recovered && recovered.needs_rewrite);
+    assert_eq!(recovered.chunk, standby.chunk);
+    assert_eq!(recovered.revision, 9);
+    let repair = ChunkSave {
+        key: standby.key,
+        revision: recovered.revision,
+        chunk: recovered.chunk.clone(),
+    };
+    let failed = region.save(std::slice::from_ref(&repair), &cancel);
+    assert!(failed.committed.is_empty());
+    assert_eq!(
+        failed.error,
+        Some(ServerError::Io {
+            operation: failed_operation,
+            kind: io::ErrorKind::Other,
+        })
+    );
+    drop(region);
+
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    if standby_survives {
+        assert_eq!(region.load(repair.key).unwrap(), recovered);
+    } else {
+        assert_eq!(
+            region.load(repair.key),
+            Err(ServerError::Storage {
+                family: "region",
+                kind: StorageFailure::Corrupt,
+            })
+        );
+    }
+    let retried = region.save(std::slice::from_ref(&repair), &cancel);
+    assert_eq!(retried.error, None);
+    assert_eq!(retried.committed, committed(31, 9));
+    region.close().unwrap();
+
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let restored = region.load(repair.key).unwrap();
+    assert_eq!(restored.chunk, repair.chunk);
+    assert_eq!(restored.persisted_revision, repair.revision);
+    assert!(!restored.recovered && !restored.needs_rewrite);
+}
+
+#[test]
 fn retired_active_chunk_schema_does_not_recover_or_rewrite_standby() {
     assert_incompatible_chunk_preserved(
         1,
@@ -742,19 +835,19 @@ fn a_future_bank_prevents_opening_the_other_bank_for_writes() {
     }
 }
 
+struct TornBank;
+impl DiskIo for TornBank {
+    fn write(&mut self, file: &mut File, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.starts_with(b"MCGB") {
+            file.write_all(&bytes[..512])?;
+            return Err(io::ErrorKind::Other.into());
+        }
+        file.write(bytes)
+    }
+}
+
 #[test]
 fn torn_bank_write_preserves_both_acknowledged_chunks() {
-    struct TornBank;
-    impl DiskIo for TornBank {
-        fn write(&mut self, file: &mut File, bytes: &[u8]) -> io::Result<usize> {
-            if bytes.starts_with(b"MCGB") {
-                file.write_all(&bytes[..512])?;
-                return Err(io::ErrorKind::Other.into());
-            }
-            file.write(bytes)
-        }
-    }
-
     let temp = TempRegion::new();
     let cancel = IoCancellation::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
