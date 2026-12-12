@@ -5,6 +5,8 @@
 //! `TestCompanionPlanningProjectionFixtures`. The authority is rebuilt from
 //! the same inputs here and every projected part must match exactly.
 use super::*;
+use crate::core::companion_chat::CompanionChatIssuer;
+
 use domain::{MotionStateParts, SurvivalState, SurvivalStateParts};
 use serde_json::Value;
 use storage::{ContainerSnapshot, ItemStack, StorageKind};
@@ -274,14 +276,16 @@ pub(crate) fn planning_fixture(text: &str) -> PlanningFixture {
     let issuer = &input["issuer"];
     let issuer_id = PlayerId::try_from_bytes(uuid(issuer["id"].as_str().unwrap())).unwrap();
     authority
-        .companion_chat
+        .companion
+        .chat
         .apply_configuration(&[(
             companion,
             CompanionName::try_from_canonical("Nova".into()).unwrap(),
         )])
         .unwrap();
     authority
-        .companion_chat
+        .companion
+        .chat
         .try_admit(
             companion,
             CommandText::try_from_canonical(input["command"].as_str().unwrap().to_owned()).unwrap(),
@@ -297,16 +301,18 @@ pub(crate) fn planning_fixture(text: &str) -> PlanningFixture {
             0,
         )
         .unwrap();
-    authority.companion_chat.promote_heads().unwrap();
+    authority.companion.chat.promote_heads().unwrap();
     let task = input["task"].as_str().unwrap();
     if task != "queued" {
         let taken = authority
-            .companion_chat
+            .companion
+            .chat
             .take_queued_for_planning(companion)
             .unwrap();
         if task == "running" {
             authority
-                .companion_chat
+                .companion
+                .chat
                 .commit_install(
                     companion,
                     taken.generation,
@@ -830,7 +836,8 @@ pub(crate) fn admit_command(
     issuer: CompanionChatIssuer,
 ) {
     authority
-        .companion_chat
+        .companion
+        .chat
         .try_admit(
             id,
             CommandText::try_from_canonical(command.to_owned()).unwrap(),
@@ -838,7 +845,7 @@ pub(crate) fn admit_command(
             0,
         )
         .unwrap();
-    authority.companion_chat.promote_heads().unwrap();
+    authority.companion.chat.promote_heads().unwrap();
 }
 
 /// Adds a second configured companion sharing the fixture companion's
@@ -876,7 +883,8 @@ pub(crate) fn add_companion(
         .clone();
     fixture
         .authority
-        .companion_chat
+        .companion
+        .chat
         .apply_configuration(&[
             (
                 first,

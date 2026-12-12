@@ -144,8 +144,7 @@ fn managed_loading_ready_dimensions_and_retained_unloading() {
         key(Dimension::DEPTHS),
     ]))
     .unwrap();
-    for (dimension, block, request) in [(Dimension::OVERWORLD, 1, 1), (Dimension::DEPTHS, 2, 2)]
-    {
+    for (dimension, block, request) in [(Dimension::OVERWORLD, 1, 1), (Dimension::DEPTHS, 2, 2)] {
         queue(&mut a, dimension, block, request);
         assert_eq!(
             a.live_chunk_facts(key(dimension)).unwrap().phase,

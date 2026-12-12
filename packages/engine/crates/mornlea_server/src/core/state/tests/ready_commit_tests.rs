@@ -112,9 +112,7 @@ fn ready_query_uses_pending_chunk_identity_and_refuses_sparse_coverage() {
         BlockObservation::try_new(missing, 1, 99, BlockPos::new(16, 64, 0), 4).unwrap(),
     );
     assert_eq!(ctx.read().ready_chunk_revision(missing), None);
-    ctx.preload_ready_chunk(
-        ReadyChunk::try_new(other_dimension, 7, 17, empty.clone()).unwrap(),
-    );
+    ctx.preload_ready_chunk(ReadyChunk::try_new(other_dimension, 7, 17, empty.clone()).unwrap());
     ctx.preload_ready_chunk(ReadyChunk::try_new(missing, 7, 23, empty).unwrap());
     write(&mut ctx, BlockPos::new(1, 64, 1), 0).unwrap();
     assert_eq!(ctx.read().ready_chunk_revision(key()), Some(5));

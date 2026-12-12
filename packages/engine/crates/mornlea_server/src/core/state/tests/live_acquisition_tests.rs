@@ -1,11 +1,7 @@
 fn retirement_authority(count: i32, rewrite: bool) -> AuthorityState {
     retirement_authority_with_body(count, rewrite, chunk())
 }
-fn retirement_authority_with_body(
-    count: i32,
-    rewrite: bool,
-    template: Chunk,
-) -> AuthorityState {
+fn retirement_authority_with_body(count: i32, rewrite: bool, template: Chunk) -> AuthorityState {
     let mut a = live();
     a.replace_chunk_wants((0..count).map(save_key).collect())
         .unwrap();
@@ -388,8 +384,7 @@ fn retirement_private_defensive_guards_and_phase() {
     );
     assert_eq!(port.calls, 0);
     let mut sparse = retirement_authority(1, false);
-    let reference =
-        ContainerRef::try_new(key().pos, domain::ContainerKind::Chest, 0, 1).unwrap();
+    let reference = ContainerRef::try_new(key().pos, domain::ContainerKind::Chest, 0, 1).unwrap();
     sparse.residents.containers.insert(
         reference,
         ContainerRecord {
@@ -495,8 +490,7 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
         PlayerId::try_from_bytes([2, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 2]).unwrap();
     let other_login = LoginStart::new(other_player, "Bea", 8).unwrap();
     let other_admitted =
-        admit_login(LoginStart::decode_inbound(&other_login.encode().unwrap()).unwrap())
-            .unwrap();
+        admit_login(LoginStart::decode_inbound(&other_login.encode().unwrap()).unwrap()).unwrap();
     let anchor_session = a.admit(other_admitted, TransportKind::Memory).unwrap();
     let actor = ActorKey::Player(anchor_session);
     let mut inventory = InventoryRecord::empty();
@@ -575,10 +569,7 @@ fn live_save_actual_owned_commit_old_ack_fresh_refusal_and_settled_cycles() {
     fn deadline() -> Deadline {
         Deadline::after(Instant::now(), Duration::from_secs(10)).unwrap()
     }
-    fn complete(
-        store: &mut AutosaveScheduler<DiskStore>,
-        ticket: SaveTicket,
-    ) -> SaveCompletion {
+    fn complete(store: &mut AutosaveScheduler<DiskStore>, ticket: SaveTicket) -> SaveCompletion {
         let until = deadline();
         loop {
             store.drive_workers();
@@ -602,7 +593,7 @@ fn live_save_actual_owned_commit_old_ack_fresh_refusal_and_settled_cycles() {
     }
     let root = Root(std::env::temp_dir().join(
         format!("mornlea-owned-live-save-{}-{}",std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()),
     ));
     let mut a = authority();
     let metadata = a.metadata.clone();
@@ -824,8 +815,7 @@ fn live_save_actual_owned_commit_old_ack_fresh_refusal_and_settled_cycles() {
     }
     store.close(deadline()).unwrap();
     let mut reopened = DiskStore::open(&root.0, options()).unwrap();
-    let LoadedValue::Chunk(reopened_body) = reopened.load(SaveKey::Chunk(key())).unwrap()
-    else {
+    let LoadedValue::Chunk(reopened_body) = reopened.load(SaveKey::Chunk(key())).unwrap() else {
         panic!("chunk");
     };
     reopened.close().unwrap();
@@ -1465,13 +1455,13 @@ fn offer_and_actual_tick_installation_clone_and_materialize_no_ready_body() {
         }
     }
     let root = Root(std::env::temp_dir().join(format!(
-            "mornlea-live-counter-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
+                "mornlea-live-counter-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            )));
     fs::create_dir(&root.0).unwrap();
     let mut saved = chunk();
     saved.drops[31].generation = 19;
@@ -1856,8 +1846,8 @@ fn enable_refuses_sparse_ready_and_queued_legacy_before_changing_mode() {
 #[test]
 fn ordinary_tick_selects_companion_before_acquire_and_moves_player_after_installation() {
     use domain::{
-        Command, CompanionId, HeldActions, LookAngles, MotionStateParts, Movement,
-        PlayerControl, PlayerControlParts, SurvivalState, SurvivalStateParts,
+        Command, CompanionId, HeldActions, LookAngles, MotionStateParts, Movement, PlayerControl,
+        PlayerControlParts, SurvivalState, SurvivalStateParts,
     };
     use protocol::{LoginStart, admit_login};
     fn uuid(n: u8) -> [u8; 16] {
@@ -1870,8 +1860,7 @@ fn ordinary_tick_selects_companion_before_acquire_and_moves_player_after_install
     let mut a = live();
     let id = PlayerId::try_from_bytes(uuid(1)).unwrap();
     let start = LoginStart::new(id, "Ada", 8).unwrap();
-    let login =
-        admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
+    let login = admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
     let session = a.admit(login, TransportKind::Memory).unwrap();
     let save = PlayerSave {
         player_id: storage::PlayerId::from_bytes(uuid(1)),

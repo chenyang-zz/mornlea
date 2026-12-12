@@ -460,8 +460,8 @@ fn envelope(s: SessionKey, command: domain::Command) -> CommandEnvelope {
 #[test]
 fn source_pending_commands_publish_original_owner_rejections() {
     use domain::{
-        Command, CommandRejection, ContainerKind, CraftingMove, Event, InventoryMove,
-        PartialMove, PlacementIntent, StackSource, StackView,
+        Command, CommandRejection, ContainerKind, CraftingMove, Event, InventoryMove, PartialMove,
+        PlacementIntent, StackSource, StackView,
     };
     let (mut a, s) = fixture();
     let foreign = register(&mut a, 2, Some(saved(2)));
@@ -483,8 +483,7 @@ fn source_pending_commands_publish_original_owner_rejections() {
             sneaking: true,
         },
     });
-    let reference =
-        ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap();
+    let reference = ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap();
     let mut commands = vec![
         Command::PlayerInput(control),
         Command::PlaceBlock(PlacementIntent::try_new(look, 0).unwrap()),
@@ -565,9 +564,7 @@ fn source_pending_commands_publish_original_owner_rejections() {
     );
 }
 
-fn check_pending_input_after_admission(
-    context: &mut TickContext<'_>,
-) -> Result<(), ServerError> {
+fn check_pending_input_after_admission(context: &mut TickContext<'_>) -> Result<(), ServerError> {
     let s = SessionKey::from_raw(1).unwrap();
     let actor = ActorKey::Player(s);
     let read = context.read();
@@ -784,12 +781,10 @@ fn source_refusal_owner_requires_live_initialization_and_consumes_once() {
 #[test]
 fn source_pending_gate_keeps_only_close_resync_and_whole_move_exceptions() {
     use domain::{
-        Command, ContainerKind, ContainerMove, PartialMove, ResyncIntent, StackSource,
-        StackView,
+        Command, ContainerKind, ContainerMove, PartialMove, ResyncIntent, StackSource, StackView,
     };
     let (mut a, s) = fixture();
-    let reference =
-        ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap();
+    let reference = ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap();
     let mut context = TickContext::for_tick(&mut a, TickBudget::full());
     for command in [
         Command::SelectHotbar(HotbarSlot::new(5).unwrap()),
@@ -811,8 +806,7 @@ fn source_pending_gate_keeps_only_close_resync_and_whole_move_exceptions() {
         Command::CloseContainer,
         Command::Resync(ResyncIntent::try_new(0, ChunkPos::new(0, 0), 0).unwrap()),
         Command::MoveContainer(
-            ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1, 0, 1)
-                .unwrap(),
+            ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1, 0, 1).unwrap(),
         ),
     ] {
         assert_eq!(
@@ -1956,8 +1950,7 @@ fn ctx_reset_preserves_earned_charges_and_input_ack() {
     );
 }
 fn ctx_add_allocations(a: &mut AuthorityState, s: SessionKey) {
-    let ActorBody::Player(body) = &mut a.residents.actors[a.residents.player_slots[&s]].body
-    else {
+    let ActorBody::Player(body) = &mut a.residents.actors[a.residents.player_slots[&s]].body else {
         unreachable!()
     };
     let mut name = String::with_capacity(65536);
@@ -2085,9 +2078,7 @@ fn ctx_reset_rejects_missing_or_mismatched_pair() {
             3 => {
                 c.runtimes.remove(&ActorKey::Player(s));
             }
-            4 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other)
-            }
+            4 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             5 => {
                 c.actors[slot].body = ActorBody::Passive(storage::PassiveMob {
                     id: 1,
@@ -2244,8 +2235,7 @@ fn ctx_reset_partial_mutation_returns_after_context_drop() {
     ctx_add_allocations(&mut a, s);
     let book = std::mem::take(&mut a.source_players);
     let book_before = ctx_book_snapshot(&book, s);
-    let allocations =
-        ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
+    let allocations = ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
     let other_pair = (
         player(&a, other).clone(),
         a.residents.runtimes[&ActorKey::Player(other)].clone(),
@@ -2339,8 +2329,7 @@ fn ctx_recover_below_world_restarts_same_captured_scan() {
     ctx_recovery_pose(&mut a, s, Dimension::DEPTHS, [6., -80.0625, 7.]);
     a.sessions.get_mut(&s).unwrap().last_input_sequence = 3;
     let mut book = std::mem::take(&mut a.source_players);
-    let allocations =
-        ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
+    let allocations = ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
     let want;
     {
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
@@ -2502,17 +2491,13 @@ fn ctx_recover_free_inactive_and_absent_book_are_quiet() {
         ctx_recovery_pose(&mut a, s, Dimension::OVERWORLD, [8.5, 65., 8.5]);
         match case {
             1 => {
-                a.residents.actors[a.residents.player_slots[&s]].lifecycle =
-                    ActorLifecycle::Pending
+                a.residents.actors[a.residents.player_slots[&s]].lifecycle = ActorLifecycle::Pending
             }
             2 => {
                 a.residents.actors[a.residents.player_slots[&s]].lifecycle =
                     ActorLifecycle::Respawning
             }
-            3 => {
-                a.residents.actors[a.residents.player_slots[&s]].lifecycle =
-                    ActorLifecycle::Dead
-            }
+            3 => a.residents.actors[a.residents.player_slots[&s]].lifecycle = ActorLifecycle::Dead,
             4 => {
                 a.source_players.entries.remove(&s);
             }
@@ -2735,11 +2720,7 @@ fn ctx_death_write(c: &mut TickContext<'_>, pos: BlockPos, block: u16) {
         )
         .unwrap();
 }
-fn ctx_death_live_bed(
-    c: &mut TickContext<'_>,
-    s: SessionKey,
-    bed: Option<(Dimension, BlockPos)>,
-) {
+fn ctx_death_live_bed(c: &mut TickContext<'_>, s: SessionKey, bed: Option<(Dimension, BlockPos)>) {
     let ActorAux::Player { respawn, .. } =
         &mut c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux
     else {
@@ -3429,8 +3410,7 @@ fn ctx_death_ready_cap_precedes_enumeration_and_drop_returns() {
     );
     let book = std::mem::take(&mut a.source_players);
     let before_book = ctx_book_snapshot(&book, s);
-    let allocations =
-        ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
+    let allocations = ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
     let inventory = a.residents.inventories[&ActorKey::Player(s)];
     let want;
     let reset;
@@ -3712,8 +3692,7 @@ fn ctx_death_consumer_sorted_restart_is_once() {
         .sum();
     assert_eq!(ground, 31 * 64 + 1);
     assert_eq!(
-        ctx_death_total(&c, s)
-            + u32::from(c.inventories[&ActorKey::Player(other)].slots[0].count),
+        ctx_death_total(&c, s) + u32::from(c.inventories[&ActorKey::Player(other)].slots[0].count),
         31 * 64 + 2
     );
     let before = ctx_death_snapshot(&c);
@@ -3744,8 +3723,7 @@ fn ctx_death_consumer_ineligible_is_quiet() {
                 a.sessions.remove(&s);
             }
             4 => {
-                a.residents.actors[a.residents.player_slots[&s]].lifecycle =
-                    ActorLifecycle::Pending
+                a.residents.actors[a.residents.player_slots[&s]].lifecycle = ActorLifecycle::Pending
             }
             6 => a.source_players.entries.clear(),
             _ => {}
@@ -3992,9 +3970,7 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
             4 => {
                 c.runtimes.remove(&ActorKey::Player(s));
             }
-            5 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other)
-            }
+            5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
                     distant_ticks: 1,
@@ -4057,8 +4033,7 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
     ctx_add_allocations(&mut a, s);
     let book = std::mem::take(&mut a.source_players);
     let scans = [ctx_book_snapshot(&book, s), ctx_book_snapshot(&book, other)];
-    let allocations =
-        ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
+    let allocations = ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
     let other_before;
     {
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
@@ -4316,9 +4291,7 @@ fn ctx_trample_refusal_and_prefix_drop() {
             4 => {
                 c.runtimes.remove(&ActorKey::Player(s));
             }
-            5 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other)
-            }
+            5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
                     distant_ticks: 1,
@@ -4614,9 +4587,7 @@ fn ctx_snow_quiet_and_refusal_precedence() {
             4 => {
                 c.runtimes.remove(&ActorKey::Player(s));
             }
-            5 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other)
-            }
+            5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
                     distant_ticks: 1,
@@ -4718,8 +4689,7 @@ fn ctx_snow_prefix_drop_and_atomic_capacity() {
             ActorKey::Player(s),
             ctx_trample_motion([i as f32 + 10., 64., 8.], true),
         );
-        c.actors[c.player_slots[&s]].motion =
-            ctx_trample_motion([i as f32 + 10.7, 64., 8.], true);
+        c.actors[c.player_slots[&s]].motion = ctx_trample_motion([i as f32 + 10.7, 64., 8.], true);
         super::super::source_player_restore::capture_snow(&mut book, &c, s).unwrap();
     }
     let prefix = book.snow_test_snapshot();
@@ -4786,9 +4756,7 @@ fn ctx_snow_reset_clears_tracker_keeps_candidates() {
             super::super::source_player_restore::settle_deaths(&mut book, &mut c).unwrap();
         } else {
             c.actors[c.player_slots[&s]].motion = ctx_trample_motion([8.7, -81., 8.], true);
-            assert!(
-                super::super::source_player_restore::recover(&mut book, &mut c, s).unwrap()
-            );
+            assert!(super::super::source_player_restore::recover(&mut book, &mut c, s).unwrap());
         }
         assert_eq!(book.snow_test_state(s), Some((0., BlockPos::ORIGIN, false)));
         assert_eq!(book.snow_test_snapshot(), batch);
@@ -4799,12 +4767,7 @@ fn ctx_snow_reset_clears_tracker_keeps_candidates() {
         assert_eq!(ctx_book_snapshot(&book, other), other_scan);
     }
 }
-fn ctx_action_seed(
-    c: &mut TickContext<'_>,
-    session: SessionKey,
-    saturation: u32,
-    exhaustion: u32,
-) {
+fn ctx_action_seed(c: &mut TickContext<'_>, session: SessionKey, saturation: u32, exhaustion: u32) {
     let slot = c.player_slots[&session];
     c.actors[slot].survival = ctx_survival(20, 20, 300);
     let ActorBody::Player(body) = &mut c.actors[slot].body else {

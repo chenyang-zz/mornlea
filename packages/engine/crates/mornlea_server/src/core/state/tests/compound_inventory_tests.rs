@@ -62,8 +62,7 @@ fn mixed_resolved_placement_and_inventory_chain_is_atomic() {
             };
             for (z, block) in [(0, 0), (1, 0), (2, 2)] {
                 ctx.preload_block(
-                    BlockObservation::try_new(key, 1, 1, BlockPos::new(0, 65, z), block)
-                        .unwrap(),
+                    BlockObservation::try_new(key, 1, 1, BlockPos::new(0, 65, z), block).unwrap(),
                 );
             }
             let before = *ctx.read().inventory(actor).unwrap();

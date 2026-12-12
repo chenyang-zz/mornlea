@@ -13,8 +13,7 @@ fn held_mining_contract_retained_zero_quota_and_missing_owner() {
     bytes[6] = 64;
     bytes[8] = 128;
     let start = LoginStart::new(PlayerId::try_from_bytes(bytes).unwrap(), "Ada", 8).unwrap();
-    let login =
-        admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
+    let login = admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
     let session = authority.admit(login, TransportKind::Memory).unwrap();
     assert_eq!(authority.sessions[&session].last_input_sequence, 0);
     let mut context = TickContext::harness(&mut authority, TickBudget::full());

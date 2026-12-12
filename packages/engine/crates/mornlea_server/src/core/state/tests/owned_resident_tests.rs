@@ -37,8 +37,7 @@ fn authority(chunks: i32, actor: bool) -> AuthorityState {
     }
     if actor {
         let player =
-            PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1])
-                .unwrap();
+            PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
         let mut seeded = seed_player(
             SessionKey::from_raw(1).unwrap(),
             &canonical_player(player, "Ada").unwrap(),
@@ -305,8 +304,7 @@ fn compound_failure_preserves_unrelated_allocations_and_prior_dirty_work() {
     let mut ctx = TickContext::for_tick(&mut authority, TickBudget::full());
     write(&mut ctx, 1, 4);
     let changed = ctx.changed.clone();
-    let inventory_pointer =
-        std::ptr::from_ref(ctx.inventories.values().next().unwrap()) as usize;
+    let inventory_pointer = std::ptr::from_ref(ctx.inventories.values().next().unwrap()) as usize;
     let ready_pointer = std::ptr::from_ref(&ctx.ready[&key(1)]) as usize;
     let observed = ctx
         .read()
@@ -812,8 +810,7 @@ fn compound_work_bounds_precede_validation_and_mutation() {
         CapturedContainer {
             key: key(2),
             record: ContainerRecord {
-                reference: ContainerRef::try_new(key(2).pos, ContainerKind::Chest, 0, 1)
-                    .unwrap(),
+                reference: ContainerRef::try_new(key(2).pos, ContainerKind::Chest, 0, 1).unwrap(),
                 revision: 5,
                 slots: ContainerSlots::Chest([Default::default(); 27]),
             },
@@ -883,8 +880,7 @@ fn compound_work_bounds_precede_validation_and_mutation() {
         CapturedContainer {
             key: key(2),
             record: ContainerRecord {
-                reference: ContainerRef::try_new(key(2).pos, ContainerKind::Chest, 0, 1)
-                    .unwrap(),
+                reference: ContainerRef::try_new(key(2).pos, ContainerKind::Chest, 0, 1).unwrap(),
                 revision: 5,
                 slots: ContainerSlots::Chest([Default::default(); 27]),
             },

@@ -178,7 +178,8 @@ impl AuthorityState {
     ) -> Result<PlanningSnapshot, ServerError> {
         let view = self.settled_read()?;
         let task =
-            self.companion_chat
+            self.companion
+                .chat
                 .current_task(companion)
                 .ok_or(ServerError::InvalidInput {
                     field: "planning_task",

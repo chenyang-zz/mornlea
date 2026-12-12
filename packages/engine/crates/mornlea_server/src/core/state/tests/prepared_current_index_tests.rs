@@ -39,8 +39,7 @@ fn sequential_reservations_keep_one_current_key_and_skip_retained_history() {
                 state
                     .enqueue_prepared(
                         key,
-                        PreparedFrame::encode(&mut ProtocolCodec::new().unwrap(), &packet)
-                            .unwrap()
+                        PreparedFrame::encode(&mut ProtocolCodec::new().unwrap(), &packet).unwrap()
                     )
                     .unwrap(),
                 EnqueueOutcome::Closed

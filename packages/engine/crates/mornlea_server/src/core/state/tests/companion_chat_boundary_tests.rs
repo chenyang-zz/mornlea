@@ -1,4 +1,7 @@
 use super::*;
+use crate::core::companion_chat::{CompanionChatBook, DecidedChatFact};
+use crate::core::companion_runner::{FollowObservation, RunnerTick, TaskRunner};
+
 use domain::ChatIntent;
 use domain::{MotionStateParts, SurvivalState, SurvivalStateParts};
 
@@ -118,9 +121,9 @@ fn id_exhaustion_refuses_ingress_before_mutation() {
     let (id, name) = amu();
     a.configure_companion_chat(&[(id, name)]).unwrap();
     a.submit(session, chat("@阿木 dig")).unwrap();
-    let book = a.companion_chat.clone();
-    assert_eq!(a.chat_queue.len(), 1);
-    a.next_chat_event_id = u64::MAX;
+    let book = a.companion.chat.clone();
+    assert_eq!(a.companion.chat_queue.len(), 1);
+    a.companion.next_chat_event_id = u64::MAX;
     assert!(matches!(
         a.prepare_companion_chat(),
         Err(ServerError::Capacity {
@@ -128,21 +131,21 @@ fn id_exhaustion_refuses_ingress_before_mutation() {
             ..
         })
     ));
-    assert_eq!(a.chat_queue.len(), 1);
-    assert_eq!(a.companion_chat, book);
-    assert_eq!(a.next_chat_event_id, u64::MAX);
+    assert_eq!(a.companion.chat_queue.len(), 1);
+    assert_eq!(a.companion.chat, book);
+    assert_eq!(a.companion.next_chat_event_id, u64::MAX);
 
-    a.next_chat_event_id = u64::MAX - 1;
+    a.companion.next_chat_event_id = u64::MAX - 1;
     a.prepare_companion_chat().unwrap();
-    assert!(a.chat_queue.is_empty());
+    assert!(a.companion.chat_queue.is_empty());
     assert!(a.companion_chat_queue(id).unwrap().current.is_some());
-    assert_eq!(a.companion_chat.decided.len(), 1);
+    assert_eq!(a.companion.chat.decided.len(), 1);
 
     a.submit(session, chat("@阿木 dig")).unwrap();
     assert!(a.prepare_companion_chat().is_err());
-    assert_eq!(a.chat_queue.len(), 1);
-    assert_eq!(a.companion_chat.decided.len(), 1);
-    assert_eq!(a.next_chat_event_id, u64::MAX - 1);
+    assert_eq!(a.companion.chat_queue.len(), 1);
+    assert_eq!(a.companion.chat.decided.len(), 1);
+    assert_eq!(a.companion.next_chat_event_id, u64::MAX - 1);
 }
 
 /// Install and terminal lifecycle calls refuse without mutation while
@@ -168,8 +171,8 @@ fn lifecycle_refusals_preserve_state_under_id_pressure() {
         .expect("planning receipt");
     // One genuinely staged input is now pending beside the planning task.
     a.submit(session, chat("@阿木 queued")).unwrap();
-    a.next_chat_event_id = u64::MAX - 1;
-    let book = a.companion_chat.clone();
+    a.companion.next_chat_event_id = u64::MAX - 1;
+    let book = a.companion.chat.clone();
     let runtime = a
         .residents
         .runtimes
@@ -179,7 +182,7 @@ fn lifecycle_refusals_preserve_state_under_id_pressure() {
     let view = a.companion_chat_queue(id).unwrap();
     // One staged input plus the new fact exceeds the single usable id.
     assert!(a.install_companion_chat_plan(id, 1, follow_plan()).is_err());
-    assert_eq!(a.companion_chat, book);
+    assert_eq!(a.companion.chat, book);
     assert_eq!(
         a.residents
             .runtimes
@@ -188,17 +191,14 @@ fn lifecycle_refusals_preserve_state_under_id_pressure() {
         &runtime
     );
     assert_eq!(a.companion_chat_queue(id).unwrap(), view);
-    assert_eq!(a.companion_chat.decided.len(), 0);
-    assert_eq!(a.next_chat_event_id, u64::MAX - 1);
-    assert_eq!(a.chat_queue.len(), 1);
-    assert!(a
-        .finish_companion_chat_task(
-            id,
-            1,
-            TaskState::Failed(TaskFailure::PlannerUnavailable),
-        )
-        .is_err());
-    assert_eq!(a.companion_chat, book);
+    assert_eq!(a.companion.chat.decided.len(), 0);
+    assert_eq!(a.companion.next_chat_event_id, u64::MAX - 1);
+    assert_eq!(a.companion.chat_queue.len(), 1);
+    assert!(
+        a.finish_companion_chat_task(id, 1, TaskState::Failed(TaskFailure::PlannerUnavailable),)
+            .is_err()
+    );
+    assert_eq!(a.companion.chat, book);
     assert_eq!(
         a.residents
             .runtimes
@@ -207,23 +207,20 @@ fn lifecycle_refusals_preserve_state_under_id_pressure() {
         &runtime
     );
     assert_eq!(a.companion_chat_queue(id).unwrap(), view);
-    assert_eq!(a.companion_chat.decided.len(), 0);
-    assert_eq!(a.next_chat_event_id, u64::MAX - 1);
-    assert_eq!(a.chat_queue.len(), 1);
+    assert_eq!(a.companion.chat.decided.len(), 0);
+    assert_eq!(a.companion.next_chat_event_id, u64::MAX - 1);
+    assert_eq!(a.companion.chat_queue.len(), 1);
 
     // Headroom for the staged input plus both lifecycle facts lets the
     // install and the terminal finish succeed in order.
-    a.next_chat_event_id = u64::MAX - 3;
+    a.companion.next_chat_event_id = u64::MAX - 3;
     assert!(a.install_companion_chat_plan(id, 1, follow_plan()).unwrap());
-    assert_eq!(a.companion_chat.decided.len(), 1);
-    assert!(a
-        .finish_companion_chat_task(
-            id,
-            1,
-            TaskState::Failed(TaskFailure::PlannerUnavailable),
-        )
-        .unwrap());
-    assert_eq!(a.chat_queue.len(), 1);
+    assert_eq!(a.companion.chat.decided.len(), 1);
+    assert!(
+        a.finish_companion_chat_task(id, 1, TaskState::Failed(TaskFailure::PlannerUnavailable),)
+            .unwrap()
+    );
+    assert_eq!(a.companion.chat_queue.len(), 1);
 }
 
 /// Runner install stamps the deadline at Running entry from the bare
@@ -316,14 +313,14 @@ fn runner_install_refuses_before_commit_when_the_settled_read_fails() {
         a.companion_chat_queue(id).unwrap().current.unwrap().phase,
         crate::core::companion_chat::CompanionChatPhase::Planning
     );
-    assert!(!a.companion_runners.contains_key(&id));
+    assert!(!a.companion.runners.contains_key(&id));
     let after_task = match &a.residents.runtimes[&ActorKey::Companion(id)].aux {
         ActorAux::Companion { task, .. } => task.clone(),
         _ => unreachable!(),
     };
     assert_eq!(after_task, before_task);
     assert!(a.take_decided_chat_facts().is_empty());
-    assert_eq!(a.companion_chat.external_lifecycle_used(), 0);
+    assert_eq!(a.companion.chat.external_lifecycle_used(), 0);
 }
 
 /// The Running-entry start tick reads the same settled world time the
@@ -531,7 +528,7 @@ fn runner_path_grid_not_ready_defers_without_failure() {
     }
     let queue = a.companion_chat_queue(id).unwrap();
     assert!(queue.current.is_some(), "deferred task stays running");
-    let runner = a.companion_runners.get(&id).expect("runner present");
+    let runner = a.companion.runners.get(&id).expect("runner present");
     assert_eq!(runner.consecutive_failures(), 0);
     assert!(!runner.path_outstanding());
 }
@@ -612,7 +609,7 @@ fn restored_mine_only_task_still_times_out() {
         }],
     };
     let (book, tasks) = CompanionChatBook::from_persisted(&[(id, name)], &loaded).unwrap();
-    a.companion_chat = book;
+    a.companion.chat = book;
     a.residents.actors.push(actor);
     let mut runtime = companion_runtime(id);
     if let ActorAux::Companion {
@@ -671,12 +668,13 @@ fn stop_clears_runner_state_for_the_next_task() {
         .unwrap()
     );
     // Give the runner a stale deadline and a dangling request.
-    a.companion_runners
+    a.companion
+        .runners
         .insert(id, TaskRunner::installed(1, 9999));
     let player =
         PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
     let steps = vec![PlanStep::Follow { player_id: player }];
-    let effects = a.companion_runners.get_mut(&id).unwrap().on_tick(
+    let effects = a.companion.runners.get_mut(&id).unwrap().on_tick(
         &steps,
         &RunnerTick {
             tick: 5,
@@ -690,12 +688,12 @@ fn stop_clears_runner_state_for_the_next_task() {
         },
     );
     assert_eq!(effects.len(), 1);
-    assert!(a.companion_runners.get(&id).unwrap().path_outstanding());
+    assert!(a.companion.runners.get(&id).unwrap().path_outstanding());
     // Stop the follow task; its runner state must leave with it.
     a.submit(session, chat("@阿木 停止")).unwrap();
     a.prepare_companion_chat().unwrap();
     assert!(
-        !a.companion_runners.contains_key(&id),
+        !a.companion.runners.contains_key(&id),
         "stop must clear the runner state"
     );
     // A new task through the plain install seam runs normally.
@@ -712,7 +710,7 @@ fn stop_clears_runner_state_for_the_next_task() {
     assert!(a.install_companion_chat_plan(id, 2, plan).unwrap());
     let output = a.advance_companion_runners(Vec::new()).unwrap();
     assert!(output.actions.is_empty());
-    let runner = a.companion_runners.get(&id).expect("fresh runner");
+    let runner = a.companion.runners.get(&id).expect("fresh runner");
     assert_eq!(runner.generation(), 2);
     assert_eq!(runner.deadline_ticks(), 0);
     assert!(
@@ -780,10 +778,9 @@ fn restored_padded_terminal_fact_consumes_id_and_preserves_later_publication() {
             pending: vec!["dig".into()],
         }],
     };
-    let (book, tasks) =
-        CompanionChatBook::from_persisted(&[(id, name.clone())], &loaded).unwrap();
+    let (book, tasks) = CompanionChatBook::from_persisted(&[(id, name.clone())], &loaded).unwrap();
     let issuer = book.queue_view(id).unwrap().current.unwrap().issuer;
-    a.companion_chat = book;
+    a.companion.chat = book;
     a.residents.actors.push(actor);
     let mut runtime = companion_runtime(id);
     if let ActorAux::Companion {
@@ -800,7 +797,8 @@ fn restored_padded_terminal_fact_consumes_id_and_preserves_later_publication() {
         a.finish_companion_chat_task(id, 1, TaskState::Completed)
             .unwrap()
     );
-    a.companion_chat
+    a.companion
+        .chat
         .push_decided(DecidedChatFact::broadcast(
             issuer.player_id,
             issuer.player_name,
@@ -829,9 +827,9 @@ fn restored_padded_terminal_fact_consumes_id_and_preserves_later_publication() {
         .collect();
     assert_eq!(chat.len(), 1);
     assert_eq!(chat[0].event_id(), 2);
-    assert_eq!(a.next_chat_event_id, 3);
+    assert_eq!(a.companion.next_chat_event_id, 3);
     let queue = a.companion_chat_queue(id).unwrap();
     assert!(queue.current.is_none());
     assert_eq!(queue.pending[0].0.as_str(), "dig");
-    assert!(a.companion_chat.decided.is_empty());
+    assert!(a.companion.chat.decided.is_empty());
 }

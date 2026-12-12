@@ -45,8 +45,7 @@ fn fixture() -> (AuthorityState, SessionKey, OwnedSnapshot) {
         42,
     )
     .unwrap();
-    let id =
-        PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
+    let id = PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
     let start = protocol::LoginStart::new(id, "Ada", 8).unwrap();
     let session = a
         .prepare(

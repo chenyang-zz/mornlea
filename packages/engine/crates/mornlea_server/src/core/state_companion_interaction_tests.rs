@@ -7,6 +7,8 @@
 use super::super::companion_runner::{CompanionPathOutcome, PathOutcome};
 use super::super::world::PreparedChunk;
 use super::*;
+use crate::core::companion_chat::DecidedChatFact;
+
 use domain::{
     ChatIntent, ChunkPos, FiniteVec3, MotionStateParts, SurvivalState, SurvivalStateParts,
 };
@@ -401,7 +403,8 @@ impl Harness {
         for (id, action) in output.actions {
             let generation = self
                 .a
-                .companion_chat
+                .companion
+                .chat
                 .current_task(id)
                 .expect("an action belongs to a running task")
                 .generation;
@@ -479,7 +482,7 @@ impl Harness {
             .filter_map(|fact| match &fact.body {
                 ChatBody::Task {
                     companion, state, ..
-                } if companion.id() == id => Some(*state),
+                } if companion.id() == id => Some(state.clone()),
                 _ => None,
             })
             .collect()
@@ -860,7 +863,7 @@ fn timeout_during_place_is_timed_out_with_inventory_identical() {
     let mut h = Harness::new(&[], &[((id, name), [9.5, 0.0, 8.5], inventory)]);
     h.run_plan("阿木", id, vec![place(10, 0, 8)], 5);
     // Approach completes, but the deadline lands before the submission.
-    while !h.a.companion_runners[&id].interaction_ready() {
+    while !h.a.companion.runners[&id].interaction_ready() {
         h.step();
     }
     h.reach_deadline(id);
@@ -1237,7 +1240,7 @@ fn restore_mid_mine_restarts_and_credits_exactly_once() {
     let mut restored = restart(&mut h);
     restored.step();
     assert!(
-        !restored.a.companion_runners[&id].interaction_ready(),
+        !restored.a.companion.runners[&id].interaction_ready(),
         "a restored interaction starts from its approach"
     );
     assert_eq!(
@@ -1506,7 +1509,7 @@ fn runner_actions_enter_through_the_companion_fence_deterministically() {
     };
     let mut first = build();
     let mut second = build();
-    let generation = first.a.companion_chat.current_task(id).unwrap().generation;
+    let generation = first.a.companion.chat.current_task(id).unwrap().generation;
     let tick = first.a.next_tick();
     for h in [&mut first, &mut second] {
         let submission =

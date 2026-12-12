@@ -1,4 +1,5 @@
 //! Whole companion startup is an atomic handoff into the existing authority and save owners.
+use super::super::companion_chat::CompanionChatBook;
 use super::*;
 use crate::core::actor_projection::project_companion;
 use crate::core::companion_chat::CompanionTaskObservation;
@@ -32,7 +33,7 @@ impl AuthorityState {
             || self.next_tick != 0
             || !self.sessions.is_empty()
             || !self.source_companions.entries.is_empty()
-            || self.companion_chat.ever_configured
+            || self.companion.chat.ever_configured
             || definitions.is_empty()
             || definitions.len() > 4
             || loaded.source_schema != 5
@@ -126,7 +127,7 @@ impl AuthorityState {
             self.residents.inventories.insert(key, owner.inventory);
             self.source_companions.entries.insert(id, owner.restore);
         }
-        self.companion_chat = book;
+        self.companion.chat = book;
         self.companion_persistence = Some(CompanionPersistence {
             last_tasks: Vec::new(),
         });
@@ -239,7 +240,7 @@ impl AuthorityState {
         if let Some(error) = self.tick_failure {
             return Err(error);
         }
-        let count = self.companion_chat.configured.len();
+        let count = self.companion.chat.configured.len();
         if count == 0
             || count > 4
             || self.source_companions.entries.len() != count
@@ -260,7 +261,7 @@ impl AuthorityState {
             let ActorBody::Companion(body) = &actor.body else {
                 return Err(OWNERSHIP);
             };
-            if !self.companion_chat.configured.contains_key(&id)
+            if !self.companion.chat.configured.contains_key(&id)
                 || !self.source_companions.entries.contains_key(&id)
                 || !physical.insert(id)
                 || !matches!(
@@ -307,7 +308,8 @@ impl AuthorityState {
             }
         }
         let aggregate = self.current_companion_aggregate()?;
-        self.companion_chat
+        self.companion
+            .chat
             .snapshot_persisted(&aggregate, &self.residents.runtimes)
             .map_err(|_| OWNERSHIP)?;
         Ok(())
@@ -338,11 +340,13 @@ impl AuthorityState {
         }
         aggregate.records.sort_by_key(|body| body.id.to_bytes());
         let queues = self
-            .companion_chat
+            .companion
+            .chat
             .snapshot_persisted(&aggregate, &self.residents.runtimes)
             .map_err(|_| OWNERSHIP)?;
         let tasks = self
-            .companion_chat
+            .companion
+            .chat
             .persistence_observation(&queues)
             .map_err(|_| OWNERSHIP)?;
         let changed = tasks != self.companion_persistence.as_ref().unwrap().last_tasks;

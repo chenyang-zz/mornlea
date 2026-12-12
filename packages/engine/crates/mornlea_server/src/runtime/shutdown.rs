@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn drive_shutdown_is_gated_behind_test_support() {
         let text = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/state.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/state/shutdown.rs"),
         )
         .unwrap();
         let mut saw_gate = false;

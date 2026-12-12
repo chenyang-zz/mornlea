@@ -26,8 +26,7 @@ fn fixture() -> (SeededPlayer, EnvironmentState) {
 
 fn login(authority: &mut AuthorityState, tag: u8) -> SessionKey {
     let player =
-        PlayerId::try_from_bytes([tag, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1])
-            .unwrap();
+        PlayerId::try_from_bytes([tag, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
     let start = protocol::LoginStart::new(player, "Ada", 8).unwrap();
     let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
     let session = authority
@@ -37,8 +36,7 @@ fn login(authority: &mut AuthorityState, tag: u8) -> SessionKey {
         )
         .unwrap();
     let mut context = TickContext::for_tick(authority, TickBudget::full());
-    context
-        .stage_login(seed_player(session, &canonical_player(player, "Ada").unwrap()).unwrap());
+    context.stage_login(seed_player(session, &canonical_player(player, "Ada").unwrap()).unwrap());
     context.stage(RuleEffect::Environment(fixture().1)).unwrap();
     context.commit_carried();
     drop(context);

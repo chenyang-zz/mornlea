@@ -1,4 +1,6 @@
 use super::*;
+use crate::core::companion_chat::DecidedChatFact;
+
 use domain::{CraftingState, Event, HostileId, InventoryState};
 use protocol::{LoginStart, admit_login};
 
@@ -20,9 +22,8 @@ fn fixture(outbox: usize, players: u8) -> (AuthorityState, Vec<SessionKey>) {
             admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
         let session = state.admit(login, TransportKind::Memory).unwrap();
         let mut context = TickContext::for_tick(&mut state, TickBudget::full());
-        context.stage_login(
-            seed_player(session, &canonical_player(player, "Ada").unwrap()).unwrap(),
-        );
+        context
+            .stage_login(seed_player(session, &canonical_player(player, "Ada").unwrap()).unwrap());
         context.commit_carried();
         drop(context);
         sessions.push(session);
@@ -190,10 +191,7 @@ fn preflight_failure(invalid_packet: bool) {
         let unknown = SessionKey::from_raw(u64::MAX).unwrap();
         events.push(RoutedEvent::new(
             EventRecipient::Session(unknown.get()),
-            Event::CommandRejected(domain::CommandRejection::new(
-                0,
-                RejectReason::InvalidInput,
-            )),
+            Event::CommandRejected(domain::CommandRejection::new(0, RejectReason::InvalidInput)),
         ));
         ServerError::StaleSession { session: unknown }
     };
@@ -637,8 +635,7 @@ fn source_validation_publish(
 fn overflow_changes() -> Vec<BlockChange> {
     (0..4097)
         .map(|i| {
-            BlockChange::try_new(BlockPos::new(i % 16, -64 + i / 256, (i / 16) % 16), 1)
-                .unwrap()
+            BlockChange::try_new(BlockPos::new(i % 16, -64 + i / 256, (i / 16) % 16), 1).unwrap()
         })
         .collect()
 }
@@ -1173,15 +1170,13 @@ fn remote_admission_same_uuid_replacement() {
     let player = state.sessions[&old].player_id;
     state.retire(old, CloseReason::PeerGone).unwrap();
     let start = LoginStart::new(player, "Ada", 8).unwrap();
-    let login =
-        admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
+    let login = admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
     let replacement = state.admit(login, TransportKind::Memory).unwrap();
     assert_ne!(replacement, old);
     // Session admission/retirement is real; the canonical Ready actor body is staged input.
     let mut context = TickContext::for_tick(&mut state, TickBudget::full());
-    context.stage_login(
-        seed_player(replacement, &canonical_player(player, "Ada").unwrap()).unwrap(),
-    );
+    context
+        .stage_login(seed_player(replacement, &canonical_player(player, "Ada").unwrap()).unwrap());
     context.commit_carried();
     drop(context);
     let events = remote_project(&mut state);
@@ -1453,7 +1448,8 @@ fn observer_only_publication_reaches_late_families() {
     assert!(state.applied_trusted_observer_center(observer).is_some());
     // A broadcast chat fact must not reach the observer.
     state
-        .companion_chat
+        .companion
+        .chat
         .push_decided(DecidedChatFact::broadcast(
             speaker,
             DisplayName::try_from_canonical("Ada".to_owned()).unwrap(),
@@ -1485,7 +1481,7 @@ fn observer_only_publication_reaches_late_families() {
         events
             .iter()
             .any(|e| matches!(e.event(), Event::HostileSpawn(value)
-            if value.spawns().iter().map(|r| r.id()).collect::<Vec<_>>() == hostiles)),
+                if value.spawns().iter().map(|r| r.id()).collect::<Vec<_>>() == hostiles)),
         "hostile spawn names the resident hostile"
     );
     let expected = companion_frames(&events, observer);
@@ -1500,9 +1496,7 @@ fn observer_only_publication_reaches_late_families() {
 }
 
 /// Maps one routed event onto its publication family.
-fn event_category(
-    event: &Event,
-) -> Option<super::super::publication_project::PublicationCategory> {
+fn event_category(event: &Event) -> Option<super::super::publication_project::PublicationCategory> {
     use super::super::publication_project::PublicationCategory as C;
     Some(match event {
         Event::ChunkSnapshot(_) => C::Snapshot,
@@ -1510,15 +1504,11 @@ fn event_category(
         Event::CompanionSpawn(_) | Event::CompanionDespawn(_) | Event::CompanionStates(_) => {
             C::Companion
         }
-        Event::HostileSpawn(_) | Event::HostileDespawn(_) | Event::HostileState(_) => {
-            C::Hostile
-        }
+        Event::HostileSpawn(_) | Event::HostileDespawn(_) | Event::HostileState(_) => C::Hostile,
         Event::ProjectileSpawn(_) | Event::ProjectileDespawn(_) | Event::ProjectileState(_) => {
             C::Projectile
         }
-        Event::PassiveSpawn(_) | Event::PassiveDespawn(_) | Event::PassiveState(_) => {
-            C::Passive
-        }
+        Event::PassiveSpawn(_) | Event::PassiveDespawn(_) | Event::PassiveState(_) => C::Passive,
         Event::RemotePlayerSpawn(_)
         | Event::RemotePlayerDespawn(_)
         | Event::RemotePlayerStates(_) => C::Remote,
@@ -1662,7 +1652,7 @@ fn observer_table_run(
         DecidedChatFact::sender_only(speaker, name(), observer, ChatBody::InvalidFormat),
     ];
     for fact in facts {
-        state.companion_chat.push_decided(fact).unwrap();
+        state.companion.chat.push_decided(fact).unwrap();
     }
     let recipients: Vec<SessionKey> = std::iter::once(observer)
         .chain(with_players.then(|| sessions[0]))
@@ -1778,8 +1768,7 @@ fn delta_admission_empty_revision_barrier() {
 fn delta_admission_maximum_single_frame() {
     let changes = (0..4096)
         .map(|i| {
-            BlockChange::try_new(BlockPos::new(i % 16, -64 + i / 256, (i / 16) % 16), 1)
-                .unwrap()
+            BlockChange::try_new(BlockPos::new(i % 16, -64 + i / 256, (i / 16) % 16), 1).unwrap()
         })
         .collect();
     delta_count_boundary(changes);
@@ -1929,9 +1918,7 @@ fn companion_project(state: &mut AuthorityState) -> Vec<RoutedEvent> {
         .filter(|event| {
             matches!(
                 event.event(),
-                Event::CompanionSpawn(_)
-                    | Event::CompanionDespawn(_)
-                    | Event::CompanionStates(_)
+                Event::CompanionSpawn(_) | Event::CompanionDespawn(_) | Event::CompanionStates(_)
             )
         })
         .collect()
@@ -1956,9 +1943,11 @@ fn companion_frames(events: &[RoutedEvent], session: SessionKey) -> Vec<Vec<u8>>
 fn companion_initial(state: &mut AuthorityState, sessions: &[SessionKey], id: CompanionId) {
     let events = companion_project(state);
     assert_eq!(events.len(), 2);
-    assert!(events.iter().all(
-        |event| matches!(event.event(), Event::CompanionSpawn(value) if value.id() == id)
-    ));
+    assert!(
+        events
+            .iter()
+            .all(|event| matches!(event.event(), Event::CompanionSpawn(value) if value.id() == id))
+    );
     let expected: Vec<_> = sessions
         .iter()
         .map(|session| companion_frames(&events, *session))
@@ -2194,10 +2183,7 @@ fn companion_admission_targeted_and_broadcast_ownership() {
     );
 }
 
-fn hostile_fixture(
-    outbox: usize,
-    count: u64,
-) -> (AuthorityState, Vec<SessionKey>, Vec<HostileId>) {
+fn hostile_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey>, Vec<HostileId>) {
     let (mut state, sessions) = remote_fixture(outbox);
     let survival = state.residents.actors[0].survival;
     let ids: Vec<_> = (1..=count)
@@ -2408,9 +2394,11 @@ fn hostile_admission_despawn_preflight_retry() {
     hostile_lifecycle(&mut state, ids[0], ActorLifecycle::Dead);
     let events = hostile_project(&mut state);
     assert_eq!(events.len(), 2);
-    assert!(events.iter().all(
-        |event| matches!(event.event(), Event::HostileDespawn(value) if value.ids() == ids)
-    ));
+    assert!(
+        events.iter().all(
+            |event| matches!(event.event(), Event::HostileDespawn(value) if value.ids() == ids)
+        )
+    );
     let mut refused = events.clone();
     let unknown = SessionKey::from_raw(u64::MAX).unwrap();
     refused.push(marker_rejection(unknown, 1));
@@ -2551,9 +2539,11 @@ fn hostile_admission_maximum_batch_and_packet_preflight() {
     }
     let departures = hostile_project(&mut state);
     assert_eq!(departures.len(), 2);
-    assert!(departures.iter().all(
-        |event| matches!(event.event(), Event::HostileDespawn(value) if value.ids() == ids)
-    ));
+    assert!(
+        departures.iter().all(
+            |event| matches!(event.event(), Event::HostileDespawn(value) if value.ids() == ids)
+        )
+    );
     for session in &sessions {
         hostile_members(&state, *session, &ids);
     }
@@ -2606,10 +2596,7 @@ fn hostile_admission_targeted_and_broadcast_ownership() {
             .is_empty()
     );
 }
-fn passive_fixture(
-    outbox: usize,
-    count: u64,
-) -> (AuthorityState, Vec<SessionKey>, Vec<PassiveId>) {
+fn passive_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey>, Vec<PassiveId>) {
     let (mut state, sessions) = remote_fixture(outbox);
     let survival = state.residents.actors[0].survival;
     let ids: Vec<_> = (1..=count)
@@ -2666,10 +2653,7 @@ fn passive_project(state: &mut AuthorityState) -> Vec<RoutedEvent> {
     passive_project_with_quiet(state, &[])
 }
 
-fn passive_project_with_quiet(
-    state: &mut AuthorityState,
-    quiet: &[PassiveId],
-) -> Vec<RoutedEvent> {
+fn passive_project_with_quiet(state: &mut AuthorityState, quiet: &[PassiveId]) -> Vec<RoutedEvent> {
     let mut outcome = prepared_delta(vec![]);
     outcome.quiet_passive_removals.extend(quiet.iter().copied());
     outcome.block_batches.clear();
@@ -2837,8 +2821,8 @@ fn passive_admission_despawn_died_preflight_retry() {
     let events = passive_project(&mut state);
     assert_eq!(events.len(), 2);
     assert!(events.iter().all(
-        |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Died))
-    ));
+            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Died))
+        ));
     let mut refused = events.clone();
     let unknown = SessionKey::from_raw(u64::MAX).unwrap();
     refused.push(marker_rejection(unknown, 1));
@@ -2876,8 +2860,8 @@ fn passive_admission_despawn_quiet_vanished_preflight_retry() {
     let events = passive_project_with_quiet(&mut state, &ids);
     assert_eq!(events.len(), 2);
     assert!(events.iter().all(
-        |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Vanished))
-    ));
+            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Vanished))
+        ));
     let mut refused = events.clone();
     let unknown = SessionKey::from_raw(u64::MAX).unwrap();
     refused.push(marker_rejection(unknown, 1));
@@ -2982,9 +2966,7 @@ fn passive_admission_maximum_batch_and_packet_preflight() {
             server_tick: 0,
             despawns: too_many
                 .into_iter()
-                .map(|id| {
-                    domain::PassiveDespawnRecord::new(id, domain::PassiveDespawnReason::Died)
-                })
+                .map(|id| domain::PassiveDespawnRecord::new(id, domain::PassiveDespawnReason::Died))
                 .collect::<Vec<_>>()
                 .into_boxed_slice(),
         })
@@ -3026,8 +3008,8 @@ fn passive_admission_maximum_batch_and_packet_preflight() {
     let departures = passive_project(&mut state);
     assert_eq!(departures.len(), 2);
     assert!(departures.iter().all(
-        |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Died))
-    ));
+            |event| matches!(event.event(), Event::PassiveDespawn(value) if passive_departure_matches(value, &ids, domain::PassiveDespawnReason::Died))
+        ));
     for session in &sessions {
         passive_members(&state, *session, &ids);
     }
@@ -3147,19 +3129,13 @@ fn projectile_project(state: &mut AuthorityState) -> Vec<RoutedEvent> {
         .filter(|event| {
             matches!(
                 event.event(),
-                Event::ProjectileSpawn(_)
-                    | Event::ProjectileDespawn(_)
-                    | Event::ProjectileState(_)
+                Event::ProjectileSpawn(_) | Event::ProjectileDespawn(_) | Event::ProjectileState(_)
             )
         })
         .collect()
 }
 
-fn projectile_members(
-    state: &AuthorityState,
-    session: SessionKey,
-    ids: &[domain::ProjectileId],
-) {
+fn projectile_members(state: &AuthorityState, session: SessionKey, ids: &[domain::ProjectileId]) {
     assert_eq!(
         state.session_views[&session].visible_projectiles,
         ids.iter().copied().collect::<BTreeSet<_>>(),
@@ -3592,9 +3568,8 @@ fn drop_fixture(
             .unwrap();
         chunk.drops.fill(Default::default());
         let mut context = TickContext::for_tick(&mut state, TickBudget::full());
-        context.preload_ready_chunk(
-            ReadyChunk::try_new(drop_key(drop_id(32)), 1, 9, chunk).unwrap(),
-        );
+        context
+            .preload_ready_chunk(ReadyChunk::try_new(drop_key(drop_id(32)), 1, 9, chunk).unwrap());
         context.commit_carried();
     }
     let values: Vec<_> = (0..count)
@@ -3702,11 +3677,7 @@ fn drop_queue(
     }
 }
 
-fn drop_initial(
-    state: &mut AuthorityState,
-    sessions: &[SessionKey],
-    values: &[domain::ItemDrop],
-) {
+fn drop_initial(state: &mut AuthorityState, sessions: &[SessionKey], values: &[domain::ItemDrop]) {
     let events = drop_project(state);
     assert_eq!(events.len(), sessions.len());
     assert!(
@@ -4289,11 +4260,7 @@ fn selection_unsent(state: &AuthorityState, session: SessionKey, keys: &[ChunkKe
     }
 }
 
-fn selection_queue(
-    state: &mut AuthorityState,
-    events: Vec<RoutedEvent>,
-    sessions: &[SessionKey],
-) {
+fn selection_queue(state: &mut AuthorityState, events: Vec<RoutedEvent>, sessions: &[SessionKey]) {
     let expected: Vec<_> = sessions
         .iter()
         .map(|session| {
@@ -5319,8 +5286,7 @@ fn prepared_source_queued_moves_semantic_and_frame() {
     assert_eq!(returned, expected);
     prepared_source_semantic(&returned, 1, semantic);
     sent(&state, owner);
-    let frames =
-        MemoryTransport::drain_prepared_session(&mut state, owner, 8, usize::MAX).unwrap();
+    let frames = MemoryTransport::drain_prepared_session(&mut state, owner, 8, usize::MAX).unwrap();
     assert_eq!(frames.len(), 3);
     assert_eq!(frames[0].as_bytes(), frame(prefix.event()));
     assert_eq!(frames[1].as_bytes().as_ptr(), pointer);
@@ -5538,8 +5504,7 @@ fn prepared_source_ordinary_publication_remains_compatible() {
     assert_eq!(returned, expected);
     prepared_source_semantic(&returned, 0, pointer);
     sent(&state, owner);
-    let frames =
-        MemoryTransport::drain_prepared_session(&mut state, owner, 8, usize::MAX).unwrap();
+    let frames = MemoryTransport::drain_prepared_session(&mut state, owner, 8, usize::MAX).unwrap();
     assert_eq!(frames.len(), 3);
     assert_eq!(frames[0].as_bytes(), snapshot_bytes);
     assert_eq!(
