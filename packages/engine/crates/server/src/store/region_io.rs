@@ -46,13 +46,11 @@ pub struct RegionIo {
     file: Option<File>,
     bank: Option<RegionBank>,
     active: usize,
-    copies: [Option<RegionBank>; 2],
-    uncertain: bool,
+    standby: Option<RegionBank>,
+    bank_uncertain: bool,
     parent_uncertain: bool,
     closed: bool,
 }
-
-impl RegionIo {}
 
 fn corrupt() -> ServerError {
     ServerError::Storage {

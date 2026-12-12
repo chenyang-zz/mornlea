@@ -12,8 +12,8 @@ impl RegionIo {
             file: None,
             bank: None,
             active: 0,
-            copies: [None, None],
-            uncertain: false,
+            standby: None,
+            bank_uncertain: false,
             parent_uncertain: false,
             closed: false,
         };
@@ -21,7 +21,7 @@ impl RegionIo {
             Ok(file) => {
                 owner.file = Some(file);
                 // A prior owner may have left the bank or name unsynced.
-                owner.uncertain = true;
+                owner.bank_uncertain = true;
                 owner.parent_uncertain = true;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -66,7 +66,8 @@ impl RegionIo {
             )) => Err(error),
             Err(EntryLoadError::Failure(error @ ServerError::Io { .. })) => Err(error),
             Err(EntryLoadError::Failure(_)) => {
-                let standby = self.copies[1 - self.active]
+                let standby = self
+                    .standby
                     .as_ref()
                     .map(|bank| bank.entries[slot])
                     .ok_or(corrupt())?;
@@ -160,7 +161,7 @@ impl RegionIo {
             writes.push((slot, save, payload));
         }
         // An older bank may still be durable and reference sectors we would reuse.
-        if self.uncertain && !saves.is_empty() {
+        if self.bank_uncertain && !saves.is_empty() {
             self.sync_bank()?;
         }
         committed.extend(known);
@@ -211,15 +212,14 @@ impl RegionIo {
         })?;
         cancel.check()?;
         // From this point cancellation cannot unwind a potentially published bank.
-        self.bank = None;
-        self.uncertain = true;
+        self.standby = self.bank.take();
+        self.bank_uncertain = true;
         let inactive = 1 - self.active;
         self.at(IoFaultPoint::BankWrite, Operation::WriteBank, |owner| {
             owner.write_at(bank_offset(inactive), &encoded)
         })?;
         self.sync_bank()?;
         self.active = inactive;
-        self.copies[inactive] = Some(next.clone());
         self.bank = Some(next);
         committed.extend(
             allocated
@@ -236,7 +236,7 @@ impl RegionIo {
                 .ok_or(io::ErrorKind::NotConnected)?
                 .sync_all()
         })?;
-        self.uncertain = false;
+        self.bank_uncertain = false;
         Ok(())
     }
     pub fn compact(&mut self, cancel: &IoCancellation) -> Result<(), ServerError> {
@@ -310,7 +310,7 @@ impl RegionIo {
         // The canonical descriptor is about to be consumed. A failed reopen
         // must never pair the replacement file with the old allocation view.
         self.bank = None;
-        self.copies = [None, None];
+        self.standby = None;
         let canonical = self.file.take().ok_or(closed())?;
         if let Err(error) = self.io.close(canonical) {
             let _ = self.reopen();
@@ -332,7 +332,7 @@ impl RegionIo {
         self.file()?
             .sync_all()
             .map_err(|e| io_error(Operation::Sync, e))?;
-        self.uncertain = false;
+        self.bank_uncertain = false;
         Ok(())
     }
     /// Use the selected bank and actual file length; unused tail and replaced
@@ -376,6 +376,7 @@ impl RegionIo {
         self.closed = true;
         if let Some(file) = self.file.take() {
             self.bank = None;
+            self.standby = None;
             self.io
                 .close(file)
                 .map_err(|e| io_error(Operation::Close, e))?;

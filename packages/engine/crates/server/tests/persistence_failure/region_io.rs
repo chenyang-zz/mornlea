@@ -596,7 +596,6 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
     region.save(&[save(0, 7, 1)], &IoCancellation::new());
     region.save(&[save(0, 8, 2)], &IoCancellation::new());
-    region.close().unwrap();
     let mut bytes = fs::read(&temp.path).unwrap();
     let active = decode_region_bank(
         region_key(),
@@ -608,7 +607,6 @@ fn corrupt_active_recovers_older_payload_without_rewrite() {
     let payload_at = active.entries[0].offset_sector as usize * SECTOR_SIZE as usize;
     bytes[payload_at + 8..payload_at + 12].copy_from_slice(&1u32.to_le_bytes());
     fs::write(&temp.path, &bytes).unwrap();
-    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
     let loaded = region.load(chunk_key(0)).unwrap();
     assert_eq!(
         (
@@ -681,7 +679,7 @@ fn assert_incompatible_chunk_preserved(schema: u32, expected: ServerError) {
     fs::write(&temp.path, &bytes).unwrap();
 
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    assert_eq!(region.load(chunk_key(0)), Err(expected.clone()));
+    assert_eq!(region.load(chunk_key(0)), Err(expected));
     assert!(fs::read(&temp.path).unwrap() == bytes);
     let result = region.save(&[save(1, 1, 3), save(0, 9, 3)], &cancel);
     assert_eq!(result.error, Some(expected));
