@@ -36,6 +36,7 @@
 /// The context owns the complete net viewer set. Open binds the exact Ready
 /// record immediately, and close removes it; the reducer commits the set and
 /// prunes retired sessions. Publication owns later reach invalidation.
+use domain::items::{INVENTORY_SLOTS, ITEM_COAL, ITEM_NONE, MAX_STACK_COUNT};
 use domain::{
     BlockPos, Command, CommandEnvelope, ContainerKind, ContainerMove, ContainerRef, CraftingSize,
     Dimension, LookAngles, PartialMove, RejectReason, StackSource, StackView,
@@ -51,12 +52,8 @@ use crate::contracts::{
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult, RejectionStage};
 use crate::core::interaction::{look_direction, normalized_direction, target_block};
-use crate::rules::{crafting, drops};
+use crate::rules::{crafting, drops, stack_transfer};
 use crate::state::{AuthorityReadView, TickContext};
-
-/// Unified player inventory length: hotbar `0..8` plus backpack `9..35`
-/// (`core.InventorySlots`, `packages/shared/core/inventory.go`).
-const INVENTORY_SLOTS: usize = 36;
 
 /// First chest cell in the unified chest view (`core.ChestFirstSlot`,
 /// `packages/shared/core/chest.go`).
@@ -81,16 +78,6 @@ const FURNACE_OUTPUT: usize = 38;
 
 /// Unified furnace view length (`core.FurnaceViewSlots`).
 const FURNACE_VIEW_SLOTS: usize = 39;
-
-/// The absent item number (`core.ItemNone`).
-const ITEM_NONE: u16 = 0;
-
-/// The only fuel the fuel cell accepts (`core.ItemCoal`).
-const ITEM_COAL: u16 = 5;
-
-/// Furnace stack ceiling (`core.MaxStackCount`,
-/// `packages/shared/core/item.go`).
-const MAX_STACK_COUNT: u8 = 64;
 
 /// Furnace block (`core.FurnaceID`).
 const FURNACE_BLOCK: u16 = 9;
@@ -930,7 +917,7 @@ fn commit(
     if !stacks_valid(&inventory, &slots) {
         return Err(TransferFailure::Refused(RejectReason::InvalidInput));
     }
-    if !can_repack(&inventory.slots, &inventory.crafting) {
+    if !crafting::can_repack(&inventory.slots, &inventory.crafting) {
         return Err(TransferFailure::Refused(RejectReason::InvalidInput));
     }
     let mut effects = Vec::with_capacity(2);
@@ -967,79 +954,6 @@ fn stacks_valid(inventory: &InventoryRecord, slots: &ContainerSlots) -> bool {
     }
 }
 
-/// Bench repack preview, the exact `canRepackCrafting` row
-/// (`packages/server/sim/entity/crafting.go`): every nonempty grid cell must
-/// still credit fully into the computed pack through the pickup order, so a
-/// container move can never manufacture a grid the pack cannot take back.
-fn can_repack(slots: &[ItemStack; INVENTORY_SLOTS], grid: &[ItemStack; 9]) -> bool {
-    let mut staged = *slots;
-    for stack in grid.iter() {
-        if stack.item == ITEM_NONE {
-            continue;
-        }
-        let (next, leftover) = add_stack(&staged, *stack);
-        if leftover.count != 0 {
-            return false;
-        }
-        staged = next;
-    }
-    true
-}
-
-/// Credits one source stack into the pack, the exact `Inventory.AddStack`
-/// row (`packages/shared/core/inventory.go`): hotbar merge, hotbar empty,
-/// backpack merge, backpack empty, each in ascending slot order. An
-/// empty-slot landing inherits the source durability, and the unabsorbed
-/// remainder keeps the source form.
-fn add_stack(
-    slots: &[ItemStack; INVENTORY_SLOTS],
-    source: ItemStack,
-) -> ([ItemStack; INVENTORY_SLOTS], ItemStack) {
-    let Some(limit) = domain::item_stack_limit(source.item) else {
-        return (*slots, source);
-    };
-    if source.item == ITEM_NONE || source.count == 0 {
-        return (*slots, source);
-    }
-    let mut next = *slots;
-    let mut remaining = source.count;
-    for (merge, first, last) in [(true, 0, 8), (false, 0, 8), (true, 9, 35), (false, 9, 35)] {
-        for index in first..=last {
-            if remaining == 0 {
-                return (next, ItemStack::default());
-            }
-            let held = next[index];
-            if merge {
-                if held.item != source.item || held.count >= limit {
-                    continue;
-                }
-            } else if held.item != ITEM_NONE {
-                continue;
-            }
-            let base = if merge { held.count } else { 0 };
-            let moved = (limit - base).min(remaining);
-            next[index] = ItemStack {
-                item: source.item,
-                count: base + moved,
-                durability: if merge {
-                    held.durability
-                } else {
-                    source.durability
-                },
-            };
-            remaining -= moved;
-        }
-    }
-    (
-        next,
-        ItemStack {
-            item: source.item,
-            count: remaining,
-            durability: source.durability,
-        },
-    )
-}
-
 /// Whole-stack move inside the pack half of a container view, the exact
 /// `core.Inventory.MoveStack` row the Go container rows reuse for
 /// pack-internal ends: an empty target receives the whole stack, a same-item
@@ -1047,39 +961,7 @@ fn add_stack(
 /// unlike target swaps, and an empty source or a full same-item target
 /// refuses with zero change.
 fn move_whole(slots: &mut [ItemStack; INVENTORY_SLOTS], from: usize, to: usize) -> bool {
-    let mut source = slots[from];
-    if source.item == ITEM_NONE {
-        return false;
-    }
-    let target = slots[to];
-    if target.item == ITEM_NONE {
-        slots[to] = source;
-        slots[from] = ItemStack::default();
-        return true;
-    }
-    if target.item == source.item {
-        let Some(limit) = domain::item_stack_limit(source.item) else {
-            return false;
-        };
-        let space = limit.saturating_sub(target.count);
-        if space == 0 {
-            return false;
-        }
-        let moved = space.min(source.count);
-        let mut merged = target;
-        merged.count += moved;
-        source.count -= moved;
-        slots[to] = merged;
-        slots[from] = if source.count == 0 {
-            ItemStack::default()
-        } else {
-            source
-        };
-        return true;
-    }
-    slots[to] = source;
-    slots[from] = target;
-    true
+    stack_transfer::move_whole(slots, from, to)
 }
 
 /// Partial move inside the pack half of a container view, the exact
@@ -1093,39 +975,7 @@ fn move_amount(
     to: usize,
     amount: u8,
 ) -> bool {
-    if amount == 0 {
-        return false;
-    }
-    let mut source = slots[from];
-    if source.item == ITEM_NONE {
-        return false;
-    }
-    let mut target = slots[to];
-    if target.item != ITEM_NONE && target.item != source.item {
-        return false;
-    }
-    if target.item == ITEM_NONE {
-        target = source;
-        target.count = 0;
-    }
-    let Some(limit) = domain::item_stack_limit(source.item) else {
-        return false;
-    };
-    let moved = amount
-        .min(source.count)
-        .min(limit.saturating_sub(target.count));
-    if moved == 0 {
-        return false;
-    }
-    target.count += moved;
-    source.count -= moved;
-    slots[to] = target;
-    slots[from] = if source.count == 0 {
-        ItemStack::default()
-    } else {
-        source
-    };
-    true
+    stack_transfer::move_amount(slots, from, to, amount)
 }
 
 /// Derives the partial amount from the settlement-time source stack, the
@@ -1134,16 +984,7 @@ fn move_amount(
 /// source refuses. The amount is authority derived; no client count exists on
 /// the wire.
 fn split_amount(source: ItemStack, single: bool) -> Option<u8> {
-    if source.item == ITEM_NONE || source.count == 0 {
-        return None;
-    }
-    Some(if single {
-        1
-    } else {
-        // Overflow-free form of `(count + 1) / 2`; valid counts never leave
-        // the stack domain so both forms agree.
-        source.count / 2 + source.count % 2
-    })
+    stack_transfer::split_amount(source, single)
 }
 
 /// Merges one source stack into one target cell for whole moves, the exact
@@ -1152,29 +993,7 @@ fn split_amount(source: ItemStack, single: bool) -> Option<u8> {
 /// target item's cap with the remainder kept at the source, an unlike target
 /// swaps, and a full same-item target refuses.
 fn merge_stacks(source: ItemStack, target: ItemStack) -> Option<(ItemStack, ItemStack)> {
-    if target.item == ITEM_NONE {
-        return Some((ItemStack::default(), source));
-    }
-    if target.item == source.item {
-        let limit = domain::item_stack_limit(target.item)?;
-        if target.count >= limit {
-            return None;
-        }
-        let moved = (limit - target.count).min(source.count);
-        let mut merged = target;
-        merged.count += moved;
-        let leftover = if source.count > moved {
-            ItemStack {
-                item: source.item,
-                count: source.count - moved,
-                durability: source.durability,
-            }
-        } else {
-            ItemStack::default()
-        };
-        return Some((leftover, merged));
-    }
-    Some((target, source))
+    stack_transfer::whole(source, target)
 }
 
 /// Merges at most `amount` items into one target cell for partial moves, the
@@ -1187,47 +1006,7 @@ fn merge_stacks_amount(
     target: ItemStack,
     amount: u8,
 ) -> Option<(ItemStack, ItemStack)> {
-    if amount == 0 {
-        return None;
-    }
-    if target.item == ITEM_NONE {
-        let moved = amount.min(source.count);
-        if moved == 0 {
-            return None;
-        }
-        let mut landed = source;
-        landed.count = moved;
-        let leftover = if source.count > moved {
-            ItemStack {
-                item: source.item,
-                count: source.count - moved,
-                durability: source.durability,
-            }
-        } else {
-            ItemStack::default()
-        };
-        return Some((leftover, landed));
-    }
-    if target.item != source.item {
-        return None;
-    }
-    let limit = domain::item_stack_limit(target.item)?;
-    if target.count >= limit {
-        return None;
-    }
-    let moved = amount.min(source.count).min(limit - target.count);
-    let mut merged = target;
-    merged.count += moved;
-    let leftover = if source.count > moved {
-        ItemStack {
-            item: source.item,
-            count: source.count - moved,
-            durability: source.durability,
-        }
-    } else {
-        ItemStack::default()
-    };
-    Some((leftover, merged))
+    stack_transfer::partial(source, target, amount)
 }
 
 /// Reports whether one target cell can take a quick-move source and, when it
@@ -1398,7 +1177,7 @@ fn quick_chest(
         if source.item == ITEM_NONE {
             return None;
         }
-        let (slots, leftover) = add_stack(&inventory.slots, source);
+        let (slots, leftover) = crafting::add_stack(&inventory.slots, source);
         if leftover.count == source.count {
             return None;
         }
@@ -1612,7 +1391,7 @@ fn quick_furnace(
         if source.item == ITEM_NONE {
             return None;
         }
-        let (slots, leftover) = add_stack(&inventory.slots, source);
+        let (slots, leftover) = crafting::add_stack(&inventory.slots, source);
         if leftover.count == source.count {
             return None;
         }

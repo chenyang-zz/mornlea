@@ -22,6 +22,7 @@ pub mod player_survival;
 pub mod projectiles;
 pub mod random_blocks;
 pub mod sleep;
+mod stack_transfer;
 pub mod supports;
 pub mod tools;
 pub mod world_acquisition;

@@ -4,6 +4,7 @@
 //! freezes post-motion geometry, builds all intents before any cooldown write,
 //! then validates live identity and stages each successful hit atomically.
 
+use domain::items::{ITEM_BONE, ITEM_BOW, ITEM_NONE, ITEM_ROTTEN_FLESH};
 use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
     MotionState, MotionStateParts, RoutedEvent, SurvivalState, SurvivalStateParts,
@@ -859,10 +860,6 @@ fn knockback(from: [f32; 3], to: [f32; 3], yaw: f32) -> [f32; 3] {
 // `settleDeaths`, `beginReset`).
 // ---------------------------------------------------------------------
 
-/// Empty stack item (`core.ItemNone`, `packages/shared/core/item.go`): death
-/// drops skip it exactly like the source slot scan.
-const ITEM_NONE: u16 = 0;
-
 /// Full health (`core.MaxHealth`, `packages/shared/core/health.go`).
 const MAX_HEALTH: u8 = 20;
 /// Fixed respawn hunger (`core.MaxHunger`, `packages/shared/core/hunger.go`).
@@ -1256,16 +1253,6 @@ fn teleport_target(
 /// `packages/shared/network/protocol/message_hostile.go`) hurls bones and
 /// drops the deterministic pair below; every other kind drops walker flesh.
 const HURLER_KIND: u8 = 1;
-
-/// Rotten flesh (`core.ItemRottenFlesh`,
-/// `packages/shared/core/item.go`): the walker death batch.
-const ITEM_ROTTEN_FLESH: u16 = 45;
-
-/// Bow (`core.ItemBow`): the hurler bow drop.
-const ITEM_BOW: u16 = 62;
-
-/// Bone (`core.ItemBone`): the hurler bone drop.
-const ITEM_BONE: u16 = 64;
 
 /// Bow durability maximum (`core.ItemMaxDurability`,
 /// `packages/shared/core/item.go`): the dropped bow is the intact form.

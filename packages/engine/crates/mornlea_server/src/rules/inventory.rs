@@ -19,6 +19,10 @@
 //! the duplicate-visible rows at this boundary are the idempotent re-select
 //! and the source-empty refusal.
 
+use domain::items::{
+    HOTBAR_SLOTS, INVENTORY_SLOTS, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET,
+    ITEM_IRON_LEGGINGS, ITEM_NONE,
+};
 use domain::{Command, CommandEnvelope, RejectReason, StackView};
 use storage::ItemStack;
 
@@ -27,18 +31,8 @@ use crate::contracts::{
     RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
+use crate::rules::stack_transfer;
 use crate::state::TickContext;
-
-/// Hotbar length inside the unified inventory (`core.HotbarSlots`,
-/// `packages/shared/core/item.go`).
-const HOTBAR_SLOTS: usize = 9;
-
-/// Unified inventory length: hotbar 0..8 plus backpack 9..35
-/// (`core.InventorySlots`, `packages/shared/core/inventory.go`).
-const INVENTORY_SLOTS: usize = 36;
-
-/// The absent item number (`core.ItemNone`).
-const ITEM_NONE: u16 = 0;
 
 /// Armor region length: head, chest, legs, feet
 /// (`core.ArmorSlotCount`, `packages/shared/core/armor.go`).
@@ -47,13 +41,6 @@ const ARMOR_SLOTS: usize = 4;
 /// Truncation ceiling of the four armor point sums
 /// (`core.MaxArmorPoints`, `packages/shared/core/armor.go`).
 const MAX_ARMOR_POINTS: u16 = 20;
-
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_IRON_HELMET: u16 = 58;
-const ITEM_IRON_CHESTPLATE: u16 = 59;
-const ITEM_IRON_LEGGINGS: u16 = 60;
-const ITEM_IRON_BOOTS: u16 = 61;
 
 /// One armor piece's region attributes: its only legal equip slot and its
 /// armor points, the exact `armorPieceOf` table
@@ -166,42 +153,6 @@ pub fn settle_damage(
 /// the stack cap with the remainder kept at the source, an unlike target
 /// swaps, and an empty source or a same-item target already at the cap
 /// refuses with zero change.
-fn move_whole(record: &mut InventoryRecord, from: usize, to: usize) -> bool {
-    let mut source = record.slots[from];
-    if source.item == ITEM_NONE {
-        return false;
-    }
-    let target = record.slots[to];
-    if target.item == ITEM_NONE {
-        record.slots[to] = source;
-        record.slots[from] = ItemStack::default();
-        return true;
-    }
-    if target.item == source.item {
-        let Some(limit) = domain::item_stack_limit(source.item) else {
-            return false;
-        };
-        let space = limit.saturating_sub(target.count);
-        if space == 0 {
-            return false;
-        }
-        let moved = space.min(source.count);
-        let mut merged = target;
-        merged.count += moved;
-        source.count -= moved;
-        record.slots[to] = merged;
-        record.slots[from] = if source.count == 0 {
-            ItemStack::default()
-        } else {
-            source
-        };
-        return true;
-    }
-    record.slots[to] = source;
-    record.slots[from] = target;
-    true
-}
-
 /// Partial move of at most `amount` items, the exact
 /// `core.Inventory.MoveStackAmount` row
 /// (`packages/shared/core/inventory.go`): an empty target inherits the
@@ -209,60 +160,11 @@ fn move_whole(record: &mut InventoryRecord, from: usize, to: usize) -> bool {
 /// a same-item target merges up to the remaining cap with the remainder kept
 /// at the source, and an unlike non-empty target refuses because a partial
 /// move never swaps — swapping is whole-move semantics.
-fn move_amount(record: &mut InventoryRecord, from: usize, to: usize, amount: u8) -> bool {
-    if amount == 0 {
-        return false;
-    }
-    let mut source = record.slots[from];
-    if source.item == ITEM_NONE {
-        return false;
-    }
-    let mut target = record.slots[to];
-    if target.item != ITEM_NONE && target.item != source.item {
-        return false;
-    }
-    if target.item == ITEM_NONE {
-        target = source;
-        target.count = 0;
-    }
-    let Some(limit) = domain::item_stack_limit(source.item) else {
-        return false;
-    };
-    let moved = amount
-        .min(source.count)
-        .min(limit.saturating_sub(target.count));
-    if moved == 0 {
-        return false;
-    }
-    target.count += moved;
-    source.count -= moved;
-    record.slots[to] = target;
-    record.slots[from] = if source.count == 0 {
-        ItemStack::default()
-    } else {
-        source
-    };
-    true
-}
-
 /// Derives the partial amount from the settlement-time source stack, the
 /// exact `stackSplitAmount` row (`packages/server/sim/entity/container.go`):
 /// a single move takes one, a half move takes the ceiling half
 /// `(count + 1) / 2`, and an empty source refuses. The amount is authority
 /// derived; no client count exists on the wire.
-fn split_amount(source: ItemStack, single: bool) -> Option<u8> {
-    if source.item == ITEM_NONE || source.count == 0 {
-        return None;
-    }
-    Some(if single {
-        1
-    } else {
-        // Overflow-free form of `(count + 1) / 2`; valid counts never leave
-        // the 1..=64 stack domain so both forms agree.
-        source.count / 2 + source.count % 2
-    })
-}
-
 /// Credits one source stack into one slot region with the region-restricted
 /// two-phase order, the exact `quickMoveInsertRegion` row
 /// (`packages/server/sim/entity/quick_move.go`): first the same-item slots
@@ -453,16 +355,21 @@ fn settle_owned(
             after.selected = slot;
             true
         }
-        Command::MoveInventory(movement) => move_whole(
-            &mut after,
+        Command::MoveInventory(movement) => stack_transfer::move_whole(
+            &mut after.slots,
             usize::from(movement.from()),
             usize::from(movement.to()),
         ),
         Command::EquipArmor => equip_armor(&mut after),
         Command::MovePartial(partial) if partial.view() == StackView::Inventory => {
             let from = usize::from(partial.from());
-            match split_amount(after.slots[from], partial.single()) {
-                Some(amount) => move_amount(&mut after, from, usize::from(partial.to()), amount),
+            match stack_transfer::split_amount(after.slots[from], partial.single()) {
+                Some(amount) => stack_transfer::move_amount(
+                    &mut after.slots,
+                    from,
+                    usize::from(partial.to()),
+                    amount,
+                ),
                 None => false,
             }
         }

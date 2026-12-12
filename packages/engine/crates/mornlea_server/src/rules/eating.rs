@@ -40,6 +40,10 @@
 //!   reads the container-view lease and the view-readiness flag from the
 //!   runtime lanes. Companions never eat — the phase accepts players only.
 
+use domain::items::{
+    ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_NONE, ITEM_POISONOUS_POTATO, ITEM_POTATO,
+    ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
+};
 use domain::{HotbarSlot, SurvivalState, SurvivalStateParts};
 use storage::ItemStack;
 
@@ -55,19 +59,6 @@ const MAX_HUNGER: u8 = 20;
 
 /// One saturation point in milli units (`core.SaturationMilliPerPoint`).
 const SATURATION_MILLI_PER_POINT: u32 = 1_000;
-
-/// The absent item number (`core.ItemNone`, `packages/shared/core/item.go`).
-const ITEM_NONE: u16 = 0;
-
-/// Stable food item numbers, mirrored from the frozen const block in
-/// `packages/shared/core/item.go`.
-const ITEM_BREAD: u16 = 36;
-const ITEM_POTATO: u16 = 40;
-const ITEM_CARROT: u16 = 41;
-const ITEM_POISONOUS_POTATO: u16 = 42;
-const ITEM_ROTTEN_FLESH: u16 = 45;
-const ITEM_RAW_BEEF: u16 = 53;
-const ITEM_COOKED_BEEF: u16 = 54;
 
 /// Hunger gain and saturation recovery of one food, the exact `FoodValue`
 /// table (`packages/shared/core/hunger.go`); `None` is every non-food item.

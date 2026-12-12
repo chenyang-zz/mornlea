@@ -52,6 +52,7 @@
 //! (`engine.publishContainers`) stay reducer-owned at the overlay-commit and
 //! publish legs, exactly as the container view provider left them.
 
+use domain::items::{ITEM_COAL, ITEM_NONE, MAX_STACK_COUNT};
 use std::collections::BTreeSet;
 
 use domain::ContainerRef;
@@ -61,17 +62,6 @@ use crate::core::contracts::{
     ContainerRecord, ContainerSlots, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
 };
 use crate::core::state::TickContext;
-
-/// The absent item number (`core.ItemNone`,
-/// `packages/shared/core/item.go`).
-const ITEM_NONE: u16 = 0;
-
-/// The only fuel the fuel cell accepts (`core.ItemCoal`).
-const ITEM_COAL: u16 = 5;
-
-/// Furnace stack ceiling (`core.MaxStackCount`,
-/// `packages/shared/core/item.go`).
-const MAX_STACK_COUNT: u8 = 64;
 
 /// Material cell positions inside the furnace record: input, fuel cell and
 /// output. The unified view slots `36..38` belong to the container view

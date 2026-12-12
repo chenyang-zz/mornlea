@@ -42,6 +42,14 @@
 //! Staging is a whole-record inventory patch, so output insertion, every
 //! input debit and the grid side of a settlement are one atomic staging: a
 //! refused rehearsal stages nothing and the whole view is unchanged.
+use domain::items::{
+    INVENTORY_SLOTS, ITEM_ARROW, ITEM_BED, ITEM_BREAD, ITEM_CHEST, ITEM_COAL, ITEM_DOOR,
+    ITEM_EMPTY_BUCKET, ITEM_FURNACE, ITEM_GLASS, ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_BOOTS,
+    ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_INGOT, ITEM_IRON_LEGGINGS,
+    ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_LIGHT_BLOCK, ITEM_NONE, ITEM_OAK_LOG, ITEM_OAK_PLANKS,
+    ITEM_STICK, ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SWORD,
+    ITEM_TORCH, ITEM_WHEAT, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
+};
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CraftingSize, Dimension, LookAngles,
     RejectReason, StackView,
@@ -57,6 +65,7 @@ use crate::contracts::{
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::interaction::{look_direction, normalized_direction, target_block};
+use crate::rules::stack_transfer;
 use crate::state::{AuthorityReadView, TickContext};
 
 /// Crafting grid cells (`core.CraftingGridSlots`,
@@ -71,50 +80,8 @@ const PERSONAL_GRID_EXTENT: usize = 4;
 /// `9..44` (`craftingViewSlots`, `packages/server/sim/entity/crafting.go`).
 const CRAFT_VIEW_PACK_FIRST: usize = CRAFTING_GRID_SLOTS;
 
-/// Unified player inventory length: hotbar `0..8` plus backpack `9..35`
-/// (`core.InventorySlots`, `packages/shared/core/inventory.go`).
-const INVENTORY_SLOTS: usize = 36;
-
-/// The absent item number (`core.ItemNone`).
-const ITEM_NONE: u16 = 0;
-
 /// Workbench block (`core.WorkbenchID`).
 const WORKBENCH_BLOCK: u16 = 45;
-
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_STONE: u16 = 1;
-const ITEM_STONE_BRICK: u16 = 4;
-const ITEM_COAL: u16 = 5;
-const ITEM_IRON_INGOT: u16 = 7;
-const ITEM_FURNACE: u16 = 8;
-const ITEM_IRON_BLOCK: u16 = 9;
-const ITEM_STONE_PICKAXE: u16 = 10;
-const ITEM_IRON_PICKAXE: u16 = 11;
-const ITEM_CHEST: u16 = 14;
-const ITEM_LIGHT_BLOCK: u16 = 15;
-const ITEM_GRAVEL: u16 = 19;
-const ITEM_OAK_LOG: u16 = 20;
-const ITEM_OAK_PLANKS: u16 = 21;
-const ITEM_GLASS: u16 = 23;
-const ITEM_STONE_HOE: u16 = 30;
-const ITEM_IRON_HOE: u16 = 31;
-const ITEM_WHEAT: u16 = 35;
-const ITEM_BREAD: u16 = 36;
-const ITEM_STICK: u16 = 37;
-const ITEM_WORKBENCH: u16 = 38;
-const ITEM_DOOR: u16 = 43;
-const ITEM_TORCH: u16 = 44;
-const ITEM_BED: u16 = 46;
-const ITEM_WOODEN_SWORD: u16 = 47;
-const ITEM_STONE_SWORD: u16 = 48;
-const ITEM_IRON_SWORD: u16 = 49;
-const ITEM_EMPTY_BUCKET: u16 = 55;
-const ITEM_IRON_HELMET: u16 = 58;
-const ITEM_IRON_CHESTPLATE: u16 = 59;
-const ITEM_IRON_LEGGINGS: u16 = 60;
-const ITEM_IRON_BOOTS: u16 = 61;
-const ITEM_ARROW: u16 = 63;
 
 /// One trimmed fixed-shape recipe (`core.RecipePattern`,
 /// `packages/shared/core/recipe.go`). Cells stay in the stride-3 layout: the
@@ -916,49 +883,10 @@ pub(crate) fn can_repack(slots: &[ItemStack; 36], grid: &[ItemStack; CRAFTING_GR
 /// that would strand grid content refuses whole.
 fn move_view_stack(record: &mut InventoryRecord, from: usize, to: usize, amount: u8) -> bool {
     let source = view_slot(record, from);
-    if source.item == ITEM_NONE || amount == 0 {
-        return false;
-    }
     let target = view_slot(record, to);
-    let next_source;
-    let next_target;
-    if target.item == ITEM_NONE {
-        let mut landed = source;
-        landed.count = amount.min(source.count);
-        next_target = landed;
-        next_source = if source.count > landed.count {
-            ItemStack {
-                item: source.item,
-                count: source.count - landed.count,
-                durability: source.durability,
-            }
-        } else {
-            ItemStack::default()
-        };
-    } else if target.item == source.item {
-        let Some(limit) = domain::item_stack_limit(source.item) else {
-            return false;
-        };
-        if target.count >= limit {
-            return false;
-        }
-        let moved = amount.min(source.count).min(limit - target.count);
-        let mut merged = target;
-        merged.count += moved;
-        next_target = merged;
-        next_source = if source.count > moved {
-            ItemStack {
-                item: source.item,
-                count: source.count - moved,
-                durability: source.durability,
-            }
-        } else {
-            ItemStack::default()
-        };
-    } else {
-        // Unlike targets never swap: a grid move only merges or migrates.
+    let Some((next_source, next_target)) = stack_transfer::partial(source, target, amount) else {
         return false;
-    }
+    };
     set_view_slot(record, from, next_source);
     set_view_slot(record, to, next_target);
     if !record

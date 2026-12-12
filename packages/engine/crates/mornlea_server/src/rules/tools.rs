@@ -7,6 +7,10 @@
 //! dry farmland, and the later moisture phase reconciles hydration from the
 //! queued block change, matching the Go tick order.
 
+use domain::items::{
+    ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_EMPTY_BUCKET, ITEM_IRON_HOE,
+    ITEM_STONE_HOE, ITEM_WATER_BUCKET,
+};
 use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, LookAngles,
     PlacementSuccess, RejectReason, RoutedEvent,
@@ -37,13 +41,6 @@ const POTATO_FIRST: u16 = 46;
 const POTATO_LAST: u16 = 53;
 const CARROT_FIRST: u16 = 54;
 const CARROT_LAST: u16 = 61;
-const ITEM_STONE_HOE: u16 = 30;
-const ITEM_IRON_HOE: u16 = 31;
-const ITEM_BROKEN_STONE_HOE: u16 = 32;
-const ITEM_BROKEN_IRON_HOE: u16 = 33;
-const ITEM_BONE_MEAL: u16 = 39;
-const ITEM_EMPTY_BUCKET: u16 = 55;
-const ITEM_WATER_BUCKET: u16 = 56;
 const WORLD_MIN_Y: i32 = -64;
 const WORLD_MAX_Y: i32 = 320;
 

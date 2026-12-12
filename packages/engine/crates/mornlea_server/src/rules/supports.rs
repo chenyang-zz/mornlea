@@ -3,6 +3,7 @@
 //! Each pass snapshots the committed changed-cell ledger on entry. Its own
 //! removals cannot recurse within the pass, while later passes see them.
 
+use domain::items::{ITEM_BED, ITEM_SAPLING, ITEM_TORCH};
 use domain::{BlockPos, FiniteVec3, registered_block};
 use storage::ItemStack;
 
@@ -25,9 +26,6 @@ const TORCH_FIRST: u16 = 71;
 const TORCH_LAST: u16 = 75;
 const BED_FIRST: u16 = 76;
 const BED_LAST: u16 = 83;
-const ITEM_SAPLING: u16 = 57;
-const ITEM_TORCH: u16 = 44;
-const ITEM_BED: u16 = 46;
 
 fn offset(pos: BlockPos, dx: i32, dy: i32, dz: i32) -> Option<BlockPos> {
     let y = pos.y().checked_add(dy)?;
