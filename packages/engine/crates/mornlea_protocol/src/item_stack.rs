@@ -14,37 +14,12 @@
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 pub use domain::ItemStack;
-
-/// Empty slot item number. A slot holding it must carry a zero count and a
-/// zero durability; any other combination is not a canonical empty stack.
-pub const ITEM_NONE: u16 = 0;
-
-/// Exclusive upper bound of registered item numbers, the Go `ItemIDMax`
-/// sentinel. Item IDs themselves are frozen wire data: the numbering is
-/// protocol-stable, so the named constants below stay as they are while the
-/// per-item rules come from the domain predicates.
-pub const ITEM_ID_MAX: u16 = 66;
-
-/// Item numbers referenced by the shared validation tables and by the
-/// packet-family fixtures.
-pub const ITEM_STONE: u16 = 1;
-pub const ITEM_DIRT: u16 = 2;
-pub const ITEM_GRASS: u16 = 3;
-pub const ITEM_STONE_BRICK: u16 = 4;
-pub const ITEM_COAL: u16 = 5;
-pub const ITEM_RAW_IRON: u16 = 6;
-pub const ITEM_IRON_INGOT: u16 = 7;
-pub const ITEM_CHEST: u16 = 14;
-pub const ITEM_SAND: u16 = 18;
-pub const ITEM_GLASS: u16 = 23;
-pub const ITEM_CLAY: u16 = 27;
-pub const ITEM_BRICK: u16 = 24;
-pub const ITEM_STICK: u16 = 37;
-pub const ITEM_RAW_BEEF: u16 = 53;
-pub const ITEM_COOKED_BEEF: u16 = 54;
-pub const ITEM_STONE_PICKAXE: u16 = 10;
-pub const ITEM_IRON_PICKAXE: u16 = 11;
-pub const ITEM_BOW: u16 = 62;
+pub use domain::items::{
+    ITEM_BOW, ITEM_BRICK, ITEM_CHEST, ITEM_CLAY, ITEM_COAL, ITEM_COOKED_BEEF, ITEM_DIRT,
+    ITEM_GLASS, ITEM_GRASS, ITEM_ID_MAX, ITEM_IRON_INGOT, ITEM_IRON_PICKAXE, ITEM_NONE,
+    ITEM_RAW_BEEF, ITEM_RAW_IRON, ITEM_SAND, ITEM_STICK, ITEM_STONE, ITEM_STONE_BRICK,
+    ITEM_STONE_PICKAXE,
+};
 
 /// Wraps wire fields through the domain rule.
 ///

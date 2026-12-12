@@ -1,8 +1,8 @@
-use crate::bytes::{ByteDecoder, SliceWriter};
-use crate::error::ProtocolError;
-use crate::handshake_reject::{
-    control_message_len, message_length_prefix, read_control_message, valid_control_message,
+use crate::bytes::ByteDecoder;
+use crate::control_message::{
+    control_message_len, read_control_message, valid_control_message, write_control_message,
 };
+use crate::error::ProtocolError;
 use crate::server_hello::publish_packet;
 
 /// Login reject codes copied from the Go `LoginRejectCode` pin.
@@ -83,8 +83,7 @@ impl LoginReject {
         let length = self.encoded_len()?;
         publish_packet(length, dst, |writer| {
             writer.u8(self.code);
-            writer.uvarint(message_length_prefix(&self.message));
-            writer.bytes(self.message.as_bytes());
+            write_control_message(writer, &self.message);
         })
     }
 

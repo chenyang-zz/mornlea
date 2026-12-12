@@ -1316,15 +1316,16 @@ impl TryFrom<Event> for ServerPacket {
     fn try_from(event: Event) -> Result<Self, Self::Error> {
         match event {
             Event::ChunkSnapshot(snapshot) => {
+                let snapshot = snapshot.into_parts();
                 let mut sections: Vec<SectionData> = Vec::with_capacity(SECTIONS_PER_CHUNK);
-                for (index, section) in snapshot.sections().iter().enumerate() {
-                    sections.push(SectionData::try_from((section.clone(), index as i32))?);
+                for (index, section) in snapshot.sections.into_iter().enumerate() {
+                    sections.push(SectionData::try_from((section, index as i32))?);
                 }
                 Ok(ServerPacket::ChunkSnapshot(ChunkSnapshot::new(
-                    snapshot.dimension(),
-                    snapshot.chunk().x(),
-                    snapshot.chunk().z(),
-                    snapshot.revision(),
+                    snapshot.dimension,
+                    snapshot.chunk.x(),
+                    snapshot.chunk.z(),
+                    snapshot.revision,
                     sections,
                 )?))
             }

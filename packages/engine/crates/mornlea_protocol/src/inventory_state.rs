@@ -5,11 +5,7 @@ use crate::item_stack::{self, ItemStack};
 use crate::server_hello::publish_packet;
 use domain::HotbarSlot;
 
-/// Fixed hotbar slot count, copied from the Go `core.HotbarSlots` pin.
-pub const HOTBAR_SLOTS: usize = 9;
-
-/// Fixed backpack slot count, copied from the Go `core.BackpackSlots` pin.
-pub const BACKPACK_SLOTS: usize = 27;
+pub use domain::items::{BACKPACK_SLOTS, HOTBAR_SLOTS};
 
 /// Fixed payload stride: the selected byte plus every slot stack.
 pub const INVENTORY_STATE_WIRE_BYTES: usize = 1 + (HOTBAR_SLOTS + BACKPACK_SLOTS) * 5;

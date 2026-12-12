@@ -1,14 +1,9 @@
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
+use crate::move_slot_pair::{MOVE_SLOT_PAIR_WIRE_BYTES, decode_slot_pair, encode_slot_pair};
 
 /// Unified inventory slot count copied from the Go `InventorySlots` pin.
 /// Indices `0..8` are the hotbar; `9..35` are the backpack.
 pub const INVENTORY_SLOTS: u8 = 36;
-
-/// Fixed wire stride of one inventory move payload: the 8-byte sequence and
-/// the two slot bytes, with no moved item or count field.
-const MOVE_INVENTORY_STACK_WIRE_BYTES: usize = 10;
 
 /// Play MoveInventoryStack payload. Source and target must be distinct
 /// slots inside `0..INVENTORY_SLOTS-1`; the moved item, the resulting
@@ -54,7 +49,7 @@ impl MoveInventoryStack {
     /// here instead of reaching a size or capacity decision.
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        Ok(MOVE_INVENTORY_STACK_WIRE_BYTES)
+        Ok(MOVE_SLOT_PAIR_WIRE_BYTES)
     }
 
     /// Publishes the record into a caller-owned buffer and returns the bytes
@@ -64,12 +59,8 @@ impl MoveInventoryStack {
     /// — and the destination is tested before the first byte is written, so a
     /// short call leaves every destination byte unchanged.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
-        let length = self.encoded_len()?;
-        publish_packet(length, dst, |writer| {
-            writer.u64(self.sequence);
-            writer.u8(self.from);
-            writer.u8(self.to);
-        })
+        self.encoded_len()?;
+        encode_slot_pair(self.sequence, self.from, self.to, dst)
     }
 
     /// The allocating compatibility wrapper.
@@ -85,11 +76,7 @@ impl MoveInventoryStack {
     }
 
     pub fn decode(payload: &[u8]) -> Result<Self, ProtocolError> {
-        let mut decoder = ByteDecoder::new(payload);
-        let sequence = decoder.u64()?;
-        let from = decoder.u8()?;
-        let to = decoder.u8()?;
-        decoder.done()?;
+        let (sequence, from, to) = decode_slot_pair(payload)?;
         Self::new(sequence, from, to)
     }
 }

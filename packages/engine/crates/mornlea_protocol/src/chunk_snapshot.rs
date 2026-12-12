@@ -50,7 +50,7 @@ use crate::block::{BLOCKS_PER_SECTION, SECTIONS_PER_CHUNK, registered_block};
 use crate::bytes::{ByteDecoder, ByteEncoder};
 use crate::error::ProtocolError;
 use crate::varint::canonical_uvarint_length;
-use domain::{Dimension, DomainError, PalettedSection};
+use domain::{Dimension, DomainError, PalettedSection, SectionParts, SectionView, section_words};
 
 /// Compressed ceiling of one snapshot envelope, copied from the Go
 /// `MaxCompressedSnapshot`. A larger declared frame is rejected before the
@@ -193,7 +193,18 @@ impl SectionData {
     /// (`palette slot ... exceeds palette length`, `unused high bits`), which
     /// the corpus publishes as the `invalid-value` category.
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.y < 0 || self.y >= SECTIONS_PER_CHUNK as i32 {
+        self.validate_shape()?;
+        match self.storage {
+            SectionStorage::Single => SectionView::single(self.single),
+            SectionStorage::Indexed => SectionView::indexed(self.bits, &self.palette, &self.packed),
+            SectionStorage::Direct => SectionView::direct(&self.packed),
+        }
+        .map(|_| ())
+        .map_err(section_error_to_wire)
+    }
+
+    fn validate_shape(&self) -> Result<(), ProtocolError> {
+        if !(0..SECTIONS_PER_CHUNK as i32).contains(&self.y) {
             return Err(ProtocolError::InvalidRange);
         }
         match self.storage {
@@ -201,55 +212,23 @@ impl SectionData {
                 if self.bits != 0 || !self.palette.is_empty() || !self.packed.is_empty() {
                     return Err(ProtocolError::InvalidRange);
                 }
-                if !registered_block(self.single) {
-                    return Err(ProtocolError::InvalidEnum);
-                }
             }
             SectionStorage::Indexed => {
-                if self.bits != 4 && self.bits != 8 {
+                if !matches!(self.bits, 4 | 8) {
                     return Err(ProtocolError::InvalidEnum);
                 }
-                if self.single != 0 {
+                // v45 reports bad lengths before inspecting palette entries.
+                if self.single != 0
+                    || self.palette.is_empty()
+                    || self.palette.len() > 1 << self.bits
+                    || Some(self.packed.len()) != section_words(self.bits)
+                {
                     return Err(ProtocolError::InvalidRange);
-                }
-                if self.palette.is_empty() || self.palette.len() > 1 << self.bits {
-                    return Err(ProtocolError::InvalidRange);
-                }
-                if self.packed.len() != section_words(self.bits) {
-                    return Err(ProtocolError::InvalidRange);
-                }
-                let mut seen = [false; BLOCKS_PER_SECTION];
-                for id in &self.palette {
-                    if !registered_block(*id) || seen[*id as usize] {
-                        return Err(ProtocolError::InvalidEnum);
-                    }
-                    seen[*id as usize] = true;
-                }
-                for index in 0..BLOCKS_PER_SECTION {
-                    if read_section_packed(&self.packed, self.bits, index) as usize
-                        >= self.palette.len()
-                    {
-                        return Err(ProtocolError::InvalidRange);
-                    }
                 }
             }
             SectionStorage::Direct => {
                 if self.bits != 15 || self.single != 0 || !self.palette.is_empty() {
                     return Err(ProtocolError::InvalidEnum);
-                }
-                if self.packed.len() != section_words(15) {
-                    return Err(ProtocolError::InvalidRange);
-                }
-                for word in &self.packed {
-                    if word >> 60 != 0 {
-                        return Err(ProtocolError::InvalidRange);
-                    }
-                }
-                for index in 0..BLOCKS_PER_SECTION {
-                    let id = read_section_packed(&self.packed, self.bits, index) as u16;
-                    if !registered_block(id) {
-                        return Err(ProtocolError::InvalidEnum);
-                    }
                 }
             }
         }
@@ -257,19 +236,11 @@ impl SectionData {
     }
 }
 
-/// Maps a domain section rejection into the protocol error the wire
-/// validator publishes for the same record.
-///
-/// The domain lumps the palette size and duplicate-entry checks into one
-/// error, so the conversion reports that error as `InvalidRange`, the same
-/// carrier the empty and oversized cases use; the block, width, high-bit and
-/// slot violations are `InvalidEnum`, matching the decode path.
 fn section_error_to_wire(error: DomainError) -> ProtocolError {
     match error {
-        DomainError::InvalidBlock
-        | DomainError::InvalidSectionBits
-        | DomainError::InvalidSectionHighBits
-        | DomainError::InvalidSectionSlot => ProtocolError::InvalidEnum,
+        DomainError::InvalidBlock | DomainError::InvalidSectionPalette => {
+            ProtocolError::InvalidEnum
+        }
         _ => ProtocolError::InvalidRange,
     }
 }
@@ -286,6 +257,7 @@ impl TryFrom<SectionData> for PalettedSection {
     type Error = ProtocolError;
 
     fn try_from(section: SectionData) -> Result<Self, ProtocolError> {
+        section.validate_shape()?;
         match section.storage {
             SectionStorage::Single => PalettedSection::single(section.single),
             SectionStorage::Indexed => PalettedSection::indexed(
@@ -303,9 +275,7 @@ impl TryFrom<SectionData> for PalettedSection {
 ///
 /// The caller supplies the section index separately, because the domain
 /// carries the column as a fixed array where the position is implicit while
-/// the wire states each section's `y`. The palette order and the packed word
-/// bits are copied exactly, so the round trip neither reorders nor
-/// recompresses the representation.
+/// the wire states each section's `y`.
 impl TryFrom<(PalettedSection, i32)> for SectionData {
     type Error = ProtocolError;
 
@@ -313,17 +283,15 @@ impl TryFrom<(PalettedSection, i32)> for SectionData {
         if !(0..SECTIONS_PER_CHUNK as i32).contains(&y) {
             return Err(ProtocolError::InvalidRange);
         }
-        if let Some(block) = section.as_single() {
-            return Ok(Self::single(y, block));
-        }
-        if let Some((bits, palette, words)) = section.as_indexed() {
-            return Ok(Self::indexed(y, bits, palette.to_vec(), words.to_vec()));
-        }
-        // A domain section always carries exactly one of the three
-        // representations, so this arm is unreachable; the error keeps the
-        // conversion total for the compiler without inventing a failure mode.
-        let words = section.as_direct().ok_or(ProtocolError::InvalidEnum)?;
-        Ok(Self::direct(y, words.to_vec()))
+        Ok(match section.into_parts() {
+            SectionParts::Single(block) => Self::single(y, block),
+            SectionParts::Indexed {
+                bits,
+                palette,
+                words,
+            } => Self::indexed(y, bits, palette.into_vec(), words.into_vec()),
+            SectionParts::Direct { words } => Self::direct(y, words.into_vec()),
+        })
     }
 }
 
@@ -731,21 +699,6 @@ fn require_remaining(decoder: &ByteDecoder<'_>, need: u64) -> Result<(), Protoco
     Ok(())
 }
 
-/// Number of packed words a section of `bits` per slot needs, derived exactly
-/// as the Go `SectionWords` does so both sides allocate the same stride.
-fn section_words(bits: u8) -> usize {
-    let per_word = 64 / bits as usize;
-    (BLOCKS_PER_SECTION + per_word - 1) / per_word
-}
-
-/// Reads the `index`-th packed slot of a section, using the same bit layout as
-/// the Go `ReadSectionPacked`.
-fn read_section_packed(packed: &[u64], bits: u8, index: usize) -> u32 {
-    let per_word = 64 / bits as usize;
-    let shift = (index % per_word) * bits as usize;
-    ((packed[index / per_word] >> shift) & ((1u64 << bits) - 1)) as u32
-}
-
 /// Decodes one section container and validates it in place.
 fn decode_logical_section(
     decoder: &mut ByteDecoder<'_>,
@@ -791,7 +744,7 @@ fn decode_logical_section(
                 palette.push(id);
             }
             let word_count = decoder.uvarint()?;
-            if word_count as usize != section_words(section.bits) {
+            if Some(word_count as usize) != section_words(section.bits) {
                 return Err(ProtocolError::InvalidRange);
             }
             require_remaining(decoder, u64::from(word_count) * 8)?;
@@ -804,7 +757,7 @@ fn decode_logical_section(
                 return Err(ProtocolError::InvalidEnum);
             }
             let word_count = decoder.uvarint()?;
-            if word_count as usize != section_words(15) {
+            if Some(word_count as usize) != section_words(15) {
                 return Err(ProtocolError::InvalidRange);
             }
             require_remaining(decoder, u64::from(word_count) * 8)?;

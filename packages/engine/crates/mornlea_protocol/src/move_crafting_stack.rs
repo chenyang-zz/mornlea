@@ -1,17 +1,12 @@
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::move_inventory_stack::INVENTORY_SLOTS;
-use crate::server_hello::publish_packet;
+use crate::move_slot_pair::{MOVE_SLOT_PAIR_WIRE_BYTES, decode_slot_pair, encode_slot_pair};
 
 /// Unified crafting grid slot count copied from the Go `CraftingGridSlots` pin.
 pub const CRAFTING_GRID_SLOTS: u8 = 9;
 
 /// Unified crafting view: grid `0..8` plus inventory `9..44`.
 pub const GRID_CRAFTING_VIEW_SLOTS: u8 = CRAFTING_GRID_SLOTS + INVENTORY_SLOTS;
-
-/// Fixed wire stride of one crafting move payload: the 8-byte sequence and
-/// the two unified view slot bytes, with no moved item or count field.
-const MOVE_CRAFTING_STACK_WIRE_BYTES: usize = 10;
 
 /// Play MoveCraftingStack payload. Source and target must be distinct view
 /// slots, and at least one end must be inside the crafting grid. Inventory
@@ -66,7 +61,7 @@ impl MoveCraftingStack {
     /// here instead of reaching a size or capacity decision.
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        Ok(MOVE_CRAFTING_STACK_WIRE_BYTES)
+        Ok(MOVE_SLOT_PAIR_WIRE_BYTES)
     }
 
     /// Publishes the record into a caller-owned buffer and returns the bytes
@@ -76,12 +71,8 @@ impl MoveCraftingStack {
     /// view slot bytes — and the destination is tested before the first byte
     /// is written, so a short call leaves every destination byte unchanged.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
-        let length = self.encoded_len()?;
-        publish_packet(length, dst, |writer| {
-            writer.u64(self.sequence);
-            writer.u8(self.from);
-            writer.u8(self.to);
-        })
+        self.encoded_len()?;
+        encode_slot_pair(self.sequence, self.from, self.to, dst)
     }
 
     /// The allocating compatibility wrapper.
@@ -97,11 +88,7 @@ impl MoveCraftingStack {
     }
 
     pub fn decode(payload: &[u8]) -> Result<Self, ProtocolError> {
-        let mut decoder = ByteDecoder::new(payload);
-        let sequence = decoder.u64()?;
-        let from = decoder.u8()?;
-        let to = decoder.u8()?;
-        decoder.done()?;
+        let (sequence, from, to) = decode_slot_pair(payload)?;
         Self::new(sequence, from, to)
     }
 }

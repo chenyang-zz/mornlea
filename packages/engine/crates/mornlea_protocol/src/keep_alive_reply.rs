@@ -1,7 +1,7 @@
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::keep_alive::KEEP_ALIVE_WIRE_BYTES;
-use crate::server_hello::publish_packet;
+use crate::keep_alive_payload::{
+    KEEP_ALIVE_WIRE_BYTES, decode_token, encode_token, validate_token,
+};
 
 /// Play KeepAliveReply payload. A zero token is rejected before publication.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,10 +28,7 @@ impl KeepAliveReply {
     }
 
     fn valid(&self) -> Result<(), ProtocolError> {
-        if self.token == 0 {
-            return Err(ProtocolError::InvalidRange);
-        }
-        Ok(())
+        validate_token(self.token)
     }
 
     /// The exact encoded length, which is the same fixed token stride the
@@ -48,10 +45,8 @@ impl KeepAliveReply {
     /// destination is tested before the first byte is written, so a short or
     /// invalid call leaves every destination byte unchanged.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
-        let length = self.encoded_len()?;
-        publish_packet(length, dst, |writer| {
-            writer.u64(self.token);
-        })
+        self.encoded_len()?;
+        encode_token(self.token, dst)
     }
 
     /// The allocating compatibility wrapper.
@@ -67,9 +62,7 @@ impl KeepAliveReply {
     }
 
     pub fn decode(payload: &[u8]) -> Result<Self, ProtocolError> {
-        let mut decoder = ByteDecoder::new(payload);
-        let token = decoder.u64()?;
-        decoder.done()?;
+        let token = decode_token(payload)?;
         Self::new(token)
     }
 }

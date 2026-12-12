@@ -1,35 +1,14 @@
-//! Registered block numbering and the world geometry the packet families
-//! share.
-//!
-//! The registered-block predicate is the domain's: the numbering is shared
-//! semantic data, so this module re-exports `domain::registered_block`
-//! instead of keeping a second bound. What remains here is the wire-level
-//! geometry the codecs need — the vertical span, the section layout, and the
-//! chunk-ordered block index a sorted block-change batch compares — which the
-//! domain does not publish.
+//! Protocol constants and coordinate adapters for the shared world geometry.
 
-pub use domain::registered_block;
+pub use domain::{
+    BLOCKS_PER_SECTION, MAX_Y, MIN_Y, SECTION_SIZE, SECTIONS_PER_CHUNK, registered_block,
+};
 
 /// Air is the zero block, the empty value of a single-storage section.
 pub const BLOCK_AIR: u16 = 0;
 
 /// Stone, the fixture block used by the frozen golden payloads.
 pub const BLOCK_STONE: u16 = 2;
-
-/// Lowest block Y coordinate inside the world, inclusive.
-pub const MIN_Y: i32 = -64;
-
-/// Exclusive upper bound of block Y coordinates inside the world.
-pub const MAX_Y: i32 = 320;
-
-/// Section edge length in blocks.
-pub const SECTION_SIZE: i32 = 16;
-
-/// Number of sections in a chunk column.
-pub const SECTIONS_PER_CHUNK: usize = 24;
-
-/// Number of blocks in one section.
-pub const BLOCKS_PER_SECTION: usize = 4096;
 
 /// Reports whether a block Y coordinate is inside the world's vertical span.
 pub fn inside_world(y: i32) -> bool {

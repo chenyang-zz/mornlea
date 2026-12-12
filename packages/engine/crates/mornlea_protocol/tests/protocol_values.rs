@@ -234,8 +234,10 @@ fn indexed_section_conversion_keeps_palette_and_word_order() {
     assert_eq!(bits, 4);
     assert_eq!(moved_palette, &palette[..]);
     assert_eq!(moved_words, &words[..]);
+    let pointers = (moved_palette.as_ptr(), moved_words.as_ptr());
     let back = SectionData::try_from((section, 3)).expect("checked wire section");
     assert_eq!(back.y, 3);
+    assert_eq!((back.palette.as_ptr(), back.packed.as_ptr()), pointers);
     assert_eq!(back.storage, SectionStorage::Indexed);
     assert_eq!(back.bits, 4);
     assert_eq!(back.palette, palette);
@@ -270,6 +272,20 @@ fn single_and_direct_section_conversions_round_trip() {
     assert!(PalettedSection::try_from(short_words).is_err());
     let unregistered = SectionData::indexed(0, 4, vec![90], vec![0u64; 256]);
     assert!(PalettedSection::try_from(unregistered).is_err());
+}
+
+#[test]
+fn section_conversion_rejects_unused_fields_and_invalid_indices_like_validation() {
+    let mut single = SectionData::single(0, 1);
+    single.packed.push(0);
+    let mut indexed = SectionData::indexed(0, 4, vec![1], vec![0; 256]);
+    indexed.single = 1;
+    let mut direct = SectionData::direct(0, vec![0; 1024]);
+    direct.palette.push(0);
+    for wire in [single, indexed, direct, SectionData::single(-1, 0)] {
+        let error = wire.validate().unwrap_err();
+        assert_eq!(PalettedSection::try_from(wire).unwrap_err(), error);
+    }
 }
 
 /// The pinned whitespace set is the only trim rule the admission path uses,
