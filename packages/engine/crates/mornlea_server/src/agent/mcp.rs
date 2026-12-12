@@ -35,6 +35,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use super::json::write_string;
 use crate::agent::snapshot::{SnapshotLease, SnapshotRegistry, canonical_snapshot_digest};
 use crate::contracts::{Deadline, McpLifecycle, Operation, ServerError};
 
@@ -1143,7 +1144,7 @@ impl JsonVal {
             JsonVal::Bool(true) => out.extend_from_slice(b"true"),
             JsonVal::Bool(false) => out.extend_from_slice(b"false"),
             JsonVal::Number(number) => out.extend_from_slice(number.text().as_bytes()),
-            JsonVal::Str(value) => escape_into(out, value),
+            JsonVal::Str(value) => write_string(out, value),
             JsonVal::Array(items) => {
                 out.push(b'[');
                 for (index, item) in items.iter().enumerate() {
@@ -1162,7 +1163,7 @@ impl JsonVal {
                     if index > 0 {
                         out.push(b',');
                     }
-                    escape_into(out, key);
+                    write_string(out, key);
                     out.push(b':');
                     value.write_into(out);
                 }
@@ -1170,34 +1171,6 @@ impl JsonVal {
             }
         }
     }
-}
-
-/// Go string escaping with HTML escaping disabled; shared with the digest so
-/// tool text and digests spell strings identically.
-fn escape_into(out: &mut Vec<u8>, value: &str) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    out.push(b'"');
-    for ch in value.chars() {
-        match ch {
-            '"' => out.extend_from_slice(b"\\\""),
-            '\\' => out.extend_from_slice(b"\\\\"),
-            '\n' => out.extend_from_slice(b"\\n"),
-            '\r' => out.extend_from_slice(b"\\r"),
-            '\t' => out.extend_from_slice(b"\\t"),
-            '\u{2028}' => out.extend_from_slice(b"\\u2028"),
-            '\u{2029}' => out.extend_from_slice(b"\\u2029"),
-            c if (c as u32) < 0x20 => {
-                out.extend_from_slice(b"\\u00");
-                out.push(HEX[(c as u8 >> 4) as usize]);
-                out.push(HEX[(c as u8 & 0x0f) as usize]);
-            }
-            c => {
-                let mut encoded = [0u8; 4];
-                out.extend_from_slice(c.encode_utf8(&mut encoded).as_bytes());
-            }
-        }
-    }
-    out.push(b'"');
 }
 
 // ---------------------------------------------------------------------------
@@ -1361,14 +1334,14 @@ fn context_tool(lease: &SnapshotLease, input: &[u8]) -> Result<ToolSuccess, Tool
         go_float(companion_position[2])?,
     ));
     let mut escaped = Vec::new();
-    escape_into(&mut escaped, companion.task_status.as_str());
+    write_string(&mut escaped, companion.task_status.as_str());
     out.push_str(std::str::from_utf8(&escaped).map_err(|_| ToolFault::Unavailable)?);
     out.push_str(&format!(
         ",\"yaw\":{}}},\"instruction\":",
         go_float(companion.look.yaw())?
     ));
     let mut escaped = Vec::new();
-    escape_into(&mut escaped, snapshot.instruction.as_str());
+    write_string(&mut escaped, snapshot.instruction.as_str());
     out.push_str(std::str::from_utf8(&escaped).map_err(|_| ToolFault::Unavailable)?);
     out.push_str(&format!(
         ",\"issuer\":{{\"look_hit\":{}",
@@ -1424,7 +1397,7 @@ fn affordances_tool(lease: &SnapshotLease, input: &[u8]) -> Result<ToolSuccess, 
         let drop_text = match drop {
             Some(name) => {
                 let mut escaped = Vec::new();
-                escape_into(&mut escaped, &name);
+                write_string(&mut escaped, &name);
                 std::str::from_utf8(&escaped)
                     .map_err(|_| ToolFault::Unavailable)?
                     .to_owned()
@@ -1585,7 +1558,7 @@ fn find_blocks_tool(lease: &SnapshotLease, input: &[u8]) -> Result<ToolSuccess, 
         let drop_text = match drop {
             Some(name) => {
                 let mut escaped = Vec::new();
-                escape_into(&mut escaped, &name);
+                write_string(&mut escaped, &name);
                 std::str::from_utf8(&escaped)
                     .map_err(|_| ToolFault::Unavailable)?
                     .to_owned()
@@ -1716,7 +1689,7 @@ fn validator_failure(
         hint
     };
     let mut escaped = Vec::new();
-    escape_into(&mut escaped, hint);
+    write_string(&mut escaped, hint);
     let hint_text = std::str::from_utf8(&escaped).map_err(|_| ToolFault::Unavailable)?;
     encode_tool(
         lease,
@@ -2018,7 +1991,7 @@ fn validate_plan_tool(lease: &SnapshotLease, input: &[u8]) -> Result<ToolSuccess
         }
     }
     let mut escaped = Vec::new();
-    escape_into(&mut escaped, summary);
+    write_string(&mut escaped, summary);
     let summary_text = std::str::from_utf8(&escaped).map_err(|_| ToolFault::Unavailable)?;
     plan_out.push_str(&format!(
         "],\"summary\":{summary_text}}},\"snapshot_digest\":\"{}\"}}",
@@ -2562,7 +2535,7 @@ fn canonical_id(id: &JsonVal) -> Result<String, ()> {
     match id {
         JsonVal::Str(text) if !text.is_empty() => {
             let mut escaped = Vec::new();
-            escape_into(&mut escaped, text);
+            write_string(&mut escaped, text);
             String::from_utf8(escaped).map_err(|_| ())
         }
         JsonVal::Number(number) if number.int().is_some() => Ok(number.text().to_owned()),
@@ -2794,7 +2767,7 @@ fn call_tool(
             let canonical =
                 String::from_utf8(outcome.canonical).map_err(|_| OuterError::unavailable(502))?;
             let mut text = Vec::new();
-            escape_into(&mut text, &canonical);
+            write_string(&mut text, &canonical);
             let text = String::from_utf8(text).map_err(|_| OuterError::unavailable(502))?;
             let body = format!(
                 "{{\"id\":{id_raw},\"jsonrpc\":\"2.0\",\"result\":{{\"content\":[{{\"text\":{text},\"type\":\"text\"}}],\"structuredContent\":{canonical}}}}}"

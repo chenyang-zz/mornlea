@@ -3,6 +3,7 @@
 pub mod endpoint;
 pub mod host;
 pub mod http;
+mod json;
 pub mod lease;
 pub mod mcp;
 pub mod memory;

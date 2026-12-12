@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use domain::registered_block;
 
+use super::json::write_string;
 use crate::contracts::{
     Clock, Deadline, NamespaceId, Operation, PlanningSnapshot, Resource, ServerError, SnapshotId,
     SnapshotPort, SnapshotRegistration,
@@ -241,35 +242,6 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 // ---------------------------------------------------------------------------
 // Go-compatible canonical JSON.
 // ---------------------------------------------------------------------------
-
-/// Go `encoding/json` string escaping with HTML escaping disabled: quotes,
-/// backslashes, short control escapes, `\u00xx` for other C0 controls, and
-/// always-escaped U+2028/U+2029. Everything else is raw UTF-8.
-fn escape_into(out: &mut Vec<u8>, value: &str) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    out.push(b'"');
-    for ch in value.chars() {
-        match ch {
-            '"' => out.extend_from_slice(b"\\\""),
-            '\\' => out.extend_from_slice(b"\\\\"),
-            '\n' => out.extend_from_slice(b"\\n"),
-            '\r' => out.extend_from_slice(b"\\r"),
-            '\t' => out.extend_from_slice(b"\\t"),
-            '\u{2028}' => out.extend_from_slice(b"\\u2028"),
-            '\u{2029}' => out.extend_from_slice(b"\\u2029"),
-            c if (c as u32) < 0x20 => {
-                out.extend_from_slice(b"\\u00");
-                out.push(HEX[(c as u8 >> 4) as usize]);
-                out.push(HEX[(c as u8 & 0x0f) as usize]);
-            }
-            c => {
-                let mut encoded = [0u8; 4];
-                out.extend_from_slice(c.encode_utf8(&mut encoded).as_bytes());
-            }
-        }
-    }
-    out.push(b'"');
-}
 
 /// Go `encoding/json` spelling of one finite `float32`: the shortest
 /// round-trip digits rendered plain between `1e-6` and `1e21` and scientific
@@ -542,12 +514,12 @@ struct DigestWriter {
 
 impl DigestWriter {
     fn key(&mut self, key: &str) {
-        escape_into(&mut self.out, key);
+        write_string(&mut self.out, key);
         self.out.push(b':');
     }
 
     fn text(&mut self, value: &str) {
-        escape_into(&mut self.out, value);
+        write_string(&mut self.out, value);
     }
 
     fn int(&mut self, value: impl std::fmt::Display) {

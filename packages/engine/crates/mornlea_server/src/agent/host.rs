@@ -25,10 +25,11 @@ use crate::contracts::{
     AgentErrorCode, AgentHandle, AgentPlan, AgentPoll, AgentRequest, AgentRequestId, AgentResponse,
     BaseIdentity, CancelRequest, ClientInstanceId, Clock, CompanionAction, CompanionActionEnvelope,
     Deadline, DialogueEnvironment, DialogueFact, DialogueRequest, DialogueResponse, LeaseId,
-    LeasedIdentity, NamespaceId, PlanBlock, PlanRequest, PlanResponse, PlanStep, Resource, RunId,
-    ServerError, SnapshotId, SnapshotPort,
+    LeasedIdentity, NamespaceId, PlanRequest, PlanResponse, PlanStep, Resource, RunId, ServerError,
+    SnapshotId, SnapshotPort,
 };
 use crate::core::companion_ingress::CompanionTaskGate;
+use crate::core::companion_runner::plan_block_id;
 use crate::core::plan_validation::{PlanCheckFailure, validate_plan_against_snapshots};
 
 pub use crate::contracts::CurrentWorld;
@@ -108,38 +109,6 @@ fn valid_persona(value: &str) -> bool {
 /// rule the codec enforces.
 fn valid_line(value: &str) -> bool {
     value.len() <= MAX_LINE_BYTES && valid_dialogue_line(value)
-}
-
-/// Maps a plan block to its protocol block id.
-///
-/// The numbers are the Go `core` stable block ids in `block.go` declaration
-/// order, the same registry the wire names decode into.
-fn plan_block_id(block: PlanBlock) -> u16 {
-    match block {
-        PlanBlock::Brick => 21,
-        PlanBlock::Chest => 11,
-        PlanBlock::Clay => 24,
-        PlanBlock::Cobblestone => 13,
-        PlanBlock::Dirt => 3,
-        PlanBlock::Furnace => 9,
-        PlanBlock::Glass => 20,
-        PlanBlock::Grass => 4,
-        PlanBlock::Gravel => 16,
-        PlanBlock::IronBlock => 10,
-        PlanBlock::Leaves => 19,
-        PlanBlock::LightBlock => 12,
-        PlanBlock::MossyCobblestone => 26,
-        PlanBlock::OakLog => 17,
-        PlanBlock::OakPlanks => 18,
-        PlanBlock::RoofTile => 23,
-        PlanBlock::Sand => 15,
-        PlanBlock::SmoothStone => 14,
-        PlanBlock::SnowBlock => 25,
-        PlanBlock::Stone => 2,
-        PlanBlock::StoneBrick => 6,
-        PlanBlock::WhiteWool => 22,
-        PlanBlock::Workbench => 45,
-    }
 }
 
 /// Plan dispatch frozen by the caller: the snapshot carries the instruction
