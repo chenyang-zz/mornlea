@@ -6,6 +6,10 @@ fail() {
 	exit 1
 }
 
+native_artifact_script_dir=${BASH_SOURCE[0]%/*}
+[[ "$native_artifact_script_dir" != "${BASH_SOURCE[0]}" ]] || native_artifact_script_dir=.
+source "$native_artifact_script_dir/native-artifact-common.sh"
+
 require_commands() {
 	local command
 	for command in bash realpath shasum sort wc mktemp mkdir mv cp rm; do
@@ -13,51 +17,11 @@ require_commands() {
 	done
 }
 
-validate_sha() {
-	[[ "$1" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "invalid candidate SHA"
-}
-
 validate_platform() {
 	case "$1" in
 	linux-amd64|macos-arm64|macos-x86_64) ;;
 	*) fail "unsupported platform: $1" ;;
 	esac
-}
-
-validate_relative_path() {
-	local path=$1 component
-	[[ -n "$path" && "$path" != /* && "$path" != */ && "$path" != *//* ]] || fail "invalid repository-relative path: $path"
-	[[ ! "$path" =~ [[:space:][:cntrl:]] ]] || fail "invalid repository-relative path: $path"
-	IFS=/ read -r -a components <<< "$path"
-	for component in "${components[@]}"; do
-		[[ -n "$component" && "$component" != . && "$component" != .. ]] || fail "invalid repository-relative path: $path"
-	done
-}
-
-resolve_under_root() {
-	local path=$1 resolved
-	resolved=$(realpath "$path") || fail "cannot resolve path: $path"
-	case "$resolved" in
-	"$root_real"|"$root_real"/*) printf '%s\n' "$resolved" ;;
-	*) fail "path escapes repository root: $path" ;;
-	esac
-}
-
-reject_symlink_components() {
-	local path=$1 component candidate=$root_real
-	IFS=/ read -r -a components <<< "$path"
-	for component in "${components[@]}"; do
-		candidate="$candidate/$component"
-		[[ ! -L "$candidate" ]] || fail "repository path contains symlink component: $path"
-	done
-}
-
-sha256_file() {
-	local output digest
-	output=$(shasum -a 256 "$1") || return 1
-	read -r digest _ <<< "$output"
-	[[ "$digest" =~ ^[0-9a-f]{64}$ ]] || return 1
-	printf '%s\n' "$digest"
 }
 
 require_commands
@@ -89,23 +53,23 @@ done
 (($# > 0)) || fail "at least one artifact path is required"
 [[ "$root" == /* ]] || fail "repository root must be absolute"
 [[ -d "$root" ]] || fail "repository root is not a directory"
-validate_sha "$sha"
+native_validate_sha "$sha"
 validate_platform "$platform"
-validate_relative_path "$manifest"
+native_validate_relative_path "$manifest"
 root_real=$(realpath "$root") || fail "cannot resolve repository root"
 
 manifest_file="$root_real/$manifest"
 manifest_dir=${manifest_file%/*}
-reject_symlink_components "$manifest"
+native_reject_symlink_components "$root_real" "$manifest"
 [[ -d "$manifest_dir" ]] || fail "manifest directory does not exist: $manifest_dir"
-resolve_under_root "$manifest_dir" >/dev/null
+native_resolve_under_root "$root_real" "$manifest_dir" >/dev/null
 [[ ! -e "$manifest_file" && ! -L "$manifest_file" || -f "$manifest_file" && ! -L "$manifest_file" ]] || fail "manifest destination is not a regular file"
 
 artifact_paths=("$@")
 # This producer owns manifest v1 serialization and rejects ambiguous inputs rather than widening that compatibility contract.
 for path in "${artifact_paths[@]}"; do
-	validate_relative_path "$path"
-	reject_symlink_components "$path"
+	native_validate_relative_path "$path"
+	native_reject_symlink_components "$root_real" "$path"
 done
 
 sorted_file=$(mktemp "$manifest_dir/.native-artifact-paths.XXXXXX") || fail "cannot create temporary path list"
@@ -124,8 +88,8 @@ for path in "${sorted_paths[@]}"; do
 	previous=$path
 	artifact_file="$root_real/$path"
 	[[ -f "$artifact_file" && ! -L "$artifact_file" ]] || fail "artifact is not a regular file: $path"
-	artifact_real=$(resolve_under_root "$artifact_file")
-	[[ ! -e "$manifest_file" || "$artifact_real" != "$(resolve_under_root "$manifest_file")" ]] || fail "manifest path overlaps artifact path"
+	artifact_real=$(native_resolve_under_root "$root_real" "$artifact_file")
+	[[ ! -e "$manifest_file" || "$artifact_real" != "$(native_resolve_under_root "$root_real" "$manifest_file")" ]] || fail "manifest path overlaps artifact path"
 done
 
 temporary=$(mktemp "$manifest_dir/.native-artifact.XXXXXX") || fail "cannot create temporary manifest"
@@ -137,7 +101,7 @@ temporary=$(mktemp "$manifest_dir/.native-artifact.XXXXXX") || fail "cannot crea
 		artifact_file="$root_real/$path"
 		size=$(wc -c < "$artifact_file")
 		size=${size//[[:space:]]/}
-		digest=$(sha256_file "$artifact_file") || fail "cannot hash artifact: $path"
+		digest=$(native_sha256_file "$artifact_file") || fail "cannot hash artifact: $path"
 		printf 'file %s %s %s\n' "$path" "$size" "$digest"
 	done
 } > "$temporary"
