@@ -53,10 +53,10 @@ packages_for_files() {
   for file in "$@"; do
     if [[ "$scope" == production && "$file" == *_test.go ]]; then continue; fi
     case "$file" in
-      go.work|go.work.sum)
-        printf '%s\n' "$pkg_map" | cut -d'|' -f2 ;;
-      */go.mod|*/go.sum)
-        printf '%s\n' "$pkg_map" | awk -F'|' -v d="$PWD/${file%/*}/" 'index($1 "/", d) == 1 { print $2 }' ;;
+      go.work|go.work.sum|*/go.mod|*/go.sum)
+        # A requirement in any module can change the workspace build list.
+        printf '%s\n' "$workspace_packages"
+        break ;;
       *.go)
         printf '%s\n' "$pkg_map" | awk -F'|' -v d="$PWD/${file%/*}" '$1 == d { print $2 }' ;;
     esac

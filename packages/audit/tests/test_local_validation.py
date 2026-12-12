@@ -353,6 +353,7 @@ def test_go_test_edits_only_add_their_own_package(repo_root: Path):
     affected = selected(source)
     assert "server/server" in affected
     assert selected(source, dependent) == affected
-    assert {"server/server", "server/storage"} <= selected("packages/server/go.sum")
-    assert {"server/server", "shared/tuning"} <= selected("go.work.sum")
-    assert {"shared/tuning", "server/server"} <= selected("packages/shared/go.mod")
+    workspace = selected("go.work")
+    assert {"server/server", "shared/network/codec"} <= workspace
+    for path in ("go.work.sum", "packages/server/go.mod", "packages/server/go.sum"):
+        assert selected(path) == workspace
