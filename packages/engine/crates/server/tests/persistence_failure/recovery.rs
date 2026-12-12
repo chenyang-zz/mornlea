@@ -346,27 +346,30 @@ fn six_families_roundtrip_and_missing_chunk_does_not_create_region() {
     assert_eq!(completion.snapshots, snapshots);
     assert_eq!(completion.committed.len(), 6);
     disk.close().unwrap();
-    let mut disk = DiskStore::open(&root.0, options(99)).unwrap();
+    assert_saved_families(&root.0, snapshots);
+}
+
+fn assert_saved_families(path: &std::path::Path, snapshots: Vec<OwnedSnapshot>) {
+    let mut disk = DiskStore::open(path, options(99)).unwrap();
     for snapshot in snapshots {
         let loaded = disk.load(snapshot.key.clone()).unwrap();
         match (loaded, snapshot.value) {
             (LoadedValue::Chunk(found), SaveValue::Chunk(want)) => {
                 assert_eq!(found.chunk, want.chunk);
                 assert_eq!(found.revision, want.revision);
+                assert_eq!(found.persisted_revision, want.revision);
+                assert!(!found.recovered && !found.needs_rewrite);
             }
-            (LoadedValue::Player(found), SaveValue::Player(want)) => {
-                assert_eq!(found.revision, want.revision);
-                assert_eq!(found.player_id, want.player_id);
-            }
+            (LoadedValue::Player(found), SaveValue::Player(want)) => assert_eq!(found, want),
             (LoadedValue::Companions(found), SaveValue::Companions(want)) => {
-                assert_eq!(found.revision, want.revision)
+                assert_eq!(found.revision, want.revision);
+                assert_eq!(found.agent_namespace_id, want.agent_namespace_id);
+                assert_eq!(found.records, want.records);
+                assert_eq!(found.lifecycles, want.lifecycles);
+                assert_eq!(found.queues, want.queues);
             }
-            (LoadedValue::Hostiles(found), SaveValue::Hostiles(want)) => {
-                assert_eq!(found.revision, want.revision)
-            }
-            (LoadedValue::Passives(found), SaveValue::Passives(want)) => {
-                assert_eq!(found.revision, want.revision)
-            }
+            (LoadedValue::Hostiles(found), SaveValue::Hostiles(want)) => assert_eq!(found, want),
+            (LoadedValue::Passives(found), SaveValue::Passives(want)) => assert_eq!(found, want),
             (LoadedValue::Metadata(found), SaveValue::Metadata(want)) => assert_eq!(found, want),
             other => panic!("wrong family: {other:?}"),
         }
@@ -1192,20 +1195,14 @@ fn backup_preserves_persisted_codecs_and_directory_contents() {
 #[test]
 fn go_and_rust_reuse_each_others_named_backup_identity() {
     let root = Root::new();
-    let rust_target = root.0.parent().unwrap().join(format!(
-        "mornlea-rust-identity-{}-{}",
-        std::process::id(),
-        NEXT_ROOT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let go_target = root.0.parent().unwrap().join(format!(
-        "mornlea-go-identity-{}-{}",
-        std::process::id(),
-        NEXT_ROOT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let backups = Root::new();
+    let rust_target = backups.0.join("rust");
+    let go_target = backups.0.join("go");
     let mut disk = DiskStore::open(&root.0, options(13)).unwrap();
+    assert_eq!(write(&mut disk, all_families(7)).error, None);
     disk.backup(&rust_target, &IoCancellation::new()).unwrap();
     disk.close().unwrap();
-    let program = root.0.join("backup_identity.go");
+    let program = backups.0.join("backup_identity.go");
     fs::write(
         &program,
         r#"package main
@@ -1213,13 +1210,40 @@ import (
  "context"
  "os"
  "github.com/channing771/mornlea/packages/server/storage"
+ "github.com/channing771/mornlea/packages/shared/core"
 )
-func main() {
- owner, err := storage.OpenDisk(context.Background(), os.Args[1], storage.OpenOptions{})
+func check(err error) {
  if err != nil { panic(err) }
- if err := owner.Backup(context.Background(), os.Args[2]); err != nil { panic(err) }
- if err := owner.Backup(context.Background(), os.Args[3]); err != nil { panic(err) }
- if err := owner.Close(); err != nil { panic(err) }
+}
+func main() {
+ ctx := context.Background()
+ owner, err := storage.OpenDisk(ctx, os.Args[1], storage.OpenOptions{})
+ check(err)
+ check(owner.Backup(ctx, os.Args[2]))
+ check(owner.Backup(ctx, os.Args[3]))
+ check(owner.Close())
+
+ backup, err := storage.OpenDisk(ctx, os.Args[2], storage.OpenOptions{})
+ check(err)
+ if backup.Metadata().Seed != 13 { panic("metadata") }
+ chunk, err := backup.LoadChunk(ctx, core.ChunkKey{Dimension: core.Overworld})
+ check(err)
+ if chunk.Revision != 7 || chunk.Recovered || chunk.Chunk.BlockAt(0, 0, 0) != 1 { panic("chunk") }
+ id, err := core.ParsePlayerID("01000000-0000-4000-8000-000000000000")
+ check(err)
+ player, err := backup.LoadPlayer(ctx, id)
+ check(err)
+ if player.Revision != 7 || player.DisplayName != "Tester" { panic("player") }
+ companions, err := backup.LoadCompanions(ctx)
+ check(err)
+ if companions.Revision != 7 { panic("companions") }
+ hostiles, err := backup.LoadHostileMobs(ctx)
+ check(err)
+ if hostiles.Revision != 7 { panic("hostiles") }
+ passives, err := backup.LoadPassiveMobs(ctx)
+ check(err)
+ if passives.Revision != 7 { panic("passives") }
+ check(backup.Close())
 }
 "#,
     )
@@ -1243,9 +1267,8 @@ func main() {
         "{}",
         String::from_utf8_lossy(&go.stderr)
     );
+    assert_saved_families(&go_target, all_families(7));
     let mut disk = DiskStore::open(&root.0, options(99)).unwrap();
     disk.backup(&go_target, &IoCancellation::new()).unwrap();
     disk.close().unwrap();
-    fs::remove_dir_all(rust_target).unwrap();
-    fs::remove_dir_all(go_target).unwrap();
 }
