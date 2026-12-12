@@ -99,7 +99,7 @@ impl MornleaClientBridge {
         }
     }
 
-    fn rust_call<T>(
+    pub(super) fn rust_call<T>(
         &mut self,
         arguments: impl FnOnce() -> Result<T, ::client_core::contracts::ClientError>,
         call: impl FnOnce(
