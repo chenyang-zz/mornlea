@@ -206,15 +206,13 @@ impl AuthorityState {
     }
 
     /// Applied center facts for publication (session, dimension, center, radius).
-    pub(crate) fn trusted_observer_view_facts(&self) -> Vec<(SessionKey, Dimension, ChunkPos, u8)> {
-        self.trusted_observers
-            .values()
-            .filter_map(|observer| {
-                let (dimension, center) = observer.applied_center?;
-                let radius = self.session_view_radius(observer.session)?;
-                Some((observer.session, dimension, center, radius))
-            })
-            .collect()
+    pub(crate) fn trusted_observer_view_facts(
+        &self,
+    ) -> Option<(SessionKey, Dimension, ChunkPos, u8)> {
+        let observer = self.trusted_observers.values().next()?;
+        let (dimension, center) = observer.applied_center?;
+        let radius = self.session_view_radius(observer.session)?;
+        Some((observer.session, dimension, center, radius))
     }
 
     fn insert_observer_session(&mut self, key: SessionKey, player_id: PlayerId, view_distance: u8) {

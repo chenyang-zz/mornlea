@@ -1,6 +1,6 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.3
 language: en
 counterpart: runtime-interface-architecture.zh.md
 status: target-not-current
@@ -21,7 +21,7 @@ mornlea_godot (Rust GDExtension; one bridge and family registry)
 mornlea_client_core (accepted F3; session, mirror, prediction, frame builder)
             │ v45 protocol frames through Memory or TCP
             ▼
-mornlea_server (F2 library; sole authority and tick owner)
+mornlea_server (F2 library and opt-in server, sole authority and tick owner)
       ├─────┼─────────────┐
       ▼     ▼             ▼
   domain / protocol   storage I/O workers ── versioned save codecs
@@ -31,7 +31,7 @@ mornlea_server (F2 library; sole authority and tick owner)
 Independent Python Agent ── versioned loopback HTTP/MCP ──► server candidate intake
 ```
 
-`mornlea_domain`, `mornlea_protocol`, and `mornlea_storage` contain validated Rust value and codec surfaces. The accepted F3 `mornlea_client_core` owns session, mirror, prediction and immutable semantic publication; `mornlea_godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The separately owned F2 gameplay executable and P8–P14 product consumers/cutover remain pending. The standalone `mornlea_client` renderer ABI is separate from the client core. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
+`mornlea_domain`, `mornlea_protocol`, and `mornlea_storage` contain validated Rust value and codec surfaces. The accepted F3 `mornlea_client_core` owns session, mirror, prediction and immutable semantic publication; `mornlea_godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `mornlea_client` renderer ABI is separate from the client core. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
 
 The dependency graph is acyclic: domain has no runtime dependency; protocol depends on domain; storage codecs depend on validated values; kernel owns numerical algorithms; server and client core depend downward on these contracts; Godot adapter depends on client core; Python depends only on typed bridge values. The client core never imports server or storage. Neither Python runtime imports the other.
 
@@ -45,10 +45,10 @@ Each row names the **one owner** of a boundary. `Existing` means source and test
 | P0 | `mornlea_protocol`: v45 packet registry, framing, admission, semantic conversion | server, client core, transport tests | Existing; wire schema stays v45 unless separately changed. |
 | S0 | `mornlea_storage`: versioned record codecs and migrations | server persistence worker, offline tooling | Existing codec surface; I/O owner is target. |
 | K0 | `mornlea_engine` safe numerical facade and pathfinding | server, client core, preparation workers | Accepted numerical implementation `9b843bbc`; [complete F1 seal](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d`. No client or server duplicate algorithm. |
-| S1 | `mornlea_server::core`: ingress, ordered tick, routed observations | transport adapters, replay, persistence | Target after complete F1; first F2 shared landing. |
-| S2 | `mornlea_server::transport`: Memory/TCP framing and session admission | local play, LAN, client tests | Target after S1; one core path. |
-| S3 | `mornlea_server::persistence`: async requests, acknowledgments, recovery | server core, activation tooling | Target after S1/S0; one writable world lease. |
-| S4 | `mornlea_server::agent`: bounded candidate/result adapter | server core, Agent service | Target after S1; existing HTTP/MCP contract remains independent. |
+| S1 | `mornlea_server::core`: ingress, ordered tick, routed observations | transport adapters, replay, persistence | Existing. The gameplay host drives the same ordered tick as replay. |
+| S2 | `mornlea_server::transport`: Memory/TCP framing and session admission | local play, LAN, client tests | Existing. Both transports share the authority. |
+| S3 | `mornlea_server::store`: async requests, acknowledgments, recovery | server core, activation tooling | Existing. One writer per world. |
+| S4 | `mornlea_server::agent`: bounded candidate/result adapter | server core, Agent service | Existing. Planning and shutdown use the independent HTTP/MCP contract. |
 | C1 | `mornlea_client_core::session`: state, mirror, prediction, correction | Godot adapter, headless replay | Accepted F3 at `2cea2020091168ea5a6845517bc49ccbdbae0268`, using the accepted F1/F2 session prerequisites. |
 | C2 | `mornlea_client_core::presentation`: immutable frame and bounded preparation | Godot adapter, feature families | Accepted F3 at the same source; one epoch/revision per bounded atomic publication. |
 | G1 | `mornlea_godot`: typed bridge, ABI/family negotiation, lifecycle | embedded Python host | Accepted F3 Rust-core producer at the same source; native qualification covers Darwin arm64. Go ABI remains a separate pilot. |
@@ -184,4 +184,8 @@ Runtime acceptance distinguishes a compiled contract, a real provider, and integ
 
 This map records target ownership, direction, semantic categories, identity, and failure policy. Illustrative APIs, queue capacities, family layouts, and numeric IDs become callable only when their implementation is accepted.
 
-Verified foundation update: the safe native facade and pathfinding are accepted at `9b843bbc`. The [final acceptance seal](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d`,112 supported points,1434 cases and zero gaps. Its two `domain.input/45` authority rows retain the real external Go producer; F2 still owns Rust authoritative effects. Remaining gaps: F2 server crate and measured queue/deadline contract; F3 client-core crate and Rust-core Godot producer; target semantic family schemas/registry; symbolic-to-numeric host negotiation for audio/lifecycle; complete real integration evidence. Each gap has one owner above. The table grants no unlisted family an API. Existing server, client-mirror, and host-bridge ownership remains singular.
+The [final foundation seal](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d`, 112 supported points and 1,434 cases with zero gaps. The safe native facade and pathfinding passed at `9b843bbc`. Both `domain.input/45` authority rows use the Go producer.
+
+F2 owns Rust authoritative effects. The [opt-in Rust server](notes/lan-server.md) exercises login, chunk publication and durable shutdown over loopback TCP. Switching the default runtime belongs to a later migration stage.
+
+F3 owns the client core and Godot producer. The responsibilities above for semantic schemas, registration, audio and lifecycle negotiation, and integration tests stay with their respective owners. The table grants no unlisted family an API.

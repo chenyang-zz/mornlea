@@ -13,7 +13,7 @@ use mornlea_server::agent::lease::ControlPhase;
 use mornlea_server::contracts::{Deadline, DiskBackend, ServerError, ServerLimits};
 use mornlea_server::runtime::RuntimeConfig;
 use mornlea_server::runtime::companion::{
-    CompanionStartupPorts, SystemClock, start_companions, system_identity,
+    CompanionRuntime, CompanionStartupPorts, SystemClock, start_companions, system_identity,
 };
 use mornlea_server::state::AuthorityState;
 use mornlea_server::store::disk::{DiskOptions, DiskStore};
@@ -62,17 +62,37 @@ fn configured_startup_acquires_real_namespace_lease() {
         (respelled(&canonical, "http", "0", ""), false),
     ];
     for (index, (endpoint, acquires)) in cases.iter().enumerate() {
-        start_and_acquire(
+        let (_world, mut disk, _state, mut runtime) = start_and_acquire(
             &format!("startup-world-{index}"),
             endpoint,
             token,
             *acquires,
         );
+        {
+            use mornlea_server::contracts::{AgentHandle, McpLifecycle};
+            let deadline = Deadline::after(Instant::now(), Duration::from_secs(5)).unwrap();
+            let clock = SystemClock;
+            let agent = runtime.agent_mut();
+            if let Some(lease) = agent.freeze(&clock) {
+                agent
+                    .release(&lease, deadline)
+                    .expect("agent lease release");
+            }
+            AgentHandle::close(agent, deadline).expect("agent lease close");
+            McpLifecycle::close(agent, deadline).expect("mcp close");
+        }
+        assert_eq!(runtime.agent().lease_phase(), ControlPhase::Closed);
+        disk.close().expect("disk closes");
     }
     child.shutdown("startup");
 }
 
-fn start_and_acquire(name: &str, endpoint: &str, token: &str, acquires: bool) {
+fn start_and_acquire(
+    name: &str,
+    endpoint: &str,
+    token: &str,
+    acquires: bool,
+) -> (TempDir, DiskStore, AuthorityState, CompanionRuntime) {
     let world = TempDir::new(name);
     let root = world.join("world");
     std::fs::create_dir(&root).expect("world dir");
@@ -97,7 +117,7 @@ fn start_and_acquire(name: &str, endpoint: &str, token: &str, acquires: bool) {
     .expect("config decodes");
     let credential = |_: &str| Some(token.to_owned());
     let mut identity = || -> Result<[u8; 16], ServerError> { system_identity() };
-    let mut runtime = start_companions(
+    let runtime = start_companions(
         config.ai(),
         &mut disk,
         &mut state,
@@ -134,19 +154,74 @@ fn start_and_acquire(name: &str, endpoint: &str, token: &str, acquires: bool) {
     }
     assert!(runtime.agent().lease_worker_running());
 
-    {
-        use mornlea_server::contracts::{AgentHandle, McpLifecycle};
-        let deadline = Deadline::after(Instant::now(), Duration::from_secs(5)).unwrap();
-        let clock = SystemClock;
-        let agent = runtime.agent_mut();
-        if let Some(lease) = agent.freeze(&clock) {
-            agent
-                .release(&lease, deadline)
-                .expect("agent lease release");
-        }
-        AgentHandle::close(agent, deadline).expect("agent lease close");
-        McpLifecycle::close(agent, deadline).expect("mcp close");
-    }
+    (world, disk, state, runtime)
+}
+
+#[test]
+fn configured_shutdown_commits_pending_memory_to_python_and_disk() {
+    use super::process::operation;
+    use mornlea_server::agent::memory::CommitReservation;
+    use mornlea_server::contracts::{LoadedValue, SaveKey, StoreLimits};
+    use mornlea_server::core::{
+        generation_worker::GenerationPool, step::AuthoritativeFinalReducer,
+    };
+    use mornlea_server::runtime::shutdown::{RuntimeShutdownPorts, run_shutdown};
+    use mornlea_server::store::mailbox::StoreMailbox;
+    use mornlea_server::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+    use mornlea_server::store::shutdown::SharedScheduler;
+
+    let _serial = HELPER_SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let token = "shutdown-child-token";
+    let mut child = spawn_helper("startup-commit", token);
+    let (world, disk, mut state, mut runtime) =
+        start_and_acquire("shutdown-world", &child.endpoint(), token, true);
+    let id = runtime.definitions()[0].0;
+    let lifecycle = state.companion_memory_lifecycle(id).unwrap();
+    let commit = CommitReservation::try_new(
+        id,
+        lifecycle.memory_epoch,
+        operation(63),
+        lifecycle.memory_revision,
+        "Mira reached the orchard.".into(),
+        "Done.".into(),
+    )
+    .unwrap();
+    runtime
+        .prepare_shutdown_memory(vec![(commit, None)])
+        .unwrap();
+    let limits = StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap();
+    let mailbox = StoreMailbox::try_new_background(limits, disk).unwrap();
+    let shared = SharedScheduler::new(
+        AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox).unwrap(),
+    );
+    let (owner, agent, mcp) = runtime.shutdown_handles_with_memory();
+    let mut ports = RuntimeShutdownPorts {
+        reducer: &mut AuthoritativeFinalReducer,
+        workers: &mut GenerationPool::try_new(42, false, 1).unwrap(),
+        actors: &mut shared.actors(&SystemClock),
+        memory: &mut owner.authoritative_finalizer(),
+        store: &mut shared.store(),
+        agent,
+        mcp,
+        clock: &SystemClock,
+    };
+    let deadline = Deadline::after(Instant::now(), Duration::from_secs(10)).unwrap();
+    run_shutdown(&mut state, &mut ports, deadline, None).unwrap();
     assert_eq!(runtime.agent().lease_phase(), ControlPhase::Closed);
-    disk.close().expect("disk closes");
+    let mut disk = DiskStore::open(&world.join("world"), options()).unwrap();
+    let LoadedValue::Companions(saved) = disk.load(SaveKey::Companions).unwrap() else {
+        panic!("missing companion save");
+    };
+    let life = saved
+        .lifecycles
+        .iter()
+        .find(|entry| entry.id.to_bytes() == id.bytes())
+        .unwrap();
+    assert_eq!(life.memory_revision, 1);
+    assert_eq!(life.memory_operation_id.to_bytes(), operation(63).bytes());
+    assert_eq!(life.summary, "Mira reached the orchard.");
+    disk.close().unwrap();
+    child.shutdown("startup-commit");
 }

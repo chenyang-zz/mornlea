@@ -37,6 +37,8 @@ use mornlea_server::rules::fluids::{self as provider, FluidSchedule};
 use mornlea_server::state::{AuthorityState, TickContext};
 use mornlea_storage::{Chunk, ContainerSnapshot, ItemStack, StorageKind};
 
+#[path = "fluids_automatic.rs"]
+mod automatic;
 #[path = "fluids_global_budget.rs"]
 mod global_budget;
 

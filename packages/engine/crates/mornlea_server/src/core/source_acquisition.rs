@@ -22,7 +22,7 @@ use super::source_companion_restore::SourceCompanionBook;
 use super::source_player_restore::SourcePlayerBook;
 use super::state::{AuthorityReadView, AuthorityState, TickContext};
 use crate::store::scheduler::AutosaveScheduler;
-use mornlea_domain::{ChunkPos, Dimension};
+use mornlea_domain::{ChunkPos, CompanionId, Dimension};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[path = "source_acquisition_encoded.rs"]
@@ -75,6 +75,22 @@ impl SourceAcquisition {
     pub fn pending_candidates(&self) -> usize {
         self.goals.pending.len()
     }
+    pub(crate) fn poll_admitted_until_idle<B: DiskBackend>(
+        &mut self,
+        state: &mut AuthorityState,
+        store: &mut AutosaveScheduler<B>,
+        generations: &mut GenerationPool,
+    ) -> Result<bool, ServerError> {
+        self.driver.stop_new();
+        store.drive_workers();
+        generations.drive();
+        let report = self.driver.poll(state, store, generations);
+        if let Some(error) = self.driver.last_error().or(report.first_error) {
+            return Err(error);
+        }
+        Ok(report.retained == 0)
+    }
+
     /// One nonblocking automatic pass: validation precedes every provider,
     /// the inline/frozen store admission query refuses before any drive, a
     /// permanent driver fault refuses the caller, each borrowed provider
@@ -213,14 +229,20 @@ const MAX_ADMISSION_ATTEMPTS: usize = 16;
 /// Driver lanes and provider admission share the frozen eight-slot bound.
 const MAX_DRIVER_LANES: usize = 8;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum OwnerKey {
+    Player(SessionKey),
+    Companion(CompanionId),
+    Observer,
+}
+
 /// One retained source owner fact: the owner key plus copied lifecycle,
 /// dimension, foot-center column and effective radius scalars, and the
 /// bounded pending keys this owner still wants with their retained squared
 /// chunk distances. No actor, inventory or book state is ever cloned.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct SourceOwner {
-    actor: ActorKey,
-    player: bool,
+    key: OwnerKey,
     active: bool,
     dimension: Dimension,
     center: ChunkPos,
@@ -228,8 +250,6 @@ struct SourceOwner {
     pending: BTreeMap<ChunkKey, i64>,
 }
 
-/// The bounded per-tick source owner facts: at most eight players and four
-/// registered companions, kept sorted by actor key.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct SourceInputs {
     owners: Vec<SourceOwner>,
@@ -243,7 +263,7 @@ const MAX_SOURCE_COMPANIONS: usize = 4;
 const MAX_SOURCE_OWNERS: usize = MAX_SOURCE_PLAYERS + MAX_SOURCE_COMPANIONS;
 
 /// Whole-want and FIFO queue ceiling shared by the goal book.
-const MAX_SOURCE_KEYS: usize = 36660;
+const MAX_SOURCE_KEYS: usize = super::acquisition::MAX_WANTS;
 
 /// Pre-Acquire companion fact copies the goal book retains.
 const MAX_COMPANION_FACTS: usize = 36;
@@ -291,7 +311,7 @@ fn companion_pending_facts(scan: &PendingRestore) -> BTreeMap<ChunkKey, i64> {
 /// pending companions want their retained pending keys only.
 fn owner_distance(owner: &SourceOwner, key: &ChunkKey) -> Option<i64> {
     owner_want_distance(
-        owner.player,
+        matches!(owner.key, OwnerKey::Player(_)),
         owner.active,
         owner.dimension,
         owner.center,
@@ -361,6 +381,7 @@ impl SourceInputs {
         players: &SourcePlayerBook,
         companions: &SourceCompanionBook,
         session_radius: impl Fn(SessionKey) -> Option<u8>,
+        observer: Option<(SessionKey, Dimension, ChunkPos, u8)>,
     ) -> Result<Self, ServerError> {
         let mut owners: Vec<SourceOwner> = Vec::with_capacity(MAX_SOURCE_OWNERS);
         let mut player_owners = 0usize;
@@ -376,8 +397,7 @@ impl SourceInputs {
                     let center =
                         position_chunk(record.dimension, record.motion.position().get()).pos;
                     SourceOwner {
-                        actor: ActorKey::Player(*session),
-                        player: true,
+                        key: OwnerKey::Player(*session),
                         active: true,
                         dimension: record.dimension,
                         center,
@@ -391,8 +411,7 @@ impl SourceInputs {
                     // plus the retained pending keys including cross-D.
                     let anchor = entry.restore.subscription_anchor();
                     SourceOwner {
-                        actor: ActorKey::Player(*session),
-                        player: true,
+                        key: OwnerKey::Player(*session),
                         active: false,
                         dimension: record.dimension,
                         center: anchor,
@@ -414,8 +433,7 @@ impl SourceInputs {
                     let center =
                         position_chunk(record.dimension, record.motion.position().get()).pos;
                     SourceOwner {
-                        actor,
-                        player: false,
+                        key: OwnerKey::Companion(*id),
                         active: true,
                         dimension: record.dimension,
                         center,
@@ -427,8 +445,7 @@ impl SourceInputs {
                     // Pending registered companions want their retained
                     // pending keys only.
                     SourceOwner {
-                        actor,
-                        player: false,
+                        key: OwnerKey::Companion(*id),
                         active: false,
                         dimension: record.dimension,
                         center: scan.subscription_anchor(),
@@ -458,7 +475,17 @@ impl SourceInputs {
                 invariant: "source owner bound",
             });
         }
-        owners.sort_unstable_by_key(|owner| owner.actor);
+        if let Some((_, dimension, center, radius)) = observer {
+            owners.push(SourceOwner {
+                key: OwnerKey::Observer,
+                active: true,
+                dimension,
+                center,
+                radius,
+                pending: BTreeMap::new(),
+            });
+        }
+        owners.sort_unstable_by_key(|owner| owner.key);
         Ok(Self { owners })
     }
 
@@ -471,7 +498,7 @@ impl SourceInputs {
         let Some(owner) = self
             .owners
             .iter()
-            .find(|owner| owner.player && owner.actor == ActorKey::Player(session))
+            .find(|owner| owner.key == OwnerKey::Player(session))
         else {
             return Ok(None);
         };
@@ -499,15 +526,24 @@ impl SourceInputs {
     pub(crate) fn wanted(&self) -> Result<BTreeSet<ChunkKey>, ServerError> {
         let mut union = BTreeSet::new();
         for owner in &self.owners {
-            if owner.player || owner.active {
+            if owner.active || matches!(owner.key, OwnerKey::Player(_)) {
                 union.extend(wanted_square(owner.dimension, owner.center, owner.radius)?);
             }
             union.extend(owner.pending.keys().copied());
         }
-        if union.len() > MAX_SOURCE_KEYS {
+        let limit = if self
+            .owners
+            .iter()
+            .any(|owner| owner.key == OwnerKey::Observer)
+        {
+            super::acquisition::MAX_WANTS_WITH_OBSERVER
+        } else {
+            MAX_SOURCE_KEYS
+        };
+        if union.len() > limit {
             return Err(ServerError::Capacity {
                 resource: Resource::ChunkWants,
-                limit: MAX_SOURCE_KEYS,
+                limit,
                 observed: union.len(),
             });
         }
@@ -519,7 +555,7 @@ impl SourceInputs {
     pub(crate) fn companion_keys(&self) -> Result<Vec<ChunkKey>, ServerError> {
         let mut keys = BTreeSet::new();
         for owner in &self.owners {
-            if owner.player {
+            if !matches!(owner.key, OwnerKey::Companion(_)) {
                 continue;
             }
             if owner.active {
@@ -565,7 +601,7 @@ impl Default for SourceGoals {
 impl SourceGoals {
     /// FIFO admission retains each key once and never resorts older jobs.
     fn enqueue(&mut self, key: ChunkKey) {
-        if self.pending.len() >= MAX_SOURCE_KEYS {
+        if self.pending.len() >= super::acquisition::MAX_WANTS_WITH_OBSERVER {
             return;
         }
         if self.queued.insert(key) {
@@ -591,10 +627,9 @@ impl SourceGoals {
     /// force after a companion-related typed admission failure.
     fn companion_owned(&self, key: &ChunkKey) -> bool {
         self.last_inputs.as_ref().is_some_and(|inputs| {
-            inputs
-                .owners
-                .iter()
-                .any(|owner| !owner.player && owner_distance(owner, key).is_some())
+            inputs.owners.iter().any(|owner| {
+                matches!(owner.key, OwnerKey::Companion(_)) && owner_distance(owner, key).is_some()
+            })
         })
     }
 
@@ -677,12 +712,12 @@ impl SourceGoals {
                 .iter()
                 .filter(|owner| !owner.active)
                 .any(|owner| {
-                    let scan = match owner.actor {
-                        ActorKey::Player(session) => {
+                    let scan = match owner.key {
+                        OwnerKey::Player(session) => {
                             players.entries.get(&session).map(|entry| &entry.restore)
                         }
-                        ActorKey::Companion(id) => companions.entries.get(&id),
-                        _ => None,
+                        OwnerKey::Companion(id) => companions.entries.get(&id),
+                        OwnerKey::Observer => None,
                     };
                     scan.and_then(|scan| scan.spawn_wait_key())
                         .is_some_and(|key| {
@@ -710,7 +745,7 @@ impl SourceGoals {
             self.wanted = next_union;
             self.retain_wanted();
             for key in select_by_priority(&inputs, &selected) {
-                if self.pending.len() >= MAX_SOURCE_KEYS {
+                if self.pending.len() >= super::acquisition::MAX_WANTS_WITH_OBSERVER {
                     break;
                 }
                 if self.queued.contains(&key) {
@@ -727,7 +762,7 @@ impl SourceGoals {
             self.force = false;
         }
         for key in std::mem::take(&mut self.fresh_missing) {
-            if self.pending.len() >= MAX_SOURCE_KEYS {
+            if self.pending.len() >= super::acquisition::MAX_WANTS_WITH_OBSERVER {
                 break;
             }
             // Missing alone never dirties the pass or retries an unrelated
@@ -922,7 +957,6 @@ pub(crate) mod goals_tests {
     }
 
     fn player_owner(
-        player: bool,
         active: bool,
         dimension: Dimension,
         center: (i32, i32),
@@ -930,8 +964,7 @@ pub(crate) mod goals_tests {
         pending: &[(ChunkKey, i64)],
     ) -> SourceOwner {
         SourceOwner {
-            actor: ActorKey::Player(SessionKey::from_raw(1).expect("session key")),
-            player,
+            key: OwnerKey::Player(SessionKey::from_raw(1).expect("session key")),
             active,
             dimension,
             center: ChunkPos::new(center.0, center.1),
@@ -945,18 +978,18 @@ pub(crate) mod goals_tests {
         let first = SessionKey::from_raw(1).unwrap();
         let second = SessionKey::from_raw(2).unwrap();
         let cross = key(Dimension::DEPTHS, 3, 0);
-        let mut other = player_owner(true, true, Dimension::OVERWORLD, (20, 0), 0, &[]);
-        other.actor = ActorKey::Player(second);
-        let mut companion = player_owner(false, true, Dimension::OVERWORLD, (30, 0), 1, &[]);
+        let mut other = player_owner(true, Dimension::OVERWORLD, (20, 0), 0, &[]);
+        other.key = OwnerKey::Player(second);
+        let mut companion = player_owner(true, Dimension::OVERWORLD, (30, 0), 1, &[]);
         let mut bytes = [0; 16];
         bytes[0] = 3;
         bytes[6] = 64;
         bytes[8] = 128;
-        companion.actor =
-            ActorKey::Companion(mornlea_domain::CompanionId::try_from_bytes(bytes).unwrap());
+        companion.key =
+            OwnerKey::Companion(mornlea_domain::CompanionId::try_from_bytes(bytes).unwrap());
         let inputs = SourceInputs {
             owners: vec![
-                player_owner(true, false, Dimension::OVERWORLD, (2, 0), 1, &[(cross, 1)]),
+                player_owner(false, Dimension::OVERWORLD, (2, 0), 1, &[(cross, 1)]),
                 other,
                 companion,
             ],
@@ -1002,7 +1035,6 @@ pub(crate) mod goals_tests {
             .collect();
         let bounded = SourceInputs {
             owners: vec![player_owner(
-                true,
                 false,
                 Dimension::OVERWORLD,
                 (0, 0),
@@ -1017,14 +1049,7 @@ pub(crate) mod goals_tests {
         assert!(wanted.contains(&key(Dimension::OVERWORLD, 95, 95)));
         assert!(wanted.contains(&key(Dimension::DEPTHS, 88, 0)));
         let excessive = SourceInputs {
-            owners: vec![player_owner(
-                true,
-                true,
-                Dimension::OVERWORLD,
-                (0, 0),
-                96,
-                &[],
-            )],
+            owners: vec![player_owner(true, Dimension::OVERWORLD, (0, 0), 96, &[])],
         };
         assert_eq!(
             excessive.player_subscription(session),
@@ -1040,7 +1065,6 @@ pub(crate) mod goals_tests {
     fn publication_subscription_checked_geometry() {
         let inputs = SourceInputs {
             owners: vec![player_owner(
-                true,
                 false,
                 Dimension::OVERWORLD,
                 (i32::MAX, 0),
@@ -1067,13 +1091,13 @@ pub(crate) mod goals_tests {
         let dimension = Dimension::OVERWORLD;
         let bounded = SourceInputs {
             owners: (0..8)
-                .map(|i| player_owner(true, true, dimension, (i * 100, 0), 33, &[]))
+                .map(|i| player_owner(true, dimension, (i * 100, 0), 33, &[]))
                 .collect(),
         };
         assert_eq!(bounded.wanted().expect("bounded union").len(), 8 * 4489);
         let excessive = SourceInputs {
             owners: (0..9)
-                .map(|i| player_owner(true, true, dimension, (i * 100, 0), 33, &[]))
+                .map(|i| player_owner(true, dimension, (i * 100, 0), 33, &[]))
                 .collect(),
         };
         assert!(matches!(
@@ -1092,14 +1116,7 @@ pub(crate) mod goals_tests {
         let depths = Dimension::DEPTHS;
         let cross = key(depths, 10, 0);
         let inputs = SourceInputs {
-            owners: vec![player_owner(
-                true,
-                false,
-                overworld,
-                (0, 0),
-                1,
-                &[(cross, 100)],
-            )],
+            owners: vec![player_owner(false, overworld, (0, 0), 1, &[(cross, 100)])],
         };
         let wanted = inputs.wanted().expect("union");
         // The own-dimension radius square plus the cross-dimension pending
@@ -1145,7 +1162,7 @@ pub(crate) mod goals_tests {
             ..SourceGoals::default()
         };
         let changed = SourceInputs {
-            owners: vec![player_owner(true, true, dimension, (0, 0), 1, &[])],
+            owners: vec![player_owner(true, dimension, (0, 0), 1, &[])],
         };
         goals.carry_force(&changed);
         assert!(goals.force);
@@ -1165,14 +1182,7 @@ pub(crate) mod goals_tests {
         let corner = key(dimension, 1, 1);
         let outside = key(dimension, 3, 3);
         let final_inputs = SourceInputs {
-            owners: vec![player_owner(
-                true,
-                false,
-                dimension,
-                (0, 0),
-                1,
-                &[(cross, 100)],
-            )],
+            owners: vec![player_owner(false, dimension, (0, 0), 1, &[(cross, 100)])],
         };
         let mut goals = SourceGoals {
             force: false,
@@ -1194,7 +1204,7 @@ pub(crate) mod goals_tests {
         assert!(!goals.force);
         // A late owner change only flags the next tick's reconcile.
         let changed = SourceInputs {
-            owners: vec![player_owner(true, true, dimension, (5, 0), 1, &[])],
+            owners: vec![player_owner(true, dimension, (5, 0), 1, &[])],
         };
         goals.carry_force(&changed);
         assert!(goals.force);

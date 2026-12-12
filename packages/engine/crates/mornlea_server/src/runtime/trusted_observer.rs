@@ -9,7 +9,9 @@
 use mornlea_domain::{ChunkPos, Dimension};
 
 use crate::contracts::{ServerError, SessionKey};
+use crate::core::publication::PreparedPublicationPort;
 use crate::state::AuthorityState;
+use crate::transport::tcp::TcpObserver;
 
 /// Peer endpoint owned by the host for the attached trusted observer.
 ///
@@ -17,8 +19,29 @@ use crate::state::AuthorityState;
 /// endpoint's own error (if any) after detach has already cleared the
 /// session. Implementations must be safe to close once.
 pub trait ObserverEndpoint: Send {
+    fn forward(
+        &mut self,
+        session: SessionKey,
+        source: &mut dyn PreparedPublicationPort,
+    ) -> Result<(), ServerError>;
+
     /// Closes the peer transport. Called once from [`TrustedObserverHost::close`].
     fn close(&mut self) -> Result<(), ServerError>;
+}
+
+impl ObserverEndpoint for TcpObserver {
+    fn forward(
+        &mut self,
+        session: SessionKey,
+        source: &mut dyn PreparedPublicationPort,
+    ) -> Result<(), ServerError> {
+        self.forward(session, source)
+            .map_err(|_| ServerError::Disconnected)
+    }
+
+    fn close(&mut self) -> Result<(), ServerError> {
+        TcpObserver::close(self).map_err(|_| ServerError::Disconnected)
+    }
 }
 
 /// Singular host-side trusted-observer attachment (Go `server.trustedObserver`).
@@ -71,6 +94,13 @@ impl TrustedObserverHost {
         self.session = Some(key);
         self.endpoint = Some(endpoint);
         Ok(key)
+    }
+
+    pub(super) fn forward(&mut self, state: &mut AuthorityState) -> Result<(), ServerError> {
+        if let (Some(session), Some(endpoint)) = (self.session, &mut self.endpoint) {
+            endpoint.forward(session, state)?;
+        }
+        Ok(())
     }
 
     /// Go `CloseTrustedObserver`: detach the session, then close the endpoint.
@@ -139,6 +169,14 @@ mod tests {
     }
 
     impl ObserverEndpoint for RecordingEndpoint {
+        fn forward(
+            &mut self,
+            _: SessionKey,
+            _: &mut dyn PreparedPublicationPort,
+        ) -> Result<(), ServerError> {
+            Ok(())
+        }
+
         fn close(&mut self) -> Result<(), ServerError> {
             *self.closed.lock().unwrap() += 1;
             match self.close_err.take() {

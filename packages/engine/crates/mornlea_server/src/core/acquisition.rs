@@ -13,8 +13,9 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-const MAX_WANTS: usize = 36_660;
-pub(crate) const MAX_MANAGED: usize = 36_676;
+pub(crate) const MAX_WANTS: usize = 36_660;
+pub(crate) const MAX_WANTS_WITH_OBSERVER: usize = MAX_WANTS + 67 * 67;
+pub(crate) const MAX_MANAGED: usize = MAX_WANTS_WITH_OBSERVER + MAX_STAGED;
 const MAX_ATTEMPTS: usize = 8;
 const MAX_STAGED: usize = 16;
 
@@ -208,7 +209,20 @@ impl AcquisitionState {
                 .is_some_and(|f| f.phase == LiveChunkPhase::Ready)
     }
     pub(crate) fn replace_wants(&mut self, wants: BTreeSet<ChunkKey>) -> Result<(), ServerError> {
-        capacity(Resource::ChunkWants, wants.len(), MAX_WANTS)?;
+        self.replace_bounded_wants(wants, MAX_WANTS)
+    }
+    pub(super) fn replace_observer_wants(
+        &mut self,
+        wants: BTreeSet<ChunkKey>,
+    ) -> Result<(), ServerError> {
+        self.replace_bounded_wants(wants, MAX_WANTS_WITH_OBSERVER)
+    }
+    fn replace_bounded_wants(
+        &mut self,
+        wants: BTreeSet<ChunkKey>,
+        limit: usize,
+    ) -> Result<(), ServerError> {
+        capacity(Resource::ChunkWants, wants.len(), limit)?;
         let keys: Vec<_> = self.records.keys().copied().collect();
         for key in keys {
             self.refresh(key, |r| {
@@ -248,7 +262,7 @@ impl AcquisitionState {
         capacity(
             Resource::ResidentChunks,
             self.records.len() + usize::from(!self.records.contains_key(&key)),
-            MAX_MANAGED,
+            MAX_WANTS.max(self.wants.len()) + MAX_STAGED,
         )?;
         let generation = self
             .last_generation

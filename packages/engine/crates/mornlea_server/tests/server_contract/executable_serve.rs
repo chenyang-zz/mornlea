@@ -1,13 +1,10 @@
-//! Process-level smoke for `--serve`: paced host loop, and companion movement
-//! reaching a real TCP client (Owen/Lena executable-entry gate).
-
 #![cfg(unix)]
 
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use mornlea_domain::{CompanionId, Identities};
@@ -27,27 +24,178 @@ use mornlea_storage::{
     StoredCompanionTask, StoredCompanions,
 };
 
+fn service_command(root: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mornlea-server"));
+    cmd.env("HOME", root)
+        .env("XDG_CONFIG_HOME", root)
+        .env("MORNLEA_TEST_AGENT_KEY", "test-token")
+        .args(["--serve", "--world"])
+        .arg(root)
+        .args(["--listen", "127.0.0.1:0"]);
+    cmd
+}
+
+struct Server {
+    child: Child,
+    stdout: PathBuf,
+    stderr: PathBuf,
+    addr: std::net::SocketAddr,
+}
+
+impl Server {
+    fn start(root: &Path, flags: &[&str]) -> Self {
+        let stdout = root.join("serve.stdout");
+        let stderr = root.join("serve.stderr");
+        let child = service_command(root)
+            .args(flags)
+            .stdout(fs::File::create(&stdout).unwrap())
+            .stderr(fs::File::create(&stderr).unwrap())
+            .spawn()
+            .unwrap();
+        let mut server = Self {
+            child,
+            stdout,
+            stderr,
+            addr: "127.0.0.1:0".parse().unwrap(),
+        };
+        let until = Instant::now() + Duration::from_secs(30);
+        loop {
+            let output = server.output();
+            if let Some(line) = output
+                .split_terminator('\n')
+                .find(|line| line.contains("serve ready"))
+                && output.ends_with('\n')
+            {
+                server.addr = line.rsplit_once(" listen=").unwrap().1.parse().unwrap();
+                return server;
+            }
+            if server.child.try_wait().unwrap().is_some() || Instant::now() >= until {
+                panic!(
+                    "server did not start: {output} {}",
+                    fs::read_to_string(&server.stderr).unwrap()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn connect(&self) -> TcpStream {
+        let stream = TcpStream::connect_timeout(&self.addr, Duration::from_secs(5)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+    }
+
+    fn output(&self) -> String {
+        fs::read_to_string(&self.stdout).unwrap()
+    }
+
+    fn stop(mut self) -> String {
+        let status = Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let until = Instant::now() + Duration::from_secs(35);
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(
+                    status.success(),
+                    "shutdown failed: {}",
+                    fs::read_to_string(&self.stderr).unwrap()
+                );
+                let output = self.output();
+                assert!(output.contains("serve stopped ticks="), "{output}");
+                return output;
+            }
+            assert!(Instant::now() < until, "shutdown deadline");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if self.child.try_wait().is_ok_and(|status| status.is_none()) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn serve_once(root: &Path) -> std::process::Output {
+    service_command(root)
+        .args(["--max-ticks", "1"])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn serve_restarts_without_unscheduled_warmup_ticks() {
+    let root = tempfile_world("restart");
+    for expected in [2, 4] {
+        let output = serve_once(&root);
+        assert!(output.status.success(), "{output:?}");
+        let metadata =
+            mornlea_storage::decode_world_metadata(&fs::read(root.join("world.meta")).unwrap())
+                .unwrap();
+        assert_eq!(metadata.world_time_ticks, expected);
+    }
+}
+
+#[test]
+fn serve_refuses_corrupt_mob_families_before_writing() {
+    for file in ["hostile_mobs.bin", "passive_mobs.bin"] {
+        let root = tempfile_world(file);
+        fs::write(root.join(file), b"corrupt").unwrap();
+        let output = serve_once(&root);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("serve ready"));
+        assert_eq!(fs::read(root.join(file)).unwrap(), b"corrupt");
+    }
+}
+
+#[test]
+fn serve_resolves_default_config_before_opening_the_world() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile_world("default-config");
+    let config = if cfg!(target_vendor = "apple") {
+        root.join("Library/Application Support/mornlea")
+    } else {
+        root.join("mornlea")
+    };
+    fs::create_dir_all(&config).unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = config.join("config.json");
+    fs::write(&path, br#"{"version":999}"#).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let output = serve_once(&root);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported version"));
+    assert!(!root.join("world.meta").exists());
+    assert_eq!(fs::read(path).unwrap(), br#"{"version":999}"#);
+}
+
 #[test]
 fn serve_mode_runs_max_ticks_and_exits() {
-    let bin = env!("CARGO_BIN_EXE_mornlea-server");
     let root = tempfile_world("max-ticks");
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    let listen = format!("127.0.0.1:{port}");
+    let config = root.join("config.json");
+    fs::write(
+        &config,
+        br#"{"sim":{"fluidUpdatesPerTick":65536,"fluidRescanCellsPerTick":1048576}}"#,
+    )
+    .unwrap();
     let started = Instant::now();
-    let output = Command::new(bin)
-        .args([
-            "--serve",
-            "--world",
-            root.to_str().unwrap(),
-            "--listen",
-            &listen,
-            "--max-ticks",
-            "3",
-        ])
+    let output = service_command(&root)
+        .arg("--config")
+        .arg(&config)
+        .args(["--max-ticks", "3"])
         .output()
-        .expect("spawn mornlea-server --serve");
+        .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -70,193 +218,45 @@ fn serve_mode_runs_max_ticks_and_exits() {
     );
 }
 
-/// Production path: omit `--max-ticks`; SIGTERM must stop the paced loop
-/// (Miles/Owen Approve: serve runs until control-plane shutdown).
 #[test]
 fn serve_mode_without_max_ticks_stops_on_sigterm() {
-    let bin = env!("CARGO_BIN_EXE_mornlea-server");
     let root = tempfile_world("sigterm-stop");
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    let listen = format!("127.0.0.1:{port}");
-    let mut child = Command::new(bin)
-        .args([
-            "--serve",
-            "--world",
-            root.to_str().unwrap(),
-            "--listen",
-            &listen,
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn mornlea-server --serve without --max-ticks");
-
-    let stdout_pipe = child.stdout.take().expect("stdout pipe");
-    let ready_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let ready_flag_bg = std::sync::Arc::clone(&ready_flag);
-    let stdout_buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let stdout_buf_bg = std::sync::Arc::clone(&stdout_buf);
-    std::thread::spawn(move || {
-        let mut reader = stdout_pipe;
-        let mut chunk = [0u8; 512];
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let text = String::from_utf8_lossy(&chunk[..n]);
-                    let mut guard = stdout_buf_bg.lock().unwrap();
-                    guard.push_str(&text);
-                    if guard.contains("serve ready") {
-                        ready_flag_bg.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-
-    let ready_deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if Instant::now() > ready_deadline {
-            let _ = child.kill();
-            let captured = stdout_buf.lock().unwrap().clone();
-            panic!("server never printed serve ready; stdout={captured}");
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            let captured = stdout_buf.lock().unwrap().clone();
-            panic!("server exited before ready: {status}; stdout={captured}");
-        }
-        if ready_flag.load(std::sync::atomic::Ordering::SeqCst) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-
-    let pid = child.id().to_string();
-    let kill_status = Command::new("kill")
-        .args(["-TERM", &pid])
-        .status()
-        .expect("spawn kill -TERM");
-    assert!(kill_status.success(), "kill -TERM failed: {kill_status}");
-
-    let exit_deadline = Instant::now() + Duration::from_secs(30);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() > exit_deadline {
-            let _ = child.kill();
-            let captured = stdout_buf.lock().unwrap().clone();
-            panic!("server did not exit after SIGTERM; stdout={captured}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    assert!(
-        status.success(),
-        "expected clean exit after SIGTERM, got {status}; stdout={}",
-        stdout_buf.lock().unwrap()
-    );
-    let captured = stdout_buf.lock().unwrap().clone();
-    assert!(
-        captured.contains("serve stopped ticks="),
-        "missing stop line after SIGTERM: {captured}"
-    );
+    Server::start(&root, &[]).stop();
 }
 
-/// Two TCP players join Play; the leaving peer's RemotePlayerDespawn must
-/// reach the remaining peer (Owen: cross-peer retirement executable evidence).
 #[test]
 fn serve_cross_peer_remote_player_despawn() {
-    let bin = env!("CARGO_BIN_EXE_mornlea-server");
     let root = tempfile_world("cross-peer-despawn");
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    let listen = format!("127.0.0.1:{port}");
-
-    let mut child = Command::new(bin)
-        .args([
-            "--serve",
-            "--world",
-            root.to_str().unwrap(),
-            "--listen",
-            &listen,
-            "--max-ticks",
-            "200",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn mornlea-server --serve");
-
-    let stdout_pipe = child.stdout.take().expect("stdout pipe");
-    let ready_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let ready_flag_bg = std::sync::Arc::clone(&ready_flag);
-    let stdout_buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let stdout_buf_bg = std::sync::Arc::clone(&stdout_buf);
-    std::thread::spawn(move || {
-        let mut reader = stdout_pipe;
-        let mut chunk = [0u8; 512];
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let text = String::from_utf8_lossy(&chunk[..n]);
-                    let mut guard = stdout_buf_bg.lock().unwrap();
-                    guard.push_str(&text);
-                    if guard.contains("serve ready") {
-                        ready_flag_bg.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-
-    let ready_deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        if Instant::now() > ready_deadline {
-            let _ = child.kill();
-            let captured = stdout_buf.lock().unwrap().clone();
-            panic!("server never printed serve ready; stdout={captured}");
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            let captured = stdout_buf.lock().unwrap().clone();
-            panic!("server exited before ready: {status}; stdout={captured}");
-        }
-        if ready_flag.load(std::sync::atomic::Ordering::SeqCst) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-
-    let addr: std::net::SocketAddr = listen.parse().unwrap();
-    let mut keeper = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
-    keeper
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .unwrap();
-    keeper
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    let passives = mornlea_storage::PassiveMobsSave {
+        revision: 5,
+        records: vec![mornlea_storage::PassiveMob {
+            id: 701,
+            dimension: 0,
+            position: [8.5, 72.0, 8.5],
+            velocity: [0.0; 3],
+            on_ground: false,
+            yaw: 0.5,
+            health: 17,
+        }],
+    };
+    fs::write(
+        root.join("passive_mobs.bin"),
+        mornlea_storage::encode_passive_mobs(&passives).unwrap(),
+    )
+    .unwrap();
+    let server = Server::start(&root, &[]);
+    let mut keeper = server.connect();
     handshake_login_as(&mut keeper, 0x31, "Keeper");
-
-    let mut leaver = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
-    leaver
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .unwrap();
-    leaver
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    let mut leaver = server.connect();
     let leaving_id = mornlea_domain::PlayerId::try_from_bytes(raw_id(0x32)).unwrap();
     handshake_login_as(&mut leaver, 0x32, "Leaver");
 
-    // Wait until keeper sees the leaver spawn (same chunk view).
     let mut buffer = Vec::new();
+    let mut saw_neighbor = false;
     let mut saw_spawn = false;
-    let spawn_until = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < spawn_until && !saw_spawn {
+    let mut saw_passive = false;
+    let spawn_until = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < spawn_until && !(saw_spawn && saw_neighbor && saw_passive) {
         let mut chunk = [0u8; 4096];
         match keeper.read(&mut chunk) {
             Ok(0) => break,
@@ -277,6 +277,16 @@ fn serve_cross_peer_remote_player_despawn() {
                 frame.payload,
             );
             buffer.drain(..consumed);
+            if let Ok(ServerPacket::ChunkSnapshot(snapshot)) = &packet
+                && (snapshot.chunk_x, snapshot.chunk_z) != (0, 0)
+                && snapshot.revision > 0
+                && !snapshot.sections.is_empty()
+            {
+                saw_neighbor = true;
+            }
+            if let Ok(ServerPacket::PassiveSpawn(batch)) = &packet {
+                saw_passive |= batch.spawns.iter().any(|mob| mob.id.get() == 701);
+            }
             if let Ok(ServerPacket::RemotePlayerSpawn(spawn)) = packet
                 && spawn.player_id.bytes() == leaving_id.bytes()
             {
@@ -287,14 +297,20 @@ fn serve_cross_peer_remote_player_despawn() {
     assert!(
         saw_spawn,
         "keeper never saw RemotePlayerSpawn for leaver; stdout={}",
-        stdout_buf.lock().unwrap()
+        server.output()
+    );
+
+    assert!(saw_neighbor, "no generated neighbor reached the TCP player");
+    assert!(
+        saw_passive,
+        "the saved passive never reached the TCP player"
     );
 
     // Drop the leaver socket: serve pump_in EOF retires the session.
     drop(leaver);
 
     let mut saw_despawn = false;
-    let despawn_until = Instant::now() + Duration::from_secs(8);
+    let despawn_until = Instant::now() + Duration::from_secs(15);
     while Instant::now() < despawn_until && !saw_despawn {
         let mut chunk = [0u8; 4096];
         match keeper.read(&mut chunk) {
@@ -324,21 +340,33 @@ fn serve_cross_peer_remote_player_despawn() {
         }
     }
 
-    let _ = child.kill();
-    let _ = child.wait();
+    let stdout = server.stop();
+    let mut disk = open_world(&root);
+    let Ok(mornlea_server::contracts::LoadedValue::Passives(saved)) = disk.load(SaveKey::Passives)
+    else {
+        panic!("could not reopen passive roster");
+    };
+    assert!(saved.revision > passives.revision);
+    assert!(saved.records.iter().any(|mob| mob.id == 701));
+    for tag in [0x31, 0x32] {
+        let player = mornlea_domain::PlayerId::try_from_bytes(raw_id(tag)).unwrap();
+        assert!(matches!(
+            disk.load(SaveKey::Player(player)),
+            Ok(mornlea_server::contracts::LoadedValue::Player(_))
+        ));
+    }
+    disk.close().unwrap();
+    let restart = serve_once(&root);
+    assert!(restart.status.success(), "{restart:?}");
     assert!(
         saw_despawn,
         "keeper never saw RemotePlayerDespawn for leaver; stdout={}",
-        stdout_buf.lock().unwrap()
+        stdout
     );
 }
 
-/// Start the binary with a configured companion that already holds a Running
-/// go_to, connect a real TCP client, and require CompanionStates whose
-/// position changes (Owen: companion actually moves + state reaches client).
 #[test]
 fn serve_companion_moves_and_state_reaches_client() {
-    let bin = env!("CARGO_BIN_EXE_mornlea-server");
     let root = tempfile_world("companion-client");
     let config_path = root.join("server.json");
     let endpoint = dead_endpoint();
@@ -346,90 +374,14 @@ fn serve_companion_moves_and_state_reaches_client() {
     fs::write(
         &config_path,
         format!(
-            r#"{{"ai":{{"agentService":{{"endpoint":"{endpoint}","apiKeyEnv":"PATH"}},"companions":[{{"id":"{mira}","name":"Mira"}}],"taskTimeoutMinutes":10}}}}"#
+            r#"{{"ai":{{"agentService":{{"endpoint":"{endpoint}","apiKeyEnv":"MORNLEA_TEST_AGENT_KEY"}},"companions":[{{"id":"{mira}","name":"Mira"}}],"taskTimeoutMinutes":10}}}}"#
         ),
     )
     .unwrap();
     seed_companion_running_goto(&root);
 
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    let listen = format!("127.0.0.1:{port}");
-
-    let mut child = Command::new(bin)
-        .args([
-            "--serve",
-            "--world",
-            root.to_str().unwrap(),
-            "--listen",
-            &listen,
-            "--config",
-            config_path.to_str().unwrap(),
-            "--max-ticks",
-            "160",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn mornlea-server --serve with companions");
-
-    // Drain stdout on a helper thread so "serve ready" is observed without a
-    // probe TCP connect (a probe would sit in the accept backlog ahead of us).
-    let stdout_pipe = child.stdout.take().expect("stdout pipe");
-    let ready_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let ready_flag_bg = std::sync::Arc::clone(&ready_flag);
-    let stdout_buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let stdout_buf_bg = std::sync::Arc::clone(&stdout_buf);
-    std::thread::spawn(move || {
-        let mut reader = stdout_pipe;
-        let mut chunk = [0u8; 512];
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let text = String::from_utf8_lossy(&chunk[..n]);
-                    let mut guard = stdout_buf_bg.lock().unwrap();
-                    guard.push_str(&text);
-                    if guard.contains("serve ready") {
-                        ready_flag_bg.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-
-    let ready_deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        if Instant::now() > ready_deadline {
-            let _ = child.kill();
-            let captured = stdout_buf.lock().unwrap().clone();
-            panic!("server never printed serve ready; stdout={captured}");
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            let captured = stdout_buf.lock().unwrap().clone();
-            let mut stderr = String::new();
-            if let Some(mut err) = child.stderr.take() {
-                let _ = err.read_to_string(&mut stderr);
-            }
-            panic!("server exited before ready: {status} stdout={captured} stderr={stderr}");
-        }
-        if ready_flag.load(std::sync::atomic::Ordering::SeqCst) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-
-    let mut stream = TcpStream::connect_timeout(&listen.parse().unwrap(), Duration::from_secs(5))
-        .expect("connect gameplay listener");
-    stream
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .unwrap();
-    stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-
+    let server = Server::start(&root, &["--config", config_path.to_str().unwrap()]);
+    let mut stream = server.connect();
     handshake_login(&mut stream);
 
     let mira_id = CompanionId::try_from_bytes(raw_id(1)).unwrap();
@@ -438,11 +390,6 @@ fn serve_companion_moves_and_state_reaches_client() {
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let observe_until = Instant::now() + Duration::from_secs(12);
     while Instant::now() < observe_until {
-        if let Some(status) = child.try_wait().unwrap() {
-            // Drain remaining bytes then finish assertions below.
-            let _ = status;
-            break;
-        }
         let mut chunk = [0u8; 4096];
         match stream.read(&mut chunk) {
             Ok(0) => break,
@@ -483,22 +430,26 @@ fn serve_companion_moves_and_state_reaches_client() {
             break;
         }
     }
-
-    let _ = child.kill();
-    let _ = child.wait();
-    let stdout = stdout_buf.lock().unwrap().clone();
-    let mut stderr = String::new();
-    if let Some(mut err) = child.stderr.take() {
-        let _ = err.read_to_string(&mut stderr);
-    }
+    let stdout = server.stop();
+    let mut disk = open_world(&root);
+    let mornlea_server::contracts::LoadedValue::Companions(saved) =
+        disk.load(SaveKey::Companions).unwrap()
+    else {
+        panic!("missing companion save");
+    };
+    assert!(positions_moved(&[
+        [8.5, 72.0, 8.5],
+        saved.records[0].position
+    ]));
+    disk.close().unwrap();
 
     assert!(
         saw_spawn,
-        "client never saw CompanionSpawn for Mira; positions={positions:?} stdout={stdout} stderr={stderr}"
+        "client never saw CompanionSpawn for Mira; positions={positions:?} stdout={stdout}"
     );
     assert!(
         positions_moved(&positions),
-        "companion position never changed on the wire; positions={positions:?} stdout={stdout} stderr={stderr}"
+        "companion position never changed on the wire; positions={positions:?} stdout={stdout}"
     );
 }
 
@@ -561,7 +512,20 @@ fn read_one_frame(stream: &mut TcpStream, bound: Duration) -> Vec<u8> {
     loop {
         assert!(Instant::now() < until, "frame deadline");
         let mut chunk = [0u8; 4096];
-        match stream.read(&mut chunk) {
+        // A login reply and the first Play packet can share a TCP read.
+        let remaining = match mornlea_protocol::decode_uvarint(&buffer) {
+            Ok((len, prefix)) => {
+                assert!((1..=mornlea_protocol::MAX_FRAME_BYTES).contains(&len));
+                prefix + len as usize - buffer.len()
+            }
+            Err(mornlea_protocol::ProtocolError::Truncated) => 1,
+            Err(error) => panic!("invalid frame length: {error:?}"),
+        };
+        if remaining == 0 {
+            return buffer;
+        }
+        let count = remaining.min(chunk.len());
+        match stream.read(&mut chunk[..count]) {
             Ok(0) => panic!("eof before frame"),
             Ok(n) => buffer.extend_from_slice(&chunk[..n]),
             Err(error)
@@ -573,14 +537,11 @@ fn read_one_frame(stream: &mut TcpStream, bound: Duration) -> Vec<u8> {
             }
             Err(error) => panic!("read: {error}"),
         }
-        if let Ok(frame) = read_frame_ref(&buffer) {
-            return buffer[..frame.consumed].to_vec();
-        }
     }
 }
 
-fn seed_companion_running_goto(world: &Path) {
-    let mut disk = DiskStore::open(
+fn open_world(world: &Path) -> DiskStore {
+    DiskStore::open(
         world,
         DiskOptions {
             region_handle_cap: 1,
@@ -599,7 +560,11 @@ fn seed_companion_running_goto(world: &Path) {
             },
         },
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn seed_companion_running_goto(world: &Path) {
+    let mut disk = open_world(world);
     let body = CompanionBody {
         id: PlayerId::from_bytes(raw_id(1)),
         dimension: 0,
@@ -661,146 +626,58 @@ fn seed_companion_running_goto(world: &Path) {
     disk.close().unwrap();
 }
 
-/// Live serve TCP accept → TrustedObserverHost attach / set_center / close
-/// (Owen MUST / Miles Approve).
 #[test]
 fn serve_trusted_observer_attach_center_close_on_tcp_accept() {
-    let bin = env!("CARGO_BIN_EXE_mornlea-server");
     let root = tempfile_world("trusted-observer");
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    let listen = format!("127.0.0.1:{port}");
-    let mut child = Command::new(bin)
-        .args([
-            "--serve",
-            "--world",
-            root.to_str().unwrap(),
-            "--listen",
-            &listen,
-            "--trusted-observer",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn mornlea-server --serve --trusted-observer");
-
-    let stdout_pipe = child.stdout.take().expect("stdout pipe");
-    let ready_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let attached_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let applied_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let ready_bg = std::sync::Arc::clone(&ready_flag);
-    let attached_bg = std::sync::Arc::clone(&attached_flag);
-    let applied_bg = std::sync::Arc::clone(&applied_flag);
-    let stdout_buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let stdout_buf_bg = std::sync::Arc::clone(&stdout_buf);
-    std::thread::spawn(move || {
-        let mut reader = stdout_pipe;
-        let mut chunk = [0u8; 512];
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let text = String::from_utf8_lossy(&chunk[..n]);
-                    let mut guard = stdout_buf_bg.lock().unwrap();
-                    guard.push_str(&text);
-                    if guard.contains("serve ready") {
-                        ready_bg.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                    if guard.contains("trusted-observer attached") {
-                        attached_bg.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                    if guard.contains("trusted-observer center applied") {
-                        applied_bg.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-
-    let ready_deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if Instant::now() > ready_deadline {
-            let _ = child.kill();
-            panic!(
-                "server never printed serve ready; stdout={}",
-                stdout_buf.lock().unwrap()
-            );
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            panic!(
-                "server exited before ready: {status}; stdout={}",
-                stdout_buf.lock().unwrap()
-            );
-        }
-        if ready_flag.load(std::sync::atomic::Ordering::SeqCst) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-
-    // TCP accept triggers TrustedObserverHost::attach + set_center.
-    let _peer = TcpStream::connect(&listen).expect("connect for trusted observer accept");
-
-    let attach_deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        if attached_flag.load(std::sync::atomic::Ordering::SeqCst)
-            && applied_flag.load(std::sync::atomic::Ordering::SeqCst)
-        {
-            break;
-        }
-        if Instant::now() > attach_deadline {
-            let _ = child.kill();
-            panic!(
-                "attach/center applied not observed; stdout={}",
-                stdout_buf.lock().unwrap()
-            );
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            panic!(
-                "server exited before attach/center: {status}; stdout={}",
-                stdout_buf.lock().unwrap()
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-
-    let pid = child.id().to_string();
-    let kill_status = Command::new("kill")
-        .args(["-TERM", &pid])
-        .status()
-        .expect("spawn kill -TERM");
-    assert!(kill_status.success(), "kill -TERM failed: {kill_status}");
-
-    let exit_deadline = Instant::now() + Duration::from_secs(30);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() > exit_deadline {
-            let _ = child.kill();
-            panic!(
-                "server did not exit after SIGTERM; stdout={}",
-                stdout_buf.lock().unwrap()
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    let mut disk = open_world(&root);
+    let key = mornlea_server::contracts::ChunkKey {
+        dimension: mornlea_domain::Dimension::OVERWORLD,
+        pos: mornlea_domain::ChunkPos::new(0, 0),
     };
-    assert!(
-        status.success(),
-        "expected clean exit after SIGTERM, got {status}; stdout={}",
-        stdout_buf.lock().unwrap()
+    let chunk = mornlea_server::core::generation::ChunkGenerator::try_new(42, false)
+        .unwrap()
+        .generate(key)
+        .unwrap();
+    let snapshot = OwnedSnapshot::try_new(
+        SaveKey::Chunk(key),
+        9,
+        1,
+        SaveUrgency::Autosave,
+        SaveValue::Chunk(mornlea_storage::ChunkSave {
+            key: mornlea_storage::ChunkKey {
+                dimension: 0,
+                x: 0,
+                z: 0,
+            },
+            revision: 9,
+            chunk,
+        }),
+    )
+    .unwrap();
+    let completion = disk.write(
+        SaveTicket::try_from_raw(1).unwrap(),
+        SaveRequest {
+            snapshots: vec![snapshot],
+        },
     );
-    let captured = stdout_buf.lock().unwrap().clone();
+    assert_eq!(completion.error, None);
+    disk.close().unwrap();
+
+    let server = Server::start(&root, &["--trusted-observer"]);
+    let mut peer = server.connect();
+    let frame = read_one_frame(&mut peer, Duration::from_secs(8));
+    let ServerPacket::ChunkSnapshot(chunk) = decode_server(State::Play, &frame) else {
+        panic!("expected a read-only observer snapshot");
+    };
+    assert_eq!((chunk.chunk_x, chunk.chunk_z, chunk.revision), (0, 0, 9));
+
+    let captured = server.stop();
+    assert!(captured.contains("trusted-observer attached"), "{captured}");
     assert!(
-        captured.contains("trusted-observer closed"),
-        "missing trusted-observer closed: {captured}"
+        captured.contains("trusted-observer center applied"),
+        "{captured}"
     );
-    assert!(
-        captured.contains("serve stopped ticks="),
-        "missing stop line: {captured}"
-    );
+    assert!(captured.contains("trusted-observer closed"), "{captured}");
 }
 
 fn dead_endpoint() -> String {
@@ -835,8 +712,11 @@ fn tempfile_world(tag: &str) -> PathBuf {
     path.push(format!(
         "mornlea-serve-smoke-{tag}-{}-{}",
         std::process::id(),
-        Instant::now().elapsed().as_nanos()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
     ));
-    fs::create_dir_all(&path).unwrap();
+    fs::create_dir(&path).unwrap();
     path
 }

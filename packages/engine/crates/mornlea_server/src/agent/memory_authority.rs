@@ -1,6 +1,6 @@
 //! Authoritative memory adapters preserve terminal proposal ownership through ledger acceptance.
 use super::*;
-use crate::contracts::{SaveKey, SaveValue};
+use crate::contracts::{FrozenLease, SaveKey, SaveValue};
 use crate::core::state::AuthorityState;
 
 /// One terminal result with a whole reservation available for a later checked presentation effect.
@@ -73,6 +73,12 @@ impl MemoryOwner {
             return Err(ServerError::InvalidInput {
                 field: "memory_proposal",
             });
+        }
+        for &id in self.reservations.keys() {
+            if !self.mirrors.contains_key(&id) {
+                let mirror = self.authoritative_mirror(authority, id)?;
+                self.mirrors.insert(id, mirror);
+            }
         }
         self.drain_inner(Some(authority), deadline)
     }
@@ -305,6 +311,16 @@ pub struct AuthoritativeMemoryFinalizer<'a> {
 }
 
 impl MemoryFinalizer for AuthoritativeMemoryFinalizer<'_> {
+    fn bind_frozen_lease(&mut self, lease: &FrozenLease) -> Result<(), ServerError> {
+        if lease.client != self.owner.client || lease.namespace != self.owner.namespace {
+            return Err(ServerError::InvalidInput {
+                field: "memory_lease",
+            });
+        }
+        self.owner.set_lease(lease.lease);
+        Ok(())
+    }
+
     fn pending(&self) -> MemoryFinalizationReport {
         self.owner.pending()
     }

@@ -1,7 +1,9 @@
 //! Sequential per-recipient selection over actual CPU results and retained view books.
 
 use super::*;
-use crate::core::chunk_encoding::{ChunkEncodeRequestId, EncodedChunkSnapshot};
+use crate::core::chunk_encoding::{
+    ChunkEncodeRequestId, EncodedChunkSnapshot, MAX_CHUNK_ENCODE_REQUESTS,
+};
 use crate::core::publication::PreparedSourcePublication;
 use crate::core::source_encoding::SourceSnapshotEncoding;
 use crate::core::world::ChunkSaveView;
@@ -108,6 +110,9 @@ impl EncodedSourceProjectionWork {
         let mut attempts = 0;
         for (index, row) in self.rows.iter_mut().enumerate() {
             while !row.stopped && row.pending.is_none() && attempts < 16 {
+                if encoding.charged_requests() == MAX_CHUNK_ENCODE_REQUESTS {
+                    break;
+                }
                 let Some(&key) = row.candidates.get(row.cursor) else {
                     row.stopped = true;
                     break;

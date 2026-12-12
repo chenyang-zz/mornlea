@@ -20,9 +20,9 @@
 //!   beats air on conflict and the stronger (smaller) level wins between
 //!   fluids, independent of enumeration order.
 //! - `packages/server/sim/realm/environment.go` (`AdvanceFluids`,
-//!   `runFluidRescans`, `rescanChunkFluids`, `dropOutOfScope`): rescans precede
-//!   updates, out-of-scope pending rescans drop their cursor while carried
-//!   work resumes next tick, and section scans charge whole.
+//!   `runFluidRescans`, `rescanChunkFluids`, `dropOutOfScope`): a Ready chunk
+//!   entering scope queues one center scan and four adjacent edge planes;
+//!   out-of-scope work drops its cursor and carried work resumes next tick.
 //! - `packages/server/fluid/rescan_native.go` and the engine rescan kernel:
 //!   uniform sections shortcut at a cost of one cell while dense sections
 //!   charge per cell; sections are the atomic unit, so a scope exit never
@@ -43,7 +43,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mornlea_domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, RejectReason};
 use mornlea_engine::native::contracts::fluid::{FluidEvalOp, FluidWrites, NeighborSlot};
+use mornlea_engine::native::contracts::{
+    FluidRescanOp, KernelError, RescanRange, RescanRequest, RescanScratch, RescanSection,
+    RescanView,
+};
 use mornlea_engine::native::fluid_eval::NativeFluidEval;
+use mornlea_engine::native::fluid_rescan::NativeFluidRescan;
 
 use super::crops::environment_plant_outputs;
 use crate::core::contracts::{
@@ -77,6 +82,15 @@ const SECTION_SIZE: i32 = 16;
 /// Cells in one chunk section: the largest single rescan charge, matching the
 /// frozen section ceiling (`core.SectionSize` cubed).
 const SECTION_CELLS: usize = 4096;
+const WORLD_MIN_Y: i32 = -64;
+const WORLD_SECTIONS: usize = 24;
+const RESCAN_PLANES: [RescanPlane; 5] = [
+    RescanPlane::Chunk,
+    RescanPlane::PosX,
+    RescanPlane::NegX,
+    RescanPlane::PosZ,
+    RescanPlane::NegZ,
+];
 
 /// Dimensions in sorted order, the same order the Go realm advances its
 /// per-dimension fluid queues (`sortedFluidDimensions` in
@@ -174,6 +188,28 @@ type DueOrderKey = (u64, i32, i32, i32, i32, i32);
 /// `(chunkX, chunkZ, y, z, x)`, mirroring Go `lessPos`.
 type SortedTargetKey = (i32, i32, i32, i32, i32);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ChunkScanCursor {
+    key: ChunkKey,
+    plane: usize,
+    section: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RescanPlane {
+    Chunk,
+    PosX,
+    NegX,
+    PosZ,
+    NegZ,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct RescanBounds {
+    key: ChunkKey,
+    range: RescanRange,
+}
+
 /// One dimension's due queue: the full due order as the map key with a
 /// position index for earliest-due dedup, the same two-sided structure as Go's
 /// unified scheduler domain (indexed heap plus per-position dedup in
@@ -236,6 +272,8 @@ fn order_key(due: u64, key: ChunkKey, pos: BlockPos) -> DueOrderKey {
 pub struct FluidSchedule {
     fluid: [FluidQueue; 2],
     rescans: Vec<RescanWork>,
+    auto_rescans: Vec<ChunkScanCursor>,
+    active_scope: BTreeSet<ChunkKey>,
 }
 
 impl FluidSchedule {
@@ -257,6 +295,19 @@ impl FluidSchedule {
         }
     }
 
+    fn enqueue_chunk_rescan(&mut self, key: ChunkKey) {
+        if self.auto_rescans.iter().any(|work| work.key == key)
+            || self.rescans.iter().any(|work| work.key == key)
+        {
+            return;
+        }
+        self.auto_rescans.push(ChunkScanCursor {
+            key,
+            plane: 0,
+            section: 0,
+        });
+    }
+
     /// Counts the queued fluid items of one dimension, due or not.
     pub fn pending_fluid(&self, dimension: Dimension) -> usize {
         self.fluid[dimension_slot(dimension)].due_by_pos.len()
@@ -274,12 +325,12 @@ impl FluidSchedule {
             .copied()
     }
 
-    /// Counts the pending section rescans.
+    /// Counts explicit section items and automatic chunk requests still pending.
     pub fn pending_rescans(&self) -> usize {
-        self.rescans.len()
+        self.rescans.len() + self.auto_rescans.len()
     }
 
-    /// Views the pending section rescans in scan order.
+    /// Views explicitly queued section rescans in scan order.
     pub fn rescan_queue(&self) -> &[RescanWork] {
         &self.rescans
     }
@@ -316,12 +367,6 @@ pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport
 /// Boundary rescan: drops out-of-scope pending sections, then scans each
 /// pending section whole within the frozen shared rescan target.
 ///
-/// A section whose staged cells are uniformly non-fluid (unobserved cells
-/// count as sealed, never fluid) shortcuts at a cost of one cell, mirroring
-/// the kernel's fixed-point shortcut charge; any other section charges its
-/// full remaining cell count and enqueues each discovered fluid cell plus its
-/// observed-air neighbors at `now + delay`, mirroring the Go recovery rule
-/// that re-enqueues every fluid cell with its air neighbors (`queue.go`).
 /// Sections are atomic: a refused charge carries the section with its cursor
 /// unmoved and stops the scan, so carried sections resume whole next tick.
 /// `examined` counts completed sections, `applied` counts newly queued fluid
@@ -382,6 +427,255 @@ pub fn rescan(
         carried,
         rejected: 0,
     })
+}
+
+/// Scans each newly active Ready chunk and the four adjacent faces once.
+/// Explicit and automatic scans share the tick budget. Leaving scope cancels
+/// the remaining sections, so re-entry starts at the bottom.
+pub fn rescan_active_chunks(
+    schedule: &mut FluidSchedule,
+    ctx: &mut TickContext<'_>,
+    scope: &BTreeSet<ChunkKey>,
+    now: u64,
+    delay: u64,
+) -> Result<PhaseReport, ServerError> {
+    let ready_scope: BTreeSet<ChunkKey> = {
+        let view = ctx.read();
+        scope
+            .iter()
+            .copied()
+            .filter(|key| view.ready_chunk(*key))
+            .collect()
+    };
+    let mut report = rescan(schedule, ctx, &ready_scope, now, delay)?;
+    let previous = std::mem::replace(&mut schedule.active_scope, ready_scope);
+    for key in scope.difference(&previous) {
+        if schedule.active_scope.contains(key) {
+            schedule.enqueue_chunk_rescan(*key);
+        }
+    }
+    let automatic = advance_auto_rescans(schedule, ctx, now, delay)?;
+    report.examined += automatic.examined;
+    report.applied += automatic.applied;
+    report.carried += automatic.carried;
+    report.rejected += automatic.rejected;
+    Ok(report)
+}
+
+fn advance_auto_rescans(
+    schedule: &mut FluidSchedule,
+    ctx: &mut TickContext<'_>,
+    now: u64,
+    delay: u64,
+) -> Result<PhaseReport, ServerError> {
+    let active = &schedule.active_scope;
+    schedule
+        .auto_rescans
+        .retain(|work| active.contains(&work.key));
+    let mut report = PhaseReport {
+        examined: 0,
+        applied: 0,
+        carried: 0,
+        rejected: 0,
+    };
+    if schedule.auto_rescans.is_empty() || !ctx.can_rescan_section() {
+        report.carried = schedule.auto_rescans.len();
+        return Ok(report);
+    }
+    let mut scratch =
+        RescanScratch::try_with_capacity(SECTION_CELLS * WORLD_SECTIONS).map_err(rescan_error)?;
+    let mut dst = vec![[0; 3]; SECTION_CELLS];
+    let mut input = RescanInput::new();
+    while let Some(current) = schedule.auto_rescans.first().copied() {
+        let plane = RESCAN_PLANES[current.plane];
+        let Some(bounds) = plane_region(current.key, plane) else {
+            advance_auto_plane(schedule);
+            continue;
+        };
+        if !ctx.read().ready_chunk(bounds.key) {
+            advance_auto_plane(schedule);
+            continue;
+        }
+        if !ctx.can_rescan_section() {
+            break;
+        }
+        let view = input.capture(&ctx.read(), bounds.key)?;
+        for section in current.section..WORLD_SECTIONS {
+            if !ctx.can_rescan_section() {
+                break;
+            }
+            let pass = NativeFluidRescan
+                .rescan(
+                    &RescanRequest {
+                        view,
+                        range: bounds.range,
+                        start_section: section as u8,
+                        budget: 1,
+                    },
+                    &mut scratch,
+                    &mut dst,
+                )
+                .map_err(rescan_error)?;
+            ctx.charge(
+                WorkKind::RescanCells(current.key.dimension),
+                pass.spent as usize,
+            )?;
+            for &[x, y, z] in &dst[..pass.written] {
+                if schedule.enqueue_fluid_checked(
+                    bounds.key,
+                    BlockPos::new(x, y, z),
+                    now.saturating_add(delay),
+                ) {
+                    report.applied += 1;
+                }
+            }
+            report.examined += 1;
+            advance_auto_cursor(schedule);
+        }
+    }
+    report.carried = schedule.auto_rescans.len();
+    Ok(report)
+}
+
+fn advance_auto_cursor(schedule: &mut FluidSchedule) {
+    let Some(current) = schedule.auto_rescans.first_mut() else {
+        return;
+    };
+    current.section += 1;
+    if current.section >= WORLD_SECTIONS {
+        advance_auto_plane(schedule);
+    }
+}
+
+fn advance_auto_plane(schedule: &mut FluidSchedule) {
+    let Some(current) = schedule.auto_rescans.first_mut() else {
+        return;
+    };
+    current.plane += 1;
+    current.section = 0;
+    if current.plane >= RESCAN_PLANES.len() {
+        schedule.auto_rescans.remove(0);
+    }
+}
+
+fn plane_region(center: ChunkKey, plane: RescanPlane) -> Option<RescanBounds> {
+    let (dx, dz, x0, x1, z0, z1) = match plane {
+        RescanPlane::Chunk => (0, 0, 0, 15, 0, 15),
+        RescanPlane::PosX => (1, 0, 0, 0, 0, 15),
+        RescanPlane::NegX => (-1, 0, 15, 15, 0, 15),
+        RescanPlane::PosZ => (0, 1, 0, 15, 0, 0),
+        RescanPlane::NegZ => (0, -1, 0, 15, 15, 15),
+    };
+    let x = center.pos.x().checked_add(dx)?;
+    let z = center.pos.z().checked_add(dz)?;
+    for axis in [x, z] {
+        let base = axis.checked_mul(SECTION_SIZE)?;
+        base.checked_sub(1)?;
+        base.checked_add(SECTION_SIZE)?;
+    }
+    Some(RescanBounds {
+        key: ChunkKey {
+            dimension: center.dimension,
+            pos: ChunkPos::new(x, z),
+        },
+        range: RescanRange {
+            x0: x0 + 1,
+            x1: x1 + 1,
+            z0: z0 + 1,
+            z1: z1 + 1,
+        },
+    })
+}
+
+fn rescan_error(_: KernelError) -> ServerError {
+    ServerError::Internal {
+        invariant: "live fluid rescan",
+    }
+}
+
+struct RescanInput {
+    dense: Vec<[u16; SECTION_CELLS]>,
+    skirt: Box<[[u16; 384]; 68]>,
+    metadata: [Option<u16>; 216],
+}
+
+impl RescanInput {
+    fn new() -> Self {
+        Self {
+            dense: vec![[0; SECTION_CELLS]; WORLD_SECTIONS],
+            skirt: Box::new([[BARRIER; 384]; 68]),
+            metadata: [None; 216],
+        }
+    }
+
+    fn capture(
+        &mut self,
+        view: &crate::core::state::AuthorityReadView<'_>,
+        key: ChunkKey,
+    ) -> Result<RescanView<'_>, ServerError> {
+        let center = view.ready_blocks(key).ok_or(ServerError::Internal {
+            invariant: "missing rescan center",
+        })?;
+        let cx = key.pos.x();
+        let cz = key.pos.z();
+        let offsets = [
+            (0, 0),
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ];
+        for (chunk, (dx, dz)) in offsets.into_iter().enumerate() {
+            let neighbor = view.ready_blocks(ChunkKey {
+                dimension: key.dimension,
+                pos: ChunkPos::new(cx + dx, cz + dz),
+            });
+            for section in 0..WORLD_SECTIONS {
+                self.metadata[chunk * WORLD_SECTIONS + section] = match neighbor {
+                    Some(blocks) => blocks.uniform_section(section),
+                    None => Some(BARRIER),
+                };
+            }
+        }
+        for (section, cells) in self.dense.iter_mut().enumerate() {
+            if self.metadata[section].is_none() {
+                center.copy_section(section, cells);
+            }
+        }
+        for (index, column) in self.skirt.iter_mut().enumerate() {
+            let t = (index % 16) as i32;
+            let (dx, dz) = match index {
+                0..16 => (-1, t),
+                16..32 => (16, t),
+                32..48 => (t, -1),
+                48..64 => (t, 16),
+                _ => [(-1, -1), (16, -1), (-1, 16), (16, 16)][index - 64],
+            };
+            let x = cx * SECTION_SIZE + dx;
+            let z = cz * SECTION_SIZE + dz;
+            let Some(neighbor) = view.ready_blocks(ChunkKey {
+                dimension: key.dimension,
+                pos: ChunkPos::new(x >> 4, z >> 4),
+            }) else {
+                column.fill(BARRIER);
+                continue;
+            };
+            for (row, block) in column.iter_mut().enumerate() {
+                *block = neighbor
+                    .block(BlockPos::new(x, WORLD_MIN_Y + row as i32, z))
+                    .unwrap_or(BARRIER);
+            }
+        }
+        let sections = std::array::from_fn(|i| match self.metadata[i] {
+            Some(id) => RescanSection::Uniform(id),
+            None => RescanSection::Dense(&self.dense[i]),
+        });
+        RescanView::try_new(sections, &self.skirt, &self.metadata, [cx, cz]).map_err(rescan_error)
+    }
 }
 
 /// Reports whether every staged cell of a section reads the same, with

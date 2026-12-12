@@ -308,7 +308,7 @@ pub struct MemoryOwner {
     clock: Arc<dyn Clock + Send + Sync>,
     client: ClientInstanceId,
     namespace: NamespaceId,
-    lease: LeaseId,
+    lease: Option<LeaseId>,
     mirrors: BTreeMap<CompanionId, MemoryMirror>,
     reservations: BTreeMap<CompanionId, CommitReservation>,
     commits: BTreeMap<CompanionId, CommitInflight>,
@@ -333,6 +333,27 @@ impl MemoryOwner {
         client: ClientInstanceId,
         namespace: NamespaceId,
         lease: LeaseId,
+    ) -> Self {
+        Self::new_with_lease(agent, clock, client, namespace, Some(lease))
+    }
+
+    /// Creates an owner before the asynchronous lease worker has acquired a
+    /// namespace lease. Pending semantic work is retained until `set_lease`.
+    pub(crate) fn new_waiting_for_lease(
+        agent: Box<dyn AgentHandle>,
+        clock: Arc<dyn Clock + Send + Sync>,
+        client: ClientInstanceId,
+        namespace: NamespaceId,
+    ) -> Self {
+        Self::new_with_lease(agent, clock, client, namespace, None)
+    }
+
+    fn new_with_lease(
+        agent: Box<dyn AgentHandle>,
+        clock: Arc<dyn Clock + Send + Sync>,
+        client: ClientInstanceId,
+        namespace: NamespaceId,
+        lease: Option<LeaseId>,
     ) -> Self {
         Self {
             agent,
@@ -392,7 +413,36 @@ impl MemoryOwner {
     /// Replaces the lease after acquire or reacquire; in-flight RPCs keep
     /// their frozen request lease and bind on their own identities.
     pub fn set_lease(&mut self, lease: LeaseId) {
-        self.lease = lease;
+        self.lease = Some(lease);
+    }
+
+    /// Adopts reservations and their still-owned request identities from the
+    /// tick planner. Validation completes before any entry is inserted.
+    pub(crate) fn adopt_reservations(
+        &mut self,
+        entries: Vec<(CommitReservation, Option<AgentRequestId>)>,
+    ) -> Result<(), ServerError> {
+        let mut seen = BTreeSet::new();
+        for (reservation, _request_id) in &entries {
+            if !Self::valid_authority_proposal(reservation)
+                || !seen.insert(reservation.companion)
+                || self.reservations.contains_key(&reservation.companion)
+                || self.commits.contains_key(&reservation.companion)
+            {
+                return Err(ServerError::InvalidInput {
+                    field: "memory_reservation_handoff",
+                });
+            }
+        }
+        for (reservation, request_id) in entries {
+            let companion = reservation.companion;
+            self.reservations.insert(companion, reservation);
+            if let Some(request_id) = request_id {
+                self.commits
+                    .insert(companion, CommitInflight { request_id });
+            }
+        }
+        Ok(())
     }
 
     /// Current shutdown attempt index, zero before the first attempt.
@@ -499,7 +549,7 @@ impl MemoryOwner {
                 field: "memory_commit",
             });
         }
-        let request = commit_request_for(self.leased(request_id), companion, reservation);
+        let request = commit_request_for(self.leased(request_id)?, companion, reservation);
         self.check_business_capacity()?;
         self.agent.submit(AgentRequest::Commit(request))?;
         self.commits
@@ -634,7 +684,7 @@ impl MemoryOwner {
                 field: "memory_reconcile",
             });
         }
-        let request = reconcile_request_for(self.leased(request_id), companion, mirror)?;
+        let request = reconcile_request_for(self.leased(request_id)?, companion, mirror)?;
         let epoch = mirror.epoch;
         self.check_business_capacity()?;
         if let Some(deadline) = finalization {
@@ -755,7 +805,7 @@ impl MemoryOwner {
             field: "memory_epoch",
         })?;
         let request = delete_request_for(
-            self.leased(request_id),
+            self.leased(request_id)?,
             companion,
             old_epoch,
             new_epoch,
@@ -937,10 +987,13 @@ impl MemoryOwner {
         request_id: AgentRequestId,
         deadline: Deadline,
     ) -> Result<(), ServerError> {
+        if self.lease.is_none() {
+            return Ok(());
+        }
         if let Some(intent) = self.delete_intents.get(&companion).copied() {
             // The checked original transition guarantees new_epoch is nonzero.
             let request = delete_request_for(
-                self.leased(request_id),
+                self.leased(request_id)?,
                 companion,
                 intent.new_epoch - 1,
                 intent.new_epoch,
@@ -961,7 +1014,7 @@ impl MemoryOwner {
         }
         if self.confirmed_bases.remove(&companion) && self.confirmed_reserved_base(companion) {
             let request = commit_request_for(
-                self.leased(request_id),
+                self.leased(request_id)?,
                 companion,
                 self.reservations.get(&companion).unwrap(),
             );
@@ -977,15 +1030,17 @@ impl MemoryOwner {
     }
 
     /// Builds the leased identity every memory RPC names.
-    fn leased(&self, request_id: AgentRequestId) -> LeasedIdentity {
-        LeasedIdentity {
+    fn leased(&self, request_id: AgentRequestId) -> Result<LeasedIdentity, ServerError> {
+        Ok(LeasedIdentity {
             base: BaseIdentity {
                 request_id,
                 client_instance_id: self.client,
                 namespace_id: self.namespace,
             },
-            lease_id: self.lease,
-        }
+            lease_id: self.lease.ok_or(ServerError::InvalidInput {
+                field: "memory_lease",
+            })?,
+        })
     }
 
     /// Arms one more retry wait for the companion, capped at six attempts.
