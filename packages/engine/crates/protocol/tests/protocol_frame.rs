@@ -247,26 +247,25 @@ fn write_frame_into_crosses_every_packet_id_varint_boundary() {
 
 #[test]
 fn canonical_uvarint_lengths_and_malformed_vectors_are_pinned() {
-    for (value, len) in [
-        (0u32, 1usize),
-        (127, 1),
-        (128, 2),
-        (16_383, 2),
-        (16_384, 3),
-        (2_097_151, 3),
-        (2_097_152, 4),
-        (268_435_455, 4),
-        (268_435_456, 5),
-        (u32::MAX, 5),
+    for (value, expected) in [
+        (0u32, &[0x00u8][..]),
+        (127, &[0x7f]),
+        (128, &[0x80, 0x01]),
+        (16_383, &[0xff, 0x7f]),
+        (16_384, &[0x80, 0x80, 0x01]),
+        (2_097_151, &[0xff, 0xff, 0x7f]),
+        (2_097_152, &[0x80, 0x80, 0x80, 0x01]),
+        (268_435_455, &[0xff, 0xff, 0xff, 0x7f]),
+        (268_435_456, &[0x80, 0x80, 0x80, 0x80, 0x01]),
+        (u32::MAX, &[0xff, 0xff, 0xff, 0xff, 0x0f]),
     ] {
-        assert_eq!(
-            encode_uvarint(value).len(),
-            len,
-            "wrong canonical length for {value}"
-        );
-        let (decoded, used) = decode_uvarint(&encode_uvarint(value)).expect("canonical round trip");
-        assert_eq!(decoded, value);
-        assert_eq!(used, len);
+        assert_eq!(encode_uvarint(value), expected);
+        assert_eq!(decode_uvarint(expected), Ok((value, expected.len())));
+
+        let mut frame = [0u8; 6];
+        let written = write_frame_into(value, &[], &mut frame).expect("write ID-only frame");
+        assert_eq!(frame[0] as usize, expected.len());
+        assert_eq!(&frame[1..written], expected);
     }
 
     for wire in [

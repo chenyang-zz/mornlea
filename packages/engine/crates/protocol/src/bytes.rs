@@ -1,5 +1,5 @@
 use crate::error::ProtocolError;
-use crate::varint::{decode_uvarint, encode_uvarint};
+use crate::varint::{decode_uvarint, write_uvarint};
 
 /// Fail-first payload encoder matching the Go `byteEncoder` contract.
 /// The first error is retained and later writes are skipped so a packet
@@ -33,10 +33,7 @@ impl ByteEncoder {
     }
 
     pub(crate) fn uvarint(&mut self, value: u32) {
-        if self.err.is_some() {
-            return;
-        }
-        self.data.extend(encode_uvarint(value));
+        self.bytes(write_uvarint(value, &mut [0; 5]));
     }
 
     pub(crate) fn u8(&mut self, value: u8) {
@@ -323,13 +320,7 @@ impl<'a> SliceWriter<'a> {
     }
 
     pub(crate) fn uvarint(&mut self, value: u32) {
-        // Five bytes is the largest canonical u32 varint, so the scratch write
-        // below cannot fail and only the destination window is a limit.
-        let mut encoded = [0u8; 5];
-        match crate::varint::encode_uvarint_into(value, &mut encoded) {
-            Ok(length) => self.put(&encoded[..length]),
-            Err(err) => self.fail(err),
-        }
+        self.put(write_uvarint(value, &mut [0; 5]));
     }
 
     /// Publishes the exact IEEE-754 bits of an already-admitted rotation.
