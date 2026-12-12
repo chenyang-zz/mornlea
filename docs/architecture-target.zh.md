@@ -1,6 +1,6 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-12.5
 language: zh-CN
 counterpart: architecture-target.md
 status: target-not-current
@@ -63,7 +63,7 @@ Rust client-core 与 Rust server 共享领域和协议 crate，但不共享可�
 | 权威 tick 与玩法结果 | Rust server/domain | server 是世界、玩家、实体、库存和伙伴结果的唯一写者。 |
 | 确定性数值计算 | Rust kernel | 物理、碰撞、raycast、世界生成、流体、寻路、mesh、light 只有一套生产实现。 |
 | 网络协议与兼容性 | Rust protocol | packet schema、codec、framing、版本协商和 replay identity 一起维护。 |
-| 持久化与迁移 | Rust storage/server | 存档 schema 与迁移由 server 负责，client host 不实现存档。 |
+| 持久化 | Rust storage/server | 存储层校验当前格式，服务端负责持久写入。客户端无存档写权限。 |
 | 客户端会话与状态 | Rust client-core | 登录、收包、mirror、预测、reconciliation、预算和语义 frame 组装在这里。 |
 | 场景与表现 feature | Godot + 内嵌 Python | Python 在明确预算内把语义值映射为场景、控件、音频、动画和资源。 |
 | Godot native adapter | Rust GDExtension | 一个 typed bridge 负责生命周期、转换、缓冲区校验和 client-core 连接；Python 不加载裸 C symbol。 |
@@ -101,20 +101,48 @@ server 是唯一权威。客户端预测可回滚，并由确认快照替换或�
 
 ## 6. Rust crate 方向
 
-最终 Rust workspace 应收敛为单向依赖的、可独立测试的 crate，方向类似：
+箭头指向允许引用的生产依赖。`packages/engine/tests/layers.rs` 从 Cargo 元数据检查依赖，包括改名依赖、构建依赖、可选依赖和各平台依赖。过渡窗口客户端 `client` 保持独立。
 
 ```text
-mornlea-godot -> mornlea-client-core -> mornlea-protocol
-                                      -> mornlea-domain
-                                      -> mornlea-kernel
-
-mornlea-server -> mornlea-storage
-               -> mornlea-protocol
-               -> mornlea-domain
-               -> mornlea-kernel
+domain
+engine
+world        -> domain, engine
+protocol     -> domain
+storage      -> domain
+client_core  -> domain, engine, world, protocol
+server       -> domain, engine, world, protocol, storage
+godot        -> client_core, domain, protocol
+client
 ```
 
-名称只是实现指导，不是 ABI 承诺。关键是 server 与 client-core 使用共享 Rust contract 和 kernel，而 Godot/Python 只消费 typed presentation surface；新 crate 或 bridge 不能为了保留过渡语言边界而复制规则实现。
+Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里还有上游的 `godot`，所以用 `-p godot@0.1.0` 选择本地扩展，上游依赖在清单中记为 `godot_api`。部署时继续使用 `libmornlea_engine`、`libmornlea_client` 和 `libmornlea_godot` 三个对外库名。迁移样本保留原生产者标识。
+
+领域层统一定义物品、采掘规则和区块分段。存档校验借用紧凑数据，网络快照可以移交所有权。协议层从同一份注册表生成包类型和双向编解码分派。存储层不依赖协议。服务端持有世界写权限，按[兼容性约定](notes/compatibility.zh.md)提交存档。
+
+联机采掘的 HUD 使用服务端确认进度。客户端核心按待确认输入预测裂纹和方块消失，近景网格临时隐藏目标。服务端拒绝输入后，客户端从确认状态重放剩余输入。预测不能修改区块版本、掉落或物品栏。Rust 桥和嵌入式 Python 同步更新，Godot 只渲染 `mining_feedback`。独立 Python Agent 仍只能提交候选行动。
+
+### 状态与职责
+
+| 模块 | 持有的状态或职责 | 输入输出约束 |
+|---|---|---|
+| `domain` | 已校验的身份、命令、事件、物品和区块分段 | 只传递值，不依赖宿主、网络、磁盘或数值引擎。 |
+| `engine` | 数值积分、碰撞查询、网格和地形生成 | 使用调用方提供的网格和缓冲区，不感知会话或存档。 |
+| `world` | 服务端与预测端共享的世界材质、维度种子和方块碰撞形状 | 把领域事实转换为数值内核输入，不持有区块、时钟、玩家或连接。 |
+| `protocol` 和 `storage` | 分别负责网络帧和磁盘记录 | 各自校验完整数据后再发布，互不调用。 |
+| `server` | 常驻状态、单步事务、发件队列和持久写入确认 | 每步先暂存变更。发布时只登记指定接收者实际获准入队的记录。后台结果必须对应原请求。 |
+| `client_core` | 已确认的世界镜像、待确认输入、回放、网格任务和帧发布 | 会话接收权威结果。预测被拒绝后不能改写镜像，也不能发布过期网格。 |
+| `godot` 和嵌入式 Python | 原生资源生命周期、功能启停、场景和交互 | 扩展校验结构化帧，Python 控制呈现，两者都没有玩法状态写权限。 |
+| 独立 Agent | 请求生命周期、受租约约束的记忆和候选行动生成 | HTTP 和 MCP 传递候选行动与只读观察，只有服务端能批准行动。 |
+| `client` | 过渡期窗口、GPU 渲染目标与 WebView | 现有 C ABI 与 Rust 会话宿主隔离。 |
+
+### 迁移顺序与验证
+
+1. 用 Cargo 元数据约束依赖图。共享数值规则在没有网络、渲染器和可写存档时也能运行。
+2. 将世界构造和碰撞形状查询统一移入 `world`，同步迁移所有调用方。用已有运行时数据核对两个维度和全部已注册方块。
+3. 在服务端内部拆开会话、区块、伙伴、发布和单步事务的职责，保留唯一写入者。分别验证拒绝、取消、回滚和重连。
+4. 按宿主和工具各自的入口验证。职责调整完成后再简化局部算法，复测对应调用方。
+
+架构参考 [Horizon 5c0aadc](https://github.com/horizon-rust/horizon/tree/5c0aadc25eb9ee84298178141739fe4a4227a1d6) 的 `Cargo.toml`、`tools/layers.json`、`crates/horizon-world/src/world_movement.rs`、`crates/horizon-world/src/level/mod.rs` 和 `crates/horizon-world/tests/it/world_movement.rs`。它将共享世界行为和宿主代码分开。若把适配逻辑放入领域层，编解码器会间接依赖数值引擎。若交给各宿主，世界规则会再次重复。独立的世界层让两项依赖只出现在需要它们的调用路径中。
 
 ## 7. 测试归属
 
@@ -122,7 +150,7 @@ mornlea-server -> mornlea-storage
 |---|---|---|
 | 规则、tick 顺序、权威性、存档 | Rust server/domain/storage | unit、property、fuzz、故障注入和确定性 replay |
 | 物理、世界生成、流体、mesh、light | Rust kernel | 数值 oracle、property、benchmark 和跨平台确定性检查 |
-| 协议与存档兼容 | Rust protocol/storage | wire/save golden、版本迁移、畸形输入和 replay corpus |
+| 协议与存档兼容 | Rust protocol/storage | wire/save golden、旧版本与未来版本拒绝、畸形输入和 replay corpus |
 | client mirror、prediction、reconciliation | Rust client-core | transcript parity、修正/replay、bounded queue 和 race 测试 |
 | Godot 表现 | Godot/Python harness | typed bridge、场景生命周期、输入/UI/音频行为和语义视觉证据 |
 | AI 服务 | 独立 Python 服务 | HTTP/MCP 契约、候选校验、取消和存储隔离测试 |
@@ -154,7 +182,7 @@ P7 只批准远程 TCP pilot 为 Go。该决定不授权切换默认客户端，
 | Stage | Owner | Prerequisite | Exit condition | Rollback |
 |---|---|---|---|---|
 | [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | Rust domain、protocol、storage contract 与 numerical kernel | P7 Go | 与 Go 的 replay/oracle 一致；没有第二个在线写者 | 保留 Go 生产路径 |
-| [F2](../openspec/changes/rust-authoritative-server/proposal.md) | Rust authoritative server | [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | 确定性 replay、存档迁移、故障路径 parity、共享 Memory/TCP 语义 | 保留 Go 权威；禁止 dual-write |
+| [F2](../openspec/changes/rust-authoritative-server/proposal.md) | Rust authoritative server | [F1](../openspec/changes/archive/2026-09-21-rust-runtime-foundation/proposal.md) | 确定性 replay、当前存档读写、故障路径 parity、共享 Memory/TCP 语义 | 保留 Go 权威；禁止 dual-write |
 | [F3](../openspec/changes/rust-client-core/proposal.md) | Rust client-core 与 typed Godot bridge | F1；F2 protocol | Transcript parity、correction/replay、有界 bridge、重复生命周期 | 保留 pilot Go core 且不再扩展 feature |
 | [P8](../openspec/changes/godot-production-terrain/proposal.md) | 生产地形呈现 | [F3](../openspec/changes/rust-client-core/proposal.md) | 独立 world feature 消费 Rust semantic family | 禁用 catalog 项；旧客户端保持默认 |
 | [P9](../openspec/changes/godot-complete-actors/proposal.md) | 完整实体与效果 | [F3](../openspec/changes/rust-client-core/proposal.md) | 可独立禁用的 actor feature | 按 catalog 禁用 |

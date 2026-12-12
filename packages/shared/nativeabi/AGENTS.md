@@ -1,6 +1,6 @@
 # Native engine ABI bridge
 
-`nativeabi` is the only Go entry point to the `mornlea_engine` C ABI. Domain packages construct semantic inputs. This package validates and translates ABI calls.
+`nativeabi` is the only Go entry point to the `engine` C ABI. Domain packages construct semantic inputs. This package validates and translates ABI calls.
 
 - Do not add a production Go fallback. Validate layout, capacity, numeric ranges, and overflow before calling C. Rust must validate pointers and lengths independently.
 - Keep Go memory valid only for the synchronous call and never let Rust retain Go pointers.

@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-12.5
 language: zh-CN
 counterpart: compatibility.md
 ---
@@ -15,14 +15,14 @@ counterpart: compatibility.md
 | 契约 | 当前版本 | 权威源码常量 |
 |---|---|---|
 | protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
-| player schema | v9 | `packages/server/storage/player/player_codec.go` `CurrentSchema`；Rust `mornlea_storage/src/player.rs` `CURRENT_SCHEMA` |
-| chunk schema | v9 | `packages/server/storage/chunk/chunk_codec.go` `currentChunkSchema`；Rust `mornlea_storage/src/chunk.rs` `CURRENT_SCHEMA` |
+| player schema | v9 | `packages/server/storage/player/player_codec.go` `CurrentSchema`；Rust `storage/src/player.rs` `CURRENT_SCHEMA` |
+| chunk schema | v9 | `packages/server/storage/chunk/chunk_codec.go` `currentChunkSchema`；Rust `storage/src/chunk.rs` `CURRENT_SCHEMA` |
 | world metadata | v6 | `packages/server/storage/metadata.go` `currentMetadataVersion` |
-| `companions.ai` schema | v5 | `packages/server/storage/companion/companion_codec.go` `CurrentSchema`；Rust `mornlea_storage/src/companion.rs` `CURRENT_SCHEMA` |
-| `hostile_mobs` schema | v2 | `packages/server/storage/hostile/hostile_codec.go` `CurrentSchema`；Rust `mornlea_storage/src/hostile.rs` `CURRENT_SCHEMA` |
-| `passive_mobs` schema | v1 | `packages/server/storage/passive/passive_codec.go` `CurrentSchema`；Rust `mornlea_storage/src/passive.rs` `CURRENT_SCHEMA` |
-| engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`；Rust `mornlea_engine/src/ffi.rs` `ABI_VERSION` |
-| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`；Rust `mornlea_client/src/ffi.rs` `CLIENT_ABI_VERSION` |
+| `companions.ai` schema | v5 | `packages/server/storage/companion/companion_codec.go` `CurrentSchema`；Rust `storage/src/companion.rs` `CURRENT_SCHEMA` |
+| `hostile_mobs` schema | v2 | `packages/server/storage/hostile/hostile_codec.go` `CurrentSchema`；Rust `storage/src/hostile.rs` `CURRENT_SCHEMA` |
+| `passive_mobs` schema | v1 | `packages/server/storage/passive/passive_codec.go` `CurrentSchema`；Rust `storage/src/passive.rs` `CURRENT_SCHEMA` |
+| engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`；Rust `engine/src/ffi.rs` `ABI_VERSION` |
+| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`；Rust `client/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 `hostile_mobs.bin`、`passive_mobs.bin` 与 `companions.ai` 的外层 envelope 版本另有常量（当前均为 1），表中记的是记录布局的 schema 版本，两者不要混写。
@@ -50,8 +50,8 @@ counterpart: compatibility.md
 
 ## engine 与 client ABI
 
-- 数值引擎的 engine ABI 版本见上方矩阵：同一次构建的 Go binary 与 `libmornlea_engine` 是不可跨版本混装的 release unit；`packages/shared/nativeabi`、C header 和 Rust 动态库必须同步替换，不提供旧版 fallback；逐版变化见 `packages/engine/crates/mornlea_engine/src/ffi.rs` 中 `ABI_VERSION` 处的注释；
-- 图形客户端的 client ABI 版本见上方矩阵：同一次构建的 `mornlea` 与 `libmornlea_client.dylib` 是不可跨版本混装的 release unit；无图形专服不链接 client 库，不受 client ABI 演进影响；无参数 identity export `mornlea_client_abi_version()` 只报告实际动态库身份，不接收期望版本，也不执行协商或返回 client status；逐版变化见 `packages/engine/crates/mornlea_client/src/ffi.rs` 中 `CLIENT_ABI_VERSION` 处的注释；
+- 数值引擎的 engine ABI 版本见上方矩阵：同一次构建的 Go binary 与 `libmornlea_engine` 是不可跨版本混装的 release unit；`packages/shared/nativeabi`、C header 和 Rust 动态库必须同步替换，不提供旧版 fallback；逐版变化见 `packages/engine/crates/engine/src/ffi.rs` 中 `ABI_VERSION` 处的注释；
+- 图形客户端的 client ABI 版本见上方矩阵：同一次构建的 `mornlea` 与 `libmornlea_client.dylib` 是不可跨版本混装的 release unit；无图形专服不链接 client 库，不受 client ABI 演进影响；无参数 identity export `mornlea_client_abi_version()` 只报告实际动态库身份，不接收期望版本，也不执行协商或返回 client status；逐版变化见 `packages/engine/crates/client/src/ffi.rs` 中 `CLIENT_ABI_VERSION` 处的注释；
 - 协议、存档 schema 与 benchmark scenario 不随两条 ABI 演进，既有世界与玩家存档在新客户端上照常读取。
 
 ### 历史：engine ABI v10 与 client ABI v12–v14 说明（原文）
@@ -66,8 +66,14 @@ counterpart: compatibility.md
 
 ## 存档版本
 
+### Rust 运行时
+
+Rust 仅读写当前格式。玩家和区块用 v9，世界 metadata v6，伙伴用 v5，敌对生物用 v2，被动生物和区域文件用 v1。读取旧版或未来版本时必须报错并保留原件。旧版 Demo 记录只用于验证拒绝路径。区块校验失败时可按区域恢复规则读取上一份有效记录，校验通过的旧格式不能触发这种恢复。
+
+### 迁移期 Go 运行时
+
 - 世界 metadata 的当前版本见上方矩阵：受支持的旧版本读入即迁移，并在下一次正常自动保存或关服时写为当前版本；只认识旧版本的程序遇到未来 metadata 必须稳定拒绝且不得覆盖原文件；逐版布局见 `packages/server/storage/metadata.go` 注释；
-- 玩家存档的当前 schema 见上方矩阵：受支持的旧版本沿既有迁移链读取，迁移结果在下一次正常保存时改写为当前版本；未来版本必须稳定拒绝且不得覆盖；逐版布局见 `packages/server/storage/player` 与 `mornlea_storage/src/player.rs` 的注释；
+- 玩家存档的当前 schema 见上方矩阵：受支持的旧版本沿既有迁移链读取，迁移结果在下一次正常保存时改写为当前版本；未来版本必须稳定拒绝且不得覆盖；逐版布局见 `packages/server/storage/player` 的注释；
 - 区块存档保持 schema v9：v1..v8 沿既有迁移链读取，其中 v8→v9 是恒等迁移，不为旧区块追注水，已接受的代价是新旧区块之间出现干湿边界；未来版本必须稳定拒绝且不得覆盖；
 - 夜行者独立写入世界根目录的 `hostile_mobs.bin`，当前写出 schema v2（记录尾部追加 1 字节 kind）：固定头加至多 64 条定长记录，CRC 与逐项合法性校验覆盖全文件，任何损坏、越界或非法记录都整份拒绝且视为无有效存档（缺失文件视为空集合，恢复失败不会以空集合覆盖旧文件）；v1 旧文件只读放行（kind 取 0，下次正常保存才升级），未来版本必须稳定拒绝；
 - 被动动物独立写入世界目录的 `passive_mobs.bin` schema v1：魔数 `PMST`，固定 32 字节头加至多 32 条 72 字节定长记录，记录按 ID 严格升序，CRC-32C 覆盖身份字段与载荷；长度不符即视为损坏；逃跑计时、出生区块等运行期事实不入档，恢复时重新派生；该文件没有历史版本，未来版本必须稳定拒绝；

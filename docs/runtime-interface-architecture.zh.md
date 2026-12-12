@@ -1,6 +1,6 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.4
+doc_revision: 2026-12-12.5
 language: zh-CN
 counterpart: runtime-interface-architecture.md
 status: target-not-current
@@ -15,13 +15,13 @@ status: target-not-current
 Godot 场景 / 设备 / 嵌入式 Python
             │ 有类型的自有数据；不保留原生指针
             ▼
-mornlea_godot（Rust GDExtension；唯一桥接层与家族注册表）
+godot（Rust GDExtension；唯一桥接层与家族注册表）
             │ 语义输入批次 / 不可变展示帧
             ▼
-mornlea_client_core（F3 已验收；会话、镜像、预测、帧构建）
+client_core（F3 已验收；会话、镜像、预测、帧构建）
             │ v45 协议帧，承载于 Memory 或 TCP
             ▼
-mornlea_server（F2 库及可选服务端，唯一权威与 tick 所有者）
+server（F2 库及可选服务端，唯一权威与 tick 所有者）
       ├─────┼─────────────┐
       ▼     ▼             ▼
   领域 / 协议       存储 I/O 工作线程 ── 带版本的存档编解码器
@@ -31,7 +31,7 @@ mornlea_server（F2 库及可选服务端，唯一权威与 tick 所有者）
 独立 Python Agent ── 带版本的回环 HTTP/MCP ──► 服务器候选动作入口
 ```
 
-`mornlea_domain`、`mornlea_protocol` 和 `mornlea_storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `mornlea_client_core` 拥有会话、镜像、预测和不可变语义发布；`mornlea_godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `mornlea_client` 渲染器 ABI 与客户端核心不同。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
+`domain`、`protocol` 和 `storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `client_core` 拥有会话、镜像、预测和不可变语义发布；`godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `client` 渲染器 ABI 与客户端核心不同。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
 
 依赖图必须无环：domain 不依赖运行时；protocol 依赖 domain；storage 编解码器使用已校验值；kernel 拥有数值算法；server 和 client core 只向下依赖；Godot 适配器依赖 client core；Python 仅使用桥接层给出的有类型数据。client core 不导入 server 或 storage；两个 Python 环境互不导入。
 
@@ -41,17 +41,17 @@ mornlea_server（F2 库及可选服务端，唯一权威与 tick 所有者）
 
 | ID | 契约所有者 / 公共接口 | 消费者 | 状态及前置条件 |
 | --- | --- | --- | --- |
-| D0 | `mornlea_domain`：已校验 ID、坐标、值、封闭的 `Command`、`CommandEnvelope`、`Event`、`RoutedEvent` | protocol、server、client core、回放 | 现有；扩展须经过行为变更评审。 |
-| P0 | `mornlea_protocol`：v45 报文注册、分帧、准入、语义转换 | server、client core、传输测试 | 现有；除非另行批准，线协议保持 v45。 |
-| S0 | `mornlea_storage`：带版本的记录编解码和迁移 | server 存储工作线程、离线工具 | 编解码接口现有；I/O 所有者仍是目标。 |
-| K0 | `mornlea_engine` 安全数值门面和寻路 | server、client core、准备线程 | 数值实现 `9b843bbc` 已接受；[完整 F1 封印](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) 绑定 source `d042982d`。不得复制数值算法。 |
-| S1 | `mornlea_server::core`：入口、排序 tick、路由观察结果 | 传输适配器、回放、存储 | 已有实现。游戏服务端和回放使用同一套 tick 执行顺序。 |
-| S2 | `mornlea_server::transport`：Memory/TCP 分帧与会话准入 | 本地游玩、局域网、客户端测试 | 已有实现。两种传输共用权威核心。 |
-| S3 | `mornlea_server::store`：异步请求、确认与恢复 | server core、激活工具 | 已有实现。每个世界只允许一个写入者。 |
-| S4 | `mornlea_server::agent`：有界候选结果适配器 | server core、Agent 服务 | 已有实现。规划和停服沿用独立的 HTTP/MCP 契约。 |
-| C1 | `mornlea_client_core::session`：状态、镜像、预测、纠正 | Godot 适配器、无界面回放 | F3 源码 `2cea2020091168ea5a6845517bc49ccbdbae0268` 已接受，使用已验收的 F1/F2 会话前置契约。 |
-| C2 | `mornlea_client_core::presentation`：不可变帧与有界准备 | Godot 适配器、功能家族 | 同一源码上的 F3 已接受；每次有界原子发布统一 epoch/revision。 |
-| G1 | `mornlea_godot`：有类型桥接、ABI/家族协商、生命周期 | 嵌入式 Python 宿主 | 同一源码上的 F3 Rust 核心生产者已接受，原生验收覆盖 Darwin arm64；Go ABI 保留为独立试点。 |
+| D0 | `domain`：已校验 ID、坐标、值、封闭的 `Command`、`CommandEnvelope`、`Event`、`RoutedEvent` | protocol、server、client core、回放 | 现有；扩展须经过行为变更评审。 |
+| P0 | `protocol`：v45 报文注册、分帧、准入、语义转换 | server、client core、传输测试 | 现有；除非另行批准，线协议保持 v45。 |
+| S0 | `storage`：当前记录编解码和版本校验 | server 存储工作线程、离线工具 | 编解码接口现有；I/O 所有者仍是目标。 |
+| K0 | `engine` 安全数值门面和寻路 | server、client core、准备线程 | 数值实现 `9b843bbc` 已接受；[完整 F1 封印](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) 绑定 source `d042982d`。不得复制数值算法。 |
+| S1 | `server::core`：入口、排序 tick、路由观察结果 | 传输适配器、回放、存储 | 完整 F1 后的目标接口；F2 首个共享契约。 |
+| S2 | `server::transport`：Memory/TCP 分帧与会话准入 | 本地游玩、局域网、客户端测试 | S1 后的目标接口；共用核心路径。 |
+| S3 | `server::persistence`：异步请求、确认与恢复 | server core、激活工具 | S1/S0 后的目标接口；世界只允许一个可写租约。 |
+| S4 | `server::agent`：有界候选结果适配器 | server core、Agent 服务 | S1 后的目标接口；现有 HTTP/MCP 合同保持独立。 |
+| C1 | `client_core::session`：状态、镜像、预测、纠正 | Godot 适配器、无界面回放 | F3 源码 `2cea2020091168ea5a6845517bc49ccbdbae0268` 已接受，使用已验收的 F1/F2 会话前置契约。 |
+| C2 | `client_core::presentation`：不可变帧与有界准备 | Godot 适配器、功能家族 | 同一源码上的 F3 已接受；每次有界原子发布统一 epoch/revision。 |
+| G1 | `godot`：有类型桥接、ABI/家族协商、生命周期 | 嵌入式 Python 宿主 | 同一源码上的 F3 Rust 核心生产者已接受，原生验收覆盖 Darwin arm64；Go ABI 保留为独立试点。 |
 | V1 | 地形、角色、UI、音频、输入、生命周期语义家族 | Godot/Python 功能 P8–P11 | 十类 Rust 语义生产者随 C2/G1 验收；P8–P11 功能消费者仍须独立过门，逐家族版本化与禁用。 |
 | T1 | 回放、诊断、资产与桌面激活清单 | P12/P13/P14 工具 | 所属运行时契约之后的目标接口；不得形成第二权威。 |
 
@@ -59,7 +59,7 @@ mornlea_server（F2 库及可选服务端，唯一权威与 tick 所有者）
 
 ## 3. 统一身份、版本和值规则
 
-- `PlayerId`、实体 ID、位置、维度、有限向量、显示名和有界文本来自 `mornlea_domain`，调用方使用其校验构造器。Python、服务器传输层及 Godot 不重复实现规则。
+- `PlayerId`、实体 ID、位置、维度、有限向量、显示名和有界文本来自 `domain`，调用方使用其校验构造器。Python、服务器传输层及 Godot 不重复实现规则。
 - `tick: u64` 是权威模拟 tick；`session: u64` 由服务器会话所有者分配，区别于玩家身份；`sequence: u64` 是客户端命令序号；`arrival_index: u64` 由服务器入口对所属 tick 分配。只有服务器入口构建 `CommandEnvelope`；协议转换不得编造这些字段。现有 `order_commands` 及过期序号策略是排序依据。
 - `session_epoch: u64` 标识一次客户端连接代际，重置或重连时递增，不能当作服务器 tick；`confirmed_revision: u64` 标识该代际最后完整应用的权威观察结果。展示发布同时携带二者，不得混合不同配对的记录。revision 由 client core 分配，Godot 仅检查。
 - 线协议兼容性以协议版本与报文注册表为准，目前是 v45。存档兼容性分别以带版本的 schema 为准，目前 player v9、chunk v9、world v6、companions v5、hostile v2、passive v1。桥接 ABI 主/次版本与各语义家族主/次版本是**不同身份**。桥接次版本可以新增家族或可跳过字段；现有必需字段的布局或语义改变须提升家族主版本。线协议、存档和 ABI 版本不能相互替代。
@@ -100,7 +100,7 @@ ServerCore::shutdown(deadline: Deadline)
 
 `TransportKind::{Memory,Tcp}` 只改变字节传输与监督方式。两种适配器调用相同的分帧解码器、`validate_hello`、`admit_login`、语义转换、`submit` 和输出编码器；不得调用本地直改世界的接口。`SessionKey` 只能退役一次；旧会话、重复、错误阶段或断开后的消息均有稳定拒绝结果。服务器限制待登录数、活动会话、入站/出站帧及慢接收端；不因单个客户端暂停 tick。目前 Go 路径的登录/握手时限分别是 10 秒和 5 秒，可作为兼容性证据；F2 须在契约测试中固定准确的阶段行为。
 
-`StoreHandle` 是建立在 `mornlea_storage` 编解码器之上的异步工作邮箱：`submit(SaveRequest) -> Result<SaveTicket, CapacityOrState>`、`poll(SaveTicket) -> Pending | Durable | Failed(IoError)`、`flush(deadline) -> Result<FlushReport, IoOrTimeout>`。达到要求的写入/提交边界后才返回 durable；读取失败不得生成空白世界。启动时读取可变状态前先取得独占可写世界租约。崩溃恢复、schema 检查、备份和回滚必须在一次性副本上测试；不兼容 schema 或竞争写入是硬失败。
+`StoreHandle` 是建立在 `storage` 编解码器之上的异步工作邮箱：`submit(SaveRequest) -> Result<SaveTicket, CapacityOrState>`、`poll(SaveTicket) -> Pending | Durable | Failed(IoError)`、`flush(deadline) -> Result<FlushReport, IoOrTimeout>`。达到要求的写入/提交边界后才返回 durable；读取失败不得生成空白世界。启动时读取可变状态前先取得独占可写世界租约。崩溃恢复、schema 检查、备份和回滚必须在一次性副本上测试；不兼容 schema 或竞争写入是硬失败。
 
 `AgentHandle` 使用现有带版本的回环服务契约发起有界异步请求。结果包含候选数据、请求 ID 和来源 tick；超时、取消或服务错误都没有世界效果。当前 `CommandEnvelope` 绑定人类会话，不能表达伙伴候选动作。因此 S1 使用单独的、无会话的强类型伙伴入口，携带伙伴身份和请求来源。`advance_tick` 重新检查当前权威、权限、目标、距离、资源及顺序后，再让候选动作进入与人类输入相同的已验证世界变更流程；它不会伪造人类会话或序号。对话或摘要文字属于展示数据，不能绕过命令校验。
 
@@ -126,7 +126,7 @@ ClientCore::close() -> Result<(), ClientError>;
 
 `PresentationFrame` 不可变，包含 `{layout_major, layout_minor, session_epoch, confirmed_revision, frame_index, families}`。`frame_index` 在同一确认 revision 内随客户端展示发布递增，不是服务器 tick。每个家族载荷要么在已校验头中重复 epoch/revision，要么作为此帧子对象且无独立时钟。帧构建器在一次原子替换前检查全部家族、总记录/字节配额、移除/更新顺序和所需容量。设备不可用不改变语义结果。GPU 网格字节和资源句柄不能作为领域或线协议值暴露。
 
-`mornlea_godot` 是唯一原生适配器，向 Godot 提供带版本的 `open_core`、`connect`、`submit_typed_input`、`step`、`pull_typed_frame`、`family_table`、`reset`、`close`。在复制为 Godot 自有值前校验 ABI/布局及所有 count/length；panic 或非法句柄映射为稳定边界错误。只有它管理原生句柄生命周期。嵌入式 Python 宿主在激活前协商必需家族，把帧视图映射到场景/资源，并能在不销毁会话的情况下禁用某个功能。Python 不接收报文字节、存档记录、原始 C 符号、借用指针或可变 Rust 缓冲区。
+`godot` 是唯一原生适配器，向 Godot 提供带版本的 `open_core`、`connect`、`submit_typed_input`、`step`、`pull_typed_frame`、`family_table`、`reset`、`close`。在复制为 Godot 自有值前校验 ABI/布局及所有 count/length；panic 或非法句柄映射为稳定边界错误。只有它管理原生句柄生命周期。嵌入式 Python 宿主在激活前协商必需家族，把帧视图映射到场景/资源，并能在不销毁会话的情况下禁用某个功能。Python 不接收报文字节、存档记录、原始 C 符号、借用指针或可变 Rust 缓冲区。
 
 ## 7. 语义家族目录
 
