@@ -84,6 +84,10 @@ def python_tests(project, path):
 
 def rust_checks(crate, targets, paths):
     cargo = ["cargo", "test", "--locked", "-p", crate]
+    # Go helpers in these targets link the engine from this checkout's release
+    # directory. A shared Cargo cache alone does not populate that directory.
+    if crate == "mornlea_server" and targets & {"", "server_contract", "persistence_failure"}:
+        yield ".", ["make", "rust"]
     if "" in targets:
         if crate != "mornlea_server":
             yield ENGINE, cargo

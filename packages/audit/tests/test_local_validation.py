@@ -166,7 +166,7 @@ def test_changed_checks_select_only_affected_files(repo_root: Path, tmp_path: Pa
     (tmp_path / "README.md").write_text("documentation")
     docs = preview()
     assert "test_documentation.py" in docs
-    assert all(tool not in docs for tool in ("test_comments.py", "cargo", "pnpm", "go test", "local-check"))
+    assert all(tool not in docs for tool in ("test_comments.py", "cargo", "make rust", "pnpm", "go test", "local-check"))
     git("restore", "README.md")
 
     planner = "packages/agent/tests/test_planner.py"
@@ -185,6 +185,7 @@ def test_changed_checks_select_only_affected_files(repo_root: Path, tmp_path: Pa
     mixed = preview()
     assert "test_documentation.py" in mixed and "test_new case.py" in mixed
     assert "-p mornlea_server --test server_contract" in mixed and "--workspace" not in mixed
+    assert mixed.index("make rust\n") < mixed.index("cargo test")
     assert "--lib" not in mixed and "pnpm" not in mixed
 
     frontend = tmp_path / "packages/engine/crates/mornlea_client/frontend/src/bridge"
@@ -193,6 +194,19 @@ def test_changed_checks_select_only_affected_files(repo_root: Path, tmp_path: Pa
     web = preview()
     assert "vitest related" in web and "src/bridge/client.ts" in web
     assert "-p mornlea_client" not in web
+
+
+def test_server_go_helpers_prepare_native_libraries(repo_root: Path, tmp_path: Path, monkeypatch):
+    import runpy
+
+    monkeypatch.chdir(tmp_path)
+    checks = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))["rust_checks"]
+    for targets in [{""}, {"persistence_failure"}, {"", "server_contract", "server_replay"}]:
+        commands = list(checks("mornlea_server", targets, set()))
+        assert commands[0] == (".", ["make", "rust"])
+        assert commands.count(commands[0]) == 1
+    replay = list(checks("mornlea_server", {"server_replay"}, set()))
+    assert (".", ["make", "rust"]) not in replay
 
 
 def test_commit_routes_staged_pytest_and_propagates_failure(repo_root: Path, tmp_path: Path, monkeypatch):
