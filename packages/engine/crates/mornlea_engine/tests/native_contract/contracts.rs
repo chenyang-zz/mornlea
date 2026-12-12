@@ -50,7 +50,6 @@ impl WorldgenOp for DoubleWorldgen {
         &self,
         _params: &WorldgenParams,
         _chunk: [i32; 2],
-        _scratch: &mut WorldgenScratch,
         _dst: &mut [u16],
     ) -> Result<usize, KernelError> {
         Ok(98304)
@@ -241,8 +240,7 @@ fn contract_doubles_compile_and_dispatch() {
         short_grass: 14,
     };
     let params = WorldgenParams::try_new(0, materials, perm).unwrap();
-    let mut w_scratch = WorldgenScratch::try_new().unwrap();
-    let _ = DoubleWorldgen.generate_chunk(&params, [0, 0], &mut w_scratch, &mut [0; 98304]);
+    let _ = DoubleWorldgen.generate_chunk(&params, [0, 0], &mut [0; 98304]);
     let _ = DoubleProbe.probe(&params, &[], &mut []);
     let _ = DoubleTree.tree_blocks(&TreeRequest {
         seed: 0,

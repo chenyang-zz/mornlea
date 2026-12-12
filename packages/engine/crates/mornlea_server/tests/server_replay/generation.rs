@@ -1,7 +1,7 @@
 //! Independent Go provider expectations for off-tick seeded generation.
 
 use domain::{ChunkPos, Dimension};
-use engine::native::contracts::world::{WorldgenOp, WorldgenParams, WorldgenScratch};
+use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;
 use serde_json::Value;
 use server::contracts::ChunkKey;
@@ -125,11 +125,10 @@ fn compact_hash(chunk: &Chunk) -> String {
 }
 
 #[test]
-fn dense_and_compact_chunks_match_go_and_reuse_scratch() {
+fn dense_and_compact_chunks_match_go_and_reuse_output() {
     let data = fixture();
     let rows = data["chunks"].as_array().expect("chunks");
     assert_eq!(rows.len(), 12);
-    let mut scratch = WorldgenScratch::try_new().expect("scratch");
     let mut native_dense = vec![0; 98_304];
     for row in rows {
         let seed = row["seed"].as_i64().expect("seed");
@@ -141,12 +140,7 @@ fn dense_and_compact_chunks_match_go_and_reuse_scratch() {
             .expect("generator");
         assert_eq!(
             NativeWorldgen
-                .generate_chunk(
-                    generator.parameters(dimension),
-                    [x, z],
-                    &mut scratch,
-                    &mut native_dense
-                )
+                .generate_chunk(generator.parameters(dimension), [x, z], &mut native_dense)
                 .expect("native generation"),
             98_304
         );

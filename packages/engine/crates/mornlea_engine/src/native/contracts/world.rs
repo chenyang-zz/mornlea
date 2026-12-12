@@ -106,28 +106,11 @@ impl WorldgenParams {
     }
 }
 
-pub struct WorldgenScratch {
-    #[allow(dead_code)]
-    pub(crate) stage: Box<[u16; 98304]>,
-}
-
-impl WorldgenScratch {
-    pub fn try_new() -> Result<Self, KernelError> {
-        let stage = vec![0u16; 98304].into_boxed_slice();
-        let stage = match stage.try_into() {
-            Ok(b) => b,
-            Err(_) => return Err(KernelError::Allocation),
-        };
-        Ok(Self { stage })
-    }
-}
-
 pub trait WorldgenOp {
     fn generate_chunk(
         &self,
         params: &WorldgenParams,
         chunk: [i32; 2],
-        scratch: &mut WorldgenScratch,
         dst: &mut [u16],
     ) -> Result<usize, KernelError>;
 }

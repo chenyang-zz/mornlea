@@ -1,4 +1,4 @@
-use engine::native::contracts::world::{Materials, WorldgenOp, WorldgenParams, WorldgenScratch};
+use engine::native::contracts::world::{Materials, WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;
 
 unsafe extern "C" {
@@ -80,11 +80,8 @@ fn release_abi_params(seed: i64, mutate_perm: bool) -> WorldgenParams {
 
 fn generate(params: &WorldgenParams, chunk: [i32; 2]) -> Vec<u16> {
     let op = NativeWorldgen;
-    let mut scratch = WorldgenScratch::try_new().unwrap();
     let mut dst = vec![0u16; CHUNK_CELLS];
-    let written = op
-        .generate_chunk(params, chunk, &mut scratch, &mut dst)
-        .unwrap();
+    let written = op.generate_chunk(params, chunk, &mut dst).unwrap();
     assert_eq!(written, CHUNK_CELLS);
     dst
 }
@@ -118,23 +115,16 @@ const DIGEST_SEED0_MUTATED_PERM: u64 = 0x072b_63b2_bdf3_922b;
 fn generates_extreme_coordinate_chunk_without_panic() {
     let params = dummy_params();
     let op = NativeWorldgen;
-    let mut scratch = WorldgenScratch::try_new().unwrap();
     let mut dst = vec![0u16; 98304];
 
     // Near i32::MIN
-    let res = op.generate_chunk(
-        &params,
-        [i32::MIN / 16, i32::MIN / 16],
-        &mut scratch,
-        &mut dst,
-    );
+    let res = op.generate_chunk(&params, [i32::MIN / 16, i32::MIN / 16], &mut dst);
     assert!(res.is_ok());
 
     // Near i32::MAX - 15
     let res = op.generate_chunk(
         &params,
         [(i32::MAX - 15) / 16, (i32::MAX - 15) / 16],
-        &mut scratch,
         &mut dst,
     );
     assert!(res.is_ok());

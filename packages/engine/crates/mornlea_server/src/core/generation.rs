@@ -1,56 +1,31 @@
 //! Off-tick terrain preparation over the checked native worldgen provider.
 
 use domain::Dimension;
-use engine::native::contracts::world::{Materials, WorldgenOp, WorldgenParams, WorldgenScratch};
+use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;
 
 use super::contracts::{ChunkKey, ServerError};
-use super::go_random::permutation;
 use storage::{ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, StorageKind};
 
-/// One off-tick owner reuses numerical scratch across both dimensions.
+/// Off-tick generation reuses one dense buffer across both dimensions.
 /// Acquisition owns request identities, Ready preparation and publication.
 pub struct ChunkGenerator {
     parameters: [WorldgenParams; 2],
-    scratch: WorldgenScratch,
     dense: Box<[u16]>,
 }
 
 impl ChunkGenerator {
     /// Prepares canonical materials and independent Go-compatible permutations.
     pub fn try_new(seed: i64, fluid_enabled: bool) -> Result<Self, ServerError> {
-        let materials = Materials {
-            air: 0,
-            stone: 2,
-            dirt: 3,
-            grass: 4,
-            bedrock: 5,
-            snow: 25,
-            sand: 15,
-            clay: 24,
-            gravel: 16,
-            iron_ore: 8,
-            coal_ore: 7,
-            oak_log: 17,
-            leaves: 19,
-            water: if fluid_enabled { 27 } else { 0 },
-            short_grass: 84,
-        };
-        let make = |dimension_seed| {
-            WorldgenParams::try_new(dimension_seed, materials, permutation(dimension_seed)).map_err(
-                |_| ServerError::Internal {
+        let make = |dimension| {
+            world::worldgen_params(seed, dimension, fluid_enabled).map_err(|_| {
+                ServerError::Internal {
                     invariant: "worldgen parameters",
-                },
-            )
+                }
+            })
         };
         Ok(Self {
-            parameters: [
-                make(seed)?,
-                make((seed as u64 ^ 0x9e3779b97f4a7c15) as i64)?,
-            ],
-            scratch: WorldgenScratch::try_new().map_err(|_| ServerError::Internal {
-                invariant: "worldgen scratch",
-            })?,
+            parameters: [make(Dimension::OVERWORLD)?, make(Dimension::DEPTHS)?],
             dense: vec![0; 98_304].into_boxed_slice(),
         })
     }
@@ -68,7 +43,6 @@ impl ChunkGenerator {
             .generate_chunk(
                 &self.parameters[usize::from(key.dimension.get())],
                 [key.pos.x(), key.pos.z()],
-                &mut self.scratch,
                 &mut self.dense,
             )
             .map_err(|_| ServerError::Internal {

@@ -1,5 +1,6 @@
 use crate::native::contracts::KernelError;
-use crate::native::contracts::world::{Materials, WorldgenOp, WorldgenParams, WorldgenScratch};
+use crate::native::contracts::world::{Materials, WorldgenOp, WorldgenParams};
+use crate::worldgen::CHUNK_VOLUME;
 
 /// Builds owned numerical inputs with the Go-compatible seeded permutation.
 /// Material validation remains at the typed boundary; dimension policy belongs to callers.
@@ -14,18 +15,17 @@ impl WorldgenOp for NativeWorldgen {
         &self,
         params: &WorldgenParams,
         chunk: [i32; 2],
-        scratch: &mut WorldgenScratch,
         dst: &mut [u16],
     ) -> Result<usize, KernelError> {
-        if dst.len() < 98304 {
+        if dst.len() < CHUNK_VOLUME {
             return Err(KernelError::OutputTooSmall {
-                needed: 98304,
+                needed: CHUNK_VOLUME,
                 available: dst.len(),
             });
         }
-        let legacy_params = params.as_legacy();
-        legacy_params.generate_chunk(chunk[0], chunk[1], &mut *scratch.stage);
-        dst[..98304].copy_from_slice(&*scratch.stage);
-        Ok(98304)
+        params
+            .as_legacy()
+            .generate_chunk(chunk[0], chunk[1], &mut dst[..CHUNK_VOLUME]);
+        Ok(CHUNK_VOLUME)
     }
 }
