@@ -691,6 +691,72 @@ fn assert_incompatible_chunk_preserved(schema: u32, expected: ServerError) {
 }
 
 #[test]
+fn a_future_bank_prevents_opening_the_other_bank_for_writes() {
+    let temp = TempRegion::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let saved = region.save(&[save(0, 7, 1)], &IoCancellation::new());
+    assert_eq!(saved.error, None);
+    region.close().unwrap();
+    let original = fs::read(&temp.path).unwrap();
+    for sector in [BANK_A_START_SECTOR, BANK_B_START_SECTOR] {
+        let mut bytes = original.clone();
+        let start = sector as usize * SECTOR_SIZE as usize;
+        let bank = &mut bytes[start..start + BANK_SIZE];
+        bank[4..8].copy_from_slice(&2u32.to_le_bytes());
+        bank[60..64].fill(0);
+        let checksum = crc32c(bank);
+        bank[60..64].copy_from_slice(&checksum.to_le_bytes());
+        fs::write(&temp.path, &bytes).unwrap();
+        assert_eq!(
+            RegionIo::open(&temp.path, region_key()).err(),
+            Some(ServerError::Storage {
+                family: "region",
+                kind: StorageFailure::FutureVersion,
+            })
+        );
+        assert!(fs::read(&temp.path).unwrap() == bytes);
+    }
+}
+
+#[test]
+fn torn_bank_write_preserves_both_acknowledged_chunks() {
+    struct TornBank;
+    impl DiskIo for TornBank {
+        fn write(&mut self, file: &mut File, bytes: &[u8]) -> io::Result<usize> {
+            if bytes.starts_with(b"MCGB") {
+                file.write_all(&bytes[..512])?;
+                return Err(io::ErrorKind::Other.into());
+            }
+            file.write(bytes)
+        }
+    }
+
+    let temp = TempRegion::new();
+    let cancel = IoCancellation::new();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    let old = [save(0, 7, 1), save(31, 7, 2)];
+    assert_eq!(region.save(&old, &cancel).committed.len(), 2);
+    region.close().unwrap();
+    let mut region = RegionIo::with_io(&temp.path, region_key(), Box::new(TornBank)).unwrap();
+    let failed = region.save(&[save(0, 8, 3), save(31, 8, 4)], &cancel);
+    assert!(failed.committed.is_empty());
+    assert_eq!(
+        failed.error,
+        Some(ServerError::Io {
+            operation: Operation::WriteBank,
+            kind: io::ErrorKind::Other,
+        })
+    );
+    region.close().unwrap();
+    let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
+    for saved in old {
+        let loaded = region.load(saved.key).unwrap();
+        assert_eq!(loaded.persisted_revision, saved.revision);
+        assert_eq!(loaded.chunk, saved.chunk);
+    }
+}
+
+#[test]
 fn generation_ties_and_overflow() {
     let temp = TempRegion::new();
     RegionIo::open(&temp.path, region_key())
