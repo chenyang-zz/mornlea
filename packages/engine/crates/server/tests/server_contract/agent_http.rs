@@ -269,6 +269,15 @@ fn raw_response(status_line: &str, headers: &[(&str, String)], body: &[u8]) -> V
     bytes
 }
 
+#[test]
+fn http_json_preserves_string_escape_bytes() {
+    let text = "\0\u{0008}\u{000c}\n\r\t\u{001f}\"\\/ <>& 雪\u{2028}\u{2029}";
+    let json = Json::Object(vec![(text.to_owned(), Json::Str(text.to_owned()))]);
+    let escaped = concat!(r#"\u0000\b\f\n\r\t\u001f\"\\/ <>& 雪"#, "\u{2028}\u{2029}");
+    let expected = format!(r#"{{"{escaped}":"{escaped}"}}"#);
+    assert_eq!(json.write(), expected.as_bytes());
+}
+
 fn golden_path(name: &str) -> String {
     format!(
         "{}/../../../../packages/contracts/companion-agent/http-v1/golden/{}",
