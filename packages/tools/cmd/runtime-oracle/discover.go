@@ -411,23 +411,63 @@ func kernelFixtures(name string) []string {
 	if name == "pathfind" {
 		fixtures = append(fixtures, "packages/shared/pathfind/pathfind.go", "packages/shared/pathfind/pathfind_test.go",
 			"packages/tools/cmd/runtime-oracle/pathfind_test.go", engine+"src/pathfind.rs",
+			engine+"src/pathfind/heap.rs", engine+"src/pathfind/buffers.rs",
 			engine+"src/native/pathfind.rs", engine+"src/native/contracts/pathfind.rs",
 			engine+"tests/numerical_migration/path_grid.rs", engine+"tests/numerical_migration/path_search.rs")
 	} else {
-		fixtures = append(fixtures, "packages/engine/include/mornlea_engine.h", engine+"src/ffi.rs",
+		fixtures = append(fixtures, "packages/engine/include/mornlea_engine.h", engine+"src/ffi.rs", engine+"src/ffi/common.rs",
 			"packages/shared/nativeabi/native_test.go", "packages/shared/nativeabi/kernel_oracle_test.go",
 			"packages/shared/nativeabi/native.go")
 		sources := map[string][]string{
-			"mornlea_collision_resolve": {"src/collision.rs", "src/native/collision.rs", "src/native/contracts/collision.rs", "tests/numerical_migration/collision.rs"},
-			"mornlea_physics_step":      {"src/step.rs", "src/collision.rs", "src/native/physics.rs", "src/native/contracts/physics.rs", "src/native/contracts/collision.rs", "tests/numerical_migration/physics.rs"},
-			"mornlea_raycast_batch":     {"src/raycast.rs", "src/native/raycast.rs", "src/native/contracts/raycast.rs", "tests/numerical_migration/raycast.rs"},
-			"mornlea_worldgen_chunk":    {"src/worldgen.rs", "src/native/worldgen.rs", "src/native/contracts/world.rs", "tests/numerical_migration/worldgen_chunk.rs"},
-			"mornlea_worldgen_probe":    {"src/worldgen.rs", "src/native/world_probe.rs", "src/native/contracts/world.rs", "tests/numerical_migration/worldgen_probe.rs"},
-			"mornlea_tree_blocks":       {"src/worldgen.rs", "src/native/tree.rs", "src/native/contracts/world.rs", "tests/numerical_migration/tree_blocks.rs"},
-			"mornlea_lod_shell":         {"src/worldgen.rs", "src/lod.rs", "src/native/lod.rs", "src/native/contracts/world.rs", "tests/numerical_migration/lod.rs"},
-			"mornlea_fluid_eval_batch":  {"src/worldgen.rs", "src/fluid_eval.rs", "src/native/fluid_eval.rs", "src/native/contracts/fluid.rs", "tests/numerical_migration/fluid_eval.rs"},
-			"mornlea_fluid_rescan":      {"src/worldgen.rs", "src/fluid_eval.rs", "src/fluid_rescan.rs", "src/native/fluid_rescan.rs", "src/native/contracts/fluid.rs", "tests/numerical_migration/fluid_rescan.rs"},
-			"mornlea_mesh_section":      {"src/input.rs", "src/light.rs", "src/quad.rs", "src/greedy/mod.rs", "src/greedy/bed.rs", "src/greedy/torch.rs", "src/native/mesh.rs", "src/native/contracts/mesh.rs", "tests/numerical_migration/mesh.rs"},
+			"mornlea_collision_resolve": {
+				"src/ffi/collision.rs", "src/collision.rs", "src/collision/bounds.rs",
+				"src/native/collision.rs", "src/native/contracts/collision.rs", "tests/numerical_migration/collision.rs",
+			},
+			"mornlea_physics_step": {
+				"src/ffi/collision.rs", "src/step.rs", "src/collision.rs", "src/collision/bounds.rs",
+				"src/native/physics.rs", "src/native/contracts/physics.rs", "src/native/contracts/collision.rs",
+				"tests/numerical_migration/physics.rs",
+			},
+			"mornlea_raycast_batch": {
+				"src/ffi/raycast.rs", "src/raycast.rs",
+				"src/native/raycast.rs", "src/native/contracts/raycast.rs", "tests/numerical_migration/raycast.rs",
+			},
+			"mornlea_worldgen_chunk": {
+				"src/ffi/worldgen.rs", "src/worldgen.rs", "src/worldgen/probe.rs", "src/worldgen/noise.rs",
+				"src/worldgen/terrain.rs", "src/worldgen/trees.rs",
+				"src/native/worldgen.rs", "src/native/contracts/world.rs", "tests/numerical_migration/worldgen_chunk.rs",
+			},
+			"mornlea_worldgen_probe": {
+				"src/ffi/worldgen.rs", "src/worldgen.rs", "src/worldgen/probe.rs", "src/worldgen/noise.rs",
+				"src/worldgen/terrain.rs", "src/worldgen/trees.rs",
+				"src/native/world_probe.rs", "src/native/contracts/world.rs",
+				"tests/numerical_migration/worldgen_probe.rs",
+			},
+			"mornlea_tree_blocks": {
+				"src/ffi/worldgen.rs", "src/worldgen.rs", "src/worldgen/tree_blocks.rs", "src/worldgen/trees.rs",
+				"src/worldgen/probe.rs",
+				"src/native/tree.rs", "src/native/contracts/world.rs", "tests/numerical_migration/tree_blocks.rs",
+			},
+			"mornlea_lod_shell": {
+				"src/ffi/lod.rs", "src/worldgen.rs", "src/lod.rs", "src/worldgen/probe.rs", "src/worldgen/noise.rs",
+				"src/worldgen/terrain.rs",
+				"src/native/lod.rs", "src/native/contracts/world.rs", "tests/numerical_migration/lod.rs",
+			},
+			"mornlea_fluid_eval_batch": {
+				"src/ffi/fluid.rs", "src/worldgen.rs", "src/fluid_eval.rs", "src/worldgen/probe.rs",
+				"src/native/fluid_eval.rs", "src/native/contracts/fluid.rs", "tests/numerical_migration/fluid_eval.rs",
+			},
+			"mornlea_fluid_rescan": {
+				"src/ffi/fluid.rs", "src/worldgen.rs", "src/fluid_eval.rs", "src/fluid_rescan.rs",
+				"src/worldgen/probe.rs", "src/fluid_rescan/byte_view.rs",
+				"src/native/fluid_rescan.rs", "src/native/contracts/fluid.rs",
+				"tests/numerical_migration/fluid_rescan.rs",
+			},
+			"mornlea_mesh_section": {
+				"src/ffi/mesh.rs", "src/input.rs", "src/light.rs", "src/quad.rs", "src/greedy/mod.rs",
+				"src/greedy/bed.rs", "src/greedy/torch.rs", "src/greedy/shapes.rs", "src/input/typed_view.rs",
+				"src/native/mesh.rs", "src/native/contracts/mesh.rs", "tests/numerical_migration/mesh.rs",
+			},
 		}
 		for _, path := range sources[name] {
 			fixtures = append(fixtures, engine+path)

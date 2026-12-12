@@ -6,6 +6,9 @@ use crate::error::{StorageError, StorageResult, corrupt, future_version};
 use crate::identity::PlayerId;
 use crate::items::{BACKPACK_SLOTS, HOTBAR_SLOTS, Inventory, ItemStack};
 
+mod validation;
+use validation::validate_save;
+
 /// Schema written by the current encoder.
 pub const CURRENT_SCHEMA: u32 = 9;
 
@@ -454,125 +457,5 @@ fn decode_stack(reader: &mut ByteReader<'_>) -> Result<ItemStack, String> {
     })
 }
 
-// The simulation validates armor. The codec preserves all 20 raw bytes.
-fn validate_save(dto: &PlayerSave) -> StorageResult<()> {
-    if !dto.player_id.is_valid() {
-        return Err(corrupt("player ID", "not a UUIDv4"));
-    }
-    if dto.revision == 0 {
-        return Err(corrupt("player revision", "zero revision"));
-    }
-    let normalized = normalize_display_name(&dto.display_name)
-        .map_err(|detail| corrupt("player display name", detail))?;
-    if normalized != dto.display_name {
-        return Err(corrupt("player display name", "is not normalized"));
-    }
-    validate_location(&dto.current).map_err(|detail| corrupt("player current location", detail))?;
-    if !dto.yaw.is_finite() {
-        return Err(corrupt("player yaw", "non-finite"));
-    }
-    if !dto.pitch.is_finite()
-        || dto.pitch < -std::f32::consts::FRAC_PI_2
-        || dto.pitch > std::f32::consts::FRAC_PI_2
-    {
-        return Err(corrupt("player pitch", "outside the closed range"));
-    }
-    if let Some(safe) = &dto.safe {
-        validate_location(safe).map_err(|detail| corrupt("player safe location", detail))?;
-    }
-    if !dto.inventory.is_valid() {
-        return Err(corrupt("player inventory", "not canonical"));
-    }
-    if dto.health > MAX_HEALTH {
-        return Err(corrupt(
-            "player health",
-            format!("{} out of range", dto.health),
-        ));
-    }
-    if dto.hunger > MAX_HUNGER {
-        return Err(corrupt(
-            "player hunger",
-            format!("{} out of range", dto.hunger),
-        ));
-    }
-    // Saturation is a buffer above hunger, so its ceiling is hunger itself in
-    // milli units. The product fits far inside u16 and cannot overflow.
-    if u32::from(dto.saturation_milli)
-        > u32::from(dto.hunger) * u32::from(SATURATION_MILLI_PER_POINT)
-    {
-        return Err(corrupt("player saturation", "exceeds hunger"));
-    }
-    if dto.respawn_present {
-        validate_location(&PlayerLocation {
-            dimension: dto.respawn_dimension,
-            position: dto.respawn_position,
-        })
-        .map_err(|detail| corrupt("player respawn point", detail))?;
-    }
-    Ok(())
-}
-
-fn validate_location(location: &PlayerLocation) -> Result<(), String> {
-    // Player positions share the value range with chunk snapshots: overworld
-    // and depths are allowed, anything at or above 2 is rejected.
-    if location.dimension != OVERWORLD && location.dimension != DEPTHS {
-        return Err(format!(
-            "unsupported player dimension {}",
-            location.dimension
-        ));
-    }
-    for value in location.position {
-        if !value.is_finite() {
-            return Err("non-finite player position".to_owned());
-        }
-    }
-    Ok(())
-}
-
-/// Normalizes a display name: trimmed, 1..32 runes, at most 128 bytes, and no
-/// control characters.
-fn normalize_display_name(name: &str) -> Result<&str, String> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err("length is outside 1..32".to_owned());
-    }
-    if trimmed.chars().count() > 32 || trimmed.len() > 128 {
-        return Err("length is outside 1..32".to_owned());
-    }
-    if trimmed.chars().any(char::is_control) {
-        return Err("contains a control character".to_owned());
-    }
-    Ok(trimmed)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::PlayerSave;
-
-    #[test]
-    fn player_save_defaults_encode_a_well_formed_record() {
-        let save = PlayerSave {
-            player_id: super::PlayerId::default(),
-            revision: 1,
-            display_name: "行者".to_owned(),
-            current: super::PlayerLocation {
-                dimension: 0,
-                position: [0.0, 64.0, 0.0],
-            },
-            yaw: 0.0,
-            pitch: 0.0,
-            safe: None,
-            inventory: super::Inventory::default(),
-            health: 20,
-            hunger: 20,
-            saturation_milli: 5_000,
-            exhaustion_milli: 0,
-            respawn_present: false,
-            respawn_position: [0.0; 3],
-            respawn_dimension: 0,
-            armor: [super::ItemStack::default(); 4],
-        };
-        // The default identity is not a UUIDv4, so encoding must reject it.
-        assert!(super::encode(&save).is_err());
-    }
-}
+mod tests;

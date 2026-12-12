@@ -5522,5 +5522,5 @@ fn prepared_source_ordinary_publication_remains_compatible() {
     );
 }
 
-include!("../../state_source_snapshot_refusal_tests.rs");
-include!("../../state_source_encoded_tests.rs");
+include!("../source_snapshot_refusal_tests.rs");
+include!("../source_encoded_tests.rs");

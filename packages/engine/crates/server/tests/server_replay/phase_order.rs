@@ -102,9 +102,21 @@ fn code_without_comments(source: &str) -> String {
 }
 
 fn step_source() -> String {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/core/step.rs");
-    let source = std::fs::read_to_string(path).expect("reducer source");
-    code_without_comments(&source)
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core");
+    [
+        "step.rs",
+        "step/schedules.rs",
+        "step/mailbox.rs",
+        "step/dispatch.rs",
+        "step/commands.rs",
+        "step/interaction.rs",
+        "step/interest.rs",
+    ]
+    .into_iter()
+    .map(|file| {
+        code_without_comments(&std::fs::read_to_string(root.join(file)).expect("reducer source"))
+    })
+    .collect()
 }
 
 /// Body of one reducer function by brace balance. Each dispatch chain below
@@ -988,7 +1000,7 @@ fn encoded_completion_uses_shared_fenced_tail() {
         ))
         .is_err()
     );
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/core/state_source_tick.rs");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/core/state/source_tick.rs");
     let continuation = code_without_comments(&std::fs::read_to_string(path).unwrap());
     chain_positions(
         fn_body(&continuation, "fn complete_encoded_with"),
@@ -1038,8 +1050,8 @@ fn bounded_encoded_caller(code: &str) -> bool {
 #[test]
 fn encoded_caller_excludes_normalizer_wait_and_replay() {
     for file in [
-        "source_acquisition_encoded.rs",
-        "publication_project_encoded.rs",
+        "source_acquisition/encoded.rs",
+        "publication_project/encoded.rs",
     ] {
         let path = format!("{}/src/core/{file}", env!("CARGO_MANIFEST_DIR"));
         let code = code_without_comments(&std::fs::read_to_string(path).unwrap());

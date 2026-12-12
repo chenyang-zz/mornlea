@@ -8,7 +8,7 @@ use engine::native::mesh::try_new_registry;
 
 use crate::ClientError;
 
-#[path = "runtime_data_generated.rs"]
+#[path = "generated/runtime_data_generated.rs"]
 mod generated;
 
 /// The caller caches this owned registry once per session, outside numerical work.

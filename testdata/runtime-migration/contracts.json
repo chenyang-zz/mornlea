@@ -1154,11 +1154,23 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/collision.rs",
-          "sha256": "sha256:bc303313369e7b91cf8a0d6315e7a9dc601ad34542dc66dcdced6f7d2b1937e1"
+          "sha256": "sha256:a9fd1d17732e7c12e092acf6d6d275b6f6862239baf50f936cd4acd6b8707f1c"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/collision/bounds.rs",
+          "sha256": "sha256:3ddb54cd3d485d8f54970b3e4bb7dffdd19088d8cf13e26116af81ca49a420a8"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/collision.rs",
+          "sha256": "sha256:9c0ae9f289b5d19de714bee5f38d82c382fced1756c299bca9b02cd748f22c3e"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1210,7 +1222,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1218,7 +1230,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1241,11 +1253,19 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
+          "sha256": "sha256:9ba7431776f34eac2a17d35f3769cba417f48b873277badd0312b493642ba76e"
         },
         {
           "path": "packages/engine/crates/engine/src/fluid_eval.rs",
-          "sha256": "sha256:d5d1bd5cc95437e7d98e6accf9934c121d92e311e5e75b4bd8850097f5590b9c"
+          "sha256": "sha256:2f38cfe2b0935d3dee4db31f1e8b15f94627120641f93a404681528bc7c45872"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1269,7 +1289,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:50d7704bcc7d8d6defe97026b457bcc56a1367677b72ad3af396b534a20cada0"
+          "sha256": "sha256:a00ef5574878480a4cfd293ac98382f6ea92af2efcf303f3d875760506fcb66d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "sha256": "sha256:e356e6c56560f30dab5acc97679f307db78ff23cc0a42b5a67994fa292d83b99"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -1301,7 +1325,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1309,7 +1333,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1332,15 +1356,27 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
+          "sha256": "sha256:9ba7431776f34eac2a17d35f3769cba417f48b873277badd0312b493642ba76e"
         },
         {
           "path": "packages/engine/crates/engine/src/fluid_eval.rs",
-          "sha256": "sha256:d5d1bd5cc95437e7d98e6accf9934c121d92e311e5e75b4bd8850097f5590b9c"
+          "sha256": "sha256:2f38cfe2b0935d3dee4db31f1e8b15f94627120641f93a404681528bc7c45872"
         },
         {
           "path": "packages/engine/crates/engine/src/fluid_rescan.rs",
-          "sha256": "sha256:11732749e57f352dcfcc68554a9e753751d20d75eb8a44156108582f5cea2686"
+          "sha256": "sha256:e7e0d8763190e53bd5db7151319314e08e244d2ea2770c92e08281f0a6e353ad"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/fluid_rescan/byte_view.rs",
+          "sha256": "sha256:dd68020508e7a4103ad005d5a672f1dd44f77f7cf6b3ba9bc488bc1397d24add"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1364,7 +1400,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:50d7704bcc7d8d6defe97026b457bcc56a1367677b72ad3af396b534a20cada0"
+          "sha256": "sha256:a00ef5574878480a4cfd293ac98382f6ea92af2efcf303f3d875760506fcb66d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "sha256": "sha256:e356e6c56560f30dab5acc97679f307db78ff23cc0a42b5a67994fa292d83b99"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -1396,7 +1436,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1404,7 +1444,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1428,7 +1468,15 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/lod.rs",
+          "sha256": "sha256:6bc1929ad90000c78336058528ef0c4709eca090e492fa30097d837d6ece7b3d"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1436,7 +1484,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/lod.rs",
-          "sha256": "sha256:a804a11ef0235ef584853a9dc9306ce84ef2ac6fd836b82c2075059ba923b6f7"
+          "sha256": "sha256:94485a2ce7211188ed2c9885ae4facf0ecc1dd00fafe78caae2d105b924b048f"
         },
         {
           "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
@@ -1456,7 +1504,19 @@
         },
         {
           "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:50d7704bcc7d8d6defe97026b457bcc56a1367677b72ad3af396b534a20cada0"
+          "sha256": "sha256:a00ef5574878480a4cfd293ac98382f6ea92af2efcf303f3d875760506fcb66d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/noise.rs",
+          "sha256": "sha256:bdf312d6bd84721eb3198547fce39f7358aedc54d465fe0f3b50cb8c66abf9c8"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "sha256": "sha256:e356e6c56560f30dab5acc97679f307db78ff23cc0a42b5a67994fa292d83b99"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/terrain.rs",
+          "sha256": "sha256:f4b29b458dbb21c0689b5ecf5cffff15963174c957f2bf6f352ce41ed755ab20"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -1488,7 +1548,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1496,7 +1556,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1520,7 +1580,15 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/mesh.rs",
+          "sha256": "sha256:5ec8651eed1015492cb5079150739286181e1806b86516b989cb8cccb4e78017"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/bed.rs",
@@ -1528,7 +1596,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/mod.rs",
-          "sha256": "sha256:93a63dba8ed69d8368d51541cd0bf6a5ea7d687db6ee803fbd77615895fb40f5"
+          "sha256": "sha256:2e64a7224f549f13984904e686891926c7a108fc6a499897f57e5e1303d102c2"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/greedy/shapes.rs",
+          "sha256": "sha256:1f72cfaa7ac8aedcbc44c4ef65cd989223805c89a15dafb5385040259db696a1"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/torch.rs",
@@ -1536,7 +1608,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/input.rs",
-          "sha256": "sha256:1616caef1d7a02535f25feaf19d0fd4e0df4150f4ff0458d6c9c7c0043b63708"
+          "sha256": "sha256:8aa01f2a6515609c082dd9c60b97c34611bea84603e7ebf5def990ab2397a550"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/input/typed_view.rs",
+          "sha256": "sha256:f019c4d9359954def2848a1a30f6a096d0627d2fcfc43f2329c0461f9a7873de"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1544,7 +1620,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/light.rs",
-          "sha256": "sha256:2e64da327385d9b8b20e584549021f5fd1f62c3ac503d27cdd85f8347cad247d"
+          "sha256": "sha256:29dcdd22fc5171c055a1fd2aeb7d37d6e998e6bc963236d62b85216d67dcf83b"
         },
         {
           "path": "packages/engine/crates/engine/src/native/contracts/mesh.rs",
@@ -1596,7 +1672,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1604,7 +1680,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1627,11 +1703,23 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/collision.rs",
-          "sha256": "sha256:bc303313369e7b91cf8a0d6315e7a9dc601ad34542dc66dcdced6f7d2b1937e1"
+          "sha256": "sha256:a9fd1d17732e7c12e092acf6d6d275b6f6862239baf50f936cd4acd6b8707f1c"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/collision/bounds.rs",
+          "sha256": "sha256:3ddb54cd3d485d8f54970b3e4bb7dffdd19088d8cf13e26116af81ca49a420a8"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/collision.rs",
+          "sha256": "sha256:9c0ae9f289b5d19de714bee5f38d82c382fced1756c299bca9b02cd748f22c3e"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1659,7 +1747,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/step.rs",
-          "sha256": "sha256:facd470c2345642f2076a206fcbd73493aeb0ae8cd8ab22b40ce17eda65fe59c"
+          "sha256": "sha256:37ecc74d1051587621692a4f81c1112e6c34e8b9a5c99187d93473ab5b4fb92d"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -1691,7 +1779,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1699,7 +1787,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1723,7 +1811,15 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/raycast.rs",
+          "sha256": "sha256:14df411125f12512e65177c449a2b7fdaf9d2a54f3e77f095e20a1874dd25601"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1779,7 +1875,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1787,7 +1883,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1810,7 +1906,15 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
+          "sha256": "sha256:cd1c5beff3e622be62ba50d3c890510ac1df79cab358a7ca8e4dd45ae920b3f3"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1834,7 +1938,19 @@
         },
         {
           "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:50d7704bcc7d8d6defe97026b457bcc56a1367677b72ad3af396b534a20cada0"
+          "sha256": "sha256:a00ef5574878480a4cfd293ac98382f6ea92af2efcf303f3d875760506fcb66d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "sha256": "sha256:e356e6c56560f30dab5acc97679f307db78ff23cc0a42b5a67994fa292d83b99"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/tree_blocks.rs",
+          "sha256": "sha256:7a4a6c81758cf00a51596772cd4ce31d7d0be799514c267faad6fa9c87aefe1d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/trees.rs",
+          "sha256": "sha256:a5fb25d6399637dea45ad0c369b87de69e8a0b26249e8125d86bfe60b66dc7dd"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -1866,7 +1982,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1874,7 +1990,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1897,7 +2013,15 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
+          "sha256": "sha256:cd1c5beff3e622be62ba50d3c890510ac1df79cab358a7ca8e4dd45ae920b3f3"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1921,7 +2045,23 @@
         },
         {
           "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:50d7704bcc7d8d6defe97026b457bcc56a1367677b72ad3af396b534a20cada0"
+          "sha256": "sha256:a00ef5574878480a4cfd293ac98382f6ea92af2efcf303f3d875760506fcb66d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/noise.rs",
+          "sha256": "sha256:bdf312d6bd84721eb3198547fce39f7358aedc54d465fe0f3b50cb8c66abf9c8"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "sha256": "sha256:e356e6c56560f30dab5acc97679f307db78ff23cc0a42b5a67994fa292d83b99"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/terrain.rs",
+          "sha256": "sha256:f4b29b458dbb21c0689b5ecf5cffff15963174c957f2bf6f352ce41ed755ab20"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/trees.rs",
+          "sha256": "sha256:a5fb25d6399637dea45ad0c369b87de69e8a0b26249e8125d86bfe60b66dc7dd"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -1953,7 +2093,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -1961,7 +2101,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1984,7 +2124,15 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:13b678a60d9b6faf4f961d32a37275ebba06a85a36318018bbcb6ccd355334d2"
+          "sha256": "sha256:4de58ce084cfb0eb2a652f7f086e834a14aa54f23495bb72020a306f83aef85a"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
+          "sha256": "sha256:cd1c5beff3e622be62ba50d3c890510ac1df79cab358a7ca8e4dd45ae920b3f3"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -2008,7 +2156,23 @@
         },
         {
           "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:50d7704bcc7d8d6defe97026b457bcc56a1367677b72ad3af396b534a20cada0"
+          "sha256": "sha256:a00ef5574878480a4cfd293ac98382f6ea92af2efcf303f3d875760506fcb66d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/noise.rs",
+          "sha256": "sha256:bdf312d6bd84721eb3198547fce39f7358aedc54d465fe0f3b50cb8c66abf9c8"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "sha256": "sha256:e356e6c56560f30dab5acc97679f307db78ff23cc0a42b5a67994fa292d83b99"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/terrain.rs",
+          "sha256": "sha256:f4b29b458dbb21c0689b5ecf5cffff15963174c957f2bf6f352ce41ed755ab20"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/worldgen/trees.rs",
+          "sha256": "sha256:a5fb25d6399637dea45ad0c369b87de69e8a0b26249e8125d86bfe60b66dc7dd"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -2040,7 +2204,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -2048,7 +2212,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -2092,7 +2256,15 @@
         },
         {
           "path": "packages/engine/crates/engine/src/pathfind.rs",
-          "sha256": "sha256:ce6d5856c9bd902ecad4a3a23b8a6b1815885a8b79ad53fd2159e4463f06df20"
+          "sha256": "sha256:ea01b39a24018f4c7c2271fd4062b7fe7d866454be627277a4cb4138f7684c11"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/pathfind/buffers.rs",
+          "sha256": "sha256:30ed2b8545faac2291ae05e9adf6532c9483c1a2cbd19781e5480ead0404e49f"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/pathfind/heap.rs",
+          "sha256": "sha256:509fb0f107a0c559da8ef06aca43fc24d519a490658f00c1c5101a81311d14bd"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
@@ -2120,7 +2292,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:47792724ec8e453c38667a40fdd4558a652052e59376454fdc20b2f4538d6c11"
+          "sha256": "sha256:cf6052868ca8142ca58960c9ab9b82497c989b586c32a766d6fa8d92c4d00e5d"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/inventory.go",
@@ -2128,7 +2300,7 @@
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:fb577219a8e820af56669e3e9c79125038d0858bc84ccfed97ae47b3fc9e6242"
+          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         },
         {
           "path": "packages/tools/cmd/runtime-oracle/pathfind_test.go",

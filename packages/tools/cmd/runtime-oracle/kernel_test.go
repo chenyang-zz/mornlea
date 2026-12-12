@@ -1682,13 +1682,14 @@ func TestKernelProvenanceRequiresLiveImplementation(t *testing.T) {
 		}
 		required := []string{crate + "tests/numerical_migration.rs", "packages/tools/cmd/runtime-oracle/kernel_test.go"}
 		if family.ID == "kernel.pathfind" {
-			required = append(required, crate+"src/native/pathfind.rs", crate+"src/native/contracts/pathfind.rs", crate+"src/pathfind.rs")
+			required = append(required, crate+"src/native/pathfind.rs", crate+"src/native/contracts/pathfind.rs", crate+"src/pathfind.rs",
+				crate+"src/pathfind/heap.rs", crate+"src/pathfind/buffers.rs")
 		} else {
 			provider, ok := providers[strings.TrimPrefix(family.ID, "kernel.mornlea_")]
 			if !ok {
 				t.Fatalf("missing source policy for %s", family.ID)
 			}
-			required = append(required, crate+"src/native/"+provider+".rs", crate+"src/ffi.rs")
+			required = append(required, crate+"src/native/"+provider+".rs", crate+"src/ffi.rs", crate+"src/ffi/common.rs")
 		}
 		seen := make(map[string]bool)
 		for _, source := range family.Sources {

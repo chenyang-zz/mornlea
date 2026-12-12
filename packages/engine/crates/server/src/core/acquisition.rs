@@ -13,6 +13,9 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod reservations;
+mod saves;
+
 pub(crate) const MAX_WANTS: usize = 36_660;
 pub(crate) const MAX_WANTS_WITH_OBSERVER: usize = MAX_WANTS + 67 * 67;
 pub(crate) const MAX_MANAGED: usize = MAX_WANTS_WITH_OBSERVER + MAX_STAGED;
@@ -175,16 +178,20 @@ impl AcquisitionState {
     pub(crate) fn enabled(&self) -> bool {
         self.enabled
     }
+
     pub(crate) fn enable(&mut self) {
         self.enabled = true;
     }
+
     pub(crate) fn facts(&self, key: ChunkKey) -> Option<LiveChunkFacts> {
         self.records.get(&key).map(|r| r.facts)
     }
+
     /// Whether staged completions wait for the Acquire row's drain.
     pub(crate) fn has_staged(&self) -> bool {
         !self.staged.is_empty()
     }
+
     /// Adjusts one settled record's completion-wanted bit while it is still
     /// Loading/Generating: the automatic source override changes only this
     /// bit ahead of the existing missing/failed/installed transition; every
@@ -199,24 +206,29 @@ impl AcquisitionState {
             r.facts.wanted = wanted;
         }
     }
+
     pub(crate) fn error(&self, key: ChunkKey) -> Option<&ServerError> {
         self.records.get(&key)?.error.as_ref()
     }
+
     pub(crate) fn available(&self, key: ChunkKey) -> bool {
         !self.enabled
             || self
                 .facts(key)
                 .is_some_and(|f| f.phase == LiveChunkPhase::Ready)
     }
+
     pub(crate) fn replace_wants(&mut self, wants: BTreeSet<ChunkKey>) -> Result<(), ServerError> {
         self.replace_bounded_wants(wants, MAX_WANTS)
     }
+
     pub(super) fn replace_observer_wants(
         &mut self,
         wants: BTreeSet<ChunkKey>,
     ) -> Result<(), ServerError> {
         self.replace_bounded_wants(wants, MAX_WANTS_WITH_OBSERVER)
     }
+
     fn replace_bounded_wants(
         &mut self,
         wants: BTreeSet<ChunkKey>,
@@ -246,170 +258,7 @@ impl AcquisitionState {
         self.wants = wants;
         Ok(())
     }
-    pub(crate) fn reserve_load(
-        &mut self,
-        key: ChunkKey,
-    ) -> Result<ChunkLoadReservation, ServerError> {
-        if !self.wants.contains(&key)
-            || self
-                .records
-                .get(&key)
-                .is_some_and(|r| r.facts.phase != LiveChunkPhase::Failed)
-        {
-            return Err(invalid("chunk_reservation"));
-        }
-        capacity(Resource::ChunkRequests, self.load_count + 1, MAX_ATTEMPTS)?;
-        capacity(
-            Resource::ResidentChunks,
-            self.records.len() + usize::from(!self.records.contains_key(&key)),
-            MAX_WANTS.max(self.wants.len()) + MAX_STAGED,
-        )?;
-        let generation = self
-            .last_generation
-            .checked_add(1)
-            .ok_or(invalid("chunk_generation"))?;
-        self.records.insert(
-            key,
-            Record {
-                facts: LiveChunkFacts {
-                    generation,
-                    revision: 0,
-                    persisted_revision: 0,
-                    needs_rewrite: false,
-                    recovered: false,
-                    wanted: true,
-                    phase: LiveChunkPhase::Loading,
-                },
-                request: None,
-                error: None,
-                estimate: None,
-            },
-        );
-        self.last_generation = generation;
-        self.load_count += 1;
-        Ok(ChunkLoadReservation { key, generation })
-    }
-    pub(crate) fn reserve_generation(
-        &mut self,
-        key: ChunkKey,
-    ) -> Result<ChunkGenerationReservation, ServerError> {
-        let r = self.records.get(&key).ok_or(invalid("chunk_reservation"))?;
-        if !r.facts.wanted || r.facts.phase != LiveChunkPhase::NeedsGeneration {
-            return Err(invalid("chunk_reservation"));
-        }
-        capacity(
-            Resource::ChunkRequests,
-            self.generation_count + 1,
-            MAX_ATTEMPTS,
-        )?;
-        let r = self.records.get_mut(&key).expect("validated record");
-        r.facts.phase = LiveChunkPhase::Generating;
-        self.generation_count += 1;
-        Ok(ChunkGenerationReservation {
-            key,
-            generation: r.facts.generation,
-        })
-    }
-    fn unbound(&self, key: ChunkKey, generation: u64, generated: bool) -> Result<(), ServerError> {
-        let phase = if generated {
-            LiveChunkPhase::Generating
-        } else {
-            LiveChunkPhase::Loading
-        };
-        if self.records.get(&key).is_some_and(|r| {
-            r.facts.generation == generation && r.facts.phase == phase && r.request.is_none()
-        }) {
-            Ok(())
-        } else {
-            Err(invalid("chunk_reservation"))
-        }
-    }
-    pub(crate) fn bind_load(
-        &mut self,
-        r: ChunkLoadReservation,
-        request: ChunkRequestId,
-    ) -> Result<(), ServerError> {
-        self.bind(r.key, r.generation, false, request)
-    }
-    pub(crate) fn bind_generation(
-        &mut self,
-        r: ChunkGenerationReservation,
-        request: ChunkRequestId,
-    ) -> Result<(), ServerError> {
-        self.bind(r.key, r.generation, true, request)
-    }
-    fn bind(
-        &mut self,
-        key: ChunkKey,
-        generation: u64,
-        generated: bool,
-        request: ChunkRequestId,
-    ) -> Result<(), ServerError> {
-        self.unbound(key, generation, generated)?;
-        let aliases = if generated {
-            &mut self.generations
-        } else {
-            &mut self.loads
-        };
-        if aliases.contains_key(&request) {
-            return Err(invalid("chunk_request_identity"));
-        }
-        aliases.insert(request, (key, generation));
-        self.records
-            .get_mut(&key)
-            .expect("validated record")
-            .request = Some(request);
-        Ok(())
-    }
-    pub(crate) fn abort_load(
-        &mut self,
-        r: ChunkLoadReservation,
-        error: ServerError,
-    ) -> Result<(), ServerError> {
-        self.abort(r.key, r.generation, false, error)
-    }
-    pub(crate) fn abort_generation(
-        &mut self,
-        r: ChunkGenerationReservation,
-        error: ServerError,
-    ) -> Result<(), ServerError> {
-        self.abort(r.key, r.generation, true, error)
-    }
-    fn abort(
-        &mut self,
-        key: ChunkKey,
-        generation: u64,
-        generated: bool,
-        error: ServerError,
-    ) -> Result<(), ServerError> {
-        self.unbound(key, generation, generated)?;
-        if generated {
-            self.generation_count -= 1;
-        } else {
-            self.load_count -= 1;
-        }
-        self.failed(key, error);
-        Ok(())
-    }
-    fn expected(&self, e: &AcquiredChunkEvent) -> bool {
-        let (generated, key, generation, request) = e.identity();
-        let aliases = if generated {
-            &self.generations
-        } else {
-            &self.loads
-        };
-        aliases.get(&request) == Some(&(key, generation))
-            && self.records.get(&key).is_some_and(|r| {
-                r.facts.generation == generation
-                    && r.request == Some(request)
-                    && r.facts.phase
-                        == if generated {
-                            LiveChunkPhase::Generating
-                        } else {
-                            LiveChunkPhase::Loading
-                        }
-            })
-    }
+
     // Refusal preserves ownership of the exact prepared event for the caller.
     #[allow(clippy::result_large_err)]
     pub(crate) fn offer(&mut self, event: AcquiredChunkEvent) -> Result<(), RejectedAcquiredChunk> {
@@ -433,6 +282,7 @@ impl AcquisitionState {
         self.staged.push(event);
         Ok(())
     }
+
     pub(crate) fn drain(&mut self) -> Vec<AcquiredChunkEvent> {
         let mut events = std::mem::take(&mut self.staged);
         events.sort_by_key(|e| {
@@ -441,6 +291,7 @@ impl AcquisitionState {
         });
         events
     }
+
     pub(crate) fn settle(&mut self, e: &AcquiredChunkEvent) -> bool {
         if !self.expected(e) {
             return false;
@@ -459,6 +310,7 @@ impl AcquisitionState {
             .request = None;
         true
     }
+
     pub(crate) fn missing(&mut self, key: ChunkKey) {
         if let Some(r) = self.records.get_mut(&key)
             && r.facts.wanted
@@ -468,6 +320,7 @@ impl AcquisitionState {
         }
         self.records.remove(&key);
     }
+
     pub(crate) fn failed(&mut self, key: ChunkKey, error: ServerError) {
         if let Some(r) = self.records.get_mut(&key)
             && r.facts.wanted
@@ -478,6 +331,7 @@ impl AcquisitionState {
         }
         self.records.remove(&key);
     }
+
     pub(crate) fn installed(
         &mut self,
         key: ChunkKey,
@@ -500,6 +354,7 @@ impl AcquisitionState {
             };
         });
     }
+
     pub(crate) fn committed(
         &mut self,
         key: ChunkKey,
@@ -513,6 +368,7 @@ impl AcquisitionState {
             r.estimate = estimate;
         });
     }
+
     fn contribution(r: &Record) -> Option<u64> {
         (matches!(
             r.facts.phase,
@@ -523,6 +379,7 @@ impl AcquisitionState {
                     .unwrap_or(crate::store::mailbox::CHUNK_MAX_RESERVATION) as u64,
             )
     }
+
     // Key-local refresh removes old contributions before changing current facts.
     fn refresh(&mut self, key: ChunkKey, update: impl FnOnce(&mut Record)) {
         self.retireable.remove(&key);
@@ -553,6 +410,7 @@ impl AcquisitionState {
             self.retireable.insert(key);
         }
     }
+
     fn can_retire(r: &Record) -> bool {
         !r.facts.wanted
             && r.facts.phase == LiveChunkPhase::Unloading
@@ -560,6 +418,7 @@ impl AcquisitionState {
             && r.facts.revision <= r.facts.persisted_revision
             && !r.facts.needs_rewrite
     }
+
     /// The ordered index avoids visiting wanted or dirty resident bodies.
     pub(crate) fn next_retirement(&self) -> Option<(ChunkKey, u64)> {
         let key = *self.retireable.first()?;
@@ -577,6 +436,7 @@ impl AcquisitionState {
                 .generation,
         ))
     }
+
     /// Authority holds the exclusive book borrow across whole-owner admission.
     pub(crate) fn retired(&mut self, key: ChunkKey, generation: u64) {
         debug_assert!(self.retireable.contains(&key));
@@ -593,164 +453,6 @@ impl AcquisitionState {
             self.retirement_work.get().0,
             self.retirement_work.get().1 + 1,
         ));
-    }
-    pub(crate) fn save_error(&mut self, key: ChunkKey, error: ServerError) {
-        self.refresh(key, |r| {
-            r.estimate = None;
-            r.error = Some(error);
-        });
-    }
-    pub(crate) fn next_save(&self, mode: SaveMode) -> Option<(ChunkKey, usize, SaveUrgency)> {
-        let &(ready, key) = self.eligible.first()?;
-        if mode == SaveMode::Urgent && ready {
-            return None;
-        }
-        Some((
-            key,
-            self.records.get(&key)?.estimate?,
-            if ready {
-                SaveUrgency::Autosave
-            } else {
-                SaveUrgency::Unload
-            },
-        ))
-    }
-    /// The save target of one eligible chunk, independently of the eligible
-    /// order `next_save` follows; `None` when that chunk has nothing to save.
-    pub(crate) fn save_target(&self, key: ChunkKey) -> Option<(usize, SaveUrgency)> {
-        let ready = if self.eligible.contains(&(false, key)) {
-            false
-        } else if self.eligible.contains(&(true, key)) {
-            true
-        } else {
-            return None;
-        };
-        Some((
-            self.records.get(&key)?.estimate?,
-            if ready {
-                SaveUrgency::Autosave
-            } else {
-                SaveUrgency::Unload
-            },
-        ))
-    }
-    pub(crate) fn selected(&mut self, snapshot: OwnedSnapshot) -> Result<(), ServerError> {
-        capacity(Resource::SaveChunks, self.flights.len() + 1, MAX_ATTEMPTS)?;
-        let SaveKey::Chunk(key) = snapshot.key else {
-            return Err(invalid("chunk_save_target"));
-        };
-        let Some(r) = self.records.get(&key) else {
-            return Err(invalid("chunk_save_target"));
-        };
-        let ready = r.facts.phase == LiveChunkPhase::Ready;
-        let valid_view = matches!(&snapshot.value, SaveValue::ChunkView(v)
-            if v.key() == key && v.generation() == r.facts.generation && v.revision() == r.facts.revision);
-        if !valid_view
-            || snapshot.revision != r.facts.revision
-            || Some(snapshot.estimated_bytes) != r.estimate
-            || snapshot.urgency
-                != if ready {
-                    SaveUrgency::Autosave
-                } else {
-                    SaveUrgency::Unload
-                }
-            || !self.eligible.contains(&(ready, key))
-            || self.flights.contains_key(&key)
-        {
-            return Err(ServerError::Internal {
-                invariant: "chunk save identity",
-            });
-        }
-        #[cfg(test)]
-        self.save_work
-            .set((self.save_work.get().0 + 1, self.save_work.get().1));
-        self.flight_bytes += snapshot.estimated_bytes as u64;
-        self.flights.insert(key, snapshot);
-        self.retireable.remove(&key);
-        self.eligible.remove(&(ready, key));
-        Ok(())
-    }
-    pub(crate) fn has_target(&self, key: ChunkKey, revision: u64) -> bool {
-        self.flights
-            .get(&key)
-            .is_some_and(|s| s.revision == revision)
-    }
-    pub(crate) fn matches(&self, snapshot: &OwnedSnapshot) -> bool {
-        let SaveKey::Chunk(key) = snapshot.key else {
-            return false;
-        };
-        self.flights.get(&key) == Some(snapshot)
-    }
-    // Validate every exact preimage before a batch mutates any durability fact.
-    pub(crate) fn validate_saved(&self, snapshot: &OwnedSnapshot) -> Result<(), ServerError> {
-        #[cfg(test)]
-        self.save_work
-            .set((self.save_work.get().0, self.save_work.get().1 + 1));
-        if !self.matches(snapshot) {
-            return Ok(());
-        }
-        let SaveKey::Chunk(key) = snapshot.key else {
-            unreachable!();
-        };
-        let SaveValue::ChunkView(view) = &snapshot.value else {
-            unreachable!();
-        };
-        if !self.records.get(&key).is_some_and(|r| {
-            r.facts.generation == view.generation() && snapshot.revision <= r.facts.revision
-        }) {
-            return Err(ServerError::Internal {
-                invariant: "chunk save identity",
-            });
-        }
-        Ok(())
-    }
-    pub(crate) fn saved(&mut self, snapshot: &OwnedSnapshot) -> Result<bool, ServerError> {
-        self.validate_saved(snapshot)?;
-        if !self.matches(snapshot) {
-            return Ok(false);
-        }
-        let SaveKey::Chunk(key) = snapshot.key else {
-            unreachable!();
-        };
-        self.release(snapshot);
-        self.refresh(key, |r| {
-            r.facts.persisted_revision = r.facts.persisted_revision.max(snapshot.revision);
-            if snapshot.revision == r.facts.revision {
-                r.facts.needs_rewrite = false;
-            }
-        });
-        Ok(true)
-    }
-    pub(crate) fn release(&mut self, snapshot: &OwnedSnapshot) -> bool {
-        if !self.matches(snapshot) {
-            return false;
-        }
-        let SaveKey::Chunk(key) = snapshot.key else {
-            unreachable!();
-        };
-        self.flights.remove(&key);
-        self.flight_bytes -= snapshot.estimated_bytes as u64;
-        self.refresh(key, |_| {});
-        true
-    }
-    pub(crate) fn stats(&self) -> SaveStats {
-        SaveStats {
-            dirty: self.dirty.len(),
-            in_flight: self.flights.len(),
-            estimated_unsaved_bytes: usize::try_from(self.dirty_bytes + self.flight_bytes)
-                .unwrap_or(usize::MAX),
-        }
-    }
-    // This explicit enumeration belongs to off-tick freeze, never selection.
-    pub(crate) fn save_keys(&self) -> Vec<SaveKey> {
-        self.dirty
-            .iter()
-            .copied()
-            .chain(self.flights.keys().copied())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(SaveKey::Chunk)
-            .collect()
     }
 }
 
@@ -784,216 +486,4 @@ impl AcquisitionState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use domain::{ChunkPos, Dimension};
-    fn key(x: i32) -> ChunkKey {
-        ChunkKey {
-            dimension: Dimension::OVERWORLD,
-            pos: ChunkPos::new(x, 0),
-        }
-    }
-    fn request(id: u64) -> ChunkRequestId {
-        ChunkRequestId::try_new(id).unwrap()
-    }
-    fn book(n: i32) -> AcquisitionState {
-        let mut b = AcquisitionState::default();
-        b.enable();
-        b.replace_wants((0..n).map(key).collect()).unwrap();
-        b
-    }
-    fn missing(key: ChunkKey, generation: u64, request: ChunkRequestId) -> AcquiredChunkEvent {
-        AcquiredChunkEvent::Load {
-            key,
-            generation,
-            request,
-            result: Ok(None),
-        }
-    }
-    #[test]
-    fn load_bound_abort_alias_and_scalar_overflow_leave_original_ownership() {
-        let mut b = book(9);
-        let reservations: Vec<_> = (0..8).map(|x| b.reserve_load(key(x)).unwrap()).collect();
-        assert_eq!(
-            b.reserve_load(key(8)),
-            Err(ServerError::Capacity {
-                resource: Resource::ChunkRequests,
-                limit: 8,
-                observed: 9
-            })
-        );
-        b.bind_load(reservations[0], request(1)).unwrap();
-        assert_eq!(
-            b.bind_load(reservations[1], request(1)),
-            Err(invalid("chunk_request_identity"))
-        );
-        assert_eq!(
-            b.abort_load(reservations[0], ServerError::Cancelled),
-            Err(invalid("chunk_reservation"))
-        );
-        b.abort_load(reservations[1], ServerError::Cancelled)
-            .unwrap();
-        let retry = b.reserve_load(key(1)).unwrap();
-        assert!(retry.generation() > reservations[1].generation());
-        assert_eq!(
-            b.bind_load(reservations[1], request(2)),
-            Err(invalid("chunk_reservation"))
-        );
-        b.abort_load(retry, ServerError::Cancelled).unwrap();
-        let before = b.ownership_counts();
-        b.last_generation = u64::MAX;
-        assert_eq!(b.reserve_load(key(1)), Err(invalid("chunk_generation")));
-        assert_eq!(b.ownership_counts(), before);
-        assert_eq!(b.loads.get(&request(1)), Some(&(key(0), 1)));
-    }
-    #[test]
-    fn separate_aliases_eight_each_and_sixteen_staged_with_no_history() {
-        let mut b = book(17);
-        for x in 0..8 {
-            let r = b.reserve_load(key(x)).unwrap();
-            let id = request(x as u64 + 1);
-            b.bind_load(r, id).unwrap();
-            b.offer(missing(key(x), r.generation(), id)).unwrap();
-        }
-        for event in b.drain() {
-            assert!(b.settle(&event));
-            let (_, key, _, _) = event.identity();
-            b.missing(key);
-        }
-        let mut generations = Vec::new();
-        for x in 0..8 {
-            let r = b.reserve_generation(key(x)).unwrap();
-            b.bind_generation(r, request(x as u64 + 1)).unwrap();
-            generations.push(r);
-        }
-        let r = b.reserve_load(key(16)).unwrap();
-        b.bind_load(r, request(99)).unwrap();
-        let event = missing(key(16), r.generation(), request(99));
-        b.offer(event).unwrap();
-        let event = b.drain().pop().unwrap();
-        assert!(b.settle(&event));
-        b.missing(key(16));
-        assert_eq!(
-            b.reserve_generation(key(16)),
-            Err(ServerError::Capacity {
-                resource: Resource::ChunkRequests,
-                limit: 8,
-                observed: 9
-            })
-        );
-        for x in 8..16 {
-            let r = b.reserve_load(key(x)).unwrap();
-            let id = request(x as u64 - 7);
-            b.bind_load(r, id).unwrap();
-            b.offer(missing(key(x), r.generation(), id)).unwrap();
-        }
-        for (x, r) in generations.iter().enumerate() {
-            b.offer(AcquiredChunkEvent::Generated {
-                key: r.key(),
-                generation: r.generation(),
-                request: request(x as u64 + 1),
-                result: Err(ServerError::Cancelled),
-            })
-            .unwrap();
-        }
-        assert_eq!(b.ownership_counts(), (17, 8, 8, 16, 8, 8));
-        let refused = b
-            .offer(missing(
-                key(8),
-                b.facts(key(8)).unwrap().generation,
-                request(1),
-            ))
-            .unwrap_err();
-        assert_eq!(
-            refused.error,
-            ServerError::Capacity {
-                resource: Resource::ChunkResults,
-                limit: 16,
-                observed: 17
-            }
-        );
-        b.replace_wants(BTreeSet::new()).unwrap();
-        for event in b.drain() {
-            assert!(b.settle(&event));
-            let (_, key, _, _) = event.identity();
-            b.failed(key, ServerError::Cancelled);
-        }
-        assert_eq!(b.ownership_counts(), (0, 0, 0, 0, 0, 0));
-    }
-    #[test]
-    fn wanted_and_managed_limits_refuse_before_mutation() {
-        let mut b = book(1);
-        assert_eq!(
-            b.replace_wants((0..36_661).map(key).collect()),
-            Err(ServerError::Capacity {
-                resource: Resource::ChunkWants,
-                limit: 36_660,
-                observed: 36_661
-            })
-        );
-        assert_eq!(b.wants, BTreeSet::from([key(0)]));
-        for x in 1..=36_676 {
-            b.records.insert(
-                key(x),
-                Record {
-                    facts: LiveChunkFacts {
-                        generation: 1,
-                        revision: 1,
-                        persisted_revision: 0,
-                        needs_rewrite: false,
-                        recovered: false,
-                        wanted: false,
-                        phase: LiveChunkPhase::Unloading,
-                    },
-                    request: None,
-                    error: None,
-                    estimate: Some(4096),
-                },
-            );
-        }
-        assert_eq!(
-            b.reserve_load(key(0)),
-            Err(ServerError::Capacity {
-                resource: Resource::ResidentChunks,
-                limit: 36_676,
-                observed: 36_677
-            })
-        );
-        assert_eq!(b.last_generation, 0);
-        assert_eq!(b.load_count, 0);
-    }
-    #[test]
-    fn wrong_outer_source_request_and_duplicate_preserve_expected_alias() {
-        let mut b = book(2);
-        let r = b.reserve_load(key(0)).unwrap();
-        b.bind_load(r, request(1)).unwrap();
-        for event in [
-            missing(key(1), r.generation(), request(1)),
-            missing(key(0), r.generation() + 1, request(1)),
-            missing(key(0), r.generation(), request(2)),
-            AcquiredChunkEvent::Generated {
-                key: key(0),
-                generation: r.generation(),
-                request: request(1),
-                result: Err(ServerError::Cancelled),
-            },
-        ] {
-            let identity = event.identity();
-            let rejected = b.offer(event).unwrap_err();
-            assert_eq!(rejected.error, invalid("chunk_completion_identity"));
-            assert_eq!(rejected.event.identity(), identity);
-        }
-        b.offer(missing(key(0), r.generation(), request(1)))
-            .unwrap();
-        assert_eq!(
-            b.offer(missing(key(0), r.generation(), request(1)))
-                .unwrap_err()
-                .error,
-            invalid("chunk_completion_identity")
-        );
-        assert_eq!(b.loads.get(&request(1)), Some(&(key(0), r.generation())));
-        let stale = missing(key(0), r.generation() + 1, request(1));
-        assert!(!b.settle(&stale));
-        assert_eq!(b.load_count, 1);
-    }
-}
+mod tests;

@@ -50,10 +50,26 @@ fn main() {
         );
     }
     let mut bytes = Vec::new();
+    // Include the definitions behind the public reexports in the producer identity.
     for name in [
         "src/contracts.rs",
-        "src/presentation/frame.rs",
+        "src/contracts/family.rs",
+        "src/contracts/preparation.rs",
+        "src/contracts/transport.rs",
         "src/presentation/mod.rs",
+        "src/presentation/counters.rs",
+        "src/presentation/projection_state.rs",
+        "src/presentation/values.rs",
+        "src/presentation/frame.rs",
+        "src/presentation/frame/actors.rs",
+        "src/presentation/frame/audio.rs",
+        "src/presentation/frame/bytes.rs",
+        "src/presentation/frame/families.rs",
+        "src/presentation/frame/lifecycle.rs",
+        "src/presentation/frame/player_view.rs",
+        "src/presentation/frame/session_input.rs",
+        "src/presentation/frame/terrain.rs",
+        "src/presentation/frame/ui.rs",
     ] {
         let path = manifest.join(name);
         println!("cargo:rerun-if-changed={}", path.display());

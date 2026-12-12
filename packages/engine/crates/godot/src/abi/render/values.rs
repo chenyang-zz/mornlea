@@ -1,0 +1,459 @@
+use super::super::*;
+
+/// Renders the shared record header every family record carries.
+pub(super) fn render_header(header: &::client_core::contracts::RecordHeader) -> BoundaryValue {
+    BoundaryValue::fields([
+        ("epoch", u64_text(header.epoch().get())),
+        ("revision", u64_text(header.revision().get())),
+        (
+            "source_tick",
+            header.source_tick().map_or(BoundaryValue::Null, u64_text),
+        ),
+        (
+            "operation",
+            BoundaryValue::Text(
+                match header.operation() {
+                    ::client_core::contracts::FamilyOperation::Upsert => "Upsert",
+                    ::client_core::contracts::FamilyOperation::Remove => "Remove",
+                }
+                .to_string(),
+            ),
+        ),
+    ])
+}
+
+pub(super) fn opt_u64(value: Option<u64>) -> BoundaryValue {
+    value.map_or(BoundaryValue::Null, u64_text)
+}
+
+pub(super) fn opt_f64(value: Option<f64>) -> BoundaryValue {
+    value.map_or(BoundaryValue::Null, BoundaryValue::Float)
+}
+
+pub(super) fn vec3(values: [f64; 3]) -> BoundaryValue {
+    BoundaryValue::List(values.into_iter().map(BoundaryValue::Float).collect())
+}
+
+pub(super) fn opt_vec3(values: Option<[f64; 3]>) -> BoundaryValue {
+    values.map_or(BoundaryValue::Null, vec3)
+}
+
+/// Renders the block-position triple.
+pub(super) fn block_pos(position: domain::BlockPos) -> BoundaryValue {
+    BoundaryValue::fields([
+        ("x", BoundaryValue::Int(i64::from(position.x()))),
+        ("y", BoundaryValue::Int(i64::from(position.y()))),
+        ("z", BoundaryValue::Int(i64::from(position.z()))),
+    ])
+}
+
+/// Renders one item stack by its public parts.
+pub(super) fn stack(value: &ItemStack) -> BoundaryValue {
+    BoundaryValue::fields([
+        ("item", BoundaryValue::Int(i64::from(value.item()))),
+        ("count", BoundaryValue::Int(i64::from(value.count()))),
+        (
+            "durability",
+            BoundaryValue::Int(i64::from(value.durability())),
+        ),
+    ])
+}
+
+pub(super) fn stacks(values: &[ItemStack]) -> BoundaryValue {
+    BoundaryValue::List(values.iter().map(stack).collect())
+}
+
+/// Renders the container reference parts.
+pub(super) fn container_ref(reference: ContainerRef) -> BoundaryValue {
+    BoundaryValue::fields([
+        (
+            "chunk",
+            BoundaryValue::fields([
+                ("x", BoundaryValue::Int(i64::from(reference.chunk().x()))),
+                ("z", BoundaryValue::Int(i64::from(reference.chunk().z()))),
+            ]),
+        ),
+        (
+            "kind",
+            BoundaryValue::Text(
+                match reference.kind() {
+                    ContainerKind::Furnace => "Furnace",
+                    ContainerKind::Chest => "Chest",
+                }
+                .to_string(),
+            ),
+        ),
+        ("slot", BoundaryValue::Int(i64::from(reference.slot()))),
+        (
+            "generation",
+            BoundaryValue::Int(i64::from(reference.generation())),
+        ),
+    ])
+}
+
+/// Renders the terrain key union: a near section or a far tile.
+pub(super) fn terrain_key(key: &::client_core::preparation::TerrainKey) -> BoundaryValue {
+    match key {
+        ::client_core::preparation::TerrainKey::Section(section) => BoundaryValue::tagged(
+            "Section",
+            BoundaryValue::fields([
+                (
+                    "chunk",
+                    BoundaryValue::fields([
+                        ("x", BoundaryValue::Int(i64::from(section.chunk().x()))),
+                        ("z", BoundaryValue::Int(i64::from(section.chunk().z()))),
+                    ]),
+                ),
+                ("section", BoundaryValue::Int(i64::from(section.section()))),
+            ]),
+        ),
+        ::client_core::preparation::TerrainKey::LodTile(tile) => BoundaryValue::tagged(
+            "LodTile",
+            BoundaryValue::fields([
+                ("x", BoundaryValue::Int(i64::from(tile.x()))),
+                ("z", BoundaryValue::Int(i64::from(tile.z()))),
+            ]),
+        ),
+    }
+}
+
+/// Renders the player-control payload (the F1 public parts).
+pub(super) fn player_control(control: &PlayerControl) -> BoundaryValue {
+    let movement = control.movement();
+    let look = control.look();
+    let actions = control.actions();
+    BoundaryValue::fields([
+        (
+            "movement",
+            BoundaryValue::fields([
+                ("move_x", BoundaryValue::Int(i64::from(movement.move_x))),
+                ("move_z", BoundaryValue::Int(i64::from(movement.move_z))),
+                ("jump", BoundaryValue::Bool(movement.jump)),
+            ]),
+        ),
+        (
+            "look",
+            BoundaryValue::fields([
+                ("yaw", BoundaryValue::Float(f64::from(look.yaw()))),
+                ("pitch", BoundaryValue::Float(f64::from(look.pitch()))),
+            ]),
+        ),
+        (
+            "actions",
+            BoundaryValue::fields([
+                ("primary", BoundaryValue::Bool(actions.primary)),
+                ("eating", BoundaryValue::Bool(actions.eating)),
+                ("sprinting", BoundaryValue::Bool(actions.sprinting)),
+                ("sneaking", BoundaryValue::Bool(actions.sneaking)),
+            ]),
+        ),
+    ])
+}
+
+/// Renders the checked pose.
+pub(super) fn pose(pose: &::client_core::presentation::Pose) -> BoundaryValue {
+    BoundaryValue::fields([
+        ("position", vec3(pose.position())),
+        ("yaw", BoundaryValue::Float(pose.yaw())),
+        ("pitch", BoundaryValue::Float(pose.pitch())),
+    ])
+}
+
+/// Renders the inventory view union.
+pub(super) fn inventory_view(view: &InventoryUiView) -> BoundaryValue {
+    match view {
+        InventoryUiView::Inventory(state) => BoundaryValue::tagged(
+            "Inventory",
+            BoundaryValue::fields([
+                (
+                    "selected",
+                    BoundaryValue::Int(i64::from(state.selected().get())),
+                ),
+                ("hotbar", stacks(state.hotbar())),
+                ("backpack", stacks(state.backpack())),
+            ]),
+        ),
+        InventoryUiView::Crafting(state) => BoundaryValue::tagged(
+            "Crafting",
+            BoundaryValue::fields([
+                (
+                    "size",
+                    BoundaryValue::Text(
+                        match state.size() {
+                            CraftingSize::Personal => "Personal",
+                            CraftingSize::Workbench => "Workbench",
+                        }
+                        .to_string(),
+                    ),
+                ),
+                ("slots", stacks(state.slots())),
+                ("output", stack(&state.output())),
+            ]),
+        ),
+        InventoryUiView::Furnace(state) => BoundaryValue::tagged(
+            "Furnace",
+            BoundaryValue::fields([
+                ("container", container_ref(state.container())),
+                ("input", stack(&state.input())),
+                ("fuel", stack(&state.fuel())),
+                ("output", stack(&state.output())),
+                (
+                    "progress_ticks",
+                    BoundaryValue::Int(i64::from(state.progress_ticks())),
+                ),
+                (
+                    "burn_ticks",
+                    BoundaryValue::Int(i64::from(state.burn_ticks())),
+                ),
+            ]),
+        ),
+        InventoryUiView::Chest(state) => BoundaryValue::tagged(
+            "Chest",
+            BoundaryValue::fields([
+                ("container", container_ref(state.container())),
+                ("items", stacks(state.items())),
+            ]),
+        ),
+        InventoryUiView::Closed(reference) => {
+            BoundaryValue::tagged("Closed", container_ref(*reference))
+        }
+        InventoryUiView::Rejected(rejection) => BoundaryValue::tagged(
+            "Rejected",
+            BoundaryValue::fields([
+                ("sequence", u64_text(rejection.sequence())),
+                (
+                    "reason",
+                    BoundaryValue::Text(format!("{:?}", rejection.reason())),
+                ),
+            ]),
+        ),
+    }
+}
+
+/// Renders the world view union.
+pub(super) fn world_view(view: &WorldUiView) -> BoundaryValue {
+    match view {
+        WorldUiView::Environment(state) => BoundaryValue::tagged(
+            "Environment",
+            BoundaryValue::fields([
+                (
+                    "day_phase_offset",
+                    BoundaryValue::Int(i64::from(state.day_phase_offset())),
+                ),
+                ("world_time_ticks", u64_text(state.world_time_ticks())),
+                (
+                    "weather",
+                    BoundaryValue::Text(format!("{:?}", state.weather())),
+                ),
+                (
+                    "season",
+                    BoundaryValue::Text(format!("{:?}", state.season())),
+                ),
+                (
+                    "season_progress",
+                    BoundaryValue::Int(i64::from(state.season_progress())),
+                ),
+                (
+                    "temperature",
+                    BoundaryValue::Int(i64::from(state.temperature())),
+                ),
+            ]),
+        ),
+        WorldUiView::Survival(state) => BoundaryValue::tagged(
+            "Survival",
+            BoundaryValue::fields([
+                ("health", BoundaryValue::Int(i64::from(state.health()))),
+                ("oxygen", BoundaryValue::Int(i64::from(state.oxygen()))),
+                ("hunger", BoundaryValue::Int(i64::from(state.hunger()))),
+                (
+                    "saturation_zero",
+                    BoundaryValue::Bool(state.saturation_zero()),
+                ),
+                (
+                    "armor_points",
+                    BoundaryValue::Int(i64::from(state.armor_points())),
+                ),
+            ]),
+        ),
+        WorldUiView::Chat(event) => BoundaryValue::tagged(
+            "Chat",
+            BoundaryValue::fields([
+                ("event_id", u64_text(event.event_id())),
+                ("player_id", hex_text(&event.player_id().bytes())),
+                (
+                    "player_name",
+                    BoundaryValue::Text(event.player_name().as_str().to_string()),
+                ),
+                ("body", chat_body(event.body())),
+            ]),
+        ),
+        WorldUiView::Task(task) => BoundaryValue::tagged(
+            "Task",
+            BoundaryValue::fields([
+                (
+                    "observation",
+                    BoundaryValue::fields([
+                        ("epoch", u64_text(task.observation().epoch().get())),
+                        (
+                            "confirmed_revision",
+                            u64_text(task.observation().confirmed_revision().get()),
+                        ),
+                        (
+                            "ordinal",
+                            BoundaryValue::Int(i64::from(task.observation().ordinal())),
+                        ),
+                    ]),
+                ),
+                (
+                    "companion",
+                    BoundaryValue::fields([
+                        ("id", hex_text(&task.companion().id().bytes())),
+                        (
+                            "name",
+                            BoundaryValue::Text(task.companion().name().as_str().to_string()),
+                        ),
+                    ]),
+                ),
+                (
+                    "command",
+                    BoundaryValue::Text(task.command().as_str().to_string()),
+                ),
+                ("state", task_state(task.state())),
+            ]),
+        ),
+        WorldUiView::Prompt(prompt) => BoundaryValue::tagged(
+            "Prompt",
+            prompt.as_ref().map_or(BoundaryValue::Null, |view| {
+                BoundaryValue::fields([
+                    ("target", block_pos(view.target())),
+                    (
+                        "label",
+                        BoundaryValue::Text(view.label().as_str().to_string()),
+                    ),
+                ])
+            }),
+        ),
+    }
+}
+
+pub(super) fn companion_speaker(companion: &domain::CompanionSpeaker) -> BoundaryValue {
+    BoundaryValue::fields([
+        ("id", hex_text(&companion.id().bytes())),
+        (
+            "name",
+            BoundaryValue::Text(companion.name().as_str().to_string()),
+        ),
+    ])
+}
+
+pub(super) fn observation_key(
+    observation: &::client_core::contracts::ObservationKey,
+) -> BoundaryValue {
+    BoundaryValue::fields([
+        ("epoch", u64_text(observation.epoch().get())),
+        (
+            "confirmed_revision",
+            u64_text(observation.confirmed_revision().get()),
+        ),
+        (
+            "ordinal",
+            BoundaryValue::Int(i64::from(observation.ordinal())),
+        ),
+    ])
+}
+
+/// Renders the chat body union by its closed variants.
+pub(super) fn chat_body(body: &ChatBody) -> BoundaryValue {
+    fn speaker(
+        companion: &domain::CompanionSpeaker,
+        command: &CommandText,
+    ) -> [(&'static str, BoundaryValue); 2] {
+        [
+            ("companion", companion_speaker(companion)),
+            ("command", BoundaryValue::Text(command.as_str().to_string())),
+        ]
+    }
+    match body {
+        ChatBody::Accepted { companion, command } => BoundaryValue::tagged(
+            "Accepted",
+            BoundaryValue::fields(speaker(companion, command)),
+        ),
+        ChatBody::InvalidFormat => BoundaryValue::tagged("InvalidFormat", BoundaryValue::Null),
+        ChatBody::UnknownCompanion { name } => BoundaryValue::tagged(
+            "UnknownCompanion",
+            BoundaryValue::fields([("name", BoundaryValue::Text(name.as_str().to_string()))]),
+        ),
+        ChatBody::QueueFull { companion, command } => BoundaryValue::tagged(
+            "QueueFull",
+            BoundaryValue::fields(speaker(companion, command)),
+        ),
+        ChatBody::NotFollowing { companion, command } => BoundaryValue::tagged(
+            "NotFollowing",
+            BoundaryValue::fields(speaker(companion, command)),
+        ),
+        ChatBody::Task {
+            companion,
+            command,
+            state,
+        } => {
+            let mut fields: Vec<(String, BoundaryValue)> = speaker(companion, command)
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), value))
+                .collect();
+            fields.push(("state".to_string(), task_state(state)));
+            BoundaryValue::tagged("Task", BoundaryValue::Fields(fields))
+        }
+        ChatBody::Speech { companion, text } => BoundaryValue::tagged(
+            "Speech",
+            BoundaryValue::fields([
+                ("companion", companion_speaker(companion)),
+                ("text", BoundaryValue::Text(text.as_str().to_string())),
+            ]),
+        ),
+    }
+}
+
+/// Renders the task state union.
+pub(super) fn task_state(state: &TaskState) -> BoundaryValue {
+    match state {
+        TaskState::Failed(reason) => {
+            BoundaryValue::tagged("Failed", BoundaryValue::Text(format!("{reason:?}")))
+        }
+        TaskState::Started => BoundaryValue::tagged("Started", BoundaryValue::Null),
+        TaskState::Progress => BoundaryValue::tagged("Progress", BoundaryValue::Null),
+        TaskState::Completed => BoundaryValue::tagged("Completed", BoundaryValue::Null),
+        TaskState::TimedOut => BoundaryValue::tagged("TimedOut", BoundaryValue::Null),
+        TaskState::Stopped => BoundaryValue::tagged("Stopped", BoundaryValue::Null),
+    }
+}
+
+/// Renders the mining union: `Idle` carries nothing and `Active` carries
+/// the checked swing fields.
+pub(super) fn mining(state: &MiningState) -> BoundaryValue {
+    match state {
+        MiningState::Idle => BoundaryValue::tagged("Idle", BoundaryValue::Null),
+        MiningState::Active(active) => BoundaryValue::tagged(
+            "Active",
+            BoundaryValue::fields([
+                ("target", block_pos(active.target())),
+                ("progress", BoundaryValue::Int(i64::from(active.progress()))),
+                ("required", BoundaryValue::Int(i64::from(active.required()))),
+                ("harvestable", BoundaryValue::Bool(active.harvestable())),
+            ]),
+        ),
+    }
+}
+
+pub(super) fn mining_feedback(feedback: MiningFeedback) -> BoundaryValue {
+    match feedback {
+        MiningFeedback::Idle => BoundaryValue::tagged("Idle", BoundaryValue::Null),
+        MiningFeedback::Crack { target, stage } => BoundaryValue::tagged(
+            "Crack",
+            BoundaryValue::fields([
+                ("target", block_pos(target)),
+                ("stage", BoundaryValue::Int(i64::from(stage))),
+            ]),
+        ),
+        MiningFeedback::Broken { target } => BoundaryValue::tagged("Broken", block_pos(target)),
+    }
+}

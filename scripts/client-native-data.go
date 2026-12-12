@@ -18,7 +18,7 @@ import (
 	"github.com/channing771/mornlea/packages/shared/physics"
 )
 
-const outputPath = "packages/engine/crates/client_core/src/runtime_data_generated.rs"
+const outputPath = "packages/engine/crates/client_core/src/generated/runtime_data_generated.rs"
 
 func main() {
 	if err := run(); err != nil {

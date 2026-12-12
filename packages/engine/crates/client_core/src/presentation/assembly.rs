@@ -219,25 +219,7 @@ fn stage_audio(
             pending_cancellations.push(*key);
         }
     }
-    // Normalize retained allocations so their capacity charge matches the owned replacement.
-    let committed = committed.into_boxed_slice().into_vec();
-    let pending_cancellations = pending_cancellations.into_boxed_slice().into_vec();
-    let count = committed
-        .len()
-        .checked_add(pending_cancellations.len())
-        .ok_or(ClientError::Capacity)?;
-    let bytes = committed
-        .capacity()
-        .checked_add(pending_cancellations.capacity())
-        .and_then(|count| count.checked_mul(std::mem::size_of::<AudioDedupKey>()))
-        .ok_or(ClientError::Capacity)?;
-    if count > limits.family_records() || bytes > limits.frame_bytes() {
-        return Err(ClientError::Capacity);
-    }
-    Ok(AudioProjectionState {
-        committed,
-        pending_cancellations,
-    })
+    AudioProjectionState::from_history(committed, pending_cancellations, limits)
 }
 
 /// Reserves one publication transaction: the complete candidate, every
@@ -469,8 +451,7 @@ pub fn commit_publication(
         .drain(..reservation.consume.observations());
     owners
         .lifecycle
-        .pending
-        .drain(..reservation.consume.lifecycle_records());
+        .retire_prefix(reservation.consume.lifecycle_records());
 
     // The visible Arc swaps exactly once, last.
     let frame = Arc::clone(&reservation.frame);
