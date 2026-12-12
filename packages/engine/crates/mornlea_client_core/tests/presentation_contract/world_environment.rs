@@ -15,27 +15,27 @@
 //! unchanged, and a queue that mixes a valid observation with a stale one
 //! rejects whole without partial output.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::WorldUiRecord;
-use mornlea_client_core::presentation::world_ui::environment::project_environment;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::WorldUiRecord;
+use client_core::presentation::world_ui::environment::project_environment;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     LifecycleProjectionState, MovementIntent, OrderedRecord, Pose, ProducerIdentity,
     ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, WorldTopic, WorldUiView,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChunkPos, ContainerClosed, ContainerKind, ContainerRef, Dimension, DomainError, Event,
     FiniteVec3, LookAngles, MiningState, MotionState, MotionStateParts, PlayerState,
     PlayerStateParts, Season, SurvivalState, SurvivalStateParts, Weather, WorldState,
     WorldStateParts,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;

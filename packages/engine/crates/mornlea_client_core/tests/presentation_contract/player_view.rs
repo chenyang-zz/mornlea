@@ -22,26 +22,26 @@
 //! provider reconstructs nothing from local time, and no source tick is
 //! invented for the owner-persisted summary the record publishes.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::{PlayerProjectionState, PredictionReplay, StepEnvironment};
-use mornlea_client_core::presentation::family_player_view::project_player_view;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::{PlayerProjectionState, PredictionReplay, StepEnvironment};
+use client_core::presentation::family_player_view::project_player_view;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, CorrectionReason, DiagnosticProjectionState,
     ErrorClassCounters, FiniteRay, LifecycleProjectionState, MovementIntent, Pose,
     ProducerIdentity, ProjectionView, PublicationConsumption, QueueCounters,
 };
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     BlockPos, ChunkPos, ContainerClosed, ContainerKind, ContainerRef, Dimension, Event, FiniteVec3,
     HeldActions, LookAngles, MiningState, MiningStateParts, MotionState, MotionStateParts,
     Movement, PlayerControl, PlayerControlParts, PlayerState, PlayerStateParts, Season,
     SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
-use mornlea_engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
-use mornlea_protocol::ServerPacket;
+use engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
+use protocol::ServerPacket;
 
 /// The epoch every fixture mirror, replay owner and observation key carries.
 const EPOCH: u64 = 7;
@@ -251,7 +251,7 @@ impl ViewFixture {
     fn view<'a>(
         &'a self,
         player: &'a PlayerProjectionState,
-        mirror: &'a mornlea_client_core::session::ConfirmedMirror,
+        mirror: &'a client_core::session::ConfirmedMirror,
         observations: &'a [AcceptedObservation],
         value: u64,
         revision: ConfirmedRevision,

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::runtime_data;
-use mornlea_engine::native::contracts::CollisionCell;
+use engine::native::contracts::CollisionCell;
 
 #[derive(Clone, Copy)]
 pub(super) enum BorrowedEnvironment<'a> {

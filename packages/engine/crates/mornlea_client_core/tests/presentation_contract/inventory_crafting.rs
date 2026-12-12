@@ -23,29 +23,29 @@
 //! packet record ordinals; the crafting and rejection wires carry no source
 //! tick and none is ever invented.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::{
+use client_core::input::{
     ClientIntent, ClientIntentKind, ContainerToken, CraftingViewToken, InputAction, InputBatch,
     InputProjectionState, InputTranslator,
 };
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::InventoryUiRecord;
-use mornlea_client_core::presentation::inventory_ui::crafting::project_crafting;
-use mornlea_client_core::presentation::{
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::InventoryUiRecord;
+use client_core::presentation::inventory_ui::crafting::project_crafting;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     InventoryTopic, InventoryUiView, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
     ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, UiOutcome,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChestState, ChestStateParts, ChunkPos, CommandRejection, ContainerClosed, ContainerKind,
     ContainerRef, CraftingMove, CraftingSize, CraftingState, CraftingStateParts, DomainError,
     Event, HotbarSlot, InventoryState, InventoryStateParts, ItemStack, RejectReason,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 33;

@@ -28,9 +28,9 @@
 //! exists; the confirmed mirror and the serial family assembler remain the
 //! identity and publication owners.
 
-use mornlea_domain::{Dimension, Event, HostileId, HostileKind};
+use domain::{Dimension, Event, HostileId, HostileKind};
 
-use mornlea_protocol::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER};
+use protocol::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::{ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord};

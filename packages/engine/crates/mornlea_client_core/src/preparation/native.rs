@@ -2,10 +2,10 @@
 
 use super::{PreparationPayload, PreparedGeometry};
 use crate::ClientError;
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     KernelError, LodOp, LodQuad, LodScratch, MeshOp, MeshQuad, MeshScratch,
 };
-use mornlea_engine::native::{lod::NativeLod, mesh::NativeMesh};
+use engine::native::{lod::NativeLod, mesh::NativeMesh};
 
 #[derive(Default)]
 pub(super) struct NativePreparation {

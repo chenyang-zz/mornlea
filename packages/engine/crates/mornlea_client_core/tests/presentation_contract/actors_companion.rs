@@ -9,22 +9,22 @@
 //! keys are the actual observation keys with packet record ordinals; equal,
 //! absent or backwards source ticks never reconstruct order.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::actors::companion::project_companion;
-use mornlea_client_core::presentation::frame::ActorRecord;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::actors::companion::project_companion;
+use client_core::presentation::frame::ActorRecord;
+use client_core::presentation::{
     AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioProjectionState,
     DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState, MovementIntent,
     OrderedRecord, Pose, ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters,
     ResolvedActor, StableRecordKey,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, CommandText, CompanionDespawn, CompanionId, CompanionName,
     CompanionSpawn, CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts,
     CompanionStates, CompanionStatesParts, Dimension, Event, FiniteVec3, LookAngles,
@@ -32,7 +32,7 @@ use mornlea_domain::{
     PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PlayerId,
     TaskFailure, TaskState,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
@@ -139,7 +139,7 @@ fn task_shaped_chat_events(id: CompanionId) -> Vec<Event> {
             ChatEvent::try_new(ChatEventParts {
                 event_id: 1,
                 player_id: player_id(0x90),
-                player_name: mornlea_domain::DisplayName::try_from_canonical("Chen".to_owned())
+                player_name: domain::DisplayName::try_from_canonical("Chen".to_owned())
                     .expect("canonical player name"),
                 body: ChatBody::Accepted {
                     companion: speaker.clone(),
@@ -152,7 +152,7 @@ fn task_shaped_chat_events(id: CompanionId) -> Vec<Event> {
             ChatEvent::try_new(ChatEventParts {
                 event_id: 2,
                 player_id: player_id(0x90),
-                player_name: mornlea_domain::DisplayName::try_from_canonical("Chen".to_owned())
+                player_name: domain::DisplayName::try_from_canonical("Chen".to_owned())
                     .expect("canonical player name"),
                 body: ChatBody::Task {
                     companion: speaker,

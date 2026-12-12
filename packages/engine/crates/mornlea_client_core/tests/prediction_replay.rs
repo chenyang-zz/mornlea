@@ -17,13 +17,13 @@ mod input;
 fn replay_harness_roundtrip() {
     use std::sync::Arc;
 
-    use mornlea_client_core::contracts::{ClientIdentity, ClientWorkBudget};
-    use mornlea_client_core::preparation::{
+    use client_core::contracts::{ClientIdentity, ClientWorkBudget};
+    use client_core::preparation::{
         PreparationJob, PreparationPayload, PreparedResourceKey, SectionKey, TerrainKey,
     };
-    use mornlea_domain::{ChunkPos, Dimension};
-    use mornlea_engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
-    use mornlea_protocol::{LoginStart, MIN_Y, PlayerId};
+    use domain::{ChunkPos, Dimension};
+    use engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
+    use protocol::{LoginStart, MIN_Y, PlayerId};
     use support::{DoubleMode, ReplayHarness};
 
     let mut harness = ReplayHarness::new(DoubleMode::Contract).expect("harness");
@@ -77,7 +77,7 @@ fn replay_harness_roundtrip() {
         )
         .expect("checked key"),
         PreparationPayload::Near(
-            mornlea_client_core::preparation::OwnedMeshView::try_new(
+            client_core::preparation::OwnedMeshView::try_new(
                 Box::new([0u16; 110592]),
                 [false; 9],
                 Box::new([[0i16; 256]; 9]),

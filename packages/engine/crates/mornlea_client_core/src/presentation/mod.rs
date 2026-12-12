@@ -62,7 +62,7 @@ pub use frame::{
 
 use std::sync::Arc;
 
-use mornlea_domain::{
+use domain::{
     BlockPos, ChatEvent, CommandText, InventoryState, SurvivalState, TaskState, WorldState,
 };
 
@@ -179,7 +179,7 @@ impl Pose {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FiniteRay {
     origin: [f64; 3],
-    look: mornlea_domain::LookAngles,
+    look: domain::LookAngles,
     reach: f32,
 }
 
@@ -189,7 +189,7 @@ impl FiniteRay {
 
     pub fn try_new(
         origin: [f64; 3],
-        look: mornlea_domain::LookAngles,
+        look: domain::LookAngles,
         reach: f32,
     ) -> Result<Self, ClientError> {
         if !origin.iter().all(|value| value.is_finite())
@@ -210,7 +210,7 @@ impl FiniteRay {
         self.origin
     }
 
-    pub fn look(&self) -> mornlea_domain::LookAngles {
+    pub fn look(&self) -> domain::LookAngles {
         self.look
     }
 
@@ -222,19 +222,19 @@ impl FiniteRay {
 /// The local movement intent beside one confirmed pose.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovementIntent {
-    control: Option<mornlea_domain::PlayerControl>,
+    control: Option<domain::PlayerControl>,
     on_ground: bool,
 }
 
 impl MovementIntent {
     pub fn try_new(
-        control: Option<mornlea_domain::PlayerControl>,
+        control: Option<domain::PlayerControl>,
         on_ground: bool,
     ) -> Result<Self, ClientError> {
         Ok(Self { control, on_ground })
     }
 
-    pub fn control(&self) -> Option<&mornlea_domain::PlayerControl> {
+    pub fn control(&self) -> Option<&domain::PlayerControl> {
         self.control.as_ref()
     }
 
@@ -284,7 +284,7 @@ impl Correction {
 pub enum UiOutcome {
     Rejected {
         sequence: u64,
-        reason: mornlea_domain::RejectReason,
+        reason: domain::RejectReason,
     },
     PlacementAccepted {
         sequence: u64,
@@ -298,7 +298,7 @@ pub enum UiOutcome {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskView {
     observation: ObservationKey,
-    companion: mornlea_domain::CompanionSpeaker,
+    companion: domain::CompanionSpeaker,
     command: CommandText,
     state: TaskState,
 }
@@ -306,7 +306,7 @@ pub struct TaskView {
 impl TaskView {
     pub fn try_new(
         observation: ObservationKey,
-        companion: mornlea_domain::CompanionSpeaker,
+        companion: domain::CompanionSpeaker,
         command: CommandText,
         state: TaskState,
     ) -> Result<Self, ClientError> {
@@ -322,7 +322,7 @@ impl TaskView {
         &self.observation
     }
 
-    pub fn companion(&self) -> &mornlea_domain::CompanionSpeaker {
+    pub fn companion(&self) -> &domain::CompanionSpeaker {
         &self.companion
     }
 
@@ -363,11 +363,11 @@ impl PromptView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum InventoryUiView {
     Inventory(InventoryState),
-    Crafting(mornlea_domain::CraftingState),
-    Furnace(mornlea_domain::FurnaceState),
-    Chest(mornlea_domain::ChestState),
-    Closed(mornlea_domain::ContainerRef),
-    Rejected(mornlea_domain::CommandRejection),
+    Crafting(domain::CraftingState),
+    Furnace(domain::FurnaceState),
+    Chest(domain::ChestState),
+    Closed(domain::ContainerRef),
+    Rejected(domain::CommandRejection),
 }
 
 /// The closed world UI view set.
@@ -640,7 +640,7 @@ impl ProducerIdentity {
 pub struct AcceptedObservation {
     key: ObservationKey,
     source_tick: Option<u64>,
-    packet: mornlea_protocol::ServerPacket,
+    packet: protocol::ServerPacket,
     resolved: Vec<ResolvedActor>,
     suppressed_actor_records: Vec<usize>,
 }
@@ -651,14 +651,14 @@ pub struct AcceptedObservation {
 pub struct ResolvedActor {
     kind: frame::ActorKind,
     id: ActorId,
-    dimension: mornlea_domain::Dimension,
+    dimension: domain::Dimension,
 }
 
 impl ResolvedActor {
     pub fn try_new(
         kind: frame::ActorKind,
         id: ActorId,
-        dimension: mornlea_domain::Dimension,
+        dimension: domain::Dimension,
     ) -> Result<Self, ClientError> {
         if id.kind() != kind {
             return Err(ClientError::InvalidInput);
@@ -678,7 +678,7 @@ impl ResolvedActor {
         &self.id
     }
 
-    pub fn dimension(&self) -> mornlea_domain::Dimension {
+    pub fn dimension(&self) -> domain::Dimension {
         self.dimension
     }
 }
@@ -687,7 +687,7 @@ impl AcceptedObservation {
     pub fn try_new(
         key: ObservationKey,
         source_tick: Option<u64>,
-        packet: mornlea_protocol::ServerPacket,
+        packet: protocol::ServerPacket,
         resolved: Vec<ResolvedActor>,
     ) -> Result<Self, ClientError> {
         Ok(Self {
@@ -707,7 +707,7 @@ impl AcceptedObservation {
         self.source_tick
     }
 
-    pub fn packet(&self) -> &mornlea_protocol::ServerPacket {
+    pub fn packet(&self) -> &protocol::ServerPacket {
         &self.packet
     }
 
@@ -765,12 +765,12 @@ pub enum StableRecordKey {
         id: ActorId,
     },
     Terrain {
-        dimension: mornlea_domain::Dimension,
+        dimension: domain::Dimension,
         key: crate::preparation::TerrainKey,
     },
     Inventory {
         topic: InventoryTopic,
-        identity: Option<mornlea_domain::ContainerRef>,
+        identity: Option<domain::ContainerRef>,
     },
     World {
         topic: WorldTopic,

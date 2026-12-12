@@ -24,28 +24,28 @@
 //! control packet that is not a checked publication rejects the whole
 //! projection, and an old-epoch observation rejects without partial output.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::drop_position;
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::actors::drop::project_drop;
-use mornlea_client_core::presentation::frame::ActorRecord;
-use mornlea_client_core::presentation::{
+use client_core::drop_position;
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::actors::drop::project_drop;
+use client_core::presentation::frame::ActorRecord;
+use client_core::presentation::{
     AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioProjectionState,
     DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState, MovementIntent,
     OrderedRecord, Pose, ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters,
     StableRecordKey,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChunkPos, CombatHit, CombatTarget, DomainError, DropId, Event, Identities, ItemDrop,
     ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts,
     ItemStack, durability_max,
 };
-use mornlea_protocol::{ServerHello, ServerPacket};
+use protocol::{ServerHello, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;

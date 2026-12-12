@@ -12,7 +12,7 @@
 //! acknowledge-once authoritative corrections, rejection removal, and the
 //! replay of the remaining entries in sequence order from the latest
 //! confirmed state. Every step — prediction and replay alike — runs through
-//! the frozen F1 numerical kernel (`mornlea_engine`'s native physics step,
+//! the frozen F1 numerical kernel (`engine`'s native physics step,
 //! the accepted port of the Go integrator), never a locally re-derived
 //! integrator: the sweep envelope supplied to the kernel is the caller half
 //! of that frozen ABI, mirrored operation-for-operation from the accepted
@@ -32,16 +32,16 @@ use crate::presentation::{Correction, CorrectionReason, FiniteRay, MovementInten
 use crate::session::WorldConfirmed;
 
 mod world;
-use mornlea_domain::{
+use domain::{
     BlockPos, Dimension, LookAngles, MiningState, PlayerControl, PlayerControlParts, PlayerState,
 };
-use mornlea_engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::contracts::{
     CollisionGrid, KernelError, PhysicsControls, PhysicsRequest, PhysicsState, PhysicsTuning,
     SweepBounds,
 };
-use mornlea_engine::native::physics::step_physics;
-use mornlea_engine::native::raycast::NativeRaycast;
+use engine::native::physics::step_physics;
+use engine::native::raycast::NativeRaycast;
 use world::BorrowedEnvironment;
 
 /// One accepted prediction journal observation, keyed by epoch and local
@@ -1455,7 +1455,7 @@ fn normalized_direction(direction: [f32; 3]) -> Option<[f32; 3]> {
 mod world_tests {
     use super::*;
     use crate::session::WorldConfirmed;
-    use mornlea_domain::{
+    use domain::{
         ChunkPos, ChunkSnapshot, ChunkSnapshotParts, FiniteVec3, HeldActions, MotionState,
         MotionStateParts, Movement, PalettedSection, PlayerStateParts, Season, SurvivalState,
         SurvivalStateParts, Weather, WorldState, WorldStateParts, chunk_block_index,
@@ -1797,7 +1797,7 @@ mod world_tests {
 
     #[test]
     fn world_changes_refresh_targets_without_relabeling_the_confirmed_pose() {
-        use mornlea_domain::{BlockChange, BlockChanges, BlockChangesParts};
+        use domain::{BlockChange, BlockChanges, BlockChangesParts};
         let dimension = Dimension::DEPTHS;
         let target = BlockPos::new(5, 1, 0);
         let mut world = world(dimension, |p| if p.y() == 0 || p == target { 2 } else { 0 });

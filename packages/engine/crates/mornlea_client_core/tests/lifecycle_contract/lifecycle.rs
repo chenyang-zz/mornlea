@@ -19,43 +19,41 @@ use std::time::Duration;
 use crate::support::{
     DeterministicClock, MemoryConnectorDouble, frame_server_packet, registry_with_memory,
 };
-use mornlea_client_core::ClientEndpoint;
-use mornlea_client_core::contracts::{
+use client_core::ClientEndpoint;
+use client_core::contracts::{
     ClientConfig, ClientError, ClientIdentity, ClientLimits, ClientWorkBudget, CloseReason,
     ConfirmedRevision, Connector, Endpoint, FAMILY_LIFECYCLE, FAMILY_SESSION, FamilyKey,
     FamilyOperation, InputReceipt, ObservationKey, PreparationPort, RecordHeader, SessionEpoch,
     SessionPhase, TransportPoll, TransportTicket,
 };
-use mornlea_client_core::input::{
+use client_core::input::{
     ClientIntent, ContainerToken, InputAction, InputAdmissionState, InputBatch, InputTranslator,
 };
-use mornlea_client_core::preparation::{
+use client_core::preparation::{
     LodStep, OwnedLodRequest, PreparationJob, PreparationPayload, PreparationQueue,
     PreparedResourceKey, TerrainKey, TilePos,
 };
-use mornlea_client_core::presentation::assembly::{
+use client_core::presentation::assembly::{
     commit_publication, prepare_publication, publication_owners,
 };
-use mornlea_client_core::presentation::frame::{
+use client_core::presentation::frame::{
     FamilyFrame, FamilyRecords, LifecycleRecord, LifecycleTransition, PresentationFrame,
     SessionRecord,
 };
-use mornlea_client_core::presentation::{
+use client_core::presentation::{
     AcceptedObservation, AudioDedupDelta, AudioDedupKey, AudioProjectionState, CueId,
     InputAdmissionOwner, LifecycleProjectionState, PublicationConsumption, ResourceKey,
 };
-use mornlea_client_core::session::io::MemoryConnector;
-use mornlea_client_core::session::lifecycle::{
-    LifecycleInvalidation, LifecycleOwner, ResetOutcome,
-};
-use mornlea_client_core::session::login::LoginSession;
-use mornlea_client_core::session::{ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed};
-use mornlea_domain::{
+use client_core::session::io::MemoryConnector;
+use client_core::session::lifecycle::{LifecycleInvalidation, LifecycleOwner, ResetOutcome};
+use client_core::session::login::LoginSession;
+use client_core::session::{ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed};
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, ChunkPos, ContainerKind, ContainerRef, Dimension,
     DisplayName, HotbarSlot, Identities, LookAngles, PlayerId,
 };
-use mornlea_engine::native::contracts::world::{Materials, WorldgenParams};
-use mornlea_protocol::{ClientHello, LoginStart, ServerPacket, write_frame};
+use engine::native::contracts::world::{Materials, WorldgenParams};
+use protocol::{ClientHello, LoginStart, ServerPacket, write_frame};
 
 /// The core-owned resource release order every lifecycle record's
 /// `Invalidate` half carries: consumers before providers.
@@ -169,7 +167,7 @@ fn chat_packet(event_id: u64) -> ServerPacket {
         body: ChatBody::InvalidFormat,
     })
     .expect("chat event");
-    ServerPacket::try_from(mornlea_domain::Event::Chat(event)).expect("chat packet")
+    ServerPacket::try_from(domain::Event::Chat(event)).expect("chat packet")
 }
 
 /// One staged accepted observation of a chat packet at one epoch's next key.
@@ -741,7 +739,7 @@ fn old_work_cannot_cross_reset() {
 fn pending_login_reset() {
     let (connector, peer) = MemoryConnector::pair(limits(), NonZeroU64::new(1).expect("one"));
     let registry = {
-        let mut registry = mornlea_client_core::contracts::ConnectorRegistry::new();
+        let mut registry = client_core::contracts::ConnectorRegistry::new();
         registry
             .register(NonZeroU64::new(1).expect("one"), connector.clone())
             .expect("fresh registry");
@@ -858,11 +856,8 @@ fn reconnect_after_terminal() {
     connector.feed_frame(hello_frame_bytes());
     session.step(first, budget()).expect("handshake step");
     connector.feed_frame(frame_server_packet(&ServerPacket::LoginReject(
-        mornlea_protocol::LoginReject::new(
-            mornlea_protocol::LOGIN_SERVER_FULL,
-            "server full".to_string(),
-        )
-        .expect("login reject"),
+        protocol::LoginReject::new(protocol::LOGIN_SERVER_FULL, "server full".to_string())
+            .expect("login reject"),
     )));
     let terminal = session.step(first, budget()).expect("terminal step");
     assert!(matches!(

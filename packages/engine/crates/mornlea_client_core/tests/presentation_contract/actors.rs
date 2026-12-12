@@ -13,30 +13,30 @@
 //! revision, and a family count or frame byte cap plus one each reject the
 //! whole family with the previous output retained.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FAMILY_ACTORS, FamilyKey, FamilyOperation,
     ObservationKey, RecordHeader, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::actors::companion::project_companion;
-use mornlea_client_core::presentation::actors::drop::project_drop;
-use mornlea_client_core::presentation::actors::hostile::project_hostile;
-use mornlea_client_core::presentation::actors::passive::project_passive;
-use mornlea_client_core::presentation::actors::projectile::project_projectile;
-use mornlea_client_core::presentation::actors::remote_player::project_remote_player;
-use mornlea_client_core::presentation::family_actors::assemble_actors;
-use mornlea_client_core::presentation::frame::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::actors::companion::project_companion;
+use client_core::presentation::actors::drop::project_drop;
+use client_core::presentation::actors::hostile::project_hostile;
+use client_core::presentation::actors::passive::project_passive;
+use client_core::presentation::actors::projectile::project_projectile;
+use client_core::presentation::actors::remote_player::project_remote_player;
+use client_core::presentation::family_actors::assemble_actors;
+use client_core::presentation::frame::{
     ActorRecord, FamilyFrame, FamilyRecords, PresentationFrame,
 };
-use mornlea_client_core::presentation::{
+use client_core::presentation::{
     AcceptedObservation, ActorDimension, ActorId, ActorKind, AudioProjectionState,
     DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState, MovementIntent,
     OrderedRecord, Pose, ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters,
     StableRecordKey,
 };
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChunkPos, CompanionId, CompanionName, CompanionSpawn, CompanionSpawnParts, Dimension,
     DisplayName, DropId, Event, FiniteVec3, HostileId, HostileKind, HostileSpawn,
     HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
@@ -47,7 +47,7 @@ use mornlea_domain::{
     ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts, RemotePlayerDespawn,
     RemotePlayerSpawn, RemotePlayerSpawnParts,
 };
-use mornlea_protocol::ServerPacket;
+use protocol::ServerPacket;
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
@@ -699,7 +699,7 @@ fn interleaved_equal_and_absent_ticks_keep_private_source_order() {
             Some(equal_tick),
             packet(hostile_state_event(equal_tick, hostile, [2.5, 65.5, 2.5])),
             vec![
-                mornlea_client_core::presentation::ResolvedActor::try_new(
+                client_core::presentation::ResolvedActor::try_new(
                     ActorKind::Hostile,
                     ActorId::Hostile(hostile),
                     Dimension::OVERWORLD,
@@ -1065,7 +1065,7 @@ fn frame_byte_cap_plus_one_retains_old_output() {
 
 #[test]
 fn consumed_spawn_allows_later_resolved_and_drop_removals() {
-    use mornlea_client_core::presentation::PublicationConsumption;
+    use client_core::presentation::PublicationConsumption;
     let mut mirror = admitted_mirror();
     let fixture = view_fixture();
     let player = player_id(12);

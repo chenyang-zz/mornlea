@@ -1,15 +1,15 @@
 use super::preparation_port::{far_payload, fixture_params};
-use mornlea_client_core::preparation::{OwnedMeshView, PreparationQueue};
-use mornlea_client_core::{
+use client_core::preparation::{OwnedMeshView, PreparationQueue};
+use client_core::{
     ClientLimits, ClientWorkBudget, PreparationJob, PreparationPayload, PreparationPort,
     PreparedGeometry, PreparedResourceKey, SectionKey, SessionEpoch, TerrainKey, TilePos,
 };
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::{
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::{
     LodOp, LodQuad, LodScratch, MeshModel, MeshOp, MeshQuad, MeshRegistryEntry, MeshScratch,
 };
-use mornlea_engine::native::lod::NativeLod;
-use mornlea_engine::native::mesh::{NativeMesh, try_new_registry};
+use engine::native::lod::NativeLod;
+use engine::native::mesh::{NativeMesh, try_new_registry};
 use std::sync::Arc;
 
 #[test]
@@ -79,7 +79,7 @@ fn preparation_builds_and_retains_the_actual_near_mesh() {
     assert_eq!(queue.charge(), 0);
     assert!(matches!(
         queue.prepared_resource(&key),
-        Err(mornlea_client_core::ClientError::StaleEpoch)
+        Err(client_core::ClientError::StaleEpoch)
     ));
 }
 

@@ -8,29 +8,29 @@
 //! observation keys with packet record ordinals; equal or absent source
 //! ticks never reconstruct order.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::actors::remote_player::project_remote_player;
-use mornlea_client_core::presentation::frame::ActorRecord;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::actors::remote_player::project_remote_player;
+use client_core::presentation::frame::ActorRecord;
+use client_core::presentation::{
     AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioProjectionState,
     DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState, MovementIntent,
     OrderedRecord, Pose, ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters,
     ResolvedActor, StableRecordKey,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     Dimension, DisplayName, Event, FiniteVec3, HostileId, HostileKind, HostileSpawn,
     HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, LookAngles, PlayerId,
     RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerSpawnParts, RemotePlayerState,
     RemotePlayerStateParts, RemotePlayerStates, RemotePlayerStatesParts,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;

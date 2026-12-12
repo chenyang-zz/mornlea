@@ -40,7 +40,7 @@
 //! audio-only candidate before they are returned, so the family-record count
 //! and frame byte caps reject typed with no partial vector.
 
-use mornlea_domain::Event;
+use domain::Event;
 
 use crate::contracts::{ClientError, FAMILY_AUDIO_CUES, FamilyKey, FamilyOperation, RecordHeader};
 use crate::input::ClientIntentKind;

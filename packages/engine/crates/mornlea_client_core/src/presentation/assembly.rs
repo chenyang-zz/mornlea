@@ -336,16 +336,14 @@ pub fn prepare_publication(
                                     match (server_tick, source.packet()) {
                                         (
                                             Some(tick),
-                                            mornlea_protocol::ServerPacket::PlayerState(state),
+                                            protocol::ServerPacket::PlayerState(state),
                                         ) => {
                                             state.server_tick == *tick
                                                 && state.last_input_sequence >= sequence
                                         }
                                         (
                                             None,
-                                            mornlea_protocol::ServerPacket::PlaceBlockSucceeded(
-                                                success,
-                                            ),
+                                            protocol::ServerPacket::PlaceBlockSucceeded(success),
                                         ) => {
                                             record.intent_kind() == ClientIntentKind::PlaceBlock
                                                 && success.sequence == sequence

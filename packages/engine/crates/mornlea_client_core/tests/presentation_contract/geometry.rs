@@ -5,9 +5,9 @@
 //! rejects, and the extreme i32 chunk range stays exactly representable in
 //! f64 instead of reproducing Go's narrowing wrap.
 
-use mornlea_client_core::contracts::ClientError;
-use mornlea_client_core::drop_position;
-use mornlea_domain::{ChunkPos, DropId};
+use client_core::contracts::ClientError;
+use client_core::drop_position;
+use domain::{ChunkPos, DropId};
 
 fn drop_id(x: i32, z: i32) -> DropId {
     DropId::try_new(7, ChunkPos::new(x, z), 0, 1).expect("checked drop identity")

@@ -5,11 +5,11 @@
 //! migration. It owns the frozen public boundary (`ClientCore`,
 //! `ClientEndpoint`, `InputTranslator`, `PreparationPort`), the checked
 //! supporting values, the `PresentationFrame` validator, and the checked
-//! drop-geometry helper. It consumes validated `mornlea_protocol`
+//! drop-geometry helper. It consumes validated `protocol`
 //! observations and emits owned immutable publications; it never imports the
 //! server implementation, a Godot host, Python, or GPU code, and it adds no
 //! wire decoder of its own: inbound bytes always go through
-//! `mornlea_protocol::ProtocolCodec::decode_server`.
+//! `protocol::ProtocolCodec::decode_server`.
 //!
 //! Session, mirror, transport, prediction and family projection logic live in
 //! the per-node provider files beneath `session/` and `presentation/`; this

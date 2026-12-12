@@ -18,7 +18,7 @@ mod world;
 
 use std::collections::BTreeMap;
 
-use mornlea_domain::{ChatEvent, ChunkPos, ContainerRef, CraftingSize, Dimension};
+use domain::{ChatEvent, ChunkPos, ContainerRef, CraftingSize, Dimension};
 
 use crate::contracts::{ClientError, ConfirmedRevision, SessionEpoch, SessionPhase};
 
@@ -73,12 +73,12 @@ impl WorldConfirmed {
 /// old-generation packet never enters.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActorConfirmed {
-    remote_players: Vec<(mornlea_domain::PlayerId, Dimension)>,
-    hostiles: Vec<(mornlea_domain::HostileId, Dimension)>,
-    passives: Vec<(mornlea_domain::PassiveId, Dimension)>,
-    projectiles: Vec<(mornlea_domain::ProjectileId, Dimension)>,
-    companions: Vec<(mornlea_domain::CompanionId, Dimension)>,
-    drops: Vec<mornlea_domain::DropId>,
+    remote_players: Vec<(domain::PlayerId, Dimension)>,
+    hostiles: Vec<(domain::HostileId, Dimension)>,
+    passives: Vec<(domain::PassiveId, Dimension)>,
+    projectiles: Vec<(domain::ProjectileId, Dimension)>,
+    companions: Vec<(domain::CompanionId, Dimension)>,
+    drops: Vec<domain::DropId>,
 }
 
 impl ActorConfirmed {
@@ -86,64 +86,56 @@ impl ActorConfirmed {
         Ok(Self::default())
     }
 
-    pub fn remote_players(&self) -> &[(mornlea_domain::PlayerId, Dimension)] {
+    pub fn remote_players(&self) -> &[(domain::PlayerId, Dimension)] {
         &self.remote_players
     }
 
-    pub fn hostiles(&self) -> &[(mornlea_domain::HostileId, Dimension)] {
+    pub fn hostiles(&self) -> &[(domain::HostileId, Dimension)] {
         &self.hostiles
     }
 
-    pub fn passives(&self) -> &[(mornlea_domain::PassiveId, Dimension)] {
+    pub fn passives(&self) -> &[(domain::PassiveId, Dimension)] {
         &self.passives
     }
 
-    pub fn projectiles(&self) -> &[(mornlea_domain::ProjectileId, Dimension)] {
+    pub fn projectiles(&self) -> &[(domain::ProjectileId, Dimension)] {
         &self.projectiles
     }
 
-    pub fn companions(&self) -> &[(mornlea_domain::CompanionId, Dimension)] {
+    pub fn companions(&self) -> &[(domain::CompanionId, Dimension)] {
         &self.companions
     }
 
-    pub fn drops(&self) -> &[mornlea_domain::DropId] {
+    pub fn drops(&self) -> &[domain::DropId] {
         &self.drops
     }
 
-    pub fn with_remote_player(
-        mut self,
-        id: mornlea_domain::PlayerId,
-        dimension: Dimension,
-    ) -> Self {
+    pub fn with_remote_player(mut self, id: domain::PlayerId, dimension: Dimension) -> Self {
         self.remote_players.push((id, dimension));
         self
     }
 
-    pub fn with_hostile(mut self, id: mornlea_domain::HostileId, dimension: Dimension) -> Self {
+    pub fn with_hostile(mut self, id: domain::HostileId, dimension: Dimension) -> Self {
         self.hostiles.push((id, dimension));
         self
     }
 
-    pub fn with_passive(mut self, id: mornlea_domain::PassiveId, dimension: Dimension) -> Self {
+    pub fn with_passive(mut self, id: domain::PassiveId, dimension: Dimension) -> Self {
         self.passives.push((id, dimension));
         self
     }
 
-    pub fn with_projectile(
-        mut self,
-        id: mornlea_domain::ProjectileId,
-        dimension: Dimension,
-    ) -> Self {
+    pub fn with_projectile(mut self, id: domain::ProjectileId, dimension: Dimension) -> Self {
         self.projectiles.push((id, dimension));
         self
     }
 
-    pub fn with_companion(mut self, id: mornlea_domain::CompanionId, dimension: Dimension) -> Self {
+    pub fn with_companion(mut self, id: domain::CompanionId, dimension: Dimension) -> Self {
         self.companions.push((id, dimension));
         self
     }
 
-    pub fn with_drop(mut self, id: mornlea_domain::DropId) -> Self {
+    pub fn with_drop(mut self, id: domain::DropId) -> Self {
         self.drops.push(id);
         self
     }

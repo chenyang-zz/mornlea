@@ -1,7 +1,7 @@
 //! Pure prompt derivation from recorded ray targets and confirmed block content.
 //! Missing world context emits no fact; an unknown or invalid hit clears the prompt.
 
-use mornlea_domain::Event;
+use domain::Event;
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader, registered_label_text};
 use crate::presentation::frame::WorldUiRecord;

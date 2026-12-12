@@ -11,19 +11,19 @@
 
 use std::sync::Arc;
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ClientWorkBudget, PreparationPort, SessionEpoch,
 };
-use mornlea_client_core::preparation::{
+use client_core::preparation::{
     InvalidationReport, PreparationJob, PreparationPayload, PreparationQueue, PreparationResult,
     PreparationTicket, PreparedGeometry, PreparedResourceKey, RejectedPreparation, SectionKey,
     TerrainKey, TilePos,
 };
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::mesh::MeshQuad;
-use mornlea_engine::native::contracts::world::LodQuad;
-use mornlea_engine::native::contracts::world::WorldgenParams;
-use mornlea_protocol::MIN_Y;
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::mesh::MeshQuad;
+use engine::native::contracts::world::LodQuad;
+use engine::native::contracts::world::WorldgenParams;
+use protocol::MIN_Y;
 
 use super::preparation_port::{
     QueueDouble, far_payload, fixture_params, fixture_registry, near_payload,
@@ -222,7 +222,7 @@ fn far_key_at(
 /// One paired near job whose payload origin matches its section index.
 fn near_job(
     key: &PreparedResourceKey,
-    registry: &Arc<mornlea_engine::native::contracts::mesh::MeshRegistry>,
+    registry: &Arc<engine::native::contracts::mesh::MeshRegistry>,
 ) -> PreparationJob {
     let section = match key.key() {
         TerrainKey::Section(section) => *section,
@@ -247,7 +247,7 @@ fn far_job(key: &PreparedResourceKey, params: &Arc<WorldgenParams>) -> Preparati
 }
 
 /// The registry allocation charge the owner counts once per shared Arc.
-fn registry_charge(registry: &Arc<mornlea_engine::native::contracts::mesh::MeshRegistry>) -> usize {
+fn registry_charge(registry: &Arc<engine::native::contracts::mesh::MeshRegistry>) -> usize {
     std::mem::size_of_val(registry.entries()) + registry.visibility().len() * 8 + 4
 }
 

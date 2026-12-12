@@ -10,22 +10,22 @@
 //! actual observation keys with packet record ordinals; equal, absent or
 //! backwards source ticks never reconstruct order.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::actors::passive::project_passive;
-use mornlea_client_core::presentation::frame::ActorRecord;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::actors::passive::project_passive;
+use client_core::presentation::frame::ActorRecord;
+use client_core::presentation::{
     AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioProjectionState,
     DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState, MovementIntent,
     OrderedRecord, Pose, ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters,
     ResolvedActor, StableRecordKey,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChunkPos, Dimension, DropId, Event, FiniteVec3, HostileId, HostileKind, HostileSpawn,
     HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropParts,
@@ -34,7 +34,7 @@ use mornlea_domain::{
     PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
     PassiveStateRecord, PassiveStateRecordParts,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;

@@ -11,7 +11,7 @@ use crate::presentation::family_player_view::project_player_view;
 use crate::presentation::family_world_ui::assemble_world_ui;
 use crate::presentation::frame::{InputReceiptState as Receipt, TerrainRecord};
 use crate::presentation::*;
-use mornlea_domain::PlayerId;
+use domain::PlayerId;
 
 fn digest<const N: usize>(value: &str) -> Result<[u8; N], ClientError> {
     let mut output = [0; N];

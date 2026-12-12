@@ -13,10 +13,10 @@ use std::collections::VecDeque;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::mesh::{MeshQuad, MeshRegistry, MeshView};
-use mornlea_engine::native::contracts::world::{LodQuad, LodRequest, WorldgenParams};
-use mornlea_protocol::MIN_Y;
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::mesh::{MeshQuad, MeshRegistry, MeshView};
+use engine::native::contracts::world::{LodQuad, LodRequest, WorldgenParams};
+use protocol::MIN_Y;
 
 use crate::contracts::{
     ClientError, ClientLimits, ClientWorkBudget, PreparationPort, SessionEpoch,
@@ -53,11 +53,11 @@ impl LodStep {
     }
 
     /// The accepted native step the owned request maps to during a call.
-    pub(crate) fn to_native(self) -> mornlea_engine::native::contracts::world::LodStep {
+    pub(crate) fn to_native(self) -> engine::native::contracts::world::LodStep {
         match self {
-            LodStep::Two => mornlea_engine::native::contracts::world::LodStep::Two,
-            LodStep::Four => mornlea_engine::native::contracts::world::LodStep::Four,
-            LodStep::Eight => mornlea_engine::native::contracts::world::LodStep::Eight,
+            LodStep::Two => engine::native::contracts::world::LodStep::Two,
+            LodStep::Four => engine::native::contracts::world::LodStep::Four,
+            LodStep::Eight => engine::native::contracts::world::LodStep::Eight,
         }
     }
 }
@@ -1170,7 +1170,7 @@ mod tests {
     //! `Capacity` class and mutate nothing.
 
     use super::*;
-    use mornlea_engine::native::contracts::world::Materials;
+    use engine::native::contracts::world::Materials;
 
     /// One paired far job with the smallest admitted payload charge.
     fn far_job_for(job_id: u64) -> PreparationJob {

@@ -2,13 +2,13 @@
 
 use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
-use mornlea_client_core::{
+use client_core::{
     ClientConfig, ClientCore, ClientEndpoint, ClientIdentity, ClientLimits, ClientWorkBudget,
     ConnectorRegistry, Endpoint, SessionEpoch, StdMonotonicClock,
     session::io::{MemoryConnector, MemoryPeer},
 };
-use mornlea_domain::{Dimension, Identities, PlayerId};
-use mornlea_protocol::{
+use domain::{Dimension, Identities, PlayerId};
+use protocol::{
     ClientPacket, ForgetChunks, KeepAlive, LoginStart, LoginSuccess, ServerHello, ServerPacket,
     State, read_frame_ref,
 };
@@ -59,11 +59,11 @@ impl Connection {
     }
 
     fn feed(&self, packet: ServerPacket) {
-        let mut codec = mornlea_protocol::ProtocolCodec::new().unwrap();
+        let mut codec = protocol::ProtocolCodec::new().unwrap();
         let mut frame = vec![0; 2 << 20];
         let length = codec.encode_server_into(&packet, &mut frame).unwrap();
         self.peer
-            .feed(&mornlea_protocol::write_frame(packet.key().id, &frame[..length]).unwrap())
+            .feed(&protocol::write_frame(packet.key().id, &frame[..length]).unwrap())
             .unwrap();
     }
 
@@ -123,8 +123,7 @@ fn real_keepalive_returns_a_codec_checked_reply() {
     let frames = connection.peer.drain_sent();
     assert_eq!(frames.len(), 1);
     let frame = read_frame_ref(&frames[0]).unwrap();
-    let reply =
-        mornlea_protocol::decode_client(State::Play, frame.packet_id, frame.payload).unwrap();
+    let reply = protocol::decode_client(State::Play, frame.packet_id, frame.payload).unwrap();
     assert!(matches!(reply, ClientPacket::KeepAliveReply(reply) if reply.token == 123));
     assert_eq!(
         connection
@@ -137,9 +136,9 @@ fn real_keepalive_returns_a_codec_checked_reply() {
     );
 }
 
-fn action(epoch: SessionEpoch) -> mornlea_client_core::InputBatch {
-    use mornlea_client_core::input::{ClientIntent, InputAction, InputBatch};
-    use mornlea_domain::{HeldActions, LookAngles, Movement, PlayerControl, PlayerControlParts};
+fn action(epoch: SessionEpoch) -> client_core::InputBatch {
+    use client_core::input::{ClientIntent, InputAction, InputBatch};
+    use domain::{HeldActions, LookAngles, Movement, PlayerControl, PlayerControlParts};
     InputBatch::try_new(
         epoch,
         vec![InputAction {
@@ -166,7 +165,7 @@ fn action(epoch: SessionEpoch) -> mornlea_client_core::InputBatch {
 
 fn authority(tick: u64, ack: u64, dimension: Dimension) -> ServerPacket {
     ServerPacket::PlayerState(
-        mornlea_protocol::PlayerState::new(
+        protocol::PlayerState::new(
             tick,
             ack,
             dimension,
@@ -178,7 +177,7 @@ fn authority(tick: u64, ack: u64, dimension: Dimension) -> ServerPacket {
             true,
             false,
             false,
-            mornlea_protocol::BlockPos::ZERO,
+            protocol::BlockPos::ZERO,
             0,
             0,
             false,
@@ -200,7 +199,7 @@ fn authority(tick: u64, ack: u64, dimension: Dimension) -> ServerPacket {
 
 #[test]
 fn real_input_sends_once_zero_work_retains_and_authority_acknowledges() {
-    use mornlea_client_core::presentation::FamilyRecords;
+    use client_core::presentation::FamilyRecords;
     let mut connection = Connection::new();
     connection
         .core
@@ -217,7 +216,7 @@ fn real_input_sends_once_zero_work_retains_and_authority_acknowledges() {
     assert_eq!(sent.len(), 1);
     let frame = read_frame_ref(&sent[0]).unwrap();
     assert!(
-        matches!(mornlea_protocol::decode_client(State::Play, frame.packet_id, frame.payload).unwrap(), ClientPacket::PlayerInput(input) if input.sequence == 1)
+        matches!(protocol::decode_client(State::Play, frame.packet_id, frame.payload).unwrap(), ClientPacket::PlayerInput(input) if input.sequence == 1)
     );
     connection.feed(authority(1, 1, Dimension::DEPTHS));
     connection.step();
@@ -256,10 +255,10 @@ fn future_acknowledgment_is_rejected_without_poisoning_the_next_frame() {
 
 #[test]
 fn real_acknowledgment_publishes_exact_receipts_once_without_confirming_chat() {
-    use mornlea_client_core::{
+    use client_core::{
         ClientIntent, ClientIntentKind, FamilyRecords, InputAction, InputBatch, InputReceiptState,
     };
-    use mornlea_domain::{ChatIntent, CommandText, HotbarSlot};
+    use domain::{ChatIntent, CommandText, HotbarSlot};
     let mut connection = Connection::new();
     let movement = action(connection.epoch).actions()[0].clone();
     let actions = vec![
@@ -322,10 +321,10 @@ fn real_acknowledgment_publishes_exact_receipts_once_without_confirming_chat() {
 
 #[test]
 fn actual_placement_success_confirms_once_without_inventing_a_tick() {
-    use mornlea_client_core::{
+    use client_core::{
         ClientIntent, ClientIntentKind, FamilyRecords, InputAction, InputBatch, InputReceiptState,
     };
-    use mornlea_domain::{LookAngles, PlacementIntent};
+    use domain::{LookAngles, PlacementIntent};
     let mut connection = Connection::new();
     let batch = InputBatch::try_new(
         connection.epoch,
@@ -345,7 +344,7 @@ fn actual_placement_success_confirms_once_without_inventing_a_tick() {
     connection.step();
     for _ in 0..2 {
         connection.feed(ServerPacket::PlaceBlockSucceeded(
-            mornlea_protocol::PlaceBlockSucceeded::new(1),
+            protocol::PlaceBlockSucceeded::new(1),
         ));
     }
     connection.step();
@@ -381,7 +380,7 @@ fn duplicate_rejection_does_not_stall_the_real_session() {
     connection.step();
     for _ in 0..2 {
         connection.feed(ServerPacket::CommandRejected(
-            mornlea_protocol::CommandRejected::new(1, 7).unwrap(),
+            protocol::CommandRejected::new(1, 7).unwrap(),
         ));
         connection.step();
     }
@@ -397,7 +396,7 @@ fn duplicate_rejection_does_not_stall_the_real_session() {
 }
 
 fn stone_snapshot(dimension: Dimension) -> ServerPacket {
-    use mornlea_domain::{ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Event, PalettedSection};
+    use domain::{ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Event, PalettedSection};
     let mut sections = Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
     let mut words = vec![0; 1024];
     let index = (8 * 16 + 8) * 16 + 8;
@@ -415,10 +414,8 @@ fn stone_snapshot(dimension: Dimension) -> ServerPacket {
     .unwrap()
 }
 
-fn resource_keys(
-    connection: &Connection,
-) -> Vec<mornlea_client_core::preparation::PreparedResourceKey> {
-    use mornlea_client_core::presentation::FamilyRecords;
+fn resource_keys(connection: &Connection) -> Vec<client_core::preparation::PreparedResourceKey> {
+    use client_core::presentation::FamilyRecords;
     connection
         .core
         .snapshot(connection.epoch)
@@ -440,7 +437,7 @@ fn resource_keys(
 
 #[test]
 fn public_core_owns_actual_near_and_far_geometry_and_retires_after_forget_reset() {
-    use mornlea_client_core::{ClientError, preparation::PreparedGeometry};
+    use client_core::{ClientError, preparation::PreparedGeometry};
     let mut connection = Connection::new();
     connection.feed(stone_snapshot(Dimension::OVERWORLD));
     connection.feed(authority(1, 0, Dimension::OVERWORLD));
@@ -507,7 +504,7 @@ fn control_and_input_share_the_selected_outbound_capacity() {
         connection
             .core
             .submit_input(connection.epoch, action(connection.epoch)),
-        Err(mornlea_client_core::ClientError::Capacity)
+        Err(client_core::ClientError::Capacity)
     );
     connection.step();
     assert!(matches!(
@@ -515,7 +512,7 @@ fn control_and_input_share_the_selected_outbound_capacity() {
             .core
             .submit_input(connection.epoch, action(connection.epoch))
             .unwrap(),
-        mornlea_client_core::InputReceipt::Queued {
+        client_core::InputReceipt::Queued {
             first_sequence: Some(1),
             ..
         }
@@ -543,7 +540,7 @@ fn active_dimension_retires_prior_geometry_without_waiting_for_a_forget() {
 
 #[test]
 fn numeric_tcp_endpoint_uses_the_same_real_login_path() {
-    use mornlea_client_core::presentation::FamilyRecords;
+    use client_core::presentation::FamilyRecords;
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -551,13 +548,10 @@ fn numeric_tcp_endpoint_uses_the_same_real_login_path() {
         PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 3]).unwrap();
     let login = LoginStart::new(player, "tcp", 2).unwrap();
     let expected_login =
-        mornlea_protocol::write_frame(LoginStart::PACKET_ID, &login.encode().unwrap()).unwrap();
-    let hello = mornlea_protocol::ClientHello::new(Identities::current().protocol).unwrap();
-    let expected_hello = mornlea_protocol::write_frame(
-        mornlea_protocol::ClientHello::PACKET_ID,
-        &hello.encode().unwrap(),
-    )
-    .unwrap();
+        protocol::write_frame(LoginStart::PACKET_ID, &login.encode().unwrap()).unwrap();
+    let hello = protocol::ClientHello::new(Identities::current().protocol).unwrap();
+    let expected_hello =
+        protocol::write_frame(protocol::ClientHello::PACKET_ID, &hello.encode().unwrap()).unwrap();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         stream
@@ -603,7 +597,7 @@ fn numeric_tcp_endpoint_uses_the_same_real_login_path() {
         core.step(epoch, ClientWorkBudget::try_new(8, 0).unwrap())
             .unwrap();
         let frame = core.snapshot(epoch).unwrap();
-        if frame.families().iter().any(|family| matches!(family.records(), FamilyRecords::Session(records) if records.iter().any(|record| record.phase() == &mornlea_client_core::SessionPhase::Admitted))) { break; }
+        if frame.families().iter().any(|family| matches!(family.records(), FamilyRecords::Session(records) if records.iter().any(|record| record.phase() == &client_core::SessionPhase::Admitted))) { break; }
         assert!(
             std::time::Instant::now() < deadline,
             "nonblocking TCP login deadline"
@@ -616,7 +610,7 @@ fn numeric_tcp_endpoint_uses_the_same_real_login_path() {
 
 #[test]
 fn diagnostic_high_water_survives_successful_outbound_drain() {
-    use mornlea_client_core::presentation::FamilyRecords;
+    use client_core::presentation::FamilyRecords;
     let mut connection = Connection::new();
     connection
         .core
@@ -641,7 +635,7 @@ fn diagnostic_high_water_survives_successful_outbound_drain() {
 
 #[test]
 fn live_prompt_uses_loaded_block_and_clears_when_forgotten() {
-    use mornlea_client_core::presentation::{FamilyRecords, WorldUiView};
+    use client_core::presentation::{FamilyRecords, WorldUiView};
     let mut connection = Connection::new();
     connection.feed(stone_snapshot(Dimension::DEPTHS));
     let ServerPacket::PlayerState(mut state) = authority(1, 0, Dimension::DEPTHS) else {
@@ -680,9 +674,9 @@ fn family_limits(cap: usize) -> ClientLimits {
 }
 fn capacity_chat(id: u64) -> ServerPacket {
     ServerPacket::ChatEvent(
-        mornlea_protocol::ChatEvent::new(mornlea_protocol::ChatEvent {
+        protocol::ChatEvent::new(protocol::ChatEvent {
             event_id: id,
-            player_id: mornlea_protocol::PlayerId::try_from_bytes([
+            player_id: protocol::PlayerId::try_from_bytes([
                 0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1,
             ])
             .unwrap(),
@@ -699,7 +693,7 @@ fn capacity_chat(id: u64) -> ServerPacket {
 }
 #[test]
 fn retained_confirmations_share_input_admission_capacity() {
-    use mornlea_client_core::{ClientError, InputBatch};
+    use client_core::{ClientError, InputBatch};
     let mut c = Connection::with_limits(family_limits(3));
     c.core.submit_input(c.epoch, action(c.epoch)).unwrap();
     c.step();
@@ -721,7 +715,7 @@ fn retained_confirmations_share_input_admission_capacity() {
 }
 #[test]
 fn rejected_backward_and_unissued_sources_never_confirm() {
-    use mornlea_client_core::{ClientError, FamilyRecords, InputBatch, InputReceiptState};
+    use client_core::{ClientError, FamilyRecords, InputBatch, InputReceiptState};
     let mut c = Connection::new();
     let item = action(c.epoch).actions()[0].clone();
     c.core
@@ -732,7 +726,7 @@ fn rejected_backward_and_unissued_sources_never_confirm() {
         .unwrap();
     c.step();
     c.feed(ServerPacket::CommandRejected(
-        mornlea_protocol::CommandRejected::new(1, 7).unwrap(),
+        protocol::CommandRejected::new(1, 7).unwrap(),
     ));
     c.feed(authority(5, 2, Dimension::OVERWORLD));
     c.step();
@@ -769,7 +763,7 @@ fn rejected_backward_and_unissued_sources_never_confirm() {
     for (tick, ack) in [(4, 2), (6, 1), (7, 2)] {
         c.feed(authority(tick, ack, Dimension::OVERWORLD));
         c.feed(ServerPacket::PlaceBlockSucceeded(
-            mornlea_protocol::PlaceBlockSucceeded::new(99),
+            protocol::PlaceBlockSucceeded::new(99),
         ));
         c.step();
         assert!(
@@ -785,7 +779,7 @@ fn rejected_backward_and_unissued_sources_never_confirm() {
 
 #[test]
 fn confirmations_and_rejections_share_capacity_before_owner_mutation() {
-    use mornlea_client_core::{ClientError, CloseReason, InputBatch};
+    use client_core::{ClientError, CloseReason, InputBatch};
     let mut c = Connection::with_limits(family_limits(3));
     let item = action(c.epoch).actions()[0].clone();
     for _ in 0..2 {
@@ -800,7 +794,7 @@ fn confirmations_and_rejections_share_capacity_before_owner_mutation() {
     c.feed(authority(1, 2, Dimension::OVERWORLD));
     for sequence in [3, 4] {
         c.feed(ServerPacket::CommandRejected(
-            mornlea_protocol::CommandRejected::new(sequence, 7).unwrap(),
+            protocol::CommandRejected::new(sequence, 7).unwrap(),
         ));
     }
     let before = c.core.snapshot(c.epoch).unwrap();
@@ -821,7 +815,7 @@ fn confirmations_and_rejections_share_capacity_before_owner_mutation() {
 
 #[test]
 fn freshness_live_stale_player_state_cannot_publish_survival_environment_or_acknowledgment() {
-    use mornlea_client_core::FamilyRecords;
+    use client_core::FamilyRecords;
     let mut connection = Connection::new();
     connection.feed(authority(12, 0, Dimension::OVERWORLD));
     connection.step();
@@ -855,9 +849,9 @@ fn freshness_live_stale_player_state_cannot_publish_survival_environment_or_ackn
 
 #[test]
 fn freshness_live_stale_actor_state_cannot_publish_old_pose() {
-    use mornlea_client_core::FamilyRecords;
-    use mornlea_domain::HostileId;
-    use mornlea_protocol::{
+    use client_core::FamilyRecords;
+    use domain::HostileId;
+    use protocol::{
         HOSTILE_KIND_NIGHTWALKER, HostileSpawn, HostileSpawnRecord, HostileState,
         HostileStateRecord,
     };

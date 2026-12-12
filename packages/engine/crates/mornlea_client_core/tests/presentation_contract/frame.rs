@@ -25,68 +25,66 @@ use crate::preparation_port::fixture_params;
 use crate::support::{
     DeterministicClock, MemoryConnectorDouble, frame_server_packet, registry_with_memory,
 };
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientConfig, ClientError, ClientIdentity, ClientWorkBudget, ConfirmedRevision,
     ConnectorRegistry, FAMILY_ACTORS, FAMILY_AUDIO_CUES, FAMILY_DIAGNOSTICS, FAMILY_INPUT,
     FAMILY_INVENTORY_UI, FAMILY_LIFECYCLE, FAMILY_PLAYER_VIEW, FAMILY_SESSION, FAMILY_TERRAIN,
     FAMILY_WORLD_UI, FamilyKey, FamilyOperation, ObservationKey, PreparationPort, RecordHeader,
     SessionEpoch, SessionPhase, TransportTicket,
 };
-use mornlea_client_core::input::{
+use client_core::input::{
     ClientIntent, ClientIntentKind, InputAction, InputAdmissionState, InputBatch,
     InputProjectionState, InputTranslator,
 };
-use mornlea_client_core::prediction::{PlayerProjectionState, PredictionReplay, StepEnvironment};
-use mornlea_client_core::preparation::lod::LodSelection;
-use mornlea_client_core::preparation::{
+use client_core::prediction::{PlayerProjectionState, PredictionReplay, StepEnvironment};
+use client_core::preparation::lod::LodSelection;
+use client_core::preparation::{
     LodConfig, LodStep, OwnedLodRequest, OwnedMeshView, PreparationJob, PreparationPayload,
     PreparationQueue, PreparedResourceKey, SectionKey, TerrainKey, TilePos,
 };
-use mornlea_client_core::presentation::actors::{
+use client_core::presentation::actors::{
     companion::project_companion, drop::project_drop, hostile::project_hostile,
     passive::project_passive, projectile::project_projectile, remote_player::project_remote_player,
 };
-use mornlea_client_core::presentation::assembly::{
+use client_core::presentation::assembly::{
     assemble_frame, commit_publication, prepare_publication, publication_owners,
 };
-use mornlea_client_core::presentation::family_actors::assemble_actors;
-use mornlea_client_core::presentation::family_audio::project_audio;
-use mornlea_client_core::presentation::family_diagnostics::project_diagnostics;
-use mornlea_client_core::presentation::family_inventory_ui::assemble_inventory_ui;
-use mornlea_client_core::presentation::family_player_view::project_player_view;
-use mornlea_client_core::presentation::family_terrain::TerrainPublisher;
-use mornlea_client_core::presentation::family_world_ui::assemble_world_ui;
-use mornlea_client_core::presentation::frame::{
+use client_core::presentation::family_actors::assemble_actors;
+use client_core::presentation::family_audio::project_audio;
+use client_core::presentation::family_diagnostics::project_diagnostics;
+use client_core::presentation::family_inventory_ui::assemble_inventory_ui;
+use client_core::presentation::family_player_view::project_player_view;
+use client_core::presentation::family_terrain::TerrainPublisher;
+use client_core::presentation::family_world_ui::assemble_world_ui;
+use client_core::presentation::frame::{
     ActorRecord, AudioCueRecord, FamilyFrame, FamilyRecords, InputReceiptState as Receipt,
     InputRecord, LifecycleRecord, LifecycleTransition, PresentationFrame, SessionRecord,
     TerrainRecord, WorldUiRecord,
 };
-use mornlea_client_core::presentation::inventory_ui::{
+use client_core::presentation::inventory_ui::{
     container::project_container, crafting::project_crafting, furnace::project_furnace,
     inventory::project_inventory,
 };
-use mornlea_client_core::presentation::world_ui::{
+use client_core::presentation::world_ui::{
     chat::project_chat, environment::project_environment, prompt::project_prompt,
     survival::project_survival, task::project_task,
 };
-use mornlea_client_core::presentation::{
+use client_core::presentation::{
     AcceptedObservation, AudioDedupDelta, AudioDedupKey, AudioProjectionState, CueId,
     DiagnosticProjectionState, ErrorClassCounters, InputAdmissionOwner, LifecycleProjectionState,
     MovementIntent, Pose, ProducerIdentity, ProjectionView, PublicationConsumption,
     PublicationOwners, QueueCounters, ResourceKey,
 };
-use mornlea_client_core::session::io::MemoryConnector;
-use mornlea_client_core::session::lifecycle::{
-    LifecycleInvalidation, LifecycleOwner, core_resource_order,
-};
-use mornlea_client_core::session::login::LoginSession;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_client_core::session::{
+use client_core::session::io::MemoryConnector;
+use client_core::session::lifecycle::{LifecycleInvalidation, LifecycleOwner, core_resource_order};
+use client_core::session::login::LoginSession;
+use client_core::session::mirror::MirrorProvider;
+use client_core::session::{
     ActorConfirmed, ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed, WorldConfirmed,
     WorldUiConfirmed,
 };
-use mornlea_client_core::{ClientEndpoint, Connector, CueProvenance};
-use mornlea_domain::{
+use client_core::{ClientEndpoint, Connector, CueProvenance};
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, ChunkPos, CombatHit, CombatTarget, ContainerKind,
     ContainerRef, Dimension, DisplayName, Event, FiniteVec3, HeldActions, HostileId, HostileKind,
     HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, LookAngles,
@@ -95,9 +93,9 @@ use mornlea_domain::{
     RemotePlayerSpawnParts, Season, SurvivalState, SurvivalStateParts, Weather, WorldState,
     WorldStateParts,
 };
-use mornlea_engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
-use mornlea_engine::native::contracts::world::WorldgenParams;
-use mornlea_protocol::{
+use engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
+use engine::native::contracts::world::WorldgenParams;
+use protocol::{
     ClientHello, LOGIN_SERVER_FULL, LoginReject, LoginStart, LoginSuccess, ServerPacket,
     write_frame,
 };
@@ -116,18 +114,15 @@ fn epoch(value: u64) -> SessionEpoch {
     SessionEpoch::try_new(value).expect("nonzero epoch")
 }
 
-fn limits() -> mornlea_client_core::contracts::ClientLimits {
-    mornlea_client_core::contracts::ClientLimits::try_new().expect("frozen limits")
+fn limits() -> client_core::contracts::ClientLimits {
+    client_core::contracts::ClientLimits::try_new().expect("frozen limits")
 }
 
 /// The frozen limits with only the family-record and frame-byte caps
 /// replaced, the accepted tighter-configuration proof technique.
-fn limits_with(
-    family_records: usize,
-    frame_bytes: usize,
-) -> mornlea_client_core::contracts::ClientLimits {
+fn limits_with(family_records: usize, frame_bytes: usize) -> client_core::contracts::ClientLimits {
     let frozen = limits();
-    mornlea_client_core::contracts::ClientLimits::try_new_with(
+    client_core::contracts::ClientLimits::try_new_with(
         frozen.queued_input_events(),
         frozen.inbound_observations(),
         frozen.inbound_bytes(),
@@ -261,10 +256,10 @@ fn hostile_batch(server_tick: u64, ids: &[u64]) -> Event {
 
 fn chest() -> Event {
     Event::ChestState(
-        mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+        domain::ChestState::try_new(domain::ChestStateParts {
             container: ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1)
                 .expect("chest reference"),
-            items: [mornlea_domain::ItemStack::EMPTY; 27],
+            items: [domain::ItemStack::EMPTY; 27],
         })
         .expect("chest state"),
     )
@@ -275,8 +270,8 @@ fn chest() -> Event {
 const WALK_ORIGIN: [i32; 3] = [-4, -1, -8];
 const WALK_DIMS: [u32; 3] = [9, 6, 17];
 
-fn fixture_cells(dims: [u32; 3]) -> Vec<mornlea_engine::native::contracts::CollisionCell> {
-    use mornlea_engine::native::contracts::{Aabb, CollisionCell};
+fn fixture_cells(dims: [u32; 3]) -> Vec<engine::native::contracts::CollisionCell> {
+    use engine::native::contracts::{Aabb, CollisionCell};
     let cube = Aabb {
         minimum: [0.0; 3],
         maximum: [1.0, 1.0, 1.0],
@@ -305,9 +300,9 @@ fn fixture_cells(dims: [u32; 3]) -> Vec<mornlea_engine::native::contracts::Colli
 }
 
 fn walking_grid(
-    cells: &[mornlea_engine::native::contracts::CollisionCell],
-) -> mornlea_engine::native::contracts::CollisionGrid<'_> {
-    mornlea_engine::native::contracts::CollisionGrid::try_new(WALK_ORIGIN, WALK_DIMS, cells)
+    cells: &[engine::native::contracts::CollisionCell],
+) -> engine::native::contracts::CollisionGrid<'_> {
+    engine::native::contracts::CollisionGrid::try_new(WALK_ORIGIN, WALK_DIMS, cells)
         .expect("walking fixture grid")
 }
 
@@ -359,7 +354,7 @@ struct FrameFixture {
     audio: AudioProjectionState,
     lifecycle: LifecycleProjectionState,
     diagnostics: DiagnosticProjectionState,
-    limits: mornlea_client_core::contracts::ClientLimits,
+    limits: client_core::contracts::ClientLimits,
 }
 
 fn frame_fixture(value: u64, with_chunk: bool) -> FrameFixture {
@@ -483,7 +478,7 @@ fn collect_water() -> InputAction {
 
 fn select_hotbar() -> InputAction {
     InputAction {
-        intent: ClientIntent::SelectHotbar(mornlea_domain::HotbarSlot::new(0).expect("slot")),
+        intent: ClientIntent::SelectHotbar(domain::HotbarSlot::new(0).expect("slot")),
         container: None,
         crafting: None,
     }
@@ -751,10 +746,7 @@ struct TerrainFixture {
     job_id: u64,
 }
 
-fn terrain_fixture(
-    value: u64,
-    limits: mornlea_client_core::contracts::ClientLimits,
-) -> TerrainFixture {
+fn terrain_fixture(value: u64, limits: client_core::contracts::ClientLimits) -> TerrainFixture {
     // Far selection disabled: the fixture publishes near sections alone.
     let config = LodConfig::try_new(false, 2, 3, LodStep::Four, 4096).expect("checked lod config");
     let entries = [MeshRegistryEntry {
@@ -773,7 +765,7 @@ fn terrain_fixture(
         selection: LodSelection::try_new(epoch(value), Dimension::OVERWORLD, config, 7)
             .expect("checked selection"),
         params: fixture_params(),
-        registry: mornlea_engine::native::mesh::try_new_registry(
+        registry: engine::native::mesh::try_new_registry(
             &[
                 MeshRegistryEntry {
                     id: 0,
@@ -816,7 +808,7 @@ fn publish_near_terrain(
         Box::new([1u16; 110592]),
         [false; 9],
         Box::new([[0i16; 256]; 9]),
-        mornlea_protocol::MIN_Y,
+        protocol::MIN_Y,
         Arc::clone(&terrain.registry),
     )
     .expect("checked mesh view");
@@ -838,8 +830,7 @@ fn publish_near_terrain(
 // --- the real login lifecycle fixture ---
 
 fn hello_frame() -> Vec<u8> {
-    let hello =
-        ClientHello::new(mornlea_domain::Identities::current().protocol).expect("current hello");
+    let hello = ClientHello::new(domain::Identities::current().protocol).expect("current hello");
     write_frame(
         ClientHello::PACKET_ID,
         &hello.encode().expect("hello payload"),
@@ -878,7 +869,7 @@ fn login_lifecycle() -> Result<
     let identity = ClientIdentity::try_new(LoginStart::new(player(3), "frame", 8).expect("login"))?;
     let mut session = LoginSession::new(config)?;
     let epoch = session.connect(
-        mornlea_client_core::contracts::Endpoint::Memory {
+        client_core::contracts::Endpoint::Memory {
             connector_id: NonZeroU64::new(1).expect("one"),
         },
         identity,
@@ -1203,7 +1194,7 @@ fn multi_record_and_reuse_flow_through() {
     assert_eq!(actor_records.len(), 5, "spawn, two spawns, despawn, reuse");
     assert_eq!(
         actor_records[0].id(),
-        &mornlea_client_core::presentation::frame::ActorId::RemotePlayer(peer),
+        &client_core::presentation::frame::ActorId::RemotePlayer(peer),
         "the first spawn comes first in retained order"
     );
     assert!(
@@ -1283,19 +1274,19 @@ fn interleaved_equal_and_tickless_source_order() {
     assert_eq!(actor_records.len(), 3, "one spawn beside two batch records");
     assert_eq!(
         actor_records[0].id(),
-        &mornlea_client_core::presentation::frame::ActorId::RemotePlayer(player(4)),
+        &client_core::presentation::frame::ActorId::RemotePlayer(player(4)),
         "retained observation order, never tick order"
     );
     assert_eq!(
         actor_records[1].id(),
-        &mornlea_client_core::presentation::frame::ActorId::Hostile(
+        &client_core::presentation::frame::ActorId::Hostile(
             HostileId::try_new(1).expect("hostile id")
         ),
         "the batch's first record keeps its packet ordinal"
     );
     assert_eq!(
         actor_records[2].id(),
-        &mornlea_client_core::presentation::frame::ActorId::Hostile(
+        &client_core::presentation::frame::ActorId::Hostile(
             HostileId::try_new(2).expect("hostile id")
         ),
         "the batch's second record follows it"
@@ -1503,10 +1494,7 @@ fn candidate_defects_reject_typed() {
                 over_count,
                 AudioDedupDelta::try_new(Vec::new(), Vec::new()).expect("empty delta"),
                 PublicationConsumption::default(),
-                &limits_with(
-                    1,
-                    mornlea_client_core::contracts::ClientLimits::MAX_FRAME_BYTES
-                ),
+                &limits_with(1, client_core::contracts::ClientLimits::MAX_FRAME_BYTES),
             )
             .err(),
             Some(ClientError::Capacity),
@@ -1681,7 +1669,7 @@ fn caps_plus_one_preserve_the_visible_frame() {
 
     // One byte less configured capacity rejects whole, preserving everything.
     let starved_limits = limits_with(
-        mornlea_client_core::contracts::ClientLimits::MAX_FAMILY_RECORDS,
+        client_core::contracts::ClientLimits::MAX_FAMILY_RECORDS,
         aggregate.validated_size().expect("complete size") - 1,
     );
     let mut fixture = frame_fixture(21, false);
@@ -1845,7 +1833,7 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
 
     // The publication fails on a configured frame cap one byte short.
     let tight = limits_with(
-        mornlea_client_core::contracts::ClientLimits::MAX_FAMILY_RECORDS,
+        client_core::contracts::ClientLimits::MAX_FAMILY_RECORDS,
         second.frame.validated_size().expect("checked size") - 1,
     );
     {
@@ -1984,7 +1972,7 @@ fn assemble_prepares_immutable_arc_and_empty_families_publish() {
 
     // A later failed preparation cannot invalidate the prepared Arc.
     let tight = limits_with(
-        mornlea_client_core::contracts::ClientLimits::MAX_FAMILY_RECORDS,
+        client_core::contracts::ClientLimits::MAX_FAMILY_RECORDS,
         build.frame.validated_size().expect("checked size") - 1,
     );
     {
@@ -2233,7 +2221,7 @@ fn complete_lifecycle_family() {
     let identity = ClientIdentity::try_new(LoginStart::new(player(3), "cycle", 8).expect("login"))
         .expect("identity");
     let mut session = LoginSession::new(config).expect("login provider");
-    let endpoint = mornlea_client_core::contracts::Endpoint::Memory {
+    let endpoint = client_core::contracts::Endpoint::Memory {
         connector_id: NonZeroU64::new(1).expect("one"),
     };
     let budget = ClientWorkBudget::try_new(16, 0).expect("budget");
@@ -2562,7 +2550,7 @@ fn aggregate_world_frame(
     count: usize,
     target: Option<usize>,
 ) -> Result<PresentationFrame, ClientError> {
-    use mornlea_domain::{CommandText, CompanionId, CompanionName, CompanionSpeaker, TaskState};
+    use domain::{CommandText, CompanionId, CompanionName, CompanionSpeaker, TaskState};
     let revision = ConfirmedRevision::new(1);
     let companion = CompanionSpeaker::new(
         CompanionId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 30])
@@ -2578,7 +2566,7 @@ fn aggregate_world_frame(
         for length in lengths {
             let command = CommandText::try_from_canonical("a".repeat(*length))
                 .map_err(|_| ClientError::InvalidInput)?;
-            let view = mornlea_client_core::presentation::TaskView::try_new(
+            let view = client_core::presentation::TaskView::try_new(
                 observation,
                 companion.clone(),
                 command,
@@ -2587,7 +2575,7 @@ fn aggregate_world_frame(
             .map_err(|_| ClientError::InvalidInput)?;
             records.push(WorldUiRecord::try_new(
                 header,
-                mornlea_client_core::presentation::WorldUiView::Task(view),
+                client_core::presentation::WorldUiView::Task(view),
             )?);
         }
         PresentationFrame::try_new(
@@ -2765,7 +2753,7 @@ fn audio_history_count_plus_one_rejects_before_any_owner_changes() {
         )
         .unwrap(),
     );
-    let selected = limits_with(1, mornlea_client_core::ClientLimits::MAX_FRAME_BYTES);
+    let selected = limits_with(1, client_core::ClientLimits::MAX_FRAME_BYTES);
     candidate.validate(&selected).unwrap();
     admit(&mut fixture, vec![collect_water()]);
     let pending = LifecycleRecord::try_new(
@@ -2924,7 +2912,7 @@ fn audio_history_duplicate_keeps_one_key_and_unique_event_fills_exact_count() {
             empty_complete_frame(EPOCH, 2, 1),
             projection.proposed_dedup().clone(),
             PublicationConsumption::try_new(1, 0, 0, 0).unwrap(),
-            &limits_with(1, mornlea_client_core::ClientLimits::MAX_FRAME_BYTES),
+            &limits_with(1, client_core::ClientLimits::MAX_FRAME_BYTES),
         )
         .unwrap();
         assert_eq!(reservation.staged_audio().committed(), &[held]);
@@ -2954,7 +2942,7 @@ fn audio_history_duplicate_keeps_one_key_and_unique_event_fills_exact_count() {
         candidate,
         projection.proposed_dedup().clone(),
         PublicationConsumption::try_new(1, 0, 0, 0).unwrap(),
-        &limits_with(2, mornlea_client_core::ClientLimits::MAX_FRAME_BYTES),
+        &limits_with(2, client_core::ClientLimits::MAX_FRAME_BYTES),
     )
     .unwrap();
     assert_eq!(reservation.staged_audio().committed().len(), 2);
@@ -2986,7 +2974,7 @@ fn audio_history_counts_live_cancellations_and_retires_obsolete_metadata() {
                 empty_complete_frame(EPOCH, 1, 1),
                 delta.clone(),
                 PublicationConsumption::default(),
-                &limits_with(1, mornlea_client_core::ClientLimits::MAX_FRAME_BYTES)
+                &limits_with(1, client_core::ClientLimits::MAX_FRAME_BYTES)
             )
             .err(),
             Some(ClientError::Capacity)
@@ -2996,7 +2984,7 @@ fn audio_history_counts_live_cancellations_and_retires_obsolete_metadata() {
             empty_complete_frame(EPOCH, 1, 1),
             delta,
             PublicationConsumption::default(),
-            &limits_with(2, mornlea_client_core::ClientLimits::MAX_FRAME_BYTES),
+            &limits_with(2, client_core::ClientLimits::MAX_FRAME_BYTES),
         )
         .unwrap();
         assert_eq!(reservation.staged_audio().committed(), &[held]);
@@ -3015,7 +3003,7 @@ fn audio_history_counts_live_cancellations_and_retires_obsolete_metadata() {
         empty_complete_frame(EPOCH, 1, 2),
         projection.proposed_dedup().clone(),
         PublicationConsumption::default(),
-        &limits_with(1, mornlea_client_core::ClientLimits::MAX_FRAME_BYTES),
+        &limits_with(1, client_core::ClientLimits::MAX_FRAME_BYTES),
     )
     .unwrap();
     assert_eq!(reservation.staged_audio().committed(), &[held]);
@@ -3041,9 +3029,7 @@ fn confirmed_input_requires_a_consumed_correlated_authority_source() {
     ] {
         let mut fixture = frame_fixture(EPOCH, false);
         fixture.commit_observation(Event::PlayerState(authority(7, 1, [0.5, 0.0, 0.5], true)));
-        fixture.commit_observation(Event::PlaceBlockSucceeded(
-            mornlea_domain::PlacementSuccess::new(1),
-        ));
+        fixture.commit_observation(Event::PlaceBlockSucceeded(domain::PlacementSuccess::new(1)));
         let revision = fixture.revision();
         let mut families = empty_complete_frame(EPOCH, revision.get(), 1)
             .families()

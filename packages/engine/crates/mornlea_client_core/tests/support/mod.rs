@@ -14,25 +14,25 @@ use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mornlea_client_core::ClientIdentity;
-use mornlea_client_core::contracts::{
+use client_core::ClientIdentity;
+use client_core::contracts::{
     ClientConfig, ClientError, ClientLimits, ClientWorkBudget, ConfirmedRevision, Connector,
     ConnectorRegistry, Endpoint, FAMILY_SESSION, FAMILY_TERRAIN, FamilyKey, InputReceipt,
     MonotonicClock, ObservationKey, PreparationPort, RecordHeader, SessionEpoch, SessionPhase,
     StepReport, TransportLaunch, TransportPoll, TransportTicket,
 };
-use mornlea_client_core::input::{InputAdmissionState, InputBatch, InputTranslator};
-use mornlea_client_core::preparation::{
+use client_core::input::{InputAdmissionState, InputBatch, InputTranslator};
+use client_core::preparation::{
     InvalidationReport, PreparationJob, PreparationResult, PreparationTicket, RejectedPreparation,
 };
-use mornlea_client_core::presentation::frame::{
+use client_core::presentation::frame::{
     FamilyFrame, FamilyRecords, LifecycleRecord, LifecycleTransition, PresentationFrame,
     SessionRecord, TerrainRecord,
 };
-use mornlea_client_core::presentation::{AcceptedObservation, ResourceKey};
-use mornlea_client_core::presentation::{InputReceiptState, InputRecord};
-use mornlea_client_core::session::{ConfirmedMirror, ConfirmedMirrorParts};
-use mornlea_protocol::{ProtocolCodec, ServerPacket, State, read_frame_ref};
+use client_core::presentation::{AcceptedObservation, ResourceKey};
+use client_core::presentation::{InputReceiptState, InputRecord};
+use client_core::session::{ConfirmedMirror, ConfirmedMirrorParts};
+use protocol::{ProtocolCodec, ServerPacket, State, read_frame_ref};
 
 /// Which consumer behavior the harness double runs: the checked contract
 /// mode, or the deliberately wrong mode used to demonstrate the behavioral
@@ -207,11 +207,11 @@ pub fn registry_with_memory(connector: Arc<MemoryConnectorDouble>) -> Arc<Connec
 /// and frames the payload, so no second encoder exists.
 pub fn frame_server_packet(packet: &ServerPacket) -> Vec<u8> {
     let payload = encode_server_payload(packet);
-    mornlea_protocol::write_frame(packet.key().id, &payload).expect("fixture frame fits")
+    protocol::write_frame(packet.key().id, &payload).expect("fixture frame fits")
 }
 
 fn encode_server_payload(packet: &ServerPacket) -> Vec<u8> {
-    use mornlea_protocol::MAX_SMALL_PAYLOAD_BYTES;
+    use protocol::MAX_SMALL_PAYLOAD_BYTES;
     let mut buffer = vec![0u8; MAX_SMALL_PAYLOAD_BYTES + 16];
     let written = match packet {
         ServerPacket::ServerHello(record) => record.encode_into(&mut buffer),
@@ -285,17 +285,13 @@ pub struct ContractDouble {
     receive_buffer: Vec<u8>,
     session_phase_published: SessionPhase,
     lifecycle_open_pending: bool,
-    pending_removals: Vec<(
-        mornlea_domain::Dimension,
-        mornlea_domain::ChunkPos,
-        Option<u64>,
-    )>,
-    pending_input: Vec<(Option<u64>, mornlea_client_core::input::ClientIntentKind)>,
-    terminal: Option<mornlea_client_core::contracts::CloseReason>,
+    pending_removals: Vec<(domain::Dimension, domain::ChunkPos, Option<u64>)>,
+    pending_input: Vec<(Option<u64>, client_core::input::ClientIntentKind)>,
+    terminal: Option<client_core::contracts::CloseReason>,
     frame_cap_override: Option<usize>,
     broken_sequence: u64,
-    pending_dedup: mornlea_client_core::presentation::AudioDedupDelta,
-    committed_dedup: Vec<mornlea_client_core::presentation::AudioDedupKey>,
+    pending_dedup: client_core::presentation::AudioDedupDelta,
+    committed_dedup: Vec<client_core::presentation::AudioDedupKey>,
 }
 
 impl ContractDouble {
@@ -323,7 +319,7 @@ impl ContractDouble {
             terminal: None,
             frame_cap_override: None,
             broken_sequence: 1,
-            pending_dedup: mornlea_client_core::presentation::AudioDedupDelta::try_new(
+            pending_dedup: client_core::presentation::AudioDedupDelta::try_new(
                 Vec::new(),
                 Vec::new(),
             )
@@ -343,11 +339,11 @@ impl ContractDouble {
     /// record and no world state.
     pub fn connect(
         &mut self,
-        _endpoint: mornlea_client_core::contracts::Endpoint,
+        _endpoint: client_core::contracts::Endpoint,
         identity: ClientIdentity,
     ) -> Result<SessionEpoch, ClientError> {
         if let Some(connector) = &self.connector {
-            let endpoint = mornlea_client_core::contracts::Endpoint::Memory {
+            let endpoint = client_core::contracts::Endpoint::Memory {
                 connector_id: NonZeroU64::new(1).expect("one"),
             };
             self.ticket = Some(connector.try_connect(&endpoint, &identity)?);
@@ -520,12 +516,7 @@ impl ContractDouble {
         let demanded = batch
             .actions()
             .iter()
-            .filter(|action| {
-                !matches!(
-                    action.intent,
-                    mornlea_client_core::input::ClientIntent::Chat(_)
-                )
-            })
+            .filter(|action| !matches!(action.intent, client_core::input::ClientIntent::Chat(_)))
             .count() as u64;
         let admitted =
             InputTranslator::validate_batch(&batch, &mirror, &self.limits).and_then(|validated| {
@@ -582,7 +573,7 @@ impl ContractDouble {
     /// Closes the session and releases the transport exactly once.
     pub fn close(&mut self) -> Result<(), ClientError> {
         self.phase = SessionPhase::Closing;
-        self.terminal = Some(mornlea_client_core::contracts::CloseReason::LocalClose);
+        self.terminal = Some(client_core::contracts::CloseReason::LocalClose);
         if let Some(connector) = &self.connector
             && let Some(ticket) = self.ticket
         {
@@ -625,13 +616,7 @@ impl ContractDouble {
         self.mode
     }
 
-    pub fn pending_removals(
-        &self,
-    ) -> &[(
-        mornlea_domain::Dimension,
-        mornlea_domain::ChunkPos,
-        Option<u64>,
-    )] {
+    pub fn pending_removals(&self) -> &[(domain::Dimension, domain::ChunkPos, Option<u64>)] {
         &self.pending_removals
     }
 
@@ -640,10 +625,10 @@ impl ContractDouble {
     /// counter in broken mode.
     pub fn sequence_witness(&self) -> u64 {
         match self.mode {
-            DoubleMode::Contract => self.admission.as_ref().map_or(
-                1,
-                mornlea_client_core::input::InputAdmissionState::next_sequence,
-            ),
+            DoubleMode::Contract => self
+                .admission
+                .as_ref()
+                .map_or(1, client_core::input::InputAdmissionState::next_sequence),
             DoubleMode::Broken => self.broken_sequence,
         }
     }
@@ -675,27 +660,24 @@ impl ContractDouble {
     /// Stages one proposed audio dedup delta. A failed publication retains it
     /// unchanged; a successful publication commits its insertions exactly
     /// once and consumes the proposal.
-    pub fn stage_dedup_proposal(
-        &mut self,
-        delta: mornlea_client_core::presentation::AudioDedupDelta,
-    ) {
+    pub fn stage_dedup_proposal(&mut self, delta: client_core::presentation::AudioDedupDelta) {
         self.pending_dedup = delta;
     }
 
     /// The staged, not yet committed, dedup proposal.
-    pub fn pending_dedup_proposal(&self) -> &mornlea_client_core::presentation::AudioDedupDelta {
+    pub fn pending_dedup_proposal(&self) -> &client_core::presentation::AudioDedupDelta {
         &self.pending_dedup
     }
 
     /// The committed epoch-scoped dedup keys.
-    pub fn committed_dedup(&self) -> &[mornlea_client_core::presentation::AudioDedupKey] {
+    pub fn committed_dedup(&self) -> &[client_core::presentation::AudioDedupKey] {
         &self.committed_dedup
     }
 
     fn commit_dedup_proposal(&mut self) {
         let delta = std::mem::replace(
             &mut self.pending_dedup,
-            mornlea_client_core::presentation::AudioDedupDelta::try_new(Vec::new(), Vec::new())
+            client_core::presentation::AudioDedupDelta::try_new(Vec::new(), Vec::new())
                 .expect("empty delta"),
         );
         for key in delta.cancellations() {
@@ -709,7 +691,7 @@ impl ContractDouble {
     /// checked stand-in for a confirmed reopened view.
     pub fn stage_inventory_for_test(
         &mut self,
-        inventory: mornlea_client_core::session::InventoryConfirmed,
+        inventory: client_core::session::InventoryConfirmed,
     ) {
         let epoch = self.epoch.expect("connected");
         let mirror = self.mirror.clone().expect("connected");
@@ -760,10 +742,7 @@ impl ContractDouble {
         };
         let mut sequence = first_sequence.unwrap_or(0);
         for action in batch.actions() {
-            let sequenced = !matches!(
-                action.intent,
-                mornlea_client_core::input::ClientIntent::Chat(_)
-            );
+            let sequenced = !matches!(action.intent, client_core::input::ClientIntent::Chat(_));
             let local_sequence = if sequenced {
                 let value = sequence;
                 sequence += 1;
@@ -782,15 +761,11 @@ impl ContractDouble {
         epoch: SessionEpoch,
         revision: ConfirmedRevision,
         _mirror: &ConfirmedMirror,
-        removals: &[(
-            mornlea_domain::Dimension,
-            mornlea_domain::ChunkPos,
-            Option<u64>,
-        )],
+        removals: &[(domain::Dimension, domain::ChunkPos, Option<u64>)],
         next_index: u64,
         mixed: bool,
     ) -> Result<PresentationFrame, ClientError> {
-        use mornlea_client_core::contracts::FamilyOperation;
+        use client_core::contracts::FamilyOperation;
         let upsert = FamilyOperation::Upsert;
         let mut families = Vec::new();
 
@@ -815,7 +790,7 @@ impl ContractDouble {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             families.push(FamilyFrame::try_new(
-                FamilyKey::try_new(mornlea_client_core::contracts::FAMILY_INPUT)?,
+                FamilyKey::try_new(client_core::contracts::FAMILY_INPUT)?,
                 FamilyRecords::Input(records),
             )?);
         }
@@ -828,14 +803,14 @@ impl ContractDouble {
                     TerrainRecord::try_new(
                         header,
                         *dimension,
-                        mornlea_client_core::preparation::TerrainKey::Section(
-                            mornlea_client_core::preparation::SectionKey::try_new(*chunk, 0)?,
+                        client_core::preparation::TerrainKey::Section(
+                            client_core::preparation::SectionKey::try_new(*chunk, 0)?,
                         ),
                         0,
                         0,
-                        mornlea_client_core::presentation::frame::TerrainMaterial::Opaque,
-                        mornlea_client_core::preparation::TerrainVisibility::Near,
-                        mornlea_client_core::preparation::LightSummary::try_new(15, 0)?,
+                        client_core::presentation::frame::TerrainMaterial::Opaque,
+                        client_core::preparation::TerrainVisibility::Near,
+                        client_core::preparation::LightSummary::try_new(15, 0)?,
                         None,
                     )
                 })
@@ -847,7 +822,7 @@ impl ContractDouble {
         }
         if self.lifecycle_open_pending {
             families.push(FamilyFrame::try_new(
-                FamilyKey::try_new(mornlea_client_core::contracts::FAMILY_LIFECYCLE)?,
+                FamilyKey::try_new(client_core::contracts::FAMILY_LIFECYCLE)?,
                 FamilyRecords::Lifecycle(vec![LifecycleRecord::try_new(
                     header,
                     LifecycleTransition::Open,
@@ -887,21 +862,21 @@ impl ContractDouble {
 /// including `ForgetChunks` — keep `None`; the mirror assigns the revision
 /// and transport order without inventing one.
 fn packet_source_tick(packet: &ServerPacket) -> Option<u64> {
-    let event = mornlea_domain::Event::try_from(packet.clone()).ok()?;
+    let event = domain::Event::try_from(packet.clone()).ok()?;
     match event {
-        mornlea_domain::Event::RemotePlayerSpawn(event) => Some(event.server_tick()),
-        mornlea_domain::Event::RemotePlayerStates(event) => Some(event.server_tick()),
-        mornlea_domain::Event::HostileSpawn(event) => Some(event.server_tick()),
-        mornlea_domain::Event::HostileState(event) => Some(event.server_tick()),
-        mornlea_domain::Event::HostileDespawn(event) => Some(event.server_tick()),
-        mornlea_domain::Event::PassiveSpawn(event) => Some(event.server_tick()),
-        mornlea_domain::Event::PassiveState(event) => Some(event.server_tick()),
-        mornlea_domain::Event::PassiveDespawn(event) => Some(event.server_tick()),
-        mornlea_domain::Event::ProjectileSpawn(event) => Some(event.server_tick()),
-        mornlea_domain::Event::ProjectileState(event) => Some(event.server_tick()),
-        mornlea_domain::Event::CompanionSpawn(event) => Some(event.server_tick()),
-        mornlea_domain::Event::CompanionStates(event) => Some(event.server_tick()),
-        mornlea_domain::Event::ItemDropUpserts(event) => Some(event.server_tick()),
+        domain::Event::RemotePlayerSpawn(event) => Some(event.server_tick()),
+        domain::Event::RemotePlayerStates(event) => Some(event.server_tick()),
+        domain::Event::HostileSpawn(event) => Some(event.server_tick()),
+        domain::Event::HostileState(event) => Some(event.server_tick()),
+        domain::Event::HostileDespawn(event) => Some(event.server_tick()),
+        domain::Event::PassiveSpawn(event) => Some(event.server_tick()),
+        domain::Event::PassiveState(event) => Some(event.server_tick()),
+        domain::Event::PassiveDespawn(event) => Some(event.server_tick()),
+        domain::Event::ProjectileSpawn(event) => Some(event.server_tick()),
+        domain::Event::ProjectileState(event) => Some(event.server_tick()),
+        domain::Event::CompanionSpawn(event) => Some(event.server_tick()),
+        domain::Event::CompanionStates(event) => Some(event.server_tick()),
+        domain::Event::ItemDropUpserts(event) => Some(event.server_tick()),
         _ => None,
     }
 }
@@ -914,13 +889,9 @@ fn apply_observation(
     mirror: &mut ConfirmedMirror,
     observation: &AcceptedObservation,
     revision: ConfirmedRevision,
-    removals: &mut Vec<(
-        mornlea_domain::Dimension,
-        mornlea_domain::ChunkPos,
-        Option<u64>,
-    )>,
+    removals: &mut Vec<(domain::Dimension, domain::ChunkPos, Option<u64>)>,
 ) -> Result<(), ClientError> {
-    use mornlea_domain::Event;
+    use domain::Event;
 
     let event =
         Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
@@ -1075,7 +1046,7 @@ impl PreparationFaucet {
 
     fn job_charge(&mut self, job: &PreparationJob) -> usize {
         match job.payload() {
-            mornlea_client_core::preparation::PreparationPayload::Near(near) => {
+            client_core::preparation::PreparationPayload::Near(near) => {
                 let identity = Arc::as_ptr(near.registry()) as *const () as usize;
                 let shared = if self.seen_registries.contains(&identity) {
                     0
@@ -1087,10 +1058,9 @@ impl PreparationFaucet {
                 };
                 near.owned_bytes() + shared
             }
-            mornlea_client_core::preparation::PreparationPayload::Far(far) => {
+            client_core::preparation::PreparationPayload::Far(far) => {
                 far.owned_bytes()
-                    + std::mem::size_of::<mornlea_engine::native::contracts::world::WorldgenParams>(
-                    )
+                    + std::mem::size_of::<engine::native::contracts::world::WorldgenParams>()
             }
         }
     }
@@ -1106,18 +1076,17 @@ impl PreparationFaucet {
             };
             let key = *job.key();
             let geometry = match job.payload() {
-                mornlea_client_core::preparation::PreparationPayload::Near(_) => {
-                    mornlea_client_core::preparation::PreparedGeometry::Near(Vec::new())
+                client_core::preparation::PreparationPayload::Near(_) => {
+                    client_core::preparation::PreparedGeometry::Near(Vec::new())
                 }
-                mornlea_client_core::preparation::PreparationPayload::Far(_) => {
-                    mornlea_client_core::preparation::PreparedGeometry::Far(Vec::new())
+                client_core::preparation::PreparationPayload::Far(_) => {
+                    client_core::preparation::PreparedGeometry::Far(Vec::new())
                 }
             };
             let outcome =
-                mornlea_client_core::preparation::PreparedGeometry::try_new(geometry).map(Arc::new);
-            let result =
-                mornlea_client_core::preparation::PreparationResult::try_new(ticket, key, outcome)
-                    .expect("checked result");
+                client_core::preparation::PreparedGeometry::try_new(geometry).map(Arc::new);
+            let result = client_core::preparation::PreparationResult::try_new(ticket, key, outcome)
+                .expect("checked result");
             self.completed.push_back((result, charge));
             advanced += 1;
         }
@@ -1227,7 +1196,7 @@ impl ReplayHarness {
     }
 
     pub fn connect(&mut self, identity: ClientIdentity) -> Result<SessionEpoch, ClientError> {
-        let endpoint = mornlea_client_core::contracts::Endpoint::Memory {
+        let endpoint = client_core::contracts::Endpoint::Memory {
             connector_id: NonZeroU64::new(1).expect("one"),
         };
         self.double.connect(endpoint, identity)

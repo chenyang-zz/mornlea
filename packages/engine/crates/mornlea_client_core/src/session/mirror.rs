@@ -39,7 +39,7 @@
 //! capacity of the most recent accepted chat facts, so no unbounded chat
 //! history survives the session lifetime either.
 
-use mornlea_domain::{
+use domain::{
     ChatEvent, ChunkPos, ContainerRef, Dimension, DropId, Event, HostileId, PassiveId, PlayerId,
     ProjectileId,
 };
@@ -773,7 +773,7 @@ fn resolution(
 /// One identity a staged actor store rebuild removes.
 enum ActorRemoval<'a> {
     RemotePlayer(&'a PlayerId),
-    Companion(&'a mornlea_domain::CompanionId),
+    Companion(&'a domain::CompanionId),
     Hostile(&'a HostileId),
     Passive(&'a PassiveId),
     Projectile(&'a ProjectileId),
@@ -925,7 +925,7 @@ pub(crate) fn observation_queue_bytes(
                 .ok_or(ClientError::Capacity)?,
         )?;
         add(&mut total, observation.actor_suppression_bytes()?)?;
-        use mornlea_protocol::ServerPacket::*;
+        use protocol::ServerPacket::*;
         match observation.packet() {
             ChunkSnapshot(snapshot) => {
                 add(&mut total, storage(&snapshot.sections)?)?;

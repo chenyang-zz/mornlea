@@ -14,22 +14,20 @@ use std::num::NonZeroU64;
 use std::time::Duration;
 
 use crate::support::{DoubleMode, ReplayHarness, frame_server_packet};
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientIdentity, ClientWorkBudget, CloseReason, Endpoint, FAMILY_LIFECYCLE,
     FAMILY_SESSION, InputReceipt, SessionEpoch, SessionPhase, StepReport,
 };
-use mornlea_client_core::input::{ClientIntent, InputAction, InputBatch};
-use mornlea_client_core::presentation::frame::LifecycleTransition;
-use mornlea_client_core::presentation::frame::PresentationFrame;
-use mornlea_client_core::presentation::{BoundedText, FamilyRecords, ResourceKey, TextKind};
-use mornlea_client_core::session::login::LoginSession;
-use mornlea_client_core::{ClientEndpoint, Connector};
-use mornlea_domain::{
+use client_core::input::{ClientIntent, InputAction, InputBatch};
+use client_core::presentation::frame::LifecycleTransition;
+use client_core::presentation::frame::PresentationFrame;
+use client_core::presentation::{BoundedText, FamilyRecords, ResourceKey, TextKind};
+use client_core::session::login::LoginSession;
+use client_core::{ClientEndpoint, Connector};
+use domain::{
     HeldActions, Identities, LookAngles, Movement, PlayerControl, PlayerControlParts, PlayerId,
 };
-use mornlea_protocol::{
-    ClientHello, LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame,
-};
+use protocol::{ClientHello, LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame};
 
 /// Which session implementation the table drives.
 enum Driver {
@@ -146,7 +144,7 @@ impl UnderTest {
     /// Simulates the peer vanishing: the shared transport reports `Closed`
     /// afterwards. The release it counts belongs to the peer, not the session.
     fn peer_closes_transport(&mut self) {
-        let ticket = mornlea_client_core::contracts::TransportTicket::try_new(
+        let ticket = client_core::contracts::TransportTicket::try_new(
             NonZeroU64::new(1).expect("one"),
             NonZeroU64::new(u64::MAX).expect("max generation"),
         )
@@ -308,7 +306,7 @@ fn login_reject_frame(code: u8, message: &str) -> Vec<u8> {
 }
 
 /// A frame whose declared body is exactly one byte over the accepted 2 MiB
-/// frame body cap (`mornlea_protocol::MAX_FRAME_BYTES`): the canonical uvarint
+/// frame body cap (`protocol::MAX_FRAME_BYTES`): the canonical uvarint
 /// of 2 MiB + 1 followed by a stand-in body byte. The landed framer refuses to
 /// build it, which is the point.
 fn oversized_frame() -> Vec<u8> {
@@ -576,7 +574,7 @@ fn lifecycle_open_terminal() {
     test.feed(hello_frame());
     test.step().expect("hello step");
     test.feed(login_reject_frame(
-        mornlea_protocol::LOGIN_SERVER_FULL,
+        protocol::LOGIN_SERVER_FULL,
         "server full",
     ));
     let report = test.step().expect("terminal step");
@@ -612,9 +610,9 @@ fn valid_handshake_reject_publishes_terminal_once() {
     let mut test = UnderTest::new();
     let epoch = test.connect("rejected-handshake", 8);
     test.feed(frame_server_packet(&ServerPacket::HandshakeReject(
-        mornlea_protocol::HandshakeReject::new(
+        protocol::HandshakeReject::new(
             46,
-            mornlea_protocol::HANDSHAKE_VERSION_MISMATCH,
+            protocol::HANDSHAKE_VERSION_MISMATCH,
             "upgrade required",
         )
         .unwrap(),
@@ -687,7 +685,7 @@ fn wrong_double_login_rejected() {
 }
 
 struct ReleaseRetryConnector {
-    inner: std::sync::Arc<mornlea_client_core::session::io::MemoryConnector>,
+    inner: std::sync::Arc<client_core::session::io::MemoryConnector>,
     refuse: std::sync::atomic::AtomicBool,
     releases: std::sync::atomic::AtomicUsize,
 }
@@ -697,23 +695,20 @@ impl Connector for ReleaseRetryConnector {
         &self,
         endpoint: &Endpoint,
         identity: &ClientIdentity,
-    ) -> Result<mornlea_client_core::TransportTicket, ClientError> {
+    ) -> Result<client_core::TransportTicket, ClientError> {
         self.inner.try_connect(endpoint, identity)
     }
-    fn poll(
-        &self,
-        ticket: mornlea_client_core::TransportTicket,
-    ) -> mornlea_client_core::TransportPoll {
+    fn poll(&self, ticket: client_core::TransportTicket) -> client_core::TransportPoll {
         self.inner.poll(ticket)
     }
     fn try_send(
         &self,
-        ticket: mornlea_client_core::TransportTicket,
+        ticket: client_core::TransportTicket,
         frame: &[u8],
     ) -> Result<(), ClientError> {
         self.inner.try_send(ticket, frame)
     }
-    fn close(&self, ticket: mornlea_client_core::TransportTicket) -> Result<(), ClientError> {
+    fn close(&self, ticket: client_core::TransportTicket) -> Result<(), ClientError> {
         if self.refuse.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Err(ClientError::Io);
         }
@@ -725,27 +720,27 @@ impl Connector for ReleaseRetryConnector {
 }
 
 fn repair_session(
-    limits: mornlea_client_core::ClientLimits,
+    limits: client_core::ClientLimits,
 ) -> (
     LoginSession,
     std::sync::Arc<ReleaseRetryConnector>,
-    mornlea_client_core::session::io::MemoryPeer,
+    client_core::session::io::MemoryPeer,
     SessionEpoch,
 ) {
     repair_session_with_transport(limits, limits)
 }
 
 fn repair_session_with_transport(
-    limits: mornlea_client_core::ClientLimits,
-    transport_limits: mornlea_client_core::ClientLimits,
+    limits: client_core::ClientLimits,
+    transport_limits: client_core::ClientLimits,
 ) -> (
     LoginSession,
     std::sync::Arc<ReleaseRetryConnector>,
-    mornlea_client_core::session::io::MemoryPeer,
+    client_core::session::io::MemoryPeer,
     SessionEpoch,
 ) {
-    use mornlea_client_core::{ClientConfig, ConnectorRegistry, StdMonotonicClock};
-    let (inner, peer) = mornlea_client_core::session::io::MemoryConnector::pair(
+    use client_core::{ClientConfig, ConnectorRegistry, StdMonotonicClock};
+    let (inner, peer) = client_core::session::io::MemoryConnector::pair(
         transport_limits,
         NonZeroU64::new(1).unwrap(),
     );
@@ -785,7 +780,7 @@ fn repair_session_with_transport(
 #[test]
 fn repaired_lifecycle_repeated_close_and_terminal_reconnect() {
     let (mut session, connector, _, first) =
-        repair_session(mornlea_client_core::ClientLimits::try_new().unwrap());
+        repair_session(client_core::ClientLimits::try_new().unwrap());
     session
         .submit_input(
             first,
@@ -834,7 +829,7 @@ fn repaired_lifecycle_repeated_close_and_terminal_reconnect() {
 #[test]
 fn repaired_lifecycle_release_refusal_is_retryable() {
     let (mut session, connector, _, epoch) =
-        repair_session(mornlea_client_core::ClientLimits::try_new().unwrap());
+        repair_session(client_core::ClientLimits::try_new().unwrap());
     let before = session.snapshot(epoch).unwrap();
     connector
         .refuse
@@ -859,10 +854,10 @@ fn repaired_lifecycle_release_refusal_is_retryable() {
 #[test]
 fn repaired_lifecycle_remote_terminal_survives_release_retry() {
     let (mut session, connector, peer, epoch) =
-        repair_session(mornlea_client_core::ClientLimits::try_new().unwrap());
+        repair_session(client_core::ClientLimits::try_new().unwrap());
     let before = session.snapshot(epoch).unwrap();
     peer.feed(&frame_server_packet(&ServerPacket::Disconnect(
-        mornlea_protocol::Disconnect::new(3, "bye").unwrap(),
+        protocol::Disconnect::new(3, "bye").unwrap(),
     )))
     .unwrap();
     connector
@@ -893,7 +888,7 @@ fn repaired_lifecycle_remote_terminal_survives_release_retry() {
 #[test]
 fn repaired_lifecycle_reset_refusal_and_fresh_generation() {
     let (mut session, connector, _, first) =
-        repair_session(mornlea_client_core::ClientLimits::try_new().unwrap());
+        repair_session(client_core::ClientLimits::try_new().unwrap());
     let before = session.snapshot(first).unwrap();
     connector
         .refuse
@@ -927,7 +922,7 @@ fn repaired_lifecycle_reset_refusal_and_fresh_generation() {
 #[test]
 fn repaired_lifecycle_one_hundred_real_endpoint_resets() {
     let (mut session, connector, _, mut epoch) =
-        repair_session(mornlea_client_core::ClientLimits::try_new().unwrap());
+        repair_session(client_core::ClientLimits::try_new().unwrap());
     for _ in 0..100 {
         let old = session.snapshot(epoch).unwrap();
         let next = session.reset(epoch).unwrap();
@@ -946,8 +941,8 @@ fn repaired_lifecycle_one_hundred_real_endpoint_resets() {
 
 #[test]
 fn repaired_lifecycle_publication_capacity_precedes_release() {
-    let l = mornlea_client_core::ClientLimits::try_new().unwrap();
-    let limits = mornlea_client_core::ClientLimits::try_new_with(
+    let l = client_core::ClientLimits::try_new().unwrap();
+    let limits = client_core::ClientLimits::try_new_with(
         l.queued_input_events(),
         l.inbound_observations(),
         l.inbound_bytes(),
@@ -980,9 +975,9 @@ fn repair_limits(
     meshes: usize,
     observations: usize,
     bytes: usize,
-) -> mornlea_client_core::ClientLimits {
-    let l = mornlea_client_core::ClientLimits::try_new().unwrap();
-    mornlea_client_core::ClientLimits::try_new_with(
+) -> client_core::ClientLimits {
+    let l = client_core::ClientLimits::try_new().unwrap();
+    client_core::ClientLimits::try_new_with(
         l.queued_input_events(),
         observations,
         bytes,
@@ -1001,14 +996,13 @@ fn repair_limits(
 
 fn repair_forget(x: i32) -> Vec<u8> {
     frame_server_packet(&ServerPacket::ForgetChunks(
-        mornlea_protocol::ForgetChunks::new(mornlea_domain::Dimension::OVERWORLD, vec![(x, 0)])
-            .unwrap(),
+        protocol::ForgetChunks::new(domain::Dimension::OVERWORLD, vec![(x, 0)]).unwrap(),
     ))
 }
 
 #[test]
 fn repaired_capacity_work_limit_preserves_queued_messages() {
-    let l = mornlea_client_core::ClientLimits::try_new().unwrap();
+    let l = client_core::ClientLimits::try_new().unwrap();
     let (mut session, _, peer, epoch) = repair_session(repair_limits(
         1,
         1,
@@ -1043,7 +1037,7 @@ fn repaired_capacity_work_limit_preserves_queued_messages() {
 
 #[test]
 fn repaired_capacity_observation_overflow_is_terminal() {
-    let l = mornlea_client_core::ClientLimits::try_new().unwrap();
+    let l = client_core::ClientLimits::try_new().unwrap();
     let (mut session, connector, peer, epoch) =
         repair_session_with_transport(repair_limits(2, 1, 1, l.inbound_bytes()), l);
     peer.feed(&repair_forget(0)).unwrap();
@@ -1062,9 +1056,9 @@ fn repaired_capacity_observation_overflow_is_terminal() {
 #[test]
 fn already_released_known_transport_publishes_terminal_once() {
     let (mut session, connector, _, epoch) =
-        repair_session(mornlea_client_core::ClientLimits::try_new().unwrap());
+        repair_session(client_core::ClientLimits::try_new().unwrap());
     session.submit_input(epoch, batch(epoch)).unwrap();
-    let ticket = mornlea_client_core::TransportTicket::try_new(
+    let ticket = client_core::TransportTicket::try_new(
         NonZeroU64::new(1).unwrap(),
         NonZeroU64::new(1).unwrap(),
     )

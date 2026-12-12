@@ -15,32 +15,32 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ClientWorkBudget, ConfirmedRevision, FAMILY_TERRAIN, FamilyKey,
     FamilyOperation, PreparationPort, RecordHeader, SessionEpoch, SessionPhase,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::preparation::lod;
-use mornlea_client_core::preparation::lod::LodSelection;
-use mornlea_client_core::preparation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::preparation::lod;
+use client_core::preparation::lod::LodSelection;
+use client_core::preparation::{
     InvalidationReport, LightSummary, LodConfig, LodStep, OwnedLodRequest, OwnedMeshView,
     PreparationJob, PreparationPayload, PreparationQueue, PreparationResult, PreparationTicket,
     PreparedResourceKey, RejectedPreparation, SectionKey, TerrainKey, TerrainVisibility, TilePos,
 };
-use mornlea_client_core::presentation::family_terrain::TerrainPublisher;
-use mornlea_client_core::presentation::frame::{
+use client_core::presentation::family_terrain::TerrainPublisher;
+use client_core::presentation::frame::{
     FamilyFrame, FamilyRecords, PresentationFrame, TerrainMaterial, TerrainRecord,
 };
-use mornlea_client_core::presentation::{
+use client_core::presentation::{
     AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState,
     MovementIntent, Pose, ProducerIdentity, ProjectionView, QueueCounters,
 };
-use mornlea_client_core::session::{ConfirmedMirror, ConfirmedMirrorParts, WorldConfirmed};
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
-use mornlea_engine::native::contracts::world::WorldgenParams;
-use mornlea_protocol::MIN_Y;
+use client_core::session::{ConfirmedMirror, ConfirmedMirrorParts, WorldConfirmed};
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
+use engine::native::contracts::world::WorldgenParams;
+use protocol::MIN_Y;
 
 use crate::preparation_port::fixture_params;
 
@@ -171,7 +171,7 @@ fn rich_registry() -> Arc<MeshRegistry> {
         block_top_raw: 0,
         model: MeshModel::Default,
     });
-    mornlea_engine::native::mesh::try_new_registry(&entries, &[0; 6], 0, 5)
+    engine::native::mesh::try_new_registry(&entries, &[0; 6], 0, 5)
         .expect("checked registry")
         .into()
 }
@@ -1239,7 +1239,7 @@ fn prepare_publication(
     h: &mut Harness,
     center: ChunkPos,
     budget: ClientWorkBudget,
-) -> Result<mornlea_client_core::presentation::family_terrain::TerrainPublication, ClientError> {
+) -> Result<client_core::presentation::family_terrain::TerrainPublication, ClientError> {
     h.frame_index += 1;
     let input = InputProjectionState::try_new(1).expect("input state");
     let player = PlayerProjectionState::try_new(

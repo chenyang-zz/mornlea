@@ -13,28 +13,28 @@
 //! and every foreign topic (accepted chat, speech, player publications,
 //! combat hits) contributes nothing.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::WorldUiRecord;
-use mornlea_client_core::presentation::world_ui::task::project_task;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::WorldUiRecord;
+use client_core::presentation::world_ui::task::project_task;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     LifecycleProjectionState, MovementIntent, OrderedRecord, Pose, ProducerIdentity,
     ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, WorldTopic, WorldUiView,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, CombatHit, CombatTarget, CommandText, CompanionId,
     CompanionName, CompanionSpeaker, DisplayName, DomainError, Event, FiniteVec3, LookAngles,
     MiningState, MotionState, MotionStateParts, PlayerId, PlayerState, PlayerStateParts,
     SurvivalState, SurvivalStateParts, TaskFailure, TaskState, Weather, WorldState,
     WorldStateParts,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 33;
@@ -121,7 +121,7 @@ fn speech_chat_event(event_id: u64) -> Event {
             player_name: player_name(),
             body: ChatBody::Speech {
                 companion: speaker(),
-                text: mornlea_domain::SpeechText::try_from_canonical("好的，这就去。".to_owned())
+                text: domain::SpeechText::try_from_canonical("好的，这就去。".to_owned())
                     .expect("bounded speech"),
             },
         })
@@ -135,7 +135,7 @@ fn player_event(tick: u64) -> Event {
     Event::PlayerState(PlayerState::new(PlayerStateParts {
         server_tick: tick,
         last_input_sequence: 0,
-        dimension: mornlea_domain::Dimension::OVERWORLD,
+        dimension: domain::Dimension::OVERWORLD,
         motion: MotionState::new(MotionStateParts {
             position: FiniteVec3::try_new([0.0, 64.0, 0.0]).expect("finite fixture position"),
             velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite fixture velocity"),
@@ -157,7 +157,7 @@ fn player_event(tick: u64) -> Event {
             day_phase_offset: 1_000,
             world_time_ticks: 20_000,
             weather: Weather::Clear,
-            season: mornlea_domain::Season::Summer,
+            season: domain::Season::Summer,
             season_progress: 10,
             temperature: 5,
         })
@@ -303,7 +303,7 @@ fn view_fixture() -> ViewFixture {
 
 /// The task payload of one record, refusing a foreign view tag: this
 /// projection publishes the task view alone.
-fn task_view(entry: &OrderedRecord<WorldUiRecord>) -> &mornlea_client_core::presentation::TaskView {
+fn task_view(entry: &OrderedRecord<WorldUiRecord>) -> &client_core::presentation::TaskView {
     match entry.record().view() {
         WorldUiView::Task(view) => view,
         other => panic!("task record carries a foreign view tag: {other:?}"),
@@ -386,7 +386,7 @@ fn task_lifecycle_chain_projects_in_accepted_order() {
         let state = chain[index];
         assert_closed_state(state);
         let key = *provider.observations()[index].key();
-        let expected = mornlea_client_core::presentation::TaskView::try_new(
+        let expected = client_core::presentation::TaskView::try_new(
             key,
             speaker(),
             command_text("挖石头"),

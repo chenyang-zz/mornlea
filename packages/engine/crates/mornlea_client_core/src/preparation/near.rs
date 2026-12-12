@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Included};
 use std::sync::Arc;
 
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::MeshRegistry;
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::MeshRegistry;
 
 use super::{
     PreparationJob, PreparationPayload, PreparationQueue, PreparedResourceKey, SectionKey,
@@ -187,10 +187,7 @@ fn has_center(
     let x = i32::try_from(i64::from(chunk.x()) * 16).map_err(|_| ClientError::InvalidInput)?;
     let z = i32::try_from(i64::from(chunk.z()) * 16).map_err(|_| ClientError::InvalidInput)?;
     Ok(world
-        .block_at(
-            dimension,
-            mornlea_domain::BlockPos::new(x, mornlea_protocol::MIN_Y, z),
-        )
+        .block_at(dimension, domain::BlockPos::new(x, protocol::MIN_Y, z))
         .is_some())
 }
 
@@ -200,7 +197,7 @@ mod tests {
     use crate::contracts::PreparationPort;
     use crate::preparation::PreparedGeometry;
     use crate::runtime_data::mesh_registry;
-    use mornlea_domain::{
+    use domain::{
         BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkSnapshot, ChunkSnapshotParts,
         PalettedSection,
     };

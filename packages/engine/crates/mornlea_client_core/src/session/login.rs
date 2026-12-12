@@ -9,8 +9,8 @@ mod publication;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mornlea_domain::{BlockPos, ChunkPos, Dimension, Event, Identities, PlayerId};
-use mornlea_protocol::{
+use domain::{BlockPos, ChunkPos, Dimension, Event, Identities, PlayerId};
+use protocol::{
     ClientHello, ClientPacket, KeepAliveReply, LoginStart, ProtocolCodec, ProtocolError,
     ServerPacket, State, encode_client_into, read_frame_ref, write_frame,
 };
@@ -40,7 +40,7 @@ use crate::session::lifecycle::{
     LifecycleInvalidation, LifecycleOwner, close_projection, open_projection, reset_projection,
 };
 use crate::session::mirror::MirrorProvider;
-use mornlea_engine::native::contracts::{MeshRegistry, WorldgenParams};
+use engine::native::contracts::{MeshRegistry, WorldgenParams};
 
 /// The login/session state machine over the injected substitution ports.
 ///

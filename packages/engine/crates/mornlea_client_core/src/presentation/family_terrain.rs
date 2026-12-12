@@ -10,8 +10,8 @@
 
 use std::sync::Arc;
 
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::world::WorldgenParams;
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::world::WorldgenParams;
 
 use crate::contracts::{
     ClientError, ClientWorkBudget, FAMILY_TERRAIN, FamilyKey, FamilyOperation, PreparationPort,

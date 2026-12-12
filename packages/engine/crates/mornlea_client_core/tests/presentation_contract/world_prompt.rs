@@ -1,28 +1,28 @@
 //! Prompt projection tests over real confirmed block content and recorded targets.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch,
     registered_label_text,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::{PlayerProjectionState, RayTarget};
-use mornlea_client_core::presentation::frame::WorldUiRecord;
-use mornlea_client_core::presentation::world_ui::prompt::project_prompt;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::{PlayerProjectionState, RayTarget};
+use client_core::presentation::frame::WorldUiRecord;
+use client_core::presentation::world_ui::prompt::project_prompt;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, BoundedText, DiagnosticProjectionState,
     ErrorClassCounters, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
     ProducerIdentity, ProjectionOrder, ProjectionView, PromptView, QueueCounters, StableRecordKey,
     TextKind, WorldTopic, WorldUiView,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     BlockPos, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Dimension, Event, FiniteVec3,
     ForgetChunks, ForgetChunksParts, LookAngles, MiningState, MotionState, MotionStateParts,
     PalettedSection, PlayerState, PlayerStateParts, Season, SurvivalState, SurvivalStateParts,
     Weather, WorldState, WorldStateParts,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;

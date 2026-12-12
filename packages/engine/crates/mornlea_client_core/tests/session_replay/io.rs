@@ -19,18 +19,16 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::support::{DeterministicClock, MemoryConnectorDouble, frame_server_packet};
-use mornlea_client_core::ClientEndpoint;
-use mornlea_client_core::contracts::{
+use client_core::ClientEndpoint;
+use client_core::contracts::{
     ClientConfig, ClientError, ClientIdentity, ClientLimits, ClientWorkBudget, Connector,
     ConnectorRegistry, Endpoint, TransportPoll, TransportTicket,
 };
-use mornlea_client_core::presentation::FamilyRecords;
-use mornlea_client_core::session::io::{MemoryConnector, MemoryPeer, TcpConnector, drain_frames};
-use mornlea_client_core::session::login::LoginSession;
-use mornlea_domain::{Identities, PlayerId};
-use mornlea_protocol::{
-    ClientHello, LoginStart, LoginSuccess, ServerHello, ServerPacket, write_frame,
-};
+use client_core::presentation::FamilyRecords;
+use client_core::session::io::{MemoryConnector, MemoryPeer, TcpConnector, drain_frames};
+use client_core::session::login::LoginSession;
+use domain::{Identities, PlayerId};
+use protocol::{ClientHello, LoginStart, LoginSuccess, ServerHello, ServerPacket, write_frame};
 
 /// Which transport implementation the table drives. The red run of this table
 /// drove `Double` — the only transport behavior that existed at the contract
@@ -1188,7 +1186,7 @@ fn login_session_over_memory_connector_capability() {
     let family = visible
         .families()
         .iter()
-        .find(|family| family.key().logical_name == mornlea_client_core::contracts::FAMILY_SESSION)
+        .find(|family| family.key().logical_name == client_core::contracts::FAMILY_SESSION)
         .expect("session family");
     let FamilyRecords::Session(records) = family.records() else {
         panic!("session records");
@@ -1196,7 +1194,7 @@ fn login_session_over_memory_connector_capability() {
     assert_eq!(records.len(), 1, "one session record per publication");
     assert_eq!(
         *records[0].phase(),
-        mornlea_client_core::contracts::SessionPhase::Admitted,
+        client_core::contracts::SessionPhase::Admitted,
         "the exchange admits over the real capability"
     );
 }

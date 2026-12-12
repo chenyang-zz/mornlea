@@ -33,9 +33,9 @@
 //! returned, so no partial output exists; the confirmed mirror and the
 //! serial family assembler remain the identity and publication owners.
 
-use mornlea_domain::{Dimension, Event, ProjectileId, ProjectileKind};
+use domain::{Dimension, Event, ProjectileId, ProjectileKind};
 
-use mornlea_protocol::{PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD};
+use protocol::{PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::{ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord};

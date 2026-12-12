@@ -39,7 +39,7 @@
 //! remains the sole attribution and state owner and the serial inventory
 //! family assembler remains the publication owner.
 
-use mornlea_domain::Event;
+use domain::Event;
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::input::ContainerToken;

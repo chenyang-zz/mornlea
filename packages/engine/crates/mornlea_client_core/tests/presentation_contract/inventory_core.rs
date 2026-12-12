@@ -12,25 +12,25 @@
 //! actual observation keys with packet record ordinals; the inventory wire
 //! carries no source tick and none is ever invented.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::{ClientIntentKind, InputProjectionState};
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::InventoryUiRecord;
-use mornlea_client_core::presentation::inventory_ui::inventory::project_inventory;
-use mornlea_client_core::presentation::{
+use client_core::input::{ClientIntentKind, InputProjectionState};
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::InventoryUiRecord;
+use client_core::presentation::inventory_ui::inventory::project_inventory;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     InventoryTopic, InventoryUiView, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
     ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     CommandRejection, DomainError, Event, HotbarSlot, InventoryState, InventoryStateParts,
     ItemStack, PlacementSuccess, RejectReason,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;

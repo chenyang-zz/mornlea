@@ -11,15 +11,15 @@
 //! keeps the contract double's deliberately non-atomic mode executable.
 
 use crate::support::{DoubleMode, ReplayHarness};
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, InputReceipt, SessionEpoch, SessionPhase,
 };
-use mornlea_client_core::input::{
+use client_core::input::{
     ClientIntent, ClientIntentKind, ContainerToken, CraftingViewToken, InputAction,
     InputAdmissionState, InputBatch, InputTranslator, LocalCueSource,
 };
-use mornlea_client_core::session::{ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed};
-use mornlea_domain::{
+use client_core::session::{ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed};
+use domain::{
     ChatIntent, ChunkPos, CommandText, ContainerKind, ContainerMove, ContainerRef, CraftingMove,
     CraftingSize, HeldActions, InventoryMove, LookAngles, Movement, PartialMove, PlacementIntent,
     PlayerControl, PlayerControlParts, ResyncIntent, StackSource, StackView,
@@ -263,7 +263,7 @@ fn all_twenty(epoch_value: u64) -> Vec<InputAction> {
             ResyncIntent::try_new(0, ChunkPos::new(0, 0), 0).expect("resync"),
         )),
         plain(ClientIntent::SelectHotbar(
-            mornlea_domain::HotbarSlot::new(8).expect("hotbar slot"),
+            domain::HotbarSlot::new(8).expect("hotbar slot"),
         )),
         plain(ClientIntent::OpenContainer(fixture_look())),
         plain(ClientIntent::TillSoil(fixture_look())),
@@ -314,7 +314,7 @@ fn contract_intents() -> Vec<ClientIntent> {
         ClientIntent::PlayerInput(control(1, -1)),
         ClientIntent::PlaceBlock(PlacementIntent::try_new(fixture_look(), 3).expect("placement")),
         ClientIntent::Resync(ResyncIntent::try_new(0, ChunkPos::new(0, 0), 0).expect("resync")),
-        ClientIntent::SelectHotbar(mornlea_domain::HotbarSlot::new(8).expect("hotbar slot")),
+        ClientIntent::SelectHotbar(domain::HotbarSlot::new(8).expect("hotbar slot")),
         ClientIntent::OpenContainer(fixture_look()),
         ClientIntent::TillSoil(fixture_look()),
         ClientIntent::BoneMeal(fixture_look()),
@@ -408,7 +408,7 @@ fn f1_mapping_round_trips_every_variant() {
         );
     }
     assert_eq!(
-        ClientIntent::from_play_intent(&mornlea_protocol::PlayIntent::KeepAliveReply { token: 0 }),
+        ClientIntent::from_play_intent(&protocol::PlayIntent::KeepAliveReply { token: 0 }),
         None,
         "the keep-alive reply is session control, never a batch action"
     );
@@ -772,10 +772,7 @@ fn nonfinite_and_out_of_range_payloads_reject_at_checked_types() {
         LookAngles::try_new(0.0, f32::INFINITY).is_err(),
         "infinite pitch"
     );
-    assert!(
-        mornlea_domain::HotbarSlot::new(9).is_err(),
-        "hotbar outside 0..=8"
-    );
+    assert!(domain::HotbarSlot::new(9).is_err(), "hotbar outside 0..=8");
     assert!(
         PlacementIntent::try_new(fixture_look(), 9).is_err(),
         "placement slot outside the hotbar"
@@ -882,7 +879,7 @@ fn empty_chat_only_and_mixed_batches_sequence_exactly() {
                 ChatIntent::try_new(chat_text(2)).unwrap(),
             )),
             plain(ClientIntent::SelectHotbar(
-                mornlea_domain::HotbarSlot::new(0).expect("slot"),
+                domain::HotbarSlot::new(0).expect("slot"),
             )),
         ],
         &mirror,
@@ -1703,14 +1700,14 @@ fn wrong_double_sequence_consumption_rejected() {
 
 /// One checked login identity for the harness cases, reusing the harness
 /// smoke fixture's valid versioned uuid with a per-call distinct tail.
-fn identity(name: &str, salt: u8) -> mornlea_client_core::ClientIdentity {
+fn identity(name: &str, salt: u8) -> client_core::ClientIdentity {
     let mut bytes = [0u8; 16];
     bytes[6] = 0x40;
     bytes[8] = 0x80;
     bytes[15] = salt;
-    mornlea_client_core::ClientIdentity::try_new(
-        mornlea_protocol::LoginStart::new(
-            mornlea_protocol::PlayerId::try_from_bytes(bytes).expect("uuid"),
+    client_core::ClientIdentity::try_new(
+        protocol::LoginStart::new(
+            protocol::PlayerId::try_from_bytes(bytes).expect("uuid"),
             name,
             8,
         )

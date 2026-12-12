@@ -38,7 +38,7 @@ use crate::contracts::{
 use crate::presentation::frame::{ActorDimension, ActorId};
 use crate::presentation::frame::{ActorRecord, FamilyFrame, FamilyRecords, PresentationFrame};
 use crate::presentation::{AcceptedObservation, OrderedRecord, ProjectionOrder, StableRecordKey};
-use mornlea_domain::Event;
+use domain::Event;
 
 /// Assembles the six checked per-kind provider vectors into the complete
 /// actor family record vector, in retained source order.

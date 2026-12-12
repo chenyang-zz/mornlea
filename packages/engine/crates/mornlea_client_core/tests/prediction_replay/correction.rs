@@ -11,21 +11,21 @@
 //! it and the wrong behavior stays executable in the pinned artifact at the
 //! bottom.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::presentation::CorrectionReason;
-use mornlea_domain::{
+use client_core::presentation::CorrectionReason;
+use domain::{
     BlockPos, Dimension, FiniteVec3, HeldActions, LookAngles, MiningState, MiningStateParts,
     MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerState,
     PlayerStateParts, Season, SurvivalState, SurvivalStateParts, Weather, WorldState,
     WorldStateParts,
 };
-use mornlea_engine::native::contracts::{
+use engine::native::contracts::{
     Aabb, CollisionCell, CollisionGrid, PhysicsControls, PhysicsRequest, PhysicsState,
     PhysicsTuning, SweepBounds,
 };
-use mornlea_engine::native::physics::step_physics;
+use engine::native::physics::step_physics;
 
 /// The frozen F1 collision epsilon both accepted kernels share — the Go
 /// `physics.CollisionEpsilon` and the Rust engine collision `EPSILON` — reused
@@ -338,7 +338,7 @@ fn reason_tag(reason: CorrectionReason) -> u8 {
 
 /// The comparable view of one recorded ray target: its world cell beside the
 /// confirmed revision the hit was observed against.
-fn target_view(target: &mornlea_client_core::prediction::RayTarget) -> ([i32; 3], u64) {
+fn target_view(target: &client_core::prediction::RayTarget) -> ([i32; 3], u64) {
     (
         [
             target.position().x(),
@@ -574,7 +574,7 @@ const DRIVER: Driver = Driver::Provider;
 
 struct UnderTest {
     double: WrongReplayDouble,
-    provider: Option<mornlea_client_core::prediction::PredictionReplay>,
+    provider: Option<client_core::prediction::PredictionReplay>,
 }
 
 impl UnderTest {
@@ -582,7 +582,7 @@ impl UnderTest {
         Self {
             double: WrongReplayDouble::new(),
             provider: Some(
-                mornlea_client_core::prediction::PredictionReplay::try_new(epoch, limits)
+                client_core::prediction::PredictionReplay::try_new(epoch, limits)
                     .expect("replay owner"),
             ),
         }
@@ -608,8 +608,7 @@ impl UnderTest {
         match DRIVER {
             Driver::Double => Ok(self.double.predict(sequence, control, grid)),
             Driver::Provider => {
-                let environment =
-                    mornlea_client_core::prediction::StepEnvironment::new(*grid, false);
+                let environment = client_core::prediction::StepEnvironment::new(*grid, false);
                 self.provider
                     .as_mut()
                     .expect("provider under test")
@@ -636,8 +635,7 @@ impl UnderTest {
         match DRIVER {
             Driver::Double => Ok(self.double.confirm(state, grid)),
             Driver::Provider => {
-                let environment =
-                    mornlea_client_core::prediction::StepEnvironment::new(*grid, false);
+                let environment = client_core::prediction::StepEnvironment::new(*grid, false);
                 self.provider
                     .as_mut()
                     .expect("provider under test")
@@ -659,8 +657,7 @@ impl UnderTest {
         match DRIVER {
             Driver::Double => Ok(self.double.reject(sequence)),
             Driver::Provider => {
-                let environment =
-                    mornlea_client_core::prediction::StepEnvironment::new(*grid, false);
+                let environment = client_core::prediction::StepEnvironment::new(*grid, false);
                 self.provider
                     .as_mut()
                     .expect("provider under test")
@@ -1684,7 +1681,7 @@ fn wrong_double_replay_wrongness_is_executable() {
 
 #[test]
 fn failed_correction_preserves_owner_and_same_tick_retry_succeeds() {
-    use mornlea_client_core::prediction::{PredictionReplay, StepEnvironment};
+    use client_core::prediction::{PredictionReplay, StepEnvironment};
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let env = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = PredictionReplay::try_new(epoch(1), limits()).expect("replay");
@@ -1732,7 +1729,7 @@ fn failed_correction_preserves_owner_and_same_tick_retry_succeeds() {
 
 #[test]
 fn failed_rejection_replay_preserves_pending_input() {
-    use mornlea_client_core::prediction::{PredictionReplay, StepEnvironment};
+    use client_core::prediction::{PredictionReplay, StepEnvironment};
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let env = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = PredictionReplay::try_new(epoch(1), limits()).expect("replay");
@@ -1769,7 +1766,7 @@ fn failed_rejection_replay_preserves_pending_input() {
 
 #[test]
 fn snow_source_grounded_stride_retains_one_fact_per_frame() {
-    use mornlea_client_core::prediction::{PredictionReplay, StepEnvironment};
+    use client_core::prediction::{PredictionReplay, StepEnvironment};
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = PredictionReplay::try_new(epoch(1), limits()).unwrap();
@@ -1813,10 +1810,10 @@ fn snow_source_grounded_stride_retains_one_fact_per_frame() {
 
 fn snow_replay(
     selected: ClientLimits,
-    environment: &mornlea_client_core::prediction::StepEnvironment<'_>,
-) -> mornlea_client_core::prediction::PredictionReplay {
+    environment: &client_core::prediction::StepEnvironment<'_>,
+) -> client_core::prediction::PredictionReplay {
     let mut replay =
-        mornlea_client_core::prediction::PredictionReplay::try_new(epoch(1), selected).unwrap();
+        client_core::prediction::PredictionReplay::try_new(epoch(1), selected).unwrap();
     replay
         .apply_confirmed(
             &key(epoch(1), 1),
@@ -1830,7 +1827,7 @@ fn snow_replay(
 
 #[test]
 fn snow_source_stationary_dry_and_unloaded_samples_stay_silent() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     for foot in [Some(1), None] {
@@ -1879,7 +1876,7 @@ fn snow_source_stationary_dry_and_unloaded_samples_stay_silent() {
 
 #[test]
 fn snow_source_airborne_displacement_stays_silent() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = snow_replay(limits(), &environment);
@@ -1902,7 +1899,7 @@ fn snow_source_airborne_displacement_stays_silent() {
 
 #[test]
 fn snow_source_teleport_reanchors_without_discarding_grounded_travel() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let origin = [-4, -1, -8];
     let dims = [17, 4, 17];
     let cells = fixture_cells(origin, dims, false, &[]);
@@ -1944,7 +1941,7 @@ fn snow_source_teleport_reanchors_without_discarding_grounded_travel() {
 
 #[test]
 fn snow_source_replay_prunes_facts_and_authority_reset_clears_stride() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = snow_replay(limits(), &environment);
@@ -2015,7 +2012,7 @@ fn snow_source_replay_prunes_facts_and_authority_reset_clears_stride() {
 
 #[test]
 fn snow_source_capacity_refusal_preserves_stride_and_sample_for_retry() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     let selected = ClientLimits::try_new_with(
@@ -2058,7 +2055,7 @@ fn snow_source_capacity_refusal_preserves_stride_and_sample_for_retry() {
 
 #[test]
 fn snow_source_projection_facts_require_unique_pending_attribution() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = snow_replay(limits(), &environment);
@@ -2088,7 +2085,7 @@ fn snow_source_projection_facts_require_unique_pending_attribution() {
 
 #[test]
 fn snow_source_acknowledgement_and_not_ready_authority_clear_live_facts() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = snow_replay(limits(), &environment);
@@ -2159,7 +2156,7 @@ fn snow_source_acknowledgement_and_not_ready_authority_clear_live_facts() {
 
 #[test]
 fn snow_source_airborne_samples_preserve_grounded_travel_and_update_baseline() {
-    use mornlea_client_core::prediction::StepEnvironment;
+    use client_core::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
     let environment = StepEnvironment::new(walking_grid(&cells), false);
     let mut replay = snow_replay(limits(), &environment);

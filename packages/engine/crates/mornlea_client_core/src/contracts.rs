@@ -18,7 +18,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mornlea_protocol::LoginStart;
+use protocol::LoginStart;
 
 use crate::input::InputBatch;
 use crate::preparation::{
@@ -861,7 +861,7 @@ pub trait PreparationPort {
 /// labels outside the registry do not exist and no text is invented here.
 /// The bound is the exclusive sentinel the Go `core.RegisteredBlock` gate
 /// applies, which the accepted domain crate publishes as
-/// `mornlea_domain::registered_block` (`BLOCK_ID_MAX` = 90); the lookup
+/// `domain::registered_block` (`BLOCK_ID_MAX` = 90); the lookup
 /// reuses that accepted rule instead of restating the bound.
 static BLOCK_DISPLAY_NAMES: [&str; 90] = [
     "空气",
@@ -960,7 +960,7 @@ static BLOCK_DISPLAY_NAMES: [&str; 90] = [
 /// outside the registry. Unregistered ids have no label: the caller renders
 /// no invented text for them.
 pub fn registered_label(block: u16) -> Option<&'static str> {
-    if !mornlea_domain::registered_block(block) {
+    if !domain::registered_block(block) {
         return None;
     }
     Some(BLOCK_DISPLAY_NAMES[block as usize])

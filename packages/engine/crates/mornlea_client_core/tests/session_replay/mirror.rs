@@ -11,21 +11,21 @@
 //! revision.
 
 use crate::support::{DoubleMode, ReplayHarness};
-use mornlea_client_core::ClientIdentity;
-use mornlea_client_core::contracts::{
+use client_core::ClientIdentity;
+use client_core::contracts::{
     ClientError, ClientLimits, ClientWorkBudget, ConfirmedRevision, ObservationKey, SessionEpoch,
     StepReport,
 };
-use mornlea_client_core::presentation::{
+use client_core::presentation::{
     AcceptedObservation, ActorId, ActorKind, PublicationConsumption, ResolvedActor,
 };
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_client_core::session::{ConfirmedMirror, ConfirmedMirrorParts};
-use mornlea_domain::{
+use client_core::session::mirror::MirrorProvider;
+use client_core::session::{ConfirmedMirror, ConfirmedMirrorParts};
+use domain::{
     ChunkPos, CompanionId, CraftingSize, Dimension, DropId, HostileId, PassiveId, PlayerId,
     ProjectileId,
 };
-use mornlea_protocol::{
+use protocol::{
     BlockChange, BlockChanges, CHAT_EVENT_REJECTED, CHAT_REJECT_INVALID_FORMAT, CHEST_SLOTS,
     CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE, CRAFTING_GRID_SIZE_PERSONAL, ChatEvent,
     ChestState, ChunkSnapshot, CompanionDespawn, CompanionSpawn, CompanionState, CompanionStates,
@@ -40,7 +40,7 @@ use mornlea_protocol::{
 };
 
 /// Air, the empty single-storage section block; the registered numbering
-/// lives in `mornlea_protocol::block` beside the world geometry.
+/// lives in `protocol::block` beside the world geometry.
 const BLOCK_AIR: u16 = 0;
 /// Stone, the fixture block of the frozen golden payloads.
 const BLOCK_STONE: u16 = 2;
@@ -819,7 +819,7 @@ fn unadmitted_mirror_rejects_commit() {
 fn ambiguous_identity_rejected() {
     let epoch = SessionEpoch::try_new(6).expect("epoch");
     let hostile = HostileId::try_new(1).expect("nonzero");
-    let actors = mornlea_client_core::session::ActorConfirmed::try_new()
+    let actors = client_core::session::ActorConfirmed::try_new()
         .expect("empty actors")
         .with_hostile(hostile, Dimension::OVERWORLD)
         .with_hostile(hostile, Dimension::DEPTHS);
@@ -827,7 +827,7 @@ fn ambiguous_identity_rejected() {
         ConfirmedMirrorParts {
             epoch,
             revision: ConfirmedRevision::new(0),
-            phase: mornlea_client_core::contracts::SessionPhase::Admitted,
+            phase: client_core::contracts::SessionPhase::Admitted,
             world: None,
             actors: Some(actors),
             inventory: None,
@@ -1073,7 +1073,7 @@ fn player_state(tick: u64) -> ServerPacket {
             false,
             false,
             false,
-            mornlea_protocol::BlockPos::ZERO,
+            protocol::BlockPos::ZERO,
             0,
             0,
             false,
@@ -1373,10 +1373,7 @@ fn container_ref(position: (i32, i32, u8, u8), generation: u32) -> ContainerRef 
 
 /// The checked domain reference of one wire container position, which is what
 /// the confirmed inventory store keys its views by.
-fn domain_container_ref(
-    position: (i32, i32, u8, u8),
-    generation: u32,
-) -> mornlea_domain::ContainerRef {
+fn domain_container_ref(position: (i32, i32, u8, u8), generation: u32) -> domain::ContainerRef {
     container_ref(position, generation)
         .to_domain_present()
         .expect("present container reference")
@@ -1436,13 +1433,13 @@ fn repaired_capacity_decoded_observation_exceeds_bytes() {
 
 #[test]
 fn repaired_capacity_compressed_snapshot_charges_decoded_heap() {
-    let sections: Vec<_> = (0..mornlea_protocol::SECTIONS_PER_CHUNK)
+    let sections: Vec<_> = (0..protocol::SECTIONS_PER_CHUNK)
         .map(|index| SectionData::direct(index as i32, vec![0; 1024]))
         .collect();
     let packet = ServerPacket::ChunkSnapshot(
         ChunkSnapshot::new(Dimension::OVERWORLD, 0, 0, 1, sections).unwrap(),
     );
-    let mut codec = mornlea_protocol::ProtocolCodec::new().unwrap();
+    let mut codec = protocol::ProtocolCodec::new().unwrap();
     let mut wire = vec![0; 2 << 20];
     let wire_len = codec.encode_server_into(&packet, &mut wire).unwrap();
     wire.truncate(wire_len);
@@ -1526,7 +1523,7 @@ fn repaired_capacity_actor_resolution_and_name_are_charged() {
 
 #[test]
 fn repaired_crafting_replaces_the_sole_current_attribution() {
-    use mornlea_client_core::{
+    use client_core::{
         ClientIntent, CraftingViewToken, InputAction, InputAdmissionState, InputBatch,
         InputTranslator,
     };
@@ -1612,7 +1609,7 @@ fn repaired_crafting_replaces_the_sole_current_attribution() {
         .unwrap();
         assert!(matches!(
             InputTranslator::commit(validated, &mut admission),
-            Ok(mornlea_client_core::InputReceipt::Queued {
+            Ok(client_core::InputReceipt::Queued {
                 first_sequence: Some(1),
                 sequenced_count: 1,
                 ..
@@ -1624,7 +1621,7 @@ fn repaired_crafting_replaces_the_sole_current_attribution() {
 #[test]
 fn real_mirror_retains_snapshot_blocks_delta_and_forget_at_negative_coordinates() {
     let mut mirror = byte_limited_mirror(ClientLimits::MAX_INBOUND_BYTES);
-    let position = mornlea_domain::BlockPos::new(-1, MIN_Y, -1);
+    let position = domain::BlockPos::new(-1, MIN_Y, -1);
     let packet = ServerPacket::ChunkSnapshot(
         ChunkSnapshot::new(
             Dimension::OVERWORLD,
@@ -1671,10 +1668,10 @@ fn real_mirror_retains_snapshot_blocks_delta_and_forget_at_negative_coordinates(
         Some(BLOCK_AIR)
     );
     assert_eq!(
-        mirror.mirror().world().block_at(
-            Dimension::OVERWORLD,
-            mornlea_domain::BlockPos::new(-2, MIN_Y, -1)
-        ),
+        mirror
+            .mirror()
+            .world()
+            .block_at(Dimension::OVERWORLD, domain::BlockPos::new(-2, MIN_Y, -1)),
         Some(BLOCK_STONE)
     );
     assert_eq!(
@@ -1747,10 +1744,10 @@ fn real_mirror_column_capacity_preserves_prior_payload_revision_and_observations
     );
     assert_eq!(mirror.mirror(), &prior);
     assert_eq!(
-        mirror.mirror().world().block_at(
-            Dimension::OVERWORLD,
-            mornlea_domain::BlockPos::new(-1, MIN_Y, -1)
-        ),
+        mirror
+            .mirror()
+            .world()
+            .block_at(Dimension::OVERWORLD, domain::BlockPos::new(-1, MIN_Y, -1)),
         Some(BLOCK_AIR)
     );
     assert!(mirror.observations().is_empty());
@@ -2044,12 +2041,12 @@ fn freshness_refused_future_state_does_not_poison_actor_or_player_ticks() {
 
 #[test]
 fn freshness_mixed_actor_states_preserve_original_packet_and_projection_ordinals() {
-    use mornlea_client_core::input::InputProjectionState;
-    use mornlea_client_core::presentation::actors::{
+    use client_core::input::InputProjectionState;
+    use client_core::presentation::actors::{
         hostile::project_hostile, passive::project_passive, projectile::project_projectile,
     };
-    use mornlea_client_core::presentation::{Pose, ProducerIdentity};
-    use mornlea_client_core::{
+    use client_core::presentation::{Pose, ProducerIdentity};
+    use client_core::{
         AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
         LifecycleProjectionState, MovementIntent, PlayerProjectionState, ProjectionOrder,
         ProjectionView, QueueCounters,
@@ -2214,7 +2211,7 @@ fn freshness_multi_spawn_capacity_rejects_every_member_atomically() {
 
 #[test]
 fn freshness_seeded_mirrors_obey_fixed_and_selected_live_caps() {
-    use mornlea_client_core::session::ActorConfirmed;
+    use client_core::session::ActorConfirmed;
     let epoch = SessionEpoch::try_new(1).unwrap();
     let frozen = ClientLimits::try_new().unwrap();
     for (kind, cap) in [(0, 64), (1, 32), (2, 128), (3, 4), (4, 800)] {

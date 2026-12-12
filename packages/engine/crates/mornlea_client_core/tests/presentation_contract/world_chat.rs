@@ -20,25 +20,25 @@
 //! packet that is not a checked event publication rejects the whole
 //! projection without partial output.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::WorldUiRecord;
-use mornlea_client_core::presentation::world_ui::chat::project_chat;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::WorldUiRecord;
+use client_core::presentation::world_ui::chat::project_chat;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     LifecycleProjectionState, MovementIntent, OrderedRecord, Pose, ProducerIdentity,
     ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, WorldTopic, WorldUiView,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, CommandRejection, CommandText, CompanionId, CompanionName,
     CompanionSpeaker, DisplayName, DomainError, Event, PlayerId, RejectReason, SpeechText,
 };
-use mornlea_protocol::{KeepAlive, ProtocolError, ServerPacket};
+use protocol::{KeepAlive, ProtocolError, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;
@@ -456,7 +456,7 @@ fn accepted_text_caps_admit_and_plus_one_rejects_typed() {
 #[test]
 fn invalid_utf8_is_refused_typed_at_the_checked_boundary() {
     let fact = accepted_fact(9, player_id(0x93), "Chen", "挖石头");
-    let wire = mornlea_protocol::ChatEvent::try_from(fact).expect("wire record");
+    let wire = protocol::ChatEvent::try_from(fact).expect("wire record");
     let mut payload = wire.encode().expect("encoded chat event");
     let name = b"Chen";
     let position = payload
@@ -464,7 +464,7 @@ fn invalid_utf8_is_refused_typed_at_the_checked_boundary() {
         .position(|window| window == name)
         .expect("encoded name bytes located");
     payload[position] = 0xFF;
-    match mornlea_protocol::ChatEvent::decode(&payload) {
+    match protocol::ChatEvent::decode(&payload) {
         Err(ProtocolError::InvalidString) => {}
         other => panic!("invalid UTF-8 must refuse typed at the wire boundary: {other:?}"),
     }

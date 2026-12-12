@@ -9,16 +9,16 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use mornlea_client_core::contracts::{ClientError, ClientLimits, PreparationPort, SessionEpoch};
-use mornlea_client_core::preparation::{
+use client_core::contracts::{ClientError, ClientLimits, PreparationPort, SessionEpoch};
+use client_core::preparation::{
     InvalidationReport, OwnedLodRequest, OwnedMeshView, PreparationJob, PreparationPayload,
     PreparationResult, PreparationTicket, PreparedGeometry, PreparedResourceKey,
     RejectedPreparation, SectionKey, TerrainKey,
 };
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
-use mornlea_engine::native::contracts::world::{Materials, WorldgenParams};
-use mornlea_protocol::MIN_Y;
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
+use engine::native::contracts::world::{Materials, WorldgenParams};
+use protocol::MIN_Y;
 
 /// One checked far-LOD worldgen parameter fixture.
 pub fn fixture_params() -> Arc<WorldgenParams> {
@@ -66,7 +66,7 @@ pub fn fixture_registry() -> Arc<MeshRegistry> {
         ..barrier
     };
     let entries = [air, barrier];
-    mornlea_engine::native::mesh::try_new_registry(&entries, &[0, 0], 0, 1)
+    engine::native::mesh::try_new_registry(&entries, &[0, 0], 0, 1)
         .expect("checked registry")
         .into()
 }
@@ -88,7 +88,7 @@ pub fn far_payload(params: &Arc<WorldgenParams>, tile: [i32; 2]) -> OwnedLodRequ
     OwnedLodRequest::try_new(
         Arc::clone(params),
         tile,
-        mornlea_client_core::preparation::LodStep::Four,
+        client_core::preparation::LodStep::Four,
     )
     .expect("checked lod request")
 }
@@ -438,7 +438,7 @@ fn near_far_pairing_enforced() {
     let far_key = PreparedResourceKey::try_new(
         epoch,
         Dimension::OVERWORLD,
-        TerrainKey::LodTile(mornlea_client_core::preparation::TilePos::new(3, 4)),
+        TerrainKey::LodTile(client_core::preparation::TilePos::new(3, 4)),
         1,
         1,
         1,
@@ -485,7 +485,7 @@ fn near_far_pairing_enforced() {
     let matched = PreparedResourceKey::try_new(
         epoch,
         Dimension::OVERWORLD,
-        TerrainKey::LodTile(mornlea_client_core::preparation::TilePos::new(3, 4)),
+        TerrainKey::LodTile(client_core::preparation::TilePos::new(3, 4)),
         1,
         1,
         2,

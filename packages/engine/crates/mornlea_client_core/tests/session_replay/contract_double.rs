@@ -12,31 +12,31 @@
 use std::sync::Arc;
 
 use crate::support::{DoubleMode, ReplayHarness};
-use mornlea_client_core::ClientIdentity;
-use mornlea_client_core::contracts::{
+use client_core::ClientIdentity;
+use client_core::contracts::{
     ClientError, ClientLimits, ClientWorkBudget, ConfirmedRevision, FAMILY_SESSION, FamilyKey,
     RecordHeader, SessionEpoch, SessionPhase,
 };
-use mornlea_client_core::input::{
+use client_core::input::{
     ClientIntent, ClientIntentKind, ContainerOperation, ContainerToken, CraftingViewToken,
     InputAction, InputBatch,
 };
-use mornlea_client_core::presentation::frame::ActorRecord;
-use mornlea_client_core::presentation::frame::{
+use client_core::presentation::frame::ActorRecord;
+use client_core::presentation::frame::{
     FamilyFrame, FamilyRecords, PresentationFrame, SessionRecord,
 };
-use mornlea_client_core::presentation::{
+use client_core::presentation::{
     ActorDetail, ActorDimension, ActorId, ActorKind, AudioDedupDelta, AudioDedupKey, BoundedText,
     CueId, FinitePositive, FiniteRay, FiniteUnit, OrderedRecord, Pose, ProjectionOrder,
     StableRecordKey, TaskView, TextKind, UiOutcome, WorldUiRecord, WorldUiView,
 };
-use mornlea_domain::{
+use domain::{
     ChunkPos, CommandText, CompanionId, CompanionName, CompanionSpeaker, ContainerKind,
     ContainerRef, CraftingMove, CraftingSize, HotbarSlot, InventoryMove, LookAngles, PartialMove,
     PlacementIntent, PlayerControl, PlayerControlParts, PlayerId, ResyncIntent, StackSource,
     StackView,
 };
-use mornlea_protocol::{
+use protocol::{
     CONTAINER_KIND_CHEST, ChestState, ContainerRef as WireContainerRef, ForgetChunks, ItemStack,
     LoginStart, ServerPacket,
 };
@@ -62,13 +62,13 @@ fn look(yaw: f32, pitch: f32) -> LookAngles {
 
 fn control() -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
-        movement: mornlea_domain::Movement {
+        movement: domain::Movement {
             move_x: 1,
             move_z: 0,
             jump: false,
         },
         look: look(0.0, 0.0),
-        actions: mornlea_domain::HeldActions {
+        actions: domain::HeldActions {
             primary: false,
             eating: false,
             sprinting: false,
@@ -87,7 +87,7 @@ fn action(intent: ClientIntent) -> InputAction {
 
 fn chat_action(text: &str) -> InputAction {
     action(ClientIntent::Chat(
-        mornlea_domain::ChatIntent::try_new(
+        domain::ChatIntent::try_new(
             CommandText::try_from_canonical(text.to_string()).expect("text"),
         )
         .expect("chat intent"),
@@ -146,8 +146,7 @@ fn pending_and_first_observation() {
         .stage_observation(
             epoch,
             ServerPacket::ForgetChunks(
-                ForgetChunks::new(mornlea_domain::Dimension::OVERWORLD, vec![(5, 5)])
-                    .expect("forget"),
+                ForgetChunks::new(domain::Dimension::OVERWORLD, vec![(5, 5)]).expect("forget"),
             ),
         )
         .expect("staged");
@@ -271,7 +270,7 @@ fn whole_input_failure_atomic() {
                 epoch,
                 vec![InputAction {
                     intent: ClientIntent::MoveContainer(
-                        mornlea_domain::ContainerMove::try_new(
+                        domain::ContainerMove::try_new(
                             ChunkPos::new(0, 0),
                             ContainerKind::Chest,
                             0,
@@ -366,13 +365,13 @@ fn mixed_input_chat() {
     let receipt = harness
         .submit_input(epoch, batch(epoch, vec![]))
         .expect("empty batch");
-    assert_eq!(receipt, mornlea_client_core::contracts::InputReceipt::Noop);
+    assert_eq!(receipt, client_core::contracts::InputReceipt::Noop);
     assert_eq!(harness.double.sequence_witness(), 1, "no sequence reserved");
 
     let receipt = harness
         .submit_input(epoch, batch(epoch, vec![chat_action("hello world")]))
         .expect("chat batch");
-    let mornlea_client_core::contracts::InputReceipt::Queued {
+    let client_core::contracts::InputReceipt::Queued {
         first_sequence,
         sequenced_count,
         chat_count,
@@ -405,7 +404,7 @@ fn mixed_input_chat() {
             ),
         )
         .expect("mixed batch");
-    let mornlea_client_core::contracts::InputReceipt::Queued {
+    let client_core::contracts::InputReceipt::Queued {
         first_sequence,
         sequenced_count,
         chat_count,
@@ -441,8 +440,7 @@ fn frame_failure_atomic() {
         .stage_observation(
             epoch,
             ServerPacket::ForgetChunks(
-                ForgetChunks::new(mornlea_domain::Dimension::OVERWORLD, vec![(7, 7)])
-                    .expect("forget"),
+                ForgetChunks::new(domain::Dimension::OVERWORLD, vec![(7, 7)]).expect("forget"),
             ),
         )
         .expect("staged");
@@ -476,7 +474,7 @@ fn frame_failure_atomic() {
         foreign,
         ConfirmedRevision::new(1),
         None,
-        mornlea_client_core::contracts::FamilyOperation::Upsert,
+        client_core::contracts::FamilyOperation::Upsert,
     )
     .expect("header");
     let record =
@@ -511,8 +509,7 @@ fn frame_failure_atomic() {
         .stage_observation(
             fresh_epoch,
             ServerPacket::ForgetChunks(
-                ForgetChunks::new(mornlea_domain::Dimension::OVERWORLD, vec![(1, 2)])
-                    .expect("forget"),
+                ForgetChunks::new(domain::Dimension::OVERWORLD, vec![(1, 2)]).expect("forget"),
             ),
         )
         .expect("staged");
@@ -539,7 +536,7 @@ fn frame_failure_atomic() {
     );
     assert_eq!(
         records[0].header().operation(),
-        mornlea_client_core::contracts::FamilyOperation::Remove,
+        client_core::contracts::FamilyOperation::Remove,
         "the forget orders a remove"
     );
 }
@@ -549,7 +546,7 @@ fn broken_mixed_frame(epoch: SessionEpoch) -> PresentationFrame {
         epoch,
         ConfirmedRevision::new(2),
         None,
-        mornlea_client_core::contracts::FamilyOperation::Upsert,
+        client_core::contracts::FamilyOperation::Upsert,
     )
     .expect("header");
     let record =
@@ -582,8 +579,8 @@ fn ordered_projection_and_commit() {
     // private order keys carry the actual ordinals.
     let mut orders = Vec::new();
     for (ordinal, tick) in [(0u32, Some(7u64)), (1, Some(7)), (2, None)] {
-        let key = mornlea_client_core::contracts::ObservationKey::try_new(epoch, revision, ordinal)
-            .expect("key");
+        let key =
+            client_core::contracts::ObservationKey::try_new(epoch, revision, ordinal).expect("key");
         orders.push((key, tick));
     }
 
@@ -592,7 +589,7 @@ fn ordered_projection_and_commit() {
     // tickless observation 2.
     let stable_a = StableRecordKey::Actor {
         kind: ActorKind::RemotePlayer,
-        dimension: ActorDimension::Known(mornlea_domain::Dimension::OVERWORLD),
+        dimension: ActorDimension::Known(domain::Dimension::OVERWORLD),
         id: ActorId::RemotePlayer(
             PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 10])
                 .expect("uuid"),
@@ -600,12 +597,12 @@ fn ordered_projection_and_commit() {
     };
     let stable_b = StableRecordKey::Actor {
         kind: ActorKind::Hostile,
-        dimension: ActorDimension::Known(mornlea_domain::Dimension::OVERWORLD),
-        id: ActorId::Hostile(mornlea_domain::HostileId::try_new(11).expect("id")),
+        dimension: ActorDimension::Known(domain::Dimension::OVERWORLD),
+        id: ActorId::Hostile(domain::HostileId::try_new(11).expect("id")),
     };
     let stable_c = StableRecordKey::Actor {
         kind: ActorKind::RemotePlayer,
-        dimension: ActorDimension::Known(mornlea_domain::Dimension::OVERWORLD),
+        dimension: ActorDimension::Known(domain::Dimension::OVERWORLD),
         id: ActorId::RemotePlayer(
             PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 11])
                 .expect("uuid"),
@@ -642,8 +639,8 @@ fn ordered_projection_and_commit() {
         )
         .expect("envelope"),
     ];
-    let merged = mornlea_client_core::presentation::merge_ordered(vec![topic_one, topic_two], 4096)
-        .expect("merge");
+    let merged =
+        client_core::presentation::merge_ordered(vec![topic_one, topic_two], 4096).expect("merge");
     let payloads: Vec<u8> = merged.iter().map(|entry| *entry.record()).collect();
     assert_eq!(
         payloads,
@@ -658,8 +655,7 @@ fn ordered_projection_and_commit() {
         .stage_observation(
             epoch,
             ServerPacket::ForgetChunks(
-                ForgetChunks::new(mornlea_domain::Dimension::OVERWORLD, vec![(3, 3)])
-                    .expect("forget"),
+                ForgetChunks::new(domain::Dimension::OVERWORLD, vec![(3, 3)]).expect("forget"),
             ),
         )
         .expect("staged");
@@ -781,15 +777,8 @@ fn local_close_overlay() {
     // the overlay is not mutated.
     let move_action = || InputAction {
         intent: ClientIntent::MoveContainer(
-            mornlea_domain::ContainerMove::try_new(
-                ChunkPos::new(2, 3),
-                ContainerKind::Chest,
-                1,
-                4,
-                0,
-                2,
-            )
-            .expect("move"),
+            domain::ContainerMove::try_new(ChunkPos::new(2, 3), ContainerKind::Chest, 1, 4, 0, 2)
+                .expect("move"),
         ),
         container: Some(token),
         crafting: None,
@@ -869,7 +858,7 @@ fn local_close_overlay() {
 
     // The confirmed close removes the view; a fresh reopened view supplies
     // fresh attribution.
-    let wire_closed = mornlea_protocol::ContainerClosed::new(wire_reference).expect("closed");
+    let wire_closed = protocol::ContainerClosed::new(wire_reference).expect("closed");
     harness
         .double
         .stage_observation(epoch, ServerPacket::ContainerClosed(wire_closed))
@@ -892,7 +881,7 @@ fn local_close_overlay() {
                 epoch,
                 vec![InputAction {
                     intent: ClientIntent::MoveContainer(
-                        mornlea_domain::ContainerMove::try_new(
+                        domain::ContainerMove::try_new(
                             ChunkPos::new(2, 3),
                             ContainerKind::Chest,
                             1,
@@ -950,7 +939,7 @@ fn exact_source_mapping() {
             "kind order matches the contract order"
         );
         let play = intent.to_play_intent(1);
-        let packet = mornlea_protocol::ClientPacket::try_from(play).expect("wire admits");
+        let packet = protocol::ClientPacket::try_from(play).expect("wire admits");
         assert_eq!(packet.key().id, *packet_id, "the F1 registry id matches");
         let round = ClientIntent::from_play_intent(&intent.to_play_intent(1));
         match (&round, intent) {
@@ -993,8 +982,8 @@ fn exact_source_mapping() {
         ClientError::InvalidInput
     );
     // A confirmed crafting view exists at the current revision.
-    let crafting_state = mornlea_protocol::CraftingState::new(
-        mornlea_protocol::CRAFTING_GRID_SIZE_PERSONAL,
+    let crafting_state = protocol::CraftingState::new(
+        protocol::CRAFTING_GRID_SIZE_PERSONAL,
         [ItemStack::try_new(0, 0, 0).expect("empty"); 9],
         ItemStack::try_new(0, 0, 0).expect("empty"),
     )
@@ -1046,18 +1035,18 @@ fn exact_source_mapping() {
 
     // Hostile yaw-only: the spawn carries yaw and no pitch, so the projected
     // actor record keeps yaw and leaves pitch absent, with no velocity.
-    let hostile_id = mornlea_domain::HostileId::try_new(77).expect("id");
+    let hostile_id = domain::HostileId::try_new(77).expect("id");
     let record = ActorRecord::try_new(
         RecordHeader::try_new(
             epoch,
             ConfirmedRevision::new(1),
             Some(9),
-            mornlea_client_core::contracts::FamilyOperation::Upsert,
+            client_core::contracts::FamilyOperation::Upsert,
         )
         .expect("header"),
         ActorKind::Hostile,
         ActorId::Hostile(hostile_id),
-        ActorDimension::Known(mornlea_domain::Dimension::OVERWORLD),
+        ActorDimension::Known(domain::Dimension::OVERWORLD),
         Some([1.0, 65.0, 2.0]),
         Some(1.5),
         None,
@@ -1078,9 +1067,8 @@ fn exact_source_mapping() {
 
     // Absent associations: a CombatHit observation projects no actor record
     // and the hostile detail carries no attacker association by construction.
-    let hit = mornlea_domain::CombatHit::try_new(9, 5, mornlea_domain::CombatTarget::Hostile)
-        .expect("hit");
-    assert_eq!(hit.target(), mornlea_domain::CombatTarget::Hostile);
+    let hit = domain::CombatHit::try_new(9, 5, domain::CombatTarget::Hostile).expect("hit");
+    assert_eq!(hit.target(), domain::CombatTarget::Hostile);
     assert!(
         !matches!(record.detail(), Some(ActorDetail::Passive { .. })),
         "no lure or drop marker is invented for a hostile"
@@ -1094,19 +1082,16 @@ fn exact_source_mapping() {
         CompanionName::try_from_canonical("spec".to_string()).expect("name"),
     );
     let command = CommandText::try_from_canonical("mine stone".to_string()).expect("command");
-    let observation = mornlea_client_core::contracts::ObservationKey::try_new(
-        epoch,
-        ConfirmedRevision::new(1),
-        0,
-    )
-    .expect("key");
+    let observation =
+        client_core::contracts::ObservationKey::try_new(epoch, ConfirmedRevision::new(1), 0)
+            .expect("key");
     let states = [
-        mornlea_domain::TaskState::Started,
-        mornlea_domain::TaskState::Progress,
-        mornlea_domain::TaskState::Completed,
-        mornlea_domain::TaskState::TimedOut,
-        mornlea_domain::TaskState::Stopped,
-        mornlea_domain::TaskState::Failed(mornlea_domain::TaskFailure::InventoryFull),
+        domain::TaskState::Started,
+        domain::TaskState::Progress,
+        domain::TaskState::Completed,
+        domain::TaskState::TimedOut,
+        domain::TaskState::Stopped,
+        domain::TaskState::Failed(domain::TaskFailure::InventoryFull),
     ];
     for state in states {
         let view = TaskView::try_new(observation, companion.clone(), command.clone(), state)
@@ -1115,13 +1100,13 @@ fn exact_source_mapping() {
     }
 
     // Raw drop dimension: the open raw dimension is preserved, never coerced.
-    let drop = mornlea_domain::DropId::try_new(190, ChunkPos::new(-3, 4), 5, 2).expect("drop id");
+    let drop = domain::DropId::try_new(190, ChunkPos::new(-3, 4), 5, 2).expect("drop id");
     let drop_record = ActorRecord::try_new(
         RecordHeader::try_new(
             epoch,
             ConfirmedRevision::new(1),
             Some(9),
-            mornlea_client_core::contracts::FamilyOperation::Upsert,
+            client_core::contracts::FamilyOperation::Upsert,
         )
         .expect("header"),
         ActorKind::Drop,
@@ -1133,7 +1118,7 @@ fn exact_source_mapping() {
         None,
         Some(ActorDetail::Drop {
             block_index: 42,
-            stack: mornlea_domain::ItemStack::try_new(1, 3, 0).expect("stack"),
+            stack: domain::ItemStack::try_new(1, 3, 0).expect("stack"),
         }),
     )
     .expect("drop record");
@@ -1157,18 +1142,15 @@ fn exact_source_mapping() {
             > 0,
         "the chat record is admitted"
     );
-    let queued = mornlea_client_core::presentation::InputReceiptState::Queued;
+    let queued = client_core::presentation::InputReceiptState::Queued;
     assert!(
-        queued
-            != mornlea_client_core::presentation::InputReceiptState::Confirmed {
-                server_tick: None
-            }
+        queued != client_core::presentation::InputReceiptState::Confirmed { server_tick: None }
     );
 
     // Rejections stay sequence-bound observations of their own.
     let rejection = UiOutcome::Rejected {
         sequence: 1,
-        reason: mornlea_domain::RejectReason::Occupied,
+        reason: domain::RejectReason::Occupied,
     };
     let accepted = UiOutcome::PlacementAccepted { sequence: 2 };
     assert_ne!(
@@ -1191,15 +1173,8 @@ fn all_intents() -> Vec<ClientIntent> {
         ClientIntent::MoveInventory(InventoryMove::try_new(0, 1).expect("move")),
         ClientIntent::MoveCrafting(CraftingMove::try_new(0, 9).expect("crafting move")),
         ClientIntent::MoveContainer(
-            mornlea_domain::ContainerMove::try_new(
-                ChunkPos::new(0, 0),
-                ContainerKind::Chest,
-                0,
-                1,
-                0,
-                1,
-            )
-            .expect("move"),
+            domain::ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1, 0, 1)
+                .expect("move"),
         ),
         ClientIntent::CloseContainer,
         ClientIntent::DropSelectedItem,
@@ -1211,7 +1186,7 @@ fn all_intents() -> Vec<ClientIntent> {
         ClientIntent::QuickMove(StackSource::try_new(StackView::Inventory, 0).expect("source")),
         ClientIntent::DropStack(StackSource::try_new(StackView::Inventory, 0).expect("source")),
         ClientIntent::Chat(
-            mornlea_domain::ChatIntent::try_new(
+            domain::ChatIntent::try_new(
                 CommandText::try_from_canonical("mapping".to_string()).expect("text"),
             )
             .expect("chat intent"),
@@ -1579,7 +1554,7 @@ fn task_frame(
         CompanionName::try_from_canonical("spec".to_string()).expect("name"),
     );
     let observation =
-        mornlea_client_core::contracts::ObservationKey::try_new(epoch, revision, 0).expect("key");
+        client_core::contracts::ObservationKey::try_new(epoch, revision, 0).expect("key");
 
     // Start from a uniform text length and distribute the deficit over the
     // records, so the total is exact without hand-computed constants.
@@ -1589,7 +1564,7 @@ fn task_frame(
             epoch,
             revision,
             Some(1),
-            mornlea_client_core::contracts::FamilyOperation::Upsert,
+            client_core::contracts::FamilyOperation::Upsert,
         )?;
         let mut records = Vec::with_capacity(count);
         for length in lengths.iter() {
@@ -1599,7 +1574,7 @@ fn task_frame(
                 observation,
                 companion.clone(),
                 command,
-                mornlea_domain::TaskState::Progress,
+                domain::TaskState::Progress,
             )
             .map_err(|_| ClientError::InvalidInput)?;
             records.push(WorldUiRecord::try_new(header, WorldUiView::Task(view))?);
@@ -1609,7 +1584,7 @@ fn task_frame(
             revision,
             1,
             vec![FamilyFrame::try_new(
-                FamilyKey::try_new(mornlea_client_core::contracts::FAMILY_WORLD_UI)?,
+                FamilyKey::try_new(client_core::contracts::FAMILY_WORLD_UI)?,
                 FamilyRecords::WorldUi(records),
             )?],
         )

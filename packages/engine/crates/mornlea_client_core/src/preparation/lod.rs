@@ -19,8 +19,8 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::world::WorldgenParams;
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::world::WorldgenParams;
 
 use super::{
     LodConfig, LodStep, OwnedLodRequest, PreparationJob, PreparationPayload, PreparedResourceKey,

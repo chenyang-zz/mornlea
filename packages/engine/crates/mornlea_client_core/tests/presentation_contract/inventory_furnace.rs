@@ -32,26 +32,26 @@
 //! publications of other topics contribute no furnace record, and a control
 //! packet that is not a checked publication rejects the whole projection.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::{ContainerToken, InputProjectionState};
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::InventoryUiRecord;
-use mornlea_client_core::presentation::inventory_ui::furnace::project_furnace;
-use mornlea_client_core::presentation::{
+use client_core::input::{ContainerToken, InputProjectionState};
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::InventoryUiRecord;
+use client_core::presentation::inventory_ui::furnace::project_furnace;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     InventoryTopic, InventoryUiView, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
     ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, UiOutcome,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChunkPos, CombatHit, CombatTarget, ContainerClosed, ContainerKind, ContainerRef, DomainError,
     Event, FurnaceState, FurnaceStateParts, HotbarSlot, Identities, InventoryState,
     InventoryStateParts, ItemStack,
 };
-use mornlea_protocol::{ServerHello, ServerPacket};
+use protocol::{ServerHello, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
@@ -135,12 +135,12 @@ fn packet(event: Event) -> ServerPacket {
 /// constructors would refuse the same values, so the malformed observation is
 /// staged without ever being committed.
 fn timer_mutated_packet(progress_ticks: u8, burn_ticks: u16) -> ServerPacket {
-    let mut record = mornlea_protocol::FurnaceState::new(
-        mornlea_protocol::ContainerRef {
+    let mut record = protocol::FurnaceState::new(
+        protocol::ContainerRef {
             dimension: 0,
             chunk_x: -3,
             chunk_z: 7,
-            kind: mornlea_protocol::CONTAINER_KIND_FURNACE,
+            kind: protocol::CONTAINER_KIND_FURNACE,
             slot: 5,
             generation: 9,
         },
@@ -871,7 +871,7 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
         &mut provider,
         EPOCH,
         Event::ChestState(
-            mornlea_domain::ChestState::try_new(mornlea_domain::ChestStateParts {
+            domain::ChestState::try_new(domain::ChestStateParts {
                 container: ContainerRef::try_new(ChunkPos::new(-3, 7), ContainerKind::Chest, 5, 9)
                     .expect("checked chest reference"),
                 items: chest_items,

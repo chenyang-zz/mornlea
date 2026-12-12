@@ -12,21 +12,21 @@
 //! unset producer identity rejects typed; a record that cannot fit a legal
 //! frame byte cap rejects typed and the previous publication stands.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, RecordHeader,
     SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::family_diagnostics::project_diagnostics;
-use mornlea_client_core::presentation::frame::DiagnosticRecord;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::family_diagnostics::project_diagnostics;
+use client_core::presentation::frame::DiagnosticRecord;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     LifecycleProjectionState, MovementIntent, Pose, ProducerIdentity, ProjectionView,
     QueueCounters,
 };
-use mornlea_client_core::session::{ConfirmedMirror, ConfirmedMirrorParts};
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use client_core::session::{ConfirmedMirror, ConfirmedMirrorParts};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch the fixtures start from; a reset issues the next one.
 const EPOCH: u64 = 7;

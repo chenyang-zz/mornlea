@@ -22,7 +22,7 @@
 //! record is returned, so no partial output exists; the confirmed mirror and
 //! the serial family assembler remain the identity and publication owners.
 
-use mornlea_domain::{Dimension, Event, PlayerId};
+use domain::{Dimension, Event, PlayerId};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::{ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord};

@@ -12,16 +12,16 @@
 
 use std::sync::Arc;
 
-use mornlea_client_core::contracts::{ClientLimits, PreparationPort, SessionEpoch};
-use mornlea_client_core::preparation::lod;
-use mornlea_client_core::preparation::lod::LodSelection;
-use mornlea_client_core::preparation::{
+use client_core::contracts::{ClientLimits, PreparationPort, SessionEpoch};
+use client_core::preparation::lod;
+use client_core::preparation::lod::LodSelection;
+use client_core::preparation::{
     InvalidationReport, LodConfig, LodStep, OwnedLodRequest, PreparationJob, PreparationPayload,
     PreparationResult, PreparationTicket, PreparedResourceKey, RejectedPreparation, TerrainKey,
     TilePos,
 };
-use mornlea_domain::{ChunkPos, Dimension};
-use mornlea_engine::native::contracts::world::WorldgenParams;
+use domain::{ChunkPos, Dimension};
+use engine::native::contracts::world::WorldgenParams;
 
 use crate::preparation_port::fixture_params;
 use crate::support::PreparationFaucet;
@@ -469,8 +469,7 @@ fn no_near_overlap() {
     );
 
     let near_key = TerrainKey::Section(
-        mornlea_client_core::preparation::SectionKey::try_new(ChunkPos::new(0, 0), 0)
-            .expect("section"),
+        client_core::preparation::SectionKey::try_new(ChunkPos::new(0, 0), 0).expect("section"),
     );
     for key in &harness.port.submitted_keys {
         assert!(
@@ -587,7 +586,7 @@ fn negative_tile_and_radius_edges() {
 /// no jobs at all.
 #[test]
 fn disabled_has_no_jobs() {
-    use mornlea_client_core::contracts::ClientError;
+    use client_core::contracts::ClientError;
 
     // Checked ranges: view distance 2..=64, far multiplier 2..=8, steps
     // {2,4,8}; every out-of-range value is a typed rejection.
@@ -651,7 +650,7 @@ fn budget_plus_one_retained() {
     assert_eq!(charge_of(LodStep::Eight), 4160);
     assert_eq!(
         charge_of(LodStep::Two),
-        u32::try_from(mornlea_client_core::preparation::PreparedGeometry::MAX_LOD_QUADS * 20)
+        u32::try_from(client_core::preparation::PreparedGeometry::MAX_LOD_QUADS * 20)
             .expect("bound")
     );
 

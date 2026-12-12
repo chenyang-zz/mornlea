@@ -15,27 +15,27 @@
 //! duplicate, old-epoch and non-publication inputs leave the committed state
 //! unchanged or reject whole without partial output.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::WorldUiRecord;
-use mornlea_client_core::presentation::world_ui::survival::project_survival;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::WorldUiRecord;
+use client_core::presentation::world_ui::survival::project_survival;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     LifecycleProjectionState, MovementIntent, OrderedRecord, Pose, ProducerIdentity,
     ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, WorldTopic, WorldUiView,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChunkPos, CombatHit, CombatTarget, ContainerClosed, ContainerKind, ContainerRef, Dimension,
     DomainError, Event, FiniteVec3, LookAngles, MiningState, MotionState, MotionStateParts,
     PlayerState, PlayerStateParts, SurvivalState, SurvivalStateParts, Weather, WorldState,
     WorldStateParts,
 };
-use mornlea_protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;
@@ -47,7 +47,7 @@ fn world_state() -> WorldState {
         day_phase_offset: 1_000,
         world_time_ticks: 20_000,
         weather: Weather::Clear,
-        season: mornlea_domain::Season::Summer,
+        season: domain::Season::Summer,
         season_progress: 10,
         temperature: 5,
     })

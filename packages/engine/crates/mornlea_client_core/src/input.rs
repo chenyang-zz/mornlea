@@ -13,12 +13,12 @@
 //! snapshot's — governs commit, so a reset can never mix one epoch's journal
 //! entries into another epoch's restarted sequences.
 
-use mornlea_domain::{
+use domain::{
     ChatIntent, Command, ContainerMove, ContainerRef, CraftingMove, CraftingSize, DomainError,
     HotbarSlot, InventoryMove, LookAngles, PartialMove, PlacementIntent, PlayerControl,
     ResyncIntent, StackSource, StackView,
 };
-use mornlea_protocol::{ClientPacket, PlayIntent, ProtocolError};
+use protocol::{ClientPacket, PlayIntent, ProtocolError};
 
 use crate::contracts::{ClientError, ClientLimits, ConfirmedRevision, InputReceipt, SessionEpoch};
 use crate::presentation::InputAdmissionOwner;
@@ -295,8 +295,7 @@ impl ClientIntent {
     pub fn encode_frame(&self, sequence: u64, scratch: &mut Vec<u8>) -> Result<usize, ClientError> {
         let packet = ClientPacket::try_from(self.to_play_intent(sequence)).map_err(wire_error)?;
         let payload = encode_payload(&packet)?;
-        let framed =
-            mornlea_protocol::write_frame(packet.key().id, &payload).map_err(wire_error)?;
+        let framed = protocol::write_frame(packet.key().id, &payload).map_err(wire_error)?;
         let length = framed.len();
         scratch.clear();
         scratch.extend_from_slice(&framed);
@@ -313,8 +312,8 @@ fn sequenced(sequence: u64, command: Command) -> PlayIntent {
 fn encode_payload(packet: &ClientPacket) -> Result<Vec<u8>, ClientError> {
     // The largest client payload is bounded by the small-payload ceiling, so
     // one bounded scratch is always sufficient for a single record.
-    let mut buffer = vec![0u8; mornlea_protocol::MAX_SMALL_PAYLOAD_BYTES + 16];
-    let written = mornlea_protocol::encode_client_into(packet, &mut buffer).map_err(wire_error)?;
+    let mut buffer = vec![0u8; protocol::MAX_SMALL_PAYLOAD_BYTES + 16];
+    let written = protocol::encode_client_into(packet, &mut buffer).map_err(wire_error)?;
     buffer.truncate(written);
     Ok(buffer)
 }
@@ -1258,14 +1257,14 @@ mod tests {
     }
 
     fn fixture_control() -> PlayerControl {
-        PlayerControl::new(mornlea_domain::PlayerControlParts {
-            movement: mornlea_domain::Movement {
+        PlayerControl::new(domain::PlayerControlParts {
+            movement: domain::Movement {
                 move_x: 1,
                 move_z: 0,
                 jump: false,
             },
             look: LookAngles::try_new(0.0, 0.0).unwrap(),
-            actions: mornlea_domain::HeldActions {
+            actions: domain::HeldActions {
                 primary: false,
                 eating: false,
                 sprinting: false,

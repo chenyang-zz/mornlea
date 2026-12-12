@@ -15,28 +15,28 @@
 //! unchanged. Order keys are the actual observation keys with packet record
 //! ordinals; equal or absent source ticks never reconstruct order.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::actors::projectile::project_projectile;
-use mornlea_client_core::presentation::frame::ActorRecord;
-use mornlea_client_core::presentation::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::actors::projectile::project_projectile;
+use client_core::presentation::frame::ActorRecord;
+use client_core::presentation::{
     AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioProjectionState,
     DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState, MovementIntent,
     OrderedRecord, Pose, ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters,
     ResolvedActor, StableRecordKey,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     CombatHit, CombatTarget, Dimension, Event, FiniteVec3, ProjectileDespawn,
     ProjectileDespawnParts, ProjectileId, ProjectileKind, ProjectileSpawn, ProjectileSpawnParts,
     ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts,
     ProjectileStateRecord, ProjectileStateRecordParts,
 };
-use mornlea_protocol::{PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD, ServerPacket};
+use protocol::{PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;

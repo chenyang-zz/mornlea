@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use mornlea_domain::Dimension;
-use mornlea_engine::native::contracts::{CollisionCell, Materials, MeshRegistry, WorldgenParams};
-use mornlea_engine::native::{mesh::try_new_registry, worldgen::seeded_params};
+use domain::Dimension;
+use engine::native::contracts::{CollisionCell, Materials, MeshRegistry, WorldgenParams};
+use engine::native::{mesh::try_new_registry, worldgen::seeded_params};
 
 use crate::ClientError;
 
@@ -74,14 +74,14 @@ pub(crate) fn ray_cell(block: Option<u16>) -> Result<CollisionCell, ClientError>
     let Some(block) = block else {
         return Ok(CollisionCell::default());
     };
-    if !mornlea_domain::registered_block(block) {
+    if !domain::registered_block(block) {
         return Err(ClientError::InvalidInput);
     }
-    let mut boxes = [mornlea_engine::native::contracts::Aabb {
+    let mut boxes = [engine::native::contracts::Aabb {
         minimum: [0.0; 3],
         maximum: [0.0; 3],
     }; 8];
-    boxes[0] = mornlea_engine::native::contracts::Aabb {
+    boxes[0] = engine::native::contracts::Aabb {
         minimum: [0.0; 3],
         maximum: [1.0; 3],
     };
@@ -96,10 +96,10 @@ pub(crate) fn is_water(block: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mornlea_engine::native::contracts::{
+    use engine::native::contracts::{
         Aabb, CollisionGrid, CollisionOp, CollisionRequest, MeshOp, MeshQuad, MeshScratch, MeshView,
     };
-    use mornlea_engine::native::{collision::NativeCollision, mesh::NativeMesh};
+    use engine::native::{collision::NativeCollision, mesh::NativeMesh};
 
     #[test]
     fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {

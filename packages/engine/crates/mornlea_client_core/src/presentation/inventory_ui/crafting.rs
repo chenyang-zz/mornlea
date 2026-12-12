@@ -42,7 +42,7 @@
 //! observation from another epoch — rejects the whole projection before any
 //! record is returned, so no partial output exists.
 
-use mornlea_domain::Event;
+use domain::Event;
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::InventoryUiRecord;

@@ -27,26 +27,26 @@
 //! contribute no container record, and a control packet that is not a
 //! checked publication rejects the whole projection.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
-use mornlea_client_core::input::{ContainerToken, InputProjectionState};
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::frame::InventoryUiRecord;
-use mornlea_client_core::presentation::inventory_ui::container::project_container;
-use mornlea_client_core::presentation::{
+use client_core::input::{ContainerToken, InputProjectionState};
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::frame::InventoryUiRecord;
+use client_core::presentation::inventory_ui::container::project_container;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     InventoryTopic, InventoryUiView, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
     ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, UiOutcome,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChestState, ChestStateParts, ChunkPos, CombatHit, CombatTarget, ContainerClosed, ContainerKind,
     ContainerRef, Event, FurnaceState, FurnaceStateParts, HotbarSlot, Identities, InventoryState,
     InventoryStateParts, ItemStack,
 };
-use mornlea_protocol::{ServerHello, ServerPacket};
+use protocol::{ServerHello, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;

@@ -262,6 +262,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "client_core"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "engine",
+ "protocol",
+]
+
+[[package]]
 name = "codespan-reporting"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -973,21 +982,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "mornlea_client_core"
-version = "0.1.0"
-dependencies = [
- "domain",
- "engine",
- "protocol",
-]
-
-[[package]]
 name = "mornlea_godot"
 version = "0.1.0"
 dependencies = [
+ "client_core",
  "domain",
  "godot",
- "mornlea_client_core",
  "mornlea_server",
  "protocol",
  "serde_json",

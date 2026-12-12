@@ -31,7 +31,7 @@
 //! publication or an observation from another epoch — rejects the whole
 //! projection before any record is returned, so no partial output exists.
 
-use mornlea_domain::{ChatBody, Event};
+use domain::{ChatBody, Event};
 
 use crate::contracts::{ClientError, FamilyOperation, ObservationKey, RecordHeader};
 use crate::presentation::frame::WorldUiRecord;

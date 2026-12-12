@@ -26,7 +26,7 @@
 //! confirmed mirror and the serial family assembler remain the identity and
 //! publication owners.
 
-use mornlea_domain::{Dimension, Event};
+use domain::{Dimension, Event};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::{ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord};
@@ -47,7 +47,7 @@ fn widened(components: [f32; 3]) -> [f64; 3] {
 
 /// The stable identity of one companion record: kind, actual dimension and
 /// the typed UUID identity, never a numeric conversion of the identity.
-fn stable_key(id: mornlea_domain::CompanionId, dimension: Dimension) -> StableRecordKey {
+fn stable_key(id: domain::CompanionId, dimension: Dimension) -> StableRecordKey {
     StableRecordKey::Actor {
         kind: ActorKind::Companion,
         dimension: ActorDimension::Known(dimension),
@@ -78,7 +78,7 @@ fn header(
 /// projection instead of guessing a dimension the mirror never confirmed.
 fn resolved_dimension(
     observation: &AcceptedObservation,
-    id: mornlea_domain::CompanionId,
+    id: domain::CompanionId,
 ) -> Result<Dimension, ClientError> {
     let wanted = ActorId::Companion(id);
     let mut matches = observation

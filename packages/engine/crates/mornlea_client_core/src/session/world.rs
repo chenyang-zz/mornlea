@@ -4,11 +4,11 @@
 use super::WorldConfirmed;
 use crate::preparation::{OwnedMeshView, SectionKey};
 use crate::{ClientError, ClientLimits};
-use mornlea_domain::{
+use domain::{
     BlockChanges, BlockPos, ChunkPos, ChunkSnapshot, Dimension, PalettedSection, chunk_block_index,
 };
-use mornlea_engine::native::contracts::MeshRegistry;
-use mornlea_protocol::{MAX_Y, MIN_Y};
+use engine::native::contracts::MeshRegistry;
+use protocol::{MAX_Y, MIN_Y};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -335,9 +335,9 @@ mod tests {
     use super::*;
     use crate::preparation::SectionKey;
     use crate::runtime_data::mesh_registry;
-    use mornlea_domain::{BlockChange, BlockChangesParts, ChunkPos, ChunkSnapshotParts};
-    use mornlea_engine::native::contracts::{MeshOp, MeshQuad, MeshScratch};
-    use mornlea_engine::native::mesh::NativeMesh;
+    use domain::{BlockChange, BlockChangesParts, ChunkPos, ChunkSnapshotParts};
+    use engine::native::contracts::{MeshOp, MeshQuad, MeshScratch};
+    use engine::native::mesh::NativeMesh;
 
     fn snapshot(
         dimension: Dimension,

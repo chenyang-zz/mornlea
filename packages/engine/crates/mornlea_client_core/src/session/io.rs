@@ -4,7 +4,7 @@
 //! Both capabilities expose exactly the landed `Connector` substitution port
 //! — `try_connect`/`poll`/`try_send`/`close` over `TransportTicket` — and add
 //! no new port, clock or decoder: inbound bytes are framed only through the
-//! landed `mornlea_protocol` framer, and the injected `MonotonicClock`
+//! landed `protocol` framer, and the injected `MonotonicClock`
 //! remains the only clock the core step sees. The provider owns one worker
 //! thread per TCP launch; the worker's bounded waits (the dial wait, then
 //! socket read/write pacing) live entirely outside the core step, which never
@@ -14,7 +14,7 @@
 //! through `ClientLimits`): the inbound receiver queue admits at most 8192
 //! records and 8 MiB of owned frame bytes; the outbound queue admits at most
 //! 4104 records and 8 MiB; a declared frame body over the accepted 2 MiB
-//! `mornlea_protocol` body cap rejects with the typed `Capacity` error; the
+//! `protocol` body cap rejects with the typed `Capacity` error; the
 //! per-step drain honors the 4096 message work budget. Every bound admits
 //! exactly its frozen value and rejects the next record with
 //! `ClientError::Capacity` before any allocation or partial admission: the
@@ -51,7 +51,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use mornlea_protocol::{MAX_FRAME_BYTES, ProtocolError, read_frame_ref};
+use protocol::{MAX_FRAME_BYTES, ProtocolError, read_frame_ref};
 
 use crate::contracts::{
     ClientError, ClientIdentity, ClientLimits, ClientWorkBudget, Connector, Endpoint,
@@ -841,7 +841,7 @@ mod tests {
         let (stream, mut peer) = socket_pair();
         let worker_stream = bind_socket(&shared, stream, &connector.alive).unwrap();
         assert_eq!(connector.poll(ticket), TransportPoll::Connected);
-        let frame = mornlea_protocol::write_frame(1, &[7]).unwrap();
+        let frame = protocol::write_frame(1, &[7]).unwrap();
         connector.try_send(ticket, &frame).unwrap();
         {
             let mut state = shared.state.lock().unwrap();
@@ -939,7 +939,7 @@ mod tests {
         let worker_stream = bind_socket(&shared, stream, &connector.alive).unwrap();
         let foreign =
             TransportTicket::try_new(NonZeroU64::new(2).unwrap(), ticket.generation()).unwrap();
-        let frame = mornlea_protocol::write_frame(1, &[7]).unwrap();
+        let frame = protocol::write_frame(1, &[7]).unwrap();
 
         assert_eq!(connector.close(foreign), Err(ClientError::InvalidState));
         assert_eq!(

@@ -12,8 +12,8 @@ mod lifecycle;
 
 #[test]
 fn transport_ticket_rejected_after_close() {
-    use mornlea_client_core::contracts::{ClientIdentity, TransportPoll, TransportTicket};
-    use mornlea_protocol::{LoginStart, PlayerId};
+    use client_core::contracts::{ClientIdentity, TransportPoll, TransportTicket};
+    use protocol::{LoginStart, PlayerId};
     use std::num::NonZeroU64;
     use support::{DoubleMode, ReplayHarness};
 

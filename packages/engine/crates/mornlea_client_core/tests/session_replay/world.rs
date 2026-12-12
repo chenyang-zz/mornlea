@@ -1,6 +1,6 @@
-use mornlea_client_core::session::WorldConfirmed;
-use mornlea_client_core::{ClientError, ClientLimits};
-use mornlea_domain::{
+use client_core::session::WorldConfirmed;
+use client_core::{ClientError, ClientLimits};
+use domain::{
     BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, ChunkSnapshot,
     ChunkSnapshotParts, Dimension, PalettedSection,
 };

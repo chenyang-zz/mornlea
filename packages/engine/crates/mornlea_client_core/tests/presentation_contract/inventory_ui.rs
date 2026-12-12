@@ -20,32 +20,32 @@
 //! no accepted provider emits them today — validate under the same rules and
 //! merge after every confirmed entry at their sampled revision.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FAMILY_INVENTORY_UI, FamilyKey, FamilyOperation,
     ObservationKey, RecordHeader, SessionEpoch,
 };
-use mornlea_client_core::input::{ContainerToken, InputProjectionState};
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::family_inventory_ui::assemble_inventory_ui;
-use mornlea_client_core::presentation::frame::{
+use client_core::input::{ContainerToken, InputProjectionState};
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::family_inventory_ui::assemble_inventory_ui;
+use client_core::presentation::frame::{
     FamilyFrame, FamilyRecords, InventoryUiRecord, PresentationFrame,
 };
-use mornlea_client_core::presentation::inventory_ui::container::project_container;
-use mornlea_client_core::presentation::inventory_ui::crafting::project_crafting;
-use mornlea_client_core::presentation::inventory_ui::furnace::project_furnace;
-use mornlea_client_core::presentation::inventory_ui::inventory::project_inventory;
-use mornlea_client_core::presentation::{
+use client_core::presentation::inventory_ui::container::project_container;
+use client_core::presentation::inventory_ui::crafting::project_crafting;
+use client_core::presentation::inventory_ui::furnace::project_furnace;
+use client_core::presentation::inventory_ui::inventory::project_inventory;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
     InventoryTopic, InventoryUiView, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
     ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, UiOutcome,
 };
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     ChestState, ChestStateParts, ChunkPos, CommandRejection, ContainerClosed, ContainerKind,
     ContainerRef, CraftingSize, CraftingState, CraftingStateParts, Event, FurnaceState,
     FurnaceStateParts, HotbarSlot, InventoryState, InventoryStateParts, ItemStack, RejectReason,
 };
-use mornlea_protocol::ServerPacket;
+use protocol::ServerPacket;
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 45;

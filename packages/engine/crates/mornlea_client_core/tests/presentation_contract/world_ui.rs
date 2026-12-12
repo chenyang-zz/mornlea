@@ -23,36 +23,36 @@
 //! the last window visible across empty frames is that consumer's concern,
 //! never state built here.
 
-use mornlea_client_core::contracts::{
+use client_core::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FAMILY_WORLD_UI, FamilyKey, FamilyOperation,
     ObservationKey, RecordHeader, SessionEpoch,
 };
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::PlayerProjectionState;
-use mornlea_client_core::presentation::family_world_ui::assemble_world_ui;
-use mornlea_client_core::presentation::frame::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::PlayerProjectionState;
+use client_core::presentation::family_world_ui::assemble_world_ui;
+use client_core::presentation::frame::{
     FamilyFrame, FamilyRecords, PresentationFrame, WorldUiRecord,
 };
-use mornlea_client_core::presentation::world_ui::chat::project_chat;
-use mornlea_client_core::presentation::world_ui::environment::project_environment;
-use mornlea_client_core::presentation::world_ui::prompt::project_prompt;
-use mornlea_client_core::presentation::world_ui::survival::project_survival;
-use mornlea_client_core::presentation::world_ui::task::project_task;
-use mornlea_client_core::presentation::{
+use client_core::presentation::world_ui::chat::project_chat;
+use client_core::presentation::world_ui::environment::project_environment;
+use client_core::presentation::world_ui::prompt::project_prompt;
+use client_core::presentation::world_ui::survival::project_survival;
+use client_core::presentation::world_ui::task::project_task;
+use client_core::presentation::{
     AcceptedObservation, AudioProjectionState, BoundedText, DiagnosticProjectionState,
     ErrorClassCounters, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
     ProducerIdentity, ProjectionOrder, ProjectionView, PromptView, QueueCounters, StableRecordKey,
     TaskView, TextKind, WorldTopic, WorldUiView,
 };
-use mornlea_client_core::session::ConfirmedMirror;
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_domain::{
+use client_core::session::ConfirmedMirror;
+use client_core::session::mirror::MirrorProvider;
+use domain::{
     BlockPos, ChatBody, ChatEvent, ChatEventParts, CommandText, CompanionId, CompanionName,
     CompanionSpeaker, Dimension, DisplayName, Event, FiniteVec3, LookAngles, MiningState,
     MotionState, MotionStateParts, PlayerId, PlayerState, PlayerStateParts, Season, SurvivalState,
     SurvivalStateParts, TaskState, Weather, WorldState, WorldStateParts,
 };
-use mornlea_protocol::ServerPacket;
+use protocol::ServerPacket;
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 57;

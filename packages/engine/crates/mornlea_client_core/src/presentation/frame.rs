@@ -10,7 +10,7 @@
 //! carry world records, before one immutable `Arc` is swapped. The real
 //! assembler and the atomic swap are a later serial provider.
 
-use mornlea_domain::{ChatBody, MiningState, PlayerId};
+use domain::{ChatBody, MiningState, PlayerId};
 
 use crate::contracts::{
     ClientError, ClientLimits, CloseReason, ConfirmedRevision, FAMILY_ACTORS, FAMILY_AUDIO_CUES,
@@ -132,7 +132,7 @@ pub enum TerrainMaterial {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainRecord {
     header: RecordHeader,
-    dimension: mornlea_domain::Dimension,
+    dimension: domain::Dimension,
     key: TerrainKey,
     content_revision: u64,
     generation: u64,
@@ -147,7 +147,7 @@ impl TerrainRecord {
     /// tag: a near section is `Near`, a far tile is `Far`.
     pub fn try_new(
         header: RecordHeader,
-        dimension: mornlea_domain::Dimension,
+        dimension: domain::Dimension,
         key: TerrainKey,
         content_revision: u64,
         generation: u64,
@@ -181,7 +181,7 @@ impl TerrainRecord {
         &self.header
     }
 
-    pub fn dimension(&self) -> mornlea_domain::Dimension {
+    pub fn dimension(&self) -> domain::Dimension {
         self.dimension
     }
 
@@ -230,11 +230,11 @@ pub enum ActorKind {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ActorId {
     RemotePlayer(PlayerId),
-    Drop(mornlea_domain::DropId),
-    Hostile(mornlea_domain::HostileId),
-    Passive(mornlea_domain::PassiveId),
-    Projectile(mornlea_domain::ProjectileId),
-    Companion(mornlea_domain::CompanionId),
+    Drop(domain::DropId),
+    Hostile(domain::HostileId),
+    Passive(domain::PassiveId),
+    Projectile(domain::ProjectileId),
+    Companion(domain::CompanionId),
 }
 
 impl ActorId {
@@ -256,7 +256,7 @@ impl ActorId {
 /// silently coerced into a known world.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ActorDimension {
-    Known(mornlea_domain::Dimension),
+    Known(domain::Dimension),
     DropRaw(i32),
 }
 
@@ -270,7 +270,7 @@ pub enum ActorDetail {
     },
     Drop {
         block_index: u32,
-        stack: mornlea_domain::ItemStack,
+        stack: domain::ItemStack,
     },
     Hostile {
         archetype: u8,
@@ -279,7 +279,7 @@ pub enum ActorDetail {
     Passive {
         health: Option<u8>,
         grazing: Option<u8>,
-        despawn_reason: Option<mornlea_domain::PassiveDespawnReason>,
+        despawn_reason: Option<domain::PassiveDespawnReason>,
     },
     Projectile {
         archetype: Option<u8>,

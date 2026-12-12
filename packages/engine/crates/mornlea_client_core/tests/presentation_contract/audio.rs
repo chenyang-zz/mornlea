@@ -26,12 +26,12 @@
 use std::num::NonZeroU64;
 
 use super::support::{ContractDouble, DoubleMode};
-use mornlea_client_core::input::InputProjectionState;
-use mornlea_client_core::prediction::{PredictionReplay, StepEnvironment};
-use mornlea_client_core::presentation::family_audio::project_audio;
-use mornlea_client_core::presentation::{Pose, ProducerIdentity};
-use mornlea_client_core::session::mirror::MirrorProvider;
-use mornlea_client_core::{
+use client_core::input::InputProjectionState;
+use client_core::prediction::{PredictionReplay, StepEnvironment};
+use client_core::presentation::family_audio::project_audio;
+use client_core::presentation::{Pose, ProducerIdentity};
+use client_core::session::mirror::MirrorProvider;
+use client_core::{
     AcceptedObservation, AudioDedupDelta, AudioDedupKey, AudioProjectionState, ClientError,
     ClientIdentity, ClientIntentKind, ClientLimits, ClientWorkBudget, ConfirmedMirror,
     ConfirmedRevision, CorrectionReason, CueId, CueProvenance, DiagnosticProjectionState, Endpoint,
@@ -39,14 +39,14 @@ use mornlea_client_core::{
     InputTranslator, LifecycleProjectionState, MovementIntent, ObservationKey, ProjectionView,
     QueueCounters, SessionEpoch,
 };
-use mornlea_domain::{
+use domain::{
     ChatBody, ChatEvent, ChatEventParts, CombatHit, CombatTarget, Dimension, DisplayName, Event,
     FiniteVec3, HeldActions, LookAngles, MiningState, MotionState, MotionStateParts, Movement,
     PlacementSuccess, PlayerControl, PlayerControlParts, PlayerId, PlayerState, PlayerStateParts,
     Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
-use mornlea_engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
-use mornlea_protocol::{LoginStart, ServerPacket};
+use engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
+use protocol::{LoginStart, ServerPacket};
 
 /// The epoch every fixture mirror, replay owner and observation key carries.
 const EPOCH: u64 = 7;
@@ -288,7 +288,7 @@ impl ViewFixture {
     #[allow(clippy::too_many_arguments)]
     fn view<'a>(
         &'a self,
-        player: &'a mornlea_client_core::prediction::PlayerProjectionState,
+        player: &'a client_core::prediction::PlayerProjectionState,
         mirror: &'a ConfirmedMirror,
         observations: &'a [AcceptedObservation],
         value: u64,
@@ -304,7 +304,7 @@ impl ViewFixture {
     fn view_with_input<'a>(
         &'a self,
         input: &'a InputProjectionState,
-        player: &'a mornlea_client_core::prediction::PlayerProjectionState,
+        player: &'a client_core::prediction::PlayerProjectionState,
         mirror: &'a ConfirmedMirror,
         observations: &'a [AcceptedObservation],
         value: u64,
@@ -330,7 +330,7 @@ impl ViewFixture {
     /// revision the coherent frame would carry.
     fn view_of<'a>(
         &'a self,
-        player: &'a mornlea_client_core::prediction::PlayerProjectionState,
+        player: &'a client_core::prediction::PlayerProjectionState,
         provider: &'a MirrorProvider,
         value: u64,
     ) -> ProjectionView<'a> {
@@ -348,8 +348,8 @@ impl ViewFixture {
 /// One directly constructed checked player state with an empty journal: the
 /// frame-coherent stand-in for tests that project confirmed or local cues
 /// only.
-fn idle_player(value: u64) -> mornlea_client_core::prediction::PlayerProjectionState {
-    use mornlea_client_core::prediction::PlayerProjectionState;
+fn idle_player(value: u64) -> client_core::prediction::PlayerProjectionState {
+    use client_core::prediction::PlayerProjectionState;
     PlayerProjectionState::try_new(
         epoch(value),
         ConfirmedRevision::new(1),
@@ -465,10 +465,7 @@ fn combat_and_place_without_id_dedup_by_observation_key() {
 
     let hit = &projection.records()[0];
     assert_eq!(hit.cue_id(), CueId::try_new(5).expect("combat hit cue"));
-    assert_eq!(
-        hit.category(),
-        &mornlea_client_core::AudioCueCategory::Combat
-    );
+    assert_eq!(hit.category(), &client_core::AudioCueCategory::Combat);
     assert_eq!(
         hit.provenance(),
         &CueProvenance::Confirmed {
@@ -484,10 +481,7 @@ fn combat_and_place_without_id_dedup_by_observation_key() {
 
     let placed = &projection.records()[1];
     assert_eq!(placed.cue_id(), CueId::try_new(0).expect("ui click cue"));
-    assert_eq!(
-        placed.category(),
-        &mornlea_client_core::AudioCueCategory::Ui
-    );
+    assert_eq!(placed.category(), &client_core::AudioCueCategory::Ui);
     assert_eq!(
         placed.provenance(),
         &CueProvenance::Confirmed {
@@ -591,10 +585,7 @@ fn predicted_snow_step_emits_once_across_correction_replay() {
     assert_eq!(projection.records().len(), 1);
     let record = &projection.records()[0];
     assert_eq!(record.cue_id(), CueId::try_new(6).expect("snow step cue"));
-    assert_eq!(
-        record.category(),
-        &mornlea_client_core::AudioCueCategory::Footstep
-    );
+    assert_eq!(record.category(), &client_core::AudioCueCategory::Footstep);
     assert_eq!(
         record.provenance(),
         &CueProvenance::Predicted { input_sequence: 5 }
@@ -700,7 +691,7 @@ fn rejected_input_cancels_its_pending_predicted_cue() {
     assert_eq!(
         rejected,
         Some(
-            mornlea_client_core::prediction::RejectedPrediction::try_new(epoch(EPOCH), 5)
+            client_core::prediction::RejectedPrediction::try_new(epoch(EPOCH), 5)
                 .expect("attribution key")
         )
     );
@@ -753,7 +744,7 @@ fn local_cue_requires_a_real_native_local_event() {
     let mut admission = InputAdmissionState::try_new(epoch(EPOCH), limits()).expect("owner");
 
     let action = InputAction {
-        intent: mornlea_client_core::ClientIntent::CollectWater(look(0.0, 0.0)),
+        intent: client_core::ClientIntent::CollectWater(look(0.0, 0.0)),
         container: None,
         crafting: None,
     };
@@ -763,7 +754,7 @@ fn local_cue_requires_a_real_native_local_event() {
     InputTranslator::commit(validated, &mut admission).expect("admitted");
     assert_eq!(
         admission.pending_local_cues(),
-        &[mornlea_client_core::LocalCueSource {
+        &[client_core::LocalCueSource {
             local_event_sequence: 1,
             kind: ClientIntentKind::CollectWater,
         }],
@@ -809,7 +800,7 @@ fn local_cue_projects_end_to_end_from_real_admission() {
     let mut admission = InputAdmissionState::try_new(epoch(EPOCH), limits()).expect("owner");
 
     let action = InputAction {
-        intent: mornlea_client_core::ClientIntent::CollectWater(look(0.0, 0.0)),
+        intent: client_core::ClientIntent::CollectWater(look(0.0, 0.0)),
         container: None,
         crafting: None,
     };
@@ -819,7 +810,7 @@ fn local_cue_projects_end_to_end_from_real_admission() {
     InputTranslator::commit(validated, &mut admission).expect("admitted");
     assert_eq!(
         admission.projection().pending_local_cues(),
-        &[mornlea_client_core::LocalCueSource {
+        &[client_core::LocalCueSource {
             local_event_sequence: 1,
             kind: ClientIntentKind::CollectWater,
         }],
@@ -846,10 +837,7 @@ fn local_cue_projects_end_to_end_from_real_admission() {
         CueId::try_new(4).expect("water splash cue"),
         "the bucket action's measured local fixture is the water splash"
     );
-    assert_eq!(
-        record.category(),
-        &mornlea_client_core::AudioCueCategory::World
-    );
+    assert_eq!(record.category(), &client_core::AudioCueCategory::World);
     assert_eq!(
         record.provenance(),
         &CueProvenance::Local {

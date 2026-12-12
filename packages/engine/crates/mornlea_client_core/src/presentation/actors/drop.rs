@@ -30,7 +30,7 @@
 //! exists; the confirmed mirror and the serial family assembler remain the
 //! identity and publication owners.
 
-use mornlea_domain::{DropId, Event};
+use domain::{DropId, Event};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::{ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord};
