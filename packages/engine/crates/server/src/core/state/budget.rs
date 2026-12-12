@@ -1,6 +1,5 @@
 use super::*;
 
-/// Bound independent private producer vectors before rehearsal or journal capture.
 pub(super) fn checked_effect_parts(effect: &RuleEffect) -> Result<&[RuleEffect], RuleReject> {
     let rejection = RuleReject::ResourceFull(Resource::RuleEffects);
     let parts = match effect {
@@ -78,28 +77,27 @@ impl<'a> TickContext<'a> {
             }
             WorkKind::RescanCells(dimension) => {
                 let index = dimension_index(dimension)?;
-                let target = self.budget.fluid_rescan_target_per_dimension();
-                // The mixed-dimension FIFO shares one quota; counters only attribute work.
+                let shared_target = self.budget.fluid_rescan_target_per_dimension();
                 let spent = self
                     .spent
                     .rescan
                     .iter()
                     .try_fold(0usize, |total, spent| total.checked_add(*spent))
                     .ok_or(ServerError::InvalidInput { field: "rescan" })?;
-                if target == 0 || spent >= target || units > RESCAN_SECTION {
+                if shared_target == 0 || spent >= shared_target || units > RESCAN_SECTION {
                     return Err(ServerError::Capacity {
                         resource: Resource::Commands,
-                        limit: target.saturating_add(RESCAN_MAX_OVERSHOOT),
+                        limit: shared_target.saturating_add(RESCAN_MAX_OVERSHOOT),
                         observed: spent.saturating_add(units),
                     });
                 }
                 let next = spent
                     .checked_add(units)
                     .ok_or(ServerError::InvalidInput { field: "rescan" })?;
-                if next > target + RESCAN_MAX_OVERSHOOT {
+                if next > shared_target + RESCAN_MAX_OVERSHOOT {
                     return Err(ServerError::Capacity {
                         resource: Resource::Commands,
-                        limit: target + RESCAN_MAX_OVERSHOOT,
+                        limit: shared_target + RESCAN_MAX_OVERSHOOT,
                         observed: next,
                     });
                 }

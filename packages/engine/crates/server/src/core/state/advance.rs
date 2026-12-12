@@ -8,9 +8,6 @@ impl AuthorityState {
         Ok(publication)
     }
 
-    /// Validation precedence for the automatic source caller: the ordinary
-    /// sticky-failure, Running and budget checks, then live acquisition,
-    /// all before any provider is driven.
     pub(crate) fn check_source_tick(&self, work: TickBudget) -> Result<(), ServerError> {
         TickMode::Running.validate(self, work)?;
         self.require_live_chunks(true)

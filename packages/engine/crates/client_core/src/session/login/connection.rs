@@ -88,7 +88,6 @@ impl LoginSession {
         })
     }
 
-    /// Commits all families together before retiring source cursors or terrain references.
     pub(super) fn publish(
         &mut self,
         next_index: u64,
@@ -97,7 +96,6 @@ impl LoginSession {
         let session = self.session.as_mut().ok_or(ClientError::InvalidState)?;
         publication::observe_queues(session);
         if let Err(error) = session.advance_sources() {
-            // Consumed authority cannot disappear when its retained effect cannot fit.
             session.pending_terminal = Some(if error == ClientError::Capacity {
                 CloseReason::Capacity
             } else {

@@ -7,16 +7,10 @@ impl<'a> TickContext<'a> {
         self.changed.values().copied().collect()
     }
 
-    /// Records one provider resync request from the command intake.
     pub(crate) fn record_resync(&mut self, entry: (SessionKey, Dimension, domain::ChunkPos)) {
         self.outcome.resyncs.push(entry);
     }
 
-    /// Records one quiet passive removal after the movement rule's fall-out
-    /// termination stages successfully. Only that branch calls this; death
-    /// settlement leaves the lane untouched so its removals keep the died
-    /// reason. The marker is tick-local: the outcome capture drains it and
-    /// the context owns no cross-tick retention.
     pub(crate) fn record_passive_quiet_removal(&mut self, id: PassiveId) {
         self.outcome.quiet_passive_removals.insert(id);
     }
@@ -60,18 +54,13 @@ impl<'a> TickContext<'a> {
     /// accepted work, exactly the transition the commit finalizes. A chunk
     /// whose physical slots advanced without block changes emits one empty
     /// barrier, preserving the next block delta's contiguous revision base.
-    /// Counter-only drop aging stays outside the dirty key index.
     pub(crate) fn capture_publication_outcome(&mut self) -> TickOutcome {
         let mut batches: BTreeMap<ChunkKey, Vec<BlockChange>> = BTreeMap::new();
         for observed in self.changed.values() {
-            // Unregistered fixture cells cannot cross the checked boundary;
-            // skipping the cell keeps the tick alive while the batch stays a
-            // prefix of the committed work.
             if let Ok(change) = BlockChange::try_new(observed.pos, observed.block) {
                 batches.entry(observed.key).or_default().push(change);
             }
         }
-        // The same accepted dirty index covers blocks, drops and containers.
         for key in &self.dirty_chunks {
             batches.entry(*key).or_default();
         }
@@ -96,29 +85,19 @@ impl<'a> TickContext<'a> {
         std::mem::take(&mut self.outcome)
     }
 
-    /// The serial reducer supplies one mid-tick capture, never settled replacement facts.
     pub(crate) fn retain_publication_inputs(&mut self, inputs: SourceInputs) {
         self.outcome.source_inputs = Some(inputs);
     }
 
-    /// Records accepted inventory intent only after successful owner settlement.
-    /// Equal final records still publish after accepted swaps or exchanges; a
-    /// refusal or arbitrary session cannot manufacture owner publication.
     pub(crate) fn record_inventory_publication_dirty(&mut self, session: SessionKey) {
         self.outcome.inventory_dirty.insert(session);
     }
 
-    /// Records one session's accepted crafting-command publication intent.
-    /// An accepted crafting move or take settles into the owner inventory
-    /// record and the private grid, so this marks both lanes at once; only
-    /// the crafting command provider calls it, after its whole-record patch
-    /// staged.
     pub(crate) fn record_crafting_command_publication_dirty(&mut self, session: SessionKey) {
         self.record_inventory_publication_dirty(session);
         self.record_crafting_publication_dirty(session);
     }
 
-    /// Marks a successfully opened grid without dirtying the inventory wire lane.
     pub(crate) fn record_crafting_publication_dirty(&mut self, session: SessionKey) {
         self.outcome.crafting_dirty.insert(session);
     }

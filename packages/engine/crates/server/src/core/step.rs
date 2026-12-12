@@ -212,7 +212,6 @@ pub(crate) fn finish_source_tick(
     })
 }
 
-/// Completes the retained projection without invoking the synchronous snapshot selector.
 pub(crate) fn finish_encoded_source_tick(
     state: &mut AuthorityState,
     reduced: ReducedTick,
@@ -251,18 +250,10 @@ fn reduce_tick_to_commit(
     state.preflight_mob_persistence()?;
     state.preflight_companion_persistence()?;
     let tick = state.next_tick();
-    // Staged chat ingress runs before the mailbox/companion drain: admission,
-    // stop handling, and promotion decide facts once, and a successful stop
-    // purges this companion's queued envelopes before they are drained.
     state.prepare_companion_chat()?;
     let drained = drain_mailbox(state, tick, budget.commands())?;
     let companions = state.drain_companions(COMPANION_FEED);
-    // The login scan runs before the context borrows the authority: Active
-    // sessions with a save body and no player actor seed initial actors.
     let logins = state.login_seeds();
-    // The carried schedules leave authority ownership for the tick: the
-    // context holds the only mutable authority borrow during dispatch, so
-    // they travel as locals and return after the context drops.
     let mut fluid_schedule =
         std::mem::replace(state.fluid_schedule_mut(), fluids::FluidSchedule::new());
     let mut farmland_schedule = std::mem::replace(
@@ -274,10 +265,7 @@ fn reduce_tick_to_commit(
     let mut passive_snow = std::mem::take(state.passive_snow_mut());
     let mut context = TickContext::for_tick(state, budget);
     let result = catch_unwind(AssertUnwindSafe(|| {
-        // Initialization stays inside the owner-restoration fence.
         context.begin_command_rejections(drained.dispatched.len())?;
-        // Seeded logins land before the first provider row, so this tick's own
-        // dispatch already observes freshly joined players.
         for seeded in logins {
             context.stage_login(seeded);
         }
@@ -297,13 +285,10 @@ fn reduce_tick_to_commit(
             &mut goals,
         )?;
         let overlay = context.viewer_leases();
-        // Private observations are projected after every settlement. Provider
-        // observations remain useful to fixtures but cannot publish an early pose.
         let (hits, events): (Vec<_>, Vec<_>) = context
             .drain_events()
             .filter(|event| !matches!(event.event(), domain::Event::PlayerState(_)))
             .partition(|event| matches!(event.event(), domain::Event::CombatHit(_)));
-        // Source refusals precede every success and final state family.
         let mut refusals = context.take_command_rejections()?;
         refusals.extend(events);
         let events = refusals;
@@ -321,14 +306,10 @@ fn reduce_tick_to_commit(
             carried: drained.carried,
             stale: drained.stale,
         };
-        // The publication outcome leaves the context before the carried
-        // commit: its block batches pair each chunk's committed revision with
-        // the pending one the commit is about to finalize.
         let outcome = context.capture_publication_outcome();
         context.commit_carried();
         Ok::<_, ServerError>((overlay, hits, events, counters, outcome))
     }));
-    // Context recovery precedes restoration of all five exclusively moved owners.
     drop(context);
     *state.fluid_schedule_mut() = fluid_schedule;
     *state.farmland_schedule_mut() = farmland_schedule;
@@ -369,8 +350,6 @@ fn finish_reduced_tick(
         counters,
         outcome,
     } = reduced;
-    // The publication families precede the private player observation and the
-    // combat confirmations that close the tick.
     let provider_prefix = events.len();
     let mut batch = super::publication::PreparedSourcePublication::for_source_tick(
         TickPublication {
@@ -403,7 +382,6 @@ fn finish_reduced_tick(
     for event in hits {
         batch.append_event(event);
     }
-    // Reset consumption precedes delivery even with no observer.
     state.finish_source_companion_resets();
     let publication = match mode {
         TickMode::Running => {
@@ -411,17 +389,11 @@ fn finish_reduced_tick(
         }
         TickMode::Final => batch.into_publication(),
     };
-    // The final small-input capture stays inside the same trusted-error
-    // fence: a late refusal or panic keeps the counter unbumped through the
-    // ordinary fail_tick path, never after committed publication.
     if let Some(goals) = goals {
         goals.finish_tick(state)?;
     }
-    // Complete companion body and task observations follow all settled motion and publication.
     state.capture_companion_saves()?;
-    // Publication consumes terminal identities before complete roster retirement and capture.
     state.capture_mob_saves()?;
-    // The source cache observes only fully settled current players, including final execution.
     state.capture_player_saves()?;
     Ok(publication)
 }
