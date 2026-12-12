@@ -31,6 +31,7 @@ pub mod quads;
 pub mod shaders;
 #[cfg(test)]
 mod side_tests;
+mod target;
 pub mod viewmodel;
 #[cfg(test)]
 mod water_tests;
@@ -47,6 +48,7 @@ use entity::{EntityPass, EntityPipelineKind};
 use lod::{Frustum, LodPass};
 use pool::{Alloc, Pool};
 use quads::{QuadPass, QuadPassConfig};
+use target::RenderTarget;
 
 /// 离屏 color 格式,必须与 Go capture 的 `FormatBGRA8UnormSrgb` 一致。
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
@@ -98,22 +100,6 @@ pub enum FrameResult {
     Skipped,
     /// 渲染完成(窗口模式已 present)。
     Rendered,
-}
-
-/// 渲染目标模式:离屏纹理或窗口 surface。
-enum TargetMode {
-    /// 离屏:固定 color 纹理,支持 readback。
-    Offscreen {
-        color: wgpu::Texture,
-        color_view: wgpu::TextureView,
-    },
-    /// 窗口:每帧 acquire surface 纹理并 present;不支持 readback。
-    /// surface 自身持有窗口共享所有权(wgpu `create_surface` 的 'static
-    /// 约束),窗口存活期由它保证。
-    Windowed {
-        surface: wgpu::Surface<'static>,
-        config: wgpu::SurfaceConfiguration,
-    },
 }
 
 /// 渲染器创建失败的稳定原因,FFI 层转错误状态码。
@@ -516,7 +502,7 @@ pub struct OffscreenRenderer {
     queue: wgpu::Queue,
     width: u32,
     height: u32,
-    mode: TargetMode,
+    target: RenderTarget,
     /// 已录制但尚未提交的离屏 benchmark 批次；同一 renderer 最多保留一个。
     prepared_benchmark_batch: Option<PreparedBenchmarkBatch>,
     /// 尚未接管绘制的 renderer 派生世界缓存。
@@ -667,40 +653,10 @@ impl OffscreenRenderer {
         }))
         .map_err(|_| RenderCreateError::Device)?;
 
-        // 目标模式:窗口 surface(FIFO/BGRA sRGB,镜像 Go 配置)或离屏纹理。
-        let mode = match windowed {
-            Some((surface, _window)) => {
-                let config = wgpu::SurfaceConfiguration {
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    format: COLOR_FORMAT,
-                    width,
-                    height,
-                    present_mode: wgpu::PresentMode::Fifo,
-                    desired_maximum_frame_latency: 2,
-                    alpha_mode: wgpu::CompositeAlphaMode::Auto,
-                    view_formats: vec![],
-                };
-                surface.configure(&device, &config);
-                TargetMode::Windowed { surface, config }
-            }
-            None => {
-                let color = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("offscreen color"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: COLOR_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                });
-                let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-                TargetMode::Offscreen { color, color_view }
-            }
+        // 目标负责 surface/纹理的创建与所有权;renderer 只接收可绘制视图。
+        let target = match windowed {
+            Some((surface, _window)) => RenderTarget::windowed(surface, &device, width, height),
+            None => RenderTarget::offscreen(&device, width, height),
         };
 
         let make_target = |format, usage, label: &str| {
@@ -1258,7 +1214,7 @@ impl OffscreenRenderer {
             queue,
             width,
             height,
-            mode,
+            target,
             prepared_benchmark_batch: None,
             render_world: RenderWorld::default(),
             depth_view,
@@ -1765,38 +1721,20 @@ impl OffscreenRenderer {
             Ok(validated) => validated,
             Err(result) => return result,
         };
-        // 窗口模式先获取 surface 纹理:失败(遮挡/过期)跳帧,镜像 Go
-        // `Surface.Acquire` 返回 nil 的语义;离屏模式使用固定 color 纹理。
-        let acquired = match &self.mode {
-            TargetMode::Offscreen { .. } => None,
-            TargetMode::Windowed { surface, .. } => match surface.get_current_texture() {
-                // Suboptimal 仍可用本帧呈现;下一次 resize 会重配 surface。
-                wgpu::CurrentSurfaceTexture::Success(frame)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
-                // Timeout/遮挡/其余状况:跳帧,镜像 Go Acquire 返回 nil。
-                _ => return FrameResult::Skipped,
-            },
-        };
-        let frame_view = match (&self.mode, &acquired) {
-            (TargetMode::Offscreen { color_view, .. }, _) => color_view.clone(),
-            (_, Some(frame)) => frame
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default()),
-            _ => unreachable!("windowed 模式必有已获取的 surface 纹理"),
+        let Some(target_frame) = self.target.acquire() else {
+            return FrameResult::Skipped;
         };
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        let result = self.record_frame(input, &validated, &frame_view, &mut encoder);
+        let result = self.record_frame(input, &validated, target_frame.view(), &mut encoder);
         if result != FrameResult::Rendered {
             return result;
         }
         self.queue.submit([encoder.finish()]);
-        if let Some(frame) = acquired {
-            frame.present();
-        }
+        target_frame.present();
         FrameResult::Rendered
     }
 
@@ -1807,7 +1745,7 @@ impl OffscreenRenderer {
         {
             return FrameResult::Invalid;
         }
-        let TargetMode::Offscreen { color_view, .. } = &self.mode else {
+        let Some(color_view) = self.target.offscreen_view() else {
             return FrameResult::Invalid;
         };
         let validated = match self.validate_frame(input) {
@@ -2444,22 +2382,7 @@ impl OffscreenRenderer {
             "offscreen depth",
         );
         self.depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
-        match &mut self.mode {
-            TargetMode::Offscreen { color, color_view } => {
-                *color = make_target(
-                    &self.device,
-                    COLOR_FORMAT,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                    "offscreen color",
-                );
-                *color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-            }
-            TargetMode::Windowed { surface, config } => {
-                config.width = width;
-                config.height = height;
-                surface.configure(&self.device, config);
-            }
-        }
+        self.target.resize(&self.device, width, height);
         self.hiz = HiZ::new(&self.device, &self.queue, width, height);
         self.cull_bind = make_cull_bind(
             &self.device,
@@ -2480,67 +2403,8 @@ impl OffscreenRenderer {
     /// 阻塞回读离屏 color(BGRA,逐行紧密拼接);`out` 长度必须恰为
     /// width×height×4(FFI 层校验)。
     pub fn readback(&self, out: &mut [u8]) -> bool {
-        let TargetMode::Offscreen { color, .. } = &self.mode else {
-            return false;
-        };
-        debug_assert_eq!(out.len(), (self.width * self.height * 4) as usize);
-        // WebGPU 要求 bytes_per_row 按 256 对齐;宽度不整除时按对齐行距
-        // 拷出再紧缩。
-        let unpadded = self.width * 4;
-        let padded = unpadded.div_ceil(256) * 256;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(padded) * u64::from(self.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("readback"),
-            });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: color,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(self.height),
-                },
-            },
-            wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
-                depth_or_array_layers: 1,
-            },
-        );
-        self.queue.submit([encoder.finish()]);
-
-        let slice = buffer.slice(..);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        receiver
-            .recv()
-            .expect("readback map 回调丢失")
-            .expect("readback map 失败");
-        let data = slice.get_mapped_range();
-        for row in 0..self.height as usize {
-            let src = row * padded as usize;
-            let dst = row * unpadded as usize;
-            out[dst..dst + unpadded as usize].copy_from_slice(&data[src..src + unpadded as usize]);
-        }
-        drop(data);
-        buffer.unmap();
-        true
+        self.target
+            .readback(&self.device, &self.queue, self.width, self.height, out)
     }
 }
 
@@ -2809,6 +2673,16 @@ mod tests {
         let mut second = vec![0u8; 64 * 32 * 4];
         assert!(renderer.readback(&mut second));
         assert_eq!(first, second, "同输入两帧必须逐字节一致");
+    }
+
+    #[test]
+    fn offscreen_resize_recreates_readback_target() {
+        let Some(mut renderer) = renderer_or_skip(16, 16) else {
+            return;
+        };
+        assert!(renderer.resize(32, 16));
+        let mut pixels = vec![0; 32 * 16 * 4];
+        assert!(renderer.readback(&mut pixels));
     }
 
     #[test]
