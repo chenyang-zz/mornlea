@@ -148,14 +148,7 @@ impl RegionIo {
             }
         }
         if self.uncertain && !known.is_empty() {
-            self.at(IoFaultPoint::BankSync, Operation::SyncBank, |owner| {
-                owner
-                    .file
-                    .as_mut()
-                    .ok_or(io::ErrorKind::NotConnected)?
-                    .sync_all()
-            })?;
-            self.uncertain = false;
+            self.sync_bank()?;
         }
         committed.extend(known);
         if writes.is_empty() {
@@ -211,6 +204,18 @@ impl RegionIo {
         self.at(IoFaultPoint::BankWrite, Operation::WriteBank, |owner| {
             owner.write_at(bank_offset(inactive), &encoded)
         })?;
+        self.sync_bank()?;
+        self.active = inactive;
+        self.copies[inactive] = Some(next.clone());
+        self.bank = Some(next);
+        committed.extend(
+            allocated
+                .into_iter()
+                .map(|(key, revision, _, _)| (key, revision)),
+        );
+        Ok(())
+    }
+    fn sync_bank(&mut self) -> Result<(), ServerError> {
         self.at(IoFaultPoint::BankSync, Operation::SyncBank, |owner| {
             owner
                 .file
@@ -218,15 +223,7 @@ impl RegionIo {
                 .ok_or(io::ErrorKind::NotConnected)?
                 .sync_all()
         })?;
-        self.active = inactive;
-        self.copies[inactive] = Some(next.clone());
-        self.bank = Some(next);
         self.uncertain = false;
-        committed.extend(
-            allocated
-                .into_iter()
-                .map(|(key, revision, _, _)| (key, revision)),
-        );
         Ok(())
     }
     pub fn compact(&mut self, cancel: &IoCancellation) -> Result<(), ServerError> {
