@@ -336,97 +336,38 @@ def test_ci_integration_ordered_commands_and_failures(repo_root: Path, tmp_path:
             assert got == want, f"{name} fail_at={fail_at}: got {got}, want {want}"
 
 
-def test_ci_rust_quality_real_fixture_preparation(repo_root: Path, tmp_path: Path) -> None:
-    """Verify run-rust-quality.sh workflow preparation across modes."""
-    previous = "d042982d33bb1694d768b75b01c297bd02534a08"
-    modes = ["pass", "persistence", "missing-source", "install-error", "fetch-error", "prepare-error", "check-error", "arguments"]
+def test_ci_rust_quality_preparation(repo_root: Path, tmp_path: Path) -> None:
+    script = tmp_path / "scripts/ci/run-rust-quality.sh"
+    _write_executable(script, (repo_root / "scripts/ci/run-rust-quality.sh").read_text(encoding="utf-8"))
+    bin_dir, log_file = _ci_command_recorder(tmp_path)
+    for command, project in [("uv", "agent"), ("cargo", "engine")]:
+        (tmp_path / "packages" / project).mkdir(parents=True)
+        _write_executable(bin_dir / command, _ci_recorder_source(command).replace(
+            '"$CI_TEST_ROOT"', f'"$CI_TEST_ROOT/packages/{project}"'
+        ))
+    _write_executable(bin_dir / "make", _ci_recorder_source("make") +
+        '[[ $MORNLEA_AGENT_PYTHON == "$CI_TEST_ROOT/packages/agent/.venv/bin/python" ]] || exit 94\n')
 
-    for mode in modes:
-        fixture_root = tmp_path / f"rust_quality_{mode}"
-        fixture_root.mkdir(parents=True, exist_ok=True)
-        script = fixture_root / "scripts" / "ci" / "run-rust-quality.sh"
-        _write_executable(script, (repo_root / "scripts" / "ci" / "run-rust-quality.sh").read_text(encoding="utf-8"))
-
-        bin_dir, log_file = _ci_command_recorder(fixture_root)
-        (fixture_root / "packages" / "agent" / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
-        (fixture_root / "packages" / "agent" / ".venv" / "bin" / "python").write_text("", encoding="utf-8")
-        _write_executable(fixture_root / "packages" / "agent" / ".venv" / "bin" / "python3", "#!/usr/bin/env bash\nexit 0\n")
-
-        uv_src = f"""#!/usr/bin/env bash
-[[ $PWD -ef "$CI_TEST_ROOT/packages/agent" ]] || exit 93
-cd "$CI_TEST_ROOT"
-{_ci_recorder_source('uv').replace('#!/usr/bin/env bash\n', '')}"""
-        _write_executable(bin_dir / "uv", uv_src)
-
-        git_src = _ci_recorder_source("git")
-        if mode in ("missing-source", "fetch-error"):
-            git_src += "[[ $1 != cat-file ]] || exit 1\n"
-        _write_executable(bin_dir / "git", git_src)
-
-        prepare_script = f"""#!/usr/bin/env bash
-[[ $(command -v python3) == "$CI_TEST_ROOT/packages/agent/.venv/bin/python3" ]] || exit 97
-{_ci_recorder_source('prepare').replace('#!/usr/bin/env bash\n', '')}
-printf '%s' "$5" > "$CI_TEST_ROOT/prepared-root"
-touch "$5/previous-server" "$5/previous-runtime.json"
-"""
-        _write_executable(fixture_root / "scripts" / "rust-server-opt-in.sh", prepare_script)
-
-        make_src = f"""#!/usr/bin/env bash
-[[ $MORNLEA_AGENT_PYTHON == "$CI_TEST_ROOT/packages/agent/.venv/bin/python" ]] || exit 94
-[[ $MORNLEA_PREVIOUS_SERVER_BIN == "$(cat "$CI_TEST_ROOT/prepared-root")/previous-server" ]] || exit 95
-[[ $MORNLEA_PREVIOUS_PACKAGE == "$(cat "$CI_TEST_ROOT/prepared-root")/previous-runtime.json" ]] || exit 96
-{_ci_recorder_source('make').replace('#!/usr/bin/env bash\n', '')}"""
-        _write_executable(bin_dir / "make", make_src)
-
-        fail_at_map = {"install-error": 1, "fetch-error": 3, "prepare-error": 3, "check-error": 4}
-        fail_at = fail_at_map.get(mode, 0)
-        args = ["unexpected"] if mode == "arguments" else []
-        if mode == "persistence":
-            args = ["--persistence"]
-            (fixture_root / "packages/engine").mkdir()
-            _write_executable(bin_dir / "cargo", make_src.replace(
-                '[[ $PWD -ef "$CI_TEST_ROOT" ]]', '[[ $PWD -ef "$CI_TEST_ROOT/packages/engine" ]]'
-            ).replace("printf 'make'", "printf 'cargo'"))
-
-        res = subprocess.run(
-            [str(script), *args],
-            cwd=fixture_root,
-            env=_ci_environment(f"{bin_dir}:{os.environ.get('PATH', '')}", [
-                f"CI_TEST_ROOT={fixture_root}",
-                f"CI_TEST_LOG={log_file}",
-                f"CI_TEST_FAIL_AT={fail_at}",
-            ]),
-            capture_output=True,
-            text=True,
-        )
-        expected_fail = mode not in ("pass", "missing-source", "persistence")
-        assert (res.returncode != 0) == expected_fail
-
-        if mode == "arguments":
-            assert not log_file.exists()
-            continue
-
-        got = log_file.read_text(encoding="utf-8").strip().splitlines()
-        want = ["uv\tsync\t--locked", f"git\tcat-file\t-e\t{previous}^{{commit}}"]
-        if mode in ("missing-source", "fetch-error"):
-            want.append(f"git\tfetch\t--no-tags\torigin\t{previous}")
-
-        if len(got) > len(want):
-            prepare_cmd = got[len(want)].split("\t")
-            assert len(prepare_cmd) == 6
-            assert prepare_cmd[:5] == ["prepare", "prepare-previous", "--source", previous, "--run-dir"]
-            assert Path(prepare_cmd[5]).is_absolute()
-            want.append(got[len(want)])
-            if mode == "persistence":
-                want.append("cargo\ttest\t--locked\t-p\tserver\t--test\tpersistence_failure")
-            else:
-                want.append("make\trust-check")
-
-        if fail_at > 0:
-            assert len(got) == fail_at
-            want = want[:fail_at]
-
-        assert got == want
+    for args, expected in [
+        ([], ["uv\tsync\t--locked", "make\trust-check"]),
+        (["--persistence"], ["cargo\ttest\t--locked\t-p\tserver\t--test\tpersistence_failure"]),
+        (["unexpected"], []),
+    ]:
+        for fail_at in range(len(expected) + 1):
+            log_file.write_text("", encoding="utf-8")
+            result = subprocess.run(
+                [str(script), *args],
+                cwd=tmp_path,
+                env=_ci_environment(f"{bin_dir}:{os.environ.get('PATH', '')}", [
+                    f"CI_TEST_ROOT={tmp_path}",
+                    f"CI_TEST_LOG={log_file}",
+                    f"CI_TEST_FAIL_AT={fail_at}",
+                ]),
+                capture_output=True,
+                text=True,
+            )
+            assert result.returncode == (42 if fail_at else 0 if expected else 2), result.stderr
+            assert log_file.read_text(encoding="utf-8").splitlines() == expected[:fail_at or None]
 
 
 def test_ci_linux_quality_ordered_commands_and_failures(repo_root: Path, tmp_path: Path) -> None:

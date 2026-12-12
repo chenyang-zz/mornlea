@@ -56,7 +56,6 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -390,7 +389,7 @@ fn prepared_mismatch_returns_original_body_and_typed_failure_never_generates() {
     }
     let error = ServerError::Storage {
         family: "chunk",
-        kind: StorageFailure::FutureVersion,
+        kind: StorageFailure::Corrupt,
     };
     state
         .offer_acquired(AcquiredChunkEvent::Load {
@@ -601,84 +600,74 @@ fn held_real_disk_read_does_not_block_tick_and_forgotten_results_are_retained_or
 }
 
 #[test]
-fn actual_corrupt_and_future_chunk_files_preserve_their_typed_errors() {
+fn actual_corrupt_chunk_preserves_its_typed_error() {
     use storage::{
         BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, RegionKey, SECTOR_SIZE, crc32c,
         decode_region_bank, encode_region_bank,
     };
-    for failure in [StorageFailure::Corrupt, StorageFailure::FutureVersion] {
-        let root = Root::new();
-        let mut s = store(&root);
-        save(&mut s, key(0), chunk());
-        s.close(deadline()).unwrap();
-        let path = root.0.join("dimensions/0/regions/r.0.0.region");
-        let mut bytes = fs::read(&path).unwrap();
-        let rk = RegionKey {
-            dimension: 0,
-            x: 0,
-            z: 0,
-        };
-        for sector in [BANK_A_START_SECTOR, BANK_B_START_SECTOR] {
-            let bank_at = sector as usize * SECTOR_SIZE as usize;
-            let mut bank =
-                decode_region_bank(rk, &bytes[bank_at..bank_at + BANK_SIZE], bytes.len() as i64)
-                    .unwrap();
-            let e = &mut bank.entries[0];
-            if e.offset_sector == 0 {
-                continue;
-            }
-            let payload_at = e.offset_sector as usize * SECTOR_SIZE as usize;
-            let end = payload_at + e.payload_length as usize;
-            if failure == StorageFailure::Corrupt {
-                bytes[payload_at] ^= 0xff;
-            } else {
-                bytes[payload_at + 8..payload_at + 12].copy_from_slice(&u32::MAX.to_le_bytes());
-            }
-            e.payload_crc32c = crc32c(&bytes[payload_at..end]);
-            bytes[bank_at..bank_at + BANK_SIZE]
-                .copy_from_slice(&encode_region_bank(rk, &bank).unwrap());
+    let root = Root::new();
+    let mut s = store(&root);
+    save(&mut s, key(0), chunk());
+    s.close(deadline()).unwrap();
+    let path = root.0.join("dimensions/0/regions/r.0.0.region");
+    let mut bytes = fs::read(&path).unwrap();
+    let rk = RegionKey {
+        dimension: 0,
+        x: 0,
+        z: 0,
+    };
+    for sector in [BANK_A_START_SECTOR, BANK_B_START_SECTOR] {
+        let bank_at = sector as usize * SECTOR_SIZE as usize;
+        let mut bank =
+            decode_region_bank(rk, &bytes[bank_at..bank_at + BANK_SIZE], bytes.len() as i64)
+                .unwrap();
+        let e = &mut bank.entries[0];
+        if e.offset_sector == 0 {
+            continue;
         }
-        fs::write(&path, &bytes).unwrap();
-        let mut s = store(&root);
-        let mut state = authority();
-        state.enable_live_chunks().unwrap();
-        state.replace_chunk_wants(BTreeSet::from([key(0)])).unwrap();
-        let r = state.reserve_chunk_load(key(0)).unwrap();
-        let t = s.start_chunk(key(0), r.generation(), deadline()).unwrap();
-        state.bind_chunk_load(r, t).unwrap();
-        let outcome = load(&mut s, t);
-        s.close(deadline()).unwrap();
-        let ChunkLoadPoll::Failed(error) = outcome else {
-            panic!("actual malformed file")
-        };
-        assert_eq!(
-            error,
-            ServerError::Storage {
-                family: if failure == StorageFailure::Corrupt {
-                    "region"
-                } else {
-                    "chunk"
-                },
-                kind: failure
-            }
-        );
-        state
-            .offer_acquired(AcquiredChunkEvent::Load {
-                key: key(0),
-                generation: r.generation(),
-                request: t,
-                result: Err(error),
-            })
-            .unwrap();
-        state.advance_tick(TickBudget::full()).unwrap();
-        assert_eq!(state.live_chunk_error(key(0)), Some(&error));
-        assert_eq!(
-            state.live_chunk_facts(key(0)).unwrap().phase,
-            LiveChunkPhase::Failed
-        );
-        assert!(state.reserve_chunk_generation(key(0)).is_err());
-        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let payload_at = e.offset_sector as usize * SECTOR_SIZE as usize;
+        let end = payload_at + e.payload_length as usize;
+        bytes[payload_at] ^= 0xff;
+        e.payload_crc32c = crc32c(&bytes[payload_at..end]);
+        bytes[bank_at..bank_at + BANK_SIZE]
+            .copy_from_slice(&encode_region_bank(rk, &bank).unwrap());
     }
+    fs::write(&path, &bytes).unwrap();
+    let mut s = store(&root);
+    let mut state = authority();
+    state.enable_live_chunks().unwrap();
+    state.replace_chunk_wants(BTreeSet::from([key(0)])).unwrap();
+    let r = state.reserve_chunk_load(key(0)).unwrap();
+    let t = s.start_chunk(key(0), r.generation(), deadline()).unwrap();
+    state.bind_chunk_load(r, t).unwrap();
+    let outcome = load(&mut s, t);
+    s.close(deadline()).unwrap();
+    let ChunkLoadPoll::Failed(error) = outcome else {
+        panic!("actual malformed file")
+    };
+    assert_eq!(
+        error,
+        ServerError::Storage {
+            family: "region",
+            kind: StorageFailure::Corrupt
+        }
+    );
+    state
+        .offer_acquired(AcquiredChunkEvent::Load {
+            key: key(0),
+            generation: r.generation(),
+            request: t,
+            result: Err(error),
+        })
+        .unwrap();
+    state.advance_tick(TickBudget::full()).unwrap();
+    assert_eq!(state.live_chunk_error(key(0)), Some(&error));
+    assert_eq!(
+        state.live_chunk_facts(key(0)).unwrap().phase,
+        LiveChunkPhase::Failed
+    );
+    assert!(state.reserve_chunk_generation(key(0)).is_err());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
 fn slotted_chunk() -> Chunk {

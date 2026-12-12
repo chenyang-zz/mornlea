@@ -5,7 +5,7 @@ use server::{
     contracts::{MemoryFinalizer, SaveBudget, SaveKey, SaveMode, SaveValue, ServerLimits},
     state::AuthorityState,
 };
-use storage::{CompanionBody, Inventory, PlayerId, StoredCompanionLifecycle, StoredCompanions};
+use storage::{CompanionBody, CompanionSave, Inventory, PlayerId, StoredCompanionLifecycle};
 
 #[test]
 fn real_python_commit_and_fresh_final_drain_accept_complete_authority_before_confirmation() {
@@ -33,8 +33,7 @@ fn real_python_commit_and_fresh_final_drain_accept_complete_authority_before_con
                 companion_id(),
                 CompanionName::try_from_canonical("Nova".into()).unwrap(),
             )],
-            StoredCompanions {
-                source_schema: 5,
+            CompanionSave {
                 revision: 9,
                 agent_namespace_id: PlayerId::from_bytes(namespace_id().bytes()),
                 records: vec![CompanionBody {

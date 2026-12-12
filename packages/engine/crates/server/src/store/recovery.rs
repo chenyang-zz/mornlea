@@ -1,5 +1,3 @@
-//! Named, source-compatible world backup under the exclusive disk lease.
-
 use crate::core::contracts::{IoFaultPoint, Operation, ServerError};
 use crate::store::disk::DiskStore;
 use crate::store::io::{DiskIo, IoCancellation, IoPhase, io_error, write_all};
@@ -9,8 +7,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Existing Go backup identity; both runtimes must recognize the same snapshot.
-pub const BACKUP_IDENTITY: &str = ".mcgo-world-backup-v1.json";
+pub const BACKUP_IDENTITY: &str = ".mornlea-world-backup.json";
 const IDENTITY_LIMIT: u64 = 4096;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -40,8 +37,7 @@ pub(crate) fn backup(
             field: "backup_destination",
         });
     }
-    let want =
-        json!({"source": source.to_string_lossy(), "seed": metadata.seed, "migration_version": 1});
+    let want = json!({"source": source.to_string_lossy(), "seed": metadata.seed});
     let mut io = factory();
     if target_matches(&target, &want, io.as_mut())? {
         return sync_directory(&canonical_parent, io.as_mut());
@@ -209,10 +205,7 @@ fn target_matches(target: &Path, want: &Value, io: &mut dyn DiskIo) -> Result<bo
     let got: Value = serde_json::from_slice(&bytes).map_err(|_| ServerError::InvalidInput {
         field: "backup_identity",
     })?;
-    if got.get("source") != want.get("source")
-        || got.get("seed") != want.get("seed")
-        || got.get("migration_version") != want.get("migration_version")
-    {
+    if &got != want {
         return Err(ServerError::InvalidInput {
             field: "backup_identity",
         });
@@ -257,7 +250,6 @@ fn copy_tree(
         let source_entry = entry.path();
         let info = fs::symlink_metadata(&source_entry)
             .map_err(|error| io_error(Operation::Load, error))?;
-        // Go rejects symlink entries before excluding lock and temp names.
         if info.file_type().is_symlink() {
             return Err(ServerError::InvalidInput {
                 field: "backup_source",

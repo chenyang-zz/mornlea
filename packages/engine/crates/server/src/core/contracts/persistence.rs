@@ -198,14 +198,13 @@ pub trait DiskBackend {
     fn close(&mut self) -> Result<(), ServerError>;
 }
 
-/// Decoded storage facts retain migration/recovery information until the
-/// authority decides when a normalized value can be saved.
+/// The authority decides when to rewrite a recovered chunk.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoadedValue {
     Chunk(RecoveredChunk),
     Player(PlayerSave),
-    Companions(StoredCompanions),
+    Companions(CompanionSave),
     Hostiles(HostileMobs),
     Passives(PassiveMobs),
     Metadata(Metadata),

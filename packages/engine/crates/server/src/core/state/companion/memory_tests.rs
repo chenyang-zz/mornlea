@@ -19,8 +19,7 @@ fn state() -> AuthorityState {
     state.enable_actor_saves().unwrap();
     state.enable_player_persistence().unwrap();
     let saved = StoredPlayerId::from_bytes(raw(1));
-    let loaded = StoredCompanions {
-        source_schema: 5,
+    let loaded = CompanionSave {
         revision: 9,
         agent_namespace_id: StoredPlayerId::from_bytes(raw(240)),
         records: vec![CompanionBody {

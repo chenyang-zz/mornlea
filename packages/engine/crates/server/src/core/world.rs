@@ -173,10 +173,8 @@ impl ReadyChunk {
             revision,
             chunk,
         };
-        storage::chunk_logical_len(&save, storage::CHUNK_CURRENT_SCHEMA).map_err(|_| {
-            ServerError::InvalidInput {
-                field: "ready_chunk",
-            }
+        storage::chunk_logical_len(&save).map_err(|_| ServerError::InvalidInput {
+            field: "ready_chunk",
         })?;
         // Preserve the loaded representation, including unused palette entries.
         // Physical slots cost the source fixed amount regardless of active flags.

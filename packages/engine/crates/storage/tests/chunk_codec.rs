@@ -5,8 +5,7 @@ mod support;
 use storage::{
     CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, Chunk, ChunkCodec, ChunkKey, ChunkSave,
     ContainerSnapshot, DropSlot, ItemStack, StorageError, StorageKind, chunk_logical_len,
-    chunk_logical_wire_len_for_test, decode_chunk, encode_chunk, encode_chunk_at_schema,
-    encode_chunk_logical,
+    chunk_logical_wire_len_for_test, decode_chunk, encode_chunk, encode_chunk_logical,
 };
 use support::chunk_safety::{activate_chest, activate_furnace, empty_save, set_section_block};
 
@@ -39,76 +38,43 @@ fn worst_indexed_palette_save() -> storage::ChunkSave {
     save
 }
 
-fn assert_len_matches_encode(save: &storage::ChunkSave, schema: u32) {
-    let len = chunk_logical_len(save, schema)
-        .unwrap_or_else(|err| panic!("schema {schema} preflight: {err}"));
-    let bytes = encode_chunk_logical(save.key, save.revision, &save.chunk, schema)
-        .unwrap_or_else(|err| panic!("schema {schema} encode_logical: {err}"));
-    assert_eq!(len, bytes.len(), "schema {schema}");
+fn assert_len_matches_encode(save: &ChunkSave) {
+    let len = chunk_logical_len(save).expect("preflight");
+    let bytes = encode_chunk_logical(save.key, save.revision, &save.chunk).expect("encode logical");
+    assert_eq!(len, bytes.len());
 }
 
-fn assert_preflight_corrupt(save: &storage::ChunkSave, schema: u32) {
-    match chunk_logical_len(save, schema) {
+fn assert_preflight_corrupt(save: &ChunkSave) {
+    match chunk_logical_len(save) {
         Err(StorageError::Corrupt(_)) => {}
-        other => panic!("schema {schema}: expected corrupt preflight, got {other:?}"),
+        other => panic!("expected corrupt preflight, got {other:?}"),
     }
 }
 
 #[test]
-fn logical_air_chunk_length_matches_current_encode() {
-    let save = all_air_save();
-    for schema in [9u32] {
-        assert_len_matches_encode(&save, schema);
-    }
+fn logical_air_chunk_length_matches_encode() {
+    assert_len_matches_encode(&all_air_save());
 }
 
 #[test]
-fn logical_worst_indexed_palette_length_matches_current_encode() {
-    let save = worst_indexed_palette_save();
-    for schema in [9u32] {
-        assert_len_matches_encode(&save, schema);
-    }
+fn logical_worst_indexed_palette_length_matches_encode() {
+    assert_len_matches_encode(&worst_indexed_palette_save());
 }
 
 #[test]
-fn logical_rejects_unsupported_schema_and_revision_zero() {
-    let save = all_air_save();
-    assert_preflight_corrupt(&save, 0);
-    assert!(matches!(
-        chunk_logical_len(&save, 10),
-        Err(StorageError::FutureVersion(_))
-    ));
-    let zero = storage::ChunkSave {
+fn logical_rejects_revision_zero() {
+    let zero = ChunkSave {
         revision: 0,
-        ..save.clone()
+        ..all_air_save()
     };
-    for schema in [9] {
-        assert_preflight_corrupt(&zero, schema);
-    }
-}
-
-#[test]
-fn chunk_writers_reject_every_retired_schema() {
-    let save = all_air_save();
-    for schema in 1..9 {
-        assert!(matches!(
-            encode_chunk_at_schema(&save, schema),
-            Err(StorageError::Corrupt(_))
-        ));
-        assert!(matches!(
-            encode_chunk_logical(save.key, save.revision, &save.chunk, schema),
-            Err(StorageError::Corrupt(_))
-        ));
-    }
+    assert_preflight_corrupt(&zero);
 }
 
 #[test]
 fn logical_rejects_invalid_dimension() {
     let mut save = all_air_save();
     save.key.dimension = 2;
-    for schema in [9] {
-        assert_preflight_corrupt(&save, schema);
-    }
+    assert_preflight_corrupt(&save);
 }
 
 #[test]
@@ -125,9 +91,7 @@ fn logical_rejects_wrong_section_count() {
                 packed: Vec::new(),
             });
         }
-        for schema in [9] {
-            assert_preflight_corrupt(&save, schema);
-        }
+        assert_preflight_corrupt(&save);
     }
 }
 
@@ -141,18 +105,14 @@ fn logical_rejects_invalid_palette() {
         palette: vec![0],
         packed: vec![1; 256],
     };
-    for schema in [9] {
-        assert_preflight_corrupt(&save, schema);
-    }
+    assert_preflight_corrupt(&save);
 }
 
 #[test]
 fn logical_rejects_active_furnace_on_air() {
     let mut save = all_air_save();
     activate_furnace(&mut save, 0, 0);
-    for schema in [9] {
-        assert_preflight_corrupt(&save, schema);
-    }
+    assert_preflight_corrupt(&save);
 }
 
 #[test]
@@ -181,10 +141,8 @@ fn logical_current_container_slots_round_trip() {
 #[test]
 fn logical_worst_legal_payload_stays_below_decoded_cap() {
     let save = worst_indexed_palette_save();
-    for schema in [9] {
-        let len = chunk_logical_len(&save, schema).expect("worst legal representable");
-        assert!(len < CHUNK_MAX_DECODED_CHUNK);
-    }
+    let len = chunk_logical_len(&save).expect("worst legal representable");
+    assert!(len < CHUNK_MAX_DECODED_CHUNK);
 }
 
 #[test]
@@ -205,7 +163,7 @@ fn logical_preflight_rejects_wire_length_above_decoded_cap() {
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
     };
-    match chunk_logical_wire_len_for_test(&chunk, 9) {
+    match chunk_logical_wire_len_for_test(&chunk) {
         Err(StorageError::Corrupt(detail)) => {
             assert!(detail.contains("exceeds limit") || detail.contains("overflow"));
         }
@@ -217,10 +175,10 @@ fn logical_preflight_rejects_wire_length_above_decoded_cap() {
 fn logical_air_length_matches_current_slot_layout() {
     let save = all_air_save();
     let section_bytes = 16 * 24;
-    let expected = 32 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144;
-    let len = chunk_logical_len(&save, 9).expect("air chunk");
+    let expected = 28 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144;
+    let len = chunk_logical_len(&save).expect("air chunk");
     assert_eq!(len, expected);
-    assert_len_matches_encode(&save, 9);
+    assert_len_matches_encode(&save);
 }
 
 fn assert_frame_header(frame: &[u8], declared_decoded_length: &[u8]) {
@@ -236,17 +194,18 @@ fn encode_reference(save: &ChunkSave) -> Vec<u8> {
 }
 
 #[test]
-fn context_valid_v9_fresh_and_reused_matches_free_api() {
+fn context_fresh_and_reused_matches_free_api() {
     let save = empty_save();
     let expected = encode_reference(&save);
     let decoded_free = decode_chunk(save.key, save.revision, &expected).expect("free decode");
+    assert_eq!(decoded_free, save);
 
     let mut fresh = ChunkCodec::try_new().expect("context");
     let mut buf = vec![0u8; expected.len() + 16];
     let written = fresh.encode_into(&save, &mut buf).expect("encode fresh");
     assert_eq!(written, expected.len());
     assert_eq!(&buf[..written], expected.as_slice());
-    assert_frame_header(&buf[CHUNK_ENVELOPE_LENGTH..], &buf[36..40]);
+    assert_frame_header(&buf[CHUNK_ENVELOPE_LENGTH..], &buf[28..32]);
 
     let decoded_fresh = fresh
         .decode(save.key, save.revision, &buf[..written])
@@ -319,15 +278,8 @@ fn context_decode_rejects_malformed_envelopes_without_value() {
 
     assert!(codec.decode(save.key, save.revision + 1, &valid).is_err());
 
-    let mut future = valid.clone();
-    future[8..12].copy_from_slice(&10u32.to_le_bytes());
-    assert!(matches!(
-        codec.decode(save.key, save.revision, &future),
-        Err(StorageError::FutureVersion(_))
-    ));
-
     let mut huge_compressed = valid.clone();
-    huge_compressed[40..44].copy_from_slice(&(((1 << 20) + 1) as u32).to_le_bytes());
+    huge_compressed[32..36].copy_from_slice(&(((1 << 20) + 1) as u32).to_le_bytes());
     assert!(
         codec
             .decode(save.key, save.revision, &huge_compressed)
@@ -335,7 +287,7 @@ fn context_decode_rejects_malformed_envelopes_without_value() {
     );
 
     let mut huge_decoded = valid.clone();
-    huge_decoded[36..40].copy_from_slice(&((CHUNK_MAX_DECODED_CHUNK + 1) as u32).to_le_bytes());
+    huge_decoded[28..32].copy_from_slice(&((CHUNK_MAX_DECODED_CHUNK + 1) as u32).to_le_bytes());
     assert!(
         codec
             .decode(save.key, save.revision, &huge_decoded)
@@ -356,8 +308,8 @@ fn context_decode_rejects_malformed_envelopes_without_value() {
     let bomb_payload = vec![0u8; CHUNK_MAX_DECODED_CHUNK + 1];
     let bomb_frame = zstd::bulk::compress(&bomb_payload, 3).expect("test bomb frame");
     let mut bomb_envelope = valid.clone();
-    bomb_envelope[36..40].copy_from_slice(&(bomb_payload.len() as u32).to_le_bytes());
-    bomb_envelope[40..44].copy_from_slice(&(bomb_frame.len() as u32).to_le_bytes());
+    bomb_envelope[28..32].copy_from_slice(&(bomb_payload.len() as u32).to_le_bytes());
+    bomb_envelope[32..36].copy_from_slice(&(bomb_frame.len() as u32).to_le_bytes());
     bomb_envelope.truncate(CHUNK_ENVELOPE_LENGTH);
     bomb_envelope.extend_from_slice(&bomb_frame);
     assert!(
@@ -423,113 +375,4 @@ fn context_two_independent_codecs_interleaved_share_no_state() {
         decoded_b,
         decode_chunk(save_b.key, save_b.revision, &buf_b).expect("free b")
     );
-}
-
-fn fixture_air_save_for_export() -> ChunkSave {
-    ChunkSave {
-        key: ChunkKey {
-            dimension: 0,
-            x: -3,
-            z: 7,
-        },
-        revision: 19,
-        chunk: Chunk {
-            sections: (0..24)
-                .map(|_| ContainerSnapshot {
-                    kind: StorageKind::Single,
-                    bits: 0,
-                    single: 0,
-                    palette: Vec::new(),
-                    packed: Vec::new(),
-                })
-                .collect(),
-            drops: vec![DropSlot::default(); 32],
-            furnaces: vec![Default::default(); 32],
-            chests: vec![Default::default(); 16],
-        },
-    }
-}
-
-fn repo_root() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..")
-}
-
-fn path_for_repo_containment_check(path: &std::path::Path) -> Option<std::path::PathBuf> {
-    if let Ok(canonical) = path.canonicalize() {
-        return Some(canonical);
-    }
-    let mut path = path.to_path_buf();
-    let mut missing_tail = Vec::new();
-    while !path.exists() {
-        if let Some(name) = path.file_name() {
-            missing_tail.push(name.to_os_string());
-        }
-        if !path.pop() {
-            return None;
-        }
-    }
-    let mut resolved = path.canonicalize().ok()?;
-    while let Some(name) = missing_tail.pop() {
-        resolved.push(name);
-    }
-    Some(resolved)
-}
-
-fn path_is_inside_repo(repo: &std::path::Path, target: &std::path::Path) -> bool {
-    let repo = repo.canonicalize().ok();
-    let target = path_for_repo_containment_check(target);
-    match (repo, target) {
-        (Some(repo), Some(target)) => target.starts_with(&repo),
-        _ => false,
-    }
-}
-
-fn export_root_has_symlink_ancestor(path: &std::path::Path) -> bool {
-    let mut current = path.parent();
-    while let Some(component) = current {
-        if component == std::path::Path::new("/") {
-            break;
-        }
-        if std::fs::symlink_metadata(component)
-            .map(|meta| meta.file_type().is_symlink())
-            .unwrap_or(false)
-        {
-            return true;
-        }
-        current = component.parent();
-    }
-    false
-}
-
-#[test]
-fn context_exports_deterministic_v9_frame_when_env_set() {
-    let export_dir = match std::env::var("RUST_STORAGE_FRAME_EXPORT_DIR") {
-        Ok(value) if !value.trim().is_empty() => value,
-        _ => return,
-    };
-    let export_dir = std::path::PathBuf::from(export_dir);
-    if !export_dir.is_absolute() {
-        panic!("export dir must be absolute");
-    }
-    let repo = repo_root();
-    if path_is_inside_repo(&repo, &export_dir) {
-        panic!("export dir must be outside repository");
-    }
-    if export_dir.exists() {
-        panic!("export dir already exists");
-    }
-    if export_root_has_symlink_ancestor(&export_dir) {
-        panic!("export dir has symlink ancestor");
-    }
-    std::fs::create_dir(&export_dir).expect("create export dir");
-    let frame_path = export_dir.join("v9-frame.bin");
-    let save = fixture_air_save_for_export();
-    let frame = encode_chunk(&save).expect("encode deterministic v9 frame");
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&frame_path)
-        .expect("create frame exclusively");
-    std::io::Write::write_all(&mut file, &frame).expect("write frame");
-    file.sync_all().expect("sync frame");
 }

@@ -1,9 +1,4 @@
 //! CRC-32C (Castagnoli) used by every save envelope.
-//!
-//! The Go storage codecs hash with `crc32.MakeTable(crc32.Castagnoli)`, which
-//! is the reflected CRC-32C polynomial with init and final XOR of all ones.
-//! Save files are compared byte-for-byte, so this table must produce the same
-//! value as the Go side for the same input.
 
 const CRC32C_POLY: u32 = 0x82F6_3B78;
 

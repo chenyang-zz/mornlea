@@ -1,11 +1,10 @@
 use storage::{
-    METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, StorageError, decode_world_metadata,
-    encode_world_metadata, encode_world_metadata_into, world_metadata_encoded_len,
+    Metadata, MetadataChunkPos, StorageError, decode_world_metadata, encode_world_metadata,
+    encode_world_metadata_into, world_metadata_encoded_len,
 };
 
 fn base_metadata() -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 1,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -36,7 +35,7 @@ fn weather_kind_seven_and_255_are_byte_preserved() {
         metadata.weather_kind = weather;
         round_trip_preserves_bytes(&metadata);
         let encoded = encode_world_metadata(&metadata).expect("encode");
-        assert_eq!(encoded[48], weather);
+        assert_eq!(encoded[44], weather);
     }
 }
 
@@ -75,7 +74,7 @@ fn difficulty_zero_one_two_accepted_and_preserved() {
         metadata.difficulty = difficulty;
         round_trip_preserves_bytes(&metadata);
         let encoded = encode_world_metadata(&metadata).expect("encode");
-        assert_eq!(encoded[73], difficulty);
+        assert_eq!(encoded[69], difficulty);
     }
 }
 
@@ -97,7 +96,7 @@ fn difficulty_three_is_rejected_on_encode() {
 fn buffer_canaries_at_exact_record_length() {
     let metadata = base_metadata();
     let n = world_metadata_encoded_len(&metadata).expect("length");
-    assert_eq!(n, 78);
+    assert_eq!(n, 74);
     let expected = encode_world_metadata(&metadata).expect("encode");
 
     let mut short = vec![0xA5; n - 1];
@@ -140,22 +139,8 @@ fn difficulty_three_with_short_buffer_returns_corruption_and_preserves_canaries(
 }
 
 #[test]
-fn legacy_and_malformed_records_stay_rejected() {
+fn malformed_records_are_rejected() {
     let valid = encode_world_metadata(&base_metadata()).expect("encode");
-
-    let mut version_zero = valid.clone();
-    version_zero[4..8].copy_from_slice(&0u32.to_le_bytes());
-    assert!(decode_world_metadata(&version_zero).is_err());
-
-    let mut version_seven = valid.clone();
-    version_seven[4..8].copy_from_slice(&7u32.to_le_bytes());
-    assert!(decode_world_metadata(&version_seven).is_err());
-
-    for version in 1..METADATA_CURRENT_VERSION {
-        let mut old_version = valid.clone();
-        old_version[4..8].copy_from_slice(&version.to_le_bytes());
-        assert!(decode_world_metadata(&old_version).is_err());
-    }
 
     assert!(decode_world_metadata(&valid[..valid.len() - 1]).is_err());
     let mut trailing = valid.clone();
@@ -169,10 +154,4 @@ fn legacy_and_malformed_records_stay_rejected() {
     let mut bad_crc = valid.clone();
     bad_crc[12] ^= 0xff;
     assert!(decode_world_metadata(&bad_crc).is_err());
-
-    for version in [0u32, 1, 5, 7] {
-        let mut metadata = base_metadata();
-        metadata.format_version = version;
-        assert!(encode_world_metadata(&metadata).is_err());
-    }
 }

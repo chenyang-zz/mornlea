@@ -9,15 +9,15 @@ use server::store::disk::{DiskOptions, DiskStore};
 use server::store::io::{DiskIo, IoCancellation, IoPhase, NativeDiskIo};
 use server::store::region_io::RegionIo;
 use std::fs;
-use std::io::{self, BufRead};
+use std::io;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use storage::{
     BANK_A_START_SECTOR, BANK_SIZE, ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot,
-    DropSlot, FurnaceSlot, HostileMobs, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata,
-    MetadataChunkPos, PassiveMobs, PlayerLocation, PlayerSave, RegionKey, SECTOR_SIZE, StorageKind,
+    DropSlot, FurnaceSlot, HostileMobs, Inventory, ItemStack, Metadata, MetadataChunkPos,
+    PassiveMobs, PlayerLocation, PlayerSave, RegionKey, SECTOR_SIZE, StorageKind,
     decode_region_bank,
 };
 
@@ -43,7 +43,6 @@ impl Drop for Root {
 
 fn metadata(seed: i64) -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -245,7 +244,7 @@ fn backup_copies_extra_files_and_skips_lock_and_temporary_files() {
 }
 
 #[test]
-fn backup_copies_hidden_canonical_names_but_skips_go_temporary_patterns() {
+fn backup_copies_hidden_canonical_names_but_skips_temporary_files() {
     let root = Root::new();
     let mut disk = DiskStore::open(&root.0, options(13)).unwrap();
     for name in [".tmp-note", ".compact-note", ".create-note"] {
@@ -362,11 +361,7 @@ fn assert_saved_families(path: &std::path::Path, snapshots: Vec<OwnedSnapshot>) 
             }
             (LoadedValue::Player(found), SaveValue::Player(want)) => assert_eq!(found, want),
             (LoadedValue::Companions(found), SaveValue::Companions(want)) => {
-                assert_eq!(found.revision, want.revision);
-                assert_eq!(found.agent_namespace_id, want.agent_namespace_id);
-                assert_eq!(found.records, want.records);
-                assert_eq!(found.lifecycles, want.lifecycles);
-                assert_eq!(found.queues, want.queues);
+                assert_eq!(found, want)
             }
             (LoadedValue::Hostiles(found), SaveValue::Hostiles(want)) => assert_eq!(found, want),
             (LoadedValue::Passives(found), SaveValue::Passives(want)) => assert_eq!(found, want),
@@ -601,19 +596,6 @@ fn closed_disk_refuses_new_operations() {
 }
 
 #[test]
-fn future_metadata_is_not_replaced() {
-    let root = Root::new();
-    let mut disk = DiskStore::open(&root.0, options(13)).unwrap();
-    disk.close().unwrap();
-    let path = root.0.join("world.meta");
-    let mut bytes = fs::read(&path).unwrap();
-    bytes[4..8].copy_from_slice(&(METADATA_CURRENT_VERSION + 1).to_le_bytes());
-    fs::write(&path, &bytes).unwrap();
-    assert!(DiskStore::open(&root.0, options(99)).is_err());
-    assert_eq!(fs::read(path).unwrap(), bytes);
-}
-
-#[test]
 fn failed_region_close_retains_world_lock_until_retry() {
     struct CloseFault(Arc<std::sync::atomic::AtomicBool>);
     impl DiskIo for CloseFault {
@@ -744,67 +726,27 @@ fn compaction_policy_requires_both_waste_and_ratio() {
     region.close().unwrap();
 }
 
-#[cfg(unix)]
 #[test]
-fn go_flock_and_rust_lease_exclude_each_other_across_processes() {
+fn world_lease_excludes_a_second_process() {
+    const PROBE: &str = "MORNLEA_TEST_LOCK_PROBE";
+    if let Some(root) = std::env::var_os(PROBE) {
+        assert_eq!(
+            DiskStore::open(std::path::Path::new(&root), options(13)).err(),
+            Some(ServerError::Io {
+                operation: Operation::Load,
+                kind: io::ErrorKind::WouldBlock,
+            })
+        );
+        return;
+    }
     let root = Root::new();
-    let source = root.0.join("flock.go");
-    let binary = root.0.join("flock-helper");
-    fs::write(
-        &source,
-        r#"package main
-import ("bufio"; "fmt"; "os"; "syscall")
-func main() {
- f, e := os.OpenFile(os.Args[1], os.O_CREATE|os.O_RDWR, 0600); if e != nil { os.Exit(4) }
- if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil { os.Exit(3) }
- fmt.Println("READY")
- bufio.NewReader(os.Stdin).ReadByte()
- syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-}
-
-
-"#,
-    )
-    .unwrap();
-    let built = Command::new("go")
-        .arg("build")
-        .arg("-o")
-        .arg(&binary)
-        .arg(&source)
-        .output()
-        .unwrap();
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let mut go = Command::new(&binary)
-        .arg(root.0.join("world.lock"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut ready = String::new();
-    io::BufReader::new(go.stdout.take().unwrap())
-        .read_line(&mut ready)
-        .unwrap();
-    assert_eq!(ready, "READY\n");
-    assert_eq!(
-        DiskStore::open(&root.0, options(13)).err(),
-        Some(ServerError::Io {
-            operation: Operation::Load,
-            kind: io::ErrorKind::WouldBlock,
-        })
-    );
-    drop(go.stdin.take());
-    assert!(go.wait().unwrap().success());
     let mut disk = DiskStore::open(&root.0, options(13)).unwrap();
-    let attempt = Command::new(&binary)
-        .arg(root.0.join("world.lock"))
-        .stdin(Stdio::null())
-        .output()
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", std::thread::current().name().unwrap()])
+        .env(PROBE, &root.0)
+        .status()
         .unwrap();
-    assert_eq!(attempt.status.code(), Some(3));
+    assert!(child.success());
     disk.close().unwrap();
 }
 
@@ -1064,7 +1006,7 @@ fn backup_wrong_identity_is_unchanged() {
     ));
     fs::create_dir(&target).unwrap();
     let identity = target.join(server::store::recovery::BACKUP_IDENTITY);
-    let wrong = b"{\"source\":\"wrong\",\"seed\":13,\"migration_version\":1}\n";
+    let wrong = b"{\"source\":\"wrong\",\"seed\":13}\n";
     fs::write(&identity, wrong).unwrap();
     assert!(disk.backup(&target, &IoCancellation::new()).is_err());
     assert_eq!(fs::read(&identity).unwrap(), wrong);
@@ -1188,87 +1130,11 @@ fn backup_preserves_persisted_codecs_and_directory_contents() {
             fs::read(target.join(relative)).unwrap()
         );
     }
+    let identity: serde_json::Value =
+        serde_json::from_slice(&fs::read(target.join(".mornlea-world-backup.json")).unwrap())
+            .unwrap();
+    assert_eq!(identity, serde_json::json!({"source": root.0, "seed": 13}));
+    disk.close().unwrap();
+    assert_saved_families(&target, all_families(7));
     fs::remove_dir_all(target).unwrap();
-    disk.close().unwrap();
-}
-
-#[test]
-fn go_and_rust_reuse_each_others_named_backup_identity() {
-    let root = Root::new();
-    let backups = Root::new();
-    let rust_target = backups.0.join("rust");
-    let go_target = backups.0.join("go");
-    let mut disk = DiskStore::open(&root.0, options(13)).unwrap();
-    assert_eq!(write(&mut disk, all_families(7)).error, None);
-    disk.backup(&rust_target, &IoCancellation::new()).unwrap();
-    disk.close().unwrap();
-    let program = backups.0.join("backup_identity.go");
-    fs::write(
-        &program,
-        r#"package main
-import (
- "context"
- "os"
- "github.com/channing771/mornlea/packages/server/storage"
- "github.com/channing771/mornlea/packages/shared/core"
-)
-func check(err error) {
- if err != nil { panic(err) }
-}
-func main() {
- ctx := context.Background()
- owner, err := storage.OpenDisk(ctx, os.Args[1], storage.OpenOptions{})
- check(err)
- check(owner.Backup(ctx, os.Args[2]))
- check(owner.Backup(ctx, os.Args[3]))
- check(owner.Close())
-
- backup, err := storage.OpenDisk(ctx, os.Args[2], storage.OpenOptions{})
- check(err)
- if backup.Metadata().Seed != 13 { panic("metadata") }
- chunk, err := backup.LoadChunk(ctx, core.ChunkKey{Dimension: core.Overworld})
- check(err)
- if chunk.Revision != 7 || chunk.Recovered || chunk.Chunk.BlockAt(0, 0, 0) != 1 { panic("chunk") }
- id, err := core.ParsePlayerID("01000000-0000-4000-8000-000000000000")
- check(err)
- player, err := backup.LoadPlayer(ctx, id)
- check(err)
- if player.Revision != 7 || player.DisplayName != "Tester" { panic("player") }
- companions, err := backup.LoadCompanions(ctx)
- check(err)
- if companions.Revision != 7 { panic("companions") }
- hostiles, err := backup.LoadHostileMobs(ctx)
- check(err)
- if hostiles.Revision != 7 { panic("hostiles") }
- passives, err := backup.LoadPassiveMobs(ctx)
- check(err)
- if passives.Revision != 7 { panic("passives") }
- check(backup.Close())
-}
-"#,
-    )
-    .unwrap();
-    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(4)
-        .unwrap()
-        .to_owned();
-    let go = Command::new("go")
-        .arg("run")
-        .arg(&program)
-        .arg(&root.0)
-        .arg(&rust_target)
-        .arg(&go_target)
-        .current_dir(repository)
-        .output()
-        .unwrap();
-    assert!(
-        go.status.success(),
-        "{}",
-        String::from_utf8_lossy(&go.stderr)
-    );
-    assert_saved_families(&go_target, all_families(7));
-    let mut disk = DiskStore::open(&root.0, options(99)).unwrap();
-    disk.backup(&go_target, &IoCancellation::new()).unwrap();
-    disk.close().unwrap();
 }

@@ -64,7 +64,7 @@ impl DiskStore {
                 let snapshot = OwnedSnapshot {
                     key: SaveKey::Metadata,
                     revision: 1,
-                    estimated_bytes: 78,
+                    estimated_bytes: storage::METADATA_RECORD_LENGTH,
                     urgency: crate::core::contracts::SaveUrgency::Autosave,
                     value: SaveValue::Metadata(options.create.clone()),
                 };

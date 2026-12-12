@@ -70,7 +70,6 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            format_version: storage::METADATA_CURRENT_VERSION,
             seed: 42,
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

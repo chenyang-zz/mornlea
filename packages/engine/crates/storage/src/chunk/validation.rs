@@ -1,16 +1,7 @@
 use super::*;
 
-pub(super) fn require_current_schema(schema: u32) -> StorageResult<()> {
-    if schema > CURRENT_SCHEMA {
-        return Err(future_version("chunk schema", schema));
-    }
-    if schema != CURRENT_SCHEMA {
-        return Err(corrupt(
-            "chunk schema",
-            format!("unsupported schema {schema}"),
-        ));
-    }
-    Ok(())
+pub(super) fn valid_dimension(dimension: i32) -> bool {
+    matches!(dimension, OVERWORLD | DEPTHS)
 }
 
 /// Rejects a save that could never be read back, before any allocation.
@@ -22,7 +13,7 @@ pub(super) fn validate_save(save: &ChunkSave) -> StorageResult<()> {
     if save.revision == 0 {
         return Err(corrupt("chunk revision", "zero revision"));
     }
-    if save.key.dimension != OVERWORLD && save.key.dimension != DEPTHS {
+    if !valid_dimension(save.key.dimension) {
         return Err(corrupt(
             "chunk dimension",
             format!("unsupported chunk dimension {}", save.key.dimension),
@@ -63,9 +54,6 @@ fn validate_chunk_shape(chunk: &Chunk) -> StorageResult<()> {
 /// Rejects a chunk that decodes but could not have been a live chunk: every
 /// section snapshot must be a loadable container, and every active furnace or
 /// chest slot must point at a matching block inside the chunk.
-///
-/// The derived height map the Go side rebuilds here is not persisted, so it is
-/// not modeled.
 pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
     validate_chunk_shape(chunk)?;
     // One domain section per snapshot. Active containers read `block_at`

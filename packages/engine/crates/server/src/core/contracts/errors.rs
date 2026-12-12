@@ -100,11 +100,9 @@ impl AgentErrorCode {
     }
 }
 
-/// Stable codec failure classes; descriptive codec text is not a wire version.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StorageFailure {
     Corrupt,
-    FutureVersion,
     OutputTooSmall,
 }
 

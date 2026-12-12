@@ -1,5 +1,3 @@
-//! Current-version save record codecs.
-//!
 //! This crate may depend on `domain` and must not depend on protocol
 //! codecs, the numerical kernel, a graphical host, or an online authority.
 //! Standalone entity families stay first-class save rows.
@@ -23,24 +21,22 @@ mod world_metadata;
 #[doc(hidden)]
 pub use chunk::chunk_logical_wire_len_for_test;
 pub use chunk::{
-    COMPRESSION_ZSTD as CHUNK_COMPRESSION_ZSTD, CURRENT_SCHEMA as CHUNK_CURRENT_SCHEMA, ChestSlot,
-    Chunk, ChunkCodec, ChunkSave, ChunkSchema, ContainerSnapshot, DecodedChunk, DropSlot,
-    ENVELOPE_LENGTH as CHUNK_ENVELOPE_LENGTH, ENVELOPE_VERSION as CHUNK_ENVELOPE_VERSION,
-    FurnaceSlot, LogicalPayload, MAX_DECODED_CHUNK as CHUNK_MAX_DECODED_CHUNK, StorageKind,
-    checked_section, chunk_logical_len, decode as decode_chunk,
-    decode_envelope as decode_chunk_envelope, decode_logical as decode_chunk_logical,
-    encode as encode_chunk, encode_at_schema as encode_chunk_at_schema,
-    encode_logical as encode_chunk_logical, inspect_schema as inspect_chunk_schema,
+    COMPRESSION_ZSTD as CHUNK_COMPRESSION_ZSTD, ChestSlot, Chunk, ChunkCodec, ChunkSave,
+    ContainerSnapshot, DropSlot, ENVELOPE_LENGTH as CHUNK_ENVELOPE_LENGTH, FurnaceSlot,
+    LogicalPayload, MAX_DECODED_CHUNK as CHUNK_MAX_DECODED_CHUNK, StorageKind, checked_section,
+    chunk_logical_len, decode as decode_chunk, decode_envelope as decode_chunk_envelope,
+    decode_logical as decode_chunk_logical, encode as encode_chunk,
+    encode_logical as encode_chunk_logical,
 };
 pub use companion::{
-    CURRENT_SCHEMA as COMPANION_CURRENT_SCHEMA, CompanionBody, CompanionMergeError, CompanionSave,
-    ENVELOPE_VERSION as COMPANION_ENVELOPE_VERSION, MAX_FIFO_ENTRIES as COMPANION_MAX_FIFO_ENTRIES,
-    MAX_FILE_LENGTH as COMPANION_MAX_FILE_LENGTH, MAX_PLAN_STEPS as COMPANION_MAX_PLAN_STEPS,
-    MAX_STORED as COMPANION_MAX_STORED, MAX_SUMMARY_BYTES as COMPANION_MAX_SUMMARY_BYTES,
+    CompanionBody, CompanionMergeError, CompanionSave,
+    MAX_FIFO_ENTRIES as COMPANION_MAX_FIFO_ENTRIES, MAX_FILE_LENGTH as COMPANION_MAX_FILE_LENGTH,
+    MAX_PLAN_STEPS as COMPANION_MAX_PLAN_STEPS, MAX_STORED as COMPANION_MAX_STORED,
+    MAX_SUMMARY_BYTES as COMPANION_MAX_SUMMARY_BYTES,
     MAX_TASK_COMMAND_BYTES as COMPANION_MAX_TASK_COMMAND_BYTES, PlanStep, StoredCompanionLifecycle,
-    StoredCompanionQueue, StoredCompanionTask, StoredCompanions, decode as decode_companions,
+    StoredCompanionQueue, StoredCompanionTask, decode as decode_companions,
     encode as encode_companions, encode_into as encode_companions_into,
-    encoded_len as companions_encoded_len, merge_companions_v5,
+    encoded_len as companions_encoded_len, merge_companions,
 };
 pub use companion::{
     PLAN_STEP_FOLLOW as COMPANION_PLAN_STEP_FOLLOW, PLAN_STEP_GO_TO as COMPANION_PLAN_STEP_GO_TO,
@@ -60,7 +56,6 @@ pub use companion::{
 pub use crc32c::{crc32c, crc32c_join};
 pub use error::{StorageError, StorageResult};
 pub use hostile::{
-    CURRENT_SCHEMA as HOSTILE_CURRENT_SCHEMA, ENVELOPE_VERSION as HOSTILE_ENVELOPE_VERSION,
     HostileMob, HostileMobs, MAX_FILE_LENGTH as HOSTILE_MAX_FILE_LENGTH, MAX_HOSTILE_MOBS,
     decode as decode_hostile_mobs, encode as encode_hostile_mobs, encode_hostile_mobs_into,
     hostile_mobs_encoded_len,
@@ -71,25 +66,24 @@ pub use items::{
     checked_item_stack, item_max_durability, item_stack_limit,
 };
 pub use passive::{
-    CURRENT_SCHEMA as PASSIVE_CURRENT_SCHEMA, ENVELOPE_VERSION as PASSIVE_ENVELOPE_VERSION,
     MAX_FILE_LENGTH as PASSIVE_MAX_FILE_LENGTH, MAX_PASSIVE_MOBS, PassiveMob, PassiveMobs,
     decode as decode_passive_mobs, encode as encode_passive_mobs, encode_passive_mobs_into,
     passive_mobs_encoded_len,
 };
 pub use player::{
-    CURRENT_SCHEMA as PLAYER_CURRENT_SCHEMA, ENVELOPE_LENGTH as PLAYER_ENVELOPE_LENGTH,
-    MAX_PAYLOAD as PLAYER_MAX_PAYLOAD, PlayerLocation, PlayerSave, decode as decode_player,
-    encode as encode_player, encode_into as encode_player_into, encoded_len as player_encoded_len,
+    ENVELOPE_LENGTH as PLAYER_ENVELOPE_LENGTH, MAX_PAYLOAD as PLAYER_MAX_PAYLOAD, PlayerLocation,
+    PlayerSave, decode as decode_player, encode as encode_player,
+    encode_into as encode_player_into, encoded_len as player_encoded_len,
 };
 pub use region::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, Bank as RegionBank,
-    CURRENT_VERSION as REGION_CURRENT_VERSION, ChunkKey, DATA_START_SECTOR, Entry as RegionEntry,
-    MAX_COMPRESSED_CHUNK, REGION_SLOTS, RegionKey, SECTOR_SIZE, decode_region_bank,
-    decode_superblock, encode_region_bank, encode_region_bank_into, encode_superblock,
-    encode_superblock_into, region_for, select_region_bank,
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, Bank as RegionBank, ChunkKey,
+    DATA_START_SECTOR, Entry as RegionEntry, MAX_COMPRESSED_CHUNK, REGION_SLOTS, RegionKey,
+    SECTOR_SIZE, decode_region_bank, decode_superblock, encode_region_bank,
+    encode_region_bank_into, encode_superblock, encode_superblock_into, region_for,
+    select_region_bank,
 };
 pub use world_metadata::{
-    CURRENT_VERSION as METADATA_CURRENT_VERSION, ChunkPos as MetadataChunkPos, Metadata,
+    ChunkPos as MetadataChunkPos, Metadata, RECORD_LENGTH as METADATA_RECORD_LENGTH,
     decode as decode_world_metadata, encode as encode_world_metadata,
     encode_into as encode_world_metadata_into, encoded_len as world_metadata_encoded_len,
     valid_difficulty, valid_weather,

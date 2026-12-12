@@ -13,28 +13,14 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use storage::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChunkKey, ChunkSave, ChunkSchema,
-    DATA_START_SECTOR, RegionBank, RegionEntry, RegionKey, SECTOR_SIZE, crc32c, decode_chunk,
-    decode_region_bank, decode_superblock, encode_chunk, encode_region_bank, encode_superblock,
-    inspect_chunk_schema, region_for, select_region_bank,
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, ChunkKey, ChunkSave, DATA_START_SECTOR,
+    RegionBank, RegionEntry, RegionKey, SECTOR_SIZE, crc32c, decode_chunk, decode_region_bank,
+    decode_superblock, encode_chunk, encode_region_bank, encode_superblock, region_for,
+    select_region_bank,
 };
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const HEADER_LEN: usize = DATA_START_SECTOR as usize * SECTOR_SIZE as usize;
-
-enum EntryLoadError {
-    RetiredSchema,
-    Failure(ServerError),
-}
-
-impl EntryLoadError {
-    fn into_server_error(self) -> ServerError {
-        match self {
-            Self::RetiredSchema => corrupt(),
-            Self::Failure(error) => error,
-        }
-    }
-}
 
 /// The sole mutable owner of a region descriptor and its selected bank.
 /// A possible bank publication invalidates the cached allocation view until

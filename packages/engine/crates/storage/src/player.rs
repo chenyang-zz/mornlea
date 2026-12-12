@@ -1,38 +1,30 @@
-//! Player records use schema v9 in the MCPL envelope.
+//! Player records use the MCPL envelope.
 
 use crate::bytes::{ByteReader, SliceWriter};
 use crate::crc32c::crc32c_join;
-use crate::error::{StorageError, StorageResult, corrupt, future_version};
+use crate::error::{StorageError, StorageResult, corrupt};
 use crate::identity::PlayerId;
 use crate::items::{BACKPACK_SLOTS, HOTBAR_SLOTS, Inventory, ItemStack};
 
 mod validation;
 use validation::validate_save;
 
-/// Schema written by the current encoder.
-pub const CURRENT_SCHEMA: u32 = 9;
-
 /// Fixed MCPL envelope header length.
-pub const ENVELOPE_LENGTH: usize = 44;
+pub const ENVELOPE_LENGTH: usize = 36;
 /// Decode allocation ceiling for one player payload.
 pub const MAX_PAYLOAD: usize = 1 << 20;
 
-const ENVELOPE_VERSION: u32 = 1;
-const HOTBAR_BYTES: usize = 1 + HOTBAR_SLOTS * 5;
-const BACKPACK_BYTES: usize = BACKPACK_SLOTS * 5;
+const CRC_OFFSET: usize = ENVELOPE_LENGTH - 4;
+const STACK_BYTES: usize = 5;
+const HOTBAR_BYTES: usize = 1 + HOTBAR_SLOTS * STACK_BYTES;
+const BACKPACK_BYTES: usize = BACKPACK_SLOTS * STACK_BYTES;
 const HEALTH_BYTES: usize = 1;
-/// Hunger state appended after health from v7: hunger u8, saturation u16,
-/// exhaustion u16.
 const HUNGER_BYTES: usize = 1 + 2 + 2;
-/// Respawn point appended after hunger from v8: present u8, three f32 block
-/// coordinates, and a dimension u32.
 const RESPAWN_BYTES: usize = 1 + 12 + 4;
-/// Armor section appended after the respawn point from v9: four slots of the
-/// same five-byte stack encoding the backpack uses.
-const ARMOR_BYTES: usize = 4 * 5;
+const ARMOR_BYTES: usize = 4 * STACK_BYTES;
 
 const MAGIC: [u8; 4] = *b"MCPL";
-const V9_FIXED_WITHOUT_NAME_AND_SAFE: usize = 4
+const FIXED_WITHOUT_NAME_AND_SAFE: usize = 4
     + 16
     + 8
     + 1
@@ -76,10 +68,10 @@ pub struct PlayerSave {
     pub armor: [ItemStack; 4],
 }
 
-/// Reports the exact on-disk byte length for a valid v9 player save.
+/// Reports the exact on-disk byte length for a valid player save.
 pub fn encoded_len(save: &PlayerSave) -> StorageResult<usize> {
     validate_save(save)?;
-    let payload = v9_payload_len(save)?;
+    let payload = payload_len(save)?;
     if payload > MAX_PAYLOAD {
         return Err(corrupt(
             "player payload",
@@ -91,11 +83,11 @@ pub fn encoded_len(save: &PlayerSave) -> StorageResult<usize> {
         .ok_or_else(|| corrupt("player record", "length overflows"))
 }
 
-/// Writes a complete MCPL v9 record into `dst`, preserving any tail beyond
+/// Writes a complete MCPL record into `dst`, preserving any tail beyond
 /// the returned length.
 pub fn encode_into(save: &PlayerSave, dst: &mut [u8]) -> StorageResult<usize> {
     validate_save(save)?;
-    let payload = v9_payload_len(save)?;
+    let payload = payload_len(save)?;
     if payload > MAX_PAYLOAD {
         return Err(corrupt(
             "player payload",
@@ -111,26 +103,22 @@ pub fn encode_into(save: &PlayerSave, dst: &mut [u8]) -> StorageResult<usize> {
             available: dst.len(),
         });
     }
-    let crc_offset = {
+    {
         let mut writer = SliceWriter::new(&mut dst[..needed]);
         writer.bytes(&MAGIC);
-        writer.u32(ENVELOPE_VERSION);
-        writer.u32(CURRENT_SCHEMA);
         writer.bytes(&save.player_id.to_bytes());
         writer.u64(save.revision);
         writer.u32(payload as u32);
-        let crc_offset = writer.pos();
         writer.u32(0);
-        write_v9_payload(&mut writer, save);
+        write_payload(&mut writer, save);
         debug_assert_eq!(writer.pos(), needed);
-        crc_offset
-    };
-    let checksum = crc32c_join(&[&dst[8..40], &dst[ENVELOPE_LENGTH..needed]]);
-    SliceWriter::new(&mut dst[..needed]).patch_u32(crc_offset, checksum);
+    }
+    let checksum = crc32c_join(&[&dst[MAGIC.len()..CRC_OFFSET], &dst[ENVELOPE_LENGTH..needed]]);
+    SliceWriter::new(&mut dst[..needed]).patch_u32(CRC_OFFSET, checksum);
     Ok(needed)
 }
 
-/// Encodes one player as the stable MCPL v1 envelope at the current schema.
+/// Encodes one player as the MCPL envelope.
 pub fn encode(save: &PlayerSave) -> StorageResult<Vec<u8>> {
     let needed = encoded_len(save)?;
     let mut buf = vec![0u8; needed];
@@ -138,7 +126,7 @@ pub fn encode(save: &PlayerSave) -> StorageResult<Vec<u8>> {
     Ok(buf)
 }
 
-/// Decodes and validates one current-schema player.
+/// Decodes and validates one player.
 ///
 /// `want_id` must be the requested player identity: a file for a different
 /// player is rejected rather than silently loaded.
@@ -152,30 +140,6 @@ pub fn decode(want_id: PlayerId, data: &[u8]) -> StorageResult<PlayerSave> {
         .map_err(|detail| corrupt("player envelope magic", detail))?;
     if magic != MAGIC {
         return Err(corrupt("player envelope magic", "unexpected magic"));
-    }
-    let version = envelope
-        .u32()
-        .map_err(|detail| corrupt("player envelope version", detail))?;
-    if version != ENVELOPE_VERSION {
-        if version > ENVELOPE_VERSION {
-            return Err(future_version("player envelope version", version));
-        }
-        return Err(corrupt(
-            "player envelope version",
-            format!("unsupported version {version}"),
-        ));
-    }
-    let schema = envelope
-        .u32()
-        .map_err(|detail| corrupt("player schema", detail))?;
-    if schema > CURRENT_SCHEMA {
-        return Err(future_version("player schema", schema));
-    }
-    if schema != CURRENT_SCHEMA {
-        return Err(corrupt(
-            "player schema",
-            format!("unsupported schema {schema}"),
-        ));
     }
     let mut player_id = [0u8; 16];
     player_id.copy_from_slice(
@@ -212,17 +176,17 @@ pub fn decode(want_id: PlayerId, data: &[u8]) -> StorageResult<PlayerSave> {
     let payload = envelope
         .take_bytes(payload_length)
         .map_err(|detail| corrupt("player payload", detail))?;
-    if crc32c_join(&[&data[8..40], payload]) != want_crc {
+    if crc32c_join(&[&data[MAGIC.len()..CRC_OFFSET], payload]) != want_crc {
         return Err(corrupt("player CRC32C", "checksum mismatch"));
     }
-    let save = decode_v9(player_id, revision, payload)?;
+    let save = decode_payload(player_id, revision, payload)?;
     validate_save(&save)?;
     Ok(save)
 }
 
-fn v9_payload_len(save: &PlayerSave) -> StorageResult<usize> {
+fn payload_len(save: &PlayerSave) -> StorageResult<usize> {
     let name_len = save.display_name.len();
-    let mut len = V9_FIXED_WITHOUT_NAME_AND_SAFE
+    let mut len = FIXED_WITHOUT_NAME_AND_SAFE
         .checked_add(name_len)
         .ok_or_else(|| corrupt("player payload", "length overflows"))?;
     if save.safe.is_some() {
@@ -233,27 +197,7 @@ fn v9_payload_len(save: &PlayerSave) -> StorageResult<usize> {
     Ok(len)
 }
 
-fn write_v9_payload(writer: &mut SliceWriter<'_>, save: &PlayerSave) {
-    write_base_payload(writer, save);
-    writer.u8(save.health);
-    writer.u8(save.hunger);
-    writer.u16(save.saturation_milli);
-    writer.u16(save.exhaustion_milli);
-    if !save.respawn_present {
-        writer.zeroes(RESPAWN_BYTES);
-    } else {
-        writer.u8(1);
-        for value in save.respawn_position {
-            writer.f32(value);
-        }
-        writer.u32(save.respawn_dimension as u32);
-    }
-    for stack in &save.armor {
-        write_stack(writer, stack);
-    }
-}
-
-fn write_base_payload(writer: &mut SliceWriter<'_>, save: &PlayerSave) {
+fn write_payload(writer: &mut SliceWriter<'_>, save: &PlayerSave) {
     let name = save.display_name.as_bytes();
     writer.u32(name.len() as u32);
     writer.bytes(name);
@@ -269,6 +213,22 @@ fn write_base_payload(writer: &mut SliceWriter<'_>, save: &PlayerSave) {
     }
     write_hotbar(writer, &save.inventory.hotbar);
     for stack in &save.inventory.backpack {
+        write_stack(writer, stack);
+    }
+    writer.u8(save.health);
+    writer.u8(save.hunger);
+    writer.u16(save.saturation_milli);
+    writer.u16(save.exhaustion_milli);
+    if !save.respawn_present {
+        writer.zeroes(RESPAWN_BYTES);
+    } else {
+        writer.u8(1);
+        for value in save.respawn_position {
+            writer.f32(value);
+        }
+        writer.u32(save.respawn_dimension as u32);
+    }
+    for stack in &save.armor {
         write_stack(writer, stack);
     }
 }
@@ -293,7 +253,7 @@ fn write_stack(writer: &mut SliceWriter<'_>, stack: &ItemStack) {
     writer.u16(stack.durability);
 }
 
-fn decode_v9(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageResult<PlayerSave> {
+fn decode_payload(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageResult<PlayerSave> {
     let mut reader = ByteReader::new(data);
     let name_length = reader
         .u32()
@@ -305,7 +265,10 @@ fn decode_v9(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageResult<P
     let tail_length =
         HOTBAR_BYTES + BACKPACK_BYTES + HEALTH_BYTES + HUNGER_BYTES + RESPAWN_BYTES + ARMOR_BYTES;
     if data.len().saturating_sub(name_end) < 16 + 8 + 1 + tail_length {
-        return Err(corrupt("player payload", "shorter than schema v9"));
+        return Err(corrupt(
+            "player payload",
+            "shorter than the fixed payload fields",
+        ));
     }
     let safe_flag = data[name_end + 16 + 8];
     let safe_length = match safe_flag {

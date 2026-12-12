@@ -27,21 +27,14 @@ impl ChunkCodec {
         })
     }
 
-    /// Encodes one current-schema chunk into `dst` and returns the bytes written.
+    /// Encodes one chunk into `dst` and returns the bytes written.
     ///
     /// [`chunk_logical_len`] is the sole current-value validator; the logical
     /// payload is appended through the private already-validated writer without
     /// calling [`validate_save`] or [`encode_logical`] again.
     pub fn encode_into(&mut self, save: &ChunkSave, dst: &mut [u8]) -> StorageResult<usize> {
-        self.logical_scratch.clear();
-        self.compressed_scratch.clear();
-        let logical_len = match chunk_logical_len(save, CURRENT_SCHEMA) {
-            Ok(len) => len,
-            Err(err) => {
-                self.clear_visible_scratch();
-                return Err(err);
-            }
-        };
+        self.clear_visible_scratch();
+        let logical_len = chunk_logical_len(save)?;
         fill_logical_scratch(
             &mut self.logical_scratch,
             save.key,
@@ -76,68 +69,23 @@ impl ChunkCodec {
 
         write_envelope(
             &mut dst[..total],
-            CURRENT_SCHEMA,
             save.key,
             save.revision,
             logical_len,
             &self.compressed_scratch,
-        )?;
+        );
         Ok(total)
     }
 
-    /// Verifies one current-schema envelope and returns its owned chunk.
+    /// Verifies one envelope and returns its owned chunk.
     pub fn decode(
         &mut self,
         key: ChunkKey,
         revision: u64,
         payload: &[u8],
-    ) -> StorageResult<DecodedChunk> {
-        self.logical_scratch.clear();
-        self.compressed_scratch.clear();
-        if revision == 0 {
-            self.clear_visible_scratch();
-            return Err(corrupt("chunk revision", "zero requested revision"));
-        }
-        let envelope = match self.decode_envelope(payload) {
-            Ok(envelope) => envelope,
-            Err(err) => {
-                self.clear_visible_scratch();
-                return Err(err);
-            }
-        };
-        if envelope.key != key || envelope.revision != revision {
-            self.clear_visible_scratch();
-            return Err(corrupt(
-                "chunk envelope",
-                "key or revision does not match request",
-            ));
-        }
-        let chunk = match decode_logical(
-            envelope.key,
-            envelope.revision,
-            envelope.schema,
-            &envelope.bytes,
-        ) {
-            Ok(chunk) => chunk,
-            Err(err) => {
-                self.clear_visible_scratch();
-                return Err(err);
-            }
-        };
-        if let Err(err) = validate_chunk(&chunk) {
-            self.clear_visible_scratch();
-            return Err(err);
-        }
-        Ok(DecodedChunk {
-            key: envelope.key,
-            revision: envelope.revision,
-            schema: CURRENT_SCHEMA,
-            chunk,
-        })
-    }
-
-    fn decode_envelope(&mut self, payload: &[u8]) -> StorageResult<LogicalPayload> {
-        parse_and_decompress_envelope(payload, Some(&mut self.decompressor))
+    ) -> StorageResult<ChunkSave> {
+        self.clear_visible_scratch();
+        decode_with(key, revision, payload, Some(&mut self.decompressor))
     }
 
     fn compress_logical(&mut self) -> StorageResult<()> {
@@ -171,12 +119,6 @@ impl ChunkCodec {
     }
 }
 
-/// Compresses one logical payload into a single-frame zstd stream.
-///
-/// The settings mirror the Go encoder: one worker and the content checksum
-/// enabled, with the exact logical length pledged so the frame carries its
-/// content size. The compressed block payload legitimately differs from the Go
-/// encoder's; see the module documentation.
 pub(super) fn compress(logical: &[u8]) -> StorageResult<Vec<u8>> {
     let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), COMPRESSION_LEVEL)
         .map_err(|err| corrupt("create zstd encoder", err))?;
@@ -196,9 +138,6 @@ pub(super) fn compress(logical: &[u8]) -> StorageResult<Vec<u8>> {
         .map_err(|err| corrupt("finish zstd frame", err))
 }
 
-/// Decompresses one zstd frame into a destination of exactly `decoded_length`
-/// bytes, matching the Go `DecodeAll` call. The frame's own content checksum is
-/// verified, so a truncated or altered frame is rejected here.
 pub(super) fn decompress_with(
     compressed: &[u8],
     decoded_length: usize,

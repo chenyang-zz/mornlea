@@ -11,7 +11,6 @@ impl AuthorityState {
                 observed: limits.queued_commands(),
             })?;
         let metadata = Metadata {
-            format_version: storage::METADATA_CURRENT_VERSION,
             seed: world_seed,
             spawn_dimension: 0,
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },

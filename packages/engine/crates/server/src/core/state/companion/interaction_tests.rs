@@ -1044,7 +1044,7 @@ fn distant_target_is_approached_before_mining() {
 /// the companion activates through the source restore scan.
 fn persisted(
     definition: (CompanionId, CompanionName),
-    loaded: storage::StoredCompanions,
+    loaded: storage::CompanionSave,
     chunk: impl Fn(ChunkKey) -> (Chunk, u64),
 ) -> Harness {
     let id = definition.0;
@@ -1115,8 +1115,7 @@ fn first_boot(
 ) -> Harness {
     let (id, name) = amu();
     let raw_id = storage::PlayerId::from_bytes(id.bytes());
-    let loaded = storage::StoredCompanions {
-        source_schema: 5,
+    let loaded = storage::CompanionSave {
         revision: 9,
         agent_namespace_id: storage::PlayerId::from_bytes(raw(240)),
         records: vec![storage::CompanionBody {

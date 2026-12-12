@@ -444,7 +444,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use storage::{
     ChestSlot, Chunk, ChunkSave, ContainerSnapshot, DropSlot, FurnaceSlot, Inventory, ItemStack,
-    METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PlayerLocation, PlayerSave, StorageKind,
+    Metadata, MetadataChunkPos, PlayerLocation, PlayerSave, StorageKind,
 };
 static ROOT_COUNTER: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf);
@@ -466,7 +466,6 @@ impl Drop for Root {
 }
 fn metadata(seed: i64) -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -848,7 +847,7 @@ fn mixed_save_load_fifo_fairness_and_same_owner() {
     );
 }
 #[test]
-fn wrong_player_future_corrupt_and_malformed_chunk_are_typed() {
+fn wrong_player_corruption_and_malformed_chunk_are_typed() {
     let saved = match player_snapshot().value {
         SaveValue::Player(v) => v,
         _ => unreachable!(),
@@ -859,12 +858,10 @@ fn wrong_player_future_corrupt_and_malformed_chunk_are_typed() {
         storage::PlayerId::from_bytes([2, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0]);
     let (mut b, _) = backend();
     b.results.push_back(Ok(LoadedValue::Player(stored)));
-    for kind in [StorageFailure::FutureVersion, StorageFailure::Corrupt] {
-        b.results.push_back(Err(ServerError::Storage {
-            family: "player",
-            kind,
-        }));
-    }
+    b.results.push_back(Err(ServerError::Storage {
+        family: "player",
+        kind: StorageFailure::Corrupt,
+    }));
     let mut malformed = match chunk_snapshot().value {
         SaveValue::Chunk(v) => v.chunk,
         _ => unreachable!(),
@@ -881,10 +878,6 @@ fn wrong_player_future_corrupt_and_malformed_chunk_are_typed() {
     for e in [
         ServerError::InvalidInput {
             field: "loaded_player",
-        },
-        ServerError::Storage {
-            family: "player",
-            kind: StorageFailure::FutureVersion,
         },
         ServerError::Storage {
             family: "player",

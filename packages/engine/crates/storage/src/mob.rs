@@ -2,16 +2,14 @@
 
 use crate::bytes::{ByteReader, SliceWriter};
 use crate::crc32c::crc32c_join;
-use crate::error::{StorageError, StorageResult, corrupt, future_version};
+use crate::error::{StorageError, StorageResult, corrupt};
 
-pub const ENVELOPE_VERSION: u32 = 1;
-const HEADER_LENGTH: usize = 32;
-const CRC_OFFSET: usize = 28;
+const HEADER_LENGTH: usize = 24;
+const CRC_OFFSET: usize = HEADER_LENGTH - 4;
 
 pub(super) struct MobCodec<T, const LIMIT: usize> {
     pub name: &'static str,
     pub magic: [u8; 4],
-    pub schema: u32,
     pub stride: usize,
     pub id: fn(&T) -> u64,
     pub validate: fn(&T) -> Result<(), String>,
@@ -80,33 +78,6 @@ impl<T, const LIMIT: usize> MobCodec<T, LIMIT> {
                 "unexpected magic",
             ));
         }
-        let version = reader
-            .u32()
-            .map_err(|detail| corrupt(&format!("{} envelope version", self.name), detail))?;
-        if version != ENVELOPE_VERSION {
-            if version > ENVELOPE_VERSION {
-                return Err(future_version(
-                    &format!("{} envelope version", self.name),
-                    version,
-                ));
-            }
-            return Err(corrupt(
-                &format!("{} envelope version", self.name),
-                format!("unsupported version {version}"),
-            ));
-        }
-        let schema = reader
-            .u32()
-            .map_err(|detail| corrupt(&format!("{} schema", self.name), detail))?;
-        if schema > self.schema {
-            return Err(future_version(&format!("{} schema", self.name), schema));
-        }
-        if schema != self.schema {
-            return Err(corrupt(
-                &format!("{} schema", self.name),
-                format!("unsupported schema {schema}"),
-            ));
-        }
         let revision = reader
             .u64()
             .map_err(|detail| corrupt(&format!("{} revision", self.name), detail))?;
@@ -162,7 +133,7 @@ impl<T, const LIMIT: usize> MobCodec<T, LIMIT> {
                 format!("{} trailing bytes", reader.remaining()),
             ));
         }
-        if crc32c_join(&[&data[8..CRC_OFFSET], &data[HEADER_LENGTH..]]) != want_crc {
+        if crc32c_join(&[&data[self.magic.len()..CRC_OFFSET], &data[HEADER_LENGTH..]]) != want_crc {
             return Err(corrupt(
                 &format!("{} CRC32C", self.name),
                 "checksum mismatch",
@@ -201,8 +172,6 @@ impl<T, const LIMIT: usize> Prepared<'_, T, LIMIT> {
         }
         let mut writer = SliceWriter::new(&mut dst[..needed]);
         writer.bytes(&self.codec.magic);
-        writer.u32(ENVELOPE_VERSION);
-        writer.u32(self.codec.schema);
         writer.u64(self.revision);
         writer.u32(self.records.len() as u32);
         writer.u32((needed - HEADER_LENGTH) as u32);
@@ -212,7 +181,10 @@ impl<T, const LIMIT: usize> Prepared<'_, T, LIMIT> {
             (self.codec.write)(&mut writer, &self.records[index]);
         }
         debug_assert_eq!(writer.pos(), needed);
-        let checksum = crc32c_join(&[&dst[8..CRC_OFFSET], &dst[HEADER_LENGTH..needed]]);
+        let checksum = crc32c_join(&[
+            &dst[self.codec.magic.len()..CRC_OFFSET],
+            &dst[HEADER_LENGTH..needed],
+        ]);
         dst[CRC_OFFSET..HEADER_LENGTH].copy_from_slice(&checksum.to_le_bytes());
         Ok(needed)
     }

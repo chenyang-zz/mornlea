@@ -584,8 +584,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use storage::{
     ChestSlot, Chunk, ChunkSave, CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot,
-    Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobs,
-    PlayerLocation, PlayerSave, StorageKind,
+    Inventory, ItemStack, Metadata, MetadataChunkPos, PassiveMobs, PlayerLocation, PlayerSave,
+    StorageKind,
 };
 
 static ROOT_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -608,7 +608,6 @@ impl Drop for Root {
 }
 fn metadata(seed: i64) -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

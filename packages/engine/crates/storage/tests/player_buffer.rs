@@ -1,17 +1,7 @@
-use std::fs;
-use std::path::PathBuf;
-
 use storage::{
     Inventory, ItemStack, PLAYER_ENVELOPE_LENGTH, PLAYER_MAX_PAYLOAD, PlayerId, PlayerLocation,
     PlayerSave, StorageError, decode_player, encode_player, encode_player_into, player_encoded_len,
 };
-
-fn read_go_fixture(relative: &str) -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/")
-        .join(relative);
-    fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
-}
 
 fn player_id() -> PlayerId {
     PlayerId::from_bytes([
@@ -60,33 +50,20 @@ fn valid_save_with_armor() -> PlayerSave {
 }
 
 #[test]
-fn golden_player_v9_fixture_matches_bounded_writer() {
-    let golden = read_go_fixture("server/storage/player/testdata/player-v9.bin");
-    let decoded = decode_player(player_id(), &golden).expect("decode fixture");
-    let save = PlayerSave {
-        player_id: decoded.player_id,
-        revision: decoded.revision,
-        display_name: decoded.display_name,
-        current: decoded.current,
-        yaw: decoded.yaw,
-        pitch: decoded.pitch,
-        safe: decoded.safe,
-        inventory: decoded.inventory,
-        health: decoded.health,
-        hunger: decoded.hunger,
-        saturation_milli: decoded.saturation_milli,
-        exhaustion_milli: decoded.exhaustion_milli,
-        respawn_present: decoded.respawn_present,
-        respawn_position: decoded.respawn_position,
-        respawn_dimension: decoded.respawn_dimension,
-        armor: decoded.armor,
-    };
-    assert_eq!(player_encoded_len(&save).expect("length"), golden.len());
-    let mut buf = vec![0u8; golden.len()];
-    let written = encode_player_into(&save, &mut buf).expect("encode_into");
-    assert_eq!(written, golden.len());
-    assert_eq!(&buf, golden.as_slice());
-    assert_eq!(encode_player(&save).expect("encode"), golden);
+fn player_with_safe_location_and_respawn_matches_bounded_writer() {
+    let mut save = valid_save_with_armor();
+    save.safe = Some(PlayerLocation {
+        dimension: 1,
+        position: [3.0, 64.0, 4.0],
+    });
+    save.respawn_present = true;
+    save.respawn_position = [5.0, 64.0, 6.0];
+    save.respawn_dimension = 1;
+    let n = player_encoded_len(&save).expect("length");
+    let mut buf = vec![0u8; n];
+    assert_eq!(encode_player_into(&save, &mut buf).expect("encode_into"), n);
+    assert_eq!(buf, encode_player(&save).expect("encode"));
+    assert_eq!(decode_player(save.player_id, &buf).expect("decode"), save);
 }
 
 #[test]

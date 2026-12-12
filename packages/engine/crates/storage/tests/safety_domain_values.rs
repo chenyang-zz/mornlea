@@ -1,8 +1,5 @@
 //! Current save values use the domain constructors as their rule source.
 
-use std::fs;
-use std::path::PathBuf;
-
 use storage::{
     ContainerSnapshot, ItemStack, PlayerId, PlayerSave, StorageError, StorageKind, checked_section,
     decode_player, encode_player,
@@ -139,31 +136,27 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         storage::checked_item_stack(armor),
         Err(StorageError::Corrupt(_))
     ));
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/server/storage/player/testdata/player-v9.bin");
-    let golden = fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
-    let player = PlayerId::from_bytes([
-        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
-        0xff,
-    ]);
-    let decoded = decode_player(player, &golden).expect("v9 fixture");
+    let player = canonical();
     let mut save = PlayerSave {
-        player_id: decoded.player_id,
-        revision: decoded.revision,
-        display_name: decoded.display_name,
-        current: decoded.current,
-        yaw: decoded.yaw,
-        pitch: decoded.pitch,
-        safe: decoded.safe,
-        inventory: decoded.inventory,
-        health: decoded.health,
-        hunger: decoded.hunger,
-        saturation_milli: decoded.saturation_milli,
-        exhaustion_milli: decoded.exhaustion_milli,
-        respawn_present: decoded.respawn_present,
-        respawn_position: decoded.respawn_position,
-        respawn_dimension: decoded.respawn_dimension,
-        armor: decoded.armor,
+        player_id: player,
+        revision: 1,
+        display_name: "Player".to_owned(),
+        current: storage::PlayerLocation {
+            dimension: 0,
+            position: [0.0, 64.0, 0.0],
+        },
+        yaw: 0.0,
+        pitch: 0.0,
+        safe: None,
+        inventory: Default::default(),
+        health: 20,
+        hunger: 20,
+        saturation_milli: 5_000,
+        exhaustion_milli: 0,
+        respawn_present: false,
+        respawn_position: [0.0; 3],
+        respawn_dimension: 0,
+        armor: [ItemStack::default(); 4],
     };
     save.armor[0] = armor;
     save.armor[1] = ItemStack {

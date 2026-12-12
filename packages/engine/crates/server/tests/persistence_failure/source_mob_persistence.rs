@@ -470,7 +470,6 @@ mod actual_disk {
         DiskOptions {
             region_handle_cap: 1,
             create: storage::Metadata {
-                format_version: storage::METADATA_CURRENT_VERSION,
                 seed: 42,
                 spawn_dimension: 0,
                 spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
@@ -930,47 +929,32 @@ mod actual_disk {
         assert!(!root.0.join("passive_mobs.bin").exists());
     }
     #[test]
-    fn actual_corrupt_future_and_io_aggregate_loads_are_hard_failures() {
+    fn actual_corrupt_and_io_aggregate_loads_are_hard_failures() {
         for family in [SaveKey::Hostiles, SaveKey::Passives] {
-            for mode in 0..3 {
+            for io_error in [false, true] {
                 let root = Root::new();
                 let mut disk = DiskStore::open(&root.0, options()).unwrap();
-                let (name, magic) = if family == SaveKey::Hostiles {
-                    ("hostile_mobs.bin", b"MHST")
+                let name = if family == SaveKey::Hostiles {
+                    "hostile_mobs.bin"
                 } else {
-                    ("passive_mobs.bin", b"PMST")
+                    "passive_mobs.bin"
                 };
-                if mode == 2 {
-                    fs::create_dir(root.0.join(name)).unwrap();
+                let path = root.0.join(name);
+                if io_error {
+                    fs::create_dir(path).unwrap();
+                    assert!(matches!(
+                        disk.load(family.clone()),
+                        Err(ServerError::Io { .. })
+                    ));
                 } else {
-                    let bytes = if mode == 0 {
-                        vec![0; 12]
-                    } else {
-                        let mut bytes = magic.to_vec();
-                        bytes.extend_from_slice(&99u32.to_le_bytes());
-                        bytes.extend_from_slice(&1u32.to_le_bytes());
-                        bytes
-                    };
-                    fs::write(root.0.join(name), bytes).unwrap();
-                }
-                let failure = disk.load(family.clone()).unwrap_err();
-                match (mode, failure) {
-                    (
-                        0,
-                        ServerError::Storage {
+                    fs::write(path, b"corrupt").unwrap();
+                    assert!(matches!(
+                        disk.load(family.clone()),
+                        Err(ServerError::Storage {
                             kind: StorageFailure::Corrupt,
                             ..
-                        },
-                    )
-                    | (
-                        1,
-                        ServerError::Storage {
-                            kind: StorageFailure::FutureVersion,
-                            ..
-                        },
-                    )
-                    | (2, ServerError::Io { .. }) => {}
-                    _ => panic!("unexpected aggregate failure: {failure:?}"),
+                        })
+                    ));
                 }
                 let state = base();
                 assert!(!state.mob_persistence_enabled());

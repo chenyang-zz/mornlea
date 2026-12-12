@@ -1,7 +1,4 @@
 //! `save.hostile`: the hostile-mob aggregate save (`hostile_mobs.bin`).
-//!
-//! The hostile-mob aggregate save (`hostile_mobs.bin`). Only schema v2 is
-//! accepted and written.
 
 use crate::bytes::{ByteReader, SliceWriter};
 use crate::error::{StorageResult, corrupt};
@@ -10,12 +7,6 @@ use crate::mob::MobCodec;
 
 /// Maximum number of records one hostile-mob save may hold.
 pub const MAX_HOSTILE_MOBS: usize = 64;
-
-/// Envelope version written by the current encoder.
-pub use crate::mob::ENVELOPE_VERSION;
-
-/// Schema written by the current encoder.
-pub const CURRENT_SCHEMA: u32 = 2;
 
 const RECORD_LENGTH: usize = 73;
 /// Physical byte ceiling for the aggregate file.
@@ -61,7 +52,6 @@ pub struct HostileMobs {
 const CODEC: MobCodec<HostileMob, MAX_HOSTILE_MOBS> = MobCodec {
     name: "hostile",
     magic: MAGIC,
-    schema: CURRENT_SCHEMA,
     stride: RECORD_LENGTH,
     id: |record| record.id,
     validate: validate_record,

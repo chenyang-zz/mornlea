@@ -1,13 +1,12 @@
 //! `save.region`: region-file format primitives.
 //!
-//! Ported from the Go `region` storage codec. A region file is a fixed
-//! superblock followed by two mutually-backing banks; a chunk payload lives in
-//! the data area after the fixed headers. Selection prefers the newest valid
-//! committed bank; identical ties select bank A and divergent ties fail.
+//! A region file contains a fixed superblock, two banks, and the chunk data
+//! area. Selection prefers the newest valid committed bank. Identical ties
+//! select bank A and divergent ties fail.
 
 use crate::bytes::is_zero;
 use crate::crc32c::{crc32c, crc32c_join};
-use crate::error::{StorageError, StorageResult, corrupt, future_version};
+use crate::error::{StorageError, StorageResult, corrupt};
 
 mod superblock;
 pub use superblock::{decode_superblock, encode_superblock, encode_superblock_into};
@@ -40,9 +39,6 @@ const REGION_ENTRY_SIZE: usize = 24;
 /// Largest compressed chunk payload a single region entry may hold.
 pub const MAX_COMPRESSED_CHUNK: u32 = 1 << 20;
 
-/// Current region format version.
-pub const CURRENT_VERSION: u32 = 1;
-
 const SUPERBLOCK_MAGIC: [u8; 4] = *b"MCGR";
 const BANK_MAGIC: [u8; 4] = *b"MCGB";
 const SUPERBLOCK_LENGTH: usize = SECTOR_SIZE as usize;
@@ -50,29 +46,27 @@ const SUPERBLOCK_CRC_OFFSET: usize = SECTOR_SIZE as usize - 4;
 const BANK_HEADER_SIZE: usize = 64;
 
 const SUPER_MAGIC: usize = 0;
-const SUPER_VERSION: usize = 4;
-const SUPER_SECTOR_SIZE: usize = 8;
-const SUPER_DIMENSION: usize = 12;
-const SUPER_REGION_X: usize = 16;
-const SUPER_REGION_Z: usize = 20;
-const SUPER_BANK_A_START: usize = 24;
-const SUPER_BANK_B_START: usize = 28;
-const SUPER_BANK_SECTORS: usize = 32;
-const SUPER_DATA_START: usize = 36;
-const SUPER_RESERVED: usize = 40;
+const SUPER_SECTOR_SIZE: usize = 4;
+const SUPER_DIMENSION: usize = 8;
+const SUPER_REGION_X: usize = 12;
+const SUPER_REGION_Z: usize = 16;
+const SUPER_BANK_A_START: usize = 20;
+const SUPER_BANK_B_START: usize = 24;
+const SUPER_BANK_SECTORS: usize = 28;
+const SUPER_DATA_START: usize = 32;
+const SUPER_RESERVED: usize = 36;
 
 const BANK_MAGIC_OFFSET: usize = 0;
-const BANK_VERSION: usize = 4;
-const BANK_SECTOR_SIZE: usize = 8;
-const BANK_DIMENSION: usize = 12;
-const BANK_REGION_X: usize = 16;
-const BANK_REGION_Z: usize = 20;
-const BANK_GENERATION: usize = 24;
-const BANK_ENTRY_COUNT: usize = 32;
-const BANK_ENTRY_SIZE: usize = 36;
-const BANK_SECTORS_OFFSET: usize = 40;
-const BANK_DATA_START: usize = 44;
-const BANK_RESERVED: usize = 48;
+const BANK_SECTOR_SIZE: usize = 4;
+const BANK_DIMENSION: usize = 8;
+const BANK_REGION_X: usize = 12;
+const BANK_REGION_Z: usize = 16;
+const BANK_GENERATION: usize = 20;
+const BANK_ENTRY_COUNT: usize = 28;
+const BANK_ENTRY_SIZE: usize = 32;
+const BANK_SECTORS_OFFSET: usize = 36;
+const BANK_DATA_START: usize = 40;
+const BANK_RESERVED: usize = 44;
 const BANK_CRC_OFFSET: usize = BANK_HEADER_SIZE - 4;
 const BANK_ENTRIES: usize = BANK_HEADER_SIZE;
 const BANK_PADDING: usize = BANK_ENTRIES + REGION_SLOTS * REGION_ENTRY_SIZE;
@@ -180,7 +174,6 @@ pub fn encode_region_bank_into(
     let encoded = &mut dst[..BANK_SIZE];
     encoded.fill(0);
     encoded[BANK_MAGIC_OFFSET..BANK_MAGIC_OFFSET + 4].copy_from_slice(&BANK_MAGIC);
-    put_u32(encoded, BANK_VERSION, CURRENT_VERSION);
     put_u32(encoded, BANK_SECTOR_SIZE, SECTOR_SIZE);
     put_u32(encoded, BANK_DIMENSION, key.dimension as u32);
     put_u32(encoded, BANK_REGION_X, key.x as u32);
@@ -218,16 +211,6 @@ pub fn decode_region_bank(key: RegionKey, encoded: &[u8], file_size: i64) -> Sto
     }
     if region_bank_checksum(encoded) != u32_at(encoded, BANK_CRC_OFFSET) {
         return Err(corrupt("region bank CRC32C", "checksum mismatch"));
-    }
-    let version = u32_at(encoded, BANK_VERSION);
-    if version > CURRENT_VERSION {
-        return Err(future_version("region bank version", version));
-    }
-    if version != CURRENT_VERSION {
-        return Err(corrupt(
-            "region bank version",
-            format!("unsupported version {version}"),
-        ));
     }
     if u32_at(encoded, BANK_SECTOR_SIZE) != SECTOR_SIZE
         || u32_at(encoded, BANK_ENTRY_COUNT) != REGION_SLOTS as u32
@@ -269,8 +252,7 @@ pub fn decode_region_bank(key: RegionKey, encoded: &[u8], file_size: i64) -> Sto
 ///
 /// Each side carries its own decode result: a decode failure is a fact about
 /// that copy, not about the file. A structurally valid bank with generation
-/// zero is an uncommitted standby and is treated as invalid, exactly as the
-/// Go selector does.
+/// zero is an uncommitted standby and is treated as invalid.
 pub fn select_region_bank(
     bank_a: StorageResult<Bank>,
     bank_b: StorageResult<Bank>,
@@ -405,8 +387,6 @@ fn validate_region_bank(bank: &Bank, file_size: i64, check_file_size: bool) -> S
 }
 
 fn region_bank_checksum(encoded: &[u8]) -> u32 {
-    // The checksum covers the whole bank with the checksum field itself read
-    // as zero, matching the Go `crc32.New(CRCTable)` write sequence.
     crc32c_join(&[
         &encoded[..BANK_CRC_OFFSET],
         &[0, 0, 0, 0],

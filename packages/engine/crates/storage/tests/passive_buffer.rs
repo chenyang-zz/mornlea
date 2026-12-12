@@ -29,9 +29,9 @@ fn empty_save_revision_one_accepted_revision_zero_rejected() {
         records: vec![],
     };
     let n = passive_mobs_encoded_len(&save).expect("length");
-    assert_eq!(n, 32);
+    assert_eq!(n, 24);
     let encoded = encode_passive_mobs(&save).expect("encode");
-    assert_eq!(encoded.len(), 32);
+    assert_eq!(encoded.len(), 24);
     decode_passive_mobs(&encoded).expect("decode empty");
 
     let zero = PassiveMobs {
@@ -52,7 +52,7 @@ fn empty_save_revision_one_accepted_revision_zero_rejected() {
 fn record_count_thirty_two_accepted_thirty_three_rejected() {
     let records: Vec<_> = (1..=32).map(base_mob).collect();
     let save = valid_save(records);
-    assert_eq!(passive_mobs_encoded_len(&save).expect("32 length"), 2336);
+    assert_eq!(passive_mobs_encoded_len(&save).expect("32 length"), 2328);
     encode_passive_mobs(&save).expect("32 encode");
 
     let too_many: Vec<_> = (1..=33).map(base_mob).collect();
@@ -134,8 +134,8 @@ fn health_boundaries() {
 #[test]
 fn one_record_is_seventy_two_bytes_with_zero_reserved_tail() {
     let encoded = encode_passive_mobs(&valid_save(vec![base_mob(1)])).expect("encode");
-    assert_eq!(encoded.len(), 32 + 72);
-    let record = &encoded[32..32 + 72];
+    assert_eq!(encoded.len(), 24 + 72);
+    let record = &encoded[24..24 + 72];
     assert_eq!(record.len(), 72);
     assert!(record[42..72].iter().all(|&b| b == 0));
 }
@@ -144,7 +144,7 @@ fn one_record_is_seventy_two_bytes_with_zero_reserved_tail() {
 fn buffer_canaries_at_exact_encoded_length() {
     let save = valid_save(vec![base_mob(1)]);
     let n = passive_mobs_encoded_len(&save).expect("length");
-    assert_eq!(n, 32 + 72);
+    assert_eq!(n, 24 + 72);
     let expected = encode_passive_mobs(&save).expect("encode");
 
     let mut short = vec![0xA5; n - 1];

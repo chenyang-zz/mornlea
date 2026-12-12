@@ -19,9 +19,8 @@ use server::contracts::{
 use server::store::disk::{DiskOptions, DiskStore};
 use server::transport::memory::MemoryTransport;
 use storage::{
-    COMPANION_TASK_RUNNING, CompanionBody, Inventory, METADATA_CURRENT_VERSION, Metadata,
-    MetadataChunkPos, PlanStep, PlayerId, StoredCompanionQueue, StoredCompanionTask,
-    StoredCompanions,
+    COMPANION_TASK_RUNNING, CompanionBody, CompanionSave, Inventory, Metadata, MetadataChunkPos,
+    PlanStep, PlayerId, StoredCompanionQueue, StoredCompanionTask,
 };
 
 fn service_command(root: &Path) -> Command {
@@ -543,7 +542,6 @@ fn open_world(world: &Path) -> DiskStore {
         DiskOptions {
             region_handle_cap: 1,
             create: Metadata {
-                format_version: METADATA_CURRENT_VERSION,
                 seed: 42,
                 spawn_dimension: 0,
                 spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -571,10 +569,9 @@ fn seed_companion_running_goto(world: &Path) {
         inventory: Inventory::default(),
     };
     let mut generate = || Ok::<_, ServerError>(PlayerId::from_bytes(raw_id(0xa0)));
-    let (mut aggregate, _) =
-        storage::merge_companions_v5(&StoredCompanions::default(), &[body], Some(&mut generate))
-            .unwrap();
-    aggregate.queues = vec![StoredCompanionQueue {
+    let (mut save, _) =
+        storage::merge_companions(&CompanionSave::default(), &[body], Some(&mut generate)).unwrap();
+    save.queues = vec![StoredCompanionQueue {
         id: PlayerId::from_bytes(raw_id(1)),
         has_current: true,
         current: StoredCompanionTask {
@@ -587,13 +584,6 @@ fn seed_companion_running_goto(world: &Path) {
         },
         pending: Vec::new(),
     }];
-    let save = storage::CompanionSave {
-        revision: aggregate.revision.max(1),
-        agent_namespace_id: aggregate.agent_namespace_id,
-        records: aggregate.records,
-        lifecycles: aggregate.lifecycles,
-        queues: aggregate.queues,
-    };
     let bytes = storage::companions_encoded_len(&save).unwrap();
     let snapshot = OwnedSnapshot::try_new(
         SaveKey::Companions,

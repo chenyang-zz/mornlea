@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use storage::{
-    CompanionSave, HostileMobs, Inventory, ItemStack, METADATA_CURRENT_VERSION, Metadata,
-    MetadataChunkPos, PassiveMobs, PlayerLocation, PlayerSave,
+    CompanionSave, HostileMobs, Inventory, ItemStack, Metadata, MetadataChunkPos, PassiveMobs,
+    PlayerLocation, PlayerSave,
 };
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -46,7 +46,6 @@ fn uuid(tag: u8) -> [u8; 16] {
 }
 fn metadata(time: u64, weather: u8) -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 7,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -137,15 +136,6 @@ fn canonical(root: &TestRoot, key: &SaveKey) -> PathBuf {
     })
 }
 
-fn player_path(root: &TestRoot, id: PlayerId) -> PathBuf {
-    let b = id.bytes();
-    root.0.join("players").join(format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}.player",
-        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-        b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
-    ))
-}
-
 #[derive(Clone)]
 struct Fault(Arc<Mutex<Option<(IoFaultPoint, IoPhase)>>>);
 impl DiskIo for Fault {
@@ -216,7 +206,6 @@ fn all_families_round_trip() {
             (SaveKey::Player(_), LoadedValue::Player(value)) => assert_eq!(value.revision, 7),
             (SaveKey::Companions, LoadedValue::Companions(value)) => {
                 assert_eq!(value.revision, 7);
-                assert_eq!(value.source_schema, storage::COMPANION_CURRENT_SCHEMA);
             }
             (SaveKey::Hostiles, LoadedValue::Hostiles(value)) => assert_eq!(value.revision, 7),
             (SaveKey::Passives, LoadedValue::Passives(value)) => assert_eq!(value.revision, 7),
@@ -269,7 +258,7 @@ fn each_failure_complete_file() {
 }
 
 #[test]
-fn future_and_corrupt_preserved() {
+fn corrupt_and_oversized_files_are_preserved() {
     let root = TestRoot::new();
     let mut files = AtomicFiles::open(&root.0).unwrap();
     for item in all(7) {
@@ -292,14 +281,14 @@ fn future_and_corrupt_preserved() {
         assert_eq!(fs::read(&path).unwrap(), b"corrupt");
     }
     let path = canonical(&root, &SaveKey::Metadata);
-    let mut future = storage::encode_world_metadata(&metadata(1, 0)).unwrap();
-    future[4..8].copy_from_slice(&(METADATA_CURRENT_VERSION + 1).to_le_bytes());
-    fs::write(&path, &future).unwrap();
+    let mut oversized = storage::encode_world_metadata(&metadata(1, 0)).unwrap();
+    oversized.push(0);
+    fs::write(&path, &oversized).unwrap();
     assert_eq!(
         files.load(SaveKey::Metadata),
         Err(ServerError::Storage {
             family: "metadata",
-            kind: StorageFailure::FutureVersion
+            kind: StorageFailure::Corrupt
         })
     );
     assert!(
@@ -310,51 +299,7 @@ fn future_and_corrupt_preserved() {
             )
             .is_err()
     );
-    assert_eq!(fs::read(path).unwrap(), future);
-
-    let mut oversized_future = future.clone();
-    oversized_future.extend([0; 100]);
-    let path = canonical(&root, &SaveKey::Metadata);
-    fs::write(&path, &oversized_future).unwrap();
-    assert_eq!(
-        files.load(SaveKey::Metadata),
-        Err(ServerError::Storage {
-            family: "metadata",
-            kind: StorageFailure::FutureVersion
-        })
-    );
-    assert_eq!(fs::read(path).unwrap(), oversized_future);
-}
-
-#[test]
-fn retired_records_are_rejected_without_write() {
-    let root = TestRoot::new();
-    let mut files = AtomicFiles::open(&root.0).unwrap();
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../server/storage");
-    let player_bytes = fs::read(fixtures.join("player/testdata/player-v8.bin")).unwrap();
-    let id = PlayerId::try_from_bytes(player_bytes[12..28].try_into().unwrap()).unwrap();
-    let path = player_path(&root, id);
-    fs::write(&path, &player_bytes).unwrap();
-    assert!(matches!(
-        files.load(SaveKey::Player(id)),
-        Err(ServerError::Storage {
-            kind: StorageFailure::Corrupt,
-            ..
-        })
-    ));
-    assert_eq!(fs::read(path).unwrap(), player_bytes);
-
-    let companion_bytes = fs::read(fixtures.join("companion/testdata/companions-v4.bin")).unwrap();
-    let path = canonical(&root, &SaveKey::Companions);
-    fs::write(&path, &companion_bytes).unwrap();
-    assert!(matches!(
-        files.load(SaveKey::Companions),
-        Err(ServerError::Storage {
-            kind: StorageFailure::Corrupt,
-            ..
-        })
-    ));
-    assert_eq!(fs::read(path).unwrap(), companion_bytes);
+    assert_eq!(fs::read(path).unwrap(), oversized);
 }
 
 #[test]

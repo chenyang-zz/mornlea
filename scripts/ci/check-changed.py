@@ -92,12 +92,12 @@ def python_tests(project, path):
     return selected
 
 
-def rust_checks(crate, targets, paths):
+def rust_checks(crate, targets):
     package = "godot@0.1.0" if crate == "godot" else crate
     cargo = ["cargo", "test", "--locked", "-p", package]
     # Go helpers in these targets link the engine from this checkout's release
     # directory. A shared Cargo cache alone does not populate that directory.
-    if crate == "server" and targets & {"", "server_contract", "persistence_failure"}:
+    if crate == "server" and targets & {"", "server_contract"}:
         yield ".", ["make", "rust"]
     if "" in targets:
         if crate != "server":
@@ -113,15 +113,6 @@ def rust_checks(crate, targets, paths):
         if target in agent_tests:
             python = Path(AGENT, ".venv/bin/python").absolute()
             cmd = ["env", f"MORNLEA_AGENT_PYTHON={python}", *cmd]
-        if target == "persistence_failure":
-            if any(
-                p.startswith("scripts/rust-server-")
-                or Path(p).name.startswith(("activation", "prepare_previous", "persistence_failure.rs"))
-                for p in paths
-            ):
-                yield ".", ["scripts/ci/run-rust-quality.sh", "--persistence"]
-                continue
-            cmd.extend(["--", "--skip", "activation::"])
         yield ENGINE, cmd
 
 
@@ -256,7 +247,7 @@ def commands(paths):
         if paths & FLUID_REPLAY_INPUTS:
             crates["server"].add("server_replay")
         for crate, targets in sorted(crates.items()):
-            yield from rust_checks(crate, targets, paths)
+            yield from rust_checks(crate, targets)
     if go:
         yield ".", ["scripts/agents/race-changed.sh", "--files", *sorted(go)]
 

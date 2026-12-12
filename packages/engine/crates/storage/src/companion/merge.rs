@@ -1,4 +1,3 @@
-//! Pure v5 configuration merge prepares a complete result before caller-owned durability.
 use super::*;
 use std::collections::BTreeMap;
 
@@ -44,11 +43,11 @@ enum PendingIdentity {
 /// Merges configured identities while preserving stored bodies and independent memory revisions.
 /// Entropy belongs to the caller and is consumed in canonical order; errors return no partial save.
 /// With no generator, explicitly choose an error type, such as `std::convert::Infallible`.
-pub fn merge_companions_v5<E>(
-    loaded: &StoredCompanions,
+pub fn merge_companions<E>(
+    loaded: &CompanionSave,
     active: &[CompanionBody],
     generate: Option<&mut dyn FnMut() -> Result<PlayerId, E>>,
-) -> Result<(StoredCompanions, bool), CompanionMergeError<E>> {
+) -> Result<(CompanionSave, bool), CompanionMergeError<E>> {
     let input = canonical_input(loaded)?;
     if active.len() > MAX_ACTIVE {
         return Err(corrupt("companion active count", "exceeds limit").into());
@@ -73,7 +72,7 @@ pub fn merge_companions_v5<E>(
         .iter()
         .map(|l| (l.id.to_bytes(), l))
         .collect();
-    let mut changed = input.source_schema != CURRENT_SCHEMA;
+    let mut changed = input.revision == 0;
     let mut lifecycles = Vec::with_capacity(bodies.len());
     let mut queues = Vec::new();
     let mut pending = Vec::with_capacity(bodies.len());
@@ -106,7 +105,6 @@ pub fn merge_companions_v5<E>(
         lifecycles.push(next);
         pending.push(identity);
     }
-    // An unchanged v5 value needs neither a new aggregate revision nor an entropy provider.
     if !changed {
         return Ok((input, false));
     }
@@ -129,19 +127,8 @@ pub fn merge_companions_v5<E>(
         }
     }
     let records: Vec<_> = bodies.into_values().cloned().collect();
-    let (records, lifecycles, queues) =
-        canonical_v5_parts_borrowed(revision, namespace, &records, &lifecycles, &queues)?;
-    Ok((
-        StoredCompanions {
-            source_schema: CURRENT_SCHEMA,
-            revision,
-            agent_namespace_id: namespace,
-            records,
-            lifecycles,
-            queues,
-        },
-        true,
-    ))
+    let merged = canonical_save(revision, namespace, &records, &lifecycles, &queues)?;
+    Ok((merged, true))
 }
 
 fn zero_lifecycle(id: PlayerId, active: bool, memory_epoch: u64) -> StoredCompanionLifecycle {
@@ -166,40 +153,19 @@ fn generated_identity<E>(
     Ok(value)
 }
 
-fn canonical_input(loaded: &StoredCompanions) -> StorageResult<StoredCompanions> {
-    match loaded.source_schema {
-        0 => {
-            if loaded.revision != 0
-                || !loaded.agent_namespace_id.is_zero()
-                || !loaded.records.is_empty()
-                || !loaded.lifecycles.is_empty()
-                || !loaded.queues.is_empty()
-            {
-                return Err(corrupt("companion missing aggregate", "has data"));
-            }
-            Ok(StoredCompanions::default())
+fn canonical_input(loaded: &CompanionSave) -> StorageResult<CompanionSave> {
+    if loaded.revision == 0 {
+        let missing = CompanionSave::default();
+        if loaded != &missing {
+            return Err(corrupt("companion missing aggregate", "has data"));
         }
-        CURRENT_SCHEMA => {
-            let (records, lifecycles, queues) = canonical_v5_parts_borrowed(
-                loaded.revision,
-                loaded.agent_namespace_id,
-                &loaded.records,
-                &loaded.lifecycles,
-                &loaded.queues,
-            )?;
-            Ok(StoredCompanions {
-                source_schema: CURRENT_SCHEMA,
-                revision: loaded.revision,
-                agent_namespace_id: loaded.agent_namespace_id,
-                records,
-                lifecycles,
-                queues,
-            })
-        }
-        other if other > CURRENT_SCHEMA => Err(future_version("companion schema", other)),
-        other => Err(corrupt(
-            "companion schema",
-            format!("unsupported older schema {other}"),
-        )),
+        return Ok(missing);
     }
+    canonical_save(
+        loaded.revision,
+        loaded.agent_namespace_id,
+        &loaded.records,
+        &loaded.lifecycles,
+        &loaded.queues,
+    )
 }

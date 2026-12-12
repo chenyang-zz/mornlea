@@ -3,9 +3,7 @@ use super::super::companion_chat::CompanionChatBook;
 use super::*;
 use crate::core::actor_projection::project_companion;
 use crate::core::companion_chat::CompanionTaskObservation;
-use storage::{
-    COMPANION_MAX_SUMMARY_BYTES, CompanionSave, StoredCompanionLifecycle, StoredCompanions,
-};
+use storage::{COMPANION_MAX_SUMMARY_BYTES, CompanionSave, StoredCompanionLifecycle};
 
 pub(super) struct CompanionPersistence {
     last_tasks: Vec<CompanionTaskObservation>,
@@ -24,7 +22,7 @@ impl AuthorityState {
     pub fn enable_companion_persistence(
         &mut self,
         definitions: &[(CompanionId, CompanionName)],
-        loaded: StoredCompanions,
+        loaded: CompanionSave,
     ) -> Result<(), ServerError> {
         self.require_live_chunks(true)?;
         if self.actor_saves.is_none()
@@ -36,7 +34,6 @@ impl AuthorityState {
             || self.companion.chat.ever_configured
             || definitions.is_empty()
             || definitions.len() > 4
-            || loaded.source_schema != 5
             || loaded.revision == 0
         {
             return Err(INVALID);
@@ -101,19 +98,12 @@ impl AuthorityState {
             prepared.push((id, owner));
         }
         let persisted_revision = loaded.revision;
-        let save = CompanionSave {
-            revision: persisted_revision,
-            agent_namespace_id: loaded.agent_namespace_id,
-            records: loaded.records,
-            lifecycles: loaded.lifecycles,
-            queues: loaded.queues,
-        };
         // This is the final fallible operation; all prepared resident transfers below are owned.
         self.actor_saves
             .as_mut()
             .unwrap()
             .retain(
-                SaveValue::Companions(save),
+                SaveValue::Companions(loaded),
                 persisted_revision,
                 false,
                 true,
@@ -208,7 +198,7 @@ impl AuthorityState {
                 field: "companion_memory_cas",
             });
         }
-        let mut aggregate = self.current_companion_aggregate()?;
+        let mut aggregate = self.current_companion_aggregate()?.clone();
         let lifecycle = aggregate
             .lifecycles
             .iter_mut()
@@ -219,13 +209,7 @@ impl AuthorityState {
         lifecycle.summary = summary;
         lifecycle.tombstone_operation_id = StoredPlayerId::default();
         self.actor_saves.as_mut().ok_or(OWNERSHIP)?.observe(
-            SaveValue::Companions(CompanionSave {
-                revision: 1,
-                agent_namespace_id: aggregate.agent_namespace_id,
-                records: aggregate.records,
-                lifecycles: aggregate.lifecycles,
-                queues: aggregate.queues,
-            }),
+            SaveValue::Companions(aggregate),
             true,
             false,
         )?;
@@ -310,7 +294,7 @@ impl AuthorityState {
         let aggregate = self.current_companion_aggregate()?;
         self.companion
             .chat
-            .snapshot_persisted(&aggregate, &self.residents.runtimes)
+            .snapshot_persisted(aggregate, &self.residents.runtimes)
             .map_err(|_| OWNERSHIP)?;
         Ok(())
     }
@@ -321,7 +305,7 @@ impl AuthorityState {
             return Ok(());
         }
         self.preflight_companion_persistence()?;
-        let mut aggregate = self.current_companion_aggregate()?;
+        let mut aggregate = self.current_companion_aggregate()?.clone();
         for actor in &self.residents.actors {
             let ActorKey::Companion(id) = actor.key else {
                 continue;
@@ -350,15 +334,9 @@ impl AuthorityState {
             .persistence_observation(&queues)
             .map_err(|_| OWNERSHIP)?;
         let changed = tasks != self.companion_persistence.as_ref().unwrap().last_tasks;
-        let value = SaveValue::Companions(CompanionSave {
-            revision: 1,
-            agent_namespace_id: aggregate.agent_namespace_id,
-            records: aggregate.records,
-            lifecycles: aggregate.lifecycles,
-            queues,
-        });
+        aggregate.queues = queues;
         let ledger = self.actor_saves.as_mut().ok_or(OWNERSHIP)?;
-        ledger.observe(value, true, false)?;
+        ledger.observe(SaveValue::Companions(aggregate), true, false)?;
         // Observe has already proved open, existing and eligible ownership for the raw dirty fact.
         if changed {
             ledger.mark_observation_changed(&SaveKey::Companions)?;
@@ -367,7 +345,7 @@ impl AuthorityState {
         Ok(())
     }
 
-    fn current_companion_aggregate(&self) -> Result<StoredCompanions, ServerError> {
+    fn current_companion_aggregate(&self) -> Result<&CompanionSave, ServerError> {
         let (_, SaveValue::Companions(save)) = self
             .actor_saves
             .as_ref()
@@ -380,14 +358,7 @@ impl AuthorityState {
         if save.records.len() > 64 || save.lifecycles.len() > 64 || save.queues.len() > 4 {
             return Err(OWNERSHIP);
         }
-        Ok(StoredCompanions {
-            source_schema: 5,
-            revision: 1,
-            agent_namespace_id: save.agent_namespace_id,
-            records: save.records.clone(),
-            lifecycles: save.lifecycles.clone(),
-            queues: save.queues.clone(),
-        })
+        Ok(save)
     }
 }
 

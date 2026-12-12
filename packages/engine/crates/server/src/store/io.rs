@@ -71,7 +71,6 @@ pub fn io_error(operation: Operation, error: io::Error) -> ServerError {
 pub fn storage_error(family: &'static str, error: storage::StorageError) -> ServerError {
     let kind = match error {
         storage::StorageError::Corrupt(_) => StorageFailure::Corrupt,
-        storage::StorageError::FutureVersion(_) => StorageFailure::FutureVersion,
         storage::StorageError::OutputTooSmall { .. } => StorageFailure::OutputTooSmall,
     };
     ServerError::Storage { family, kind }

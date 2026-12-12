@@ -1,8 +1,4 @@
 //! Byte primitives shared by the save codecs.
-//!
-//! Each Go storage domain owns a private copy of these helpers; this module is
-//! the single Rust copy. Fixed-width integers are little-endian, matching the
-//! on-disk layout of every `save.*` family.
 
 /// Sequential little-endian reader over an immutable record.
 ///

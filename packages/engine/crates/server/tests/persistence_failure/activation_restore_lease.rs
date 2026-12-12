@@ -4,20 +4,6 @@ use super::*;
 use server::store::lease::WorldLease;
 use std::os::unix::fs::MetadataExt;
 
-fn restore(scope: &Scope, manifest: &Path, world: &Path, backup: &Path) -> (i32, String) {
-    let nonce = manifest_str(&read_manifest(manifest), "start_nonce");
-    run_script_functions(
-        scope,
-        "restore_backup_world \"$1\" \"$2\" \"$3\" \"$4\"",
-        &[
-            &manifest.to_string_lossy(),
-            &world.to_string_lossy(),
-            &backup.to_string_lossy(),
-            &nonce,
-        ],
-    )
-}
-
 fn inode(path: &Path) -> (u64, u64) {
     let info = fs::symlink_metadata(path).expect("stat real inode");
     (info.dev(), info.ino())
@@ -40,29 +26,28 @@ fn lease_refuses(root: &Path) -> bool {
     }
 }
 
-fn go_refuses(scope: &Scope, world: &Path) {
-    let log_path = scope.path("refused-go.log");
+fn rust_refuses(scope: &Scope, world: &Path) {
+    let log_path = scope.path("refused-rust.log");
     let log = File::create(&log_path).expect("refusal log");
-    let mut child = Command::new(previous_bin())
-        .args([
-            "--world",
-            &world.to_string_lossy(),
-            "--listen",
-            "127.0.0.1:0",
-        ])
-        .stdout(log.try_clone().expect("clone log"))
-        .stderr(log)
-        .spawn()
-        .expect("spawn actual previous writer");
-    if !wait_until(Duration::from_secs(15), || {
-        child.try_wait().expect("poll Go").is_some()
-    }) {
-        stop_child(&mut child, "unexpected admitted Go writer");
-        panic!("actual Go writer was admitted while restore owns the lease");
-    }
-    assert!(!child.wait().expect("collect Go").success());
+    let mut child = TerminationChild(
+        Command::new(rust_bin())
+            .args(["--serve", "--world"])
+            .arg(world)
+            .args(["--listen", "127.0.0.1:0", "--max-ticks", "0"])
+            .stdout(log.try_clone().expect("clone log"))
+            .stderr(log)
+            .spawn()
+            .expect("spawn actual Rust writer"),
+    );
+    assert!(wait_until(Duration::from_secs(15), || {
+        child.0.try_wait().expect("poll Rust").is_some()
+    }));
+    assert!(!child.0.wait().expect("collect refused Rust").success());
     let log = fs::read_to_string(log_path).expect("read refusal");
-    assert!(log.contains("lock"), "actual native lock refusal: {log}");
+    assert!(
+        log.contains("WouldBlock"),
+        "actual native lock refusal: {log}"
+    );
 }
 
 #[test]
@@ -71,9 +56,8 @@ fn held_real_world_lease_refuses_exact_restore_wrapper_without_mutation() {
     let run = scope.path("run");
     let world = run.join("world");
     let backup = run.join("backup");
-    let (mut go, _, _, _) = prepare_go_world(&previous_bin(), &world, "restore-held");
-    stop_child(&mut go, "preparing Go world");
-    let manifest = script_activate(&scope, &world, &backup, &run, &[]);
+    prepare_rust_world(&world);
+    let manifest = script_activate(&world, &backup, &run);
     let record = quiesce_rust(&manifest);
     let nonce = manifest_str(&record, "start_nonce");
     let before = fs::read(&manifest).expect("manifest before");
@@ -82,7 +66,7 @@ fn held_real_world_lease_refuses_exact_restore_wrapper_without_mutation() {
     let directory = inode(&world);
     let lock = inode(&world.join(LOCK_BASENAME));
     let owner = WorldLease::acquire(&world).expect("hold actual Rust lease");
-    let (code, output) = restore(&scope, &manifest, &world, &backup);
+    let (code, output) = script_restore(&manifest);
     assert_ne!(
         code, 0,
         "held native lease must refuse restoration: {output}"
@@ -98,7 +82,7 @@ fn held_real_world_lease_refuses_exact_restore_wrapper_without_mutation() {
     assert_eq!(inode(&world.join(LOCK_BASENAME)), lock);
     assert!(!PathBuf::from(format!("{}.restore.{nonce}", world.display())).exists());
     assert!(!PathBuf::from(format!("{}.retired.{nonce}", world.display())).exists());
-    go_refuses(&scope, &world);
+    rust_refuses(&scope, &world);
     release_guard(owner);
     release_guard(WorldLease::acquire(&world).expect("lease releases after checked owner release"));
 }
@@ -108,8 +92,6 @@ struct RestoreFixture {
     manifest: PathBuf,
     world: PathBuf,
     backup: PathBuf,
-    seed: u64,
-    player: [u8; 16],
     directory: (u64, u64),
     lock: (u64, u64),
 }
@@ -120,9 +102,8 @@ impl RestoreFixture {
         let run = scope.path("run");
         let world = run.join("world");
         let backup = run.join("backup");
-        let (mut go, _, seed, player) = prepare_go_world(&previous_bin(), &world, "restore-probe");
-        stop_child(&mut go, "preparing Go restore fixture");
-        let manifest = script_activate(&scope, &world, &backup, &run, &[]);
+        prepare_rust_world(&world);
+        let manifest = script_activate(&world, &backup, &run);
         quiesce_rust(&manifest);
         if !equal {
             fs::write(world.join("original-only.dat"), b"retained original bytes")
@@ -135,8 +116,6 @@ impl RestoreFixture {
             manifest,
             world,
             backup,
-            seed,
-            player,
             directory,
             lock,
         }
@@ -171,36 +150,14 @@ impl RestoreFixture {
     }
 
     fn actual_restart(&self) {
-        let (code, output) = run_script(&[
-            "rollback",
-            "--manifest",
-            &self.manifest.to_string_lossy(),
-            "--data-policy",
-            "restore-backup",
-        ]);
-        assert_eq!(code, 0, "sealed verifier and actual Go restart: {output}");
-        let record = read_manifest(&self.manifest);
-        let report = read_manifest(
-            &self
-                .manifest
-                .parent()
-                .unwrap()
-                .join("previous-verifier-report.json"),
-        );
-        assert_eq!(report["compatible"], true);
+        let metadata = fs::read(self.backup.join("world.meta")).unwrap();
+        prepare_rust_world(&self.world);
         assert_eq!(
-            report["world_tree_sha256"],
-            tree_hash(&self.backup, &[LOCK_BASENAME, BACKUP_IDENTITY_BASENAME])
+            storage::decode_world_metadata(&fs::read(self.world.join("world.meta")).unwrap())
+                .unwrap()
+                .seed,
+            storage::decode_world_metadata(&metadata).unwrap().seed
         );
-        let (_, seed) = go_login(
-            &last_go_listen(self.manifest.parent().unwrap()),
-            self.player,
-            "restore-probe",
-        )
-        .expect("actual previous Go admits original identity");
-        assert_eq!(seed, self.seed);
-        assert!(lease_refuses(&self.world));
-        stop_previous(&record);
     }
 }
 
@@ -314,7 +271,7 @@ impl Drop for HelperChild {
 }
 
 #[test]
-fn actual_boundaries_hold_one_inode_against_rust_and_previous_go() {
+fn actual_boundaries_hold_one_inode_against_rust_writers() {
     for boundary in ["staged", "swapped", "installed"] {
         let fixture = RestoreFixture::new(boundary, false);
         let backup_before = tree_hash(&fixture.backup, &[LOCK_BASENAME]);
@@ -336,7 +293,7 @@ fn actual_boundaries_hold_one_inode_against_rust_and_previous_go() {
                     "Rust refuses {boundary} at {}",
                     root.display()
                 );
-                go_refuses(&fixture.scope, root);
+                rust_refuses(&fixture.scope, root);
             }
         }
         assert_eq!(
@@ -379,12 +336,7 @@ fn kill_after_exact_exchange_or_retirement_resumes_with_directory_roles_even_for
             release_guard(
                 WorldLease::acquire(&fixture.world).expect("kill releases native helper lock"),
             );
-            let (code, output) = restore(
-                &fixture.scope,
-                &fixture.manifest,
-                &fixture.world,
-                &fixture.backup,
-            );
+            let (code, output) = script_restore(&fixture.manifest);
             assert_eq!(code, 0, "actual shell crash continuation: {output}");
             fixture.assert_installed();
             assert_eq!(tree_hash(&fixture.backup, &[LOCK_BASENAME]), backup_before);
@@ -396,35 +348,20 @@ fn kill_after_exact_exchange_or_retirement_resumes_with_directory_roles_even_for
 #[test]
 fn installed_restore_is_idempotent_and_rejects_a_live_owner_through_each_alias() {
     let fixture = RestoreFixture::new("idempotent", false);
-    let (code, output) = restore(
-        &fixture.scope,
-        &fixture.manifest,
-        &fixture.world,
-        &fixture.backup,
-    );
+    let (code, output) = script_restore(&fixture.manifest);
     assert_eq!(code, 0, "{output}");
     fixture.assert_installed();
     let before = fs::read(&fixture.manifest).unwrap();
     let current = inode(&fixture.world);
     for _ in 0..2 {
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
+        let (code, output) = script_restore(&fixture.manifest);
         assert_eq!(code, 0, "{output}");
         assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
         assert_eq!(inode(&fixture.world), current);
     }
     for root in [&fixture.world, &fixture.sibling("retired")] {
         let guard = WorldLease::acquire(root).expect("hold an actual installed alias");
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
+        let (code, output) = script_restore(&fixture.manifest);
         assert_ne!(code, 0);
         assert!(output.contains("FAIL writer_live"), "{output}");
         assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
@@ -572,11 +509,7 @@ fn strict_manifest_backup_and_lock_identity_refuse_before_mutation() {
             "backup-duplicate" => {
                 let identity = fixture.backup.join(BACKUP_IDENTITY_BASENAME);
                 let source = fs::read_to_string(&identity).unwrap();
-                fs::write(
-                    identity,
-                    source.replacen('{', "{\"migration_version\": 1,", 1),
-                )
-                .unwrap();
+                fs::write(identity, source.replacen('{', "{\"seed\": 42,", 1)).unwrap();
                 "backup_mismatch"
             }
             "special-backup" => {
@@ -588,12 +521,7 @@ fn strict_manifest_backup_and_lock_identity_refuse_before_mutation() {
         };
         let before = fs::read(&fixture.manifest).unwrap();
         let current = tree_hash(&fixture.world, &[LOCK_BASENAME]);
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
+        let (code, output) = script_restore(&fixture.manifest);
         assert_ne!(code, 0);
         assert!(
             output.contains(&format!("FAIL {expected}")),
@@ -607,31 +535,31 @@ fn strict_manifest_backup_and_lock_identity_refuse_before_mutation() {
     }
 }
 
+fn prepare_copied_stage(fixture: &RestoreFixture, staged: &Path, checkpointed: bool) {
+    if checkpointed {
+        let mut helper = HelperChild::paused(fixture, "staged");
+        helper.kill_collect();
+        fs::remove_file(staged.join(LOCK_BASENAME)).unwrap();
+    } else {
+        copy_dir(&fixture.backup, staged);
+        fs::remove_file(staged.join(BACKUP_IDENTITY_BASENAME)).unwrap();
+    }
+    File::create(staged.join(LOCK_BASENAME)).unwrap();
+}
+
 #[test]
-fn stale_and_legacy_copied_stage_locks_are_guarded_before_deletion_or_rebinding() {
-    for legacy in [false, true] {
+fn copied_stage_locks_are_guarded_before_deletion_or_rebinding() {
+    for checkpointed in [false, true] {
         let fixture = RestoreFixture::new("stage-owner", false);
         let staged = fixture.sibling("restore");
-        copy_dir(&fixture.backup, &staged);
-        if legacy {
-            set_manifest_field(
-                &fixture.manifest,
-                "restore_stage",
-                serde_json::json!("staged"),
-            );
-        }
+        prepare_copied_stage(&fixture, &staged, checkpointed);
         let stage_lock = inode(&staged.join(LOCK_BASENAME));
         assert_ne!(stage_lock, fixture.lock);
         let stage_before = tree_hash(&staged, &[LOCK_BASENAME]);
         let before = fs::read(&fixture.manifest).unwrap();
         let guard =
             WorldLease::acquire(&staged).expect("actual writer owns stale copied stage lock");
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
+        let (code, output) = script_restore(&fixture.manifest);
         assert_ne!(code, 0);
         assert!(output.contains("FAIL writer_live"), "{output}");
         assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
@@ -640,121 +568,10 @@ fn stale_and_legacy_copied_stage_locks_are_guarded_before_deletion_or_rebinding(
         assert_eq!(inode(&fixture.world), fixture.directory);
         assert!(!fixture.sibling("retired").exists());
         release_guard(guard);
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
+        let (code, output) = script_restore(&fixture.manifest);
         assert_eq!(code, 0, "quiescent stage lineage can be replaced: {output}");
         fixture.assert_installed();
     }
-}
-
-#[test]
-fn legacy_missing_stage_recovers_and_foreign_current_collision_refuses() {
-    for stage in ["staged", "old_retired"] {
-        let fixture = RestoreFixture::new("legacy-missing", false);
-        fs::rename(&fixture.world, fixture.sibling("retired")).unwrap();
-        set_manifest_field(&fixture.manifest, "restore_stage", serde_json::json!(stage));
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
-        assert_eq!(code, 0, "legacy absent staged copy: {output}");
-        fixture.assert_installed();
-    }
-    let fixture = RestoreFixture::new("foreign-current", false);
-    let retired = fixture.sibling("retired");
-    fs::rename(&fixture.world, &retired).unwrap();
-    copy_dir(&fixture.backup, &fixture.world);
-    set_manifest_field(
-        &fixture.manifest,
-        "restore_stage",
-        serde_json::json!("old_retired"),
-    );
-    let before = fs::read(&fixture.manifest).unwrap();
-    let foreign = inode(&fixture.world);
-    let (code, output) = restore(
-        &fixture.scope,
-        &fixture.manifest,
-        &fixture.world,
-        &fixture.backup,
-    );
-    assert_ne!(code, 0);
-    assert!(output.contains("FAIL identity_mismatch"), "{output}");
-    assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
-    assert_eq!(inode(&fixture.world), foreign);
-    assert_eq!(inode(&retired), fixture.directory);
-    assert_eq!(inode(&retired.join(LOCK_BASENAME)), fixture.lock);
-}
-
-#[test]
-fn historical_installed_checkpoint_qualifies_same_lineage_and_refuses_split_lineage() {
-    for same in [true, false] {
-        let fixture = RestoreFixture::new("legacy-installed", false);
-        let retired = fixture.sibling("retired");
-        fs::rename(&fixture.world, &retired).unwrap();
-        copy_dir(&fixture.backup, &fixture.world);
-        fs::remove_file(fixture.world.join(BACKUP_IDENTITY_BASENAME)).unwrap();
-        if same {
-            fs::remove_file(fixture.world.join(LOCK_BASENAME)).unwrap();
-            fs::hard_link(
-                retired.join(LOCK_BASENAME),
-                fixture.world.join(LOCK_BASENAME),
-            )
-            .unwrap();
-        }
-        let current_lock = inode(&fixture.world.join(LOCK_BASENAME));
-        set_manifest_field(
-            &fixture.manifest,
-            "lease_identity",
-            serde_json::json!(format!("world.lock:{}:{}", current_lock.0, current_lock.1)),
-        );
-        set_manifest_field(
-            &fixture.manifest,
-            "restore_stage",
-            serde_json::json!("backup_installed"),
-        );
-        let before = fs::read(&fixture.manifest).unwrap();
-        let original = tree_hash(&retired, &[LOCK_BASENAME]);
-        let (code, output) = constructor(&fixture, "");
-        if same {
-            assert_eq!(code, 0, "same-lineage legacy qualification: {output}");
-            fixture.assert_installed();
-            assert_eq!(
-                read_manifest(&fixture.manifest)["restore_original_tree_sha256"],
-                original
-            );
-        } else {
-            assert_ne!(code, 0);
-            assert!(
-                output.contains("FAIL identity_mismatch"),
-                "split lineage: {output}"
-            );
-            assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
-            assert_eq!(inode(&retired.join(LOCK_BASENAME)), fixture.lock);
-            assert_eq!(inode(&fixture.world.join(LOCK_BASENAME)), current_lock);
-            assert_eq!(tree_hash(&retired, &[LOCK_BASENAME]), original);
-        }
-    }
-    let fixture = RestoreFixture::new("retired-absent", true);
-    assert_eq!(
-        restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup
-        )
-        .0,
-        0
-    );
-    fs::remove_dir_all(fixture.sibling("retired")).unwrap();
-    let before = fs::read(&fixture.manifest).unwrap();
-    assert_eq!(constructor(&fixture, "").0, 0);
-    assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
 }
 
 #[test]
@@ -783,12 +600,7 @@ fn streamed_copy_preserves_regular_file_and_directory_metadata() {
         "backup_tree_sha256",
         serde_json::json!(hash),
     );
-    let (code, output) = restore(
-        &fixture.scope,
-        &fixture.manifest,
-        &fixture.world,
-        &fixture.backup,
-    );
+    let (code, output) = script_restore(&fixture.manifest);
     assert_eq!(code, 0, "streamed native installation: {output}");
     for relative in ["", "offline-copy", "offline-copy/large.dat"] {
         let source = fs::metadata(fixture.backup.join(relative)).unwrap();
@@ -805,17 +617,10 @@ fn streamed_copy_preserves_regular_file_and_directory_metadata() {
 
 #[test]
 fn secondary_copied_stage_descriptor_remains_held_until_installed_boundary_returns() {
-    for legacy in [false, true] {
+    for checkpointed in [false, true] {
         let fixture = RestoreFixture::new("secondary-span", false);
         let stage = fixture.sibling("restore");
-        copy_dir(&fixture.backup, &stage);
-        if legacy {
-            set_manifest_field(
-                &fixture.manifest,
-                "restore_stage",
-                serde_json::json!("staged"),
-            );
-        }
+        prepare_copied_stage(&fixture, &stage, checkpointed);
         let alias = fixture.scope.path("copied-lock-alias");
         fs::create_dir(&alias).unwrap();
         fs::hard_link(stage.join(LOCK_BASENAME), alias.join(LOCK_BASENAME)).unwrap();
@@ -845,6 +650,11 @@ fn uncertain_retirement_barrier_is_retried_before_installed_publication() {
     set_manifest_field(
         &fixture.manifest,
         "world_path",
+        serde_json::json!(fixture.world),
+    );
+    set_manifest_field(
+        &fixture.backup.join(BACKUP_IDENTITY_BASENAME),
+        "source",
         serde_json::json!(fixture.world),
     );
     let (code, output) = constructor(
@@ -882,16 +692,7 @@ module._sync = refused_parent
     assert!(output.contains("FAIL restore_failed"), "{output}");
     assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
     assert_eq!(inode(&fixture.sibling("retired")), fixture.directory);
-    assert_eq!(
-        restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup
-        )
-        .0,
-        0
-    );
+    assert_eq!(script_restore(&fixture.manifest).0, 0);
     fixture.assert_installed();
 }
 
@@ -912,7 +713,7 @@ fn backup_overlapping_restore_siblings_refuses_without_deleting_verified_source(
             sibling.clone()
         };
         fs::rename(&fixture.backup, &target)
-            .expect("move actual verified Go backup into overlap fixture");
+            .expect("move verified Rust backup into overlap fixture");
         fixture.backup = target;
         set_manifest_field(
             &fixture.manifest,
@@ -934,12 +735,7 @@ fn backup_overlapping_restore_siblings_refuses_without_deleting_verified_source(
             .iter()
             .map(|root| root.exists().then(|| (inode(root), tree_hash(root, &[]))))
             .collect();
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
+        let (code, output) = script_restore(&fixture.manifest);
         assert!(
             fixture.backup.is_dir(),
             "verified backup survives overlap refusal: {output}"
@@ -968,230 +764,6 @@ fn backup_overlapping_restore_siblings_refuses_without_deleting_verified_source(
     }
 }
 
-fn prepare_legacy_return(fixture: &RestoreFixture, staged_copy: bool) {
-    if staged_copy {
-        copy_dir(&fixture.backup, &fixture.sibling("restore"));
-    }
-    fs::rename(&fixture.world, fixture.sibling("retired")).unwrap();
-    set_manifest_field(
-        &fixture.manifest,
-        "restore_stage",
-        serde_json::json!("old_retired"),
-    );
-}
-
-#[test]
-fn legacy_return_sync_refusal_recovers_through_actual_cli_with_or_without_staging() {
-    for staged_copy in [false, true] {
-        for equal in [false, true] {
-            let fixture = RestoreFixture::new("legacy-barrier", equal);
-            let original = tree_hash(&fixture.world, &[LOCK_BASENAME]);
-            let backup = tree_hash(&fixture.backup, &[]);
-            prepare_legacy_return(&fixture, staged_copy);
-            let (code, output) = constructor(
-                &fixture,
-                r#"
-real_sync = module._sync
-world = pathlib.Path(sys.argv[3])
-retired = pathlib.Path(str(world) + '.retired.' + sys.argv[5])
-def failed_return_barrier(path):
-    if path == world.parent and world.exists() and not retired.exists():
-        raise OSError('typed injected legacy return directory barrier failure')
-    real_sync(path)
-module._sync = failed_return_barrier
-"#,
-            );
-            assert_ne!(code, 0);
-            assert!(output.contains("FAIL restore_failed"), "{output}");
-            assert_eq!(inode(&fixture.world), fixture.directory);
-            assert_eq!(inode(&fixture.world.join(LOCK_BASENAME)), fixture.lock);
-            assert_eq!(tree_hash(&fixture.world, &[LOCK_BASENAME]), original);
-            assert_eq!(tree_hash(&fixture.backup, &[]), backup);
-            assert!(!fixture.sibling("retired").exists());
-            let checkpoint = read_manifest(&fixture.manifest);
-            assert_eq!(checkpoint["restore_stage"], "old_retired");
-            release_guard(
-                WorldLease::acquire(&fixture.world).expect("typed failure releases original guard"),
-            );
-            let (code, output) = restore(
-                &fixture.scope,
-                &fixture.manifest,
-                &fixture.world,
-                &fixture.backup,
-            );
-            assert_eq!(
-                code, 0,
-                "ordinary CLI resumes real returned legacy original after sync refusal: {output}"
-            );
-            assert_eq!(
-                checkpoint["restore_directory_identity"],
-                format!("{}:{}", fixture.directory.0, fixture.directory.1)
-            );
-            assert_eq!(checkpoint["restore_original_tree_sha256"], original);
-            fixture.assert_installed();
-            assert_eq!(tree_hash(&fixture.backup, &[]), backup);
-            fixture.actual_restart();
-        }
-    }
-}
-
-#[test]
-fn kill_at_actual_legacy_return_resumes_prequalified_original_and_normalizes_staging() {
-    for staged_copy in [false, true] {
-        for equal in [false, true] {
-            let fixture = RestoreFixture::new("return-kill", equal);
-            let original = tree_hash(&fixture.world, &[LOCK_BASENAME]);
-            let backup = tree_hash(&fixture.backup, &[]);
-            if equal {
-                assert_eq!(
-                    original,
-                    tree_hash(&fixture.backup, &[LOCK_BASENAME, BACKUP_IDENTITY_BASENAME])
-                );
-            }
-            prepare_legacy_return(&fixture, staged_copy);
-            let mut helper = HelperChild::paused(&fixture, "legacy_returned");
-            let checkpoint = read_manifest(&fixture.manifest);
-            assert_eq!(checkpoint["restore_stage"], "old_retired");
-            assert_eq!(
-                checkpoint["restore_directory_identity"],
-                format!("{}:{}", fixture.directory.0, fixture.directory.1)
-            );
-            assert_eq!(checkpoint["restore_original_tree_sha256"], original);
-            assert_eq!(inode(&fixture.world), fixture.directory);
-            assert_eq!(inode(&fixture.world.join(LOCK_BASENAME)), fixture.lock);
-            assert!(!fixture.sibling("retired").exists());
-            assert!(lease_refuses(&fixture.world));
-            go_refuses(&fixture.scope, &fixture.world);
-            if staged_copy {
-                assert!(fixture.sibling("restore").is_dir());
-                assert!(lease_refuses(&fixture.sibling("restore")));
-                go_refuses(&fixture.scope, &fixture.sibling("restore"));
-            } else {
-                assert!(!fixture.sibling("restore").exists());
-            }
-            helper.kill_collect();
-            release_guard(
-                WorldLease::acquire(&fixture.world)
-                    .expect("collected helper releases original lease"),
-            );
-            if staged_copy {
-                release_guard(
-                    WorldLease::acquire(&fixture.sibling("restore"))
-                        .expect("collected helper releases copied stage lease"),
-                );
-            }
-            let mut resumed = HelperChild::paused(&fixture, "staged");
-            let staged = read_manifest(&fixture.manifest);
-            assert_eq!(staged["restore_stage"], "staged");
-            assert_eq!(
-                staged["restore_directory_identity"],
-                checkpoint["restore_directory_identity"]
-            );
-            assert_eq!(
-                staged["restore_original_tree_sha256"],
-                checkpoint["restore_original_tree_sha256"]
-            );
-            assert_eq!(
-                inode(&fixture.sibling("restore").join(LOCK_BASENAME)),
-                fixture.lock
-            );
-            assert!(
-                !fixture
-                    .sibling("restore")
-                    .join(BACKUP_IDENTITY_BASENAME)
-                    .exists()
-            );
-            resumed.resume();
-            fixture.assert_installed();
-            assert_eq!(tree_hash(&fixture.backup, &[]), backup);
-            fixture.actual_restart();
-        }
-    }
-}
-
-#[test]
-fn legacy_return_retry_refuses_foreign_current_collisions_and_unqualified_history() {
-    for kind in [
-        "foreign",
-        "changed-original",
-        "still-retired",
-        "unqualified",
-    ] {
-        let fixture = RestoreFixture::new("legacy-negative", true);
-        let retained = fixture.scope.path("retained-original");
-        if kind != "unqualified" {
-            prepare_legacy_return(&fixture, false);
-            let mut helper = HelperChild::paused(&fixture, "legacy_returned");
-            helper.kill_collect();
-            if kind == "foreign" {
-                fs::rename(&fixture.world, &retained).unwrap();
-                copy_dir(&fixture.backup, &fixture.world);
-                fs::remove_file(fixture.world.join(BACKUP_IDENTITY_BASENAME)).unwrap();
-                fs::remove_file(fixture.world.join(LOCK_BASENAME)).unwrap();
-                fs::hard_link(
-                    retained.join(LOCK_BASENAME),
-                    fixture.world.join(LOCK_BASENAME),
-                )
-                .unwrap();
-                assert_eq!(inode(&fixture.world.join(LOCK_BASENAME)), fixture.lock);
-                assert_ne!(inode(&fixture.world), fixture.directory);
-                assert_eq!(
-                    tree_hash(&fixture.world, &[LOCK_BASENAME]),
-                    read_manifest(&fixture.manifest)["restore_original_tree_sha256"]
-                        .as_str()
-                        .unwrap()
-                );
-            } else if kind == "changed-original" {
-                fs::write(
-                    fixture.world.join("changed-original.dat"),
-                    b"changed current body",
-                )
-                .unwrap();
-            } else {
-                copy_dir(&fixture.world, &fixture.sibling("retired"));
-            }
-        } else {
-            set_manifest_field(
-                &fixture.manifest,
-                "restore_stage",
-                serde_json::json!("old_retired"),
-            );
-        }
-        let before = fs::read(&fixture.manifest).unwrap();
-        let backup = tree_hash(&fixture.backup, &[]);
-        let roots = [
-            &fixture.world,
-            &fixture.backup,
-            &fixture.sibling("restore"),
-            &fixture.sibling("retired"),
-            &retained,
-        ];
-        let physical: Vec<_> = roots
-            .iter()
-            .map(|root| root.exists().then(|| (inode(root), tree_hash(root, &[]))))
-            .collect();
-        let (code, output) = restore(
-            &fixture.scope,
-            &fixture.manifest,
-            &fixture.world,
-            &fixture.backup,
-        );
-        assert_ne!(code, 0, "legacy {kind} must refuse adoption");
-        assert!(output.contains("FAIL restore_failed"), "{kind}: {output}");
-        assert_eq!(fs::read(&fixture.manifest).unwrap(), before);
-        assert_eq!(tree_hash(&fixture.backup, &[]), backup);
-        for (root, state) in roots.iter().zip(physical) {
-            assert_eq!(
-                root.exists().then(|| (inode(root), tree_hash(root, &[]))),
-                state
-            );
-        }
-        release_guard(
-            WorldLease::acquire(&fixture.world).expect("refusal releases held current lease"),
-        );
-    }
-}
-
 #[test]
 fn restore_sibling_symlink_aliases_and_loops_are_typed_immutable_refusals() {
     for kind in ["restore", "retired"] {
@@ -1204,12 +776,7 @@ fn restore_sibling_symlink_aliases_and_loops_are_typed_immutable_refusals() {
             let backup = tree_hash(&fixture.backup, &[]);
             let current = tree_hash(&fixture.world, &[]);
             let alias = inode(&sibling);
-            let (code, output) = restore(
-                &fixture.scope,
-                &fixture.manifest,
-                &fixture.world,
-                &fixture.backup,
-            );
+            let (code, output) = script_restore(&fixture.manifest);
             assert_ne!(code, 0);
             assert_eq!(inode(&sibling), alias);
             assert_eq!(fs::read_link(&sibling).unwrap(), *target);

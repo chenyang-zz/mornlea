@@ -26,12 +26,11 @@ use server::contracts::{
 };
 use server::store::mailbox::StoreMailbox;
 use storage::{
-    CHUNK_CURRENT_SCHEMA, CHUNK_ENVELOPE_LENGTH, ChestSlot, Chunk, ChunkCodec, ChunkSave,
-    CompanionSave, ContainerSnapshot, DropSlot, FurnaceSlot, HostileMobs, Inventory, ItemStack,
-    MAX_COMPRESSED_CHUNK, METADATA_CURRENT_VERSION, Metadata, MetadataChunkPos, PassiveMobs,
-    PlayerLocation, PlayerSave, StorageKind, chunk_logical_len, companions_encoded_len,
-    hostile_mobs_encoded_len, passive_mobs_encoded_len, player_encoded_len,
-    world_metadata_encoded_len,
+    CHUNK_ENVELOPE_LENGTH, ChestSlot, Chunk, ChunkCodec, ChunkSave, CompanionSave,
+    ContainerSnapshot, DropSlot, FurnaceSlot, HostileMobs, Inventory, ItemStack,
+    MAX_COMPRESSED_CHUNK, Metadata, MetadataChunkPos, PassiveMobs, PlayerLocation, PlayerSave,
+    StorageKind, chunk_logical_len, companions_encoded_len, hostile_mobs_encoded_len,
+    passive_mobs_encoded_len, player_encoded_len, world_metadata_encoded_len,
 };
 
 /// The frozen chunk reservation: compression maximum plus envelope.
@@ -151,7 +150,6 @@ fn passives_snapshot(revision: u64) -> OwnedSnapshot {
 
 fn metadata_value() -> Metadata {
     Metadata {
-        format_version: METADATA_CURRENT_VERSION,
         seed: 7,
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
@@ -213,7 +211,7 @@ fn chunk_snapshot(index: i32, revision: u64) -> OwnedSnapshot {
         revision,
         chunk: empty_chunk(),
     };
-    chunk_logical_len(&save, CHUNK_CURRENT_SCHEMA).expect("chunk snapshot validates");
+    chunk_logical_len(&save).expect("chunk snapshot validates");
     OwnedSnapshot::try_new(
         chunk_key(index),
         revision,

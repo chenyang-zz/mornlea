@@ -139,19 +139,10 @@ fn parse_args(argv: &[String]) -> Args {
     }
 }
 
-/// Loads the manifest record and checks the schema version plus the fields
-/// this binary binds before touching the world.
 fn load_manifest(path: &Path) -> serde_json::Value {
     let text = fs::read_to_string(path).unwrap_or_else(|_| fail("invalid_manifest", "unreadable"));
     let manifest: serde_json::Value =
         serde_json::from_str(&text).unwrap_or_else(|_| fail("invalid_manifest", "malformed json"));
-    if manifest
-        .get("schema_version")
-        .and_then(|value| value.as_u64())
-        != Some(1)
-    {
-        fail("invalid_manifest", "unsupported schema_version");
-    }
     for field in ["start_nonce", "world_path", "phase"] {
         if manifest
             .get(field)
@@ -225,10 +216,6 @@ fn main() {
     let nonce = manifest_field(&manifest, "start_nonce").to_owned();
     match manifest_field(&manifest, "phase") {
         "Prepared" | "RustRunning" | "StopRequested" | "Quiescent" => {}
-        "DataVerified" | "PreviousRunning" => fail(
-            "writer_live",
-            "manifest already belongs to the previous runtime",
-        ),
         _ => fail("invalid_manifest", "unknown phase"),
     }
 
@@ -260,15 +247,12 @@ fn main() {
     let identity = lease_identity(&world);
     let mut files = match AtomicFiles::open(&world) {
         Ok(files) => files,
-        Err(_) => fail("incompatible_save", "stored world does not open"),
+        Err(_) => fail("invalid_world", "stored world does not open"),
     };
     match files.load(SaveKey::Metadata) {
         Ok(LoadedValue::Metadata(_)) => {}
-        Ok(_) => fail(
-            "incompatible_save",
-            "metadata key decodes to another family",
-        ),
-        Err(_) => fail("incompatible_save", "stored metadata does not decode"),
+        Ok(_) => fail("invalid_world", "metadata key decodes to another family"),
+        Err(_) => fail("invalid_world", "stored metadata does not decode"),
     }
 
     if args.dry_run {
