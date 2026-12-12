@@ -303,7 +303,7 @@ def source_identity(repository):
 
 def contract_sha(repository):
     digest = hashlib.sha256()
-    root = repository / "packages/engine/crates/mornlea_client_core"
+    root = repository / "packages/engine/crates/client_core"
     sources = (root / "contract-sources.txt").read_text(encoding="utf-8").splitlines()
     if not sources:
         raise ValueError("empty contract source list")

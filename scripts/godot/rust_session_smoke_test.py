@@ -65,7 +65,7 @@ class RunnerTests(unittest.TestCase):
     def test_contract_digest_follows_manifest_order_and_requires_nested_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
-            core = repo / "packages/engine/crates/mornlea_client_core"
+            core = repo / "packages/engine/crates/client_core"
             frame = "src/presentation/frame/terrain.rs"
             family = "src/contracts/family.rs"
             for name in (frame, family):

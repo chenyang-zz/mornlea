@@ -8,7 +8,7 @@ members = [
     "crates/protocol",
     "crates/storage",
     "crates/mornlea_server",
-    "crates/mornlea_client_core",
+    "crates/client_core",
 ]
 resolver = "3"
 
