@@ -11,7 +11,7 @@ import json
 import math
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, Protocol, cast, runtime_checkable
 
 from py4godot.classes import gdclass
@@ -636,6 +636,9 @@ _RECORD_SCHEMAS = {
             )
         ),
         mining=_union(Idle=_null, Active=_mining_active),
+        mining_feedback=_union(
+            Idle=_null, Crack=_struct(target=_block, stage=_word(0, 9)), Broken=_block
+        ),
     ),
     6: _struct(
         view=_inventory_view,
@@ -762,6 +765,7 @@ def _rust_record_size(record: dict[str, Any], numeric_id: int) -> int:
             + (19 if record["movement"]["control"] is not None else 0)
             + (10 if record["correction"] is not None else 0)
             + (18 if record["mining"]["tag"] == "Active" else 0)
+            + {"Idle": 1, "Crack": 14, "Broken": 13}[record["mining_feedback"]["tag"]]
         )
     if numeric_id == 6:
         view = record["view"]["tag"]
@@ -960,8 +964,8 @@ class feature_host(Node):
     feature identities.
     """
 
+    # Dict insertion order is the dependency order and the sole active-feature registry.
     _instances: dict[str, Node]
-    _active_order: list[str]
     _bridge: Node | None
     _bridge_path: str
     _trace: list[str]
@@ -979,7 +983,6 @@ class feature_host(Node):
 
     def _ready(self) -> None:
         self._instances = {}
-        self._active_order = []
         self._bridge = None
         self._bridge_path = ""
         self._trace = []
@@ -1014,14 +1017,12 @@ class feature_host(Node):
                 # session here — features only receive `apply_typed_frame`.
                 apply_ns = _rust_dispatch(self)
                 return
-            for feature_id in self._active_order:
-                instance = self._instances.get(feature_id)
+            for instance in self._instances.values():
                 if instance is not None and instance.has_method("drive_input"):
                     instance.call("drive_input")
             elapsed_ns = max(0, min(int(delta * 1_000_000_000), 100_000_000))
             stepped = False
-            for feature_id in self._active_order:
-                instance = self._instances.get(feature_id)
+            for instance in self._instances.values():
                 if instance is None or not instance.has_method("drive_session"):
                     continue
                 status = instance.call("drive_session", elapsed_ns, 64, 32)
@@ -1030,13 +1031,11 @@ class feature_host(Node):
                 stepped = True
             if not stepped:
                 return
-            for feature_id in self._active_order:
-                instance = self._instances.get(feature_id)
+            for instance in self._instances.values():
                 if instance is not None and instance.has_method("drive_world"):
                     instance.call("drive_world")
             typed: _DictionaryView | None = None
-            for feature_id in self._active_order:
-                instance = self._instances.get(feature_id)
+            for instance in self._instances.values():
                 if instance is None or not instance.has_method("pull_typed_frame"):
                     continue
                 candidate = instance.call("pull_typed_frame")
@@ -1046,8 +1045,7 @@ class feature_host(Node):
             if typed is None:
                 return
             apply_started = time.perf_counter_ns()
-            for feature_id in self._active_order:
-                instance = self._instances.get(feature_id)
+            for instance in self._instances.values():
                 if instance is not None and instance.has_method("apply_typed_frame"):
                     instance.call("apply_typed_frame", typed)
             apply_ns = time.perf_counter_ns() - apply_started
@@ -1143,7 +1141,7 @@ class feature_host(Node):
         _deactivate(self)
 
     def active_count(self) -> int:
-        return len(self._active_order)
+        return len(self._instances)
 
     def trace_json(self) -> str:
         return json.dumps(self._trace, separators=(",", ":"))
@@ -1605,28 +1603,26 @@ def _instantiate_features(
             continue
         if instance is not None:
             host._instances[feature_id] = instance
-            host._active_order.append(feature_id)
     return PlanResult(True, (), tuple(sorted(set(disabled))), plan.order, reasons)
 
 
 def _reset(host: feature_host, epoch: int) -> None:
     # Reset preserves dependency order so providers refresh before their consumers.
-    for feature_id in host._active_order:
+    for feature_id in host._instances:
         host._trace.append(f"reset:{feature_id}:{epoch}")
         host._instances[feature_id].call("reset_feature", epoch)
 
 
 def _deactivate(host: feature_host) -> None:
-    if not hasattr(host, "_active_order"):
+    if not hasattr(host, "_instances"):
         return
     # Consumers deactivate before providers to preserve dependency lifetime safety.
-    for feature_id in reversed(host._active_order):
+    for feature_id in reversed(host._instances):
         host._trace.append(f"deactivate:{feature_id}")
         instance = host._instances[feature_id]
         instance.call("deactivate_feature")
         _release_instance(instance)
     host._instances.clear()
-    host._active_order.clear()
     # Consumers release references first; a refused native close retains its owner.
     host._rust_frame = None
     _close_rust(host)
@@ -1739,7 +1735,7 @@ def _rust_family_table(bridge: Node, token: dict[str, object]) -> tuple[FamilyTa
 
 
 def _required_families(
-    manifests: dict[str, FeatureManifest], active_order: list[str]
+    manifests: dict[str, FeatureManifest], active_order: Iterable[str]
 ) -> tuple[tuple[str, int, int], ...]:
     """The deduplicated family requirements of the features that activated."""
     required: dict[str, tuple[int, int]] = {}
@@ -1949,8 +1945,7 @@ def _rust_dispatch(host: feature_host) -> int:
     host._rust_frame = frame
     host._last_rust_failure = ""
     apply_started = time.perf_counter_ns()
-    for feature_id in host._active_order:
-        instance = host._instances.get(feature_id)
+    for instance in host._instances.values():
         if instance is not None and instance.has_method("apply_typed_frame"):
             instance.call("apply_typed_frame", native_frame)
     return time.perf_counter_ns() - apply_started
@@ -2021,7 +2016,7 @@ def _activate_rust(
         # The instantiation rollback already deactivated the features and
         # closed the core token through `_deactivate`.
         return result
-    host._rust_required = _required_families(manifests, host._active_order)
+    host._rust_required = _required_families(manifests, host._instances)
     host._last_rust_failure = ""
     return result
 
