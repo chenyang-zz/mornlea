@@ -11,6 +11,7 @@ crate-type = ["rlib"]
 getrandom = "=0.3.4"
 domain = { path = "../mornlea_domain" }
 engine = { path = "../mornlea_engine" }
+world = { path = "../world" }
 protocol = { path = "../mornlea_protocol" }
 storage = { path = "../mornlea_storage" }
 serde = "=1.0.229"

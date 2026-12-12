@@ -10,6 +10,7 @@ crate-type = ["rlib"]
 [dependencies]
 domain = { path = "../mornlea_domain" }
 engine = { path = "../mornlea_engine" }
+world = { path = "../world" }
 protocol = { path = "../mornlea_protocol" }
 
 [lints.rust]
