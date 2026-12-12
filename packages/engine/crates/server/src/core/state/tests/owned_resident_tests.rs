@@ -897,8 +897,9 @@ fn compound_work_bounds_precede_validation_and_mutation() {
         cells: vec![(Dimension::OVERWORLD, observed.pos, Some(observed)); 4096],
     });
     assert_eq!(
-        check_effect_work(&RuleEffect::Compound(vec![RuleEffect::Blocks(independent)])),
-        Ok(())
+        checked_effect_parts(&RuleEffect::Compound(vec![RuleEffect::Blocks(independent)]))
+            .map(|parts| parts.len()),
+        Ok(1)
     );
     ctx.stage(RuleEffect::Compound(vec![RuleEffect::Blocks(accepted)]))
         .unwrap();

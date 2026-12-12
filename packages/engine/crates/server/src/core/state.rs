@@ -69,7 +69,7 @@ pub(crate) use ports::encode_packet;
 mod read;
 pub(crate) use read::{DropRehearsal, ObservationTrace};
 mod budget;
-use budget::check_effect_work;
+use budget::checked_effect_parts;
 mod acquisition;
 mod apply;
 mod commit;

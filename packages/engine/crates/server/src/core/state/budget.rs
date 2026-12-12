@@ -1,7 +1,7 @@
 use super::*;
 
 /// Bound independent private producer vectors before rehearsal or journal capture.
-pub(super) fn check_effect_work(effect: &RuleEffect) -> Result<(), RuleReject> {
+pub(super) fn checked_effect_parts(effect: &RuleEffect) -> Result<&[RuleEffect], RuleReject> {
     let rejection = RuleReject::ResourceFull(Resource::RuleEffects);
     let parts = match effect {
         RuleEffect::Compound(parts) if parts.len() <= EFFECT_BUDGET => parts.as_slice(),
@@ -27,7 +27,7 @@ pub(super) fn check_effect_work(effect: &RuleEffect) -> Result<(), RuleReject> {
             }
         }
     }
-    Ok(())
+    Ok(parts)
 }
 
 impl<'a> TickContext<'a> {

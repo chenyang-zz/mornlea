@@ -1,37 +1,30 @@
 use super::*;
 
+#[derive(Default)]
+pub(super) struct EffectRehearsal {
+    projectiles: Option<Vec<ProjectileRecord>>,
+    damage: usize,
+    inventories: BTreeMap<ActorKey, InventoryRecord>,
+    pub(super) drops: BTreeMap<ChunkKey, DropState>,
+    pub(super) containers: BTreeMap<ChunkKey, ContainerState>,
+}
+
 impl<'a> TickContext<'a> {
-    // Each effect lane retains its own private rehearsal until the complete
-    // compound validates; keep their ownership explicit at this boundary.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn validate_effect(
+    pub(super) fn rehearse(&self, effect: &RuleEffect) -> Result<EffectRehearsal, RuleReject> {
+        let mut pending = EffectRehearsal::default();
+        for part in checked_effect_parts(effect)? {
+            self.validate_part(part, &mut pending)?;
+        }
+        Ok(pending)
+    }
+
+    fn validate_part(
         &self,
         effect: &RuleEffect,
-        nested: bool,
-        pending_projectiles: &mut Option<Vec<ProjectileRecord>>,
-        pending_damage: &mut usize,
-        pending_drops: &mut BTreeMap<ChunkKey, DropState>,
-        pending_containers: &mut BTreeMap<ChunkKey, ContainerState>,
-        pending_inventories: &mut BTreeMap<ActorKey, InventoryRecord>,
+        pending: &mut EffectRehearsal,
     ) -> Result<(), RuleReject> {
         match effect {
-            RuleEffect::Compound(parts) => {
-                if nested || parts.len() > EFFECT_BUDGET {
-                    return Err(RuleReject::ResourceFull(Resource::RuleEffects));
-                }
-                for part in parts {
-                    self.validate_effect(
-                        part,
-                        true,
-                        pending_projectiles,
-                        pending_damage,
-                        pending_drops,
-                        pending_containers,
-                        pending_inventories,
-                    )?;
-                }
-                Ok(())
-            }
+            RuleEffect::Compound(_) => unreachable!("checked parts cannot nest"),
             RuleEffect::Actor(record) => {
                 // The record's only own shape rule is the key/body pairing
                 // `ActorRecord::try_new` enforces; restating it here keeps a
@@ -50,19 +43,19 @@ impl<'a> TickContext<'a> {
                 }
             }
             RuleEffect::Inventory(patch) => {
-                self.validate_inventory_patch(patch, pending_inventories)
+                self.validate_inventory_patch(patch, &mut pending.inventories)
             }
             RuleEffect::Container { before, after } => self.validate_container_patch(
                 Dimension::OVERWORLD,
                 before,
                 after,
-                pending_containers,
+                &mut pending.containers,
             ),
             RuleEffect::WorldContainer {
                 dimension,
                 before,
                 after,
-            } => self.validate_container_patch(*dimension, before, after, pending_containers),
+            } => self.validate_container_patch(*dimension, before, after, &mut pending.containers),
             RuleEffect::Viewer { session, view } => match view {
                 Some(lease) if lease.session() == *session => Ok(()),
                 None => Ok(()),
@@ -70,18 +63,15 @@ impl<'a> TickContext<'a> {
             },
             RuleEffect::Blocks(txn) => {
                 self.validate_mutation_basis(txn)?;
-                if txn.writes.len() > EFFECT_BUDGET {
-                    return Err(RuleReject::ResourceFull(Resource::RuleEffects));
-                }
                 self.validate_writes(&txn.writes)?;
                 if let Some(patch) = &txn.inventory {
-                    self.validate_inventory_patch(patch, pending_inventories)?;
+                    self.validate_inventory_patch(patch, &mut pending.inventories)?;
                 }
                 for capture in &txn.containers {
                     if !self.read().available(capture.key) {
                         return Err(RuleReject::StaleObservation);
                     }
-                    let current = if let Some(owner) = pending_containers.get(&capture.key) {
+                    let current = if let Some(owner) = pending.containers.get(&capture.key) {
                         owner.record(capture.key, capture.record.reference)
                     } else {
                         self.read()
@@ -94,7 +84,8 @@ impl<'a> TickContext<'a> {
                 for write in &txn.writes {
                     let key = write.observed.key;
                     if let Some(current) = self.container_chunks.get(&key) {
-                        let next = pending_containers
+                        let next = pending
+                            .containers
                             .entry(key)
                             .or_insert_with(|| current.clone());
                         next.transition(key, write, &txn.containers)?;
@@ -102,51 +93,52 @@ impl<'a> TickContext<'a> {
                     }
                 }
                 if let Some(batch) = &txn.drops {
-                    drop_store::validate_batch(batch)?;
-                    let (key, _) = drop_store::batch_location(batch)?;
-                    if !self.read().available(key) {
-                        return Err(RuleReject::StaleObservation);
-                    }
-                    let next = pending_drop_state(pending_drops, self.drops.get(&key), key)?;
-                    next.insert(key, batch)?;
-                    self.check_drop_revision(key, next)?;
+                    self.validate_drop_batch(batch, &mut pending.drops)?;
                 }
                 Ok(())
             }
-            RuleEffect::Drops(batch) => {
-                drop_store::validate_batch(batch)?;
-                let (key, _) = drop_store::batch_location(batch)?;
-                if !self.read().available(key) {
-                    return Err(RuleReject::StaleObservation);
-                }
-                let next = pending_drop_state(pending_drops, self.drops.get(&key), key)?;
-                next.insert(key, batch)?;
-                self.check_drop_revision(key, next)
-            }
+            RuleEffect::Drops(batch) => self.validate_drop_batch(batch, &mut pending.drops),
             RuleEffect::DropPatch { before, after } => {
                 let key = drop_store::drop_key(before)?;
                 if !self.read().available(key) {
                     return Err(RuleReject::StaleObservation);
                 }
-                let next = pending_drop_state(pending_drops, self.drops.get(&key), key)?;
+                let next = pending_drop_state(&mut pending.drops, self.drops.get(&key), key)?;
                 next.patch(key, before, after.as_ref())?;
                 self.check_drop_revision(key, next)
             }
             RuleEffect::Damage(_) => {
-                if self.damage_intents.len().saturating_add(*pending_damage) >= EFFECT_BUDGET {
+                if self.damage_intents.len().saturating_add(pending.damage) >= EFFECT_BUDGET {
                     return Err(RuleReject::ResourceFull(Resource::RuleEffects));
                 }
-                *pending_damage += 1;
+                pending.damage += 1;
                 Ok(())
             }
             RuleEffect::Projectile { before, after } => {
                 // Only projectile effects allocate this bounded preview. Ordered
                 // validation permits eviction before insertion without publishing it.
-                let records = pending_projectiles.get_or_insert_with(|| self.projectiles.clone());
+                let records = pending
+                    .projectiles
+                    .get_or_insert_with(|| self.projectiles.clone());
                 apply_projectile(records, before.as_ref(), after.as_ref())
             }
             _ => Ok(()),
         }
+    }
+
+    fn validate_drop_batch(
+        &self,
+        batch: &DropBatch,
+        pending: &mut BTreeMap<ChunkKey, DropState>,
+    ) -> Result<(), RuleReject> {
+        drop_store::validate_batch(batch)?;
+        let (key, _) = drop_store::batch_location(batch)?;
+        if !self.read().available(key) {
+            return Err(RuleReject::StaleObservation);
+        }
+        let next = pending_drop_state(pending, self.drops.get(&key), key)?;
+        next.insert(key, batch)?;
+        self.check_drop_revision(key, next)
     }
 
     /// Inventory preimages compare with the latest accepted arm in this
@@ -255,9 +247,6 @@ impl<'a> TickContext<'a> {
     }
 
     fn validate_writes(&self, writes: &[BlockWrite]) -> Result<(), RuleReject> {
-        if writes.len() > EFFECT_BUDGET {
-            return Err(RuleReject::ResourceFull(Resource::RuleEffects));
-        }
         for write in writes {
             if write.observed.key != block_key(write.observed.key.dimension, write.observed.pos)
                 || (write.replacement != write.observed.block
