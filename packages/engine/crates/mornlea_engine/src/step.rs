@@ -252,7 +252,13 @@ fn move_toward(current: Vector, target: Vector, maximum_delta: f32) -> Vector {
 
 // 与 Go movementTarget 逐位一致（三角已由 Go 算好传入）：
 // right.Mul(f32(MoveX)).Add(forward.Mul(f32(MoveZ)))，Normalize().Mul(walkSpeed)。
-fn movement_target(move_x: i8, move_z: i8, walk_speed: f32, yaw_sin: f32, yaw_cos: f32) -> Vector {
+pub fn movement_target(
+    move_x: i8,
+    move_z: i8,
+    walk_speed: f32,
+    yaw_sin: f32,
+    yaw_cos: f32,
+) -> Vector {
     let forward = [-yaw_sin, 0.0, -yaw_cos];
     let right = [yaw_cos, 0.0, -yaw_sin];
     let intent = [

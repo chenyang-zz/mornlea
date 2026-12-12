@@ -1,9 +1,9 @@
 const HEADER_BYTES: usize = 64;
 const CELL_BYTES: usize = 196;
-const PLAYER_WIDTH: f32 = 0.6;
-const PLAYER_HEIGHT: f32 = 1.8;
-const EPSILON: f32 = 1e-5;
-const GROUND_PROBE: f32 = 1e-4;
+pub(crate) const PLAYER_WIDTH: f32 = 0.6;
+pub(crate) const PLAYER_HEIGHT: f32 = 1.8;
+pub(crate) const EPSILON: f32 = 1e-5;
+pub(crate) const GROUND_PROBE: f32 = 1e-4;
 
 pub(crate) const COLLISION_STEP_HEIGHT_OFFSET: usize = 36;
 

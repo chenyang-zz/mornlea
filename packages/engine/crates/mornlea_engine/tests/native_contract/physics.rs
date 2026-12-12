@@ -5,7 +5,7 @@ use engine::native::contracts::{
         PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, PhysicsTuning, SweepBounds,
     },
 };
-use engine::native::physics::NativePhysics;
+use engine::native::physics::{NativePhysics, PreparedMotion};
 
 fn base_tuning() -> PhysicsTuning {
     PhysicsTuning {
@@ -548,5 +548,33 @@ fn saturated_scan_coordinates_and_derived_overflow_are_invalid() {
     outside.state.position[0] = 2_147_483_648.0;
     for request in [overflow, outside] {
         assert_eq!(NativePhysics.step(&request), Err(KernelError::InvalidInput));
+    }
+}
+
+#[test]
+fn prepared_motion_covers_the_prior_velocity_until_a_jump_replaces_it() {
+    let cells = [CollisionCell::default(); 125];
+    let grid = CollisionGrid::try_new([-2, -1, -2], [5; 3], &cells).unwrap();
+    let mut request = empty_request(grid);
+    request.state.velocity = [-4.0, -6.0, 7.0];
+    request.state.on_ground = true;
+    for (jump, fluid, bottom, top) in [
+        (false, false, -7.6, 0.0),
+        (false, true, -6.0, 0.0),
+        (true, false, 0.0, 8.4),
+        (true, true, 0.0, 4.0),
+    ] {
+        request.controls.jump = jump;
+        request.controls.body_in_fluid = fluid;
+        let motion =
+            PreparedMotion::try_new(request.state, request.controls, request.tuning).unwrap();
+        let dt = request.tuning.fixed_delta_seconds;
+        request.sweep = motion.sweep();
+        assert_eq!(request.sweep.minimum, [-4.0 * dt, bottom * dt, 0.0]);
+        assert_eq!(request.sweep.maximum, [0.0, top * dt, 7.0 * dt]);
+        assert_eq!(
+            motion.resolve(grid).unwrap(),
+            NativePhysics.step(&request).unwrap()
+        );
     }
 }
