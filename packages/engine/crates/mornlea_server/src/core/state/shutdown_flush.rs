@@ -172,8 +172,22 @@ mod tests {
         for file in [
             "shutdown.rs",
             "contracts.rs",
-            "state_shutdown_flush.rs",
+            "contracts/actors.rs",
+            "contracts/agent.rs",
+            "contracts/combat.rs",
+            "contracts/errors.rs",
+            "contracts/lifecycle.rs",
+            "contracts/limits.rs",
+            "contracts/mutation.rs",
+            "contracts/persistence.rs",
+            "contracts/phases.rs",
+            "contracts/session.rs",
+            "contracts/simulation.rs",
+            "contracts/snapshot.rs",
+            "state/shutdown_flush.rs",
             "actor_save.rs",
+            "actor_save/flight.rs",
+            "actor_save/validation.rs",
         ] {
             let text = std::fs::read_to_string(root.join(file)).unwrap();
             for (index, line) in text.lines().enumerate() {

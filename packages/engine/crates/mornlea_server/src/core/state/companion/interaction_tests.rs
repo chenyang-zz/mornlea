@@ -482,7 +482,7 @@ impl Harness {
             .filter_map(|fact| match &fact.body {
                 ChatBody::Task {
                     companion, state, ..
-                } if companion.id() == id => Some(state.clone()),
+                } if companion.id() == id => Some(*state),
                 _ => None,
             })
             .collect()

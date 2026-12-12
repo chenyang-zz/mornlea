@@ -988,7 +988,7 @@ fn encoded_completion_uses_shared_fenced_tail() {
         ))
         .is_err()
     );
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/core/state_source_tick.rs");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/core/state/source_tick.rs");
     let continuation = code_without_comments(&std::fs::read_to_string(path).unwrap());
     chain_positions(
         fn_body(&continuation, "fn complete_encoded_with"),

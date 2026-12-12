@@ -392,5 +392,5 @@ impl AuthorityState {
 }
 
 #[cfg(test)]
-#[path = "state_companion_memory_tests.rs"]
+#[path = "memory_tests.rs"]
 mod memory_tests;
