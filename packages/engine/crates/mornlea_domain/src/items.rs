@@ -13,16 +13,66 @@
 
 use crate::identity::DomainError;
 
-/// The absent item number, from the Go `core.ItemNone` zero value.
-const ITEM_NONE: u16 = 0;
+pub const HOTBAR_SLOTS: usize = crate::HotbarSlot::COUNT as usize;
+pub const BACKPACK_SLOTS: usize = 27;
+pub const INVENTORY_SLOTS: usize = HOTBAR_SLOTS + BACKPACK_SLOTS;
+pub const MAX_STACK_COUNT: u8 = 64;
 
-/// Exclusive upper bound of the registered item numbering, from the Go
-/// `core.ItemIDMax` sentinel: every number below it other than `ITEM_NONE` is
-/// registered, and the sentinel itself is the first unregistered number.
-const ITEM_ID_MAX: u16 = 66;
-
-/// Per-slot count of a stackable item, from the Go `core.MaxStackCount`.
-const MAX_STACK_COUNT: u8 = 64;
+pub const ITEM_NONE: u16 = 0;
+pub const ITEM_STONE: u16 = 1;
+pub const ITEM_DIRT: u16 = 2;
+pub const ITEM_GRASS: u16 = 3;
+pub const ITEM_STONE_BRICK: u16 = 4;
+pub const ITEM_COAL: u16 = 5;
+pub const ITEM_RAW_IRON: u16 = 6;
+pub const ITEM_IRON_INGOT: u16 = 7;
+pub const ITEM_FURNACE: u16 = 8;
+pub const ITEM_IRON_BLOCK: u16 = 9;
+pub const ITEM_STONE_PICKAXE: u16 = 10;
+pub const ITEM_IRON_PICKAXE: u16 = 11;
+pub const ITEM_BROKEN_STONE_PICKAXE: u16 = 12;
+pub const ITEM_BROKEN_IRON_PICKAXE: u16 = 13;
+pub const ITEM_CHEST: u16 = 14;
+pub const ITEM_LIGHT_BLOCK: u16 = 15;
+pub const ITEM_SAND: u16 = 18;
+pub const ITEM_GRAVEL: u16 = 19;
+pub const ITEM_OAK_LOG: u16 = 20;
+pub const ITEM_OAK_PLANKS: u16 = 21;
+pub const ITEM_GLASS: u16 = 23;
+pub const ITEM_BRICK: u16 = 24;
+pub const ITEM_CLAY: u16 = 27;
+pub const ITEM_STONE_HOE: u16 = 30;
+pub const ITEM_IRON_HOE: u16 = 31;
+pub const ITEM_BROKEN_STONE_HOE: u16 = 32;
+pub const ITEM_BROKEN_IRON_HOE: u16 = 33;
+pub const ITEM_WHEAT: u16 = 35;
+pub const ITEM_BREAD: u16 = 36;
+pub const ITEM_STICK: u16 = 37;
+pub const ITEM_WORKBENCH: u16 = 38;
+pub const ITEM_BONE_MEAL: u16 = 39;
+pub const ITEM_POTATO: u16 = 40;
+pub const ITEM_CARROT: u16 = 41;
+pub const ITEM_POISONOUS_POTATO: u16 = 42;
+pub const ITEM_DOOR: u16 = 43;
+pub const ITEM_TORCH: u16 = 44;
+pub const ITEM_ROTTEN_FLESH: u16 = 45;
+pub const ITEM_BED: u16 = 46;
+pub const ITEM_WOODEN_SWORD: u16 = 47;
+pub const ITEM_STONE_SWORD: u16 = 48;
+pub const ITEM_IRON_SWORD: u16 = 49;
+pub const ITEM_RAW_BEEF: u16 = 53;
+pub const ITEM_COOKED_BEEF: u16 = 54;
+pub const ITEM_EMPTY_BUCKET: u16 = 55;
+pub const ITEM_WATER_BUCKET: u16 = 56;
+pub const ITEM_SAPLING: u16 = 57;
+pub const ITEM_IRON_HELMET: u16 = 58;
+pub const ITEM_IRON_CHESTPLATE: u16 = 59;
+pub const ITEM_IRON_LEGGINGS: u16 = 60;
+pub const ITEM_IRON_BOOTS: u16 = 61;
+pub const ITEM_BOW: u16 = 62;
+pub const ITEM_ARROW: u16 = 63;
+pub const ITEM_BONE: u16 = 64;
+pub const ITEM_ID_MAX: u16 = 66;
 
 /// Item numbers that hold at most one per slot, from the Go
 /// `core.ItemStackLimit` branch that returns `1`: tools and their spent forms,
@@ -36,24 +86,29 @@ const SINGLE_COUNT_ITEMS: [u16; 22] = [
 /// and armor forms carry no entry because their durability is expressed by the
 /// item number itself rather than by a remaining budget.
 const DURABILITY_MAXIMA: [(u16, u16); 12] = [
-    (10, 131),
-    (11, 250),
-    (30, 131),
-    (31, 250),
-    (47, 59),
-    (48, 131),
-    (49, 250),
-    (58, 165),
-    (59, 240),
-    (60, 225),
-    (61, 195),
-    (62, 120),
+    (ITEM_STONE_PICKAXE, 131),
+    (ITEM_IRON_PICKAXE, 250),
+    (ITEM_STONE_HOE, 131),
+    (ITEM_IRON_HOE, 250),
+    (ITEM_WOODEN_SWORD, 59),
+    (ITEM_STONE_SWORD, 131),
+    (ITEM_IRON_SWORD, 250),
+    (ITEM_IRON_HELMET, 165),
+    (ITEM_IRON_CHESTPLATE, 240),
+    (ITEM_IRON_LEGGINGS, 225),
+    (ITEM_IRON_BOOTS, 195),
+    (ITEM_BOW, 120),
 ];
 
 /// Smelting inputs and their unique product, from the Go `core.SmeltingOutput`.
 /// This one table also defines the product set, so `is_smelting_product` reads
 /// the same rows instead of a second whitelist.
-const SMELTING_INPUTS: [(u16, u16); 4] = [(6, 7), (18, 23), (27, 24), (53, 54)];
+const SMELTING_INPUTS: [(u16, u16); 4] = [
+    (ITEM_RAW_IRON, ITEM_IRON_INGOT),
+    (ITEM_SAND, ITEM_GLASS),
+    (ITEM_CLAY, ITEM_BRICK),
+    (ITEM_RAW_BEEF, ITEM_COOKED_BEEF),
+];
 
 /// Reports the per-slot count limit of one item number.
 ///

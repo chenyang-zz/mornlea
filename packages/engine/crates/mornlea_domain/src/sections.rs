@@ -1,15 +1,4 @@
-//! Registered block numbering, the world and section geometry, and the compact
-//! section storage value.
-//!
-//! Every rule here is ported from the Go `core` geometry and the Go
-//! `protocol.SectionData.Validate` section rules, which the protocol crate's
-//! `block.rs` mirrors while that crate still owns the wire codecs. This crate
-//! sits below `protocol` and cannot import it, so the numbering lives
-//! here as the domain's single copy: the tests pin every value against the Go
-//! rule, and a protocol port consumes this copy instead of growing a second
-//! one. A section keeps the compact representation the wire and the save
-//! format use, so a snapshot never expands into 4096 block IDs at the contract
-//! boundary and a codec conversion never recompresses or reorders a palette.
+//! Shared world geometry and checked compact block sections.
 
 use crate::identity::DomainError;
 use crate::locations::{BlockPos, ChunkPos};
@@ -19,7 +8,7 @@ use crate::locations::{BlockPos, ChunkPos};
 const BLOCK_ID_MAX: u16 = 90;
 
 /// Section edge length in blocks, from the Go `core.SectionSize`.
-const SECTION_SIZE: i32 = 16;
+pub const SECTION_SIZE: i32 = 16;
 
 /// Logarithm of `SECTION_SIZE` base two, from the Go `core.SectionShift`.
 const SECTION_SHIFT: i32 = 4;
@@ -28,16 +17,16 @@ const SECTION_SHIFT: i32 = 4;
 const SECTION_MASK: i32 = SECTION_SIZE - 1;
 
 /// Lowest block Y coordinate inside the world, inclusive (`core.MinY`).
-pub(crate) const MIN_Y: i32 = -64;
+pub const MIN_Y: i32 = -64;
 
 /// Exclusive upper bound of block Y coordinates inside the world (`core.MaxY`).
-pub(crate) const MAX_Y: i32 = 320;
+pub const MAX_Y: i32 = 320;
 
 /// Number of sections in a chunk column (`core.SectionsPerChunk`).
-pub(crate) const SECTIONS_PER_CHUNK: usize = 24;
+pub const SECTIONS_PER_CHUNK: usize = ((MAX_Y - MIN_Y) / SECTION_SIZE) as usize;
 
 /// Number of blocks in one section (`core.BlocksPerSection`).
-const BLOCKS_PER_SECTION: usize = 4096;
+pub const BLOCKS_PER_SECTION: usize = (SECTION_SIZE as usize).pow(3);
 
 /// Reports whether a block number is registered.
 ///
@@ -86,9 +75,11 @@ pub fn chunk_block_index(position: BlockPos) -> u32 {
 ///
 /// 4096 cells divide evenly by every published width, so the quotient is exact
 /// and a section has neither a partial final word nor a tail entry.
-fn section_words(bits: u8) -> usize {
-    let per_word = 64 / bits as usize;
-    BLOCKS_PER_SECTION.div_ceil(per_word)
+pub const fn section_words(bits: u8) -> Option<usize> {
+    match bits {
+        4 | 8 | 15 => Some(BLOCKS_PER_SECTION / (64 / bits as usize)),
+        _ => None,
+    }
 }
 
 /// Reads the slot one cell names, in the Go `ReadSectionPacked` layout:
@@ -99,42 +90,29 @@ fn read_slot(words: &[u64], bits: u8, index: usize) -> u32 {
     ((words[index / per_word] >> shift) & ((1u64 << bits) - 1)) as u32
 }
 
-/// One section's compact block storage.
-///
-/// The value keeps the representation the wire and the save format use, and
-/// every constructor is fallible: a section this crate publishes is a section
-/// the protocol layer admits, because the Go `SectionData.Validate` rules are
-/// checked here in the order that validator checks them. `block_at` reads one
-/// cell straight out of the packed layout, and the variant accessors hand out
-/// borrowed slices, so a codec conversion copies the representation as it is.
+pub type PalettedSection = CompactSection<Box<[u16]>, Box<[u64]>>;
+pub type SectionView<'a> = CompactSection<&'a [u16], &'a [u64]>;
+pub type SectionParts = SectionStorage<Box<[u16]>, Box<[u64]>>;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PalettedSection {
-    storage: SectionStorage,
+pub struct CompactSection<P, W> {
+    storage: SectionStorage<P, W>,
 }
 
-/// The three compact representations one section can hold.
-///
-/// The enum is private because the variants carry the validation contract with
-/// them: the only way to build an `Indexed4` is the checked `indexed`
-/// constructor, so no caller can assemble a palette that is too long or a word
-/// count that does not match its width.
 #[derive(Clone, Debug, Eq, PartialEq)]
-enum SectionStorage {
+pub enum SectionStorage<P, W> {
     Single(u16),
-    Indexed4 {
-        palette: Box<[u16]>,
-        words: Box<[u64]>,
-    },
-    Indexed8 {
-        palette: Box<[u16]>,
-        words: Box<[u64]>,
-    },
-    Direct15 {
-        words: Box<[u64]>,
-    },
+    Indexed { bits: u8, palette: P, words: W },
+    Direct { words: W },
 }
 
 impl PalettedSection {
+    pub fn into_parts(self) -> SectionParts {
+        self.storage
+    }
+}
+
+impl<P: AsRef<[u16]>, W: AsRef<[u64]>> CompactSection<P, W> {
     /// Wraps one single-storage section, rejecting an unregistered block.
     ///
     /// Air is the zero block and is registered, so the empty section is the
@@ -159,18 +137,18 @@ impl PalettedSection {
     /// rejected by the other, so the difference is observable only in which
     /// error a doubly invalid section reports. The palette is kept exactly as
     /// given, so a conversion never reorders or recompresses it.
-    pub fn indexed(bits: u8, palette: Box<[u16]>, words: Box<[u64]>) -> Result<Self, DomainError> {
+    pub fn indexed(bits: u8, palette: P, words: W) -> Result<Self, DomainError> {
         if bits != 4 && bits != 8 {
             return Err(DomainError::InvalidSectionBits);
         }
-        if palette.is_empty() || palette.len() > 1usize << bits {
+        if palette.as_ref().is_empty() || palette.as_ref().len() > 1usize << bits {
             return Err(DomainError::InvalidSectionPalette);
         }
         // The table is indexed by block number rather than by palette
         // position, so a duplicate entry is a direct hit instead of a second
         // search, and 90 bytes of stack replace an allocation per section.
         let mut seen = [false; BLOCK_ID_MAX as usize];
-        for id in &palette {
+        for id in palette.as_ref() {
             if !registered_block(*id) {
                 return Err(DomainError::InvalidBlock);
             }
@@ -179,20 +157,21 @@ impl PalettedSection {
             }
             seen[*id as usize] = true;
         }
-        if words.len() != section_words(bits) {
+        if Some(words.as_ref().len()) != section_words(bits) {
             return Err(DomainError::InvalidSectionWords);
         }
         for index in 0..BLOCKS_PER_SECTION {
-            if read_slot(&words, bits, index) as usize >= palette.len() {
+            if read_slot(words.as_ref(), bits, index) as usize >= palette.as_ref().len() {
                 return Err(DomainError::InvalidSectionSlot);
             }
         }
-        let storage = if bits == 4 {
-            SectionStorage::Indexed4 { palette, words }
-        } else {
-            SectionStorage::Indexed8 { palette, words }
-        };
-        Ok(Self { storage })
+        Ok(Self {
+            storage: SectionStorage::Indexed {
+                bits,
+                palette,
+                words,
+            },
+        })
     }
 
     /// Wraps one direct section of 15-bit slots.
@@ -202,22 +181,22 @@ impl PalettedSection {
     /// carrying them is rejected rather than masked away. Every decoded value
     /// has to be a registered block, which keeps a direct section from
     /// publishing a number no palette entry could name.
-    pub fn direct(words: Box<[u64]>) -> Result<Self, DomainError> {
-        if words.len() != section_words(15) {
+    pub fn direct(words: W) -> Result<Self, DomainError> {
+        if Some(words.as_ref().len()) != section_words(15) {
             return Err(DomainError::InvalidSectionWords);
         }
-        for word in &words {
+        for word in words.as_ref() {
             if word >> 60 != 0 {
                 return Err(DomainError::InvalidSectionHighBits);
             }
         }
         for index in 0..BLOCKS_PER_SECTION {
-            if !registered_block(read_slot(&words, 15, index) as u16) {
+            if !registered_block(read_slot(words.as_ref(), 15, index) as u16) {
                 return Err(DomainError::InvalidBlock);
             }
         }
         Ok(Self {
-            storage: SectionStorage::Direct15 { words },
+            storage: SectionStorage::Direct { words },
         })
     }
 
@@ -231,13 +210,12 @@ impl PalettedSection {
         }
         Some(match &self.storage {
             SectionStorage::Single(block) => *block,
-            SectionStorage::Indexed4 { palette, words } => {
-                palette[read_slot(words, 4, index) as usize]
-            }
-            SectionStorage::Indexed8 { palette, words } => {
-                palette[read_slot(words, 8, index) as usize]
-            }
-            SectionStorage::Direct15 { words } => read_slot(words, 15, index) as u16,
+            SectionStorage::Indexed {
+                bits,
+                palette,
+                words,
+            } => palette.as_ref()[read_slot(words.as_ref(), *bits, index) as usize],
+            SectionStorage::Direct { words } => read_slot(words.as_ref(), 15, index) as u16,
         })
     }
 
@@ -253,8 +231,11 @@ impl PalettedSection {
     /// words, or `None` for a representation that is not indexed.
     pub fn as_indexed(&self) -> Option<(u8, &[u16], &[u64])> {
         match &self.storage {
-            SectionStorage::Indexed4 { palette, words } => Some((4, &palette[..], &words[..])),
-            SectionStorage::Indexed8 { palette, words } => Some((8, &palette[..], &words[..])),
+            SectionStorage::Indexed {
+                bits,
+                palette,
+                words,
+            } => Some((*bits, palette.as_ref(), words.as_ref())),
             _ => None,
         }
     }
@@ -263,7 +244,7 @@ impl PalettedSection {
     /// representation that is not direct.
     pub fn as_direct(&self) -> Option<&[u64]> {
         match &self.storage {
-            SectionStorage::Direct15 { words } => Some(&words[..]),
+            SectionStorage::Direct { words } => Some(words.as_ref()),
             _ => None,
         }
     }

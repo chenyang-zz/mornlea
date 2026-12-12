@@ -25,12 +25,7 @@ use crate::items::{ItemStack, is_smelting_product, smelting_output};
 use crate::locations::{ContainerKind, ContainerRef};
 use crate::values::HotbarSlot;
 
-/// Fixed hotbar slots one inventory publishes, from the Go `core.HotbarSlots`.
-const HOTBAR_SLOTS: usize = 9;
-
-/// Fixed backpack slots one inventory publishes, from the Go
-/// `core.BackpackSlots`.
-const BACKPACK_SLOTS: usize = 27;
+use crate::items::{BACKPACK_SLOTS, HOTBAR_SLOTS};
 
 /// Fixed crafting grid slots one crafting state publishes, from the Go
 /// `core.CraftingGridSlots`.

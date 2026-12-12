@@ -78,6 +78,15 @@ impl ChunkSnapshot {
         self.revision
     }
 
+    pub fn into_parts(self) -> ChunkSnapshotParts {
+        ChunkSnapshotParts {
+            dimension: self.dimension,
+            chunk: self.chunk,
+            revision: self.revision,
+            sections: self.sections,
+        }
+    }
+
     /// The column's sections in section order, as compact values.
     pub fn sections(&self) -> &[PalettedSection] {
         &self.sections[..]

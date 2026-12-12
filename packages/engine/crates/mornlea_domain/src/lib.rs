@@ -11,8 +11,9 @@
 mod event;
 mod identity;
 mod input;
-mod items;
+pub mod items;
 mod locations;
+pub mod mining;
 mod sections;
 mod text;
 mod values;
@@ -53,7 +54,10 @@ pub use items::{
     ItemStack, durability_max, is_smelting_product, item_stack_limit, smelting_output,
 };
 pub use locations::{BlockPos, ChunkPos, ContainerKind, ContainerRef, DropId};
-pub use sections::{PalettedSection, chunk_block_index, registered_block};
+pub use sections::{
+    BLOCKS_PER_SECTION, MAX_Y, MIN_Y, PalettedSection, SECTION_SIZE, SECTIONS_PER_CHUNK,
+    SectionParts, SectionView, chunk_block_index, registered_block, section_words,
+};
 pub use text::{CommandText, CompanionName, DisplayName, SpeechText, trim_pinned_whitespace};
 pub use values::{Dimension, FiniteVec3, HotbarSlot, LookAngles};
 
