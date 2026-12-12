@@ -6,7 +6,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -277,10 +277,10 @@ fn serve_cross_peer_remote_player_despawn() {
                 frame.payload,
             );
             buffer.drain(..consumed);
-            if let Ok(ServerPacket::RemotePlayerSpawn(spawn)) = packet {
-                if spawn.player_id.bytes() == leaving_id.bytes() {
-                    saw_spawn = true;
-                }
+            if let Ok(ServerPacket::RemotePlayerSpawn(spawn)) = packet
+                && spawn.player_id.bytes() == leaving_id.bytes()
+            {
+                saw_spawn = true;
             }
         }
     }
@@ -316,10 +316,10 @@ fn serve_cross_peer_remote_player_despawn() {
                 frame.payload,
             );
             buffer.drain(..consumed);
-            if let Ok(ServerPacket::RemotePlayerDespawn(despawn)) = packet {
-                if despawn.player.bytes() == leaving_id.bytes() {
-                    saw_despawn = true;
-                }
+            if let Ok(ServerPacket::RemotePlayerDespawn(despawn)) = packet
+                && despawn.player.bytes() == leaving_id.bytes()
+            {
+                saw_despawn = true;
             }
         }
     }
@@ -579,7 +579,7 @@ fn read_one_frame(stream: &mut TcpStream, bound: Duration) -> Vec<u8> {
     }
 }
 
-fn seed_companion_running_goto(world: &PathBuf) {
+fn seed_companion_running_goto(world: &Path) {
     let mut disk = DiskStore::open(
         world,
         DiskOptions {

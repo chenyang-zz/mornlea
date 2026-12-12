@@ -209,25 +209,17 @@ impl CompanionPlanLoop {
         pending_paths: &mut PendingCompanionPaths,
         ports: CompanionPlanningPorts<'_>,
     ) -> Result<CompanionPlanningReport, ServerError> {
-        let CompanionPlanningPorts {
-            agent,
-            snapshots,
-            clock,
-            client,
-            namespace,
-            lease,
-            mint_id,
-        } = ports;
-        let mut report = CompanionPlanningReport::default();
-
-        // Memory lane: poll in-flight Commits before planner drain so the
-        // shared AgentHandle is free for PlanHost next.
-        report.memory_commits_settled = self.poll_memory_commits(agent);
+        // Settle memory before the planner drains the shared Agent handle.
+        let mut report = CompanionPlanningReport {
+            memory_commits_settled: self.poll_memory_commits(ports.agent),
+            ..Default::default()
+        };
 
         // Apply planner outcomes: poll once, then settle every outcome at
         // this tick boundary. Failures the host already classified finish
         // only their own companion's current task.
-        self.host.drain_outcomes(agent, snapshots, clock)?;
+        self.host
+            .drain_outcomes(ports.agent, ports.snapshots, ports.clock)?;
         for failure in self.host.take_failures() {
             let Some(tracked) = self.tracked.get(&failure.companion).copied() else {
                 continue;
@@ -258,7 +250,7 @@ impl CompanionPlanLoop {
                 worlds.insert(companion, world);
             }
         }
-        let lease_fence = lease.map(|(_, fence)| fence).unwrap_or(0);
+        let lease_fence = ports.lease.map(|(_, fence)| fence).unwrap_or(0);
         let install_report = self
             .host
             .install_each(state.next_tick(), lease_fence, &worlds);
@@ -266,11 +258,11 @@ impl CompanionPlanLoop {
         report.dialogue_lines = self.publish_dialogue_lines(state, &install_report.lines)?;
         // Memory lane: accept terminal reservations and submit Commit RPCs.
         let (reserved, submitted) = self.accept_memory_reservations(
-            agent,
-            client,
-            namespace,
-            lease,
-            mint_id,
+            ports.agent,
+            ports.client,
+            ports.namespace,
+            ports.lease,
+            ports.mint_id,
             install_report.reservations.clone(),
         )?;
         report.memory_reserved = reserved;
@@ -394,7 +386,7 @@ impl CompanionPlanLoop {
                 }
                 Err(error) => return Err(error),
             };
-            let Some((lease_id, lease_fence)) = lease else {
+            let Some((lease_id, lease_fence)) = ports.lease else {
                 finish_failed(
                     state,
                     &mut report,
@@ -405,12 +397,12 @@ impl CompanionPlanLoop {
                 continue;
             };
             let identities = (|| {
-                let request = AgentRequestId::try_from_bytes(mint_id()?).map_err(|_| {
+                let request = AgentRequestId::try_from_bytes((ports.mint_id)()?).map_err(|_| {
                     ServerError::InvalidInput {
                         field: "request_id",
                     }
                 })?;
-                let run = RunId::try_from_bytes(mint_id()?)
+                let run = RunId::try_from_bytes((ports.mint_id)()?)
                     .map_err(|_| ServerError::InvalidInput { field: "run_id" })?;
                 Ok::<_, ServerError>((request, run))
             })();
@@ -432,15 +424,18 @@ impl CompanionPlanLoop {
                 generation,
                 request_id,
                 run_id,
-                client,
-                namespace,
+                client: ports.client,
+                namespace: ports.namespace,
                 lease: lease_id,
                 lease_fence,
                 source_tick: snapshot.source_tick(),
-                deadline_unix_ms: clock.unix_ms().saturating_add(PLAN_DEADLINE_MS),
+                deadline_unix_ms: ports.clock.unix_ms().saturating_add(PLAN_DEADLINE_MS),
                 snapshot,
             };
-            match self.host.dispatch_plan(agent, snapshots, clock, dispatch) {
+            match self
+                .host
+                .dispatch_plan(ports.agent, ports.snapshots, ports.clock, dispatch)
+            {
                 Ok(ticket) => {
                     self.tracked.insert(
                         companion,
@@ -468,9 +463,7 @@ impl CompanionPlanLoop {
             }
         }
 
-        report.dialogues_dispatched = self.dispatch_idle_dialogues(
-            state, companions, agent, clock, client, namespace, lease, mint_id,
-        )?;
+        report.dialogues_dispatched = self.dispatch_idle_dialogues(state, companions, ports)?;
         Ok(report)
     }
 
@@ -594,13 +587,17 @@ impl CompanionPlanLoop {
         &mut self,
         state: &mut AuthorityState,
         companions: &[CompanionId],
-        agent: &mut dyn AgentHandle,
-        clock: &dyn Clock,
-        client: ClientInstanceId,
-        namespace: NamespaceId,
-        lease: Option<(LeaseId, u64)>,
-        mint_id: &mut dyn FnMut() -> Result<[u8; 16], ServerError>,
+        ports: CompanionPlanningPorts<'_>,
     ) -> Result<usize, ServerError> {
+        let CompanionPlanningPorts {
+            agent,
+            clock,
+            client,
+            namespace,
+            lease,
+            mint_id,
+            ..
+        } = ports;
         let Some((lease_id, lease_fence)) = lease else {
             return Ok(0);
         };
@@ -624,7 +621,7 @@ impl CompanionPlanLoop {
                 continue;
             };
             // Go idleDialogueAudience: online follow target within path-window.
-            if !idle_dialogue_audience(&state, &issuer, companion) {
+            if !idle_dialogue_audience(state, &issuer, companion) {
                 continue;
             }
             match self.idle_due_tick.get(&companion).copied() {

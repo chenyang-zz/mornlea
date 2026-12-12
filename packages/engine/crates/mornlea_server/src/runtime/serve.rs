@@ -432,17 +432,18 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                     }
                     connections = live;
                     ticks.fetch_add(1, Ordering::SeqCst);
-                    if observer_host.is_attached() && !observer_center_logged {
-                        if let Some((dim, pos, seq)) = observer_host.applied_center(&authority) {
-                            println!(
-                                "mornlea-server trusted-observer center applied dim={} chunk={},{} seq={}",
-                                dim.get(),
-                                pos.x(),
-                                pos.z(),
-                                seq
-                            );
-                            observer_center_logged = true;
-                        }
+                    if observer_host.is_attached()
+                        && !observer_center_logged
+                        && let Some((dim, pos, seq)) = observer_host.applied_center(&authority)
+                    {
+                        println!(
+                            "mornlea-server trusted-observer center applied dim={} chunk={},{} seq={}",
+                            dim.get(),
+                            pos.x(),
+                            pos.z(),
+                            seq
+                        );
+                        observer_center_logged = true;
                     }
                 }
                 TickOutcome::BeginShutdown(trigger) => {
