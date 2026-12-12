@@ -81,13 +81,11 @@
 
 ### Requirement: 失败归因必须依据断言而非测试名
 
-对 CI 失败分类时，MUST 依据失败处的实际断言与耗时，MUST NOT 仅依据失败的测试名。失败测试的名字不携带失败的原因；同一个测试在不同运行中可以因完全不同的原因失败。
-
-变更产物中记录的失败清单 MUST 逐条包含该次失败的断言原文与耗时。
+Test failure classification MUST use the observed assertion and elapsed time. The same test can fail for different reasons.
 
 #### Scenario: 同名测试的不同失败原因被区分
 
-- **GIVEN** 某测试在两次 CI 运行中都失败
+- **GIVEN** the same test fails in two runs
 - **WHEN** 对失败归因
 - **THEN** MUST 分别读取两次的断言原文，且当断言不同时 MUST 归入不同类别
 

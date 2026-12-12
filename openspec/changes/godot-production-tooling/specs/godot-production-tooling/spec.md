@@ -72,7 +72,7 @@ Producer ownership SHALL transfer per named case only after semantic parity, com
 
 ### Requirement: Tooling remains outside real-time product authority
 
-Replay, report, capture, import, and CI tools SHALL consume the Rust contracts without creating an online second authority. Development comparison tooling MUST be excluded from production release closures.
+Replay, report, capture, import, and local checks SHALL consume the Rust contracts without creating an online second authority. Development comparison tooling MUST be excluded from production release closures.
 
 #### Scenario: Legacy and Rust behavior are compared
 

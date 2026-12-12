@@ -1,7 +1,5 @@
 # Passive batch queue membership implementation plan
 
-> Agentic execution: root uses Superpowers executing-plans directly, test first. Independent evidence and reviews are read-only; tasks.md alone owns status. Existing full-task/direct/noLoom authorization controls redundant skill approval and plan-store defaults.
-
 Goal: advance passive membership only after complete encoded spawn/despawn FIFO admission. Architecture: extend boxed Copy metadata with separate wire-cap-typed passive ID prefixes; preserve reasons in the immutable frame and remove only eager passive membership replacement. Tech: Rust1.97.1/domain/protocol/source projector/FIFO. Spec: ../specs/rust-authoritative-server/spec.md and ../design.md.
 
 ## Accepted predecessor, ownership and constraints

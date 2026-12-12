@@ -1,7 +1,5 @@
 # Source actor foot visibility implementation plan
 
-For agentic workers: use superpowers:executing-plans with the user's direct Codex/full/noLoom selection. Root alone writes, integrates and owns inverse rollback; isolated reviewers and evidence delegates are read-only. Status lives only in tasks.md.
-
 Goal: gate Active observers' actor publications on their wanted foot snapshots and preserve early departure/snapshot/late arrival order.
 
 Architecture: one private borrowed visibility input and one per-session foot predicate reuse admitted chunk books plus same-pass selected snapshots. Early remote/companion cuts use admitted books only. Late cuts use selected lookahead without claiming admission; planned early departures exclude survivors and force same-pass respawn.

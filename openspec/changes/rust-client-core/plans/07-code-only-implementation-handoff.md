@@ -1,7 +1,5 @@
 # Client core code integration implementation plan
 
-> For agentic workers: use the project-selected Superpowers execution method. A non-OpenAI or unverified controller must use strict subagent-driven-development with independent implementation and review. An OpenAI controller follows the repository's provider-aware orchestration policy. This packet has numbered execution steps; `../tasks.md` is the only checkbox and completion-status source.
-
 **Goal:** Implement the complete Rust semantic client core, safe Rust producer adapter code, and one-frame Python host plumbing, with engine-free automated evidence and explicitly deferred runtime qualification.
 
 **Architecture:** One Rust owner handles C1 state and immutable C2 publications using accepted protocol/domain/engine contracts. G1 validates and copies owned typed values, and the Python host drives one core step/pull per tick. Contract landings and shared integrations are serial; ready providers have disjoint files and one accepted contract identity.
@@ -407,8 +405,6 @@ These gates are requirements for later F3/product closure, not unrequested work 
 Read the approved active OpenSpec change `openspec/changes/rust-client-core/` in order: proposal, both delta specs, design, tasks, packets00–07. Implement only the complete code-only client-core/adapter/host scope described in07. All ten semantic families and twenty typed input actions are required; do not substitute a first successful slice.
 
 Use a new independent implementation workdir/branch. Inspect actual AGENTS/config/local skills, status, ownership and current accepted F1 plus jointly accepted S2 evidence. The planning source is5994fa26937f68669bbcc2ca2be9bf36bb45a0ef; bind the execution baseline/contract before dispatch. Do not edit or adopt the running F2 branch cursor/rust-authoritative-server-98e6, overwrite existing Godot work, merge, deploy, switch defaults, or launch Godot in any mode. Keep source/save/gameplay versions unchanged and preserve the explicit Go pilot path without fallback.
-
-If you act as a non-OpenAI/unverified controller, follow strict subagent-driven-development with independent implementer/reviewer responsibilities. At most three workers run at once, each with isolated exact ownership and the same accepted shared-contract SHA. Land1.1/1.2 serially before providers; do not ask a worker to invent missing shared behavior. Escalate an actual contract mismatch with source and failing case, revise every affected packet centrally, and accept a new identity before dependent work proceeds.
 
 Use the node's concrete behavioral red/green and named real oracle; discover nonzero tests. Implement only owned files, integrate serially, refresh assigned derived consumers and commit verified scoped nodes. Keep tasks.md as sole status and append ledger evidence. A double is not provider acceptance, safe adapter routine tests are not native marshalling acceptance, and the engine-free host harness is not real Godot/Python qualification.
 

@@ -42,30 +42,19 @@ A live shadow server cannot validate safely by writing the same world. A Go fall
 
 Verify the accepted complete F1 seal; freeze source-bound server coverage and measured bounds; implement independently verified core capabilities; run offline differential and transport/persistence failure tests; qualify opt-in activation and rollback. The archived baseline and any one successor are insufficient authorization to begin F2 implementation. F3 can consume an accepted protocol/session contract during development, but final integration acceptance needs the complete F2 result.
 
-## Validation and completion evidence
+## Dependencies
 
-Implementation follows failing contract/replay tests, minimum implementation, then refactoring. Test targets in `tasks.md` are prospective until their owning task registers them. Use the actual Rust workspace (`--manifest-path packages/engine/Cargo.toml`) and named integration targets; inspect `-- --list` output and reject empty discovery. Do not substitute text searches or unrelated optional-build audits for prerequisite acceptance.
-
-Before any implementation task starts, record the final F1 acceptance source SHA, the accepted successor set, zero uncovered supported families and the complete acceptance command in `ledger.md`. Then record source SHA, corpus digest/coverage, command, discovered/executed tests, result, failure cases and rollback proof for F2 work. Rust stage completion requires its full declared inventory, not only the first successful slice. Commit each independently verified task; if an inventory item exceeds one session, refine it into explicit capability tasks before implementation rather than checking off a broad placeholder. Planning validation proves artifact structure only.
-
-At implementation closeout run formatting, `make rust-check`, `make dev-check` (including all six Go-module vet commands), `make test-race`, `go test ./packages/audit -count=1`, and `openspec validate --all --strict --no-interactive`. Add the change-specific replay, failure-injection and platform gates. No graphical foreground window may be started by automated tests.
-
-## Post-numerical-closure planning decisions
-
-The [node dependency and ownership register](plans/03-parallel-readiness.md) and [refined node decisions](plans/04-refined-nodes.md) are normative execution inputs alongside the original packets. Preserve prior scope and separate source-contract, real-provider and real-integration acceptance. Complete F1 acceptance is recorded in the independently owned [foundation successor](../archive/2026-10-08-rust-runtime-foundation-acceptance/proposal.md).
-
-The controller compared wholesale migration resequencing, immediate parallel dispatch from prospective signatures, and bounded refinement of existing nodes. Bounded refinement preserves reviewed scope and existing node identities while making dependencies, shared edits and source-information limits decidable. Immediate dispatch remains blocked by missing accepted contract/provider SHAs. Broad shared files stay serial; only disjoint providers with accepted predecessors can overlap.
+[Dependencies](plans/03-parallel-readiness.md) · [Technical details](plans/04-refined-nodes.md) · [Foundation](../archive/2026-10-08-rust-runtime-foundation-acceptance/proposal.md)
 
 ## Review correction decisions
 
-The controller used installed Superpowers brainstorming and writing-plans and chose explicit typed state/effect ports over mutable state exposure or provider-designed types. Intake preserves sorted-batch sequence semantics; resource refusal is internal/silent close where v45 has no matching reason. Receipts name earliest eligibility; carry preserves provenance. Atomic footprint/output transactions include tool wear, container removal and actor-specific products. Rule packets include every accepted command plus random world branches; shared algorithms/expected fixture values are controller-authored.
+The implementation uses explicit typed state/effect ports over mutable state exposure or provider-designed types. Intake preserves sorted-batch sequence semantics; resource refusal is internal/silent close where v45 has no matching reason. Receipts name earliest eligibility; carry preserves provenance. Atomic footprint/output transactions include tool wear, container removal and actor-specific products. Rule packets include every accepted command plus random world branches; shared algorithms/expected fixture values are controller-authored.
 
 Persistence uses existing MCGR/MCGB bank commits and standalone atomic replacement, OS world.lock and per-key partial acknowledgments. A journal/global checkpoint was rejected because it would change the compatibility oracle. Go selection/estimate budgets remain distinct from proposed Rust hard retained-ownership caps. Completion backlog is measured explicitly before bounds acceptance.
 
 Agent HTTP remains schema v1 with no source_tick/attempt fields; private u64 attempt/source_tick distinguish callbacks from game world time. HTTP/lease, frozen snapshot/MCP, task/dialogue/memory and real-process gate have separate nodes. Test-only process owners launch the real Python gateway with deterministic model fixtures; production never launches or embeds Python. Shutdown exposes once-only phases and a failure report, retaining frozen Agent/world ownership on retry. Release is not given a fabricated idempotent receipt.
 
 Opt-in activation and rollback execute stop/wait/verify-or-restore/start against selected real binaries and disposable worlds. Dry-run remains inspection only. Parallel packet/file/DAG updates preserve accepted F3 S2 alias and all F2 checkboxes remain pending.
-
 
 ## Projectile contract completion
 
@@ -77,7 +66,6 @@ compound preflight, and fixture continuity. A provider-private projectile store
 was rejected because it would create a second owner and bypass the tick overlay.
 The refined packet defines error precedence and tests; 2.7b consumes its accepted
 commit, while 3.1 retains real reducer ownership.
-
 
 ## Ordered projectile impact settlement
 
@@ -95,7 +83,6 @@ settlement; a wire CombatHit recipient can be an attacker and is not a victim
 identity. It must also discard commands from sessions retired after admission
 but before execution. Both remain integration gates until their real consumers
 are implemented and tested. No wire/save schema changes follow this decision.
-
 
 ## Persistence provider continuation contracts
 
@@ -153,7 +140,6 @@ validation, hurler-specific ranged strategy, and all-Ready death spill order.
 Earlier provider tests do not accept these missing integrations. Workbench
 anchor lifetime and container mutual exclusion also remain an explicit node.
 
-
 The [melee provider packet](plans/19-melee-settlement.md) freezes bounded combat
 actors and intents before cooldown mutation, preserves live identity checks and
 mutual lethal hits, and returns actual damaged player sessions separately from
@@ -161,23 +147,19 @@ attacker-directed hit receipts. Death and cross-phase runtime merging remain
 explicit integration work. The existing exhaustion calculation becomes one
 pure configured-threshold helper shared by survival and melee.
 
-
 ## Whole-branch review correction
 
 The activation executable at the review baseline only holds a world lock and a control socket; it neither ticks nor serves gameplay. This does not qualify the Rust authority described by the proposal and delta specification. The prior ledger ruling that deferred production transport, chunk loading, mob recovery and publication until default cutover is withdrawn. Leaving default startup on Go is a deployment constraint, not an exception to F2 behavior or acceptance. Node 3.7 is reopened: identical Rust transcripts, source fingerprints and directly constructed save records do not establish full real-runtime parity or durable mutation. Nodes 3.8 and 4 remain pending until those real paths and the previous-runtime rollback verifier execute.
 
 Bounded review fixes first preserve existing ownership: movement clones the current actor runtime and changes only held controls; the tick-start environment uses committed live state after initial metadata hydration; sleep anchors and eligibility persist with resident state. Terminal transport records release payload ownership while retaining only bounded diagnostic replay. Agent I/O uses one absolute deadline across all reads. Exact tests and file ownership are in the review repair packet. These fixes change no wire/save version or gameplay rule.
 
-
 ### Source-exact shot clock and transient retirement
 
 Verified Go hostile shard production uses executing authority tick, independently of calendar world time. The review correction in plan29 supersedes packet21's earlier world_time spread input; salt, float order and version remain unchanged. Session retirement prunes only transient sleep participation/anchors immediately, while durable respawn and latest-save/history ownership remain separate. Placement plant and torch support predicates follow current collision and farming source facts; body overlap and commit read bases retain separately qualified serial owners.
 
-
 ### Source order for death and placement geometry
 
 Player death output rehearses candidate chunks in ring order, then inventory and armor slots within each candidate, retaining successful fixed-slot scratch state for later attempts before one compound publication. Placement player overlap uses the current Go target/default-form gate with a separate full-cell torch gate; it does not add new bed-head or door-upper collision rules. Exact private shapes, float order and refusal precedence are frozen in plan29.
-
 
 ### Frozen lease business classes
 
@@ -229,7 +211,6 @@ The existing exact Ready non-air height cache certifies that every higher source
 
 Packet84 reuses AuthorityReadView for an O(1) healthy committed borrow. It excludes pending ingress and previous context transients, keeps the existing next-executable tick convention, and reads absolute time from an explicit World mirror, committed environment or startup metadata in that order. First hard failure fences new borrows and Closed refuses them. Actual login/native motion/actor-save projection/disk reopen consumes the borrow without resident clones; Agent, source publication, lifecycle selection and target ownership remain separate.
 
-
 Packet83 integrates initial source player restoration through actual background login handoff and the post-Acquire/pre-player row. An explicit source mode preserves existing disabled replay fixtures, rejects direct allocation bypass, and owns at most8 whole pending scans with captured source anchor/radius. Missing storage has no Current candidate; actual Ready acquisition decides Current before supported Safe and fallback. Pending command gating precedes raw ACK and every provider/defer role so input/inventory cannot execute later in the activation tick; source close/resync/whole-container-defer exceptions preserve their existing downstream validation. The exclusive book returns after context drop on success/error/unwind, completed scans retain restart allocation, and local readiness/reset uses the existing final projector. Active unstick/safe/death, source subscription production, persistence eligibility/dirty/cache, companion lifecycle, source visibility and executable composition remain serial followups; manually driven actual chunk wants are explicitly limited evidence.
 
 Packet86 lands a private O(1) in-place reset mapping before the active recovery and unified death consumers. A checked completed Player scan exposes only its captured anchor; the mapper changes fixed actor/runtime fields without cloning a durable body or an arbitrarily capacious public PathState. Generic reset preserves health/hunger and live bed/workbench; death fills hunger and health before invoking the same mapping. Actual scan restart, mining/sleep/action cleanup, crafting/drop settlement, source unstick and safe publication remain separately owned integration nodes. Local consumer doubles qualify the contract only.
@@ -239,7 +220,6 @@ Packet87 separates managed physical collision reads from mutation/CAS observatio
 Packet88 consumes that shared read in exactly the four native actor-grid sampling loops, retaining native unknown blocking, shapes, prism bounds and tuning. Actual background login/Ready player fall and top-plane jump, real acquired-world companion/passive/hostile native motion, missing-column blocking and disabled sparse controls qualify producer consumption. Passive/hostile below-MinY removal retains its existing lifecycle. The top-plane oracle starts feet318/head319.8 because native clipping ignores already-overlapped cells; positive travel beyond318.3 is causal against the old unknownY320 ceiling. Actor setup seams do not accept bootstrap or full runtime, and source active recovery remains a later owner.
 
 Packet90 integrates the accepted89 common context reset into actual active recovery after regen/eating/bow and reset short-circuit, before oxygen/native motion. Geometry checks original pose followed by sixteen original-Y sixteenths, stopping on first unavailable or free pose. A lift changes position only and rebases the existing pre-step motion to avoid charging recovery displacement. An unsuccessful search or Y below -80 maps Pending without death refill and restarts the same captured scan in the current actor dimension; scan advancement waits until the next tick. Checked finite geometry retains existing typed span refusal rather than copying source overflow. Actual native fall/reacquisition, embedded, blocked and unknown-footprint recipes qualify this serial consumer with manual wants. Early legacy death, unified death settlement, Safe/Snow, action costs, inventory dirty/publication, source subscriptions, actor saves/bootstrap and executable composition remain separate unfinished ownership.
-
 
 Packet91 prepares one zero-health source player death through indexed ownership before actual phase routing. Fixed inventory/crafting repack is lossless or a hard invariant; cumulative ring-drop previews clear only accepted slots. The source-only Ready cardinality guard uses the existing36,676managed ceiling before enumeration, including protection against public fixture injection. Live runtime bed state owns proof of unavailable versus invalid foot/head and a fixed optional candidate; both bed halves consume accepted PlacementWorld::block_at, whose outside-height AIR precedes horizontal readiness independently of acquisition mode. Same-DIM out-of-height beds clear, other-DIM beds remain untouched and checked-neighbor overflow retains an unverifiable bed. Durable body/path/independent sleep/view owners remain retained. Inventory/drop acceptance precedes fixed full-health/hunger reset, own receipt removal and the accepted common Pending mapping. A Copy restart payload and explicit source-session mode query land with prepared consumer examples before early/late death routing, same-scan restart and all five actual damage producers. This boundary accepts no source publication/Snow/save/runtime behavior.
 
@@ -251,20 +231,17 @@ Packet93 adds a private source Safe geometry predicate without restore height/he
 
 The Safe integration updates the checkpoint after a successful positional lift that continues through native motion. The existing actual lift regression therefore compares its whole body against an expected pre-tick body whose only prescribed change is SafeSomeOverworld[8.5,65,8.5]. Other recovery/reset/refusal assertions and all shared helpers remain exact; this single test expectation follows source tryUnstick/native/Safe cadence.
 
-
 ## Actual source Safe checkpoint acceptance
 
 Private Safe sampling is accepted after each actual source player's native motion and fall settlement, before later players and late death. The checked source-f32 footprint requires horizontal Ready cells before body reads, free space and complete support; it deliberately preserves fluid support, empty float-collapsed spans, outside-height AIR and zero-health eligibility independently of restore-height rules. The keyed ever-spawned book qualification and indexed context mapping write only the existing heap-free Safe value, retaining rich body/path allocations, the same restoration scan and accepted prefix mutations after a later refusal. Reset and failed-recovery continues bypass sampling; a successful positional lift continues through native motion and records its supported Safe pose.
 
 The exact seven-file source532f7b90c3c5c669580e67440513ab5a67ea4c01 is independently reviewed and integrated as e9e79fce3acb64d76e0cf5b5469069950b080729. Author and independent review each execute1181distinctactual+3docs; ROOT executes1369distinctactual+3docs including all49activation cases. Only the named successful-lift expected-body assertion is revised under the recorded ruling; the shared whole-body helper and other30 persistence cases remain exact. Local geometry/mutation bounds do not accept full-loop allocation or50ms timing. Snow/trample source timing, subscriptions, dirty publication/action costs, automatic actor saves/cache/bootstrap and executable gameplay remain open, as do broad3.7/3.8/4.1/4.2. Architecture skill: no change.
 
-
 ## Actual source trample capture design
 
 The next bounded integration node records each actual source player's landing geometry immediately after native motion/fall and before Safe, retaining copied dimension/position candidates through later death/reset until the original Trample write region. A private fixed32-cell batch travels with the existing exclusively moved SourcePlayerBook, adding no heap queue, actor-runtime field or public API. Existing checked placement endpoints qualify source-f32 horizontal spans and support Y without world reads, body-height or restore/support eligibility. Eight actual live players contribute at most four cells each in session/X/Z order. Capacity or malformed geometry refuses before a new append; accepted prefix candidates survive a later abandoned context through the existing moved-owner return and failed-authority fence.
 
 The serial consumer reads fresh cells through the unchanged crop/drop/ground-first transaction owner and clears length only after a successful whole settlement; environment absence preserves pending coordinates. The public legacy collector excludes actual live source sessions so activation-only poses and lethal reset positions are not recollected; source-disabled fixture behavior remains exact. Retaining the full generic tracker map and moving world writes into motion were rejected. Snow/passive tracker lifetime, source rounding/order and all broader runtime/save/publication concerns remain separate open owners. Exact interfaces, thirteen TDD cases, source-only scope and1194author/reviewer versus1382ROOT actual gates are frozen in plans/94-source-player-trample-capture.md. No separate shared-contract landing applies to this single private serial deliverable. Architecture skill: no change.
-
 
 ## Actual source player Snow ownership
 
@@ -274,11 +251,9 @@ Retaining the generic schedule was rejected because it preserves unrelated unbou
 
 Source player Snow is accepted at integrated e6923f6d71325824a7f38e3217628e57c2b11f27, byte-identical to independently reviewed7c9552e8df73e0a17d6b33a67ac42080cb5ccb4d. Fourteen compiled assertion RED cases and actual activation/18-tick/lethal recipes precede final author/reviewer1208actual+3docs and ROOT1396actual+3docs, including all49activation cases against the current36538c6f release. This accepts only the player owner; passive lifetime/timing/slowdown, source subscriptions, publication/action costs, actor saves/cache/bootstrap, configured tick tunables and executable gameplay remain open. Architecture skill: no change.
 
-
 ## Late source player action cost ownership
 
 Packet96 reuses the existing bounded4096 transient receipt lane, adding one successful human Mining producer and an indexed scalar-only actual-source consumer after Interaction and after Mining. It uses existing charge_milli/exhausted_state, preserves current clamp-to-u16 compatibility and direct melee100, and updates only current survival and durable/runtime hunger lanes before final PlayerState. Refusal preserves owner/receipt snapshots; later-player refusal retains earlier scalar acceptance while context Drop destroys transient receipts. No whole-owner clones, new public interface, save revision or rerun of PostPhysics is introduced. Actual default-threshold Memory/native Till/Mine recipes distinguish integration from prepared custom-threshold tables. Twelve concrete cases include ten expected assertion RED and two refused/incomplete baseline GREEN preservation controls. Custom configured tick tunables and all broad joins remain open; exact file/error/bounds/gates are in96. Architecture skill: no change.
-
 
 The late-cost actual Till fixture uses pitch-0.65, corrected from-0.95 after real NativeRaycast demonstrated adjacent floor occlusion. It preserves the full floor63, dirt(8,63,6), separate mining pitch-0.5 and all source outcomes. Native setup failures are retained and excluded from RED; the corrected firstsolid native proof precedes the full inert rerun. No gameplay algorithm or old fixture is changed.
 
@@ -288,7 +263,6 @@ Late action costs are accepted at integrated f9afd5b93a88cda9b5017c96177191bebb7
 
 Packet97 reuses accepted PlacementWorld raw reads and checked source foot geometry to produce a copied PhysicsTuning with walk_speed multiplied by f32 0.7 only for grounded, moving actors over raw87/88. Quiet guards precede geometry; qualified geometry precedes source outside-height AIR and a single current raw read. Other fourteen fields and caller-owned pose/lifecycle/input/refusal remain untouched. At most three checked floors and one read/no retained allocation are local bounds. This common callable contract lands independently before the three missing companion/hostile/passive native consumers; six double cases accept scalar semantics only. Accepted player motion stays unchanged. Public additive internal Rust export is distinct from protocol/FFI/save ABI; actual acquired-world/native consumer recipes remain separately gated. No interface or implementation is accepted merely by this planning section.
 
-
 ## Source acquisition caller continuation
 
 [Plan109](plans/109-source-acquisition.md) freezes one explicit library caller over the accepted source restore producers and borrowed request driver. Completion relevance is per settled event at Acquire; replacing the whole union there would prematurely unload unrelated Ready bodies. One dirty reconcile follows player/companion actor advancement before hostile/gameplay. Real background provider admission slots protect retained FIFO candidates from Capacity-induced Failed transitions. Pending spawn dirty retry is preserved separately from quiet saved-restore failure. The manual tick remains unchanged; assembled runtime, autosave/actor persistence, bootstrap and trusted-observer composition remain open.
@@ -296,7 +270,6 @@ Packet97 reuses accepted PlacementWorld raw reads and checked source foot geomet
 The library caller is accepted at implementation `9fbfa118745f7f0043616a55322a4876a352d908`, whose server tree is identical to the dev-synchronized formal-review source `9811adb6fe50a40c7133d55b725b48e4dc71825d`. Fresh independent GPT-6.1-sol high review verifies actual provider paths, qualified RED/GREEN evidence, bounded ownership, manual controls and original test prefixes. The only Minor finding concerned missing positive private coverage of quiet generation enqueue alongside an unrelated Failed load. Direct Codex follow-up `d84c863871b94987fc50a1ae2f19c333aff0957c` adds one independently reviewed prepared-control case without changing production bytes or any prior test. The actual Disk/Native integration remains separate from that injected-completion control. The source-bound workspace run passes 3450 results including doctests with no failures or ignored tests; its pre-commit artifact identity is retained in the ledger rather than relabelled as a clean-SHA run.
 
 This accepts no automatic save producer or provider shutdown composition: the backpressure case qualifies consumption of the existing externally driven latch, and the caller still borrows owners whose draining and close belong to its borrower. No protocol, save, ABI, dependency or default entry changes occur. The broader 3.8 and original4.1/4.2 remain open. Subsequent authoring is direct Codex work under the user's no-Loom ruling, using the existing canonical worktree. Architecture skill: no change; these ownership rules are already covered by the scoped guides and verified cross-task conventions.
-
 
 ## Full remaining-task execution ruling
 
@@ -306,16 +279,13 @@ The first discovered missing command behavior is Crafting-view partial and quick
 
 Source census also identifies automatic player/aggregate save ownership and cache, loaded companion/mob bootstrap, background snapshot publication and mirror admission, command receipts and publication cadence/identity, trusted observer/Agent composition, configuration loading, executable tick/transport/shutdown composition, complete source outcome evidence and actual opt-in rollback as distinct remaining acceptance boundaries. A prepared provider or named fixture does not accept these integrations. Their exact interfaces and independently testable packets must be frozen by the controller before implementation; this discovery entry does not mark those nodes worker-ready or complete.
 
-
 ## Surviving drop wire-value projection
 
 Packet111 retains complete copied checked ItemDrop values in the private session mirror instead of identity membership alone. It compares only wire-visible ID/cell/stack, publishes surviving-ID changes, and emits removes before upserts in existing sorted32-entry batches. Retaining whole DropRecord would republish every aging tick and retain unrelated lifecycle quantities; emitting an upsert for every visible record would also violate Go quiet behavior. Both alternatives are rejected. The actual queue-admission mirror transaction remains a separate owner; this private tick-end projection repair does not accept that integration or source-mode/executable composition.
 
-
 ## Mixed entity lifecycle event ordering
 
 Packet112 moves each existing hostile/passive/projectile despawn batch before spawn and survivor-state construction, preserving the original membership preimage until the final private mirror assignment. This matches source capacity-release ordering without changing typed records, bounds, passive reason precedence or survivor selection. Mutating previous membership early would incorrectly turn arrivals into state candidates; a cross-family event sort would obscure each provider's stable batch order. Both alternatives are rejected. Prepared actor setup plus actual reducer/aging qualifies event construction only; source visibility, queue admission and automatic runtime composition remain open.
-
 
 ## Retained actor save target ownership
 
@@ -323,14 +293,11 @@ Packet113 freezes an ordered bounded ActorSaveLedger over existing SaveValue/Own
 
 Packet113 review correction: immutable target identity compares float bits, preserving codec-valid absent-respawn NaN and rejecting signed-zero forgery. Semantic latest-current comparison remains source IEEE; ACK recomputes dirty with a normalized target clone. Eligible revision-zero initial values require an explicit initial dirty obligation; clean absent baselines remain ineligible until source confirmation/change. These are not-yet-landed contract corrections; future consumers bind only the corrected accepted SHA.
 
-
 ### Reservation-aware scheduler progress
 
 Packet114 keeps the mailbox whole-request admission contract, while the scheduler adapts an oversized multi-record cohort to an ordered noncopying prefix. Only Capacity permits halving fallback. Fresh tails return to their authority; retry tails retain original attempt/deadline and a unique child cohort, while accepted originals remain correlated with their exact ticket. Both due and final retry dispatch share the same bounded operation. Refusal diagnostics remain visible. Actual generated eight-chunk saves/reopen qualify real progress separately from scripted retry doubles. Actor-state/automatic capture/bootstrap/runtime remain pending.
 
-
 Reservation adaptation also applies to fresh final flush; its admitted prefix counts as progress before stall detection. Mailbox codec/admission validation remains whole-request, so any non-Capacity submit refusal returns the complete selection. Additional decoded identities/conflicts remain actual DiskStore preflight for each admitted request. A selection divided across multiple requests is not a transaction across those requests, consistent with Go's separately dispatched region jobs. Refusal/partial durability is explicit. Prefix halving performs bounded O(n log n) owner moves, with no extra payload clones or I/O.
-
 
 ### Common authority actor persistence owner
 
@@ -351,7 +318,6 @@ The companion merge error boundary separates StorageError from a generic caller 
 Companion task persistence uses a complete prepared chat book plus fresh runtime task handoffs. Restored Running tasks retain exact source steps/progress/timing outside model-plan ownership, with only a private terminal-follow marker in chat; no synthetic model summary or Started event is invented. Missing issuer sessions are explicit Option None. Source-valid stored commands retain surrounding whitespace through a separate bounded domain constructor; live chat canonical admission remains strict. Packet119 freezes these prerequisites before actual authority/Agent consumers.
 
 Saved command context is broader than live ChatIntent and immutable ChatEvent. The checked domain boundaries preserve the original canonical human/wire admitted set, and actual chat projection follows source ID allocation then invalid-fact omission rather than panicking or dropping later events. All existing intent consumers adapt to fallible construction; no protocol fixture or wire rule changes.
-
 
 Complete companion persistence consumes accepted task-owner eaba096066d52c5bd159f5894ad1465d937f2d5b. One private authority child prepares every configured Pending body/inventory/runtime/scan and restored chat before the final ledger admission, then transfers all owners atomically. The latest aggregate remains only in the ledger; settled Active bodies replace records while inactive/Pending bodies and lifecycle/memory remain retained. Raw generation/phase/model-summary observation is compared separately from normalized saved queues, preserving source dirty behavior and normalized ACK cleanup. Packet120 freezes the exact boundaries and real-disk controls before implementation.
 
@@ -659,7 +625,6 @@ Durable evidence /Users/chen/Documents/Codex/2026-10-04/task-12/runtime/source-l
 
 Root uses installed brainstorming/writing-plans at accepted820929ed77830d733c45224f586790dc85979ff2. Independent read-only tool-source census found actual four-family no actorlook update/no viewgate, semantic precedence13/14, missing trusted provenance/trace priority/inventory settle-back intent and source outsideheight AIR. Root owns exactpacket143 design/algorithms/APIs/testfirst/serialintegration/rollback; five exactsources include state ownership comment only. Thirteen native/two private examples declared beforeproduct; causal count must be empiricallyqualified (lateBone success may becontrol). GenericWireconversion/placementview transplant rejected. Alltypes/dependencies/source producer qualifications/derived consumers/bounds/acceptance self-reviewPASS. Full/direct user scope and reusedcheckout override redundant skillapproval/secondplanstore; no Loom/Claude/newworktree/publication. Architecture skill:nochange; AOCI unavailable/noinventedreceipt; broad3.8/4.1/4.2OPEN.
 
-
 ## Source tool command outcomes scoped acceptance (2026-10-06)
 
 Final FIVE-source manifest4960b9ca5ffaf9236b42c0f324ce1161da58e5a7f4e72cbbe070fac7e9f82fee receives independent source SCOPED_PASS. Native13GREEN7e816c98e206d4b37dbb2a38c9684010f2bab21a7c5cccd02f6a4190f309eafa/private2GREENf2960345c1167622ff9cbd35227d7675d484854b5e7eaa2db5211a975fe6bee8 implement source four-family Active8/invalidlook7 intake and late semantic1/2/3/5/6/13/14 with exact owner originalsequence. Neither intake nor settlement changes retained actor look/control/inputACK; tools do not inherit placement-view readiness. Current pose/current selected slot and existing ray classifiers/atomic one-cell transforms remain shared. Outside-height cells are immutable AIR without an address/trace entry. Bounded observation exhaustion takes hard priority; owned state, derived preparation and every actual staging fault stay hard. Commit precedes action/bucket effects and inventory publication intent; only buckets emit original-sequence success. Collect then Place returning to exact prior inventory still publishes one complete inventory. Raw typed generic semantic refusal/phase gates retain compatibility while trusted faults propagate.
@@ -673,7 +638,6 @@ Go source overlay originally compiled actual entity3PASS but runtime failed on n
 Durable evidence /Users/chen/Documents/Codex/2026-10-04/task-12/runtime/source-tool-command-outcomes-20261006. Final document-only audits/strict, protected dev9/archive2/frozen5/emptyindex and independent documentation/exactimmutableSHA acceptance precede local scoped commit. Root sole designer/author/integrator/rollback; native source/docs readers isolated and read-only. Architecture skill: no change. Canonical AOCI rules/overview/maintain tools and usable complete index unavailable after recheck; no fabricated cognition or maintenance receipt. HeldMining/nonOverworld/queueMirror/off-tick encoder/actor/config/Agent/runtime/executablecomposition and broad3.8/4.1/4.2 remain OPEN. This accepts only tool command provider outcomes.
 
 Final frontier reconciliation: wanted/resync publication already has accepted source intake/owner-wanted-Ready projection and real Memory/TCP witnesses. It is not reopened; tasks.md remains the authoritative remaining inventory.
-
 
 ## Source held mining completion planning (2026-10-06)
 
@@ -749,7 +713,6 @@ emit_snapshots returns BTreeSet<(SessionKey,ChunkKey)> of full DTOs emitted this
 
 New verified separate gap: Go validates one whole block batch and closes the affected recipient beyond4096. Rust repeated-base/new segmentation conflicts with the source client that advances after the first frame and ignores equal-revision remainder. Ordinary aggregate reachability is unverified, per-stage caps do not prove per-chunk bounds. This node does not fix or accept delta overflow, ordering/closure needs its own serial design.
 
-
 Execution and acceptance: [packet148](plans/148-source-snapshot-admission.md). Root owns the private serial unit; existing source Wanted/resync not reopened and broad3.8/4.1/4.2 OPEN.
 
 ## Scoped full snapshot admission acceptance evidence
@@ -769,7 +732,6 @@ Durable evidence /Users/chen/Documents/Codex/2026-10-04/task-12/runtime/source-s
 Source Go publishDeltas advances LastRevision after enqueue. Source client ignores already-held NewRevision and requires matching base before applying; a delta cannot establish a missing fullsnapshot. Existing Rust emitter advances last_revision at projection. Remove only that eager contiguous assignment. QueuedPublicationMirror gains ChunkDelta { key: ChunkKey, base_revision: u64, new_revision: u64 }, extracted from checked Event::BlockChanges after successful encode. Actual Queued handler looks up existing view/chunk and advances only when snapshot_sent AND last_revision==base_revision. No entry creation/no history rollback from duplicate or outdated manual frames. Inventory/crafting/fullsnapshot accepted behavior unchanged. Closed/Saturated/preflight refuse admission as before, metadata scalar only and boxed max-size unchanged; normal source emits one per changed ready/wanted chunk/observer, no new cap/queue/body clone/public API/version.
 
 Same-pass fullsnapshot exclusion from accepted148 remains. Empty revision barriers retain exact source wire event and onlyQueue revision. Pending first/resync/gap full captures unchanged. Unadmitted real delta leaves old revision so repeating the captured consumer outcome emits the same delta; a later actual transaction's newer base falls back to full snapshot. This is queue admission, not peer acknowledgment or automatic network retry. >4096 segmentation remains explicitly OPEN: source validates the whole eligible batch and locally tears down recipient before snapshot admission, after early despawn/Forget, discards all classified deltas/noDisconnect; Rust repeats samebase/new across splitframes and client ignores remainder. Ordinary complete-tick overflow reachability unverified. Its closing/order mechanism needs a separate serial design.
-
 
 Execution [packet149](plans/149-source-delta-admission.md). Root private serial owner, no shared contract landing; broad3.8/4.1/4.2 OPEN.
 
@@ -801,7 +763,6 @@ In state.rs public publish(TickPublication)->Result remains, delegates to privat
 
 step.rs computes provider_prefix=events.len() before source projection, consumes SourceProjection.events at same family slot, keeps existing player updates/hits/reset consumption, then when publish=true calls publish_source with provider_prefix+before_snapshots and refused sessions. Public TickPublication DTO/result unchanged. Unpublished final ticks drop scalar refusal intentions and perform no publication retirement, matching source suppressed delivery. No legacy public publish behavior change or out-of-band frame marker.
 
-
 Execution [packet150](plans/150-source-delta-validation.md). Affected recipient source queue/retirement and far-peer continuation only; actor timing/transport/runtime and broad3.8/4.1/4.2 OPEN.
 
 Existing phase-order source guard changes only the actual publication marker from publish_tick to publish_source in its wrapper chain and exact-once assertion; negative order controls and all behavior checks remain. This fifth source file is required integration coverage, not a relaxed order gate.
@@ -828,9 +789,7 @@ Add QueuedPublicationMirror::RemoteSpawn{player:PlayerId,incarnation:SessionKey}
 
 After AppendOutcome::Queued, existing accept_publication_mirror Active receiver/existing-view guard inserts captured spawn incarnation or removes despawn UUID. Closed, packet/recipient preflight failure and dropped saturation frame advance nothing; actual queued prefix metadata commits per frame. Target liveness is not rechecked after preflight: a paired frame can legitimately be admitted before source actor timing is integrated. Remove only emit_remotes published-map clone/removal/final assignment; keep spawn construction checks and view.visible_remotes comparisons as actual previous-admitted history. emit_despawns leaves membership intact until delivery as it currently does. Normal source projection entry/restore and other five actor/drop families remain unchanged. No private latest-motion mirror is added; states still emit each surviving tick and never mutate membership.
 
-
 Execution [packet151](plans/151-source-remote-queue-admission.md), only remote membership admission, actor foot/other families/cross-peer timing/runtime and broad3.8/4.1/4.2 OPEN.
-
 
 ## Remote queue membership verified execution
 
@@ -842,7 +801,6 @@ The accepted parent plus frozen source bytes bind validation; no clean-commit re
 
 151 closing gates: audits4 PASS log46f5d4e0c7409eeaf4025a2f251d17d380d226fea66c4e38cdf728b68182022d; strict128 PASS logfa8f335ac9d9186c728097c895a4f7cc08103eee9eb44e4b9e681650edb6af67. Protected dev9/archive2/frozen4/emptyindex PASS. Fifteen final receipts bind the accepted parent and byte-identical source. Scoped implementation acceptance only; independent document/immutable commit review and durable local handoff still pending. All-task execution ACTIVE; broad3.8/4.1/4.2 OPEN. Durable evidence target /Users/chen/Documents/Codex/2026-10-04/task-12/runtime/source-remote-queue-admission-20261007.
 
-
 ## Companion membership admission decision
 
 Source Go companion_publication.go removes ID only after successful despawn enqueue63-67 and inserts ID only after successful spawn enqueue162-167. Sorted departures and arrivals remain independent; survivor IDs are selected before new arrivals. Rust emit_companions eagerly assigns a desired BTreeSet at the end of projection. The existing CompanionId namespace and four-state cap remain; no remote incarnation is added to companion wire identities or source registration.
@@ -851,9 +809,7 @@ Use per-frame scalar metadata rather than an aggregate family commit: a queued d
 
 Existing accept_publication_mirror(session:SessionKey,mirror:QueuedPublicationMirror) Active/existing-view guard inserts or removes that ID only after AppendOutcome::Queued. Do not add target-liveness rechecks: metadata reflects the checked admitted frame. Closed/failed-preflight/dropped frames change no membership; source slow retirement removes the owner view as before. Remove emit_companions published-set clone, its failed-constructor removal operations and final assignment; missing actors/names and checked constructor failures simply skip the spawn. Compare survivors against the unchanged FIFO-admitted set. emit_despawns keeps old IDs until actual queue admission. Update existing departure/view/guide comments to cover both admitted families. Preserve source reset capture/clear cadence, registration and restoration ownership, name selection, sorted UUID order, caps, family cuts, protocol and public behavior.
 
-
 Execution [packet152](plans/152-source-companion-queue-admission.md). Root uses the approved existing OpenSpec scope and directly implements; readonly evidence/review delegation adds no implementation consumer.
-
 
 ## Companion queue membership verified execution
 
@@ -864,7 +820,6 @@ Fixtures execute actual session/snapshot admission and actual companion registra
 Independent source review /root/companion_queue_review confirms all four frozen hashes and qualified RED/GREEN log hashes. Root solely designs, writes, integrates and owns inverse rollback; reviewers and evidence census are read-only. Gates bind the accepted parent and frozen source bytes, without a clean-commit rerun claim. Exact eight-path commit, final document/immutable review and local durable handoff remain closing obligations. Remote/companion foot-snapshot cuts, remaining hostile/passive/projectile/drop mirrors, cross-peer registry retirement timing, async encoding/nonOverworld/configured bootstrap-Agent/combined durable shutdown/config/runtime/executable and broad3.8/4.1/4.2 remain OPEN. Source Wanted/resync stays accepted. Architecture skill: no change; admission ownership is canonical. AOCI unavailable; no fabricated cognition or maintenance.
 
 152 closing gates: audits4 PASS log7a8ae127d0ce9bf9d9d368a13bb3ab2d32dd9c174542aa6e3c6173406ed552ea; strict128 PASS logfa8f335ac9d9186c728097c895a4f7cc08103eee9eb44e4b9e681650edb6af67. Protected dev9/archive2/frozen4/empty index PASS. Eleven final receipts bind accepted parent and byte-identical sources. Root tightens new planning prose to queue admission, without a transport-delivery guarantee. Scoped implementation accepted; final docs/immutable eight-path review and durable local handoff pending. All-task execution ACTIVE; broad3.8/4.1/4.2 OPEN. Durable evidence target /Users/chen/Documents/Codex/2026-10-04/task-12/runtime/source-companion-queue-admission-20261007.
-
 
 ## Hostile complete-batch membership admission decision
 
@@ -880,9 +835,7 @@ Add QueuedPublicationMirror::HostileSpawn(QueuedHostileIds<{mornlea_protocol::HO
 
 In accept_publication_mirror's existing Active/existing-view guard, each Queued spawn inserts exactly count IDs and each Queued despawn removes exactly count IDs; Closed/failed-preflight/dropped frames change none. Retirement removes owner views as before. Remove only emit_hostiles desired-set clone, failed-record removal and final assignment; checked record failures simply skip. Keep batch constructor checks and survivor comparisons against admitted membership. Update guide/view/metadata ownership comments; other families and source desired visibility stay unchanged. No incarnation or passive-reason policy is added.
 
-
 Execution [packet153](plans/153-source-hostile-queue-admission.md); only hostile batch mirror admission. Private helper and both packet consumers form one serial owner, with no parallel implementation boundary. All broad runtime acceptance remains open.
-
 
 ## Hostile complete-batch admission verified execution
 
@@ -894,13 +847,11 @@ Native ABI build precedes Go race/count-one checks: four prepared hostile public
 
 Independent source review /root/hostile_queue_review confirms four frozen hashes and the complete post-encoding cap/prefix ownership. Root solely designs, writes, integrates and owns inverse rollback; evidence/review delegates are readonly. Parent and frozen source bytes bind gates, with no clean-commit rerun claim. Exact8paths/finaldocs/immutable review/durable local handoff remain closing obligations. Passive/projectile/drop mirrors, actor foot/snapshot cuts, cross-peer registry retirement timing, async encoding/nonOverworld/configured bootstrap-Agent/combined durable shutdown/config/runtime/executable and broad3.8/4.1/4.2 OPEN. Source Wanted/resync stays accepted. Architecture skill:no change; queue ownership and domain-versus-wire bounds are canonical. AOCI unavailable; no fabricated cognition or maintenance.
 
-
 ## Passive batch queue membership decision
 
 Extend existing boxed Copy frame metadata with separate PassiveId fixed prefixes typed by exported wire spawn/despawn64 caps, after successful packet conversion and encoding. Only actual Queued admission inserts/removes the complete populated prefix under the existing Active/view guard. Remove only passive eager desired-set replacement; preserve source ordering, checked constructors, grazing and survivor exclusion. Domain4096 and ordinary native/save32 remain separate bounds. Immutable despawn records retain exact Died/Vanished; scalar membership receipt copies no reason or actor/runtime ownership. No cross-tick reason cache or death acknowledgment is invented: ordinary failed source ticks are sticky, closed FIFO does not reopen, successful capture may prune terminal actors. Prepared retries retain the same resident/quiet outcome; actual disk native death and quiet-retirement controls remain separate.
 
 Reject eager assignment, aggregate family commit, dynamic ID allocation or unrelated accepted hostile-carrier refactoring. Root fixes all private APIs/tests/algorithm before writing product, and solely owns integration/rollback. Nine causal FIFO cases qualify exact64/invalid65, both reasons, Closed/preflight/prefix/peer/Broadcast. Existing runtime/footcuts/projectile/drop/crosspeer/async/config and broad3.8/4.1/4.2 remain open. Full/direct/noLoom/local-only authorization controls execution; see plans/154-source-passive-queue-admission.md.
-
 
 ## Projectile complete-batch queue membership decision
 
@@ -908,46 +859,37 @@ Capture separate checked ProjectileId fixed prefixes under exported wire128 cap 
 
 Root fixes nine causal consumer tests including exact128/invalid129, old departure followed by dropped arrival, retained prefix/healthy peer and Broadcast targeting before product. Literal legal Arrow/Player records plus prepared geometry/desired entries qualify actual projector/codec/FIFO, with separate native29/actualGoHost shot/restart controls. Root solely writes/integrates/owns rollback, read-only evidence and review can reuse isolated agents under thread limit. Actor foot-snapshot cuts, source snapshot count/bytes/distance, drop mirrors, cross-peer timing and configured runtime/async/broad gates stay open; see plans/155-source-projectile-queue-admission.md.
 
-
 ## Drop complete-value queue admission decision
 
 Capture complete checked ItemDrop values and DropId removal prefixes under exported wire32 cap after successful packet conversion/encoding. Actual targeted Queued admission alone stores/deletes complete values in existing Active receiver views. Remove only eager emit_drops map replacement; preserve sorted remove-before-upsert, complete-value comparisons and quiet authority counters. Domain4096, physical32 slots/key and fixed radius-two Ready eligibility remain independent bounds. Reject aggregate family commits, dynamic receipt allocation, new ACK/lifecycle policy and unrelated carrier refactoring. Prepared canonical physical-slot edits test durability-only changes without violating DropPatch restrictions or claiming native durability production. Eleven causal source/projector/codec/FIFO cases include exact32/invalid33, full-value retention, two physical-owner frames and healthy-peer isolation. Root alone designs/writes/integrates/owns rollback; exact private contract and validation are in plans/156-source-drop-queue-admission.md. Far-index producer fidelity and snapshot/actor/runtime/broad acceptance remain separate open nodes.
-
 
 ## Exact physical drop publication cell decision
 
 Use a private allocation-free AuthorityReadView iterator to copy checked ItemDrop values from fixed physical slots, preserving their exact integer block index. Source capture/visibility/emission consumes these complete values; public numerical DropRecord and source-compatible float centers retain their separate native ownership. This avoids far local-cell loss through float rounding without changing pickup/aging/save or queue admission. Reject public DropRecord expansion, numerical-center changes or side tables. Three prepared far-X/Z/XZ real projector/codec/FIFO cases prove raw indices32769/32784/32785 instead of rounded32768 while numerical records and slots remain unchanged. Exact private contract, source3/docs4 ownership and gates are in plans/157-source-drop-physical-index.md; root serially owns all writes/integration/rollback. Broader runtime/actor/snapshot acceptance stays open.
 
-
 ## Physical integer drop source verification
 
 Three prepared far physical-slot consumer cases now publish exact stored integer indices through actual projector/codec/FIFO, preserving numerical records/centers, timers and slots. All eleven focused gates/full3909/native-before-six-Go controls qualify the private source owner, with independent source SCOPED_PASS. No ordinary far producer or configured runtime acceptance is inferred. Public numerical APIs and accepted queue-value admission stay unchanged; pending observer family/foot and snapshot budget/async gaps remain separate open decisions.
-
 
 ## Per-session snapshot selection decision
 
 Reuse exact checked Ready network snapshot and section-payload charge privately. Sort unified wanted resync/unsent candidates by resync, captured Active observer center distance, dimension/x/z. Each recipient gets existing snapshot chunk/byte limits independently; unavailable costs nothing, first oversized permitted, later oversized stops selection without skipping. Count0 selectsnone; byte0 retains first-frame progress under existing library constructor, not config acceptance. Existing queue-only history, same-pass delta coverage, whole-delta refusal order and physical acquisition owner remain unchanged. Public capture/limit APIs and actor lifecycle visibility are excluded. Reject frame/disk size estimates, eager mirrors or an encoder integration shortcut. Source caller packing remainsOPEN. Eight actual consumer cases and revised legacy ascending replay expectation are frozen in plans/158-source-snapshot-selection.md before product; source4/docs4 exact8paths rootserialownership.
 
-
 ## Bounded snapshot selection verified execution
 
 Eight causal selection tests plus one revised legacy distance-order replay pass without assertion changes after product. Private charged capture and unified ordering preserve queue-only history and whole-delta refusal precedence. Count/section bytes are independently budgeted per recipient; exact boundary48+48, unchanged indexed2098 oversized barrier, zero-library and closed-peer retry cases consume actual projector/codec/FIFO and existing books. Prepared immutable-limit/Ready/actor inputs qualify these consumers, not config bootstrap, ordinary movement or encoder assembly. Independent frozen source4 SCOPED_PASS and fresh8/1/6/13/3/192/capture10/full3917/native-before-Go7+1 gates pass. Darwin capture10 includes actual Go eight-stage representation/charge comparison; Linux-only descendant-retirement harness is not counted. Pending four-family observer/foot cuts and source off-tick packing/runtime/broad acceptance remain OPEN.
-
 
 ## Active observer actor foot visibility decision
 
 Require per-session Wanted plus admitted SnapshotSent or that same recipient's selected snapshot for five actor families. Early remote/companion departure uses only admitted foot books; after bounded snapshot selection late visibility uses selected lookahead and treats an early departure as a fresh arrival, never a survivor. This preserves despawn -> snapshot -> spawn without eager membership mutation. Current Active/dimension/entity checks and physical drop radius-two policy remain unchanged; no global Ready recheck for admitted foot. Exact private contracts and twelve test oracles are frozen in plans/159-source-actor-foot-visibility.md. Pending four-family observer subscription, native recovery, cross-peer retirement and async/runtime/broad acceptance remain OPEN. Source3/docs4 exact7paths, root serial ownership.
 
-
 ## Active observer actor foot visibility verified execution
 
 Twelve real full-projection/FIFO cases pass: five unsent Ready arrival gates with atomic failed preflight and Closed receiver retry, immediate and delayed R/C departures/reappearance, saturated departure prefix/healthy peer, and unchanged admitted-foot/globalReady and physical drop controls. Revised qualified RED independently restores exact accepted158 product bytes and reproduces ten causal failures/two controls; test tail remains byte-identical through final gates. Sole retry qualification compares observing-owner complete frames because moving peer consumes existing desired Forget. Independent source3 SCOPED_PASS; eleven focused gates/full3929/native-before-Go26+1 pass. Prepared motion/Ready/limits distinguish consumers from native producer or full terrain/TCP runtime. Pending four-family observer subscription, async encoding and broad acceptance remain OPEN.
 
-
 ## Mid-tick per-session publication subscription decision
 
 Capture bounded SourceInputs once after player and companion motion, before late death. The automatic acquisition reconcile returns exactly those facts; ordinary/final reduction captures at the same phase without changing global goal ownership. Registered Pending terrain consumes its own checked square plus retained keys and captured center, never the global union or settled reset anchor. Resolve fallible observers before transferring views. Raw Active fixture fallback and current actor/drop/owner Active gates remain; Pending four-family entities are a separate successor. Exact private signatures, bounds, error policy and six oracles are in plans/160-source-publication-subscriptions.md. Source5/docs4 root serial ownership; no public versions or runtime assembly acceptance.
-
 
 ## Per-session subscription capture verified execution
 
@@ -955,13 +897,11 @@ Three actual consumer cases reproduce missing Pending or same-pass late-death sn
 
 Actual Memory registration, stored-body restore, Load completion, tick/death routing and complete FIFO qualify terrain consumers with prepared immutable limits/metadata/acquisition/survival causes. They do not accept automatic driver production, native movement/combat, Pending actor families or TCP terrain. Independent source5 SCOPED_PASS and thirteen focused gates/full3935/native-before-Go7+1+7+1 pass. Full gate includes76summaries70nonempty6empty/zero failed or ignored/replay677 and formatting/Clippy. Parent plus frozen source5 bind evidence; no clean newSHA rerun claim. Exact source5/docs4 commit and docs/immutable/durable handoff close locally; broad3.8/4.1/4.2 remain OPEN.
 
-
 ## Pending observer four-family visibility decision
 
 Consume the accepted mid-tick per-session source subscription from7c5356c2cb32313cbe191bf1e19378334978461d. Four companion/hostile/passive/projectile cuts require only that observer Wanted plus its admitted/preceding-selected foot snapshot; retain the separate Active guards for remote/drop/owner records. Move the global visibility shortcut to those specific consumers without changing capture, entity/provider or queue ownership. Seven exact actual-tick/complete-FIFO oracles include a genuinely restored Active peer for projectile flight scope; prepared target bodies and explicit collision spacing distinguish real consumer composition from ordinary creation/shot or TCP terrain. Exact source3/docs4 and tests are in plans/161-source-pending-observer-entities.md.
 
 161 actual-tick fixture qualification: passive Actor-only preparation is invalid before combat, which precedes the passive admission phase. Prepare its complete existing zeroed runtime and Passive home/transient aux alongside the actor; retain native advancement and full FIFO. Root restores exact accepted160product before revised causalRED; this fixture completeness does not implement or accept a runtime/bootstrap provider.
-
 
 ## Pending observer entity publication verified execution
 
@@ -969,11 +909,9 @@ Seven actual-tick/full-FIFO cases pass for four entity arrivals/survivors, Close
 
 Independent source3 SCOPED_PASS; fourteen focused gates/full3942/native-before-Go27top8sub pass. Full76summaries70nonempty6empty/replay677/zero failed ignored/warnings and fmt/Clippy. Parent plus frozen source3 bind receipts, no clean newSHA rerun claim. Exact source3/docs4 scoped local commit, independent docs/immutable and durable handoff close separately. Off-tick encoding, trusted observer, configured runtime and broad3.8/4.1/4.2 remain OPEN.
 
-
 ## Correlated encoded snapshot admission decision
 
 One concrete AuthorityState method consumes exact request capture and real EncodedChunkSnapshot, validates Arc-token correlation before session errors, requires an existing wanted chunk publication context for an Active/open transport session, and moves the original frame through existing admission. Only Queued consumes scalar key/revision metadata to set sent history and clear resync. Closed/saturation/error preserve existing history or retirement ownership. No generic frame decoding, context synthesis, encoding or numeric token substitution. Caller selection/current generation-revision relevance and cancellation remain separate; unchanged synchronous source publication is not off-tick acceptance. Eight concrete actual CPU/FIFO oracles and precedence are frozen in plans/162-encoded-snapshot-admission.md. Root serial source2/docs4 ownership; no separate trait or parallel boundary.
-
 
 ## Encoded snapshot admission verified execution
 
@@ -981,11 +919,9 @@ Eight actual CPU/FIFO consumer cases pass with exact token equality, existing Wa
 
 Independent source2 SCOPED_PASS. Eight focused gates/full3950/native-before-Go8top0sub pass; broad snapshot_admission_ filter actually matches14 cases (old6+new8), owner module116. Full76summaries70nonempty6empty/replay677/0failedignoredwarnings/fmtClippy; parent plus frozen source2 bind evidence, no clean commit rerun inferred. Exact six-path source2/docs4 commit, independent docs/immutable and durable localhandoff close separately. Broad3.8/4.1/4.2 remain OPEN.
 
-
 ## Encoded snapshot semantic/frame ownership boundary
 
 Accepted162 supplies correlated prepared-frame admission but actual source TickPublication consumers also need the semantic ChunkSnapshot. Node3.7l3ecp retains this checked value at the off-tick EncodedChunkSnapshot factory and adds snapshot()->&ChunkSnapshot plus into_source_parts(self)->(ChunkSaveView,ChunkSnapshot,usize,PreparedFrame). The exact token, semantic section/palette/word allocations, section-only charge and canonical frame move together. One bounded clone remains on the CPU for existing owned packet conversion; no extraction, cloning, framing or I/O runs during consumption. Pool capacity/lifecycle/errors and into_frame compatibility remain unchanged. The source selector and prepared whole-publication consumer are serial dependent integrations and must name the accepted contract SHA. See plans/163-encoded-snapshot-publication-parts.md for literal allocation/lifecycle cases and gates. This is contract plus real-provider acceptance, not source asynchronous/runtime composition.
-
 
 ## Paired whole-publication delivery
 

@@ -1,7 +1,5 @@
 # Settled actor save projection implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Project current committed actor/overlay fields into source-compatible PlayerSave and mob bodies, rather than persisting their stale login/body copies.
 
 **Architecture:** A small pure module borrows one actor and its fixed inventory/runtime records. It writes no authority, filesystem or queue and chooses no lifecycle/persistability/revision policy. Its checked outputs are qualified independently before a later live target owner captures/retains/ACKs them or composes runtime flush. Existing storage types are the stable accepted boundary; no new public port is needed.

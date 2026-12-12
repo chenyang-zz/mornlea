@@ -1,7 +1,5 @@
 # Managed collision read contract
 
-> Use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Land the shared collision-block read for four real native actor-grid producers. Managed world cells outside the world height are loaded AIR before horizontal readiness; mutation observations remain unavailable there. Sparse disabled fixtures retain their previous collision inputs. The executable contract and consumer doubles precede the separate four-producer integration; no actual falling/void recovery is accepted here.
 
 **Prerequisites:** Accepted settled read84 source7e1c3c585128b67780e5a21f9a308e12420fccae/root8865b46f/accept00286679 and initial83 source834822714658fbbd65a6f29ab637f2c956e5d5fc/root9542e53f/acceptf9d52f31. Reset86 sourcef46c45ab647687e2c2d15580b288409baff9b88d/root6c29488b accepted/pushed1233a806d35ced97d2d5e7ac3b65bdd0b15ede4d after ROOT1,295actual+3docs/release35.18s/static/audit/strict128 and clean fresh1,107actual+3docs. ROOT owns serial state/guide integration. Use the ROOT planning reconciliation commit as dispatch baseline. Sealed Go source d042982d33bb1694d768b75b01c297bd02534a08 remains read-only.

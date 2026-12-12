@@ -1,7 +1,5 @@
 # Source player reset mapping contract
 
-> Use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Land the shared checked reset mapping consumed by the separately reviewable active recovery and unified death nodes. The actual caller still owns crafting/drop settlement, scan restart, transient cleanup and authoritative staging. An executed local consumer double accepts this mapping only; it does not accept actual reset integration.
 
 **Prerequisites:** Initial source registration83 source834822714658fbbd65a6f29ab637f2c956e5d5fc/root9542e53f is accepted at ROOTf9d52f31751aee4a8f8b95a5014989e882dc2763 after clean independent1,097actual+3docs and ROOT1,285actual+3docs/release19.97s/static/audit/strict128, pushed and remote exact-verified. Dispatch uses the ROOT reconciliation commit containing these accepted identities. Accepted scan81 sourcea365a178eb5d34e8c660f17ae593a5c6795c10cf/root7e1e8113b935513a0ba6d5eaaf41fb98f30242f8 supplies the exclusive completed Player scan and checked captured anchor/radius. No source83 gate remains pending; source reset implementation still requires the frozen packet below. Source authority is sealed Go d042982d33bb1694d768b75b01c297bd02534a08, packages/server/sim/entity/player.go:817 beginReset and death.go:35 settleDeaths. ROOT verified exact source, including preserved health/hunger on generic reset; those quantities are filled only by death settlement.

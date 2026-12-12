@@ -1,7 +1,5 @@
 # Per-session bounded source snapshot selection implementation plan
 
-For agentic workers: use superpowers:executing-plans with the user's explicit direct Codex/full/noLoom selection. Root alone designs/writes/integrates and owns inverse rollback; isolated reviewers/evidence delegates are read-only. Status lives only in tasks.md.
-
 Goal: select full snapshots in source order under each session's chunk-count and exact section-payload byte budgets, retaining queue-only mirror admission.
 
 Architecture: keep existing private Ready capture owner and add one charged private helper. One unified candidate order uses resync priority, captured player foot-center distance, then dimension/x/z. Selection covers same-pass deltas without claiming delivery. Public limits/capture/DTOs and all actor/acquisition owners stay unchanged.
@@ -54,7 +52,6 @@ Write the exact tests/oracles first, run qualified RED8 and revised replay RED1.
 All cargo focused commands use --manifest-path packages/engine/Cargo.toml --locked --offline -p mornlea_server. --lib snapshot_selection_8; --test server_replay publication_projection::projection_first_send_snapshots_use_distance_across_ticks -- --exact1; --lib snapshot_admission_6/source_delta_validation_13/source_marker_3; --test server_replay publication_192. Fresh env -u CARGO_TARGET_DIR make rust BEFORE --lib core::world::network_view_tests::10 on Darwin, which includes actual repository Go BuildChunkSnapshot representation/charge oracle across8stages. The additional static eleventh descendant-retirement test is #[cfg(target_os="linux")]; it is not executed or counted on this Darwin run, and no actual descendant-retirement qualification is claimed; also before all explicit Go race/count-one controls and full Rust with the same nested oracle. Six Go source snapshot/forget consumers in publication_test plus snapshot representation1 =7top; actual MemoryTCP business1 separately, not full snapshot budget transcript. Full make rust-check expected3917/76/70nonempty6empty/0failed0ignored/replay677. Existing actor tests may retain different open foot semantics; do not alter them to imply acceptance.
 
 Closing audits4/strict128/protection/source4/docs4; independent final docs/exact8commit fix(server): bound per-session snapshot selection/immutable audit/durable runtime/source-snapshot-selection-20261007/localhandoff/COORD ACTIVE. Gates bind accepted parent plus frozen bytes, no clean newSHA rerun claim. Root alone integrates and inversely rolls back8paths if needed; no shared parallel contract landing applies. Orphan/readiness/type/coverage/derivedconsumer review recorded in ledger before product. Broader actor/Pending/async/crosspeer/nonOverworld/config/Agent/shutdown/runtime/executable and3.8/4.1/4.2 remain OPEN.
-
 
 ## Verified execution evidence
 

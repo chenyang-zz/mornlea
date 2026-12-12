@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# 设备确认通道一键安装：生成真实路径的配置与 launchd 保活任务，尽量替你"填好"。
-# 剩余人工项（无法自动化，涉及你的飞书账号）：
-#   1) 创立/配置飞书自建应用（见 docs/agents/confirmation-channel.md 第 4 节）
-#   2) 把 App ID / App Secret 填进 ~/.mornlea/confirm/feishu.json
-#   3) 运行: node scripts/agents/confirm/feishu-listener.js --bootstrap（捕获你的 open_id）
 set -euo pipefail
 
 NODE_BIN="${NODE_BIN:-$(which node || echo /opt/homebrew/bin/node)}"

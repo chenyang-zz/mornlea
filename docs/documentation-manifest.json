@@ -18,6 +18,34 @@
       ]
     },
     {
+      "id": "instructions-architecture",
+      "classification": "machine",
+      "paths": [
+        "instructions/architecture.md"
+      ]
+    },
+    {
+      "id": "instructions-documentation",
+      "classification": "machine",
+      "paths": [
+        "instructions/documentation.md"
+      ]
+    },
+    {
+      "id": "instructions-engineering",
+      "classification": "machine",
+      "paths": [
+        "instructions/engineering.md"
+      ]
+    },
+    {
+      "id": "instructions-validation",
+      "classification": "machine",
+      "paths": [
+        "instructions/validation.md"
+      ]
+    },
+    {
       "id": "root-claude-import",
       "classification": "machine",
       "paths": [
@@ -33,7 +61,7 @@
       ],
       "english_path": "README.md",
       "chinese_path": "README.zh.md",
-      "revision": "2026-10-08.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "docs-agent-guidance",
@@ -51,52 +79,35 @@
       ],
       "english_path": "docs/README.md",
       "chinese_path": "docs/README.zh.md",
-      "revision": "2026-12-12.1"
-    },
-    {
-      "id": "agent-guidance-style",
-      "classification": "bilingual",
-      "paths": [
-        "docs/agents-md-style.md",
-        "docs/agents-md-style.zh.md"
-      ],
-      "english_path": "docs/agents-md-style.md",
-      "chinese_path": "docs/agents-md-style.zh.md",
-      "revision": "2026-09-19.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "agent-orchestration-guide",
-      "classification": "legacy",
+      "classification": "bilingual",
       "paths": [
-        "docs/agents/README.md"
-      ]
+        "docs/agents/README.md",
+        "docs/agents/README.zh.md"
+      ],
+      "english_path": "docs/agents/README.md",
+      "chinese_path": "docs/agents/README.zh.md",
+      "revision": "2026-12-12.2"
     },
     {
       "id": "confirmation-channel-guide",
-      "classification": "legacy",
+      "classification": "bilingual",
       "paths": [
-        "docs/agents/confirmation-channel.md"
-      ]
+        "docs/agents/confirmation-channel.md",
+        "docs/agents/confirmation-channel.zh.md"
+      ],
+      "english_path": "docs/agents/confirmation-channel.md",
+      "chinese_path": "docs/agents/confirmation-channel.zh.md",
+      "revision": "2026-12-12.2"
     },
     {
       "id": "planner-prompt",
       "classification": "machine",
       "paths": [
         "docs/agents/planner-prompt.md"
-      ]
-    },
-    {
-      "id": "planner-role",
-      "classification": "machine",
-      "paths": [
-        "docs/agents/planner.md"
-      ]
-    },
-    {
-      "id": "new-machine-setup",
-      "classification": "legacy",
-      "paths": [
-        "docs/agents/setup-new-machine.md"
       ]
     },
     {
@@ -108,7 +119,7 @@
       ],
       "english_path": "docs/architecture.md",
       "chinese_path": "docs/architecture.zh.md",
-      "revision": "2026-09-16.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "architecture-target",
@@ -119,7 +130,7 @@
       ],
       "english_path": "docs/architecture-target.md",
       "chinese_path": "docs/architecture-target.zh.md",
-      "revision": "2026-09-20.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "continuous-integration",
@@ -133,28 +144,6 @@
       "revision": "2026-12-12.1"
     },
     {
-      "id": "development-process",
-      "classification": "bilingual",
-      "paths": [
-        "docs/development-process.md",
-        "docs/development-process.zh.md"
-      ],
-      "english_path": "docs/development-process.md",
-      "chinese_path": "docs/development-process.zh.md",
-      "revision": "2026-12-12.1"
-    },
-    {
-      "id": "interface-first-parallel-development",
-      "classification": "bilingual",
-      "paths": [
-        "docs/interface-first-parallel-development.md",
-        "docs/interface-first-parallel-development.zh.md"
-      ],
-      "english_path": "docs/interface-first-parallel-development.md",
-      "chinese_path": "docs/interface-first-parallel-development.zh.md",
-      "revision": "2026-09-27.1"
-    },
-    {
       "id": "runtime-interface-architecture",
       "classification": "bilingual",
       "paths": [
@@ -163,7 +152,7 @@
       ],
       "english_path": "docs/runtime-interface-architecture.md",
       "chinese_path": "docs/runtime-interface-architecture.zh.md",
-      "revision": "2026-10-13.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "feature-backlog",
@@ -210,14 +199,18 @@
       ],
       "english_path": "docs/notes/compatibility.md",
       "chinese_path": "docs/notes/compatibility.zh.md",
-      "revision": "2026-10-08.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "configuration-guide",
-      "classification": "legacy",
+      "classification": "bilingual",
       "paths": [
-        "docs/notes/configuration.md"
-      ]
+        "docs/notes/configuration.md",
+        "docs/notes/configuration.zh.md"
+      ],
+      "english_path": "docs/notes/configuration.md",
+      "chinese_path": "docs/notes/configuration.zh.md",
+      "revision": "2026-12-12.2"
     },
     {
       "id": "development-capture-guide",
@@ -238,10 +231,14 @@
     },
     {
       "id": "gameplay-guide",
-      "classification": "legacy",
+      "classification": "bilingual",
       "paths": [
-        "docs/notes/gameplay.md"
-      ]
+        "docs/notes/gameplay.md",
+        "docs/notes/gameplay.zh.md"
+      ],
+      "english_path": "docs/notes/gameplay.md",
+      "chinese_path": "docs/notes/gameplay.zh.md",
+      "revision": "2026-12-12.2"
     },
     {
       "id": "go-rust-ownership",
@@ -252,21 +249,29 @@
       ],
       "english_path": "docs/notes/go-rust-division.md",
       "chinese_path": "docs/notes/go-rust-division.zh.md",
-      "revision": "2026-09-19.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "lan-server-guide",
-      "classification": "legacy",
+      "classification": "bilingual",
       "paths": [
-        "docs/notes/lan-server.md"
-      ]
+        "docs/notes/lan-server.md",
+        "docs/notes/lan-server.zh.md"
+      ],
+      "english_path": "docs/notes/lan-server.md",
+      "chinese_path": "docs/notes/lan-server.zh.md",
+      "revision": "2026-12-12.2"
     },
     {
       "id": "limitations-guide",
-      "classification": "legacy",
+      "classification": "bilingual",
       "paths": [
-        "docs/notes/limitations.md"
-      ]
+        "docs/notes/limitations.md",
+        "docs/notes/limitations.zh.md"
+      ],
+      "english_path": "docs/notes/limitations.md",
+      "chinese_path": "docs/notes/limitations.zh.md",
+      "revision": "2026-12-12.2"
     },
     {
       "id": "lod-performance-history",
@@ -305,10 +310,14 @@
     },
     {
       "id": "implementation-progress",
-      "classification": "legacy",
+      "classification": "bilingual",
       "paths": [
-        "docs/notes/progress.md"
-      ]
+        "docs/notes/progress.md",
+        "docs/notes/progress.zh.md"
+      ],
+      "english_path": "docs/notes/progress.md",
+      "chinese_path": "docs/notes/progress.zh.md",
+      "revision": "2026-12-12.2"
     },
     {
       "id": "test-quickstart",
@@ -319,7 +328,7 @@
       ],
       "english_path": "docs/notes/test-quickstart.md",
       "chinese_path": "docs/notes/test-quickstart.zh.md",
-      "revision": "2026-10-13.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "visual-verification-guide",
@@ -330,7 +339,7 @@
       ],
       "english_path": "docs/notes/visual-verification.md",
       "chinese_path": "docs/notes/visual-verification.zh.md",
-      "revision": "2026-12-12.1"
+      "revision": "2026-12-12.2"
     },
     {
       "id": "webgpu-api-reference",
@@ -338,28 +347,6 @@
       "paths": [
         "docs/notes/webgpu-api.md"
       ]
-    },
-    {
-      "id": "openspec-workflow",
-      "classification": "bilingual",
-      "paths": [
-        "docs/openspec.md",
-        "docs/openspec.zh.md"
-      ],
-      "english_path": "docs/openspec.md",
-      "chinese_path": "docs/openspec.zh.md",
-      "revision": "2026-12-12.1"
-    },
-    {
-      "id": "test-organization",
-      "classification": "bilingual",
-      "paths": [
-        "docs/test-organization.md",
-        "docs/test-organization.zh.md"
-      ],
-      "english_path": "docs/test-organization.md",
-      "chinese_path": "docs/test-organization.zh.md",
-      "revision": "2026-09-16.1"
     },
     {
       "id": "texture-pack-guide",
@@ -377,7 +364,7 @@
       ],
       "english_path": "testdata/visual-golden/README.md",
       "chinese_path": "testdata/visual-golden/README.zh.md",
-      "revision": "2026-09-15.1"
+      "revision": "2026-12-12.2"
     }
   ]
 }

@@ -1,7 +1,5 @@
 # Actual background chunk retirement implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Execute actual detached chunk destructors on one bounded CPU owner, retaining completion charges and deadline/retry/join obligations.
 
 **Architecture:** BackgroundChunkRetirement implements accepted ChunkRetirementPort with one worker-side FIFO channel carrying entire noncopyable owners. The caller retains only eight scalar identity/completion records, so caller Drop cannot destroy queued bodies. This actual-provider node is separate from live unload eligibility and disk unload/reload integration.

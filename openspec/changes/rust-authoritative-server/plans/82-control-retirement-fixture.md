@@ -1,7 +1,5 @@
 # Control connection retirement fixture implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Recognize both EOF and a peer reset as actual Unix control-connection retirement while continuing to reject timeouts and live connections.
 
 **Architecture:** One test-only predicate classifies a completed read. The real activated-process test keeps its dribbling writer, absolute350ms observation bound, join, real shutdown and exclusive-world cleanup. No binary/control/transport behavior or production deadline changes.

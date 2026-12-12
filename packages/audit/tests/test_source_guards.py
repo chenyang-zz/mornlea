@@ -486,6 +486,5 @@ def test_immutable_message_safety_rules(repo_root: Path) -> None:
         "LOD scheduler test must verify slice immutability across worker goroutines"
     )
 
-    # Check root AGENTS.md invariant statement
-    agents_doc = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
+    agents_doc = (repo_root / "instructions/architecture.md").read_text(encoding="utf-8")
     assert "A message and its slices are immutable after a successful cross-goroutine send." in agents_doc

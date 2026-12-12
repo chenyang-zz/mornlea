@@ -1,10 +1,9 @@
 ---
 doc_id: visual-golden-index
-doc_revision: 2026-09-15.1
+doc_revision: 2026-12-12.2
 language: zh-CN
 counterpart: README.md
 ---
-
 # 视觉基线索引
 
 [English](README.md)
@@ -121,7 +120,7 @@ motion 过程 GIF 只验呈现、不进比对：`make visual-check` 只比对 `w
 
 三大家族按“可观察对象 × 时间维度”路由，文件名与数量以各注册表为准：
 
-- 第一类 UI 窗口型（`ui/`）：窗口与 WebView 层的部件级 PNG。清单以 `fixture-names.ts` 的 `fixtureNames` 为准；本机 Chrome 截图、既有双阈值比对，不进 CI。
+- 第一类 UI 窗口型（`ui/`）：窗口与 WebView 层的部件级 PNG。清单以 `fixture-names.ts` 的 `fixtureNames` 为准；本机 Chrome 截图、既有双阈值比对。
 - 第二类世界静态（`world/`）：无头离屏渲染收敛后的单帧稳定态 PNG。场景定义与顺序以 `captureScenes` 为准；`make visual-check` 比对、`make visual-update` 显式覆盖。
 - 第三类过程 GIF（`motion/`）：跨 tick 状态迁移的全流程 GIF，按 tick 步进抓帧，覆盖触发前、结算、收敛全过程，不得只截片段。它们是有界的人工审查证据，只验呈现、不进任何自动像素比对门禁；其中被动牛 4 剧本随 `make visual-update` 由 `RunCapture` 内的 `RunPassiveDeathGIFs` 生成，motion 演示 7 个经 `--motion-demo` 显式生成。
 

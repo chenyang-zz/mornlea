@@ -1,6 +1,6 @@
 # Godot Client Pilot Baseline
 
-## Scope and identity
+## Historical scope and identity
 
 This document freezes the implementation baseline for the `pilot-godot-client-migration` change. It is a planning record, not a declaration that the Godot client is already production-ready.
 
@@ -18,11 +18,11 @@ Forward architecture is defined by [`docs/architecture-target.md`](../architectu
 | Pilot host scope | Godot 4 Standard on macOS desktop; Windows/Linux desktop are future candidates |
 | Explicit exclusions | Android, iOS, Web, console, touch, sensors, and mobile lifecycle |
 
-Current behavior remains defined by code and tests. The version identities above are checked by `TestBaselineVersionsMatchCode`; the P0 manifest records run-specific machine and scenario identity separately.
+This snapshot describes the source commit above. For current versions see the [compatibility matrix](compatibility.md).
 
-## Current client inventory
+## Client inventory at the baseline
 
-The Go client module currently exposes twelve packages. Counts below describe the frozen source tree and are navigation aids rather than architecture limits.
+The baseline Go client module exposed twelve packages. Counts below describe the frozen source tree and are navigation aids rather than architecture limits.
 
 | Area | Frozen source shape | Principal function | Representative tests | Pilot disposition |
 |---|---:|---|---|---|
@@ -49,11 +49,11 @@ The existing Rust graphical host is `packages/engine/crates/mornlea_client`. Its
 
 The pilot does not modify those ownership facts. It adds a second host and preserves the old one as the default comparison path.
 
-## Existing verification entry points
+## Historical verification entry points
 
-| Concern | Existing entry point | Baseline meaning |
+| Concern | Entry point at the baseline | Baseline meaning |
 |---|---|---|
-| Version and architecture identity | `go test ./packages/audit -run TestBaselineVersionsMatchCode -count=1` | Current protocol/ABI/scenario claims match code-owned constants |
+| Version and architecture identity | `go test ./packages/audit -run TestBaselineVersionsMatchCode -count=1` | Protocol, ABI and scenario at the recorded commit |
 | Client mirror/predictor/mesher | `go test ./packages/client/client -race -count=1` | Portable client facts remain race-clean |
 | Existing app behavior | `go test ./packages/client/cmd/mornlea/app -race -count=1` | Current app assembly and frame behavior remain available |
 | Mesh numerical parity | `go test ./packages/client/mesh -race -count=1` | Go inputs continue to use `mornlea_engine` results |

@@ -17,7 +17,11 @@
 
 ### Requirement: 工作负载变化使用新场景版本
 
-Avatar、NameTag 与 Hotbar HUD 为容纳最多七名远端玩家、四个伙伴、一个目标标签和固定聊天 overlay 而改变固定 GPU 上传布局、offset 与每帧写入字节数后，benchmark 报告 MUST 标记为 scenario v16。被测进程因流体呈现与生存能力而改变（mesh registry 条目加宽、quad 位布局改写、光照传播改为按方块查衰减表、新增水面绘制阶段与其固定容量实例缓冲、物理 `StepInput` 头版本递增）后，benchmark 报告 MUST 标记为 scenario v17。被测进程因农业而再次改变（mesh registry 条目上限与实际烘焙条目数同时抬高，使每次 mesh 调用的 FFI 输入变长；合成面板行数增加，使 Hotbar HUD 的固定上传布局、glyph offset、总容量与空聊天帧每帧实际写入字节数全部移动；权威 tick 新增一个每 tick 枚举活动兴趣范围内全部区段的作物阶段）后，benchmark 报告 MUST 标记为 scenario v18。被测进程因饥饿而再次改变（Hotbar HUD 新增饥饿条，使其固定上传布局、glyph offset、总容量与空聊天帧每帧实际写入字节数全部再次移动；HUD 图集在既有爱心之后新增两列程序化图标；权威 tick 新增饥饿三层状态的推进与结算）后，benchmark 报告 MUST 标记为 scenario v19。被测进程因客户端 UI 对齐而再次改变（Hotbar HUD 新增准星、物品名弹条、容器浮动面板描边与悬停 tooltip 背景，使其固定上传布局、glyph offset、总容量与空聊天帧每帧实际写入字节数全部移动；HUD 图集既有 cell 程序化重绘但不新增列；权威 tick 语义不变）后，benchmark 报告 MUST 标记为 scenario v20。被测进程因常显 HUD 层迁出 GPU 而再次改变（GPU 保留面只保留容器浮动面板族与悬停 tooltip：关闭容器界面的帧从 v20 关闭态最坏 100 quad/548 glyph 预算降到 0 quad/0 glyph，打开任一容器界面的最坏从 264 quad/700 glyph 预算收缩到 218 quad/268 glyph 预算——tooltip 按 8 rune 截断上限封顶，注册表实测最长名见证 262；固定 quad 上限 320、glyph 上限 768、glyph offset 15616 bytes、总容量 52480 bytes、48-byte instance 与 256-byte 区间对齐全部保持不变，缩出的容量全部沉淀为分支最坏与每帧实例前缀的缩小，因此每帧写入字节数移动；HUD 图集按整张贴图上传的契约与列布局不变；权威 tick 语义不变；benchmark 无头观察路径零 WebView 参与保持）后，benchmark 报告 MUST 标记为 scenario v21。被测进程因自然短草而再次改变（稳定方块与 mesh registry 追加短草、植物材质判定集合从 `[31..54]` 变为 `[31..54] ∪ {68}` 且 `55..67` 不移动、worldgen `MGW1` 请求扩为 layout `3`、engine ABI 升为 v10、固定 benchmark 世界出现确定性短草）后，benchmark 报告 MUST 标记为 scenario v22。被测进程因统一方块更新调度器与世界流式收尾而再次改变（耕地湿度重判的积压消费从 FIFO 改为统一调度器确定性全序、流体定时队列与随机抽样哈希链迁移到统一调度器、服务端多玩家探针按会话视距启用区块订阅与流式、存档 I/O 按类别与 region 并行化并新增 region 句柄有界治理、报告新增 `streaming` 记录性指标族）后，benchmark 报告 MUST 标记为 scenario v23。benchmark 的世界内容 MUST 与「注水是否默认开启」这一产品决策解耦：benchmark 路径的注水门控 MUST 被钉死为关闭，MUST NOT 读取用户配置，也 MUST NOT 随默认值翻转而改变，因此 v17、v18、v19、v20 与 v21 的被测世界 MUST 与 v16 逐格一致，且 MUST NOT 含任何农业方块；v22 与 v23 MUST 继续不注水且不含农业方块，但 MAY 只因自然短草生成层在合格空气格新增 `ShortGrassID`。固定 benchmark 输入 MUST 继续是七名远端玩家、零伙伴且不注入聊天；v17、v18、v19、v20、v21、v22 与 v23 MUST 保持 `2560×1440` 离屏目标、阶段时长、运动、样本、绝对阈值与 `20%` 相对回归阈值不变，其与前一场景的唯一差异 MUST 是上述被测进程自身的变化；v23 在既有指标族之外 MUST 只新增 `streaming` 记录性指标族。p99、FPS、RSS、GPU、tick、队列高水位、绝对阈值和相对回归结果 MUST 只记录和报告，不得导致 producer、比较器或 CI 失败；只要报告结构、字段和样本完整且数据有效，producer MUST 写出 JSON。既有 scenario v6 至 v22 报告与基线 MUST 保持可读取，比较器不得把不同 scenario 静默作相对比较。当前不同场景之间 MUST 只接受唯一显式 `22:23` 迁移；该迁移 MUST 校验报告完整性与硬件身份并跳过跨 workload 的相对回归判定。历史 `21:22`、`20:21`、`19:20`、`18:19`、`17:18`、`16:17`、`15:16`、`14:15` 与更早迁移只作为既有报告和归档证据，不再是当前可授权迁移。任何其他迁移参数、损坏或缺字段报告、样本不完整、硬件身份不兼容、transport 或 commit 身份不一致、真实 overflow 或数据丢失以及 I/O 错误 MUST 继续失败；队列高水位数值本身 MUST 只记录。
+The [current scenario](../../../docs/notes/compatibility.md) is v23. Earlier workloads changed with avatar and chat layout (v16), fluids and survival (v17), farming (v18), hunger (v19), UI alignment (v20), persistent HUD migration (v21) and deterministic short grass (v22). The v23 workload adds deterministic scheduling for farmland, fluids and random ticks, per-session chunk streaming, parallel save I/O by class and region, and bounded region handles. Only the informational `streaming` metric family is new.
+
+Benchmarks MUST disable water independently of user settings and MUST exclude farming blocks. Worlds v17 through v21 match v16 cell for cell. Versions v22 and v23 may add only `ShortGrassID` to eligible air cells. Preserve seven remote players, zero companions, no injected chat, a 2560×1440 offscreen target, phase durations, movement, samples, absolute thresholds and the 20% relative threshold.
+
+The producer MUST write JSON for complete, valid samples. Timing, FPS, RSS, GPU, tick, queue high-water and threshold results are informational. Reports and baselines v6 through v22 MUST remain readable. Cross-scenario comparisons MUST reject all migrations except explicit `22:23`, which verifies report integrity and hardware identity and skips relative comparisons. Malformed or incomplete data, incompatible hardware, transport or commit identity, real overflow, data loss and I/O errors MUST fail.
 
 #### Scenario: v16 固定上传布局完整
 
@@ -190,7 +194,7 @@ Avatar、NameTag 与 Hotbar HUD 为容纳最多七名远端玩家、四个伙伴
 - **THEN** 比较器 MUST 输出该场景既有绝对指标和相对回归记录，且任何性能数值变差都 MUST 返回成功
 
 ### Requirement: 性能阈值保持不变
-scenario v8 及后续场景（包括 v12）MUST 继续保存现有 still、flying、RSS、服务端 tick、GPU 和 Memory/TCP 比较阈值以及 `20%` 相对回归阈值，作为历史可比的性能记录口径。任何 p99、FPS、RSS、GPU、tick、队列高水位、绝对阈值或相对阈值结果 MUST 只写入记录并返回成功，不得影响 producer、比较器、CI 或 Memory 基线提升。
+Scenarios from v8 onward MUST retain historical still, flying, RSS, server tick, GPU, Memory/TCP and 20% relative thresholds for reporting only. Measured performance MUST NOT affect producer, comparator, local check or Memory baseline promotion results.
 
 #### Scenario: v12 飞行尾延迟超限只记录
 - **WHEN** scenario v12 的 flying p99 大于或等于 `12ms`
@@ -213,7 +217,7 @@ scenario v8 及后续场景（包括 v12）MUST 继续保存现有 still、flyin
 - **THEN** 比较器 MUST 保留该阈值与结果并返回成功
 
 ### Requirement: 宿主静稳信息只作 provenance 记录
-项目 MAY 记录自然冷却时长、load average、供电、电量、低电量模式和遗留进程作为性能报告 provenance，但这些状态及旧阈值 MUST NOT 成为 producer、比较器、CI 或 Memory 基线提升的前置条件。执行 MUST NOT 依赖绑定临时路径、一次性授权、失败即停或禁止重跑。
+Reports MAY record cooldown time, load average, power supply, battery level, low-power mode and residual processes as provenance. Neither this context nor historical thresholds may block production, comparison, local validation or Memory baseline promotion. Execution MUST support retries and independent temporary paths without single-use authorization.
 
 #### Scenario: 静稳状态不满足旧阈值仍可记录
 - **WHEN** 任一宿主状态不满足旧静稳阈值
@@ -268,7 +272,7 @@ scenario v12 及后续场景 SHALL 在固定 2560x1440 离屏目标上采集 `re
 - **THEN** `remote_gpu_complete.samples` MUST 等于 `2048`，且 p50、p95、p99 和 max MUST 完整、为正并保持单调
 
 #### Scenario: 自动性能验证不创建窗口
-- **WHEN** 开发者或 CI 运行 scenario v12 benchmark
+- **WHEN** a local benchmark exercises historical scenario v12
 - **THEN** 系统 MUST 使用 headless device 和离屏纹理，不得创建、启动或聚焦游戏窗口
 
 ### Requirement: 相对回归记录区分测量噪声

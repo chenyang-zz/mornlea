@@ -1,14 +1,14 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-10-08.1
+doc_revision: 2026-12-12.2
 language: zh-CN
 counterpart: compatibility.md
 ---
 # 兼容性与升级
 
-[English](compatibility.md)。本文承接 README「兼容性与升级」一节，给出线上协议、世界/玩家/伙伴/动物存档的版本契约、升级前后的备份与回退纪律，以及 benchmark 报告兼容规则；全部条目以当前代码与 `openspec/specs/` 为准。
+[English](compatibility.md) · [局域网服务端](lan-server.zh.md) · [玩法](gameplay.zh.md)
 
-当前版本号只在下方「当前版本矩阵」维护；其他说明文档链接到这里，不再各自写版本号（[局域网专用服务端](lan-server.md)与[玩家手册](gameplay.md)仍是待迁移的旧文档，迁移为中英双语时改为链接本节）。矩阵由 `packages/audit` 的 `TestCompatibilityMatrixMatchesSource` 与源码常量逐项比对，表与源码不一致时测试失败。
+两种语言的版本表均由 `packages/audit` 对照源码常量核验。
 
 ## 当前版本矩阵
 
@@ -25,7 +25,7 @@ counterpart: compatibility.md
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`；Rust `mornlea_client/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
-这张表与根 `AGENTS.md` 的基线句、`openspec/config.yaml` 的版本矩阵同源（后两者由 `TestBaselineVersionsMatchCode` 守护）。`hostile_mobs.bin`、`passive_mobs.bin` 与 `companions.ai` 的外层 envelope 版本另有常量（当前均为 1），表中记的是记录布局的 schema 版本，两者不要混写。
+`hostile_mobs.bin`、`passive_mobs.bin` 与 `companions.ai` 的外层 envelope 版本另有常量（当前均为 1），表中记的是记录布局的 schema 版本，两者不要混写。
 
 ## 线上协议
 

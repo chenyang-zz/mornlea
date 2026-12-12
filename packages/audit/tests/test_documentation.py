@@ -1,5 +1,3 @@
-"""Tests for documentation manifest, documentation pairs, links, semantic claims, and orchestration policies."""
-
 from __future__ import annotations
 
 import json
@@ -12,13 +10,11 @@ import pytest
 from audit.documentation import (
     DOCUMENTATION_MANIFEST_PATH,
     active_openspec_markdown,
-    canonical_delegation_budget_violations,
     changed_repository_paths,
     compare_planning_language_debt,
     current_governed_markdown,
     current_normative_documentation,
     current_openspec_language_debt,
-    delegation_policy_violations,
     doc_command_claims,
     doc_local_link_claims,
     doc_repo_path_claims,
@@ -444,7 +440,7 @@ def test_architecture_target_documents_foundation_and_rollback(repo_root: Path) 
     )
 
     cross_links = {
-        "AGENTS.md": "docs/architecture-target.md",
+        "instructions/architecture.md": "../docs/architecture-target.md",
         "docs/architecture.md": "architecture-target.md",
         "docs/README.md": "architecture-target.md",
         "docs/notes/go-rust-division.md": "../architecture-target.md",
@@ -454,124 +450,39 @@ def test_architecture_target_documents_foundation_and_rollback(repo_root: Path) 
         assert needle in text, f"{rel} does not cross-link the target architecture document via {needle!r}"
 
 
-def test_directory_scoped_guidance_policy(repo_root: Path) -> None:
-    """Verify AGENTS.md and its style guide declare directory-scoped guidance rules."""
-    paths = [
-        "AGENTS.md",
-        "docs/agents-md-style.md",
-    ]
-    required = [
-        "important directory",
-        "`AGENTS.md`",
-        "independent ownership, dependency, lifecycle, or validation boundary",
-        "purpose",
-        "directory map",
-        "entry points",
-        "focused validation",
-        "create or update",
-        "inherit the parent",
-    ]
-    for rel in paths:
-        text = (repo_root / rel).read_text(encoding="utf-8").lower()
-        for fragment in required:
-            assert fragment.lower() in text, f"{rel} does not state directory-scoped guidance rule {fragment!r}"
+def test_root_guide_indexes_the_shared_instructions(repo_root: Path) -> None:
+    guide = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
+    pages = {p.relative_to(repo_root).as_posix() for p in (repo_root / "instructions").rglob("*.md")}
+    assert pages
+    links = []
+    for line in guide.splitlines():
+        if not line.strip() or line.startswith("# "):
+            continue
+        match = re.fullmatch(r"- \[[^]]+\]\((instructions/[^)]+\.md)\)", line)
+        assert match, f"Expected an instruction link in AGENTS.md, got {line!r}"
+        links.append(match[1])
+    assert sorted(links) == sorted(pages)
+    assert pages <= set(current_normative_documentation(repo_root))
 
 
-def test_orchestration_carries_directory_guidance_policy(repo_root: Path) -> None:
-    """Verify OpenSpec apply guidance carries directory guidance rules."""
-    rel = "openspec/config.yaml"
-    text = (repo_root / rel).read_text(encoding="utf-8")
-    required = [
-        "ancestor `AGENTS.md` chain",
-        "important directory",
-        "same change",
-        "inheritance rationale",
-    ]
-    for fragment in required:
-        assert fragment in text, f"{rel} does not carry directory-guidance orchestration rule {fragment!r}"
+def test_instruction_links_are_checked(tmp_path: Path) -> None:
+    page = "instructions/engineering.md"
+    (tmp_path / "instructions").mkdir()
+    (tmp_path / page).write_text("[Missing](gone.md)")
+    manifest = tmp_path / DOCUMENTATION_MANIFEST_PATH
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps({"schema_version": 1, "documents": [
+        {"id": "engineering", "classification": "machine", "paths": [page]},
+    ]}))
+    assert page in current_governed_markdown(tmp_path)
+    assert any(page in error and "gone.md" in error for error in verify_markdown_links(tmp_path))
 
 
-def test_context_isolation_policy(repo_root: Path) -> None:
-    """Verify root and OpenSpec apply guidance describe context isolation."""
-    for rel in ["AGENTS.md", "openspec/config.yaml"]:
-        source = (repo_root / rel).read_text(encoding="utf-8")
-        for fragment in ["isolation-first", "main-context retention", "concise task brief"]:
-            assert fragment in source, f"{rel} does not state context-isolation rule {fragment!r}"
-
-
-def test_provider_aware_orchestration(repo_root: Path) -> None:
-    """Verify provider-aware orchestration policies in AGENTS.md and openspec/config.yaml."""
-    for rel in ["AGENTS.md", "openspec/config.yaml"]:
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        for required in [
-            "verified ChatGPT or Codex controller using an OpenAI model",
-            "standing project authorization",
-            "direct, delegated, or mixed execution",
-            "without a separate per-task user request",
-            "non-OpenAI or unknown-provider controller",
-            "strict `subagent-driven-development`",
-            "explicit user prohibition",
-            "higher-priority runtime restriction",
-            "three subagents",
-        ]:
-            assert required in text, f"{rel} does not state required provider-aware policy {required!r}"
-
-
-def test_agent_guidance(repo_root: Path) -> None:
-    """Verify subtree AGENTS.md files defer to root provider-aware orchestration policy."""
-    for rel in ["docs/AGENTS.md", "packages/engine/AGENTS.md"]:
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        assert "The root provider-aware orchestration policy applies" in text, (
-            f"{rel} must defer to root provider-aware orchestration policy"
-        )
-
-
-def test_code_comment_language_policy(repo_root: Path) -> None:
-    """Verify policy requiring English comments across documentation."""
-    for rel in ["AGENTS.md", "docs/AGENTS.md", "packages/engine/AGENTS.md", "docs/test-organization.md"]:
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        assert "comments" in text and "English" in text, f"{rel} must require English comments"
-        for forbidden in ["comments use Chinese", "Chinese comments", "注释使用中文", "中文注释", "中文 `///`", "中文 doc 注释"]:
-            assert forbidden not in text, f"{rel} retains obsolete Chinese comment requirement {forbidden!r}"
-
-
-def test_delegation_budget_and_context_isolation(repo_root: Path) -> None:
-    """Verify delegation budget and context isolation constraints in AGENTS.md."""
-    text = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
-    violations = delegation_policy_violations(text)
-    assert not violations, "AGENTS.md does not enforce delegation policy:\n" + "\n".join(violations)
-
-
-def test_delegation_budget_guard_detects_drift() -> None:
-    """Verify delegation budget scanner detects missing fragments."""
-    valid = (
-        "isolation-first\n"
-        "At most three subagents may run concurrently\n"
-        "main-context retention\n"
-        "Do not delegate merely for parallel speed\n"
-        "concise task brief\n"
-    )
-    assert not delegation_policy_violations(valid)
-    mutated = valid.replace("At most three subagents may run concurrently\n", "")
-    violations = delegation_policy_violations(mutated)
-    assert len(violations) == 1
-
-
-def test_canonical_governance_spec_delegation_budget(repo_root: Path) -> None:
-    """Verify canonical governance specification enforces the three-subagent ceiling."""
-    spec_path = repo_root / "openspec" / "specs" / "development-governance" / "spec.md"
-    text = spec_path.read_text(encoding="utf-8")
-    violations = canonical_delegation_budget_violations(text)
-    assert not violations, f"{spec_path} drifted from subagent ceiling:\n" + "\n".join(violations)
-
-
-def test_canonical_governance_spec_delegation_budget_guard_detects_drift() -> None:
-    """Verify canonical delegation budget checker detects stale fragments."""
-    valid = "MUST run no more than three subagents concurrently\n- **AND** MUST NOT start a fourth concurrent subagent\n"
-    assert not canonical_delegation_budget_violations(valid)
-    stale = "MUST run no more than two subagents concurrently\n- **AND** MUST NOT start a third concurrent subagent\n"
-    violations = canonical_delegation_budget_violations(stale)
-    assert len(violations) == 4
+def test_scoped_guides_link_to_existing_targets(repo_root: Path) -> None:
+    paths = subprocess.check_output(["git", "ls-files", "-z", "*/AGENTS.md"], cwd=repo_root, text=True)
+    for relative in paths.rstrip("\0").split("\0"):
+        guide = (repo_root / relative).read_text(encoding="utf-8")
+        assert not documentation_link_problems(repo_root, relative, guide), relative
 
 
 def test_openspec_language(repo_root: Path) -> None:

@@ -1,7 +1,5 @@
 # Chunk retirement ownership contract implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Land an executable, noncopying ownership contract for off-tick disposal of a detached managed chunk before a CPU provider or live reclamation consumer uses it.
 
 **Architecture:** One opaque RetiredChunk transfers the exact Ready body, fixed slot owners and chunk-local sparse observation tree. A narrow ChunkRetirementPort has eight total queued/started/held completions and returns the whole owner on refusal. Contract tests execute a deterministic ownership double; actual CPU destruction and authoritative unload remain separate acceptance nodes.

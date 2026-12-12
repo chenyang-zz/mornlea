@@ -163,7 +163,7 @@
 
 #### Scenario: 自动验证不打开窗口
 
-- **GIVEN** CI 或开发者运行掉落物协议、模拟、存档、客户端或渲染测试
+- **GIVEN** local automated tests for item drops across protocol, simulation, saves, client or rendering
 - **WHEN** 自动验证执行
 - **THEN** 测试 MUST 可在不启动或聚焦交互式游戏窗口的情况下完成
 

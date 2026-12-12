@@ -1,7 +1,5 @@
 # Complete drop-value queue admission implementation plan
 
-For agentic workers: use superpowers:executing-plans with the user's selected direct Codex execution. Root is the only source/test/document writer, integration owner and inverse rollback owner. Read-only evidence and independent review may reuse isolated agents because the current thread limit prevents fresh review threads. Task status lives only in tasks.md.
-
 Goal: certify each complete dropped-stack wire value or removal only when its exact targeted frame enters the receiver FIFO.
 
 Architecture: extend the existing private boxed Copy frame metadata with separately bounded full ItemDrop values and DropId removals. Preserve physical source/drop lifecycle owners and compare desired values against admitted history. No new shared boundary or parallel implementation contract is needed.

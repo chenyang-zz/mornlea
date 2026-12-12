@@ -1,7 +1,5 @@
 # Distinct container viewer fixture repair
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Make the existing two-viewer replay cases actually use distinct admitted session identities, preserving their source multi-player ordering and no-double-drop assertions.
 
 **Architecture:** One fixture authority mints both keys through ordinary admit calls. Single-player fixture identities stay unchanged. This is a test-only precondition repair required before shared-envelope identity acceptance, not a production identity or command-policy change.

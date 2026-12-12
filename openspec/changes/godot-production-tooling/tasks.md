@@ -1,10 +1,8 @@
 # godot-production-tooling implementation tasks
 
-All nodes are pending. [Worker packets](plans/worker-packets.md) and [strict evidence schema](plans/02-evidence-schema.md) define exact readiness, ownership, interfaces, concrete red/green cases, commands, exclusions and rollback. New targets/scripts are prospective until their owning node lands. `ledger.md` binds source/package/fixture identity and the accepted contract SHA to nonzero test counts and scoped commits. A mock, plan validation or candidate capture cannot substitute for real integration or required approval.
+[Implementation details](plans/worker-packets.md) · [strict evidence schema](plans/02-evidence-schema.md)
 
-See the [node-by-node dependency and ownership gate](plans/03-parallel-readiness.md) before dispatch. It refines the linked packets without duplicating status.
-
-See the [cross-change dispatch map](../godot-default-client-switch/plans/00-cross-change-dispatch.md) for parallel lanes and serial gates.
+[Dependencies](plans/03-parallel-readiness.md) · [Migration map](../godot-default-client-switch/plans/00-cross-change-dispatch.md)
 
 ## 1. Prerequisite and contract gate
 
@@ -26,8 +24,8 @@ See the [cross-change dispatch map](../godot-default-client-switch/plans/00-cros
 - [ ] 3.3 Implement informational benchmark report collector.
 - [ ] 3.4a Implement import resource checks.
 - [ ] 3.4b Implement developer capture checks.
-- [ ] 3.4c Integrate tooling CI without premature required-entry promotion.
+- [ ] 3.4c Exercise both tools through local checks while the pilot remains optional.
 ## 4. Closeout
 
 - [ ] 4.1 Reconcile producer/adapter coverage, guides and rollback.
-- [ ] 4.2 Run complete implementation stage gates.
+- [ ] 4.2 Verify integrated behavior and rollback.

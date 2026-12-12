@@ -2,9 +2,7 @@
 
 All 52 nodes are complete at runtime source `2cea2020091168ea5a6845517bc49ccbdbae0268`. The [completion handoff](completion-handoff.md) binds independent core, actual-provider/inventory and native/host reviews to complete source-bound Rust, Go, audit, OpenSpec and Darwin runtime gates. Historical code-only and failed qualification rounds remain in `ledger.md` and the retained evidence. The [C1/C2/G1 contract and graph](plans/00-client-contract.md), [typed family schema](plans/02-family-schemas.md), [worker packets](plans/01-client-slices.md), [runtime packet](plans/17-runtime-qualification.md) and [final repair packet](plans/18-completion-review-repairs.md) preserve scope and acceptance. The Go pilot remains explicitly selectable until the separate product cutover.
 
-See the [node-by-node dependency and ownership gate](plans/03-parallel-readiness.md) before dispatch. It refines the linked packets without duplicating status.
-
-See the [cross-change dispatch map](../godot-default-client-switch/plans/00-cross-change-dispatch.md) for parallel lanes and serial gates.
+[Dependencies](plans/03-parallel-readiness.md) · [Migration map](../godot-default-client-switch/plans/00-cross-change-dispatch.md)
 
 ## 1. C1 contract and session
 
@@ -58,7 +56,6 @@ See the [cross-change dispatch map](../godot-default-client-switch/plans/00-cros
 
 - [x] 4.1 Reconcile zero-gap inventory, real provider/integration cases and guides.
 - [x] 4.2 Run complete Rust, Go, audit and OpenSpec stage gates on the recorded SHA.
-
 
 ## Completed execution and qualification boundary
 

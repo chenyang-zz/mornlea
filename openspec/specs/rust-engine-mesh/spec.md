@@ -48,7 +48,7 @@
 - **THEN** MUST 只存在 Mornlea C ABI 身份且 MUST 不存在旧 `mcgo` C symbol
 
 ### Requirement: clean checkout 使用 Rust-first 构建
-系统 MUST 通过 canonical Make、CI 与 Hook 从 `packages/engine/` workspace root 使用固定的 Rust 1.97.1，在 Go 验证前执行 `cargo build --locked --release` 构建 pinned Rust `cdylib`；workspace MUST 仅含 `mornlea_engine`，并且该 crate 的 normal dependency MUST 只使用 `std`。
+Local native builds MUST use the pinned Rust toolchain and `cargo build --locked --release` from the `packages/engine/` workspace before Go checks that link its libraries. The `mornlea_engine` crate MUST use only `std` in production.
 
 #### Scenario: 无预编译 artifact 的构建
 - **GIVEN** clean checkout 不含 Cargo target 或 native library

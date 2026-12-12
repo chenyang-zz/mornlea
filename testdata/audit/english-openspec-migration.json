@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "total_files": 112,
-  "total_lines": 10574,
+  "total_lines": 10547,
   "files": [
     {
       "path": "openspec/specs/authoritative-armor/spec.md",
@@ -60,8 +60,8 @@
     },
     {
       "path": "openspec/specs/authoritative-health/spec.md",
-      "count": 163,
-      "digest": "193c37cb1891aa00326d5b1cdd32695ee5dbc1e55e67258bfec2476c08852a73"
+      "count": 162,
+      "digest": "870c34f6732f3c94553a4eeba3fbdd72dbb7842f1f87ff6a66b753fcc41a9cd7"
     },
     {
       "path": "openspec/specs/authoritative-hostile-nightwalker/spec.md",
@@ -70,8 +70,8 @@
     },
     {
       "path": "openspec/specs/authoritative-hotbar/spec.md",
-      "count": 129,
-      "digest": "dbd18fdbc215defa0edb7fd3277674c7d3e1b4a1acb0a77f7fc27640a448fc99"
+      "count": 128,
+      "digest": "df84b683b2e36c1aea621e0cc4a1bd152dc21c5e851bc835ae6cc9f8eeb1c73b"
     },
     {
       "path": "openspec/specs/authoritative-hunger/spec.md",
@@ -80,8 +80,8 @@
     },
     {
       "path": "openspec/specs/authoritative-inventory/spec.md",
-      "count": 187,
-      "digest": "c022539be717e1e06fb6a48e0f41801856ee57174a7d5e3770430e48262ae551"
+      "count": 186,
+      "digest": "6c0ffa5e240315eaba8c0431bf84dfa60d7e671d78f42803b0b2ff999145426c"
     },
     {
       "path": "openspec/specs/authoritative-item-dropping/spec.md",
@@ -120,8 +120,8 @@
     },
     {
       "path": "openspec/specs/bounded-benchmark-workload/spec.md",
-      "count": 271,
-      "digest": "1edac4a50884f90ad81ddabab4ae35f6982938abd22fd3f9c2eaa8e9964d870f"
+      "count": 267,
+      "digest": "f43b369b6071f067188f42678d2061e24c986a5a93a96b69f4c1c50b44326bb6"
     },
     {
       "path": "openspec/specs/break-burst-particles/spec.md",
@@ -250,8 +250,8 @@
     },
     {
       "path": "openspec/specs/dev-capture/spec.md",
-      "count": 86,
-      "digest": "dc3340306ef54a3126eba5de975dd66c144b82310320422b763397109b78c440"
+      "count": 78,
+      "digest": "ac6617b306fd831f0afa1ebd7aac4f830a12a3c9f0e54b91a917a92e9dc8224b"
     },
     {
       "path": "openspec/specs/door/spec.md",
@@ -365,8 +365,8 @@
     },
     {
       "path": "openspec/specs/persistent-item-drops/spec.md",
-      "count": 170,
-      "digest": "7cdf38529bd3953cbbe7cfc2f3a000965d7dba8651b016822df83e7fff29017e"
+      "count": 169,
+      "digest": "14cc51b0a020a8a7457926caa4833377b52337e95558b4521711be9bf164e045"
     },
     {
       "path": "openspec/specs/placeable-torches/spec.md",
@@ -440,8 +440,8 @@
     },
     {
       "path": "openspec/specs/rust-engine-mesh/spec.md",
-      "count": 109,
-      "digest": "b4ff3cc00eaabe999eb863a72e4785878a0d5c57c3d67e2a0cd0af9a57f54d2c"
+      "count": 108,
+      "digest": "7abd80e0f2138fbfebc4b8cda451471a41cfe1cdbebeab0a7a60bc4d340bef3a"
     },
     {
       "path": "openspec/specs/rust-engine-physics-step/spec.md",
@@ -510,8 +510,8 @@
     },
     {
       "path": "openspec/specs/test-timing-discipline/spec.md",
-      "count": 95,
-      "digest": "734fbd139949786e22c6b1bf9cacabdad639d79d4ae4ed5680f5f275167335f3"
+      "count": 92,
+      "digest": "d1595ba51d71a8db18c47e435c818e683c7d574c2f91d00d90bf57aa29d9835a"
     },
     {
       "path": "openspec/specs/texture-pack-loading/spec.md",
@@ -550,8 +550,8 @@
     },
     {
       "path": "openspec/specs/webview-menu-ui/spec.md",
-      "count": 269,
-      "digest": "7a0ddb84cebe23b237fe27a024f024611e778a07cafda6895877154d18e3e26a"
+      "count": 263,
+      "digest": "b2169e8f09727563da4c9ef3a92257e4cfa53e45d2a1fd8ad10ae983e71e05cf"
     },
     {
       "path": "openspec/specs/world-loading-screen/spec.md",
@@ -560,8 +560,8 @@
     },
     {
       "path": "openspec/specs/world-streaming/spec.md",
-      "count": 61,
-      "digest": "05f7ffefb611123f3819dceb333b29166d8fd19c95fe385788261bb3ea21771b"
+      "count": 60,
+      "digest": "4559f0d9e1ca5dd6d42156bee9e2787b49a5f4a86ccf49e2ccc4ce8c321c3106"
     }
   ]
 }

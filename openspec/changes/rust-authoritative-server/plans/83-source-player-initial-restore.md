@@ -1,7 +1,5 @@
 # Source player initial restoration integration
 
-> Use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** The actual background login handoff registers a source-compatible pending player; the actual Acquire-to-player row activates it only after accepted restoration geometry can read its required Ready chunks. Qualify initial Current/Safe/fallback, pending command gating, local readiness/reset and exclusive scan ownership. This node does not complete active unstick/safe/death, source subscriptions, actor persistence/cache, physical visibility or the executable.
 
 **Prerequisites:** Accepted placement80 source1d0f4a119890441eec4db3350bb50056cb22a397/integrated28d11e357be324acf8ac7abe16dd3e25654c8490; accepted scan81 sourcea365a178eb5d34e8c660f17ae593a5c6795c10cf/integrated7e1e8113b935513a0ba6d5eaaf41fb98f30242f8. Healthy settled-read84 final source7e1c3c585128b67780e5a21f9a308e12420fccae (originalebfe3bda6392d3ce2d4146ba1fd7f524b45d157b), integrated8865b46ff7efa3c9526595f64d1dafe47491698d after original8cb391e6, is accepted with1,264 root actual cases and3doctests; dispatch follows acceptance/push. ROOT owns that serial state/guide integration. Read-only source facts are /workspace/scratch/actor-restore-integration-source-trace.log and pending-restore-subscription-source-trace.log against sealed God042982d33bb1694d768b75b01c297bd02534a08; these are evidence, not delegated design.

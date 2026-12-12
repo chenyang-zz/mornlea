@@ -1,6 +1,6 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-09-20.1
+doc_revision: 2026-12-12.2
 language: zh-CN
 counterpart: architecture-target.md
 status: target-not-current
@@ -132,15 +132,7 @@ mornlea-server -> mornlea-storage
 
 ## 8. 迁移顺序
 
-1. 冻结语言无关的 protocol、save、event、input 和 replay identity；发布本目标，并把当前 Go/Python seam 标记为明确的迁移期例外。
-2. 在 Rust 中抽取或重写 domain、protocol、storage contract 和数值 kernel。Go 只作为离线 oracle/adapter，不允许两个在线写者。
-3. 构建 Rust authoritative server，用记录的 Go replay 校验；只有确定性 replay、存档迁移和故障路径 parity 通过后才切换 server authority。
-4. 构建 Rust client-core 与 typed Godot bridge。现有 Go client-core 可以继续供 pilot 使用，但任何新 feature 不得扩展它；按有界能力逐项转移所有权。
-5. Python 保持为 Godot 的终局 feature 语言，同时把 Go client-core 和 Python wire/data 工作替换为 Rust client-core semantic view。待正式分发可以通过 native launcher 诊断缺失 runtime 后，再移除纯 GDScript Bootstrap。
-6. 将 terrain、actors、UI、audio、本地模式、工具链和 release packaging 拆成独立变更。每个 feature 都消费 Rust semantic contract，并在 parity 证明前可禁用。
-7. 只有 Rust server、Rust client-core、Godot/Python presentation、本地/远程路径和 release rollback package 经过多个发布周期后，才切换默认入口。之后从实时产品路径退休 Go，直至 Rust/tooling 替代品完成前只保留批准的工具用途。
-
-每个阶段都必须有可逆边界。回滚选择上一版本或 replay/oracle 路径，不让两个权威同时运行，也不静默改写存档。
+迁移先经过 Rust foundation stages F1–F3，再进入可逆的呈现、工具链和发行阶段 P8–P14。回滚使用上一发行或离线 replay/oracle 路径。Go 与 Rust 不会同时成为在线权威，迁移也不会静默改写存档。
 
 ## 9. 明确禁止的方向
 
@@ -153,7 +145,7 @@ mornlea-server -> mornlea-storage
 - 不能把独立 Agent 服务作为库嵌入游戏客户端。
 - 不能把 Godot pilot 成功误解为可以跳过 Rust server/client-core 收敛阶段。
 
-当新任务与本文档冲突时，必须重设计任务以符合目标，或者在其 OpenSpec change 中明确记录经过批准且有时限的迁移期例外。
+只有经过批准且有时限的迁移期例外才能改变本目标。
 
 ## 10. Rust foundation stages、后续 feature 与 No-Go rollback
 
@@ -172,7 +164,7 @@ P7 只批准远程 TCP pilot 为 Go。该决定不授权切换默认客户端，
 | [P13](../openspec/changes/godot-desktop-packaging/proposal.md) | 本地游玩与桌面发行 | F2–F3 | 本地/远程共用一条 Rust 路径；仅桌面 closure | 回到仅远程或旧客户端 |
 | [P14](../openspec/changes/godot-default-client-switch/proposal.md) | 默认切换与退役 | F1–P13 完成 | 两个发行周期和可用 rollback package | 恢复上一发行；禁止部分删除 |
 
-这些链接指向当前规划变更，不表示实现已经完成。F1 冻结并验证共享契约；F2 建立 Rust 权威；F3 消费已经验收的 F2 协议/会话契约，并在自身验收前通过 Rust 服务端集成验证。每个前置阶段都必须在 ledger 中提供实现 SHA、语料覆盖、非空且实际执行的测试、故障路径及回滚证据。OpenSpec 产物状态或文本搜索不能证明阶段完成。
+这些链接指向规划变更，不表示实现已经完成。F1 拥有共享契约，F2 拥有 Rust 服务端权威，F3 消费已验收的 F2 协议/会话接口。各阶段完成状态以对应变更记录为准。
 
 P12 先提供 P8–P11 所需的采集、身份和覆盖率基础设施，再在各 feature 的证据就绪后逐项验收生产者交接，从而避免工具与 feature 互相等待。一次交接只变更明确列出的语义场景；其余场景继续使用原生产者和回归检查。P13 验证桌面导出包证据；P14 在切换默认入口或退役迁移组件前，需要两个完整发行周期和可用回滚包。Bootstrap 退役不删除稳定项目根，且必须先由合格的原生诊断入口替代迁移 Bootstrap。
 

@@ -1,6 +1,10 @@
-# Pathfind 包指南
+# Pathfinding
 
-`packages/shared/pathfind` 是 Go 寻路的唯一所有者，唯一允许的内部包依赖是 `packages/shared/core`。
+`packages/shared/pathfind` is the sole owner of Go pathfinding and may depend only on `packages/shared/core`.
 
-- 输入是不可变快照；不得访问世界状态、执行 I/O 或启动 goroutine。
-- 不得增加 Go/Rust fallback。
+- Consume immutable snapshots. Do not access live world state, perform I/O, or start goroutines.
+- Do not add a Go or Rust fallback path.
+
+## Focused checks
+
+`go test ./packages/shared/pathfind -race -count=1`.

@@ -1,7 +1,5 @@
 # Pending restore scan implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Retain source player/companion restoration order, cross-tick spawn progress, wanted keys, fallback tiers and exhausted revision observations in one checked bounded owner.
 
 **Architecture:** One small state machine owns only bounded candidate/column/key/scalar data and consumes the accepted borrowed PlacementWorld geometry. It returns a chosen activation value; it does not mutate an actor, request a chunk, schedule a worker or publish/save anything. This compile-ready owner with actual utility and provider examples precedes separately reviewed player/companion lifecycle consumers.

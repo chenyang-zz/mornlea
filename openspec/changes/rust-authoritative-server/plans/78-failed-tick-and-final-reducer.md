@@ -1,7 +1,5 @@
 # Failed tick fencing and actual final reducer implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Return and retain a hard reducer failure without successful endpoint advancement, preserve moved schedules, and run one actual unpublished final reduction through the same phase engine.
 
 **Architecture:** The existing serial reducer becomes fallible. A private shared implementation preserves every provider row, wraps exclusive context work for unwind recovery, and records the first trusted failure on AuthorityState. The existing FinalReducer contract gets a real unit adapter; normal and final execution share the same algorithm, differing only in delivery. This repair precedes production runtime composition.

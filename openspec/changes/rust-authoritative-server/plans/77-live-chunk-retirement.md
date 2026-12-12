@@ -1,7 +1,5 @@
 # Live clean chunk retirement implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Physically detach clean unwanted managed chunks through the real bounded disposal owner, preserve refused owners whole, and reload durable data under a fresh acquisition generation.
 
 **Architecture:** AcquisitionState maintains a key-local ordered clean-retirement index. AuthorityState alone moves the resident Ready/fixed-slot/sparse-tree owners; successful port transfer precedes book erasure, while refusal restores the exact owners. Actual disk acquisition/ACK/CPU-disposal/reload tests qualify this serial consumer independently of contract doubles.

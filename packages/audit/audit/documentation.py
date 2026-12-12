@@ -123,6 +123,12 @@ def current_governed_markdown(repo_root: Path | None = None) -> list[str]:
         if entry.is_file() and entry.name.endswith(".md"):
             current.append(entry.name)
 
+    current.extend(
+        page.relative_to(repo_root).as_posix()
+        for page in (repo_root / "instructions").rglob("*.md")
+        if page.is_file()
+    )
+
     # docs/ subtree excluding docs/superpowers
     docs_root = repo_root / "docs"
     if docs_root.is_dir():
@@ -373,29 +379,11 @@ def active_openspec_markdown(repo_root: Path | None = None) -> list[str]:
     return paths
 
 
-def current_completed_documentation_pairs(repo_root: Path | None = None) -> list[str]:
-    """Return paths belonging to completed bilingual documentation pairs."""
-    if repo_root is None:
-        repo_root = get_repo_root()
-    manifest = read_documentation_manifest(repo_root)
-    paths: list[str] = []
-    for entry in manifest.get("documents", []):
-        if entry.get("classification") != "bilingual":
-            continue
-        en = entry.get("english_path", "")
-        zh = entry.get("chinese_path", "")
-        entry_paths = entry.get("paths", [])
-        if en in entry_paths and zh in entry_paths:
-            paths.extend([en, zh])
-    paths.sort()
-    return paths
-
-
 def documentation_link_scope(repo_root: Path | None = None) -> list[str]:
     """Enumerate Markdown files whose local links must resolve."""
     if repo_root is None:
         repo_root = get_repo_root()
-    paths = [*current_completed_documentation_pairs(repo_root), *active_openspec_markdown(repo_root)]
+    paths = [*current_normative_documentation(repo_root), *active_openspec_markdown(repo_root)]
     return sorted(set(paths))
 
 
@@ -833,44 +821,6 @@ def validate_visual_evidence_route(
     if update and norm.startswith(tracked) and not has_handoff:
         return "tracked producer update requires an approved handoff"
     return None
-
-
-def delegation_policy_fragments() -> list[str]:
-    """Required text fragments enforcing subagent budget and context isolation."""
-    return [
-        "isolation-first",
-        "At most three subagents may run concurrently",
-        "main-context retention",
-        "Do not delegate merely for parallel speed",
-        "concise task brief",
-    ]
-
-
-def delegation_policy_violations(text: str) -> list[str]:
-    """Find missing delegation policy fragments in governance text."""
-    violations: list[str] = []
-    for fragment in delegation_policy_fragments():
-        if fragment not in text:
-            violations.append(f"missing delegation policy fragment: {fragment}")
-    return violations
-
-
-def canonical_delegation_budget_violations(text: str) -> list[str]:
-    """Verify canonical governance specification preserves the 3-subagent ceiling."""
-    violations: list[str] = []
-    for required in [
-        "MUST run no more than three subagents concurrently",
-        "MUST NOT start a fourth concurrent subagent",
-    ]:
-        if required not in text:
-            violations.append(f"missing canonical ceiling fragment: {required}")
-    for forbidden in [
-        "no more than two subagents",
-        "start a third concurrent subagent",
-    ]:
-        if forbidden in text:
-            violations.append(f"stale canonical ceiling fragment: {forbidden}")
-    return violations
 
 
 PILOT_GO_CLIENT_CORE_PACKAGE = "packages/client/cmd/mornlea-godot-core"

@@ -1,7 +1,5 @@
 # Projectile batch queue membership implementation plan
 
-> Agentic execution: root applies Superpowers executing-plans directly and TDD. Independent evidence/reviews are read-only; tasks.md alone owns status. Existing full-task/direct/noLoom authorization overrides redundant approval and second-plan-store defaults.
-
 Goal: advance complete projectile membership only after its encoded spawn/despawn batch enters the FIFO. Architecture: separate checked wire128 ID prefixes in accepted boxed Copy metadata; remove eager projectile membership replacement. Tech: Rust1.97.1/domain/protocol/source projector/FIFO. Spec: ../specs/rust-authoritative-server/spec.md and ../design.md; runtime-interface-architecture.md S1 closed object outcomes remains private accepted authority ownership.
 
 ## Accepted predecessor, files and exclusions

@@ -1,14 +1,14 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-10-08.1
+doc_revision: 2026-12-12.2
 language: en
 counterpart: compatibility.zh.md
 ---
 # Compatibility and upgrades
 
-[中文版](compatibility.zh.md). This document expands the README "compatibility and upgrades" section. It defines the version contracts for the wire protocol and for world, player, companion, and animal saves, the backup and rollback discipline around upgrades, and benchmark report compatibility rules. Every statement follows current code and `openspec/specs/`.
+[简体中文](compatibility.zh.md) · [LAN server](lan-server.md) · [Gameplay](gameplay.md)
 
-Current version numbers are maintained only in the "Current version matrix" below; other explanatory documents link here instead of restating versions (the [LAN server guide](lan-server.md) and [player manual](gameplay.md) are legacy documents awaiting bilingual migration and switch to this link when they migrate). `TestCompatibilityMatrixMatchesSource` in `packages/audit` compares the matrix with the source constants and fails when they disagree.
+`packages/audit` checks both versions of this table against source constants.
 
 ## Current version matrix
 
@@ -25,7 +25,7 @@ Current version numbers are maintained only in the "Current version matrix" belo
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `mornlea_client/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
-The matrix shares its source with the root `AGENTS.md` baseline sentence and the version matrix in `openspec/config.yaml`; `TestBaselineVersionsMatchCode` guards those two. `hostile_mobs.bin`, `passive_mobs.bin`, and `companions.ai` also carry an outer envelope version (currently 1 for each) in a separate constant. The matrix records the record-layout schema version; do not conflate the two.
+`hostile_mobs.bin`, `passive_mobs.bin`, and `companions.ai` also carry an outer envelope version (currently 1 for each) in a separate constant. The matrix records the record-layout schema version; do not conflate the two.
 
 ## Wire protocol
 

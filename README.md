@@ -20,15 +20,13 @@ Current contract versions (protocol, save schemas, engine and client ABI, benchm
 
 **World.** Procedural terrain, oak trees and saplings, short grass, ores, flowing water, and snow cover. The server advances a fixed day length, seasons, temperature, and weather (clear, rain, thunder). Sky light and block light are derived on the client from the authoritative block mirror. Worlds, players, hostile mobs, and passive mobs persist.
 
-**Survival.** Break and place blocks, tools with durability, personal 2×2 crafting and a 3×3 workbench, furnaces, and chests. Farm wheat, potatoes, and carrots. Hunger, food, oxygen, health, fall damage, and iron armor are server-authoritative. Combat includes swords, bows, and two hostile kinds (nightwalkers and bone throwers), plus passive cattle. Sneak with Shift, sprint by double-tapping `W`, sleep in beds, and carry water buckets. A new player starts with an empty inventory. World difficulty is `peaceful`, `normal`, or `hard`.
+**Survival.** Break and place blocks, tools with durability, personal 2×2 crafting and a 3×3 workbench, furnaces, and chests. Farm wheat, potatoes, and carrots. Hunger, food, oxygen, health, fall damage, and iron armor are server-authoritative. Combat includes swords, bows, and two hostile kinds (nightwalkers and bone throwers), plus passive cattle. Hold Shift to sneak and double-tap `W` to sprint. A new player starts with an empty inventory. World difficulty is `peaceful`, `normal`, or `hard`.
 
 **Multiplayer.** Ordinary single-player starts an in-process server. `mornlea-server` is a headless TCP server for a trusted LAN: no authentication or encryption, at most 8 players, and no in-game server browser. Connect with `--connect`.
 
 **Companions.** The Go server can run up to four named companions and their `go_to`, `follow`, `mine`, and `place` tasks. An optional Python service plans and speaks; it cannot write the world by itself.
 
 **Client.** On macOS the default client is `mornlea`: a Rust wgpu renderer, an in-process WebView menu (main menu, settings, loading, pause), and a WebView HUD. `F5` cycles first person, third person behind, and third person in front. `apps/mornlea-godot` is an optional desktop pilot and is not what `make run` starts.
-
-Some older boundary notes in [docs/notes/limitations.md](docs/notes/limitations.md) predate weather, armor, sneaking, bows, and cattle. When that note and the code disagree, the code and [openspec/specs](openspec/specs/) win.
 
 ## Screenshots
 
@@ -167,11 +165,7 @@ Several player notes are written in Chinese.
 | `make companion-agent-check` | Python format, lint, types, and unit tests |
 | `make companion-agent-integration` | Go/Python process contract, no external network |
 
-## Contributing
-
-Read [AGENTS.md](AGENTS.md) before changing code. Small fixes can go straight to a pull request. Protocol, save, performance-contract, and cross-package work goes through OpenSpec first: [docs/openspec.md](docs/openspec.md) and [docs/development-process.md](docs/development-process.md).
-
-Do not add Mojang textures or other unauthorized art.
+[Project standards](AGENTS.md)
 
 ## License
 

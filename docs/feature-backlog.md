@@ -1,69 +1,8 @@
-# Mornlea 功能规划与认领表
+# Mornlea feature backlog
 
-本表是 Mornlea 后续开发任务的**单一规划来源**：每一行 = 一个可独立认领、独立评审、独立验收的功能或工程任务，通常对应一条 OpenSpec change。控制会话与 implementer 子代理在开始任何开发前先读本表；认领后立即在行内打标记并提交，防止多个 agent 抢同一任务。本表只描述「要做什么、谁在做、依赖什么」，**不排时间表**。
+The tables record feature scope, dependencies, status and delivery history. See [development status](notes/progress.md) for the current runtime.
 
-> 开发流程、工程约定与验证门禁以根 `AGENTS.md`、对应作用域的局部 `AGENTS.md` 与 `openspec/config.yaml` 为准；规则只更新对应作用域的 `AGENTS.md`，同级 `CLAUDE.md` 保持薄导入。本表不重复、不替代这些入口；它们与代码矛盾时，以代码、测试与 `openspec/specs/` 主规格为真相。
->
-> 状态列表镜像（按状态分组、每轮刷新）见 GitHub Discussion [#71 Mornlea 功能缺口拆解与任务认领池（规划）](https://github.com/channing771/mornlea/discussions/71)；两处状态不一致时以本文件为准并回改讨论。
-
-## 状态图例
-
-| 状态 | 含义 | 谁可继续 |
-|---|---|---|
-| 就绪 | 需求、依赖、版本槽和文件冲突均已清空 | 任意 agent 可认领 |
-| 已认领 | 正在内容确认或 OpenSpec 设计，尚未改功能代码 | 只有认领人 |
-| 开发中 | 已进入实现或验证 | 只有认领人 |
-| 待集成 | 实现与任务评审完成，等待本行自己的归档、PR 或合入 | 只有认领人 |
-| 排队 | 范围已明确但前序未完成，不占版本号和文件 | 无人；由 planner 晋升 |
-| 设计候选 | umbrella、推测性或远期能力，尚不能形成独立实现闭环 | 无人；先重新设计 |
-| 已完成 | 已合入 `main` 并归档 | 无人 |
-| 已取消 | 已被其它流程取代或不再需要，保留历史原因 | 无人 |
-
-## 认领方式
-
-1. 读取本表、`openspec/config.yaml` 与 `AGENTS.md`「开始工作前」清单。
-2. 只选择一行**就绪**行；同一时间只认领一行。`排队` 与 `设计候选` 不得认领或预占文件，planner 只在前序完成后晋升队首为 `就绪`。
-3. 编辑该行：`状态` → `已认领`，`认领人` → `<agent 标识> @ <分支名>`，并在备注写明独占文件集（如与其它已认领行冲突则换行）。提交（docs-only，不关联 OpenSpec change）。
-4. 按 `AGENTS.md` 的 isolation worktree 习惯创建分支（`using-git-worktrees` 技能）。
-5. 按下方「开发流程」执行；合入 `main` 并归档后，把该行 `状态` → `已完成`（认领人保留履历）。
-6. 已认领行不得抢；转移必须经控制会话裁决并留档。
-
-## 开发流程
-
-完整流程（认领 → OpenSpec change → `subagent-driven-development` 一轮开发一轮审查 → 门禁 → 归档收尾 → 并行冲突规则）在**唯一**的说明文档 [`docs/development-process.md`](development-process.md)；本表与 GitHub Discussion #71 只引用它，不再内嵌重复。
-
-日常执行者：每日固定时间扩展规划的**规划者**——角色卡、调度与运行入口见 [`docs/agents/README.md`](agents/README.md)（`make agent-planner`）。收尾前运行 `scripts/agents/gates.sh` 汇总门禁子集，并单独运行 `make rust-check`；两者都通过才是完整提交前门禁。
-
-## 当前基础玩法发布列车
-
-近期产品边界是「首夜生存 + 自给家园」。核心玩法按下表串行推进；同一时刻最多一行进入版本化实现，绝对版本号在各行基于届时 `main` 确定。
-| 顺序 | 行 | 结果 | 解锁条件 |
-|---|---|---|---|
-| 1 | A-01 | 可真实使用的 2×2/3×3 格子合成与最小单件拆分 | 当前在途 |
-| 2 | A-02 | 可放置、可支撑、会发光的火把 | A-01 已完成 |
-| 3 | A-03 | 三级剑与统一近战结算 | A-02 已完成 |
-| 4 | A-04 | 可生成、追击、攻击、掉落和持久化的夜行者 | A-03 已完成 |
-| 5 | A-05 | 床、跳夜、敌怪阻睡和个人重生点 | A-04 已完成 |
-| 6 | B-04 | 草丛自然掉种子并取消固定种子赠送 | A-05 已完成 |
-| 7 | B-02 | 可搬运水源 | B-04 已完成 |
-| 8 | B-33 | 树苗与橡树再生 | B-02 已完成 |
-| 9 | B-27 | 单一被动生物、原肉与熟肉 | B-33 已完成 |
-| 10 | B-34 | 移除十四组整栈初始材料包 | B-27 已完成 |
-
-> B-34 之后的后续串行链按 [`docs/superpowers/specs/2026-09-11-survival-loop-completion-design.md`](superpowers/specs/2026-09-11-survival-loop-completion-design.md) 的三阶段收尾战役组织（难度与战斗补全 → 物品与工具补全 → 地下世界与价值闭包清零），完成定义以该设计 §7 为准；该设计是规划层产物，不改变本表行状态与认领规则。
-
-## 并行与冲突规则
-
-- **核心玩法串行、每行自行收尾**：当前发布列车同一时刻最多一行进入版本化实现；每行自行完成实现、任务评审、版本与 golden、归档、PR 和合入，不再另设批次合流或基线任务。
-- **版本号互斥**：协议 / 存档 schema / engine ABI / client ABI / benchmark scenario 的升版行互斥——同一时间只能被一个认领者持有；绝对版本号基于该行实现时的 `main` 确定。
-- **保护无关改动**：认领时在备注声明独占文件集；与其它在途行冲突即换行或延迟，且不得清理、覆盖或 rebase 无关 worktree 改动。
-- **范围冻结**：认领后不得扩大范围；实现发现规格不成立时，先改该 change 的 OpenSpec 产物再继续编码。
-
----
-
-## A. 第一夜生存队列（串行推进）
-
-> 原设计与计划见 `docs/superpowers/specs/2026-08-23-first-night-survival-parallel-wave-design.md` 与 `docs/superpowers/plans/2026-08-23-first-night-survival-parallel-wave.md`。原批次的五个功能分支仅存在于前一开发机的本地 worktree（`.worktrees/`）与本地 `codex/*` 分支（共享契约 SHA `785ea07b`），从未推送远端，已随机器迁移丢失；2026-08-25 曾经控制会话裁决重做。当前按 `docs/superpowers/specs/2026-08-26-basic-gameplay-backlog-replan-design.md` 改为逐行串行推进并自行收尾，各行基于届时 `main` 使用 next version，不预先承诺未来绝对版本号。
+## A. First night
 
 | ID | 功能 | 简述 | 状态 | 认领人 | 来源与备注 |
 |---|---|---|---|---|---|
@@ -76,9 +15,7 @@
 | A-07 | 版本基线与视觉基线 | 原批次统一基线职责已拆回各功能行 | 已取消 | — | 原来源：第一夜批次版本与视觉基线任务；版本、golden 和基线职责回收到各功能行。历史上原批次曾预占 client ABI v10，使 D-02/D-03 在合流前被锁；本次取消 A-07 后该预占已作废，后续各功能行基于届时 `main` 确定 next client ABI |
 | A-08 | 整分支终审、归档与推送 | 原批次统一收尾职责已拆回各功能行 | 已取消 | — | 原来源：第一夜批次计划 Task 5；终审、归档和 PR 职责回收到各功能行 |
 
-## B. 生存与世界深化（后续功能候选）
-
-> 每行一条独立 OpenSpec change。来源列括号内是归档 change 的 `design.md`「遗留与简化清单」或 `proposal.md`「非目标」的条目，或批次设计「非目标 / 已知简化与升级条件」。「版本与契约影响」只写方向性结论（如「协议升版」「编号追加」），绝对版本号按合入时序在「并行与冲突规则」下重排。
+## B. Survival and world
 
 | ID | 功能 | 简述 | 版本与契约影响 | 状态 | 认领人 | 来源与备注 |
 |---|---|---|---|---|---|---|
@@ -100,11 +37,11 @@
 | B-16 | 横向原木与薄雪层 | 方向/高度/碰撞/选取/协议/存档状态编码（现为全方块方向固定） | 区块 schema 升版（方向状态编码） | 设计候选 | — | common-block-materials 延期项 |
 | B-17 | 门 | 方块 + 交互开合，原创模型 | 方块编号追加 + 开合状态编码 | 已完成 | opencode-implementer @ feat/B-17-door | 批次设计非目标；B-17→B-30→B-11→B-24→B-23→B-35→B-36→B-37 串行链队首；2026-08-27 控制会话晋升排队→已认领→已完成：双格高 9 ID（`DoorLower 62..69`+`DoorUpper 70`，`BlockIDMax71`/`ItemDoor43/44`/`RecipeDoor14`），原子放置/开合联动/破坏双清，关闭 3/16 贴边/开启 90°旋转，`DoorUpper` 零碰撞可通过，`fluid`/`raycast` 按开合分流，`LayerDoor55`/`nativeMax71` 双侧同步；独占文件集：`internal/core`、`internal/assets`、`internal/sim`、`internal/physics`、`internal/mesh`/`engine`、`openspec/changes/authoritative-door`；2026-08-27 归档为 `openspec/changes/archive/2026-08-27-authoritative-door/` 并 sync 进 `door` 主规格（`openspec validate --all --strict` 68 passed），`go test ./... -short` 全绿，协议 v27/schema v9/ABI 不变；PR #102 已合并（`3ef68e5e`，含 `gofmt`+`I-1/I-2` 修复，CI 8/8 全绿） |
 | B-18 | 完整生物群系 | 多生物群系地形/植被/材料分布 | worldgen 与材料表变更（大） | 设计候选 | — | 批次设计非目标（大） |
-| B-19 | 红石（信号电路战役） | 方块更新调度预留接口的直接挂载（水流/沙落/草蔓延/作物生长同机制）；电源原语 → 红石粉传播 → 消费者三段式 umbrella（拉杆/按钮/红石火把、衰减 15 确定性传播、红石灯与供电门、中继器/压力板） | 区块 schema（附加状态段）/协议/engine ABI 方向性升版，见设计 §6 | 设计候选 | — | `2026-07-26-minecraft-go-design.md` §4.6（大，方向性）；2026-09-12 用户批准 umbrella 方向，设计见 [`docs/superpowers/specs/2026-09-12-redstone-signal-circuit-design.md`](superpowers/specs/2026-09-12-redstone-signal-circuit-design.md)——排在生存闭环收尾战役完成之后启动，本行维持设计候选、不认领、不预占版本槽 |
+| B-19 | 红石（信号电路战役） | 方块更新调度预留接口的直接挂载（水流/沙落/草蔓延/作物生长同机制）；电源原语 → 红石粉传播 → 消费者三段式 umbrella（拉杆/按钮/红石火把、衰减 15 确定性传播、红石灯与供电门、中继器/压力板） | 区块 schema（附加状态段）/协议/engine ABI 方向性升版，见设计 §6 | 设计候选 | — | Approved design direction from 2026-09-12. Dependencies include block update scheduling and the power-state contract. |
 | B-20 | 多维度世界 | 世界/区块/存档/协议多维度化 | 全 schema/协议升版（大，待设计） | 设计候选 | — | 同上 §4.6 预留（方向性）；2026-09-09 有界双维已交付（`archive/2026-09-09-multidimension-world`，PR #168：聊天命令触发原子传送、metadata v5、协议放宽，第三维/并行 tick/专用传送 packet 显式排除），本行维持设计候选 |
 | B-21 | 床跨区块放置 | 通用跨区块原子写入事务；出现第二个消费者时才设计 | 无 wire；存储事务 | 设计候选 | — | 批次设计「已知简化与升级条件」 |
 | B-22 | 数据驱动方块模型 | 有限 model tag 无法清晰表达新形态时升级 | mesh registry/有限 model tag 扩展，engine ABI 可能升版 | 设计候选 | — | 同上 |
-| B-23 | 远程敌怪与投射物 | 投射物协议与命中模型 | 协议新消息 → 升版 | 已完成 | zcode-control @ feat/B-23-ranged-projectiles | 同上；依赖 B-24（已完成）；随行执行「第二类敌怪 AI/ECS 共享边界」评估（战役 §8 硬性要求）。2026-09-12 认领（用户指令「补齐与原版相比的最大玩法缺口」后按串行链队首推进）：交付投射物权威域（弹道积分/方块与实体命中/伤害结算复用护甲减免）、一类远程敌怪（掷骨）、玩家弓（拉弓-松开复用 `Mining` 主输入位语义，无新增输入位）与箭（配方）、`ItemBone` 掉落（配方归 B-39）、协议 v43（S→C 29/30/31 投射物消息族 + hostile 消息族 record 尾部 kind 字节）、`hostile_mobs` schema v1→v2（record 追加 kind 字节，v1 只读迁移）、frame TLV tag 14 投射物段（沿裂纹 overlay 先例不动 client ABI）；独占文件集：`packages/shared/core`（item/recipe 编号追加）、`packages/shared/network`、`packages/server/sim`（entity 投射物域与敌怪 kind 分支）、`packages/server/storage/hostile`（schema v2）、`packages/server/server`（manager/发布/ingress/persistence 编排）、`packages/client`（client 镜像、render、assets、audio、cmd/mornlea app/capture/benchmark 触碰面）、`packages/engine/crates/mornlea_client`（frame tag 14 解码与渲染）、`packages/audit`、OpenSpec change 目录、版本基线文档；排除 `docs/notes/lan-server.md`（F-04 独占）与其它在途 worktree；设计详见 `docs/superpowers/specs/2026-09-12-b23-ranged-projectiles-design.md`，飞书确认卡两轮 30 分钟超时后按 development-process 阶段 1 降级 [Discussion 评论协议](https://github.com/channing771/mornlea/discussions/71#discussioncomment-18412981)（待确认），实现按用户当日显式指令推进、PR 合并前停留等待复核。2026-09-13 用户批准合并后收尾：PR #175 以 merge `7b0104da` 合入（CI 9/9 全绿），归档 `archive/2026-09-13-authoritative-projectiles` 并 sync 进三份新建主规格与四处既有主规格（validate 111 passed）。交付：投射物权威域（128 上限最旧先清/固定步长弹道/线段×AABB+Rust DDA 命中/护甲减免耐久击退经既有入口/CombatHit 确认/寿命 100 tick/瞬态不持久化）、掷骨者第二敌怪（kind 字节 2:1 分派/近玩家 8..4/三带行为/40tick 冷却+LOS+确定性散布/掉 0..2 骨头+1/8 弓）、玩家弓（Mining 位拉弓语义/短满两档/原子扣箭+耐久/进食同形中断矩阵/持弓排除近战采掘）、物品 62..65+RecipeArrow 25、协议 v42→v43（S→C 29/30/31+hostile record 尾 kind）与 hostile_mobs v1→v2 唯二升版、frame TLV tag 14（client ABI 保持 v19）、ranged-mob 场景 30→31 与 items-all 重生成；SDD 十一任务组全闭环（两轮修复轮：投射物速度估计基准、专服协议钉值）+ 终审 MERGE GO |
+| B-23 | 远程敌怪与投射物 | 投射物协议与命中模型 | 协议新消息 → 升版 | 已完成 | zcode-control @ feat/B-23-ranged-projectiles | 同上；依赖 B-24（已完成）；随行执行「第二类敌怪 AI/ECS 共享边界」评估（战役 §8 硬性要求）。2026-09-12 认领（用户指令「补齐与原版相比的最大玩法缺口」后按串行链队首推进）：交付投射物权威域（弹道积分/方块与实体命中/伤害结算复用护甲减免）、一类远程敌怪（掷骨）、玩家弓（拉弓-松开复用 `Mining` 主输入位语义，无新增输入位）与箭（配方）、`ItemBone` 掉落（配方归 B-39）、协议 v43（S→C 29/30/31 投射物消息族 + hostile 消息族 record 尾部 kind 字节）、`hostile_mobs` schema v1→v2（record 追加 kind 字节，v1 只读迁移）、frame TLV tag 14 投射物段（沿裂纹 overlay 先例不动 client ABI）；独占文件集：`packages/shared/core`（item/recipe 编号追加）、`packages/shared/network`、`packages/server/sim`（entity 投射物域与敌怪 kind 分支）、`packages/server/storage/hostile`（schema v2）、`packages/server/server`（manager/发布/ingress/persistence 编排）、`packages/client`（client 镜像、render、assets、audio、cmd/mornlea app/capture/benchmark 触碰面）、`packages/engine/crates/mornlea_client`（frame tag 14 解码与渲染）、`packages/audit`、OpenSpec change 目录、版本基线文档；排除 `docs/notes/lan-server.md`（F-04 独占）与其它在途 worktree；设计详见 `docs/superpowers/specs/2026-09-12-b23-ranged-projectiles-design.md`（待确认），实现按用户当日显式指令推进、PR 合并前停留等待复核。2026-09-13 用户批准合并后收尾：PR #175 以 merge `7b0104da` 合入（CI 9/9 全绿），归档 `archive/2026-09-13-authoritative-projectiles` 并 sync 进三份新建主规格与四处既有主规格（validate 111 passed）。交付：投射物权威域（128 上限最旧先清/固定步长弹道/线段×AABB+Rust DDA 命中/护甲减免耐久击退经既有入口/CombatHit 确认/寿命 100 tick/瞬态不持久化）、掷骨者第二敌怪（kind 字节 2:1 分派/近玩家 8..4/三带行为/40tick 冷却+LOS+确定性散布/掉 0..2 骨头+1/8 弓）、玩家弓（Mining 位拉弓语义/短满两档/原子扣箭+耐久/进食同形中断矩阵/持弓排除近战采掘）、物品 62..65+RecipeArrow 25、协议 v42→v43（S→C 29/30/31+hostile record 尾 kind）与 hostile_mobs v1→v2 唯二升版、frame TLV tag 14（client ABI 保持 v19）、ranged-mob 场景 30→31 与 items-all 重生成；SDD 十一任务组全闭环（两轮修复轮：投射物速度估计基准、专服协议钉值）+ 终审 MERGE GO |
 | B-24 | 护甲 | 伤害减免与防护槽位 | 玩家 schema（护甲槽）+ 协议 | 已完成 | zcode-control @ feat/B-24-armor | 同上；依赖 B-11（已完成）；HUD 护甲条呈现随本行一并交付（`archive/2026-08-29-client-ui-vanilla-alignment/design.md` 非目标「护甲条、经验条……待机制落地后另行对齐」）。2026-09-12 控制会话晋升并认领（用户指令继续推进串行链；B-42 PR #170 已合入 `c51a7014` 释放协议槽），brainstorming 四项语义裁决经用户批准（仅铁质、4 槽、点数+4%/点、耐久随行）后 SDD 八任务组逐组双评审（两轮修复轮：协议钉值子树外漏推进、warp 重建漏带装备）+ 整分支终审 FINAL PASS 交付：core 护甲域单一真源（4 槽、点数 2/6/5/2 上限 20、耐久 165/240/225/195、整数减免 `max(1, d×(100−4p)/100)`）、物品 58..61 与配方 21..24、协议 v41→v42（`PlayerState` 尾部 `ArmorPoints` + `EquipArmor` C→S 18 + `not_armor` 拒绝）、玩家 schema v8→v9（4×5 字节装备区，v1..v8 只读迁移）、近战结算点减免（敌怪与 PvP，摔落/溺水/饥饿不减）、受击全件耗 1 耐久、死亡掉装备清槽、warp 跨维携带装备、client ABI v18→v19（桥 armor 分节三端钉值）与前端护甲条（10 档半档粒度、0 点零 DOM）、四件程序化 sprite、audit 护甲域单一真源守卫、ui golden 30→31（`hud-armor`，世界 30 景零漂移）；PR #174 合并（CI 9/9 首轮全绿 · merge `8130ce2a`），归档为 `openspec/changes/archive/2026-09-12-authoritative-armor/` 并 sync 进新建 `authoritative-armor` 主规格与 `authoritative-crafting`（validate 108 passed）。留档：mirror 拒绝白名单缺 `RejectNotFluidSource`/`RejectBucketMismatch`（F-01 同族既有缺口，待 F 组）；`.hud-chat` 底锚与穿甲状态栈并存的已知呈现限制 |
 | B-25 | 有界状态效果系统 | 腐肉中毒等；出现第二个持续状态消费者时建设 | `PlayerState`/玩家 schema 扩展 | 设计候选 | — | 同上 |
 | B-26 | 第二类敌怪 → AI/ECS 共享边界 | 出现行为显著不同的 mob 后评估共享抽象 | 评估结论已落档 | 已完成 | zcode-control @ feat/B-23-ranged-projectiles | 同上；B-27 被动生物落地后、B-23 掷骨者交付时一并评估。结论（`archive/2026-09-13-authoritative-projectiles/design.md` D3/D10）：以 kind 字节共享 `hostileSet`/生成预算/灼烧/远离消失/掉落结算等敌怪机制，行为差异收敛为管理器侧 advisor（chase vs ranged）与引擎侧结算分支两处；完整 ECS/AI 共享抽象被否——两族共享面已显式且测试锁定，第三族敌怪或跨族行为收敛需求出现前重构无第二消费者（升级条件成文）。 |
@@ -135,9 +72,7 @@
 | B-51 | 难度伤害倍率 | 按难度档位缩放敌怪与投射物伤害 | 伤害结算规则变更，无 wire 结构变更 | 排队 | — | `openspec/changes/archive/2026-09-13-authoritative-projectiles/proposal.md` 非目标「不做难度伤害倍率（B-11 显式不含）」；依赖 B-11（已完成）；掷骨者不攻击被动牛的现状保持，不在本行 |
 | B-52 | 草退化与蔓延光照条件 | 被遮挡草退化回泥，以及蔓延的光照/天空暴露条件 | 随机 tick 规则扩展；光照条件需先裁决服务端光照禁令 | 排队 | — | `openspec/changes/archive/2026-09-20-grass-spread-random-tick/proposal.md` 非目标「不做草的退化/死亡；不为蔓延加光照条件」；与 B-08（服务端不计算光照禁令同类）一并裁决；世界生成期草分布不动 |
 
-## C. 伙伴能力扩展（后续功能候选）
-
-> 来源：`docs/superpowers/specs/2026-08-13-ai-native-companions-design.md` §16「非目标与后续方向」——这些能力只有在真实玩家体验证明需要后，才分别进入新的 OpenSpec change。另有 farming 遗留 11 的伙伴农业语义待裁决。
+## C. Companions
 
 | ID | 功能 | 简述 | 版本与契约影响 | 状态 | 认领人 | 来源与备注 |
 |---|---|---|---|---|---|---|
@@ -153,9 +88,7 @@
 | C-10 | 多 Agent 协商/模型代码与工具执行 | 伙伴间自主协商、模型代码执行 | 契约待设计（大） | 设计候选 | — | §16（大） |
 | C-11 | 伙伴参与农业 | 种什么/何时收/成熟度判断语义未裁决；放开三处防御清单前必须先决定语义 | 视裁决（放开三处防御清单） | 设计候选 | — | farming 遗留 11（先裁决再开工） |
 
-## D. 客户端 UI/体验（后续功能候选）
-
-> egui 工具型 UI 选型见 `docs/superpowers/specs/2026-08-23-egui-tool-ui-selection-design.md`；「后续每个具体菜单（设置、暂停、调试面板等）各自独立 change，逐个归档进主规格」。
+## D. Client experience
 
 | ID | 功能 | 简述 | 版本与契约影响 | 状态 | 认领人 | 来源与备注 |
 |---|---|---|---|---|---|---|
@@ -181,9 +114,7 @@
 | D-20 | 被动牛表现打磨 | 腿部动画与站立停顿段等表现打磨 | 无 wire 变更（呈现层） | 排队 | — | `openspec/changes/archive/2026-09-07-fix-passive-cow-behavior/proposal.md` 非目标「不新增腿部动画、站立停顿段等表现打磨（列为后续候选）」；引诱半径/优先级链/逃跑语义不动 |
 | D-21 | 护甲可见呈现 | 穿戴护甲在远端玩家与头像上的可见呈现 | 呈现层为主，frame 载荷可能扩展 | 排队 | — | `openspec/changes/archive/2026-09-12-authoritative-armor/proposal.md` 非目标「护甲在远端玩家/头像上的可见呈现」；依赖 B-24（已完成）；附魔/多材质/修复/伙伴护甲不在本行 |
 
-## E. 工程与基础设施（后续任务候选）
-
-> 多数行是迁移/重构/稳定性任务，仍需各自独立 OpenSpec change；只有标「直接修改豁免」的小型修复可直接改。
+## E. Infrastructure
 
 | ID | 任务 | 简述 | 版本与契约影响 | 状态 | 认领人 | 来源与备注 |
 |---|---|---|---|---|---|---|
@@ -209,9 +140,7 @@
 | E-20 | 近环远环空洞带闭合 | 近网 32 区块与 LOD 内环之间 40–56 格构造性空洞带的产品级取舍与闭合 | 订阅半径/雾参数取舍（产品级裁决） | 排队 | — | `openspec/changes/archive/2026-09-20-section-mesh-near-first/proposal.md` 非目标「构造性空洞带……另行立项裁决」；候选方向为扩大近网半径或提前起雾；服务端流式调度与快照预算不动 |
 | E-21 | 存档冷启动加载优先级 | generate job 不再排在全部 load job 之后，加速冷启动与传送暖起 | 存档加载调度变更，无 wire/schema 变更 | 排队 | — | `openspec/changes/archive/2026-09-10-unified-block-updates-world-streaming/proposal.md` 延期与放弃第 1 项「存档 job 单 FIFO 的加载优先级……首个改进候选」 |
 
-## F. 小型修复队列（直接修改豁免，但同样认领登记）
-
-> 不需要 OpenSpec change，但完成前仍须相称验证（受影响包测试）。
+## F. Small fixes
 
 | ID | 修复 | 简述 | 版本与契约影响 | 状态 | 认领人 | 来源与备注 |
 |---|---|---|---|---|---|---|

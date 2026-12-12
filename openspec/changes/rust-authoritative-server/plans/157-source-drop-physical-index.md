@@ -1,7 +1,5 @@
 # Exact physical drop block-index publication implementation plan
 
-For agentic workers: use superpowers:executing-plans with the user's direct Codex selection. Root alone designs/writes source/tests/documents, integrates and owns inverse rollback. Evidence/review delegates are read-only; reuse isolated review agents under the actual thread limit. Status lives only in tasks.md.
-
 Goal: publish the physical stored integer block index even when a far dropped-stack float center cannot represent its local cell.
 
 Architecture: add one private read iterator over the existing physical slot owner, returning checked ItemDrop wire values. Source capture/visibility/emission consume these values; public numerical DropRecord reads and all native center/lifecycle rules remain unchanged. No new public or independently shared interface is introduced.
@@ -47,7 +45,6 @@ All cargo commands use --manifest-path packages/engine/Cargo.toml --locked --off
 Fresh env -u CARGO_TARGET_DIR make rust BEFORE all Go -race -count=1 -v. Reuse accepted156 exact six controls: server durability pure-helper1; five prepared physical publication consumers (LeavingInterest clears slot, not movement); actual Host MemoryTCP mining/flood and selected TCPdrop disk restart3; general Host business1; shared protocol2/codec4. Source mining includes ID/index/item/count but omits durability; flood onlyindex/item/count; selected TCPrestart compares full presentation normalized only by UpsertTick plus exact revision. These nonfar controls do not prove ordinary far movement or source payload creation. Original Go50+additional25 remain unchanged.
 
 Closing audits4/strict128/protectiondev9/archive2/frozen3/emptyindex; independent docs/immutable exact seven-path commit fix(server): preserve physical drop indices in publication; durable runtime/source-drop-physical-index-20261007/localhandoff/COORD ACTIVE. Gates bind accepted parent plus frozen source bytes, no clean new-SHA rerun. Architecture skill:no change: this owner-specific correction implements existing more-authoritative domain/storage integer-cell contracts and numerical-center separation, without a new cross-task architecture decision. AOCI unavailable/no fabricated cognition or maintenance. Actor foot Wanted/SnapshotSent early-late cuts, source snapshotcount/bytes/distance/off-tick encoding, crosspeer timing/nonOverworld/config bootstrap-Agent/combineddurableshutdown/config/runtime/executable/broad3.8/4.1/4.2 remain OPEN. SourceWanted/resync stays accepted.
-
 
 ## Verified execution evidence
 

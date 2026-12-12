@@ -199,7 +199,7 @@
 
 #### Scenario: 自动验证不打开窗口
 
-- **GIVEN** CI 或开发者运行生命值、反馈或渲染测试
+- **GIVEN** local automated tests for health, feedback or rendering
 - **WHEN** 自动验证执行
 - **THEN** 测试 MUST 可在不启动或聚焦交互式游戏窗口的情况下完成
 

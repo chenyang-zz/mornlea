@@ -377,12 +377,7 @@ MUST 覆盖字体资产。
 
 ### Requirement: UI 部件视觉基线
 
-每一个 UI 部件（四整屏面板与各独立控件态）SHALL 拥有入库的视觉基线 PNG：
-基线由仓库内脚本经无头浏览器对前端构建产物截取生成，部件清单 MUST 覆盖
-四整屏面板与 pixel 组件的各呈现态（默认/禁用/选中强调、文本输入、滑块、
-调试面板行态、错误行）；比对 SHALL 采用与世界 golden 管线同口径的双阈值
-（通道差与差异像素占比）判定漂移；基线更新 MUST 经显式的 update 入口人工
-确认；该管线 MUST 为本机开发工具（不进 CI 门禁、不触网、不改 dist 契约）。
+Each UI component SHALL have a tracked PNG baseline. The local headless browser captures built assets without network access or changes to the distribution contract. Coverage MUST include all four panels, control states, text input, sliders, debug rows and errors. Comparison SHALL use the same channel-difference and changed-pixel ratio criteria as world images. Replacing a baseline requires an explicit update after visual inspection.
 
 #### Scenario: 基线生成与漂移检出
 

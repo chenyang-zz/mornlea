@@ -20,15 +20,13 @@ Mornlea 是一个独立的体素生存游戏。客户端、权威服务端、世
 
 **世界。** 程序化地形、橡树与树苗、短草、矿石、流动的水和积雪。服务端推进固定昼夜、季节、温度和天气（晴、雨、雷暴）。天空光和方块光由客户端根据权威方块镜像推导。世界、玩家、敌对生物和被动生物都会存档。
 
-**生存。** 挖掘与放置、带耐久的工具、个人 2×2 合成和 3×3 工作台、熔炉、箱子。可种植小麦、马铃薯和胡萝卜。饥饿、食物、氧气、生命、摔落和铁质护甲都由服务端结算。战斗包括剑、弓，以及两种敌对生物（夜行者与掷骨者）和被动的牛。按住 Shift 潜行，双击 `W` 疾跑，可以在床上睡觉，也可以用水桶装水。新玩家的初始背包是空的。世界难度为 `peaceful`、`normal` 或 `hard`。
+**生存。** 挖掘与放置、带耐久的工具、个人 2×2 合成和 3×3 工作台、熔炉、箱子。可种植小麦、马铃薯和胡萝卜。饥饿、食物、氧气、生命、摔落和铁质护甲都由服务端结算。战斗包括剑、弓，以及两种敌对生物（夜行者与掷骨者）和被动的牛。按住 Shift 潜行，双击 `W` 疾跑。新玩家的初始背包是空的。世界难度为 `peaceful`、`normal` 或 `hard`。
 
 **多人。** 普通单机会在进程内启动服务端。`mornlea-server` 是面向可信局域网的无图形 TCP 服务端：没有认证或加密，最多 8 名玩家，也没有游戏内的服务器列表。用 `--connect` 连接。
 
 **伙伴。** Go 服务端最多运行四名具名伙伴，并执行他们的 `go_to`、`follow`、`mine` 和 `place` 任务。可选的 Python 服务负责规划与台词，不能自行改写世界。
 
 **客户端。** macOS 上的默认客户端是 `mornlea`：Rust wgpu 渲染器、进程内 WebView 菜单（主菜单、设置、加载、暂停）和 WebView HUD。`F5` 在第一人称、第三人称背面和第三人称正面之间循环。`apps/mornlea-godot` 是可选的桌面试点，不是 `make run` 启动的程序。
-
-[docs/notes/limitations.md](docs/notes/limitations.md) 里有些较早的边界描述写于天气、护甲、潜行、弓和牛之前。该说明与代码不一致时，以代码和 [openspec/specs](openspec/specs/) 为准。
 
 ## 截图
 
@@ -83,7 +81,7 @@ go run ./packages/server/cmd/mornlea-server --listen :25565 --world worlds/lan -
 go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
 ```
 
-`--seed` 只在创建世界目录时生效。`--max-players` 只接受 `1..8`。不要把这个 TCP 端口暴露到公网。`--difficulty` 等更多服务端参数见 [docs/notes/lan-server.md](docs/notes/lan-server.md)。
+`--seed` 只在创建世界目录时生效。`--max-players` 只接受 `1..8`。不要把这个 TCP 端口暴露到公网。`--difficulty` 等更多服务端参数见 [docs/notes/lan-server.zh.md](docs/notes/lan-server.zh.md)。
 
 `make build` 将两个可执行文件和所需的 Rust 动态库放入 `bin/`，并将内嵌 Pastelcraft 材质的许可、署名和来源记录复制到 `bin/third-party/pastelcraft/`。
 
@@ -108,7 +106,7 @@ go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
 | Esc | 关闭当前面板，或暂停 |
 | `F3` | 调试面板，仅在带 `--dev` 时可用 |
 
-背包里的点击可以整堆移动、拆分或快捷搬运。移动由服务端结算。数值、配方和伙伴指令见 [docs/notes/gameplay.md](docs/notes/gameplay.md)。
+背包里的点击可以整堆移动、拆分或快捷搬运。移动由服务端结算。数值、配方和伙伴指令见 [docs/notes/gameplay.zh.md](docs/notes/gameplay.zh.md)。
 
 ## 项目结构
 
@@ -134,16 +132,16 @@ apps/
 
 | 主题 | 文档 |
 | --- | --- |
-| 玩法 | [docs/notes/gameplay.md](docs/notes/gameplay.md) |
-| 配置 | [docs/notes/configuration.md](docs/notes/configuration.md) |
-| 局域网服务端 | [docs/notes/lan-server.md](docs/notes/lan-server.md) |
+| 玩法 | [docs/notes/gameplay.zh.md](docs/notes/gameplay.zh.md) |
+| 配置 | [docs/notes/configuration.zh.md](docs/notes/configuration.zh.md) |
+| 局域网服务端 | [docs/notes/lan-server.zh.md](docs/notes/lan-server.zh.md) |
 | 材质包 | [docs/texture-packs.md](docs/texture-packs.md) |
-| 限制 | [docs/notes/limitations.md](docs/notes/limitations.md) |
+| 限制 | [docs/notes/limitations.zh.md](docs/notes/limitations.zh.md) |
 | 存档与协议升级 | [docs/notes/compatibility.md](docs/notes/compatibility.md) |
 | 视觉基线 | [docs/notes/visual-verification.md](docs/notes/visual-verification.md) |
 | 当前架构 | [docs/architecture.zh.md](docs/architecture.zh.md) |
 | 目标架构 | [docs/architecture-target.zh.md](docs/architecture-target.zh.md) |
-| 已交付内容 | [docs/notes/progress.md](docs/notes/progress.md) |
+| 已交付内容 | [docs/notes/progress.zh.md](docs/notes/progress.zh.md) |
 | 文档索引 | [docs/README.zh.md](docs/README.zh.md) |
 
 多份玩家说明是中文。
@@ -167,11 +165,7 @@ apps/
 | `make companion-agent-check` | Python 格式、lint、类型和单元测试 |
 | `make companion-agent-integration` | 无外网的 Go/Python 进程合同 |
 
-## 参与贡献
-
-改代码前先读 [AGENTS.md](AGENTS.md)。小修复可以直接提 pull request。协议、存档、性能契约和跨包改动要先走 OpenSpec：[docs/openspec.zh.md](docs/openspec.zh.md) 和 [docs/development-process.zh.md](docs/development-process.zh.md)。
-
-不要加入 Mojang 材质或其他未授权美术资源。
+[项目规范](AGENTS.md)
 
 ## 许可证
 

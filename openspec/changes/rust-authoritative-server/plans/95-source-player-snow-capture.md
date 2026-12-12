@@ -1,7 +1,5 @@
 # Source-player Snow capture Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans. OpenSpec tasks.md is the sole status source; the steps below do not create a second checklist.
-
 **Goal:** Preserve source-player Snow travel/cell memory across actual ticks, capture before Safe/death, and settle original coordinates without activation phantom samples.
 
 **Architecture:** One private copyable tracker belongs to each existing SourcePlayerEntry. A private eight-cell batch belongs to the existing exclusively moved SourcePlayerBook. Capture previews the tracker and preflights a candidate append before committing either; late settlement reuses the unchanged Snow transaction. Source-disabled/public fixtures keep their existing schedule contract.

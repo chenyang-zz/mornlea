@@ -1,7 +1,5 @@
 # Source-player trample capture Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement the frozen node. OpenSpec tasks.md is the sole status source; the steps here are execution instructions.
-
 **Goal:** Preserve actual source-player landing candidates through later death/reset, and suppress activation-only phantom landings, while settling through the existing crop transactions.
 
 **Architecture:** One private fixed batch travels with the existing exclusive SourcePlayerBook. Each qualified player appends geometry after native/fall settlement and before Safe; the existing late write region consumes captured coordinates without re-reading actor eligibility. Existing public fixture collection retains its contract for players outside actual source sessions.

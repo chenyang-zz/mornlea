@@ -20,7 +20,6 @@ PASTELCRAFT_NOTICE_DIR := packages/client/assets/packs/pastelcraft
 PASTELCRAFT_NOTICE_DEST := bin/third-party/pastelcraft
 ARGS ?=
 
-# Artifact identities are explicit inputs shared by local producers and CI consumers.
 CI_CANDIDATE_SHA ?= $(shell git rev-parse HEAD)
 export CI_CANDIDATE_SHA
 CI_LINUX_MANIFEST := build/ci/native-linux.manifest
@@ -68,7 +67,7 @@ help:
 		'  make install-hooks    Enable staged checks in this clone' \
 		'  make local-check      Run host checks in the current checkout' \
 		'  make dev-check        迭代期快检:gofmt/五模块 vet+短测试与 Rust 静态检查' \
-		'  make ci-preflight     运行平台无关的 CI 前置检查与包分区验证' \
+		'  make ci-preflight     检查本地工具、代码规范和包分区' \
 		'  make ci-rust-quality  Run pinned Rust formatting, lint, and unit gates' \
 		'  make ci-frontend      Run the frozen frontend dependency and validation gates' \
 		'  make ci-native-linux  Build, load-check, and package the Linux server artifact' \
@@ -113,10 +112,10 @@ help:
 		'  make fmt              格式化全部 Rust 与 Go 源码' \
 		'  make visual-check     跑视觉场景并与 golden 基线比对（SCENES= 只跑场景子集、GIFS=1 生成 GIF 供人工审查）' \
 		'  make visual-update    重新生成 golden 基线（VISUAL_OUT 覆盖输出目录，SCENES= 只更新所列场景）' \
-		'  make frontend-visual-check    UI 部件视觉基线比对（本机 Chrome，不进 CI）' \
+		'  make frontend-visual-check    UI 部件视觉基线比对（本机 Chrome）' \
 		'  make frontend-visual-update   覆盖 UI 部件视觉基线 PNG（人工确认后使用）' \
 		'  make clean            删除 bin 目录' \
-		'  make agent-planner    手动运行规划者工作者(docs/agents/planner.md)' \
+		'  make agent-planner    运行规划工具 (docs/agents/planner-prompt.md)' \
 		'  make agent-gates      运行标准门禁汇总(scripts/agents/gates.sh)' \
 		'  make agent-dashboard   构建并启动本地执行状态看板' \
 		'  make agent-ui-dev      启动看板前端开发服务器(代理 /api)' \
@@ -146,9 +145,6 @@ frontend-check:
 	cd $(FRONTEND_DIR) && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build
 	git diff --exit-code -- $(FRONTEND_DIR)/dist
 
-# frontend-visual-*:UI 部件视觉基线（本机开发工具，不进 CI、零网络、不触
-# dist）。管线构成与基线更新纪律见 packages/engine/crates/mornlea_client/
-# frontend/AGENTS.md 的「UI 部件视觉基线」小节。
 frontend-visual-check:
 	cd $(FRONTEND_DIR) && corepack pnpm visual-check
 
@@ -188,10 +184,6 @@ test-race:
 test-race-short:
 	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -race -short || exit 1; done
 
-# test-race-changed:测试分层纪律的 T1 层——只对「改动包及其反向依赖」跑
-# race(集合由 scripts/agents/race-changed.sh 从 git diff 求,恒含 archcheck),
-# 绝大多数改动秒级到分钟级;全量 `test-race` 留给 T3 与 CI。RACE_BASE 覆盖基线。
-# Rust 构建不在此处前置:脚本检测到闭包含 cdylib 消费包时才按需 `make rust`。
 test-race-changed:
 	scripts/agents/race-changed.sh $(if $(RACE_BASE),--base $(RACE_BASE),)
 
@@ -326,8 +318,6 @@ visual-update:
 clean:
 	rm -rf bin
 
-# agent-*:工作者入口——角色卡见 docs/agents/,开发流程见 docs/development-process.md。
-# AGENT_TOOL=claude|codex(默认 claude);AGENT_EXTRA_ARGS 透传 CLI。
 agent-planner:
 	./scripts/agents/run-agent.sh planner
 

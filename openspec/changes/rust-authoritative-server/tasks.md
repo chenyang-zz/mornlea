@@ -4,9 +4,7 @@ The checkboxes below are the sole current node-status source. [Execution contrac
 
 [Controller algorithms and concrete acceptance tables](plans/04-refined-nodes.md) cover every command and rule branch. The node graph includes separate real filesystem and Agent lifecycle/integration owners.
 
-See the [node-by-node dependency and ownership gate](plans/03-parallel-readiness.md) before dispatch. It refines the linked packets without duplicating status.
-
-See the [cross-change dispatch map](../godot-default-client-switch/plans/00-cross-change-dispatch.md) for parallel lanes and serial gates.
+[Dependencies](plans/03-parallel-readiness.md) · [Migration map](../godot-default-client-switch/plans/00-cross-change-dispatch.md)
 
 ## 1. Contract and lifecycle
 
@@ -229,7 +227,6 @@ The [review repair packet](plans/29-review-repairs.md) is the execution authorit
 
 - [x] 3.7l3mr Restore complete hostile/passive aggregates, bound terminal residency and capture settled/final live rosters through actual persistence ([packet](plans/117-source-mob-persistence.md)). Direct Codex:4genuine behavior REDs,18topic/3private GREEN; actual disk/native death and quiet removal, Died/Vanished/loot/shard ownership, exact failed-save retry and later final flush/reopen; Rust75suites3543results PASS, independent SCOPED_PASS. Passive lethal input and shard ownership are prepared controls with real downstream providers; executable and broad3.8/4.1/4.2 remain open.
 
-
 - [x] 3.7l3cm Land source-compatible pure companion missing/legacy/v5 configuration and lifecycle merge before authoritative consumers ([packet](plans/118-companion-configuration-merge.md)). Direct Codex: declaration-only REDs,24GREEN including19actual unchanged Go merge/encode outcomes and original non-Clone entropy I/O cause; full Rust76suites3567results PASS, independent revised SCOPED_PASS. Startup/capture/CAS consumers and broad3.8/4.1/4.2 remain open.
 
 - [x] 3.7l3tp Qualify complete chat-owned companion task restoration and settled queue normalization before authoritative consumers ([packet](plans/119-companion-task-persistence.md)). Direct Codex: declaration-only REDs plus genuine typed-chat/publication REDs,20new focused GREEN; full Rust76suites3587results and all4actual Go restore controls PASS after verified permission restoration; independent SCOPED_PASS/DOCS_PASS. This accepts task owner and prepared publication only; automatic bootstrap/capture/path/Agent/executable and broad3.8/4.1/4.2 remain open.
@@ -303,7 +300,6 @@ The [review repair packet](plans/29-review-repairs.md) is the execution authorit
 - [x] 3.7l3dfi Preserve physical integer drop block indices in source publication without changing numerical centers; follow [private plan](plans/157-source-drop-physical-index.md), qualified RED3/GREEN3, eleven final focused gates/full3909/native-before-six-Go controls and independent scoped review. Prepared far consumer fidelity only; actor/snapshot/runtime and broad3.8/4.1/4.2 remain OPEN.
 
 ## 4. Closeout
-
 
 - [ ] 4.1 Reconcile zero-gap supported Go-to-Rust outcome inventory, real-provider/integration evidence and guides. Remaining composition gaps include executable adoption of trusted-observer and cross-peer retirement/visibility behavior, the companion planner loop and combined durable shutdown handoff, an assembled gameplay executable adopting accepted acquisition/encoding and player/mob persistence, configuration-file loading/runtime ownership in that executable, and complete source fluid rescan/update configuration parity. Read-only runtime configuration, configured companion bootstrap and authority-owned planning/current-world projections are accepted library capabilities; their full gameplay-host integration still requires evidence. Accepted library queue-admission/mirror, current capture, actual CPU and retained encoded source caller boundaries remain accepted; executable adoption and every supported outcome mapping still require evidence. Declared session-radius wanted/resync publication and passive-death reason publication are already present; do not reopen them.
 - [x] 4.2 Run complete Rust, Go, audit and OpenSpec stage gates on recorded production SHA `e4fd8b770ff501ed8db832fa715a10c73cf27fb4`; local Rust 76 suites/4142 passing/zero failed or ignored, six-module full race and vet/dev-check, actual Agent integration and strict OpenSpec pass ([closeout evidence](evidence/closeout/REPORT.md)). Revalidated on local dev merge `aab9b0f0c998924124567bdbe2d22003e1a55b78`: all final gates pass; the first dev-check failure and unreproduced diagnostic are retained separately ([merge evidence](evidence/closeout/DEV_MERGE.md)). Functional acceptance and hosted CI remain separate.

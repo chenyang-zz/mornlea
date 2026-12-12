@@ -1,7 +1,5 @@
 # Actual source player recovery implementation plan
 
-> For agentic workers: apply Superpowers subagent-driven-development or executing-plans under the repository's provider-aware orchestration rules. ROOT freshly read the now-available brainstorming/writing-plans skills after the environment refresh. The active OpenSpec artifacts retain design, packet and evidence; tasks.md alone owns status, so this packet carries no second checklist. Continue the already-authorized implementation and selected isolation-first execution without redundant approvals or machine configuration changes.
-
 **Goal:** Restore an active source player's usable position through the real tick/scan/native owners while preserving nondeath state.
 
 **Architecture:** The context owns keyed in-place recovery and the pre-step rebase. The separately moved source book owns same-session scan restart, and the serial reducer skips later player motion only after a reset. The accepted common reset contract is reused by this consumer and the later death consumer.

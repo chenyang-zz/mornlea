@@ -586,19 +586,19 @@ API。
 
 ### Requirement: Units are organized independently under packages
 
-The repository MUST place all independent functional units under `packages/`: five Go modules (`packages/shared`, `packages/server`, `packages/client`, `packages/tools`, `packages/contracts`), the standalone Python audit unit `packages/audit`, the Rust workspace `packages/engine`, and the Agent service family `packages/agent` (a uv workspace with members `harness/`, `extension-api/`, unreleased `app/gateway`, and `tests/`). The top level MUST retain only global repository content: `go.work`, `Makefile`, `.github/`, `docs/`, `openspec/`, `scripts/`, `testdata/`, root-level Agent configuration template `config.example.yaml` (local `config.yaml` gitignored), and root-level instructions, license, and ignore files. The top level MUST NOT contain `internal/`, `cmd/`, `services/`, `web/`, `contracts/`, or `engine/`. Each unit MUST build and test independently within its own directory.
+The five Go modules, Python audit package, Rust workspace and Python Agent service live under `packages/`. The Agent uv workspace includes `app`, `harness` and `extension-api`. Each unit MUST support its own build and tests. Applications live under `apps/` and shared assets under `assets/`.
 
 #### Scenario: Top level contains only global directories and files
 
 - **GIVEN** the repository root after unit reorganization
 - **WHEN** top-level directory entries are enumerated
-- **THEN** MUST appear only global directories and files (`packages/`, `go.work`, `Makefile`, `.github/`, `docs/`, `openspec/`, `scripts/`, `testdata/`, root `config.example.yaml`, root README/LICENSE/AGENTS.md/CLAUDE.md/.gitignore, etc.)
+- **THEN** the repository root MAY include `packages/`, `apps/`, `assets/`, `instructions/`, `docs/`, `openspec/`, `scripts/`, `testdata/` and shared metadata, configuration and build files
 - **AND** MUST NOT appear `internal/`, `cmd/`, `services/`, `web/`, `contracts/`, or `engine/`
 
 #### Scenario: Units build and test independently
 
 - **GIVEN** the workspace with local modules resolved via `go.work`, Rust cdylib built, and Python venv ready
-- **WHEN** running `go build ./...` and `go test ./...` in `packages/server`, `packages/client`, and `packages/tools`, `cargo build` and `cargo test` in `packages/engine`, `uv run pytest` in `packages/agent`, and `uv run pytest packages/audit` in `packages/audit`
+- **WHEN** running `go build ./...` and `go test ./...` in `packages/server`, `packages/client`, and `packages/tools`, `cargo build` and `cargo test` in `packages/engine`, `uv run pytest` in `packages/agent`, and `uv run pytest` in `packages/audit`
 - **THEN** each unit MUST complete its build and tests within its own directory without requiring prior manual steps in other unit directories
 
 #### Scenario: Agent service family is extensible

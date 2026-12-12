@@ -46,16 +46,7 @@ def build_body(rows):
     unknown = sorted({row["status"] for row in rows if row["status"] not in KNOWN_STATUSES})
     if unknown:
         raise ValueError("未知任务状态: " + ", ".join(repr(status) for status in unknown))
-    out = [
-        "> **单一真相源**：仓库 [`docs/feature-backlog.md`](../../blob/dev/docs/feature-backlog.md)（完整来源/依赖/版本影响都在仓库）。本讨论只维护**按状态分组的列表**，由规划者每轮刷新（`scripts/agents/refresh-discussion.py --update`）；两次刷新间的状态变化以评论为准（每条评论对应一次变更）。",
-        "",
-        "## 认领规则（简版）",
-        "1. 只可选择 🟢 `就绪` 行 → 改仓库表该行状态/认领人并提交 → 从此负责到底；",
-        "2. 开发流程唯一说明：repo `docs/development-process.md`（OpenSpec change → subagent-driven-development → 双评审 → 门禁 → PR+CI 全绿 → merge → 回填）；",
-        "3. 每个任务先经过 brainstorming 内容确认（推送你的飞书，回复后自动续跑）；",
-        "4. 认领/完成/放弃等状态变化必须在讨论追加一条结构化评论。",
-        "",
-    ]
+    out = ["> [功能清单](../../blob/dev/docs/feature-backlog.md)按状态汇总。", ""]
     for label, icon, compact in GROUPS:
         lst = [r for r in rows if r["status"] == label]
         if not lst:

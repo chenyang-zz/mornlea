@@ -1,13 +1,13 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-10-13.1
+doc_revision: 2026-12-12.2
 language: en
 counterpart: runtime-interface-architecture.zh.md
 status: target-not-current
 ---
 # Target runtime interface architecture
 
-This is the interface map for the Rust/Godot migration. The register distinguishes accepted runtime facades from future product consumers. The illustrative signatures below remain planning shapes; callers use the APIs at each accepted implementation SHA. [中文版](runtime-interface-architecture.zh.md). The [target architecture](architecture-target.md) decides language ownership; the [interface-first guide](interface-first-parallel-development.md) decides when a declaration must compile and be accepted before independent implementation starts. Current behavior remains defined by code, tests, and canonical OpenSpec specifications.
+This is the interface map for the Rust/Godot migration. The register distinguishes accepted runtime facades from future product consumers. The illustrative signatures below remain planning shapes; callers use the APIs at each accepted implementation SHA. [中文版](runtime-interface-architecture.zh.md). The [target architecture](architecture-target.md) defines language ownership. Current behavior remains defined by code, tests, and canonical OpenSpec specifications.
 
 ## 1. Dependency and authority map
 
@@ -71,7 +71,7 @@ The stable failure classes are `InvalidInput`, `IncompatibleVersion`, `InvalidSt
 
 Validation order is: identity/version and lifecycle; declared count and byte bound; complete field validation; epoch/revision and ordering; required capacity reservation; then state mutation or publication. A failed input batch has no partial effect. For an outbound batch too large for one wire packet, the owner either partitions it into independently valid, ordered complete packets with an explicit resume cursor or rejects it; the protocol adapter never silently truncates a domain event. A full queue returns `Capacity` with a retry rule specific to the contract. Irreversible command outcomes and durable acknowledgments cannot be dropped to keep a renderer responsive. Render-only superseded snapshots may be coalesced only within one epoch, while removals and release actions remain ordered.
 
-No tick, render, or network hot path blocks on file, socket, Agent, GPU, or Python work. Queue sizes, per-call record/byte ceilings, work units, and shutdown deadlines must be part of the compile-ready contract packet for that owner. Existing ceilings are authoritative where code already pins them: protocol frame body `2 MiB`, domain semantic batch `4096` records, pilot bridge input `128` events, pilot world batch `4096` operations, and pilot per-step message/mesh maximum `4096` each. The Godot host currently requests `64` messages and `32` meshes per step; these are **pilot defaults**, not silently inherited Rust-core service guarantees. New server queue and deadline numbers require F2 measured parity evidence before freeze; no guessed global capacity is established by this document.
+No tick, render, or network hot path blocks on file, socket, Agent, GPU, or Python work. Each owner defines queue sizes, per-call record and byte ceilings, work units, and shutdown deadlines. Existing ceilings are authoritative where code already pins them: protocol frame body `2 MiB`, domain semantic batch `4096` records, pilot bridge input `128` events, pilot world batch `4096` operations, and pilot per-step message/mesh maximum `4096` each. The Godot host currently requests `64` messages and `32` meshes per step; these are **pilot defaults**, not silently inherited Rust-core service guarantees. New server queue and deadline numbers require F2 measured parity evidence before freeze; no guessed global capacity is established by this document.
 
 An immutable publication is owned by its producer until transfer. The receiver either owns a copy or a ref-counted immutable Rust value. Python receives an owned Godot/Python representation; it never retains Rust memory. A bridge pull validates the complete batch before replacing the previously visible snapshot. Cancellation is idempotent, invalidates queued work by epoch or request ID, and cannot cancel an acknowledged durable write without an explicit failure result.
 
@@ -178,27 +178,10 @@ This matrix prevents a later task from treating a gameplay category as an unowne
 
 ## 9. Parallel implementation protocol and acceptance
 
-```text
-accepted D0/P0/S0 + completed K0 (F1)
-        │
-        ├─ S1 shared server core contract ─► F2 providers S2/S3/S4 ─► serial F2 integration
-        │                                    │
-        └────────────────────────────────────┴─► C1 shared client contract
-                                                  └─► C2 frame contract
-                                                       └─► G1 exclusive bridge/registry landing
-                                                            ├─ P8 terrain
-                                                            ├─ P9 actors
-                                                            ├─ P10 UI
-                                                            └─ P11 audio
-                                                                 └─ P12/P13 acceptance ─► P14
-```
-
-Before two tasks consume a new boundary, its owner lands compiling declarations, validated fixtures and a consumer double that executes success and typed failure. The ledger records accepted SHA, exact commands and nonzero tests. Provider tasks then own disjoint files; the registry/adapter and final real producer–consumer test have a serial editor. F2/F3 stage plans remain blocked by their stated prerequisites; this map does not waive them. Every task brief cites the relevant row and frozen family schema, declares editable/read-only paths, source baselines, expected failure/success, limit/error tests and rollback. A discovered mismatch returns to the controller for a revised packet and accepted SHA; workers do not silently broaden a public type.
-
-Acceptance is three separate results: contract/double, real provider, and real integration. For D0/P0/S0 use existing focused tests and compatibility fixtures; for S1–S4 include Memory/TCP parity, deterministic replay, saturation, cancellation, Agent timeout and persistence failure; for C1/C2/G1 include headless correction/replay, mixed-epoch rejection, full-batch bridge validation, feature negotiation and repeated teardown; for P8–P11 include semantic, device/headless and visual evidence where relevant; for P13/P14 include exclusive activation, exported artifact identity and rollback. A screenshot, passing mock, compile-only run or planning checkbox alone is never runtime acceptance.
+Runtime acceptance distinguishes a compiled contract, a real provider, and integrated producer-consumer behavior. A passing mock, compile-only check, screenshot, or planning record alone does not establish runtime integration.
 
 ## 10. Change control and known gaps
 
-This map intentionally freezes **ownership, direction, semantic categories, identity and failure policy** before implementation. Exact Rust declarations, new queue numbers, binary family layouts and numeric IDs become binding only through their specific compile-ready landing and recorded SHA. This distinction avoids claiming an unbuilt API is already callable while still letting later task design use one global interface map.
+This map records target ownership, direction, semantic categories, identity, and failure policy. Illustrative APIs, queue capacities, family layouts, and numeric IDs become callable only when their implementation is accepted.
 
-Verified foundation update: the safe native facade and pathfinding are accepted at `9b843bbc`. The [final acceptance seal](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d`,112 supported points,1434 cases and zero gaps. Its two `domain.input/45` authority rows retain the real external Go producer; F2 still owns Rust authoritative effects. Remaining gaps: F2 server crate and measured queue/deadline contract; F3 client-core crate and Rust-core Godot producer; target semantic family schemas/registry; symbolic-to-numeric host negotiation for audio/lifecycle; complete real integration evidence. Each gap has one owner above. A future feature missing from this table starts with an OpenSpec delta naming its authority, producer/consumer, semantic family or private surface, version effect, limits, tests and contract landing. It does not fork the existing server, client mirror or host bridge.
+Verified foundation update: the safe native facade and pathfinding are accepted at `9b843bbc`. The [final acceptance seal](../openspec/changes/archive/2026-10-08-rust-runtime-foundation-acceptance/acceptance.json) binds source `d042982d`,112 supported points,1434 cases and zero gaps. Its two `domain.input/45` authority rows retain the real external Go producer; F2 still owns Rust authoritative effects. Remaining gaps: F2 server crate and measured queue/deadline contract; F3 client-core crate and Rust-core Godot producer; target semantic family schemas/registry; symbolic-to-numeric host negotiation for audio/lifecycle; complete real integration evidence. Each gap has one owner above. The table grants no unlisted family an API. Existing server, client-mirror, and host-bridge ownership remains singular.

@@ -14,7 +14,7 @@ Preserve typed presentation behavior while moving sessions, mirrors, prediction 
 
 Add `packages/engine/crates/mornlea_client_core/` with dependencies on F1 protocol/domain and `mornlea_engine`; it must not depend on the Godot adapter, server implementation, Python or GPU host. Existing `mornlea_godot` depends on the Rust core through a safe Rust-facing API and remains sole owner of Godot conversions, feature negotiation and boundary failure translation. Client and server may share contracts, never mutable authority.
 
-Create the new crate guide and update `packages/engine/AGENTS.md`. Keep the old Go dynamic-library path as an explicitly selected pilot/rollback adapter while comparing offline; never automatically fall back after a Rust core failure. The old Go core ABI and `mornlea_client` ABI v19 are separate surfaces and remain until their independent retirement evidence exists.
+Keep the old Go dynamic-library path as an explicitly selected pilot/rollback adapter while comparing offline; never automatically fall back after a Rust core failure. The old Go core ABI and `mornlea_client` ABI v19 are separate surfaces and remain until their independent retirement evidence exists.
 
 ### Semantic continuity
 
@@ -40,22 +40,11 @@ Use offline Go transcripts for parity and F2 integration for local/remote behavi
 
 Accept F1 and F2 session contracts; inventory families; implement sessions and state, prediction, preparation/publication and lifecycle in separate tested nodes; adapt the Rust Godot bridge; run replay and real Rust-server integration. Publish F3 completion and family versions to P8–P12. Rollback selects the previous pilot/legacy release as a whole without extending it with new features. F3 does not retire the Bootstrap; P14 must first provide qualified native diagnostics.
 
-## Validation and completion evidence
+## Dependencies
 
-Implementation follows failing contract/replay tests, minimum implementation, then refactoring. Test targets in `tasks.md` are prospective until their owning task registers them. Use the actual Rust workspace (`--manifest-path packages/engine/Cargo.toml`) and named integration targets; inspect `-- --list` output and reject empty discovery. Do not substitute text searches or unrelated optional-build audits for prerequisite acceptance.
-
-Record source SHA, corpus digest/coverage, command, discovered/executed tests, result, failure cases and rollback proof in `ledger.md`. Rust stage completion requires its full declared inventory, not only the first successful slice. Commit each independently verified task; if an inventory item exceeds one session, refine it into explicit capability tasks before implementation rather than checking off a broad placeholder. Planning validation proves artifact structure only.
-
-At implementation closeout run formatting, `make rust-check`, `make dev-check` (including all six Go-module vet commands), `make test-race`, `go test ./packages/audit -count=1`, and `openspec validate --all --strict --no-interactive`. Add the change-specific replay, failure-injection and platform gates. No graphical foreground window may be started by automated tests.
-
-## Post-numerical-closure planning decisions
-
-The [node dependency and ownership register](plans/03-parallel-readiness.md) and [refined node decisions](plans/04-refined-nodes.md) are normative execution inputs alongside the original packets. Preserve prior scope and separate source-contract, real-provider and real-integration acceptance. Numerical completion does not supply complete F1 acceptance; use the independently owned [foundation successor](../archive/2026-10-08-rust-runtime-foundation-acceptance/proposal.md).
-
-The controller compared wholesale migration resequencing, immediate parallel dispatch from prospective signatures, and bounded refinement of existing nodes. Bounded refinement preserves reviewed scope and existing node identities while making dependencies, shared edits and source-information limits decidable. Immediate dispatch remains blocked by missing accepted contract/provider SHAs. Broad shared files stay serial; only disjoint providers with accepted predecessors can overlap.
+[Dependencies](plans/03-parallel-readiness.md) · [Technical details](plans/04-refined-nodes.md) · [Foundation](../archive/2026-10-08-rust-runtime-foundation-acceptance/proposal.md)
 
 Supporting declarations and packet-to-owned-value mappings are fixed in [05-supporting-values](plans/05-supporting-values.md). Task observations have no invented task ID/generation; container revision is local attribution; absent actor associations stay absent. The checked drop inverse is private C2, preserving the full admitted i32 chunk range through checked i64 arithmetic and exact finite f64 coordinates, without narrowing or rejecting a source-valid identity.
-
 
 ## Approved code-only execution scope
 
@@ -89,8 +78,6 @@ The narrower login-to-terrain/player slice was not selected: it would give an ea
 ## Source authority and existing state
 
 The reviewed revision has no `mornlea_client_core` crate. The workspace contains the existing engine/client/Godot/domain/protocol/storage/server crates, and all 41 F3 tasks are unchecked. The target architecture is already selected in the repository; this document scopes its next implementation rather than proposing a replacement architecture.
-
-Repository AGENTS require active planning to stay in the existing English OpenSpec change: `openspec/changes/rust-client-core/design.md` for decisions, `tasks.md` as the only progress list, `plans/` for execution details, and `ledger.md` for appended evidence. This file is the canonical design; linked execution packets remain in this active change. No duplicate active plan is published under `docs/superpowers`. Preserve correct prior decisions and the sole task status source.
 
 Read the existing source packets as the exact contract, not as proof of implementation:
 
@@ -204,23 +191,6 @@ Use the actual read-only Go implementation only for semantics it really represen
 
 For this code-only batch, dependent code work may proceed after its actual safe contract and code-level predecessor tests pass, while an engine-dependent qualification remains explicitly pending. That is a scoped staging decision, not permission to check off an original node whose full prescribed acceptance has not occurred. Record implemented code, allowed checks, blocked checks, and deferred checks separately. In particular, 3.3c, 3.4, and F3 full closeout remain open; 3.3b's real bridge acceptance is deferred.
 
-## Ownership integration and handoff
-
-The detailed implementation plan will preserve the repository's node ownership. One controller owns workspace/lockfiles, crate exports, test entrypoints, contracts/validator, family assemblers, fixture indexes, ledgers, registry, native bridge, host, catalogs, and shared runners. Disjoint providers edit only their packet files, using at most three isolated workers. Parallelism starts only after their direct accepted code-level prerequisites and frozen contract identity. Shared files and integrations are serial.
-
-The order is inventory and accepted-prerequisite binding; compiling C1/C2 contracts; session/mirror/I/O and ready independent providers; prediction/preparation and complete family projections; serial family and full-frame assembly; pure-core lifecycle; producer descriptors and safe adapter; host migration and code-level release behavior. Far LOD preparation remains included. Partial login/terrain-only output cannot masquerade as the selected complete scope.
-
-Each passing stage records source/contract identity, owned files, fixture digest, behavioral red and green, nonzero discovered/executed cases, integration identity, unchanged-state assertions, derived refresh, and rollback. A provider rollback touches its owned files only; a contract rollback includes its consumers. Actual default-client rollback and release switching remain separate P13/P14 work.
-
-Before any future edits, GLM must inspect the actual checkout, root/relevant AGENTS and local skills, clean/dirty state, branch ancestry, existing Godot changes, and current accepted F1/S2 evidence. The reported unpushed Godot commits `1839e3ac` and `ff4bd261`, and bridge/catalog/World3D ownership concerns, are checkout-inspection inputs rather than accepted facts at this source. Do not overwrite, merge, or cherry-pick them by inference.
-
-Final planning publication is documents only on a new independent branch based on `5994fa26937f68669bbcc2ca2be9bf36bb45a0ef`, with its exact base/commit/diff and remote existence verified. The running F2 branch `cursor/rust-authoritative-server-98e6` is never a documentation or implementation write target. It had advanced to `7104fa07979f14968be020089e55e3b61d9e0c3f` when observed at 2026-10-01 09:13 UTC; that observation does not establish a new accepted S2 identity. The implementation entry audit chooses the currently accepted F1/S2-compatible integration source and records any source/contract changes rather than treating the planning pin as permanently current.
-
-No server branch edits, merge, code implementation, or default change occurs during planning. After the user reviews this specification and the implementation plan, the approved portable handoff targets GLM5.3 without assuming a particular coding app, login state, or automatic launch. A future executor must use an independent implementation workdir and branch based on the recorded accepted source, preserving the running F2 checkout and all unrelated changes. Keep the approved no-Godot, no-F2-write, no-auto-merge/default-switch constraints in the handoff. Include no credentials, tokens, or login secrets in any document or agent prompt.
-
-Repository orchestration remains binding. At most three implementation/review workers may run concurrently. An OpenAI controller retains the shared-contract, dispatch, integration, and acceptance decisions when assigning GLM5.3 bounded implementation work. If GLM5.3 becomes the controller, it must use the repository's strict non-OpenAI subagent-driven workflow with independent implementation and review responsibilities; it cannot silently replace that with self-implementation/self-approval. If the chosen implementation tool cannot supply required isolation/review roles, the outer controller supplies those roles before dispatch, or reports the exact unsupported requirement. Neither model selection nor planning approval removes the gate or expands source ownership.
-
-
 ## Comprehensive-review repair decisions
 
 Review of `b383673e383dcf1f6177998854e4752a28304a2b` invalidated the earlier complete-code claim. The user requested repair of the confirmed defects. [08-review-repairs](plans/08-review-repairs.md) records the controller-owned decomposition, owner files, regression oracles and unchanged runtime exclusions. Affected original tasks are reopened; native release, real process cycles and full real F2 integration remain pending.
@@ -249,4 +219,4 @@ Shared runtime contracts are unchanged, so no extra interface landing is needed.
 
 ## Final qualification outcome
 
-Runtime source `2cea2020091168ea5a6845517bc49ccbdbae0268` passes all original seven criteria, including actual native bridge release/marshalling, 100 rebuilt independent sessions and real Memory/TCP F2/C1/C2/G1 integration. The [completion handoff](completion-handoff.md) records independent scoped review and complete stage evidence. This evidence/status round does not modify accepted behavior, APIs, versions, normative criteria or product defaults. Architecture skill: no change.
+Runtime source `2cea2020091168ea5a6845517bc49ccbdbae0268` passes all original seven criteria, including actual native bridge release/marshalling, 100 rebuilt independent sessions and real Memory/TCP F2/C1/C2/G1 integration. The [completion handoff](completion-handoff.md) records independent scoped review and complete stage evidence. This evidence/status round does not modify accepted behavior, APIs, versions, normative criteria or product defaults.

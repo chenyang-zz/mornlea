@@ -1,6 +1,6 @@
 # Agent 运行记录
 
-记录规划者（Planner，`docs/agents/planner.md` / `docs/agents/planner-prompt.md`）每轮运行的输入、变更行与结论；实现者（Implementer）的关键裁决如有需要也在此追加。本文件只记事实，规划单一真相源仍是 `docs/feature-backlog.md`。
+历史运行记录。当前功能状态见[功能清单](../feature-backlog.md)。
 
 ## 2026-08-24 08:04 PDT（规划者首轮）
 

@@ -1,7 +1,5 @@
 # Shared deferred-command ownership implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Retain each admitted command envelope once across its provider phase roles, so4,096 supported commands fit the declared4,096-command bound and OpenContainer cannot silently skip the tick's later phases at2,049 inputs.
 
 **Architecture:** Private DeferredCommands owns one bounded Vec of envelope records with bounded per-phase ordinal references and a tick-local ordering-key index. Existing TickContext.defer/deferred methods remain the only provider surface. Container and workbench retain distinct settlement roles and their current ordering around MiningStep; this correction changes ownership accounting, not those rule/timing decisions. Node3.9c3 is separate from the later hard-error/final-tick policy.

@@ -1,6 +1,6 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-09-20.1
+doc_revision: 2026-12-12.2
 language: en
 counterpart: architecture-target.zh.md
 status: target-not-current
@@ -132,15 +132,7 @@ Tests follow the final owner. A Go test that exists only because the current imp
 
 ## 8. Migration sequence
 
-1. Freeze language-neutral protocol, save, event, input, and replay identities. Publish this target and mark current Go/Python seams as explicit transition exceptions.
-2. Extract or reimplement the domain, protocol, storage contracts, and numerical kernels in Rust. Keep Go as an offline oracle and adapter; do not run two online writers.
-3. Build the Rust authoritative server and validate it against recorded Go replays. Cut over server authority only after deterministic replay, persistence migration, and failure-path parity pass.
-4. Build Rust client-core and a typed Godot bridge. The existing Go client-core may continue to feed the pilot, but no new feature may add to it. Move ownership one bounded capability at a time.
-5. Keep Python as the final Godot feature language while replacing the Go client-core and Python wire/data work with Rust client-core semantic views. Retire the pure-GDScript bootstrap once the product distribution can diagnose its own missing runtime through the native launcher.
-6. Migrate terrain, actors, UI, audio, local play, tooling, and release packaging as independent changes. Every feature consumes the Rust semantic contract and remains disableable until parity is proven.
-7. Switch the default product entry only after the Rust server, Rust client-core, Godot/Python presentation stack, local/remote paths, and release rollback package have passed multiple release cycles. Then retire Go from the real-time product path and retain only approved tools until their Rust replacements are complete.
-
-Each phase has a reversible boundary. Rollback selects the previous release or replay/oracle path; it does not keep two authorities live and does not silently rewrite saves.
+Migration proceeds through Rust foundation stages F1–F3, then the reversible presentation, tooling, and release stages P8–P14. Rollback uses the previous release or an offline replay/oracle path. Go and Rust never act as simultaneous online authorities, and migration does not silently rewrite saves.
 
 ## 9. Explicit no-go directions
 
@@ -153,7 +145,7 @@ Each phase has a reversible boundary. Rollback selects the previous release or r
 - Do not make the standalone Agent service a library embedded in the game client.
 - Do not interpret a successful Godot pilot as permission to skip the Rust server/client-core convergence stages.
 
-When a new task conflicts with this document, the task must either be redesigned to fit the target or explicitly record an approved, time-bounded transition exception in its OpenSpec change.
+Only an approved, time-bounded transition exception changes this target.
 
 ## 10. Rust foundation stages, later features, and No-Go rollback
 
@@ -172,7 +164,7 @@ P7 decided Go for the remote-TCP pilot only. That decision does not authorize a 
 | [P13](../openspec/changes/godot-desktop-packaging/proposal.md) | Local play and desktop release | F2–F3 | Local/remote share one Rust path; desktop-only closure | Return to remote-only or the old client |
 | [P14](../openspec/changes/godot-default-client-switch/proposal.md) | Default switch and retirement | F1–P13 complete | Two release cycles and a usable rollback package | Restore the previous release; prohibit partial deletion |
 
-These links identify active planning changes, not completed implementations. F1 freezes and validates shared contracts; F2 establishes Rust authority; F3 consumes the accepted F2 protocol/session contract and must pass Rust-server integration before its own acceptance. Every prerequisite needs implementation-SHA, corpus coverage, non-empty executed tests, failure-path and rollback evidence in its ledger. OpenSpec artifact status and text searches cannot prove completion.
+These links identify planning changes, not completed implementations. F1 owns shared contracts, F2 owns Rust server authority, and F3 consumes the accepted F2 protocol/session surface. Completion status belongs to each linked change record.
 
 P12 first supplies the capture/identity/coverage infrastructure needed by P8–P11, then accepts individual producer handoffs after their feature evidence exists. This ordering avoids a tooling/feature dependency cycle. A handoff changes only named semantic cases; remaining cases keep their old producer and regression checks. P13 qualifies exported desktop evidence; P14 consumes two complete release cycles and the rollback package before switching defaults or retiring transition components. The stable project root survives Bootstrap retirement; qualified native diagnostics must replace the migration Bootstrap first.
 

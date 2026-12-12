@@ -1,7 +1,5 @@
 # Source actor placement implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Qualify the shared bounded geometry used by player/companion restoration, safe-location updates and spawn-column search before lifecycle consumers are implemented.
 
 **Architecture:** A read-only core module consumes existing checked Dimension/ChunkKey/BlockPos values and one narrow borrowed world interface. The existing player-motion collision mapping supplies the same block shapes through a crate-private visibility change only. This module does not own actors, schedules, requests, publication or disk work; later serial consumers name its accepted implementation identity.

@@ -1,7 +1,5 @@
 # Chunk-owned sparse observations implementation plan
 
-> For agentic workers: use superpowers:executing-plans and test-driven-development. tasks.md is the sole status source.
-
 **Goal:** Preserve exact cell observation/CAS history while grouping each chunk's sparse observations into one movable heap owner, enabling later physical retirement without scanning all retained cells.
 
 **Architecture:** One server-owned ChunkBlockObservations replaces the current flat BTreeMap at the resident/context/read-view boundary. It groups inner BTreeMaps by exact ChunkKey, preserves existing sorted reads and all first-party collection operations, and transfers one whole inner tree through a crate-private take_chunk. No cell counter is cleared at commit. Node3.7r2 is a representation/provider qualification before later reclamation, with no actual unload claim.

@@ -1,7 +1,5 @@
 # Source-player late action costs Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans. OpenSpec tasks.md is the sole status source; steps here do not create a second checklist.
-
 **Goal:** Settle successful human Till and Mining exhaustion in their same-tick source regions and final PlayerState, preserving earlier survival and refused/companion behavior.
 
 **Architecture:** The existing bounded transient TickContext receipt lane receives one successful human Mining producer. An indexed scalar-only private consumer settles actual source players twice, after all Interaction and after all Mining. The existing source book orders and qualifies players; no new public/shared boundary or separate contract landing applies to this single serial deliverable.
@@ -95,7 +93,6 @@ Scaffolding for RED: add callable context method returning default PhaseReport a
 8. ROOT source/spec/guide review, independent PASS and actual gates close only3.7l3ac; append ledger/design, originalbranch commit/push and fresh remoteSHA verification, then continue next Linux node. Rollback removes only new cost consumer/wrapper/two calls/human producer/twelve cases/assigned prose/markers; preserves source Snow and all existing direct survival/tools/mining semantics. Architecture skill:nochange unless new stable cross-task rule independently qualifies.
 
 No implementation or execution is claimed by this plan. Broad3.7/3.8/4.1/4.2, passive Snow, subscription/dirty publication, automatic actor saves/cache/bootstrap/retirement/configured tunables, full gameplay Memory/TCP/Agent/shutdown and every-outcome inventory remain open. This node does not accept an actual successful human melee endpoint case merely because its existing direct arithmetic is unchanged.
-
 
 ## Native fixture correction before GREEN
 

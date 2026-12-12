@@ -78,7 +78,7 @@
 
 ### Requirement: 流式指标族记录多玩家吞吐与内存
 
-benchmark 报告 SHALL 包含 `streaming` 指标族：服务端探针在多会话分散视距场景下的已加载区块数、区块加载时延分位（p50/p95/p99/max）与进程峰值内存。该指标族的数值 MUST 只记录，MUST NOT 改变 producer、比较器或 CI 的退出状态；报告完整性、分位单调性与样本有效性仍 MUST 满足既有报告校验。
+The benchmark report SHALL include a `streaming` family with loaded chunk count, chunk load latency (p50/p95/p99/max) and peak process memory for the dispersed multi-session server probe. Values MUST be informational for producers, comparators and local checks. Completeness, ordered quantiles and valid samples remain mandatory.
 
 #### Scenario: 报告包含完整的 streaming 指标
 

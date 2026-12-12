@@ -1,4 +1,4 @@
-"""Tests for Mornlea project identity, baseline version matrix, compatibility matrix, and native artifacts."""
+"""Project identity, compatibility matrix and native artifacts."""
 
 import json
 import os
@@ -11,6 +11,7 @@ import pytest
 from audit.common import run_cmd
 
 MODULE_PATH = "github.com/channing771/mornlea"
+
 
 def _tok(*parts: str) -> str:
     return "".join(parts)
@@ -66,12 +67,7 @@ CURRENT_IDENTITY_ROOTS = [
     ".gitignore",
 ]
 
-CLAUDE_AGENT_IMPORT = """# CLAUDE.md
-
-本作用域的 Agent 指南位于 [AGENTS.md](AGENTS.md)，供 Claude Code、Codex、OpenCode 及其他编码代理共享。Claude Code 在下方导入该指南。
-
-@AGENTS.md
-"""
+CLAUDE_AGENT_IMPORT = "@AGENTS.md\n"
 
 BASELINE_VERSION_MAPPINGS = [
     {
@@ -232,7 +228,7 @@ def test_native_engine_library_identity(repo_root: Path) -> None:
     assert "-lmornlea_engine" in native_go
     assert "-lmornlea_mesh" not in native_go
 
-    for rel in ["AGENTS.md", "README.md", "README.zh.md", "openspec/config.yaml", "docs/notes/progress.md"]:
+    for rel in ["instructions/architecture.md", "README.md", "README.zh.md", "docs/notes/progress.md"]:
         doc_text = (repo_root / rel).read_text(encoding="utf-8")
         assert "mornlea_engine" in doc_text, f"{rel} must mention mornlea_engine"
         assert "libmornlea_mesh" not in doc_text, f"{rel} must not contain libmornlea_mesh"
@@ -310,38 +306,6 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
         ), f"Legacy identity allowlist match mismatch for {path}: got {actual_count}, expected {expected_count}"
 
 
-def test_baseline_versions_match_code(repo_root: Path) -> None:
-    """Verify baseline contract versions in AGENTS.md and openspec/config.yaml match code constants."""
-    agents_doc = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
-    openspec_config = (repo_root / "openspec" / "config.yaml").read_text(encoding="utf-8")
-
-    assert len(BASELINE_VERSION_MAPPINGS) == 10, "Baseline mappings must have exactly 10 entries"
-
-    for mapping in BASELINE_VERSION_MAPPINGS:
-        source_path = repo_root / mapping["source_path"]
-        assert source_path.is_file(), f"Authoritative source file {source_path} must exist"
-        source_text = source_path.read_text(encoding="utf-8")
-
-        code_value = resolve_baseline_constant(source_text, mapping["code_pattern"])
-
-        # Check AGENTS.md
-        doc_matches = re.findall(mapping["doc_pattern"], agents_doc)
-        assert doc_matches, f"Mapping {mapping['name']} pattern {mapping['doc_pattern']} not found in AGENTS.md"
-        for doc_val in doc_matches:
-            assert doc_val == code_value, (
-                f"AGENTS.md baseline version stale for {mapping['name']}: "
-                f"doc has v{doc_val}, code has {code_value} in {mapping['source_path']}"
-            )
-
-        # Check openspec/config.yaml
-        config_matches = re.findall(mapping["doc_pattern"], openspec_config)
-        assert config_matches, f"Mapping {mapping['name']} pattern {mapping['doc_pattern']} not found in openspec/config.yaml"
-        for cfg_val in config_matches:
-            assert cfg_val == code_value, (
-                f"openspec/config.yaml baseline version stale for {mapping['name']}: "
-                f"config has v{cfg_val}, code has {code_value} in {mapping['source_path']}"
-            )
-
 
 def test_claude_imports_agent_guidance(repo_root: Path) -> None:
     """Verify CLAUDE.md files are thin imports of AGENTS.md."""
@@ -395,9 +359,9 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
                 continue  # header or divider
             rows.append((cells[0], cells[1], cells[2]))
 
-        assert len(rows) == 10, f"{doc_rel} must contain exactly 10 matrix rows, found {len(rows)}"
+        assert len(rows) == len(BASELINE_VERSION_MAPPINGS), f"{doc_rel} has {len(rows)} matrix rows"
 
-        # Validate each row against baseline source
+        matched_names = set()
         for label, version, source_cite in rows:
             clean_label = label.replace("`", "")
             claim = f"{clean_label} {version}"
@@ -424,6 +388,7 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
 
             # Check Rust mirror if registered
             mapping_name = matched_mapping["name"]
+            matched_names.add(mapping_name)
             if mapping_name in COMPATIBILITY_RUST_MIRRORS:
                 mirror_rel, mirror_pat = COMPATIBILITY_RUST_MIRRORS[mapping_name]
                 mirror_text = (repo_root / mirror_rel).read_text(encoding="utf-8")
@@ -433,6 +398,7 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
                     f"want v{code_val} from {matched_mapping['source_path']}"
                 )
 
+        assert matched_names == {m["name"] for m in BASELINE_VERSION_MAPPINGS}, doc_rel
         if index == 0:
             canonical_rows = rows
         else:
