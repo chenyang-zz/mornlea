@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Usage failures exit here; operational failures print one `FAIL <code>`
 /// line and exit `1` so the opt-in script can match the failure vocabulary.
@@ -164,13 +164,6 @@ fn load_manifest(path: &Path) -> serde_json::Value {
     manifest
 }
 
-fn manifest_field<'a>(manifest: &'a serde_json::Value, field: &str) -> &'a str {
-    manifest
-        .get(field)
-        .and_then(|value| value.as_str())
-        .unwrap_or_else(|| fail("invalid_manifest", &format!("missing {field}")))
-}
-
 /// Compares the canonical CLI world against the manifest binding; a mismatch
 /// proves the manifest names a different world, never a hash drift.
 fn check_world_binding(args: &Args, manifest: &serde_json::Value) -> PathBuf {
@@ -218,50 +211,6 @@ fn store_manifest(path: &Path, manifest: &serde_json::Value) {
         .unwrap_or_else(|_| fail("invalid_manifest", "manifest does not render"));
     fs::write(&staged, text).unwrap_or_else(|_| fail("invalid_manifest", "manifest not writable"));
     fs::rename(&staged, path).unwrap_or_else(|_| fail("invalid_manifest", "manifest not replaced"));
-}
-
-fn reply_status(
-    stream: &mut impl ControlSocket,
-    deadline: Instant,
-    nonce: &str,
-    phase: &str,
-    world_closed: bool,
-) {
-    let line = serde_json::json!({
-        "nonce": nonce,
-        "phase": phase,
-        "final_tick": 0,
-        "world_closed": world_closed,
-    });
-    let mut text = serde_json::to_string(&line).expect("status renders");
-    text.push('\n');
-    write_control_reply(stream, deadline, text.as_bytes());
-}
-
-fn reply_error(stream: &mut impl ControlSocket, deadline: Instant, code: &str) {
-    let line = serde_json::json!({ "error": code });
-    let mut text = serde_json::to_string(&line).expect("error renders");
-    text.push('\n');
-    write_control_reply(stream, deadline, text.as_bytes());
-}
-
-fn write_control_reply(stream: &mut impl ControlSocket, deadline: Instant, mut bytes: &[u8]) {
-    while !bytes.is_empty() {
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            return;
-        };
-        if remaining.is_zero() || stream.set_write_timeout(Some(remaining)).is_err() {
-            return;
-        }
-        match stream.write(bytes) {
-            Ok(0) => return,
-            Ok(count) => bytes = &bytes[count..],
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return,
-        }
-    }
-    // Both adapters are unbuffered sockets, so completion needs no flush
-    // that could perform another operation after the deadline.
 }
 
 fn main() {
@@ -347,166 +296,6 @@ fn main() {
     serve_control(&args, &nonce, &mut files);
 }
 
-/// Accepts local control connections until an orderly `shutdown` quiesces
-/// the store and exits the process, releasing the world lock exactly once.
-fn serve_control(args: &Args, nonce: &str, files: &mut AtomicFiles) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::net::UnixListener;
-        if let Some(parent) = args.control_socket.parent()
-            && !parent.as_os_str().is_empty()
-            && fs::create_dir_all(parent).is_err()
-        {
-            fail("invalid_manifest", "control socket parent not writable");
-        }
-        let _ = fs::remove_file(&args.control_socket);
-        let listener = UnixListener::bind(&args.control_socket)
-            .unwrap_or_else(|_| fail("activation_failed", "control socket is not bindable"));
-        for incoming in listener.incoming() {
-            let stream = match incoming {
-                Ok(stream) => stream,
-                Err(_) => continue,
-            };
-            if handle_connection(stream, args, nonce, files) {
-                return;
-            }
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        serve_control_tcp(args, nonce, files);
-    }
-}
-
-/// Returns true once the process must exit after an orderly shutdown.
-fn handle_connection(
-    mut stream: impl ControlSocket,
-    args: &Args,
-    nonce: &str,
-    files: &mut AtomicFiles,
-) -> bool {
-    let deadline = Instant::now() + CONTROL_TIMEOUT;
-    // The extra byte detects an oversized request without waiting for its
-    // newline or allocating storage from a client-controlled length.
-    let mut bytes = [0; MAX_CONTROL_REQUEST_BYTES + 1];
-    let mut used = 0;
-    let line_end = loop {
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            return false;
-        };
-        if remaining.is_zero() || stream.set_read_timeout(Some(remaining)).is_err() {
-            return false;
-        }
-        match stream.read(&mut bytes[used..]) {
-            Ok(0) => {
-                reply_error(&mut stream, deadline, "malformed");
-                return false;
-            }
-            Ok(count) => {
-                used += count;
-                if let Some(end) = bytes[..used].iter().position(|byte| *byte == b'\n') {
-                    break end;
-                }
-                if used > MAX_CONTROL_REQUEST_BYTES {
-                    reply_error(&mut stream, deadline, "malformed");
-                    return false;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return false,
-        }
-    };
-    let request: serde_json::Value = match serde_json::from_slice(&bytes[..line_end]) {
-        Ok(request) => request,
-        Err(_) => {
-            reply_error(&mut stream, deadline, "malformed");
-            return false;
-        }
-    };
-    match request.get("op").and_then(|op| op.as_str()) {
-        Some("status") => {
-            reply_status(&mut stream, deadline, nonce, current_phase(args), false);
-            false
-        }
-        Some("shutdown") => {
-            let requested_ms = request.get("deadline_ms").and_then(|value| value.as_u64());
-            match requested_ms {
-                Some(ms) if (1..=MAX_SHUTDOWN_DEADLINE_MS).contains(&ms) => {
-                    orderly_shutdown(args, nonce, files, &mut stream, deadline)
-                }
-                _ => {
-                    reply_error(&mut stream, deadline, "deadline_exceeds_max");
-                    false
-                }
-            }
-        }
-        _ => {
-            reply_error(&mut stream, deadline, "unknown_op");
-            false
-        }
-    }
-}
-
-fn current_phase(args: &Args) -> &'static str {
-    let text = fs::read_to_string(&args.manifest).unwrap_or_default();
-    let manifest: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-    match manifest.get("phase").and_then(|phase| phase.as_str()) {
-        Some("StopRequested") => "StopRequested",
-        _ => "RustRunning",
-    }
-}
-
-/// Marks `StopRequested`, closes the store without releasing the process
-/// lock, reports `Quiescent`, records the manifest, and exits. A close
-/// failure retains `StopRequested` with the named error and a nonzero exit
-/// so rollback refuses to start the previous writer.
-fn orderly_shutdown(
-    args: &Args,
-    nonce: &str,
-    files: &mut AtomicFiles,
-    stream: &mut impl ControlSocket,
-    deadline: Instant,
-) -> bool {
-    let mut manifest = load_manifest(&args.manifest);
-    manifest["phase"] = serde_json::Value::from("StopRequested");
-    store_manifest(&args.manifest, &manifest);
-    match files.close() {
-        Ok(()) => {
-            reply_status(stream, deadline, nonce, "Quiescent", true);
-            manifest["phase"] = serde_json::Value::from("Quiescent");
-            manifest["last_error"] = serde_json::Value::Null;
-            store_manifest(&args.manifest, &manifest);
-            std::process::exit(0);
-        }
-        Err(_) => {
-            manifest["last_error"] =
-                serde_json::json!({ "code": "shutdown_failed", "detail": "store close refused" });
-            store_manifest(&args.manifest, &manifest);
-            reply_error(stream, deadline, "shutdown_failed");
-            eprintln!("FAIL shutdown_failed store close refused");
-            std::process::exit(1);
-        }
-    }
-}
-
-#[cfg(not(unix))]
-fn serve_control_tcp(args: &Args, nonce: &str, files: &mut AtomicFiles) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap_or_else(|_| fail("writer_live", "control socket is already owned"));
-    let port = listener.local_addr().expect("control addr").port();
-    fs::write(&args.control_socket, port.to_string())
-        .unwrap_or_else(|_| fail("invalid_manifest", "control socket path not writable"));
-    for incoming in listener.incoming() {
-        let stream = match incoming {
-            Ok(stream) => stream,
-            Err(_) => continue,
-        };
-        if handle_connection(stream, args, nonce, files) {
-            return;
-        }
-    }
-}
-
 /// Gameplay serve entry: parse flags only; assembly lives in `runtime::serve`.
 fn serve_main(argv: &[String]) {
     let mut world: Option<PathBuf> = None;
@@ -571,64 +360,11 @@ fn serve_main(argv: &[String]) {
     }
 }
 
+#[path = "mornlea-server/control.rs"]
+mod control;
+#[cfg(not(unix))]
+use self::control::serve_control_tcp;
+use self::control::{manifest_field, serve_control};
 #[cfg(test)]
-mod control_reply_tests {
-    use super::{ControlSocket, write_control_reply};
-    use std::io::{self, Read, Write};
-    use std::time::{Duration, Instant};
-
-    /// Models a partial socket write that consumes the absolute deadline;
-    /// the control owner must stop before asking the socket to write again.
-    struct DeadlineConsumingSocket {
-        deadline: Instant,
-        writes: usize,
-        flushes: usize,
-    }
-
-    impl Read for DeadlineConsumingSocket {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            unreachable!("reply test performs no reads")
-        }
-    }
-
-    impl Write for DeadlineConsumingSocket {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.writes += 1;
-            if self.writes == 1 {
-                std::thread::sleep(
-                    self.deadline.saturating_duration_since(Instant::now())
-                        + Duration::from_millis(1),
-                );
-            }
-            Ok(bytes.len().min(1))
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            self.flushes += 1;
-            Ok(())
-        }
-    }
-
-    impl ControlSocket for DeadlineConsumingSocket {
-        fn set_read_timeout(&self, _: Option<Duration>) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn set_write_timeout(&self, _: Option<Duration>) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn partial_reply_stops_when_absolute_deadline_expires() {
-        let deadline = Instant::now() + Duration::from_millis(20);
-        let mut socket = DeadlineConsumingSocket {
-            deadline,
-            writes: 0,
-            flushes: 0,
-        };
-        write_control_reply(&mut socket, deadline, b"reply\n");
-        assert_eq!(socket.writes, 1, "expired reply must not write again");
-        assert_eq!(socket.flushes, 0, "expired reply must not flush");
-    }
-}
+#[path = "mornlea-server/control_reply_tests.rs"]
+mod control_reply_tests;
