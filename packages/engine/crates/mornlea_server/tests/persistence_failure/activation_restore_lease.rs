@@ -1039,7 +1039,7 @@ module._sync = failed_return_barrier
 fn kill_at_actual_legacy_return_resumes_prequalified_original_and_normalizes_staging() {
     for staged_copy in [false, true] {
         for equal in [false, true] {
-            let fixture = RestoreFixture::new("legacy-return-kill", equal);
+            let fixture = RestoreFixture::new("return-kill", equal);
             let original = tree_hash(&fixture.world, &[LOCK_BASENAME]);
             let backup = tree_hash(&fixture.backup, &[]);
             if equal {

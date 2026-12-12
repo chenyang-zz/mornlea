@@ -73,7 +73,8 @@ def _directory(path: Path, code: str = "restore_failed"):
 
 def _canonical(path: Path) -> bool:
     try:
-        return path.is_absolute() and path.resolve() == path
+        # Non-strict resolution can return the original path for a self-loop.
+        return path.is_absolute() and not path.is_symlink() and path.resolve() == path
     except (OSError, RuntimeError):
         return False
 
