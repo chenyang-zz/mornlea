@@ -7,7 +7,6 @@ from audit.dependencies import (
     ALLOWED_DEPENDENCIES,
     CLIENT_COMMAND_ALLOWED_EDGES,
     CLIENT_COMMAND_REQUIRED_EDGES,
-    ORACLE_ALLOWED_TEST_IMPORTS,
     SIM_ALLOWED_EDGES,
     SIM_REQUIRED_EDGES,
     client_command_dependency_violations,
@@ -261,13 +260,9 @@ def test_oracle_dependency_red_matrix() -> None:
     errs = validate_oracle_imports("runner_test.go", test_server)
     assert errs, "Test oracle server import must be rejected"
 
-    prod_storagedef = 'package main\nimport _ "github.com/channing771/mornlea/packages/server/storage/storagedef"\n'
-    errs = validate_oracle_imports("inventory.go", prod_storagedef)
-    assert errs, "Production oracle storagedef import must be rejected"
-
-    test_storagedef = 'package main\nimport _ "github.com/channing771/mornlea/packages/server/storage/storagedef"\n'
-    errs = validate_oracle_imports("storage_manifest_test.go", test_storagedef)
-    assert not errs, f"Test oracle storagedef import must be accepted, got: {errs}"
+    storage = 'package main\nimport _ "github.com/channing771/mornlea/packages/server/storage/storagedef"\n'
+    for filename in ("inventory.go", "inventory_test.go"):
+        assert validate_oracle_imports(filename, storage), f"{filename} must reject storage imports"
 
 
 def test_verify_one_way_dependencies_detects_drift() -> None:

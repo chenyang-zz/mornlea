@@ -39,17 +39,10 @@ type Inventory struct {
 // Identities pins current supported versions. Empty or zero values are
 // incomplete evidence and fail acceptance.
 type Identities struct {
-	Protocol           int    `json:"protocol"`
-	ChunkSchema        int    `json:"chunk_schema"`
-	PlayerSchema       int    `json:"player_schema"`
-	WorldMetadata      int    `json:"world_metadata"`
-	CompanionsAISchema int    `json:"companions_ai_schema"`
-	HostileMobsSchema  int    `json:"hostile_mobs_schema"`
-	PassiveMobsSchema  int    `json:"passive_mobs_schema"`
-	EngineABI          int    `json:"engine_abi"`
-	RegionFormat       int    `json:"region_format"`
-	AgentHTTP          string `json:"agent_http"`
-	AgentMCP           string `json:"agent_mcp"`
+	Protocol  int    `json:"protocol"`
+	EngineABI int    `json:"engine_abi"`
+	AgentHTTP string `json:"agent_http"`
+	AgentMCP  string `json:"agent_mcp"`
 }
 
 // SourceSpec represents one provenance source file and its sha256 digest.
@@ -261,52 +254,6 @@ func BaselineConsumerRegistry() ConsumerRegistry {
 				{FamilyID: "domain.command_control", Version: "current", Operation: "admit"}:   {},
 				{FamilyID: "domain.command_inventory", Version: "current", Operation: "admit"}: {},
 				{FamilyID: "domain.event", Version: "1", Operation: "admit"}:                   {},
-			},
-		},
-		"mornlea_storage": {
-			Kind: ConsumerRust,
-			Routes: map[ConsumerRoute]struct{}{
-				{FamilyID: "save.player", Version: "1", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "2", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "3", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "4", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "5", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "6", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "7", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "8", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "9", Operation: "decode"}:         {},
-				{FamilyID: "save.player", Version: "9", Operation: "encode"}:         {},
-				{FamilyID: "save.region", Version: "1", Operation: "decode"}:         {},
-				{FamilyID: "save.region", Version: "1", Operation: "encode"}:         {},
-				{FamilyID: "save.region", Version: "1", Operation: "order"}:          {},
-				{FamilyID: "save.world-metadata", Version: "1", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "2", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "3", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "4", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "5", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "6", Operation: "decode"}: {},
-				{FamilyID: "save.world-metadata", Version: "6", Operation: "encode"}: {},
-				{FamilyID: "save.hostile", Version: "1", Operation: "decode"}:        {},
-				{FamilyID: "save.hostile", Version: "2", Operation: "decode"}:        {},
-				{FamilyID: "save.hostile", Version: "2", Operation: "encode"}:        {},
-				{FamilyID: "save.passive", Version: "1", Operation: "decode"}:        {},
-				{FamilyID: "save.passive", Version: "1", Operation: "encode"}:        {},
-				{FamilyID: "save.chunk", Version: "1", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "2", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "3", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "4", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "5", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "6", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "7", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "8", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "9", Operation: "decode"}:          {},
-				{FamilyID: "save.chunk", Version: "9", Operation: "encode"}:          {},
-				{FamilyID: "save.companion", Version: "1", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "2", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "3", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "4", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "5", Operation: "decode"}:      {},
-				{FamilyID: "save.companion", Version: "5", Operation: "encode"}:      {},
 			},
 		},
 		"external:agent-contract": {
@@ -765,29 +712,8 @@ func validateCaseSpecConsumer(root string, c CaseSpec, families map[string]Famil
 			return "", fmt.Errorf("invalid checkpoint %q (must be u64 decimal string)", cp)
 		}
 	}
-	if strings.HasPrefix(c.Family, "save.") {
-		if c.PacketKey != nil {
-			return "", fmt.Errorf("save case %s must not carry packet_key", c.ID)
-		}
-		if c.RustConsumer != "mornlea_storage" {
-			return "", fmt.Errorf("save case %s rust_consumer must be mornlea_storage", c.ID)
-		}
-		if c.InputFormat != "binary" {
-			return "", fmt.Errorf("save case %s input_format must be binary", c.ID)
-		}
-		if len(c.Checkpoints) != 1 || c.Checkpoints[0] != "0" {
-			return "", fmt.Errorf("save case %s checkpoints must be [\"0\"]", c.ID)
-		}
-		if err := validateStorageArguments(c.Family, c.Operation, c.Arguments); err != nil {
-			return "", fmt.Errorf("save case %s arguments: %w", c.ID, err)
-		}
-	}
-
 	// Validate input asset
 	if err := validateAsset(root, c.Input, c.InputFormat == "json", inputMaxBytes); err != nil {
-		return "", fmt.Errorf("input asset %s: %w", c.Input.Path, err)
-	}
-	if err := validateSaveCaseInputConstraints(root, c); err != nil {
 		return "", fmt.Errorf("input asset %s: %w", c.Input.Path, err)
 	}
 	// Validate expected asset (always JSON) and extract kind
@@ -799,21 +725,6 @@ func validateCaseSpecConsumer(root string, c CaseSpec, families map[string]Famil
 	if c.Encoded != nil {
 		if err := validateAsset(root, *c.Encoded, false, MaxBinaryBytes); err != nil {
 			return "", fmt.Errorf("encoded asset %s: %w", c.Encoded.Path, err)
-		}
-	}
-	if strings.HasPrefix(c.Family, "save.") {
-		switch c.Operation {
-		case "decode", "order":
-			if c.Encoded != nil {
-				return "", fmt.Errorf("save case %s operation %s must not carry encoded asset", c.ID, c.Operation)
-			}
-		case "encode":
-			if kind == "ok" && c.Encoded == nil {
-				return "", fmt.Errorf("save case %s successful encode requires encoded asset", c.ID)
-			}
-			if kind == "error" && c.Encoded != nil {
-				return "", fmt.Errorf("save case %s error encode must not carry encoded asset", c.ID)
-			}
 		}
 	}
 
@@ -1172,46 +1083,23 @@ func validateNoDuplicateKeys(data []byte) error {
 	return nil
 }
 
+func identitiesIncomplete(id Identities) bool {
+	return id.Protocol == 0 || id.EngineABI == 0 || id.AgentHTTP == "" || id.AgentMCP == ""
+}
+
 func identityProblems(got, live Identities) []string {
 	var problems []string
-	if live.Protocol == 0 || live.ChunkSchema == 0 || live.PlayerSchema == 0 ||
-		live.WorldMetadata == 0 || live.CompanionsAISchema == 0 || live.HostileMobsSchema == 0 ||
-		live.PassiveMobsSchema == 0 || live.EngineABI == 0 || live.RegionFormat == 0 ||
-		live.AgentHTTP == "" || live.AgentMCP == "" {
+	if identitiesIncomplete(live) {
 		problems = append(problems, "incomplete live contract identity")
 	}
-	if got.Protocol == 0 || got.ChunkSchema == 0 || got.PlayerSchema == 0 ||
-		got.WorldMetadata == 0 || got.CompanionsAISchema == 0 || got.HostileMobsSchema == 0 ||
-		got.PassiveMobsSchema == 0 || got.EngineABI == 0 || got.RegionFormat == 0 ||
-		got.AgentHTTP == "" || got.AgentMCP == "" {
+	if identitiesIncomplete(got) {
 		problems = append(problems, "incomplete inventory identity")
 	}
 	if got.Protocol != live.Protocol {
 		problems = append(problems, fmt.Sprintf("protocol version %d does not match code %d", got.Protocol, live.Protocol))
 	}
-	if got.ChunkSchema != live.ChunkSchema {
-		problems = append(problems, fmt.Sprintf("chunk schema %d does not match code %d", got.ChunkSchema, live.ChunkSchema))
-	}
-	if got.PlayerSchema != live.PlayerSchema {
-		problems = append(problems, fmt.Sprintf("player schema %d does not match code %d", got.PlayerSchema, live.PlayerSchema))
-	}
-	if got.WorldMetadata != live.WorldMetadata {
-		problems = append(problems, fmt.Sprintf("world metadata %d does not match code %d", got.WorldMetadata, live.WorldMetadata))
-	}
-	if got.CompanionsAISchema != live.CompanionsAISchema {
-		problems = append(problems, fmt.Sprintf("companions.ai schema %d does not match code %d", got.CompanionsAISchema, live.CompanionsAISchema))
-	}
-	if got.HostileMobsSchema != live.HostileMobsSchema {
-		problems = append(problems, fmt.Sprintf("hostile_mobs schema %d does not match code %d", got.HostileMobsSchema, live.HostileMobsSchema))
-	}
-	if got.PassiveMobsSchema != live.PassiveMobsSchema {
-		problems = append(problems, fmt.Sprintf("passive_mobs schema %d does not match code %d", got.PassiveMobsSchema, live.PassiveMobsSchema))
-	}
 	if got.EngineABI != live.EngineABI {
 		problems = append(problems, fmt.Sprintf("engine ABI %d does not match code %d", got.EngineABI, live.EngineABI))
-	}
-	if got.RegionFormat != live.RegionFormat {
-		problems = append(problems, fmt.Sprintf("region format %d does not match code %d", got.RegionFormat, live.RegionFormat))
 	}
 	if got.AgentHTTP != live.AgentHTTP {
 		problems = append(problems, fmt.Sprintf("agent HTTP %s does not match code %s", got.AgentHTTP, live.AgentHTTP))
@@ -1230,7 +1118,7 @@ func requiredKindProblems(families []Family) []string {
 		roles[family.Role] = true
 	}
 	var problems []string
-	for _, kind := range []string{"domain", "protocol", "save", "kernel", "agent"} {
+	for _, kind := range []string{"domain", "protocol", "kernel", "agent"} {
 		if !seen[kind] {
 			problems = append(problems, "inventory is missing kind "+kind)
 		}

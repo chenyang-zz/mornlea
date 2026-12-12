@@ -830,13 +830,6 @@ func outcomesEqual(a, b Outcome) bool {
 	return reflect.DeepEqual(aMap, bMap)
 }
 
-func identitiesIncomplete(id Identities) bool {
-	return id.Protocol == 0 || id.ChunkSchema == 0 || id.PlayerSchema == 0 ||
-		id.WorldMetadata == 0 || id.CompanionsAISchema == 0 || id.HostileMobsSchema == 0 ||
-		id.PassiveMobsSchema == 0 || id.EngineABI == 0 || id.RegionFormat == 0 ||
-		id.AgentHTTP == "" || id.AgentMCP == ""
-}
-
 // isLivePath reports whether target resolves inside the repository tree at
 // root. Containment is judged on resolved paths, and a component whose name
 // merely starts with ".." (a sibling such as "..cache") is a child of the

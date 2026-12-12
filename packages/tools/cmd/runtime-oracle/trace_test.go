@@ -552,7 +552,7 @@ func TestTraceRejectsLivePathWrites(t *testing.T) {
 		t.Fatalf("live work dir was created: %v", statErr)
 	}
 
-	output := filepath.Join(root, "packages", "server", "storage", "chunk", "testdata", "chunk-v9.bin")
+	output := filepath.Join(root, filepath.FromSlash(InventoryRelPath))
 	err = ExportTrace(root, output, trace, manifest)
 	if err == nil || !strings.Contains(err.Error(), "live-path") {
 		t.Fatalf("live output path: error=%v", err)

@@ -780,9 +780,6 @@ func TestProtocolOracleFrameExportDoesNothingWithoutEnvironmentDirectory(t *test
 	}
 }
 
-// corpusOutcomeKinds is the closed outcome-kind vocabulary the execution
-// contract publishes: a corpus outcome is either accepted or a structural,
-// admission, or storage error, and nothing else.
 var corpusOutcomeKinds = map[string]bool{
 	"ok":    true,
 	"error": true,
@@ -809,15 +806,6 @@ var corpusAdmissionCategories = map[string]bool{
 	"handshake-version-mismatch": true,
 	"login-invalid-identity":     true,
 	"login-protocol-violation":   true,
-}
-
-// corpusStorageCategories is the frozen storage vocabulary: the Go storage
-// sentinels are normalized to these two values instead of their error prose.
-var corpusStorageCategories = map[string]bool{
-	"corrupt":          true,
-	"future-version":   true,
-	"future_version":   true,
-	"output_too_small": true,
 }
 
 // `corpusExecutedDomainCategories` names observed authority discards; these
@@ -901,7 +889,6 @@ func TestCorpusOutcomeVocabularyMatchesExecutionContract(t *testing.T) {
 		}
 		if corpusStructuralCategories[outcome.Category] ||
 			corpusAdmissionCategories[outcome.Category] ||
-			corpusStorageCategories[outcome.Category] ||
 			corpusKernelCategories[outcome.Category] ||
 			corpusExecutedDomainCategories[outcome.Category] {
 			continue

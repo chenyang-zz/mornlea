@@ -14,11 +14,9 @@ import (
 const (
 	ownerDomain            = "mornlea_domain"
 	ownerProtocol          = "mornlea_protocol"
-	ownerStorage           = "mornlea_storage"
 	ownerEngine            = "mornlea_engine"
 	ownerAgent             = "companion-agent-service"
 	protocolLE             = "little-endian integers; IEEE-754 binary32; canonical uvarint; reject NaN/Inf and unknown IDs"
-	saveLE                 = "little-endian integers; CRC integrity; exact byte round-trip; no implicit repair"
 	replayIdentity         = "source revision, contract versions, fixture digest, seed, ordered input, tick schedule, normalized observations"
 	domainValues           = "registered item numbering; fixed per-chunk slot counts; nonzero generation; reject unregistered items and out-of-range values"
 	domainIdentityValues   = "UUIDv4 identity; canonical display and companion names; bounded command and speech text; reject zero, wrong version, wrong variant, out-of-range and untrimmed values"
@@ -42,41 +40,6 @@ func Discover(root string) ([]Family, Identities, error) {
 	if err != nil {
 		return nil, Identities{}, err
 	}
-	chunkCurrent, chunkSupported, err := discoverSchemaRange(root,
-		"packages/server/storage/chunk/chunk_codec.go", "currentChunkSchema",
-		"packages/server/storage/chunk/migration.go", "oldestChunkSchema")
-	if err != nil {
-		return nil, Identities{}, err
-	}
-	playerCurrent, playerSupported, err := discoverSchemaRange(root,
-		"packages/server/storage/player/player_codec.go", "CurrentSchema",
-		"packages/server/storage/player/player_migration.go", "oldestPlayerSchema")
-	if err != nil {
-		return nil, Identities{}, err
-	}
-	companionCurrent, companionSupported, err := discoverNamedSchemas(root,
-		"packages/server/storage/companion/companion_codec.go", "CurrentSchema", "companionSchemaV")
-	if err != nil {
-		return nil, Identities{}, err
-	}
-	hostileCurrent, hostileSupported, err := discoverNamedSchemas(root,
-		"packages/server/storage/hostile/hostile_codec.go", "CurrentSchema", "hostileSchemaV")
-	if err != nil {
-		return nil, Identities{}, err
-	}
-	passiveCurrent, passiveSupported, err := discoverNamedSchemas(root,
-		"packages/server/storage/passive/passive_codec.go", "CurrentSchema", "passiveSchemaV")
-	if err != nil {
-		return nil, Identities{}, err
-	}
-	metadataCurrent, metadataSupported, err := discoverMetadataVersions(root)
-	if err != nil {
-		return nil, Identities{}, err
-	}
-	regionCurrent, err := discoverUintFile(root, "packages/server/storage/region/region_format.go", "currentRegionVersion")
-	if err != nil {
-		return nil, Identities{}, err
-	}
 	engineABI, err := discoverEngineABI(root)
 	if err != nil {
 		return nil, Identities{}, err
@@ -91,17 +54,10 @@ func Discover(root string) ([]Family, Identities, error) {
 	}
 
 	live := Identities{
-		Protocol:           protocolVersion,
-		ChunkSchema:        chunkCurrent,
-		PlayerSchema:       playerCurrent,
-		WorldMetadata:      metadataCurrent,
-		CompanionsAISchema: companionCurrent,
-		HostileMobsSchema:  hostileCurrent,
-		PassiveMobsSchema:  passiveCurrent,
-		EngineABI:          engineABI,
-		RegionFormat:       regionCurrent,
-		AgentHTTP:          agentHTTP,
-		AgentMCP:           agentMCP,
+		Protocol:  protocolVersion,
+		EngineABI: engineABI,
+		AgentHTTP: agentHTTP,
+		AgentMCP:  agentMCP,
 	}
 
 	clientPackets, serverPackets, err := discoverProtocolPackets(root)
@@ -117,46 +73,6 @@ func Discover(root string) ([]Family, Identities, error) {
 	families := []Family{
 		protocolFamily(root, "protocol.frame", "input", protocolVersionText, "packages/shared/network/codec/frame.go",
 			[]string{"packages/shared/network/codec/frame.go", "packages/shared/network/codec/frame_test.go"}),
-		saveFamily(root, "save.chunk", strconv.Itoa(chunkCurrent), intsToStrings(chunkSupported),
-			"packages/server/storage/chunk/chunk_codec.go", append(
-				versionedBins("packages/server/storage/chunk/testdata", "chunk", chunkSupported),
-				"packages/server/storage/chunk/chunk_oracle_test.go",
-				"packages/tools/cmd/runtime-oracle/storage_chunk_test.go",
-			)),
-		saveFamily(root, "save.player", strconv.Itoa(playerCurrent), intsToStrings(playerSupported),
-			"packages/server/storage/player/player_codec.go", append(
-				versionedBins("packages/server/storage/player/testdata", "player", playerSupported),
-				"packages/tools/cmd/runtime-oracle/storage_player_test.go",
-			)),
-		saveFamily(root, "save.companion", strconv.Itoa(companionCurrent), intsToStrings(companionSupported),
-			"packages/server/storage/companion/companion_codec.go", append(
-				versionedBins("packages/server/storage/companion/testdata", "companions", companionSupported),
-				"packages/tools/cmd/runtime-oracle/storage_companion_test.go",
-			)),
-		saveFamily(root, "save.hostile", strconv.Itoa(hostileCurrent), intsToStrings(hostileSupported),
-			"packages/server/storage/hostile/hostile_codec.go", append(
-				versionedBins("packages/server/storage/hostile/testdata", "hostile-mobs", hostileSupported),
-				"packages/tools/cmd/runtime-oracle/storage_hostile_test.go",
-			)),
-		saveFamily(root, "save.passive", strconv.Itoa(passiveCurrent), intsToStrings(passiveSupported),
-			"packages/server/storage/passive/passive_codec.go", append(
-				versionedBins("packages/server/storage/passive/testdata", "passive-mobs", passiveSupported),
-				"packages/tools/cmd/runtime-oracle/storage_passive_test.go",
-			)),
-		saveFamily(root, "save.world-metadata", strconv.Itoa(metadataCurrent), intsToStrings(metadataSupported),
-			"packages/server/storage/metadata.go",
-			[]string{
-				"packages/server/storage/metadata.go",
-				"packages/server/storage/metadata_oracle_test.go",
-				"packages/server/storage/metadata_test.go",
-			}),
-		saveFamily(root, "save.region", strconv.Itoa(regionCurrent), []string{strconv.Itoa(regionCurrent)},
-			"packages/server/storage/region/region_format.go",
-			[]string{
-				"packages/server/storage/region/region_format.go",
-				"packages/server/storage/region/region_format_test.go",
-				"packages/tools/cmd/runtime-oracle/storage_region_test.go",
-			}),
 		{
 			ID: "kernel.pathfind", Kind: "kernel", Role: "event",
 			CurrentVersion: "1", SupportedVersions: []string{"1"},
@@ -301,16 +217,6 @@ func protocolFamily(root, id, role, version, source string, fixtures []string) F
 	}
 }
 
-func saveFamily(root, id, current string, supported []string, source string, fixtures []string) Family {
-	return Family{
-		ID: id, Kind: "save", Role: "event",
-		CurrentVersion: current, SupportedVersions: supported,
-		Source: source, EventualOwner: ownerStorage,
-		NumericSemantics: saveLE,
-		Sources:          makeSourceSpecs(root, fixtures),
-	}
-}
-
 func protocolPacketFixtures(name string) []string {
 	fixtures := []string{
 		"packages/shared/network/codec/codec_golden_test.go",
@@ -318,14 +224,6 @@ func protocolPacketFixtures(name string) []string {
 	}
 	if name == "ChunkSnapshot" {
 		fixtures = append([]string{"packages/shared/network/codec/testdata/chunk-snapshot-v1.bin"}, fixtures...)
-	}
-	return fixtures
-}
-
-func versionedBins(dir, prefix string, versions []int) []string {
-	fixtures := make([]string, 0, len(versions))
-	for _, version := range versions {
-		fixtures = append(fixtures, fmt.Sprintf("%s/%s-v%d.bin", dir, prefix, version))
 	}
 	return fixtures
 }
@@ -501,84 +399,6 @@ func discoverAgentVersion(root, rel string) (string, error) {
 	return match[1], nil
 }
 
-func discoverSchemaRange(root, currentFile, currentName, oldestFile, oldestName string) (int, []int, error) {
-	current, err := discoverUintFile(root, currentFile, currentName)
-	if err != nil {
-		return 0, nil, err
-	}
-	oldest, err := discoverUintFile(root, oldestFile, oldestName)
-	if err != nil {
-		return 0, nil, err
-	}
-	if oldest < 1 || current < oldest {
-		return 0, nil, fmt.Errorf("runtime-oracle: invalid schema range %s %d..%d", currentName, oldest, current)
-	}
-	versions := make([]int, 0, current-oldest+1)
-	for version := oldest; version <= current; version++ {
-		versions = append(versions, version)
-	}
-	return current, versions, nil
-}
-
-func discoverNamedSchemas(root, rel, currentName, prefix string) (int, []int, error) {
-	consts, err := uintConstsFile(root, rel)
-	if err != nil {
-		return 0, nil, err
-	}
-	current, err := resolveUint(consts, currentName)
-	if err != nil {
-		return 0, nil, fmt.Errorf("runtime-oracle: %s: %w", rel, err)
-	}
-	var versions []int
-	for name := range consts {
-		if !strings.HasPrefix(name, prefix) {
-			continue
-		}
-		value, err := resolveUint(consts, name)
-		if err != nil {
-			return 0, nil, err
-		}
-		versions = append(versions, value)
-	}
-	if len(versions) == 0 {
-		return 0, nil, fmt.Errorf("runtime-oracle: no %s* schemas in %s", prefix, rel)
-	}
-	sort.Ints(versions)
-	return current, versions, nil
-}
-
-func discoverMetadataVersions(root string) (int, []int, error) {
-	consts, err := uintConstsFile(root, "packages/server/storage/metadata.go")
-	if err != nil {
-		return 0, nil, err
-	}
-	current, err := resolveUint(consts, "currentMetadataVersion")
-	if err != nil {
-		return 0, nil, err
-	}
-	seen := map[int]bool{}
-	var versions []int
-	for name := range consts {
-		if !strings.Contains(name, "Metadata") || !strings.HasSuffix(name, "Version") {
-			continue
-		}
-		value, err := resolveUint(consts, name)
-		if err != nil {
-			return 0, nil, err
-		}
-		if seen[value] {
-			continue
-		}
-		seen[value] = true
-		versions = append(versions, value)
-	}
-	sort.Ints(versions)
-	if len(versions) == 0 {
-		return 0, nil, fmt.Errorf("runtime-oracle: no world metadata versions found")
-	}
-	return current, versions, nil
-}
-
 func discoverUintFile(root, rel, name string) (int, error) {
 	consts, err := uintConstsFile(root, rel)
 	if err != nil {
@@ -659,14 +479,6 @@ func uniqueSorted(matches [][]string) []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-func intsToStrings(values []int) []string {
-	out := make([]string, len(values))
-	for i, value := range values {
-		out[i] = strconv.Itoa(value)
-	}
-	return out
 }
 
 func encodeInventory(inventory Inventory) ([]byte, error) {

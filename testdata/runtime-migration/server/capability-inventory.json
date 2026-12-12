@@ -431,240 +431,240 @@
     },
     {
       "id": "event.domain.block-changes",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_world_test.go#bytes[0:86579]",
-      "source_sha256": "sha256:97b0f88655615a42646fe516a6eb8ce19035b93739c7fff6ef2f7a441be4fe5c",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_world_test.go#bytes[0:86522]",
+      "source_sha256": "sha256:bfaed3a6f9eb3621299fdf48088da015dce9a429fa89d689a7a5facdc5d2866d",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:block-changes",
       "rust_node": "1.5a",
       "rust_test": "publication::broadcast_excludes_closed_session"
     },
     {
       "id": "event.domain.chat",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_chat_test.go#bytes[0:83454]",
-      "source_sha256": "sha256:759ec1dfe98ad846300e61c674f5abeff47aa86d2a0825efb3fcb1cdb72a58dd",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_chat_test.go#bytes[0:83397]",
+      "source_sha256": "sha256:40f5f7d66be7882e76ffc2ae76d74e15c345c63e4b7cd19e76da920669565501",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:chat",
       "rust_node": "3.6c",
       "rust_test": "agent_host::plan_current_world_revalidation"
     },
     {
       "id": "event.domain.chest-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80842]",
-      "source_sha256": "sha256:c82ef47ab5daec6bcb7e34a750ccc6ff6f2f4267f42326c992d398641ba266aa",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80785]",
+      "source_sha256": "sha256:33b60070a8851b488f6ed44178dc0064b62fc49789cf6fafafaea6f86986c510",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:chest-state",
       "rust_node": "2.6b",
       "rust_test": "containers::late_close_and_generation"
     },
     {
       "id": "event.domain.chunk-snapshot",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_world_test.go#bytes[0:86579]",
-      "source_sha256": "sha256:97b0f88655615a42646fe516a6eb8ce19035b93739c7fff6ef2f7a441be4fe5c",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_world_test.go#bytes[0:86522]",
+      "source_sha256": "sha256:bfaed3a6f9eb3621299fdf48088da015dce9a429fa89d689a7a5facdc5d2866d",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:chunk-snapshot",
       "rust_node": "1.5a",
       "rust_test": "publication::broadcast_excludes_closed_session"
     },
     {
       "id": "event.domain.combat-hit",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72230]",
-      "source_sha256": "sha256:57257030a4e4247a8d18b1d442323f2c72929bb21f35d182cd2a597b69ec278a",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72173]",
+      "source_sha256": "sha256:7e1153ec8db006a8ee4e6ef204f5fd3ed5a52b4a1672d20f26da2ad165d2dbf6",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:combat-hit",
       "rust_node": "2.7c",
       "rust_test": "hostile_outcomes::reservation_mutual_death"
     },
     {
       "id": "event.domain.command-rejected",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72230]",
-      "source_sha256": "sha256:57257030a4e4247a8d18b1d442323f2c72929bb21f35d182cd2a597b69ec278a",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72173]",
+      "source_sha256": "sha256:7e1153ec8db006a8ee4e6ef204f5fd3ed5a52b4a1672d20f26da2ad165d2dbf6",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:command-rejected",
       "rust_node": "1.3",
       "rust_test": "session::sorted_9_9_8"
     },
     {
       "id": "event.domain.companion-despawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91299]",
-      "source_sha256": "sha256:c40a523cf194e87b6d714822b8aef2ea9abc756d54173c0c560483dbc5584f4e",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91242]",
+      "source_sha256": "sha256:9c0b55b9e08eaec0c07dd8db528bbfdf7ae8f520470c7de46d0cba55b6ee416b",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:companion-despawn",
       "rust_node": "2.9b",
       "rust_test": "companions::neutral_hold_release_and_container_atomic"
     },
     {
       "id": "event.domain.companion-spawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91299]",
-      "source_sha256": "sha256:c40a523cf194e87b6d714822b8aef2ea9abc756d54173c0c560483dbc5584f4e",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91242]",
+      "source_sha256": "sha256:9c0b55b9e08eaec0c07dd8db528bbfdf7ae8f520470c7de46d0cba55b6ee416b",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:companion-spawn",
       "rust_node": "2.9b",
       "rust_test": "companions::neutral_hold_release_and_container_atomic"
     },
     {
       "id": "event.domain.companion-states",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91299]",
-      "source_sha256": "sha256:c40a523cf194e87b6d714822b8aef2ea9abc756d54173c0c560483dbc5584f4e",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91242]",
+      "source_sha256": "sha256:9c0b55b9e08eaec0c07dd8db528bbfdf7ae8f520470c7de46d0cba55b6ee416b",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:companion-states",
       "rust_node": "2.9b",
       "rust_test": "companions::neutral_hold_release_and_container_atomic"
     },
     {
       "id": "event.domain.container-closed",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80842]",
-      "source_sha256": "sha256:c82ef47ab5daec6bcb7e34a750ccc6ff6f2f4267f42326c992d398641ba266aa",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80785]",
+      "source_sha256": "sha256:33b60070a8851b488f6ed44178dc0064b62fc49789cf6fafafaea6f86986c510",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:container-closed",
       "rust_node": "2.6b",
       "rust_test": "containers::late_close_and_generation"
     },
     {
       "id": "event.domain.crafting-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80842]",
-      "source_sha256": "sha256:c82ef47ab5daec6bcb7e34a750ccc6ff6f2f4267f42326c992d398641ba266aa",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80785]",
+      "source_sha256": "sha256:33b60070a8851b488f6ed44178dc0064b62fc49789cf6fafafaea6f86986c510",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:crafting-state",
       "rust_node": "2.6c",
       "rust_test": "crafting::all_25_recipes_and_mirror"
     },
     {
       "id": "event.domain.forget-chunks",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_world_test.go#bytes[0:86579]",
-      "source_sha256": "sha256:97b0f88655615a42646fe516a6eb8ce19035b93739c7fff6ef2f7a441be4fe5c",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_world_test.go#bytes[0:86522]",
+      "source_sha256": "sha256:bfaed3a6f9eb3621299fdf48088da015dce9a429fa89d689a7a5facdc5d2866d",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:forget-chunks",
       "rust_node": "1.5a",
       "rust_test": "publication::broadcast_excludes_closed_session"
     },
     {
       "id": "event.domain.furnace-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80842]",
-      "source_sha256": "sha256:c82ef47ab5daec6bcb7e34a750ccc6ff6f2f4267f42326c992d398641ba266aa",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80785]",
+      "source_sha256": "sha256:33b60070a8851b488f6ed44178dc0064b62fc49789cf6fafafaea6f86986c510",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:furnace-state",
       "rust_node": "2.6d",
       "rust_test": "furnaces::fuel_1600_smelt_200"
     },
     {
       "id": "event.domain.hostile-despawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109702]",
-      "source_sha256": "sha256:652c808899805d74273cc14baeedbd56fa8dd7e706267bbff0bf180f0665e903",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109645]",
+      "source_sha256": "sha256:7cd3078d0622a514e8b4bd128799ab2c3c80a0eef90cc30c985cb90ee3f737e0",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:hostile-despawn",
       "rust_node": "2.7a,2.7c",
       "rust_test": "hostile_actors::night_tie_capacity_distance;hostile_outcomes::full_drop_death_no_duplicate"
     },
     {
       "id": "event.domain.hostile-spawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109702]",
-      "source_sha256": "sha256:652c808899805d74273cc14baeedbd56fa8dd7e706267bbff0bf180f0665e903",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109645]",
+      "source_sha256": "sha256:7cd3078d0622a514e8b4bd128799ab2c3c80a0eef90cc30c985cb90ee3f737e0",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:hostile-spawn",
       "rust_node": "2.7a",
       "rust_test": "hostile_actors::night_tie_capacity_distance"
     },
     {
       "id": "event.domain.hostile-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109702]",
-      "source_sha256": "sha256:652c808899805d74273cc14baeedbd56fa8dd7e706267bbff0bf180f0665e903",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109645]",
+      "source_sha256": "sha256:7cd3078d0622a514e8b4bd128799ab2c3c80a0eef90cc30c985cb90ee3f737e0",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:hostile-state",
       "rust_node": "2.7a",
       "rust_test": "hostile_actors::night_tie_capacity_distance"
     },
     {
       "id": "event.domain.inventory-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80842]",
-      "source_sha256": "sha256:c82ef47ab5daec6bcb7e34a750ccc6ff6f2f4267f42326c992d398641ba266aa",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_inventory_test.go#bytes[0:80785]",
+      "source_sha256": "sha256:33b60070a8851b488f6ed44178dc0064b62fc49789cf6fafafaea6f86986c510",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:inventory-state",
       "rust_node": "2.6a",
       "rust_test": "inventory::half_5_to_3_remainder_2;inventory::armor_swap_and_zero"
     },
     {
       "id": "event.domain.item-drop-removes",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110267]",
-      "source_sha256": "sha256:d6d1eac5cfb75bb8febde608c8722acfd2de3571c9c1e6212a995d0b3e1b5cb8",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110210]",
+      "source_sha256": "sha256:d50802a0e624f5206a90c88abd41992d7eb6fd6068265724919a9299441ca096",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:item-drop-removes",
       "rust_node": "2.8b",
       "rust_test": "drops::delay_40_radius_and_expire6000"
     },
     {
       "id": "event.domain.item-drop-upserts",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110267]",
-      "source_sha256": "sha256:d6d1eac5cfb75bb8febde608c8722acfd2de3571c9c1e6212a995d0b3e1b5cb8",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110210]",
+      "source_sha256": "sha256:d50802a0e624f5206a90c88abd41992d7eb6fd6068265724919a9299441ca096",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:item-drop-upserts",
       "rust_node": "2.8b",
       "rust_test": "drops::delay_40_radius_and_expire6000"
     },
     {
       "id": "event.domain.passive-despawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109702]",
-      "source_sha256": "sha256:652c808899805d74273cc14baeedbd56fa8dd7e706267bbff0bf180f0665e903",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109645]",
+      "source_sha256": "sha256:7cd3078d0622a514e8b4bd128799ab2c3c80a0eef90cc30c985cb90ee3f737e0",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:passive-despawn",
       "rust_node": "2.8a",
       "rust_test": "passives::32_33_and_restore_transient"
     },
     {
       "id": "event.domain.passive-spawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109702]",
-      "source_sha256": "sha256:652c808899805d74273cc14baeedbd56fa8dd7e706267bbff0bf180f0665e903",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109645]",
+      "source_sha256": "sha256:7cd3078d0622a514e8b4bd128799ab2c3c80a0eef90cc30c985cb90ee3f737e0",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:passive-spawn",
       "rust_node": "2.8a",
       "rust_test": "passives::32_33_and_restore_transient"
     },
     {
       "id": "event.domain.passive-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109702]",
-      "source_sha256": "sha256:652c808899805d74273cc14baeedbd56fa8dd7e706267bbff0bf180f0665e903",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_mobs_test.go#bytes[0:109645]",
+      "source_sha256": "sha256:7cd3078d0622a514e8b4bd128799ab2c3c80a0eef90cc30c985cb90ee3f737e0",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:passive-state",
       "rust_node": "2.8a",
       "rust_test": "passives::tempt_8_stop_2_5_and_graze20"
     },
     {
       "id": "event.domain.place-block-succeeded",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72230]",
-      "source_sha256": "sha256:57257030a4e4247a8d18b1d442323f2c72929bb21f35d182cd2a597b69ec278a",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72173]",
+      "source_sha256": "sha256:7e1153ec8db006a8ee4e6ef204f5fd3ed5a52b4a1672d20f26da2ad165d2dbf6",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:place-block-succeeded",
       "rust_node": "2.1b",
       "rust_test": "world_mutation::door_pair_and_internal_toggle"
     },
     {
       "id": "event.domain.player-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72230]",
-      "source_sha256": "sha256:57257030a4e4247a8d18b1d442323f2c72929bb21f35d182cd2a597b69ec278a",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_player_test.go#bytes[0:72173]",
+      "source_sha256": "sha256:7e1153ec8db006a8ee4e6ef204f5fd3ed5a52b4a1672d20f26da2ad165d2dbf6",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:player-state",
       "rust_node": "2.5a,2.5b",
       "rust_test": "player_motion::wall_fluid_fall_latest_input;player_survival::oxygen_fall_respawn_and_correction"
     },
     {
       "id": "event.domain.projectile-despawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110267]",
-      "source_sha256": "sha256:d6d1eac5cfb75bb8febde608c8722acfd2de3571c9c1e6212a995d0b3e1b5cb8",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110210]",
+      "source_sha256": "sha256:d50802a0e624f5206a90c88abd41992d7eb6fd6068265724919a9299441ca096",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:projectile-despawn",
       "rust_node": "2.7b",
       "rust_test": "projectiles::gravity_first_lifetime"
     },
     {
       "id": "event.domain.projectile-spawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110267]",
-      "source_sha256": "sha256:d6d1eac5cfb75bb8febde608c8722acfd2de3571c9c1e6212a995d0b3e1b5cb8",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110210]",
+      "source_sha256": "sha256:d50802a0e624f5206a90c88abd41992d7eb6fd6068265724919a9299441ca096",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:projectile-spawn",
       "rust_node": "2.7b",
       "rust_test": "projectiles::spawn_129_evicts_1"
     },
     {
       "id": "event.domain.projectile-state",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110267]",
-      "source_sha256": "sha256:d6d1eac5cfb75bb8febde608c8722acfd2de3571c9c1e6212a995d0b3e1b5cb8",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_objects_test.go#bytes[0:110210]",
+      "source_sha256": "sha256:d50802a0e624f5206a90c88abd41992d7eb6fd6068265724919a9299441ca096",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:projectile-state",
       "rust_node": "2.7b",
       "rust_test": "projectiles::gravity_first_lifetime"
     },
     {
       "id": "event.domain.remote-player-despawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91299]",
-      "source_sha256": "sha256:c40a523cf194e87b6d714822b8aef2ea9abc756d54173c0c560483dbc5584f4e",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91242]",
+      "source_sha256": "sha256:9c0b55b9e08eaec0c07dd8db528bbfdf7ae8f520470c7de46d0cba55b6ee416b",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:remote-player-despawn",
       "rust_node": "1.5a,2.5a",
       "rust_test": "publication::broadcast_excludes_closed_session;player_motion::wall_fluid_fall_latest_input"
     },
     {
       "id": "event.domain.remote-player-spawn",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91299]",
-      "source_sha256": "sha256:c40a523cf194e87b6d714822b8aef2ea9abc756d54173c0c560483dbc5584f4e",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91242]",
+      "source_sha256": "sha256:9c0b55b9e08eaec0c07dd8db528bbfdf7ae8f520470c7de46d0cba55b6ee416b",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:remote-player-spawn",
       "rust_node": "1.5a,2.5a",
       "rust_test": "publication::broadcast_excludes_closed_session;player_motion::wall_fluid_fall_latest_input"
     },
     {
       "id": "event.domain.remote-player-states",
-      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91299]",
-      "source_sha256": "sha256:c40a523cf194e87b6d714822b8aef2ea9abc756d54173c0c560483dbc5584f4e",
+      "source": "packages/tools/cmd/runtime-oracle/domain_event_people_test.go#bytes[0:91242]",
+      "source_sha256": "sha256:9c0b55b9e08eaec0c07dd8db528bbfdf7ae8f520470c7de46d0cba55b6ee416b",
       "fixture": "testdata/runtime-migration/contracts.json#domain.event/1:remote-player-states",
       "rust_node": "1.5a,2.5a",
       "rust_test": "publication::broadcast_excludes_closed_session;player_motion::wall_fluid_fall_latest_input"

@@ -220,23 +220,15 @@ func newInventoryAssetFixture(t *testing.T, inputFormat string, input []byte, wi
 	families := []Family{
 		baseFamily("protocol.frame", "protocol", "input", "45"),
 		baseFamily("domain.synthetic", "domain", "event", "1"),
-		baseFamily("save.synthetic", "save", "input", "1"),
 		baseFamily("kernel.synthetic", "kernel", "input", "1"),
 		baseFamily("agent.synthetic", "agent", "input", "1"),
 	}
 	families[0].Cases = []string{caseSpec.ID}
 	live := Identities{
-		Protocol:           45,
-		ChunkSchema:        9,
-		PlayerSchema:       9,
-		WorldMetadata:      6,
-		CompanionsAISchema: 5,
-		HostileMobsSchema:  2,
-		PassiveMobsSchema:  1,
-		EngineABI:          11,
-		RegionFormat:       1,
-		AgentHTTP:          "v1",
-		AgentMCP:           "v1",
+		Protocol:  45,
+		EngineABI: 11,
+		AgentHTTP: "v1",
+		AgentMCP:  "v1",
 	}
 	return inventoryAssetFixture{
 		root: root,

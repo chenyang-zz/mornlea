@@ -234,13 +234,6 @@ ORACLE_ALLOWED_TEST_IMPORTS: set[str] = {
     "packages/shared/companion",
     "packages/shared/pathfind",
     "packages/shared/nativeabi",
-    "packages/server/storage/chunk",
-    "packages/server/storage/player",
-    "packages/server/storage/companion",
-    "packages/server/storage/hostile",
-    "packages/server/storage/passive",
-    "packages/server/storage/region",
-    "packages/server/storage/storagedef",
 }
 
 # Module list pattern overrides to match architecture governance boundaries.
