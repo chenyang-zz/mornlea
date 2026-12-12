@@ -410,15 +410,23 @@ fn directory_close_failure_is_not_durable_success() {
 fn active_extent_not_overwritten() {
     let temp = TempRegion::new();
     let mut region = RegionIo::open(&temp.path, region_key()).unwrap();
-    region.save(&[save(0, 7, 1)], &IoCancellation::new());
+    let cancel = IoCancellation::new();
+    let batch = |revision| [save(0, revision, revision as u16), save(1, revision, 2)];
+    for revision in 1..=2 {
+        assert_eq!(region.save(&batch(revision), &cancel).committed.len(), 2);
+    }
     let before = fs::read(&temp.path).unwrap();
-    region.save(&[save(0, 8, 2)], &IoCancellation::new());
+    assert_eq!(region.save(&batch(3), &cancel).committed.len(), 2);
     let after = fs::read(&temp.path).unwrap();
-    assert_eq!(&after[15 * 4096..before.len()], &before[15 * 4096..]);
-    assert_eq!(
-        region.load(chunk_key(0)).unwrap().chunk,
-        save(0, 8, 2).chunk
-    );
+    let start = DATA_START_SECTOR as usize * SECTOR_SIZE as usize;
+    assert_eq!(&after[start..before.len()], &before[start..]);
+    assert_eq!(region.save(&batch(4), &cancel).committed.len(), 2);
+    assert_eq!(fs::metadata(&temp.path).unwrap().len(), after.len() as u64);
+    for expected in batch(4) {
+        let loaded = region.load(expected.key).unwrap();
+        assert_eq!(loaded.chunk, expected.chunk);
+        assert_eq!(loaded.persisted_revision, expected.revision);
+    }
 }
 
 #[test]
