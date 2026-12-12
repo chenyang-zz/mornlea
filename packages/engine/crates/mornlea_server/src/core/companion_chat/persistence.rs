@@ -264,5 +264,5 @@ fn restored_issuer() -> CompanionChatIssuer {
 }
 
 #[cfg(test)]
-#[path = "companion_chat_observation_tests.rs"]
+#[path = "observation_tests.rs"]
 mod observation_tests;
