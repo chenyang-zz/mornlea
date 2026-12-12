@@ -255,7 +255,7 @@ def test_ci_entrypoints_reject_invalid_sha_and_unverified_consumers(repo_root: P
         for script in ["doctor.sh", "run-linux-quality.sh", "run-go-race.sh", "run-integration-server.sh", "run-integration-client.sh"]:
             _write_executable(fixture_root / "scripts" / "ci" / script, '#!/usr/bin/env bash\nprintf called > "$CI_TEST_CALLED"\n')
 
-        for script in ["verify-native-artifact.sh", "platform-id.sh"]:
+        for script in ["verify-native-artifact.sh", "native-artifact-common.sh", "platform-id.sh"]:
             _write_executable(fixture_root / "scripts" / "ci" / script, (repo_root / "scripts" / "ci" / script).read_text(encoding="utf-8"))
 
         for sha in ["invalid", "A" * 40, "a" * 39]:
@@ -418,7 +418,7 @@ touch "$5/previous-server" "$5/previous-runtime.json"
             assert Path(prepare_cmd[5]).is_absolute()
             want.append(got[len(want)])
             if mode == "persistence":
-                want.append("cargo\ttest\t--locked\t-p\tmornlea_server\t--test\tpersistence_failure")
+                want.append("cargo\ttest\t--locked\t-p\tserver\t--test\tpersistence_failure")
             else:
                 want.append("make\trust-check")
 
