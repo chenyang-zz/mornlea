@@ -304,11 +304,10 @@ def source_identity(repository):
 def contract_sha(repository):
     digest = hashlib.sha256()
     root = repository / "packages/engine/crates/client_core"
-    for name in (
-        "src/contracts.rs",
-        "src/presentation/frame.rs",
-        "src/presentation/mod.rs",
-    ):
+    sources = (root / "contract-sources.txt").read_text(encoding="utf-8").splitlines()
+    if not sources:
+        raise ValueError("empty contract source list")
+    for name in sources:
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
     return digest.hexdigest()
 

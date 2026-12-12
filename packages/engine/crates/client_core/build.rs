@@ -50,27 +50,11 @@ fn main() {
         );
     }
     let mut bytes = Vec::new();
-    // Include the definitions behind the public reexports in the producer identity.
-    for name in [
-        "src/contracts.rs",
-        "src/contracts/family.rs",
-        "src/contracts/preparation.rs",
-        "src/contracts/transport.rs",
-        "src/presentation/mod.rs",
-        "src/presentation/counters.rs",
-        "src/presentation/projection_state.rs",
-        "src/presentation/values.rs",
-        "src/presentation/frame.rs",
-        "src/presentation/frame/actors.rs",
-        "src/presentation/frame/audio.rs",
-        "src/presentation/frame/bytes.rs",
-        "src/presentation/frame/families.rs",
-        "src/presentation/frame/lifecycle.rs",
-        "src/presentation/frame/player_view.rs",
-        "src/presentation/frame/session_input.rs",
-        "src/presentation/frame/terrain.rs",
-        "src/presentation/frame/ui.rs",
-    ] {
+    // Keep the digest order shared with the independent Godot session check.
+    println!("cargo:rerun-if-changed=contract-sources.txt");
+    let sources = include_str!("contract-sources.txt");
+    assert!(!sources.is_empty(), "empty contract source list");
+    for name in sources.lines() {
         let path = manifest.join(name);
         println!("cargo:rerun-if-changed={}", path.display());
         bytes.extend_from_slice(name.as_bytes());
