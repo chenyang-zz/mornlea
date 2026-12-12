@@ -1317,7 +1317,7 @@ const FLUID_EVAL_NATIVE_CHUNK_ITEMS: usize = 4096;
 /// Encodes one staged [`FluidWrites`] change list into its 12-byte ABI
 /// record: used entries pack from index 0 as slot u8 plus block u16 LE and
 /// the remainder carries the no-write sentinel.
-fn encode_eval_writes(writes: &FluidWrites, record: &mut [u8; EVAL_ITEM_OUTPUT_BYTES]) {
+pub(crate) fn encode_eval_writes(writes: &FluidWrites, record: &mut [u8; EVAL_ITEM_OUTPUT_BYTES]) {
     for entry in record.chunks_exact_mut(3) {
         entry[0] = SLOT_NO_WRITE;
         entry[1] = 0;

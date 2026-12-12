@@ -1,17 +1,6 @@
-//! fluid_eval:流体单格规则批量求值内核(无状态纯函数)。
-//!
-//! 逐条镜像 Go `internal/fluid/rules.go` 的三段纯整数规则——`evalCell` 的
-//! 「陈旧项跳过 → 非源存活判定 → 垂直优先即返 → 水平传播等级 +1 且 ≤7」、
-//! `flowingSurvives` 的「上方任意流体或更强水平邻居」、`Replaceable` 的判定表
-//! (空气/植物(作物、短草与树苗)/门四态/源不可替换/弱水可被强水替换,分支顺序与
-//! Go 侧一致)。
-//! kernel 只回答「本次求值想写哪些格」,队列、预算与写入编排留在 Go 侧。
-//!
-//! 输入布局 v1:`u32 layout_version=1` + `u32 item_count` + 每项 14 字节
-//! (7 个 u16 LE 方块编号,槽位序 0=自格、1=上、2=下、3=+x、4=−x、5=+z、
-//! 6=−z,与 Go `sixNeighbors` 同序);输出布局:每项 12 字节 = 4 条候选写入
-//! × 3B(目标槽位 u8(0..6;0xFF=无写入哨兵)+ BlockID u16 LE)。
+//! Evaluate a seven-cell snapshot without changing the world or scheduling work.
 
+use crate::native::contracts::fluid::{FluidChange, FluidWrites, NeighborSlot};
 use crate::worldgen::read_u32;
 
 /// 输入布局版本:输入头部 `layout_version` 字段的唯一合法值。
@@ -25,13 +14,13 @@ pub(crate) const EVAL_ITEM_OUTPUT_BYTES: usize = 12;
 /// 每项槽位数:自格 + 上/下 + 四个水平方向。
 pub(crate) const EVAL_SLOTS_PER_ITEM: usize = 7;
 
-const SLOT_SELF: usize = 0;
-const SLOT_ABOVE: usize = 1;
-const SLOT_BELOW: usize = 2;
-/// 水平槽位序:+x、−x、+z、−z,与 Go `horizontalNeighbors` 同序。
-const HORIZONTAL_SLOTS: [usize; 4] = [3, 4, 5, 6];
+const HORIZONTAL_SLOTS: [NeighborSlot; 4] = [
+    NeighborSlot::PosX,
+    NeighborSlot::NegX,
+    NeighborSlot::PosZ,
+    NeighborSlot::NegZ,
+];
 
-/// 输出槽位条目的「无写入」哨兵:槽位字节固定 0xFF,BlockID 补零。
 pub(crate) const SLOT_NO_WRITE: u8 = 0xFF;
 
 /// 水平传播下界:等级 7 之外不再产生更弱流动水。
@@ -156,12 +145,12 @@ pub(crate) fn replaceable(target: u16, new_level: u8) -> bool {
 /// 状态,这是 Go 侧避免振荡的同一约束在 kernel 的体现。
 fn flowing_survives(cells: &[u16; EVAL_SLOTS_PER_ITEM], self_id: u16) -> bool {
     let level = fluid_level(self_id);
-    if is_fluid(cells[SLOT_ABOVE]) {
+    if is_fluid(cells[NeighborSlot::Above as usize]) {
         return true;
     }
     HORIZONTAL_SLOTS
         .iter()
-        .any(|&slot| is_fluid(cells[slot]) && fluid_level(cells[slot]) < level)
+        .any(|&slot| is_fluid(cells[slot as usize]) && fluid_level(cells[slot as usize]) < level)
 }
 
 /// 水平四邻中源的数量：无限水升级的唯一判据（≥2 即升源）。
@@ -172,83 +161,38 @@ fn flowing_survives(cells: &[u16; EVAL_SLOTS_PER_ITEM], self_id: u16) -> bool {
 fn horizontal_source_count(cells: &[u16; EVAL_SLOTS_PER_ITEM]) -> usize {
     HORIZONTAL_SLOTS
         .iter()
-        .filter(|&&slot| cells[slot] == WATER_SOURCE)
+        .filter(|&&slot| cells[slot as usize] == WATER_SOURCE)
         .count()
 }
 
-/// 把一条候选写入编码进输出项的第 index 条槽位条目(3 字节)。
-fn write_entry(out: &mut [u8; EVAL_ITEM_OUTPUT_BYTES], index: usize, slot: u8, id: u16) {
-    let entry = &mut out[index * 3..index * 3 + 3];
-    entry[0] = slot;
-    entry[1..3].copy_from_slice(&id.to_le_bytes());
-}
-
-/// 对一项 7 格邻域执行单次规则求值,把至多 4 条候选写入编码进定长输出槽。
-///
-/// 写入形状与 Go `evalCell` 的返回 map 一一对应:陈旧项/等级 7 到界为空;
-/// 非源消亡只有自格 1 条(写 `Air`);无限水只有自格 1 条(写源);垂直优先只有下方 1 条(写等级 1);
-/// 水平传播至多 4 条(四个水平方向,槽位序 +x、−x、+z、−z)。已用槽位
-/// 从 entry 0 起连续排布,其余为「无写入」哨兵(0xFF, 0x00, 0x00)。
-pub(crate) fn eval_one(cells: &[u16; EVAL_SLOTS_PER_ITEM], out: &mut [u8; EVAL_ITEM_OUTPUT_BYTES]) {
-    // 无写哨兵打底:每条 3 字节槽位为 (0xFF, 0x00, 0x00)。
-    for entry in out.chunks_exact_mut(3) {
-        entry[0] = SLOT_NO_WRITE;
-        entry[1] = 0;
-        entry[2] = 0;
-    }
-
-    let self_id = cells[SLOT_SELF];
-    if !is_fluid(self_id) {
-        // 队列里的格在真正被处理前可能已因外部原因变非流体;陈旧待更新项
-        // 直接跳过,不产生变化(与「非源消亡写 Air」是两回事)。其中空气是
-        // 无限水的唯一例外：水平四邻≥2源时自格升源；石头等实心与植物仍空写。
-        // 空气自格无垂直传播，命中即升级返回。
-        if self_id == AIR && horizontal_source_count(cells) >= 2 {
-            write_entry(out, 0, SLOT_SELF as u8, WATER_SOURCE);
+pub(crate) fn eval_one(cells: &[u16; EVAL_SLOTS_PER_ITEM]) -> FluidWrites {
+    let mut writes = FluidWrites::default();
+    let mut push = |slot, block| {
+        writes.changes[writes.len] = FluidChange { slot, block };
+        writes.len += 1;
+    };
+    let current = cells[NeighborSlot::SelfCell as usize];
+    if !is_fluid(current) {
+        if current == AIR && horizontal_source_count(cells) >= 2 {
+            push(NeighborSlot::SelfCell, WATER_SOURCE);
         }
-        return;
-    }
-
-    if self_id != WATER_SOURCE {
-        // 「源方块永不自然消失」+「流动方块失去支撑后消失」:只有非源
-        // 流动格才需要存活判定;消亡时本格本 tick 只写 Air,不再传播。
-        if !flowing_survives(cells, self_id) {
-            write_entry(out, 0, SLOT_SELF as u8, AIR);
-            return;
+    } else if current != WATER_SOURCE && !flowing_survives(cells, current) {
+        push(NeighborSlot::SelfCell, AIR);
+    } else if replaceable(cells[NeighborSlot::Below as usize], 1) {
+        push(NeighborSlot::Below, WATER_SOURCE + 1);
+    } else if current != WATER_SOURCE && horizontal_source_count(cells) >= 2 {
+        push(NeighborSlot::SelfCell, WATER_SOURCE);
+    } else {
+        let next = fluid_level(current) + 1;
+        if next <= MAX_FLUID_LEVEL {
+            for slot in HORIZONTAL_SLOTS {
+                if replaceable(cells[slot as usize], next) {
+                    push(slot, WATER_SOURCE + u16::from(next));
+                }
+            }
         }
     }
-
-    // 「垂直优先」:下方可替换时只向下写最强流动水(等级 1),本次不再向
-    // 任何水平方向传播。目标编号依赖 WaterSourceID..WaterLevel7ID 连续
-    // 排布、WaterLevelN == WaterSource+N 的稳定约定(Go 侧同一条算式)。
-    if replaceable(cells[SLOT_BELOW], 1) {
-        write_entry(out, 0, SLOT_BELOW as u8, WATER_SOURCE + 1);
-        return;
-    }
-
-    // 「无限水（流动水自格）」：水平四邻≥2源时自格升源并返回，优先级高于
-    // 等级水，不改变垂直优先（垂直已在上方返回）。源自格永不重写自身；
-    // 升级只发生在流动格，`replaceable` 判定表不动。
-    if self_id != WATER_SOURCE && horizontal_source_count(cells) >= 2 {
-        write_entry(out, 0, SLOT_SELF as u8, WATER_SOURCE);
-        return;
-    }
-
-    // 「水平传播递减」+「水平传播上界」:下方不可替换时才水平扩散,等级
-    // 从当前格等级 +1(源读作 0,其水平邻居因此得到等级 1);等级 7 已是
-    // 传播下界,世界中不得出现等级 > 7 的流体方块。
-    let next_level = fluid_level(self_id) + 1;
-    if next_level > MAX_FLUID_LEVEL {
-        return;
-    }
-    let next_id = WATER_SOURCE + u16::from(next_level);
-    let mut count = 0;
-    for slot in HORIZONTAL_SLOTS {
-        if replaceable(cells[slot], next_level) {
-            write_entry(out, count, slot as u8, next_id);
-            count += 1;
-        }
-    }
+    writes
 }
 
 /// 解析输入头部并校验长度契约:返回 item_count。
@@ -325,7 +269,7 @@ mod tests {
 
     fn eval(cells: &[u16; EVAL_SLOTS_PER_ITEM]) -> [u8; EVAL_ITEM_OUTPUT_BYTES] {
         let mut out = [0xFF_u8; EVAL_ITEM_OUTPUT_BYTES];
-        eval_one(cells, &mut out);
+        crate::ffi::encode_eval_writes(&eval_one(cells), &mut out);
         out
     }
 
