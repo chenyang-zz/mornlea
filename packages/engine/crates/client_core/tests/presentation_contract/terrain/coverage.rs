@@ -168,26 +168,24 @@ fn unrelated_far_results_cannot_retire_a_waiting_near_surface() {
     panic!("far replacement never arrived");
 }
 
-#[test]
-fn a_tile_entering_the_near_square_retires_when_all_chunks_are_ready() {
-    let mut h = scene();
-    set_mirror(&mut h, &[]);
+fn enclose_tile(h: &mut Harness) -> (Vec<(Dimension, i32, i32, u64)>, Arc<PreparedGeometry>) {
+    set_mirror(h, &[]);
     let outside = ChunkPos::new(-1, 0);
-    publish(&mut h, outside, full_budget()).unwrap();
-    publish(&mut h, outside, full_budget()).unwrap();
+    publish(h, outside, full_budget()).unwrap();
+    publish(h, outside, full_budget()).unwrap();
     let chunks: Vec<_> = (0..4)
         .flat_map(|x| (0..4).map(move |z| (Dimension::OVERWORLD, x, z, 5)))
         .collect();
-    set_mirror(&mut h, &chunks);
+    set_mirror(h, &chunks);
     for &(_, x, z, _) in &chunks {
-        admit_surface(&mut h, ChunkPos::new(x, z));
+        admit_surface(h, ChunkPos::new(x, z));
     }
     let origin = ChunkPos::new(0, 0);
-    publish(&mut h, origin, ClientWorkBudget::try_new(0, 15).unwrap()).unwrap();
-    let last = tile(&h).expect("one near chunk still pending");
-    assert_far_columns(&h, last, 256, |x, z| x >= 48 && z >= 48);
-    publish(&mut h, origin, full_budget()).unwrap();
-    let rim = tile(&h).expect("the outer cliffs still face uncovered neighbors");
+    publish(h, origin, ClientWorkBudget::try_new(0, 15).unwrap()).unwrap();
+    let last = tile(h).expect("one near chunk still pending");
+    assert_far_columns(h, last, 256, |x, z| x >= 48 && z >= 48);
+    publish(h, origin, full_budget()).unwrap();
+    let rim = tile(h).expect("the outer cliffs still face uncovered neighbors");
     let geometry = h.queue.prepared_resource(&rim).unwrap();
     let PreparedGeometry::Far(walls) = geometry.as_ref() else {
         panic!("expected far walls")
@@ -214,12 +212,20 @@ fn a_tile_entering_the_near_square_retires_when_all_chunks_are_ready() {
     for i in 0..4 {
         for (x, z) in [(-1, i), (4, i), (i, -1), (i, 4)] {
             enclosed.push((Dimension::OVERWORLD, x, z, 5));
-            admit_surface(&mut h, ChunkPos::new(x, z));
+            admit_surface(h, ChunkPos::new(x, z));
         }
     }
-    set_mirror(&mut h, &enclosed);
-    publish(&mut h, origin, full_budget()).unwrap();
+    set_mirror(h, &enclosed);
+    publish(h, origin, full_budget()).unwrap();
     assert!(h.queue.prepared_resource(&rim).is_err());
+    (enclosed, geometry)
+}
+
+#[test]
+fn a_tile_entering_the_near_square_retires_when_all_chunks_are_ready() {
+    let mut h = scene();
+    let origin = ChunkPos::new(0, 0);
+    let (mut enclosed, geometry) = enclose_tile(&mut h);
     if let Some(hidden) = tile(&h) {
         assert_eq!(h.queue.prepared_resource(&hidden).unwrap().quads(), 0);
     }
@@ -524,4 +530,136 @@ fn fully_covered_flat_shell_releases_its_last_slot() {
     assert_eq!(h.queue.retained_resources(), 16);
     assert!(h.queue.prepared_resource(&flat).is_err());
     admit_surface(&mut h, ChunkPos::new(-17, 4));
+}
+
+#[test]
+fn evicted_cliff_returns_inside_the_near_square_without_camera_motion() {
+    let mut h = limited_scene(41);
+    let origin = ChunkPos::new(0, 0);
+    let (mut enclosed, walls) = enclose_tile(&mut h);
+    assert_eq!(h.queue.retained_resources(), 40);
+    assert!(tile(&h).is_none());
+    let tickets = h.queue.tickets_issued();
+    for _ in 0..3 {
+        publish(&mut h, origin, full_budget()).unwrap();
+    }
+    assert_eq!(h.queue.tickets_issued(), tickets);
+    enclosed.truncate(16);
+    set_mirror(&mut h, &enclosed);
+    let paused = ClientWorkBudget::try_new(0, 0).unwrap();
+    publish(&mut h, origin, paused).unwrap();
+    assert_eq!(h.queue.tickets_issued(), tickets);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    for _ in 0..4 {
+        publish(&mut h, origin, one).unwrap();
+    }
+    let restored = tile(&h).expect("evicted cliff walls never returned");
+    assert_eq!(h.queue.prepared_resource(&restored).unwrap(), walls);
+    assert_eq!(h.queue.tickets_issued(), tickets + 1);
+    assert!(!h.selection.tracks(TilePos::new(0, 0)));
+    assert!(h.queue.charge() <= h.limits.preparation_bytes());
+}
+
+#[test]
+fn full_arena_replaces_a_forgotten_column_and_admits_new_near_work() {
+    let mut h = limited_scene(3);
+    let center = ChunkPos::new(-1, 0);
+    let loaded = [
+        (Dimension::OVERWORLD, -1, 0, 5),
+        (Dimension::OVERWORLD, 0, 0, 5),
+        (Dimension::OVERWORLD, 1, 0, 5),
+    ];
+    set_mirror(&mut h, &loaded);
+    let current = admit_surface(&mut h, center);
+    let a = admit_surface(&mut h, ChunkPos::new(0, 0));
+    let b = admit_surface(&mut h, ChunkPos::new(1, 0));
+    publish(&mut h, ChunkPos::new(0, 0), full_budget()).unwrap();
+    assert_eq!(h.queue.retained_resources(), 3);
+    set_mirror(&mut h, &[loaded[0], (Dimension::OVERWORLD, -2, 0, 5)]);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let proposal = prepare_publication(&mut h, center, one).unwrap();
+    assert_eq!(proposal.processed_meshes(), 1);
+    for key in [a, b, current] {
+        assert!(h.queue.prepared_resource(&key).is_ok());
+    }
+    drop(proposal);
+    publish(&mut h, center, one).unwrap();
+    assert_far_columns(&h, tile(&h).unwrap(), 4096, |_, _| true);
+    for key in [a, b] {
+        assert!(h.queue.prepared_resource(&key).is_err());
+    }
+    let new = admit_surface(&mut h, ChunkPos::new(-2, 0));
+    publish(&mut h, center, one).unwrap();
+    assert!(h.publisher.published_resources().contains(&new));
+    assert!(h.publisher.published_resources().contains(&current));
+    assert_eq!(h.queue.retained_resources(), 3);
+}
+
+#[test]
+fn evicted_cliff_retry_publishes_only_the_exposed_edge() {
+    let mut h = limited_scene(41);
+    let origin = ChunkPos::new(0, 0);
+    let (mut enclosed, rim) = enclose_tile(&mut h);
+    let PreparedGeometry::Far(walls) = rim.as_ref() else {
+        panic!("missing boundary geometry")
+    };
+    let neighbor = |q: &engine::native::contracts::LodQuad| {
+        let (x, z) = (q.x().div_euclid(16), q.z().div_euclid(16));
+        match q.face() {
+            LodFace::NegX => (-1, z),
+            LodFace::PosX => (4, z),
+            LodFace::NegZ => (x, -1),
+            LodFace::PosZ => (x, 4),
+            LodFace::Top => panic!("a covered tile has no tops"),
+        }
+    };
+    let exposed = neighbor(&walls[0]);
+    let expected: Vec<_> = walls
+        .iter()
+        .copied()
+        .filter(|q| neighbor(q) == exposed)
+        .collect();
+    enclosed.retain(|&(_, x, z, _)| (x, z) != exposed);
+    set_mirror(&mut h, &enclosed);
+    let tickets = h.queue.tickets_issued();
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    for _ in 0..4 {
+        let proposal = prepare_publication(&mut h, origin, one).unwrap();
+        let key = proposal
+            .records()
+            .iter()
+            .filter_map(TerrainRecord::resource)
+            .find(|key| *key.key() == TerrainKey::LodTile(TilePos::new(0, 0)))
+            .copied();
+        if let Some(key) = key {
+            drop(proposal);
+            assert!(tile(&h).is_none());
+            assert_eq!(
+                h.queue.prepared_resource(&key).unwrap().as_ref(),
+                &PreparedGeometry::Far(expected)
+            );
+            publish(&mut h, origin, ClientWorkBudget::try_new(0, 0).unwrap()).unwrap();
+            assert_eq!(tile(&h), Some(key));
+            assert_eq!(h.queue.tickets_issued(), tickets + 1);
+            return;
+        }
+        h.publisher.commit(&mut h.queue, proposal);
+    }
+    panic!("a single exposed edge never received its cliff wall");
+}
+
+#[test]
+fn evicted_cliff_cannot_return_from_an_old_generation() {
+    let mut h = limited_scene(41);
+    let origin = ChunkPos::new(0, 0);
+    let (mut enclosed, _) = enclose_tile(&mut h);
+    enclosed.truncate(16);
+    set_mirror(&mut h, &enclosed);
+    publish(&mut h, origin, ClientWorkBudget::try_new(0, 0).unwrap()).unwrap();
+    h.selection.regenerate(8);
+    for _ in 0..4 {
+        publish(&mut h, origin, full_budget()).unwrap();
+        assert!(tile(&h).is_none());
+    }
+    assert_eq!(h.queue.retained_resources(), 24);
 }
