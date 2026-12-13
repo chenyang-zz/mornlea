@@ -101,10 +101,8 @@ impl WorldgenParams {
     /// 第 26 位是分杈条数(置位为两条)、27..30 位是两条分杈方向。位域两两
     /// 不交,树高、冠形、珍异判定相互独立确定。
     ///
-    /// 有效性校验使用未截断的 surface 高度,顺序:根格必须是草、树冠不越界
-    /// (树冠最高到顶上第二层)、树干路径必须全空。分杈不参与有效性校验:
-    /// 分杈只替换原始空气,撞上固体的格在落笔时跳过(见 `apply_oak_trees`
-    /// 与 `base_block_at` 的层叠顺序),整棵树不因此作废。
+    /// The root must stand on grass and the crown must fit in the world.
+    /// Only the trunk needs clear space. Obstructed branches are clipped on placement.
     pub(super) fn oak_tree_for_cell(&self, cell_x: i32, cell_z: i32) -> Option<OakTree> {
         let hash = ore_hash(self.seed, cell_x, 0, cell_z, OAK_TREE_SALT);
         if hash & 1 != 0 {
@@ -125,15 +123,13 @@ impl WorldgenParams {
             0
         };
         let branch_dir = [((hash >> 27) & 3) as u8, ((hash >> 29) & 3) as u8];
-        let surface = self.height_at(x, z);
-        let root_y = surface + 1;
-        if self.generated_block_at(x, surface, z, surface) != self.materials.grass
-            || root_y + height + 1 >= WORLD_MAX_Y
-        {
+        let mut column = self.column_at(x, z);
+        let root_y = column.height + 1;
+        if column.surface_block() != self.materials.grass || root_y + height + 1 >= WORLD_MAX_Y {
             return None;
         }
         for y in root_y..root_y + height {
-            if self.generated_block_at(x, y, z, surface) != self.materials.air {
+            if column.block_at(y) != self.materials.air {
                 return None;
             }
         }

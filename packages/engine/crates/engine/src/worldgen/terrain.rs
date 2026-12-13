@@ -1,15 +1,33 @@
 use super::*;
 
+/// The height and two horizontal noise decisions belong to one world column.
+/// Point probes and distant terrain can skip noise for layers they never visit.
+pub(crate) struct TerrainColumn<'a> {
+    params: &'a WorldgenParams,
+    x: i32,
+    z: i32,
+    pub(crate) height: i32,
+    clay: Option<bool>,
+    gravel: Option<bool>,
+}
+
 impl WorldgenParams {
-    /// 世界坐标 (wx,wz) 处最高实心方块的 Y,与 Go `HeightAt` 一致(不截断上限)。
     pub(crate) fn height_at(&self, wx: i32, wz: i32) -> i32 {
         let n = self.fbm(f64::from(wx) * TERRAIN_SCALE, f64::from(wz) * TERRAIN_SCALE);
-        // Go 为 int32(seaLevel + n*terrainAmp):f64 截断向零;高度域远离 i32 界,
-        // 截断不饱和。
         (SEA_LEVEL + n * TERRAIN_AMP) as i32
     }
 
-    /// 基础地层判定,与 Go `terrainBlockAt`(自由函数)一致。
+    pub(crate) fn column_at(&self, x: i32, z: i32) -> TerrainColumn<'_> {
+        TerrainColumn {
+            params: self,
+            x,
+            z,
+            height: self.height_at(x, z).min(WORLD_MAX_Y - 1),
+            clay: None,
+            gravel: None,
+        }
+    }
+
     pub(super) fn terrain_layer(&self, y: i32, height: i32) -> u16 {
         let m = &self.materials;
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) || y > height {
@@ -25,68 +43,92 @@ impl WorldgenParams {
         }
     }
 
-    /// 自然材料分层(雪/沙/黏土/砂砾),与 Go `naturalBlockAt` 一致。
-    ///
-    /// 坐标加偏移按 Go int32 补码回绕语义使用 wrapping_add。
-    pub(super) fn natural_block_at(&self, x: i32, y: i32, z: i32, height: i32) -> u16 {
-        let m = self.materials;
-        let base = self.terrain_layer(y, height);
+    pub(crate) fn terrain_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
+        if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
+            return self.materials.air;
+        }
+        self.column_at(x, z).block_at(y)
+    }
+}
+
+impl TerrainColumn<'_> {
+    pub(super) fn write_into(mut self, lx: i32, lz: i32, dense: &mut [u16]) {
+        if self.height < WORLD_MIN_Y {
+            return;
+        }
+        // Below the deepest surface rule, only ore can replace stone.
+        let depth = GRAVEL_MAX_DEPTH.max(SOIL_DEPTH - 1);
+        let shallow = (self.height - depth).max(WORLD_MIN_Y + 1);
+        dense[dense_index(lx, WORLD_MIN_Y, lz)] = self.params.materials.bedrock;
+        for y in WORLD_MIN_Y + 1..shallow {
+            dense[dense_index(lx, y, lz)] = self.stone_at(y);
+        }
+        for y in shallow..=self.height {
+            dense[dense_index(lx, y, lz)] = self.block_at(y);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn surface_block(&mut self) -> u16 {
+        self.block_at(self.height)
+    }
+
+    #[inline]
+    pub(super) fn block_at(&mut self, y: i32) -> u16 {
+        let p = self.params;
+        let m = &p.materials;
+        let base = p.terrain_layer(y, self.height);
         if base == m.air || base == m.bedrock {
             return base;
         }
 
-        let depth = height - y;
-        if depth == 0 && height >= SNOW_LINE {
+        let depth = self.height - y;
+        if depth == 0 && self.height >= SNOW_LINE {
             return m.snow;
         }
-        if height <= SAND_LINE && (0..SOIL_DEPTH).contains(&depth) {
+        if self.height <= SAND_LINE && depth < SOIL_DEPTH {
             if depth >= 2
-                && self.noise_at(
-                    f64::from(x.wrapping_add(CLAY_NOISE_OFFSET_X)) * CLAY_NOISE_SCALE,
-                    f64::from(z.wrapping_add(CLAY_NOISE_OFFSET_Z)) * CLAY_NOISE_SCALE,
-                ) > CLAY_NOISE_THRESHOLD
+                && *self.clay.get_or_insert_with(|| {
+                    p.noise_at(
+                        f64::from(self.x.wrapping_add(CLAY_NOISE_OFFSET_X)) * CLAY_NOISE_SCALE,
+                        f64::from(self.z.wrapping_add(CLAY_NOISE_OFFSET_Z)) * CLAY_NOISE_SCALE,
+                    ) > CLAY_NOISE_THRESHOLD
+                })
             {
                 return m.clay;
             }
             return m.sand;
         }
-        if base == m.stone
-            && depth <= GRAVEL_MAX_DEPTH
-            && self.noise_at(
-                f64::from(x.wrapping_add(GRAVEL_NOISE_OFFSET_X)) * GRAVEL_NOISE_SCALE,
-                f64::from(z.wrapping_add(GRAVEL_NOISE_OFFSET_Z)) * GRAVEL_NOISE_SCALE,
-            ) > GRAVEL_NOISE_THRESHOLD
-        {
-            return m.gravel;
-        }
-        base
-    }
-
-    /// 地层 + 矿石替换,与 Go `generatedBlockAt` 一致:矿石只替换石头,铁优先于煤。
-    pub(super) fn generated_block_at(&self, x: i32, y: i32, z: i32, height: i32) -> u16 {
-        let m = self.materials;
-        let base = self.natural_block_at(x, y, z, height);
         if base != m.stone {
             return base;
         }
-        if y < IRON_MAX_Y && ore_hash(self.seed, x, y, z, IRON_SALT).is_multiple_of(IRON_ODDS) {
-            return m.iron_ore;
+        if depth <= GRAVEL_MAX_DEPTH
+            && *self.gravel.get_or_insert_with(|| {
+                p.noise_at(
+                    f64::from(self.x.wrapping_add(GRAVEL_NOISE_OFFSET_X)) * GRAVEL_NOISE_SCALE,
+                    f64::from(self.z.wrapping_add(GRAVEL_NOISE_OFFSET_Z)) * GRAVEL_NOISE_SCALE,
+                ) > GRAVEL_NOISE_THRESHOLD
+            })
+        {
+            return m.gravel;
         }
-        if y < COAL_MAX_Y && ore_hash(self.seed, x, y, z, COAL_SALT).is_multiple_of(COAL_ODDS) {
-            return m.coal_ore;
-        }
-        base
+        self.stone_at(y)
     }
 
-    /// 单点地形查询,与 Go `TerrainBlockAt` 一致:Y 界外为 air,高度截断到 MaxY−1。
-    pub(crate) fn terrain_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
-        if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
-            return self.materials.air;
+    #[inline]
+    fn stone_at(&self, y: i32) -> u16 {
+        let p = self.params;
+        let m = &p.materials;
+        if y < IRON_MAX_Y
+            && ore_hash(p.seed, self.x, y, self.z, IRON_SALT).is_multiple_of(IRON_ODDS)
+        {
+            return m.iron_ore;
         }
-        let mut height = self.height_at(x, z);
-        if height >= WORLD_MAX_Y {
-            height = WORLD_MAX_Y - 1;
+        if y < COAL_MAX_Y
+            && ore_hash(p.seed, self.x, y, self.z, COAL_SALT).is_multiple_of(COAL_ODDS)
+        {
+            return m.coal_ore;
         }
-        self.generated_block_at(x, y, z, height)
+        m.stone
     }
 }
