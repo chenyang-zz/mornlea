@@ -11,6 +11,7 @@ impl BridgeTerrain {
             camera_dimension: 0,
             deferred: VecDeque::new(),
             deferred_quad_bytes: 0,
+            rust: None,
         }
     }
 
@@ -49,7 +50,7 @@ impl BridgeTerrain {
         self.replay_deferred(&mut summary);
         for op in &ops {
             if op.upsert {
-                self.submit_or_defer_upsert(op.id, op.quads, &mut summary)?;
+                self.submit_or_defer_upsert(op.id, decode_packed_quads(op.quads)?, &mut summary)?;
             } else {
                 self.apply_or_defer_drop(op.id, &mut summary);
             }
@@ -88,6 +89,7 @@ impl BridgeTerrain {
     /// remainder (those operations belonged to the retired session).
     pub(crate) fn reset(&mut self) {
         self.stage.reset();
+        self.rust = None;
         self.deferred.clear();
         self.deferred_quad_bytes = 0;
         self.camera_dimension = 0;
@@ -155,7 +157,7 @@ impl BridgeTerrain {
 
     /// Replay the deferred queue under the ingest bounds, preserving order:
     /// the first refused upsert stops the replay at the queue head.
-    fn replay_deferred(&mut self, summary: &mut TerrainIngestSummary) {
+    pub(super) fn replay_deferred(&mut self, summary: &mut TerrainIngestSummary) {
         let mut drops = INGEST_DROP_LIMIT;
         while let Some(op) = self.deferred.pop_front() {
             let cost = op.quad_bytes();
@@ -195,13 +197,12 @@ impl BridgeTerrain {
 
     /// Submit one upsert, deferring it with its payload when the worker
     /// queue refuses. Fails closed when the retention bound is exceeded.
-    fn submit_or_defer_upsert(
+    pub(super) fn submit_or_defer_upsert(
         &mut self,
         id: SectionId,
-        quads: &[u8],
+        packed: Vec<u64>,
         summary: &mut TerrainIngestSummary,
     ) -> Result<(), u32> {
-        let packed = decode_packed_quads(quads)?;
         let cost = packed.len() * QUAD_BYTES;
         match self.stage.submit(id, packed) {
             Submit::Queued => {
@@ -229,8 +230,12 @@ impl BridgeTerrain {
     /// Apply one producer drop under the per-call bound, deferring the
     /// remainder. A refused drop (stale or zero revision) is a legal
     /// producer-side arbitration outcome, counted and consumed.
-    fn apply_or_defer_drop(&mut self, id: SectionId, summary: &mut TerrainIngestSummary) {
-        let applied = summary.drops_applied + summary.drops_refused;
+    pub(super) fn apply_or_defer_drop(
+        &mut self,
+        id: SectionId,
+        summary: &mut TerrainIngestSummary,
+    ) {
+        let applied = summary.drops_applied + summary.drops_replayed + summary.drops_refused;
         if applied >= INGEST_DROP_LIMIT {
             self.deferred.push_back(DeferredOp::Drop { id });
             summary.drops_deferred += 1;
@@ -244,7 +249,7 @@ impl BridgeTerrain {
 
     /// Drop deferred entries selected by `keep` (retained when true),
     /// keeping the byte accounting exact.
-    fn retain_deferred(&mut self, keep: impl Fn(SectionCoord) -> bool) {
+    pub(super) fn retain_deferred(&mut self, keep: impl Fn(SectionCoord) -> bool) {
         let mut index = 0;
         while index < self.deferred.len() {
             let coord = self.deferred[index].coord();

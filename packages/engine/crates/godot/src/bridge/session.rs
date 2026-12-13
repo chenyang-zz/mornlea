@@ -37,7 +37,13 @@ impl BridgeSession {
     /// buffers' served identities reset on success because wire epochs are
     /// per producer session and a fresh session's epoch space restarts.
     pub(crate) fn create(&mut self) -> u32 {
-        if self.handle.is_some() {
+        if self.handle.is_some()
+            || self
+                .terrain
+                .as_ref()
+                .and_then(BridgeTerrain::owner)
+                .is_some()
+        {
             return abi::STATUS_INVALID_STATE;
         }
         let mut requested = Vec::with_capacity(PILOT_FAMILIES.len());
@@ -203,6 +209,33 @@ impl BridgeSession {
     /// owns the Godot-resource half and hands the finished stage over.
     pub(crate) fn attach_terrain(&mut self, terrain: BridgeTerrain) {
         self.terrain = Some(terrain);
+    }
+
+    /// One renderer may consume the pilot or one token-bound Rust publication.
+    pub(super) fn present_terrain(
+        &mut self,
+        arena: &client_core::rust_core::CoreArena,
+        token: abi::boundary::CoreTokenValue,
+        epoch: ::client_core::SessionEpoch,
+    ) -> Result<crate::terrain_bridge::RustTerrainReport, ::client_core::ClientError> {
+        use ::client_core::ClientError;
+        if self.handle.is_some() {
+            return Err(ClientError::InvalidState);
+        }
+        let terrain = self.terrain.as_mut().ok_or(ClientError::InvalidState)?;
+        let (frame, endpoint) = arena.terrain_source(token, epoch)?;
+        terrain.present(token, frame, |key| endpoint.prepared_resource(key))
+    }
+
+    /// Reset and close invalidate the pulled frame only on success. A refused
+    /// close must leave the token and its renderer intact for retry.
+    pub(super) fn retire_terrain(&mut self, arena: &client_core::rust_core::CoreArena) {
+        if let Some(terrain) = self.terrain.as_mut()
+            && let Some(owner) = terrain.owner()
+            && !arena.owns_terrain(owner)
+        {
+            terrain.reset();
+        }
     }
 
     /// The attached inputs, for idempotent re-attachment checks.

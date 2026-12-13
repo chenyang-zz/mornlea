@@ -162,6 +162,17 @@
       ]
     },
     {
+      "id": "godot-client-project",
+      "classification": "bilingual",
+      "paths": [
+        "apps/mornlea-godot/README.md",
+        "apps/mornlea-godot/README.zh.md"
+      ],
+      "english_path": "apps/mornlea-godot/README.md",
+      "chinese_path": "apps/mornlea-godot/README.zh.md",
+      "revision": "2026-12-13.1"
+    },
+    {
       "id": "godot-client-pilot-baseline",
       "classification": "plan",
       "paths": [

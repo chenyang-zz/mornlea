@@ -219,7 +219,7 @@ impl LightSummary {
 
 /// The opaque prepared-resource key: the epoch, dimension, terrain key,
 /// generation, content revision and nonzero job id of one retained geometry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PreparedResourceKey {
     epoch: SessionEpoch,
     dimension: Dimension,
@@ -278,6 +278,8 @@ impl PreparedResourceKey {
 /// payload, its payload-only byte charge and the identities of every shared
 /// Arc allocation the payload still references.
 struct PendingUnit {
+    /// A skip hint for queued workers. Only the owner's freshness check can publish.
+    cancelled: std::sync::atomic::AtomicBool,
     ticket: PreparationTicket,
     job: PreparationJob,
     charge: usize,

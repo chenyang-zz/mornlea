@@ -66,6 +66,53 @@ impl MornleaClientBridge {
     }
 
     #[func]
+    fn pull_scene_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
+        use crate::abi::boundary::{CoreTokenValue, decode_epoch, outcome};
+
+        self.rust_call2(
+            || boundary_from_variant(&token.to_variant()),
+            || boundary_from_variant(&Variant::from(epoch)),
+            |arena, token, epoch| {
+                outcome(crate::client_core::rust_core::guarded(|| {
+                    arena.pull_scene(CoreTokenValue::from_boundary(token)?, decode_epoch(epoch)?)
+                }))
+            },
+        )
+    }
+
+    #[func]
+    fn present_terrain(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
+        use crate::abi::boundary::{CoreTokenValue, decode_epoch, guard_native};
+        use ::client_core::ClientError;
+
+        let report = guard_native(Self::on_main_thread(), || {
+            let token =
+                CoreTokenValue::from_boundary(&boundary_from_variant(&token.to_variant())?)?;
+            let epoch = decode_epoch(&boundary_from_variant(&Variant::from(epoch))?)?;
+            self.session.present_terrain(&self.rust_cores, token, epoch)
+        });
+        let mut result = VarDictionary::new();
+        let status = match report {
+            Ok(report) => {
+                result.set("live_sections", report.live_sections as i64);
+                result.set("pending_uploads", report.pending_uploads as i64);
+                result.set("upserts_submitted", report.ingest.upserts_submitted as i64);
+                result.set("deferred_pending", report.ingest.deferred_pending as i64);
+                result.set("uploads_applied", report.uploads.uploads_applied as i64);
+                result.set("uploads_failed", report.uploads.uploads_failed as i64);
+                result.set("uploads_discarded", report.uploads.uploads_discarded as i64);
+                abi::STATUS_OK
+            }
+            Err(ClientError::Capacity) => abi::STATUS_INSUFFICIENT_CAPACITY,
+            Err(ClientError::InvalidInput) => abi::STATUS_INPUT_REJECTED,
+            Err(ClientError::InvalidState | ClientError::StaleEpoch) => abi::STATUS_INVALID_STATE,
+            Err(_) => abi::STATUS_INTERNAL,
+        };
+        result.set("status", i64::from(status));
+        result
+    }
+
+    #[func]
     fn family_table(&mut self, token: VarDictionary) -> VarDictionary {
         self.rust_call(
             || boundary_from_variant(&token.to_variant()),
@@ -111,6 +158,7 @@ impl MornleaClientBridge {
         let result = boundary::guard_native(Self::on_main_thread(), || {
             let arguments = arguments()?;
             let value = call(&mut self.rust_cores, &arguments);
+            self.session.retire_terrain(&self.rust_cores);
             Ok(self.rust_envelope(value))
         });
         match result {

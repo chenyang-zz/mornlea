@@ -58,6 +58,7 @@ use engine::native::contracts::{MeshRegistry, WorldgenParams};
 /// nonzero counter, the transport is acquired through `try_connect` and
 /// released exactly once, and every publication is a validator-checked frame.
 pub struct LoginSession {
+    pub(crate) parallel_near: bool,
     limits: ClientLimits,
     hello_timeout: Duration,
     login_timeout: Duration,

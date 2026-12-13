@@ -985,6 +985,12 @@ mod client {
         ) -> Result<StepReport, ClientError> {
             self.core.step(e, w)
         }
+        fn prepared_resource(
+            &self,
+            key: &::client_core::PreparedResourceKey,
+        ) -> Result<Arc<::client_core::PreparedGeometry>, ClientError> {
+            self.core.prepared_resource(key)
+        }
         fn snapshot(&self, e: SessionEpoch) -> Result<Arc<PresentationFrame>, ClientError> {
             if let Some(frame) = self.capture.borrow_mut().inject.take() {
                 return Ok(Arc::new(frame));

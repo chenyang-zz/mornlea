@@ -2,15 +2,28 @@
 
 [ext_resource type="Script" path="res://features/ui/hud/hud_feature.py" id="1_script"]
 
-[node name="HUD" type="Control"]
+[node name="HUD" type="VBoxContainer"]
+offset_left = 16.0
+offset_top = 16.0
+mouse_filter = 2
 script = ExtResource("1_script")
 
 [node name="PilotLabel" type="Label" parent="."]
+layout_mode = 2
+theme_override_constants/outline_size = 3
 
 [node name="ConnectionLabel" type="Label" parent="."]
+layout_mode = 2
+theme_override_constants/outline_size = 3
 
 [node name="HealthLabel" type="Label" parent="."]
+layout_mode = 2
+theme_override_constants/outline_size = 3
 
 [node name="HungerLabel" type="Label" parent="."]
+layout_mode = 2
+theme_override_constants/outline_size = 3
 
 [node name="OxygenLabel" type="Label" parent="."]
+layout_mode = 2
+theme_override_constants/outline_size = 3

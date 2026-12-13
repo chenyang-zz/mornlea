@@ -2,10 +2,10 @@
   "schema_version": 1,
   "generator": "packages/client/cmd/mornlea-godot-assets",
   "input_revision": {
-    "assets_git_tree": "b5d04df4d75032dae1ced35a49c5cdf25904d538",
+    "assets_git_tree": "048144a55b493b60f1d063b5b5c008062efb7027",
     "fonts_git_tree": "8d3ac392aaf29419a01a18775e6f5425fda6367f"
   },
-  "input_checksum": "d263b958507e6a7e8068a8a8dac025861250b7f57bb84c70edfb9b9b71585fc9",
+  "input_checksum": "9e5f23bc674ed69f7cab0e9e90d14fa07a6c55db1957a859aa1b403ce9773ac9",
   "inputs": [
     {
       "path": "packages/client/assets/ITEM_ICONS.md",
@@ -74,13 +74,13 @@
     },
     {
       "path": "packages/client/assets/default_pack_test.go",
-      "sha256": "4cfe0ac1a90d087c09404660036143c62322cd0d59bc19f1f08aaedc93e863e9",
-      "bytes": 24973
+      "sha256": "3f5a1d8718af1fcec98baa1e11d6dc2e4e6cc4126a353c07a5bca43a7f0608fe",
+      "bytes": 24965
     },
     {
       "path": "packages/client/assets/farmland_layers_test.go",
-      "sha256": "165c930d3f6dd516480e72732d8c376fa994f10168ed634c7db29c3c125801d8",
-      "bytes": 3010
+      "sha256": "18c4ce3b59a315424089c3ab246888bb2445ec1aae73c9a56401ee736276429b",
+      "bytes": 3002
     },
     {
       "path": "packages/client/assets/item_icons.go",

@@ -19,7 +19,7 @@
 
 ### Requirement: 客户端从权威方块镜像确定性派生静态方块光
 
-客户端 SHALL 只从已接受的权威方块镜像派生静态方块光。`LightBlockID` MUST 发出等级 `15`，五种火把方块形态 MUST 发出等级 `14`，其余已知或未知方块 MUST 发出 `0`；光在六个轴向上 MUST 只向 `AirID` 或植物相邻格传播并每格衰减 `1`，植物格 MUST 包括既有全部作物阶段与 `ShortGrassID` 且 MUST 不产生额外衰减。玻璃、水及任何其他非空气、非植物方块即使当前或未来被标记为透明也 MUST 阻断方块光，未知方块 MUST 同样阻断；多个光源在同一格 MUST 取最大值。缺失邻区 MUST 按非空气且无发光处理，服务端 MUST NOT 计算、存储或传输光照数组。
+The client SHALL derive static block light from the accepted block mirror. Light blocks emit 15 and all five torch models emit 14. Other blocks emit zero. Light MUST lose one level per axial step through air, plants (including crops and short grass), and water. A cell MUST take the maximum contribution from all sources. Glass, other solids, unknown blocks and missing neighbors MUST stop propagation. The server MUST NOT compute, store or transmit light arrays.
 
 #### Scenario: 单光源按距离衰减
 
@@ -41,11 +41,19 @@
 - **THEN** 每条路径中与光源相邻的植物格 MUST 为 `14`，紧邻该植物之后的空气格 MUST 为 `13`
 - **AND** 作物与 `ShortGrassID` MUST 都只承担每格 `1` 的正常衰减，不得施加植物材料额外衰减
 
-#### Scenario: 非空气方块与缺失邻区阻断传播
+#### Scenario: Torchlight crosses water at a chunk boundary
 
-- **GIVEN** 发光块与目标位置之间存在玻璃、水、任一其他非空气且非植物方块、当前客户端未知的方块，或尚未加载的邻区
-- **WHEN** 客户端派生边界处的方块光
-- **THEN** 光 MUST NOT 因该方块当前或未来的透明属性而穿过边界产生亮缝，邻区到达或方块身份变为已知后 MUST 从最新镜像重新收敛
+- **GIVEN** a level-14 torch beside three water cells and one air cell in a sealed tunnel
+- **WHEN** the client builds the adjacent section across the chunk boundary
+- **THEN** the three water cells MUST receive 13, 12 and 11, and the air cell MUST receive 10
+- **AND** removing the only source MUST leave all four cells dark
+
+#### Scenario: Blocked and missing neighbors
+
+- **GIVEN** the only path crosses glass, a solid block, an unknown block or a missing neighbor
+- **WHEN** the client computes block light at the boundary
+- **THEN** light MUST NOT pass along that path
+- **AND** the client MUST recompute from the latest mirror when the neighbor becomes available
 
 #### Scenario: 多光源结果确定且取最大值
 

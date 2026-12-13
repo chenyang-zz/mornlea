@@ -29,6 +29,14 @@ pub trait ClientEndpoint {
         work: ClientWorkBudget,
     ) -> Result<StepReport, ClientError>;
     fn snapshot(&self, epoch: SessionEpoch) -> Result<Arc<PresentationFrame>, ClientError>;
+    /// Resolve a retained resource without transferring arena ownership.
+    /// Endpoints with no geometry cannot satisfy a resource reference.
+    fn prepared_resource(
+        &self,
+        _key: &crate::preparation::PreparedResourceKey,
+    ) -> Result<Arc<crate::preparation::PreparedGeometry>, ClientError> {
+        Err(ClientError::InvalidState)
+    }
     fn reset(&mut self, epoch: SessionEpoch) -> Result<SessionEpoch, ClientError>;
     fn close(&mut self) -> Result<(), ClientError>;
 }
@@ -46,6 +54,13 @@ impl ClientCore {
         config.validate()?;
         let session = crate::session::login::LoginSession::new(config.clone())?;
         Ok(Self { config, session })
+    }
+
+    /// Allow CPU workers to prepare independent near sections within a step.
+    /// The caller still receives one ordered, complete publication.
+    pub fn with_parallel_near(mut self) -> Self {
+        self.session.parallel_near = true;
+        self
     }
 
     pub fn config(&self) -> &ClientConfig {
@@ -87,6 +102,12 @@ impl ClientEndpoint for ClientCore {
     }
     fn snapshot(&self, epoch: SessionEpoch) -> Result<Arc<PresentationFrame>, ClientError> {
         self.session.snapshot(epoch)
+    }
+    fn prepared_resource(
+        &self,
+        key: &crate::preparation::PreparedResourceKey,
+    ) -> Result<Arc<crate::preparation::PreparedGeometry>, ClientError> {
+        ClientCore::prepared_resource(self, key)
     }
     fn reset(&mut self, epoch: SessionEpoch) -> Result<SessionEpoch, ClientError> {
         self.session.reset(epoch)

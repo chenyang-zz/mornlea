@@ -32,8 +32,7 @@ pub(crate) fn valid_input() -> Vec<u8> {
             input[entry + 4 + face * 2..entry + 6 + face * 2]
                 .copy_from_slice(&material.to_le_bytes());
         }
-        // id=40000 冒充一格流体：h_raw=9、额外衰减 1，用来证明这两个新字节
-        // 真的跨过了 ABI 边界（0 是非流体哨兵，若编码丢失就会读回 None/0）。
+        // A sparse water ID exercises both bytes on the unaligned input path.
         input[entry + 16] = if id == 40000 { 9 } else { 0 };
         input[entry + 17] = u8::from(id == 40000);
     }
@@ -91,20 +90,19 @@ fn parses_unaligned_little_endian_input_without_typed_casts() {
     assert_eq!(parsed.barrier_id, 1);
     assert_eq!(parsed.block(1, 2, 3), 0x1234);
     assert_eq!(parsed.block(-17, 0, 0), 1);
-    assert_eq!(parsed.sky_light(3, 0, 5), 15);
-    assert_eq!(parsed.sky_light(3, 0, -17), 0);
+    assert_eq!(parsed.column_height(3, 5), Some(-33));
+    assert_eq!(parsed.column_height(3, -17), None);
     assert!(parsed.registry.opaque(1));
     assert!(!parsed.registry.opaque(30000));
-    assert_eq!(parsed.registry.emission(40000), 7);
-    assert_eq!(parsed.registry.emission(30000), 0);
+    let entry = parsed.registry.entries().find(|e| e.id == 40000).unwrap();
+    assert_eq!(entry.emission, 7);
+    assert_eq!(entry.light_attenuation, 1);
+    assert_eq!(entry.material[5], 40005);
     assert_eq!(parsed.registry.material(40000, 5), Some(40005));
     assert_eq!(parsed.registry.material(40000, 6), None);
     assert_eq!(parsed.registry.fluid_height(40000), Some(9));
     assert_eq!(parsed.registry.fluid_height(1), None);
     assert_eq!(parsed.registry.fluid_height(30000), None);
-    assert_eq!(parsed.registry.light_attenuation(40000), 1);
-    assert_eq!(parsed.registry.light_attenuation(1), 0);
-    assert_eq!(parsed.registry.light_attenuation(30000), 0);
     assert!(parsed.registry.face_visible(1, 40000));
     assert!(!parsed.registry.face_visible(30000, 0));
 }
@@ -242,8 +240,7 @@ fn rejects_malformed_registry_and_overbright_emission() {
         InputError::Registry
     );
 
-    // light_attenuation 的合法域是 0..=1，2 就要被拒——这是 light::build_sky 分桶
-    // 证明的前提（桶宽 = 1），不是天空光值域。挡在校验层，越界条目根本进不了 BFS。
+    // The light input supports only zero and unit dampening.
     let mut attenuation = valid_input();
     attenuation[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 17] = 2;
     assert_eq!(

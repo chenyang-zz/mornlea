@@ -641,6 +641,68 @@ fn fluid_material_and_light_summaries() {
     assert_resources_resolve(&h, &records);
 }
 
+#[test]
+fn empty_center_retires_geometry_but_keeps_the_neighbor_summary() {
+    let mut h = new_harness(
+        1,
+        7,
+        far_config(false, 2, 3, 24 * charge()),
+        frozen_limits(),
+    );
+    let chunk = ChunkPos::new(0, 0);
+    let mut entries = h.registry.entries().to_vec();
+    entries[4].id = u16::MAX;
+    entries.swap(4, 5);
+    let visibility = [0, 1, 0, 0, 0, 0];
+    h.registry =
+        Arc::new(engine::native::mesh::try_new_registry(&entries, &visibility, 0, 5).unwrap());
+    let publish_center = |h: &mut Harness, revision, block| {
+        set_mirror(h, &[(Dimension::OVERWORLD, 0, 0, revision)]);
+        let mut blocks = vec![0; 110592];
+        blocks[..4096].fill(2);
+        blocks[4096..8192].fill(3);
+        blocks[8192] = 900;
+        blocks[13 * 4096 + 2048] = block;
+        blocks[110590..].fill(u16::MAX);
+        let view = OwnedMeshView::try_new(
+            blocks.into_boxed_slice().try_into().unwrap(),
+            [false; 9],
+            Box::new([[0; 256]; 9]),
+            MIN_Y,
+            Arc::clone(&h.registry),
+        )
+        .unwrap();
+        let section = TerrainKey::Section(SectionKey::try_new(chunk, 0).unwrap());
+        let key = PreparedResourceKey::try_new(
+            h.epoch,
+            Dimension::OVERWORLD,
+            section,
+            1,
+            revision,
+            revision,
+        )
+        .unwrap();
+        let job = PreparationJob::try_new(key, PreparationPayload::Near(view)).unwrap();
+        admit_near(h, job).unwrap();
+        publish(h, chunk, full_budget()).unwrap()
+    };
+    let first = publish_center(&mut h, 1, 1);
+    let old = *first[0].resource().unwrap();
+    assert_eq!(h.queue.prepared_resource(&old).unwrap().quads(), 6);
+
+    let records = publish_center(&mut h, 2, 0);
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].header().operation(), FamilyOperation::Remove);
+    let key = *records[1].resource().unwrap();
+    assert_eq!(*records[1].material(), TerrainMaterial::Water);
+    assert_eq!(*records[1].light(), LightSummary::try_new(15, 14).unwrap());
+    assert_eq!(h.queue.prepared_resource(&key).unwrap().quads(), 0);
+    assert_eq!(
+        h.queue.prepared_resource(&old),
+        Err(ClientError::InvalidInput)
+    );
+}
+
 /// `terrain::section_replacement`: a newer confirmed chunk revision
 /// replaces the published mesh through one ordered remove before the same
 /// full key is reused at the new revision, and the arena retains only the

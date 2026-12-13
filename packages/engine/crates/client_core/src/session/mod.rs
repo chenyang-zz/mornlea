@@ -15,6 +15,7 @@ pub mod lifecycle;
 pub mod login;
 pub mod mirror;
 mod world;
+pub(crate) use world::MeshNeighborhood;
 
 use std::collections::BTreeMap;
 

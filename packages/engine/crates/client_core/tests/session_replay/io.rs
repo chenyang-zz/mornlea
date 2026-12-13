@@ -1231,3 +1231,31 @@ fn wrong_double_admits_partial_and_unbounded_transport() {
     let ticket = fresh.connect();
     assert_eq!(fresh.poll(ticket), TransportPoll::Pending);
 }
+
+#[test]
+fn tcp_burst_and_large_frame_reach_the_peer_in_order_without_replies() {
+    let tcp = TcpConnector::new(
+        NonZeroU64::new(1).unwrap(),
+        ClientLimits::try_new().unwrap(),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let listener = loopback();
+    let ticket = tcp
+        .try_connect(&Endpoint::Tcp(listener.local_addr().unwrap()), &identity())
+        .unwrap();
+    let mut peer = accept_bounded(&listener, WAIT);
+    assert_eq!(poll_bounded(&tcp, ticket, WAIT), TransportPoll::Connected);
+    let mut frames = small_frames(64);
+    frames.push(frame_with_body(100_000));
+    frames.extend(small_frames(24));
+    for frame in &frames {
+        tcp.try_send(ticket, frame).unwrap();
+    }
+    let expected = frames.concat();
+    assert_eq!(
+        read_exact_bounded(&mut peer, expected.len(), WAIT),
+        expected
+    );
+    tcp.close(ticket).unwrap();
+}

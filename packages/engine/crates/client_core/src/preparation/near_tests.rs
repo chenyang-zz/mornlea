@@ -819,3 +819,118 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
         1
     );
 }
+
+#[test]
+fn streaming_neighbor_edit_cancels_worker_before_draining_even_when_admissions_pause() {
+    let mut world = WorldConfirmed::default();
+    let chunk = ChunkPos::new(0, 0);
+    let neighbor = ChunkPos::new(1, 0);
+    let dim = Dimension::OVERWORLD;
+    column(&mut world, dim, chunk, 1);
+    column(&mut world, dim, neighbor, 1);
+    write(&mut world, chunk, 1, -60, 2);
+    let registry = mesh_registry().unwrap();
+    let (mut scheduler, queue, mut publisher) = owners(ClientLimits::try_new().unwrap());
+    let mut queue = queue.parallel_near(true);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    assert_eq!(
+        scheduler
+            .dispatch(
+                &world,
+                dim,
+                None,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                one
+            )
+            .unwrap(),
+        1
+    );
+    let key = scheduler.admitted.values().next().unwrap().key;
+    assert_eq!(queue.work(one), 0);
+    column(&mut world, dim, neighbor, 2);
+    let pause = ClientWorkBudget::try_new(0, 0).unwrap();
+    assert_eq!(
+        scheduler
+            .dispatch(
+                &world,
+                dim,
+                None,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                pause
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(scheduler.metadata_count(), 0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while queue.pending_jobs() != 0 {
+        assert!(std::time::Instant::now() < deadline);
+        queue.work(one);
+        std::thread::yield_now();
+    }
+    assert!(queue.poll_ready().is_none());
+    assert!(!queue.owns_key(&key));
+    scheduler.cursor = Some((0, 0, 0));
+    assert_eq!(
+        scheduler
+            .dispatch(
+                &world,
+                dim,
+                None,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                one
+            )
+            .unwrap(),
+        1
+    );
+    assert!(scheduler.admitted.values().next().unwrap().key.generation() > key.generation());
+}
+
+#[test]
+fn streaming_skips_known_air_until_a_block_appears() {
+    let dim = Dimension::OVERWORLD;
+    let chunk = ChunkPos::new(-1, 0);
+    let mut world = WorldConfirmed::default();
+    column(&mut world, dim, chunk, 1);
+    let registry = mesh_registry().unwrap();
+    let (mut scheduler, queue, mut publisher) = owners(ClientLimits::try_new().unwrap());
+    let mut queue = queue.parallel_near(true);
+    let budget = ClientWorkBudget::try_new(0, 32).unwrap();
+    assert_eq!(
+        scheduler
+            .dispatch(
+                &world,
+                dim,
+                None,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                budget
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(queue.tickets_issued(), 0);
+    write(&mut world, chunk, 1, 73, 2);
+    assert_eq!(
+        scheduler
+            .dispatch(
+                &world,
+                dim,
+                None,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                budget
+            )
+            .unwrap(),
+        1
+    );
+    assert_eq!(queue.pending_jobs(), 1);
+}

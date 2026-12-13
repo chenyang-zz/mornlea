@@ -58,6 +58,12 @@ class ui_feature(Node):
             self._hud.call("deactivate_feature")
         self._epoch = 0
 
+    def apply_rust_frame(self, frame: object) -> str:
+        if self._hud is None:
+            return "the hud presentation is missing"
+        result = self._hud.call("apply_rust_frame", frame)
+        return result if isinstance(result, str) else "invalid hud apply result"
+
     def apply_typed_frame(self, frame: object) -> str:
         if self._hud is None:
             return "the minimum HUD is missing"

@@ -1,26 +1,15 @@
-"""Own the pilot session lifecycle display through the typed native bridge.
+"""Display the host's confirmed Rust session and forward explicit join requests.
 
-This is the first real Godot feature scene: it drives the producer session
-(`create`/`connect`/`poll`/`close` are feature-owned bridge methods) and maps
-the confirmed connection state onto a minimal Control display. The display
-never fabricates state: every phase word comes from the bridge's typed poll
-result, and the terminal phase plus its stable error line come from the
-bridge's typed status view (`session_status_typed`). Record decoding is
-Rust-owned per the pilot's design decision 4 — Python consumes typed
-Godot-visible semantic values only, and any typed-view disagreement fails
-closed to the stable internal error.
-
-Address policy: the feature never dials on its own. Without an explicit
-`request_connect(address)` call it shows the not-ready display, so headless
-lifecycle smokes stay offline-honest and no address is ever hardcoded.
+Standalone pilot fixtures still exercise their own typed session lifecycle.
 """
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from py4godot.classes import gdclass
 from py4godot.classes.Control import Control
+from py4godot.classes.core import Dictionary
 from py4godot.classes.Node import Node
 from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
     register_cast_function,
@@ -66,6 +55,14 @@ CAUSE_DISPLAY = {
     6: "An internal client error occurred.",
 }
 INTERNAL_ERROR_TEXT = "An internal client error occurred."
+
+RUST_PHASE = {
+    "Disconnected": PHASE_DISCONNECTED,
+    "Connecting": 1,
+    "Handshaking": 2,
+    "Admitted": 4,
+    "Closing": PHASE_DISCONNECTED,
+}
 
 
 @runtime_checkable
@@ -149,6 +146,11 @@ class session_feature(Control):
         bridge = self._bridge
         if bridge is None:
             return "the typed bridge service is not bound"
+        root = self.get_node_or_null("../..")
+        if root is not None and root.has_method("request_connect"):
+            # Production has exactly one host-owned session, even on refusal.
+            reply = root.call("request_connect", address)
+            return reply if isinstance(reply, str) else "Rust connection failed"
         if self._session_open:
             return "a connection request is already active"
         if not address:
@@ -181,6 +183,26 @@ class session_feature(Control):
             self._set_display(PHASE_DISPLAY[PHASE_DISCONNECTED], "")
         else:
             self._set_display(PHASE_DISPLAY[PHASE_DISCONNECTED], INTERNAL_ERROR_TEXT)
+
+    def apply_rust_frame(self, frame: Any) -> str:
+        """Observe the host's session without creating or polling another connection."""
+        records = frame.get("session")
+        if records.size() == 0:
+            return ""
+        session = records.get(0)
+        terminal = session.get("terminal")
+        phase = RUST_PHASE[session.get("phase")]
+        error = ""
+        if isinstance(terminal, Dictionary):
+            phase = PHASE_DISCONNECTED
+            cause = str(terminal.get("tag"))
+            if cause != "LocalClose":
+                detail = terminal.get("value")
+                error = detail if isinstance(detail, str) else cause
+        if self._phase_label is not None:
+            self._phase_label.call("set_visible", False)
+        self._set_display(PHASE_DISPLAY[phase], error)
+        return ""
 
     def drive_session(self, elapsed_ns: int, message_budget: int, mesh_budget: int) -> int:
         """Advance the owned session for the host's single bounded step."""

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from py4godot.classes import gdclass
-from py4godot.classes.core import Vector3
+from py4godot.classes.core import Dictionary, Vector3
 from py4godot.classes.Node import Node
 from py4godot.classes.Object import Object
 
@@ -47,10 +47,17 @@ class mining_overlay(Node):
         if blocked:
             self._mesh.call("set_visible", False)
 
+    def apply_player_view(self, frame: Any) -> None:
+        records = frame.get("player-view")
+        if not frame.get("admitted"):
+            self._mesh.call("set_visible", False)
+        elif records.size() == 1:
+            self._apply_feedback(records.get(0).get("mining_feedback"))
+
     def apply_typed_frame(self, frame: Any) -> None:
         families = frame.get("families")
         admitted = False
-        crack = None
+        feedback = None
         for index in range(families.size()):
             family = families.get(index)
             name = family.get("key").get("logical_name")
@@ -59,14 +66,23 @@ class mining_overlay(Node):
                 continue
             if name == "session":
                 session = records.get(0)
-                admitted = session.get("phase") == "Admitted" and session.get("terminal") is None
+                admitted = session.get("phase") == "Admitted" and not isinstance(
+                    session.get("terminal"), Dictionary
+                )
             elif name == "player-view":
                 feedback = records.get(0).get("mining_feedback")
-                if feedback.get("tag") == "Crack":
-                    crack = feedback.get("value")
-        if self._blocked or not admitted or crack is None or self._material is None:
+        self._apply_feedback(feedback if admitted else None)
+
+    def _apply_feedback(self, feedback: Any) -> None:
+        if (
+            self._blocked
+            or feedback is None
+            or feedback.get("tag") != "Crack"
+            or self._material is None
+        ):
             self._mesh.call("set_visible", False)
             return
+        crack = feedback.get("value")
         target = crack.get("target")
         self._mesh.call(
             "set_position",

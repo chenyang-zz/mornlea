@@ -23,6 +23,11 @@ except ImportError:  # pragma: no cover - source-level checks run without Godot
             return (x, y, z)
 
 
+# client_core publishes the player's base position. Mining rays add the
+# same domain::mining::DEFAULT_EYE_HEIGHT before tracing from that point.
+EYE_HEIGHT = 1.62
+
+
 @runtime_checkable
 class _DictionaryView(Protocol):
     def __getitem__(self, key: str) -> object: ...
@@ -105,6 +110,38 @@ class camera_feature(Node):
         if not isinstance(typed, _DictionaryView):
             return self._fail("the typed frame answer is not a dictionary")
         return self.apply_typed_frame(typed)
+
+    def apply_rust_frame(self, frame: Any) -> str:
+        records = frame.get("player-view")
+        if not frame.get("admitted") or self._ui_blocked:
+            self._hide_for_boundary()
+            return ""
+        if records.size() == 0:
+            return ""
+        if self._camera is None:
+            return self._fail("the Camera3D presentation node is missing")
+        view = records.get(0)
+        ray = view.get("look_ray")
+        # A nil value read back from a Py4Godot Dictionary can be an integer.
+        if hasattr(ray, "get"):
+            origin = ray.get("origin")
+            look = ray.get("look")
+        else:
+            look = view.get("predicted_pose")
+            if not hasattr(look, "get"):
+                look = view.get("confirmed_pose")
+            origin = look.get("position")
+        eye = Vector3.new3(origin.get(0), origin.get(1) + EYE_HEIGHT, origin.get(2))
+        # Rust's look_direction and Camera3D both face -Z at zero yaw and
+        # rotate upwards for positive pitch. Keep the scene's lens settings.
+        rotation = Vector3.new3(look.get("pitch"), look.get("yaw"), 0.0)
+        self._camera.call("set_position", eye)
+        self._camera.call("set_rotation", rotation)
+        self._camera.call("set_current", True)
+        self._ready_state = True
+        self._last_error = ""
+        self._apply_count += 1
+        return ""
 
     def apply_typed_frame(self, typed: _DictionaryView) -> str:
         """Apply a frame already sampled by the player-view coordinator."""

@@ -99,7 +99,7 @@ pub unsafe extern "C" fn mornlea_mesh_section(
         })?;
         // SAFETY: scratch 在进入 catch_unwind 前已通过对齐、长度和地址范围检查。
         let mut scratch = unsafe { light_scratch_from_raw(scratch) };
-        build_light(&input, &input.registry, &mut scratch).map_err(|error| match error {
+        build_light(&input, &mut scratch).map_err(|error| match error {
             LightError::EmissionOutOfRange => MORNLEA_STATUS_EMISSION,
             LightError::QueueOverflow => MORNLEA_STATUS_QUEUE_OVERFLOW,
         })?;
@@ -129,33 +129,7 @@ pub unsafe extern "C" fn mornlea_mesh_section(
         let entries_base =
             16 + input.blocks.len() + input.heights_present.len() + input.heights.len();
         let entries_end = entries_base + registry_count * 20;
-        let mut entries = Vec::with_capacity(registry_count);
-        for record in bytes[entries_base..entries_end].chunks_exact(20) {
-            let mut material = [0u16; 6];
-            for (slot, pair) in material.iter_mut().zip(record[4..16].chunks_exact(2)) {
-                *slot = u16::from_le_bytes([pair[0], pair[1]]);
-            }
-            let model = match record[19] {
-                0 => MeshModel::Default,
-                1 => MeshModel::StandingTorch,
-                2 => MeshModel::WallTorchPosX,
-                3 => MeshModel::WallTorchNegX,
-                4 => MeshModel::WallTorchPosZ,
-                5 => MeshModel::WallTorchNegZ,
-                6 => MeshModel::Bed,
-                _ => return Err(MORNLEA_STATUS_REGISTRY),
-            };
-            entries.push(MeshRegistryEntry {
-                id: u16::from_le_bytes([record[0], record[1]]),
-                opaque: record[2] != 0,
-                emission: record[3],
-                material,
-                fluid_height: record[16],
-                light_attenuation: record[17],
-                block_top_raw: record[18],
-                model,
-            });
-        }
+        let entries: Vec<_> = input.registry.entries().collect();
         let mut visibility = Vec::with_capacity(registry_count * words_per_row);
         for word in bytes[entries_end..].chunks_exact(8) {
             let word: [u8; 8] = word.try_into().expect("exact-size chunk");

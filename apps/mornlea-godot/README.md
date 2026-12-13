@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-revision: 2026-10-13.1
+revision: 2026-12-13.1
 ---
 
 # Mornlea Godot Client
@@ -47,9 +47,21 @@ scripts/godot/openable-smoke.sh --without-native
 scripts/godot/openable-smoke.sh --without-python
 ```
 
+## Join a Rust server from the main scene
+
+The production catalog opens Rust `client_core` and activates six features offline. After preparing the runtime and GDExtension, pass a running server's numeric TCP address to join.
+
+```bash
+scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
+```
+
+For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. The scene requests a view distance of 2. Each step retains the limits of 64 messages and 32 mesh jobs. The native bridge sends prepared near terrain to Godot's RenderingServer. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
+
 ## Linux x86_64 distribution
 
 Linux builds use the same production feature catalog as the macOS project. The qualified target is `x86_64-unknown-linux-gnu`; the Godot export preset is `Mornlea Linux x86_64`. This packages the existing desktop pilot features and does not establish full game feature parity.
+
+The export tool uses Go and the host engine library to verify the generated atlas at build time. The running game loads the Rust GDExtension.
 
 Prepare Go 1.26, Rust 1.97.1, the pinned GNU C++ toolchain from `scripts/godot/py4godot/linux-build-inputs.env`, `patchelf`, `binutils`, `ripgrep`, `unzip`, and `shasum`. Then prepare the host-native Rust libraries, official Godot editor/templates, and embedded Python runtime, and export and verify the production main scene headlessly:
 
@@ -61,7 +73,7 @@ make godot-build
 make godot-export-linux
 ```
 
-The default output is the ignored `build/godot-linux/` directory. Distribute that entire directory: `mornlea.x86_64`, `mornlea.pck`, the colocated Rust/Go shared libraries, and `addons/py4godot/cpython-3.14.4-linux64/` are one unit. CPython loads its standard library from this filesystem tree, so copying only the executable and PCK is insufficient. Production Python scripts also remain at their mapped filesystem paths because Py4Godot executes their classes through its file loader. The current ELF artifacts require glibc 2.34 or newer and a system `libstdc++` providing `GLIBCXX_3.4.32` (GCC 13.2 or newer). Launch the exported executable directly; no system Python, `PYTHONPATH`, `LD_LIBRARY_PATH`, runtime installer, or network download is needed.
+The default output is the ignored `build/godot-linux/` directory. Distribute that entire directory: `mornlea.x86_64`, `mornlea.pck`, the Rust GDExtension, and `addons/py4godot/cpython-3.14.4-linux64/` are one unit. CPython loads its standard library from this filesystem tree, so copying only the executable and PCK is insufficient. Production Python scripts also remain at their mapped filesystem paths because Py4Godot executes their classes through its file loader. The current ELF artifacts require glibc 2.34 or newer and a system `libstdc++` providing `GLIBCXX_3.4.32` (GCC 13.2 or newer). Launch the exported executable directly; no system Python, `PYTHONPATH`, `LD_LIBRARY_PATH`, runtime installer, or network download is needed.
 
 The Python loader is compiled with the compiler identified in `scripts/godot/py4godot/linux-build-inputs.env`; its loader, patch series, source archive, and complete runtime checksums are independently pinned. A different compiler or altered runtime is rejected before export. The editor and template archives are SHA-256 checked against `scripts/godot/version.env`; the Linux editor digest was obtained after checking the official release SHA-512 manifest.
 
@@ -128,7 +140,7 @@ scripts/godot/terrain-smoke.sh
 
 ## Architecture boundary
 
-Godot owns desktop windowing, keyboard/mouse collection, presentation, pilot UI, and Godot resource lifecycles. The current default Go client and the separately selectable accepted Rust core each own their protocol v45 session, mirrors, prediction, semantic frame state and bounded network processing when selected. Numerical mesh, lighting, collision, raycast, and physics remain in engine ABI v11. The authoritative Go server remains the only owner of world and player truth.
+Godot owns desktop windowing, keyboard/mouse collection, presentation, pilot UI, and Godot resource lifecycles. Rust client_core owns the Godot main scene’s protocol v45 session, mirrors, prediction, semantic frame state and bounded network processing. Numerical mesh, lighting, collision, raycast, and physics remain in engine ABI v11. The server remains authoritative for world and player state.
 
 Future functionality extends the same root through coarse `features/`, `platform/desktop/`, `config/`, and the single `addons/mornlea_bridge/` boundary. Bootstrap must remain feature-agnostic. Mobile, Web, console, touch, sensors, and mobile lifecycle support are outside this project.
 
@@ -136,7 +148,7 @@ Generated editor cache and native bridge binaries are ignored. Script and shader
 
 ## Rust core qualification
 
-[F3 completion evidence](../../openspec/changes/rust-client-core/completion-handoff.md) records accepted source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual Memory/TCP integration, 100 native session processes and the complete Darwin arm64 Python/export matrix. The production default cutover remains a separate P14 gate.
+[F3 completion evidence](../../openspec/changes/rust-client-core/completion-handoff.md) records accepted source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual Memory/TCP integration, 100 native session processes and the complete Darwin arm64 Python/export matrix. This historical qualification predates the main scene integration above.
 
 The Rust session host is exercised through an explicit test catalog. On the
 qualified Darwin arm64 environment, with headless runtime execution authorized:

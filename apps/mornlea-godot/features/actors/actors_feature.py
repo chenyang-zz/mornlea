@@ -1,4 +1,4 @@
-"""Own bounded actor presentation while entity state remains in Go."""
+"""Own bounded actor presentation from the active session."""
 
 from __future__ import annotations
 
@@ -81,6 +81,12 @@ class actors_feature(Node):
             return "the typed entity frame answer is not a dictionary"
         failure = self._remote_players.call("apply_typed_frame", typed)
         return failure if isinstance(failure, str) else "the remote-player apply result is invalid"
+
+    def apply_rust_frame(self, frame: object) -> str:
+        if self._remote_players is None:
+            return "the remote players presentation is missing"
+        result = self._remote_players.call("apply_rust_frame", frame)
+        return result if isinstance(result, str) else "invalid remote players apply result"
 
     def apply_typed_frame(self, typed: _DictionaryView) -> str:
         """Apply the immutable entity view sampled by the host driver."""

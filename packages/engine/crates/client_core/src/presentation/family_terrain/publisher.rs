@@ -41,21 +41,18 @@ impl TerrainPublisher {
         queue: &mut PreparationQueue,
         job: PreparationJob,
     ) -> Result<PreparationTicket, RejectedPreparation> {
-        let key = *job.key();
-        let summary = match job.payload() {
-            PreparationPayload::Near(payload) => Some(summarize_payload(payload)),
-            PreparationPayload::Far(_) => None,
-        };
-        let ticket = queue.try_submit(job)?;
-        self.prune_summaries(queue);
-        if let Some(summary) = summary {
-            if let Some((_, held)) = self.summaries.iter_mut().find(|(held, _)| held == &key) {
-                *held = summary;
-            } else {
-                self.summaries.push((key, summary));
-            }
+        self.near_admissions(queue).submit(job)
+    }
+
+    pub(crate) fn near_admissions<'a>(
+        &'a mut self,
+        queue: &'a mut PreparationQueue,
+    ) -> NearAdmissions<'a> {
+        NearAdmissions {
+            publisher: self,
+            queue,
+            pruned: false,
         }
-        Ok(ticket)
     }
 
     /// Publishes one terrain family change vector through the real owners.
@@ -357,20 +354,28 @@ impl TerrainPublisher {
     /// Releases exact prior keys and moves prebuilt references after whole-frame validation.
     /// This single-owner commit performs no allocation or fallible work.
     pub fn commit(&mut self, queue: &mut PreparationQueue, publication: TerrainPublication) {
+        // Prepare already pruned unowned summaries. Only this retirement
+        // list loses its last reference during the allocation-free commit.
         for key in &publication.retire {
             let _ = queue.forget(key);
+            self.forget_summary(key);
         }
         self.published = publication.published;
         self.retry.clear();
-        self.prune_summaries(queue);
     }
 
     fn prune_summaries(&mut self, queue: &PreparationQueue) {
-        self.summaries.retain(|(key, _)| {
-            self.published.contains(key)
-                || self.retry.iter().any(|(held, _)| held == key)
-                || queue.owns_key(key)
-        });
+        if self.summaries.is_empty() {
+            return;
+        }
+        let mut held: Vec<_> = queue
+            .owned_keys()
+            .chain(&self.published)
+            .chain(self.retry.iter().map(|(key, _)| key))
+            .collect();
+        held.sort_unstable();
+        self.summaries
+            .retain(|(key, _)| held.binary_search(&key).is_ok());
     }
 
     fn retry_current(
@@ -401,5 +406,48 @@ impl TerrainPublisher {
     /// publishable set.
     fn forget_summary(&mut self, key: &PreparedResourceKey) {
         self.summaries.retain(|(held, _)| held != key);
+    }
+}
+
+/// Submitting only adds ownership. While both owners are borrowed here,
+/// no result can be drained, forgotten or invalidated between submissions.
+pub(crate) struct NearAdmissions<'a> {
+    publisher: &'a mut TerrainPublisher,
+    queue: &'a mut PreparationQueue,
+    pruned: bool,
+}
+
+impl NearAdmissions<'_> {
+    pub(crate) fn charge(&self) -> usize {
+        self.queue.charge()
+    }
+
+    pub(crate) fn submit(
+        &mut self,
+        job: PreparationJob,
+    ) -> Result<PreparationTicket, RejectedPreparation> {
+        let key = *job.key();
+        let summary = match job.payload() {
+            PreparationPayload::Near(payload) => Some(summarize_payload(payload)),
+            PreparationPayload::Far(_) => None,
+        };
+        let ticket = self.queue.try_submit(job)?;
+        if !self.pruned {
+            self.publisher.prune_summaries(self.queue);
+            self.pruned = true;
+        }
+        if let Some(summary) = summary {
+            if let Some((_, held)) = self
+                .publisher
+                .summaries
+                .iter_mut()
+                .find(|(held, _)| held == &key)
+            {
+                *held = summary;
+            } else {
+                self.publisher.summaries.push((key, summary));
+            }
+        }
+        Ok(ticket)
     }
 }

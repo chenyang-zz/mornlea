@@ -68,6 +68,8 @@
 
 uint32_t mornlea_engine_abi_version(void);
 
+/* A water entry has nonzero fluid_height and light_attenuation 1.
+ * Water ends direct sunlight. Both propagated channels lose one level per cell. */
 uint32_t mornlea_mesh_section(
     uint32_t abi_version,
     const uint8_t *input,

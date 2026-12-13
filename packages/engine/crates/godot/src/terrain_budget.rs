@@ -1,5 +1,5 @@
-//! Fixed per-frame terrain upload/drop budgets, out-of-view reclamation,
-//! and session reset for the pilot Godot terrain path.
+//! Capped terrain uploads, out-of-view reclamation, and session reset.
+//! The Rust scene additionally limits time spent draining ready meshes.
 //!
 //! Design decision 5 of the Godot client migration rules the split: "a
 //! Rust worker first prepares owned CPU arrays; the main thread submits
@@ -84,8 +84,8 @@
 //! the worker around its own decode, attributing prepare cost where it
 //! happens instead of estimating it on the main thread), and renderer
 //! wall time (reclamation frees plus section upserts) measured inside
-//! `frame`. Timings are recorded observations only: no queue, budget, or
-//! ordering decision in this module reads a clock. Live counts come
+//! `frame`. Rust upload pacing uses the elapsed drain time within this
+//! frame only. The pilot retains its fixed count limit. Live counts come
 //! from the RID table at the end of each frame; peak counts are
 //! session-lifetime high-water marks and deliberately survive `reset`,
 //! because a peak that reset clears would defeat the purpose of a
@@ -168,6 +168,27 @@ pub(crate) struct CameraSection {
     pub(crate) dimension: u32,
     pub(crate) x: i32,
     pub(crate) z: i32,
+}
+
+/// Owned by one Rust publication epoch. Outstanding jobs include superseded
+/// work until the worker returns it, even when no live key awaits a result.
+#[derive(Default)]
+pub(crate) struct UploadPacing {
+    outstanding: usize,
+    settled_view: Option<CameraSection>,
+}
+
+impl UploadPacing {
+    pub(crate) fn submitted(&mut self, jobs: usize) {
+        self.outstanding += jobs;
+    }
+
+    /// Allow a millisecond for a light queue and up to two under pressure.
+    /// The first ready result always gets through, even on a slow renderer.
+    fn slice(&self) -> Duration {
+        let extra = self.outstanding.saturating_sub(1).min(8);
+        Duration::from_micros(1_000 + 125 * extra as u64)
+    }
 }
 
 /// What one `frame` call did, in the same section units the budgets use.

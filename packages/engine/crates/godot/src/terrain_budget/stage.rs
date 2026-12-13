@@ -60,6 +60,10 @@ impl TerrainBudgetStage {
         }
     }
 
+    pub(crate) fn contains_section(&self, coord: SectionCoord) -> bool {
+        self.renderer.contains_section(coord)
+    }
+
     /// Apply one producer-driven section drop through the RID table's
     /// revision-disciplined drop. The world-batch drop path of the
     /// presentation contract lands here; reclamation is a separate,
@@ -80,34 +84,37 @@ impl TerrainBudgetStage {
     /// proportionally to held sections (reclamation collects at most one
     /// candidate beyond the drop budget).
     pub(crate) fn frame(&mut self, camera: CameraSection) -> FrameReport {
+        self.frame_if(camera, None, |_| true)
+    }
+
+    /// A removal or a replacement may arrive while the worker is expanding a section.
+    pub(crate) fn frame_if(
+        &mut self,
+        camera: CameraSection,
+        mut pacing: Option<&mut UploadPacing>,
+        mut current: impl FnMut(SectionId) -> bool,
+    ) -> FrameReport {
         self.frames += 1;
         let mut report = FrameReport::default();
 
-        // Phase one, reclamation, strictly before uploads: removals are
-        // never starved by upload pressure and freed capacity precedes
-        // new use. The candidate collection is bounded by the budget
-        // plus one — one lookahead entry to report whether more
-        // candidates remain — never by the held-section count.
-        let reclamation_started = Instant::now();
-        let candidates: Vec<SectionCoord> = self
-            .renderer
-            .sections_in_dimension_iter(camera.dimension)
-            .filter(|coord| !section_in_view(camera, *coord))
-            .take(DROP_BUDGET_SECTIONS + 1)
-            .collect();
-        let mut drop_budget = DROP_BUDGET_SECTIONS;
-        for coord in candidates {
-            if drop_budget == 0 {
-                report.reclamation_pending = true;
-                break;
-            }
-            if self.renderer.reclaim_section(coord) {
-                drop_budget -= 1;
-                report.reclaimed_sections += 1;
-                self.reclaimed_sections += 1;
+        // A settled camera cannot gain out-of-view meshes: the drain filters
+        // them before every upsert. Resume an unfinished sweep even at rest.
+        if pacing
+            .as_ref()
+            .is_none_or(|pace| pace.settled_view != Some(camera))
+        {
+            self.reclaim(camera, &mut report);
+            if let Some(pace) = pacing.as_deref_mut() {
+                pace.settled_view = (!report.reclamation_pending).then_some(camera);
             }
         }
-        self.upload_duration += reclamation_started.elapsed();
+        let mut drain_budget = UPLOAD_BUDGET_SECTIONS;
+        if let Some(pace) = pacing.as_ref() {
+            if pace.outstanding == 0 {
+                return report;
+            }
+            drain_budget = drain_budget.min(pace.outstanding);
+        }
 
         // Phase two, the bounded upload drain. Drained is not equal to
         // submitted: the epoch, view, and decode filters below discard
@@ -115,8 +122,15 @@ impl TerrainBudgetStage {
         // spends drain budget — taking stale work off the queue is real
         // work and keeps queue retention transient.
         let upload_started = Instant::now();
-        let mut drain_budget = UPLOAD_BUDGET_SECTIONS;
+        let slice = pacing.as_ref().map(|pace| pace.slice());
         while drain_budget > 0 {
+            // Check before taking the next result. A partially submitted
+            // section is never put back or split across frames.
+            if report.drained_results > 0
+                && slice.is_some_and(|budget| upload_started.elapsed() >= budget)
+            {
+                break;
+            }
             let prepared = match self.worker.try_take() {
                 Take::Output(prepared) => prepared,
                 // Empty: nothing ready this frame; Closed: the worker is
@@ -137,9 +151,10 @@ impl TerrainBudgetStage {
             if let Ok(geometry) = &outcome {
                 self.expanded_output_bytes += expanded_section_bytes(geometry) as u64;
             }
+            let fresh = epoch == self.epoch && current(id);
             match outcome {
                 Ok(geometry) => {
-                    if epoch != self.epoch || !section_in_view(camera, SectionCoord::of(id)) {
+                    if !fresh || !section_in_view(camera, SectionCoord::of(id)) {
                         self.uploads_discarded += 1;
                         report.uploads_discarded += 1;
                         continue;
@@ -172,6 +187,9 @@ impl TerrainBudgetStage {
             }
         }
         self.upload_duration += upload_started.elapsed();
+        if let Some(pace) = pacing {
+            pace.outstanding -= report.drained_results;
+        }
 
         // Live counts and peaks once, at frame end: producer drops and
         // both frame phases have all settled by this point.
@@ -182,6 +200,34 @@ impl TerrainBudgetStage {
             .peak_rids
             .max(renderer_facts.sections * RIDS_PER_SECTION);
         report
+    }
+
+    fn reclaim(&mut self, camera: CameraSection, report: &mut FrameReport) {
+        // Phase one, reclamation, strictly before uploads: removals are
+        // never starved by upload pressure and freed capacity precedes
+        // new use. The candidate collection is bounded by the budget
+        // plus one — one lookahead entry to report whether more
+        // candidates remain — never by the held-section count.
+        let reclamation_started = Instant::now();
+        let candidates: Vec<SectionCoord> = self
+            .renderer
+            .sections_in_dimension_iter(camera.dimension)
+            .filter(|coord| !section_in_view(camera, *coord))
+            .take(DROP_BUDGET_SECTIONS + 1)
+            .collect();
+        let mut drop_budget = DROP_BUDGET_SECTIONS;
+        for coord in candidates {
+            if drop_budget == 0 {
+                report.reclamation_pending = true;
+                break;
+            }
+            if self.renderer.reclaim_section(coord) {
+                drop_budget -= 1;
+                report.reclaimed_sections += 1;
+                self.reclaimed_sections += 1;
+            }
+        }
+        self.upload_duration += reclamation_started.elapsed();
     }
 
     /// Session reset: cancel every queued worker job of the current

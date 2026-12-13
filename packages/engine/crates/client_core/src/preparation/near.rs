@@ -13,7 +13,7 @@ use super::{
 };
 use crate::contracts::{ClientError, ClientLimits, ClientWorkBudget, SessionEpoch};
 use crate::presentation::family_terrain::TerrainPublisher;
-use crate::session::WorldConfirmed;
+use crate::session::{MeshNeighborhood, WorldConfirmed};
 
 const PAYLOAD_BYTES: usize = 110592 * 2 + 9 + 9 * 256 * 2 + 4 + 8;
 
@@ -62,7 +62,7 @@ impl NearScheduler {
         budget: ClientWorkBudget,
     ) -> Result<usize, ClientError> {
         let allowance = usize::from(budget.meshes());
-        if allowance == 0 {
+        if allowance == 0 && !queue.streaming_near() {
             return Ok(0);
         }
         let target = predicted_break.filter(|&pos| {
@@ -71,6 +71,9 @@ impl NearScheduler {
                 .is_some_and(|block| block != registry.air())
         });
         let mut edits = self.changed_sections(world, dimension, queue, target)?;
+        let streaming = queue.streaming_near();
+        let mut batch = publisher.near_admissions(queue);
+        let mut stamps_cache = None;
         let mut admitted = 0;
         let mut first = None;
         for _ in 0..24 * allowance {
@@ -87,21 +90,22 @@ impl NearScheduler {
                 section
             };
             let chunk = section.chunk();
-            let present = world.chunks().contains_key(&(
-                dimension.get(),
-                i64::from(chunk.x()),
-                i64::from(chunk.z()),
-            ));
-            let stamps = match world.mesh_stamps(dimension, chunk) {
-                Ok(stamps) => stamps,
-                Err(ClientError::InvalidInput)
-                    if present && !has_center(world, dimension, chunk)? =>
-                {
-                    self.cursor = Some((chunk.x(), chunk.z(), 24));
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
+            let stamps =
+                match cached_stamps(&mut stamps_cache, world, dimension, section, streaming) {
+                    Ok(stamps) => stamps,
+                    Err(ClientError::InvalidInput) if !has_center(world, dimension, chunk)? => {
+                        self.cursor = Some((chunk.x(), chunk.z(), 24));
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+            // The publisher removes any older center revision on its own.
+            // Predicted mining in a non-air section still builds an empty
+            // replacement if it removes the last visible block.
+            if streaming && world.single_air(dimension, section, registry.air()) {
+                self.advance(section);
+                continue;
+            }
             let previous = self.admitted.get(&section);
             let predicted_break = target.filter(|&pos| touches(section, pos));
             if previous.is_some_and(|held| {
@@ -117,7 +121,7 @@ impl NearScheduler {
                 || self
                     .limits
                     .preparation_bytes()
-                    .saturating_sub(queue.charge())
+                    .saturating_sub(batch.charge())
                     < PAYLOAD_BYTES
             {
                 break;
@@ -136,7 +140,7 @@ impl NearScheduler {
             )?;
             let payload = world.mesh_view(dimension, section, predicted_break, registry)?;
             let job = PreparationJob::try_new(key, PreparationPayload::Near(payload))?;
-            match publisher.admit_near(queue, job) {
+            match batch.submit(job) {
                 Ok(_) => {
                     self.admitted.insert(
                         section,
@@ -164,21 +168,39 @@ impl NearScheduler {
         &mut self,
         world: &WorldConfirmed,
         dimension: Dimension,
-        queue: &PreparationQueue,
+        queue: &mut PreparationQueue,
         target: Option<BlockPos>,
     ) -> Result<Vec<SectionKey>, ClientError> {
         let mut edits = Vec::new();
         let mut focus = target;
+        let streaming = queue.streaming_near();
+        // One ordered lookup per admission replaces a full arena scan. The
+        // queue may cancel work while these copied identities are inspected.
+        let mut owned: Vec<_> = queue.owned_keys().copied().collect();
+        owned.sort_unstable();
+        let mut stamps_cache = None;
         self.admitted.retain(|&section, held| {
-            if held.key.dimension() != dimension
-                || !queue.owns_key(&held.key)
-                || world.mesh_stamps(dimension, section.chunk()).is_err()
-            {
+            if owned.binary_search(&held.key).is_err() {
                 return false;
             }
-            if held.predicted_break != target.filter(|&pos| touches(section, pos)) {
+            let stamps = cached_stamps(&mut stamps_cache, world, dimension, section, streaming);
+            if held.key.dimension() != dimension || stamps.is_err() {
+                if streaming {
+                    queue.cancel_pending(&held.key);
+                }
+                return false;
+            }
+            let prediction_changed =
+                held.predicted_break != target.filter(|&pos| touches(section, pos));
+            if prediction_changed {
                 focus = focus.or(held.predicted_break);
                 edits.push(section);
+            }
+            // A neighbor can change without advancing this section's center
+            // revision. Retire the obsolete input before draining any result.
+            if streaming && (prediction_changed || stamps != Ok(held.stamps)) {
+                queue.cancel_pending(&held.key);
+                return false;
             }
             true
         });
@@ -244,6 +266,21 @@ impl NearScheduler {
     fn metadata_count(&self) -> usize {
         self.admitted.len()
     }
+}
+
+fn cached_stamps<'a>(
+    last: &mut Option<(ChunkPos, MeshNeighborhood<'a>)>,
+    world: &'a WorldConfirmed,
+    dimension: Dimension,
+    section: SectionKey,
+    streaming: bool,
+) -> Result<[Option<u64>; 9], ClientError> {
+    let chunk = section.chunk();
+    if last.as_ref().is_none_or(|(previous, _)| *previous != chunk) {
+        *last = Some((chunk, world.mesh_neighborhood(dimension, chunk)?));
+    }
+    let (_, neighborhood) = last.as_ref().expect("loaded neighborhood");
+    Ok(neighborhood.stamps(streaming.then_some(section.section())))
 }
 
 fn has_center(

@@ -73,9 +73,9 @@ mod server;
 
 use std::collections::BTreeMap;
 
-use godot::classes::RenderingServer;
 use godot::classes::mesh::ArrayType;
 use godot::classes::rendering_server::{ArrayCustomFormat, ArrayFormat, PrimitiveType};
+use godot::classes::{RenderingServer, ShaderMaterial};
 use godot::obj::{EngineBitfield, EngineEnum};
 use godot::prelude::*;
 
@@ -174,13 +174,21 @@ pub(crate) trait RenderBackend {
 /// report misuse through Godot's error log instead of return values: a
 /// returned mesh or instance RID must be valid, and a surface submission
 /// must grow the mesh's surface count.
-struct ServerRenderBackend;
+struct ServerRenderBackend {
+    // RenderingServer borrows the RIDs. ResourceLoader releases its reference
+    // after loading, so the renderer keeps the resources alive for its meshes.
+    _materials: [Gd<ShaderMaterial>; 3],
+}
 
 /// The production backend constructor, in the `production_core_calls`
 /// style. Never call it from cargo tests: without a live Godot engine the
 /// first singleton access is not a decodable failure.
-pub(crate) fn production_render_backend() -> Box<dyn RenderBackend> {
-    Box::new(ServerRenderBackend)
+pub(crate) fn production_render_backend(
+    materials: [Gd<ShaderMaterial>; 3],
+) -> Box<dyn RenderBackend> {
+    Box::new(ServerRenderBackend {
+        _materials: materials,
+    })
 }
 
 /// Build the Godot mesh surface array layout the pilot terrain shaders

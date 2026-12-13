@@ -1,4 +1,4 @@
-use crate::native::contracts::{KernelError, MeshRegistry, MeshRegistryEntry, MeshView};
+use crate::native::contracts::{KernelError, MeshRegistry};
 
 const BLOCKS_BYTES: usize = 27 * 4096 * 2;
 const HEIGHTS_PRESENT_BYTES: usize = 9;
@@ -17,10 +17,8 @@ const HEIGHTS_BYTES: usize = 9 * 256 * 2;
 ///   恒在 `7..=14`，`0` 永远不会是合法的流体高度，于是不必再额外花一个标志位。
 ///   Rust 侧只消费这个数，**不知道也不需要知道流体等级**——等级→高度的映射是 Go 的
 ///   单一真值源（`internal/assets.Registry.FluidHeight`）。
-/// - `light_attenuation`：派生天空光穿过该方块时的额外衰减，由 `light::build_sky`
-///   消费（每格扣减 = 1 + 本值）；竖直直射路径上的空气与植物保持 15，不走这条扣减。
-///   合法域只有 `0..=1`，上界来自 `build_sky` 的分桶证明而不是天空光值域，见
-///   `RegistryView::validate`。方块光不读它。
+/// - `light_attenuation` is dampening (0 or 1). Water stops direct sun and
+///   accepts both propagated channels at the minimum cost of one level.
 /// - `block_top_raw`：非满格方块的 4-bit 顶面高度原值（实际高度 `(h_raw+1)/16`），
 ///   由 mesher 的常量角高度路径消费。`0` 是「满格方块」哨兵：绝大多数方块是整格
 ///   立方体，取 0 让既有条目零改动，与 `fluid_height` 的「0=非流体」同构；
@@ -55,7 +53,7 @@ const REGISTRY_ENTRY_BYTES: usize = 20;
 ///
 /// **注意**：本文件开头 `BLOCKS_BYTES = 27 * 4096 * 2` 里的 27 是 3×3×3 邻域的
 /// 区段数，与本常量只是数字撞了，两者语义无关，改一个绝不能牵动另一个。
-const MAX_REGISTRY_ENTRIES: usize = 96;
+pub(crate) const MAX_REGISTRY_ENTRIES: usize = 96;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum InputError {
@@ -120,13 +118,7 @@ pub(crate) struct RegistryEntrySpec {
 ///   sentinel, so the legal domain is `0..=14`. `15` is reserved for the
 ///   mesher's "fluid above too" full-cell case and must never be baked into an
 ///   entry, which would otherwise paint a full-cell surface from a wrong entry.
-/// - `light_attenuation` is the extra sky-light cost per cell, legal `0..=1`.
-///   The `1` bound is the premise of the `light::build_sky` bucket proof (the
-///   per-cell step is only ever 1 or 2), not the sky-light value range. A `>= 2`
-///   attenuation would give 1/2/3 steps, let two brightness values share one
-///   bucket and break the "each cell enters the queue at most once" invariant,
-///   overflowing the exactly `LIGHT_VOLUME` queue on the render hot path.
-///   Supporting it is a separate change that generalizes the buckets.
+/// - `light_attenuation` is either 0 or 1. Both give a propagation cost of 1.
 /// - `block_top_raw` is a 4-bit top-height raw value with the `0` "full cube"
 ///   sentinel; the legal domain is `0..=14` and `15` cannot express any legal
 ///   geometry (full cubes must write the sentinel).
@@ -171,8 +163,7 @@ pub(crate) fn check_registry_entry(
 /// visibility word count, emission, fluid height and model. This second pass
 /// applies the same shared entry check the byte lane runs, plus the sentinel
 /// rules the typed lane must not skip: air and barrier must be distinct and
-/// both present, because the view falls back to the barrier id outside the
-/// owned neighborhood and the block-light pass falls back to the air id.
+/// both present. The barrier bounds the view and the air ID identifies open space.
 pub(crate) fn validate_typed_registry(registry: &MeshRegistry) -> Result<(), InputError> {
     let entries = registry.entries();
     let required_words = check_registry_shape(entries.len())?;
@@ -309,15 +300,10 @@ impl<'a> MeshInput<'a> {
         }
     }
 
-    pub(crate) fn sky_light(&self, x: i32, y: i32, z: i32) -> u8 {
-        let Some((column, cell)) = typed_height_slot(x, z) else {
-            return 0;
-        };
-        if neighbor_cell(y).is_none() || self.heights_present[column] == 0 {
-            return 0;
-        }
-        let highest = read_i16(self.heights, (column * 256 + cell) * 2);
-        u8::from(self.section_origin_y + y > i32::from(highest)) * 15
+    pub(crate) fn column_height(&self, x: i32, z: i32) -> Option<i16> {
+        let (column, cell) = typed_height_slot(x, z)?;
+        (self.heights_present[column] != 0)
+            .then(|| read_i16(self.heights, (column * 256 + cell) * 2))
     }
 }
 
@@ -386,31 +372,16 @@ impl RegistryView<'_> {
             .is_some_and(|index| self.entries[index * REGISTRY_ENTRY_BYTES + 2] != 0)
     }
 
-    pub(crate) fn emission(&self, id: u16) -> u8 {
-        self.index(id)
-            .map_or(0, |index| self.entries[index * REGISTRY_ENTRY_BYTES + 3])
-    }
-
     /// fluid_height 返回该方块**孤立时**的 4-bit 高度原值 `h_raw`，非流体返回 `None`。
     ///
     /// 见 `REGISTRY_ENTRY_BYTES` 的布局说明：`0` 是非流体哨兵，真流体恒在 `7..=14`。
-    /// 未登记的方块编号同样返回 `None`（与 `opaque`/`emission` 的缺省口径一致）。
+    /// 未登记的方块编号同样返回 `None`。
     pub(crate) fn fluid_height(&self, id: u16) -> Option<u8> {
         let index = self.index(id)?;
         match self.entries[index * REGISTRY_ENTRY_BYTES + 16] {
             0 => None,
             raw => Some(raw),
         }
-    }
-
-    /// light_attenuation 返回天空光穿过该方块时的额外衰减。
-    ///
-    /// 天空光 BFS（`light::build_sky`）消费它：派生传播每格扣减 = 固定的 1 + 本值；
-    /// 竖直直射路径上的空气与植物保持 15。
-    /// 方块光**不**读它——方块光只经 `AirID` 或植物传播，其他非空气方块一律阻断。
-    pub(crate) fn light_attenuation(&self, id: u16) -> u8 {
-        self.index(id)
-            .map_or(0, |index| self.entries[index * REGISTRY_ENTRY_BYTES + 17])
     }
 
     /// block_top_raw 返回该方块非满格时的 4-bit 顶面高度原值，满格返回 `None`。
@@ -447,11 +418,6 @@ impl RegistryView<'_> {
             self.entries,
             index * REGISTRY_ENTRY_BYTES + 4 + face * 2,
         ))
-    }
-
-    /// `contains` 报告方块编号是否有显式 registry 条目；光照用它让未知编号关闭。
-    pub(crate) fn contains(&self, id: u16) -> bool {
-        self.index(id).is_some()
     }
 
     pub(crate) fn face_visible(&self, id: u16, adjacent: u16) -> bool {

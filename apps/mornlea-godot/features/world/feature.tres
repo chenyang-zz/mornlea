@@ -8,6 +8,7 @@ metadata/host_protocol_minor = 0
 metadata/entry_scene_path = "res://features/world/feature_root.tscn"
 metadata/dependencies = PackedStringArray("session")
 metadata/required_bridge_families = PackedStringArray("5@1.0", "8@1.0")
+metadata/required_rust_families = PackedStringArray("session@1.0", "terrain@1.0", "world-ui@1.0")
 metadata/required = true
 metadata/enabled = true
 metadata/budget_class = "heavy"

@@ -14,7 +14,7 @@ use crate::native::contracts::world::{
     LodOp, LodQuad as NativeQuad, LodRequest, LodScratch, LodStep,
 };
 use crate::native::contracts::{
-    KernelError, Materials as NativeMaterials, MeshModel, MeshRegistryEntry, MeshScratch, MeshView,
+    KernelError, Materials as NativeMaterials, MeshScratch, MeshView,
     WorldgenParams as NativeParams,
 };
 use crate::native::fluid_eval::NativeFluidEval;

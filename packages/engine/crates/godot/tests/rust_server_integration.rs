@@ -1127,3 +1127,141 @@ fn placement_delta(tcp: bool) -> Vec<server::contracts::TickPublication> {
 fn actual_memory_and_tcp_placement_publications_match_with_prepared_terrain_delta() {
     assert_eq!(placement_delta(false), placement_delta(true));
 }
+
+#[test]
+fn actual_terrain_source_tracks_only_the_last_pulled_live_frame() {
+    use ::client_core::{ClientWorkBudget, PreparedGeometry, SessionEpoch};
+    let mut rig = rust_server::Rig::memory();
+    let (connecting, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    assert!(
+        matches!(records(connecting, "terrain"), FamilyRecords::Terrain(items) if items.is_empty())
+    );
+    rig.server.ground_only();
+    rig.login();
+    let (frame, endpoint) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    let FamilyRecords::Terrain(items) = records(frame, "terrain") else {
+        unreachable!()
+    };
+    assert!(items.iter().filter_map(|record| record.resource()).any(|key| {
+        matches!(endpoint.prepared_resource(key).unwrap().as_ref(), PreparedGeometry::Near(mesh) if !mesh.is_empty())
+    }));
+    let old = rig.epoch;
+    let wrong = SessionEpoch::try_new(old.get() + 1).unwrap();
+    assert!(matches!(
+        rig.arena.terrain_source(rig.token, wrong),
+        Err(ClientError::StaleEpoch)
+    ));
+    let work = ClientWorkBudget::try_new(64, 32).unwrap();
+    rig.arena.step(rig.token, old, work).unwrap();
+    assert!(rig.arena.terrain_source(rig.token, old).is_err());
+    rig.frame();
+    assert!(rig.arena.terrain_source(rig.token, old).is_ok());
+    rig.reset();
+    assert!(rig.arena.terrain_source(rig.token, old).is_err());
+    rig.login();
+    assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_ok());
+    rig.arena.close(rig.token).unwrap();
+    assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_err());
+}
+
+#[test]
+fn actual_scene_projection_preserves_view_records_and_native_terrain() {
+    let mut rig = rust_server::Rig::memory();
+    rig.server.ground_only();
+    rig.login();
+    let snapshot = rig.frame();
+    let full = rig.arena.visible_frame(rig.token).unwrap().clone();
+    let compact = rig.arena.pull_scene(rig.token, rig.epoch).unwrap();
+    for field in ["frame_index", "session_epoch", "confirmed_revision"] {
+        assert_eq!(compact.field(field), full.field(field));
+    }
+    let scene = compact.field("scene").unwrap();
+    assert!(scene.field("admitted").unwrap().as_bool().unwrap());
+    assert!(scene.field("terrain").is_none());
+    assert!(scene.field("diagnostics").is_none());
+    let families = full.field("families").unwrap().as_list().unwrap();
+    for name in ["session", "actors", "player-view", "world-ui"] {
+        let family = families
+            .iter()
+            .find(|f| {
+                f.field("key")
+                    .unwrap()
+                    .field("logical_name")
+                    .unwrap()
+                    .as_text()
+                    == Ok(name)
+            })
+            .unwrap();
+        assert_eq!(scene.field(name), family.field("records"));
+    }
+    let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    assert_eq!(source, snapshot.as_ref());
+    let stale = rig.epoch;
+    rig.reset();
+    assert!(rig.arena.pull_scene(rig.token, stale).is_err());
+    rig.login();
+    assert!(rig.arena.pull_scene(rig.token, rig.epoch).is_ok());
+    rig.arena.close(rig.token).unwrap();
+    assert_eq!(
+        rig.arena.pull_scene(rig.token, rig.epoch),
+        Err(ClientError::InvalidState)
+    );
+}
+
+#[test]
+fn injected_scene_publications_validate_unprojected_families_before_retention() {
+    let mut rig = rust_server::Rig::memory();
+    rig.login();
+    let frame = rig.frame();
+    let current = frame.frame_index();
+    let epoch = frame.session_epoch();
+    let revision = frame.confirmed_revision();
+    let mut missing = frame.families().to_vec();
+    missing.retain(|f| f.key().logical_name != "terrain");
+    let mut over = frame.families().to_vec();
+    let diagnostic = over
+        .iter_mut()
+        .find(|f| f.key().logical_name == "diagnostics")
+        .unwrap();
+    let FamilyRecords::Diagnostics(records) = diagnostic.records() else {
+        unreachable!()
+    };
+    *diagnostic = ::client_core::FamilyFrame::try_new(
+        *diagnostic.key(),
+        FamilyRecords::Diagnostics(vec![records[0]; 4097]),
+    )
+    .unwrap();
+    for (index, families, failure) in [
+        (current, missing, ClientError::InvalidInput),
+        (current, over, ClientError::Capacity),
+        (
+            current + 1,
+            frame.families().to_vec(),
+            ClientError::InvalidState,
+        ),
+    ] {
+        rig.capture.borrow_mut().inject =
+            Some(PresentationFrame::try_new(epoch, revision, index, families).unwrap());
+        assert_eq!(rig.arena.pull_scene(rig.token, rig.epoch), Err(failure));
+        let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+        assert_eq!(source, frame.as_ref());
+    }
+}
+
+#[test]
+fn actual_scene_ownership_survives_steps_without_full_frame_copies() {
+    let mut rig = rust_server::Rig::memory();
+    rig.login();
+    rig.reset();
+    assert!(!rig.arena.owns_terrain(rig.token));
+    let work = ::client_core::ClientWorkBudget::try_new(64, 32).unwrap();
+    for _ in 0..2 {
+        rig.arena.step(rig.token, rig.epoch, work).unwrap();
+        assert!(rig.arena.owns_terrain(rig.token));
+        assert!(rig.arena.visible_frame(rig.token).is_err());
+        assert!(rig.arena.pull_scene(rig.token, rig.epoch).is_ok());
+        assert!(rig.arena.owns_terrain(rig.token));
+    }
+    rig.arena.close(rig.token).unwrap();
+    assert!(!rig.arena.owns_terrain(rig.token));
+}

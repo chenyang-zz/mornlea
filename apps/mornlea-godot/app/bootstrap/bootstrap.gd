@@ -29,11 +29,7 @@ func _required_artifacts() -> Array:
 		{"id": "python-stdlib", "path": python_root + "lib/python3.14/os.py"},
 		{"id": "project-bridge-extension", "path": BRIDGE_DESCRIPTOR},
 		{"id": "project-bridge-library", "path": bridge_root + "libmornlea_godot." + suffix},
-		{"id": "client-core-library", "path": bridge_root + "libmornlea_client_core." + suffix},
-		{"id": "engine-library", "path": bridge_root + "libmornlea_engine." + suffix},
 	]
-	if not linux:
-		artifacts.append({"id": "client-render-library", "path": bridge_root + "libmornlea_client.dylib"})
 	return artifacts
 
 
@@ -43,7 +39,6 @@ func _ready() -> void:
 	var mismatched := _identity_mismatches(target)
 	var prepare_command := (
 		"scripts/godot/build-python-runtime.sh --verify --offline"
-		+ " && scripts/godot/build-core.sh --verify"
 		+ " && scripts/godot/build-extension.sh --target %s --profile debug --verify" % target
 	)
 	if missing.is_empty() and mismatched.is_empty():
@@ -51,7 +46,7 @@ func _ready() -> void:
 			print(
 				(
 					"[mornlea-bootstrap] state=ready target=%s missing=none mismatched=none"
-					+ " python=imported network=not-started"
+					+ " python=imported session=host-owned"
 				)
 				% target
 			)

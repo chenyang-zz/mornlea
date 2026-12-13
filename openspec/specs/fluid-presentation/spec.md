@@ -72,9 +72,15 @@
 - **WHEN** 系统判定相机处于水下
 - **THEN** 该判定 MUST 与同一 tick 用于氧气消耗的浸没标志取值相同
 
-### Requirement: 天空光穿过流体时衰减而非阻断
+### Requirement: Water transmits sky and block light
 
-天空光 SHALL 能穿过流体并逐格额外衰减，MUST NOT 被流体完全阻断。竖直向下穿过流体时 MUST NOT 保持无损。方块光不在本要求范围内。
+Water MUST stop direct sun and allow both light channels to propagate. Each step into water costs one level. The [sky light](../authoritative-daylight/spec.md) and [block light](../static-block-light/spec.md) rules apply in all six directions.
+
+#### Scenario: Eight cells of open water
+
+- **GIVEN** sky light 15 above a pool with no brighter side paths
+- **WHEN** the client computes sky light at depths one through eight
+- **THEN** those cells MUST receive 14, 13, 12, 11, 10, 9, 8 and 7
 
 #### Scenario: 水下随深度变暗
 

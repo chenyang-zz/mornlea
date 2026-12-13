@@ -263,6 +263,38 @@ fn geometry_charge(result: &PreparationResult) -> usize {
 
 // --- table rows ---
 
+#[test]
+fn air_section_still_checks_the_registry_and_peak_memory() {
+    let registry = fixture_registry();
+    let invalid = engine::native::contracts::MeshRegistry::try_new(
+        registry.entries(),
+        registry.visibility(),
+        0,
+        0,
+    )
+    .unwrap();
+    let tight = limits_with(
+        1,
+        1,
+        near_payload(&registry, MIN_Y).owned_bytes() + registry_charge(&registry),
+    );
+    for (limits, registry, error) in [
+        (
+            frozen_limits(),
+            Arc::new(invalid),
+            ClientError::InvalidInput,
+        ),
+        (tight, registry, ClientError::Capacity),
+    ] {
+        let mut queue = PreparationQueue::new(limits);
+        let key = near_key_at(1, (0, 0), 0, 1, 1, 1);
+        queue.try_submit(near_job(&key, &registry)).unwrap();
+        assert_eq!(queue.work(ClientWorkBudget::try_new(0, 1).unwrap()), 1);
+        assert_eq!(queue.poll_ready().unwrap().into_outcome(), Err(error));
+        assert_eq!(queue.retained_resources(), 0);
+    }
+}
+
 /// The record-count bound admits every far work item up to the frozen 4096
 /// and returns the next one whole with no ticket and no charge change.
 #[test]

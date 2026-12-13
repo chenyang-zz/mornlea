@@ -19,6 +19,7 @@ pub struct MeshRegistryEntry {
     pub emission: u8,
     pub material: [u16; 6],
     pub fluid_height: u8,
+    /// Unit dampening stops direct sky in water. Propagated light loses one level.
     pub light_attenuation: u8,
     pub block_top_raw: u8,
     pub model: MeshModel,

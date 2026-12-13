@@ -61,10 +61,9 @@ source "${script_dir}/py4godot/linux-build-inputs.env"
 "${script_dir}/validate-project.sh"
 "${script_dir}/sync-assets.sh" --check
 native_root="${project_root}/addons/mornlea_bridge/bin/linux-x86_64"
-for native in debug/libmornlea_godot.so release/libmornlea_godot.so release/libmornlea_client_core.so release/libmornlea_engine.so; do
+for native in debug/libmornlea_godot.so release/libmornlea_godot.so; do
   [[ -f "${native_root}/${native}" && ! -L "${native_root}/${native}" ]] || fail "missing native artifact: ${native}; run make godot-build"
 done
-[[ "$(patchelf --print-rpath "${native_root}/release/libmornlea_client_core.so")" == '$ORIGIN' ]] || fail 'client core RUNPATH must be exactly $ORIGIN'
 # Qualification runs create bytecode and import sidecars. Restore a clean
 # source-verified runtime before checking its full pinned tree, rather than
 # silently excluding generated files from the integrity contract. Run export
@@ -108,7 +107,7 @@ fi
 [[ -x "${bundle}/mornlea.x86_64" && -f "${bundle}/mornlea.pck" ]] || fail 'Linux executable or PCK is missing'
 mkdir -p -- "${bundle}/addons/py4godot" "${bundle}/addons/mornlea_bridge/bin/linux-x86_64/release"
 cp -a -- "${python_addon}/${runtime_directory}" "${bundle}/addons/py4godot/"
-cp -a -- "${native_root}/release/." "${bundle}/addons/mornlea_bridge/bin/linux-x86_64/release/"
+cp -a -- "${native_root}/release/libmornlea_godot.so" "${bundle}/addons/mornlea_bridge/bin/linux-x86_64/release/"
 # Py4Godot's class executor opens Python scripts with importlib's filesystem
 # loader, even when Godot discovered their resources inside the PCK. Preserve
 # only production sources at their mapped paths; tests and caches stay out.
@@ -130,7 +129,7 @@ if [[ "${verify}" == true ]]; then
     printf '%s\n' "${run_output}" >&2; fail 'exported production main scene failed'
   fi
   printf '%s\n' "${run_output}"
-  [[ "${run_output}" != *'ERROR:'* && "${run_output}" == *'[mornlea-bootstrap] state=ready target=x86_64-unknown-linux-gnu missing=none mismatched=none'* && "${run_output}" == *'[mornlea-host] catalog={"disabled":["platform.desktop.audio","platform.desktop.lifecycle"],"errors":[],"ok":true,"order":["session","actors","platform.desktop.input","player_view","ui","world"]}'* && "${run_output}" == *'[mornlea-lifecycle] python-deinit=bridge'* ]] || fail 'exported production catalog did not activate and close cleanly'
+  [[ "${run_output}" != *'ERROR:'* && "${run_output}" == *'[mornlea-bootstrap] state=ready target=x86_64-unknown-linux-gnu missing=none mismatched=none'* && "${run_output}" == *'[mornlea-host] catalog={"disabled":["platform.desktop.audio","platform.desktop.lifecycle"],"disabled_reasons":{},"errors":[],"ok":true,"order":["session","actors","platform.desktop.input","player_view","ui","world"]}'* && "${run_output}" == *'[mornlea-lifecycle] python-deinit=bridge'* ]] || fail 'exported production catalog did not activate and close cleanly'
 fi
 printf '%s\n' 'mornlea-linux-x86_64-v1' > "${bundle}/${owner_name}"
 cat > "${bundle}/distribution.env" <<PROVENANCE

@@ -262,6 +262,12 @@ impl ClientEndpoint for LoginSession {
         session.visible.clone().ok_or(ClientError::InvalidState)
     }
 
+    fn prepared_resource(
+        &self,
+        key: &crate::preparation::PreparedResourceKey,
+    ) -> Result<Arc<crate::preparation::PreparedGeometry>, ClientError> {
+        LoginSession::prepared_resource(self, key)
+    }
     fn reset(&mut self, epoch: SessionEpoch) -> Result<SessionEpoch, ClientError> {
         let session = self.session.as_mut().ok_or(ClientError::InvalidState)?;
         if session.epoch != epoch {

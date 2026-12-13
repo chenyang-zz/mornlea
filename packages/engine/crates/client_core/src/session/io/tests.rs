@@ -152,3 +152,46 @@ fn foreign_ticket_cannot_retire_live_socket() {
     connector.close(ticket).unwrap();
     assert_eq!(peer.read(&mut byte).unwrap(), 0);
 }
+
+#[test]
+fn fragmented_followup_survives_backpressure_and_staging_compaction() {
+    let limits = ClientLimits::try_new().unwrap();
+    let mut state = ConnectionState::new();
+    let fill = protocol::write_frame(1, &[1]).unwrap();
+    let delayed = protocol::write_frame(2, &[2; 300]).unwrap();
+    let final_frame = protocol::write_frame(3, &[3; 70_000]).unwrap();
+    let mut prefix = fill.repeat(limits.inbound_observations());
+    prefix.extend_from_slice(&delayed);
+    prefix.push(final_frame[0]);
+
+    assert_eq!(
+        feed_receive(&mut state, &limits, &prefix),
+        Err(ClientError::Capacity)
+    );
+    assert_eq!(
+        poll_state(&mut state, limits),
+        TransportPoll::Frame(fill.clone())
+    );
+    assert_eq!(feed_receive(&mut state, &limits, &final_frame[1..3]), Ok(2));
+    assert_eq!(
+        feed_receive(&mut state, &limits, &final_frame[3..]),
+        Err(ClientError::Capacity)
+    );
+
+    for _ in 1..limits.inbound_observations() {
+        assert_eq!(
+            poll_state(&mut state, limits),
+            TransportPoll::Frame(fill.clone())
+        );
+    }
+    assert_eq!(
+        poll_state(&mut state, limits),
+        TransportPoll::Frame(delayed)
+    );
+    assert_eq!(
+        poll_state(&mut state, limits),
+        TransportPoll::Frame(final_frame)
+    );
+    assert_eq!(poll_state(&mut state, limits), TransportPoll::Pending);
+    assert_eq!(state.staging_room(), RECEIVE_STAGING_MAX);
+}
