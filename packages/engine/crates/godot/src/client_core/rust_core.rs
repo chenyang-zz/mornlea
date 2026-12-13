@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,7 +20,7 @@ struct CoreSlot {
     endpoint: Box<dyn ClientEndpoint>,
     limits: ClientLimits,
     /// The last validated full copy survives a refused pull.
-    visible: Option<BoundaryValue>,
+    visible_envelope: Option<BoundaryValue>,
     /// References are safe until the next successful step can retire geometry.
     terrain_frame: Option<Arc<PresentationFrame>>,
     expected_scene: Option<(SessionEpoch, u64, u64)>,
@@ -123,7 +124,7 @@ impl CoreArena {
         let slot = CoreSlot {
             endpoint,
             limits,
-            visible: None,
+            visible_envelope: None,
             terrain_frame: None,
             expected_scene: None,
         };
@@ -146,8 +147,9 @@ impl CoreArena {
     /// The last successfully rendered whole-frame copy of one slot.
     pub fn visible_frame(&self, token: CoreTokenValue) -> Result<&BoundaryValue, ClientError> {
         self.slot(token)?
-            .visible
+            .visible_envelope
             .as_ref()
+            .and_then(|envelope| envelope.field("value"))
             .ok_or(ClientError::InvalidState)
     }
 
@@ -177,7 +179,7 @@ impl CoreArena {
     ) -> Result<SessionEpoch, ClientError> {
         let slot = self.slot_mut(token)?;
         let epoch = slot.endpoint.connect(endpoint, identity)?;
-        slot.visible = None;
+        slot.visible_envelope = None;
         slot.terrain_frame = None;
         slot.expected_scene = None;
         Ok(epoch)
@@ -215,21 +217,35 @@ impl CoreArena {
     /// The renderer retains the world between pulls until close, reset or reconnect.
     pub(crate) fn owns_terrain(&self, token: CoreTokenValue) -> bool {
         self.slot(token)
-            .is_ok_and(|slot| slot.visible.is_some() || slot.expected_scene.is_some())
+            .is_ok_and(|slot| slot.visible_envelope.is_some() || slot.expected_scene.is_some())
     }
 
-    /// Retain the complete owned copy only for full-frame consumers.
+    /// The arena owns the validated success envelope. Native marshalling borrows
+    /// it until Godot has its own immutable copy, including all nested records.
+    fn pull_envelope(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+    ) -> Result<&BoundaryValue, ClientError> {
+        let slot = self.slot_mut(token)?;
+        let frame = slot.endpoint.snapshot(epoch)?;
+        let rendered = boundary::render_frame(&frame, &slot.limits)?;
+        slot.terrain_frame = Some(frame);
+        Ok(slot
+            .visible_envelope
+            .insert(boundary::outcome(Ok(rendered))))
+    }
+
+    /// Engine-free callers that outlive the session request an owned frame.
     pub fn pull_frame(
         &mut self,
         token: CoreTokenValue,
         epoch: SessionEpoch,
     ) -> Result<BoundaryValue, ClientError> {
-        let slot = self.slot_mut(token)?;
-        let frame = slot.endpoint.snapshot(epoch)?;
-        let rendered = boundary::render_frame(&frame, &slot.limits)?;
-        slot.visible = Some(rendered.clone());
-        slot.terrain_frame = Some(frame);
-        Ok(rendered)
+        self.pull_envelope(token, epoch)?
+            .field("value")
+            .cloned()
+            .ok_or(ClientError::Internal)
     }
 
     /// Publish only the scene view of the last successful step.
@@ -260,7 +276,7 @@ impl CoreArena {
     ) -> Result<SessionEpoch, ClientError> {
         let slot = self.slot_mut(token)?;
         let next = slot.endpoint.reset(epoch)?;
-        slot.visible = None;
+        slot.visible_envelope = None;
         slot.terrain_frame = None;
         slot.expected_scene = None;
         Ok(next)
@@ -382,117 +398,5 @@ pub fn guarded<T>(call: impl FnOnce() -> Result<T, ClientError>) -> Result<T, Cl
     std::panic::catch_unwind(AssertUnwindSafe(call)).unwrap_or(Err(ClientError::Internal))
 }
 
-impl CoreArena {
-    // -------------------------------------------------------------
-    // The eight facade routines the exported Godot methods call. Each
-    // one decodes its arguments, runs the matching core operation and
-    // renders the closed envelope. The decode happens before any arena
-    // lookup, so a rejected decoding makes zero core calls.
-    // -------------------------------------------------------------
-
-    /// `open_core`: opens the safe Rust core and answers its token.
-    pub fn open_core_routine(
-        &mut self,
-        config: &BoundaryValue,
-        clock: Arc<dyn MonotonicClock>,
-        connectors: Arc<ConnectorRegistry>,
-    ) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let spec = boundary::decode_open_core(config)?;
-            self.open(&spec, clock, connectors)
-                .map(CoreTokenValue::to_boundary)
-        }))
-    }
-
-    /// `connect`: pending admission only.
-    pub fn connect_routine(
-        &mut self,
-        token: &BoundaryValue,
-        endpoint: &BoundaryValue,
-        identity: &BoundaryValue,
-    ) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let token = CoreTokenValue::from_boundary(token)?;
-            let endpoint = boundary::decode_endpoint(endpoint)?;
-            let identity = boundary::decode_identity(identity)?;
-            self.connect(token, endpoint, identity)
-                .map(|epoch| boundary::u64_text(epoch.get()))
-        }))
-    }
-
-    /// `submit_typed_input`: one whole checked batch, decoded before any
-    /// core call.
-    pub fn submit_routine(
-        &mut self,
-        token: &BoundaryValue,
-        epoch: &BoundaryValue,
-        batch: &BoundaryValue,
-    ) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let batch = boundary::decode_input_batch(batch)?;
-            let epoch = boundary::decode_epoch(epoch)?;
-            if epoch != batch.epoch() {
-                return Err(ClientError::StaleEpoch);
-            }
-            let token = CoreTokenValue::from_boundary(token)?;
-            self.submit(token, batch)
-                .map(|receipt| boundary::render_receipt(&receipt))
-        }))
-    }
-
-    /// `step`: one bounded step and the checked report copy.
-    pub fn step_routine(
-        &mut self,
-        token: &BoundaryValue,
-        epoch: &BoundaryValue,
-        work: &BoundaryValue,
-    ) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let token = CoreTokenValue::from_boundary(token)?;
-            let epoch = boundary::decode_epoch(epoch)?;
-            let work = boundary::decode_work(work)?;
-            self.step(token, epoch, work)
-                .map(|report| boundary::render_step_report(&report))
-        }))
-    }
-
-    /// `pull_typed_frame`: the validated whole frame as one owned copy.
-    pub fn pull_frame_routine(
-        &mut self,
-        token: &BoundaryValue,
-        epoch: &BoundaryValue,
-    ) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let token = CoreTokenValue::from_boundary(token)?;
-            let epoch = boundary::decode_epoch(epoch)?;
-            self.pull_frame(token, epoch)
-        }))
-    }
-
-    /// `family_table`: the frozen producer descriptor table.
-    pub fn family_table_routine(&mut self, token: &BoundaryValue) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let token = CoreTokenValue::from_boundary(token)?;
-            self.family_table(token)
-        }))
-    }
-
-    /// `reset`: the fresh epoch after invalidation.
-    pub fn reset_routine(&mut self, token: &BoundaryValue, epoch: &BoundaryValue) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let token = CoreTokenValue::from_boundary(token)?;
-            let epoch = boundary::decode_epoch(epoch)?;
-            self.reset(token, epoch)
-                .map(|epoch| boundary::u64_text(epoch.get()))
-        }))
-    }
-
-    /// `close`: releases the token; repeated close of the same issued
-    /// token succeeds without another release.
-    pub fn close_routine(&mut self, token: &BoundaryValue) -> BoundaryValue {
-        boundary::outcome(guarded(|| {
-            let token = CoreTokenValue::from_boundary(token)?;
-            self.close(token).map(|()| BoundaryValue::Null)
-        }))
-    }
-}
+#[path = "rust_core/routines.rs"]
+mod routines;

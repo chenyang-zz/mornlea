@@ -16,6 +16,7 @@ from typing import Any, Protocol, cast, runtime_checkable
 
 from py4godot.classes import gdclass
 from py4godot.classes.core import Array, Dictionary
+from py4godot.classes.JSON import JSON
 from py4godot.classes.Node import Node
 from py4godot.classes.Object import Object
 from py4godot.classes.PackedScene import PackedScene
@@ -866,17 +867,29 @@ def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]
                 else:
                     entries = iter(value)
                 result: Any = Dictionary.new0() if native else {}
+                nulls: dict[str, None] | None = None
                 for key in entries:
                     if type(key) is not str:
                         raise ValueError("rust value dictionary requires string keys")
                     copied_key = copy_value(key, depth + 1)
                     entry = value.get(key)
                     copied = copy_value(entry, depth + 1)
-                    if native:
-                        if not result.set(copied_key, copied):
-                            raise ValueError("rust value dictionary rejected an entry")
-                    else:
+                    if not native:
                         result[copied_key] = copied
+                    elif copied is None:
+                        if nulls is None:
+                            nulls = {}
+                        nulls[key] = None
+                    elif not result.set(copied_key, copied):
+                        raise ValueError("rust value dictionary rejected an entry")
+                if nulls:
+                    # Py4Godot 4.7-alpha21 stores an integer for set(key, None).
+                    # Let Godot create just the nil entries. Numeric fields must
+                    # never round-trip through JSON, which converts them to floats.
+                    parser = JSON.new()
+                    if parser.parse(json.dumps(nulls)) != 0:
+                        raise ValueError("invalid native null fields")
+                    result.merge(parser.get_data())
                 return result
             if not isinstance(value, (list, Array)):
                 raise ValueError("rust value requires an array")
@@ -1143,6 +1156,31 @@ class feature_host(Node):
     def terrain_stats_json(self) -> str:
         """Counters for the last submitted frame, without geometry or RID access."""
         return json.dumps(self._terrain_stats)
+
+    def select_hotbar(self, slot: int) -> bool:
+        """Queue a selection without changing the displayed authoritative slot."""
+        bridge, token, epoch = self._bridge, self._rust_token, self._rust_epoch
+        if (
+            self._rust_retiring
+            or not self._rust_mode
+            or bridge is None
+            or token is None
+            or epoch is None
+            or self._rust_frame is None
+            or not _bounded_integer(slot, 8)
+            or not bridge.has_method("submit_typed_input")
+        ):
+            return False
+        action = {
+            "intent": {"tag": "SelectHotbar", "value": {"slot": slot}},
+            "container": None,
+            "crafting": None,
+        }
+        result = _call_rust(
+            bridge, "submit_typed_input", token, epoch, {"epoch": epoch, "actions": [action]}
+        )
+        receipt = _rust_envelope_value(result)
+        return isinstance(receipt, dict) and receipt.get("tag") == "Queued"
 
     def rust_session_epoch(self) -> str:
         """The current host-owned session epoch text, or an empty string."""
@@ -2109,7 +2147,11 @@ def _deliver_rust_frame(
                 return 0
             failure_status = "frame:InvalidInput"
             if full:
-                native_frame = _rust_values((frame,), True)[0]
+                # The native producer freezes the entire frame before publication.
+                # Mutable producers still require a separate copy for fan-out.
+                native_frame = envelope.get("value") if isinstance(envelope, Dictionary) else None
+                if not isinstance(native_frame, Dictionary) or not native_frame.is_read_only():
+                    native_frame = _rust_values((frame,), True)[0]
             if scene:
                 assert host._rust_families is not None
                 if not isinstance(envelope, Dictionary):

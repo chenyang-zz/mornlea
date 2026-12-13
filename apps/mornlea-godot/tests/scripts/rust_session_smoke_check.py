@@ -133,7 +133,7 @@ class rust_session_smoke_check(Node):
             )
             assert isinstance(raw, str), raw
             activated = json.loads(raw)
-            assert activated["ok"] and self._host.call("active_count") == 2, activated
+            assert activated["ok"] and self._host.call("active_count") == 3, activated
             self._exercise_mining_overlay()
             self._consumer = self._host.get_node("RustRuntimeProbe")
             self._token = _success(self._probe.call("current_token"))

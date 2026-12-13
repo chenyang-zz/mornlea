@@ -9,7 +9,7 @@
 // Rust-side vertex contract (mornlea_godot quad_decode ExpandedVertex):
 //   VERTEX   section-local position of one expanded quad corner; the mesh
 //            instance transform carries the section world origin.
-//   NORMAL   unit face normal (cull.wgsl directions, normalized).
+//   NORMAL   omitted. The unshaded passes use baked face shading in CUSTOM0.
 //   UV       wgpu-convention world-space repeating UV, passed through.
 //   CUSTOM0  RGBA float attribute: x = shade, y = sky nibble, z = block
 //            nibble, w = atlas layer. shade is the decode's

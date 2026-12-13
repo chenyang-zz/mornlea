@@ -84,6 +84,12 @@ class NativeDictionary:
     def size(self) -> int:
         return len(self.values)
 
+    def merge(self, entries: NativeDictionary) -> None:
+        self.values.update(entries.values)
+
+    def is_read_only(self) -> bool:
+        return False
+
     def keys(self) -> NativeArray:
         result = NativeArray.new0()
         for key in self.values:
@@ -668,6 +674,8 @@ class ScriptedBridge(StubNode):
             self.before_close()
         if method in self.refused:
             return native_value(error_envelope())
+        if method == "submit_typed_input":
+            return native_value(ok_envelope({"tag": "Queued"}))
         if method == "open_core":
             return native_value(ok_envelope(self.open_value))
         if method == "connect":
@@ -697,6 +705,19 @@ class ScriptedBridge(StubNode):
         return [arguments for name, arguments in self.calls if name == method]
 
 
+class NativeJSON:
+    @staticmethod
+    def new() -> NativeJSON:
+        return NativeJSON()
+
+    def parse(self, text: str) -> int:
+        self.value = native_value(json.loads(text))
+        return 0
+
+    def get_data(self) -> object:
+        return self.value
+
+
 def install_py4godot_stubs() -> None:
     """Install the py4godot module shells the host module imports."""
     py4godot = types.ModuleType("py4godot")
@@ -708,6 +729,8 @@ def install_py4godot_stubs() -> None:
     classes.__dict__["gdclass"] = gdclass
     core_module = types.ModuleType("py4godot.classes.core")
     core_module.__dict__.update(Dictionary=NativeDictionary, Array=NativeArray)
+    json_module = types.ModuleType("py4godot.classes.JSON")
+    json_module.__dict__["JSON"] = NativeJSON
     node_module = types.ModuleType("py4godot.classes.Node")
     node_module.__dict__["Node"] = StubNode
     object_module = types.ModuleType("py4godot.classes.Object")
@@ -731,6 +754,7 @@ def install_py4godot_stubs() -> None:
         "py4godot": py4godot,
         "py4godot.classes": classes,
         "py4godot.classes.core": core_module,
+        "py4godot.classes.JSON": json_module,
         "py4godot.classes.Node": node_module,
         "py4godot.classes.Object": object_module,
         "py4godot.classes.PackedScene": scene_module,
@@ -1131,6 +1155,55 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertEqual(self.host.last_rust_failure(), "step:UnknownError")
         self.host.reset_features(9)
         self.assertEqual(self.host.last_rust_failure(), "")
+
+    def test_read_only_reply_is_shared_only_after_full_validation(self) -> None:
+        self.register_feature("ui")
+        self.assertTrue(self.activate_rust(self.register_catalog("hud", ("ui",)))["ok"])
+        original = self.bridge.call
+        replies = []
+
+        def observe(method: str, *args: object) -> object:
+            reply = original(method, *args)
+            if method == "pull_typed_frame":
+                replies.append(cast(NativeDictionary, reply).get("value"))
+            return reply
+
+        with (
+            patch.object(self.bridge, "call", side_effect=observe),
+            patch.object(NativeDictionary, "is_read_only", return_value=True),
+        ):
+            self.host._process(0.01)
+            self.bridge.frame_value = frame_value(epoch="8")
+            self.host._process(0.01)
+        self.assertEqual(len(replies), 2)
+        self.assertEqual(len(self.active_feature("ui").frames), 1)
+        self.assertIs(self.active_feature("ui").frames[0], replies[0])
+
+    def test_hotbar_selection_uses_live_epoch_and_waits_for_confirmation(self) -> None:
+        self.register_feature("ui")
+        self.assertTrue(self.activate_rust(self.register_catalog("hud", ("ui",)))["ok"])
+        self.assertFalse(self.host.select_hotbar(2))
+        self.host._process(0.01)
+        previous = self.host._rust_frame
+        for invalid in (-1, 9, True):
+            self.assertFalse(self.host.select_hotbar(invalid))
+        self.assertTrue(self.host.select_hotbar(8))
+        args = self.bridge.arguments_of("submit_typed_input")
+        self.assertEqual(len(args), 1)
+        token, epoch, batch = args[0]
+        self.assertEqual(plain_value(token), self.bridge.open_value)
+        self.assertEqual(epoch, "7")
+        action = {
+            "intent": {"tag": "SelectHotbar", "value": {"slot": 8}},
+            "container": None,
+            "crafting": None,
+        }
+        self.assertEqual(plain_value(batch), {"epoch": "7", "actions": [action]})
+        self.bridge.refused.add("submit_typed_input")
+        self.assertFalse(self.host.select_hotbar(1))
+        self.assertIs(previous, self.host._rust_frame)
+        self.host.reset_features(9)
+        self.assertFalse(self.host.select_hotbar(3))
 
     def test_native_frame_copy_refusal_reports_status_without_partial_fanout(self) -> None:
         self.register_feature("consumer")

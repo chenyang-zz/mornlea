@@ -1,0 +1,27 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://features/ui/hud/reticle.gdshader" id="1_reticle"]
+
+[sub_resource type="ShaderMaterial" id="Reticle"]
+resource_local_to_scene = true
+shader = ExtResource("1_reticle")
+
+[node name="Canvas" type="MornleaHud"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture_filter = 1
+
+[node name="Reticle" type="BackBufferCopy" parent="."]
+visible = false
+copy_mode = 1
+rect = Rect2(0, 0, 16, 33)
+
+[node name="Ink" type="ColorRect" parent="Reticle"]
+material = SubResource("Reticle")
+offset_right = 16.0
+offset_bottom = 33.0
+mouse_filter = 2

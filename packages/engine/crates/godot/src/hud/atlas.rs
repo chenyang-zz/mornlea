@@ -1,0 +1,235 @@
+//! Bake the HUD sheet once per canvas from Mornlea's registered material layers
+//! and the original bitmap glyphs and meter silhouettes.
+
+use crate::bridge::{ATLAS_LAYER_BYTES, ATLAS_PIXELS_PATH};
+use domain::items::ITEM_ID_MAX;
+use godot::classes::{FileAccess, Image, ImageTexture, Texture2D, image::Format};
+use godot::prelude::*;
+
+mod font;
+mod meters;
+
+pub(super) use font::{DIGIT_HEIGHT, DIGIT_WIDTH, LETTER_HEIGHT, letter};
+pub(super) use meters::{
+    AIR, ARMOR, FOOD, HARDCORE_HEART_FLASH, HARDCORE_HEARTS, HEART, HEART_FLASH, HEART_VARIANTS,
+    HUNGER_FOOD,
+};
+pub(super) const DIGITS: usize = AIR + 3;
+const TILES: usize = meters::END;
+const TILE_BYTES: usize = 16 * 16 * 4;
+
+enum Icon {
+    Flat(usize),
+    Block(usize, usize),
+}
+
+// Item id is the stable index. Layer numbers refer to the project's RGBA8
+// material atlas. A block samples its top and side, a sprite uses mip zero.
+const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
+    use Icon::*;
+    [
+        ("", Flat(0)),
+        ("Stone", Block(0, 0)),
+        ("Dirt", Block(1, 1)),
+        ("Grass", Block(2, 3)),
+        ("Stone Bricks", Block(5, 5)),
+        ("Coal", Flat(83)),
+        ("Raw Iron", Flat(84)),
+        ("Iron Ingot", Flat(85)),
+        ("Furnace", Block(0, 8)),
+        ("Iron Block", Block(9, 9)),
+        ("Stone Pickaxe", Flat(86)),
+        ("Iron Pickaxe", Flat(87)),
+        ("Broken Stone Pickaxe", Flat(88)),
+        ("Broken Iron Pickaxe", Flat(89)),
+        ("Chest", Block(10, 10)),
+        ("Light Block", Block(11, 11)),
+        ("Cobblestone", Block(14, 14)),
+        ("Smooth Stone", Block(15, 15)),
+        ("Sand", Block(16, 16)),
+        ("Gravel", Block(17, 17)),
+        ("Oak Log", Block(19, 18)),
+        ("Oak Planks", Block(20, 20)),
+        ("Leaves", Block(12, 12)),
+        ("Glass", Block(13, 13)),
+        ("Brick", Block(21, 21)),
+        ("White Wool", Block(22, 22)),
+        ("Roof Tile", Block(23, 23)),
+        ("Clay", Block(24, 24)),
+        ("Snow Block", Block(25, 26)),
+        ("Mossy Cobblestone", Block(27, 27)),
+        ("Stone Hoe", Flat(90)),
+        ("Iron Hoe", Flat(91)),
+        ("Broken Stone Hoe", Flat(92)),
+        ("Broken Iron Hoe", Flat(93)),
+        ("Wheat Seeds", Flat(94)),
+        ("Wheat", Flat(95)),
+        ("Bread", Flat(96)),
+        ("Stick", Flat(97)),
+        ("Workbench", Block(56, 57)),
+        ("Bone Meal", Flat(98)),
+        ("Potato", Flat(99)),
+        ("Carrot", Flat(100)),
+        ("Poisonous Potato", Flat(101)),
+        ("Door", Flat(102)),
+        ("Torch", Flat(103)),
+        ("Rotten Flesh", Flat(104)),
+        ("Bed", Flat(105)),
+        ("Wooden Sword", Flat(106)),
+        ("Stone Sword", Flat(107)),
+        ("Iron Sword", Flat(108)),
+        ("Broken Wooden Sword", Flat(109)),
+        ("Broken Stone Sword", Flat(110)),
+        ("Broken Iron Sword", Flat(111)),
+        ("Raw Beef", Flat(81)),
+        ("Cooked Beef", Flat(82)),
+        ("Bucket", Flat(112)),
+        ("Water Bucket", Flat(113)),
+        ("Oak Sapling", Flat(164)),
+        ("Iron Helmet", Flat(165)),
+        ("Iron Chestplate", Flat(166)),
+        ("Iron Leggings", Flat(167)),
+        ("Iron Boots", Flat(168)),
+        ("Bow", Flat(169)),
+        ("Arrow", Flat(170)),
+        ("Bone", Flat(171)),
+        ("Broken Bow", Flat(172)),
+    ]
+};
+
+pub(super) fn item_name(id: u16) -> &'static str {
+    ITEMS[id as usize].0
+}
+
+fn block_pixel(x: usize, y: usize, top: usize, side: usize) -> Option<(usize, usize, usize, u16)> {
+    let edge = x.min(15 - x);
+    let slope = edge / 2;
+    if !(3 - slope..=11 + slope).contains(&y) {
+        return None;
+    }
+    if y <= 4 + slope {
+        let depth = 2 * y as i32 - 8;
+        let x = x as i32;
+        let texel = |a: i32| a.clamp(0, 15) as usize;
+        Some((top, texel(depth + x), texel(depth + 15 - x), 255))
+    } else {
+        Some((
+            side,
+            (x % 8) * 2 + 1,
+            (y - 5 - slope) * 2 + 1,
+            if x < 8 { 218 } else { 158 },
+        ))
+    }
+}
+
+fn icons(source: &[u8], dest: &mut [u8]) -> Option<()> {
+    for (tile, (_, icon)) in dest.chunks_exact_mut(TILE_BYTES).zip(ITEMS).skip(1) {
+        match icon {
+            Icon::Flat(layer) => {
+                let offset = layer * ATLAS_LAYER_BYTES;
+                tile.copy_from_slice(source.get(offset..offset + TILE_BYTES)?);
+            }
+            Icon::Block(top, side) => {
+                for (i, pixel) in tile.chunks_exact_mut(4).enumerate() {
+                    if let Some((layer, u, v, shade)) = block_pixel(i % 16, i / 16, top, side) {
+                        let offset = layer * ATLAS_LAYER_BYTES + (u + 16 * v) * 4;
+                        let texel = source.get(offset..offset + 4)?;
+                        for c in 0..3 {
+                            pixel[c] = (u16::from(texel[c]) * shade / 255) as u8;
+                        }
+                        pixel[3] = texel[3];
+                    }
+                }
+            }
+        }
+    }
+    Some(())
+}
+
+fn bake(source: &[u8], dest: &mut [u8]) -> Option<()> {
+    if !source.len().is_multiple_of(ATLAS_LAYER_BYTES) || dest.len() != TILES * TILE_BYTES {
+        return None;
+    }
+    icons(source, &mut dest[..HEART * TILE_BYTES])?;
+    for (i, pixel) in dest[HEART * TILE_BYTES..].chunks_exact_mut(4).enumerate() {
+        let tile = HEART + i / 256;
+        let (x, y) = (i % 16, i / 16 % 16);
+        let rgba = if (DIGITS..HEART_VARIANTS).contains(&tile) {
+            font::pixel(tile - DIGITS, x, y)
+        } else {
+            meters::pixel(tile, x, y)
+        };
+        pixel.copy_from_slice(&rgba.to_be_bytes());
+    }
+    Some(())
+}
+
+pub(super) fn load() -> Option<Gd<Texture2D>> {
+    let source = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
+    let mut pixels = PackedByteArray::new();
+    pixels.resize(TILES * TILE_BYTES);
+    bake(source.as_slice(), pixels.as_mut_slice())?;
+    let image = Image::create_from_data(16, (TILES * 16) as i32, false, Format::RGBA8, &pixels)?;
+    Some(ImageTexture::create_from_image(&image)?.upcast())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn registered_items_have_visible_icons_and_mip_offsets_are_bounded() {
+        let src =
+            include_bytes!("../../../../../../apps/mornlea-godot/assets/generated/atlas.rgba8");
+        let mut pixels = vec![0; TILE_BYTES * TILES];
+        assert!(bake(&src[..src.len() - ATLAS_LAYER_BYTES], &mut pixels).is_none());
+        bake(src, &mut pixels).unwrap();
+        assert!(pixels[..TILE_BYTES].iter().all(|n| *n == 0));
+        for (i, tile) in pixels.chunks_exact(TILE_BYTES).enumerate().skip(1) {
+            assert!(tile.chunks_exact(4).any(|p| p[3] != 0), "tile {i} is empty");
+        }
+    }
+
+    #[test]
+    fn item_names_fit_the_bitmap_alphabet() {
+        let fallback = letter('?');
+        assert_eq!(letter('雪'), fallback);
+        for (name, _) in ITEMS {
+            for ch in name.chars() {
+                let (tile, width) = letter(ch);
+                assert!(width > 0);
+                if ch == ' ' {
+                    assert!(tile.is_none());
+                } else {
+                    assert!(
+                        tile.is_some() && (tile, width) != fallback,
+                        "{ch} in {name}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn heart_variants_keep_their_half_fill_and_flash_outline() {
+        for variant in 0..6 {
+            let base = if variant == 0 {
+                HEART
+            } else {
+                HEART_VARIANTS + (variant - 1) * 3
+            };
+            let hardcore = HARDCORE_HEARTS + variant * 3;
+            for group in [base, hardcore] {
+                let color = |fill, x| meters::pixel(group + fill, x, 3);
+                assert_eq!(color(1, 2), color(2, 2));
+                assert_ne!(color(1, 2), color(0, 2));
+                assert_eq!(color(1, 6), color(0, 6));
+            }
+            for (group, flash) in [(base, HEART_FLASH), (hardcore, HARDCORE_HEART_FLASH)] {
+                let outline = meters::pixel(group, 1, 0).to_be_bytes();
+                let flash = meters::pixel(flash + variant * 3, 1, 0).to_be_bytes();
+                assert!(flash[0] > outline[0] && flash[1] > outline[1]);
+                assert_eq!(flash[3], outline[3]);
+            }
+        }
+    }
+}

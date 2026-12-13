@@ -1,0 +1,7 @@
+[gd_resource type="Resource" format=3]
+
+[resource]
+resource_name = "mornlea-rust-presentation"
+metadata/host_protocol_major = 1
+metadata/host_protocol_minor = 0
+metadata/manifest_paths = PackedStringArray("res://features/player_view/rust_feature.tres", "res://features/ui/rust_feature.tres")
