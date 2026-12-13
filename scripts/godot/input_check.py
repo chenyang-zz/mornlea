@@ -23,9 +23,13 @@ class FakeSource:
     ):
         self.pressed = pressed or set()
         self.delta = delta
+        self.just_pressed: set[str] = set()
 
     def is_action_pressed(self, name: str) -> bool:
         return name in self.pressed
+
+    def is_action_just_pressed(self, name: str) -> bool:
+        return name in self.just_pressed
 
     def mouse_delta(self) -> tuple[float, float]:
         return self.delta
@@ -123,7 +127,9 @@ class InputContractTests(unittest.TestCase):
         self.focused = True
         feature._input(self.mouse(200, 200))
         self.device.pressed = {"primary"}
+        self.device.just_pressed.add("primary")
         self.assertEqual(feature.rust_input(), "")
+        self.device.just_pressed.clear()
         self.assertEqual(feature.rust_input(), "")
         self.device.pressed.clear()
         self.assertEqual(feature.rust_input(), "")
@@ -134,6 +140,31 @@ class InputContractTests(unittest.TestCase):
         self.device.pressed.add("escape")
         self.assertFalse(json.loads(feature.rust_input())["actions"]["primary"])
         self.assertEqual(self.modes, [2, 0, 2, 0])
+
+    def test_held_mining_button_cannot_recapture_after_escape_or_focus_loss(self):
+        for release in ("escape", "focus"):
+            with self.subTest(release=release):
+                self.modes.clear()
+                feature = self.make_feature()
+                self.join(feature)
+                self.device.pressed = {"primary"}
+                self.assertTrue(json.loads(feature.rust_input())["actions"]["primary"])
+                if release == "escape":
+                    self.device.pressed.add("escape")
+                else:
+                    self.focused = False
+                self.assertFalse(json.loads(feature.rust_input())["actions"]["primary"])
+                self.focused = True
+                self.device.pressed.discard("escape")
+                self.assertEqual(feature.rust_input(), "")
+                self.device.pressed.clear()
+                self.assertEqual(feature.rust_input(), "")
+                self.assertEqual(self.modes, [2, 0])
+                self.device.pressed.add("primary")
+                self.device.just_pressed.add("primary")
+                self.assertEqual(feature.rust_input(), "")
+                self.device.just_pressed.clear()
+                self.assertEqual(self.modes, [2, 0, 2])
 
     def test_semantic_actions_and_unsupported_actions(self):
         self.assertEqual(

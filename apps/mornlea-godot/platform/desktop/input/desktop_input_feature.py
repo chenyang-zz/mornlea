@@ -232,7 +232,7 @@ class desktop_input_feature(Node):
             self.release_cursor()
         elif not pressed("primary"):
             self._capture_click = False
-        elif not self._captured:
+        elif not self._captured and device.is_action_just_pressed("primary"):
             self.capture_cursor()
             self._capture_click = True
         active = self._captured
