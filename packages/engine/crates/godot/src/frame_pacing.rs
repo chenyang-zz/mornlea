@@ -1,9 +1,19 @@
 use godot::prelude::*;
 
+#[cfg(any(target_os = "macos", test))]
+use godot::classes::display_server::VSyncMode;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(any(target_os = "macos", test))]
 mod schedule;
+
+#[cfg(any(target_os = "macos", test))]
+fn allows_software_pacing(vsync_mode: VSyncMode) -> bool {
+    // A synchronized swap can already wait for refresh. Sleeping again
+    // after the swap takes time away from rendering the next frame.
+    vsync_mode == VSyncMode::DISABLED
+}
 
 #[derive(GodotClass)]
 #[class(base=Node, init)]
@@ -62,5 +72,42 @@ impl INode for MornleaFramePacer {
         if let Some(callback) = self.callback.take() {
             godot::classes::RenderingServer::singleton().disconnect("frame_post_draw", &callback);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use schedule::{PERIOD_US, Schedule};
+
+    #[test]
+    fn blocking_vsync_presents_every_refresh_with_twelve_ms_frames() {
+        let mut schedule = Schedule::default();
+        let mut wake = PERIOD_US;
+        for frame in 2..=8 {
+            let swap = wake + 12_000;
+            // A blocking swap returns at the first refresh after rendering.
+            let presented = ((swap + PERIOD_US - 1) / PERIOD_US) * PERIOD_US;
+            assert_eq!(
+                presented,
+                frame * PERIOD_US,
+                "frame {frame} missed a refresh"
+            );
+
+            wake = presented;
+            if allows_software_pacing(VSyncMode::ENABLED) {
+                schedule.after_draw(presented, Some(presented + PERIOD_US), |delay| {
+                    wake += i64::from(delay);
+                    wake
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn software_pacing_requires_vsync_disabled() {
+        assert!(allows_software_pacing(VSyncMode::DISABLED));
+        assert!(!allows_software_pacing(VSyncMode::ADAPTIVE));
+        assert!(!allows_software_pacing(VSyncMode::MAILBOX));
     }
 }
