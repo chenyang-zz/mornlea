@@ -136,13 +136,42 @@ impl AuthorityState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::actor_placement::{
+        BodySpace, PlacementWorld, SpawnColumn, SpawnTier, body_space, scan_spawn_column,
+        support_contact,
+    };
+    use domain::{BlockPos, ChunkPos};
     use engine::native::{contracts::world::WorldgenOp, worldgen::NativeWorldgen};
+
+    struct GeneratedChunk<'a> {
+        chunk: ChunkPos,
+        blocks: &'a [u16],
+        air: u16,
+    }
+
+    impl PlacementWorld for GeneratedChunk<'_> {
+        fn ready_revision(&self, key: crate::core::contracts::ChunkKey) -> Option<u64> {
+            (key.dimension == Dimension::OVERWORLD && key.pos == self.chunk).then_some(1)
+        }
+
+        fn block_at(&self, dimension: Dimension, pos: BlockPos) -> Option<u16> {
+            if dimension != Dimension::OVERWORLD
+                || pos.x() >> 4 != self.chunk.x()
+                || pos.z() >> 4 != self.chunk.z()
+            {
+                return None;
+            }
+            if !(domain::MIN_Y..domain::MAX_Y).contains(&pos.y()) {
+                return Some(self.air);
+            }
+            Some(self.blocks[domain::chunk_block_index(pos) as usize])
+        }
+    }
 
     #[test]
     fn new_overworld_spawn_anchor_has_dry_ground() {
         let limits = ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap();
         let mut blocks = vec![0; domain::BLOCKS_PER_SECTION * domain::SECTIONS_PER_CHUNK];
-        let offset = ((63 - domain::MIN_Y) as usize) * 16 * 16;
         for (seed, expected) in [
             (12345, (6, -2)),
             (42, (-2, 0)),
@@ -156,12 +185,31 @@ mod tests {
             NativeWorldgen
                 .generate_chunk(&params, [anchor.x, anchor.z], &mut blocks)
                 .unwrap();
-            assert_ne!(
-                blocks[offset],
-                params.materials().water,
+            let generated = GeneratedChunk {
+                chunk: ChunkPos::new(anchor.x, anchor.z),
+                blocks: &blocks,
+                air: params.materials().air,
+            };
+            let column = SpawnColumn {
+                x: anchor.x * 16,
+                z: anchor.z * 16,
+            };
+            let spawn = scan_spawn_column(&generated, Dimension::OVERWORLD, column, 1.62)
+                .unwrap()
+                .site
+                .expect("anchor column has a spawn site");
+            assert_eq!(spawn.tier, SpawnTier::Dry, "{seed}: {anchor:?}");
+            assert_eq!(
+                body_space(&generated, Dimension::OVERWORLD, spawn.position).unwrap(),
+                BodySpace {
+                    free: true,
+                    ready: true,
+                },
                 "{seed}: {anchor:?}"
             );
-            assert_ne!(blocks[offset], params.materials().air, "{seed}: {anchor:?}");
+            let support =
+                support_contact(&generated, Dimension::OVERWORLD, spawn.position).unwrap();
+            assert!(support.complete && support.any, "{seed}: {anchor:?}");
         }
     }
 }
