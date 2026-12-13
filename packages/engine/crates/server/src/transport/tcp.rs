@@ -194,6 +194,7 @@ impl TcpTransport {
         let Some(peer) = self.accept_peer()? else {
             return Ok(None);
         };
+        peer.stream.set_nodelay(true)?;
         let _ = endpoint;
         let id = match self.core.open(TransportKind::Tcp, clock.monotonic()) {
             Ok(id) => id,

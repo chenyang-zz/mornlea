@@ -76,6 +76,7 @@ fn typed_frame(
 pub(crate) enum FrameProjection {
     Scene,
     Ui,
+    SceneUi,
 }
 
 /// Check the whole snapshot before allocating either view. Native terrain
@@ -106,16 +107,24 @@ pub(crate) fn render_projection(
 
     Ok(match projection {
         FrameProjection::Scene => scene_frame(frame),
-        FrameProjection::Ui => typed_frame(frame, |records| {
-            matches!(
-                records,
-                FamilyRecords::Session(_)
-                    | FamilyRecords::Input(_)
-                    | FamilyRecords::PlayerView(_)
-                    | FamilyRecords::InventoryUi(_)
-                    | FamilyRecords::WorldUi(_)
-            )
-        }),
+        FrameProjection::Ui => ui_frame(frame),
+        FrameProjection::SceneUi => BoundaryValue::fields([
+            ("scene_frame", scene_frame(frame)),
+            ("ui_frame", ui_frame(frame)),
+        ]),
+    })
+}
+
+fn ui_frame(frame: &PresentationFrame) -> BoundaryValue {
+    typed_frame(frame, |records| {
+        matches!(
+            records,
+            FamilyRecords::Session(_)
+                | FamilyRecords::Input(_)
+                | FamilyRecords::PlayerView(_)
+                | FamilyRecords::InventoryUi(_)
+                | FamilyRecords::WorldUi(_)
+        )
     })
 }
 

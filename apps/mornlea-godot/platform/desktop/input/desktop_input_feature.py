@@ -221,6 +221,24 @@ class desktop_input_feature(Node):
             self._pitch = max(-_PITCH_LIMIT, min(_PITCH_LIMIT, pitch))
             self._look_changed = True
 
+    def _unhandled_input(self, event: Any) -> None:
+        # The desktop catalog mounts the HUD after this node, so reverse input
+        # dispatch lets the hotbar consume clicks before gameplay can recapture.
+        if (
+            not self._playing
+            or self._captured
+            or not event.is_class("InputEventMouseButton")
+            or not event.is_action_pressed("primary")
+            or not self.get_window().has_focus()
+        ):
+            return
+
+        from py4godot.classes.Input import Input
+
+        if not Input.instance().is_action_pressed("escape"):
+            self.capture_cursor()
+            self._capture_click = True
+
     def rust_input(self) -> str:
         """Sample the desktop actions and send a single neutral edge on release."""
         from py4godot.classes.Input import Input
@@ -232,9 +250,6 @@ class desktop_input_feature(Node):
             self.release_cursor()
         elif not pressed("primary"):
             self._capture_click = False
-        elif not self._captured and device.is_action_just_pressed("primary"):
-            self.capture_cursor()
-            self._capture_click = True
         active = self._captured
         x = int(pressed("move_right")) - int(pressed("move_left")) if active else 0
         z = int(pressed("move_forward")) - int(pressed("move_back")) if active else 0

@@ -1,13 +1,21 @@
 ---
 doc_id: godot-client-project
-language: zh
+language: zh-CN
 counterpart: README.md
-revision: 2026-12-13.1
+doc_revision: 2026-12-13.3
 ---
 
 # Mornlea Godot 客户端
 
 此目录是桌面客户端试点以及未来经批准全量迁移所共用的稳定 Godot 项目根目录。请在 Godot Project Manager 中直接打开此目录，不要打开仓库根目录。后续迁移阶段继续沿用该位置，避免再次搬迁场景 UID、`res://` 路径、工具链与发布身份。
+
+## 仅使用 CPU 运行
+
+当前阶段，Godot 与 Rust 应用只在 CPU 上运行。游戏模拟、网格准备、场景和 HUD 绘制都使用 CPU。现阶段无需适配 GPU，也不要求 GPU 调优或在实体 GPU 上进行性能测试。
+
+在使用 Mesa 的 Linux 环境中，用 llvmpipe 在 CPU 上进行软件渲染。下方连接 Rust 服务器的命令会指定软件驱动。启动后请确认 Godot 日志中显示 `llvmpipe`。仅设置项目的 `gl_compatibility` 渲染模式无法保证使用 CPU 渲染。若运行环境没有音频设备，在 `--path` 前加上 `--audio-driver Dummy`。
+
+测量按键输入到 HUD 确认更新的延迟时，使用 `--headless`。验证实际绘制效果时，运行 [HUD 像素检查](../../docs/notes/test-quickstart.zh.md)。
 
 ## 打开项目
 
@@ -49,13 +57,15 @@ scripts/godot/openable-smoke.sh --without-python
 
 ## 在主场景连接 Rust 服务器
 
-生产目录离线打开 Rust `client_core` 并激活六项功能。准备好运行时和 GDExtension 后，传入已启动服务器的数字 IP 和端口即可连接。
+生产目录离线打开 Rust `client_core` 并激活六项功能。准备好运行时和 GDExtension 后，在使用 Mesa 的 Linux 环境中传入服务器的数字 IP 和端口即可连接。
 
 ```bash
-scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
 省略用户参数即可离线启动，随后调用 `AppRoot.request_connect(address)` 仍使用同一个宿主。首次连接创建 `user://player.uuid`，以后登录沿用该身份。场景请求的视距为 2，每步仍限制为 64 条消息与 32 项网格任务。原生桥将准备好的近景地形提交给 Godot 的 RenderingServer。调用 `activate_catalog` 的旧试点测试需单独准备，不参与主场景运行。
+
+桌面 HUD 将数字键 1–9、点击和滚轮选槽请求提交给 Rust 会话，收到服务端确认后才移动选中框。[HUD 测试指南](../../docs/notes/test-quickstart.zh.md) 说明了独立启动、场景与 HUD 共用快照以及旧桥接库的兼容方式。
 
 ## Linux x86_64 发行单元
 
@@ -124,7 +134,7 @@ scripts/godot/feature-contract-check.sh --bridge-integration
 
 ## 转录地形检查
 
-世界功能的原生地形管线（紧凑 quad 解码、网格预备 worker、RenderingServer RID 表与每帧预算）通过一个无头检查端到端验证：检查把确定性的 protocol v44 场景回放进真实的试点会话。转录助手（`packages/client/cmd/mornlea-godot-transcripts`）在回环地址上提供 `testdata/godot-pilot/transcripts/terrain/` 下的场景：第一轮发布初始区块快照、方块增量、区块遗忘与断开；第二轮模拟重新进入世界。检查场景激活生产目录、经会话功能连接，并在每个阶段后断言桥的结构化地形摘要，包括遗忘与断开/重置后没有残留区段。运行方式：
+世界功能的原生地形管线（紧凑 quad 解码、网格预备 worker、RenderingServer RID 表与每帧预算）通过一个无头检查端到端验证：检查把确定性的地形场景回放进真实的试点会话。转录助手（`packages/client/cmd/mornlea-godot-transcripts`）在回环地址上提供 `testdata/godot-pilot/transcripts/terrain/` 下的场景：第一轮发布初始区块快照、方块增量、区块遗忘与断开；第二轮模拟重新进入世界。检查场景激活生产目录、经会话功能连接，并在每个阶段后断言桥的结构化地形摘要，包括遗忘与断开/重置后没有残留区段。运行方式：
 
 ```bash
 make godot-terrain-check

@@ -264,9 +264,11 @@ class FakeFeature(StubNode):
         validate_failure: str = "",
         bind_failure: str = "",
         activate_failure: str = "",
+        scene: bool = False,
     ) -> None:
         super().__init__(name)
         self._events = events
+        self._scene = scene
         self._failures = {
             "validate_feature": validate_failure,
             "bind_host": bind_failure,
@@ -276,7 +278,9 @@ class FakeFeature(StubNode):
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def has_method(self, name: str) -> bool:
-        return name not in ("apply_rust_frame", "rust_input")
+        if name == "apply_rust_frame":
+            return self._scene
+        return name != "rust_input"
 
     def call(self, method: str, *args: object) -> object:
         self.calls.append((method, args))
@@ -696,6 +700,8 @@ class ScriptedBridge(StubNode):
             return native_value(ok_envelope(self.table_value))
         if method == "pull_ui_frame":
             return native_value(ok_envelope(self.ui_frame))
+        if method == "pull_scene_ui_frame":
+            return native_value(ok_envelope({"scene_frame": self.scene, "ui_frame": self.ui_frame}))
         if method == "pull_scene_frame":
             return native_value(ok_envelope(self.scene))
         if method == "present_terrain":
@@ -833,6 +839,7 @@ class RustFeatureHostTest(unittest.TestCase):
         validate_failure: str = "",
         bind_failure: str = "",
         activate_failure: str = "",
+        scene: bool = False,
     ) -> None:
         scene_path = f"res://unit/{feature_id}.tscn"
         manifest_path = f"res://unit/{feature_id}_manifest.tres"
@@ -844,6 +851,7 @@ class RustFeatureHostTest(unittest.TestCase):
                 validate_failure=validate_failure,
                 bind_failure=bind_failure,
                 activate_failure=activate_failure,
+                scene=scene,
             )
 
         RESOURCE_REGISTRY[scene_path] = StubPackedScene(factory)
@@ -917,37 +925,34 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertEqual(len(provider.frames), 1)
 
     def test_terminal_scene_delivers_once_then_accepts_a_fresh_epoch(self) -> None:
-        self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
+        self.register_feature("renderer", scene=True, families=("terrain@1.0", "session@1.0"))
         catalog = self.register_catalog("scene", ("renderer",))
         self.assertTrue(self.activate_rust(catalog)["ok"])
         renderer = self.active_feature("renderer")
-        with patch.object(
-            renderer, "has_method", side_effect=lambda name: name == "apply_rust_frame"
-        ):
-            self.host._process(1 / 60)
-            self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON))
-            self.assertEqual(self.bridge.count("connect"), 1)
-            terminal = {"tag": "RemoteDisconnect", "value": "bye"}
-            step = cast(dict[str, Any], self.bridge.step_value)
-            step.update(frame_index="2", terminal=terminal)
-            scene = cast(dict[str, Any], self.bridge.scene["scene"])
-            scene.update(admitted=False, session=[{"phase": "Closing", "terminal": terminal}])
-            self.bridge.scene["frame_index"] = "2"
-            self.host._process(1 / 60)
-            self.assertEqual(self.host.rust_session_epoch(), "")
-            self.assertEqual(plain_value(renderer.frames[-1]), scene)
-            self.host._process(1 / 60)
-            self.assertEqual(self.bridge.count("step"), 2)
-            self.bridge.connect_value = "8"
-            self.assertEqual(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON), "")
-            step.update(epoch="8", frame_index="1", confirmed_revision="0", terminal=None)
-            self.bridge.scene.update(session_epoch="8", frame_index="1", confirmed_revision="0")
-            scene.update(admitted=True, session=[])
-            self.host._process(1 / 60)
-            self.assertEqual(self.host.rust_session_epoch(), "8")
-            self.assertEqual(self.host.last_rust_failure(), "")
-            self.assertEqual(len(renderer.frames), 3)
-            self.assertEqual(self.bridge.count("open_core"), 1)
+        self.host._process(1 / 60)
+        self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON))
+        self.assertEqual(self.bridge.count("connect"), 1)
+        terminal = {"tag": "RemoteDisconnect", "value": "bye"}
+        step = cast(dict[str, Any], self.bridge.step_value)
+        step.update(frame_index="2", terminal=terminal)
+        scene = cast(dict[str, Any], self.bridge.scene["scene"])
+        scene.update(admitted=False, session=[{"phase": "Closing", "terminal": terminal}])
+        self.bridge.scene["frame_index"] = "2"
+        self.host._process(1 / 60)
+        self.assertEqual(self.host.rust_session_epoch(), "")
+        self.assertEqual(plain_value(renderer.frames[-1]), scene)
+        self.host._process(1 / 60)
+        self.assertEqual(self.bridge.count("step"), 2)
+        self.bridge.connect_value = "8"
+        self.assertEqual(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON), "")
+        step.update(epoch="8", frame_index="1", confirmed_revision="0", terminal=None)
+        self.bridge.scene.update(session_epoch="8", frame_index="1", confirmed_revision="0")
+        scene.update(admitted=True, session=[])
+        self.host._process(1 / 60)
+        self.assertEqual(self.host.rust_session_epoch(), "8")
+        self.assertEqual(self.host.last_rust_failure(), "")
+        self.assertEqual(len(renderer.frames), 3)
+        self.assertEqual(self.bridge.count("open_core"), 1)
 
     def test_terminal_login_rejection_releases_epoch_even_when_pull_fails(self) -> None:
         self.register_feature("login")
@@ -979,6 +984,9 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertEqual(self.host.last_rust_failure(), "")
         self.assertEqual(self.bridge.count("pull_ui_frame"), 1)
         self.assertEqual(self.bridge.count("step"), 1)
+        self.assertEqual(
+            plain_value(self.bridge.arguments_of("step")[0][2]), {"messages": 64, "meshes": 0}
+        )
         self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
         self.assertEqual(self.bridge.count("pull_scene_frame"), 0)
         frame = self.active_feature("overlay").frames[0]
@@ -1007,6 +1015,24 @@ class RustFeatureHostTest(unittest.TestCase):
             )
         self.assertEqual(self.bridge.count("pull_typed_frame"), 3)
         self.assertEqual(self.bridge.count("pull_ui_frame"), 1)
+
+        self.assertEqual(
+            [plain_value(args[2])["meshes"] for args in self.bridge.arguments_of("step")],
+            [0, 32, 32, 32],
+        )
+
+    def test_ui_only_step_rejects_mesh_work_even_after_reset(self) -> None:
+        self.register_feature("bar", accepts_ui_frame=True)
+        catalog = self.register_catalog("solo", ("bar",))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        self.host.reset_features(6)
+        step = cast(dict[str, Any], self.bridge.step_value)
+        step.update(epoch="9", processed_meshes=1)
+        self.host._process(0.01)
+        self.assertEqual(plain_value(self.bridge.arguments_of("step")[0][2])["meshes"], 0)
+        self.assertEqual(self.host.last_rust_failure(), "step:InvalidInput")
+        self.assertFalse(self.bridge.arguments_of("pull_ui_frame"))
+        self.assertFalse(self.active_feature("bar").frames)
 
     def test_ui_projection_refuses_bad_frames_without_retry_or_partial_publication(self) -> None:
         self.register_feature("bar", families=("inventory-ui@1.0",), accepts_ui_frame=True)
@@ -1062,47 +1088,153 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertEqual(len(self.active_feature("bar").frames), 2)
 
     def test_scene_submits_only_validated_terrain_and_shares_small_views(self) -> None:
-        self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
+        self.register_feature("renderer", scene=True, families=("terrain@1.0", "session@1.0"))
         catalog = self.register_catalog("scene", ("renderer",))
         self.assertTrue(self.activate_rust(catalog)["ok"])
         renderer = self.active_feature("renderer")
-        with patch.object(
-            renderer, "has_method", side_effect=lambda name: name == "apply_rust_frame"
+        self.host._process(1 / 60)
+        self.assertEqual(self.bridge.count("present_terrain"), 1)
+        self.assertNotIn("terrain", cast(dict[str, Any], plain_value(renderer.frames[0])))
+        self.assertEqual(json.loads(self.host.terrain_stats_json())["live_sections"], 8)
+        self.assertEqual(self.bridge.count("pull_scene_frame"), 1)
+        self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
+        for field, invalid in (
+            ("session_epoch", "99"),
+            ("confirmed_revision", "2"),
+            ("frame_index", "0"),
+            ("scene", {"admitted": True}),
         ):
-            self.host._process(1 / 60)
-            self.assertEqual(self.bridge.count("present_terrain"), 1)
-            self.assertNotIn("terrain", cast(dict[str, Any], plain_value(renderer.frames[0])))
-            self.assertEqual(json.loads(self.host.terrain_stats_json())["live_sections"], 8)
-            self.assertEqual(self.bridge.count("pull_scene_frame"), 1)
-            self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
-            for field, invalid in (
-                ("session_epoch", "99"),
-                ("confirmed_revision", "2"),
-                ("frame_index", "0"),
-                ("scene", {"admitted": True}),
-            ):
-                with self.subTest(field=field), patch.dict(self.bridge.scene, {field: invalid}):
-                    self.host._process(1 / 60)
-                    self.assertEqual(self.bridge.count("present_terrain"), 1)
-                    self.assertEqual(len(renderer.frames), 1)
-            self.bridge.scene["frame_index"] = "2"
-            self.bridge.refused.add("present_terrain")
-            self.host._process(1 / 60)
-            self.assertEqual(len(renderer.frames), 1)
-            self.assertIn("present_terrain", self.host.last_rust_failure())
+            with self.subTest(field=field), patch.dict(self.bridge.scene, {field: invalid}):
+                self.host._process(1 / 60)
+                self.assertEqual(self.bridge.count("present_terrain"), 1)
+                self.assertEqual(len(renderer.frames), 1)
+        self.bridge.scene["frame_index"] = "2"
+        cast(dict[str, Any], self.bridge.step_value)["frame_index"] = "2"
+        self.bridge.refused.add("present_terrain")
+        self.host._process(1 / 60)
+        self.assertEqual(len(renderer.frames), 1)
+        self.assertIn("present_terrain", self.host.last_rust_failure())
         self.host.deactivate_features()
         self.assertEqual(json.loads(self.host.terrain_stats_json()), {})
 
+    def _desktop_catalog(self) -> str:
+        self.register_feature("renderer", scene=True, families=("terrain@1.0", "session@1.0"))
+        self.register_feature("bar", accepts_ui_frame=True, families=("inventory-ui@1.0",))
+        return self.register_catalog("desktop", ("renderer", "bar"))
+
+    def test_mixed_ui_and_scene_share_one_pull_and_keep_terrain(self) -> None:
+        self.assertTrue(self.activate_rust(self._desktop_catalog())["ok"])
+        self.host._process(0.01)
+        self.assertEqual(self.host.last_rust_failure(), "")
+        self.assertEqual(self.bridge.count("pull_scene_ui_frame"), 1)
+        for method in ("pull_ui_frame", "pull_scene_frame", "pull_typed_frame"):
+            self.assertEqual(self.bridge.count(method), 0)
+        self.assertEqual(self.bridge.count("step"), 1)
+        self.assertEqual(plain_value(self.bridge.arguments_of("step")[0][2])["meshes"], 32)
+        self.assertEqual(self.bridge.count("present_terrain"), 1)
+        self.assertEqual(plain_value(self.active_feature("bar").frames[0]), self.bridge.ui_frame)
+        self.assertEqual(
+            plain_value(self.active_feature("renderer").frames[0]), self.bridge.scene["scene"]
+        )
+
+    def test_mixed_projection_refuses_torn_views_before_any_delivery(self) -> None:
+        self.assertTrue(self.activate_rust(self._desktop_catalog())["ok"])
+        self.host._process(0.01)
+        previous = self.host._rust_frame
+        for view in (self.bridge.scene, self.bridge.ui_frame):
+            for field in ("confirmed_revision", "session_epoch", "frame_index"):
+                with self.subTest(field=field), patch.dict(view, {field: "99"}):
+                    self.host._process(0.01)
+                    self.assertEqual(
+                        self.host.last_rust_failure(), "pull_scene_ui_frame:InvalidInput"
+                    )
+                    self.assertIs(self.host._rust_frame, previous)
+        for view, invalid in (
+            (self.bridge.scene, {"scene": {"admitted": True}}),
+            (self.bridge.ui_frame, {"families": []}),
+        ):
+            with patch.dict(view, invalid):
+                self.host._process(0.01)
+                self.assertEqual(self.host.last_rust_failure(), "pull_scene_ui_frame:InvalidInput")
+        self.bridge.refused.add("pull_scene_ui_frame")
+        self.host._process(0.01)
+        self.assertEqual(self.host.last_rust_failure(), "pull_scene_ui_frame:InvalidState")
+        self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
+        self.assertEqual(self.bridge.count("present_terrain"), 1)
+        self.assertIs(self.host._rust_frame, previous)
+        self.bridge.refused.clear()
+        self.bridge.refused.add("present_terrain")
+        self.host._process(0.01)
+        self.assertEqual(self.host.last_rust_failure(), "present_terrain:InvalidState")
+        for feature in ("renderer", "bar"):
+            self.assertEqual(len(self.active_feature(feature).frames), 1)
+        self.bridge.refused.clear()
+        self.host._process(0.01)
+        self.assertEqual(self.host.last_rust_failure(), "")
+        for feature in ("renderer", "bar"):
+            self.assertEqual(len(self.active_feature(feature).frames), 2)
+
+    def test_mixed_projection_rejects_malformed_native_envelopes(self) -> None:
+        self.assertTrue(self.activate_rust(self._desktop_catalog())["ok"])
+        pull = self.bridge.call
+        views = {"scene_frame": self.bridge.scene, "ui_frame": self.bridge.ui_frame}
+        for envelope in (
+            {"ok": True, "value": views, "other": None},
+            {**ok_envelope(views), "error": False},
+            ok_envelope({**views, "extra": None}),
+            ok_envelope({"scene_frame": self.bridge.scene}),
+            ok_envelope({**views, "ui_frame": None}),
+        ):
+
+            def answer(method: str, *args: object, reply: object = envelope) -> object:
+                if method == "pull_scene_ui_frame":
+                    return native_value(reply)
+                return pull(method, *args)
+
+            with patch.object(self.bridge, "call", side_effect=answer):
+                self.host._process(0.01)
+                self.assertEqual(self.host.last_rust_failure(), "pull_scene_ui_frame:InvalidInput")
+        self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
+        self.assertEqual(self.bridge.count("present_terrain"), 0)
+        self.assertFalse(self.active_feature("renderer").frames)
+        self.assertFalse(self.active_feature("bar").frames)
+
+    def test_rust_entry_scene_is_selected_only_for_rust_activation(self) -> None:
+        self.register_feature("overlay", families=("2@1.0",), accepts_ui_frame=True)
+        catalog = self.register_catalog("both", ("overlay",))
+        resource = RESOURCE_REGISTRY["res://unit/overlay_manifest.tres"]
+        resource._meta.update(
+            rust_entry_scene_path="res://unit/bar.tscn",
+            required_rust_families=StringArray("inventory-ui@1.0"),
+        )
+        RESOURCE_REGISTRY["res://unit/bar.tscn"] = StubPackedScene(
+            lambda: FakeFeature("bar", self.events)
+        )
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        self.assertEqual(self.active_feature("overlay").name, "bar")
+        self.host._process(0.01)
+        self.assertEqual(self.bridge.count("pull_ui_frame"), 1)
+        self.assertTrue(json.loads(self.host.activate_catalog(catalog, "../ClientBridge", 3))["ok"])
+        self.assertEqual(self.active_feature("overlay").name, "overlay")
+
+    def test_mixed_projection_uses_full_frame_with_an_older_bridge(self) -> None:
+        with patch.object(
+            self.bridge, "has_method", side_effect=lambda n: n != "pull_scene_ui_frame"
+        ):
+            self.assertTrue(self.activate_rust(self._desktop_catalog())["ok"])
+            self.host._process(0.01)
+        self.assertEqual(self.bridge.count("pull_scene_ui_frame"), 0)
+        self.assertEqual(self.bridge.count("pull_typed_frame"), 1)
+        self.assertEqual(self.bridge.count("present_terrain"), 1)
+        self.assertEqual(plain_value(self.active_feature("bar").frames[0]), self.bridge.frame_value)
+
     def test_mixed_consumers_share_one_full_publication(self) -> None:
-        self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
+        self.register_feature("renderer", scene=True, families=("terrain@1.0", "session@1.0"))
         self.register_feature("observer", families=("session@1.0",))
         catalog = self.register_catalog("both", ("renderer", "observer"))
         self.assertTrue(self.activate_rust(catalog)["ok"])
         renderer = self.active_feature("renderer")
-        with patch.object(
-            renderer, "has_method", side_effect=lambda name: name == "apply_rust_frame"
-        ):
-            self.host._process(1 / 60)
+        self.host._process(1 / 60)
         self.assertEqual(self.bridge.count("pull_typed_frame"), 1)
         self.assertEqual(self.bridge.count("pull_scene_frame"), 0)
         self.assertEqual(self.bridge.count("present_terrain"), 1)
@@ -1649,7 +1781,7 @@ class RustFeatureHostTest(unittest.TestCase):
             record = representative_records()[1][1]
             record["receipt"]["value"] = error_class
             cast(list[dict[str, Any]], candidate["families"])[1]["records"] = [record]
-            self.assertIs(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()), candidate)
+            self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
 
         candidate = frame_value()
         records = representative_records()
@@ -1670,7 +1802,7 @@ class RustFeatureHostTest(unittest.TestCase):
             cast(list[dict[str, Any]], candidate["families"]), records, strict=True
         ):
             family["records"] = values
-        self.assertIs(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()), candidate)
+        self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
 
     def test_f32_fields_reject_finite_double_overflow(self) -> None:
         table = HOST.FamilyTable(
@@ -1689,7 +1821,7 @@ class RustFeatureHostTest(unittest.TestCase):
                 target = target[key]
             target[path[-1]] = 1e300
             cast(list[dict[str, Any]], candidate["families"])[family_index]["records"] = [record]
-            self.assertTrue(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()) is None)
+            self.assertTrue(HOST._rust_frame_from(candidate, "7", table, ()) is None)
 
     def test_erased_text_kind_accepts_constructor_union_without_widening_domain_text(self) -> None:
         table = HOST.FamilyTable(
@@ -1706,7 +1838,7 @@ class RustFeatureHostTest(unittest.TestCase):
                 cast(list[dict[str, Any]], candidate["families"]), records, strict=True
             ):
                 family["records"] = values
-            self.assertIs(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()), candidate)
+            self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
         for text in ("x" * 1025, "界" * 342, "\ud800"):
             for numeric_id, record_index, path in (
                 (1, 1, ("terminal", "value")),
@@ -1722,9 +1854,7 @@ class RustFeatureHostTest(unittest.TestCase):
                 cast(list[dict[str, Any]], candidate["families"])[numeric_id - 1]["records"] = [
                     record
                 ]
-                self.assertTrue(
-                    HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()) is None
-                )
+                self.assertTrue(HOST._rust_frame_from(candidate, "7", table, ()) is None)
 
     def test_oversized_values_refuse_before_iteration_or_encoding(self) -> None:
         class UnvisitedArray(list[Any]):
@@ -1751,7 +1881,7 @@ class RustFeatureHostTest(unittest.TestCase):
         for index in (0, 3, 5, 9):
             candidate = frame_value()
             cast(list[dict[str, Any]], candidate["families"])[index]["records"] = records[index]
-            self.assertTrue(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()) is None)
+            self.assertTrue(HOST._rust_frame_from(candidate, "7", table, ()) is None)
 
     def test_mining_feedback_charges_the_exact_payload_on_idle_authority(self) -> None:
         table = HOST.FamilyTable({"player-view": (1, 0)}, {"player-view": (5, 1, 0, 4096, 0)})
@@ -1767,11 +1897,9 @@ class RustFeatureHostTest(unittest.TestCase):
         ):
             record["mining_feedback"] = {"tag": tag, "value": value}
             with self.subTest(tag=tag), patch.object(HOST, "_RUST_FRAME_BYTES", base + size):
-                self.assertIs(
-                    HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()), candidate
-                )
+                self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
             with self.subTest(tag=tag), patch.object(HOST, "_RUST_FRAME_BYTES", base + size - 1):
-                self.assertIsNone(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()))
+                self.assertIsNone(HOST._rust_frame_from(candidate, "7", table, ()))
 
     def test_semantic_frame_bytes_use_actual_nullary_and_feature_charges(self) -> None:
         table = HOST.FamilyTable(
@@ -1787,20 +1915,16 @@ class RustFeatureHostTest(unittest.TestCase):
                 count = (_FRAME_BYTES - base) // width
                 record["resource_order"] = [entry] * count
                 cast(list[dict[str, Any]], candidate["families"])[8]["records"] = [record]
-                self.assertIs(
-                    HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()), candidate
-                )
+                self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
                 record["resource_order"] = [entry] * (count + 1)
-                self.assertTrue(
-                    HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()) is None
-                )
+                self.assertTrue(HOST._rust_frame_from(candidate, "7", table, ()) is None)
         empty_revision = {**frame_value(), "confirmed_revision": "0"}
         for index in range(2, 8):
             record = representative_records()[index][0]
             record["header"]["revision"] = "0"
             candidate = copy.deepcopy(empty_revision)
             cast(list[dict[str, Any]], candidate["families"])[index]["records"] = [record]
-            self.assertTrue(HOST._rust_frame_from(ok_envelope(candidate), "7", table, ()) is None)
+            self.assertTrue(HOST._rust_frame_from(candidate, "7", table, ()) is None)
 
     def test_declared_descriptor_identity_and_bounds_are_required(self) -> None:
         mutations: tuple[Callable[[dict[str, Any]], object], ...] = (

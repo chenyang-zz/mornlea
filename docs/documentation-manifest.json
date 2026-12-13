@@ -170,7 +170,7 @@
       ],
       "english_path": "apps/mornlea-godot/README.md",
       "chinese_path": "apps/mornlea-godot/README.zh.md",
-      "revision": "2026-12-13.1"
+      "revision": "2026-12-13.3"
     },
     {
       "id": "godot-client-pilot-baseline",
@@ -339,7 +339,7 @@
       ],
       "english_path": "docs/notes/test-quickstart.md",
       "chinese_path": "docs/notes/test-quickstart.zh.md",
-      "revision": "2026-12-13.4"
+      "revision": "2026-12-13.6"
     },
     {
       "id": "visual-verification-guide",

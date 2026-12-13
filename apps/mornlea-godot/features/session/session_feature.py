@@ -200,7 +200,7 @@ class session_feature(Control):
                 detail = terminal.get("value")
                 error = detail if isinstance(detail, str) else cause
         if self._phase_label is not None:
-            self._phase_label.call("set_visible", False)
+            self._phase_label.call("set_visible", not frame.get("admitted"))
         self._set_display(PHASE_DISPLAY[phase], error)
         return ""
 

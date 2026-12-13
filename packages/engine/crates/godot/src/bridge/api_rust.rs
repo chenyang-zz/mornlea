@@ -81,6 +81,14 @@ impl MornleaClientBridge {
     }
 
     #[func]
+    fn pull_scene_ui_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
+        self.epoch_call(token, epoch, |arena, token, epoch| {
+            let frame = arena.pull_projection_routine(token, epoch, FrameProjection::SceneUi);
+            Self::rust_envelope::<true>(&frame)
+        })
+    }
+
+    #[func]
     fn present_terrain(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
         use crate::abi::boundary::{CoreTokenValue, decode_epoch, guard_native};
         use ::client_core::ClientError;
