@@ -1,7 +1,5 @@
 use super::*;
 
-/// Height and ground cover share a single climate sample.
-/// Point probes and distant terrain can skip noise for layers they never visit.
 pub(crate) struct TerrainColumn<'a> {
     params: &'a WorldgenParams,
     x: i32,
@@ -66,9 +64,8 @@ impl WorldgenParams {
     }
 
     fn overworld_height(&self, surface: climate::Surface, x: f64, z: f64) -> i32 {
-        // Preserve low river valleys while raising the inland shelf above the sea.
-        let inland = ((surface.continents + 0.19) / 0.22).clamp(0., 1.);
-        let ground = surface.reference_y() + 4. * inland;
+        let inland_lift = 4. * ((surface.continents + 0.19) / 0.22).clamp(0., 1.);
+        let ground = surface.reference_y() + inland_lift;
         let relief = (-surface.erosion * 1.5).clamp(0., 1.);
         let detail = self.noise_at(x / 32. + 0.5, z / 32. + 0.25)
             + 0.35 * self.noise_at(x / 11. - 0.25, z / 11. + 0.5);
@@ -112,10 +109,10 @@ impl WorldgenParams {
                 heights[lz][lx as usize] = column.height;
                 column
             });
-            // Below every surface rule the ore hashes share their X and Y steps across Z.
             let lowest = columns.iter().map(|c| c.height).min().unwrap();
-            let shallow = (lowest - GRAVEL_MAX_DEPTH.max(SOIL_DEPTH - 1)).max(WORLD_MIN_Y + 1);
-            for y in WORLD_MIN_Y + 1..shallow {
+            let surface_depth = GRAVEL_MAX_DEPTH.max(SOIL_DEPTH - 1);
+            let surface_start = (lowest - surface_depth).max(WORLD_MIN_Y + 1);
+            for y in WORLD_MIN_Y + 1..surface_start {
                 for lz in 0..SECTION_SIZE {
                     dense[dense_index(lx, y, lz)] = self.stone_at(x, y, base_z.wrapping_add(lz));
                 }
@@ -126,7 +123,7 @@ impl WorldgenParams {
                 }
                 let lz = lz as i32;
                 dense[dense_index(lx, WORLD_MIN_Y, lz)] = self.materials.bedrock;
-                for y in shallow..=column.height {
+                for y in surface_start..=column.height {
                     dense[dense_index(lx, y, lz)] = column.block_at(y);
                 }
             }

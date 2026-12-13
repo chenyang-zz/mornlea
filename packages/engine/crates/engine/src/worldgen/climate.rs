@@ -1,10 +1,11 @@
-//! Four-block climate samples shared by terrain and precipitation.
 mod depth;
 mod noise;
 mod temperature;
 
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
+
+const QUART_SIZE: i32 = 4;
 
 thread_local! {
     static CLIMATE: RefCell<Option<Climate>> = const { RefCell::new(None) };
@@ -52,14 +53,22 @@ impl Surface {
     }
 }
 
+fn quart_index(block: i32) -> i32 {
+    block.div_euclid(QUART_SIZE)
+}
+
+pub(super) fn quart_surface(seed: i64, block: [i32; 2]) -> Surface {
+    let [qx, qz] = block.map(quart_index);
+    with_climate(seed, |c| c.column(qx, qz).surface)
+}
+
 pub(super) fn surface(seed: i64, x: i32, z: i32) -> Surface {
     with_climate(seed, |c| {
-        let (qx, qz) = (x >> 2, z >> 2);
-        if (x | z) & 3 == 0 {
+        let [qx, qz] = [x, z].map(quart_index);
+        let [tx, tz] = [x, z].map(|n| n.rem_euclid(QUART_SIZE) as f32 / QUART_SIZE as f32);
+        if tx == 0. && tz == 0. {
             return c.column(qx, qz).surface;
         }
-        let tx = (x & 3) as f32 * 0.25;
-        let tz = (z & 3) as f32 * 0.25;
         let mut row = |z| {
             c.column(qx, z)
                 .surface

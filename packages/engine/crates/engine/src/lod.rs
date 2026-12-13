@@ -11,9 +11,6 @@
 //! 完全由 worldgen 纯函数推导(复用 [`WorldgenParams`],本模块不重写
 //! 噪声/高度公式);quad 流顺序由固定遍历序决定;编码只用整数小端字节。
 //!
-//! The shell uses the same water level as chunk generation. Clamping
-//! submerged windows before computing skirts hides underwater terrain.
-//!
 //! 坐标约定(与近环 quad 同源):`y` 为方块坐标,渲染可见面平面 = y+1;
 //! 顶面 quad 覆盖方块列 [x, x+w) × [z, z+d);侧裙 `y` 为裙边最低方块行,
 //! 竖直跨度 `d` 恰好衔接两侧地表平面(方块行 低侧 top+1 ..= 高侧 top)。
@@ -203,12 +200,14 @@ fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -
     best
 }
 
-/// Keep empty windows and dry basins intact when fluids are disabled.
 fn clamp_window_to_sea_level(params: &WorldgenParams, window: LodWindow) -> LodWindow {
     let m = &params.materials;
-    if window.top != i32::MIN && window.top < params.water_top_y() && m.water != m.air {
+    let has_surface = window.top != i32::MIN;
+    let fluids_enabled = m.water != m.air;
+    let water_top = params.water_top_y();
+    if has_surface && fluids_enabled && window.top < water_top {
         return LodWindow {
-            top: params.water_top_y(),
+            top: water_top,
             material: m.water,
         };
     }

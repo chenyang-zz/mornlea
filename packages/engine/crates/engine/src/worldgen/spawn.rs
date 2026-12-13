@@ -11,7 +11,7 @@ struct Candidate {
 impl Candidate {
     fn new(seed: i64, block: [i32; 2]) -> Self {
         let [x, z] = block;
-        let fields = climate::surface(seed, x & !3, z & !3);
+        let fields = climate::quart_surface(seed, block);
         let climate_distance = distance_squared(fields.temperature, -10_000, 10_000)
             + distance_squared(fields.humidity, -10_000, 10_000)
             + distance_squared(fields.continents, -1_100, 10_000)
@@ -27,6 +27,11 @@ impl Candidate {
     fn chunk(self) -> [i32; 2] {
         self.block.map(|n| n >> SECTION_SHIFT)
     }
+
+    fn has_dry_chunk_origin(self, params: &WorldgenParams) -> bool {
+        let [x, z] = self.chunk().map(|n| n << SECTION_SHIFT);
+        params.height_at(x, z) > params.water_top_y()
+    }
 }
 
 fn distance_squared(value: f32, min: i64, max: i64) -> i64 {
@@ -35,23 +40,13 @@ fn distance_squared(value: f32, min: i64, max: i64) -> i64 {
 }
 
 pub(crate) fn anchor(params: &WorldgenParams) -> Option<[i32; 2]> {
-    let mut best = Candidate::new(params.seed, [0, 0]);
-    let mut dry = None::<Candidate>;
-    let mut consider_dry = |candidate: Candidate| {
-        if dry.is_none_or(|previous| candidate.score < previous.score) {
-            // The server's placement search is centered on the chunk corner.
-            let [x, z] = candidate.chunk().map(|n| n << SECTION_SHIFT);
-            if params.column_at(x, z).height > params.water_top_y() {
-                dry = Some(candidate);
-            }
-        }
-    };
-    consider_dry(best);
+    let mut best_climate = Candidate::new(params.seed, [0, 0]);
+    let mut best_dry = best_climate
+        .has_dry_chunk_origin(params)
+        .then_some(best_climate);
 
-    // Use the two climate search passes even if their center is over water.
-    // A dry runner-up can supply the anchor without moving the search rings.
     for (radius_limit, step) in [(COARSE_RADIUS, 512), (512, 32)] {
-        let [center_x, center_z] = best.block;
+        let [center_x, center_z] = best_climate.block;
         for radius in (step..=radius_limit).step_by(step as usize) {
             let mut angle = 0.0_f32;
             while f64::from(angle) <= std::f64::consts::TAU {
@@ -59,13 +54,17 @@ pub(crate) fn anchor(params: &WorldgenParams) -> Option<[i32; 2]> {
                 let x = center_x + (sin * f64::from(radius)) as i32;
                 let z = center_z + (cos * f64::from(radius)) as i32;
                 let candidate = Candidate::new(params.seed, [x, z]);
-                consider_dry(candidate);
-                if candidate.score < best.score {
-                    best = candidate;
+                if candidate.score < best_climate.score {
+                    best_climate = candidate;
+                }
+                if best_dry.is_none_or(|previous| candidate.score < previous.score)
+                    && candidate.has_dry_chunk_origin(params)
+                {
+                    best_dry = Some(candidate);
                 }
                 angle += step as f32 / radius as f32;
             }
         }
     }
-    dry.map(Candidate::chunk)
+    best_dry.map(Candidate::chunk)
 }

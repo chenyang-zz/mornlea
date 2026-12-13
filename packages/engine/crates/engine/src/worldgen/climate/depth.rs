@@ -1,6 +1,3 @@
-//! A cave biome can win the six-dimensional climate search even at the
-//! surface of Mornlea's height map.
-
 pub(super) const BASE_OFFSET: f32 = 0.49625;
 
 pub(super) struct BiomeDistances {

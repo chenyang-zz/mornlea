@@ -26,11 +26,10 @@ pub(crate) const SECTION_SHIFT: u32 = 4;
 pub(crate) const CHUNK_VOLUME: usize =
     (SECTION_SIZE as usize) * (SECTION_SIZE as usize) * ((WORLD_MAX_Y - WORLD_MIN_Y) as usize);
 
-// Dimensions without weather retain the original height and water levels.
 const SEA_LEVEL: f64 = 64.0;
 pub(crate) const SEA_LEVEL_Y: i32 = 64;
-// The overworld sea level is the first air cell above the water.
-const OVERWORLD_WATER_TOP: i32 = 63 - 1;
+const OVERWORLD_SEA_LEVEL: i32 = 63;
+const OVERWORLD_WATER_TOP: i32 = OVERWORLD_SEA_LEVEL - 1;
 const TERRAIN_AMP: f64 = 48.0;
 const TERRAIN_SCALE: f64 = 1.0 / 256.0;
 const OCTAVES: usize = 5;
@@ -60,7 +59,6 @@ const IRON_SALT: u64 = 0xC2B2_AE3D_27D4_EB4F;
 const OAK_TREE_CELL_SHIFT: u32 = 3;
 const OAK_TREE_SALT: u64 = 0xA24B_AED4_963E_E407;
 
-/// Sapling shape depends on the root, independently of world generation.
 const TREE_BLOCKS_SALT: u64 = 0x5341_504C_5452_4545;
 
 /// 运行时树形几何写入的方块编号:协议稳定值,与 Go `core` 的 `OakLogID`
