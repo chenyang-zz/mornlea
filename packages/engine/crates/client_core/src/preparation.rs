@@ -281,6 +281,7 @@ impl PreparedResourceKey {
 struct PendingUnit {
     /// A skip hint for queued workers. Only the owner's freshness check can publish.
     cancelled: std::sync::atomic::AtomicBool,
+    frame_near: bool,
     ticket: PreparationTicket,
     job: PreparationJob,
     charge: usize,

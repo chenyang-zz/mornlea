@@ -15,6 +15,8 @@ pub(super) struct NativePreparation {
 }
 
 pub(super) const NEAR_SCRATCH_BYTES: usize = 110592 * 5 + 40960 * std::mem::size_of::<MeshQuad>();
+pub(super) const NEAR_DESTINATION: usize =
+    PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>() + 1;
 const HISTORY_SLOTS: usize = 16;
 const CACHE_BYTES: usize =
     HISTORY_SLOTS * (size_of::<(PreparedResourceKey, SceneLighting)>() + SceneLighting::MAX_BYTES);
@@ -48,6 +50,10 @@ impl NativePreparation {
             + usize::from(!self.history.is_empty()) * CACHE_BYTES
     }
 
+    pub(super) fn near_scratch_needed(&self) -> usize {
+        usize::from(self.near.is_none()) * NEAR_SCRATCH_BYTES
+    }
+
     pub(super) fn build(
         &mut self,
         payload: &PreparationPayload,
@@ -72,27 +78,20 @@ impl NativePreparation {
         scene: Option<&PreparedResourceKey>,
     ) -> Result<PreparedGeometry, ClientError> {
         let (scratch, destination) = match payload {
-            PreparationPayload::Near(_) => (
-                if self.near.is_none() {
-                    NEAR_SCRATCH_BYTES
-                } else {
-                    0
-                },
-                PreparedGeometry::MAX_SECTION_QUADS * std::mem::size_of::<MeshQuad>(),
-            ),
+            PreparationPayload::Near(_) => (self.near_scratch_needed(), NEAR_DESTINATION),
             PreparationPayload::Far(_) => (
                 if self.far.is_none() {
                     FAR_SCRATCH_BYTES
                 } else {
                     0
                 },
-                PreparedGeometry::MAX_LOD_QUADS * std::mem::size_of::<LodQuad>(),
+                PreparedGeometry::MAX_LOD_QUADS * std::mem::size_of::<LodQuad>() + 1,
             ),
         };
         let peak = self
             .bytes()
             .checked_add(scratch)
-            .and_then(|bytes| bytes.checked_add(destination + 1))
+            .and_then(|bytes| bytes.checked_add(destination))
             .ok_or(ClientError::Capacity)?;
         if peak > available {
             return Err(ClientError::Capacity);

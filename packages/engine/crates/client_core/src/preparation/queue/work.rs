@@ -111,6 +111,28 @@ impl PreparationQueue {
             .is_some_and(|pool| pool.submit(&self.pending[index], section))
     }
 
+    pub(super) fn near_fits(&self, total: usize) -> bool {
+        let available = self.limits.preparation_bytes().saturating_sub(total);
+        if !self.parallel_near {
+            return available >= self.native.near_scratch_needed() + DESTINATION;
+        }
+        let fallback = native::NEAR_SCRATCH_BYTES + DESTINATION;
+        let Some(workers) = &self.workers else {
+            return available >= fallback;
+        };
+        available >= DESTINATION
+            || available
+                .checked_add(workers.scratch_bytes())
+                .is_some_and(|room| room >= fallback)
+    }
+
+    pub(super) fn refreshes(key: &PreparedResourceKey, old: &PreparedResourceKey) -> bool {
+        old.epoch() == key.epoch()
+            && old.dimension() == key.dimension()
+            && old.key() == key.key()
+            && old < key
+    }
+
     pub(super) fn refresh_source(
         &self,
         key: &PreparedResourceKey,
@@ -119,12 +141,7 @@ impl PreparationQueue {
         if self.refresh.is_some() || !matches!(key.key(), TerrainKey::Section(_)) {
             return None;
         }
-        let source = published.iter().find(|&old| {
-            old.epoch() == key.epoch()
-                && old.dimension() == key.dimension()
-                && old.key() == key.key()
-                && old < key
-        })?;
+        let source = published.iter().find(|old| Self::refreshes(key, old))?;
         self.retained
             .iter()
             .any(|slot| slot.current.key == *source && slot.proposed.is_none())
@@ -143,7 +160,14 @@ impl PreparationQueue {
     fn finish_front(&mut self, outcome: Option<Result<PreparedGeometry, ClientError>>) {
         let unit = self.pending.pop_front().expect("checked job prefix");
         let key = *unit.job.key();
-        if self.is_retired(key.epoch()) || self.is_stale_delivery(&key) {
+        let deferred = outcome.is_none()
+            && unit.frame_near
+            && !self.near_fits(self.charge())
+            && self
+                .retained
+                .iter()
+                .any(|slot| Self::refreshes(&key, &slot.current.key));
+        if self.is_retired(key.epoch()) || self.is_stale_delivery(&key) || deferred {
             self.take_refresh(unit.ticket);
             self.release_ownership(unit.charge, &unit.references);
         } else {

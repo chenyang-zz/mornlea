@@ -82,6 +82,7 @@ fn completion_byte_overflow_is_typed_capacity() {
     // completion-side check exactly.
     port.charge = usize::MAX;
     port.pending.push_back(Arc::new(PendingUnit {
+        frame_near: false,
         cancelled: false.into(),
         ticket: PreparationTicket::try_new(1).expect("ticket"),
         job: far_job_for(1),
@@ -484,6 +485,16 @@ fn refresh_does_not_spend_memory_taken_by_an_earlier_far_build() {
     assert_eq!(queue.retained_resources(), 2);
     assert_eq!(queue.prepared_resource(&old).unwrap().quads(), 6);
     assert!(queue.charge() <= bytes);
+
+    queue.forget(result.key()).unwrap();
+    queue.discard_far_work();
+    queue
+        .submit_for_frame(near_job(&registry, 3, 0), &[old])
+        .unwrap();
+    finish_jobs(&mut queue, 1);
+    let next = queue.poll_ready().unwrap();
+    assert_eq!(next.outcome().as_ref().unwrap().quads(), 6);
+    assert_eq!(queue.prepared_resource(&old).unwrap().quads(), 6);
 }
 
 #[test]

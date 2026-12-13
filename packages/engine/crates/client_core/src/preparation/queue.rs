@@ -317,20 +317,26 @@ impl PreparationQueue {
         // The byte bound uses checked arithmetic: an overflow is the typed
         // capacity rejection, never a wrap or a panic. A shared allocation
         // that is already charged adds nothing.
-        let mut extra = payload_bytes;
-        for (identity, bytes) in &references {
-            if !self.shared.iter().any(|(held, _)| held == identity) {
-                extra += *bytes;
-            }
-        }
-        let Some(new_charge) = self.charge.checked_add(extra) else {
+        let extra = references
+            .iter()
+            .filter(|(identity, _)| !self.shared.iter().any(|(held, _)| held == identity))
+            .try_fold(payload_bytes, |total, (_, bytes)| total.checked_add(*bytes));
+        let Some(new_charge) = extra.and_then(|extra| self.charge.checked_add(extra)) else {
             return Err(
                 RejectedPreparation::try_new(ClientError::Capacity, job).expect("rejection")
             );
         };
+        let frame_near =
+            !published.is_empty() && matches!(job.payload(), PreparationPayload::Near(_));
         if new_charge
-            .checked_add(self.native.bytes() + self.worker_bytes())
-            .is_none_or(|total| total > self.limits.preparation_bytes())
+            .checked_add(self.native.bytes())
+            .and_then(|bytes| bytes.checked_add(self.worker_bytes()))
+            .is_none_or(|total| {
+                total > self.limits.preparation_bytes()
+                    || (frame_near
+                        && !self.near_fits(total)
+                        && published.iter().any(|old| Self::refreshes(job.key(), old)))
+            })
         {
             return Err(
                 RejectedPreparation::try_new(ClientError::Capacity, job).expect("rejection")
@@ -358,6 +364,7 @@ impl PreparationQueue {
         self.bump_high_water(job.key(), false);
         self.pending.push_back(Arc::new(PendingUnit {
             cancelled: false.into(),
+            frame_near,
             ticket,
             job,
             charge: payload_bytes,
