@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.5
+doc_revision: 2026-12-13.6
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -29,7 +29,7 @@ Go packages that link native libraries need `make rust` on a fresh checkout. Sel
 
 ## Test the Godot HUD without a server
 
-With the debug extension built, run `scripts/godot/godot.sh --path apps/mornlea-godot --script res://tests/scripts/hud_preview.gd` for the interactive fixture. Use 1–9, clicks or the wheel to select. Tab toggles optional data, F swaps hands, H mirrors the layout and M gives input to a modal surface. C cycles survival, mount, locator, creative and spectator views. V changes effects and A moves the attack indicator. As a spectator, use a number or middle click to open, select and confirm. Scroll past disabled actions and use slot 9 to close. The fixture confirms requests locally. For automation add `--headless` before `--path` and append `-- --verify`.
+On Linux with Mesa and the debug extension built, run `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot --script res://tests/scripts/hud_preview.gd` for the interactive fixture. Use 1–9, clicks or the wheel to select. Tab toggles optional data, F swaps hands, H mirrors the layout and M gives input to a modal surface. C cycles survival, mount, locator, creative and spectator views. V changes effects and A moves the attack indicator. As a spectator, use a number or middle click to open, select and confirm. Scroll past disabled actions and use slot 9 to close. The fixture confirms requests locally. For automation add `--headless` before `--path` and append `-- --verify`.
 
 Mount `res://features/ui/hud/canvas.tscn` independently. Call `apply_hud(patch)` with these optional dictionary groups. Omit a group to keep its value or pass an empty dictionary to clear it. A rejected patch returns false and leaves the previous view intact.
 
@@ -58,7 +58,13 @@ The UI view requires explicit `metadata/accepts_ui_frame = true`. It includes `s
 
 Call `set_hud_sprites(textures)` with a replacement set of `Texture2D` or `AtlasTexture` values. Keys include `hotbar`, `hotbar_selection`, `crosshair`, `item/1`, `heart/full` and `food/half`. Omitted textures use project defaults. An empty dictionary restores all defaults. Invalid input preserves the installed textures. See the [sprite mapping](../../packages/engine/crates/godot/src/hud/paint/sprites.rs) for all keys.
 
-On an isolated virtual display of at least 1920 × 1080, run `scripts/godot/godot.sh --path apps/mornlea-godot --rendering-method gl_compatibility --script res://tests/scripts/hud_render_check.gd` to check all 72 selection positions at 8 window sizes and reticle inversion. This pixel test needs a render target and cannot use `--headless`.
+For the [CPU-only runtime](../../apps/mornlea-godot/README.md#cpu-only-runtime), use Mesa llvmpipe on an isolated Linux display of at least 1920 × 1080. The HUD pixel check needs a framebuffer. Omit `--headless` and confirm that the startup log names `llvmpipe`.
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot --audio-driver Dummy --rendering-method gl_compatibility --script res://tests/scripts/hud_render_check.gd
+```
+
+The check covers 72 selection positions at 8 window sizes and reticle inversion on 2 backgrounds.
 
 See [visual comparisons](visual-verification.md) and [local pre-commit checks](../continuous-integration.md).
 

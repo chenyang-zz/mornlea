@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.5
+doc_revision: 2026-12-13.6
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -29,7 +29,7 @@ counterpart: test-quickstart.md
 
 ## 无服务端验证 Godot HUD
 
-构建调试版扩展后，运行 `scripts/godot/godot.sh --path apps/mornlea-godot --script res://tests/scripts/hud_preview.gd` 打开独立预览。用数字键 1–9、鼠标点击或滚轮选槽。Tab 切换扩展数据，F 交换主副手，H 镜像左右布局，M 模拟弹窗接管输入。C 切换生存、骑乘、定位、创造和旁观模式，V 切换状态效果，A 切换攻击提示位置。旁观模式下用数字键或中键打开菜单、选择并确认，滚轮跳过不可用项，第 9 格关闭。预览使用本地测试数据确认请求。自动测试时，在 `--path` 前加 `--headless`，并在末尾加 `-- --verify`。
+在使用 Mesa 的 Linux 环境中构建调试版扩展后，运行 `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot --script res://tests/scripts/hud_preview.gd` 打开独立预览。用数字键 1–9、鼠标点击或滚轮选槽。Tab 切换扩展数据，F 交换主副手，H 镜像左右布局，M 模拟弹窗接管输入。C 切换生存、骑乘、定位、创造和旁观模式，V 切换状态效果，A 切换攻击提示位置。旁观模式下用数字键或中键打开菜单、选择并确认，滚轮跳过不可用项，第 9 格关闭。预览使用本地测试数据确认请求。自动测试时，在 `--path` 前加 `--headless`，并在末尾加 `-- --verify`。
 
 可独立挂载 `res://features/ui/hud/canvas.tscn`。调用 `apply_hud(patch)` 时按需传入下表中的字典。省略一组表示保留当前值，传入空字典表示清除该组。任一组无效时，接口返回 false 并保留上一份完整视图。
 
@@ -58,7 +58,13 @@ counterpart: test-quickstart.md
 
 通过 `set_hud_sprites(textures)` 一次替换自定义图案。值支持 `Texture2D` 和 `AtlasTexture`，如 `hotbar`、`hotbar_selection`、`crosshair`、`item/1`、`heart/full`、`food/half`。省略的图案沿用项目默认值，空字典恢复全部默认图案。无效输入会保留原图集。完整键名见 [图案映射](../../packages/engine/crates/godot/src/hud/paint/sprites.rs)。
 
-在至少 1920 × 1080 的隔离虚拟显示器中执行 `scripts/godot/godot.sh --path apps/mornlea-godot --rendering-method gl_compatibility --script res://tests/scripts/hud_render_check.gd` 验证 8 个窗口的全部 72 个选中位置及准星反色。像素测试需要真实渲染目标，不能使用 `--headless`。
+按[仅使用 CPU 运行](../../apps/mornlea-godot/README.zh.md#仅使用-cpu-运行)的要求，在 Linux 上使用 Mesa llvmpipe 和至少 1920 × 1080 的隔离虚拟显示器。HUD 像素检查需要帧缓冲区。启动时省略 `--headless`，并确认日志中显示 `llvmpipe`。
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot --audio-driver Dummy --rendering-method gl_compatibility --script res://tests/scripts/hud_render_check.gd
+```
+
+检查覆盖 8 种窗口尺寸下的 72 个选框位置，以及 2 种背景下的准星反色效果。
 
 另见[视觉比对](visual-verification.zh.md)和[本地提交检查](../continuous-integration.zh.md)。
 
