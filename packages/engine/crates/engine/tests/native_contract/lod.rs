@@ -2,7 +2,7 @@ use engine::native::contracts::KernelError;
 use engine::native::contracts::world::{
     LodFace, LodOp, LodQuad, LodRequest, LodScratch, LodStep, Materials, WorldgenParams,
 };
-use engine::native::lod::NativeLod;
+use engine::native::lod::{NativeLod, clipped_quads};
 
 /// Stage ceiling of the caller-owned scratch: the fixed worst-case bound for
 /// the largest step size (`3 * N * N + 2 * N` at `N = 32`). Real shells publish
@@ -290,6 +290,60 @@ fn lod_steps_and_skirts() {
         (LodFace::NegX, -152, 160, 65, 8, 1, 3, 153),
         "first skirt fields must match the observation pin"
     );
+}
+
+#[test]
+fn clipping_keeps_each_uncovered_column_and_its_skirts_once() {
+    let params = params_with_water(13);
+    let mut scratch = LodScratch::try_new().unwrap();
+    for (step, n) in [(LodStep::Two, 32), (LodStep::Four, 16), (LodStep::Eight, 8)] {
+        for tile in [UNIFORM_TILE, SEA_TILE, [-1, -1], [33554430, -33554431]] {
+            let shell = build(&mut scratch, &params, tile, step).unwrap();
+            assert!(clipped_quads(&shell, 0).eq(shell.iter().copied()));
+            assert!(clipped_quads(&shell, u16::MAX).next().is_none());
+            if tile == SEA_TILE && step == LodStep::Four {
+                let water = shell[0];
+                assert_eq!((water.w(), water.d()), (64, 24));
+                assert_eq!(clipped_quads(&shell, 1 << 15).next(), Some(water));
+            }
+            let (left, front) = (tile[0] * 64, tile[1] * 64);
+            let columns = |quads: &[LodQuad]| {
+                let mut tops = [None; 4096];
+                for q in quads.iter().filter(|q| q.face() == LodFace::Top) {
+                    for z in q.z()..q.z() + i32::from(q.d()) {
+                        for x in q.x()..q.x() + i32::from(q.w()) {
+                            assert!(
+                                (0..64).contains(&(x - left)) && (0..64).contains(&(z - front))
+                            );
+                            let column = &mut tops[((z - front) * 64 + (x - left)) as usize];
+                            assert!(column.replace((q.y(), q.material(), q.shade())).is_none());
+                        }
+                    }
+                }
+                tops
+            };
+            let original = columns(&shell);
+            assert!(original.iter().all(Option::is_some));
+            for mask in [1, 1 << 6, 1 << 15, 0xa53c, 0xfffe] {
+                let clipped: Vec<_> = clipped_quads(&shell, mask).collect();
+                assert!(clipped.len() <= 3 * n * n + 2 * n);
+                assert!(clipped_quads(&shell, mask).eq(clipped.iter().copied()));
+                let mut expected = original;
+                for (i, column) in expected.iter_mut().enumerate() {
+                    let chunk = (i / 64 / 16) * 4 + (i % 64 / 16);
+                    if mask & (1 << chunk) != 0 {
+                        *column = None;
+                    }
+                }
+                assert_eq!(columns(&clipped), expected);
+                let skirts = clipped.iter().filter(|q| q.face() != LodFace::Top);
+                assert!(skirts.eq(shell.iter().filter(|q| {
+                    let i = (q.z() - front) * 64 + (q.x() - left);
+                    q.face() != LodFace::Top && expected[i as usize].is_some()
+                })));
+            }
+        }
+    }
 }
 
 #[test]

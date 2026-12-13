@@ -13,6 +13,52 @@ use crate::native::contracts::world::{LodFace, LodOp, LodQuad, LodRequest, LodSc
 /// partial shell and surplus slots stay untouched.
 pub struct NativeLod;
 
+/// Clips a native shell to the chunks still visible in its 4 x 4 tile.
+/// Bit `4 * z + x` marks a covered chunk in tile-local coordinates.
+/// Unaffected quads stay intact. Split tops emit in row order at their
+/// original position in the stream. Each piece spans at least one sampling
+/// window because every supported step divides the chunk width.
+pub fn clipped_quads(quads: &[LodQuad], covered: u16) -> impl Iterator<Item = LodQuad> + '_ {
+    let hidden =
+        move |(x, z): (i32, i32)| covered & (1 << (4 * z.rem_euclid(4) + x.rem_euclid(4))) != 0;
+    quads.iter().copied().flat_map(move |quad| {
+        let chunks = owning_chunks(quad);
+        let split = covered != 0 && chunks.clone().any(hidden);
+        let whole = (!split).then_some(quad);
+        let pieces = split
+            .then_some(chunks)
+            .into_iter()
+            .flatten()
+            .filter_map(move |chunk| {
+                if hidden(chunk) {
+                    return None;
+                }
+                let (left, front) = (chunk.0 * 16, chunk.1 * 16);
+                let x = quad.x.max(left);
+                let z = quad.z.max(front);
+                Some(LodQuad {
+                    x,
+                    z,
+                    w: ((quad.x + i32::from(quad.w)).min(left + 16) - x) as u16,
+                    d: ((quad.z + i32::from(quad.d)).min(front + 16) - z) as u16,
+                    ..quad
+                })
+            });
+        whole.into_iter().chain(pieces)
+    })
+}
+
+fn owning_chunks(quad: LodQuad) -> impl Iterator<Item = (i32, i32)> + Clone {
+    let (span_x, span_z) = if quad.face == LodFace::Top {
+        (quad.w, quad.d)
+    } else {
+        (1, 1)
+    };
+    let axis =
+        |start: i32, width| start.div_euclid(16)..=(start + i32::from(width) - 1).div_euclid(16);
+    axis(quad.z, span_z).flat_map(move |z| axis(quad.x, span_x).map(move |x| (x, z)))
+}
+
 /// Maps the shell face onto the contract face at the typed boundary; the two
 /// enums share discriminants but stay independent contracts.
 fn map_face(face: ShellFace) -> LodFace {
