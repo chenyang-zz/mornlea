@@ -18,6 +18,9 @@ except ImportError:  # pragma: no cover - source-level input gate fallback
         pass
 
 
+_RADIANS_PER_PIXEL = 0.0025
+_PITCH_LIMIT = math.pi / 2 - 0.01
+
 SUPPORTED_ACTIONS = frozenset(
     {
         "move_forward",
@@ -46,6 +49,9 @@ class desktop_input_feature(Node):
     _services: Node | None
     _epoch: int
     _last_active: bool
+    _playing: bool
+    _look_changed: bool
+    _capture_click: bool
     _captured: bool
     _focused: bool
     _yaw: float
@@ -57,6 +63,9 @@ class desktop_input_feature(Node):
 
     def _ready(self) -> None:
         self._last_active = False
+        self._playing = False
+        self._look_changed = False
+        self._capture_click = False
         self._services = None
         self._epoch = 0
         self._captured = False
@@ -94,23 +103,30 @@ class desktop_input_feature(Node):
     def reset_feature(self, epoch: int) -> None:
         self._epoch = epoch
         self.neutral_input()
-        self.refresh_mouse_baseline()
+        self._leave_scene()
 
     def deactivate_feature(self) -> None:
         self.neutral_input()
-        self.release_cursor()
-        self._last_active = False
+        self._leave_scene()
         self._services = None
         self._epoch = 0
         self._f5_down = False
         self._escape_down = False
 
     def capture_cursor(self) -> None:
+        from py4godot.classes.Input import Input, MouseMode
+
+        Input.instance().set_mouse_mode(MouseMode.MOUSE_MODE_CAPTURED)
         self._captured = True
         self.refresh_mouse_baseline()
 
     def release_cursor(self) -> None:
+        if self._captured:
+            from py4godot.classes.Input import Input, MouseMode
+
+            Input.instance().set_mouse_mode(MouseMode.MOUSE_MODE_VISIBLE)
         self._captured = False
+        self._capture_click = False
         self._mouse_baseline = None
 
     def f5_down(self) -> bool:
@@ -168,26 +184,72 @@ class desktop_input_feature(Node):
             self._pitch,
         )
 
+    def _leave_scene(self) -> None:
+        self.release_cursor()
+        self._last_active = False
+        self._look_changed = False
+        self._playing = False
+        self._yaw = 0.0
+        self._pitch = 0.0
+
+    def apply_rust_frame(self, frame: Any) -> str:
+        if not frame.get("admitted"):
+            if self._playing:
+                self._leave_scene()
+            return ""
+        if self._playing:
+            return ""
+        self._playing = True
+        views = frame.get("player-view")
+        if views.size():
+            pose = views.get(0).get("confirmed_pose")
+            self._yaw = pose.get("yaw")
+            self._pitch = pose.get("pitch")
+        self._focused = self.get_window().has_focus()
+        if self._focused:
+            self.capture_cursor()
+        return ""
+
+    def _input(self, event: Any) -> None:
+        if not self._captured or not self._focused or not event.is_class("InputEventMouseMotion"):
+            return
+        delta = event.get_screen_relative()
+        dx, dy = _finite(delta.x), _finite(delta.y)
+        if dx or dy:
+            self._yaw = math.remainder(self._yaw - dx * _RADIANS_PER_PIXEL, math.tau)
+            pitch = self._pitch - dy * _RADIANS_PER_PIXEL
+            self._pitch = max(-_PITCH_LIMIT, min(_PITCH_LIMIT, pitch))
+            self._look_changed = True
+
     def rust_input(self) -> str:
         """Sample the desktop actions and send a single neutral edge on release."""
         from py4godot.classes.Input import Input
 
         device = Input.instance()
         pressed = device.is_action_pressed
-        active = self._focused and not pressed("escape")
+        self._focused = self.get_window().has_focus()
+        if not self._focused or pressed("escape"):
+            self.release_cursor()
+        elif not pressed("primary"):
+            self._capture_click = False
+        elif not self._captured:
+            self.capture_cursor()
+            self._capture_click = True
+        active = self._captured
         x = int(pressed("move_right")) - int(pressed("move_left")) if active else 0
         z = int(pressed("move_forward")) - int(pressed("move_back")) if active else 0
         jump = active and pressed("jump")
         actions = {
-            "primary": active and pressed("primary"),
+            "primary": active and not self._capture_click and pressed("primary"),
             "eating": active and pressed("secondary"),
             "sprinting": active and pressed("sprint"),
             "sneaking": active and pressed("sneak"),
         }
         moving = bool(x or z or jump or any(actions.values()))
-        if not moving and not self._last_active:
+        if not moving and not self._last_active and not self._look_changed:
             return ""
         self._last_active = moving
+        self._look_changed = False
         return json.dumps(
             {
                 "movement": {"move_x": x, "move_z": z, "jump": jump},

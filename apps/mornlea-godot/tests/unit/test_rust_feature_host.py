@@ -878,6 +878,53 @@ class RustFeatureHostTest(unittest.TestCase):
             self.assertEqual(self.bridge.count(method), 1, method)
         self.assertEqual(len(provider.frames), 1)
 
+    def test_terminal_scene_delivers_once_then_accepts_a_fresh_epoch(self) -> None:
+        self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
+        catalog = self.register_catalog("scene", ("renderer",))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        renderer = self.active_feature("renderer")
+        with patch.object(
+            renderer, "has_method", side_effect=lambda name: name == "apply_rust_frame"
+        ):
+            self.host._process(1 / 60)
+            self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON))
+            self.assertEqual(self.bridge.count("connect"), 1)
+            terminal = {"tag": "RemoteDisconnect", "value": "bye"}
+            step = cast(dict[str, Any], self.bridge.step_value)
+            step.update(frame_index="2", terminal=terminal)
+            scene = cast(dict[str, Any], self.bridge.scene["scene"])
+            scene.update(admitted=False, session=[{"phase": "Closing", "terminal": terminal}])
+            self.bridge.scene["frame_index"] = "2"
+            self.host._process(1 / 60)
+            self.assertEqual(self.host.rust_session_epoch(), "")
+            self.assertEqual(plain_value(renderer.frames[-1]), scene)
+            self.host._process(1 / 60)
+            self.assertEqual(self.bridge.count("step"), 2)
+            self.bridge.connect_value = "8"
+            self.assertEqual(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON), "")
+            step.update(epoch="8", frame_index="1", confirmed_revision="0", terminal=None)
+            self.bridge.scene.update(session_epoch="8", frame_index="1", confirmed_revision="0")
+            scene.update(admitted=True, session=[])
+            self.host._process(1 / 60)
+            self.assertEqual(self.host.rust_session_epoch(), "8")
+            self.assertEqual(self.host.last_rust_failure(), "")
+            self.assertEqual(len(renderer.frames), 3)
+            self.assertEqual(self.bridge.count("open_core"), 1)
+
+    def test_terminal_login_rejection_releases_epoch_even_when_pull_fails(self) -> None:
+        self.register_feature("login")
+        catalog = self.register_catalog("rejected", ("login",))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        step = cast(dict[str, Any], self.bridge.step_value)
+        step["terminal"] = {"tag": "LoginRejected", "value": "full"}
+        self.bridge.refused.add("pull_typed_frame")
+        self.host._process(1 / 60)
+        self.assertIn("pull_typed_frame", self.host.last_rust_failure())
+        self.assertEqual(self.host.rust_session_epoch(), "")
+        self.bridge.connect_value = "8"
+        self.assertEqual(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON), "")
+        self.assertEqual(self.host.rust_session_epoch(), "8")
+
     def test_scene_submits_only_validated_terrain_and_shares_small_views(self) -> None:
         self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
         catalog = self.register_catalog("scene", ("renderer",))

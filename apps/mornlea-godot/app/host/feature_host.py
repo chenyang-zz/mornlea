@@ -55,6 +55,7 @@ RUST_PRODUCER_NAME = "rust-client-core"
 RUST_STEP_MESSAGE_BUDGET = 64
 RUST_STEP_MESH_BUDGET = 32
 RUST_FRAME_LAYOUT = (1, 0)
+_SCENE_FAMILY_IDS = (1, 4, 5, 7)
 RUST_REGISTRY_PATH = "res://catalog/capability_registry.tres"
 U64_MAX = 18_446_744_073_709_551_615
 
@@ -1281,6 +1282,9 @@ class FamilyTable:
     ) -> None:
         self.versions = versions
         self.descriptors = descriptors if descriptors is not None else {}
+        self.scene_names = tuple(
+            name for name, fields in self.descriptors.items() if fields[0] in _SCENE_FAMILY_IDS
+        )
 
 
 def _bridge_family_table(bridge: Node) -> tuple[FamilyTable | None, str]:
@@ -1943,7 +1947,7 @@ def _scene_values(
     for index, family in enumerate(frame["families"]):
         name = family["key"]["logical_name"]
         family_id = table.descriptors[name][0]
-        if family_id in (1, 4, 5, 7):
+        if family_id in _SCENE_FAMILY_IDS:
             if not view.set(name, families.get(index).get("records")):
                 raise ValueError("scene family copy failed")
             records = family["records"]
@@ -1955,7 +1959,7 @@ def _scene_values(
 
 
 def _projected_scene(
-    envelope: object, epoch: str, previous: dict[str, object] | None
+    envelope: object, epoch: str, previous: dict[str, object] | None, table: FamilyTable
 ) -> tuple[dict[str, object], Dictionary, bool]:
     """The native bridge validates the full snapshot and projects four arrays."""
     if (
@@ -1984,11 +1988,9 @@ def _projected_scene(
     scene = value.get("scene")
     if (
         not isinstance(scene, Dictionary)
-        or scene.size() != 5
-        or any(
-            not isinstance(scene.get(key), Array)
-            for key in ("session", "actors", "player-view", "world-ui")
-        )
+        or len(table.scene_names) != len(_SCENE_FAMILY_IDS)
+        or scene.size() != len(table.scene_names) + 1
+        or any(not isinstance(scene.get(key), Array) for key in table.scene_names)
     ):
         raise ValueError("invalid scene families")
     admitted = scene.get("admitted")
@@ -2061,6 +2063,21 @@ def _rust_dispatch(host: feature_host) -> int:
         cast(int, report["processed_meshes"]),
         cast(int, report["pending_preparation"]),
     )
+    try:
+        return _deliver_rust_frame(host, bridge, token, epoch, input_failure)
+    finally:
+        # A terminal step has already released the transport. Even a failed
+        # presentation cannot be retried by stepping this epoch again.
+        if report["terminal"] is not None:
+            host._rust_epoch = None
+            host._rust_frame = None
+            host._admitted = False
+            host._terrain_stats = {}
+
+
+def _deliver_rust_frame(
+    host: feature_host, bridge: Node, token: dict[str, object], epoch: str, input_failure: str
+) -> int:
     consumers = host._instances.values()
     scene = any(node.has_method("apply_rust_frame") for node in consumers)
     full = any(
@@ -2078,7 +2095,10 @@ def _rust_dispatch(host: feature_host) -> int:
         envelope = bridge.call(method, native_token, epoch)
         if compact:
             failure_status = f"{method}:InvalidInput"
-            frame, scene_frame, admitted = _projected_scene(envelope, epoch, host._rust_frame)
+            assert host._rust_families is not None
+            frame, scene_frame, admitted = _projected_scene(
+                envelope, epoch, host._rust_frame, host._rust_families
+            )
         else:
             result = _rust_values((envelope,), False)[0]
             frame = _rust_frame_from(

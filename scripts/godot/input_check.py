@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import math
 import pathlib
+import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "apps/mornlea-godot/platform/desktop/input/desktop_input_feature.py"
@@ -40,8 +45,28 @@ class FakeServices:
 
 
 class InputContractTests(unittest.TestCase):
+    def setUp(self):
+        self.device = FakeSource()
+        self.modes = []
+        self.device.set_mouse_mode = self.modes.append
+        self.focused = True
+        self.enterContext(
+            patch.dict(
+                sys.modules,
+                {
+                    "py4godot.classes.Input": SimpleNamespace(
+                        Input=SimpleNamespace(instance=lambda: self.device),
+                        MouseMode=SimpleNamespace(
+                            MOUSE_MODE_CAPTURED=2, MOUSE_MODE_VISIBLE=0
+                        ),
+                    )
+                },
+            )
+        )
+
     def make_feature(self):
         feature = module.desktop_input_feature.__new__(module.desktop_input_feature)
+        feature.get_window = lambda: SimpleNamespace(has_focus=lambda: self.focused)
         feature._ready()
         return feature
 
@@ -49,6 +74,66 @@ class InputContractTests(unittest.TestCase):
     def bind(feature, services):
         feature.get_node_or_null = lambda _path: services
         return feature.bind_host("Bridge")
+
+    @staticmethod
+    def mouse(dx, dy):
+        return SimpleNamespace(
+            is_class=lambda name: name == "InputEventMouseMotion",
+            get_screen_relative=lambda: SimpleNamespace(x=dx, y=dy),
+        )
+
+    @staticmethod
+    def join(feature, yaw=0.0, pitch=0.0):
+        record = {"confirmed_pose": {"yaw": yaw, "pitch": pitch}}
+        views = SimpleNamespace(size=lambda: 1, get=lambda _i: record)
+        feature.apply_rust_frame({"admitted": True, "player-view": views})
+
+    def test_stationary_look_is_sent_once_and_reused_for_mining(self):
+        feature = self.make_feature()
+        self.join(feature, yaw=0.4, pitch=-0.1)
+        self.assertEqual(self.modes, [2])
+        self.assertEqual(feature.rust_input(), "")
+        feature._input(self.mouse(40, 20))
+        feature._input(self.mouse(40, 40))
+        update = json.loads(feature.rust_input())
+        self.assertFalse(any(update["movement"].values()))
+        self.assertFalse(any(update["actions"].values()))
+        self.assertAlmostEqual(update["look"]["yaw"], 0.2)
+        self.assertAlmostEqual(update["look"]["pitch"], -0.25)
+        self.assertEqual(feature.rust_input(), "")
+        self.device.pressed.add("primary")
+        self.assertEqual(json.loads(feature.rust_input())["look"], update["look"])
+        feature._input(self.mouse(0, 100000))
+        aim = json.loads(feature.rust_input())["look"]["pitch"]
+        self.assertTrue(-math.pi / 2 < aim < -1.5)
+        feature.apply_rust_frame({"admitted": False})
+        self.assertEqual(self.modes, [2, 0])
+        self.join(feature)
+        self.assertEqual(
+            json.loads(feature.rust_input())["look"], {"yaw": 0.0, "pitch": 0.0}
+        )
+
+    def test_escape_and_focus_loss_release_mouse_and_recapture_does_not_mine(self):
+        feature = self.make_feature()
+        self.join(feature)
+        self.device.pressed.add("move_forward")
+        self.assertEqual(json.loads(feature.rust_input())["movement"]["move_z"], 1)
+        self.focused = False
+        self.assertFalse(any(json.loads(feature.rust_input())["movement"].values()))
+        self.focused = True
+        feature._input(self.mouse(200, 200))
+        self.device.pressed = {"primary"}
+        self.assertEqual(feature.rust_input(), "")
+        self.assertEqual(feature.rust_input(), "")
+        self.device.pressed.clear()
+        self.assertEqual(feature.rust_input(), "")
+        self.device.pressed.add("primary")
+        intent = json.loads(feature.rust_input())
+        self.assertTrue(intent["actions"]["primary"])
+        self.assertEqual(intent["look"], {"yaw": 0.0, "pitch": 0.0})
+        self.device.pressed.add("escape")
+        self.assertFalse(json.loads(feature.rust_input())["actions"]["primary"])
+        self.assertEqual(self.modes, [2, 0, 2, 0])
 
     def test_semantic_actions_and_unsupported_actions(self):
         self.assertEqual(
@@ -101,7 +186,9 @@ class InputContractTests(unittest.TestCase):
         feature = self.make_feature()
         services = FakeServices()
         self.assertEqual(self.bind(feature, services), "")
-        feature.submit_semantic_intent(1, -1, True, True, False, True, False, 3.5, -0.25)
+        feature.submit_semantic_intent(
+            1, -1, True, True, False, True, False, 3.5, -0.25
+        )
         services.submissions.clear()
 
         self.assertEqual(feature.drive_input(), 0)
