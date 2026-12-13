@@ -66,6 +66,27 @@ impl Random {
     }
 }
 
+// Index by the low four hash bits. The last four entries repeat directions
+// from the first twelve in the order required by the seeded noise.
+const GRADIENTS: [[f32; 3]; 16] = [
+    [1., 1., 0.],
+    [-1., 1., 0.],
+    [1., -1., 0.],
+    [-1., -1., 0.],
+    [1., 0., 1.],
+    [-1., 0., 1.],
+    [1., 0., -1.],
+    [-1., 0., -1.],
+    [0., 1., 1.],
+    [0., -1., 1.],
+    [0., 1., -1.],
+    [0., -1., -1.],
+    [1., 1., 0.],
+    [0., -1., 1.],
+    [-1., 1., 0.],
+    [0., -1., -1.],
+];
+
 struct Perlin {
     offsets: [f64; 3],
     perm: [u8; 256],
@@ -93,13 +114,8 @@ impl Perlin {
         let corner = |a: i32, b: i32, c: i32| {
             let g = hash(hash(hash(ix + a) + iy + b) + iz + c) & 15;
             let (dx, dy, dz) = (x - a as f32, y - b as f32, z - c as f32);
-            let first = if g < 8 { dx } else { dy };
-            let second = match g {
-                0..=3 => dy,
-                12 | 14 => dx,
-                _ => dz,
-            };
-            (if g & 1 == 0 { first } else { -first }) + (if g & 2 == 0 { second } else { -second })
+            let [gx, gy, gz] = GRADIENTS[g as usize];
+            gx * dx + gy * dy + gz * dz
         };
         let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
         let row = |b, c| mix(corner(0, b, c), corner(1, b, c), u);
@@ -176,16 +192,16 @@ impl Fields {
         }
     }
 
-    pub(super) fn sample(&self, x: i32, y: i32, z: i32) -> Option<[f32; 5]> {
-        let (x, z) = (f64::from(x), f64::from(z));
+    pub(super) fn sample(&self, key: super::ColumnKey) -> Option<[f32; 5]> {
+        let (x, z) = (f64::from(key.x), f64::from(key.z));
         let px = x + f64::from(self.shift.sample([x, 0., z]) * 4.);
         let pz = z + f64::from(self.shift.sample([z, x, 0.]) * 4.);
         let at = [px, 0., pz];
         let temperature = self.temperature.sample(at);
         let erosion = self.erosion.sample(at);
-        // This entire quart lies below the lowest possible windswept snow.
-        // Outside the cold band, only low-erosion mountains can be snowy here.
-        if y <= 24 && temperature > -0.45 && (temperature >= 0.2 || erosion > -0.375) {
+        let outside_cold_band = temperature > -0.45;
+        let excludes_snowy_mountains = temperature >= 0.2 || erosion > -0.375;
+        if key.below_windswept_snow && outside_cold_band && excludes_snowy_mountains {
             return None;
         }
         Some([

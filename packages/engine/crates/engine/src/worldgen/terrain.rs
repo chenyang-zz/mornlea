@@ -52,6 +52,7 @@ impl WorldgenParams {
 }
 
 impl TerrainColumn<'_> {
+    #[inline]
     pub(super) fn write_into(mut self, lx: i32, lz: i32, dense: &mut [u16]) {
         if self.height < WORLD_MIN_Y {
             return;

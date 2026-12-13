@@ -8,8 +8,6 @@ mod temperature;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 
-// A worker retains one seed. Cache complete quart coordinates so aliasing can
-// only evict an entry, never reuse the climate of a different block or seed.
 thread_local! {
     static CLIMATE: RefCell<Option<Climate>> = const { RefCell::new(None) };
 }
@@ -27,8 +25,20 @@ pub(super) fn snow_at(seed: i64, pos: [i32; 3]) -> bool {
 struct Climate {
     world_seed: i64,
     zoom_seed: u64,
-    cache: [Option<([i32; 3], Biome)>; 128],
+    columns: [Option<Column>; 128],
     fields: noise::Fields,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ColumnKey {
+    x: i32,
+    z: i32,
+    below_windswept_snow: bool,
+}
+
+struct Column {
+    key: ColumnKey,
+    candidate: Option<(Biome, depth::BiomeDistances)>,
 }
 
 impl Climate {
@@ -36,36 +46,34 @@ impl Climate {
         let digest = Sha256::digest(seed.to_le_bytes());
         Self {
             world_seed: seed,
-            cache: [None; 128],
+            columns: [const { None }; 128],
             zoom_seed: u64::from_le_bytes(digest[..8].try_into().unwrap()),
             fields: noise::Fields::new(seed),
         }
     }
 
     fn snowy(&mut self, pos: [i32; 3]) -> bool {
-        let q = self.quart(pos);
-        let [x, y, z] = q;
-        let slot = ((x & 31) + 32 * (z & 3)) as usize;
-        if let Some((key, region)) = self.cache[slot]
-            && key == q
-        {
-            return region.snowy(pos);
-        }
-        let region = self.region([x, y, z]);
-        self.cache[slot] = Some((q, region));
-        region.snowy(pos)
-    }
-
-    fn region(&self, [x, y, z]: [i32; 3]) -> Biome {
-        let Some(fields) = self.fields.sample(x, y, z) else {
-            return Biome::Mild;
+        const MAX_QUART_Y_BELOW_WINDSWEPT_SNOW: i32 = 24;
+        let [x, y, z] = self.quart(pos);
+        let key = ColumnKey {
+            x,
+            z,
+            below_windswept_snow: y <= MAX_QUART_Y_BELOW_WINDSWEPT_SNOW,
         };
-        let coords = fields.map(|f| (f * 10_000.) as i32);
-        let region = biome(coords);
-        if !matches!(region, Biome::Dry | Biome::Mild) && depth::underground(coords, y, fields) {
-            return Biome::Mild;
-        }
-        region
+        let slot = &mut self.columns[((x & 15) + 16 * (z & 7)) as usize];
+        let column = match slot {
+            Some(c) if c.key == key => c,
+            _ => slot.insert(Column {
+                key,
+                candidate: self.fields.sample(key).and_then(snow_candidate),
+            }),
+        };
+        column
+            .candidate
+            .as_ref()
+            .is_some_and(|(region, distances)| {
+                !distances.prefers_cave_biome(y) && region.snowy(pos)
+            })
     }
 
     /// Select the closest jittered corner of a four-block biome cell.
@@ -101,6 +109,14 @@ impl Climate {
             }
         }
         nearest
+    }
+}
+
+fn snow_candidate(fields: [f32; 5]) -> Option<(Biome, depth::BiomeDistances)> {
+    let coords = fields.map(|f| (f * 10_000.) as i32);
+    match biome(coords) {
+        Biome::Dry | Biome::Mild => None,
+        region => Some((region, depth::BiomeDistances::new(coords, fields))),
     }
 }
 
@@ -210,6 +226,16 @@ fn biome([t, h, c, e, w]: [i32; 5]) -> Biome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn precipitation_changes_with_height_in_the_same_column() {
+        // A lush cave below snowy taiga, then a stony shore above the snow line.
+        for (x, z, rain, snow) in [(-51706, -49734, 46, 94), (68702, -84586, 94, 126)] {
+            assert!(!snow_at(12345, [x, rain, z]));
+            assert!(snow_at(12345, [x, snow, z]));
+            assert!(!snow_at(12345, [x, rain, z]));
+        }
+    }
 
     #[test]
     fn precipitation_matches_normal_overworld_at_block_positions() {
