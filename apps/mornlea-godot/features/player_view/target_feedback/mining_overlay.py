@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from py4godot.classes import gdclass
-from py4godot.classes.core import Dictionary, Vector3
+from py4godot.classes.core import Callable, Dictionary, Vector3
+from py4godot.classes.DisplayServer import DisplayServer
 from py4godot.classes.Node import Node
-from py4godot.classes.Object import Object
+from py4godot.classes.Object import ConnectFlags, Object
+from py4godot.classes.RenderingServer import RenderingServer
 
 
 @gdclass
@@ -15,6 +17,19 @@ class mining_overlay(Node):
     _mesh: Node
     _material: Object | None
     _blocked: bool
+
+    def _ready(self) -> None:
+        # Draw the shared material once during scene startup, before the first mining input.
+        preview = self.get_node("PrepareCrack")
+        if DisplayServer.instance().get_name() == "headless":
+            preview.queue_free()
+            return
+        release = Callable.new2(preview, "queue_free")
+        error = RenderingServer.instance().connect(
+            "frame_post_draw", release, ConnectFlags.CONNECT_ONE_SHOT
+        )
+        if error != 0:
+            preview.queue_free()
 
     def validate_feature(self, feature_id: str) -> str:
         return "" if feature_id == "player_view" else "unexpected player-view feature ID"

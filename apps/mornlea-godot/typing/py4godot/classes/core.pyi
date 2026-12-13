@@ -1,3 +1,9 @@
+from py4godot.classes.Object import Object
+
+class Callable:
+    @staticmethod
+    def new2(object_: Object, method: str) -> Callable: ...
+
 class Vector3:
     @staticmethod
     def new3(x: float, y: float, z: float) -> Vector3: ...
