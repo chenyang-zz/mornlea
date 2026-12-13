@@ -87,6 +87,13 @@ class InputContractTests(unittest.TestCase):
         )
 
     @staticmethod
+    def primary_click():
+        return SimpleNamespace(
+            is_class=lambda name: name == "InputEventMouseButton",
+            is_action_pressed=lambda name: name == "primary",
+        )
+
+    @staticmethod
     def join(feature, yaw=0.0, pitch=0.0):
         record = {"confirmed_pose": {"yaw": yaw, "pitch": pitch}}
         views = SimpleNamespace(size=lambda: 1, get=lambda _i: record)
@@ -127,9 +134,8 @@ class InputContractTests(unittest.TestCase):
         self.focused = True
         feature._input(self.mouse(200, 200))
         self.device.pressed = {"primary"}
-        self.device.just_pressed.add("primary")
+        feature._unhandled_input(self.primary_click())
         self.assertEqual(feature.rust_input(), "")
-        self.device.just_pressed.clear()
         self.assertEqual(feature.rust_input(), "")
         self.device.pressed.clear()
         self.assertEqual(feature.rust_input(), "")
@@ -140,6 +146,22 @@ class InputContractTests(unittest.TestCase):
         self.device.pressed.add("escape")
         self.assertFalse(json.loads(feature.rust_input())["actions"]["primary"])
         self.assertEqual(self.modes, [2, 0, 2, 0])
+
+    def test_handled_hotbar_clicks_keep_cursor_visible_after_escape(self):
+        feature = self.make_feature()
+        self.join(feature)
+        self.device.pressed = {"escape"}
+        self.assertEqual(feature.rust_input(), "")
+        self.device.pressed.clear()
+        for _ in range(2):
+            # The HUD consumes the event, but Godot still updates global Input.
+            self.device.pressed = {"primary"}
+            self.device.just_pressed = {"primary"}
+            self.assertEqual(feature.rust_input(), "")
+            self.assertEqual(self.modes, [2, 0])
+            self.device.pressed.clear()
+            self.device.just_pressed.clear()
+            self.assertEqual(feature.rust_input(), "")
 
     def test_held_mining_button_cannot_recapture_after_escape_or_focus_loss(self):
         for release in ("escape", "focus"):
@@ -161,9 +183,8 @@ class InputContractTests(unittest.TestCase):
                 self.assertEqual(feature.rust_input(), "")
                 self.assertEqual(self.modes, [2, 0])
                 self.device.pressed.add("primary")
-                self.device.just_pressed.add("primary")
+                feature._unhandled_input(self.primary_click())
                 self.assertEqual(feature.rust_input(), "")
-                self.device.just_pressed.clear()
                 self.assertEqual(self.modes, [2, 0, 2])
 
     def test_semantic_actions_and_unsupported_actions(self):
