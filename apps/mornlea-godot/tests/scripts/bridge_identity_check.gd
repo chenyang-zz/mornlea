@@ -11,9 +11,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_expect(ClassDB.class_exists("MornleaClientBridge"), "MornleaClientBridge is not registered")
+	_expect(ClassDB.class_exists("MornleaFramePacer"), "MornleaFramePacer is not registered")
 	if not _failures.is_empty():
 		_finish()
 		return
+	if DisplayServer.get_name() == "headless":
+		_check_headless_pacing()
 	_expect(_identity("client_core_abi_major") == 1, "unexpected client-core ABI major")
 	_expect(_identity("client_core_abi_minor") == 1, "unexpected client-core ABI minor")
 	_expect(_identity("godot_api_major") == 4, "unexpected Godot API major")
@@ -31,6 +34,19 @@ func _run() -> void:
 	var engine_version := Engine.get_version_info()
 	_expect(engine_version.major == 4 and engine_version.minor == 7, "runtime Godot API is not 4.7")
 	_finish()
+
+
+func _check_headless_pacing() -> void:
+	var before := RenderingServer.frame_post_draw.get_connections().size()
+	var cap := Engine.max_fps
+	var pacer := ClassDB.instantiate("MornleaFramePacer") as Node
+	root.add_child(pacer)
+	_expect(
+		RenderingServer.frame_post_draw.get_connections().size() == before,
+		"the frame pacer subscribed to headless rendering"
+	)
+	_expect(Engine.max_fps == cap, "the frame pacer changed the headless frame rate")
+	pacer.free()
 
 
 func _identity(method: StringName) -> Variant:

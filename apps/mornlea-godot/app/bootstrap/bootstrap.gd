@@ -42,7 +42,11 @@ func _ready() -> void:
 		+ " && scripts/godot/build-extension.sh --target %s --profile debug --verify" % target
 	)
 	if missing.is_empty() and mismatched.is_empty():
-		if _handoff_to_python():
+		if not ClassDB.class_exists("MornleaClientBridge"):
+			mismatched.append("project-bridge-class")
+		elif not ClassDB.class_exists("MornleaFramePacer"):
+			mismatched.append("project-bridge-frame-pacer")
+		elif _handoff_to_python():
 			print(
 				(
 					"[mornlea-bootstrap] state=ready target=%s missing=none mismatched=none"
@@ -51,7 +55,8 @@ func _ready() -> void:
 				% target
 			)
 			return
-		mismatched.append("python-host-load")
+		else:
+			mismatched.append("python-host-load")
 	var setup_required := SETUP_REQUIRED_SCENE.instantiate()
 	add_child(setup_required)
 	setup_required.configure(target, missing, mismatched, prepare_command)
@@ -69,8 +74,6 @@ func _ready() -> void:
 func _handoff_to_python() -> bool:
 	# The path is loaded only after both native distribution identities pass, so
 	# opening an incomplete checkout never parses or instantiates Python scripts.
-	if not ClassDB.class_exists("MornleaClientBridge"):
-		return false
 	if not ResourceLoader.get_recognized_extensions_for_type("Script").has("py"):
 		return false
 	var resource := ResourceLoader.load(APP_ROOT_SCENE_PATH, "PackedScene", ResourceLoader.CACHE_MODE_REUSE)
