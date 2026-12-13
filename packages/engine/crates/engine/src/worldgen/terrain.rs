@@ -97,26 +97,56 @@ impl WorldgenParams {
         }
         self.column_at(x, z).block_at(y)
     }
-}
 
-impl TerrainColumn<'_> {
-    #[inline]
-    pub(super) fn write_into(mut self, lx: i32, lz: i32, dense: &mut [u16]) {
-        if self.height < WORLD_MIN_Y {
-            return;
-        }
-        // Below the deepest surface rule, only ore can replace stone.
-        let depth = GRAVEL_MAX_DEPTH.max(SOIL_DEPTH - 1);
-        let shallow = (self.height - depth).max(WORLD_MIN_Y + 1);
-        dense[dense_index(lx, WORLD_MIN_Y, lz)] = self.params.materials.bedrock;
-        for y in WORLD_MIN_Y + 1..shallow {
-            dense[dense_index(lx, y, lz)] = self.stone_at(y);
-        }
-        for y in shallow..=self.height {
-            dense[dense_index(lx, y, lz)] = self.block_at(y);
+    pub(super) fn write_terrain(
+        &self,
+        base_x: i32,
+        base_z: i32,
+        heights: &mut HeightMap,
+        dense: &mut [u16],
+    ) {
+        for lx in 0..SECTION_SIZE {
+            let x = base_x.wrapping_add(lx);
+            let columns: [_; SECTION_SIZE as usize] = std::array::from_fn(|lz| {
+                let column = self.column_at(x, base_z.wrapping_add(lz as i32));
+                heights[lz][lx as usize] = column.height;
+                column
+            });
+            // Below every surface rule the ore hashes share their X and Y steps across Z.
+            let lowest = columns.iter().map(|c| c.height).min().unwrap();
+            let shallow = (lowest - GRAVEL_MAX_DEPTH.max(SOIL_DEPTH - 1)).max(WORLD_MIN_Y + 1);
+            for y in WORLD_MIN_Y + 1..shallow {
+                for lz in 0..SECTION_SIZE {
+                    dense[dense_index(lx, y, lz)] = self.stone_at(x, y, base_z.wrapping_add(lz));
+                }
+            }
+            for (lz, mut column) in columns.into_iter().enumerate() {
+                if column.height < WORLD_MIN_Y {
+                    continue;
+                }
+                let lz = lz as i32;
+                dense[dense_index(lx, WORLD_MIN_Y, lz)] = self.materials.bedrock;
+                for y in shallow..=column.height {
+                    dense[dense_index(lx, y, lz)] = column.block_at(y);
+                }
+            }
         }
     }
 
+    #[inline]
+    fn stone_at(&self, x: i32, y: i32, z: i32) -> u16 {
+        let m = &self.materials;
+        if y < IRON_MAX_Y && ore_hash(self.seed, x, y, z, IRON_SALT).is_multiple_of(IRON_ODDS) {
+            return m.iron_ore;
+        }
+        if y < COAL_MAX_Y && ore_hash(self.seed, x, y, z, COAL_SALT).is_multiple_of(COAL_ODDS) {
+            return m.coal_ore;
+        }
+        m.stone
+    }
+}
+
+impl TerrainColumn<'_> {
     #[inline]
     pub(crate) fn surface_block(&mut self) -> u16 {
         self.block_at(self.height)
@@ -161,23 +191,6 @@ impl TerrainColumn<'_> {
         {
             return m.gravel;
         }
-        self.stone_at(y)
-    }
-
-    #[inline]
-    fn stone_at(&self, y: i32) -> u16 {
-        let p = self.params;
-        let m = &p.materials;
-        if y < IRON_MAX_Y
-            && ore_hash(p.seed, self.x, y, self.z, IRON_SALT).is_multiple_of(IRON_ODDS)
-        {
-            return m.iron_ore;
-        }
-        if y < COAL_MAX_Y
-            && ore_hash(p.seed, self.x, y, self.z, COAL_SALT).is_multiple_of(COAL_ODDS)
-        {
-            return m.coal_ore;
-        }
-        m.stone
+        p.stone_at(self.x, y, self.z)
     }
 }

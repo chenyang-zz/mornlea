@@ -242,15 +242,7 @@ impl WorldgenParams {
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
 
-        for lz in 0..SECTION_SIZE {
-            for lx in 0..SECTION_SIZE {
-                let wx = base_x.wrapping_add(lx);
-                let wz = base_z.wrapping_add(lz);
-                let column = self.column_at(wx, wz);
-                heights[lz as usize][lx as usize] = column.height;
-                column.write_into(lx, lz, dense);
-            }
-        }
+        self.write_terrain(base_x, base_z, &mut heights, dense);
         let mut tops = heights;
         self.apply_oak_trees(chunk_x, chunk_z, dense, &mut tops);
         self.flood_sea_level(dense);
@@ -340,6 +332,7 @@ impl WorldgenParams {
 ///
 /// Go 侧表达式 `hash ^= uint64(v) + K + hash<<6 + hash>>2` 为一串 uint64
 /// 回绕加法后再异或,此处逐项用 wrapping_add 镜像。
+#[inline]
 fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
     let mut hash = (seed as u64) ^ salt;
     for value in [i64::from(x), i64::from(y), i64::from(z)] {
