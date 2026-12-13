@@ -46,6 +46,11 @@ pub fn try_new_registry(
 /// publishes no light result. Present height columns require a representable
 /// origin-relative sample window; absent columns never use that arithmetic.
 pub fn build_light(view: &MeshView<'_>, scratch: &mut MeshScratch) -> Result<(), KernelError> {
+    validate_view(view)?;
+    crate::light::build_light_view(view, scratch)
+}
+
+fn validate_view(view: &MeshView<'_>) -> Result<(), KernelError> {
     crate::input::validate_typed_registry(view.registry)?;
     // Native callers receive a typed rejection before the shared solver adds
     // neighborhood offsets. The transitional ABI retains its own admission.
@@ -55,7 +60,24 @@ pub fn build_light(view: &MeshView<'_>, scratch: &mut MeshScratch) -> Result<(),
     {
         return Err(KernelError::InvalidInput);
     }
-    crate::light::build_light_view(view, scratch)
+    Ok(())
+}
+
+/// A geometry-only caller may publish an empty mesh without building light.
+/// Validate that shortcut here. Nonempty views are checked by the mesh provider.
+pub fn can_skip_meshing(view: &MeshView<'_>) -> Result<bool, KernelError> {
+    if !center_is_air(view) {
+        return Ok(false);
+    }
+    validate_view(view)?;
+    Ok(true)
+}
+
+fn center_is_air(view: &MeshView<'_>) -> bool {
+    // The center is section 13 of the 3x3x3 neighborhood.
+    view.blocks[13 * 4096..14 * 4096]
+        .iter()
+        .all(|&block| block == view.registry.air())
 }
 
 /// Zero-sized native provider for one section's mesh geometry.
@@ -89,13 +111,7 @@ impl MeshOp for NativeMesh {
         dst: &mut [MeshQuad],
     ) -> Result<usize, KernelError> {
         build_light(view, scratch)?;
-        // The center is section 13 in the owned 3x3x3 neighborhood. Preserve
-        // the ABI's empty-center observation even when a valid custom table
-        // marks air faces visible; light has already reset reusable scratch.
-        if view.blocks[13 * 4096..14 * 4096]
-            .iter()
-            .all(|&block| block == view.registry.air())
-        {
+        if center_is_air(view) {
             return Ok(0);
         }
         let access = crate::greedy::TypedMeshAccess::new(view);

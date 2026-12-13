@@ -5,7 +5,8 @@ use crate::ClientError;
 use engine::native::contracts::{
     KernelError, LodOp, LodQuad, LodScratch, MeshOp, MeshQuad, MeshScratch,
 };
-use engine::native::{lod::NativeLod, mesh::NativeMesh};
+use engine::native::lod::NativeLod;
+use engine::native::mesh::{NativeMesh, can_skip_meshing};
 
 #[derive(Default)]
 pub(super) struct NativePreparation {
@@ -70,10 +71,15 @@ impl NativePreparation {
                 if self.near.is_none() {
                     self.near = Some(MeshScratch::try_new().map_err(kernel_error)?);
                 }
+                let view = view.as_mesh_view();
+                if can_skip_meshing(&view).map_err(kernel_error)? {
+                    // Publishing an empty resource retires any previous geometry.
+                    return PreparedGeometry::try_new(PreparedGeometry::Near(Vec::new()));
+                }
                 let mut output = vec![MeshQuad::default(); PreparedGeometry::MAX_SECTION_QUADS];
                 let count = NativeMesh
                     .mesh(
-                        &view.as_mesh_view(),
+                        &view,
                         self.near.as_mut().expect("initialized scratch"),
                         &mut output,
                     )

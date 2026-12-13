@@ -138,6 +138,29 @@ fn mesh_view_preserves_all_native_section_and_local_indexes_at_negative_coordina
 }
 
 #[test]
+fn predicted_break_overrides_one_cell_of_a_uniform_section() {
+    let chunk = ChunkPos::new(-1, -2);
+    let section = SectionKey::try_new(chunk, 23).unwrap();
+    let target = BlockPos::new(-1, 319, -17);
+    let mut world = WorldConfirmed::default();
+    world
+        .apply_snapshot(
+            &snapshot(Dimension::OVERWORLD, chunk, 1, [2; 24]),
+            &ClientLimits::try_new().unwrap(),
+        )
+        .unwrap();
+    let registry = mesh_registry().unwrap();
+    let predicted = world
+        .mesh_view(Dimension::OVERWORLD, section, Some(target), &registry)
+        .unwrap();
+    let center = &predicted.blocks()[13 * 4096..14 * 4096];
+    assert!(center[..4095].iter().all(|&id| id == 2));
+    assert_eq!(center[4095], registry.air());
+    assert_eq!(predicted.heights()[4][255], 318);
+    assert_eq!(world.block_at(Dimension::OVERWORLD, target), Some(2));
+}
+
+#[test]
 fn mesh_heights_count_non_air_and_recompute_only_the_changed_columns() {
     let limits = ClientLimits::try_new().unwrap();
     let registry = mesh_registry().unwrap();

@@ -76,14 +76,20 @@ fn summarize_payload(payload: &OwnedMeshView) -> SectionSummary {
     let mut material = TerrainMaterial::Opaque;
     let mut block = 0u8;
     let mut sky = false;
+    // Repeated IDs cannot change the material class or maximum emission.
+    // One bit per u16 also covers unknown IDs and sparse custom registries.
+    let mut seen = [0u64; 65_536 / 64];
     for &value in payload.blocks().iter() {
+        let word = &mut seen[usize::from(value) / 64];
+        let bit = 1u64 << (value % 64);
+        if *word & bit != 0 {
+            continue;
+        }
+        *word |= bit;
         if value == air {
             sky = true;
             continue;
         }
-        // The registry keeps entries sorted by id, so the resolution is a
-        // binary search; a value no entry resolves contributes no class,
-        // exactly as the native mesher treats an unknown block.
         let Ok(index) = entries.binary_search_by(|entry| entry.id.cmp(&value)) else {
             continue;
         };

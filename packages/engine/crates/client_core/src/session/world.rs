@@ -5,7 +5,8 @@ use super::WorldConfirmed;
 use crate::preparation::{OwnedMeshView, SectionKey};
 use crate::{ClientError, ClientLimits};
 use domain::{
-    BlockChanges, BlockPos, ChunkPos, ChunkSnapshot, Dimension, PalettedSection, chunk_block_index,
+    BLOCKS_PER_SECTION, BlockChanges, BlockPos, ChunkPos, ChunkSnapshot, Dimension,
+    PalettedSection, chunk_block_index,
 };
 use engine::native::contracts::MeshRegistry;
 use protocol::{MAX_Y, MIN_Y};
@@ -141,17 +142,21 @@ impl WorldConfirmed {
                     if !(0..24).contains(&si) {
                         continue;
                     }
-                    let start = ((cx * 3 + cy) * 3 + cz) * 4096;
-                    for local in 0..4096 {
-                        blocks[start + local] = content.sections[si as usize]
-                            .block_at(local)
-                            .expect("checked section");
+                    let start = ((cx * 3 + cy) * 3 + cz) * BLOCKS_PER_SECTION;
+                    let cells = &mut blocks[start..start + BLOCKS_PER_SECTION];
+                    let source = &content.sections[si as usize];
+                    if let Some(id) = source.as_single() {
+                        cells.fill(id);
+                    } else {
+                        for (local, cell) in cells.iter_mut().enumerate() {
+                            *cell = source.block_at(local).expect("checked section");
+                        }
                     }
                     if let Some(pos) = hidden
                         && (pos.y() >> 4) == si + (MIN_Y >> 4)
                     {
                         let index = chunk_block_index(pos) as usize;
-                        blocks[start + index % 4096] = registry.air();
+                        cells[index % BLOCKS_PER_SECTION] = registry.air();
                         let column = index % 256;
                         if i32::from(content.heights[column]) == pos.y() {
                             heights[horizontal][column] =
