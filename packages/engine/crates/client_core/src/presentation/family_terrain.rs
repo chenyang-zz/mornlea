@@ -31,6 +31,8 @@ use crate::presentation::frame::{FamilyRecords, TerrainMaterial, TerrainRecord};
 mod coverage;
 mod publisher;
 
+use coverage::EvictedShells;
+
 /// The far-shell light summary: the procedural shell renders a sky-lit
 /// opaque surface, so the sky channel is full and the block channel has no
 /// source. Material and light for a near record come from its recorded
@@ -60,6 +62,7 @@ fn far_shell_summary() -> SectionSummary {
 /// Mirror, ring and geometry state remain with their existing providers.
 pub struct TerrainPublisher {
     published: Vec<PreparedResourceKey>,
+    evicted: EvictedShells,
     summaries: Vec<(PreparedResourceKey, SectionSummary)>,
     retry: Vec<(PreparedResourceKey, SectionSummary)>,
 }
@@ -69,6 +72,7 @@ pub struct TerrainPublisher {
 pub struct TerrainPublication {
     records: Vec<TerrainRecord>,
     published: Vec<PreparedResourceKey>,
+    evicted: EvictedShells,
     retire: Vec<PreparedResourceKey>,
     processed_meshes: u16,
 }

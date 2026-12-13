@@ -20,10 +20,11 @@ mod work;
 /// allocations; it never observes or mutates any mirror, input admission
 /// owner or published frame.
 ///
-/// Bounds: each queued job, completed result and retained slot counts
-/// against `preparation_results`. A slot may hold a replacement until
-/// publication commits. Both views and each distinct source allocation
-/// count against `preparation_bytes`. Fixed-size metadata is excluded.
+/// Bounds: each occupied slot counts once against `preparation_results`.
+/// At capacity one near refresh can reserve its own published slot. The
+/// job, then its completion, account for that slot until delivery. Both
+/// the published geometry and its proposed replacement remain charged
+/// against `preparation_bytes` until retirement. Fixed metadata is excluded.
 ///
 /// Staleness: an invalidated epoch is retired monotonically and never
 /// resurrects, so its jobs reject as `StaleEpoch` and its results release
@@ -42,6 +43,7 @@ pub struct PreparationQueue {
     pub(super) pending: VecDeque<Arc<PendingUnit>>,
     completed: VecDeque<CompletedUnit>,
     retained: VecDeque<RetainedSlot>,
+    refresh: Option<(PreparationTicket, PreparedResourceKey)>,
     pub(super) high_water: Vec<HighWaterMark>,
     pub(super) shared: Vec<(usize, usize)>,
     pub(super) charge: usize,
@@ -60,6 +62,7 @@ impl PreparationQueue {
             pending: VecDeque::new(),
             completed: VecDeque::new(),
             retained: VecDeque::new(),
+            refresh: None,
             high_water: Vec::new(),
             shared: Vec::new(),
             charge: 0,
@@ -89,9 +92,14 @@ impl PreparationQueue {
         self.completed.len()
     }
 
-    /// Retained arena slots, including those with a staged replacement.
+    /// Retained slots outside the pending and completed counts, including
+    /// slots with a staged replacement.
     pub fn retained_resources(&self) -> usize {
-        self.retained.len()
+        self.retained.len() - usize::from(self.refresh.is_some())
+    }
+
+    fn occupied_slots(&self) -> usize {
+        self.pending_jobs() + self.completed_results() + self.retained_resources()
     }
 
     /// Safe Rust-only lookup of one retained prepared geometry. A key of a
@@ -139,6 +147,9 @@ impl PreparationQueue {
             unit.cancelled
                 .store(true, std::sync::atomic::Ordering::Relaxed);
         } else if !self.completed.iter().any(|unit| unit.result.key() == key) {
+            if self.replacement_source(key).is_some() {
+                let _ = self.forget(key);
+            }
             return;
         }
         let identity = (
@@ -280,39 +291,10 @@ impl PreparationQueue {
         released as u64
     }
 
-    fn complete(&mut self, unit: &PendingUnit, geometry: Result<PreparedGeometry, ClientError>) {
-        let ticket = unit.ticket;
-        let key = *unit.job.key();
-        self.release_ownership(unit.charge, &unit.references);
-        let (outcome, charge) = match geometry.map(Arc::new) {
-            Ok(geometry) => {
-                let geometry_charge = geometry_allocation(&geometry);
-                match self.charge().checked_add(geometry_charge) {
-                    Some(total) if total <= self.limits.preparation_bytes() => {
-                        (Ok(geometry), geometry_charge)
-                    }
-                    // A geometry the byte bound cannot own publishes as a
-                    // typed capacity failure instead of an over-bound
-                    // allocation.
-                    _ => (Err(ClientError::Capacity), 0),
-                }
-            }
-            Err(error) => (Err(error), 0),
-        };
-        let result = PreparationResult::try_new(ticket, key, outcome).expect("checked result");
-        self.charge += charge;
-        self.completed.push_back(CompletedUnit {
-            result,
-            charge,
-            surface_sections: coverage::surface_sections(unit.job.payload()),
-        });
-    }
-}
-
-impl PreparationPort for PreparationQueue {
-    fn try_submit(
+    pub(crate) fn submit_for_frame(
         &mut self,
         job: PreparationJob,
+        published: &[PreparedResourceKey],
     ) -> Result<PreparationTicket, RejectedPreparation> {
         if self.is_retired(job.key().epoch()) {
             // A retired epoch never admits new work; the complete job returns
@@ -321,18 +303,16 @@ impl PreparationPort for PreparationQueue {
                 RejectedPreparation::try_new(ClientError::StaleEpoch, job).expect("rejection")
             );
         }
-        // Every owned record counts: queue-held, worker-held and retained.
-        let held = self.pending.len() + self.completed.len() + self.retained.len();
-        let Some(held_plus_one) = held.checked_add(1) else {
-            return Err(
-                RejectedPreparation::try_new(ClientError::Capacity, job).expect("rejection")
-            );
+        let source = if self.occupied_slots() >= self.limits.preparation_results() {
+            let Some(source) = self.refresh_source(job.key(), published) else {
+                return Err(
+                    RejectedPreparation::try_new(ClientError::Capacity, job).expect("rejection")
+                );
+            };
+            Some(source)
+        } else {
+            None
         };
-        if held_plus_one > self.limits.preparation_results() {
-            return Err(
-                RejectedPreparation::try_new(ClientError::Capacity, job).expect("rejection")
-            );
-        }
         let (payload_bytes, references) = Self::payload_charge(&job);
         // The byte bound uses checked arithmetic: an overflow is the typed
         // capacity rejection, never a wrap or a panic. A shared allocation
@@ -364,6 +344,9 @@ impl PreparationPort for PreparationQueue {
             );
         };
         let ticket = PreparationTicket::try_new(self.next_ticket).expect("monotonic ticket");
+        if let Some(source) = source {
+            self.refresh = Some((ticket, source));
+        }
         self.next_ticket = next;
         self.tickets_issued = self.tickets_issued.saturating_add(1);
         self.charge = new_charge;
@@ -385,6 +368,15 @@ impl PreparationPort for PreparationQueue {
         }));
         Ok(ticket)
     }
+}
+
+impl PreparationPort for PreparationQueue {
+    fn try_submit(
+        &mut self,
+        job: PreparationJob,
+    ) -> Result<PreparationTicket, RejectedPreparation> {
+        self.submit_for_frame(job, &[])
+    }
 
     fn poll_ready(&mut self) -> Option<PreparationResult> {
         loop {
@@ -395,6 +387,7 @@ impl PreparationPort for PreparationQueue {
                 surface_sections,
             } = unit;
             let key = *result.key();
+            let source = self.take_refresh(result.ticket());
             if self.is_retired(key.epoch()) || self.is_stale_delivery(&key) {
                 // A result that went stale while awaiting delivery releases
                 // its geometry exactly once and never publishes.
@@ -402,19 +395,26 @@ impl PreparationPort for PreparationQueue {
                 self.prune_high_water(&key);
                 continue;
             }
-            let outcome = result.outcome().clone();
-            if let Ok(geometry) = outcome {
-                // A previous frame may still reference another full key for this terrain.
-                // Only explicit publication retirement releases that geometry.
-                self.retained.push_back(RetainedSlot {
-                    current: RetainedUnit {
-                        key,
-                        geometry,
-                        cutout: None,
-                        surface_sections,
-                    },
-                    proposed: None,
-                });
+            if let Ok(geometry) = result.outcome() {
+                let current = RetainedUnit {
+                    key,
+                    geometry: Arc::clone(geometry),
+                    cutout: None,
+                    surface_sections,
+                };
+                if let Some(source) = source {
+                    let slot = self
+                        .retained
+                        .iter_mut()
+                        .find(|slot| slot.current.key == source)
+                        .expect("reserved near slot");
+                    slot.proposed = Some(current);
+                } else {
+                    self.retained.push_back(RetainedSlot {
+                        current,
+                        proposed: None,
+                    });
+                }
             }
             if let Some(mark) = self
                 .high_water
@@ -435,6 +435,7 @@ impl PreparationPort for PreparationQueue {
             self.retired_through
                 .map_or(epoch.get(), |prev| prev.max(epoch.get())),
         );
+        self.refresh.take_if(|(_, source)| source.epoch() <= epoch);
         let mut jobs_cancelled = 0u32;
         let mut results_stale = 0u32;
         // The worker borrows no mutable session state. Join before releasing

@@ -655,7 +655,8 @@ fn evicted_cliff_cannot_return_from_an_old_generation() {
     let (mut enclosed, _) = enclose_tile(&mut h);
     enclosed.truncate(16);
     set_mirror(&mut h, &enclosed);
-    publish(&mut h, origin, ClientWorkBudget::try_new(0, 0).unwrap()).unwrap();
+    publish(&mut h, origin, ClientWorkBudget::try_new(0, 1).unwrap()).unwrap();
+    assert_eq!(h.queue.pending_jobs(), 1);
     h.selection.regenerate(8);
     for _ in 0..4 {
         publish(&mut h, origin, full_budget()).unwrap();

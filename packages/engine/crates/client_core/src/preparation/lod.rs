@@ -64,10 +64,14 @@ struct TileRing {
 }
 
 impl TileRing {
-    fn contains(self, tile: TilePos) -> bool {
+    fn distance(self, tile: TilePos) -> u32 {
         let dx = tile.x().abs_diff(self.center.x());
         let dz = tile.z().abs_diff(self.center.z());
-        (self.inner..=self.outer).contains(&dx.max(dz))
+        dx.max(dz)
+    }
+
+    fn contains(self, tile: TilePos) -> bool {
+        (self.inner..=self.outer).contains(&self.distance(tile))
     }
 
     fn tiles(self) -> impl Iterator<Item = TilePos> {
@@ -209,12 +213,8 @@ impl LodSelection {
     }
 
     pub(crate) fn inside_near_square(&self, tile: TilePos) -> bool {
-        self.ring.is_some_and(|ring| {
-            tile.x()
-                .abs_diff(ring.center.x())
-                .max(tile.z().abs_diff(ring.center.z()))
-                < ring.inner
-        })
+        self.ring
+            .is_some_and(|ring| ring.distance(tile) < ring.inner)
     }
 
     pub(crate) fn waiting_for_shell(&self, tile: TilePos) -> bool {
@@ -227,8 +227,16 @@ impl LodSelection {
         id >= self.next_job_id && self.tracks(tile) && !self.retained.contains_key(&tile)
     }
 
-    pub(crate) fn accepted(&self, tile: TilePos, key: &PreparedResourceKey) -> bool {
-        key.generation() == self.generation && self.retained.get(&tile) == Some(&key.job_id().get())
+    pub(crate) fn take_accepted(&mut self, tile: TilePos, key: &PreparedResourceKey) -> bool {
+        if key.generation() != self.generation
+            || self.retained.get(&tile) != Some(&key.job_id().get())
+        {
+            return false;
+        }
+        if self.inside_near_square(tile) {
+            self.retained.remove(&tile);
+        }
+        true
     }
 
     fn next_key(&self, tile: TilePos) -> Result<PreparedResourceKey, ClientError> {
@@ -306,8 +314,12 @@ impl LodSelection {
             inner,
             outer,
         };
-        self.ring = Some(ring);
-        self.in_flight.retain(|&tile, _| ring.contains(tile));
+        let previous = self.ring.replace(ring);
+        self.in_flight.retain(|&tile, _| {
+            ring.contains(tile)
+                || ring.distance(tile) < inner
+                    && previous.is_some_and(|old| old.distance(tile) < old.inner)
+        });
         self.retained.retain(|&tile, _| ring.contains(tile));
         for key in published {
             if let TerrainKey::LodTile(tile) = *key.key()
@@ -347,6 +359,15 @@ impl LodSelection {
         port: &mut P,
         params: &Arc<WorldgenParams>,
     ) -> Result<SelectionReport, ClientError> {
+        self.dispatch_with_boundaries(port, params, Vec::new())
+    }
+
+    pub(crate) fn dispatch_with_boundaries<P: PreparationPort>(
+        &mut self,
+        port: &mut P,
+        params: &Arc<WorldgenParams>,
+        boundaries: Vec<TilePos>,
+    ) -> Result<SelectionReport, ClientError> {
         let mut report = SelectionReport::default();
         while let Some(result) = port.poll_ready() {
             let key = result.key();
@@ -385,8 +406,12 @@ impl LodSelection {
         }
 
         let allowance = self.config.bytes_per_frame() / static_charge_bytes(self.config.step());
+        let mut boundaries = boundaries.into_iter();
         while report.dispatched < allowance {
-            let Some(&tile) = self.pending.front() else {
+            let boundary = boundaries.find(|tile| {
+                !self.in_flight.contains_key(tile) && !self.retained.contains_key(tile)
+            });
+            let Some(tile) = boundary.or_else(|| self.pending.front().copied()) else {
                 break;
             };
             let job = self.shell_job(tile, params)?;
@@ -398,7 +423,9 @@ impl LodSelection {
                 .next_job_id
                 .checked_add(1)
                 .ok_or(ClientError::Capacity)?;
-            self.pending.pop_front();
+            if boundary.is_none() {
+                self.pending.pop_front();
+            }
             self.in_flight.insert(tile, key.job_id().get());
             report.dispatched += 1;
         }

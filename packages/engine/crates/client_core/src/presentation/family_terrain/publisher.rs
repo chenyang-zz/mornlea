@@ -4,6 +4,7 @@ impl TerrainPublisher {
     pub fn try_new() -> Result<Self, ClientError> {
         Ok(Self {
             published: Vec::new(),
+            evicted: EvictedShells::new(),
             summaries: Vec::new(),
             retry: Vec::new(),
         })
@@ -95,21 +96,28 @@ impl TerrainPublisher {
         }
         selection.set_frame_center(lod::tile_from_chunk(center), &self.published);
         let mut processed_meshes = queue.work(budget);
+        let mut evicted = self.current_evictions(selection);
+        let remaining = far_jobs.min(budget.meshes());
+        let boundaries = if remaining == 0 || evicted.is_empty() {
+            Vec::new()
+        } else {
+            self.exposed_boundaries(view, selection, queue, &evicted)
+        };
         let (drained, dispatch_error, queue_full) = {
             let mut probe = PortProbe {
                 queue,
                 drained: Vec::new(),
-                remaining: far_jobs.min(budget.meshes()),
+                remaining,
                 failure: None,
                 queue_full: false,
             };
-            let outcome = selection.dispatch_frame(&mut probe, params);
+            let outcome = selection.dispatch_with_boundaries(&mut probe, params, boundaries);
             let drained = probe.drained;
             (drained, probe.failure.or(outcome.err()), probe.queue_full)
         };
 
         for (key, summary) in std::mem::take(&mut self.retry) {
-            if self.retry_current(view, selection, queue, &key) {
+            if self.retry_current(view, selection, queue, &evicted, &key) {
                 if let TerrainKey::LodTile(tile) = *key.key()
                     && let Some(source) = queue.replacement_source(&key)
                     && let TerrainKey::Section(section) = source.key()
@@ -160,7 +168,7 @@ impl TerrainPublisher {
         {
             processed_meshes = 1;
         }
-        let (mut kept, retire) = self.stage_replacements(view, selection, queue)?;
+        let (mut kept, retire) = self.stage_replacements(view, selection, queue, &mut evicted)?;
         let mut records = Vec::new();
         for &key in &retire {
             if key.epoch() == view.frame_epoch() {
@@ -187,6 +195,7 @@ impl TerrainPublisher {
         Ok(TerrainPublication {
             records,
             published: kept,
+            evicted,
             retire,
             processed_meshes,
         })
@@ -202,6 +211,7 @@ impl TerrainPublisher {
             self.forget_summary(key);
         }
         self.published = publication.published;
+        self.evicted = publication.evicted;
         self.retry.clear();
     }
 
@@ -222,7 +232,7 @@ impl TerrainPublisher {
     fn current_result(
         &self,
         view: &ProjectionView<'_>,
-        selection: &LodSelection,
+        selection: &mut LodSelection,
         key: &PreparedResourceKey,
     ) -> Option<SectionSummary> {
         if key.epoch() != view.frame_epoch() || key.dimension() != selection.dimension() {
@@ -238,7 +248,7 @@ impl TerrainPublisher {
                     .find(|(held, _)| held == key)
                     .map(|(_, summary)| *summary)
             }
-            TerrainKey::LodTile(tile) if selection.accepted(*tile, key) => {
+            TerrainKey::LodTile(tile) if selection.take_accepted(*tile, key) => {
                 Some(far_shell_summary())
             }
             _ => None,
@@ -250,6 +260,7 @@ impl TerrainPublisher {
         view: &ProjectionView<'_>,
         selection: &LodSelection,
         queue: &PreparationQueue,
+        evicted: &EvictedShells,
         key: &PreparedResourceKey,
     ) -> bool {
         if key.epoch() != view.frame_epoch() || key.dimension() != selection.dimension() {
@@ -269,7 +280,8 @@ impl TerrainPublisher {
                         || selection.inside_near_square(*tile)
                             && self.published.iter().any(|old| {
                                 old.key() == key.key() && old.generation() == key.generation()
-                            }))
+                            })
+                        || evicted.contains_key(tile))
             }
         }
     }
@@ -314,7 +326,9 @@ impl NearAdmissions<'_> {
         summary: Option<SectionSummary>,
     ) -> Result<PreparationTicket, RejectedPreparation> {
         let key = *job.key();
-        let ticket = self.queue.try_submit(job)?;
+        let ticket = self
+            .queue
+            .submit_for_frame(job, &self.publisher.published)?;
         if !self.pruned {
             self.publisher.prune_summaries(self.queue);
             self.pruned = true;

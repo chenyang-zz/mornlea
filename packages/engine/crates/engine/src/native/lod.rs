@@ -47,23 +47,48 @@ impl LodCoverage {
     }
 
     fn exposed_skirt(self, quad: LodQuad) -> bool {
-        let (x, z) = (quad.x.rem_euclid(64), quad.z.rem_euclid(64));
-        let (x, z) = match quad.face {
-            LodFace::Top => return false,
-            LodFace::NegX => (x - 1, z),
-            LodFace::PosX => (x + 1, z),
-            LodFace::NegZ => (x, z - 1),
-            LodFace::PosZ => (x, z + 1),
-        };
-        let mask = match (x, z) {
-            (-1, _) => self.neighbors[0],
-            (64, _) => self.neighbors[1],
-            (_, -1) => self.neighbors[2],
-            (_, 64) => self.neighbors[3],
-            _ => self.covered,
-        };
-        mask & chunk_bit(x.div_euclid(16), z.div_euclid(16)) == 0
+        match skirt_neighbor(quad) {
+            Some(SkirtNeighbor::Local(bit)) => self.covered & bit == 0,
+            Some(SkirtNeighbor::Across(side, bit)) => self.neighbors[side] & bit == 0,
+            None => false,
+        }
     }
+}
+
+enum SkirtNeighbor {
+    Local(u16),
+    Across(usize, u16),
+}
+
+fn skirt_neighbor(quad: LodQuad) -> Option<SkirtNeighbor> {
+    let (x, z) = (quad.x.rem_euclid(64), quad.z.rem_euclid(64));
+    let (x, z) = match quad.face {
+        LodFace::Top => return None,
+        LodFace::NegX => (x - 1, z),
+        LodFace::PosX => (x + 1, z),
+        LodFace::NegZ => (x, z - 1),
+        LodFace::PosZ => (x, z + 1),
+    };
+    let bit = chunk_bit(x.div_euclid(16), z.div_euclid(16));
+    Some(match (x, z) {
+        (-1, _) => SkirtNeighbor::Across(0, bit),
+        (64, _) => SkirtNeighbor::Across(1, bit),
+        (_, -1) => SkirtNeighbor::Across(2, bit),
+        (_, 64) => SkirtNeighbor::Across(3, bit),
+        _ => SkirtNeighbor::Local(bit),
+    })
+}
+
+/// Neighbor chunks needed to hide every outer skirt once the tile is covered.
+/// The four masks use the order and coordinates of [`LodCoverage::new`].
+pub fn boundary_edges(quads: &[LodQuad]) -> [u16; 4] {
+    let mut edges = [0; 4];
+    for &quad in quads {
+        if let Some(SkirtNeighbor::Across(side, bit)) = skirt_neighbor(quad) {
+            edges[side] |= bit;
+        }
+    }
+    edges
 }
 
 fn chunk_bit(x: i32, z: i32) -> u16 {

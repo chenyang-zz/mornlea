@@ -2,7 +2,7 @@ use engine::native::contracts::KernelError;
 use engine::native::contracts::world::{
     LodFace, LodOp, LodQuad, LodRequest, LodScratch, LodStep, Materials, WorldgenParams,
 };
-use engine::native::lod::{LodCoverage, NativeLod, clipped_quads};
+use engine::native::lod::{LodCoverage, NativeLod, boundary_edges, clipped_quads};
 
 /// Stage ceiling of the caller-owned scratch: the fixed worst-case bound for
 /// the largest step size (`3 * N * N + 2 * N` at `N = 32`). Real shells publish
@@ -356,6 +356,30 @@ fn clipping_keeps_each_uncovered_column_and_its_skirts_once() {
                     };
                     exposed(x, z) || exposed(x + dx, z + dz)
                 })));
+            }
+        }
+    }
+}
+
+#[test]
+fn boundary_masks_predict_which_missing_neighbor_exposes_a_wall() {
+    let params = params_with_water(13);
+    let mut scratch = LodScratch::try_new().unwrap();
+    for step in [LodStep::Two, LodStep::Four, LodStep::Eight] {
+        for tile in [UNIFORM_TILE, [-1, -1], [0, 0], [33554430, -33554431]] {
+            let shell = build(&mut scratch, &params, tile, step).unwrap();
+            let edges = boundary_edges(&shell);
+            for (side, edge) in edges.into_iter().enumerate() {
+                for bit in 0..16 {
+                    let mut neighbors = [u16::MAX; 4];
+                    neighbors[side] ^= 1 << bit;
+                    let coverage = LodCoverage::new(u16::MAX, neighbors);
+                    assert_eq!(
+                        clipped_quads(&shell, coverage).next().is_some(),
+                        edge & (1 << bit) != 0,
+                        "{tile:?} {step:?} side {side} bit {bit}"
+                    );
+                }
             }
         }
     }

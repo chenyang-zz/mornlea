@@ -5,6 +5,8 @@ use engine::native::lod::LodCoverage;
 use super::*;
 use crate::preparation::{CutoutSource, TilePos};
 
+pub(super) type EvictedShells = BTreeMap<TilePos, (PreparedResourceKey, [u16; 4])>;
+
 #[derive(Default)]
 struct Column {
     required: u32,
@@ -46,11 +48,25 @@ fn tile_coverage(masks: &HashMap<TilePos, u16>, tile: TilePos) -> LodCoverage {
     let Some(&covered) = masks.get(&tile) else {
         return LodCoverage::default();
     };
-    let neighbors = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(dx, dz)| {
+    LodCoverage::new(covered, neighbor_masks(masks, tile))
+}
+
+fn neighbor_masks(masks: &HashMap<TilePos, u16>, tile: TilePos) -> [u16; 4] {
+    [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(dx, dz)| {
         let neighbor = TilePos::new(tile.x() + dx, tile.z() + dz);
         masks.get(&neighbor).copied().unwrap_or_default()
-    });
-    LodCoverage::new(covered, neighbors)
+    })
+}
+
+fn exposed(masks: &HashMap<TilePos, u16>, tile: TilePos, edges: [u16; 4]) -> bool {
+    match masks.get(&tile) {
+        None => false,
+        Some(&u16::MAX) => neighbor_masks(masks, tile)
+            .into_iter()
+            .zip(edges)
+            .any(|(covered, edge)| covered & edge != edge),
+        Some(_) => true,
+    }
 }
 
 fn keep_shell(
@@ -104,11 +120,49 @@ impl TerrainPublisher {
         Ok(false)
     }
 
+    pub(super) fn current_evictions(&self, selection: &LodSelection) -> EvictedShells {
+        let mut evicted = self.evicted.clone();
+        evicted.retain(|&tile, (key, _)| {
+            selection.inside_near_square(tile)
+                && key.epoch() == selection.epoch()
+                && key.dimension() == selection.dimension()
+                && key.generation() == selection.generation()
+        });
+        evicted
+    }
+
+    pub(super) fn exposed_boundaries(
+        &self,
+        view: &ProjectionView<'_>,
+        selection: &LodSelection,
+        queue: &PreparationQueue,
+        evicted: &EvictedShells,
+    ) -> Vec<TilePos> {
+        let candidates = self
+            .published
+            .iter()
+            .chain(self.retry.iter().map(|(key, _)| key));
+        let masks = coverage(view, selection, queue, candidates);
+        let mut requests = Vec::new();
+        for (&tile, (_, edges)) in evicted {
+            if exposed(&masks, tile, *edges)
+                && !self
+                    .retry
+                    .iter()
+                    .any(|(key, _)| *key.key() == TerrainKey::LodTile(tile))
+            {
+                requests.push(tile);
+            }
+        }
+        requests
+    }
+
     pub(super) fn stage_replacements(
         &mut self,
         view: &ProjectionView<'_>,
         selection: &mut LodSelection,
         queue: &mut PreparationQueue,
+        evicted: &mut EvictedShells,
     ) -> Result<(Vec<PreparedResourceKey>, Vec<PreparedResourceKey>), ClientError> {
         let mut incoming: HashSet<_> = self.retry.iter().map(|(key, _)| *key.key()).collect();
         let mut kept = Vec::new();
@@ -146,6 +200,7 @@ impl TerrainPublisher {
         }
         let candidates = kept.iter().chain(self.retry.iter().map(|(key, _)| key));
         let masks = coverage(view, selection, queue, candidates);
+        evicted.retain(|tile, _| masks.contains_key(tile));
         let previous: BTreeMap<_, _> = queue.cutouts().collect();
         let mut index = 0;
         while index < self.retry.len() {
@@ -158,12 +213,16 @@ impl TerrainPublisher {
                         source.key() == key.key()
                             && previous.get(&source).copied().unwrap_or_default() == mask
                     });
-                if reverted || !keep_shell(view, selection, queue, key, tile, mask) {
+                let hidden = evicted
+                    .get(&tile)
+                    .is_some_and(|(_, edges)| !exposed(&masks, tile, *edges));
+                if reverted || hidden || !keep_shell(view, selection, queue, key, tile, mask) {
                     incoming.remove(key.key());
                     queue.forget(&key)?;
                     self.retry.remove(index);
                     continue;
                 }
+                evicted.remove(&tile);
                 if changed {
                     let next = selection.cutout_key(tile)?;
                     queue.stage_cutout(key, next, mask, CutoutSource::Candidate)?;
@@ -174,8 +233,15 @@ impl TerrainPublisher {
         }
         for (key, tile) in shells {
             let mask = tile_coverage(&masks, tile);
-            if incoming.contains(key.key()) || !keep_shell(view, selection, queue, key, tile, mask)
-            {
+            if incoming.contains(key.key()) {
+                retire.push(key);
+            } else if !keep_shell(view, selection, queue, key, tile, mask) {
+                if selection.inside_near_square(tile) && mask.covered() == u16::MAX {
+                    let edges = queue.boundary_edges(key);
+                    if edges != [0; 4] {
+                        evicted.insert(tile, (key, edges));
+                    }
+                }
                 retire.push(key);
             } else if previous.get(&key).copied().unwrap_or_default() == mask {
                 kept.push(key);

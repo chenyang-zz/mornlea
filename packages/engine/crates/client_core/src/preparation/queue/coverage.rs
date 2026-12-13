@@ -70,6 +70,7 @@ impl PreparationQueue {
         else {
             return Ok(0);
         };
+        self.refresh.take_if(|(_, source)| source == key);
         let slot = &mut self.retained[index];
         let before = slot.bytes();
         let released = if let Some(next) = slot.proposed.take() {
@@ -87,11 +88,13 @@ impl PreparationQueue {
     }
 
     pub(crate) fn near_surfaces(&self) -> impl Iterator<Item = (PreparedResourceKey, u32)> {
-        self.retained.iter().filter_map(|slot| {
-            let unit = &slot.current;
-            (unit.surface_sections != 0 && unit.geometry.quads() != 0)
-                .then_some((unit.key, unit.surface_sections))
-        })
+        self.retained
+            .iter()
+            .flat_map(RetainedSlot::units)
+            .filter_map(|unit| {
+                (unit.surface_sections != 0 && unit.geometry.quads() != 0)
+                    .then_some((unit.key, unit.surface_sections))
+            })
     }
 
     pub(crate) fn cutouts(&self) -> impl Iterator<Item = (PreparedResourceKey, LodCoverage)> {
@@ -105,26 +108,32 @@ impl PreparationQueue {
     }
 
     pub(crate) fn needs_boundary_shell(&self, key: PreparedResourceKey, mask: LodCoverage) -> bool {
-        let held = self.pending.len() + self.completed.len() + self.retained.len();
-        let coverage = if held < self.limits.preparation_results() {
+        let coverage = if self.occupied_slots() < self.limits.preparation_results() {
             LodCoverage::new(u16::MAX, [0; 4])
         } else if mask.enclosed() {
             return false;
         } else {
             mask
         };
-        let Some(source) = self
+        clipped_quads(self.shell_quads(key), coverage)
+            .next()
+            .is_some()
+    }
+
+    fn shell_quads(&self, key: PreparedResourceKey) -> &[LodQuad] {
+        let source = self
             .retained
             .iter()
             .flat_map(RetainedSlot::units)
-            .find(|unit| unit.key == key)
-        else {
-            return false;
-        };
-        let PreparedGeometry::Far(quads) = source.geometry.as_ref() else {
-            return false;
-        };
-        clipped_quads(quads, coverage).next().is_some()
+            .find(|unit| unit.key == key);
+        match source.map(|unit| unit.geometry.as_ref()) {
+            Some(PreparedGeometry::Far(quads)) => quads,
+            _ => &[],
+        }
+    }
+
+    pub(crate) fn boundary_edges(&self, key: PreparedResourceKey) -> [u16; 4] {
+        engine::native::lod::boundary_edges(self.shell_quads(key))
     }
 
     fn check_extra_bytes(&self, bytes: usize) -> Result<(), ClientError> {
@@ -161,7 +170,7 @@ impl PreparationQueue {
             .iter_mut()
             .find(|slot| slot.current.key == source)
             .ok_or(ClientError::InvalidInput)?;
-        if slot.proposed.is_some() {
+        if slot.proposed.is_some() || self.refresh.is_some_and(|(_, reserved)| reserved == source) {
             return Err(ClientError::Capacity);
         }
         slot.proposed = Some(RetainedUnit {

@@ -391,3 +391,63 @@ fn batched_admission_preserves_owned_summaries_and_reclaims_forgotten_keys() {
     assert_eq!(queue.poll_ready().unwrap().key().job_id().get(), 2);
     assert_eq!(queue.pending_jobs(), 2);
 }
+
+#[test]
+fn cancelled_refresh_releases_its_reservation_without_retiring_the_source() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 1, 1, 3 << 20, 1, 1).unwrap();
+    let mut queue = PreparationQueue::new(limits);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    queue.try_submit(near_job(&registry, 1, 0)).unwrap();
+    queue.work(one);
+    let old = *queue.poll_ready().unwrap().key();
+    let original = queue.prepared_resource(&old).unwrap();
+    let charge = queue.charge();
+    for id in 2..=4 {
+        let job = near_job(&registry, id, 0);
+        let key = *job.key();
+        queue.submit_for_frame(job, &[old]).unwrap();
+        assert_eq!(queue.pending_jobs() + queue.retained_resources(), 1);
+        assert!(queue.prepared_resource(&old).is_ok());
+        assert_eq!(
+            queue.try_submit(far_job_for(id)).unwrap_err().error(),
+            ClientError::Capacity
+        );
+        if id > 2 {
+            queue.work(one);
+            assert_eq!(queue.completed_results() + queue.retained_resources(), 1);
+        }
+        if id == 4 {
+            queue.poll_ready().unwrap();
+            assert!(queue.prepared_resource(&key).is_ok());
+        }
+        queue.cancel_pending(&key);
+        queue.work(one);
+        assert!(queue.poll_ready().is_none());
+        assert!(queue.prepared_resource(&key).is_err());
+        assert!(Arc::ptr_eq(
+            &original,
+            &queue.prepared_resource(&old).unwrap()
+        ));
+        assert_eq!(queue.charge(), charge);
+        assert_eq!(queue.retained_resources(), 1);
+    }
+    queue
+        .submit_for_frame(near_job(&registry, 5, 0), &[old])
+        .unwrap();
+    queue.forget(&old).unwrap();
+    assert_eq!(queue.pending_jobs() + queue.retained_resources(), 1);
+    queue.work(one);
+    let current = *queue.poll_ready().unwrap().key();
+    assert!(queue.prepared_resource(&current).is_ok());
+    queue
+        .submit_for_frame(near_job(&registry, 6, 0), &[current])
+        .unwrap();
+    let charge = queue.charge();
+    assert_eq!(
+        queue.invalidate(old.epoch()).bytes_released(),
+        charge as u64
+    );
+    assert_eq!(queue.retained_resources(), 0);
+    assert_eq!(queue.charge(), 0);
+}
