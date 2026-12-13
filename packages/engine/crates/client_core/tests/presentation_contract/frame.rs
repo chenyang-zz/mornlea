@@ -816,14 +816,17 @@ fn publish_near_terrain(
         .publisher
         .admit_near(&mut terrain.queue, job)
         .expect("near admission");
-    terrain.publisher.publish(
+    let proposal = terrain.publisher.prepare(
         view,
         &mut terrain.queue,
         &mut terrain.selection,
         ChunkPos::new(0, 0),
         &terrain.params,
         ClientWorkBudget::try_new(0, 4096).expect("budget"),
-    )
+    )?;
+    let records = proposal.records().to_vec();
+    terrain.publisher.commit(&mut terrain.queue, proposal);
+    Ok(records)
 }
 
 // --- the real login lifecycle fixture ---

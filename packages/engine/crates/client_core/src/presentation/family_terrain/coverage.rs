@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use engine::native::lod::LodCoverage;
 
 use super::*;
-use crate::preparation::TilePos;
+use crate::preparation::{CutoutSource, TilePos};
 
 #[derive(Default)]
 struct Column {
@@ -166,7 +166,7 @@ impl TerrainPublisher {
                 }
                 if changed {
                     let next = selection.cutout_key(tile)?;
-                    queue.stage_cutout(key, next, mask, false)?;
+                    queue.stage_cutout(key, next, mask, CutoutSource::Candidate)?;
                     self.retry[index].0 = next;
                 }
             }
@@ -181,7 +181,7 @@ impl TerrainPublisher {
                 kept.push(key);
             } else {
                 let next = selection.cutout_key(tile)?;
-                queue.stage_cutout(key, next, mask, true)?;
+                queue.stage_cutout(key, next, mask, CutoutSource::Published)?;
                 self.retry.push((next, far_shell_summary()));
                 retire.push(key);
             }

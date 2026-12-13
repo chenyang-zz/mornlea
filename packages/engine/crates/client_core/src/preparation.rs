@@ -299,6 +299,11 @@ struct RetainedSlot {
     proposed: Option<RetainedUnit>,
 }
 
+pub(crate) enum CutoutSource {
+    Published,
+    Candidate,
+}
+
 struct RetainedUnit {
     key: PreparedResourceKey,
     geometry: Arc<PreparedGeometry>,

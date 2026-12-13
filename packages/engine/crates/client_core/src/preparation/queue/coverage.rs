@@ -175,14 +175,12 @@ impl PreparationQueue {
         Ok(())
     }
 
-    /// Reuse the sampled shell even when coverage shrinks. Keep a published
-    /// view readable until commit. An unpublished candidate can reuse its slot.
     pub(crate) fn stage_cutout(
         &mut self,
         source: PreparedResourceKey,
         key: PreparedResourceKey,
         mask: LodCoverage,
-        published: bool,
+        state: CutoutSource,
     ) -> Result<(), ClientError> {
         if source.epoch() != key.epoch()
             || source.dimension() != key.dimension()
@@ -197,13 +195,10 @@ impl PreparationQueue {
             .position(|slot| slot.units().any(|u| u.key == source))
             .ok_or(ClientError::InvalidInput)?;
         let slot = &self.retained[index];
-        let unit = if let Some(next) = &slot.proposed {
-            if published || next.key != source {
-                return Err(ClientError::Capacity);
-            }
-            next
-        } else {
-            &slot.current
+        let unit = match (&slot.proposed, &state) {
+            (None, _) => &slot.current,
+            (Some(next), CutoutSource::Candidate) if next.key == source => next,
+            (Some(_), _) => return Err(ClientError::Capacity),
         };
         let PreparedGeometry::Far(quads) = unit.geometry.as_ref() else {
             return Err(ClientError::InvalidInput);
@@ -227,12 +222,13 @@ impl PreparationQueue {
             cutout,
         };
         self.charge += next.view_bytes();
-        if published {
-            self.retained[index].proposed = Some(next);
-        } else {
-            self.charge -= unit.view_bytes();
-            let slot = &mut self.retained[index];
-            *slot.proposed.as_mut().unwrap_or(&mut slot.current) = next;
+        match state {
+            CutoutSource::Published => self.retained[index].proposed = Some(next),
+            CutoutSource::Candidate => {
+                self.charge -= unit.view_bytes();
+                let slot = &mut self.retained[index];
+                *slot.proposed.as_mut().unwrap_or(&mut slot.current) = next;
+            }
         }
         self.bump_high_water(&key, true);
         Ok(())
@@ -272,7 +268,12 @@ fn replacing_a_near_slot_can_reclip_and_reverse_before_commit() {
         queue.stage_shell(near, far, shell()).unwrap();
         assert_eq!(queue.charge(), baseline + shell_bytes);
         queue
-            .stage_cutout(far, clipped, LodCoverage::new(1, [0; 4]), false)
+            .stage_cutout(
+                far,
+                clipped,
+                LodCoverage::new(1, [0; 4]),
+                CutoutSource::Candidate,
+            )
             .unwrap();
         assert_eq!(queue.charge(), baseline + shell_bytes + 1);
         assert!(queue.prepared_resource(&far).is_err());

@@ -286,49 +286,10 @@ fn publish(
     center: ChunkPos,
     budget: ClientWorkBudget,
 ) -> Result<Vec<TerrainRecord>, ClientError> {
-    h.frame_index += 1;
-    let input = InputProjectionState::try_new(1).expect("input state");
-    let player = PlayerProjectionState::try_new(
-        h.epoch,
-        ConfirmedRevision::new(h.frame_revision),
-        Pose::try_new([0.0; 3], 0.0, 0.0).expect("pose"),
-        None,
-        Vec::new(),
-        None,
-        None,
-        MovementIntent::try_new(None, true).expect("movement"),
-    )
-    .expect("player state");
-    let audio = AudioProjectionState::try_new().expect("audio state");
-    let lifecycle = LifecycleProjectionState::try_new(1).expect("lifecycle state");
-    let diagnostics = DiagnosticProjectionState::try_new(
-        ProducerIdentity::try_new([0; 20], [0; 32]).expect("producer"),
-        QueueCounters::try_new(0, 0, 0, 0, 0, 0, 0).expect("queue counters"),
-        ErrorClassCounters::try_new(0, 0, 0, 0, 0, 0).expect("rejection counters"),
-    )
-    .expect("diagnostics state");
-    let view = ProjectionView::try_new(
-        &h.mirror,
-        &[],
-        &input,
-        &player,
-        &audio,
-        &lifecycle,
-        &diagnostics,
-        h.epoch,
-        ConfirmedRevision::new(h.frame_revision),
-        h.frame_index,
-        &h.limits,
-    )
-    .expect("projection view");
-    h.publisher.publish(
-        &view,
-        &mut h.queue,
-        &mut h.selection,
-        center,
-        &h.params,
-        budget,
-    )
+    let proposal = prepare_publication(h, center, budget)?;
+    let records = proposal.records().to_vec();
+    h.publisher.commit(&mut h.queue, proposal);
+    Ok(records)
 }
 
 /// The work budget that drains everything the fixtures stage.

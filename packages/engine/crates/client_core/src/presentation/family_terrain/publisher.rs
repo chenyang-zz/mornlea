@@ -55,25 +55,6 @@ impl TerrainPublisher {
         }
     }
 
-    /// Publishes one terrain family change vector through the real owners.
-    ///
-    /// Near and far replacements enter the same proposal. The previous
-    /// output stays readable until the whole frame has been accepted.
-    pub fn publish(
-        &mut self,
-        view: &ProjectionView<'_>,
-        queue: &mut PreparationQueue,
-        selection: &mut LodSelection,
-        center: ChunkPos,
-        params: &Arc<WorldgenParams>,
-        budget: ClientWorkBudget,
-    ) -> Result<Vec<TerrainRecord>, ClientError> {
-        let publication = self.prepare(view, queue, selection, center, params, budget)?;
-        let records = publication.records.clone();
-        self.commit(queue, publication);
-        Ok(records)
-    }
-
     /// Advances bounded preparation without retiring previously published resources.
     /// The caller commits this proposal only after complete-frame admission succeeds.
     pub fn prepare(
