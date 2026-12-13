@@ -276,6 +276,10 @@ fn prepared_private_full_queue_and_zero_count_never_drain_authority() {
         assert!(Instant::now() < until, "loopback acceptance stalled");
         std::thread::yield_now();
     };
+    assert!(
+        transport.streams[&id.get()].stream.nodelay().unwrap(),
+        "the server must send small gameplay replies without waiting for an ACK"
+    );
     let mut player_bytes = [0; 16];
     player_bytes[0] = 1;
     player_bytes[6] = 0x40;
