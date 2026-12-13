@@ -934,3 +934,79 @@ fn streaming_skips_known_air_until_a_block_appears() {
     );
     assert_eq!(queue.pending_jobs(), 1);
 }
+
+#[test]
+fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
+    use crate::preparation::{LodConfig, LodStep};
+    use crate::presentation::TerrainMaterial::{Cutout, Opaque, Water};
+
+    let dim = Dimension::OVERWORLD;
+    let center = ChunkPos::new(0, 0);
+    let neighbor = ChunkPos::new(1, 0);
+    let torch = BlockPos::new(7, 20, 7);
+    let limits = ClientLimits::try_new().unwrap();
+    let registry = mesh_registry().unwrap();
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let publish = |world: &WorldConfirmed, prediction| {
+        let (mut scheduler, mut queue, mut publisher) = owners(limits);
+        scheduler.cursor = Some((0, 0, 5));
+        scheduler
+            .dispatch(
+                world,
+                dim,
+                prediction,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                one,
+            )
+            .unwrap();
+        let mut selection = crate::preparation::lod::LodSelection::try_new(
+            scheduler.epoch,
+            dim,
+            LodConfig::try_new(false, 2, 3, LodStep::Four, 4 << 20).unwrap(),
+            1,
+        )
+        .unwrap();
+        let frame = stage(
+            world,
+            scheduler.epoch,
+            limits,
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+            one,
+            0,
+        )
+        .unwrap();
+        let [record] = frame.records() else {
+            panic!("expected one near record")
+        };
+        assert_eq!(
+            *record.key(),
+            TerrainKey::Section(SectionKey::try_new(center, 5).unwrap())
+        );
+        (
+            *record.material(),
+            record.light().sky(),
+            record.light().block(),
+        )
+    };
+
+    let mut world = WorldConfirmed::default();
+    column(&mut world, dim, center, 1);
+    write_at(&mut world, BlockPos::new(7, 19, 7), 1, 2);
+    write_at(&mut world, torch, 2, 71);
+    assert_eq!(publish(&world, None), (Cutout, 15, 14));
+    assert_eq!(publish(&world, Some(torch)), (Opaque, 15, 0));
+    assert_eq!(publish(&world, None), (Cutout, 15, 14));
+
+    column(&mut world, dim, neighbor, 1);
+    write(&mut world, neighbor, 1, 20, 27);
+    assert_eq!(publish(&world, None), (Water, 15, 14));
+    world.remove_chunk(dim, neighbor);
+    column(&mut world, dim, neighbor, 2);
+    assert_eq!(publish(&world, None), (Cutout, 15, 14));
+    write_at(&mut world, torch, 3, 0);
+    assert_eq!(publish(&world, None), (Opaque, 15, 0));
+}
