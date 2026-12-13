@@ -13,6 +13,8 @@ use crate::core::{
     state::TickContext,
 };
 use crate::rules::environment::{effective_day_phase_at, year_phase_at};
+use crate::rules::supports::{SnowSupport, snow_support};
+use domain::mining::is_snow_layer;
 use domain::{BlockPos, Dimension, Weather};
 use engine::native::{
     contracts::world::{TreeOp, TreeRequest},
@@ -20,12 +22,8 @@ use engine::native::{
 };
 
 const AIR: u16 = 0;
-const STONE: u16 = 2;
 const DIRT: u16 = 3;
 const GRASS: u16 = 4;
-const SAND: u16 = 15;
-const GRAVEL: u16 = 16;
-const SNOW_BLOCK: u16 = 25;
 const DRY: u16 = 35;
 const WET: u16 = 36;
 const SHORT_GRASS: u16 = 84;
@@ -192,7 +190,7 @@ fn settle(
     }
     if block == DIRT && roll(seed, tick, dim, pos, 0x4752535052454144) & 3 == 0 {
         let cover = ctx.read().block(dim, above);
-        if cover == Some(AIR) || cover.is_some_and(|id| (SNOW_FIRST..=SNOW_LAST).contains(&id)) {
+        if cover == Some(AIR) || cover.is_some_and(is_snow_layer) {
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let (Some(x), Some(z)) = (pos.x().checked_add(dx), pos.z().checked_add(dz)) else {
                     continue;
@@ -206,15 +204,19 @@ fn settle(
             }
         }
     }
-    if ![GRASS, DIRT, STONE, SAND, GRAVEL, SNOW_BLOCK].contains(&block) || pos.y() == 319 {
+    let Some(support) = snow_support(block) else {
+        return false;
+    };
+    if pos.y() == 319 {
         return false;
     }
     let Some(layer) = ctx.read().observation(dim, above) else {
         return false;
     };
-    let temp = climate(env, above.y());
-    let precip = matches!(env.weather, Weather::Rain | Weather::Thunder);
-    if (SNOW_FIRST..=SNOW_LAST).contains(&layer.block) {
+    let can_accumulate = matches!(support, SnowSupport::Ground)
+        && matches!(env.weather, Weather::Rain | Weather::Thunder);
+    if is_snow_layer(layer.block) {
+        let temp = climate(env, above.y());
         if temp > 2.0 {
             return write(
                 ctx,
@@ -227,14 +229,14 @@ fn settle(
             );
         }
         return temp <= 0.0
-            && precip
+            && can_accumulate
             && layer.block < SNOW_LAST
             && sky(ctx, dim, above)
             && write(ctx, layer, layer.block + 1);
     }
     layer.block == AIR
-        && temp <= 0.0
-        && precip
+        && can_accumulate
+        && climate(env, above.y()) <= 0.0
         && ctx.read().highest_non_air(dim, pos.x(), pos.z()) == Some(pos.y())
         && write(ctx, layer, SNOW_FIRST)
 }

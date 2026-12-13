@@ -294,6 +294,26 @@ fn snow_grows_caps_and_melts_under_roof() {
 }
 
 #[test]
+fn canopy_snow_thaws_without_accumulating() {
+    let tick = 2;
+    let crown = sampled_position(tick, 8, 1);
+    let layer = BlockPos::new(crown.x(), crown.y() + 1, crown.z());
+    let mut hot = environment(tick, 1, 50);
+    hot.world_time = 6_000;
+    hot.season_offset = 66_000;
+    let mut cold = hot.clone();
+    cold.weather = Weather::Rain;
+    cold.season_offset = 216_000;
+    for block in [17, 19] {
+        let snow = |id, env| run_at(&[(crown, block), (layer, id)], env, layer).0;
+        assert_eq!(snow(85, hot.clone()), Some(0));
+        assert_eq!(snow(88, hot.clone()), Some(87));
+        assert_eq!(snow(0, cold.clone()), Some(0));
+        assert_eq!(snow(85, cold.clone()), Some(85));
+    }
+}
+
+#[test]
 fn snow_holds_inside_temperature_band() {
     let (tick, ground) = (0..128)
         .find_map(|tick| {

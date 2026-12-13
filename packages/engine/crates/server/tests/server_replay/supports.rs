@@ -92,6 +92,28 @@ fn changed_support_removes_short_grass_without_drop() {
 }
 
 #[test]
+fn snow_requires_support_across_section_boundaries() {
+    let dim = Dimension::OVERWORLD;
+    let below = BlockPos::new(1, 79, 1);
+    let above = BlockPos::new(1, 80, 1);
+    for layer in 85..=88 {
+        for support in [4, 17, 19] {
+            let mut state = authority();
+            let mut ctx = seeded(&mut state, dim, below, above, layer);
+            if support != 4 {
+                write(&mut ctx, dim, below, support);
+                assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 0);
+                assert_eq!(ctx.read().block(dim, above), Some(layer));
+            }
+            write(&mut ctx, dim, below, 0);
+            assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 1);
+            assert_eq!(ctx.read().block(dim, above), Some(0));
+            assert!(ctx.read().drops(observe(dim, above, layer).key).is_empty());
+        }
+    }
+}
+
+#[test]
 fn changed_support_removes_sapling_with_one_drop() {
     let mut state = authority();
     let support = BlockPos::new(1, 64, 1);

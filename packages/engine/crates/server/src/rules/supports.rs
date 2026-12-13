@@ -4,6 +4,7 @@
 //! removals cannot recurse within the pass, while later passes see them.
 
 use domain::items::{ITEM_BED, ITEM_SAPLING, ITEM_TORCH};
+use domain::mining::is_snow_layer;
 use domain::{BlockPos, FiniteVec3, registered_block};
 use storage::ItemStack;
 
@@ -16,16 +17,34 @@ use crate::core::{
 };
 
 const AIR: u16 = 0;
+const STONE: u16 = 2;
 const DIRT: u16 = 3;
 const GRASS: u16 = 4;
+const SAND: u16 = 15;
+const GRAVEL: u16 = 16;
+const OAK_LOG: u16 = 17;
 const LEAVES: u16 = 19;
 const GLASS: u16 = 20;
+const SNOW_BLOCK: u16 = 25;
 const SHORT_GRASS: u16 = 84;
 const SAPLING: u16 = 89;
 const TORCH_FIRST: u16 = 71;
 const TORCH_LAST: u16 = 75;
 const BED_FIRST: u16 = 76;
 const BED_LAST: u16 = 83;
+
+pub(super) enum SnowSupport {
+    Ground,
+    Canopy,
+}
+
+pub(super) fn snow_support(block: u16) -> Option<SnowSupport> {
+    match block {
+        GRASS | DIRT | STONE | SAND | GRAVEL | SNOW_BLOCK => Some(SnowSupport::Ground),
+        OAK_LOG | LEAVES => Some(SnowSupport::Canopy),
+        _ => None,
+    }
+}
 
 fn offset(pos: BlockPos, dx: i32, dy: i32, dz: i32) -> Option<BlockPos> {
     let y = pos.y().checked_add(dy)?;
@@ -141,7 +160,7 @@ fn bed_pair(pos: BlockPos, block: u16) -> Option<(BlockPos, BlockPos)> {
     }
 }
 
-/// Settles unsupported plants, torches, and beds after earlier block writers.
+/// Settles unsupported plants, snow, torches, and beds after earlier block writers.
 /// The four snapshots mirror the fixed Go order; only attempted atomic write
 /// refusals enter `rejected`, and no gameplay event is published here.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
@@ -179,14 +198,17 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
                     let Some(target) = ctx.read().observation(dim, above) else {
                         continue;
                     };
-                    if target.block != SHORT_GRASS {
+                    if target.block != SHORT_GRASS && !is_snow_layer(target.block) {
                         continue;
                     }
-                    if ctx
-                        .read()
-                        .block(dim, pos)
-                        .is_some_and(|block| block != GRASS)
-                    {
+                    let Some(base) = ctx.read().block(dim, pos) else {
+                        continue;
+                    };
+                    let supported = match target.block {
+                        SHORT_GRASS => base == GRASS,
+                        _ => snow_support(base).is_some(),
+                    };
+                    if !supported {
                         write_air(ctx, target, None, &env, &mut report);
                     }
                 }
