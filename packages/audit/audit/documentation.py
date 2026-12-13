@@ -97,6 +97,12 @@ def current_governed_markdown(repo_root: Path | None = None) -> list[str]:
         if page.is_file()
     )
 
+    current.extend(
+        page.relative_to(repo_root).as_posix()
+        for page in (repo_root / GODOT_PROJECT_ROOT).glob("README*.md")
+        if page.is_file()
+    )
+
     # docs/ subtree excluding docs/superpowers
     docs_root = repo_root / "docs"
     if docs_root.is_dir():

@@ -31,6 +31,10 @@ use ::client_core::{
     ActorId, ClientError, ClientIntent, FamilyOperation, FamilyRecords, InputAction,
     InventoryUiView, PresentationFrame, WorldUiView,
 };
+use abi::boundary::{
+    BoundaryValue,
+    FrameProjection::{self, Scene, SceneUi, Ui},
+};
 use domain::*;
 use server::contracts::{ActorKey, RuleEffect};
 use std::collections::BTreeSet;
@@ -1164,6 +1168,65 @@ fn actual_terrain_source_tracks_only_the_last_pulled_live_frame() {
     assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_err());
 }
 
+const PROJECTIONS: [FrameProjection; 3] = [Scene, Ui, SceneUi];
+
+fn typed_family<'a>(frame: &'a BoundaryValue, name: &str) -> &'a BoundaryValue {
+    let families = frame.field("families").unwrap().as_list().unwrap();
+    families
+        .iter()
+        .find(|family| {
+            let key = family.field("key").unwrap();
+            key.field("logical_name").unwrap().as_text() == Ok(name)
+        })
+        .unwrap()
+}
+
+#[test]
+fn actual_ui_projection_preserves_typed_records_and_native_terrain() {
+    let mut rig = rust_server::Rig::memory();
+    rig.login();
+    let previous = rig.arena.visible_frame(rig.token).unwrap().clone();
+    let select = action(ClientIntent::SelectHotbar(HotbarSlot::new(2).unwrap()));
+    let batch = ::client_core::InputBatch::try_new(rig.epoch, vec![select]).unwrap();
+    rig.arena.submit(rig.token, batch).unwrap();
+    let work = ::client_core::ClientWorkBudget::try_new(64, 32).unwrap();
+    let report = rig.arena.step(rig.token, rig.epoch, work).unwrap();
+    assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_err());
+
+    let ui = rig.arena.pull_projection(rig.token, rig.epoch, Ui).unwrap();
+    assert_eq!(rig.arena.visible_frame(rig.token), Ok(&previous));
+    let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    assert_eq!(source.frame_index(), report.frame_index());
+    assert!(matches!(records(source, "input"), FamilyRecords::Input(items) if !items.is_empty()));
+    assert_eq!(source, rig.capture.borrow().frame.as_deref().unwrap());
+
+    let full = rig.arena.pull_frame(rig.token, rig.epoch).unwrap();
+    let fields = [
+        "layout_major",
+        "layout_minor",
+        "session_epoch",
+        "confirmed_revision",
+        "frame_index",
+        "families",
+    ];
+    ui.exact_fields(&fields).unwrap();
+    for field in fields.into_iter().filter(|name| *name != "families") {
+        assert_eq!(ui.field(field), full.field(field));
+    }
+    let names = [
+        "session",
+        "input",
+        "player-view",
+        "inventory-ui",
+        "world-ui",
+    ];
+    let families = ui.field("families").unwrap().as_list().unwrap();
+    assert_eq!(families.len(), names.len());
+    for (family, name) in families.iter().zip(names) {
+        assert_eq!(family, typed_family(&full, name));
+    }
+}
+
 #[test]
 fn actual_scene_projection_preserves_view_records_and_native_terrain() {
     let mut rig = rust_server::Rig::memory();
@@ -1171,7 +1234,10 @@ fn actual_scene_projection_preserves_view_records_and_native_terrain() {
     rig.login();
     let snapshot = rig.frame();
     let full = rig.arena.visible_frame(rig.token).unwrap().clone();
-    let compact = rig.arena.pull_scene(rig.token, rig.epoch).unwrap();
+    let compact = rig
+        .arena
+        .pull_projection(rig.token, rig.epoch, Scene)
+        .unwrap();
     for field in ["frame_index", "session_epoch", "confirmed_revision"] {
         assert_eq!(compact.field(field), full.field(field));
     }
@@ -1179,32 +1245,83 @@ fn actual_scene_projection_preserves_view_records_and_native_terrain() {
     assert!(scene.field("admitted").unwrap().as_bool().unwrap());
     assert!(scene.field("terrain").is_none());
     assert!(scene.field("diagnostics").is_none());
-    let families = full.field("families").unwrap().as_list().unwrap();
     for name in ["session", "actors", "player-view", "world-ui"] {
-        let family = families
-            .iter()
-            .find(|f| {
-                f.field("key")
-                    .unwrap()
-                    .field("logical_name")
-                    .unwrap()
-                    .as_text()
-                    == Ok(name)
-            })
-            .unwrap();
-        assert_eq!(scene.field(name), family.field("records"));
+        assert_eq!(
+            scene.field(name),
+            typed_family(&full, name).field("records")
+        );
     }
     let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
     assert_eq!(source, snapshot.as_ref());
     let stale = rig.epoch;
     rig.reset();
-    assert!(rig.arena.pull_scene(rig.token, stale).is_err());
+    for projection in PROJECTIONS {
+        assert_eq!(
+            rig.arena.pull_projection(rig.token, stale, projection),
+            Err(ClientError::StaleEpoch)
+        );
+    }
     rig.login();
-    assert!(rig.arena.pull_scene(rig.token, rig.epoch).is_ok());
+    for projection in PROJECTIONS {
+        assert!(
+            rig.arena
+                .pull_projection(rig.token, rig.epoch, projection)
+                .is_ok()
+        );
+    }
     rig.arena.close(rig.token).unwrap();
+    for projection in PROJECTIONS {
+        assert_eq!(
+            rig.arena.pull_projection(rig.token, rig.epoch, projection),
+            Err(ClientError::InvalidState)
+        );
+    }
+}
+
+#[test]
+fn combined_projection_matches_both_views_after_authority_confirms_selection() {
+    let mut rig = rust_server::Rig::memory();
+    rig.login();
+    let select = action(ClientIntent::SelectHotbar(HotbarSlot::new(2).unwrap()));
+    rig.submit(vec![select]).unwrap();
+    rig.server.tick();
+    rig.pump();
+    let work = ::client_core::ClientWorkBudget::try_new(64, 32).unwrap();
+    let report = rig.arena.step(rig.token, rig.epoch, work).unwrap();
+    assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_err());
+
+    let combined = rig
+        .arena
+        .pull_projection(rig.token, rig.epoch, SceneUi)
+        .unwrap();
+    combined.exact_fields(&["ui_frame", "scene_frame"]).unwrap();
+    let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    assert_eq!(source.frame_index(), report.frame_index());
+    assert_eq!(source, rig.capture.borrow().frame.as_deref().unwrap());
     assert_eq!(
-        rig.arena.pull_scene(rig.token, rig.epoch),
-        Err(ClientError::InvalidState)
+        rig.arena.visible_frame(rig.token).unwrap(),
+        rig.boundary.as_ref().unwrap()
+    );
+
+    let ui = combined.field("ui_frame").unwrap();
+    let inventory = typed_family(ui, "inventory-ui")
+        .field("records")
+        .unwrap()
+        .as_list()
+        .unwrap();
+    assert!(inventory.iter().any(|record| matches!(
+        record.field("view").unwrap().tag(),
+        Some(("Inventory", state)) if state.field("selected") == Some(&BoundaryValue::Int(2))
+    )));
+    assert_eq!(
+        ui,
+        &rig.arena.pull_projection(rig.token, rig.epoch, Ui).unwrap()
+    );
+    assert_eq!(
+        combined.field("scene_frame").unwrap(),
+        &rig.arena
+            .pull_projection(rig.token, rig.epoch, Scene)
+            .unwrap()
     );
 }
 
@@ -1240,11 +1357,20 @@ fn injected_scene_publications_validate_unprojected_families_before_retention() 
             ClientError::InvalidState,
         ),
     ] {
-        rig.capture.borrow_mut().inject =
-            Some(PresentationFrame::try_new(epoch, revision, index, families).unwrap());
-        assert_eq!(rig.arena.pull_scene(rig.token, rig.epoch), Err(failure));
-        let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
-        assert_eq!(source, frame.as_ref());
+        let invalid = PresentationFrame::try_new(epoch, revision, index, families).unwrap();
+        for projection in PROJECTIONS {
+            rig.capture.borrow_mut().inject = Some(invalid.clone());
+            assert_eq!(
+                rig.arena.pull_projection(rig.token, rig.epoch, projection),
+                Err(failure)
+            );
+            let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+            assert_eq!(source, frame.as_ref());
+            assert_eq!(
+                rig.arena.visible_frame(rig.token).unwrap(),
+                rig.boundary.as_ref().unwrap()
+            );
+        }
     }
 }
 
@@ -1255,11 +1381,15 @@ fn actual_scene_ownership_survives_steps_without_full_frame_copies() {
     rig.reset();
     assert!(!rig.arena.owns_terrain(rig.token));
     let work = ::client_core::ClientWorkBudget::try_new(64, 32).unwrap();
-    for _ in 0..2 {
+    for projection in PROJECTIONS {
         rig.arena.step(rig.token, rig.epoch, work).unwrap();
         assert!(rig.arena.owns_terrain(rig.token));
         assert!(rig.arena.visible_frame(rig.token).is_err());
-        assert!(rig.arena.pull_scene(rig.token, rig.epoch).is_ok());
+        assert!(
+            rig.arena
+                .pull_projection(rig.token, rig.epoch, projection)
+                .is_ok()
+        );
         assert!(rig.arena.owns_terrain(rig.token));
     }
     rig.arena.close(rig.token).unwrap();

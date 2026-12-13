@@ -133,8 +133,14 @@ pub(super) fn boundary_from_input_batch(
     boundary_from_variant(&batch.to_variant())
 }
 
-/// Converts one owned boundary copy back into a Godot-owned variant.
-pub(super) fn variant_from_boundary(value: &crate::abi::boundary::BoundaryValue) -> Variant {
+/// Only shared frames are read-only. Godot freezes containers shallowly,
+/// so seal every child as it is built, before insertion into its parent.
+/// Reuse the closed set of field names across records within this frame.
+/// User-provided text stays in values and never enters the key table.
+pub(super) fn variant_from_boundary<'v, const READ_ONLY: bool>(
+    value: &'v crate::abi::boundary::BoundaryValue,
+    keys: &mut std::collections::HashMap<&'v str, Variant>,
+) -> Variant {
     use crate::abi::boundary::BoundaryValue;
     match value {
         BoundaryValue::Null => Variant::nil(),
@@ -145,16 +151,34 @@ pub(super) fn variant_from_boundary(value: &crate::abi::boundary::BoundaryValue)
         BoundaryValue::List(items) => {
             let mut array = VarArray::new();
             for item in items {
-                array.push(&variant_from_boundary(item));
+                array.push(&variant_from_boundary::<READ_ONLY>(item, keys));
             }
-            array.to_variant()
+            if READ_ONLY {
+                array.into_read_only()
+            } else {
+                array
+            }
+            .to_variant()
         }
         BoundaryValue::Fields(fields) => {
             let mut dictionary = VarDictionary::new();
             for (name, item) in fields {
-                dictionary.set(name.as_str(), &variant_from_boundary(item));
+                let value = variant_from_boundary::<READ_ONLY>(item, keys);
+                if READ_ONLY {
+                    let key = keys
+                        .entry(name)
+                        .or_insert_with(|| Variant::from(GString::from(name.as_str())));
+                    dictionary.set(&*key, &value);
+                } else {
+                    dictionary.set(name.as_str(), &value);
+                }
             }
-            dictionary.to_variant()
+            if READ_ONLY {
+                dictionary.into_read_only()
+            } else {
+                dictionary
+            }
+            .to_variant()
         }
     }
 }

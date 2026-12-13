@@ -36,11 +36,11 @@ const ATLAS_LAYER_SIZE: i64 = 16;
 const ATLAS_MIP_LEVELS: i64 = 5;
 const ATLAS_STORAGE_ORDER: &str = "layer-major,mip-major";
 const ATLAS_MANIFEST_PATH: &str = "res://assets/generated/manifest.json";
-const ATLAS_PIXELS_PATH: &str = "res://assets/generated/atlas.rgba8";
+pub(crate) const ATLAS_PIXELS_PATH: &str = "res://assets/generated/atlas.rgba8";
 const ATLAS_LAYER_NAME: &str = "atlas.rgba8";
 /// Bytes of one atlas layer: the full 16x16 RGBA8 mip chain (256+64+16+4+1
 /// texels, four bytes each).
-const ATLAS_LAYER_BYTES: usize = 1364;
+pub(crate) const ATLAS_LAYER_BYTES: usize = 1364;
 
 #[cfg(test)]
 pub(crate) const BRIDGE_CLASS_NAME: &str = "MornleaClientBridge";

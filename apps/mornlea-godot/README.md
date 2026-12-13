@@ -2,12 +2,20 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-revision: 2026-12-13.2
+doc_revision: 2026-12-13.4
 ---
 
 # Mornlea Godot Client
 
 This directory is the stable Godot project root for the desktop client pilot and any later approved full migration. Open this directory itself in Godot Project Manager; do not open the repository root. The project remains here through later migration stages so scene UIDs, `res://` paths, tooling, and release identities do not need a second relocation.
+
+## CPU-only runtime
+
+The Godot and Rust application runs on the CPU only in this phase. This applies to simulation, mesh preparation, scene rendering and the HUD. This phase requires no GPU support, GPU tuning or benchmarks on GPU hardware.
+
+On Linux with Mesa, use llvmpipe to render on the CPU. The command for joining a Rust server below selects the software driver. Check the Godot startup log for `llvmpipe`. The `gl_compatibility` setting alone does not select a CPU renderer. On hosts without an audio device, add `--audio-driver Dummy` before `--path`.
+
+Use `--headless` to measure input through confirmed HUD updates. Use the [HUD pixel check](../../docs/notes/test-quickstart.md) to verify rendered output.
 
 ## Open the project
 
@@ -49,15 +57,17 @@ scripts/godot/openable-smoke.sh --without-python
 
 ## Join a Rust server from the main scene
 
-The production catalog opens Rust `client_core` and activates six features offline. After preparing the runtime and GDExtension, pass a running server's numeric TCP address to join.
+The production catalog opens Rust `client_core` and activates six features offline. On Linux with Mesa, join a running server at its numeric TCP address after preparing the runtime and GDExtension.
 
 ```bash
-scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
 For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
 
-The scene requests a view distance of 2. Each `step` accepts up to 64 messages and 32 mesh jobs from the host. The host sets `far_terrain` to `false` when all consumers use `pull_scene_frame`. The native bridge sends only near sections to Godot's RenderingServer. If any consumer needs the full frame, the host sets `far_terrain` to `true` and calls `pull_typed_frame`. Rebuild the native bridge when updating the host. The work dictionary requires all three fields.
+The scene requests a view distance of 2. Each `step` requires `messages`, `meshes` and `far_terrain`. The host requests up to 64 messages and 32 mesh jobs. Scene and combined scene/HUD frames use only near terrain. HUD-only frames request no mesh jobs. Only `pull_typed_frame` sets `far_terrain` to `true`. Rebuild the native bridge when updating the host.
+
+The desktop HUD sends number keys 1–9, clicks and scroll gestures to the Rust session. The selection outline moves when the server confirms the slot. The [HUD test guide](../../docs/notes/test-quickstart.md) covers standalone activation, the shared scene and HUD snapshot, and compatibility with older bridges.
 
 ## Linux x86_64 distribution
 
@@ -126,7 +136,7 @@ scripts/godot/feature-contract-check.sh --bridge-integration
 
 ## Transcript terrain check
 
-The world feature's native terrain pipeline (packed-quad decode, mesh-prepare worker, RenderingServer RID table, and per-frame budgets) is proven end to end by a headless check that replays a deterministic protocol v44 scenario into a real pilot session. A transcript helper (`packages/client/cmd/mornlea-godot-transcripts`) serves the scenario under `testdata/godot-pilot/transcripts/terrain/` on loopback: round one publishes an initial chunk snapshot, a block delta, a chunk forget, and a disconnect; round two simulates world re-entry. The check scene activates the production catalog, connects through the session feature, and asserts the bridge's structural terrain summary after every stage, including that no stale section survives the forget and the disconnect/reset. Run it with:
+The world feature's native terrain pipeline (packed-quad decode, mesh-prepare worker, RenderingServer RID table, and per-frame budgets) is proven end to end by a headless check that replays a deterministic terrain scenario into a real pilot session. A transcript helper (`packages/client/cmd/mornlea-godot-transcripts`) serves the scenario under `testdata/godot-pilot/transcripts/terrain/` on loopback: round one publishes an initial chunk snapshot, a block delta, a chunk forget, and a disconnect; round two simulates world re-entry. The check scene activates the production catalog, connects through the session feature, and asserts the bridge's structural terrain summary after every stage, including that no stale section survives the forget and the disconnect/reset. Run it with:
 
 ```bash
 make godot-terrain-check

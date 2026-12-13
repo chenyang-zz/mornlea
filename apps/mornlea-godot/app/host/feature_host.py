@@ -16,6 +16,7 @@ from typing import Any, Protocol, cast, runtime_checkable
 
 from py4godot.classes import gdclass
 from py4godot.classes.core import Array, Dictionary
+from py4godot.classes.JSON import JSON
 from py4godot.classes.Node import Node
 from py4godot.classes.Object import Object
 from py4godot.classes.PackedScene import PackedScene
@@ -56,6 +57,7 @@ RUST_STEP_MESSAGE_BUDGET = 64
 RUST_STEP_MESH_BUDGET = 32
 RUST_FRAME_LAYOUT = (1, 0)
 _SCENE_FAMILY_IDS = (1, 4, 5, 7)
+_UI_FAMILY_IDS = (1, 2, 5, 6, 7)
 RUST_REGISTRY_PATH = "res://catalog/capability_registry.tres"
 U64_MAX = 18_446_744_073_709_551_615
 
@@ -89,6 +91,7 @@ class FeatureManifest:
         enabled: bool,
         budget_class: str,
         reset_policy: str,
+        accepts_ui_frame: bool = False,
     ) -> None:
         self.feature_id = feature_id
         self.host_protocol_major = host_protocol_major
@@ -100,6 +103,7 @@ class FeatureManifest:
         self.enabled = enabled
         self.budget_class = budget_class
         self.reset_policy = reset_policy
+        self.accepts_ui_frame = accepts_ui_frame
 
 
 class PlanResult:
@@ -866,17 +870,29 @@ def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]
                 else:
                     entries = iter(value)
                 result: Any = Dictionary.new0() if native else {}
+                nulls: dict[str, None] | None = None
                 for key in entries:
                     if type(key) is not str:
                         raise ValueError("rust value dictionary requires string keys")
                     copied_key = copy_value(key, depth + 1)
                     entry = value.get(key)
                     copied = copy_value(entry, depth + 1)
-                    if native:
-                        if not result.set(copied_key, copied):
-                            raise ValueError("rust value dictionary rejected an entry")
-                    else:
+                    if not native:
                         result[copied_key] = copied
+                    elif copied is None:
+                        if nulls is None:
+                            nulls = {}
+                        nulls[key] = None
+                    elif not result.set(copied_key, copied):
+                        raise ValueError("rust value dictionary rejected an entry")
+                if nulls:
+                    # Py4Godot 4.7-alpha21 stores an integer for set(key, None).
+                    # Let Godot create just the nil entries. Numeric fields must
+                    # never round-trip through JSON, which converts them to floats.
+                    parser = JSON.new()
+                    if parser.parse(json.dumps(nulls)) != 0:
+                        raise ValueError("invalid native null fields")
+                    result.merge(parser.get_data())
                 return result
             if not isinstance(value, (list, Array)):
                 raise ValueError("rust value requires an array")
@@ -982,8 +998,7 @@ class feature_host(Node):
     _admitted: bool
     _terrain_stats: dict[str, int]
     _rust_frame: dict[str, object] | None
-    _rust_families: FamilyTable | None
-    _rust_required: tuple[tuple[str, int, int], ...]
+    _rust_delivery: RustFramePlan | None
 
     def _ready(self) -> None:
         self._instances = {}
@@ -1003,8 +1018,7 @@ class feature_host(Node):
         self._admitted = False
         self._terrain_stats = {}
         self._rust_frame = None
-        self._rust_families = None
-        self._rust_required = ()
+        self._rust_delivery = None
 
     def _exit_tree(self) -> None:
         _deactivate(self)
@@ -1144,6 +1158,31 @@ class feature_host(Node):
         """Counters for the last submitted frame, without geometry or RID access."""
         return json.dumps(self._terrain_stats)
 
+    def select_hotbar(self, slot: int) -> bool:
+        """Queue a selection without changing the displayed authoritative slot."""
+        bridge, token, epoch = self._bridge, self._rust_token, self._rust_epoch
+        if (
+            self._rust_retiring
+            or not self._rust_mode
+            or bridge is None
+            or token is None
+            or epoch is None
+            or self._rust_frame is None
+            or not _bounded_integer(slot, 8)
+            or not bridge.has_method("submit_typed_input")
+        ):
+            return False
+        action = {
+            "intent": {"tag": "SelectHotbar", "value": {"slot": slot}},
+            "container": None,
+            "crafting": None,
+        }
+        result = _call_rust(
+            bridge, "submit_typed_input", token, epoch, {"epoch": epoch, "actions": [action]}
+        )
+        receipt = _rust_envelope_value(result)
+        return isinstance(receipt, dict) and receipt.get("tag") == "Queued"
+
     def rust_session_epoch(self) -> str:
         """The current host-owned session epoch text, or an empty string."""
         return self._rust_epoch if self._rust_epoch is not None else ""
@@ -1222,7 +1261,16 @@ def _load_catalog(
                 host_protocol_minor=cast(
                     int, _metadata(manifest_resource, "host_protocol_minor", 0)
                 ),
-                entry_scene_path=cast(str, _metadata(manifest_resource, "entry_scene_path", "")),
+                entry_scene_path=cast(
+                    str,
+                    _metadata(
+                        manifest_resource,
+                        "rust_entry_scene_path"
+                        if rust and manifest_resource.has_meta("rust_entry_scene_path")
+                        else "entry_scene_path",
+                        "",
+                    ),
+                ),
                 dependencies=_metadata_strings(manifest_resource, "dependencies"),
                 required_bridge_families=_metadata_strings(
                     manifest_resource,
@@ -1234,6 +1282,8 @@ def _load_catalog(
                 enabled=cast(bool, _metadata(manifest_resource, "enabled", True)),
                 budget_class=cast(str, _metadata(manifest_resource, "budget_class", "standard")),
                 reset_policy=cast(str, _metadata(manifest_resource, "reset_policy", "reset")),
+                accepts_ui_frame=rust
+                and _metadata(manifest_resource, "accepts_ui_frame", False) is True,
             )
         )
     return manifests, errors
@@ -1672,8 +1722,7 @@ def _close_rust(host: feature_host) -> bool:
             return False
     host._rust_token = None
     host._rust_epoch = None
-    host._rust_families = None
-    host._rust_required = ()
+    host._rust_delivery = None
     host._rust_mode = False
     host._rust_retiring = False
     host._bridge = None
@@ -1776,15 +1825,63 @@ def _required_families(
     return tuple((name, major, minor) for name, (major, minor) in sorted(required.items()))
 
 
+class RustFramePlan:
+    """Negotiate once for the lifetime of the active feature instances."""
+
+    def __init__(
+        self,
+        bridge: Node,
+        instances: dict[str, Node],
+        manifests: dict[str, FeatureManifest],
+        table: FamilyTable,
+    ) -> None:
+        self.scene = {key for key, node in instances.items() if node.has_method("apply_rust_frame")}
+        self.typed = {
+            key
+            for key, node in instances.items()
+            if key not in self.scene and node.has_method("apply_typed_frame")
+        }
+        self.families = table
+        self.typed_families = table
+        self.required = _required_families(manifests, instances)
+        self.terrain = bool(self.scene) and any(name == "terrain" for name, _, _ in self.required)
+        self.method = "pull_typed_frame"
+        if self.scene and not self.typed:
+            self.method = "pull_scene_frame"
+            return
+        projection = "pull_scene_ui_frame" if self.scene else "pull_ui_frame"
+        consumers = self.typed if self.scene else instances.keys()
+        if not (
+            self.typed
+            and all(manifests[key].accepts_ui_frame for key in consumers)
+            and bridge.has_method(projection)
+        ):
+            return
+        ui_names = {
+            name for name, fields in table.descriptors.items() if fields[0] in _UI_FAMILY_IDS
+        }
+        required = _required_families(manifests, consumers)
+        if len(ui_names) != len(_UI_FAMILY_IDS) or any(
+            name not in ui_names for name, _, _ in required
+        ):
+            return
+        self.method = projection
+        self.required = required
+        self.typed_families = FamilyTable(
+            {name: table.versions[name] for name in ui_names},
+            {name: table.descriptors[name] for name in ui_names},
+        )
+
+
 def _rust_frame_from(
-    result: object,
+    frame: object,
     epoch: str,
     families: FamilyTable | None,
     required: tuple[tuple[str, int, int], ...],
     previous: dict[str, object] | None = None,
+    expected_step: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
-    """Validate the complete publication before replacing or dispatching any value."""
-    frame = _rust_envelope_value(result)
+    """Validate every negotiated family before replacing the visible publication."""
     if not isinstance(frame, dict) or not _exact_fields(
         frame,
         (
@@ -1799,6 +1896,11 @@ def _rust_frame_from(
         return None
     layout = (_u16_word(frame["layout_major"]), _u16_word(frame["layout_minor"]))
     if layout != RUST_FRAME_LAYOUT or frame["session_epoch"] != epoch:
+        return None
+    if expected_step is not None and (
+        frame["frame_index"] != expected_step["frame_index"]
+        or frame["confirmed_revision"] != expected_step["confirmed_revision"]
+    ):
         return None
     revision = _u64_text(frame["confirmed_revision"])
     index = _u64_text(frame["frame_index"])
@@ -1937,11 +2039,26 @@ def _rust_publication_failure(result: object) -> str:
     return "UnknownError"
 
 
+def _native_views(value: object, method: str) -> tuple[Dictionary | None, Dictionary | None]:
+    """Keep projected scene arrays native. Only the typed view needs Python validation."""
+    if not isinstance(value, Dictionary):
+        raise ValueError("missing frame")
+    if method == "pull_scene_frame":
+        return value, None
+    if method == "pull_scene_ui_frame":
+        scene = value.get("scene_frame")
+        ui = value.get("ui_frame")
+        if value.size() != 2 or not isinstance(scene, Dictionary) or not isinstance(ui, Dictionary):
+            raise ValueError("invalid combined frame")
+        return scene, ui
+    return None, value
+
+
 def _scene_values(
-    frame: dict[str, Any], table: FamilyTable, envelope: Dictionary
+    frame: dict[str, Any], table: FamilyTable, native_frame: Dictionary
 ) -> tuple[Dictionary, bool]:
     """Reuse the validated native arrays. Rebuilding them in Python loses nil values."""
-    families = cast(Any, envelope.get("value")).get("families")
+    families = cast(Any, native_frame.get("families"))
     view = Dictionary.new0()
     admitted = False
     for index, family in enumerate(frame["families"]):
@@ -1959,29 +2076,23 @@ def _scene_values(
 
 
 def _projected_scene(
-    envelope: object, epoch: str, previous: dict[str, object] | None, table: FamilyTable
+    value: Dictionary,
+    epoch: str,
+    previous: dict[str, object] | None,
+    table: FamilyTable,
+    report: dict[str, object],
 ) -> tuple[dict[str, object], Dictionary, bool]:
     """The native bridge validates the full snapshot and projects four arrays."""
-    if (
-        not isinstance(envelope, Dictionary)
-        or envelope.size() != 3
-        or envelope.get("ok") is not True
-        or envelope.get("error") is not None
-    ):
-        raise ValueError("the scene pull was refused")
-    value = envelope.get("value")
-    if (
-        not isinstance(value, Dictionary)
-        or value.size() != 4
-        or value.get("session_epoch") != epoch
-    ):
+    if value.size() != 4 or value.get("session_epoch") != epoch:
         raise ValueError("invalid scene publication")
     header: dict[str, object] = {"session_epoch": epoch}
     for key in ("confirmed_revision", "frame_index"):
         current = value.get(key)
         number = _u64_text(current)
-        if number is None or (
-            previous is not None and number < cast(int, _u64_text(previous[key]))
+        if (
+            number is None
+            or current != report[key]
+            or (previous is not None and number < cast(int, _u64_text(previous[key])))
         ):
             raise ValueError("stale scene publication")
         header[key] = current
@@ -2010,36 +2121,13 @@ def _next_mesh_budget(limit: int, elapsed_ns: int, processed: int, pending: int)
     return limit
 
 
-class _RustFrameConsumers:
-    def __init__(self, nodes: Iterable[Node]) -> None:
-        self.ordered: list[tuple[Node, bool]] = []
-        self.scene = False
-        self.full = False
-        for node in nodes:
-            use_scene = node.has_method("apply_rust_frame")
-            if use_scene:
-                self.scene = True
-            elif node.has_method("apply_typed_frame"):
-                self.full = True
-            else:
-                continue
-            self.ordered.append((node, use_scene))
-        self.compact = self.scene and not self.full
-
-
 def _rust_dispatch(host: feature_host) -> int:
-    """One host-owned facade step, pull, validation, and same-frame fan-out.
-
-    Exactly one `step` and one snapshot pull run per tick regardless of
-    the feature count, and every validated frame is handed to each feature as
-    the same owned object in activation order. Any refused step or refused,
-    torn, mixed, or stale frame returns early: the previous frame and every
-    feature resource stay untouched until a later tick succeeds.
-    """
+    """One step and one pull per tick. Validate all views before publishing any."""
     bridge = host._bridge
     token = host._rust_token
     epoch = host._rust_epoch
-    if host._rust_retiring or bridge is None or token is None or epoch is None:
+    plan = host._rust_delivery
+    if host._rust_retiring or bridge is None or token is None or epoch is None or plan is None:
         return 0
     input_failure = ""
     if host._admitted:
@@ -2067,26 +2155,27 @@ def _rust_dispatch(host: feature_host) -> int:
                     if _rust_envelope_value(receipt) is None:
                         input_failure = f"submit_typed_input:{_rust_error_class(receipt)}"
                         break
-    consumers = _RustFrameConsumers(host._instances.values())
+    mesh_budget = 0 if plan.method == "pull_ui_frame" else host._mesh_budget
     work = {
         "messages": RUST_STEP_MESSAGE_BUDGET,
-        "meshes": host._mesh_budget,
-        "far_terrain": not consumers.compact,
+        "meshes": mesh_budget,
+        "far_terrain": plan.method == "pull_typed_frame",
     }
     started = time.perf_counter_ns()
     step_result = _call_rust(bridge, "step", token, epoch, work)
     report = _rust_step_from(step_result, epoch)
-    if report is None or cast(int, report["processed_meshes"]) > host._mesh_budget:
+    if report is None or cast(int, report["processed_meshes"]) > mesh_budget:
         host._last_rust_failure = f"step:{_rust_publication_failure(step_result)}"
         return 0
-    host._mesh_budget = _next_mesh_budget(
-        host._mesh_budget,
-        time.perf_counter_ns() - started,
-        cast(int, report["processed_meshes"]),
-        cast(int, report["pending_preparation"]),
-    )
+    if mesh_budget:
+        host._mesh_budget = _next_mesh_budget(
+            mesh_budget,
+            time.perf_counter_ns() - started,
+            cast(int, report["processed_meshes"]),
+            cast(int, report["pending_preparation"]),
+        )
     try:
-        return _deliver_rust_frame(host, bridge, token, epoch, input_failure, consumers)
+        return _deliver_rust_frame(host, bridge, token, epoch, input_failure, report, plan)
     finally:
         # A terminal step has already released the transport. Even a failed
         # presentation cannot be retried by stepping this epoch again.
@@ -2103,42 +2192,51 @@ def _deliver_rust_frame(
     token: dict[str, object],
     epoch: str,
     input_failure: str,
-    consumers: _RustFrameConsumers,
+    report: dict[str, object],
+    plan: RustFramePlan,
 ) -> int:
-    method = "pull_scene_frame" if consumers.compact else "pull_typed_frame"
-    frame: dict[str, object] | None
+    method = plan.method
     scene_frame: Dictionary | None = None
-    native_frame: object = None
+    admitted = False
     failure_status = f"{method}:UnknownError"
     try:
         native_token = _rust_values((token,), True)[0]
         envelope = bridge.call(method, native_token, epoch)
-        if consumers.compact:
-            failure_status = f"{method}:InvalidInput"
-            assert host._rust_families is not None
+        if not isinstance(envelope, Dictionary) or envelope.size() != 3:
+            raise ValueError("invalid frame envelope")
+        if envelope.get("ok") is not True:
+            refused = _rust_values((envelope,), False)[0]
+            host._last_rust_failure = f"{method}:{_rust_publication_failure(refused)}"
+            return 0
+        failure_status = f"{method}:InvalidInput"
+        if envelope.get("error", False) is not None:
+            raise ValueError("invalid success envelope")
+        projected, native_frame = _native_views(envelope.get("value"), method)
+        if projected is not None:
             frame, scene_frame, admitted = _projected_scene(
-                envelope, epoch, host._rust_frame, host._rust_families
+                projected, epoch, host._rust_frame, plan.families, report
             )
-        else:
-            result = _rust_values((envelope,), False)[0]
-            frame = _rust_frame_from(
-                result, epoch, host._rust_families, host._rust_required, host._rust_frame
+        if native_frame is not None:
+            typed = _rust_frame_from(
+                _rust_values((native_frame,), False)[0],
+                epoch,
+                plan.typed_families,
+                plan.required,
+                host._rust_frame,
+                expected_step=report if method != "pull_typed_frame" else None,
             )
-            if frame is None:
-                host._last_rust_failure = f"{method}:{_rust_publication_failure(result)}"
-                return 0
-            failure_status = "frame:InvalidInput"
-            if consumers.full:
-                native_frame = _rust_values((frame,), True)[0]
-            if consumers.scene:
-                assert host._rust_families is not None
-                if not isinstance(envelope, Dictionary):
-                    raise TypeError("expected a native frame envelope")
-                scene_frame, admitted = _scene_values(frame, host._rust_families, envelope)
+            if typed is None:
+                raise ValueError("invalid typed publication")
+            frame = typed
+            if plan.scene and scene_frame is None:
+                scene_frame, admitted = _scene_values(frame, plan.families, native_frame)
+            if plan.typed and not native_frame.is_read_only():
+                failure_status = "frame:InvalidInput"
+                native_frame = cast(Dictionary, _rust_values((frame,), True)[0])
     except TypeError, ValueError, OverflowError, RuntimeError:
         host._last_rust_failure = failure_status
         return 0
-    if consumers.scene and any(name == "terrain" for name, _, _ in host._rust_required):
+    if plan.terrain:
         counters = _call_rust(bridge, "present_terrain", token, epoch)
         if (
             not isinstance(counters, dict)
@@ -2149,18 +2247,18 @@ def _deliver_rust_frame(
             host._last_rust_failure = "present_terrain:InvalidState"
             return 0
         host._terrain_stats = counters
-    if consumers.scene:
+    if plan.scene:
         host._admitted = admitted
     host._rust_frame = frame
     host._last_rust_failure = input_failure
     apply_started = time.perf_counter_ns()
-    for instance, use_scene in consumers.ordered:
-        if use_scene:
+    for key, instance in host._instances.items():
+        if key in plan.scene:
             failure = instance.call("apply_rust_frame", scene_frame)
             if failure != "":
                 host._last_rust_failure = f"apply_rust_frame:{failure}"
                 break
-        else:
+        elif key in plan.typed:
             instance.call("apply_typed_frame", native_frame)
     return time.perf_counter_ns() - apply_started
 
@@ -2230,7 +2328,6 @@ def _activate_rust(
     table, table_error = _rust_family_table(bridge, token)
     if table is None:
         return _rust_abandon(host, PlanResult(False, (table_error,), (), ()))
-    host._rust_families = table
     plan, manifests = _build_rust_plan(catalog_path, table)
     if not plan.ok:
         return _rust_abandon(host, plan)
@@ -2239,7 +2336,7 @@ def _activate_rust(
         # The instantiation rollback already deactivated the features and
         # closed the core token through `_deactivate`.
         return result
-    host._rust_required = _required_families(manifests, host._instances)
+    host._rust_delivery = RustFramePlan(bridge, host._instances, manifests, table)
     host._last_rust_failure = ""
     return result
 

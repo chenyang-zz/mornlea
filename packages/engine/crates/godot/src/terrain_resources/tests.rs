@@ -572,3 +572,51 @@ fn terrain_resources_drop_without_reset_still_frees_everything() {
     assert_eq!(script.free_history(), vec![2, 1, 4, 3]);
     assert!(script.live_ids().is_empty());
 }
+
+#[test]
+fn terrain_upload_preserves_vertex_order_and_lighting_channels() {
+    let second = ExpandedVertex {
+        position: [1.5, 0.125, 9.0],
+        uv: [-1.0, 0.125],
+        sky: 0,
+        block: 15,
+        shade: 0.25,
+        ..vertex(164)
+    };
+    let surface = SurfaceGeometry {
+        vertices: vec![vertex(11), second],
+        indices: vec![],
+    };
+    let mut positions = [Vector3::ZERO; 2];
+    let mut uvs = [Vector2::ZERO; 2];
+    let mut custom = [[0.0; 4]; 2];
+    super::write_vertex_channels(&surface, &mut positions, &mut uvs, &mut custom);
+    assert_eq!(
+        positions,
+        [Vector3::new(1.0, 2.0, 3.0), Vector3::new(1.5, 0.125, 9.0)]
+    );
+    assert_eq!(uvs, [Vector2::new(0.25, 0.75), Vector2::new(-1.0, 0.125)]);
+    assert_eq!(custom, [[0.9, 12.0, 3.0, 11.0], [0.25, 0.0, 15.0, 164.0]]);
+}
+
+#[test]
+fn terrain_shaders_do_not_require_mesh_normals() {
+    for shader in [
+        include_str!(
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_opaque.gdshader"
+        ),
+        include_str!(
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_cutout.gdshader"
+        ),
+        include_str!(
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_water.gdshader"
+        ),
+    ] {
+        let code = shader
+            .lines()
+            .map(|line| line.split("//").next().unwrap())
+            .collect::<String>();
+        assert!(code.contains("unshaded"));
+        assert!(!code.contains("NORMAL"));
+    }
+}

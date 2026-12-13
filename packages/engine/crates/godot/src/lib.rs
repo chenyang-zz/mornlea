@@ -8,6 +8,7 @@ mod client_core;
 mod feature_negotiation;
 mod frame_decode;
 mod frame_pacing;
+mod hud;
 #[cfg(test)]
 mod input_map;
 mod lifecycle;

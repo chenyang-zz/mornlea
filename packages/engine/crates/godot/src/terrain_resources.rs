@@ -191,55 +191,54 @@ pub(crate) fn production_render_backend(
     })
 }
 
-/// Build the Godot mesh surface array layout the pilot terrain shaders
-/// document: `VERTEX`/`NORMAL` (`PackedVector3Array`), `TEX_UV`
-/// (`PackedVector2Array`), `CUSTOM0` as one RGBA float per vertex
-/// (`shade`, `sky`, `block`, atlas layer), and `INDEX`
-/// (`PackedInt32Array`). Unused slots stay `null`, which the low-level
-/// surface call accepts.
+/// All three unshaded materials consume the light and layer values from
+/// CUSTOM0. Omit normals to avoid Godot encoding unused face directions.
 fn build_surface_arrays(surface: &SurfaceGeometry) -> VarArray {
-    let mut arrays = VarArray::new();
-    for _ in 0..ArrayType::MAX.ord() {
-        arrays.push(&Variant::nil());
-    }
-    let positions =
-        PackedVector3Array::from_iter(surface.vertices.iter().map(|vertex| {
-            Vector3::new(vertex.position[0], vertex.position[1], vertex.position[2])
-        }));
-    let normals = PackedVector3Array::from_iter(
-        surface
-            .vertices
-            .iter()
-            .map(|vertex| Vector3::new(vertex.normal[0], vertex.normal[1], vertex.normal[2])),
+    let count = surface.vertices.len();
+    let mut positions = PackedVector3Array::new();
+    let mut uvs = PackedVector2Array::new();
+    let mut custom0 = PackedFloat32Array::new();
+    positions.resize(count);
+    uvs.resize(count);
+    custom0.resize(count * 4);
+    write_vertex_channels(
+        surface,
+        positions.as_mut_slice(),
+        uvs.as_mut_slice(),
+        custom0.as_mut_slice().as_chunks_mut::<4>().0,
     );
-    let uvs = PackedVector2Array::from_iter(
-        surface
-            .vertices
-            .iter()
-            .map(|vertex| Vector2::new(vertex.uv[0], vertex.uv[1])),
-    );
-    // CUSTOM0 RGBA float: x = shade, y = sky nibble, z = block nibble,
-    // w = atlas layer — the exact contract of the terrain shader family.
-    let custom0 = PackedFloat32Array::from_iter(surface.vertices.iter().flat_map(|vertex| {
-        [
-            vertex.shade,
-            f32::from(vertex.sky),
-            f32::from(vertex.block),
-            f32::from(vertex.layer),
-        ]
-    }));
     let indices = PackedInt32Array::from_iter(
         surface
             .indices
             .iter()
             .map(|index| i32::try_from(*index).unwrap_or(i32::MAX)),
     );
+    let mut arrays = VarArray::new();
+    arrays.resize(slot(ArrayType::MAX), &Variant::nil());
     arrays.set(slot(ArrayType::VERTEX), &Variant::from(positions));
-    arrays.set(slot(ArrayType::NORMAL), &Variant::from(normals));
     arrays.set(slot(ArrayType::TEX_UV), &Variant::from(uvs));
     arrays.set(slot(ArrayType::CUSTOM0), &Variant::from(custom0));
     arrays.set(slot(ArrayType::INDEX), &Variant::from(indices));
     arrays
+}
+
+/// Write each expanded vertex directly into Godot-owned slices in one pass.
+fn write_vertex_channels(
+    surface: &SurfaceGeometry,
+    positions: &mut [Vector3],
+    uvs: &mut [Vector2],
+    custom0: &mut [[f32; 4]],
+) {
+    for (i, vertex) in surface.vertices.iter().enumerate() {
+        positions[i] = Vector3::from_array(vertex.position);
+        uvs[i] = Vector2::from_array(vertex.uv);
+        custom0[i] = [
+            vertex.shade,
+            f32::from(vertex.sky),
+            f32::from(vertex.block),
+            f32::from(vertex.layer),
+        ];
+    }
 }
 
 /// The custom-channel encoding cannot be derived from the packed arrays,
