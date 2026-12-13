@@ -17,7 +17,7 @@ The input batch shape is exactly `{epoch:U64Text,actions:[{intent:{tag:<ClientIn
 | `open_core` | checked `ClientConfig` value; connector registry is a native registered capability ID, never a Python callback | CoreToken |
 | `connect` | CoreToken, checked Endpoint, checked ClientIdentity | SessionEpoch as U64Text; pending admission only |
 | `submit_typed_input` | CoreToken, epoch U64Text, InputBatch dictionary above | InputReceipt closed union from C1 |
-| `step` | CoreToken, epoch U64Text, `{messages:u16,meshes:u16}` | checked StepReport copy |
+| `step` | CoreToken, epoch U64Text, `{messages:u16,meshes:u16,far_terrain:bool}` | checked StepReport copy |
 | `pull_typed_frame` | CoreToken, epoch U64Text | `{layout_major:u16,layout_minor:u16,session_epoch:U64Text,confirmed_revision:U64Text,frame_index:U64Text,families:[{key:{logical_name:String,major:u16,minor:u16},records:[<closed family record>]}]}` |
 | `family_table` | CoreToken | `{producer:"rust-client-core",descriptors:[{logical_name:String,numeric_id:u16,major:u16,minor:u16,record_limit:U64Text,record_bytes:U64Text}]}` |
 | `reset` | CoreToken, current epoch U64Text | new SessionEpoch as U64Text, after invalidation |

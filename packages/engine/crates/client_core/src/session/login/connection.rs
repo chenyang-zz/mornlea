@@ -109,7 +109,7 @@ impl LoginSession {
         if let Some((_, dimension, _)) = session.player_source
             && (ready || session.far.is_some())
         {
-            session.select_terrain_dimension(dimension)?;
+            session.select_terrain(dimension, work.far_terrain())?;
         }
         // Throttle new snapshots only. Completions always get the full step
         // allowance, even after the host lowers its target with work in flight.
@@ -117,6 +117,7 @@ impl LoginSession {
             let limit = usize::from(work.meshes());
             let room = (2 * limit).saturating_sub(session.preparation.pending_jobs());
             ClientWorkBudget::try_new(work.messages(), limit.min(room) as u16)?
+                .with_far_terrain(work.far_terrain())
         } else {
             work
         };

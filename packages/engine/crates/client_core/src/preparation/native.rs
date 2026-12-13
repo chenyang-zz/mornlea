@@ -40,6 +40,10 @@ impl NativePreparation {
         Self::default()
     }
 
+    pub(super) fn release_far_scratch(&mut self) {
+        self.far = None;
+    }
+
     pub(super) fn bytes(&self) -> usize {
         usize::from(self.near.is_some()) * NEAR_SCRATCH_BYTES
             + usize::from(self.far.is_some()) * FAR_SCRATCH_BYTES

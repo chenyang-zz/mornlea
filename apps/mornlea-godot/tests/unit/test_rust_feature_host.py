@@ -939,6 +939,8 @@ class RustFeatureHostTest(unittest.TestCase):
             self.assertEqual(json.loads(self.host.terrain_stats_json())["live_sections"], 8)
             self.assertEqual(self.bridge.count("pull_scene_frame"), 1)
             self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
+            work = plain_value(self.bridge.arguments_of("step")[0][2])
+            self.assertEqual(work, {"messages": 64, "meshes": 32, "far_terrain": False})
             for field, invalid in (
                 ("session_epoch", "99"),
                 ("confirmed_revision", "2"),
@@ -969,6 +971,8 @@ class RustFeatureHostTest(unittest.TestCase):
             self.host._process(1 / 60)
         self.assertEqual(self.bridge.count("pull_typed_frame"), 1)
         self.assertEqual(self.bridge.count("pull_scene_frame"), 0)
+        work = plain_value(self.bridge.arguments_of("step")[0][2])
+        self.assertEqual(work, {"messages": 64, "meshes": 32, "far_terrain": True})
         self.assertEqual(self.bridge.count("present_terrain"), 1)
         self.assertNotIn("terrain", plain_value(renderer.frames[0]))
         self.assertEqual(
@@ -1024,7 +1028,7 @@ class RustFeatureHostTest(unittest.TestCase):
         self.bridge.step_value["processed_meshes"] = 9
         self.host._process(1 / 60)
         work = plain_value(self.bridge.arguments_of("step")[0][2])
-        self.assertEqual(work, {"messages": 64, "meshes": 8})
+        self.assertEqual(work, {"messages": 64, "meshes": 8, "far_terrain": True})
         self.assertEqual(self.host._last_rust_failure, "step:InvalidInput")
         self.assertFalse(self.bridge.arguments_of("pull_typed_frame"))
 
@@ -1040,7 +1044,9 @@ class RustFeatureHostTest(unittest.TestCase):
                 self.assertEqual(plain_value(arguments[0]), self.bridge.open_value)
         step_arguments = self.bridge.arguments_of("step")[0]
         self.assertEqual(step_arguments[1], "7")
-        self.assertEqual(plain_value(step_arguments[2]), {"messages": 64, "meshes": 32})
+        self.assertEqual(
+            plain_value(step_arguments[2]), {"messages": 64, "meshes": 32, "far_terrain": True}
+        )
         self.assertEqual(self.host.rust_session_epoch(), "7")
         # Features never observe the token: only the bridge path and the
         # lifecycle epoch cross the feature boundary.

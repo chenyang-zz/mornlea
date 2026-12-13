@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh
 counterpart: README.md
-revision: 2026-12-13.1
+revision: 2026-12-13.2
 ---
 
 # Mornlea Godot 客户端
@@ -55,7 +55,9 @@ scripts/godot/openable-smoke.sh --without-python
 scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-省略用户参数即可离线启动，随后调用 `AppRoot.request_connect(address)` 仍使用同一个宿主。首次连接创建 `user://player.uuid`，以后登录沿用该身份。场景请求的视距为 2，每步仍限制为 64 条消息与 32 项网格任务。原生桥将准备好的近景地形提交给 Godot 的 RenderingServer。调用 `activate_catalog` 的旧试点测试需单独准备，不参与主场景运行。
+省略用户参数即可离线启动，随后调用 `AppRoot.request_connect(address)` 仍使用同一个宿主。首次连接创建 `user://player.uuid`，以后登录沿用该身份。调用 `activate_catalog` 的旧试点测试需单独准备，不参与主场景运行。
+
+场景请求的视距为 2。宿主每次调用 `step` 最多请求处理 64 条消息与 32 项网格任务。所有消费者都使用 `pull_scene_frame` 时，宿主把 `far_terrain` 设为 `false`，原生桥只向 Godot 的 RenderingServer 提交近景区段。只要有消费者需要完整帧，宿主就把 `far_terrain` 设为 `true` 并调用 `pull_typed_frame`。工作请求字典的三个字段均为必填项，更新宿主时需同步重新构建原生桥。
 
 ## Linux x86_64 发行单元
 

@@ -1,15 +1,14 @@
 use super::*;
 
 impl LiveSession {
-    pub(super) fn select_terrain_dimension(
+    pub(super) fn select_terrain(
         &mut self,
         dimension: Dimension,
+        far_terrain: bool,
     ) -> Result<(), ClientError> {
-        if self
-            .far
-            .as_ref()
-            .is_some_and(|(selection, _)| selection.dimension() == dimension)
-        {
+        if self.far.as_ref().is_some_and(|(selection, _)| {
+            selection.dimension() == dimension && selection.config().enabled() == far_terrain
+        }) {
             return Ok(());
         }
         let generation = self
@@ -17,7 +16,7 @@ impl LiveSession {
             .checked_add(1)
             .ok_or(ClientError::Capacity)?;
         let config = LodConfig::try_new(
-            true,
+            far_terrain,
             self.identity.login().view_distance,
             LodConfig::DEFAULT_FAR_MULTIPLIER,
             LodStep::try_new(4)?,
@@ -29,6 +28,9 @@ impl LiveSession {
             true,
         )?;
         let selection = LodSelection::try_new(self.epoch, dimension, config, generation)?;
+        if !far_terrain {
+            self.preparation.discard_far_work();
+        }
         self.far = Some((selection, params));
         self.terrain_generation = generation;
         Ok(())

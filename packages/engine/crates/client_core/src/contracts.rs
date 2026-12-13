@@ -261,12 +261,13 @@ impl ClientLimits {
     }
 }
 
-/// The per-step work demand. Zero is legal; each field is capped at the
-/// measured 4096 work budget and rechecked by `step` before any dequeue.
+/// The per-step work demand. Message and mesh limits can be zero and are
+/// rechecked by `step` before any dequeue. Full frames include far terrain.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClientWorkBudget {
     messages: u16,
     meshes: u16,
+    far_terrain: bool,
 }
 
 impl ClientWorkBudget {
@@ -276,7 +277,17 @@ impl ClientWorkBudget {
         if messages > Self::MAX_PER_STEP || meshes > Self::MAX_PER_STEP {
             return Err(ClientError::Capacity);
         }
-        Ok(Self { messages, meshes })
+        Ok(Self {
+            messages,
+            meshes,
+            far_terrain: true,
+        })
+    }
+
+    #[must_use]
+    pub fn with_far_terrain(mut self, enabled: bool) -> Self {
+        self.far_terrain = enabled;
+        self
     }
 
     pub fn messages(&self) -> u16 {
@@ -285,6 +296,10 @@ impl ClientWorkBudget {
 
     pub fn meshes(&self) -> u16 {
         self.meshes
+    }
+
+    pub fn far_terrain(&self) -> bool {
+        self.far_terrain
     }
 }
 

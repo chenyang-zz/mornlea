@@ -94,10 +94,11 @@ pub fn decode_identity(value: &BoundaryValue) -> Result<ClientIdentity, ClientEr
 
 /// Decodes the bounded step work request.
 pub fn decode_work(value: &BoundaryValue) -> Result<ClientWorkBudget, ClientError> {
-    value.exact_fields(&["messages", "meshes"])?;
+    value.exact_fields(&["messages", "meshes", "far_terrain"])?;
     let messages = u16_from(required(value, "messages")?)?;
     let meshes = u16_from(required(value, "meshes")?)?;
-    ClientWorkBudget::try_new(messages, meshes)
+    let far_terrain = required(value, "far_terrain")?.as_bool()?;
+    Ok(ClientWorkBudget::try_new(messages, meshes)?.with_far_terrain(far_terrain))
 }
 
 /// Decodes the epoch text of an epoch-addressed call.

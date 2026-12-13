@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-revision: 2026-12-13.1
+revision: 2026-12-13.2
 ---
 
 # Mornlea Godot Client
@@ -55,7 +55,9 @@ The production catalog opens Rust `client_core` and activates six features offli
 scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. The scene requests a view distance of 2. Each step retains the limits of 64 messages and 32 mesh jobs. The native bridge sends prepared near terrain to Godot's RenderingServer. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
+For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
+
+The scene requests a view distance of 2. Each `step` accepts up to 64 messages and 32 mesh jobs from the host. The host sets `far_terrain` to `false` when all consumers use `pull_scene_frame`. The native bridge sends only near sections to Godot's RenderingServer. If any consumer needs the full frame, the host sets `far_terrain` to `true` and calls `pull_typed_frame`. Rebuild the native bridge when updating the host. The work dictionary requires all three fields.
 
 ## Linux x86_64 distribution
 

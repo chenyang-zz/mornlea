@@ -568,6 +568,60 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
 }
 
 #[test]
+fn scene_steps_only_prepare_near_sections_and_retire_unneeded_tiles() {
+    use client_core::{ClientError, TerrainKey};
+
+    let mut c = Connection::new();
+    c.feed(stone_snapshot(Dimension::OVERWORLD));
+    c.feed(authority(1, 0, Dimension::OVERWORLD));
+    let full = ClientWorkBudget::try_new(8, 32).unwrap();
+    let scene = full.with_far_terrain(false);
+    let first = c.core.step(c.epoch, scene).unwrap();
+    assert_eq!(first.pending_preparation(), 0);
+    let near = resource_keys(&c)
+        .into_iter()
+        .find(|key| matches!(key.key(), TerrainKey::Section(s) if s.section() == 4))
+        .unwrap();
+    assert_eq!(c.core.prepared_resource(&near).unwrap().quads(), 6);
+    assert_eq!(c.core.step(c.epoch, scene).unwrap().processed_meshes(), 0);
+
+    let queued = c.core.step(c.epoch, full).unwrap();
+    assert!(queued.pending_preparation() > 1);
+    let partial = c
+        .core
+        .step(c.epoch, ClientWorkBudget::try_new(0, 1).unwrap())
+        .unwrap();
+    assert_eq!(partial.processed_meshes(), 1);
+    assert!(partial.pending_preparation() > 0);
+    let far = resource_keys(&c)
+        .into_iter()
+        .find(|key| matches!(key.key(), TerrainKey::LodTile(_)))
+        .unwrap();
+    assert!(c.core.prepared_resource(&far).unwrap().quads() > 0);
+
+    let compact = c.core.step(c.epoch, scene).unwrap();
+    assert_eq!(compact.processed_meshes(), 0);
+    assert_eq!(compact.pending_preparation(), 0);
+    assert_eq!(
+        c.core.prepared_resource(&far).unwrap_err(),
+        ClientError::InvalidInput
+    );
+    assert_eq!(c.core.prepared_resource(&near).unwrap().quads(), 6);
+
+    assert_eq!(
+        c.core.step(c.epoch, full).unwrap().pending_preparation(),
+        queued.pending_preparation()
+    );
+    c.core.step(c.epoch, full).unwrap();
+    let replacement = resource_keys(&c)
+        .into_iter()
+        .find(|key| key.key() == far.key())
+        .unwrap();
+    assert!(replacement.generation() > far.generation());
+    assert!(c.core.prepared_resource(&replacement).unwrap().quads() > 0);
+}
+
+#[test]
 fn public_core_owns_actual_near_and_far_geometry_and_retires_after_forget_reset() {
     use client_core::{ClientError, preparation::PreparedGeometry};
     let mut connection = Connection::new();

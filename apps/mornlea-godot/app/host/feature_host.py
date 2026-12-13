@@ -2010,6 +2010,23 @@ def _next_mesh_budget(limit: int, elapsed_ns: int, processed: int, pending: int)
     return limit
 
 
+class _RustFrameConsumers:
+    def __init__(self, nodes: Iterable[Node]) -> None:
+        self.ordered: list[tuple[Node, bool]] = []
+        self.scene = False
+        self.full = False
+        for node in nodes:
+            use_scene = node.has_method("apply_rust_frame")
+            if use_scene:
+                self.scene = True
+            elif node.has_method("apply_typed_frame"):
+                self.full = True
+            else:
+                continue
+            self.ordered.append((node, use_scene))
+        self.compact = self.scene and not self.full
+
+
 def _rust_dispatch(host: feature_host) -> int:
     """One host-owned facade step, pull, validation, and same-frame fan-out.
 
@@ -2050,7 +2067,12 @@ def _rust_dispatch(host: feature_host) -> int:
                     if _rust_envelope_value(receipt) is None:
                         input_failure = f"submit_typed_input:{_rust_error_class(receipt)}"
                         break
-    work = {"messages": RUST_STEP_MESSAGE_BUDGET, "meshes": host._mesh_budget}
+    consumers = _RustFrameConsumers(host._instances.values())
+    work = {
+        "messages": RUST_STEP_MESSAGE_BUDGET,
+        "meshes": host._mesh_budget,
+        "far_terrain": not consumers.compact,
+    }
     started = time.perf_counter_ns()
     step_result = _call_rust(bridge, "step", token, epoch, work)
     report = _rust_step_from(step_result, epoch)
@@ -2064,7 +2086,7 @@ def _rust_dispatch(host: feature_host) -> int:
         cast(int, report["pending_preparation"]),
     )
     try:
-        return _deliver_rust_frame(host, bridge, token, epoch, input_failure)
+        return _deliver_rust_frame(host, bridge, token, epoch, input_failure, consumers)
     finally:
         # A terminal step has already released the transport. Even a failed
         # presentation cannot be retried by stepping this epoch again.
@@ -2076,16 +2098,14 @@ def _rust_dispatch(host: feature_host) -> int:
 
 
 def _deliver_rust_frame(
-    host: feature_host, bridge: Node, token: dict[str, object], epoch: str, input_failure: str
+    host: feature_host,
+    bridge: Node,
+    token: dict[str, object],
+    epoch: str,
+    input_failure: str,
+    consumers: _RustFrameConsumers,
 ) -> int:
-    consumers = host._instances.values()
-    scene = any(node.has_method("apply_rust_frame") for node in consumers)
-    full = any(
-        node.has_method("apply_typed_frame") and not node.has_method("apply_rust_frame")
-        for node in consumers
-    )
-    compact = scene and not full
-    method = "pull_scene_frame" if compact else "pull_typed_frame"
+    method = "pull_scene_frame" if consumers.compact else "pull_typed_frame"
     frame: dict[str, object] | None
     scene_frame: Dictionary | None = None
     native_frame: object = None
@@ -2093,7 +2113,7 @@ def _deliver_rust_frame(
     try:
         native_token = _rust_values((token,), True)[0]
         envelope = bridge.call(method, native_token, epoch)
-        if compact:
+        if consumers.compact:
             failure_status = f"{method}:InvalidInput"
             assert host._rust_families is not None
             frame, scene_frame, admitted = _projected_scene(
@@ -2108,9 +2128,9 @@ def _deliver_rust_frame(
                 host._last_rust_failure = f"{method}:{_rust_publication_failure(result)}"
                 return 0
             failure_status = "frame:InvalidInput"
-            if full:
+            if consumers.full:
                 native_frame = _rust_values((frame,), True)[0]
-            if scene:
+            if consumers.scene:
                 assert host._rust_families is not None
                 if not isinstance(envelope, Dictionary):
                     raise TypeError("expected a native frame envelope")
@@ -2118,7 +2138,7 @@ def _deliver_rust_frame(
     except TypeError, ValueError, OverflowError, RuntimeError:
         host._last_rust_failure = failure_status
         return 0
-    if scene and any(name == "terrain" for name, _, _ in host._rust_required):
+    if consumers.scene and any(name == "terrain" for name, _, _ in host._rust_required):
         counters = _call_rust(bridge, "present_terrain", token, epoch)
         if (
             not isinstance(counters, dict)
@@ -2129,18 +2149,18 @@ def _deliver_rust_frame(
             host._last_rust_failure = "present_terrain:InvalidState"
             return 0
         host._terrain_stats = counters
-    if scene:
+    if consumers.scene:
         host._admitted = admitted
     host._rust_frame = frame
     host._last_rust_failure = input_failure
     apply_started = time.perf_counter_ns()
-    for instance in consumers:
-        if instance.has_method("apply_rust_frame"):
+    for instance, use_scene in consumers.ordered:
+        if use_scene:
             failure = instance.call("apply_rust_frame", scene_frame)
             if failure != "":
                 host._last_rust_failure = f"apply_rust_frame:{failure}"
                 break
-        elif instance.has_method("apply_typed_frame"):
+        else:
             instance.call("apply_typed_frame", native_frame)
     return time.perf_counter_ns() - apply_started
 
