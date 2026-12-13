@@ -1191,8 +1191,13 @@ fn tight_refresh_budget_never_stalls_frame_publication() {
     let output = 1 + PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>();
     let first_peak = input + native::NEAR_SCRATCH_BYTES + output;
     let published_bytes = 1 + 6 * size_of::<MeshQuad>();
-    for spare in [0, published_bytes - 1, published_bytes] {
-        let limits = limits(1, first_peak + spare);
+    for (slots, spare) in [
+        (2, 0),
+        (1, 0),
+        (1, published_bytes - 1),
+        (1, published_bytes),
+    ] {
+        let limits = limits(slots, first_peak + spare);
         let (mut scheduler, queue, mut publisher) = owners(limits);
         let mut queue = queue.parallel_near(true);
         let config = LodConfig::try_new(false, 2, 2, LodStep::Four, 0).unwrap();

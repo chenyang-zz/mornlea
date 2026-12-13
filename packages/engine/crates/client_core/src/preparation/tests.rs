@@ -451,3 +451,69 @@ fn cancelled_refresh_releases_its_reservation_without_retiring_the_source() {
     assert_eq!(queue.retained_resources(), 0);
     assert_eq!(queue.charge(), 0);
 }
+
+#[test]
+fn refresh_does_not_spend_memory_taken_by_an_earlier_far_build() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let first = near_job(&registry, 1, 0);
+    let far = far_job_for(1);
+    let near_input = first.payload().owned_bytes() + registry_allocation(&registry);
+    let far_input = far.payload().owned_bytes() + size_of::<WorldgenParams>();
+    let peak = native::NEAR_SCRATCH_BYTES
+        + 1
+        + PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>();
+    let bytes = near_input + far_input + peak + 1 + 6 * size_of::<MeshQuad>();
+    let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 2, 2, bytes, 1, 1).unwrap();
+    let mut queue = PreparationQueue::new(limits).parallel_near(true);
+    queue.try_submit(first).unwrap();
+    finish_jobs(&mut queue, 1);
+    let old = *queue.poll_ready().unwrap().key();
+    queue.try_submit(far).unwrap();
+    if let Err(rejected) = queue.submit_for_frame(near_job(&registry, 2, 0), &[old]) {
+        assert_eq!(rejected.error(), ClientError::Capacity);
+    }
+    queue.work(ClientWorkBudget::try_new(0, 2).unwrap());
+    let result = queue.poll_ready().unwrap();
+    assert!(matches!(result.key().key(), TerrainKey::LodTile(_)));
+    assert!(result.outcome().is_ok());
+    assert!(
+        queue.poll_ready().is_none(),
+        "a blocked refresh must not fail the frame"
+    );
+    assert_eq!(queue.pending_jobs(), 0);
+    assert_eq!(queue.retained_resources(), 2);
+    assert_eq!(queue.prepared_resource(&old).unwrap().quads(), 6);
+    assert!(queue.charge() <= bytes);
+}
+
+#[test]
+fn refresh_reuses_warm_scratch_or_releases_an_idle_worker() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let input = near_job(&registry, 1, 0).payload().owned_bytes() + registry_allocation(&registry);
+    let output = 1 + PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>();
+    let original = 1 + 6 * size_of::<MeshQuad>();
+    for (parallel, scratch, extra) in [
+        (false, native::NEAR_SCRATCH_BYTES, original),
+        (true, native::STREAMING_SCRATCH_BYTES, original),
+        (true, native::STREAMING_SCRATCH_BYTES, 0),
+    ] {
+        let bytes = input + scratch + output + extra;
+        let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 1, 1, bytes, 1, 1).unwrap();
+        let mut queue = PreparationQueue::new(limits).parallel_near(parallel);
+        queue.try_submit(near_job(&registry, 1, 0)).unwrap();
+        finish_jobs(&mut queue, 1);
+        let old = *queue.poll_ready().unwrap().key();
+        assert_eq!(queue.charge(), scratch + original);
+        queue
+            .submit_for_frame(near_job(&registry, 2, 0), &[old])
+            .unwrap();
+        finish_jobs(&mut queue, 1);
+        let result = queue.poll_ready().unwrap();
+        assert_eq!(result.outcome().as_ref().unwrap().quads(), 6);
+        assert!(queue.prepared_resource(&old).is_ok());
+        queue.forget(&old).unwrap();
+        assert_eq!(queue.retained_resources(), 1);
+        assert_eq!(queue.prepared_resource(result.key()).unwrap().quads(), 6);
+        assert!(queue.charge() <= bytes);
+    }
+}
