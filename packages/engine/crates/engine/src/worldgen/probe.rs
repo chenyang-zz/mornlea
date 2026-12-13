@@ -87,7 +87,7 @@ pub(crate) fn parse_header(bytes: &[u8]) -> Option<WorldgenParams> {
     let mut perm = [0u8; 512];
     perm.copy_from_slice(&bytes[54..WORLDGEN_HEADER_BYTES]);
     Some(WorldgenParams {
-        snow_layer: None,
+        preset: crate::worldgen::TerrainPreset::Base,
         seed,
         materials,
         perm,

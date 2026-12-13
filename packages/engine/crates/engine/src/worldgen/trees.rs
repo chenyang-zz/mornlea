@@ -170,7 +170,7 @@ impl WorldgenParams {
                 if block == m.leaves {
                     leaf = true;
                 }
-                if self.snow_layer.is_some() {
+                if self.is_overworld() {
                     // A point probe needs the highest canopy at this X/Z even
                     // when the requested cell is in a gap below the leaves.
                     let last = tree.root_y + tree.height + 1;

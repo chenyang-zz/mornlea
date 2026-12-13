@@ -34,7 +34,7 @@ fn params(seed: i64) -> WorldgenParams {
         *entry = (i & 255) as u8;
     }
     WorldgenParams {
-        snow_layer: None,
+        preset: crate::worldgen::TerrainPreset::Base,
         seed,
         materials: materials(),
         perm,
@@ -60,7 +60,7 @@ fn shuffled_perm(seed: u64) -> [u8; 512] {
 /// 起伏地形 + 指定 water 编号的参数;注水相关测试统一用它。
 fn params_water(seed: i64, water: u16) -> WorldgenParams {
     WorldgenParams {
-        snow_layer: None,
+        preset: crate::worldgen::TerrainPreset::Base,
         seed,
         materials: materials_with_water(water),
         perm: shuffled_perm(seed as u64),

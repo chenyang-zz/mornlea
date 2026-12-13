@@ -4,6 +4,7 @@
 
 mod climate;
 mod noise;
+pub(crate) mod spawn;
 mod terrain;
 mod trees;
 use trees::*;
@@ -24,16 +25,11 @@ pub(crate) const SECTION_SHIFT: u32 = 4;
 pub(crate) const CHUNK_VOLUME: usize =
     (SECTION_SIZE as usize) * (SECTION_SIZE as usize) * ((WORLD_MAX_Y - WORLD_MIN_Y) as usize);
 
-// 地形常量,与 Go 版逐字一致。
+// Dimensions without weather retain the original height and water levels.
 const SEA_LEVEL: f64 = 64.0;
-/// 海平面的整数 Y 值,注水判定用。单独写成 i32 常量而不是由 `SEA_LEVEL`
-/// 转换,是为了避免在常量上下文里做浮点转换;`sea_level_constants_agree`
-/// 测试钉死两者一致。
-///
-/// `pub(crate)`:engine ABI v6 起远环壳(lod 模块)的海平面钳制与注水判定
-/// 必须引用同一个常量——两处各写一份 64 会在任一侧调整海平面时静默分叉
-/// (fluid × 远环,变更 rust-engine-lod-shell 的 Ruling 22)。
 pub(crate) const SEA_LEVEL_Y: i32 = 64;
+// The overworld sea level is the first air cell above the water.
+const OVERWORLD_WATER_TOP: i32 = 63 - 1;
 const TERRAIN_AMP: f64 = 48.0;
 const TERRAIN_SCALE: f64 = 1.0 / 256.0;
 const OCTAVES: usize = 5;
@@ -173,15 +169,25 @@ impl Materials {
 /// 单次 worldgen 调用的全部确定性输入:seed、材料表与 Go 播种的 perm 表。
 pub(crate) struct WorldgenParams {
     pub seed: i64,
-    pub snow_layer: Option<u16>,
+    pub preset: TerrainPreset,
     pub materials: Materials,
     /// 512 项 Perlin 置换表;u8 取值域即合法域,索引 `perm[perm[i]+j]` 恒在界内。
     pub perm: [u8; 512],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TerrainPreset {
+    Base,
+    Overworld { snow_layer: u16 },
+}
+
 type HeightMap = [[i32; SECTION_SIZE as usize]; SECTION_SIZE as usize];
 
 impl WorldgenParams {
+    pub(crate) fn is_overworld(&self) -> bool {
+        matches!(self.preset, TerrainPreset::Overworld { .. })
+    }
+
     /// Decorations follow the same priority as the full chunk pass.
     pub(crate) fn base_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
@@ -207,7 +213,7 @@ impl WorldgenParams {
             return self.materials.short_grass;
         }
         if y == column.height.max(tree_top) + 1
-            && let Some(layer) = self.snow_layer
+            && let TerrainPreset::Overworld { snow_layer: layer } = self.preset
             && climate::snow_at(self.seed, [x, y, z])
         {
             return layer;
@@ -215,10 +221,16 @@ impl WorldgenParams {
         self.materials.air
     }
 
-    /// 海平面注水的单点形式:世界高度范围内且 `y <= SEA_LEVEL_Y` 时为 water,
-    /// 否则为 air。Y 界外不注水,与 `generate_chunk` 只写 `[MIN_Y, MAX_Y)` 一致。
+    pub(crate) fn water_top_y(&self) -> i32 {
+        if self.is_overworld() {
+            OVERWORLD_WATER_TOP
+        } else {
+            SEA_LEVEL_Y
+        }
+    }
+
     fn sea_block_at(&self, y: i32) -> u16 {
-        if (WORLD_MIN_Y..=SEA_LEVEL_Y).contains(&y) {
+        if (WORLD_MIN_Y..=self.water_top_y()).contains(&y) {
             self.materials.water
         } else {
             self.materials.air
@@ -256,7 +268,7 @@ impl WorldgenParams {
         self.apply_oak_trees(chunk_x, chunk_z, dense, &mut tops);
         self.flood_sea_level(dense);
         self.apply_short_grass(base_x, base_z, &heights, dense);
-        if let Some(layer) = self.snow_layer {
+        if let TerrainPreset::Overworld { snow_layer: layer } = self.preset {
             self.apply_snow(base_x, base_z, &tops, layer, dense);
         }
     }
@@ -326,7 +338,7 @@ impl WorldgenParams {
     fn flood_sea_level(&self, dense: &mut [u16]) {
         let m = self.materials;
         const LAYER_CELLS: usize = (SECTION_SIZE as usize) * (SECTION_SIZE as usize);
-        for y in WORLD_MIN_Y..=SEA_LEVEL_Y {
+        for y in WORLD_MIN_Y..=self.water_top_y() {
             let layer = (y - WORLD_MIN_Y) as usize * LAYER_CELLS;
             for cell in &mut dense[layer..layer + LAYER_CELLS] {
                 if *cell == m.air {

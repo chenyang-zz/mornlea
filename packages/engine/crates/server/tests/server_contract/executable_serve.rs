@@ -146,6 +146,30 @@ fn serve_restarts_without_unscheduled_warmup_ticks() {
 }
 
 #[test]
+fn serve_persists_new_overworld_spawn_anchor_and_keeps_loaded_anchors() {
+    let root = tempfile_world("spawn-anchor");
+    let path = root.join("world.meta");
+    let output = serve_once(&root);
+    assert!(output.status.success(), "{output:?}");
+    let mut metadata = storage::decode_world_metadata(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(metadata.seed, 42);
+    assert_ne!(metadata.spawn_anchor, MetadataChunkPos { x: 0, z: 0 });
+    assert_eq!(
+        metadata.depths_spawn_anchor,
+        MetadataChunkPos { x: 0, z: 0 }
+    );
+
+    metadata.spawn_anchor = MetadataChunkPos { x: 0, z: 0 };
+    metadata.depths_spawn_anchor = MetadataChunkPos { x: -3, z: 7 };
+    fs::write(&path, storage::encode_world_metadata(&metadata).unwrap()).unwrap();
+    let output = serve_once(&root);
+    assert!(output.status.success(), "{output:?}");
+    let loaded = storage::decode_world_metadata(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(loaded.spawn_anchor, metadata.spawn_anchor);
+    assert_eq!(loaded.depths_spawn_anchor, metadata.depths_spawn_anchor);
+}
+
+#[test]
 fn serve_refuses_corrupt_mob_families_before_writing() {
     for file in ["hostile_mobs.bin", "passive_mobs.bin"] {
         let root = tempfile_world(file);

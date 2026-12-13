@@ -201,9 +201,9 @@ fn snow_layer_must_be_distinct_from_generated_materials() {
     let params = dummy_params();
     for id in params.materials().as_slice() {
         assert_eq!(
-            params.clone().with_snow_layer(id),
+            params.clone().with_overworld(id),
             Err(KernelError::InvalidInput)
         );
     }
-    assert!(params.with_snow_layer(85).is_ok());
+    assert!(params.with_overworld(85).is_ok());
 }

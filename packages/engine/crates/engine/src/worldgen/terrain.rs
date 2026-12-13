@@ -1,31 +1,79 @@
 use super::*;
 
-/// The height and two horizontal noise decisions belong to one world column.
+/// Height and ground cover share a single climate sample.
 /// Point probes and distant terrain can skip noise for layers they never visit.
 pub(crate) struct TerrainColumn<'a> {
     params: &'a WorldgenParams,
     x: i32,
     z: i32,
     pub(crate) height: i32,
+    cover: u16,
     clay: Option<bool>,
     gravel: Option<bool>,
 }
 
 impl WorldgenParams {
-    pub(crate) fn height_at(&self, wx: i32, wz: i32) -> i32 {
-        let n = self.fbm(f64::from(wx) * TERRAIN_SCALE, f64::from(wz) * TERRAIN_SCALE);
-        (SEA_LEVEL + n * TERRAIN_AMP) as i32
+    pub(crate) fn height_at(&self, x: i32, z: i32) -> i32 {
+        self.column_at(x, z).height
     }
 
     pub(crate) fn column_at(&self, x: i32, z: i32) -> TerrainColumn<'_> {
+        let (wx, wz) = (f64::from(x), f64::from(z));
+        let m = &self.materials;
+        let (height, cover) = match self.preset {
+            TerrainPreset::Overworld { .. } => {
+                let surface = climate::surface(self.seed, x, z);
+                let height = self.overworld_height(surface, wx, wz);
+                let coast = surface.continents < -0.11;
+                let steep = surface.erosion < -0.2225;
+                let ridge = surface.ridge.abs();
+                let cover = if height < OVERWORLD_WATER_TOP - SOIL_DEPTH {
+                    m.gravel
+                } else if coast && steep && !(0.4..=0.9333).contains(&ridge) {
+                    m.stone
+                } else if height <= OVERWORLD_WATER_TOP
+                    || coast && !steep && surface.temperature >= -0.45
+                    || surface.temperature >= 0.55 && surface.humidity < 0.3
+                {
+                    m.sand
+                } else {
+                    m.grass
+                };
+                (height, cover)
+            }
+            TerrainPreset::Base => {
+                let n = self.fbm(wx * TERRAIN_SCALE, wz * TERRAIN_SCALE);
+                let height = (SEA_LEVEL + n * TERRAIN_AMP) as i32;
+                let cover = if height >= SNOW_LINE {
+                    m.snow
+                } else if height <= SAND_LINE {
+                    m.sand
+                } else {
+                    m.grass
+                };
+                (height, cover)
+            }
+        };
         TerrainColumn {
             params: self,
             x,
             z,
-            height: self.height_at(x, z).min(WORLD_MAX_Y - 1),
+            height,
+            cover,
             clay: None,
             gravel: None,
         }
+    }
+
+    fn overworld_height(&self, surface: climate::Surface, x: f64, z: f64) -> i32 {
+        // Preserve low river valleys while raising the inland shelf above the sea.
+        let inland = ((surface.continents + 0.19) / 0.22).clamp(0., 1.);
+        let ground = surface.reference_y() + 4. * inland;
+        let relief = (-surface.erosion * 1.5).clamp(0., 1.);
+        let detail = self.noise_at(x / 32. + 0.5, z / 32. + 0.25)
+            + 0.35 * self.noise_at(x / 11. - 0.25, z / 11. + 0.5);
+        let height = (ground + (3. + 14. * relief) * detail as f32).round() as i32;
+        height.clamp(WORLD_MIN_Y + 1, WORLD_MAX_Y - 1)
     }
 
     pub(super) fn terrain_layer(&self, y: i32, height: i32) -> u16 {
@@ -84,11 +132,10 @@ impl TerrainColumn<'_> {
         }
 
         let depth = self.height - y;
-        // In dimensions without precipitation the mountain cap is solid terrain.
-        if depth == 0 && p.snow_layer.is_none() && self.height >= SNOW_LINE {
-            return m.snow;
+        if depth == 0 || (self.cover == m.stone && depth < SOIL_DEPTH) {
+            return self.cover;
         }
-        if self.height <= SAND_LINE && depth < SOIL_DEPTH {
+        if (self.cover == m.sand || self.cover == m.gravel) && depth < SOIL_DEPTH {
             if depth >= 2
                 && *self.clay.get_or_insert_with(|| {
                     p.noise_at(
@@ -99,7 +146,7 @@ impl TerrainColumn<'_> {
             {
                 return m.clay;
             }
-            return m.sand;
+            return self.cover;
         }
         if base != m.stone {
             return base;

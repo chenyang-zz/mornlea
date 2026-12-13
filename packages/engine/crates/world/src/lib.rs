@@ -34,7 +34,7 @@ pub fn worldgen_params(
     };
     let params = seeded_params(seed, materials)?;
     if dimension == Dimension::OVERWORLD {
-        params.with_snow_layer(85)
+        params.with_overworld(85)
     } else {
         Ok(params)
     }
@@ -98,11 +98,50 @@ mod tests {
     }
 
     #[test]
+    fn overworld_separates_ocean_floor_from_water_and_high_ground() {
+        let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
+        let ocean = chunk(&p, [0, 0]);
+        let dry = chunk(
+            &worldgen_params(12345, Dimension::OVERWORLD, false).unwrap(),
+            [0, 0],
+        );
+        let mountains = chunk(&p, [-16, 16]);
+        let sea = (62 - MIN_Y) as usize * 256;
+        for i in 0..256 {
+            assert_eq!((ocean[sea + i], ocean[sea + 256 + i]), (27, 0));
+            assert_eq!(dry[sea + i], 0);
+            assert_ne!(mountains[(80 - MIN_Y) as usize * 256 + i], 0);
+        }
+        let mut probe = [ProbeValue::default(); 2];
+        NativeWorldProbe
+            .probe(
+                &p,
+                &[
+                    ProbeQuery::Height { x: 0, z: 0 },
+                    ProbeQuery::Base {
+                        position: [0, 62, 0],
+                    },
+                ],
+                &mut probe,
+            )
+            .unwrap();
+        let ProbeValue::Height(floor) = probe[0] else {
+            panic!("missing height")
+        };
+        assert!(floor < 62);
+        assert_eq!(probe[1], ProbeValue::Block(27));
+        let floor = (floor - MIN_Y) as usize * 256;
+        assert_eq!(ocean[floor], dry[floor]);
+        assert!(!matches!(dry[floor], 0 | 27));
+        assert_eq!((dry[floor + 256], ocean[floor + 256]), (0, 27));
+    }
+
+    #[test]
     fn overworld_snow_lands_on_exposed_ground_and_crowns_after_vegetation() {
         let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
         let blocks = chunk(&p, [120, 96]);
         let at = |i: usize, y: i32| blocks[(y - MIN_Y) as usize * 256 + i];
-        assert_eq!((at(11, 65), at(11, 66), at(11, 67)), (4, 85, 0));
+        assert_eq!((at(11, 68), at(11, 69), at(11, 70)), (4, 85, 0));
         let mut counts = [0usize; 3];
         for i in 0..256 {
             let y = (MIN_Y..MAX_Y).rev().find(|&y| at(i, y) != 0).unwrap();
@@ -135,12 +174,14 @@ mod tests {
 
     #[test]
     fn the_same_elevation_can_have_snow_short_grass_or_bare_ground() {
-        let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
-        let cold = chunk(&p, [-1717, 1079]);
-        let mild = chunk(&p, [-1464, -876]);
-        // The reference climate at Y=89 gives snow, snow and rain respectively.
-        for (blocks, x, z, cover) in [(&cold, 7, 13, 85), (&cold, 6, 15, 84), (&mild, 7, 11, 0)] {
-            let surface = (88 - MIN_Y) as usize * 256 + z * 16 + x;
+        for (seed, x, z, cover) in [
+            (12345, 1922, 1551, 85),
+            (12345, 1923, 1551, 84),
+            (42, -347, -322, 0),
+        ] {
+            let p = worldgen_params(seed, Dimension::OVERWORLD, true).unwrap();
+            let blocks = chunk(&p, [x >> 4, z >> 4]);
+            let surface = (69 - MIN_Y) as usize * 256 + ((z & 15) * 16 + (x & 15)) as usize;
             assert_eq!(blocks[surface], 4);
             assert_eq!(blocks[surface + 256], cover);
         }
@@ -155,11 +196,11 @@ mod tests {
         let params = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
         let mut scratch = LodScratch::try_new().unwrap();
         let mut out = vec![LodQuad::default(); 3136];
-        let mut tops = |tile: [i32; 2], origin: [i32; 2]| {
+        let mut tops = |tile: [i32; 2], origin: [i32; 2], step| {
             let request = LodRequest {
                 params: &params,
                 tile,
-                step: LodStep::Two,
+                step,
             };
             let n = NativeLod.build(&request, &mut scratch, &mut out).unwrap();
             out[..n]
@@ -174,19 +215,21 @@ mod tests {
                 .copied()
                 .collect::<Vec<_>>()
         };
-        let snow = tops([30, 24], [1920, 1536]);
-        assert!(snow.iter().any(|q| q.material() == 25));
-        let water = tops([14, 42], [896, 2688]);
-        assert!(!water.is_empty());
-        assert!(water.iter().all(|q| q.material() == 27 && q.y() == 64));
+        for step in [LodStep::Two, LodStep::Four, LodStep::Eight] {
+            let snow = tops([30, 24], [1920, 1536], step);
+            assert!(snow.iter().any(|q| q.material() == 25));
+            let water = tops([0, 0], [0, 0], step);
+            assert!(!water.is_empty());
+            assert!(water.iter().all(|q| q.material() == 27 && q.y() == 62));
+        }
     }
 
     #[test]
     fn snow_cannot_rest_on_water_and_does_not_change_the_depths() {
         let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
-        let ocean = chunk(&p, [56, 168]);
+        let ocean = chunk(&p, [0, 0]);
         assert!(!ocean.contains(&85));
-        let sea = (64 - MIN_Y) as usize * 256;
+        let sea = (62 - MIN_Y) as usize * 256;
         assert!(ocean[sea..sea + 256].iter().all(|&b| b == 27));
         let depths = worldgen_params(12345, Dimension::DEPTHS, true).unwrap();
         assert!(!chunk(&depths, [120, 96]).contains(&85));

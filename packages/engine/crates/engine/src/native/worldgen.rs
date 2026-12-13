@@ -8,6 +8,15 @@ pub fn seeded_params(seed: i64, materials: Materials) -> Result<WorldgenParams, 
     WorldgenParams::try_new(seed, materials, super::go_random::permutation(seed))
 }
 
+/// Selects a dry Overworld spawn anchor in chunk coordinates for a new world.
+pub fn overworld_spawn_anchor(params: &WorldgenParams) -> Option<[i32; 2]> {
+    let params = params.as_legacy();
+    if !params.is_overworld() {
+        return None;
+    }
+    crate::worldgen::spawn::anchor(&params)
+}
+
 pub struct NativeWorldgen;
 
 impl WorldgenOp for NativeWorldgen {

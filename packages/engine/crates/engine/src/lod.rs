@@ -11,24 +11,14 @@
 //! 完全由 worldgen 纯函数推导(复用 [`WorldgenParams`],本模块不重写
 //! 噪声/高度公式);quad 流顺序由固定遍历序决定;编码只用整数小端字节。
 //!
-//! 海平面钳制(fluid × 远环,Ruling 22):worldgen 已在海平面
-//! (`worldgen::SEA_LEVEL_Y`,y=64)及以下注水,海盆的固体地形低于 64、
-//! 水面则与 64 齐平。若壳按固体地形高度出顶面,海盆会呈现为「干涸盆地」
-//! ——与近环所见(一片水面)矛盾。因此固体顶面低于海平面的窗口把顶面
-//! 高度钳到海平面、材质取水材质:钳制后所有水窗等高(恰好 64),构造上
-//! 永远不会成为断差的高侧,水下侧裙无从产生也不必产生(水下从上方
-//! 不可见);陆地与海交界处的裙边按钳制后高度生成——陆侧(> 64)正常
-//! 发裙,跨度从 65 砌到陆侧地表,与近环岸线视觉一致。门控编码下
-//! (water == air,即 Go 侧 `fluidEnabled` 关闭)钳制整体跳过,远环输出
-//! 与注水门控引入前逐位一致。
+//! The shell uses the same water level as chunk generation. Clamping
+//! submerged windows before computing skirts hides underwater terrain.
 //!
 //! 坐标约定(与近环 quad 同源):`y` 为方块坐标,渲染可见面平面 = y+1;
 //! 顶面 quad 覆盖方块列 [x, x+w) × [z, z+d);侧裙 `y` 为裙边最低方块行,
 //! 竖直跨度 `d` 恰好衔接两侧地表平面(方块行 低侧 top+1 ..= 高侧 top)。
 
-use crate::worldgen::{
-    SEA_LEVEL_Y, WORLDGEN_HEADER_BYTES, WorldgenParams, parse_header, read_i32, read_u32,
-};
+use crate::worldgen::{WORLDGEN_HEADER_BYTES, WorldgenParams, parse_header, read_i32, read_u32};
 
 /// tile 固定列数:4×4 chunk = 64×64 列,与 design 裁决一致。
 pub(crate) const LOD_TILE_COLUMNS: i32 = 64;
@@ -203,7 +193,7 @@ fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -
     let mut best = clamp_window_to_sea_level(params, best);
     // The shell has no thin geometry. Tint the exposed ground without
     // lifting it by a full block or changing the ownership of skirts.
-    if params.snow_layer.is_some()
+    if params.is_overworld()
         && best.material != params.materials.water
         && best.material != params.materials.air
         && params.snow_at_surface(highest[0], best.top, highest[1], best.material)
@@ -213,21 +203,12 @@ fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -
     best
 }
 
-/// 海平面钳制:有地表(top 哨兵已刷新)且固体顶面低于海平面的窗口,
-/// 顶面钳到海平面、材质取水材质。
-///
-/// 为什么不区分「海盆」与「低地」:worldgen 的注水判定同样是
-/// `y <= SEA_LEVEL_Y`,任何固体顶面低于海平面的窗口在该规则下必然被
-/// 水覆盖到 64——壳与近环按同一规则推导,不存在第二条判定。空窗口
-/// (哨兵未刷新)不钳制:把它变成水窗会让「无地表」语义(不出顶面、
-/// 不出裙边)失效。门控编码(water == air,`fluidEnabled` 关闭)下
-/// 钳制整体跳过——此时钳制只会把干涸盆地错误地变成 air 窗(远环出现
-/// 洞),而正确的行为是保持门控引入前的逐位一致。
+/// Keep empty windows and dry basins intact when fluids are disabled.
 fn clamp_window_to_sea_level(params: &WorldgenParams, window: LodWindow) -> LodWindow {
     let m = &params.materials;
-    if window.top != i32::MIN && window.top < SEA_LEVEL_Y && m.water != m.air {
+    if window.top != i32::MIN && window.top < params.water_top_y() && m.water != m.air {
         return LodWindow {
-            top: SEA_LEVEL_Y,
+            top: params.water_top_y(),
             material: m.water,
         };
     }
