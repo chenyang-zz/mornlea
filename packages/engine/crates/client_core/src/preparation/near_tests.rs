@@ -1179,3 +1179,71 @@ fn full_arena_refreshes_the_surviving_neighbor_after_a_forget() {
         charge as u64
     );
 }
+
+#[test]
+fn tight_refresh_budget_never_stalls_frame_publication() {
+    use crate::preparation::{LodConfig, LodStep, lod::LodSelection, native, registry_allocation};
+    use engine::native::contracts::MeshQuad;
+
+    let dim = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let input = PAYLOAD_BYTES + registry_allocation(&registry);
+    let output = 1 + PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>();
+    let first_peak = input + native::NEAR_SCRATCH_BYTES + output;
+    let published_bytes = 1 + 6 * size_of::<MeshQuad>();
+    for spare in [0, published_bytes - 1, published_bytes] {
+        let limits = limits(1, first_peak + spare);
+        let (mut scheduler, queue, mut publisher) = owners(limits);
+        let mut queue = queue.parallel_near(true);
+        let config = LodConfig::try_new(false, 2, 2, LodStep::Four, 0).unwrap();
+        let mut selection = LodSelection::new(scheduler.epoch, dim, config, 1);
+        let budget = ClientWorkBudget::try_new(0, 1).unwrap();
+        let mut world = WorldConfirmed::default();
+        let neighbor = ChunkPos::new(1, 0);
+        column(&mut world, dim, ChunkPos::new(0, 0), 1);
+        column(&mut world, dim, neighbor, 1);
+        write_at(&mut world, BlockPos::new(15, 4, 8), 1, 2);
+
+        let mut step = |world: &WorldConfirmed,
+                        publisher: &mut TerrainPublisher,
+                        queue: &mut PreparationQueue| {
+            let admitted = scheduler
+                .dispatch(world, dim, None, &registry, publisher, queue, budget)
+                .unwrap();
+            let proposal = stage(
+                world,
+                scheduler.epoch,
+                limits,
+                publisher,
+                queue,
+                &mut selection,
+                budget,
+                0,
+            )
+            .expect("a deferred refresh must not fail the frame");
+            assert_eq!(usize::from(proposal.processed_meshes()), admitted);
+            publisher.commit(queue, proposal);
+            assert!(queue.charge() <= limits.preparation_bytes());
+            assert_eq!(publisher.summary_slots(), 1);
+            let key = publisher.published_resources()[0];
+            (key, queue.prepared_resource(&key).unwrap().quads())
+        };
+
+        let original = step(&world, &mut publisher, &mut queue);
+        assert_eq!(original.1, 6);
+        assert_eq!(queue.charge(), published_bytes);
+        world.remove_chunk(dim, neighbor);
+        for _ in 0..3 {
+            let current = step(&world, &mut publisher, &mut queue);
+            if spare < published_bytes {
+                assert_eq!(current, original);
+                assert_eq!(queue.tickets_issued(), 1);
+                assert_eq!(queue.charge(), published_bytes);
+            } else {
+                assert_ne!(current.0, original.0);
+                assert_eq!(current.1, 5);
+                assert_eq!(queue.tickets_issued(), 2);
+            }
+        }
+    }
+}
