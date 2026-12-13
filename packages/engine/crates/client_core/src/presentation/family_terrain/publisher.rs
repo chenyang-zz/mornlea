@@ -426,11 +426,22 @@ impl NearAdmissions<'_> {
         &mut self,
         job: PreparationJob,
     ) -> Result<PreparationTicket, RejectedPreparation> {
-        let key = *job.key();
         let summary = match job.payload() {
-            PreparationPayload::Near(payload) => Some(summarize_payload(payload)),
+            PreparationPayload::Near(payload) => Some(SectionSummary::from_sections(
+                payload.blocks(),
+                payload.registry(),
+            )),
             PreparationPayload::Far(_) => None,
         };
+        self.submit_with_summary(job, summary)
+    }
+
+    pub(crate) fn submit_with_summary(
+        &mut self,
+        job: PreparationJob,
+        summary: Option<SectionSummary>,
+    ) -> Result<PreparationTicket, RejectedPreparation> {
+        let key = *job.key();
         let ticket = self.queue.try_submit(job)?;
         if !self.pruned {
             self.publisher.prune_summaries(self.queue);
