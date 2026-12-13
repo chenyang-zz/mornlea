@@ -119,11 +119,7 @@ impl TerrainPublisher {
             // frame's terrain family must be rebased by its controller.
             return Err(ClientError::StaleEpoch);
         }
-        let center_tile = lod::tile_from_chunk(center);
-        // Ring maintenance first: release what left the band, then queue
-        // what entered it, so membership is exact before anything drains.
-        selection.remove_out_of_ring(center_tile);
-        selection.queue_ring(center_tile);
+        selection.set_center(lod::tile_from_chunk(center));
 
         // Removal derivation and release staging. A published key leaves
         // publication through one ordered Remove record when its chunk left
@@ -172,7 +168,7 @@ impl TerrainPublisher {
                 remaining: far_jobs.min(budget.meshes()),
                 failure: None,
             };
-            let outcome = selection.dispatch_frame(&mut probe, center_tile, params);
+            let outcome = selection.dispatch_frame(&mut probe, params);
             let drained = probe.drained;
             (drained, probe.failure.or(outcome.err()))
         };

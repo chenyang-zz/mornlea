@@ -202,8 +202,7 @@ fn new_harness(
     Harness {
         publisher: TerrainPublisher::try_new().expect("publisher"),
         queue: PreparationQueue::new(limits),
-        selection: LodSelection::try_new(epoch, Dimension::OVERWORLD, config, generation)
-            .expect("checked selection"),
+        selection: LodSelection::new(epoch, Dimension::OVERWORLD, config, generation),
         mirror: ConfirmedMirror::try_new(ConfirmedMirrorParts::pending(epoch))
             .expect("pending mirror"),
         epoch,
@@ -353,8 +352,7 @@ fn wrong_publish(
     budget: ClientWorkBudget,
 ) -> Result<Vec<TerrainRecord>, ClientError> {
     let center_tile = TilePos::new(center.x() / 4, center.z() / 4);
-    h.selection.remove_out_of_ring(center_tile);
-    h.selection.queue_ring(center_tile);
+    h.selection.set_center(center_tile);
     h.queue.work(budget);
     let drained = {
         let mut probe = DrainProbe {
@@ -362,7 +360,7 @@ fn wrong_publish(
             drained: Vec::new(),
         };
         h.selection
-            .dispatch_frame(&mut probe, center_tile, &h.params)
+            .dispatch_frame(&mut probe, &h.params)
             .expect("wrong selection frame");
         probe.drained
     };
@@ -799,13 +797,12 @@ fn stale_mesh_reset() {
     // resets without a record and nothing stale publishes.
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
-    h.selection = LodSelection::try_new(
+    h.selection = LodSelection::new(
         epoch,
         Dimension::OVERWORLD,
         far_config(false, 2, 3, 24 * charge()),
         7,
-    )
-    .expect("fresh selection");
+    );
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 1, 1, 4)]);
     let records = publish(&mut h, chunk, full_budget()).expect("reset frame publishes");
     assert!(records.is_empty(), "the stale mesh never republishes");
@@ -1222,13 +1219,12 @@ fn summary_slots_stay_bounded() {
     // re-admitted section records its summary again.
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
-    h.selection = LodSelection::try_new(
+    h.selection = LodSelection::new(
         epoch,
         Dimension::OVERWORLD,
         far_config(false, 2, 3, 24 * charge()),
         7,
-    )
-    .expect("fresh selection");
+    );
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
     let records = publish(&mut h, a, full_budget()).expect("the reset frame publishes");
     assert!(records.is_empty());
@@ -1273,13 +1269,12 @@ fn summary_slots_stay_bounded() {
     );
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
-    h.selection = LodSelection::try_new(
+    h.selection = LodSelection::new(
         epoch,
         Dimension::OVERWORLD,
         far_config(false, 2, 3, 24 * charge()),
         7,
-    )
-    .expect("fresh selection");
+    );
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 5, 5, 3)]);
     let records = publish(&mut h, chunk, full_budget()).expect("the rebased frame publishes");
     assert!(

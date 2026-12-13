@@ -97,22 +97,18 @@ impl Harness {
         Self {
             port: RecordingPort::new(ClientLimits::try_new().expect("frozen limits")),
             params: fixture_params(),
-            selection: LodSelection::try_new(epoch, Dimension::OVERWORLD, config, generation)
-                .expect("checked selection"),
+            selection: LodSelection::new(epoch, Dimension::OVERWORLD, config, generation),
         }
     }
 
-    fn frame(&mut self, center: TilePos) -> SelectionReport {
+    fn frame(&mut self) -> SelectionReport {
         self.port.submitted_tiles.clear();
         self.selection
-            .dispatch_frame(&mut self.port, center, &self.params)
+            .dispatch_frame(&mut self.port, &self.params)
             .expect("checked selection frame")
     }
 }
 
-/// `lod::no_near_overlap`: the far ring starts strictly outside the near
-/// mesh disk, never publishes a near-section identity, and carries the
-/// seed/config generation as both generation and content revision.
 #[test]
 fn no_near_overlap() {
     // View distance 8, multiplier 3: inner radius floor(8/4)+1 = 3, outer
@@ -120,8 +116,9 @@ fn no_near_overlap() {
     let config = far_config(true, 8, 3, 144 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
-    assert_eq!(harness.selection.queue_ring(center), 144, "exact band size");
-    let outcome = harness.frame(center);
+    harness.selection.set_center(center);
+    assert_eq!(harness.selection.pending_len(), 144, "exact band size");
+    let outcome = harness.frame();
     assert_eq!(
         outcome.dispatched(),
         144,
@@ -135,22 +132,17 @@ fn no_near_overlap() {
         outer, 6,
         "outer radius ceil(view_distance*far_multiplier/4)"
     );
-    let mut distances = harness
-        .port
-        .submitted_tiles
-        .iter()
-        .map(|tile| cheb(*tile, center))
-        .collect::<Vec<_>>();
-    distances.sort_unstable();
-    assert_eq!(*distances.first().expect("band"), 3, "lower edge admitted");
-    assert_eq!(*distances.last().expect("band"), 6, "upper edge admitted");
-
-    // The shell's nearest covered block starts at inner * 64 blocks, at or
-    // beyond the near mesh disk radius of view_distance * 16 blocks.
-    assert!(
-        distances.first().expect("band") * 64 >= i64::from(8) * 16,
-        "the far band never covers the near mesh disk"
-    );
+    let mut expected = Vec::new();
+    for x in -6..=6 {
+        for z in -6..=6 {
+            let tile = TilePos::new(x, z);
+            if cheb(tile, center) >= 3 {
+                expected.push(tile);
+            }
+        }
+    }
+    expected.sort_by_key(|&tile| (cheb(tile, center), tile.x(), tile.z()));
+    assert_eq!(harness.port.submitted_tiles, expected);
 
     let near_key = TerrainKey::Section(
         client_core::preparation::SectionKey::try_new(ChunkPos::new(0, 0), 0).expect("section"),
@@ -225,8 +217,9 @@ fn negative_tile_and_radius_edges() {
     let config = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, config);
     let center = tile_from_chunk(ChunkPos::new(-1, -1));
-    assert_eq!(harness.selection.queue_ring(center), 24);
-    let outcome = harness.frame(center);
+    harness.selection.set_center(center);
+    assert_eq!(harness.selection.pending_len(), 24);
+    let outcome = harness.frame();
     assert_eq!(outcome.dispatched(), 24);
     assert!(
         harness.port.submitted_tiles.contains(&TilePos::new(-2, -2)),
@@ -248,9 +241,9 @@ fn negative_tile_and_radius_edges() {
         );
     }
 
-    // Moving the center two tiles north drops the rows that left the
-    // band, the new near-disk center tile, and nothing else.
-    let removed = harness.selection.remove_out_of_ring(TilePos::new(-1, -3));
+    let before = harness.selection.in_flight_len();
+    harness.selection.set_center(TilePos::new(-1, -3));
+    let removed = before - harness.selection.in_flight_len();
     assert_eq!(removed, 11, "only the out-of-band rows drop");
     assert!(
         !harness.selection.tracks(TilePos::new(-1, -3)),
@@ -266,7 +259,7 @@ fn negative_tile_and_radius_edges() {
         "the surviving band is retained"
     );
     assert_eq!(
-        harness.selection.queue_ring(TilePos::new(-1, -3)),
+        harness.selection.pending_len(),
         11,
         "the newly entered rows requeue"
     );
@@ -313,8 +306,9 @@ fn disabled_has_no_jobs() {
     // submitted jobs, no tracked tiles.
     let disabled = far_config(false, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, disabled);
-    assert_eq!(harness.selection.queue_ring(TilePos::new(0, 0)), 0);
-    let outcome = harness.frame(TilePos::new(0, 0));
+    harness.selection.set_center(TilePos::new(0, 0));
+    assert_eq!(harness.selection.pending_len(), 0);
+    let outcome = harness.frame();
     assert_eq!(outcome.dispatched(), 0, "disabled selects no jobs");
     assert!(
         harness.port.submitted_tiles.is_empty(),
@@ -326,8 +320,9 @@ fn disabled_has_no_jobs() {
     // result above is the disabled branch and not an empty ring.
     let enabled = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, enabled);
-    assert_eq!(harness.selection.queue_ring(TilePos::new(0, 0)), 24);
-    let outcome = harness.frame(TilePos::new(0, 0));
+    harness.selection.set_center(TilePos::new(0, 0));
+    assert_eq!(harness.selection.pending_len(), 24);
+    let outcome = harness.frame();
     assert_eq!(outcome.dispatched(), 24);
 }
 
@@ -354,8 +349,9 @@ fn budget_plus_one_retained() {
     let config = far_config(true, 2, 3, 2 * static_charge_bytes(LodStep::Four) + 1);
     let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
-    assert_eq!(harness.selection.queue_ring(center), 24);
-    let outcome = harness.frame(center);
+    harness.selection.set_center(center);
+    assert_eq!(harness.selection.pending_len(), 24);
+    let outcome = harness.frame();
     assert_eq!(
         outcome.dispatched(),
         2,
@@ -372,7 +368,7 @@ fn budget_plus_one_retained() {
     // The next frame completes the in-flight pair and dispatches the next
     // two in the same total order.
     assert_eq!(harness.port.inner.advance(2), 2);
-    let outcome = harness.frame(center);
+    let outcome = harness.frame();
     assert_eq!(outcome.accepted_results(), 2);
     assert_eq!(outcome.stale_released(), 0);
     assert_eq!(outcome.dispatched(), 2);
@@ -386,14 +382,16 @@ fn budget_plus_one_retained() {
     // one full charge admits none — a job is never partially dispatched.
     let config = far_config(true, 2, 3, static_charge_bytes(LodStep::Four) + 1);
     let mut harness = Harness::new(1, 7, config);
-    assert_eq!(harness.selection.queue_ring(center), 24);
-    let outcome = harness.frame(center);
+    harness.selection.set_center(center);
+    assert_eq!(harness.selection.pending_len(), 24);
+    let outcome = harness.frame();
     assert_eq!(outcome.dispatched(), 1, "a single full charge fits");
     assert_eq!(harness.selection.pending_len(), 23);
     let config = far_config(true, 2, 3, static_charge_bytes(LodStep::Four) - 1);
     let mut harness = Harness::new(1, 7, config);
-    assert_eq!(harness.selection.queue_ring(center), 24);
-    let outcome = harness.frame(center);
+    harness.selection.set_center(center);
+    assert_eq!(harness.selection.pending_len(), 24);
+    let outcome = harness.frame();
     assert_eq!(outcome.dispatched(), 0, "no partial charge ever dispatches");
     assert_eq!(harness.selection.pending_len(), 24);
 }
@@ -409,12 +407,13 @@ fn old_seed_or_epoch_is_stale() {
     let config = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
-    assert_eq!(harness.selection.queue_ring(center), 24);
-    let outcome = harness.frame(center);
+    harness.selection.set_center(center);
+    assert_eq!(harness.selection.pending_len(), 24);
+    let outcome = harness.frame();
     assert_eq!(outcome.dispatched(), 24);
     assert_eq!(harness.port.inner.advance(24), 24);
     harness.selection.regenerate(8);
-    let outcome = harness.frame(center);
+    let outcome = harness.frame();
     assert_eq!(outcome.stale_released(), 24, "the old generation releases");
     assert_eq!(
         outcome.accepted_results(),
@@ -436,7 +435,7 @@ fn old_seed_or_epoch_is_stale() {
     // The new generation's own results are retained, and the old ones
     // never release a second time.
     assert_eq!(harness.port.inner.advance(24), 24);
-    let outcome = harness.frame(center);
+    let outcome = harness.frame();
     assert_eq!(
         outcome.accepted_results(),
         24,
@@ -449,7 +448,7 @@ fn old_seed_or_epoch_is_stale() {
         7,
         "the drained stale identity is preserved"
     );
-    let outcome = harness.frame(center);
+    let outcome = harness.frame();
     assert_eq!(outcome.stale_released(), 0, "no result releases twice");
     assert_eq!(outcome.accepted_results(), 0);
 
@@ -460,18 +459,18 @@ fn old_seed_or_epoch_is_stale() {
         8,
         far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four)),
     );
-    assert_eq!(harness.selection.queue_ring(center), 24);
-    assert_eq!(harness.frame(center).dispatched(), 24);
+    harness.selection.set_center(center);
+    assert_eq!(harness.selection.pending_len(), 24);
+    assert_eq!(harness.frame().dispatched(), 24);
     assert_eq!(harness.port.inner.advance(24), 24);
-    harness.selection = LodSelection::try_new(
+    harness.selection = LodSelection::new(
         SessionEpoch::try_new(2).unwrap(),
         Dimension::OVERWORLD,
         *harness.selection.config(),
         harness.selection.generation(),
-    )
-    .unwrap();
-    harness.selection.queue_ring(center);
-    let outcome = harness.frame(center);
+    );
+    harness.selection.set_center(center);
+    let outcome = harness.frame();
     assert_eq!(outcome.stale_released(), 24, "the old epoch releases");
     assert_eq!(outcome.accepted_results(), 0);
     assert_eq!(
@@ -489,14 +488,13 @@ fn moving_with_work_in_flight_reorders_only_the_missing_tiles() {
         far_config(true, 2, 3, 3 * static_charge_bytes(LodStep::Four)),
     );
     let start = TilePos::new(0, 0);
-    h.selection.queue_ring(start);
-    assert_eq!(h.frame(start).dispatched(), 3);
+    h.selection.set_center(start);
+    assert_eq!(h.frame().dispatched(), 3);
     assert_eq!(h.port.inner.advance(3), 3);
 
     let next = TilePos::new(-1, 0);
-    h.selection.remove_out_of_ring(next);
-    h.selection.queue_ring(next);
-    let report = h.frame(next);
+    h.selection.set_center(next);
+    let report = h.frame();
     assert_eq!(report.abandoned_released(), 1);
     assert_eq!(report.accepted_results(), 2);
     assert_eq!(report.retained_pending(), 19);
@@ -508,14 +506,14 @@ fn moving_with_work_in_flight_reorders_only_the_missing_tiles() {
             TilePos::new(-2, 1)
         ]
     );
-    assert_eq!(h.frame(next).abandoned_released(), 0);
+    assert_eq!(h.frame().abandoned_released(), 0);
     assert_eq!(
         h.port.submitted_tiles,
         [TilePos::new(0, -1), TilePos::new(0, 0), TilePos::new(0, 1)]
     );
 
     h.selection.regenerate(8);
-    assert_eq!(h.frame(next).dispatched(), 3);
+    assert_eq!(h.frame().dispatched(), 3);
     assert_eq!(
         h.port.submitted_tiles,
         [

@@ -762,8 +762,7 @@ fn terrain_fixture(value: u64, limits: client_core::contracts::ClientLimits) -> 
     TerrainFixture {
         publisher: TerrainPublisher::try_new().expect("terrain publisher"),
         queue: PreparationQueue::new(limits),
-        selection: LodSelection::try_new(epoch(value), Dimension::OVERWORLD, config, 7)
-            .expect("checked selection"),
+        selection: LodSelection::new(epoch(value), Dimension::OVERWORLD, config, 7),
         params: fixture_params(),
         registry: engine::native::mesh::try_new_registry(
             &[

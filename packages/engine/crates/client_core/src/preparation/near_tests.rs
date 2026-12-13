@@ -171,7 +171,7 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
     write(&mut world, chunk, 1, -56, 2);
     let (mut scheduler, mut queue, mut publisher) = owners(limits);
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
-    let mut selection = crate::preparation::lod::LodSelection::try_new(
+    let mut selection = crate::preparation::lod::LodSelection::new(
         scheduler.epoch,
         Dimension::OVERWORLD,
         LodConfig::try_new(
@@ -183,8 +183,7 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
         )
         .unwrap(),
         1,
-    )
-    .unwrap();
+    );
     scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     assert_eq!(
         scheduler
@@ -301,7 +300,7 @@ fn remaining_far_allowance_bounds_admissions_and_reports_only_actual_work() {
     let world = WorldConfirmed::default();
     let (scheduler, mut queue, mut publisher) = owners(limits);
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
-    let mut selection = crate::preparation::lod::LodSelection::try_new(
+    let mut selection = crate::preparation::lod::LodSelection::new(
         scheduler.epoch,
         Dimension::OVERWORLD,
         LodConfig::try_new(
@@ -313,8 +312,7 @@ fn remaining_far_allowance_bounds_admissions_and_reports_only_actual_work() {
         )
         .unwrap(),
         1,
-    )
-    .unwrap();
+    );
     let empty = stage(
         &world,
         scheduler.epoch,
@@ -749,14 +747,13 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
             one,
         )
         .unwrap();
-    let mut selection = crate::preparation::lod::LodSelection::try_new(
+    let mut selection = crate::preparation::lod::LodSelection::new(
         scheduler.epoch,
         Dimension::OVERWORLD,
         crate::preparation::LodConfig::try_new(false, 2, 3, crate::preparation::LodStep::Four, 1)
             .unwrap(),
         1,
-    )
-    .unwrap();
+    );
     let first = stage(
         &world,
         scheduler.epoch,
@@ -961,13 +958,12 @@ fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
                 one,
             )
             .unwrap();
-        let mut selection = crate::preparation::lod::LodSelection::try_new(
+        let mut selection = crate::preparation::lod::LodSelection::new(
             scheduler.epoch,
             dim,
             LodConfig::try_new(false, 2, 3, LodStep::Four, 4 << 20).unwrap(),
             1,
-        )
-        .unwrap();
+        );
         let frame = stage(
             world,
             scheduler.epoch,
