@@ -1,6 +1,6 @@
 //! Off-tick terrain preparation over the checked native worldgen provider.
 
-use domain::Dimension;
+use domain::{BLOCKS_PER_SECTION, Dimension, SECTIONS_PER_CHUNK};
 use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;
 
@@ -15,7 +15,7 @@ pub struct ChunkGenerator {
 }
 
 impl ChunkGenerator {
-    /// Prepares canonical materials and independent Go-compatible permutations.
+    /// Prepares canonical materials and seeded permutations for both dimensions.
     pub fn try_new(seed: i64, fluid_enabled: bool) -> Result<Self, ServerError> {
         let make = |dimension| {
             world::worldgen_params(seed, dimension, fluid_enabled).map_err(|_| {
@@ -26,7 +26,7 @@ impl ChunkGenerator {
         };
         Ok(Self {
             parameters: [make(Dimension::OVERWORLD)?, make(Dimension::DEPTHS)?],
-            dense: vec![0; 98_304].into_boxed_slice(),
+            dense: vec![0; BLOCKS_PER_SECTION * SECTIONS_PER_CHUNK].into_boxed_slice(),
         })
     }
 
@@ -34,9 +34,7 @@ impl ChunkGenerator {
     pub fn parameters(&self, dimension: Dimension) -> &WorldgenParams {
         &self.parameters[usize::from(dimension.get())]
     }
-}
 
-impl ChunkGenerator {
     /// Produces one owned compact chunk without acquiring authoritative state.
     pub fn generate(&mut self, key: ChunkKey) -> Result<Chunk, ServerError> {
         let used = NativeWorldgen
@@ -48,16 +46,14 @@ impl ChunkGenerator {
             .map_err(|_| ServerError::Internal {
                 invariant: "worldgen kernel",
             })?;
-        if used != 98_304 {
+        if used != self.dense.len() {
             return Err(ServerError::Internal {
                 invariant: "worldgen output length",
             });
         }
-        let mut sections = Vec::with_capacity(24);
-        for dense in self.dense.chunks_exact(4096) {
-            let dense = dense.try_into().map_err(|_| ServerError::Internal {
-                invariant: "worldgen output length",
-            })?;
+        let (dense_sections, _) = self.dense.as_chunks::<BLOCKS_PER_SECTION>();
+        let mut sections = Vec::with_capacity(SECTIONS_PER_CHUNK);
+        for dense in dense_sections {
             sections.push(compact_section(dense)?);
         }
         Ok(Chunk {
@@ -69,65 +65,106 @@ impl ChunkGenerator {
     }
 }
 
-// First appearance matches Go Compact; collection stops at the direct-mode
-// threshold while ID validation still examines every cell. Packing never
-// crosses word boundaries and starts from zero so high padding stays canonical.
-fn compact_section(dense: &[u16; 4096]) -> Result<ContainerSnapshot, ServerError> {
-    let mut palette = Vec::with_capacity(257);
-    for &id in dense {
-        if id > 32767 {
-            return Err(ServerError::Internal {
-                invariant: "worldgen block id",
-            });
-        }
-        if palette.len() <= 256 && !palette.contains(&id) {
-            palette.push(id);
-        }
+fn compact_section(dense: &[u16; BLOCKS_PER_SECTION]) -> Result<ContainerSnapshot, ServerError> {
+    if dense.iter().any(|&id| id > 32767) {
+        return Err(ServerError::Internal {
+            invariant: "worldgen block id",
+        });
     }
-    if palette.len() == 1 {
+    if dense.iter().all(|&id| id == dense[0]) {
         return Ok(ContainerSnapshot {
             kind: StorageKind::Single,
             bits: 0,
-            single: palette[0],
+            single: dense[0],
             palette: Vec::new(),
             packed: Vec::new(),
         });
     }
-    let (kind, bits) = match palette.len() {
-        2..=16 => (StorageKind::Indexed, 4),
-        17..=256 => (StorageKind::Indexed, 8),
-        _ => (StorageKind::Direct, 15),
-    };
-    let per_word = 64 / usize::from(bits);
-    let mut packed = vec![0u64; 4096usize.div_ceil(per_word)];
-    for (index, &id) in dense.iter().enumerate() {
-        let value = if kind == StorageKind::Direct {
-            u64::from(id)
-        } else {
-            palette
-                .iter()
-                .position(|&entry| entry == id)
-                .ok_or(ServerError::Internal {
-                    invariant: "worldgen block id",
-                })? as u64
+
+    let mut palette = Vec::with_capacity(16);
+    let mut slots = [0u8; BLOCKS_PER_SECTION];
+    let mut offset = 0;
+    for run in dense.chunk_by(|a, b| a == b) {
+        let id = run[0];
+        let slot = match palette.iter().position(|&entry| entry == id) {
+            Some(slot) => slot,
+            None if palette.len() == 256 => {
+                return Ok(ContainerSnapshot {
+                    kind: StorageKind::Direct,
+                    bits: 15,
+                    single: 0,
+                    palette: Vec::new(),
+                    packed: pack_words(dense, 15),
+                });
+            }
+            None => {
+                palette.push(id);
+                palette.len() - 1
+            }
         };
-        packed[index / per_word] |= value << ((index % per_word) * usize::from(bits));
+        slots[offset..offset + run.len()].fill(slot as u8);
+        offset += run.len();
     }
-    if kind == StorageKind::Direct {
-        palette = Vec::new();
-    }
+
+    let bits = if palette.len() <= 16 { 4 } else { 8 };
     Ok(ContainerSnapshot {
-        kind,
+        kind: StorageKind::Indexed,
         bits,
         single: 0,
         palette,
-        packed,
+        packed: pack_words(&slots, bits),
     })
+}
+
+fn pack_words<T: Copy + Into<u64>>(values: &[T; BLOCKS_PER_SECTION], bits: u8) -> Vec<u64> {
+    values
+        .chunks_exact(64 / usize::from(bits))
+        .map(|cells| {
+            cells
+                .iter()
+                .rev()
+                .fold(0, |word, &value| (word << bits) | value.into())
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seeded_chunks_preserve_every_block_when_reusing_the_generator() {
+        use domain::ChunkPos;
+
+        let mut generator = ChunkGenerator::try_new(0x005E_ED19_537A, true).unwrap();
+        let mut dense = vec![0; BLOCKS_PER_SECTION * SECTIONS_PER_CHUNK];
+        for (dimension, x, z) in [
+            (Dimension::OVERWORLD, -1, 0),
+            (Dimension::DEPTHS, 0, -1),
+            (Dimension::OVERWORLD, 0, 0),
+        ] {
+            let key = ChunkKey {
+                dimension,
+                pos: ChunkPos::new(x, z),
+            };
+            let chunk = generator.generate(key).unwrap();
+            let used = NativeWorldgen
+                .generate_chunk(generator.parameters(dimension), [x, z], &mut dense)
+                .unwrap();
+            assert_eq!(used, dense.len());
+            assert_eq!(chunk.sections.len(), SECTIONS_PER_CHUNK);
+            for (section, blocks) in chunk
+                .sections
+                .iter()
+                .zip(dense.chunks_exact(BLOCKS_PER_SECTION))
+            {
+                let view = storage::checked_section(section).unwrap();
+                for (index, &block) in blocks.iter().enumerate() {
+                    assert_eq!(view.block_at(index), Some(block), "{key:?}, cell {index}");
+                }
+            }
+        }
+    }
 
     fn cell(section: &ContainerSnapshot, index: usize) -> u16 {
         if section.kind == StorageKind::Single {
@@ -204,6 +241,7 @@ mod tests {
 
     #[test]
     fn compact_rejects_out_of_domain_ids_even_after_direct_transition() {
+        assert!(compact_section(&[32768; 4096]).is_err());
         for index in [0, 4095] {
             let mut dense: [u16; 4096] = std::array::from_fn(|i| (i % 257) as u16);
             dense[index] = 32768;
