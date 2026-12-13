@@ -241,8 +241,7 @@ fn rejected_cutout_preserves_the_original_and_releases_each_allocation_once() {
     assert_eq!(h.queue.invalidate(h.epoch).bytes_released(), 0);
 }
 
-#[test]
-fn full_preparation_arena_keeps_published_keys_and_releases_a_stale_cutout_request() {
+fn limited_scene(slots: usize) -> Harness {
     let mut h = scene();
     let b = h.limits;
     h.limits = ClientLimits::try_new_with(
@@ -254,25 +253,32 @@ fn full_preparation_arena_keeps_published_keys_and_releases_a_stale_cutout_reque
         b.prediction_journal(),
         b.message_work(),
         b.mesh_work(),
-        9,
+        slots,
         b.preparation_bytes(),
         b.family_records(),
         b.frame_bytes(),
     )
     .unwrap();
     h.queue = PreparationQueue::new(h.limits);
+    h
+}
+
+#[test]
+fn full_preparation_arena_keeps_published_keys_and_releases_a_stale_cutout_request() {
+    let mut h = limited_scene(9);
     let center = ChunkPos::new(-1, 0);
     publish(&mut h, center, full_budget()).unwrap();
     publish(&mut h, center, full_budget()).unwrap();
     let original = tile(&h).unwrap();
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
     let near = admit_surface(&mut h, ChunkPos::new(0, 0));
+    h.limits = limits_with(2, frozen_limits().frame_bytes());
     assert_eq!(
         publish(&mut h, center, full_budget()),
         Err(ClientError::Capacity)
     );
     assert_eq!(h.queue.retained_resources(), 9);
-    assert_eq!(h.publisher.retry_owned(), 1);
+    assert_eq!(h.publisher.retry_owned(), 2);
     assert_eq!(tile(&h), Some(original));
     assert_far_columns(&h, original, 4096, |_, _| true);
     set_mirror(&mut h, &[]);
@@ -280,4 +286,63 @@ fn full_preparation_arena_keeps_published_keys_and_releases_a_stale_cutout_reque
     assert_eq!(h.queue.retained_resources(), 8);
     assert!(h.queue.prepared_resource(&near).is_err());
     assert_eq!(tile(&h), Some(original));
+}
+
+#[test]
+fn full_arena_can_publish_a_cutout_without_forgetting_the_near_chunk() {
+    let mut h = limited_scene(9);
+    let center = ChunkPos::new(-1, 0);
+    publish(&mut h, center, full_budget()).unwrap();
+    publish(&mut h, center, full_budget()).unwrap();
+    let original = tile(&h).unwrap();
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
+    let near = admit_surface(&mut h, ChunkPos::new(0, 0));
+    let proposal = prepare_publication(&mut h, center, full_budget()).unwrap();
+    assert_far_columns(&h, original, 4096, |_, _| true);
+    assert_eq!(h.queue.retained_resources(), 9);
+    drop(proposal);
+    let retry = ClientWorkBudget::try_new(0, 0).unwrap();
+    publish(&mut h, center, retry).unwrap();
+    assert!(h.publisher.published_resources().contains(&near));
+    assert_far_columns(&h, tile(&h).unwrap(), 3840, |x, z| x >= 16 || z >= 16);
+    assert!(h.queue.prepared_resource(&original).is_err());
+    assert_eq!(h.queue.retained_resources(), 9);
+    assert_eq!(h.publisher.retry_owned(), 0);
+    assert!(publish(&mut h, center, retry).unwrap().is_empty());
+}
+
+#[test]
+fn full_arena_replaces_a_forgotten_near_mesh_at_a_stationary_camera() {
+    let mut h = limited_scene(2);
+    let origin = ChunkPos::new(0, 0);
+    set_mirror(
+        &mut h,
+        &[
+            (Dimension::OVERWORLD, 0, 0, 5),
+            (Dimension::OVERWORLD, -1, 0, 5),
+        ],
+    );
+    let forgotten = admit_surface(&mut h, origin);
+    let current = admit_surface(&mut h, ChunkPos::new(-1, 0));
+    publish(&mut h, origin, full_budget()).unwrap();
+    assert_eq!(h.queue.retained_resources(), 2);
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, -1, 0, 5)]);
+    let center = ChunkPos::new(-1, 0);
+    let paused = ClientWorkBudget::try_new(0, 0).unwrap();
+    assert!(publish(&mut h, center, paused).unwrap().is_empty());
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    for _ in 0..=8 {
+        publish(&mut h, center, one).unwrap();
+        assert!(h.queue.prepared_resource(&current).is_ok());
+        assert!(
+            h.queue.retained_resources() + h.queue.pending_jobs() + h.queue.completed_results()
+                <= 2
+        );
+        if let Some(key) = tile(&h) {
+            assert_far_columns(&h, key, 4096, |_, _| true);
+            assert!(h.queue.prepared_resource(&forgotten).is_err());
+            return;
+        }
+    }
+    panic!("full arena still blocked after a complete ring budget");
 }
