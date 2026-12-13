@@ -139,44 +139,102 @@ mod tests {
     #[test]
     fn overworld_snow_lands_on_exposed_ground_and_crowns_after_vegetation() {
         let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
-        let blocks = chunk(&p, [120, 96]);
-        let at = |i: usize, y: i32| blocks[(y - MIN_Y) as usize * 256 + i];
-        assert_eq!((at(11, 68), at(11, 69), at(11, 70)), (4, 85, 0));
-        let mut counts = [0usize; 3];
-        for i in 0..256 {
-            let y = (MIN_Y..MAX_Y).rev().find(|&y| at(i, y) != 0).unwrap();
-            match (at(i, y), at(i, y - 1)) {
-                (85, 4) => counts[0] += 1,
-                (85, 19) => counts[1] += 1,
-                (84, 4) => counts[2] += 1,
-                pair => panic!("column {i} at {y} has {pair:?}"),
+        for ([cx, cz], expected) in [([120, 96], [252, 0, 4]), ([40, 40], [114, 141, 1])] {
+            let blocks = chunk(&p, [cx, cz]);
+            let at = |i: usize, y: i32| blocks[(y - MIN_Y) as usize * 256 + i];
+            let mut counts = [0usize; 3];
+            for i in 0..256 {
+                let y = (MIN_Y..MAX_Y).rev().find(|&y| at(i, y) != 0).unwrap();
+                match (at(i, y), at(i, y - 1)) {
+                    (85, 4) => counts[0] += 1,
+                    (85, 19) => counts[1] += 1,
+                    (84, 4) => counts[2] += 1,
+                    pair => panic!("column {i} at {y} has {pair:?}"),
+                }
+                let queries: [_; 32] = std::array::from_fn(|n| ProbeQuery::Base {
+                    position: [
+                        cx * 16 + (i % 16) as i32,
+                        y + n as i32 - 29,
+                        cz * 16 + (i / 16) as i32,
+                    ],
+                });
+                let mut values = [ProbeValue::default(); 32];
+                NativeWorldProbe.probe(&p, &queries, &mut values).unwrap();
+                for (n, value) in values.into_iter().enumerate() {
+                    assert_eq!(
+                        value,
+                        ProbeValue::Block(at(i, y + n as i32 - 29)),
+                        "column {i} at index {n}"
+                    );
+                }
             }
-            let queries: [_; 32] = std::array::from_fn(|n| ProbeQuery::Base {
-                position: [
-                    1920 + (i % 16) as i32,
-                    y + n as i32 - 29,
-                    1536 + (i / 16) as i32,
-                ],
-            });
-            let mut values = [ProbeValue::default(); 32];
-            NativeWorldProbe.probe(&p, &queries, &mut values).unwrap();
-            for (n, value) in values.into_iter().enumerate() {
-                assert_eq!(
-                    value,
-                    ProbeValue::Block(at(i, y + n as i32 - 29)),
-                    "column {i} at index {n}"
-                );
+            assert_eq!(counts, expected, "{cx} {cz}");
+            assert_eq!(
+                blocks.iter().filter(|&&b| b == 85).count(),
+                counts[0] + counts[1]
+            );
+        }
+    }
+
+    #[test]
+    fn overworld_forest_crosses_negative_chunk_edges_in_either_order() {
+        let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
+        let west = chunk(&p, [-17, 16]);
+        let east = chunk(&p, [-16, 16]);
+        let other = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
+        assert_ne!(west, chunk(&other, [-17, 16]));
+        assert_eq!(east, chunk(&p, [-16, 16]));
+        assert_eq!(west, chunk(&p, [-17, 16]));
+
+        let mut leaf_tops = 0;
+        let mut rock = 0;
+        for i in 0..256 {
+            let top = east[i..]
+                .iter()
+                .step_by(256)
+                .rev()
+                .find(|&&b| b != 0)
+                .unwrap();
+            leaf_tops += usize::from(*top == 19);
+            rock += usize::from(*top == 2);
+        }
+        assert!((80..=160).contains(&leaf_tops));
+        assert!(rock > 0);
+
+        let mut crosses = false;
+        for z in 0..16 {
+            for y in 85..125 {
+                let i = (y - MIN_Y) as usize * 256 + z * 16;
+                let pair = [west[i + 15], east[i]];
+                crosses |= pair == [19, 19];
+                let queries = [-257, -256].map(|x| ProbeQuery::Base {
+                    position: [x, y, 256 + z as i32],
+                });
+                let mut values = [ProbeValue::default(); 2];
+                NativeWorldProbe.probe(&p, &queries, &mut values).unwrap();
+                assert_eq!(values, pair.map(ProbeValue::Block));
             }
         }
-        assert_eq!(counts, [149, 61, 46]);
-        assert_eq!(blocks.iter().filter(|&&b| b == 85).count(), 210);
+        assert!(crosses);
+    }
+
+    #[test]
+    fn overworld_dry_temperate_forests_and_plains_have_different_cover() {
+        let p = worldgen_params(-617, Dimension::OVERWORLD, true).unwrap();
+        let forest = chunk(&p, [77, 15]);
+        let plain = chunk(&p, [-48, 25]);
+        let grass = |blocks: &[u16]| blocks.iter().filter(|&&b| b == 84).count();
+        assert!(forest.contains(&17) && forest.contains(&19));
+        assert!(!plain.contains(&17) && !plain.contains(&19));
+        assert!(grass(&forest) > 0);
+        assert!(grass(&plain) > grass(&forest));
     }
 
     #[test]
     fn the_same_elevation_can_have_snow_short_grass_or_bare_ground() {
         for (seed, x, z, cover) in [
             (12345, 1922, 1551, 85),
-            (12345, 1923, 1551, 84),
+            (12345, 1924, 1551, 84),
             (42, -347, -322, 0),
         ] {
             let p = worldgen_params(seed, Dimension::OVERWORLD, true).unwrap();

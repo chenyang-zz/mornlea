@@ -91,25 +91,11 @@ pub(super) fn oak_tree_block_at(tree: &OakTree, m: &Materials, x: i32, y: i32, z
 }
 
 impl WorldgenParams {
-    /// 返回固定候选格中的有效橡树,与 Go `oakTreeForCell` 一致。
-    ///
-    /// 同一 `OAK_TREE_SALT` 哈希的不交位域各自确定一项特征,不引入新噪声:
-    /// 0 位是生成门槛(偶数生成)、1..3 位是根 X 格内偏移、4..6 位是根 Z
-    /// 格内偏移、7..13 位是普通树高(7 比特 `% 3` 给 43/43/42,近似均匀取
-    /// 满 5..7)、14..21 位是珍异门槛(`< 21`,21/256≈8.2%)、第 22 位是冠形
-    /// 档(置位为蓬松)、23..25 位是珍异树高(`8 + 位域 % 5`,取 8..12)、
-    /// 第 26 位是分杈条数(置位为两条)、27..30 位是两条分杈方向。位域两两
-    /// 不交,树高、冠形、珍异判定相互独立确定。
-    ///
     /// The root must stand on grass and the crown must fit in the world.
     /// Only the trunk needs clear space. Obstructed branches are clipped on placement.
     pub(super) fn oak_tree_for_cell(&self, cell_x: i32, cell_z: i32) -> Option<OakTree> {
         let hash = ore_hash(self.seed, cell_x, 0, cell_z, OAK_TREE_SALT);
-        if hash & 1 != 0 {
-            return None;
-        }
-        let x = (cell_x << OAK_TREE_CELL_SHIFT).wrapping_add(((hash >> 1) & 7) as i32);
-        let z = (cell_z << OAK_TREE_CELL_SHIFT).wrapping_add(((hash >> 4) & 7) as i32);
+        let (x, z) = self.oak_root(cell_x, cell_z, hash)?;
         let rare = ((hash >> 14) & 0xFF) < 21;
         let height = if rare {
             (8 + ((hash >> 23) & 7) % 5) as i32
@@ -145,21 +131,12 @@ impl WorldgenParams {
         })
     }
 
-    /// 单点橡树查询:合并全部可能覆盖 (x,y,z) 的候选树,原木优先,与 Go
-    /// `treeBlockAt` 的 cellZ 外层、cellX 内层遍历顺序一致。
-    ///
-    /// 邻域半径取 3:珍异大冠旁侧突出主干 3 格、分杈横向伸 3 格,任一候选
-    /// 的影响都落在此半径内;半径不足会让跨界树在单点与整块之间分叉。
     pub(super) fn tree_block_at(&self, x: i32, y: i32, z: i32) -> (u16, i32) {
         let mut top = WORLD_MIN_Y - 1;
         let m = self.materials;
         let mut leaf = false;
-        let cell_z_min = z.wrapping_sub(3) >> OAK_TREE_CELL_SHIFT;
-        let cell_z_max = z.wrapping_add(3) >> OAK_TREE_CELL_SHIFT;
-        let cell_x_min = x.wrapping_sub(3) >> OAK_TREE_CELL_SHIFT;
-        let cell_x_max = x.wrapping_add(3) >> OAK_TREE_CELL_SHIFT;
-        for cell_z in cell_z_min..=cell_z_max {
-            for cell_x in cell_x_min..=cell_x_max {
+        for cell_z in self.oak_cells(z, 1) {
+            for cell_x in self.oak_cells(x, 1) {
                 let Some(tree) = self.oak_tree_for_cell(cell_x, cell_z) else {
                     continue;
                 };
@@ -186,14 +163,6 @@ impl WorldgenParams {
         (if leaf { m.leaves } else { m.air }, top)
     }
 
-    /// 把覆盖当前区块的有效候选树写入 dense 数组,与 Go `applyOakTrees` 一致:
-    /// 树按 cellZ 外层、cellX 内层顺序应用;单棵树按 y/z/x 顺序写入;
-    /// 原木可覆盖空气与树叶,树叶仅覆盖空气。
-    ///
-    /// 落笔盒取根 ±3、顶上两层:珍异大冠与分杈的最大水平伸展都是 3 格,
-    /// 蓬松顶与大冠最高到顶上第二层;盒外不可能有本树的方块,盒内越界 Y
-    /// 逐格跳过。原木(含分杈)只覆盖空气与树叶、树叶只覆盖空气,因此固体
-    /// 地形永远不被改写,分杈撞上固体时自然截断。
     pub(super) fn apply_oak_trees(
         &self,
         chunk_x: i32,
@@ -204,32 +173,23 @@ impl WorldgenParams {
         let m = self.materials;
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
-        let cell_z_min = base_z.wrapping_sub(3) >> OAK_TREE_CELL_SHIFT;
-        let cell_z_max = base_z.wrapping_add(SECTION_SIZE + 2) >> OAK_TREE_CELL_SHIFT;
-        let cell_x_min = base_x.wrapping_sub(3) >> OAK_TREE_CELL_SHIFT;
-        let cell_x_max = base_x.wrapping_add(SECTION_SIZE + 2) >> OAK_TREE_CELL_SHIFT;
-        for cell_z in cell_z_min..=cell_z_max {
-            for cell_x in cell_x_min..=cell_x_max {
+        for cell_z in self.oak_cells(base_z, SECTION_SIZE) {
+            for cell_x in self.oak_cells(base_x, SECTION_SIZE) {
                 let Some(tree) = self.oak_tree_for_cell(cell_x, cell_z) else {
                     continue;
                 };
+                let span = |root: i32, base: i32| {
+                    let local = root - base;
+                    (local - vegetation::CROWN_RADIUS).max(0)
+                        ..=(local + vegetation::CROWN_RADIUS).min(SECTION_SIZE - 1)
+                };
                 for y in tree.root_y..=tree.root_y + tree.height + 1 {
-                    for z in tree.root_z.wrapping_sub(3)..=tree.root_z.wrapping_add(3) {
-                        for x in tree.root_x.wrapping_sub(3)..=tree.root_x.wrapping_add(3) {
-                            // 与 Go `pos.Chunk() != chunk.Pos` 判定等价:
-                            // 世界坐标算术右移 4 即 floor 除 16。
-                            if (x >> SECTION_SHIFT) != chunk_x
-                                || (z >> SECTION_SHIFT) != chunk_z
-                                || !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y)
-                            {
-                                continue;
-                            }
-                            let block = oak_tree_block_at(&tree, &m, x, y, z);
+                    for lz in span(tree.root_z, base_z) {
+                        for lx in span(tree.root_x, base_x) {
+                            let block = oak_tree_block_at(&tree, &m, base_x + lx, y, base_z + lz);
                             if block == m.air {
                                 continue;
                             }
-                            let lx = x & (SECTION_SIZE - 1);
-                            let lz = z & (SECTION_SIZE - 1);
                             let index = dense_index(lx, y, lz);
                             let current = dense[index];
                             if current == m.air || (current == m.leaves && block == m.oak_log) {

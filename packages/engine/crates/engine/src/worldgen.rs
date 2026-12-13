@@ -7,6 +7,7 @@ mod noise;
 pub(crate) mod spawn;
 mod terrain;
 mod trees;
+mod vegetation;
 use trees::*;
 mod tree_blocks;
 pub(crate) use tree_blocks::*;
@@ -59,13 +60,7 @@ const IRON_SALT: u64 = 0xC2B2_AE3D_27D4_EB4F;
 const OAK_TREE_CELL_SHIFT: u32 = 3;
 const OAK_TREE_SALT: u64 = 0xA24B_AED4_963E_E407;
 
-/// 运行时树形几何(树苗长成橡树)的参数派生 salt,ASCII "SAPLTREE"。
-///
-/// 与 `OAK_TREE_SALT`(世界生成 8×8 候选格网格)和
-/// `SHORT_GRASS_GENERATION_SALT`(自然短草列)完全独立:生长几何必须能从
-/// 任意根坐标确定性派生,不能借用世界生成的候选格网格,否则同一坐标的
-/// 生长结果会随区块生成顺序与候选格布局漂移。冻结后不得改动,改动即让
-/// 既有世界里的树苗长成另一棵树。
+/// Sapling shape depends on the root, independently of world generation.
 const TREE_BLOCKS_SALT: u64 = 0x5341_504C_5452_4545;
 
 /// 运行时树形几何写入的方块编号:协议稳定值,与 Go `core` 的 `OakLogID`
@@ -80,10 +75,6 @@ const TREE_BLOCKS_LEAVES: u16 = 19;
 /// 显式失败而不是静默截断。
 const TREE_BLOCKS_MAX_RECORDS: usize = 128;
 
-/// 自然短草列判定的冻结 salt(natural-grass-seeds design 决策 3)。
-/// 只借用既有 `ore_hash` wrapping 整数哈希,不用全局 RNG、浮点概率或
-/// 区块内坐标;`hash & 3 == 0` 给合格草地列恰 1/4 的独立稀疏命中,与玩家
-/// 除草掉落的 salt 完全独立。
 const SHORT_GRASS_GENERATION_SALT: u64 = 0x5348_4F52_5447_5253;
 
 /// 调用方传入的方块材料表;engine 不硬编码任何 BlockID。
@@ -237,10 +228,6 @@ impl WorldgenParams {
         }
     }
 
-    fn short_grass_candidate(&self, x: i32, z: i32) -> bool {
-        ore_hash(self.seed, x, 0, z, SHORT_GRASS_GENERATION_SALT) & 3 == 0
-    }
-
     pub(crate) fn snow_at_surface(&self, x: i32, top: i32, z: i32, material: u16) -> bool {
         top < WORLD_MAX_Y - 1
             && !(material == self.materials.grass && self.short_grass_candidate(x, z))
@@ -389,12 +376,6 @@ pub(crate) fn dense_index(lx: i32, y: i32, lz: i32) -> usize {
 #[path = "worldgen_tests.rs"]
 mod tests;
 
-/// 运行时树形几何(`tree_blocks`)的主题测试。
-///
-/// 该入口与世界生成的 8×8 候选格橡树是两条独立路径:参数由 `TREE_BLOCKS_SALT`
-/// 从 (世界种子, 根坐标) 派生,因此这里既不断言世界生成行为,也不复用
-/// `oak_tree_for_cell` 的语料;层形复用由「记录集合逐层等于普通档树冠层」
-/// 这一可观察断言覆盖。
 #[cfg(test)]
 #[path = "worldgen/tree_blocks_tests.rs"]
 mod tree_blocks_tests;

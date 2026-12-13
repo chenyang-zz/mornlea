@@ -1,6 +1,6 @@
 ---
 doc_id: gameplay-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-13.1
 language: en
 counterpart: gameplay.zh.md
 ---
@@ -55,6 +55,8 @@ To move a whole stack, drag it or left-click the source and destination in order
 | 2 arrows | 1 gravel above 1 stick |
 
 ## Materials and shelter
+
+When you create a world, the server looks for dry land in the Overworld. The origin can be in the ocean. Look for oak logs in forests. Trees are scarce on snowy plains, and snow can settle on oak crowns in cold forests.
 
 New players start with an empty inventory. With an empty hand, mine oak logs and stone. Make planks, sticks, and a workbench, then craft a stone pickaxe to collect coal and raw iron from ore.
 
