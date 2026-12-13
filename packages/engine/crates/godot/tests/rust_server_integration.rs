@@ -33,7 +33,7 @@ use ::client_core::{
 };
 use abi::boundary::{
     BoundaryValue,
-    FrameProjection::{Scene, Ui},
+    FrameProjection::{self, Scene, SceneUi, Ui},
 };
 use domain::*;
 use server::contracts::{ActorKey, RuleEffect};
@@ -1168,6 +1168,8 @@ fn actual_terrain_source_tracks_only_the_last_pulled_live_frame() {
     assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_err());
 }
 
+const PROJECTIONS: [FrameProjection; 3] = [Scene, Ui, SceneUi];
+
 fn typed_family<'a>(frame: &'a BoundaryValue, name: &str) -> &'a BoundaryValue {
     let families = frame.field("families").unwrap().as_list().unwrap();
     families
@@ -1253,14 +1255,14 @@ fn actual_scene_projection_preserves_view_records_and_native_terrain() {
     assert_eq!(source, snapshot.as_ref());
     let stale = rig.epoch;
     rig.reset();
-    for projection in [Scene, Ui] {
+    for projection in PROJECTIONS {
         assert_eq!(
             rig.arena.pull_projection(rig.token, stale, projection),
             Err(ClientError::StaleEpoch)
         );
     }
     rig.login();
-    for projection in [Scene, Ui] {
+    for projection in PROJECTIONS {
         assert!(
             rig.arena
                 .pull_projection(rig.token, rig.epoch, projection)
@@ -1268,12 +1270,59 @@ fn actual_scene_projection_preserves_view_records_and_native_terrain() {
         );
     }
     rig.arena.close(rig.token).unwrap();
-    for projection in [Scene, Ui] {
+    for projection in PROJECTIONS {
         assert_eq!(
             rig.arena.pull_projection(rig.token, rig.epoch, projection),
             Err(ClientError::InvalidState)
         );
     }
+}
+
+#[test]
+fn combined_projection_matches_both_views_after_authority_confirms_selection() {
+    let mut rig = rust_server::Rig::memory();
+    rig.login();
+    let select = action(ClientIntent::SelectHotbar(HotbarSlot::new(2).unwrap()));
+    rig.submit(vec![select]).unwrap();
+    rig.server.tick();
+    rig.pump();
+    let work = ::client_core::ClientWorkBudget::try_new(64, 32).unwrap();
+    let report = rig.arena.step(rig.token, rig.epoch, work).unwrap();
+    assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_err());
+
+    let combined = rig
+        .arena
+        .pull_projection(rig.token, rig.epoch, SceneUi)
+        .unwrap();
+    combined.exact_fields(&["ui_frame", "scene_frame"]).unwrap();
+    let (source, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    assert_eq!(source.frame_index(), report.frame_index());
+    assert_eq!(source, rig.capture.borrow().frame.as_deref().unwrap());
+    assert_eq!(
+        rig.arena.visible_frame(rig.token).unwrap(),
+        rig.boundary.as_ref().unwrap()
+    );
+
+    let ui = combined.field("ui_frame").unwrap();
+    let inventory = typed_family(ui, "inventory-ui")
+        .field("records")
+        .unwrap()
+        .as_list()
+        .unwrap();
+    assert!(inventory.iter().any(|record| matches!(
+        record.field("view").unwrap().tag(),
+        Some(("Inventory", state)) if state.field("selected") == Some(&BoundaryValue::Int(2))
+    )));
+    assert_eq!(
+        ui,
+        &rig.arena.pull_projection(rig.token, rig.epoch, Ui).unwrap()
+    );
+    assert_eq!(
+        combined.field("scene_frame").unwrap(),
+        &rig.arena
+            .pull_projection(rig.token, rig.epoch, Scene)
+            .unwrap()
+    );
 }
 
 #[test]
@@ -1309,7 +1358,7 @@ fn injected_scene_publications_validate_unprojected_families_before_retention() 
         ),
     ] {
         let invalid = PresentationFrame::try_new(epoch, revision, index, families).unwrap();
-        for projection in [Scene, Ui] {
+        for projection in PROJECTIONS {
             rig.capture.borrow_mut().inject = Some(invalid.clone());
             assert_eq!(
                 rig.arena.pull_projection(rig.token, rig.epoch, projection),
@@ -1332,7 +1381,7 @@ fn actual_scene_ownership_survives_steps_without_full_frame_copies() {
     rig.reset();
     assert!(!rig.arena.owns_terrain(rig.token));
     let work = ::client_core::ClientWorkBudget::try_new(64, 32).unwrap();
-    for projection in [Scene, Ui] {
+    for projection in PROJECTIONS {
         rig.arena.step(rig.token, rig.epoch, work).unwrap();
         assert!(rig.arena.owns_terrain(rig.token));
         assert!(rig.arena.visible_frame(rig.token).is_err());
