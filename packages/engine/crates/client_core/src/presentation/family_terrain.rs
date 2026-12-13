@@ -28,6 +28,7 @@ use crate::presentation::ProjectionView;
 use crate::presentation::assembly::validate_family_budget;
 use crate::presentation::frame::{FamilyRecords, TerrainMaterial, TerrainRecord};
 
+mod coverage;
 mod publisher;
 
 /// The far-shell light summary: the procedural shell renders a sky-lit
@@ -152,22 +153,6 @@ fn upsert_record(
         light,
         Some(key),
     )
-}
-
-/// The latest full key wins the upsert slot for each dimension and terrain identity.
-fn push_upsert(near: &mut Vec<TerrainRecord>, far: &mut Vec<TerrainRecord>, record: TerrainRecord) {
-    let target = match record.key() {
-        TerrainKey::Section(_) => near,
-        TerrainKey::LodTile(_) => far,
-    };
-    if let Some(slot) = target
-        .iter_mut()
-        .find(|held| held.dimension() == record.dimension() && held.key() == record.key())
-    {
-        *slot = record;
-    } else {
-        target.push(record);
-    }
 }
 
 /// The transparent port probe: a `PreparationPort` adapter over the real

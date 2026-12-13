@@ -523,3 +523,30 @@ fn moving_with_work_in_flight_reorders_only_the_missing_tiles() {
         ]
     );
 }
+
+#[test]
+fn returning_to_a_tile_does_not_transfer_an_old_completion_to_its_new_job() {
+    let mut h = Harness::new(
+        1,
+        7,
+        far_config(true, 2, 2, static_charge_bytes(LodStep::Four)),
+    );
+    let center = TilePos::new(0, 0);
+    h.selection.set_center(center);
+    assert_eq!(h.frame().dispatched(), 1);
+    let first = h.port.submitted_keys[0];
+    h.selection.set_center(TilePos::new(5, 5));
+    h.selection.set_center(center);
+    assert_eq!(h.frame().dispatched(), 1);
+    let replacement = h.port.submitted_keys[1];
+    assert_eq!(first.key(), replacement.key());
+    assert_ne!(first.job_id(), replacement.job_id());
+
+    assert_eq!(h.port.inner.advance(1), 1);
+    let old = h.frame();
+    assert_eq!(old.abandoned_released(), 1);
+    assert_eq!(old.accepted_results(), 0);
+    assert_eq!(h.port.inner.advance(1), 1);
+    assert_eq!(h.frame().accepted_results(), 1);
+    assert_eq!(h.port.drained, [first, replacement]);
+}

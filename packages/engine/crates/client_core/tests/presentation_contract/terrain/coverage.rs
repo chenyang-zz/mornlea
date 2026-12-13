@@ -1,0 +1,283 @@
+use super::*;
+use client_core::preparation::PreparedGeometry;
+use engine::native::contracts::LodFace;
+
+fn scene() -> Harness {
+    let mut h = new_harness(1, 7, far_config(true, 2, 2, 8 * charge()), frozen_limits());
+    h.registry =
+        engine::native::mesh::try_new_registry(h.registry.entries(), &[0, 1, 0, 0, 0, 0], 0, 5)
+            .unwrap()
+            .into();
+    h
+}
+
+fn admit_surface(h: &mut Harness, chunk: ChunkPos) -> PreparedResourceKey {
+    let mut blocks = vec![0; 110592];
+    blocks[13 * 4096..13 * 4096 + 256].fill(1);
+    let view = OwnedMeshView::try_new(
+        blocks.into_boxed_slice().try_into().unwrap(),
+        [true; 9],
+        Box::new([[64; 256]; 9]),
+        64,
+        h.registry.clone(),
+    )
+    .unwrap();
+    let key = *near_job(h, chunk, 8, 5, 1).key();
+    admit_near(
+        h,
+        PreparationJob::try_new(key, PreparationPayload::Near(view)).unwrap(),
+    )
+    .unwrap();
+    key
+}
+
+fn tile(h: &Harness) -> Option<PreparedResourceKey> {
+    let mut matching = h
+        .publisher
+        .published_resources()
+        .iter()
+        .copied()
+        .filter(|key| *key.key() == TerrainKey::LodTile(TilePos::new(0, 0)));
+    let first = matching.next();
+    assert!(matching.next().is_none(), "multiple meshes for tile (0, 0)");
+    first
+}
+
+fn assert_far_columns(
+    h: &Harness,
+    far: PreparedResourceKey,
+    count: usize,
+    visible: impl Fn(i32, i32) -> bool,
+) {
+    let geometry = h.queue.prepared_resource(&far).unwrap();
+    let PreparedGeometry::Far(quads) = geometry.as_ref() else {
+        panic!("expected far terrain")
+    };
+    let mut columns = [[false; 64]; 64];
+    for quad in quads.iter().filter(|q| q.face() == LodFace::Top) {
+        for x in quad.x()..quad.x() + i32::from(quad.w()) {
+            for z in quad.z()..quad.z() + i32::from(quad.d()) {
+                assert!(visible(x, z), "far mesh overlaps near at ({x}, {z})");
+                let occupied = &mut columns[z as usize][x as usize];
+                assert!(!*occupied, "duplicate far top at ({x}, {z})");
+                *occupied = true;
+            }
+        }
+    }
+    assert_eq!(columns.iter().flatten().filter(|&&b| b).count(), count);
+}
+
+#[test]
+fn partial_near_coverage_keeps_the_rest_of_the_tile_across_the_ring_boundary() {
+    let mut h = scene();
+    let origin = ChunkPos::new(0, 0);
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
+    let near = admit_surface(&mut h, origin);
+    let outside = ChunkPos::new(-1, 0);
+    publish(&mut h, outside, full_budget()).unwrap();
+    publish(&mut h, outside, full_budget()).unwrap();
+    let far = tile(&h).unwrap();
+    let surface = h.queue.prepared_resource(&near).unwrap();
+    let PreparedGeometry::Near(quads) = surface.as_ref() else {
+        panic!("expected near terrain")
+    };
+    assert_eq!(
+        quads
+            .iter()
+            .filter(|q| q.face() == 3)
+            .map(|q| i32::from(q.w()) * i32::from(q.h()))
+            .sum::<i32>(),
+        256
+    );
+    assert_far_columns(&h, far, 3840, |x, z| x >= 16 || z >= 16);
+    for center in [origin, origin, outside, outside] {
+        publish(&mut h, center, full_budget()).unwrap();
+        assert_eq!(tile(&h), Some(far));
+        assert!(h.publisher.published_resources().contains(&near));
+    }
+}
+
+#[test]
+fn changing_coverage_commits_near_and_far_together_after_an_abandoned_frame() {
+    let mut h = scene();
+    let outside = ChunkPos::new(-1, 0);
+    set_mirror(&mut h, &[]);
+    publish(&mut h, outside, full_budget()).unwrap();
+    publish(&mut h, outside, full_budget()).unwrap();
+    let full = tile(&h).unwrap();
+    let original = h.queue.prepared_resource(&full).unwrap();
+
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
+    let near = admit_surface(&mut h, ChunkPos::new(0, 0));
+    let proposal = prepare_publication(&mut h, outside, full_budget()).unwrap();
+    let clipped = *proposal
+        .records()
+        .iter()
+        .filter_map(TerrainRecord::resource)
+        .find(|key| key.key() == full.key())
+        .expect("replacement in the same frame");
+    assert_far_columns(&h, clipped, 3840, |x, z| x >= 16 || z >= 16);
+    drop(proposal);
+    assert_eq!(tile(&h), Some(full));
+    assert!(!h.publisher.published_resources().contains(&near));
+    assert!(Arc::ptr_eq(
+        &original,
+        &h.queue.prepared_resource(&full).unwrap()
+    ));
+
+    publish(&mut h, outside, full_budget()).unwrap();
+    assert_eq!(tile(&h), Some(clipped));
+    assert!(h.publisher.published_resources().contains(&near));
+    assert!(h.queue.prepared_resource(&full).is_err());
+    set_mirror(&mut h, &[]);
+    publish(&mut h, outside, full_budget()).unwrap();
+    assert_eq!(
+        h.queue.prepared_resource(&tile(&h).unwrap()).unwrap(),
+        original
+    );
+    assert!(h.queue.prepared_resource(&near).is_err());
+    assert!(h.queue.prepared_resource(&clipped).is_err());
+    assert_eq!(h.queue.retained_resources(), 8);
+}
+
+#[test]
+fn unrelated_far_results_cannot_retire_a_waiting_near_surface() {
+    let mut h = scene();
+    let origin = ChunkPos::new(0, 0);
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
+    let near = admit_surface(&mut h, origin);
+    publish(&mut h, origin, full_budget()).unwrap();
+    publish(&mut h, origin, full_budget()).unwrap();
+    assert!(tile(&h).is_none());
+    set_mirror(&mut h, &[]);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let mut unrelated = false;
+    for _ in 0..=8 {
+        let changes = publish(&mut h, ChunkPos::new(-1, 0), one).unwrap();
+        if let Some(far) = tile(&h) {
+            assert_far_columns(&h, far, 4096, |_, _| true);
+            assert!(unrelated, "an unrelated tile should finish first");
+            assert!(!h.publisher.published_resources().contains(&near));
+            assert!(h.queue.prepared_resource(&near).is_err());
+            return;
+        }
+        unrelated |= changes.iter().any(|r| r.resource().is_some());
+        assert!(h.publisher.published_resources().contains(&near));
+        assert!(h.queue.prepared_resource(&near).is_ok());
+    }
+    panic!("far replacement never arrived");
+}
+
+#[test]
+fn a_tile_entering_the_near_square_retires_when_all_chunks_are_ready() {
+    let mut h = scene();
+    set_mirror(&mut h, &[]);
+    let outside = ChunkPos::new(-1, 0);
+    publish(&mut h, outside, full_budget()).unwrap();
+    publish(&mut h, outside, full_budget()).unwrap();
+    let chunks: Vec<_> = (0..4)
+        .flat_map(|x| (0..4).map(move |z| (Dimension::OVERWORLD, x, z, 5)))
+        .collect();
+    set_mirror(&mut h, &chunks);
+    for &(_, x, z, _) in &chunks {
+        admit_surface(&mut h, ChunkPos::new(x, z));
+    }
+    let origin = ChunkPos::new(0, 0);
+    publish(&mut h, origin, ClientWorkBudget::try_new(0, 15).unwrap()).unwrap();
+    let last = tile(&h).expect("one near chunk still pending");
+    assert_far_columns(&h, last, 256, |x, z| x >= 48 && z >= 48);
+    publish(&mut h, origin, full_budget()).unwrap();
+    assert!(tile(&h).is_none());
+    assert!(h.queue.prepared_resource(&last).is_err());
+    assert_eq!(
+        h.publisher
+            .published_resources()
+            .iter()
+            .filter(|key| matches!(key.key(), TerrainKey::Section(_)))
+            .count(),
+        16
+    );
+}
+
+#[test]
+fn rejected_cutout_preserves_the_original_and_releases_each_allocation_once() {
+    let mut h = scene();
+    let center = ChunkPos::new(-1, 0);
+    publish(&mut h, center, full_budget()).unwrap();
+    publish(&mut h, center, full_budget()).unwrap();
+    let original = tile(&h).unwrap();
+    let original_geometry = h.queue.prepared_resource(&original).unwrap();
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
+    admit_surface(&mut h, ChunkPos::new(0, 0));
+    h.limits = limits_with(2, frozen_limits().frame_bytes());
+    let mut charge = None;
+    for _ in 0..3 {
+        assert_eq!(
+            publish(&mut h, center, full_budget()),
+            Err(ClientError::Capacity)
+        );
+        assert_eq!(tile(&h), Some(original));
+        assert_eq!(h.publisher.retry_owned(), 2);
+        assert!(Arc::ptr_eq(
+            &original_geometry,
+            &h.queue.prepared_resource(&original).unwrap()
+        ));
+        assert_eq!(*charge.get_or_insert(h.queue.charge()), h.queue.charge());
+    }
+    h.limits = frozen_limits();
+    publish(&mut h, center, full_budget()).unwrap();
+    assert_far_columns(&h, tile(&h).unwrap(), 3840, |x, z| x >= 16 || z >= 16);
+    assert_eq!(
+        charge,
+        Some(h.queue.charge()),
+        "the uncut allocation is shared"
+    );
+    set_mirror(&mut h, &[]);
+    let proposal = prepare_publication(&mut h, center, full_budget()).unwrap();
+    drop(proposal);
+    let charged = h.queue.charge();
+    assert_eq!(h.queue.invalidate(h.epoch).bytes_released(), charged as u64);
+    assert_eq!(h.queue.charge(), 0);
+    assert_eq!(h.queue.invalidate(h.epoch).bytes_released(), 0);
+}
+
+#[test]
+fn full_preparation_arena_keeps_published_keys_and_releases_a_stale_cutout_request() {
+    let mut h = scene();
+    let b = h.limits;
+    h.limits = ClientLimits::try_new_with(
+        b.queued_input_events(),
+        b.inbound_observations(),
+        b.inbound_bytes(),
+        b.outbound_commands(),
+        b.outbound_bytes(),
+        b.prediction_journal(),
+        b.message_work(),
+        b.mesh_work(),
+        9,
+        b.preparation_bytes(),
+        b.family_records(),
+        b.frame_bytes(),
+    )
+    .unwrap();
+    h.queue = PreparationQueue::new(h.limits);
+    let center = ChunkPos::new(-1, 0);
+    publish(&mut h, center, full_budget()).unwrap();
+    publish(&mut h, center, full_budget()).unwrap();
+    let original = tile(&h).unwrap();
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
+    let near = admit_surface(&mut h, ChunkPos::new(0, 0));
+    assert_eq!(
+        publish(&mut h, center, full_budget()),
+        Err(ClientError::Capacity)
+    );
+    assert_eq!(h.queue.retained_resources(), 9);
+    assert_eq!(h.publisher.retry_owned(), 1);
+    assert_eq!(tile(&h), Some(original));
+    assert_far_columns(&h, original, 4096, |_, _| true);
+    set_mirror(&mut h, &[]);
+    assert!(publish(&mut h, center, full_budget()).unwrap().is_empty());
+    assert_eq!(h.queue.retained_resources(), 8);
+    assert!(h.queue.prepared_resource(&near).is_err());
+    assert_eq!(tile(&h), Some(original));
+}

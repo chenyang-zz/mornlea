@@ -1006,3 +1006,77 @@ fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
     write_at(&mut world, torch, 3, 0);
     assert_eq!(publish(&world, None), (Opaque, 15, 0));
 }
+
+#[test]
+fn far_coverage_waits_for_every_surface_section_of_a_confirmed_column() {
+    use crate::preparation::{LodConfig, LodStep, TilePos, lod::LodSelection};
+    use engine::native::contracts::LodFace;
+    let limits = ClientLimits::try_new().unwrap();
+    let dimension = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let chunk = ChunkPos::new(-1, -1);
+    let mut world = WorldConfirmed::default();
+    column(&mut world, dimension, chunk, 1);
+    write(&mut world, chunk, 1, -56, 2);
+    write_at(&mut world, BlockPos::new(-10, 64, -10), 2, 2);
+    let (mut scheduler, mut queue, mut publisher) = owners(limits);
+    let config = LodConfig::try_new(true, 2, 2, LodStep::Four, u32::MAX).unwrap();
+    let mut selection = LodSelection::new(scheduler.epoch, dimension, config, 1);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let all = ClientWorkBudget::try_new(0, 32).unwrap();
+    for section in [None, Some(0), Some(8)] {
+        if let Some(index) = section {
+            scheduler.cursor = Some((chunk.x(), chunk.z(), index));
+            assert_eq!(
+                scheduler
+                    .dispatch(
+                        &world,
+                        dimension,
+                        None,
+                        &registry,
+                        &mut publisher,
+                        &mut queue,
+                        one
+                    )
+                    .unwrap(),
+                1
+            );
+        }
+        let proposal = stage(
+            &world,
+            scheduler.epoch,
+            limits,
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+            all,
+            8,
+        )
+        .unwrap();
+        publisher.commit(&mut queue, proposal);
+        if section.is_none() {
+            continue;
+        }
+        let tile = publisher
+            .published_resources()
+            .iter()
+            .find(|k| *k.key() == TerrainKey::LodTile(TilePos::new(-1, -1)))
+            .unwrap();
+        let geometry = queue.prepared_resource(tile).unwrap();
+        let PreparedGeometry::Far(quads) = geometry.as_ref() else {
+            panic!("expected far shell")
+        };
+        let tops = quads.iter().filter(|q| q.face() == LodFace::Top);
+        let mut overlap = 0;
+        for q in tops {
+            for x in q.x()..q.x() + i32::from(q.w()) {
+                for z in q.z()..q.z() + i32::from(q.d()) {
+                    if x >= -16 && z >= -16 {
+                        overlap += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(overlap, if section == Some(8) { 0 } else { 256 });
+    }
+}

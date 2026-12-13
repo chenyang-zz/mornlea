@@ -1,7 +1,7 @@
 //! Selects far terrain in a closed Chebyshev band of 4 × 4 chunk tiles.
 //! The preparation port owns job storage and geometry.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use domain::{ChunkPos, Dimension};
@@ -136,8 +136,8 @@ pub struct LodSelection {
     next_job_id: u64,
     ring: Option<TileRing>,
     pending: VecDeque<TilePos>,
-    in_flight: HashSet<TilePos>,
-    retained: HashSet<TilePos>,
+    in_flight: HashMap<TilePos, u64>,
+    retained: HashMap<TilePos, u64>,
 }
 
 impl LodSelection {
@@ -155,8 +155,8 @@ impl LodSelection {
             next_job_id: 1,
             ring: None,
             pending: VecDeque::new(),
-            in_flight: HashSet::new(),
-            retained: HashSet::new(),
+            in_flight: HashMap::new(),
+            retained: HashMap::new(),
         }
     }
 
@@ -208,8 +208,55 @@ impl LodSelection {
         self.ring.is_some_and(|ring| ring.contains(tile))
     }
 
+    pub(crate) fn inside_near_square(&self, tile: TilePos) -> bool {
+        self.ring.is_some_and(|ring| {
+            tile.x()
+                .abs_diff(ring.center.x())
+                .max(tile.z().abs_diff(ring.center.z()))
+                < ring.inner
+        })
+    }
+
+    pub(crate) fn waiting_for_shell(&self, tile: TilePos) -> bool {
+        self.tracks(tile)
+            && !self.retained.contains_key(&tile)
+            && self.config.bytes_per_frame() >= static_charge_bytes(self.config.step())
+    }
+
+    fn can_adopt_pending_shell(&self, tile: TilePos, id: u64) -> bool {
+        id >= self.next_job_id && self.tracks(tile) && !self.retained.contains_key(&tile)
+    }
+
+    pub(crate) fn accepted(&self, tile: TilePos, key: &PreparedResourceKey) -> bool {
+        key.generation() == self.generation && self.retained.get(&tile) == Some(&key.job_id().get())
+    }
+
+    fn next_key(&self, tile: TilePos) -> Result<PreparedResourceKey, ClientError> {
+        PreparedResourceKey::try_new(
+            self.epoch,
+            self.dimension,
+            TerrainKey::LodTile(tile),
+            self.generation,
+            self.generation,
+            self.next_job_id,
+        )
+    }
+
+    pub(crate) fn cutout_key(&mut self, tile: TilePos) -> Result<PreparedResourceKey, ClientError> {
+        let key = self.next_key(tile)?;
+        self.next_job_id = self
+            .next_job_id
+            .checked_add(1)
+            .ok_or(ClientError::Capacity)?;
+        Ok(key)
+    }
+
     /// Retire tiles outside the new band before publication inspects any results.
     pub fn set_center(&mut self, center: TilePos) {
+        self.set_frame_center(center, &[]);
+    }
+
+    pub(crate) fn set_frame_center(&mut self, center: TilePos, published: &[PreparedResourceKey]) {
         if !self.config.enabled() || self.ring.is_some_and(|ring| ring.center == center) {
             return;
         }
@@ -220,18 +267,27 @@ impl LodSelection {
             outer,
         };
         self.ring = Some(ring);
-        self.in_flight.retain(|&tile| ring.contains(tile));
-        self.retained.retain(|&tile| ring.contains(tile));
+        self.in_flight.retain(|&tile, _| ring.contains(tile));
+        self.retained.retain(|&tile, _| ring.contains(tile));
+        for key in published {
+            if let TerrainKey::LodTile(tile) = *key.key()
+                && key.epoch() == self.epoch
+                && key.dimension() == self.dimension
+                && key.generation() == self.generation
+                && ring.contains(tile)
+            {
+                self.retained.entry(tile).or_insert(key.job_id().get());
+            }
+        }
         self.rebuild_pending();
     }
 
     fn rebuild_pending(&mut self) {
         self.pending.clear();
         if let Some(ring) = self.ring {
-            self.pending
-                .extend(ring.tiles().filter(|tile| {
-                    !self.in_flight.contains(tile) && !self.retained.contains(tile)
-                }));
+            self.pending.extend(ring.tiles().filter(|tile| {
+                !self.in_flight.contains_key(tile) && !self.retained.contains_key(tile)
+            }));
         }
     }
 
@@ -262,15 +318,29 @@ impl LodSelection {
                 report.abandoned_released += 1;
                 continue;
             };
-            if !self.in_flight.remove(&tile) {
+            if key.dimension() != self.dimension || key.content_revision() != self.generation {
                 report.abandoned_released += 1;
                 continue;
+            }
+            let id = key.job_id().get();
+            match self.in_flight.get(&tile) {
+                Some(&expected) if expected == id => {
+                    self.in_flight.remove(&tile);
+                }
+                None if self.can_adopt_pending_shell(tile, id) => {
+                    self.next_job_id = id.checked_add(1).ok_or(ClientError::Capacity)?;
+                    self.pending.retain(|pending| *pending != tile);
+                }
+                _ => {
+                    report.abandoned_released += 1;
+                    continue;
+                }
             }
             if let Err(error) = result.outcome() {
                 self.rebuild_pending();
                 return Err(*error);
             }
-            self.retained.insert(tile);
+            self.retained.insert(tile, key.job_id().get());
             report.accepted_results += 1;
         }
 
@@ -279,14 +349,7 @@ impl LodSelection {
             let Some(&tile) = self.pending.front() else {
                 break;
             };
-            let key = PreparedResourceKey::try_new(
-                self.epoch,
-                self.dimension,
-                TerrainKey::LodTile(tile),
-                self.generation,
-                self.generation,
-                self.next_job_id,
-            )?;
+            let key = self.next_key(tile)?;
             let request = OwnedLodRequest::try_new(
                 Arc::clone(params),
                 [tile.x(), tile.z()],
@@ -301,7 +364,7 @@ impl LodSelection {
                 .checked_add(1)
                 .ok_or(ClientError::Capacity)?;
             self.pending.pop_front();
-            self.in_flight.insert(tile);
+            self.in_flight.insert(tile, key.job_id().get());
             report.dispatched += 1;
         }
         report.retained_pending = u32::try_from(self.pending.len()).unwrap_or(u32::MAX);

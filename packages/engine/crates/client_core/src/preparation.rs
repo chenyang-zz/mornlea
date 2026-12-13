@@ -288,6 +288,7 @@ struct PendingUnit {
 
 /// One worker-held completed result awaiting delivery and arena retention.
 struct CompletedUnit {
+    surface_sections: u32,
     result: PreparationResult,
     charge: usize,
 }
@@ -297,7 +298,8 @@ struct CompletedUnit {
 struct RetainedUnit {
     key: PreparedResourceKey,
     geometry: Arc<PreparedGeometry>,
-    charge: usize,
+    surface_sections: u32,
+    cutout: Option<(u16, Arc<PreparedGeometry>)>,
 }
 
 /// The freshest admitted identity of one terrain key: the epoch, generation

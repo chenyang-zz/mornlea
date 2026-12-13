@@ -1,5 +1,6 @@
 use super::*;
 
+mod coverage;
 mod parallel;
 mod work;
 
@@ -111,7 +112,7 @@ impl PreparationQueue {
         self.retained
             .iter()
             .find(|entry| entry.key == *key)
-            .map(|entry| Arc::clone(&entry.geometry))
+            .map(|entry| Arc::clone(entry.visible()))
             .ok_or(ClientError::InvalidInput)
     }
 
@@ -162,9 +163,8 @@ impl PreparationQueue {
         if let Some(index) = self.retained.iter().position(|entry| entry.key == *key)
             && let Some(released) = self.retained.remove(index)
         {
-            self.charge -= released.charge;
             self.prune_high_water(&released.key);
-            return Ok(released.charge as u64);
+            return Ok(self.release_geometry(released));
         }
         Ok(0)
     }
@@ -202,7 +202,7 @@ impl PreparationQueue {
     /// Records the freshest admitted identity of one terrain key; an equal
     /// identity keeps its delivery state and an older one changes nothing, so
     /// only a strictly newer request moves the mark. Content freshness precedes job id.
-    fn bump_high_water(&mut self, key: &PreparedResourceKey) {
+    fn bump_high_water(&mut self, key: &PreparedResourceKey, delivered: bool) {
         let identity = (
             key.epoch().get(),
             key.generation(),
@@ -219,7 +219,7 @@ impl PreparationQueue {
                 mark.generation = identity.1;
                 mark.content = identity.2;
                 mark.job_id = identity.3;
-                mark.delivered = false;
+                mark.delivered = delivered;
             }
             return;
         }
@@ -230,7 +230,7 @@ impl PreparationQueue {
             generation: identity.1,
             content: identity.2,
             job_id: identity.3,
-            delivered: false,
+            delivered,
         });
     }
 
@@ -314,7 +314,11 @@ impl PreparationQueue {
         };
         let result = PreparationResult::try_new(ticket, key, outcome).expect("checked result");
         self.charge += charge;
-        self.completed.push_back(CompletedUnit { result, charge });
+        self.completed.push_back(CompletedUnit {
+            result,
+            charge,
+            surface_sections: coverage::surface_sections(unit.job.payload()),
+        });
     }
 }
 
@@ -381,7 +385,7 @@ impl PreparationPort for PreparationQueue {
                 self.shared.push((*identity, *bytes));
             }
         }
-        self.bump_high_water(job.key());
+        self.bump_high_water(job.key(), false);
         self.pending.push_back(Arc::new(PendingUnit {
             cancelled: false.into(),
             ticket,
@@ -398,7 +402,11 @@ impl PreparationPort for PreparationQueue {
     fn poll_ready(&mut self) -> Option<PreparationResult> {
         loop {
             let unit = self.completed.pop_front()?;
-            let CompletedUnit { result, charge } = unit;
+            let CompletedUnit {
+                result,
+                charge,
+                surface_sections,
+            } = unit;
             let key = *result.key();
             if self.is_retired(key.epoch()) || self.is_stale_delivery(&key) {
                 // A result that went stale while awaiting delivery releases
@@ -414,7 +422,8 @@ impl PreparationPort for PreparationQueue {
                 self.retained.push_back(RetainedUnit {
                     key,
                     geometry,
-                    charge,
+                    cutout: None,
+                    surface_sections,
                 });
             }
             if let Some(mark) = self
@@ -468,11 +477,7 @@ impl PreparationPort for PreparationQueue {
         for _ in 0..remaining {
             let unit = self.retained.pop_front().expect("retained unit");
             if self.is_retired(unit.key.epoch()) {
-                // Retained geometry joins the released byte total without its
-                // own count: it was already delivered, so it is neither a
-                // cancelled job nor a stale result.
-                bytes_released += unit.charge as u64;
-                self.charge -= unit.charge;
+                bytes_released += self.release_geometry(unit);
             } else {
                 self.retained.push_back(unit);
             }
