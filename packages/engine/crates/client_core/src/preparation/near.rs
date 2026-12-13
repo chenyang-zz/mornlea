@@ -71,6 +71,7 @@ impl NearScheduler {
                 .is_some_and(|block| block != registry.air())
         });
         let mut edits = self.changed_sections(world, dimension, queue, target)?;
+        let mut batch = publisher.near_admissions(queue);
         let mut admitted = 0;
         let mut first = None;
         for _ in 0..24 * allowance {
@@ -117,7 +118,7 @@ impl NearScheduler {
                 || self
                     .limits
                     .preparation_bytes()
-                    .saturating_sub(queue.charge())
+                    .saturating_sub(batch.charge())
                     < PAYLOAD_BYTES
             {
                 break;
@@ -136,7 +137,7 @@ impl NearScheduler {
             )?;
             let payload = world.mesh_view(dimension, section, predicted_break, registry)?;
             let job = PreparationJob::try_new(key, PreparationPayload::Near(payload))?;
-            match publisher.admit_near(queue, job) {
+            match batch.submit(job) {
                 Ok(_) => {
                     self.admitted.insert(
                         section,

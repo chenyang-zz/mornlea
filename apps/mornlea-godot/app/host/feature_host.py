@@ -1952,10 +1952,53 @@ def _scene_values(
     return view, admitted
 
 
+def _projected_scene(
+    envelope: object, epoch: str, previous: dict[str, object] | None
+) -> tuple[dict[str, object], Dictionary, bool]:
+    """The native bridge validates the full snapshot and projects four arrays."""
+    if (
+        not isinstance(envelope, Dictionary)
+        or envelope.size() != 3
+        or envelope.get("ok") is not True
+        or envelope.get("error") is not None
+    ):
+        raise ValueError("the scene pull was refused")
+    value = envelope.get("value")
+    if (
+        not isinstance(value, Dictionary)
+        or value.size() != 4
+        or value.get("session_epoch") != epoch
+    ):
+        raise ValueError("invalid scene publication")
+    header: dict[str, object] = {"session_epoch": epoch}
+    for key in ("confirmed_revision", "frame_index"):
+        current = value.get(key)
+        number = _u64_text(current)
+        if number is None or (
+            previous is not None and number < cast(int, _u64_text(previous[key]))
+        ):
+            raise ValueError("stale scene publication")
+        header[key] = current
+    scene = value.get("scene")
+    if (
+        not isinstance(scene, Dictionary)
+        or scene.size() != 5
+        or any(
+            not isinstance(scene.get(key), Array)
+            for key in ("session", "actors", "player-view", "world-ui")
+        )
+    ):
+        raise ValueError("invalid scene families")
+    admitted = scene.get("admitted")
+    if not isinstance(admitted, bool):
+        raise ValueError("invalid scene admission")
+    return header, scene, admitted
+
+
 def _rust_dispatch(host: feature_host) -> int:
     """One host-owned facade step, pull, validation, and same-frame fan-out.
 
-    Exactly one `step` and one `pull_typed_frame` run per tick regardless of
+    Exactly one `step` and one snapshot pull run per tick regardless of
     the feature count, and every validated frame is handed to each feature as
     the same owned object in activation order. Any refused step or refused,
     torn, mixed, or stale frame returns early: the previous frame and every
@@ -1997,34 +2040,42 @@ def _rust_dispatch(host: feature_host) -> int:
     if _rust_step_from(step_result, epoch) is None:
         host._last_rust_failure = f"step:{_rust_publication_failure(step_result)}"
         return 0
-    try:
-        native_token = _rust_values((token,), True)[0]
-        envelope = bridge.call("pull_typed_frame", native_token, epoch)
-        pull_result = _rust_values((envelope,), False)[0]
-    except TypeError, ValueError, OverflowError, RuntimeError:
-        host._last_rust_failure = "pull_typed_frame:UnknownError"
-        return 0
-    frame = _rust_frame_from(
-        pull_result, epoch, host._rust_families, host._rust_required, host._rust_frame
-    )
-    if frame is None:
-        host._last_rust_failure = f"pull_typed_frame:{_rust_publication_failure(pull_result)}"
-        return 0
     consumers = host._instances.values()
     scene = any(node.has_method("apply_rust_frame") for node in consumers)
     full = any(
         node.has_method("apply_typed_frame") and not node.has_method("apply_rust_frame")
         for node in consumers
     )
+    compact = scene and not full
+    method = "pull_scene_frame" if compact else "pull_typed_frame"
+    frame: dict[str, object] | None
+    scene_frame: Dictionary | None = None
+    native_frame: object = None
+    failure_status = f"{method}:UnknownError"
     try:
-        native_frame = _rust_values((frame,), True)[0] if full else None
-        if scene:
-            assert host._rust_families is not None
-            if not isinstance(envelope, Dictionary):
-                raise TypeError("expected a native frame envelope")
-            scene_frame, admitted = _scene_values(frame, host._rust_families, envelope)
+        native_token = _rust_values((token,), True)[0]
+        envelope = bridge.call(method, native_token, epoch)
+        if compact:
+            failure_status = f"{method}:InvalidInput"
+            frame, scene_frame, admitted = _projected_scene(envelope, epoch, host._rust_frame)
+        else:
+            result = _rust_values((envelope,), False)[0]
+            frame = _rust_frame_from(
+                result, epoch, host._rust_families, host._rust_required, host._rust_frame
+            )
+            if frame is None:
+                host._last_rust_failure = f"{method}:{_rust_publication_failure(result)}"
+                return 0
+            failure_status = "frame:InvalidInput"
+            if full:
+                native_frame = _rust_values((frame,), True)[0]
+            if scene:
+                assert host._rust_families is not None
+                if not isinstance(envelope, Dictionary):
+                    raise TypeError("expected a native frame envelope")
+                scene_frame, admitted = _scene_values(frame, host._rust_families, envelope)
     except TypeError, ValueError, OverflowError, RuntimeError:
-        host._last_rust_failure = "frame:InvalidInput"
+        host._last_rust_failure = failure_status
         return 0
     if scene and any(name == "terrain" for name, _, _ in host._rust_required):
         counters = _call_rust(bridge, "present_terrain", token, epoch)

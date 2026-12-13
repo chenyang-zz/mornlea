@@ -641,6 +641,18 @@ class ScriptedBridge(StubNode):
             "pending_preparation": 0,
             "terminal": None,
         }
+        self.scene: dict[str, object] = {
+            "session_epoch": "7",
+            "confirmed_revision": "3",
+            "frame_index": "1",
+            "scene": {
+                "session": [],
+                "actors": [],
+                "player-view": [],
+                "world-ui": [],
+                "admitted": True,
+            },
+        }
         self.frame_value: object = frame_value()
         self.before_close: Callable[[], None] = lambda: None
 
@@ -664,6 +676,8 @@ class ScriptedBridge(StubNode):
             return native_value(ok_envelope(self.reset_value))
         if method == "family_table":
             return native_value(ok_envelope(self.table_value))
+        if method == "pull_scene_frame":
+            return native_value(ok_envelope(self.scene))
         if method == "present_terrain":
             return native_value({"status": 0, "live_sections": 8})
         if method == "step":
@@ -876,17 +890,43 @@ class RustFeatureHostTest(unittest.TestCase):
             self.assertEqual(self.bridge.count("present_terrain"), 1)
             self.assertNotIn("terrain", cast(dict[str, Any], plain_value(renderer.frames[0])))
             self.assertEqual(json.loads(self.host.terrain_stats_json())["live_sections"], 8)
-            self.bridge.frame_value = frame_value(epoch="99")
-            self.host._process(1 / 60)
-            self.assertEqual(self.bridge.count("present_terrain"), 1)
-            self.assertEqual(len(renderer.frames), 1)
-            self.bridge.frame_value = frame_value(frame_index="2")
+            self.assertEqual(self.bridge.count("pull_scene_frame"), 1)
+            self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
+            for field, invalid in (
+                ("session_epoch", "99"),
+                ("confirmed_revision", "2"),
+                ("frame_index", "0"),
+                ("scene", {"admitted": True}),
+            ):
+                with self.subTest(field=field), patch.dict(self.bridge.scene, {field: invalid}):
+                    self.host._process(1 / 60)
+                    self.assertEqual(self.bridge.count("present_terrain"), 1)
+                    self.assertEqual(len(renderer.frames), 1)
+            self.bridge.scene["frame_index"] = "2"
             self.bridge.refused.add("present_terrain")
             self.host._process(1 / 60)
             self.assertEqual(len(renderer.frames), 1)
             self.assertIn("present_terrain", self.host.last_rust_failure())
         self.host.deactivate_features()
         self.assertEqual(json.loads(self.host.terrain_stats_json()), {})
+
+    def test_mixed_consumers_share_one_full_publication(self) -> None:
+        self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
+        self.register_feature("observer", families=("session@1.0",))
+        catalog = self.register_catalog("both", ("renderer", "observer"))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        renderer = self.active_feature("renderer")
+        with patch.object(
+            renderer, "has_method", side_effect=lambda name: name == "apply_rust_frame"
+        ):
+            self.host._process(1 / 60)
+        self.assertEqual(self.bridge.count("pull_typed_frame"), 1)
+        self.assertEqual(self.bridge.count("pull_scene_frame"), 0)
+        self.assertEqual(self.bridge.count("present_terrain"), 1)
+        self.assertNotIn("terrain", plain_value(renderer.frames[0]))
+        self.assertEqual(
+            plain_value(self.active_feature("observer").frames[0]), self.bridge.frame_value
+        )
 
     def test_two_features_share_one_step_one_pull_and_one_frame_object(self) -> None:
         self.register_feature("provider", families=("session@1.0",))

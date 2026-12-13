@@ -144,3 +144,133 @@ fn newer_mark_survives_forget_until_older_pending_work_releases() {
     assert!(queue.poll_ready().is_none());
     assert!(queue.high_water.is_empty());
 }
+
+fn near_job(registry: &Arc<MeshRegistry>, id: u64, section: u8) -> PreparationJob {
+    let key = PreparedResourceKey::try_new(
+        SessionEpoch::try_new(1).unwrap(),
+        Dimension::OVERWORLD,
+        TerrainKey::Section(SectionKey::try_new(ChunkPos::new(1, 2), section).unwrap()),
+        id,
+        1,
+        id,
+    )
+    .unwrap();
+    let mut blocks: Box<[u16; 110592]> = vec![0; 110592].into_boxed_slice().try_into().unwrap();
+    if section.is_multiple_of(2) {
+        blocks[13 * 4096 + 512 + usize::from(section)] = 2;
+    }
+    let payload = OwnedMeshView::try_new(
+        blocks,
+        [false; 9],
+        Box::new([[0; 256]; 9]),
+        MIN_Y + 16 * i32::from(section),
+        Arc::clone(registry),
+    )
+    .unwrap();
+    PreparationJob::try_new(key, PreparationPayload::Near(payload)).unwrap()
+}
+
+#[test]
+fn parallel_batches_preserve_budget_geometry_delivery_order_and_retirement() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let limits = ClientLimits::try_new().unwrap();
+    let mut serial = PreparationQueue::new(limits);
+    let mut parallel = PreparationQueue::new(limits).parallel_near(true);
+    for section in 0..9 {
+        let job = near_job(&registry, 1 + u64::from(section), section);
+        let ticket = serial.try_submit(job.clone()).unwrap();
+        assert_eq!(parallel.try_submit(job).unwrap(), ticket);
+    }
+    let mut delivered = 0;
+    for allowance in [0, 5, 4] {
+        let budget = ClientWorkBudget::try_new(0, allowance).unwrap();
+        assert_eq!(serial.work(budget), allowance);
+        assert_eq!(parallel.work(budget), allowance);
+        assert_eq!(parallel.charge(), serial.charge());
+        for _ in 0..allowance {
+            let expected = serial.poll_ready().unwrap();
+            let result = parallel.poll_ready().unwrap();
+            delivered += 1;
+            assert_eq!(result.ticket(), expected.ticket());
+            assert_eq!(result.key().job_id().get(), delivered);
+            assert_eq!(result.key(), expected.key());
+            assert_eq!(result.outcome(), expected.outcome());
+            let held = parallel.prepared_resource(result.key()).unwrap();
+            assert_eq!(held.quads(), if delivered % 2 == 1 { 6 } else { 0 });
+        }
+        assert!(parallel.poll_ready().is_none());
+        assert_eq!(parallel.pending_jobs(), 9 - delivered as usize);
+    }
+    let epoch = SessionEpoch::try_new(1).unwrap();
+    assert_eq!(parallel.invalidate(epoch), serial.invalidate(epoch));
+    assert_eq!(parallel.charge(), 0);
+}
+
+#[test]
+fn parallel_batch_discards_superseded_completion_and_releases_pending_work() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let mut queue = PreparationQueue::new(ClientLimits::try_new().unwrap()).parallel_near(true);
+    for (id, section) in [(1, 0), (2, 1), (3, 2), (4, 3)] {
+        queue.try_submit(near_job(&registry, id, section)).unwrap();
+    }
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 3).unwrap()), 3);
+    queue.try_submit(near_job(&registry, 5, 0)).unwrap();
+    assert_eq!(queue.poll_ready().unwrap().key().job_id().get(), 2);
+    let charged = queue.charge();
+    let report = queue.invalidate(SessionEpoch::try_new(1).unwrap());
+    assert_eq!(report.results_stale(), 1);
+    assert_eq!(report.jobs_cancelled(), 2);
+    assert_eq!(report.bytes_released(), charged as u64);
+    assert_eq!(queue.charge(), 0);
+    assert!(queue.poll_ready().is_none());
+}
+
+#[test]
+fn parallel_preparation_does_not_spend_reserved_input_bytes_on_extra_scratch() {
+    // Three snapshots and a single scratch plus one destination fit. Keeping
+    // all worker destinations and scratches at once would exceed this cap.
+    let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 3, 3, 3 << 20, 1, 1).unwrap();
+    let mut queue = PreparationQueue::new(limits).parallel_near(true);
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    for section in 0..3 {
+        queue
+            .try_submit(near_job(&registry, 1 + u64::from(section), section))
+            .unwrap();
+    }
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 3).unwrap()), 3);
+    for expected in [6, 0, 6] {
+        assert_eq!(
+            queue.poll_ready().unwrap().into_outcome().unwrap().quads(),
+            expected
+        );
+    }
+    assert!(queue.charge() <= limits.preparation_bytes());
+}
+
+#[test]
+fn batched_admission_preserves_owned_summaries_and_reclaims_forgotten_keys() {
+    use crate::presentation::family_terrain::TerrainPublisher;
+
+    let limits = ClientLimits::try_new().unwrap();
+    let mut publisher = TerrainPublisher::try_new().unwrap();
+    let mut queue = PreparationQueue::new(limits);
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    {
+        let mut batch = publisher.near_admissions(&mut queue);
+        batch.submit(near_job(&registry, 1, 0)).unwrap();
+        batch.submit(near_job(&registry, 2, 1)).unwrap();
+    }
+    assert_eq!(publisher.summary_slots(), 2);
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 2).unwrap()), 2);
+    let first = queue.poll_ready().unwrap();
+    queue.forget(first.key()).unwrap();
+    {
+        let mut batch = publisher.near_admissions(&mut queue);
+        batch.submit(near_job(&registry, 3, 2)).unwrap();
+        batch.submit(near_job(&registry, 4, 3)).unwrap();
+    }
+    // The undrained result and both new admissions are still owned.
+    assert_eq!(publisher.summary_slots(), 3);
+    assert_eq!(queue.poll_ready().unwrap().key().job_id().get(), 2);
+    assert_eq!(queue.pending_jobs(), 2);
+}

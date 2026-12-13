@@ -56,6 +56,13 @@ impl ClientCore {
         Ok(Self { config, session })
     }
 
+    /// Allow CPU workers to prepare independent near sections within a step.
+    /// The caller still receives one ordered, complete publication.
+    pub fn with_parallel_near(mut self) -> Self {
+        self.session.parallel_near = true;
+        self
+    }
+
     pub fn config(&self) -> &ClientConfig {
         &self.config
     }

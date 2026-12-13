@@ -17,6 +17,7 @@ impl LoginSession {
     /// ones; no default deadline exists here.
     pub fn new(config: ClientConfig) -> Result<Self, ClientError> {
         Ok(Self {
+            parallel_near: false,
             limits: *config.limits(),
             hello_timeout: config.hello_timeout(),
             login_timeout: config.login_timeout(),
@@ -75,7 +76,7 @@ impl LoginSession {
             terminal: None,
             pending_terminal: None,
             audio: AudioProjectionState::try_new()?,
-            preparation: PreparationQueue::new(self.limits),
+            preparation: PreparationQueue::new(self.limits).parallel_near(self.parallel_near),
             near: NearScheduler::new(epoch, self.limits),
             terrain: TerrainPublisher::try_new()?,
             registry: crate::runtime_data::mesh_registry()?,

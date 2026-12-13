@@ -1,5 +1,7 @@
 use super::*;
 
+mod parallel;
+
 /// The bounded near-preparation owner: the real `PreparationPort` provider
 /// and the retained prepared-resource arena.
 ///
@@ -35,6 +37,7 @@ use super::*;
 /// Native mesh and LOD kernels use bounded reusable scratch. Scratch stays
 /// charged while the epoch owns work and is released by invalidation.
 pub struct PreparationQueue {
+    parallel_near: bool,
     native: native::NativePreparation,
     limits: ClientLimits,
     pub(super) pending: VecDeque<PendingUnit>,
@@ -51,6 +54,7 @@ pub struct PreparationQueue {
 impl PreparationQueue {
     pub fn new(limits: ClientLimits) -> Self {
         Self {
+            parallel_near: false,
             native: native::NativePreparation::default(),
             limits,
             pending: VecDeque::new(),
@@ -139,7 +143,7 @@ impl PreparationQueue {
     /// dequeues beyond the tighter of the two ceilings.
     pub fn work(&mut self, budget: ClientWorkBudget) -> u16 {
         let drain = usize::from(budget.meshes()).min(self.limits.mesh_work());
-        let mut consumed = 0usize;
+        let mut consumed = self.work_near_batch(drain);
         while consumed < drain {
             let Some(unit) = self.pending.pop_front() else {
                 break;
@@ -284,23 +288,22 @@ impl PreparationQueue {
     /// geometry, and a retired, stale or duplicate identity releases exactly
     /// once without publishing.
     fn consume_pending(&mut self, unit: PendingUnit) {
-        let PendingUnit {
-            ticket,
-            job,
-            charge,
-            references,
-        } = unit;
-        let key = *job.key();
-        if self.is_retired(key.epoch()) || self.is_stale_delivery(&key) {
-            let _ = self.release_ownership(charge, &references);
+        let key = unit.job.key();
+        if self.is_retired(key.epoch()) || self.is_stale_delivery(key) {
+            self.release_ownership(unit.charge, &unit.references);
             return;
         }
-        // Precharge input, reusable scratch and the conservative destination together.
         let geometry = self.native.build(
-            job.payload(),
+            unit.job.payload(),
             self.limits.preparation_bytes().saturating_sub(self.charge),
         );
-        let _ = self.release_ownership(charge, &references);
+        self.complete(unit, geometry);
+    }
+
+    fn complete(&mut self, unit: PendingUnit, geometry: Result<PreparedGeometry, ClientError>) {
+        let ticket = unit.ticket;
+        let key = *unit.job.key();
+        self.release_ownership(unit.charge, &unit.references);
         let (outcome, charge) = match geometry.map(Arc::new) {
             Ok(geometry) => {
                 let geometry_charge = geometry_allocation(&geometry);

@@ -18,12 +18,11 @@ use crate::feature_negotiation::{
 struct CoreSlot {
     endpoint: Box<dyn ClientEndpoint>,
     limits: ClientLimits,
-    /// The last successfully rendered whole-frame copy. It exists only
-    /// after a pull validated a complete frame, and a failed pull never
-    /// touches it.
+    /// The last validated full copy survives a refused pull.
     visible: Option<BoundaryValue>,
     /// References are safe until the next successful step can retire geometry.
     terrain_frame: Option<Arc<PresentationFrame>>,
+    expected_scene: Option<(SessionEpoch, u64, u64)>,
 }
 
 /// The private core-token arena: nonzero slots, one generation per slot,
@@ -90,7 +89,10 @@ impl CoreArena {
     ) -> Result<CoreTokenValue, ClientError> {
         let config = checked_config(spec, clock, connectors)?;
         let limits = *config.limits();
-        self.install(limits, Box::new(ClientCore::new(config)?))
+        self.install(
+            limits,
+            Box::new(ClientCore::new(config)?.with_parallel_near()),
+        )
     }
 
     /// The deterministic-substitution open path over the same slot,
@@ -123,6 +125,7 @@ impl CoreArena {
             limits,
             visible: None,
             terrain_frame: None,
+            expected_scene: None,
         };
         let index = if let Some(free) = self.slots.iter().position(Option::is_none) {
             free
@@ -176,6 +179,7 @@ impl CoreArena {
         let epoch = slot.endpoint.connect(endpoint, identity)?;
         slot.visible = None;
         slot.terrain_frame = None;
+        slot.expected_scene = None;
         Ok(epoch)
     }
 
@@ -200,19 +204,21 @@ impl CoreArena {
         let slot = self.slot_mut(token)?;
         let report = slot.endpoint.step(epoch, work)?;
         slot.terrain_frame = None;
+        slot.expected_scene = Some((
+            report.epoch(),
+            report.confirmed_revision().get(),
+            report.frame_index(),
+        ));
         Ok(report)
     }
 
-    /// Pulls, validates and renders the whole visible frame as one
-    /// owned boundary copy.
-    ///
-    /// The snapshot is rendered against the slot's frozen limits before
-    /// anything is stored: a frame that fails the whole-frame checks
-    /// (mixed headers, duplicate or missing required family, capacity)
-    /// returns the typed error and leaves the slot's prior visible copy
-    /// untouched. The returned value owns every byte — strings, vectors
-    /// and field lists — so it stays valid after the core's own frame is
-    /// released.
+    /// The renderer retains the world between pulls until close, reset or reconnect.
+    pub(crate) fn owns_terrain(&self, token: CoreTokenValue) -> bool {
+        self.slot(token)
+            .is_ok_and(|slot| slot.visible.is_some() || slot.expected_scene.is_some())
+    }
+
+    /// Retain the complete owned copy only for full-frame consumers.
     pub fn pull_frame(
         &mut self,
         token: CoreTokenValue,
@@ -226,6 +232,26 @@ impl CoreArena {
         Ok(rendered)
     }
 
+    /// Publish only the scene view of the last successful step.
+    pub(crate) fn pull_scene(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+    ) -> Result<BoundaryValue, ClientError> {
+        let slot = self.slot_mut(token)?;
+        let frame = slot.endpoint.snapshot(epoch)?;
+        if frame.session_epoch() != epoch {
+            return Err(ClientError::StaleEpoch);
+        }
+        let stamp = (epoch, frame.confirmed_revision().get(), frame.frame_index());
+        if slot.expected_scene != Some(stamp) {
+            return Err(ClientError::InvalidState);
+        }
+        let projected = boundary::render_scene(&frame, &slot.limits)?;
+        slot.terrain_frame = Some(frame);
+        Ok(projected)
+    }
+
     /// Resets the live session onto a fresh epoch.
     pub fn reset(
         &mut self,
@@ -236,6 +262,7 @@ impl CoreArena {
         let next = slot.endpoint.reset(epoch)?;
         slot.visible = None;
         slot.terrain_frame = None;
+        slot.expected_scene = None;
         Ok(next)
     }
 

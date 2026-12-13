@@ -232,7 +232,7 @@ impl BridgeSession {
     pub(super) fn retire_terrain(&mut self, arena: &client_core::rust_core::CoreArena) {
         if let Some(terrain) = self.terrain.as_mut()
             && let Some(owner) = terrain.owner()
-            && arena.visible_frame(owner).is_err()
+            && !arena.owns_terrain(owner)
         {
             terrain.reset();
         }

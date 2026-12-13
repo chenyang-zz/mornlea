@@ -14,7 +14,7 @@ pub(super) struct NativePreparation {
     far: Option<LodScratch>,
 }
 
-const NEAR_SCRATCH_BYTES: usize = 110592 * 5 + 40960 * std::mem::size_of::<MeshQuad>();
+pub(super) const NEAR_SCRATCH_BYTES: usize = 110592 * 5 + 40960 * std::mem::size_of::<MeshQuad>();
 const FAR_SCRATCH_BYTES: usize =
     1156 * std::mem::size_of::<[i32; 2]>() + 3136 * std::mem::size_of::<LodQuad>();
 

@@ -140,6 +140,8 @@ def _bridge_identity_error(bridge: Node) -> str:
     # Python facade between the app root and the native bridge any more.
     if not _call_bool(bridge, "supports_godot_api", 4, 7):
         return "MornleaClientBridge rejected Godot API 4.7"
+    if not bridge.has_method("pull_scene_frame"):
+        return "MornleaClientBridge cannot project Rust scene frames"
     if not bridge.has_method("present_terrain"):
         return "MornleaClientBridge cannot present Rust terrain"
     if _pair_version(bridge, "godot_api_major", "godot_api_minor") != _EXPECTED_GODOT_API:

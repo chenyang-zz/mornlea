@@ -66,6 +66,21 @@ impl MornleaClientBridge {
     }
 
     #[func]
+    fn pull_scene_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
+        use crate::abi::boundary::{CoreTokenValue, decode_epoch, outcome};
+
+        self.rust_call2(
+            || boundary_from_variant(&token.to_variant()),
+            || boundary_from_variant(&Variant::from(epoch)),
+            |arena, token, epoch| {
+                outcome(crate::client_core::rust_core::guarded(|| {
+                    arena.pull_scene(CoreTokenValue::from_boundary(token)?, decode_epoch(epoch)?)
+                }))
+            },
+        )
+    }
+
+    #[func]
     fn present_terrain(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
         use crate::abi::boundary::{CoreTokenValue, decode_epoch, guard_native};
         use ::client_core::ClientError;
