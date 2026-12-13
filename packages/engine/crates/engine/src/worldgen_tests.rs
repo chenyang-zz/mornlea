@@ -34,6 +34,7 @@ fn params(seed: i64) -> WorldgenParams {
         *entry = (i & 255) as u8;
     }
     WorldgenParams {
+        snow_layer: None,
         seed,
         materials: materials(),
         perm,
@@ -59,6 +60,7 @@ fn shuffled_perm(seed: u64) -> [u8; 512] {
 /// 起伏地形 + 指定 water 编号的参数;注水相关测试统一用它。
 fn params_water(seed: i64, water: u16) -> WorldgenParams {
     WorldgenParams {
+        snow_layer: None,
         seed,
         materials: materials_with_water(water),
         perm: shuffled_perm(seed as u64),
@@ -553,7 +555,7 @@ fn short_grass_yields_to_trees_and_sea() {
                 if surface >= WORLD_MAX_Y {
                     surface = WORLD_MAX_Y - 1;
                 }
-                let tree = wet.tree_block_at(wx, surface + 1, wz);
+                let tree = wet.tree_block_at(wx, surface + 1, wz).0;
                 if tree == wet.materials.air {
                     continue;
                 }
@@ -972,14 +974,14 @@ fn tree_writes_never_replace_solid() {
     let cz = tree.root_z >> SECTION_SHIFT;
     let stone = p.materials.stone;
     let mut dense = vec![stone; CHUNK_VOLUME];
-    p.apply_oak_trees(cx, cz, &mut dense);
+    p.apply_oak_trees(cx, cz, &mut dense, &mut HeightMap::default());
     assert!(
         dense.iter().all(|&b| b == stone),
         "落笔改写了固体格(含分杈只替换空气语义被破坏)"
     );
     // 空气底上,分杈几何经真实落笔路径仍然成立。
     let mut air = vec![p.materials.air; CHUNK_VOLUME];
-    p.apply_oak_trees(cx, cz, &mut air);
+    p.apply_oak_trees(cx, cz, &mut air, &mut HeightMap::default());
     let top = tree.root_y + tree.height - 1;
     for i in 0..tree.branch_count {
         let (dx, dz) = branch_offset(tree.branch_dir[i as usize]);

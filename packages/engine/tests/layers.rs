@@ -68,7 +68,8 @@ fn workspace() -> &'static Graph {
 
 pub fn check(name: &str) {
     let allowed: &[&str] = match name {
-        "domain" | "engine" => &[],
+        "domain" => &[],
+        "engine" => &["sha2"],
         "protocol" | "storage" => &["domain", "zstd"],
         "world" => &["domain", "engine"],
         "client_core" => &["domain", "engine", "world", "protocol"],
