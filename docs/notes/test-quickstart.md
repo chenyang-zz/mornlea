@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.4
+doc_revision: 2026-12-13.5
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -43,9 +43,18 @@ Mount `res://features/ui/hud/canvas.tscn` independently. Call `apply_hud(patch)`
 
 Override the item label with `inventory.selected_name` of up to 32 UTF-8 bytes. The default `extras.indicator` is `crosshair`. Choose `hotbar` or `off` to move or hide it. `attack_delay` and `living_target` control the full marker. `recent_experience` temporarily prioritizes XP over locator markers. Display options include `gui_scale` (0 for auto), `force_unicode`, `third_person` and `hide_hud`. Godot uses the window size and the HUD computes its integer scale.
 
-Subscribe to `slot_requested(index)` and `swap_requested()`. Use `set_ui_blocked(true)` for a menu and `clear_hud()` on disconnect or reset. With a live Rust session, pass `res://config/rust_feature_catalog.tres` as the first argument to `activate_rust_catalog` on the feature host. The adapter forwards confirmed inventory and survival changes, and requests slot selection through the host. The Rust session currently supplies no `extras`, `vitals` or `context`. Successive selections follow the pending target. Only confirmations move the outline. Call `reject_slot(index)` after a failed submission. Listen to `spectator_requested(action)` and `bubble_popped(volume, pitch)` for spectator actions and bubble sounds.
+Subscribe to `slot_requested(index)` and `swap_requested()`. Use `set_ui_blocked(true)` for a menu and `clear_hud()` on disconnect or reset. To run the HUD and mining feedback without the desktop scene, pass `res://config/rust_feature_catalog.tres` as the first argument to `activate_rust_catalog` on the feature host. The adapter forwards confirmed inventory and survival changes, and requests slot selection through the host. The Rust session currently supplies no `extras`, `vitals` or `context`. Successive selections follow the pending target. Only confirmations move the outline. Call `reject_slot(index)` after a failed submission. Listen to `spectator_requested(action)` and `bubble_popped(volume, pitch)` for spectator actions and bubble sounds.
 
-The two standalone features declare `metadata/accepts_ui_frame = true`. With a compatible Rust bridge the host calls `pull_ui_frame` once per step. Rust checks the full snapshot and returns only `session`, `input`, `player-view`, `inventory-ui` and `world-ui`. The host checks the step identity and validates every returned record before dispatch. If the bridge lacks the method or an active feature needs the full frame, the host uses `pull_typed_frame`. A refused projection preserves the previous frame without another pull. The desktop scene keeps its separate `pull_scene_frame` path.
+The [desktop scene](../../apps/mornlea-godot/README.md) loads the Rust hotbar through `metadata/rust_entry_scene_path`. The host negotiates one pull per step when it activates the catalog. A feature that implements both frame callbacks receives the scene view.
+
+| Active consumers | Bridge method | Mesh jobs per step |
+| --- | --- | --- |
+| Standalone HUD and mining feedback | `pull_ui_frame` | 0 |
+| Scene and compatible HUD | `pull_scene_ui_frame` | Adaptive, up to 32 |
+| Scene only | `pull_scene_frame` | Adaptive, up to 32 |
+| Typed consumer that needs the full frame, or a bridge without the requested UI method | `pull_typed_frame` | Adaptive, up to 32 |
+
+The UI view requires explicit `metadata/accepts_ui_frame = true`. It includes `session`, `input`, `player-view`, `inventory-ui` and `world-ui`. Rust validates one complete snapshot before returning `scene_frame` and `ui_frame` together. The host checks both views against the step's epoch, frame index and confirmed revision before it submits terrain or updates either consumer. A failed pull or invalid view keeps the previous publication. The host waits until the next step to pull again.
 
 Call `set_hud_sprites(textures)` with a replacement set of `Texture2D` or `AtlasTexture` values. Keys include `hotbar`, `hotbar_selection`, `crosshair`, `item/1`, `heart/full` and `food/half`. Omitted textures use project defaults. An empty dictionary restores all defaults. Invalid input preserves the installed textures. See the [sprite mapping](../../packages/engine/crates/godot/src/hud/paint/sprites.rs) for all keys.
 

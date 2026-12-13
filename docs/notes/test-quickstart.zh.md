@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.4
+doc_revision: 2026-12-13.5
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -43,9 +43,18 @@ counterpart: test-quickstart.md
 
 `inventory.selected_name` 可覆盖选中物品名称，最多 32 个 UTF-8 字节。`extras.indicator` 默认 `crosshair`，也可选 `hotbar` 或 `off`。`attack_delay` 和 `living_target` 决定满蓄力标记。`recent_experience` 让经验条暂时优先于定位条。可选显示参数有 `gui_scale`（0 自动）、`force_unicode`、`third_person` 和 `hide_hud`。Godot 使用实际窗口尺寸，由 HUD 计算整数倍率。
 
-订阅 `slot_requested(index)` 和 `swap_requested()` 接收请求。打开菜单时调用 `set_ui_blocked(true)`，断线或重置时调用 `clear_hud()`。使用真实 Rust 会话时，调用功能宿主的 `activate_rust_catalog`，首个参数传入 `res://config/rust_feature_catalog.tres`。适配器转发已确认的物品栏与生存状态变化，通过宿主提交选槽请求。当前 Rust 会话尚未提供 `extras`、`vitals` 或 `context`。连续选槽以待确认目标为起点，选中框只跟随确认值。提交失败时调用 `reject_slot(index)`。订阅 `spectator_requested(action)` 和 `bubble_popped(volume, pitch)` 处理旁观操作和气泡音效。
+订阅 `slot_requested(index)` 和 `swap_requested()` 接收请求。打开菜单时调用 `set_ui_blocked(true)`，断线或重置时调用 `clear_hud()`。若要单独运行 HUD 和挖掘反馈，调用功能宿主的 `activate_rust_catalog`，首个参数传入 `res://config/rust_feature_catalog.tres`。适配器转发已确认的物品栏与生存状态变化，通过宿主提交选槽请求。当前 Rust 会话尚未提供 `extras`、`vitals` 或 `context`。连续选槽以待确认目标为起点，选中框只跟随确认值。提交失败时调用 `reject_slot(index)`。订阅 `spectator_requested(action)` 和 `bubble_popped(volume, pitch)` 处理旁观操作和气泡音效。
 
-两个独立功能都声明了 `metadata/accepts_ui_frame = true`。桥接层支持时，宿主每步调用一次 `pull_ui_frame`。Rust 校验完整快照，只返回 `session`、`input`、`player-view`、`inventory-ui` 和 `world-ui`。宿主在分发前核对本步的帧号、会话和已确认版本，并逐条校验返回记录。若桥接层缺少该方法，或任一已启用功能需要完整帧，宿主使用 `pull_typed_frame`。精简帧校验失败时保留上一帧，本步不再取帧。桌面场景继续单独使用 `pull_scene_frame`。
+[桌面主场景](../../apps/mornlea-godot/README.zh.md) 通过 `metadata/rust_entry_scene_path` 加载 Rust 快捷栏。宿主在激活目录时确定取帧方式，每步只取一次。若同一功能实现了两种帧回调，宿主只向它分发场景视图。
+
+| 已激活的功能 | 桥接方法 | 每步网格任务数 |
+| --- | --- | --- |
+| 独立 HUD 与挖掘反馈 | `pull_ui_frame` | 0 |
+| 场景与兼容的 HUD | `pull_scene_ui_frame` | 动态调整，最多 32 项 |
+| 仅场景 | `pull_scene_frame` | 动态调整，最多 32 项 |
+| 需要完整帧的类型化功能，或缺少对应 UI 方法的桥接库 | `pull_typed_frame` | 动态调整，最多 32 项 |
+
+使用 UI 视图的功能须显式声明 `metadata/accepts_ui_frame = true`。视图包含 `session`、`input`、`player-view`、`inventory-ui` 和 `world-ui`。Rust 校验一次完整快照后，一并返回 `scene_frame` 和 `ui_frame`。宿主将两份视图的会话、帧号和已确认版本与本步回执核对，全部通过后才提交地形并更新各功能。取帧或校验失败时，宿主保留上次发布的帧，等到下一步再取帧。
 
 通过 `set_hud_sprites(textures)` 一次替换自定义图案。值支持 `Texture2D` 和 `AtlasTexture`，如 `hotbar`、`hotbar_selection`、`crosshair`、`item/1`、`heart/full`、`food/half`。省略的图案沿用项目默认值，空字典恢复全部默认图案。无效输入会保留原图集。完整键名见 [图案映射](../../packages/engine/crates/godot/src/hud/paint/sprites.rs)。
 

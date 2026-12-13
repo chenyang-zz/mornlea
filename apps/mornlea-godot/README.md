@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-revision: 2026-12-13.1
+doc_revision: 2026-12-13.2
 ---
 
 # Mornlea Godot Client
@@ -56,6 +56,8 @@ scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.
 ```
 
 For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. The scene requests a view distance of 2. Each step retains the limits of 64 messages and 32 mesh jobs. The native bridge sends prepared near terrain to Godot's RenderingServer. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
+
+The desktop HUD sends number keys 1–9, clicks and scroll gestures to the Rust session. The selection outline moves when the server confirms the slot. The [HUD test guide](../../docs/notes/test-quickstart.md) covers standalone activation, the shared scene and HUD snapshot, and compatibility with older bridges.
 
 ## Linux x86_64 distribution
 
@@ -124,7 +126,7 @@ scripts/godot/feature-contract-check.sh --bridge-integration
 
 ## Transcript terrain check
 
-The world feature's native terrain pipeline (packed-quad decode, mesh-prepare worker, RenderingServer RID table, and per-frame budgets) is proven end to end by a headless check that replays a deterministic protocol v44 scenario into a real pilot session. A transcript helper (`packages/client/cmd/mornlea-godot-transcripts`) serves the scenario under `testdata/godot-pilot/transcripts/terrain/` on loopback: round one publishes an initial chunk snapshot, a block delta, a chunk forget, and a disconnect; round two simulates world re-entry. The check scene activates the production catalog, connects through the session feature, and asserts the bridge's structural terrain summary after every stage, including that no stale section survives the forget and the disconnect/reset. Run it with:
+The world feature's native terrain pipeline (packed-quad decode, mesh-prepare worker, RenderingServer RID table, and per-frame budgets) is proven end to end by a headless check that replays a deterministic terrain scenario into a real pilot session. A transcript helper (`packages/client/cmd/mornlea-godot-transcripts`) serves the scenario under `testdata/godot-pilot/transcripts/terrain/` on loopback: round one publishes an initial chunk snapshot, a block delta, a chunk forget, and a disconnect; round two simulates world re-entry. The check scene activates the production catalog, connects through the session feature, and asserts the bridge's structural terrain summary after every stage, including that no stale section survives the forget and the disconnect/reset. Run it with:
 
 ```bash
 make godot-terrain-check
