@@ -100,6 +100,25 @@ class hud_feature(Control):
         self._hide_values()
         self._active = False
 
+    def apply_rust_frame(self, frame: Any) -> str:
+        if not self._active:
+            return ""
+        sessions = frame.get("session")
+        if sessions.size() == 1:
+            phase = sessions.get(0).get("phase")
+            self._set_text(self._connection_label, f"Connection: {phase}")
+        if not frame.get("admitted"):
+            self._hide_values()
+            return ""
+        records = frame.get("world-ui")
+        for index in range(records.size() - 1, -1, -1):
+            view = records.get(index).get("view")
+            if view.get("tag") == "Survival":
+                state = view.get("value")
+                self._show_values(state.get("health"), state.get("hunger"), state.get("oxygen"))
+                break
+        return ""
+
     def apply_typed_frame(self, frame: _DictionaryView) -> str:
         """Display only values confirmed by one complete typed frame."""
         if not self._active:
@@ -125,13 +144,16 @@ class hud_feature(Control):
         ):
             self._hide_values()
             return "the confirmed HUD values are outside the supported domain"
+        self._show_values(health, hunger, oxygen)
+        return ""
+
+    def _show_values(self, health: int, hunger: int, oxygen: int) -> None:
         self._set_text(self._health_label, f"Health: {health}/{MAX_HEALTH}")
         self._set_text(self._hunger_label, f"Hunger: {hunger}/{MAX_HUNGER}")
         self._set_text(self._oxygen_label, f"Oxygen: {oxygen}/{MAX_OXYGEN}")
         for label in (self._health_label, self._hunger_label, self._oxygen_label):
             self._set_visible(label, True)
         self._last_error = ""
-        return ""
 
     def last_error(self) -> str:
         return self._last_error

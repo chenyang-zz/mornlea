@@ -283,28 +283,29 @@ impl MornleaClientBridge {
     ) -> Result<(BridgeTerrain, Rid), (u32, String)> {
         let rejected = |detail: String| (abi::STATUS_INPUT_REJECTED, detail);
         let mut loader = ResourceLoader::singleton();
-        let mut load_material = |path: &str, surface: &str| -> Result<Rid, (u32, String)> {
-            let loaded = loader.load(path).ok_or_else(|| {
-                rejected(format!(
-                    "the {surface} terrain material could not be loaded"
-                ))
-            })?;
-            let material = loaded.try_cast::<ShaderMaterial>().map_err(|_| {
-                rejected(format!(
-                    "the {surface} terrain material is not a ShaderMaterial"
-                ))
-            })?;
-            let rid = material.get_rid();
-            if rid.is_invalid() {
-                return Err(rejected(format!(
-                    "the {surface} terrain material has no rendering-server RID"
-                )));
-            }
-            Ok(rid)
-        };
-        let opaque_rid = load_material(&inputs.opaque, "opaque")?;
-        let cutout_rid = load_material(&inputs.cutout, "cutout")?;
-        let water_rid = load_material(&inputs.water, "water")?;
+        let mut load_material =
+            |path: &str, surface: &str| -> Result<Gd<ShaderMaterial>, (u32, String)> {
+                let loaded = loader.load(path).ok_or_else(|| {
+                    rejected(format!(
+                        "the {surface} terrain material could not be loaded"
+                    ))
+                })?;
+                let material = loaded.try_cast::<ShaderMaterial>().map_err(|_| {
+                    rejected(format!(
+                        "the {surface} terrain material is not a ShaderMaterial"
+                    ))
+                })?;
+                let rid = material.get_rid();
+                if rid.is_invalid() {
+                    return Err(rejected(format!(
+                        "the {surface} terrain material has no rendering-server RID"
+                    )));
+                }
+                Ok(material)
+            };
+        let opaque = load_material(&inputs.opaque, "opaque")?;
+        let cutout = load_material(&inputs.cutout, "cutout")?;
+        let water = load_material(&inputs.water, "water")?;
 
         let scenario_node = self
             .to_gd()
@@ -322,18 +323,19 @@ impl MornleaClientBridge {
 
         let atlas = self.atlas_texture()?;
         let mut server = RenderingServer::singleton();
-        for material in [opaque_rid, cutout_rid, water_rid] {
+        let materials = TerrainMaterials {
+            opaque: opaque.get_rid(),
+            cutout: cutout.get_rid(),
+            water: water.get_rid(),
+        };
+        for material in [materials.opaque, materials.cutout, materials.water] {
             server.material_set_param(material, "atlas", &Variant::from(atlas));
         }
 
         let renderer = TerrainRenderer::new(
-            production_render_backend(),
+            production_render_backend([opaque, cutout, water]),
             scenario_rid,
-            TerrainMaterials {
-                opaque: opaque_rid,
-                cutout: cutout_rid,
-                water: water_rid,
-            },
+            materials,
         );
         let stage = match TerrainBudgetStage::new(renderer) {
             Ok(stage) => stage,

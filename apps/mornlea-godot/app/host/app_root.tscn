@@ -10,3 +10,8 @@ script = ExtResource("1_root")
 
 [node name="FeatureHost" type="Node" parent="."]
 script = ExtResource("3_host")
+
+[node name="JoinStatus" type="Label" parent="."]
+offset_left = 16.0
+offset_top = 16.0
+text = "Not ready"

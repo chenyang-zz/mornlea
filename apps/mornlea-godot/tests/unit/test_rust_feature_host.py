@@ -270,14 +270,14 @@ class FakeFeature(StubNode):
         self.calls: list[tuple[str, tuple[object, ...]]] = []
 
     def has_method(self, name: str) -> bool:
-        return True
+        return name not in ("apply_rust_frame", "rust_input")
 
     def call(self, method: str, *args: object) -> object:
         self.calls.append((method, args))
         self._events.append(f"feature[{self.name}]:{method}")
         if method in self._failures:
             return self._failures[method]
-        if method == "apply_typed_frame":
+        if method in ("apply_typed_frame", "apply_rust_frame"):
             if args[0] != {"pilot-frame": True}:
                 assert_native_argument(args[0])
             self.frames.append(args[0])
@@ -664,6 +664,8 @@ class ScriptedBridge(StubNode):
             return native_value(ok_envelope(self.reset_value))
         if method == "family_table":
             return native_value(ok_envelope(self.table_value))
+        if method == "present_terrain":
+            return native_value({"status": 0, "live_sections": 8})
         if method == "step":
             return native_value(ok_envelope(self.step_value))
         if method == "pull_typed_frame":
@@ -841,6 +843,50 @@ class RustFeatureHostTest(unittest.TestCase):
     # ------------------------------------------------------------------
     # Session ownership and single dispatch
     # ------------------------------------------------------------------
+
+    def test_idle_catalog_joins_once_without_reloading_or_connecting_on_startup(self) -> None:
+        self.register_feature("provider")
+        catalog = self.register_catalog("idle", ("provider",))
+        result = self.host.activate_rust_catalog(
+            catalog, "../ClientBridge", 1, CONFIG_JSON, "null", "null"
+        )
+        self.assertTrue(json.loads(result)["ok"])
+        provider = self.active_feature("provider")
+        self.host._process(1 / 60)
+        self.assertEqual(self.bridge.count("connect"), 0)
+        self.assertEqual(self.bridge.count("step"), 0)
+        self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, "null"))
+        self.assertEqual(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON), "")
+        self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON))
+        self.host._process(1 / 60)
+        self.assertIs(self.active_feature("provider"), provider)
+        for method in ("open_core", "connect", "step", "pull_typed_frame"):
+            self.assertEqual(self.bridge.count(method), 1, method)
+        self.assertEqual(len(provider.frames), 1)
+
+    def test_scene_submits_only_validated_terrain_and_shares_small_views(self) -> None:
+        self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
+        catalog = self.register_catalog("scene", ("renderer",))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        renderer = self.active_feature("renderer")
+        with patch.object(
+            renderer, "has_method", side_effect=lambda name: name == "apply_rust_frame"
+        ):
+            self.host._process(1 / 60)
+            self.assertEqual(self.bridge.count("present_terrain"), 1)
+            self.assertNotIn("terrain", cast(dict[str, Any], plain_value(renderer.frames[0])))
+            self.assertEqual(json.loads(self.host.terrain_stats_json())["live_sections"], 8)
+            self.bridge.frame_value = frame_value(epoch="99")
+            self.host._process(1 / 60)
+            self.assertEqual(self.bridge.count("present_terrain"), 1)
+            self.assertEqual(len(renderer.frames), 1)
+            self.bridge.frame_value = frame_value(frame_index="2")
+            self.bridge.refused.add("present_terrain")
+            self.host._process(1 / 60)
+            self.assertEqual(len(renderer.frames), 1)
+            self.assertIn("present_terrain", self.host.last_rust_failure())
+        self.host.deactivate_features()
+        self.assertEqual(json.loads(self.host.terrain_stats_json()), {})
 
     def test_two_features_share_one_step_one_pull_and_one_frame_object(self) -> None:
         self.register_feature("provider", families=("session@1.0",))

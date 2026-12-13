@@ -1127,3 +1127,39 @@ fn placement_delta(tcp: bool) -> Vec<server::contracts::TickPublication> {
 fn actual_memory_and_tcp_placement_publications_match_with_prepared_terrain_delta() {
     assert_eq!(placement_delta(false), placement_delta(true));
 }
+
+#[test]
+fn actual_terrain_source_tracks_only_the_last_pulled_live_frame() {
+    use ::client_core::{ClientWorkBudget, PreparedGeometry, SessionEpoch};
+    let mut rig = rust_server::Rig::memory();
+    let (connecting, _) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    assert!(
+        matches!(records(connecting, "terrain"), FamilyRecords::Terrain(items) if items.is_empty())
+    );
+    rig.server.ground_only();
+    rig.login();
+    let (frame, endpoint) = rig.arena.terrain_source(rig.token, rig.epoch).unwrap();
+    let FamilyRecords::Terrain(items) = records(frame, "terrain") else {
+        unreachable!()
+    };
+    assert!(items.iter().filter_map(|record| record.resource()).any(|key| {
+        matches!(endpoint.prepared_resource(key).unwrap().as_ref(), PreparedGeometry::Near(mesh) if !mesh.is_empty())
+    }));
+    let old = rig.epoch;
+    let wrong = SessionEpoch::try_new(old.get() + 1).unwrap();
+    assert!(matches!(
+        rig.arena.terrain_source(rig.token, wrong),
+        Err(ClientError::StaleEpoch)
+    ));
+    let work = ClientWorkBudget::try_new(64, 32).unwrap();
+    rig.arena.step(rig.token, old, work).unwrap();
+    assert!(rig.arena.terrain_source(rig.token, old).is_err());
+    rig.frame();
+    assert!(rig.arena.terrain_source(rig.token, old).is_ok());
+    rig.reset();
+    assert!(rig.arena.terrain_source(rig.token, old).is_err());
+    rig.login();
+    assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_ok());
+    rig.arena.close(rig.token).unwrap();
+    assert!(rig.arena.terrain_source(rig.token, rig.epoch).is_err());
+}

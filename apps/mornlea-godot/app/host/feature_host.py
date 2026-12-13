@@ -977,6 +977,8 @@ class feature_host(Node):
     _rust_retiring: bool
     _rust_token: dict[str, object] | None
     _rust_epoch: str | None
+    _admitted: bool
+    _terrain_stats: dict[str, int]
     _rust_frame: dict[str, object] | None
     _rust_families: FamilyTable | None
     _rust_required: tuple[tuple[str, int, int], ...]
@@ -990,12 +992,13 @@ class feature_host(Node):
         self._last_apply_ns = 0
         self._last_allocation_delta = 0
         self._last_rust_failure = ""
-        # Rust-mode session ownership starts absent: the pilot path stays the
-        # default and only an explicit rust activation arms this state.
+        # An idle project owns no session until an explicit join request.
         self._rust_mode = False
         self._rust_retiring = False
         self._rust_token = None
         self._rust_epoch = None
+        self._admitted = False
+        self._terrain_stats = {}
         self._rust_frame = None
         self._rust_families = None
         self._rust_required = ()
@@ -1094,9 +1097,8 @@ class feature_host(Node):
     ) -> str:
         """Activate the explicit rust-core path with a host-owned session.
 
-        The pilot `activate_catalog` remains the default complete path; this
-        entry never silently substitutes it. The host opens the core, begins
-        the connection and negotiates the producer family table itself, then
+        A null endpoint and identity prepare an offline scene. The host opens
+        the core and negotiates the producer family table itself, then
         instantiates features that only submit semantic input and apply the
         fanned-out frame. Configuration, endpoint, and identity cross as JSON
         text because script modules exchange strings, not live objects.
@@ -1126,6 +1128,18 @@ class feature_host(Node):
             decoded[1],
             decoded[2],
         ).to_json()
+
+    def connect_rust(self, endpoint_json: str, identity_json: str) -> str:
+        """Join from an offline catalog, keeping the feature instances and token."""
+        endpoint, endpoint_error = _decoded_json(endpoint_json)
+        identity, identity_error = _decoded_json(identity_json)
+        if endpoint_error or identity_error:
+            return "invalid connection arguments"
+        return _connect_rust(self, endpoint, identity)
+
+    def terrain_stats_json(self) -> str:
+        """Counters for the last submitted frame, without geometry or RID access."""
+        return json.dumps(self._terrain_stats)
 
     def rust_session_epoch(self) -> str:
         """The current host-owned session epoch text, or an empty string."""
@@ -1175,7 +1189,9 @@ def _load_resource(path: str) -> Resource | None:
     return cast(Resource, loaded)
 
 
-def _load_catalog(catalog_path: str) -> tuple[list[FeatureManifest], list[str]]:
+def _load_catalog(
+    catalog_path: str, *, rust: bool = False
+) -> tuple[list[FeatureManifest], list[str]]:
     # Loading explicit resource paths keeps product assembly auditable and bounded.
     errors: list[str] = []
     catalog = _load_resource(catalog_path)
@@ -1206,7 +1222,10 @@ def _load_catalog(catalog_path: str) -> tuple[list[FeatureManifest], list[str]]:
                 entry_scene_path=cast(str, _metadata(manifest_resource, "entry_scene_path", "")),
                 dependencies=_metadata_strings(manifest_resource, "dependencies"),
                 required_bridge_families=_metadata_strings(
-                    manifest_resource, "required_bridge_families"
+                    manifest_resource,
+                    "required_rust_families"
+                    if rust and manifest_resource.has_meta("required_rust_families")
+                    else "required_bridge_families",
                 ),
                 required=cast(bool, _metadata(manifest_resource, "required", True)),
                 enabled=cast(bool, _metadata(manifest_resource, "enabled", True)),
@@ -1395,7 +1414,7 @@ def _build_rust_plan(
     # Rust manifests spell family requirements as symbolic logical names, so
     # the same planning core negotiates them against the producer table that
     # `family_table` answered instead of the pilot identity table.
-    manifests_list, errors = _load_catalog(catalog_path)
+    manifests_list, errors = _load_catalog(catalog_path, rust=True)
     return _plan_from_manifests(manifests_list, errors, table)
 
 
@@ -1624,7 +1643,6 @@ def _deactivate(host: feature_host) -> None:
         _release_instance(instance)
     host._instances.clear()
     # Consumers release references first; a refused native close retains its owner.
-    host._rust_frame = None
     _close_rust(host)
 
 
@@ -1632,6 +1650,8 @@ def _close_rust(host: feature_host) -> bool:
     """Retain a retiring token until the facade confirms its idempotent release."""
     token = getattr(host, "_rust_token", None)
     bridge = host._bridge
+    host._admitted = False
+    host._terrain_stats = {}
     host._rust_frame = None
     if token is not None:
         host._rust_retiring = True
@@ -1911,6 +1931,27 @@ def _rust_publication_failure(result: object) -> str:
     return "UnknownError"
 
 
+def _scene_values(
+    frame: dict[str, Any], table: FamilyTable, envelope: Dictionary
+) -> tuple[Dictionary, bool]:
+    """Reuse the validated native arrays. Rebuilding them in Python loses nil values."""
+    families = cast(Any, envelope.get("value")).get("families")
+    view = Dictionary.new0()
+    admitted = False
+    for index, family in enumerate(frame["families"]):
+        name = family["key"]["logical_name"]
+        family_id = table.descriptors[name][0]
+        if family_id in (1, 4, 5, 7):
+            if not view.set(name, families.get(index).get("records")):
+                raise ValueError("scene family copy failed")
+            records = family["records"]
+            if family_id == 1 and len(records) == 1:
+                admitted = records[0]["phase"] == "Admitted" and records[0]["terminal"] is None
+    if not view.set("admitted", admitted):
+        raise ValueError("scene admission copy failed")
+    return view, admitted
+
+
 def _rust_dispatch(host: feature_host) -> int:
     """One host-owned facade step, pull, validation, and same-frame fan-out.
 
@@ -1925,30 +1966,108 @@ def _rust_dispatch(host: feature_host) -> int:
     epoch = host._rust_epoch
     if host._rust_retiring or bridge is None or token is None or epoch is None:
         return 0
+    input_failure = ""
+    if host._admitted:
+        for node in host._instances.values():
+            if node.has_method("rust_input"):
+                text = _call_text(node, "rust_input")
+                if text:
+                    # A native template keeps the optional tokens as genuine nil.
+                    # Py4Godot can encode Python None as an integer in Dictionary.set.
+                    template = node.get_meta("player_action")
+                    if not isinstance(template, Dictionary):
+                        input_failure = "submit_typed_input:InvalidInput"
+                        break
+                    action = template.duplicate()
+                    intent = {"tag": "PlayerInput", "value": json.loads(text)}
+                    native_token, native_intent = _rust_values((token, intent), True)
+                    action.set("intent", native_intent)
+                    actions = Array.new0()
+                    actions.append(action)
+                    batch = Dictionary.new0()
+                    batch.set("epoch", epoch)
+                    batch.set("actions", actions)
+                    answer = bridge.call("submit_typed_input", native_token, epoch, batch)
+                    receipt = _rust_values((answer,), False)[0]
+                    if _rust_envelope_value(receipt) is None:
+                        input_failure = f"submit_typed_input:{_rust_error_class(receipt)}"
+                        break
     work = {"messages": RUST_STEP_MESSAGE_BUDGET, "meshes": RUST_STEP_MESH_BUDGET}
     step_result = _call_rust(bridge, "step", token, epoch, work)
     if _rust_step_from(step_result, epoch) is None:
         host._last_rust_failure = f"step:{_rust_publication_failure(step_result)}"
         return 0
-    pull_result = _call_rust(bridge, "pull_typed_frame", token, epoch)
+    try:
+        native_token = _rust_values((token,), True)[0]
+        envelope = bridge.call("pull_typed_frame", native_token, epoch)
+        pull_result = _rust_values((envelope,), False)[0]
+    except TypeError, ValueError, OverflowError, RuntimeError:
+        host._last_rust_failure = "pull_typed_frame:UnknownError"
+        return 0
     frame = _rust_frame_from(
         pull_result, epoch, host._rust_families, host._rust_required, host._rust_frame
     )
     if frame is None:
         host._last_rust_failure = f"pull_typed_frame:{_rust_publication_failure(pull_result)}"
         return 0
+    consumers = host._instances.values()
+    scene = any(node.has_method("apply_rust_frame") for node in consumers)
+    full = any(
+        node.has_method("apply_typed_frame") and not node.has_method("apply_rust_frame")
+        for node in consumers
+    )
     try:
-        native_frame = _rust_values((frame,), True)[0]
+        native_frame = _rust_values((frame,), True)[0] if full else None
+        if scene:
+            assert host._rust_families is not None
+            if not isinstance(envelope, Dictionary):
+                raise TypeError("expected a native frame envelope")
+            scene_frame, admitted = _scene_values(frame, host._rust_families, envelope)
     except TypeError, ValueError, OverflowError, RuntimeError:
         host._last_rust_failure = "frame:InvalidInput"
         return 0
+    if scene and any(name == "terrain" for name, _, _ in host._rust_required):
+        counters = _call_rust(bridge, "present_terrain", token, epoch)
+        if (
+            not isinstance(counters, dict)
+            or type(counters.get("status")) is not int
+            or counters["status"] != 0
+            or counters.get("uploads_failed", 0) != 0
+        ):
+            host._last_rust_failure = "present_terrain:InvalidState"
+            return 0
+        host._terrain_stats = counters
+    if scene:
+        host._admitted = admitted
     host._rust_frame = frame
-    host._last_rust_failure = ""
+    host._last_rust_failure = input_failure
     apply_started = time.perf_counter_ns()
-    for instance in host._instances.values():
-        if instance is not None and instance.has_method("apply_typed_frame"):
+    for instance in consumers:
+        if instance.has_method("apply_rust_frame"):
+            failure = instance.call("apply_rust_frame", scene_frame)
+            if failure != "":
+                host._last_rust_failure = f"apply_rust_frame:{failure}"
+                break
+        elif instance.has_method("apply_typed_frame"):
             instance.call("apply_typed_frame", native_frame)
     return time.perf_counter_ns() - apply_started
+
+
+def _connect_rust(host: feature_host, endpoint: object, identity: object) -> str:
+    bridge = host._bridge
+    token = host._rust_token
+    if not host._rust_mode or host._rust_retiring or bridge is None or token is None:
+        return "the Rust host is not ready"
+    if host._rust_epoch is not None:
+        return "a connection request is already active"
+    if endpoint is None or identity is None:
+        return "a connection requires an endpoint and identity"
+    result = _call_rust(bridge, "connect", token, endpoint, identity)
+    epoch = _rust_epoch_text_from(result)
+    if epoch is None:
+        return f"the rust core refused the connection ({_rust_error_class(result)})"
+    host._rust_epoch = epoch
+    return ""
 
 
 def _activate_rust(
@@ -1960,10 +2079,10 @@ def _activate_rust(
     endpoint: object,
     identity: object,
 ) -> PlanResult:
-    """Open, connect, negotiate, and instantiate the rust-core host session.
+    """Open, optionally connect, negotiate, and instantiate the rust-core host session.
 
     The host owns the token and epoch for the whole session: it opens the
-    core, begins the connection, negotiates the producer family table, and
+    core, connects if requested, negotiates the producer family table, and
     only then instantiates features against that table. Activation refusal
     closes the opened token or retains shutdown ownership for an explicit retry.
     """
@@ -1991,19 +2110,10 @@ def _activate_rust(
         )
     host._rust_token = token
     host._rust_mode = True
-    connect_result = _call_rust(bridge, "connect", token, endpoint, identity)
-    epoch_text = _rust_epoch_text_from(connect_result)
-    if epoch_text is None:
-        return _rust_abandon(
-            host,
-            PlanResult(
-                False,
-                (f"the rust core refused the connection ({_rust_error_class(connect_result)})",),
-                (),
-                (),
-            ),
-        )
-    host._rust_epoch = epoch_text
+    if endpoint is not None or identity is not None:
+        failure = _connect_rust(host, endpoint, identity)
+        if failure:
+            return _rust_abandon(host, PlanResult(False, (failure,), (), ()))
     table, table_error = _rust_family_table(bridge, token)
     if table is None:
         return _rust_abandon(host, PlanResult(False, (table_error,), (), ()))
@@ -2044,5 +2154,7 @@ def _reset_rust(host: feature_host, epoch: int) -> None:
     host._last_rust_failure = ""
     # Frames of the retired epoch are stale by contract; the retained copy is
     # dropped so only a validated frame of the fresh epoch can reappear.
+    host._admitted = False
+    host._terrain_stats = {}
     host._rust_frame = None
     _reset(host, epoch)

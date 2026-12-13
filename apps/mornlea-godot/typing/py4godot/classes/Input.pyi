@@ -1,0 +1,6 @@
+from py4godot.classes.Object import Object
+
+class Input(Object):
+    @staticmethod
+    def instance() -> Input: ...
+    def is_action_pressed(self, action: str) -> bool: ...

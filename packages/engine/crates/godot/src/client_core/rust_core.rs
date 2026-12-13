@@ -2,6 +2,7 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::client_core::PresentationFrame;
 use ::client_core::contracts::{
     ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,
     ConnectorRegistry, Endpoint, InputReceipt, MonotonicClock, SessionEpoch, StdMonotonicClock,
@@ -21,6 +22,8 @@ struct CoreSlot {
     /// after a pull validated a complete frame, and a failed pull never
     /// touches it.
     visible: Option<BoundaryValue>,
+    /// References are safe until the next successful step can retire geometry.
+    terrain_frame: Option<Arc<PresentationFrame>>,
 }
 
 /// The private core-token arena: nonzero slots, one generation per slot,
@@ -119,6 +122,7 @@ impl CoreArena {
             endpoint,
             limits,
             visible: None,
+            terrain_frame: None,
         };
         let index = if let Some(free) = self.slots.iter().position(Option::is_none) {
             free
@@ -144,6 +148,23 @@ impl CoreArena {
             .ok_or(ClientError::InvalidState)
     }
 
+    /// The renderer must consume exactly the publication admitted by the last pull.
+    pub(crate) fn terrain_source(
+        &self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+    ) -> Result<(&PresentationFrame, &dyn ClientEndpoint), ClientError> {
+        let slot = self.slot(token)?;
+        let frame = slot
+            .terrain_frame
+            .as_deref()
+            .ok_or(ClientError::InvalidState)?;
+        if frame.session_epoch() != epoch {
+            return Err(ClientError::StaleEpoch);
+        }
+        Ok((frame, slot.endpoint.as_ref()))
+    }
+
     /// Begins one connection: a pending admission epoch only.
     pub fn connect(
         &mut self,
@@ -151,7 +172,11 @@ impl CoreArena {
         endpoint: Endpoint,
         identity: ClientIdentity,
     ) -> Result<SessionEpoch, ClientError> {
-        self.slot_mut(token)?.endpoint.connect(endpoint, identity)
+        let slot = self.slot_mut(token)?;
+        let epoch = slot.endpoint.connect(endpoint, identity)?;
+        slot.visible = None;
+        slot.terrain_frame = None;
+        Ok(epoch)
     }
 
     /// Submits one whole checked input batch.
@@ -172,7 +197,10 @@ impl CoreArena {
         epoch: SessionEpoch,
         work: ::client_core::contracts::ClientWorkBudget,
     ) -> Result<::client_core::contracts::StepReport, ClientError> {
-        self.slot_mut(token)?.endpoint.step(epoch, work)
+        let slot = self.slot_mut(token)?;
+        let report = slot.endpoint.step(epoch, work)?;
+        slot.terrain_frame = None;
+        Ok(report)
     }
 
     /// Pulls, validates and renders the whole visible frame as one
@@ -194,6 +222,7 @@ impl CoreArena {
         let frame = slot.endpoint.snapshot(epoch)?;
         let rendered = boundary::render_frame(&frame, &slot.limits)?;
         slot.visible = Some(rendered.clone());
+        slot.terrain_frame = Some(frame);
         Ok(rendered)
     }
 
@@ -203,7 +232,11 @@ impl CoreArena {
         token: CoreTokenValue,
         epoch: SessionEpoch,
     ) -> Result<SessionEpoch, ClientError> {
-        self.slot_mut(token)?.endpoint.reset(epoch)
+        let slot = self.slot_mut(token)?;
+        let next = slot.endpoint.reset(epoch)?;
+        slot.visible = None;
+        slot.terrain_frame = None;
+        Ok(next)
     }
 
     /// Release follows successful endpoint close; refusal keeps the token retryable.

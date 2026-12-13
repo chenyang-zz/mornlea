@@ -8,3 +8,6 @@ script = ExtResource("1_script")
 [node name="PhaseLabel" type="Label" parent="."]
 
 [node name="ErrorLabel" type="Label" parent="."]
+offset_left = 16.0
+offset_top = 80.0
+theme_override_constants/outline_size = 3

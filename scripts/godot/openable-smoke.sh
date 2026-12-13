@@ -56,10 +56,7 @@ materialize_python_placeholders() {
 
 materialize_bridge_placeholder() {
   mkdir -p -- "$(dirname -- "${bridge_library}")"
-  touch "${bridge_library}" \
-    "$(dirname -- "${bridge_library}")/libmornlea_client_core.${suffix}" \
-    "$(dirname -- "${bridge_library}")/libmornlea_engine.${suffix}"
-  [[ "${runtime_family}" != darwin64 ]] || touch "$(dirname -- "${bridge_library}")/libmornlea_client.dylib"
+  touch "${bridge_library}"
 }
 
 run_bootstrap() {
@@ -81,7 +78,7 @@ assert_output() {
 assert_common_output() {
   assert_output "[mornlea-bootstrap] state=setup-required"
   assert_output "target=${expected_target}"
-  assert_output "prepare=scripts/godot/build-python-runtime.sh --verify --offline && scripts/godot/build-core.sh --verify && scripts/godot/build-extension.sh --target ${expected_target} --profile debug --verify"
+  assert_output "prepare=scripts/godot/build-python-runtime.sh --verify --offline && scripts/godot/build-extension.sh --target ${expected_target} --profile debug --verify"
   assert_output "python=not-imported"
   assert_output "network=not-started"
 }

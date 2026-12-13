@@ -5,9 +5,8 @@ Python feature owns bounded lifecycle and configuration only. Packed-quad
 expansion, vertex buffers, rendering-server RIDs, and bulk resource
 submission belong to the Rust renderer attached to the TerrainNear
 compartment, so nothing here fabricates terrain state, expands meshes, or
-touches a RID. Per frame this feature makes exactly two typed bridge calls
-(world ingestion and one terrain frame drive); every terrain decision,
-including the camera derivation and the drop bounding, stays Rust-side.
+touches a RID. The Rust host presents terrain natively and forwards only
+the visible environment data to this feature.
 
 Configuration is validated once per bind: every pinned material must load,
 reference its pinned shader resource, and still carry the pinned
@@ -193,6 +192,12 @@ class world_feature(Node):
         self._services.call("terrain_ingest_world")
         self._services.call("terrain_frame")
         return ""
+
+    def apply_rust_frame(self, frame: object) -> str:
+        if self._environment is None:
+            return "the environment presentation is missing"
+        result = self._environment.call("apply_rust_frame", frame)
+        return result if isinstance(result, str) else "invalid environment apply result"
 
     def apply_typed_frame(self, frame: _DictionaryView) -> str:
         if self._environment is None:

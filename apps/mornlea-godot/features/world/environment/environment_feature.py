@@ -55,7 +55,7 @@ def _word(value: object) -> int:
 
 @gdclass
 class environment_feature(Node):
-    """Own bounded Godot resource writes; Go owns environment calculations."""
+    """Display confirmed environment data without simulating the world."""
 
     _world_environment: Node | None
     _active: bool
@@ -89,14 +89,30 @@ class environment_feature(Node):
         return ""
 
     def reset_feature(self, _epoch: int) -> None:
-        self._active = False
         self._last_error = ""
-        self._daylight = 0.0
-        self._sky_color = (0.0, 0.0, 0.0)
+        self._clear()
 
     def deactivate_feature(self) -> None:
         self._active = False
         self._world_environment = None
+
+    def apply_rust_frame(self, frame: Any) -> str:
+        if not self._active:
+            return ""
+        if not frame.get("admitted"):
+            self._clear()
+            return ""
+        records = frame.get("world-ui")
+        for index in range(records.size() - 1, -1, -1):
+            view = records.get(index).get("view")
+            if view.get("tag") == "Environment":
+                state = view.get("value")
+                self._weather = ("Clear", "Rain", "Thunder").index(state.get("weather"))
+                self._season = ("Spring", "Summer", "Autumn", "Winter").index(state.get("season"))
+                # The Rust projection supplies no sky RGB or daylight value.
+                # Leave the scene and terrain materials at their authored defaults.
+                break
+        return ""
 
     def apply_typed_frame(self, frame: _DictionaryView) -> str:
         """Apply one already-sampled frame without inventing unavailable state."""
@@ -157,6 +173,8 @@ class environment_feature(Node):
         return self._last_error
 
     def _clear(self) -> None:
+        self._weather = WEATHER_CLEAR
+        self._season = 0
         self._daylight = 0.0
         self._sky_color = (0.0, 0.0, 0.0)
 

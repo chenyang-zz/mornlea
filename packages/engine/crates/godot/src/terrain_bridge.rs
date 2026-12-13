@@ -48,6 +48,8 @@
 
 mod ingest;
 mod records;
+mod rust;
+pub(crate) use rust::RustTerrainReport;
 
 use std::collections::VecDeque;
 
@@ -170,6 +172,7 @@ pub(crate) struct BridgeTerrain {
     camera_dimension: u32,
     deferred: VecDeque<DeferredOp>,
     deferred_quad_bytes: usize,
+    rust: Option<rust::Publication>,
 }
 
 #[cfg(test)]

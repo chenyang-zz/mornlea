@@ -80,6 +80,15 @@ impl TerrainBudgetStage {
     /// proportionally to held sections (reclamation collects at most one
     /// candidate beyond the drop budget).
     pub(crate) fn frame(&mut self, camera: CameraSection) -> FrameReport {
+        self.frame_if(camera, |_| true)
+    }
+
+    /// A removal or a replacement may arrive while the worker is expanding a section.
+    pub(crate) fn frame_if(
+        &mut self,
+        camera: CameraSection,
+        mut current: impl FnMut(SectionId) -> bool,
+    ) -> FrameReport {
         self.frames += 1;
         let mut report = FrameReport::default();
 
@@ -137,9 +146,10 @@ impl TerrainBudgetStage {
             if let Ok(geometry) = &outcome {
                 self.expanded_output_bytes += expanded_section_bytes(geometry) as u64;
             }
+            let fresh = epoch == self.epoch && current(id);
             match outcome {
                 Ok(geometry) => {
-                    if epoch != self.epoch || !section_in_view(camera, SectionCoord::of(id)) {
+                    if !fresh || !section_in_view(camera, SectionCoord::of(id)) {
                         self.uploads_discarded += 1;
                         report.uploads_discarded += 1;
                         continue;

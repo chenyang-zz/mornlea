@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Any
 
@@ -44,6 +45,7 @@ class desktop_input_feature(Node):
 
     _services: Node | None
     _epoch: int
+    _last_active: bool
     _captured: bool
     _focused: bool
     _yaw: float
@@ -54,6 +56,7 @@ class desktop_input_feature(Node):
     _escape_down: bool
 
     def _ready(self) -> None:
+        self._last_active = False
         self._services = None
         self._epoch = 0
         self._captured = False
@@ -96,6 +99,7 @@ class desktop_input_feature(Node):
     def deactivate_feature(self) -> None:
         self.neutral_input()
         self.release_cursor()
+        self._last_active = False
         self._services = None
         self._epoch = 0
         self._f5_down = False
@@ -162,6 +166,34 @@ class desktop_input_feature(Node):
             bool(source.is_action_pressed("sneak")),
             self._yaw,
             self._pitch,
+        )
+
+    def rust_input(self) -> str:
+        """Sample the desktop actions and send a single neutral edge on release."""
+        from py4godot.classes.Input import Input
+
+        device = Input.instance()
+        pressed = device.is_action_pressed
+        active = self._focused and not pressed("escape")
+        x = int(pressed("move_right")) - int(pressed("move_left")) if active else 0
+        z = int(pressed("move_forward")) - int(pressed("move_back")) if active else 0
+        jump = active and pressed("jump")
+        actions = {
+            "primary": active and pressed("primary"),
+            "eating": active and pressed("secondary"),
+            "sprinting": active and pressed("sprint"),
+            "sneaking": active and pressed("sneak"),
+        }
+        moving = bool(x or z or jump or any(actions.values()))
+        if not moving and not self._last_active:
+            return ""
+        self._last_active = moving
+        return json.dumps(
+            {
+                "movement": {"move_x": x, "move_z": z, "jump": jump},
+                "look": {"yaw": self._yaw, "pitch": self._pitch},
+                "actions": actions,
+            }
         )
 
     def drive_input(self) -> int:

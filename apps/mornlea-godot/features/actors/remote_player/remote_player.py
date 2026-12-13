@@ -128,7 +128,7 @@ def _entity_value(value: object) -> _EntityValue | None:
 
 @gdclass
 class remote_player(Node):
-    """Own a seven-slot pool while Go remains the entity and interpolation owner."""
+    """Apply ordered remote-player updates to the seven-slot presentation pool."""
 
     _slots: list[Node]
     _player_slots: dict[str, int]
@@ -169,6 +169,42 @@ class remote_player(Node):
     def deactivate_feature(self) -> None:
         self.reset_feature(0)
 
+    def apply_rust_frame(self, frame: Any) -> str:
+        """Apply only the remote-player changes, retaining untouched slots."""
+        if not frame.get("admitted"):
+            if self._player_slots:
+                self._clear_presentation()
+            return ""
+        records = frame.get("actors")
+        players = set(self._player_slots)
+        changed: dict[str, _EntityValue] = {}
+        for index in range(records.size()):
+            record = records.get(index)
+            if record.get("kind") != "RemotePlayer":
+                continue
+            raw = record.get("id").get("value")
+            player_id = f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
+            if record.get("header").get("operation") == "Remove":
+                players.discard(player_id)
+                changed.pop(player_id, None)
+                continue
+            position = record.get("position")
+            yaw, pitch = record.get("yaw"), record.get("pitch")
+            if not hasattr(position, "get") or type(yaw) is not float or type(pitch) is not float:
+                return self._fail("the remote-player pose is incomplete")
+            players.add(player_id)
+            if len(players) > MAX_REMOTE_PLAYERS:
+                return self._fail("the remote-player updates exceed the pool capacity")
+            changed[player_id] = _EntityValue(
+                player_id,
+                record.get("dimension").get("value"),
+                (position.get(0), position.get(1), position.get(2)),
+                yaw,
+                -pitch,
+            )
+        self._apply_slots(players, list(changed.values()))
+        return ""
+
     def apply_typed_frame(self, typed: _DictionaryView) -> str:
         """Validate the whole entity snapshot before changing any pooled instance."""
         if len(self._slots) != MAX_REMOTE_PLAYERS:
@@ -207,6 +243,13 @@ class remote_player(Node):
             self._clear_slots()
             self._player_slots = {}
 
+        self._apply_slots(seen, entities)
+        self._last_revision = revision
+        self._last_server_tick = server_tick
+        self._epoch = epoch
+        return ""
+
+    def _apply_slots(self, seen: set[str], entities: list[_EntityValue]) -> None:
         next_slots: dict[str, int] = {
             player_id: slot for player_id, slot in self._player_slots.items() if player_id in seen
         }
@@ -217,29 +260,25 @@ class remote_player(Node):
             if entity.player_id not in next_slots:
                 next_slots[entity.player_id] = free_slots.pop(0)
         by_slot = {next_slots[entity.player_id]: entity for entity in entities}
-        previous_slots = set(self._player_slots.values())
+        retired_slots = set(self._player_slots.values()) - set(next_slots.values())
         callback_units = 0
         for slot_index, slot in enumerate(self._slots):
-            entity = by_slot.get(slot_index)
-            if entity is None:
-                if slot_index in previous_slots:
+            current = by_slot.get(slot_index)
+            if current is None:
+                if slot_index in retired_slots:
                     slot.call("set_visible", False)
                     slot.set_meta("mornlea_player_id", "")
                     callback_units += 1
                 continue
-            slot.call("set_position", Vector3.new3(*entity.position))
-            slot.call("set_rotation", Vector3.new3(-entity.pitch, entity.yaw, 0.0))
+            slot.call("set_position", Vector3.new3(*current.position))
+            slot.call("set_rotation", Vector3.new3(-current.pitch, current.yaw, 0.0))
             slot.call("set_visible", True)
-            slot.set_meta("mornlea_player_id", entity.player_id)
-            slot.set_meta("mornlea_dimension", entity.dimension)
+            slot.set_meta("mornlea_player_id", current.player_id)
+            slot.set_meta("mornlea_dimension", current.dimension)
             callback_units += 1
         self._player_slots = next_slots
-        self._last_revision = revision
-        self._last_server_tick = server_tick
-        self._epoch = epoch
         self._last_callback_units = callback_units
         self._last_error = ""
-        return ""
 
     def active_count(self) -> int:
         return len(self._player_slots)

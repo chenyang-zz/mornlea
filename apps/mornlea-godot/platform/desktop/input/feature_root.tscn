@@ -4,3 +4,4 @@
 
 [node name="DesktopInputFeature" type="Node"]
 script = ExtResource("1_script")
+metadata/player_action = {"container": null, "crafting": null}
