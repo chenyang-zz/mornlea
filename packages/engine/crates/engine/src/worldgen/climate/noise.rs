@@ -66,6 +66,27 @@ impl Random {
     }
 }
 
+// Index by the low four hash bits. The last four entries repeat directions
+// from the first twelve in the order required by the seeded noise.
+const GRADIENTS: [[f32; 3]; 16] = [
+    [1., 1., 0.],
+    [-1., 1., 0.],
+    [1., -1., 0.],
+    [-1., -1., 0.],
+    [1., 0., 1.],
+    [-1., 0., 1.],
+    [1., 0., -1.],
+    [-1., 0., -1.],
+    [0., 1., 1.],
+    [0., -1., 1.],
+    [0., 1., -1.],
+    [0., -1., -1.],
+    [1., 1., 0.],
+    [0., -1., 1.],
+    [-1., 1., 0.],
+    [0., -1., -1.],
+];
+
 struct Perlin {
     offsets: [f64; 3],
     perm: [u8; 256],
@@ -93,13 +114,8 @@ impl Perlin {
         let corner = |a: i32, b: i32, c: i32| {
             let g = hash(hash(hash(ix + a) + iy + b) + iz + c) & 15;
             let (dx, dy, dz) = (x - a as f32, y - b as f32, z - c as f32);
-            let first = if g < 8 { dx } else { dy };
-            let second = match g {
-                0..=3 => dy,
-                12 | 14 => dx,
-                _ => dz,
-            };
-            (if g & 1 == 0 { first } else { -first }) + (if g & 2 == 0 { second } else { -second })
+            let [gx, gy, gz] = GRADIENTS[g as usize];
+            gx * dx + gy * dy + gz * dz
         };
         let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
         let row = |b, c| mix(corner(0, b, c), corner(1, b, c), u);
