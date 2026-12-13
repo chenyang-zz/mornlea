@@ -1,16 +1,6 @@
-//! worldgen:世界生成的唯一生产内核。
-//!
-//! 本模块逐条镜像旧 Go `internal/worldgen` 实现:2D Perlin/fbm 高度图、
-//! 地表分层(草/土/石/基岩/雪/沙/黏土/砂砾)、splitmix 系整数矿石哈希与
-//! 8×8 候选格橡树。冻结语义要求与 change drop-go-test-oracles 删除 Go
-//! oracle 前的迁移基线实现同种子逐位一致,该一致性由生产黑盒测试与
-//! golden 字节锁锁定,因此:
-//!
-//! - 浮点只使用 IEEE 正确舍入的基本运算(加/乘/除/floor/截断转换),
-//!   禁止 `mul_add` 与任何重结合;运算顺序与 Go 源码逐条对应。
-//! - perm 表与材料 ID 由调用方(Go)传入:随机源语义与 block 注册表的
-//!   所有权留在 Go,engine 不内置 RNG、不硬编码 BlockID。
-//! - 整数运算全部按 Go 的补码回绕语义使用 wrapping 系列。
+//! Deterministic terrain, ore and vegetation for chunks, point probes and LOD.
+//! Callers supply the seed, material IDs and permutation table. Preserve the
+//! order of floating-point operations and wrapping integer arithmetic.
 
 mod noise;
 mod terrain;
@@ -187,6 +177,8 @@ pub(crate) struct WorldgenParams {
     pub perm: [u8; 512],
 }
 
+type HeightMap = [[i32; SECTION_SIZE as usize]; SECTION_SIZE as usize];
+
 impl WorldgenParams {
     /// 单点基础方块查询:地形非空优先,空气处叠加橡树,仍为空气时叠加海水,
     /// 最终仍是空气的格才查询自然短草。
@@ -196,7 +188,11 @@ impl WorldgenParams {
     /// 因此短草绝不可能覆盖既有内容;`TerrainBlockAt` 与 `HeightAt` 不经
     /// 本函数,天然忽略装饰层。
     pub(crate) fn base_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
-        let base = self.terrain_block_at(x, y, z);
+        if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
+            return self.materials.air;
+        }
+        let mut column = self.column_at(x, z);
+        let base = column.block_at(y);
         if base != self.materials.air {
             return base;
         }
@@ -208,7 +204,13 @@ impl WorldgenParams {
         if sea != self.materials.air {
             return sea;
         }
-        self.short_grass_block_at(x, y, z)
+        if y == column.height + 1
+            && self.short_grass_candidate(x, z)
+            && column.surface_block() == self.materials.grass
+        {
+            return self.materials.short_grass;
+        }
+        self.materials.air
     }
 
     /// 海平面注水的单点形式:世界高度范围内且 `y <= SEA_LEVEL_Y` 时为 water,
@@ -221,47 +223,15 @@ impl WorldgenParams {
         }
     }
 
-    /// 列 (wx,wz) 的截断地表高度:与 `generate_chunk` 的写入高度一致,
-    /// 高度图越上界时截到 `WORLD_MAX_Y - 1`。
-    fn truncated_surface(&self, wx: i32, wz: i32) -> i32 {
-        let mut height = self.height_at(wx, wz);
-        if height >= WORLD_MAX_Y {
-            height = WORLD_MAX_Y - 1;
-        }
-        height
+    fn short_grass_candidate(&self, x: i32, z: i32) -> bool {
+        ore_hash(self.seed, x, 0, z, SHORT_GRASS_GENERATION_SALT) & 3 == 0
     }
 
-    /// 自然短草的单点形式:调用方已确认地形/树/海水层都返回空气。
-    ///
-    /// 判定条件与 `apply_short_grass` 冻结一致:目标格是截断地表的 +1、
-    /// 地表方块是 `grass`、`ore_hash(seed, wx, 0, wz, salt) & 3 == 0`。
-    /// 树结构只写在 surface+1 及以上、海水只改写空气格,因此这里的
-    /// `generated_block_at(surface) == grass` 与整块路径里对 dense 数组
-    /// 的最终值检查逐格等价;传截断高度作 `height` 与 `generate_chunk`
-    /// 的写入参数同源,避免越上界地层的分叉。
-    fn short_grass_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
-        if ore_hash(self.seed, x, 0, z, SHORT_GRASS_GENERATION_SALT) & 3 != 0 {
-            return self.materials.air;
-        }
-        let surface = self.truncated_surface(x, z);
-        if y != surface + 1 || !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&surface) {
-            return self.materials.air;
-        }
-        if self.generated_block_at(x, surface, z, surface) != self.materials.grass {
-            return self.materials.air;
-        }
-        self.materials.short_grass
-    }
-
-    /// 生成整区块 dense 数组,布局 `[y−min_y][lz][lx]`,与 Go `GenerateChunk`
-    /// 的写入集合逐位一致:地形只写到截断后的地表高度,其余保持 air。
-    ///
-    /// 生成顺序冻结为:terrain/ores → `apply_oak_trees` → `flood_sea_level`
-    /// → `apply_short_grass`。短草层排在最后,只把"树与海水结算后仍是空气"
-    /// 的命中草地列改为 `short_grass`,不触碰任何既有非空气方块。
+    /// Lay down terrain first. Trees and water take precedence over short grass.
     pub(crate) fn generate_chunk(&self, chunk_x: i32, chunk_z: i32, dense: &mut [u16]) {
         debug_assert_eq!(dense.len(), CHUNK_VOLUME);
         dense.fill(self.materials.air);
+        let mut heights = HeightMap::default();
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
 
@@ -269,33 +239,23 @@ impl WorldgenParams {
             for lx in 0..SECTION_SIZE {
                 let wx = base_x.wrapping_add(lx);
                 let wz = base_z.wrapping_add(lz);
-                let h = self.truncated_surface(wx, wz);
-                for y in WORLD_MIN_Y..=h {
-                    dense[dense_index(lx, y, lz)] = self.generated_block_at(wx, y, wz, h);
-                }
+                let column = self.column_at(wx, wz);
+                heights[lz as usize][lx as usize] = column.height;
+                column.write_into(lx, lz, dense);
             }
         }
         self.apply_oak_trees(chunk_x, chunk_z, dense);
         self.flood_sea_level(dense);
-        self.apply_short_grass(chunk_x, chunk_z, dense);
+        self.apply_short_grass(base_x, base_z, &heights, dense);
     }
 
-    /// 自然短草装饰层:恰好遍历区块 16×16 = 256 个世界列,每列一次常数
-    /// 哈希判定。命中(`hash & 3 == 0`)且地表是最终 `grass`、目标格仍是
-    /// 空气时,在 surface+1 写 `short_grass`。
-    ///
-    /// 判定只依赖世界种子与世界坐标(世界 X/Z、固定 Y=0),不用区块内坐标
-    /// 或邻区块状态,因此负坐标、区块边界与生成顺序下结果恒定;与
-    /// `short_grass_block_at` 的单点路径逐格一致。
-    fn apply_short_grass(&self, chunk_x: i32, chunk_z: i32, dense: &mut [u16]) {
+    fn apply_short_grass(&self, base_x: i32, base_z: i32, heights: &HeightMap, dense: &mut [u16]) {
         let m = self.materials;
-        let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
-        let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
         for lz in 0..SECTION_SIZE {
             for lx in 0..SECTION_SIZE {
                 let wx = base_x.wrapping_add(lx);
                 let wz = base_z.wrapping_add(lz);
-                let surface = self.truncated_surface(wx, wz);
+                let surface = heights[lz as usize][lx as usize];
                 if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&surface) {
                     continue;
                 }
@@ -310,7 +270,7 @@ impl WorldgenParams {
                 {
                     continue;
                 }
-                if ore_hash(self.seed, wx, 0, wz, SHORT_GRASS_GENERATION_SALT) & 3 == 0 {
+                if self.short_grass_candidate(wx, wz) {
                     dense[dense_index(lx, target, lz)] = m.short_grass;
                 }
             }

@@ -27,8 +27,7 @@
 //! 竖直跨度 `d` 恰好衔接两侧地表平面(方块行 低侧 top+1 ..= 高侧 top)。
 
 use crate::worldgen::{
-    SEA_LEVEL_Y, WORLD_MAX_Y, WORLDGEN_HEADER_BYTES, WorldgenParams, parse_header, read_i32,
-    read_u32,
+    SEA_LEVEL_Y, WORLDGEN_HEADER_BYTES, WorldgenParams, parse_header, read_i32, read_u32,
 };
 
 /// tile 固定列数:4×4 chunk = 64×64 列,与 design 裁决一致。
@@ -179,15 +178,8 @@ pub(crate) fn parse_lod_input(bytes: &[u8]) -> Option<LodShellRequest> {
     })
 }
 
-/// 采样单个 step×step 窗口:窗高取窗内列高 max(保守遮挡),材质取最高
-/// 列的 worldgen 表层材质;随后应用海平面钳制(见模块文档,Ruling 22)。
-///
-/// 高度截断到 WORLD_MAX_Y−1,与 `generate_chunk` 的写入高度一致;并列
-/// 最高时取首个达到 max 的列(z 外层、x 内层扫描序,与 `generate_chunk`
-/// 遍历序同源),保证全平台确定。表层查询只在刷新 max 时执行,避免窗内
-/// 每列都付一次 natural/ore 判定成本。最高列低于 WORLD_MIN_Y 时表层查询
-/// 自然返回 air(生产 worldgen 高度域远离 Y 界不会出现,仅为空 tile 语义
-/// 完备)。
+/// Keep the first highest column in row-major order. Sample its material
+/// from the same terrain column so the height noise is evaluated only once.
 fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -> LodWindow {
     let mut best = LodWindow {
         top: i32::MIN,
@@ -197,14 +189,11 @@ fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -
         for lx in 0..step {
             let wx = base_x + lx;
             let wz = base_z + lz;
-            let mut height = params.height_at(wx, wz);
-            if height >= WORLD_MAX_Y {
-                height = WORLD_MAX_Y - 1;
-            }
-            if height > best.top {
+            let mut column = params.column_at(wx, wz);
+            if column.height > best.top {
                 best = LodWindow {
-                    top: height,
-                    material: params.terrain_block_at(wx, height, wz),
+                    top: column.height,
+                    material: column.surface_block(),
                 };
             }
         }
