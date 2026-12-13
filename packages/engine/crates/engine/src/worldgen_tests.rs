@@ -104,6 +104,35 @@ fn chunk_matches_pointwise_base_block() {
 }
 
 #[test]
+fn adjacent_seabed_columns_use_their_own_clay_and_gravel() {
+    let p = params_water(42, 13);
+    let m = p.materials;
+    let mut dense = vec![m.air; CHUNK_VOLUME];
+    let z = -29;
+    p.generate_chunk(-425 >> SECTION_SHIFT, z >> SECTION_SHIFT, &mut dense);
+
+    // Same height, but both material noise thresholds cross between these columns.
+    for (x, soil, rock) in [(-425, m.clay, m.gravel), (-424, m.sand, m.stone)] {
+        assert_eq!(p.height_at(x, z), 56);
+        for depth in 0..=11 {
+            let y = 56 - depth;
+            let expected = match depth {
+                0..=1 => m.sand,
+                2..=3 => soil,
+                4..=10 => rock,
+                _ => m.stone,
+            };
+            assert_eq!(
+                dense[dense_index(x & 15, y, z & 15)],
+                expected,
+                "({x},{y},{z})"
+            );
+            assert_eq!(p.terrain_block_at(x, y, z), expected, "({x},{y},{z})");
+        }
+    }
+}
+
+#[test]
 fn terrain_layers_follow_go_rules() {
     let p = params(3);
     // 底层是基岩,地表是草或雪/沙系,高度之上是空气。
