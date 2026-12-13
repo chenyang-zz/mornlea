@@ -2,9 +2,7 @@
 
 use super::{PreparationPayload, PreparedGeometry, PreparedResourceKey};
 use crate::ClientError;
-use engine::native::contracts::{
-    KernelError, LodOp, LodQuad, LodScratch, MeshOp, MeshQuad, MeshScratch,
-};
+use engine::native::contracts::{KernelError, LodQuad, LodScratch, MeshQuad, MeshScratch};
 use engine::native::lod::NativeLod;
 use engine::native::mesh::{NativeMesh, SceneLighting, can_skip_meshing, mesh_scene};
 use std::collections::VecDeque;
@@ -109,40 +107,34 @@ impl NativePreparation {
                     // Publishing an empty resource retires any previous geometry.
                     return PreparedGeometry::try_new(PreparedGeometry::Near(Vec::new()));
                 }
-                let mut output = vec![MeshQuad::default(); PreparedGeometry::MAX_SECTION_QUADS];
                 let scratch = self.near.as_mut().expect("initialized scratch");
-                let count = if let Some(key) = scene {
+                let quads = if let Some(key) = scene {
                     let cache = if !self.history.is_empty() || available - peak >= CACHE_BYTES {
                         Some(section_history(&mut self.history, key)?)
                     } else {
                         None
                     };
-                    mesh_scene(&view, scratch, &mut output, cache)
+                    mesh_scene(&view, scratch, cache)
                 } else {
-                    NativeMesh.mesh(&view, scratch, &mut output)
+                    NativeMesh.stage(&view, scratch)
                 }
                 .map_err(kernel_error)?;
-                output.truncate(count);
-                PreparedGeometry::try_new(PreparedGeometry::Near(
-                    output.into_boxed_slice().into_vec(),
-                ))
+                if quads.len() > PreparedGeometry::MAX_SECTION_QUADS {
+                    return Err(ClientError::Capacity);
+                }
+                Ok(PreparedGeometry::Near(quads.to_vec()))
             }
             PreparationPayload::Far(request) => {
                 if self.far.is_none() {
                     self.far = Some(LodScratch::try_new().map_err(kernel_error)?);
                 }
-                let mut output = vec![LodQuad::default(); PreparedGeometry::MAX_LOD_QUADS];
-                let count = NativeLod
-                    .build(
+                let quads = NativeLod
+                    .stage(
                         &request.as_lod_request(),
                         self.far.as_mut().expect("initialized scratch"),
-                        &mut output,
                     )
                     .map_err(kernel_error)?;
-                output.truncate(count);
-                PreparedGeometry::try_new(PreparedGeometry::Far(
-                    output.into_boxed_slice().into_vec(),
-                ))
+                PreparedGeometry::try_new(PreparedGeometry::Far(quads.to_vec()))
             }
         }
     }
@@ -192,6 +184,40 @@ mod tests {
             generation,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn oversized_scene_is_rejected_before_retaining_geometry() {
+        use engine::native::contracts::MeshModel;
+        use engine::native::mesh::try_new_registry;
+        let registry = crate::runtime_data::mesh_registry().unwrap();
+        let mut entries = registry.entries().to_vec();
+        let stone = entries.iter_mut().find(|e| e.id == 2).unwrap();
+        stone.opaque = false;
+        stone.model = MeshModel::StandingTorch;
+        stone.material = [31; 6];
+        let registry = try_new_registry(
+            &entries,
+            registry.visibility(),
+            registry.air(),
+            registry.barrier(),
+        )
+        .unwrap();
+        let payload = PreparationPayload::Near(
+            OwnedMeshView::try_new(
+                vec![2; 110592].into_boxed_slice().try_into().unwrap(),
+                [false; 9],
+                Box::new([[0; 256]; 9]),
+                0,
+                registry.into(),
+            )
+            .unwrap(),
+        );
+        let mut worker = NativePreparation::new_streaming();
+        assert_eq!(
+            worker.build_streaming(&key(0, 1), &payload, usize::MAX),
+            Err(ClientError::Capacity)
+        );
     }
 
     #[test]

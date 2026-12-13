@@ -26,31 +26,23 @@ fn map_face(face: ShellFace) -> LodFace {
 }
 
 impl LodOp for NativeLod {
-    /// Builds the deterministic shell of one tile into the caller-owned
-    /// destination.
-    ///
-    /// Admission mirrors the legacy ABI gate before any sampling: per axis the
-    /// tile origin times 64, the far edge `base + 64` and the boundary-ring
-    /// reach `base - 8` must all be representable. The three checks run in
-    /// independent chains per axis because each guards its own overflow, and
-    /// chaining them through one shared base would wrongly admit tiles whose
-    /// boundary ring wraps. A rejected request returns `InvalidInput` and
-    /// leaves the destination untouched.
-    ///
-    /// Parameters are converted once per call. Sampling fills the caller's
-    /// sample buffer and the shared walk stages quads into the caller's stage.
-    /// The stage holds exactly the static worst-case quad count
-    /// `3 * N * N + 2 * N` at `N = 32`, so the walk can never index past its
-    /// last slot and no second bounds check is needed. Publication happens
-    /// once: when `dst` is shorter than the required count the call fails with
-    /// `OutputTooSmall` carrying that count without touching `dst`; on success
-    /// only `dst[..count]` is written.
     fn build(
         &self,
         request: &LodRequest<'_>,
         scratch: &mut LodScratch,
         dst: &mut [LodQuad],
     ) -> Result<usize, KernelError> {
+        super::copy_quads(self.stage(request, scratch)?, dst)
+    }
+}
+
+impl NativeLod {
+    /// Borrows the complete shell. The tile and its sampling border must fit in i32.
+    pub fn stage<'a>(
+        &self,
+        request: &LodRequest<'_>,
+        scratch: &'a mut LodScratch,
+    ) -> Result<&'a [LodQuad], KernelError> {
         for tile in request.tile {
             let base = tile.checked_mul(64).ok_or(KernelError::InvalidInput)?;
             base.checked_add(64).ok_or(KernelError::InvalidInput)?;
@@ -79,13 +71,6 @@ impl LodOp for NativeLod {
             len += 1;
             true
         });
-        if dst.len() < len {
-            return Err(KernelError::OutputTooSmall {
-                needed: len,
-                available: dst.len(),
-            });
-        }
-        dst[..len].copy_from_slice(&stage[..len]);
-        Ok(len)
+        Ok(&stage[..len])
     }
 }
