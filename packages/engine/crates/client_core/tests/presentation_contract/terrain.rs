@@ -1662,3 +1662,38 @@ fn failed_native_far_build_keeps_tile_retryable() {
     );
     assert_eq!(h.selection.retained_len(), 0);
 }
+
+#[test]
+fn camera_route_retires_far_tiles_and_keeps_shared_geometry() {
+    let mut h = new_harness(1, 7, far_config(true, 2, 2, 8 * charge()), frozen_limits());
+    let mut previous = BTreeMap::new();
+    for (x, z) in [(0, 0), (3, 3), (4, 3), (4, -1), (-1, -1), (0, 0)] {
+        let center = ChunkPos::new(x, z);
+        let mut current = BTreeMap::new();
+        for _ in 0..2 {
+            let records = publish(&mut h, center, full_budget()).unwrap();
+            assert_resources_resolve(&h, &records);
+        }
+        for &key in h.publisher.published_resources() {
+            let TerrainKey::LodTile(tile) = *key.key() else {
+                panic!("expected far terrain")
+            };
+            assert_eq!(
+                cheb(tile, TilePos::new(x.div_euclid(4), z.div_euclid(4))),
+                1
+            );
+            assert!(current.insert(tile, key).is_none());
+            assert!(h.queue.prepared_resource(&key).is_ok());
+        }
+        assert_eq!(current.len(), 8);
+        assert_eq!(h.queue.retained_resources(), 8);
+        for (tile, key) in previous {
+            if let Some(kept) = current.get(&tile) {
+                assert_eq!(*kept, key);
+            } else {
+                assert!(h.queue.prepared_resource(&key).is_err());
+            }
+        }
+        previous = current;
+    }
+}

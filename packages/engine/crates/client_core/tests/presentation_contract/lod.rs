@@ -1,94 +1,20 @@
 //! Far-LOD tile selection contract cases.
-//!
-//! The named cases drive the bounded far-tile selection: arithmetic-shift
-//! tile centers, the closed Chebyshev ring outside the near mesh disk, the
-//! deterministic dispatch order, the per-job static precharge against the
-//! frame allowance, out-of-ring removal and the exactly-once release of
-//! old-epoch or old-generation results, all through the accepted
-//! deterministic port double. The red run of this table drove the
-//! deliberately wrong `Wrong` driver — the only behavior that existed
-//! while the provider file was the contract landing's doc-only stub — and
-//! its recorded wrong behavior stays executable by flipping `DRIVER`.
 
 use std::sync::Arc;
 
 use client_core::contracts::{ClientLimits, PreparationPort, SessionEpoch};
-use client_core::preparation::lod;
-use client_core::preparation::lod::LodSelection;
+use client_core::preparation::lod::{
+    self, LodSelection, SelectionReport, static_charge_bytes, tile_from_chunk,
+};
 use client_core::preparation::{
-    InvalidationReport, LodConfig, LodStep, OwnedLodRequest, PreparationJob, PreparationPayload,
-    PreparationResult, PreparationTicket, PreparedResourceKey, RejectedPreparation, TerrainKey,
-    TilePos,
+    InvalidationReport, LodConfig, LodStep, PreparationJob, PreparationPayload, PreparationResult,
+    PreparationTicket, PreparedResourceKey, RejectedPreparation, TerrainKey, TilePos,
 };
 use domain::{ChunkPos, Dimension};
 use engine::native::contracts::world::WorldgenParams;
 
 use crate::preparation_port::fixture_params;
 use crate::support::PreparationFaucet;
-
-/// Which implementation the named cases drive. `Wrong` is the deliberately
-/// wrong stand-in set the behavioral reds ran against: a truncating tile
-/// center, a ring that overlaps the near mesh disk, a one-byte dispatch
-/// charge, a queue that ignores the disabled flag and a poller that admits
-/// stale generations.
-enum Driver {
-    Provider,
-    Wrong,
-}
-
-/// The implementation the named cases run against.
-const DRIVER: Driver = Driver::Provider;
-
-// --- driver-switched stand-ins ---
-
-fn center_of(chunk: ChunkPos) -> TilePos {
-    match DRIVER {
-        Driver::Provider => lod::tile_from_chunk(chunk),
-        // Wrong: rounding division truncates negative chunks toward zero
-        // instead of flooring along the tile grid.
-        Driver::Wrong => TilePos::new(chunk.x() / 4, chunk.z() / 4),
-    }
-}
-
-fn ring_of(config: &LodConfig) -> (u32, u32) {
-    match DRIVER {
-        Driver::Provider => (
-            lod::near_tile_radius(config.view_distance()),
-            lod::far_tile_radius(config.view_distance(), config.far_multiplier()),
-        ),
-        // Wrong: the inner radius drops the near-disk exclusion and the
-        // outer radius truncates instead of rounding up.
-        Driver::Wrong => {
-            let view = u32::from(config.view_distance());
-            let far = u32::from(config.far_multiplier());
-            (view / 4, view * far / 4)
-        }
-    }
-}
-
-fn charge_of(step: LodStep) -> u32 {
-    match DRIVER {
-        Driver::Provider => lod::static_charge_bytes(step),
-        // Wrong: one byte per job, so any leftover frame budget admits
-        // more jobs than full static charges allow.
-        Driver::Wrong => 1,
-    }
-}
-
-/// The wrong selection state: it queues in scan order, ignores the
-/// disabled flag, bills one byte per job and accepts every drained result
-/// regardless of epoch or seed/config generation.
-struct WrongState {
-    epoch: SessionEpoch,
-    generation: u64,
-    config: LodConfig,
-    pending: Vec<TilePos>,
-    in_flight: Vec<TilePos>,
-    retained: Vec<TilePos>,
-    next_job_id: u64,
-}
-
-// --- shared fixtures ---
 
 fn far_config(
     enabled: bool,
@@ -112,19 +38,6 @@ fn cheb(tile: TilePos, center: TilePos) -> i64 {
     dx.abs().max(dz.abs())
 }
 
-/// What one driven selection frame observably did.
-struct FrameOutcome {
-    dispatched: u32,
-    accepted: u32,
-    stale_released: u32,
-    submitted: Vec<TilePos>,
-}
-
-/// Read-only observation wrapper around the accepted deterministic port
-/// double: it records every submitted job identity and every drained
-/// result key beside the double's own bounded accounting, so the named
-/// cases assert exact tile and key identities without a second port
-/// implementation.
 struct RecordingPort {
     inner: PreparationFaucet,
     submitted_tiles: Vec<TilePos>,
@@ -141,10 +54,6 @@ impl RecordingPort {
             drained: Vec::new(),
         }
     }
-
-    fn advance(&mut self, count: usize) -> usize {
-        self.inner.advance(count)
-    }
 }
 
 impl PreparationPort for RecordingPort {
@@ -155,7 +64,7 @@ impl PreparationPort for RecordingPort {
         let key = *job.key();
         let tile = match job.payload() {
             PreparationPayload::Far(far) => TilePos::new(far.tile()[0], far.tile()[1]),
-            _ => TilePos::new(0, 0),
+            _ => panic!("a far selection submitted a near job"),
         };
         let outcome = self.inner.try_submit(job);
         if outcome.is_ok() {
@@ -176,256 +85,30 @@ impl PreparationPort for RecordingPort {
     }
 }
 
-/// The driven selection: the real provider, or the wrong stand-in.
-enum Inner {
-    Provider { selection: LodSelection },
-    Wrong(WrongState),
-}
-
-/// The driver-neutral selection harness the named cases script.
 struct Harness {
     port: RecordingPort,
     params: Arc<WorldgenParams>,
-    config: LodConfig,
-    inner: Inner,
+    selection: LodSelection,
 }
 
-fn new_harness(epoch_value: u64, generation: u64, config: LodConfig) -> Harness {
-    let epoch = SessionEpoch::try_new(epoch_value).expect("epoch");
-    let inner = match DRIVER {
-        Driver::Provider => Inner::Provider {
+impl Harness {
+    fn new(epoch_value: u64, generation: u64, config: LodConfig) -> Self {
+        let epoch = SessionEpoch::try_new(epoch_value).expect("epoch");
+        Self {
+            port: RecordingPort::new(ClientLimits::try_new().expect("frozen limits")),
+            params: fixture_params(),
             selection: LodSelection::try_new(epoch, Dimension::OVERWORLD, config, generation)
                 .expect("checked selection"),
-        },
-        Driver::Wrong => Inner::Wrong(WrongState {
-            epoch,
-            generation,
-            config,
-            pending: Vec::new(),
-            in_flight: Vec::new(),
-            retained: Vec::new(),
-            next_job_id: 1,
-        }),
-    };
-    Harness {
-        port: RecordingPort::new(ClientLimits::try_new().expect("frozen limits")),
-        params: fixture_params(),
-        config,
-        inner,
-    }
-}
-
-/// Submits one far job through the recording port for the wrong driver.
-fn submit_one(
-    port: &mut RecordingPort,
-    params: &Arc<WorldgenParams>,
-    epoch: SessionEpoch,
-    generation: u64,
-    step: LodStep,
-    next_job_id: &mut u64,
-    tile: TilePos,
-) -> bool {
-    let key = PreparedResourceKey::try_new(
-        epoch,
-        Dimension::OVERWORLD,
-        TerrainKey::LodTile(tile),
-        generation,
-        generation,
-        *next_job_id,
-    )
-    .expect("checked far key");
-    let request = OwnedLodRequest::try_new(Arc::clone(params), [tile.x(), tile.z()], step)
-        .expect("checked far request");
-    let job =
-        PreparationJob::try_new(key, PreparationPayload::Far(request)).expect("paired far job");
-    if port.try_submit(job).is_ok() {
-        *next_job_id += 1;
-        true
-    } else {
-        false
-    }
-}
-
-fn queue_ring(harness: &mut Harness, center: TilePos) -> usize {
-    match &mut harness.inner {
-        Inner::Provider { selection } => selection.queue_ring(center),
-        Inner::Wrong(state) => {
-            // The wrong stand-in scans the real band bounds; its ring
-            // wrongness lives in the `ring_of` stand-in the geometry cases
-            // assert directly.
-            let inner = u32::from(state.config.view_distance()) / 4 + 1;
-            let chunks =
-                u32::from(state.config.view_distance()) * u32::from(state.config.far_multiplier());
-            let outer = chunks.div_ceil(4);
-            let mut queued = 0usize;
-            for dz in -(outer as i64)..=(outer as i64) {
-                for dx in -(outer as i64)..=(outer as i64) {
-                    if dx.abs().max(dz.abs()) < i64::from(inner) {
-                        continue;
-                    }
-                    let tile = TilePos::new(center.x() + dx as i32, center.z() + dz as i32);
-                    if state.pending.contains(&tile)
-                        || state.in_flight.contains(&tile)
-                        || state.retained.contains(&tile)
-                    {
-                        continue;
-                    }
-                    state.pending.push(tile);
-                    queued += 1;
-                }
-            }
-            queued
         }
     }
-}
 
-fn frame(harness: &mut Harness, center: TilePos) -> FrameOutcome {
-    let mark = harness.port.submitted_tiles.len();
-    match &mut harness.inner {
-        Inner::Provider { selection } => {
-            let report = selection
-                .dispatch_frame(&mut harness.port, center, &harness.params)
-                .expect("checked selection frame");
-            FrameOutcome {
-                dispatched: report.dispatched(),
-                accepted: report.accepted_results(),
-                stale_released: report.stale_released(),
-                submitted: harness.port.submitted_tiles[mark..].to_vec(),
-            }
-        }
-        Inner::Wrong(state) => {
-            let mut accepted = 0u32;
-            while let Some(result) = harness.port.poll_ready() {
-                let key = *result.key();
-                // Wrong: every drained result is admitted; neither an old
-                // epoch nor an old seed/config generation is released.
-                let TerrainKey::LodTile(tile) = *key.key() else {
-                    continue;
-                };
-                accepted += 1;
-                state.in_flight.retain(|wanted| *wanted != tile);
-                state.retained.push(tile);
-            }
-            let mut dispatched = 0u32;
-            let mut spent = 0u32;
-            let allowance = state.config.bytes_per_frame();
-            while !state.pending.is_empty() {
-                // Wrong: a one-byte charge, so budget plus one keeps
-                // admitting jobs, in queued scan order.
-                if spent + charge_of(LodStep::Four) > allowance {
-                    break;
-                }
-                let tile = state.pending[0];
-                let step = state.config.step();
-                let epoch = state.epoch;
-                let generation = state.generation;
-                if submit_one(
-                    &mut harness.port,
-                    &harness.params,
-                    epoch,
-                    generation,
-                    step,
-                    &mut state.next_job_id,
-                    tile,
-                ) {
-                    state.pending.remove(0);
-                    state.in_flight.push(tile);
-                    dispatched += 1;
-                    spent += charge_of(LodStep::Four);
-                } else {
-                    break;
-                }
-            }
-            FrameOutcome {
-                dispatched,
-                accepted,
-                stale_released: 0,
-                submitted: harness.port.submitted_tiles[mark..].to_vec(),
-            }
-        }
+    fn frame(&mut self, center: TilePos) -> SelectionReport {
+        self.port.submitted_tiles.clear();
+        self.selection
+            .dispatch_frame(&mut self.port, center, &self.params)
+            .expect("checked selection frame")
     }
 }
-
-fn advance(harness: &mut Harness, count: usize) -> usize {
-    harness.port.advance(count)
-}
-
-fn regenerate(harness: &mut Harness, generation: u64) {
-    match &mut harness.inner {
-        Inner::Provider { selection } => selection.regenerate(generation),
-        // Wrong: only the recorded generation moves; nothing is re-queued
-        // and nothing already tracked is invalidated.
-        Inner::Wrong(state) => state.generation = generation,
-    }
-}
-
-fn rebase_epoch(harness: &mut Harness, epoch_value: u64) {
-    let epoch = SessionEpoch::try_new(epoch_value).expect("epoch");
-    match &mut harness.inner {
-        // A reset builds a fresh epoch-scoped selection over the same port.
-        Inner::Provider { selection } => {
-            let generation = selection.generation();
-            let config = harness.config;
-            *selection = LodSelection::try_new(epoch, Dimension::OVERWORLD, config, generation)
-                .expect("checked epoch selection");
-        }
-        // Wrong: only the recorded epoch moves; old-epoch results stay
-        // admissible.
-        Inner::Wrong(state) => state.epoch = epoch,
-    }
-}
-
-fn drop_outside(harness: &mut Harness, center: TilePos) -> usize {
-    match &mut harness.inner {
-        Inner::Provider { selection } => selection.remove_out_of_ring(center),
-        Inner::Wrong(state) => {
-            let (inner, outer) = ring_of(&state.config);
-            let out_of_band = |tile: &TilePos| {
-                let distance = cheb(*tile, center);
-                distance < i64::from(inner) || distance > i64::from(outer)
-            };
-            let before = state.pending.len() + state.in_flight.len() + state.retained.len();
-            state.pending.retain(|tile| !out_of_band(tile));
-            state.in_flight.retain(|tile| !out_of_band(tile));
-            state.retained.retain(|tile| !out_of_band(tile));
-            before - (state.pending.len() + state.in_flight.len() + state.retained.len())
-        }
-    }
-}
-
-fn tracks(harness: &Harness, tile: TilePos) -> bool {
-    match &harness.inner {
-        Inner::Provider { selection } => selection.tracks(tile),
-        Inner::Wrong(state) => {
-            state.pending.contains(&tile)
-                || state.in_flight.contains(&tile)
-                || state.retained.contains(&tile)
-        }
-    }
-}
-
-fn pending(harness: &Harness) -> usize {
-    match &harness.inner {
-        Inner::Provider { selection } => selection.pending_len(),
-        Inner::Wrong(state) => state.pending.len(),
-    }
-}
-
-fn in_flight(harness: &Harness) -> usize {
-    match &harness.inner {
-        Inner::Provider { selection } => selection.in_flight_len(),
-        Inner::Wrong(state) => state.in_flight.len(),
-    }
-}
-
-fn retained(harness: &Harness) -> usize {
-    match &harness.inner {
-        Inner::Provider { selection } => selection.retained_len(),
-        Inner::Wrong(state) => state.retained.len(),
-    }
-}
-
-// --- the five named cases ---
 
 /// `lod::no_near_overlap`: the far ring starts strictly outside the near
 /// mesh disk, never publishes a near-section identity, and carries the
@@ -434,18 +117,19 @@ fn retained(harness: &Harness) -> usize {
 fn no_near_overlap() {
     // View distance 8, multiplier 3: inner radius floor(8/4)+1 = 3, outer
     // radius ceil(8*3/4) = 6, band size 13*13 - 5*5 = 144 tiles.
-    let config = far_config(true, 8, 3, 144 * charge_of(LodStep::Four));
-    let mut harness = new_harness(1, 7, config);
+    let config = far_config(true, 8, 3, 144 * static_charge_bytes(LodStep::Four));
+    let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
-    assert_eq!(queue_ring(&mut harness, center), 144, "exact band size");
-    let outcome = frame(&mut harness, center);
+    assert_eq!(harness.selection.queue_ring(center), 144, "exact band size");
+    let outcome = harness.frame(center);
     assert_eq!(
-        outcome.dispatched, 144,
+        outcome.dispatched(),
+        144,
         "a covering allowance dispatches the whole band"
     );
-    assert_eq!(pending(&harness), 0);
+    assert_eq!(harness.selection.pending_len(), 0);
 
-    let (inner, outer) = ring_of(&harness.config);
+    let (inner, outer) = harness.selection.ring_bounds();
     assert_eq!(inner, 3, "inner radius floor(view_distance/4)+1");
     assert_eq!(
         outer, 6,
@@ -500,22 +184,22 @@ fn negative_tile_and_radius_edges() {
     // Arithmetic-shift centers floor negative chunk coordinates onto the
     // tile grid; rounding division would lift them toward zero.
     assert_eq!(
-        center_of(ChunkPos::new(-1, -1)),
+        tile_from_chunk(ChunkPos::new(-1, -1)),
         TilePos::new(-1, -1),
         "chunk -1 floors into tile -1"
     );
-    assert_eq!(center_of(ChunkPos::new(-4, 3)), TilePos::new(-1, 0));
-    assert_eq!(center_of(ChunkPos::new(-5, -8)), TilePos::new(-2, -2));
-    assert_eq!(center_of(ChunkPos::new(7, 7)), TilePos::new(1, 1));
-    assert_eq!(center_of(ChunkPos::new(3, 3)), TilePos::new(0, 0));
+    assert_eq!(tile_from_chunk(ChunkPos::new(-4, 3)), TilePos::new(-1, 0));
+    assert_eq!(tile_from_chunk(ChunkPos::new(-5, -8)), TilePos::new(-2, -2));
+    assert_eq!(tile_from_chunk(ChunkPos::new(7, 7)), TilePos::new(1, 1));
+    assert_eq!(tile_from_chunk(ChunkPos::new(3, 3)), TilePos::new(0, 0));
     assert_eq!(
-        center_of(ChunkPos::new(i32::MIN, i32::MIN)),
-        TilePos::new(i32::MIN >> 2, i32::MIN >> 2),
+        tile_from_chunk(ChunkPos::new(i32::MIN, i32::MIN)),
+        TilePos::new(-536_870_912, -536_870_912),
         "the extreme chunk column is exact"
     );
     for x in -17..=17 {
         let chunk = ChunkPos::new(x, -x);
-        let tile = center_of(chunk);
+        let tile = tile_from_chunk(chunk);
         assert_eq!(tile.x(), x.div_euclid(4), "floor semantics on x");
         assert_eq!(tile.z(), (-x).div_euclid(4), "floor semantics on z");
     }
@@ -532,28 +216,28 @@ fn negative_tile_and_radius_edges() {
         ((64, 8), (17, 128)),
     ];
     for ((view, far), want) in edge_table {
-        let config = far_config(true, view, far, 1 << 20);
-        assert_eq!(ring_of(&config), want, "view {view} multiplier {far}");
+        let bounds = (lod::near_tile_radius(view), lod::far_tile_radius(view, far));
+        assert_eq!(bounds, want, "view {view} multiplier {far}");
     }
 
     // A negative center queues the exact negative band: the inner-edge and
     // outer-edge tiles are present, the near-disk center tile is not.
-    let config = far_config(true, 2, 3, 24 * charge_of(LodStep::Four));
-    let mut harness = new_harness(1, 7, config);
-    let center = center_of(ChunkPos::new(-1, -1));
-    assert_eq!(queue_ring(&mut harness, center), 24);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.dispatched, 24);
+    let config = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
+    let mut harness = Harness::new(1, 7, config);
+    let center = tile_from_chunk(ChunkPos::new(-1, -1));
+    assert_eq!(harness.selection.queue_ring(center), 24);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.dispatched(), 24);
     assert!(
-        outcome.submitted.contains(&TilePos::new(-2, -2)),
+        harness.port.submitted_tiles.contains(&TilePos::new(-2, -2)),
         "inner edge"
     );
     assert!(
-        outcome.submitted.contains(&TilePos::new(-3, -3)),
+        harness.port.submitted_tiles.contains(&TilePos::new(-3, -3)),
         "outer edge"
     );
     assert!(
-        !outcome.submitted.contains(&TilePos::new(-1, -1)),
+        !harness.port.submitted_tiles.contains(&TilePos::new(-1, -1)),
         "the near-disk center tile is never queued"
     );
     for tile in &harness.port.submitted_tiles {
@@ -564,18 +248,25 @@ fn negative_tile_and_radius_edges() {
         );
     }
 
-    // Moving the center three tiles north drops the rows that left the
+    // Moving the center two tiles north drops the rows that left the
     // band, the new near-disk center tile, and nothing else.
-    let removed = drop_outside(&mut harness, TilePos::new(-1, -3));
+    let removed = harness.selection.remove_out_of_ring(TilePos::new(-1, -3));
     assert_eq!(removed, 11, "only the out-of-band rows drop");
     assert!(
-        !tracks(&harness, TilePos::new(-1, -3)),
+        !harness.selection.tracks(TilePos::new(-1, -3)),
         "the near-entering tile is released"
     );
-    assert!(tracks(&harness, TilePos::new(-3, -3)), "outer edge kept");
-    assert_eq!(in_flight(&harness), 13, "the surviving band is retained");
+    assert!(
+        harness.selection.tracks(TilePos::new(-3, -3)),
+        "outer edge kept"
+    );
     assert_eq!(
-        queue_ring(&mut harness, TilePos::new(-1, -3)),
+        harness.selection.in_flight_len(),
+        13,
+        "the surviving band is retained"
+    );
+    assert_eq!(
+        harness.selection.queue_ring(TilePos::new(-1, -3)),
         11,
         "the newly entered rows requeue"
     );
@@ -620,21 +311,24 @@ fn disabled_has_no_jobs() {
 
     // A disabled configuration selects nothing: no queued ring, no
     // submitted jobs, no tracked tiles.
-    let disabled = far_config(false, 2, 3, 24 * charge_of(LodStep::Four));
-    let mut harness = new_harness(1, 7, disabled);
-    assert_eq!(queue_ring(&mut harness, TilePos::new(0, 0)), 0);
-    let outcome = frame(&mut harness, TilePos::new(0, 0));
-    assert_eq!(outcome.dispatched, 0, "disabled selects no jobs");
-    assert!(outcome.submitted.is_empty(), "nothing reaches the port");
-    assert_eq!(pending(&harness), 0);
+    let disabled = far_config(false, 2, 3, 24 * static_charge_bytes(LodStep::Four));
+    let mut harness = Harness::new(1, 7, disabled);
+    assert_eq!(harness.selection.queue_ring(TilePos::new(0, 0)), 0);
+    let outcome = harness.frame(TilePos::new(0, 0));
+    assert_eq!(outcome.dispatched(), 0, "disabled selects no jobs");
+    assert!(
+        harness.port.submitted_tiles.is_empty(),
+        "nothing reaches the port"
+    );
+    assert_eq!(harness.selection.pending_len(), 0);
 
     // The same geometry enabled selects the whole band, so the empty
     // result above is the disabled branch and not an empty ring.
-    let enabled = far_config(true, 2, 3, 24 * charge_of(LodStep::Four));
-    let mut harness = new_harness(1, 7, enabled);
-    assert_eq!(queue_ring(&mut harness, TilePos::new(0, 0)), 24);
-    let outcome = frame(&mut harness, TilePos::new(0, 0));
-    assert_eq!(outcome.dispatched, 24);
+    let enabled = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
+    let mut harness = Harness::new(1, 7, enabled);
+    assert_eq!(harness.selection.queue_ring(TilePos::new(0, 0)), 24);
+    let outcome = harness.frame(TilePos::new(0, 0));
+    assert_eq!(outcome.dispatched(), 24);
 }
 
 /// `lod::budget_plus_one_retained`: each dispatched job is precharged its
@@ -645,11 +339,11 @@ fn budget_plus_one_retained() {
     // The static maximum is the worst-case quad count 3N^2+2N over the
     // N = 64/step window grid times the 20-byte quad width; the step-2
     // worst case is exactly the native far scratch stage capacity.
-    assert_eq!(charge_of(LodStep::Two), 62720);
-    assert_eq!(charge_of(LodStep::Four), 16000);
-    assert_eq!(charge_of(LodStep::Eight), 4160);
+    assert_eq!(static_charge_bytes(LodStep::Two), 62720);
+    assert_eq!(static_charge_bytes(LodStep::Four), 16000);
+    assert_eq!(static_charge_bytes(LodStep::Eight), 4160);
     assert_eq!(
-        charge_of(LodStep::Two),
+        static_charge_bytes(LodStep::Two),
         u32::try_from(client_core::preparation::PreparedGeometry::MAX_LOD_QUADS * 20)
             .expect("bound")
     );
@@ -657,50 +351,51 @@ fn budget_plus_one_retained() {
     // Two full charges plus one byte: exactly two jobs dispatch, in the
     // deterministic distance-then-x-then-z order, and the remainder is
     // retained pending.
-    let config = far_config(true, 2, 3, 2 * charge_of(LodStep::Four) + 1);
-    let mut harness = new_harness(1, 7, config);
+    let config = far_config(true, 2, 3, 2 * static_charge_bytes(LodStep::Four) + 1);
+    let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
-    assert_eq!(queue_ring(&mut harness, center), 24);
-    let outcome = frame(&mut harness, center);
+    assert_eq!(harness.selection.queue_ring(center), 24);
+    let outcome = harness.frame(center);
     assert_eq!(
-        outcome.dispatched, 2,
+        outcome.dispatched(),
+        2,
         "budget plus one retains the third job"
     );
     assert_eq!(
-        outcome.submitted,
+        harness.port.submitted_tiles,
         vec![TilePos::new(-1, -1), TilePos::new(-1, 0)],
         "distance, then x, then z"
     );
-    assert_eq!(pending(&harness), 22, "the remainder is kept");
-    assert_eq!(in_flight(&harness), 2);
+    assert_eq!(harness.selection.pending_len(), 22, "the remainder is kept");
+    assert_eq!(harness.selection.in_flight_len(), 2);
 
     // The next frame completes the in-flight pair and dispatches the next
     // two in the same total order.
-    assert_eq!(advance(&mut harness, 2), 2);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.accepted, 2);
-    assert_eq!(outcome.stale_released, 0);
-    assert_eq!(outcome.dispatched, 2);
+    assert_eq!(harness.port.inner.advance(2), 2);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.accepted_results(), 2);
+    assert_eq!(outcome.stale_released(), 0);
+    assert_eq!(outcome.dispatched(), 2);
     assert_eq!(
-        outcome.submitted,
+        harness.port.submitted_tiles,
         vec![TilePos::new(-1, 1), TilePos::new(0, -1)],
         "the total order continues across frames"
     );
 
     // One charge plus one byte admits exactly one job; an allowance below
     // one full charge admits none — a job is never partially dispatched.
-    let config = far_config(true, 2, 3, charge_of(LodStep::Four) + 1);
-    let mut harness = new_harness(1, 7, config);
-    assert_eq!(queue_ring(&mut harness, center), 24);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.dispatched, 1, "a single full charge fits");
-    assert_eq!(pending(&harness), 23);
-    let config = far_config(true, 2, 3, charge_of(LodStep::Four) - 1);
-    let mut harness = new_harness(1, 7, config);
-    assert_eq!(queue_ring(&mut harness, center), 24);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.dispatched, 0, "no partial charge ever dispatches");
-    assert_eq!(pending(&harness), 24);
+    let config = far_config(true, 2, 3, static_charge_bytes(LodStep::Four) + 1);
+    let mut harness = Harness::new(1, 7, config);
+    assert_eq!(harness.selection.queue_ring(center), 24);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.dispatched(), 1, "a single full charge fits");
+    assert_eq!(harness.selection.pending_len(), 23);
+    let config = far_config(true, 2, 3, static_charge_bytes(LodStep::Four) - 1);
+    let mut harness = Harness::new(1, 7, config);
+    assert_eq!(harness.selection.queue_ring(center), 24);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.dispatched(), 0, "no partial charge ever dispatches");
+    assert_eq!(harness.selection.pending_len(), 24);
 }
 
 /// `lod::old_seed_or_epoch_is_stale`: results of an old seed/config
@@ -711,47 +406,122 @@ fn old_seed_or_epoch_is_stale() {
     // An old seed/config generation: the whole band dispatches under
     // generation 7, the seed moves to 8, and every old result releases
     // exactly once while the band requeues and redispatches.
-    let config = far_config(true, 2, 3, 24 * charge_of(LodStep::Four));
-    let mut harness = new_harness(1, 7, config);
+    let config = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
+    let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
-    assert_eq!(queue_ring(&mut harness, center), 24);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.dispatched, 24);
-    assert_eq!(advance(&mut harness, 24), 24);
-    regenerate(&mut harness, 8);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.stale_released, 24, "the old generation releases");
-    assert_eq!(outcome.accepted, 0, "a stale result is never retained");
-    assert_eq!(retained(&harness), 0);
-    assert_eq!(pending(&harness), 0, "the whole band redispatched");
-    assert_eq!(in_flight(&harness), 24, "the new generation owns the band");
+    assert_eq!(harness.selection.queue_ring(center), 24);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.dispatched(), 24);
+    assert_eq!(harness.port.inner.advance(24), 24);
+    harness.selection.regenerate(8);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.stale_released(), 24, "the old generation releases");
+    assert_eq!(
+        outcome.accepted_results(),
+        0,
+        "a stale result is never retained"
+    );
+    assert_eq!(harness.selection.retained_len(), 0);
+    assert_eq!(
+        harness.selection.pending_len(),
+        0,
+        "the whole band redispatched"
+    );
+    assert_eq!(
+        harness.selection.in_flight_len(),
+        24,
+        "the new generation owns the band"
+    );
 
     // The new generation's own results are retained, and the old ones
     // never release a second time.
-    assert_eq!(advance(&mut harness, 24), 24);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.accepted, 24, "current results are retained");
-    assert_eq!(outcome.stale_released, 0);
-    assert_eq!(retained(&harness), 24);
+    assert_eq!(harness.port.inner.advance(24), 24);
+    let outcome = harness.frame(center);
+    assert_eq!(
+        outcome.accepted_results(),
+        24,
+        "current results are retained"
+    );
+    assert_eq!(outcome.stale_released(), 0);
+    assert_eq!(harness.selection.retained_len(), 24);
     assert_eq!(
         harness.port.drained[0].generation(),
         7,
         "the drained stale identity is preserved"
     );
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.stale_released, 0, "no result releases twice");
-    assert_eq!(outcome.accepted, 0);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.stale_released(), 0, "no result releases twice");
+    assert_eq!(outcome.accepted_results(), 0);
 
     // An old epoch: results submitted under epoch 1 are stale for the
     // epoch-2 selection that shares the port, and release exactly once.
-    let mut harness = new_harness(1, 8, far_config(true, 2, 3, 24 * charge_of(LodStep::Four)));
-    assert_eq!(queue_ring(&mut harness, center), 24);
-    assert_eq!(frame(&mut harness, center).dispatched, 24);
-    assert_eq!(advance(&mut harness, 24), 24);
-    rebase_epoch(&mut harness, 2);
-    queue_ring(&mut harness, center);
-    let outcome = frame(&mut harness, center);
-    assert_eq!(outcome.stale_released, 24, "the old epoch releases");
-    assert_eq!(outcome.accepted, 0);
-    assert_eq!(outcome.dispatched, 24, "the new epoch selects its own jobs");
+    let mut harness = Harness::new(
+        1,
+        8,
+        far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four)),
+    );
+    assert_eq!(harness.selection.queue_ring(center), 24);
+    assert_eq!(harness.frame(center).dispatched(), 24);
+    assert_eq!(harness.port.inner.advance(24), 24);
+    harness.selection = LodSelection::try_new(
+        SessionEpoch::try_new(2).unwrap(),
+        Dimension::OVERWORLD,
+        *harness.selection.config(),
+        harness.selection.generation(),
+    )
+    .unwrap();
+    harness.selection.queue_ring(center);
+    let outcome = harness.frame(center);
+    assert_eq!(outcome.stale_released(), 24, "the old epoch releases");
+    assert_eq!(outcome.accepted_results(), 0);
+    assert_eq!(
+        outcome.dispatched(),
+        24,
+        "the new epoch selects its own jobs"
+    );
+}
+
+#[test]
+fn moving_with_work_in_flight_reorders_only_the_missing_tiles() {
+    let mut h = Harness::new(
+        1,
+        7,
+        far_config(true, 2, 3, 3 * static_charge_bytes(LodStep::Four)),
+    );
+    let start = TilePos::new(0, 0);
+    h.selection.queue_ring(start);
+    assert_eq!(h.frame(start).dispatched(), 3);
+    assert_eq!(h.port.inner.advance(3), 3);
+
+    let next = TilePos::new(-1, 0);
+    h.selection.remove_out_of_ring(next);
+    h.selection.queue_ring(next);
+    let report = h.frame(next);
+    assert_eq!(report.abandoned_released(), 1);
+    assert_eq!(report.accepted_results(), 2);
+    assert_eq!(report.retained_pending(), 19);
+    assert_eq!(
+        h.port.submitted_tiles,
+        [
+            TilePos::new(-2, -1),
+            TilePos::new(-2, 0),
+            TilePos::new(-2, 1)
+        ]
+    );
+    assert_eq!(h.frame(next).abandoned_released(), 0);
+    assert_eq!(
+        h.port.submitted_tiles,
+        [TilePos::new(0, -1), TilePos::new(0, 0), TilePos::new(0, 1)]
+    );
+
+    h.selection.regenerate(8);
+    assert_eq!(h.frame(next).dispatched(), 3);
+    assert_eq!(
+        h.port.submitted_tiles,
+        [
+            TilePos::new(-2, -1),
+            TilePos::new(-2, 0),
+            TilePos::new(-2, 1)
+        ]
+    );
 }

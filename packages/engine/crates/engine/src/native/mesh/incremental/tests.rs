@@ -89,13 +89,16 @@ fn boundary_face_tracks_the_adjacent_chunk_and_its_light() {
     const AIR: u16 = 0;
     const STONE: u16 = 2;
     const TORCH: u16 = 3;
-    let face_z = 8;
-    let torch_z = face_z + 1;
     let mut scratch = MeshScratch::try_new().unwrap();
     let mut quads = vec![MeshQuad::default(); 40960];
-    for (x, neighbor, face) in [(0, -1, Face::NegX), (15, 16, Face::PosX)] {
+    for (x, z, nx, nz, tx, tz, face) in [
+        (0, 8, -1, 8, -1, 9, Face::NegX),
+        (15, 8, 16, 8, 16, 9, Face::PosX),
+        (8, 0, 8, -1, 9, -1, Face::NegZ),
+        (8, 15, 8, 16, 9, 16, Face::PosZ),
+    ] {
         let mut world = World::new();
-        world.set(x, 8, face_z, STONE);
+        world.set(x, 8, z, STONE);
         let mut cache = SceneLighting::default();
         for (block, source, light) in [
             (AIR, AIR, Some(0xf0)),
@@ -104,16 +107,16 @@ fn boundary_face_tracks_the_adjacent_chunk_and_its_light() {
             (AIR, TORCH, Some(0xfd)),
             (AIR, AIR, Some(0xf0)),
         ] {
-            world.set(neighbor, 8, face_z, block);
-            world.set(neighbor, 8, torch_z, source);
+            world.set(nx, 8, nz, block);
+            world.set(tx, 8, tz, source);
             let n = mesh_scene(&world.view(), &mut scratch, &mut quads, Some(&mut cache)).unwrap();
-            let mut faces = quads[..n].iter().filter(|q| {
-                (q.x(), q.y(), q.z(), q.face()) == (x as u8, 8, face_z as u8, face as u8)
-            });
+            let mut faces = quads[..n]
+                .iter()
+                .filter(|q| (q.x(), q.y(), q.z(), q.face()) == (x as u8, 8, z as u8, face as u8));
             assert_eq!(
                 faces.next().map(MeshQuad::light),
                 light,
-                "x={x}, neighbor={block}"
+                "x={x}, z={z}, neighbor={block}"
             );
             assert!(faces.next().is_none());
         }

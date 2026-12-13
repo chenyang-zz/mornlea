@@ -481,3 +481,59 @@ fn warm_scratch_reuse() {
         build(&mut fresh, &params, [-3, 2], LodStep::Eight).unwrap()
     );
 }
+
+#[test]
+fn neighboring_tiles_close_each_height_change_once() {
+    let params = params_with_water(13);
+    let mut scratch = LodScratch::try_new().unwrap();
+    for step in [LodStep::Two, LodStep::Four, LodStep::Eight] {
+        let center = build(&mut scratch, &params, [0, 0], step).unwrap();
+        for (tile, positive, negative) in [
+            ([-1, 0], LodFace::PosX, LodFace::NegX),
+            ([0, -1], LodFace::PosZ, LodFace::NegZ),
+        ] {
+            let neighbor = build(&mut scratch, &params, tile, step).unwrap();
+            let quads = || neighbor.iter().chain(&center);
+            let mut steps = 0;
+            for along in 0..64 {
+                let top = |across| {
+                    let (x, z) = if positive == LodFace::PosX {
+                        (across, along)
+                    } else {
+                        (along, across)
+                    };
+                    let mut tops = quads().filter(|q| {
+                        q.face() == LodFace::Top
+                            && (q.x()..q.x() + i32::from(q.w())).contains(&x)
+                            && (q.z()..q.z() + i32::from(q.d())).contains(&z)
+                    });
+                    let y = tops.next().expect("missing top at seam").y();
+                    assert!(tops.next().is_none(), "overlapping tops");
+                    y
+                };
+                let (a, b) = (top(-1), top(0));
+                let mut walls = quads().filter(|q| {
+                    let (x, z) = if positive == LodFace::PosX {
+                        (q.x(), q.z())
+                    } else {
+                        (q.z(), q.x())
+                    };
+                    ((q.face() == positive && x == -1) || (q.face() == negative && x == 0))
+                        && (z..z + i32::from(q.w())).contains(&along)
+                });
+                if a != b {
+                    steps += 1;
+                    let wall = walls.next().expect("open seam");
+                    assert_eq!(wall.face(), if a > b { positive } else { negative });
+                    assert_eq!(wall.y(), a.min(b) + 1);
+                    assert_eq!(i32::from(wall.d()), (a - b).abs());
+                }
+                assert!(walls.next().is_none(), "extra wall at seam");
+            }
+            assert!(
+                steps > 0,
+                "fixture needs a height change on {tile:?} at {step:?}"
+            );
+        }
+    }
+}
