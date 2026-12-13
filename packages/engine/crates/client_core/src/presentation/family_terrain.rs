@@ -28,7 +28,10 @@ use crate::presentation::ProjectionView;
 use crate::presentation::assembly::validate_family_budget;
 use crate::presentation::frame::{FamilyRecords, TerrainMaterial, TerrainRecord};
 
+mod coverage;
 mod publisher;
+
+use coverage::EvictedShells;
 
 /// The far-shell light summary: the procedural shell renders a sky-lit
 /// opaque surface, so the sky channel is full and the block channel has no
@@ -59,6 +62,7 @@ fn far_shell_summary() -> SectionSummary {
 /// Mirror, ring and geometry state remain with their existing providers.
 pub struct TerrainPublisher {
     published: Vec<PreparedResourceKey>,
+    evicted: EvictedShells,
     summaries: Vec<(PreparedResourceKey, SectionSummary)>,
     retry: Vec<(PreparedResourceKey, SectionSummary)>,
 }
@@ -68,6 +72,7 @@ pub struct TerrainPublisher {
 pub struct TerrainPublication {
     records: Vec<TerrainRecord>,
     published: Vec<PreparedResourceKey>,
+    evicted: EvictedShells,
     retire: Vec<PreparedResourceKey>,
     processed_meshes: u16,
 }
@@ -154,22 +159,6 @@ fn upsert_record(
     )
 }
 
-/// The latest full key wins the upsert slot for each dimension and terrain identity.
-fn push_upsert(near: &mut Vec<TerrainRecord>, far: &mut Vec<TerrainRecord>, record: TerrainRecord) {
-    let target = match record.key() {
-        TerrainKey::Section(_) => near,
-        TerrainKey::LodTile(_) => far,
-    };
-    if let Some(slot) = target
-        .iter_mut()
-        .find(|held| held.dimension() == record.dimension() && held.key() == record.key())
-    {
-        *slot = record;
-    } else {
-        target.push(record);
-    }
-}
-
 /// The transparent port probe: a `PreparationPort` adapter over the real
 /// bounded queue that records the exact identity of every drained result
 /// and whether the real arena delivered a geometry for it.
@@ -186,6 +175,7 @@ struct PortProbe<'a> {
     drained: Vec<(PreparedResourceKey, bool)>,
     remaining: u16,
     failure: Option<ClientError>,
+    queue_full: bool,
 }
 
 impl PreparationPort for PortProbe<'_> {
@@ -197,7 +187,9 @@ impl PreparationPort for PortProbe<'_> {
             return Err(RejectedPreparation::try_new(ClientError::Capacity, job)
                 .expect("bounded rejection"));
         }
-        let ticket = self.queue.try_submit(job)?;
+        let ticket = self.queue.try_submit(job).inspect_err(|rejected| {
+            self.queue_full = rejected.error() == ClientError::Capacity;
+        })?;
         self.remaining -= 1;
         Ok(ticket)
     }

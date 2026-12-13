@@ -78,6 +78,23 @@ impl PreparationQueue {
         consumed as u16
     }
 
+    pub(crate) fn replace_near(
+        &mut self,
+        source: PreparedResourceKey,
+        job: PreparationJob,
+    ) -> Result<(), ClientError> {
+        let PreparationPayload::Far(request) = job.payload() else {
+            return Err(ClientError::InvalidInput);
+        };
+        let available = self
+            .limits
+            .preparation_bytes()
+            .saturating_sub(self.charge + self.worker_bytes())
+            .saturating_sub(request.owned_bytes() + size_of::<WorldgenParams>());
+        let geometry = self.native.build(job.payload(), available)?;
+        self.stage_shell(source, *job.key(), geometry)
+    }
+
     fn start_near(&mut self, index: usize, section: SectionKey) -> bool {
         let available = self
             .limits
@@ -94,16 +111,95 @@ impl PreparationQueue {
             .is_some_and(|pool| pool.submit(&self.pending[index], section))
     }
 
+    pub(super) fn near_fits(&self, total: usize) -> bool {
+        let available = self.limits.preparation_bytes().saturating_sub(total);
+        if !self.parallel_near {
+            return available >= self.native.near_scratch_needed() + DESTINATION;
+        }
+        let fallback = native::NEAR_SCRATCH_BYTES + DESTINATION;
+        let Some(workers) = &self.workers else {
+            return available >= fallback;
+        };
+        available >= DESTINATION
+            || available
+                .checked_add(workers.scratch_bytes())
+                .is_some_and(|room| room >= fallback)
+    }
+
+    pub(super) fn refreshes(key: &PreparedResourceKey, old: &PreparedResourceKey) -> bool {
+        old.epoch() == key.epoch()
+            && old.dimension() == key.dimension()
+            && old.key() == key.key()
+            && old < key
+    }
+
+    pub(super) fn refresh_source(
+        &self,
+        key: &PreparedResourceKey,
+        published: &[PreparedResourceKey],
+    ) -> Option<PreparedResourceKey> {
+        if self.refresh.is_some() || !matches!(key.key(), TerrainKey::Section(_)) {
+            return None;
+        }
+        let source = published.iter().find(|old| Self::refreshes(key, old))?;
+        self.retained
+            .iter()
+            .any(|slot| slot.current.key == *source && slot.proposed.is_none())
+            .then_some(*source)
+    }
+
+    pub(super) fn take_refresh(
+        &mut self,
+        ticket: PreparationTicket,
+    ) -> Option<PreparedResourceKey> {
+        self.refresh
+            .take_if(|(reserved, _)| *reserved == ticket)
+            .map(|(_, source)| source)
+    }
+
     fn finish_front(&mut self, outcome: Option<Result<PreparedGeometry, ClientError>>) {
         let unit = self.pending.pop_front().expect("checked job prefix");
         let key = *unit.job.key();
-        if self.is_retired(key.epoch()) || self.is_stale_delivery(&key) {
+        let deferred = outcome.is_none()
+            && unit.frame_near
+            && !self.near_fits(self.charge())
+            && self
+                .retained
+                .iter()
+                .any(|slot| Self::refreshes(&key, &slot.current.key));
+        if self.is_retired(key.epoch()) || self.is_stale_delivery(&key) || deferred {
+            self.take_refresh(unit.ticket);
             self.release_ownership(unit.charge, &unit.references);
         } else {
             let result = outcome.unwrap_or_else(|| self.build_serial(&unit.job));
             self.complete(&unit, result);
         }
         self.prune_high_water(&key);
+    }
+
+    fn complete(&mut self, unit: &PendingUnit, geometry: Result<PreparedGeometry, ClientError>) {
+        let ticket = unit.ticket;
+        let key = *unit.job.key();
+        self.release_ownership(unit.charge, &unit.references);
+        let (outcome, charge) = match geometry.map(Arc::new) {
+            Ok(geometry) => {
+                let geometry_charge = geometry_allocation(&geometry);
+                match self.charge().checked_add(geometry_charge) {
+                    Some(total) if total <= self.limits.preparation_bytes() => {
+                        (Ok(geometry), geometry_charge)
+                    }
+                    _ => (Err(ClientError::Capacity), 0),
+                }
+            }
+            Err(error) => (Err(error), 0),
+        };
+        let result = PreparationResult::try_new(ticket, key, outcome).expect("checked result");
+        self.charge += charge;
+        self.completed.push_back(CompletedUnit {
+            result,
+            charge,
+            surface_sections: coverage::surface_sections(unit.job.payload()),
+        });
     }
 
     fn build_serial(&mut self, job: &PreparationJob) -> Result<PreparedGeometry, ClientError> {

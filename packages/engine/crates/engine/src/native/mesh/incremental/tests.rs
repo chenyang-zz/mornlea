@@ -89,13 +89,15 @@ fn boundary_face_tracks_the_adjacent_chunk_and_its_light() {
     const AIR: u16 = 0;
     const STONE: u16 = 2;
     const TORCH: u16 = 3;
-    let face_z = 8;
-    let torch_z = face_z + 1;
     let mut scratch = MeshScratch::try_new().unwrap();
-    let mut quads = vec![MeshQuad::default(); 40960];
-    for (x, neighbor, face) in [(0, -1, Face::NegX), (15, 16, Face::PosX)] {
+    for (x, z, nx, nz, tx, tz, face) in [
+        (0, 8, -1, 8, -1, 9, Face::NegX),
+        (15, 8, 16, 8, 16, 9, Face::PosX),
+        (8, 0, 8, -1, 9, -1, Face::NegZ),
+        (8, 15, 8, 16, 9, 16, Face::PosZ),
+    ] {
         let mut world = World::new();
-        world.set(x, 8, face_z, STONE);
+        world.set(x, 8, z, STONE);
         let mut cache = SceneLighting::default();
         for (block, source, light) in [
             (AIR, AIR, Some(0xf0)),
@@ -104,16 +106,16 @@ fn boundary_face_tracks_the_adjacent_chunk_and_its_light() {
             (AIR, TORCH, Some(0xfd)),
             (AIR, AIR, Some(0xf0)),
         ] {
-            world.set(neighbor, 8, face_z, block);
-            world.set(neighbor, 8, torch_z, source);
-            let n = mesh_scene(&world.view(), &mut scratch, &mut quads, Some(&mut cache)).unwrap();
-            let mut faces = quads[..n].iter().filter(|q| {
-                (q.x(), q.y(), q.z(), q.face()) == (x as u8, 8, face_z as u8, face as u8)
-            });
+            world.set(nx, 8, nz, block);
+            world.set(tx, 8, tz, source);
+            let quads = mesh_scene(&world.view(), &mut scratch, Some(&mut cache)).unwrap();
+            let mut faces = quads
+                .iter()
+                .filter(|q| (q.x(), q.y(), q.z(), q.face()) == (x as u8, 8, z as u8, face as u8));
             assert_eq!(
                 faces.next().map(MeshQuad::light),
                 light,
-                "x={x}, neighbor={block}"
+                "x={x}, z={z}, neighbor={block}"
             );
             assert!(faces.next().is_none());
         }
@@ -126,8 +128,6 @@ fn edits_match_the_full_light_volume_and_exact_geometry_across_sections() {
     let mut cache = SceneLighting::default();
     let mut local = MeshScratch::try_new().unwrap();
     let mut full = MeshScratch::try_new().unwrap();
-    let mut actual = vec![MeshQuad::default(); 40960];
-    let mut expected = actual.clone();
     for (x, y, z, id) in [
         (15, 1, 8, 4),
         (16, 1, 8, 3),
@@ -145,15 +145,16 @@ fn edits_match_the_full_light_volume_and_exact_geometry_across_sections() {
     ] {
         world.set(x, y, z, id);
         local.levels.fill(0xff);
-        let a = mesh_scene(&world.view(), &mut local, &mut actual, Some(&mut cache)).unwrap();
-        let b = mesh_scene(&world.view(), &mut full, &mut expected, None).unwrap();
+        let a = mesh_scene(&world.view(), &mut local, Some(&mut cache)).unwrap();
+        let b = mesh_scene(&world.view(), &mut full, None).unwrap();
+        assert!(!a.is_empty());
+        assert_eq!(a, b);
+        let count = a.len();
         compare(&local, &full);
-        assert!(a > 0);
-        assert_eq!(&actual[..a], &expected[..b]);
         if (x, y, z, id) != (15, 1, 8, 4) {
             let visits = cache.visited.unwrap();
             assert!((1..LIGHT_VOLUME).contains(&visits));
-            println!("edit {x} {y} {z} id={id} visits={visits} quads={a}");
+            println!("edit {x} {y} {z} id={id} visits={visits} quads={count}");
         }
     }
 }
@@ -234,12 +235,10 @@ fn invalid_inputs_never_publish_or_poison_a_retained_solution() {
     let mut world = World::new();
     let mut cache = SceneLighting::default();
     let mut scratch = MeshScratch::try_new().unwrap();
-    let mut dst = vec![MeshQuad::default(); 1024];
-    mesh_scene(&world.view(), &mut scratch, &mut dst, Some(&mut cache)).unwrap();
-    let old = dst.clone();
+    mesh_scene(&world.view(), &mut scratch, Some(&mut cache)).unwrap();
     world.registry.entries[1].light_attenuation = 2;
     assert_eq!(
-        mesh_scene(&world.view(), &mut scratch, &mut dst, Some(&mut cache)),
+        mesh_scene(&world.view(), &mut scratch, Some(&mut cache)),
         Err(KernelError::InvalidRegistry)
     );
     world.registry.entries[1].light_attenuation = 0;
@@ -250,23 +249,16 @@ fn invalid_inputs_never_publish_or_poison_a_retained_solution() {
                 ..world.view()
             },
             &mut scratch,
-            &mut dst,
             Some(&mut cache)
         ),
         Err(KernelError::InvalidInput)
     );
     world.set(8, 1, 8, 3);
-    assert!(matches!(
-        mesh_scene(&world.view(), &mut scratch, &mut dst[..1], Some(&mut cache)),
-        Err(KernelError::OutputTooSmall { .. })
-    ));
-    assert_eq!(old, dst);
-    let count = mesh_scene(&world.view(), &mut scratch, &mut dst, Some(&mut cache)).unwrap();
+    let actual = mesh_scene(&world.view(), &mut scratch, Some(&mut cache)).unwrap();
     let mut expected = MeshScratch::try_new().unwrap();
-    let mut other = vec![MeshQuad::default(); 1024];
-    let n = mesh_scene(&world.view(), &mut expected, &mut other, None).unwrap();
+    let other = mesh_scene(&world.view(), &mut expected, None).unwrap();
+    assert_eq!(actual, other);
     compare(&scratch, &expected);
-    assert_eq!(&dst[..count], &other[..n]);
 }
 
 #[test]
@@ -279,7 +271,6 @@ fn time_local_edits() {
                 let mut world = World::new();
                 let mut cache = SceneLighting::default();
                 let mut local = MeshScratch::try_new().unwrap();
-                let mut actual = vec![MeshQuad::default(); 40960];
                 let mut times = vec![];
                 for run in 0..530 {
                     world.set(8, 1, 8, if run % 2 == 0 { id } else { 0 });
@@ -289,7 +280,6 @@ fn time_local_edits() {
                             mesh_scene(
                                 &world.view(),
                                 &mut local,
-                                &mut actual,
                                 incremental.then_some(&mut cache),
                             )
                             .unwrap(),

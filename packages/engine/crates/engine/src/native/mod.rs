@@ -20,3 +20,14 @@ pub mod tree;
 pub mod world_probe;
 #[allow(dead_code)]
 pub mod worldgen;
+
+fn copy_quads<T: Copy>(quads: &[T], dst: &mut [T]) -> Result<usize, contracts::KernelError> {
+    if dst.len() < quads.len() {
+        return Err(contracts::KernelError::OutputTooSmall {
+            needed: quads.len(),
+            available: dst.len(),
+        });
+    }
+    dst[..quads.len()].copy_from_slice(quads);
+    Ok(quads.len())
+}

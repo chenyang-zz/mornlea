@@ -2,7 +2,7 @@ use engine::native::contracts::KernelError;
 use engine::native::contracts::world::{
     LodFace, LodOp, LodQuad, LodRequest, LodScratch, LodStep, Materials, WorldgenParams,
 };
-use engine::native::lod::NativeLod;
+use engine::native::lod::{LodCoverage, NativeLod, boundary_edges, clipped_quads};
 
 /// Stage ceiling of the caller-owned scratch: the fixed worst-case bound for
 /// the largest step size (`3 * N * N + 2 * N` at `N = 32`). Real shells publish
@@ -293,6 +293,136 @@ fn lod_steps_and_skirts() {
 }
 
 #[test]
+fn clipping_keeps_each_uncovered_column_and_its_skirts_once() {
+    let params = params_with_water(13);
+    let mut scratch = LodScratch::try_new().unwrap();
+    for (step, n) in [(LodStep::Two, 32), (LodStep::Four, 16), (LodStep::Eight, 8)] {
+        for tile in [UNIFORM_TILE, SEA_TILE, [-1, -1], [33554430, -33554431]] {
+            let shell = build(&mut scratch, &params, tile, step).unwrap();
+            assert!(clipped_quads(&shell, LodCoverage::default()).eq(shell.iter().copied()));
+            let enclosed = LodCoverage::new(u16::MAX, [u16::MAX; 4]);
+            assert!(clipped_quads(&shell, enclosed).next().is_none());
+            if tile == SEA_TILE && step == LodStep::Four {
+                let water = shell[0];
+                assert_eq!((water.w(), water.d()), (64, 24));
+                let coverage = LodCoverage::new(1 << 15, [0; 4]);
+                assert_eq!(clipped_quads(&shell, coverage).next(), Some(water));
+            }
+            let (left, front) = (tile[0] * 64, tile[1] * 64);
+            let columns = |quads: &[LodQuad]| {
+                let mut tops = [None; 4096];
+                for q in quads.iter().filter(|q| q.face() == LodFace::Top) {
+                    for z in q.z()..q.z() + i32::from(q.d()) {
+                        for x in q.x()..q.x() + i32::from(q.w()) {
+                            assert!(
+                                (0..64).contains(&(x - left)) && (0..64).contains(&(z - front))
+                            );
+                            let column = &mut tops[((z - front) * 64 + (x - left)) as usize];
+                            assert!(column.replace((q.y(), q.material(), q.shade())).is_none());
+                        }
+                    }
+                }
+                tops
+            };
+            let original = columns(&shell);
+            assert!(original.iter().all(Option::is_some));
+            for mask in [1, 1 << 6, 1 << 15, 0xa53c, 0xfffe, u16::MAX] {
+                let coverage = LodCoverage::new(mask, [0; 4]);
+                let clipped: Vec<_> = clipped_quads(&shell, coverage).collect();
+                assert!(clipped.len() <= 3 * n * n + 2 * n);
+                assert!(clipped_quads(&shell, coverage).eq(clipped.iter().copied()));
+                let mut expected = original;
+                for (i, column) in expected.iter_mut().enumerate() {
+                    let chunk = (i / 64 / 16) * 4 + (i % 64 / 16);
+                    if mask & (1 << chunk) != 0 {
+                        *column = None;
+                    }
+                }
+                assert_eq!(columns(&clipped), expected);
+                let exposed = |x: i32, z: i32| {
+                    !(0..64).contains(&x)
+                        || !(0..64).contains(&z)
+                        || expected[(z * 64 + x) as usize].is_some()
+                };
+                let skirts = clipped.iter().filter(|q| q.face() != LodFace::Top);
+                assert!(skirts.eq(shell.iter().filter(|q| {
+                    let (x, z) = (q.x() - left, q.z() - front);
+                    let (dx, dz) = match q.face() {
+                        LodFace::Top => return false,
+                        LodFace::NegX => (-1, 0),
+                        LodFace::PosX => (1, 0),
+                        LodFace::NegZ => (0, -1),
+                        LodFace::PosZ => (0, 1),
+                    };
+                    exposed(x, z) || exposed(x + dx, z + dz)
+                })));
+            }
+        }
+    }
+}
+
+#[test]
+fn boundary_masks_predict_which_missing_neighbor_exposes_a_wall() {
+    let params = params_with_water(13);
+    let mut scratch = LodScratch::try_new().unwrap();
+    for step in [LodStep::Two, LodStep::Four, LodStep::Eight] {
+        for tile in [UNIFORM_TILE, [-1, -1], [0, 0], [33554430, -33554431]] {
+            let shell = build(&mut scratch, &params, tile, step).unwrap();
+            let edges = boundary_edges(&shell);
+            for (side, edge) in edges.into_iter().enumerate() {
+                for bit in 0..16 {
+                    let mut neighbors = [u16::MAX; 4];
+                    neighbors[side] ^= 1 << bit;
+                    let coverage = LodCoverage::new(u16::MAX, neighbors);
+                    assert_eq!(
+                        clipped_quads(&shell, coverage).next().is_some(),
+                        edge & (1 << bit) != 0,
+                        "{tile:?} {step:?} side {side} bit {bit}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn clipping_keeps_a_cliff_until_both_chunks_are_covered() {
+    let mut scratch = LodScratch::try_new().unwrap();
+    let shell = build(&mut scratch, &params_with_water(13), [0, 0], LodStep::Four).unwrap();
+    let cliff = |q: &LodQuad| q.face() == LodFace::NegX && q.x() == 16 && q.z() == 8;
+    let wall = shell.iter().copied().find(cliff).expect("fixture cliff");
+    assert_eq!((wall.y(), wall.d(), wall.w()), (74, 2, 4));
+    for mask in [1, 2] {
+        let coverage = LodCoverage::new(mask, [0; 4]);
+        assert!(
+            clipped_quads(&shell, coverage).filter(cliff).eq([wall]),
+            "expected one {wall:?} at coverage {mask:#06x}"
+        );
+    }
+    let both = LodCoverage::new(3, [0; 4]);
+    assert!(!clipped_quads(&shell, both).any(|q| cliff(&q)));
+}
+
+#[test]
+fn coverage_only_depends_on_overlapping_edges() {
+    let edges = [0x8888, 0x1111, 0xf000, 0x000f];
+    let enclosed = LodCoverage::new(u16::MAX, edges);
+    assert!(enclosed.enclosed());
+    assert_eq!(enclosed, LodCoverage::new(u16::MAX, [u16::MAX; 4]));
+    for (side, edge) in edges.into_iter().enumerate() {
+        let mut neighbors = edges;
+        neighbors[side] = edge & (edge - 1);
+        assert!(!LodCoverage::new(u16::MAX, neighbors).enclosed());
+    }
+
+    let west_edge_chunk = 1 << 4;
+    let paired = LodCoverage::new(west_edge_chunk, [1 << 7, 0, 0, 0]);
+    assert_eq!(paired.covered(), west_edge_chunk);
+    assert_eq!(paired, LodCoverage::new(west_edge_chunk, [u16::MAX; 4]));
+    assert_ne!(paired, LodCoverage::new(west_edge_chunk, [1 << 3, 0, 0, 0]));
+}
+
+#[test]
 fn sea_clamp() {
     // A window whose solid terrain top sits below sea level is clamped to the
     // sea surface with the water material while fluid is enabled, and keeps
@@ -480,4 +610,78 @@ fn warm_scratch_reuse() {
         eight_a,
         build(&mut fresh, &params, [-3, 2], LodStep::Eight).unwrap()
     );
+}
+
+#[test]
+fn neighboring_tiles_close_each_height_change_once() {
+    let params = params_with_water(13);
+    let mut scratch = LodScratch::try_new().unwrap();
+    for step in [LodStep::Two, LodStep::Four, LodStep::Eight] {
+        let center = build(&mut scratch, &params, [0, 0], step).unwrap();
+        for (tile, positive, negative) in [
+            ([-1, 0], LodFace::PosX, LodFace::NegX),
+            ([0, -1], LodFace::PosZ, LodFace::NegZ),
+        ] {
+            let neighbor = build(&mut scratch, &params, tile, step).unwrap();
+            let quads = || neighbor.iter().chain(&center);
+            let mut steps = 0;
+            for along in 0..64 {
+                let top = |across| {
+                    let (x, z) = if positive == LodFace::PosX {
+                        (across, along)
+                    } else {
+                        (along, across)
+                    };
+                    let mut tops = quads().filter(|q| {
+                        q.face() == LodFace::Top
+                            && (q.x()..q.x() + i32::from(q.w())).contains(&x)
+                            && (q.z()..q.z() + i32::from(q.d())).contains(&z)
+                    });
+                    let y = tops.next().expect("missing top at seam").y();
+                    assert!(tops.next().is_none(), "overlapping tops");
+                    y
+                };
+                let (a, b) = (top(-1), top(0));
+                let mut walls = quads().filter(|q| {
+                    let (x, z) = if positive == LodFace::PosX {
+                        (q.x(), q.z())
+                    } else {
+                        (q.z(), q.x())
+                    };
+                    ((q.face() == positive && x == -1) || (q.face() == negative && x == 0))
+                        && (z..z + i32::from(q.w())).contains(&along)
+                });
+                if a != b {
+                    steps += 1;
+                    let wall = walls.next().expect("open seam");
+                    assert_eq!(wall.face(), if a > b { positive } else { negative });
+                    assert_eq!(wall.y(), a.min(b) + 1);
+                    assert_eq!(i32::from(wall.d()), (a - b).abs());
+                    let higher = if a > b { &neighbor } else { &center };
+                    let high_only = LodCoverage::new(u16::MAX, [0; 4]);
+                    assert!(
+                        clipped_quads(higher, high_only).any(|q| q == *wall),
+                        "missing exposed skirt {wall:?} at {tile:?} with {step:?}"
+                    );
+                    let chunk = along / 16;
+                    let (edge, bit) = match wall.face() {
+                        LodFace::NegX => (0, 4 * chunk + 3),
+                        LodFace::PosX => (1, 4 * chunk),
+                        LodFace::NegZ => (2, 12 + chunk),
+                        LodFace::PosZ => (3, chunk),
+                        LodFace::Top => unreachable!(),
+                    };
+                    let mut neighbors = [0; 4];
+                    neighbors[edge] = 1 << bit;
+                    let both = LodCoverage::new(u16::MAX, neighbors);
+                    assert!(!clipped_quads(higher, both).any(|q| q == *wall));
+                }
+                assert!(walls.next().is_none(), "extra wall at seam");
+            }
+            assert!(
+                steps > 0,
+                "fixture needs a height change on {tile:?} at {step:?}"
+            );
+        }
+    }
 }

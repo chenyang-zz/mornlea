@@ -82,6 +82,7 @@ fn completion_byte_overflow_is_typed_capacity() {
     // completion-side check exactly.
     port.charge = usize::MAX;
     port.pending.push_back(Arc::new(PendingUnit {
+        frame_near: false,
         cancelled: false.into(),
         ticket: PreparationTicket::try_new(1).expect("ticket"),
         job: far_job_for(1),
@@ -390,4 +391,140 @@ fn batched_admission_preserves_owned_summaries_and_reclaims_forgotten_keys() {
     assert_eq!(publisher.summary_slots(), 3);
     assert_eq!(queue.poll_ready().unwrap().key().job_id().get(), 2);
     assert_eq!(queue.pending_jobs(), 2);
+}
+
+#[test]
+fn cancelled_refresh_releases_its_reservation_without_retiring_the_source() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 1, 1, 3 << 20, 1, 1).unwrap();
+    let mut queue = PreparationQueue::new(limits);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    queue.try_submit(near_job(&registry, 1, 0)).unwrap();
+    queue.work(one);
+    let old = *queue.poll_ready().unwrap().key();
+    let original = queue.prepared_resource(&old).unwrap();
+    let charge = queue.charge();
+    for id in 2..=4 {
+        let job = near_job(&registry, id, 0);
+        let key = *job.key();
+        queue.submit_for_frame(job, &[old]).unwrap();
+        assert_eq!(queue.pending_jobs() + queue.retained_resources(), 1);
+        assert!(queue.prepared_resource(&old).is_ok());
+        assert_eq!(
+            queue.try_submit(far_job_for(id)).unwrap_err().error(),
+            ClientError::Capacity
+        );
+        if id > 2 {
+            queue.work(one);
+            assert_eq!(queue.completed_results() + queue.retained_resources(), 1);
+        }
+        if id == 4 {
+            queue.poll_ready().unwrap();
+            assert!(queue.prepared_resource(&key).is_ok());
+        }
+        queue.cancel_pending(&key);
+        queue.work(one);
+        assert!(queue.poll_ready().is_none());
+        assert!(queue.prepared_resource(&key).is_err());
+        assert!(Arc::ptr_eq(
+            &original,
+            &queue.prepared_resource(&old).unwrap()
+        ));
+        assert_eq!(queue.charge(), charge);
+        assert_eq!(queue.retained_resources(), 1);
+    }
+    queue
+        .submit_for_frame(near_job(&registry, 5, 0), &[old])
+        .unwrap();
+    queue.forget(&old).unwrap();
+    assert_eq!(queue.pending_jobs() + queue.retained_resources(), 1);
+    queue.work(one);
+    let current = *queue.poll_ready().unwrap().key();
+    assert!(queue.prepared_resource(&current).is_ok());
+    queue
+        .submit_for_frame(near_job(&registry, 6, 0), &[current])
+        .unwrap();
+    let charge = queue.charge();
+    assert_eq!(
+        queue.invalidate(old.epoch()).bytes_released(),
+        charge as u64
+    );
+    assert_eq!(queue.retained_resources(), 0);
+    assert_eq!(queue.charge(), 0);
+}
+
+#[test]
+fn refresh_does_not_spend_memory_taken_by_an_earlier_far_build() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let first = near_job(&registry, 1, 0);
+    let far = far_job_for(1);
+    let near_input = first.payload().owned_bytes() + registry_allocation(&registry);
+    let far_input = far.payload().owned_bytes() + size_of::<WorldgenParams>();
+    let peak = native::NEAR_SCRATCH_BYTES
+        + 1
+        + PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>();
+    let bytes = near_input + far_input + peak + 1 + 6 * size_of::<MeshQuad>();
+    let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 2, 2, bytes, 1, 1).unwrap();
+    let mut queue = PreparationQueue::new(limits).parallel_near(true);
+    queue.try_submit(first).unwrap();
+    finish_jobs(&mut queue, 1);
+    let old = *queue.poll_ready().unwrap().key();
+    queue.try_submit(far).unwrap();
+    if let Err(rejected) = queue.submit_for_frame(near_job(&registry, 2, 0), &[old]) {
+        assert_eq!(rejected.error(), ClientError::Capacity);
+    }
+    queue.work(ClientWorkBudget::try_new(0, 2).unwrap());
+    let result = queue.poll_ready().unwrap();
+    assert!(matches!(result.key().key(), TerrainKey::LodTile(_)));
+    assert!(result.outcome().is_ok());
+    assert!(
+        queue.poll_ready().is_none(),
+        "a blocked refresh must not fail the frame"
+    );
+    assert_eq!(queue.pending_jobs(), 0);
+    assert_eq!(queue.retained_resources(), 2);
+    assert_eq!(queue.prepared_resource(&old).unwrap().quads(), 6);
+    assert!(queue.charge() <= bytes);
+
+    queue.forget(result.key()).unwrap();
+    queue.discard_far_work();
+    queue
+        .submit_for_frame(near_job(&registry, 3, 0), &[old])
+        .unwrap();
+    finish_jobs(&mut queue, 1);
+    let next = queue.poll_ready().unwrap();
+    assert_eq!(next.outcome().as_ref().unwrap().quads(), 6);
+    assert_eq!(queue.prepared_resource(&old).unwrap().quads(), 6);
+}
+
+#[test]
+fn refresh_reuses_warm_scratch_or_releases_an_idle_worker() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let input = near_job(&registry, 1, 0).payload().owned_bytes() + registry_allocation(&registry);
+    let output = 1 + PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>();
+    let original = 1 + 6 * size_of::<MeshQuad>();
+    for (parallel, scratch, extra) in [
+        (false, native::NEAR_SCRATCH_BYTES, original),
+        (true, native::STREAMING_SCRATCH_BYTES, original),
+        (true, native::STREAMING_SCRATCH_BYTES, 0),
+    ] {
+        let bytes = input + scratch + output + extra;
+        let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 1, 1, bytes, 1, 1).unwrap();
+        let mut queue = PreparationQueue::new(limits).parallel_near(parallel);
+        queue.try_submit(near_job(&registry, 1, 0)).unwrap();
+        finish_jobs(&mut queue, 1);
+        let old = *queue.poll_ready().unwrap().key();
+        assert_eq!(queue.charge(), scratch + original);
+        queue
+            .submit_for_frame(near_job(&registry, 2, 0), &[old])
+            .unwrap();
+        finish_jobs(&mut queue, 1);
+        let result = queue.poll_ready().unwrap();
+        assert_eq!(result.outcome().as_ref().unwrap().quads(), 6);
+        assert!(queue.prepared_resource(&old).is_ok());
+        queue.forget(&old).unwrap();
+        assert_eq!(queue.retained_resources(), 1);
+        assert_eq!(queue.prepared_resource(result.key()).unwrap().quads(), 6);
+        assert!(queue.charge() <= bytes);
+    }
 }

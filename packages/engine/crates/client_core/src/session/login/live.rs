@@ -27,7 +27,7 @@ impl LiveSession {
             dimension,
             true,
         )?;
-        let selection = LodSelection::try_new(self.epoch, dimension, config, generation)?;
+        let selection = LodSelection::new(self.epoch, dimension, config, generation);
         if !far_terrain {
             self.preparation.discard_far_work();
         }
