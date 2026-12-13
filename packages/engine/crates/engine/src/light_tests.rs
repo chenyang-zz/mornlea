@@ -816,3 +816,6 @@ fn typed_queue_exact_fill_completes_and_one_short_overflows() {
         Err(MeshError::QueueOverflow),
     );
 }
+
+#[path = "light/scene_tests.rs"]
+mod scene_tests;

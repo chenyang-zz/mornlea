@@ -1,6 +1,7 @@
 use super::*;
 
 mod parallel;
+mod work;
 
 /// The bounded near-preparation owner: the real `PreparationPort` provider
 /// and the retained prepared-resource arena.
@@ -38,9 +39,10 @@ mod parallel;
 /// charged while the epoch owns work and is released by invalidation.
 pub struct PreparationQueue {
     parallel_near: bool,
+    workers: Option<Box<parallel::Workers>>,
     native: native::NativePreparation,
     limits: ClientLimits,
-    pub(super) pending: VecDeque<PendingUnit>,
+    pub(super) pending: VecDeque<Arc<PendingUnit>>,
     completed: VecDeque<CompletedUnit>,
     retained: VecDeque<RetainedUnit>,
     pub(super) high_water: Vec<HighWaterMark>,
@@ -55,6 +57,7 @@ impl PreparationQueue {
     pub fn new(limits: ClientLimits) -> Self {
         Self {
             parallel_near: false,
+            workers: None,
             native: native::NativePreparation::default(),
             limits,
             pending: VecDeque::new(),
@@ -72,14 +75,14 @@ impl PreparationQueue {
     /// The total owned byte charge: queue-held payloads plus worker-held and
     /// retained geometry and reusable native scratch.
     pub fn charge(&self) -> usize {
-        self.charge + self.native.bytes()
+        self.charge + self.native.bytes() + self.worker_bytes()
     }
 
     pub fn tickets_issued(&self) -> u64 {
         self.tickets_issued
     }
 
-    /// Queue-held admitted jobs not yet consumed by a work step.
+    /// Admitted jobs, including the FIFO prefix currently held by workers.
     pub fn pending_jobs(&self) -> usize {
         self.pending.len()
     }
@@ -113,10 +116,41 @@ impl PreparationQueue {
     }
 
     /// Reports whether this exact admission still owns queue, result or arena storage.
+    #[cfg(test)]
     pub(crate) fn owns_key(&self, key: &PreparedResourceKey) -> bool {
-        self.pending.iter().any(|unit| unit.job.key() == key)
-            || self.completed.iter().any(|unit| unit.result.key() == key)
-            || self.retained.iter().any(|unit| &unit.key == key)
+        self.owned_keys().any(|held| held == key)
+    }
+
+    pub(crate) fn owned_keys(&self) -> impl Iterator<Item = &PreparedResourceKey> {
+        self.pending
+            .iter()
+            .map(|unit| unit.job.key())
+            .chain(self.completed.iter().map(|unit| unit.result.key()))
+            .chain(self.retained.iter().map(|unit| &unit.key))
+    }
+
+    /// Retire an obsolete snapshot without freeing a worker's input or
+    /// disturbing an already published geometry of the same terrain key.
+    pub(crate) fn cancel_pending(&mut self, key: &PreparedResourceKey) {
+        if let Some(unit) = self.pending.iter().find(|unit| unit.job.key() == key) {
+            unit.cancelled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if !self.completed.iter().any(|unit| unit.result.key() == key) {
+            return;
+        }
+        let identity = (
+            key.epoch().get(),
+            key.generation(),
+            key.content_revision(),
+            key.job_id().get(),
+        );
+        if let Some(mark) = self.high_water.iter_mut().find(|mark| {
+            mark.dimension == key.dimension()
+                && mark.terrain == *key.key()
+                && mark.identity() == identity
+        }) {
+            mark.delivered = true;
+        }
     }
 
     /// Releases the retained geometry of exactly this resource key and
@@ -133,27 +167,6 @@ impl PreparationQueue {
             return Ok(released.charge as u64);
         }
         Ok(0)
-    }
-
-    /// Consumes FIFO pending units under the shared per-step work budget,
-    /// returning how many units were consumed (completed or released as
-    /// stale). The owner consumes only the mesh half of the budget, rechecked
-    /// against its configured mesh-work ceiling before any dequeue: a
-    /// zero-mesh step retains the accepted FIFO remainder, and no step ever
-    /// dequeues beyond the tighter of the two ceilings.
-    pub fn work(&mut self, budget: ClientWorkBudget) -> u16 {
-        let drain = usize::from(budget.meshes()).min(self.limits.mesh_work());
-        let mut consumed = self.work_near_batch(drain);
-        while consumed < drain {
-            let Some(unit) = self.pending.pop_front() else {
-                break;
-            };
-            let key = *unit.job.key();
-            self.consume_pending(unit);
-            self.prune_high_water(&key);
-            consumed += 1;
-        }
-        u16::try_from(consumed).unwrap_or(u16::MAX)
     }
 
     /// The stable identity of one shared allocation, used to charge it once
@@ -227,10 +240,7 @@ impl PreparationQueue {
         let matches = |held: &PreparedResourceKey| {
             held.dimension() == key.dimension() && held.key() == key.key()
         };
-        if self.pending.iter().any(|unit| matches(unit.job.key()))
-            || self.completed.iter().any(|unit| matches(unit.result.key()))
-            || self.retained.iter().any(|unit| matches(&unit.key))
-        {
+        if self.owned_keys().any(matches) {
             return;
         }
         self.high_water
@@ -283,24 +293,7 @@ impl PreparationQueue {
         released as u64
     }
 
-    /// The worker step for one consumed unit: the payload allocation ends
-    /// here, a fresh identity publishes a checked result that owns its
-    /// geometry, and a retired, stale or duplicate identity releases exactly
-    /// once without publishing.
-    fn consume_pending(&mut self, unit: PendingUnit) {
-        let key = unit.job.key();
-        if self.is_retired(key.epoch()) || self.is_stale_delivery(key) {
-            self.release_ownership(unit.charge, &unit.references);
-            return;
-        }
-        let geometry = self.native.build(
-            unit.job.payload(),
-            self.limits.preparation_bytes().saturating_sub(self.charge),
-        );
-        self.complete(unit, geometry);
-    }
-
-    fn complete(&mut self, unit: PendingUnit, geometry: Result<PreparedGeometry, ClientError>) {
+    fn complete(&mut self, unit: &PendingUnit, geometry: Result<PreparedGeometry, ClientError>) {
         let ticket = unit.ticket;
         let key = *unit.job.key();
         self.release_ownership(unit.charge, &unit.references);
@@ -365,7 +358,7 @@ impl PreparationPort for PreparationQueue {
             );
         };
         if new_charge
-            .checked_add(self.native.bytes())
+            .checked_add(self.native.bytes() + self.worker_bytes())
             .is_none_or(|total| total > self.limits.preparation_bytes())
         {
             return Err(
@@ -389,7 +382,8 @@ impl PreparationPort for PreparationQueue {
             }
         }
         self.bump_high_water(job.key());
-        self.pending.push_back(PendingUnit {
+        self.pending.push_back(Arc::new(PendingUnit {
+            cancelled: false.into(),
             ticket,
             job,
             charge: payload_bytes,
@@ -397,7 +391,7 @@ impl PreparationPort for PreparationQueue {
                 .into_iter()
                 .map(|(identity, _)| identity)
                 .collect(),
-        });
+        }));
         Ok(ticket)
     }
 
@@ -444,17 +438,17 @@ impl PreparationPort for PreparationQueue {
         );
         let mut jobs_cancelled = 0u32;
         let mut results_stale = 0u32;
-        let mut bytes_released = 0u64;
+        // The worker borrows no mutable session state. Join before releasing
+        // its reservations. A surviving epoch can dispatch its inputs anew.
+        let mut bytes_released = self.worker_bytes() as u64;
+        self.workers = None;
 
         let remaining = self.pending.len();
         for _ in 0..remaining {
             let unit = self.pending.pop_front().expect("queued unit");
             if self.is_retired(unit.job.key().epoch()) {
                 jobs_cancelled += 1;
-                let PendingUnit {
-                    charge, references, ..
-                } = unit;
-                bytes_released += self.release_ownership(charge, &references);
+                bytes_released += self.release_ownership(unit.charge, &unit.references);
             } else {
                 self.pending.push_back(unit);
             }

@@ -635,3 +635,54 @@ fn terrain_budget_smoke_pipeline_scripted_batch_visible_state() {
     drop(stage);
     assert!(script.live_ids().is_empty());
 }
+
+#[test]
+fn rust_uploads_yield_after_a_slow_section_and_resume_in_submit_order() {
+    let (mut stage, script) = staged();
+    let camera = camera_at(0, 0);
+    let mut pacing = super::UploadPacing::default();
+    let count = UPLOAD_BUDGET_SECTIONS + 8;
+    let ids: Vec<_> = (0..count as i32)
+        .map(|index| section_at(index % 10, 4, index / 10, 1))
+        .collect();
+    submit_and_prepare(
+        &mut stage,
+        ids.iter().map(|&id| (id, vec![stone_quad()])).collect(),
+    );
+    pacing.submitted(count);
+    let mut seen = Vec::new();
+    let slice = pacing.slice();
+    let first = stage.frame_if(camera, Some(&mut pacing), |id| {
+        seen.push(id);
+        // All results are already ready. Exhaust the time slice deliberately
+        // inside the first atomic upload, independently of worker scheduling.
+        thread::sleep(slice + Duration::from_millis(1));
+        true
+    });
+    assert_eq!(first.uploads_applied, 1);
+    assert_eq!(stage.worker_facts().completed_jobs, count - 1);
+    while seen.len() < count {
+        let next = stage.frame_if(camera, Some(&mut pacing), |id| {
+            seen.push(id);
+            true
+        });
+        assert!((1..=UPLOAD_BUDGET_SECTIONS).contains(&next.uploads_applied));
+    }
+    assert_eq!(seen, ids);
+    assert_eq!(stage.facts().live_sections, count);
+
+    // Reclamation must continue on the next stationary frame even when there
+    // are no uploads. After the sweep, the idle path does no renderer work.
+    let away = camera_at(100, 100);
+    let moved = stage.frame_if(away, Some(&mut pacing), |_| true);
+    assert_eq!(moved.reclaimed_sections, DROP_BUDGET_SECTIONS);
+    assert!(moved.reclamation_pending);
+    let settled = stage.frame_if(away, Some(&mut pacing), |_| true);
+    assert_eq!(settled.reclaimed_sections, count - DROP_BUDGET_SECTIONS);
+    assert!(!settled.reclamation_pending);
+    assert!(script.live_ids().is_empty());
+    let charged = stage.facts().upload_duration;
+    let idle = stage.frame_if(away, Some(&mut pacing), |_| true);
+    assert_eq!(idle, FrameReport::default());
+    assert_eq!(stage.facts().upload_duration, charged);
+}

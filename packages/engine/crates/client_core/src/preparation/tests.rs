@@ -81,12 +81,13 @@ fn completion_byte_overflow_is_typed_capacity() {
     // release step subtracts nothing and the overflow state reaches the
     // completion-side check exactly.
     port.charge = usize::MAX;
-    port.pending.push_back(PendingUnit {
+    port.pending.push_back(Arc::new(PendingUnit {
+        cancelled: false.into(),
         ticket: PreparationTicket::try_new(1).expect("ticket"),
         job: far_job_for(1),
         charge: 0,
         references: Vec::new(),
-    });
+    }));
     let budget = ClientWorkBudget::try_new(0, 1).expect("budget");
     assert_eq!(port.work(budget), 1, "the unit is consumed");
     let result = port.poll_ready().expect("the typed failure publishes");
@@ -170,40 +171,60 @@ fn near_job(registry: &Arc<MeshRegistry>, id: u64, section: u8) -> PreparationJo
     PreparationJob::try_new(key, PreparationPayload::Near(payload)).unwrap()
 }
 
+fn finish_jobs(queue: &mut PreparationQueue, mut remaining: u16) {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while remaining > 0 {
+        assert!(Instant::now() < deadline, "worker did not make progress");
+        let retired = queue.work(ClientWorkBudget::try_new(0, remaining.min(3)).unwrap());
+        assert!(retired <= remaining.min(3));
+        if retired == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        remaining -= retired;
+    }
+}
+
 #[test]
 fn parallel_batches_preserve_budget_geometry_delivery_order_and_retirement() {
     let registry = crate::runtime_data::mesh_registry().unwrap();
     let limits = ClientLimits::try_new().unwrap();
-    let mut serial = PreparationQueue::new(limits);
-    let mut parallel = PreparationQueue::new(limits).parallel_near(true);
+    let mut queue = PreparationQueue::new(limits).parallel_near(true);
+    let mut expected = Vec::new();
     for section in 0..9 {
         let job = near_job(&registry, 1 + u64::from(section), section);
-        let ticket = serial.try_submit(job.clone()).unwrap();
-        assert_eq!(parallel.try_submit(job).unwrap(), ticket);
+        let key = *job.key();
+        let geometry = native::NativePreparation::new_streaming()
+            .build_streaming(&key, job.payload(), limits.preparation_bytes())
+            .unwrap();
+        let ticket = queue.try_submit(job).unwrap();
+        expected.push((ticket, key, geometry));
     }
-    let mut delivered = 0;
-    for allowance in [0, 5, 4] {
-        let budget = ClientWorkBudget::try_new(0, allowance).unwrap();
-        assert_eq!(serial.work(budget), allowance);
-        assert_eq!(parallel.work(budget), allowance);
-        assert_eq!(parallel.charge(), serial.charge());
-        for _ in 0..allowance {
-            let expected = serial.poll_ready().unwrap();
-            let result = parallel.poll_ready().unwrap();
-            delivered += 1;
-            assert_eq!(result.ticket(), expected.ticket());
-            assert_eq!(result.key().job_id().get(), delivered);
-            assert_eq!(result.key(), expected.key());
-            assert_eq!(result.outcome(), expected.outcome());
-            let held = parallel.prepared_resource(result.key()).unwrap();
-            assert_eq!(held.quads(), if delivered % 2 == 1 { 6 } else { 0 });
-        }
-        assert!(parallel.poll_ready().is_none());
-        assert_eq!(parallel.pending_jobs(), 9 - delivered as usize);
+    let idle = ClientWorkBudget::try_new(0, 0).unwrap();
+    let before = queue.charge();
+    assert_eq!(queue.work(idle), 0);
+    assert_eq!(queue.charge(), before);
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 5).unwrap()), 0);
+    assert_eq!(queue.pending_jobs(), 9);
+    assert!(queue.charge() > before);
+    assert!(queue.charge() <= limits.preparation_bytes());
+    assert_eq!(queue.work(idle), 0);
+    assert!(queue.poll_ready().is_none());
+
+    finish_jobs(&mut queue, 9);
+    for (ticket, key, geometry) in expected {
+        let result = queue.poll_ready().unwrap();
+        assert_eq!(result.ticket(), ticket);
+        assert_eq!(result.key(), &key);
+        assert_eq!(result.outcome().as_deref(), Ok(&geometry));
+        assert_eq!(queue.prepared_resource(&key).unwrap().as_ref(), &geometry);
     }
+    assert!(queue.poll_ready().is_none());
+    assert_eq!(queue.pending_jobs(), 0);
+    let charge = queue.charge();
     let epoch = SessionEpoch::try_new(1).unwrap();
-    assert_eq!(parallel.invalidate(epoch), serial.invalidate(epoch));
-    assert_eq!(parallel.charge(), 0);
+    assert_eq!(queue.invalidate(epoch).bytes_released(), charge as u64);
+    assert_eq!(queue.charge(), 0);
 }
 
 #[test]
@@ -213,8 +234,9 @@ fn parallel_batch_discards_superseded_completion_and_releases_pending_work() {
     for (id, section) in [(1, 0), (2, 1), (3, 2), (4, 3)] {
         queue.try_submit(near_job(&registry, id, section)).unwrap();
     }
-    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 3).unwrap()), 3);
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 3).unwrap()), 0);
     queue.try_submit(near_job(&registry, 5, 0)).unwrap();
+    finish_jobs(&mut queue, 3);
     assert_eq!(queue.poll_ready().unwrap().key().job_id().get(), 2);
     let charged = queue.charge();
     let report = queue.invalidate(SessionEpoch::try_new(1).unwrap());
@@ -223,6 +245,76 @@ fn parallel_batch_discards_superseded_completion_and_releases_pending_work() {
     assert_eq!(report.bytes_released(), charged as u64);
     assert_eq!(queue.charge(), 0);
     assert!(queue.poll_ready().is_none());
+}
+
+#[test]
+fn cancelled_neighbor_snapshot_keeps_its_charge_and_previous_geometry_until_reclaimed() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let mut queue = PreparationQueue::new(ClientLimits::try_new().unwrap()).parallel_near(true);
+    queue.try_submit(near_job(&registry, 1, 0)).unwrap();
+    finish_jobs(&mut queue, 1);
+    let previous = *queue.poll_ready().unwrap().key();
+    let update = near_job(&registry, 2, 0);
+    let key = *update.key();
+    queue.try_submit(update).unwrap();
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 1).unwrap()), 0);
+    let charge = queue.charge();
+    queue.cancel_pending(&key);
+    assert_eq!(queue.charge(), charge);
+    assert!(queue.owns_key(&key));
+    finish_jobs(&mut queue, 1);
+    assert!(queue.charge() < charge);
+    assert!(!queue.owns_key(&key));
+    assert!(queue.poll_ready().is_none());
+    assert_eq!(queue.prepared_resource(&previous).unwrap().quads(), 6);
+    queue.try_submit(near_job(&registry, 3, 0)).unwrap();
+    queue.cancel_pending(&key);
+    finish_jobs(&mut queue, 1);
+    assert_eq!(queue.poll_ready().unwrap().key().job_id().get(), 3);
+}
+
+#[test]
+fn cancellation_after_completion_releases_the_undelivered_geometry() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let mut queue = PreparationQueue::new(ClientLimits::try_new().unwrap()).parallel_near(true);
+    let job = near_job(&registry, 1, 0);
+    let key = *job.key();
+    queue.try_submit(job).unwrap();
+    finish_jobs(&mut queue, 1);
+    assert_eq!(queue.completed_results(), 1);
+    let charged = queue.charge();
+    queue.cancel_pending(&key);
+    assert!(queue.poll_ready().is_none());
+    assert!(queue.charge() < charged);
+    assert_eq!(
+        queue.prepared_resource(&key),
+        Err(ClientError::InvalidInput)
+    );
+}
+
+#[test]
+fn invalidation_joins_workers_without_waiting_for_a_result_consumer() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let mut queue = PreparationQueue::new(ClientLimits::try_new().unwrap()).parallel_near(true);
+    for section in 0..12 {
+        queue
+            .try_submit(near_job(&registry, 1 + u64::from(section), section))
+            .unwrap();
+    }
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 12).unwrap()), 0);
+    let charge = queue.charge();
+    let epoch = SessionEpoch::try_new(1).unwrap();
+    let report = queue.invalidate(epoch);
+    assert_eq!(report.jobs_cancelled(), 12);
+    assert_eq!(report.bytes_released(), charge as u64);
+    assert_eq!(queue.invalidate(epoch).bytes_released(), 0);
+    assert!(queue.poll_ready().is_none());
+    assert_eq!(queue.owned_keys().count(), 0);
+    let mut newer = near_job(&registry, 13, 0);
+    newer.key.epoch = SessionEpoch::try_new(2).unwrap();
+    queue.try_submit(newer).unwrap();
+    finish_jobs(&mut queue, 1);
+    assert_eq!(queue.poll_ready().unwrap().key().epoch().get(), 2);
 }
 
 #[test]

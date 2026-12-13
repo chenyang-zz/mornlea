@@ -19,7 +19,23 @@ pub(super) struct ChunkContent {
     heights: [i16; 256],
     // Metadata revisions cannot replace the identity of held block content.
     revision: u64,
+    window_revisions: [u64; 24],
     pub(super) bytes: usize,
+}
+
+pub(crate) struct MeshNeighborhood<'a>([Option<&'a ChunkContent>; 9]);
+
+impl MeshNeighborhood<'_> {
+    pub(crate) fn stamps(&self, window: Option<u8>) -> [Option<u64>; 9] {
+        std::array::from_fn(|i| {
+            let column = self.0[i]?;
+            // Publication keys always name the exact center content revision.
+            Some(match window {
+                Some(section) if i != 4 => column.window_revisions[usize::from(section)],
+                _ => column.revision,
+            })
+        })
+    }
 }
 
 fn section_bytes(section: &PalettedSection) -> usize {
@@ -67,6 +83,29 @@ impl ChunkContent {
     }
 }
 
+// Decode validated slots one packed word at a time.
+fn unpack_section(source: &PalettedSection, cells: &mut [u16]) {
+    debug_assert_eq!(cells.len(), BLOCKS_PER_SECTION);
+    if let Some(id) = source.as_single() {
+        cells.fill(id);
+    } else if let Some((bits, palette, words)) = source.as_indexed() {
+        let mask = (1 << bits) - 1;
+        for (out, &word) in cells.chunks_mut(64 / usize::from(bits)).zip(words) {
+            let mut word = word;
+            for cell in out {
+                *cell = palette[(word & mask) as usize];
+                word >>= bits;
+            }
+        }
+    } else if let Some(words) = source.as_direct() {
+        for (out, &word) in cells.chunks_exact_mut(4).zip(words) {
+            for (lane, cell) in out.iter_mut().enumerate() {
+                *cell = ((word >> (lane * 15)) & 0x7fff) as u16;
+            }
+        }
+    }
+}
+
 // Validate the entire horizontal neighborhood before allocating mesh input.
 fn mesh_columns(dimension: Dimension, chunk: ChunkPos) -> Result<[(u8, i64, i64); 9], ClientError> {
     let mut keys = [(dimension.get(), 0, 0); 9];
@@ -87,6 +126,17 @@ fn mesh_columns(dimension: Dimension, chunk: ChunkPos) -> Result<[(u8, i64, i64)
 }
 
 impl WorldConfirmed {
+    /// Only a known, single-valued air section is safe to omit before
+    /// materializing its neighborhood. Unloaded columns remain barriers.
+    pub(crate) fn single_air(&self, dimension: Dimension, section: SectionKey, air: u16) -> bool {
+        let chunk = section.chunk();
+        self.content
+            .get(&(dimension.get(), i64::from(chunk.x()), i64::from(chunk.z())))
+            .is_some_and(|column| {
+                column.sections[usize::from(section.section())].as_single() == Some(air)
+            })
+    }
+
     /// Copies one native neighborhood; unknown columns and vertical edges stay barriers.
     pub(crate) fn mesh_view(
         &self,
@@ -145,13 +195,7 @@ impl WorldConfirmed {
                     let start = ((cx * 3 + cy) * 3 + cz) * BLOCKS_PER_SECTION;
                     let cells = &mut blocks[start..start + BLOCKS_PER_SECTION];
                     let source = &content.sections[si as usize];
-                    if let Some(id) = source.as_single() {
-                        cells.fill(id);
-                    } else {
-                        for (local, cell) in cells.iter_mut().enumerate() {
-                            *cell = source.block_at(local).expect("checked section");
-                        }
-                    }
+                    unpack_section(source, cells);
                     if let Some(pos) = hidden
                         && (pos.y() >> 4) == si + (MIN_Y >> 4)
                     {
@@ -182,11 +226,11 @@ impl WorldConfirmed {
     }
 
     /// Metadata-only columns never enter the scheduler's content invalidation signature.
-    pub(crate) fn mesh_stamps(
+    pub(crate) fn mesh_neighborhood(
         &self,
         dimension: Dimension,
         chunk: ChunkPos,
-    ) -> Result<[Option<u64>; 9], ClientError> {
+    ) -> Result<MeshNeighborhood<'_>, ClientError> {
         if !self.content.contains_key(&(
             dimension.get(),
             i64::from(chunk.x()),
@@ -195,11 +239,18 @@ impl WorldConfirmed {
             return Err(ClientError::InvalidInput);
         }
         let keys = mesh_columns(dimension, chunk)?;
-        Ok(std::array::from_fn(|index| {
-            self.content
-                .get(&keys[index])
-                .map(|content| content.revision)
-        }))
+        Ok(MeshNeighborhood(
+            keys.map(|key| self.content.get(&key).map(Arc::as_ref)),
+        ))
+    }
+
+    #[cfg(test)]
+    fn mesh_stamps(
+        &self,
+        dimension: Dimension,
+        chunk: ChunkPos,
+    ) -> Result<[Option<u64>; 9], ClientError> {
+        Ok(self.mesh_neighborhood(dimension, chunk)?.stamps(None))
     }
 
     pub fn content_bytes(&self) -> usize {
@@ -274,6 +325,7 @@ impl WorldConfirmed {
                 sections,
                 heights,
                 revision: snapshot.revision(),
+                window_revisions: [snapshot.revision(); 24],
                 bytes,
             }),
         );
@@ -298,12 +350,12 @@ impl WorldConfirmed {
         }
         let prior = self.content.get(&key).ok_or(ClientError::InvalidState)?;
         let mut sections = prior.sections.clone();
+        let mut window_revisions = prior.window_revisions;
         let mut offset = 0;
         while offset < changes.changes().len() {
             let section = chunk_block_index(changes.changes()[offset].position()) as usize / 4096;
-            let mut blocks: Vec<u16> = (0..4096)
-                .map(|index| sections[section].block_at(index).expect("checked section"))
-                .collect();
+            let mut blocks = vec![0; BLOCKS_PER_SECTION];
+            unpack_section(&sections[section], &mut blocks);
             while offset < changes.changes().len()
                 && chunk_block_index(changes.changes()[offset].position()) as usize / 4096
                     == section
@@ -323,6 +375,8 @@ impl WorldConfirmed {
             }
             .map_err(|_| ClientError::InvalidInput)?;
             sections[section] = Arc::new(compact);
+            window_revisions[section.saturating_sub(1)..=(section + 1).min(23)]
+                .fill(changes.new_revision());
         }
         let bytes = ChunkContent::charge(&sections)?;
         let next = self.replacement_charge(&key, bytes, limits)?;
@@ -333,7 +387,20 @@ impl WorldConfirmed {
         }
         for (column, changed) in touched.iter().enumerate() {
             if *changed {
-                heights[column] = ChunkContent::column_top(&sections, column, MAX_Y);
+                let top = ChunkContent::column_top(&sections, column, MAX_Y);
+                let old = heights[column];
+                heights[column] = top;
+                if old != top {
+                    // A roof edit can change the direct sky seed many sections
+                    // below it. Compare the height as seen by each 48-cell solve.
+                    for (si, revision) in window_revisions.iter_mut().enumerate() {
+                        let origin = MIN_Y + 16 * si as i32;
+                        let relative = |height: i16| (i32::from(height) - origin).clamp(-17, 31);
+                        if relative(old) != relative(top) {
+                            *revision = changes.new_revision();
+                        }
+                    }
+                }
             }
         }
         self.content.insert(
@@ -342,6 +409,7 @@ impl WorldConfirmed {
                 sections,
                 heights,
                 revision: changes.new_revision(),
+                window_revisions,
                 bytes,
             }),
         );

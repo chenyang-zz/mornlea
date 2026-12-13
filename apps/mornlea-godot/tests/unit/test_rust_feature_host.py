@@ -958,6 +958,29 @@ class RustFeatureHostTest(unittest.TestCase):
             for forbidden in ("drive_session", "drive_world", "pull_typed_frame", "drive_input"):
                 self.assertNotIn(forbidden, names)
 
+    def test_mesh_budget_tracks_step_cost_within_limits_and_ignores_idle(self) -> None:
+        adjust = HOST._next_mesh_budget
+        self.assertEqual(adjust(32, 12_000_000, 32, 0), 24)
+        self.assertEqual(adjust(24, 10_000_000, 0, 12), 18)
+        self.assertEqual(adjust(24, 7_000_000, 22, 3), 24)
+        self.assertEqual(adjust(8, 30_000_000, 8, 16), 8)
+        self.assertEqual(adjust(8, 3_000_000, 4, 6), 12)
+        self.assertEqual(adjust(30, 2_000_000, 3, 0), 32)
+        self.assertEqual(adjust(24, 90_000_000, 0, 0), 24)
+
+    def test_step_rejects_more_meshes_than_requested(self) -> None:
+        self.register_feature("solo")
+        catalog = self.register_catalog("limited", ("solo",))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        self.host._mesh_budget = 8
+        assert isinstance(self.bridge.step_value, dict)
+        self.bridge.step_value["processed_meshes"] = 9
+        self.host._process(1 / 60)
+        work = plain_value(self.bridge.arguments_of("step")[0][2])
+        self.assertEqual(work, {"messages": 64, "meshes": 8})
+        self.assertEqual(self.host._last_rust_failure, "step:InvalidInput")
+        self.assertFalse(self.bridge.arguments_of("pull_typed_frame"))
+
     def test_host_passes_the_issued_token_and_epoch_verbatim(self) -> None:
         self.register_feature("solo")
         catalog = self.register_catalog("token", ("solo",))

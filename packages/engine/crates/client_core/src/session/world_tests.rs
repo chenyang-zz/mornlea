@@ -453,3 +453,83 @@ fn confirmed_mesh_view_runs_real_native_mesh_for_isolated_stone() {
     assert_eq!(count, 6);
     assert!(quads[..count].iter().all(|quad| quad.material() == 0));
 }
+
+#[test]
+fn packed_mesh_unpack_matches_every_validated_slot() {
+    let mut cases = vec![PalettedSection::single(12).unwrap()];
+    for bits in [4u8, 8] {
+        let lanes = 64 / usize::from(bits);
+        let palette = (0..16).collect::<Vec<u16>>();
+        let words = (0..BLOCKS_PER_SECTION / lanes)
+            .map(|index| {
+                (index as u64).wrapping_mul(0x9e3779b97f4a7c15)
+                    & if bits == 4 {
+                        u64::MAX
+                    } else {
+                        0x0f0f0f0f0f0f0f0f
+                    }
+            })
+            .collect::<Vec<_>>();
+        cases.push(PalettedSection::indexed(bits, palette.into(), words.into()).unwrap());
+    }
+    let words = (0..1024)
+        .map(|i| (i * 1789) % 16)
+        .map(|v| v | v << 30 | v << 45)
+        .collect::<Vec<u64>>();
+    cases.push(PalettedSection::direct(words.into()).unwrap());
+    let mut cells = [0; BLOCKS_PER_SECTION];
+    for case in cases {
+        unpack_section(&case, &mut cells);
+        for (index, &cell) in cells.iter().enumerate() {
+            assert_eq!(case.block_at(index), Some(cell));
+        }
+    }
+}
+
+#[test]
+fn neighbor_stamps_cover_local_edits_and_remote_sky_changes() {
+    let limits = ClientLimits::try_new().unwrap();
+    let mut world = WorldConfirmed::default();
+    let dim = Dimension::OVERWORLD;
+    let center = ChunkPos::new(0, 0);
+    let east = ChunkPos::new(1, 0);
+    for chunk in [center, east] {
+        world
+            .apply_snapshot(&snapshot(dim, chunk, 1, [0; 24]), &limits)
+            .unwrap();
+    }
+    let stamps = |world: &WorldConfirmed, si| {
+        world
+            .mesh_neighborhood(dim, center)
+            .unwrap()
+            .stamps(Some(si))[7]
+            .unwrap()
+    };
+    world
+        .apply_changes(&delta(east, 1, &[(2, 170, 3, 2)]), &limits)
+        .unwrap();
+    // A tall roof changes the sky in lower windows despite no local writes.
+    assert_eq!(stamps(&world, 1), 2);
+    assert_eq!(stamps(&world, 14), 2);
+    assert_eq!(stamps(&world, 16), 1);
+    world
+        .apply_changes(&delta(east, 2, &[(2, 0, 3, 2)]), &limits)
+        .unwrap();
+    for si in 0..24 {
+        let expected = match si {
+            3..=5 => 3,
+            0..=15 => 2,
+            _ => 1,
+        };
+        assert_eq!(stamps(&world, si), expected, "window {si}");
+    }
+    assert_eq!(
+        world.mesh_neighborhood(dim, east).unwrap().stamps(Some(23))[4],
+        Some(3)
+    );
+    world
+        .apply_changes(&delta(east, 3, &[(2, 170, 3, 0)]), &limits)
+        .unwrap();
+    assert_eq!(stamps(&world, 1), 2);
+    assert_eq!(stamps(&world, 10), 4);
+}

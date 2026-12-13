@@ -125,6 +125,9 @@ struct ConnectionState {
     /// whole until its last byte is written.
     outbound_cursor: usize,
     receive: Vec<u8>,
+    /// First unadmitted byte. A backpressured drain resumes here without
+    /// shifting the rest of the batch once per frame.
+    receive_cursor: usize,
     /// The sticky receive failure; once set, every poll reports it.
     failure: Option<ClientError>,
     /// The one-way release flag: a closed connection's worker stops and its
@@ -143,9 +146,14 @@ impl ConnectionState {
             outbound_bytes: 0,
             outbound_cursor: 0,
             receive: Vec::new(),
+            receive_cursor: 0,
             failure: None,
             closed: false,
         }
+    }
+
+    fn staging_room(&self) -> usize {
+        RECEIVE_STAGING_MAX - (self.receive.len() - self.receive_cursor)
     }
 
     /// Moves complete frames from the receive staging into the bounded
@@ -156,8 +164,9 @@ impl ConnectionState {
     /// the Memory capability and the TCP worker admit through identical
     /// rules.
     fn admit_staged(&mut self, limits: &ClientLimits) -> Result<(), ClientError> {
-        loop {
-            match scan_complete_frame(&self.receive) {
+        while self.receive_cursor < self.receive.len() {
+            let unread = &self.receive[self.receive_cursor..];
+            match scan_complete_frame(unread) {
                 Scan::NeedMore => return Ok(()),
                 Scan::Failed(error) => {
                     self.failure = Some(error);
@@ -172,12 +181,15 @@ impl ConnectionState {
                         // drain that frees its charge.
                         return Err(ClientError::Capacity);
                     }
-                    let frame: Vec<u8> = self.receive.drain(..total).collect();
+                    self.inbound.push_back(unread[..total].to_vec());
+                    self.receive_cursor += total;
                     self.inbound_bytes += total;
-                    self.inbound.push_back(frame);
                 }
             }
         }
+        self.receive.clear();
+        self.receive_cursor = 0;
+        Ok(())
     }
 
     /// Reserves the record and byte charge for one complete frame and
@@ -212,9 +224,13 @@ fn feed_receive(
     if let Some(error) = state.failure {
         return Err(error);
     }
-    let staged = RECEIVE_STAGING_MAX
-        .saturating_sub(state.receive.len())
-        .min(input.len());
+    let staged = state.staging_room().min(input.len());
+    if state.receive_cursor != 0
+        && state.receive.len() + staged > state.receive.capacity().min(RECEIVE_STAGING_MAX)
+    {
+        state.receive.drain(..state.receive_cursor);
+        state.receive_cursor = 0;
+    }
     state.receive.extend_from_slice(&input[..staged]);
     state.admit_staged(limits).map(|()| staged)
 }

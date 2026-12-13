@@ -111,6 +111,15 @@ impl LoginSession {
         {
             session.select_terrain_dimension(dimension)?;
         }
+        // Throttle new snapshots only. Completions always get the full step
+        // allowance, even after the host lowers its target with work in flight.
+        let admissions = if self.parallel_near {
+            let limit = usize::from(work.meshes());
+            let room = (2 * limit).saturating_sub(session.preparation.pending_jobs());
+            ClientWorkBudget::try_new(work.messages(), limit.min(room) as u16)?
+        } else {
+            work
+        };
         let near_jobs = if ready {
             session.near.dispatch(
                 session.mirror.mirror().world(),
@@ -122,7 +131,7 @@ impl LoginSession {
                 &session.registry,
                 &mut session.terrain,
                 &mut session.preparation,
-                work,
+                admissions,
             )?
         } else {
             0
@@ -159,7 +168,8 @@ impl LoginSession {
                 params,
                 work,
                 if ready {
-                    work.meshes() - u16::try_from(near_jobs).map_err(|_| ClientError::Internal)?
+                    admissions.meshes()
+                        - u16::try_from(near_jobs).map_err(|_| ClientError::Internal)?
                 } else {
                     0
                 },

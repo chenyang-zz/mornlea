@@ -1,72 +1,133 @@
-//! Independent near jobs borrow immutable inputs only until the batch joins.
+//! A bounded FIFO of immutable snapshots. Only its prefix has worker receipts.
+//! A worker never borrows the queue, the world or the published frame.
 
 use super::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, SyncSender};
+use std::thread::{self, JoinHandle};
 
-const HELPERS: usize = 2;
-const DESTINATION_BYTES: usize =
+const LANES: usize = 2;
+const MAX_IN_FLIGHT: usize = 32;
+pub(super) const DESTINATION: usize =
     PreparedGeometry::MAX_SECTION_QUADS * std::mem::size_of::<MeshQuad>() + 1;
+const LANE_PEAK: usize = native::STREAMING_SCRATCH_BYTES + DESTINATION;
 
-impl PreparationQueue {
-    pub(crate) fn parallel_near(mut self, enabled: bool) -> Self {
-        self.parallel_near = enabled;
-        self
-    }
+type Outcome = Result<PreparedGeometry, ClientError>;
+type Receipt = Arc<OnceLock<Outcome>>;
 
-    /// The queue stays the sole owner until the scope joins. No epoch change,
-    /// invalidation or new admission can race a borrowed job.
-    pub(super) fn work_near_batch(&mut self, budget: usize) -> usize {
-        let count = budget.min(self.pending.len());
-        if !self.parallel_near || count <= HELPERS {
-            return 0;
-        }
-        // Every input remains charged while all destinations may be live.
-        // Leave mixed, stale or tightly budgeted batches on the serial path.
-        let available = self.limits.preparation_bytes().saturating_sub(self.charge);
-        let peak = self.native.bytes()
-            + (HELPERS + 1) * native::NEAR_SCRATCH_BYTES
-            + count * DESTINATION_BYTES;
-        if peak > available
-            || self.pending.iter().take(count).any(|unit| {
-                let key = unit.job.key();
-                !matches!(unit.job.payload(), PreparationPayload::Near(_))
-                    || self.is_retired(key.epoch())
-                    || self.is_stale_delivery(key)
-            })
-        {
-            return 0;
-        }
+struct Request {
+    unit: Arc<PendingUnit>,
+    reply: Receipt,
+}
 
-        let jobs = &self.pending;
-        let results: Vec<_> = (0..count).map(|_| OnceLock::new()).collect();
-        // Keep job zero on the owner so its reusable scratch charge stays
-        // identical to serial preparation. Helpers can take the rest in any order.
-        let cursor = AtomicUsize::new(1);
-        let run = |worker: &mut native::NativePreparation| loop {
-            let index = cursor.fetch_add(1, Ordering::Relaxed);
-            if index >= count {
+pub(super) struct Workers {
+    stopping: Arc<AtomicBool>,
+    senders: Vec<SyncSender<Request>>,
+    handles: Vec<JoinHandle<()>>,
+    receipts: VecDeque<Receipt>,
+}
+
+impl Workers {
+    pub(super) fn start(available: usize) -> Option<Self> {
+        let mut workers = Self {
+            stopping: Arc::new(AtomicBool::new(false)),
+            senders: Vec::new(),
+            handles: Vec::new(),
+            receipts: VecDeque::new(),
+        };
+        for index in 0..LANES {
+            if available.saturating_sub(workers.bytes()) < LANE_PEAK {
                 break;
             }
-            results[index].get_or_init(|| worker.build(jobs[index].job.payload(), available));
-        };
-        thread::scope(|scope| {
-            for _ in 0..HELPERS {
-                // Spawn refusal leaves all unclaimed jobs to the owner.
-                let _ = thread::Builder::new()
-                    .spawn_scoped(scope, || run(&mut native::NativePreparation::default()));
-            }
-            results[0].get_or_init(|| self.native.build(jobs[0].job.payload(), available));
-            run(&mut self.native);
-        });
-
-        for result in results {
-            let unit = self.pending.pop_front().expect("checked batch length");
-            let key = *unit.job.key();
-            self.complete(unit, result.into_inner().expect("joined batch"));
-            self.prune_high_water(&key);
+            let (sender, inbox) = mpsc::sync_channel::<Request>(MAX_IN_FLIGHT);
+            let stop = Arc::clone(&workers.stopping);
+            let Ok(handle) = thread::Builder::new()
+                .name(format!("near-mesh-{index}"))
+                .spawn(move || {
+                    let mut native = native::NativePreparation::new_streaming();
+                    while let Ok(Request { unit, reply }) = inbox.recv() {
+                        if stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        let output = if unit.cancelled.load(Ordering::Relaxed) {
+                            Err(ClientError::StaleEpoch)
+                        } else {
+                            catch_unwind(AssertUnwindSafe(|| {
+                                native.build_streaming(
+                                    unit.job.key(),
+                                    unit.job.payload(),
+                                    LANE_PEAK,
+                                )
+                            }))
+                            .unwrap_or_else(|_| {
+                                // A failed solve can leave a partly updated light cache.
+                                native = native::NativePreparation::new_streaming();
+                                Err(ClientError::Internal)
+                            })
+                        };
+                        // Release the worker's input before the owner can reclaim it.
+                        drop(unit);
+                        let _ = reply.set(output);
+                    }
+                })
+            else {
+                break;
+            };
+            workers.senders.push(sender);
+            workers.handles.push(handle);
         }
-        count
+        (!workers.senders.is_empty()).then_some(workers)
+    }
+
+    pub(super) fn bytes(&self) -> usize {
+        self.senders.len() * native::STREAMING_SCRATCH_BYTES + self.receipts.len() * DESTINATION
+    }
+
+    pub(super) fn in_flight(&self) -> usize {
+        self.receipts.len()
+    }
+
+    pub(super) fn submit(&mut self, unit: &Arc<PendingUnit>, section: SectionKey) -> bool {
+        if self.receipts.len() == MAX_IN_FLIGHT {
+            return false;
+        }
+        // Keep repeated edits on the same worker's light cache, splitting
+        // vertically adjacent sections of a new column between workers.
+        let chunk = section.chunk();
+        let lane =
+            (chunk.x() ^ chunk.z() ^ i32::from(section.section())) as usize % self.senders.len();
+        let receipt = Arc::new(OnceLock::new());
+        let request = Request {
+            unit: Arc::clone(unit),
+            reply: Arc::clone(&receipt),
+        };
+        if self.senders[lane].try_send(request).is_err() {
+            return false;
+        }
+        self.receipts.push_back(receipt);
+        true
+    }
+
+    pub(super) fn pop_ready(&mut self) -> Option<Outcome> {
+        // A request owns the only other reference until the worker
+        // finishes. A dropped request with no output is a failed worker.
+        let slot = Arc::get_mut(self.receipts.front_mut()?)?;
+        let outcome = slot.take().unwrap_or(Err(ClientError::Internal));
+        self.receipts.pop_front();
+        Some(outcome)
+    }
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::Release);
+        self.senders.clear();
+        // One private, one-slot receipt per task makes joining independent
+        // of consumer progress, including when a session closes mid-batch.
+        for worker in self.handles.drain(..) {
+            let _ = worker.join();
+        }
     }
 }

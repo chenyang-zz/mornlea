@@ -350,6 +350,26 @@ mod rust {
     }
 
     #[test]
+    fn empty_sections_do_not_defer_a_real_drop() {
+        let (mut terrain, script) = assembled();
+        let initial = frame(1, vec![change(1, FamilyOperation::Upsert)]);
+        terrain.present(owner(), &initial, mesh).unwrap();
+        let index = wait_for_upload(&mut terrain, 1);
+        let empty = (-100..=1)
+            .map(|x| change(x, FamilyOperation::Upsert))
+            .collect();
+        let report = terrain
+            .present(owner(), &frame(index + 1, empty), |_| {
+                Ok(Arc::new(PreparedGeometry::Near(Vec::new())))
+            })
+            .unwrap();
+        assert_eq!(report.ingest.drops_applied, 1);
+        assert_eq!(report.ingest.deferred_pending, 0);
+        assert_eq!(report.live_sections, 0);
+        assert!(script.live_ids().is_empty());
+    }
+
+    #[test]
     fn loaded_section_retires_on_empty_replacement_and_session_end() {
         use FamilyOperation::{Remove, Upsert};
         let (mut terrain, script) = assembled();

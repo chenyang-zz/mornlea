@@ -54,6 +54,10 @@ impl TerrainRenderer {
         Ok(())
     }
 
+    pub(crate) fn contains_section(&self, coord: SectionCoord) -> bool {
+        self.sections.contains_key(&coord)
+    }
+
     /// Drop one whole section at `id.revision`, freeing its RIDs exactly
     /// once. A drop of a section the table does not hold is a successful
     /// no-op; a drop at a revision less than or equal to the stored one

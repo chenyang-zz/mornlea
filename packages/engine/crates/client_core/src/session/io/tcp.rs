@@ -189,6 +189,41 @@ pub(super) fn bind_socket(
     Some(stream)
 }
 
+impl ConnectionState {
+    /// Stage a bounded FIFO prefix. An oversized head travels alone. The
+    /// queue keeps every byte charged until the socket accepts its frame.
+    fn stage_writes(&self, batch: &mut Vec<u8>) {
+        debug_assert!(batch.is_empty());
+        debug_assert_eq!(self.outbound_cursor, 0);
+        for frame in &self.outbound {
+            if !batch.is_empty() && batch.len() + frame.len() > TCP_WRITE_BATCH {
+                break;
+            }
+            batch.extend_from_slice(frame);
+        }
+    }
+
+    fn accept_written(&mut self, mut count: usize) {
+        while count > 0 {
+            let head = self
+                .outbound
+                .front()
+                .expect("staged frame is still charged");
+            let remaining = head.len() - self.outbound_cursor;
+            if count < remaining {
+                self.outbound_cursor += count;
+                return;
+            }
+            count -= remaining;
+            self.outbound_bytes -= head.len();
+            self.outbound.pop_front();
+            self.outbound_cursor = 0;
+        }
+    }
+}
+
+const TCP_WRITE_BATCH: usize = 64 * 1024;
+
 /// One TCP worker: dial with the bounded wait, then pace reads, writes and
 /// cancellation under the same bounded wait. Its Arc shares the socket with
 /// the shutdown owner; blocking reads and writes run outside every mutex.
@@ -208,6 +243,7 @@ fn tcp_worker(
             return;
         }
     };
+    let _ = stream.set_nodelay(true);
     let paced = stream
         .set_read_timeout(Some(TCP_PARK))
         .and_then(|()| stream.set_write_timeout(Some(TCP_PARK)))
@@ -221,37 +257,27 @@ fn tcp_worker(
     };
     let mut socket = &*stream;
     let mut chunk = vec![0u8; TCP_READ_CHUNK];
+    let mut batch = Vec::new();
+    let mut written_in_batch = 0;
     loop {
         if !alive.load(Ordering::Acquire) {
             return;
         }
-        let (writable_head, read_budget) = {
+        let read_budget = {
             let state = shared.state.lock().expect("tcp state mutex");
             if state.closed || state.failure.is_some() {
                 return;
             }
-            // Backpressure: read only while the inbound queue has a record
-            // slot and staging has headroom; the peer's kernel buffer holds
-            // the rest, exactly as a full socket does.
-            let read_budget =
-                TCP_READ_CHUNK.min(RECEIVE_STAGING_MAX.saturating_sub(state.receive.len()));
-            (
-                state
-                    .outbound
-                    .front()
-                    .and_then(|head| head.get(state.outbound_cursor..))
-                    .map(<[u8]>::to_vec),
-                read_budget,
-            )
+            if batch.is_empty() {
+                state.stage_writes(&mut batch);
+            }
+            TCP_READ_CHUNK.min(state.staging_room())
         };
-        // Write the head first so cancellation and inbound backpressure
-        // never delay the already-accepted outbound records. The slice is a
-        // bounded copy taken outside the lock; the head itself stays queued
-        // until its last byte is written, so a refused or failed write
-        // retains the complete record.
+        // The socket never waits under the queue lock. On a short write the
+        // unsent suffix is reused, even if the split falls inside a frame.
         let mut progressed = false;
-        if let Some(bytes) = writable_head {
-            match socket.write(&bytes) {
+        if !batch.is_empty() {
+            match socket.write(&batch[written_in_batch..]) {
                 Ok(0) => {
                     set_failure(&shared, ClientError::Io);
                     return;
@@ -262,13 +288,11 @@ fn tcp_worker(
                     if state.closed {
                         return;
                     }
-                    state.outbound_cursor += written;
-                    if let Some(head) = state.outbound.front()
-                        && state.outbound_cursor >= head.len()
-                    {
-                        state.outbound_bytes -= head.len();
-                        state.outbound.pop_front();
-                        state.outbound_cursor = 0;
+                    state.accept_written(written);
+                    written_in_batch += written;
+                    if written_in_batch == batch.len() {
+                        batch.clear();
+                        written_in_batch = 0;
                     }
                 }
                 Err(error) if is_pacing(error.kind()) => {}
@@ -308,7 +332,11 @@ fn tcp_worker(
             // Idle iteration: park on the wake signal so a queued head, a
             // close or a connector drop resumes the worker immediately.
             let guard = shared.state.lock().expect("tcp state mutex");
-            let _ = shared.wake.wait_timeout(guard, TCP_PARK);
+            // A send may already have signalled while read() was waiting.
+            // A timed-out write still needs pacing under backpressure.
+            if !guard.closed && (guard.outbound.is_empty() || !batch.is_empty()) {
+                let _ = shared.wake.wait_timeout(guard, TCP_PARK);
+            }
         }
     }
 }
@@ -328,5 +356,41 @@ fn set_failure(shared: &Arc<TcpShared>, error: ClientError) {
     let mut state = shared.state.lock().expect("tcp state mutex");
     if !state.closed && state.failure.is_none() {
         state.failure = Some(error);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_write_keeps_the_partial_frame_fully_charged_until_its_last_byte() {
+        let limits = ClientLimits::try_new().unwrap();
+        let mut state = ConnectionState::new();
+        let frames: Vec<_> = (1..=4)
+            .map(|id| protocol::write_frame(id, &vec![7; id as usize * 97]).unwrap())
+            .collect();
+        for frame in &frames[..3] {
+            state.reserve_outbound(&limits, frame).unwrap();
+        }
+        let mut batch = Vec::new();
+        state.stage_writes(&mut batch);
+        assert_eq!(batch, frames[..3].concat());
+        state.accept_written(frames[0].len() - 1);
+        assert_eq!(state.outbound_bytes, batch.len());
+        assert_eq!(state.outbound.len(), 3);
+
+        // A producer can append while one socket write crosses two boundaries.
+        state.reserve_outbound(&limits, &frames[3]).unwrap();
+        state.accept_written(1 + frames[1].len() + 3);
+        assert_eq!(state.outbound_bytes, frames[2].len() + frames[3].len());
+        assert_eq!(state.outbound.front(), Some(&frames[2]));
+        state.accept_written(frames[2].len() - 3);
+        batch.clear();
+        state.stage_writes(&mut batch);
+        assert_eq!(batch, frames[3]);
+        state.accept_written(batch.len());
+        assert_eq!(state.outbound_bytes, 0);
+        assert!(state.outbound.is_empty());
     }
 }

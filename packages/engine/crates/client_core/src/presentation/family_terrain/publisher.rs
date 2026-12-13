@@ -354,20 +354,28 @@ impl TerrainPublisher {
     /// Releases exact prior keys and moves prebuilt references after whole-frame validation.
     /// This single-owner commit performs no allocation or fallible work.
     pub fn commit(&mut self, queue: &mut PreparationQueue, publication: TerrainPublication) {
+        // Prepare already pruned unowned summaries. Only this retirement
+        // list loses its last reference during the allocation-free commit.
         for key in &publication.retire {
             let _ = queue.forget(key);
+            self.forget_summary(key);
         }
         self.published = publication.published;
         self.retry.clear();
-        self.prune_summaries(queue);
     }
 
     fn prune_summaries(&mut self, queue: &PreparationQueue) {
-        self.summaries.retain(|(key, _)| {
-            self.published.contains(key)
-                || self.retry.iter().any(|(held, _)| held == key)
-                || queue.owns_key(key)
-        });
+        if self.summaries.is_empty() {
+            return;
+        }
+        let mut held: Vec<_> = queue
+            .owned_keys()
+            .chain(&self.published)
+            .chain(self.retry.iter().map(|(key, _)| key))
+            .collect();
+        held.sort_unstable();
+        self.summaries
+            .retain(|(key, _)| held.binary_search(&key).is_ok());
     }
 
     fn retry_current(

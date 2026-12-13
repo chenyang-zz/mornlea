@@ -3,6 +3,7 @@
 //! and let the existing renderer atomically replace the previous instance.
 use super::*;
 use crate::abi::boundary::CoreTokenValue;
+use crate::terrain_budget::UploadPacing;
 use ::client_core::{
     ClientError, ClientLimits, FamilyOperation, FamilyRecords, PreparedGeometry,
     PreparedResourceKey, PresentationFrame, SessionEpoch, SessionPhase, TerrainKey,
@@ -17,6 +18,7 @@ pub(super) struct Publication {
     // At most one entry per pending worker job or deferred upsert. A drop
     // invalidates the entry before an older worker result can become visible.
     pending: HashMap<SectionCoord, u64>,
+    pacing: UploadPacing,
 }
 
 #[derive(Default)]
@@ -52,7 +54,7 @@ impl BridgeTerrain {
             camera,
             changes,
             bytes,
-        }) = Batch::resolve(frame, self.camera_dimension, resolve)?
+        }) = Batch::resolve(frame, self, resolve)?
         else {
             self.reset();
             return Ok(RustTerrainReport::default());
@@ -87,6 +89,7 @@ impl BridgeTerrain {
             epoch,
             frame: revision,
             pending: HashMap::new(),
+            pacing: UploadPacing::default(),
         });
         state.frame = revision;
         self.replay_deferred(&mut ingest);
@@ -108,7 +111,10 @@ impl BridgeTerrain {
             }
         }
         ingest.deferred_pending = self.deferred.len();
-        let uploads = self.stage.frame_if(camera, |id| {
+        state
+            .pacing
+            .submitted(ingest.upserts_submitted + ingest.upserts_replayed);
+        let uploads = self.stage.frame_if(camera, Some(&mut state.pacing), |id| {
             let coord = SectionCoord::of(id);
             if state.pending.get(&coord) != Some(&id.revision) {
                 return false;
@@ -136,10 +142,11 @@ struct Batch {
 impl Batch {
     fn resolve(
         frame: &PresentationFrame,
-        mut dimension: u32,
+        terrain: &BridgeTerrain,
         resolve: impl Fn(&PreparedResourceKey) -> Result<Arc<PreparedGeometry>, ClientError>,
     ) -> Result<Option<Self>, ClientError> {
         let epoch = frame.session_epoch();
+        let mut dimension = terrain.camera_dimension;
         let mut position = [0.0; 3];
         let mut records = &[][..];
         for family in frame.families() {
@@ -203,7 +210,19 @@ impl Batch {
                 }
                 _ => return Err(ClientError::InvalidInput),
             };
-            changes.insert(coord, packed);
+            // Empty sections dominate initial publications. No renderer drop
+            // is needed unless this coordinate is live or awaiting upload.
+            if packed.is_empty()
+                && !terrain.stage.contains_section(coord)
+                && !terrain
+                    .rust
+                    .as_ref()
+                    .is_some_and(|state| state.pending.contains_key(&coord))
+            {
+                changes.remove(&coord);
+            } else {
+                changes.insert(coord, packed);
+            }
         }
         let camera = CameraSection {
             dimension,

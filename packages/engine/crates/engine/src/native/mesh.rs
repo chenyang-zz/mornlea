@@ -12,6 +12,9 @@
 //! so an externally constructed view can never reach the solver with a table
 //! the byte lane would have rejected.
 
+mod incremental;
+pub use incremental::SceneLighting;
+
 use crate::native::contracts::KernelError;
 use crate::native::contracts::mesh::{
     MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
@@ -111,26 +114,51 @@ impl MeshOp for NativeMesh {
         dst: &mut [MeshQuad],
     ) -> Result<usize, KernelError> {
         build_light(view, scratch)?;
-        if center_is_air(view) {
-            return Ok(0);
-        }
-        let access = crate::greedy::TypedMeshAccess::new(view);
-        let MeshScratch {
-            levels,
-            queue,
-            stage,
-        } = scratch;
-        let light = crate::light::LightScratch::new(&mut levels[..], &mut queue[..]);
-        let mut staged = crate::greedy::MeshStage::new(&mut stage[..]);
-        crate::greedy::mesh_geometry(&access, &light, &mut staged)?;
-        let quads = staged.output();
-        if dst.len() < quads.len() {
-            return Err(KernelError::OutputTooSmall {
-                needed: quads.len(),
-                available: dst.len(),
-            });
-        }
-        dst[..quads.len()].copy_from_slice(quads);
-        Ok(quads.len())
+        mesh_lit(view, scratch, dst)
     }
+}
+
+/// Scene geometry uses directional lighting. Without a retained section the
+/// same full solve serves both initial loads and constrained worker budgets.
+pub fn mesh_scene(
+    view: &MeshView<'_>,
+    scratch: &mut MeshScratch,
+    dst: &mut [MeshQuad],
+    previous: Option<&mut SceneLighting>,
+) -> Result<usize, KernelError> {
+    validate_view(view)?;
+    if let Some(cache) = previous {
+        cache.update(view, scratch)?;
+    } else {
+        crate::light::build_scene_light(view, scratch)?;
+    }
+    mesh_lit(view, scratch, dst)
+}
+
+fn mesh_lit(
+    view: &MeshView<'_>,
+    scratch: &mut MeshScratch,
+    dst: &mut [MeshQuad],
+) -> Result<usize, KernelError> {
+    if center_is_air(view) {
+        return Ok(0);
+    }
+    let access = crate::greedy::TypedMeshAccess::new(view);
+    let MeshScratch {
+        levels,
+        queue,
+        stage,
+    } = scratch;
+    let light = crate::light::LightScratch::new(&mut levels[..], &mut queue[..]);
+    let mut staged = crate::greedy::MeshStage::new(&mut stage[..]);
+    crate::greedy::mesh_geometry(&access, &light, &mut staged)?;
+    let quads = staged.output();
+    if dst.len() < quads.len() {
+        return Err(KernelError::OutputTooSmall {
+            needed: quads.len(),
+            available: dst.len(),
+        });
+    }
+    dst[..quads.len()].copy_from_slice(quads);
+    Ok(quads.len())
 }

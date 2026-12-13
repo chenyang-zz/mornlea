@@ -1,3 +1,6 @@
+mod scene;
+pub(crate) use scene::{SceneLightCell, SceneLightTable, build_scene_light};
+
 use crate::input::{MAX_REGISTRY_ENTRIES, MeshInput, typed_cell_index, typed_height_slot};
 use crate::native::contracts::{KernelError, MeshModel, MeshRegistryEntry, MeshScratch, MeshView};
 use crate::quad::plant_material;

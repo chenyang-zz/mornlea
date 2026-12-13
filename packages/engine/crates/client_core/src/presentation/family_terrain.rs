@@ -79,7 +79,17 @@ fn summarize_payload(payload: &OwnedMeshView) -> SectionSummary {
     // Repeated IDs cannot change the material class or maximum emission.
     // One bit per u16 also covers unknown IDs and sparse custom registries.
     let mut seen = [0u64; 65_536 / 64];
-    for &value in payload.blocks().iter() {
+    // Mesh input is laid out in 27 contiguous sections. Check uniform
+    // sections in wide lanes instead of looking up 4096 identical IDs.
+    let sections = payload.blocks().chunks_exact(domain::BLOCKS_PER_SECTION);
+    for &value in sections.flat_map(|section| {
+        let repeated = [section[0]; 16];
+        if section.chunks_exact(16).all(|lane| lane == repeated) {
+            &section[..1]
+        } else {
+            section
+        }
+    }) {
         let word = &mut seen[usize::from(value) / 64];
         let bit = 1u64 << (value % 64);
         if *word & bit != 0 {

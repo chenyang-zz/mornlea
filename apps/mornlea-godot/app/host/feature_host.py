@@ -972,6 +972,7 @@ class feature_host(Node):
     _last_process_ns: int
     _last_apply_ns: int
     _last_allocation_delta: int
+    _mesh_budget: int
     _last_rust_failure: str
     _rust_mode: bool
     _rust_retiring: bool
@@ -991,6 +992,7 @@ class feature_host(Node):
         self._last_process_ns = 0
         self._last_apply_ns = 0
         self._last_allocation_delta = 0
+        self._mesh_budget = RUST_STEP_MESH_BUDGET
         self._last_rust_failure = ""
         # An idle project owns no session until an explicit join request.
         self._rust_mode = False
@@ -1995,6 +1997,17 @@ def _projected_scene(
     return header, scene, admitted
 
 
+def _next_mesh_budget(limit: int, elapsed_ns: int, processed: int, pending: int) -> int:
+    """Reserve time for input and drawing. Only react to steps with terrain work."""
+    if not (processed or pending):
+        return limit
+    if elapsed_ns > 9_000_000:
+        return max(8, limit * 3 // 4)
+    if elapsed_ns < 6_000_000:
+        return min(RUST_STEP_MESH_BUDGET, limit + 4)
+    return limit
+
+
 def _rust_dispatch(host: feature_host) -> int:
     """One host-owned facade step, pull, validation, and same-frame fan-out.
 
@@ -2035,11 +2048,19 @@ def _rust_dispatch(host: feature_host) -> int:
                     if _rust_envelope_value(receipt) is None:
                         input_failure = f"submit_typed_input:{_rust_error_class(receipt)}"
                         break
-    work = {"messages": RUST_STEP_MESSAGE_BUDGET, "meshes": RUST_STEP_MESH_BUDGET}
+    work = {"messages": RUST_STEP_MESSAGE_BUDGET, "meshes": host._mesh_budget}
+    started = time.perf_counter_ns()
     step_result = _call_rust(bridge, "step", token, epoch, work)
-    if _rust_step_from(step_result, epoch) is None:
+    report = _rust_step_from(step_result, epoch)
+    if report is None or cast(int, report["processed_meshes"]) > host._mesh_budget:
         host._last_rust_failure = f"step:{_rust_publication_failure(step_result)}"
         return 0
+    host._mesh_budget = _next_mesh_budget(
+        host._mesh_budget,
+        time.perf_counter_ns() - started,
+        cast(int, report["processed_meshes"]),
+        cast(int, report["pending_preparation"]),
+    )
     consumers = host._instances.values()
     scene = any(node.has_method("apply_rust_frame") for node in consumers)
     full = any(
@@ -2118,6 +2139,7 @@ def _connect_rust(host: feature_host, endpoint: object, identity: object) -> str
     if epoch is None:
         return f"the rust core refused the connection ({_rust_error_class(result)})"
     host._rust_epoch = epoch
+    host._mesh_budget = RUST_STEP_MESH_BUDGET
     return ""
 
 
@@ -2202,6 +2224,7 @@ def _reset_rust(host: feature_host, epoch: int) -> None:
         # untouched rather than splitting features from their session epoch.
         return
     host._rust_epoch = fresh
+    host._mesh_budget = RUST_STEP_MESH_BUDGET
     host._last_rust_failure = ""
     # Frames of the retired epoch are stale by contract; the retained copy is
     # dropped so only a validated frame of the fresh epoch can reappear.
