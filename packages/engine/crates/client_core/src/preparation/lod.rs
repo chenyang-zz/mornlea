@@ -251,6 +251,46 @@ impl LodSelection {
         Ok(key)
     }
 
+    fn shell_job(
+        &self,
+        tile: TilePos,
+        params: &Arc<WorldgenParams>,
+    ) -> Result<PreparationJob, ClientError> {
+        let request =
+            OwnedLodRequest::try_new(Arc::clone(params), [tile.x(), tile.z()], self.config.step())?;
+        PreparationJob::try_new(self.next_key(tile)?, PreparationPayload::Far(request))
+    }
+
+    pub(crate) fn replace_waiting(
+        &mut self,
+        tile: TilePos,
+        params: &Arc<WorldgenParams>,
+        stage: impl FnOnce(PreparationJob) -> Result<(), ClientError>,
+    ) -> Result<PreparedResourceKey, ClientError> {
+        let index = self
+            .pending
+            .iter()
+            .position(|&pending| pending == tile)
+            .ok_or(ClientError::Internal)?;
+        let job = self.shell_job(tile, params)?;
+        let key = *job.key();
+        let next = self
+            .next_job_id
+            .checked_add(1)
+            .ok_or(ClientError::Capacity)?;
+        stage(job)?;
+        self.next_job_id = next;
+        self.pending.remove(index);
+        self.retained.insert(tile, key.job_id().get());
+        Ok(key)
+    }
+
+    pub(crate) fn cancel_replacement(&mut self, tile: TilePos) {
+        if self.retained.remove(&tile).is_some() {
+            self.rebuild_pending();
+        }
+    }
+
     /// Retire tiles outside the new band before publication inspects any results.
     pub fn set_center(&mut self, center: TilePos) {
         self.set_frame_center(center, &[]);
@@ -349,13 +389,8 @@ impl LodSelection {
             let Some(&tile) = self.pending.front() else {
                 break;
             };
-            let key = self.next_key(tile)?;
-            let request = OwnedLodRequest::try_new(
-                Arc::clone(params),
-                [tile.x(), tile.z()],
-                self.config.step(),
-            )?;
-            let job = PreparationJob::try_new(key, PreparationPayload::Far(request))?;
+            let job = self.shell_job(tile, params)?;
+            let key = *job.key();
             if port.try_submit(job).is_err() {
                 break;
             }

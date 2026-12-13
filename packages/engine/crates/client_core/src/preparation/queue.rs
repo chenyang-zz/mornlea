@@ -20,14 +20,10 @@ mod work;
 /// allocations; it never observes or mutates any mirror, input admission
 /// owner or published frame.
 ///
-/// Bounds: every owned record (queue-held, worker-held or retained) counts
-/// against `preparation_results`, and every owned byte counts against
-/// `preparation_bytes` with checked arithmetic, so each bound admits exactly
-/// its capacity and rejects one more with the typed `Capacity` class before
-/// any allocation, returning the complete job. Key, ticket and mark records
-/// are fixed-size scalars outside the allocation charge, matching the frozen
-/// payload-plus-shared-allocation convention. Active marks are bounded by the
-/// held-record cap and retire with their final matching ownership.
+/// Bounds: each queued job, completed result and retained slot counts
+/// against `preparation_results`. A slot may hold a replacement until
+/// publication commits. Both views and each distinct source allocation
+/// count against `preparation_bytes`. Fixed-size metadata is excluded.
 ///
 /// Staleness: an invalidated epoch is retired monotonically and never
 /// resurrects, so its jobs reject as `StaleEpoch` and its results release
@@ -45,7 +41,7 @@ pub struct PreparationQueue {
     limits: ClientLimits,
     pub(super) pending: VecDeque<Arc<PendingUnit>>,
     completed: VecDeque<CompletedUnit>,
-    retained: VecDeque<RetainedUnit>,
+    retained: VecDeque<RetainedSlot>,
     pub(super) high_water: Vec<HighWaterMark>,
     pub(super) shared: Vec<(usize, usize)>,
     pub(super) charge: usize,
@@ -93,7 +89,7 @@ impl PreparationQueue {
         self.completed.len()
     }
 
-    /// Arena-retained geometries not yet forgotten or invalidated.
+    /// Retained arena slots, including those with a staged replacement.
     pub fn retained_resources(&self) -> usize {
         self.retained.len()
     }
@@ -111,6 +107,7 @@ impl PreparationQueue {
         }
         self.retained
             .iter()
+            .flat_map(RetainedSlot::units)
             .find(|entry| entry.key == *key)
             .map(|entry| Arc::clone(entry.visible()))
             .ok_or(ClientError::InvalidInput)
@@ -127,7 +124,12 @@ impl PreparationQueue {
             .iter()
             .map(|unit| unit.job.key())
             .chain(self.completed.iter().map(|unit| unit.result.key()))
-            .chain(self.retained.iter().map(|unit| &unit.key))
+            .chain(
+                self.retained
+                    .iter()
+                    .flat_map(RetainedSlot::units)
+                    .map(|unit| &unit.key),
+            )
     }
 
     /// Retire an obsolete snapshot without freeing a worker's input or
@@ -152,21 +154,6 @@ impl PreparationQueue {
         }) {
             mark.delivered = true;
         }
-    }
-
-    /// Releases the retained geometry of exactly this resource key and
-    /// reports the bytes released. The publication owner calls this once no
-    /// published frame references the resource any more; a late or repeated
-    /// forget after a forget or an invalidation releases
-    /// nothing, so ownership is released exactly once.
-    pub fn forget(&mut self, key: &PreparedResourceKey) -> Result<u64, ClientError> {
-        if let Some(index) = self.retained.iter().position(|entry| entry.key == *key)
-            && let Some(released) = self.retained.remove(index)
-        {
-            self.prune_high_water(&released.key);
-            return Ok(self.release_geometry(released));
-        }
-        Ok(0)
     }
 
     /// The stable identity of one shared allocation, used to charge it once
@@ -419,11 +406,14 @@ impl PreparationPort for PreparationQueue {
             if let Ok(geometry) = outcome {
                 // A previous frame may still reference another full key for this terrain.
                 // Only explicit publication retirement releases that geometry.
-                self.retained.push_back(RetainedUnit {
-                    key,
-                    geometry,
-                    cutout: None,
-                    surface_sections,
+                self.retained.push_back(RetainedSlot {
+                    current: RetainedUnit {
+                        key,
+                        geometry,
+                        cutout: None,
+                        surface_sections,
+                    },
+                    proposed: None,
                 });
             }
             if let Some(mark) = self
@@ -475,11 +465,13 @@ impl PreparationPort for PreparationQueue {
         }
         let remaining = self.retained.len();
         for _ in 0..remaining {
-            let unit = self.retained.pop_front().expect("retained unit");
-            if self.is_retired(unit.key.epoch()) {
-                bytes_released += self.release_geometry(unit);
+            let slot = self.retained.pop_front().expect("retained slot");
+            if self.is_retired(slot.current.key.epoch()) {
+                let bytes = slot.bytes();
+                self.charge -= bytes;
+                bytes_released += bytes as u64;
             } else {
-                self.retained.push_back(unit);
+                self.retained.push_back(slot);
             }
         }
         // High-water marks of retired epochs drop with their ownership, so a

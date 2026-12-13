@@ -78,6 +78,23 @@ impl PreparationQueue {
         consumed as u16
     }
 
+    pub(crate) fn replace_near(
+        &mut self,
+        source: PreparedResourceKey,
+        job: PreparationJob,
+    ) -> Result<(), ClientError> {
+        let PreparationPayload::Far(request) = job.payload() else {
+            return Err(ClientError::InvalidInput);
+        };
+        let available = self
+            .limits
+            .preparation_bytes()
+            .saturating_sub(self.charge + self.worker_bytes())
+            .saturating_sub(request.owned_bytes() + size_of::<WorldgenParams>());
+        let geometry = self.native.build(job.payload(), available)?;
+        self.stage_shell(source, *job.key(), geometry)
+    }
+
     fn start_near(&mut self, index: usize, section: SectionKey) -> bool {
         let available = self
             .limits

@@ -113,26 +113,36 @@ impl TerrainPublisher {
             return Err(ClientError::StaleEpoch);
         }
         selection.set_frame_center(lod::tile_from_chunk(center), &self.published);
-        let processed_meshes = queue.work(budget);
-        let (drained, dispatch_error) = {
+        let mut processed_meshes = queue.work(budget);
+        let (drained, dispatch_error, queue_full) = {
             let mut probe = PortProbe {
                 queue,
                 drained: Vec::new(),
                 remaining: far_jobs.min(budget.meshes()),
                 failure: None,
+                queue_full: false,
             };
             let outcome = selection.dispatch_frame(&mut probe, params);
             let drained = probe.drained;
-            (drained, probe.failure.or(outcome.err()))
+            (drained, probe.failure.or(outcome.err()), probe.queue_full)
         };
 
         for (key, summary) in std::mem::take(&mut self.retry) {
             if self.retry_current(view, selection, queue, &key) {
-                self.retry.push((key, summary));
-            } else {
-                queue.forget(&key)?;
-                self.forget_summary(&key);
+                if let TerrainKey::LodTile(tile) = *key.key()
+                    && let Some(source) = queue.replacement_source(&key)
+                    && let TerrainKey::Section(section) = source.key()
+                    && held_revision(view, source.dimension(), section.chunk())
+                        == Some(source.content_revision())
+                {
+                    selection.cancel_replacement(tile);
+                } else {
+                    self.retry.push((key, summary));
+                    continue;
+                }
             }
+            queue.forget(&key)?;
+            self.forget_summary(&key);
         }
         for (key, delivered) in drained {
             if !delivered {
@@ -160,6 +170,15 @@ impl TerrainPublisher {
             return Err(error);
         }
 
+        if queue_full
+            && self.retry.is_empty()
+            && processed_meshes == 0
+            && queue.pending_jobs() == 0
+            && queue.completed_results() == 0
+            && self.replace_blocked_shell(view, selection, queue, params)?
+        {
+            processed_meshes = 1;
+        }
         let (mut kept, retire) = self.stage_replacements(view, selection, queue)?;
         let mut records = Vec::new();
         for &key in &retire {

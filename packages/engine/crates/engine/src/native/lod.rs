@@ -13,19 +13,77 @@ use crate::native::contracts::world::{LodFace, LodOp, LodQuad, LodRequest, LodSc
 /// partial shell and surplus slots stay untouched.
 pub struct NativeLod;
 
+/// Near chunks that can hide this tile's tops and cliff skirts.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct LodCoverage {
+    covered: u16,
+    neighbors: [u16; 4],
+}
+
+impl LodCoverage {
+    /// Each mask uses bit `4 * z + x` in its own tile. Neighbors are ordered
+    /// -X, +X, -Z, +Z. Only pairs of covered chunks across a shared edge
+    /// affect a skirt, so changes elsewhere leave this cache key unchanged.
+    pub fn new(covered: u16, neighbors: [u16; 4]) -> Self {
+        let [west, east, north, south] = neighbors;
+        Self {
+            covered,
+            neighbors: [
+                west & ((covered & 0x1111) << 3),
+                east & ((covered & 0x8888) >> 3),
+                north & (covered << 12),
+                south & (covered >> 12),
+            ],
+        }
+    }
+
+    pub fn covered(self) -> u16 {
+        self.covered
+    }
+
+    /// No top or outer skirt can remain visible.
+    pub fn enclosed(self) -> bool {
+        self == Self::new(u16::MAX, [u16::MAX; 4])
+    }
+
+    fn exposed_skirt(self, quad: LodQuad) -> bool {
+        let (x, z) = (quad.x.rem_euclid(64), quad.z.rem_euclid(64));
+        let (x, z) = match quad.face {
+            LodFace::Top => return false,
+            LodFace::NegX => (x - 1, z),
+            LodFace::PosX => (x + 1, z),
+            LodFace::NegZ => (x, z - 1),
+            LodFace::PosZ => (x, z + 1),
+        };
+        let mask = match (x, z) {
+            (-1, _) => self.neighbors[0],
+            (64, _) => self.neighbors[1],
+            (_, -1) => self.neighbors[2],
+            (_, 64) => self.neighbors[3],
+            _ => self.covered,
+        };
+        mask & chunk_bit(x.div_euclid(16), z.div_euclid(16)) == 0
+    }
+}
+
+fn chunk_bit(x: i32, z: i32) -> u16 {
+    1 << (4 * z.rem_euclid(4) + x.rem_euclid(4))
+}
+
 /// Clips a native shell to the chunks still visible in its 4 x 4 tile.
-/// Bit `4 * z + x` marks a covered chunk in tile-local coordinates.
 /// Unaffected quads stay intact. Split tops emit in row order at their
 /// original position in the stream. Each piece spans at least one sampling
 /// window because every supported step divides the chunk width.
-pub fn clipped_quads(quads: &[LodQuad], covered: u16) -> impl Iterator<Item = LodQuad> + '_ {
-    let hidden =
-        move |(x, z): (i32, i32)| covered & (1 << (4 * z.rem_euclid(4) + x.rem_euclid(4))) != 0;
+pub fn clipped_quads(
+    quads: &[LodQuad],
+    coverage: LodCoverage,
+) -> impl Iterator<Item = LodQuad> + '_ {
+    let hidden = move |(x, z)| coverage.covered & chunk_bit(x, z) != 0;
     quads.iter().copied().flat_map(move |quad| {
         let chunks = owning_chunks(quad);
-        let split = covered != 0 && chunks.clone().any(hidden);
-        let whole = (!split).then_some(quad);
-        let pieces = split
+        let touched = coverage.covered != 0 && chunks.clone().any(hidden);
+        let whole = (!touched || coverage.exposed_skirt(quad)).then_some(quad);
+        let pieces = (touched && quad.face == LodFace::Top)
             .then_some(chunks)
             .into_iter()
             .flatten()

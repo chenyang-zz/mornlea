@@ -171,6 +171,7 @@ struct PortProbe<'a> {
     drained: Vec<(PreparedResourceKey, bool)>,
     remaining: u16,
     failure: Option<ClientError>,
+    queue_full: bool,
 }
 
 impl PreparationPort for PortProbe<'_> {
@@ -182,7 +183,9 @@ impl PreparationPort for PortProbe<'_> {
             return Err(RejectedPreparation::try_new(ClientError::Capacity, job)
                 .expect("bounded rejection"));
         }
-        let ticket = self.queue.try_submit(job)?;
+        let ticket = self.queue.try_submit(job).inspect_err(|rejected| {
+            self.queue_full = rejected.error() == ClientError::Capacity;
+        })?;
         self.remaining -= 1;
         Ok(ticket)
     }

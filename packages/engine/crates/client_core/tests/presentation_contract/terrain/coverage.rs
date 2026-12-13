@@ -187,7 +187,19 @@ fn a_tile_entering_the_near_square_retires_when_all_chunks_are_ready() {
     let last = tile(&h).expect("one near chunk still pending");
     assert_far_columns(&h, last, 256, |x, z| x >= 48 && z >= 48);
     publish(&mut h, origin, full_budget()).unwrap();
-    assert!(tile(&h).is_none());
+    let rim = tile(&h).expect("the outer cliffs still face uncovered neighbors");
+    let geometry = h.queue.prepared_resource(&rim).unwrap();
+    let PreparedGeometry::Far(walls) = geometry.as_ref() else {
+        panic!("expected far walls")
+    };
+    assert!(!walls.is_empty());
+    assert!(walls.iter().all(|q| match q.face() {
+        LodFace::Top => false,
+        LodFace::NegX => q.x() == 0,
+        LodFace::PosX => q.x() == 63,
+        LodFace::NegZ => q.z() == 0,
+        LodFace::PosZ => q.z() == 63,
+    }));
     assert!(h.queue.prepared_resource(&last).is_err());
     assert_eq!(
         h.publisher
@@ -197,6 +209,28 @@ fn a_tile_entering_the_near_square_retires_when_all_chunks_are_ready() {
             .count(),
         16
     );
+
+    let mut enclosed = chunks;
+    for i in 0..4 {
+        for (x, z) in [(-1, i), (4, i), (i, -1), (i, 4)] {
+            enclosed.push((Dimension::OVERWORLD, x, z, 5));
+            admit_surface(&mut h, ChunkPos::new(x, z));
+        }
+    }
+    set_mirror(&mut h, &enclosed);
+    publish(&mut h, origin, full_budget()).unwrap();
+    assert!(h.queue.prepared_resource(&rim).is_err());
+    if let Some(hidden) = tile(&h) {
+        assert_eq!(h.queue.prepared_resource(&hidden).unwrap().quads(), 0);
+    }
+    enclosed.truncate(16);
+    set_mirror(&mut h, &enclosed);
+    publish(&mut h, origin, full_budget()).unwrap();
+    let restored = tile(&h).expect("a newly exposed edge needs its cliff walls again");
+    assert_eq!(h.queue.prepared_resource(&restored).unwrap(), geometry);
+    publish(&mut h, ChunkPos::new(12, 0), full_budget()).unwrap();
+    assert!(tile(&h).is_none());
+    assert!(h.queue.prepared_resource(&restored).is_err());
 }
 
 #[test]
@@ -345,4 +379,149 @@ fn full_arena_replaces_a_forgotten_near_mesh_at_a_stationary_camera() {
         }
     }
     panic!("full arena still blocked after a complete ring budget");
+}
+
+#[test]
+fn abandoned_full_slot_replacement_rolls_back_if_the_near_chunk_returns() {
+    let mut h = limited_scene(1);
+    let origin = ChunkPos::new(0, 0);
+    let loaded = [(Dimension::OVERWORLD, 0, 0, 5)];
+    set_mirror(&mut h, &loaded);
+    let near = admit_surface(&mut h, origin);
+    publish(&mut h, origin, full_budget()).unwrap();
+    let before = h.queue.prepared_resource(&near).unwrap();
+    let center = ChunkPos::new(-1, 0);
+    set_mirror(&mut h, &[]);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let proposal = prepare_publication(&mut h, center, one).unwrap();
+    assert_eq!(proposal.processed_meshes(), 1);
+    let far = *proposal
+        .records()
+        .iter()
+        .find_map(TerrainRecord::resource)
+        .unwrap();
+    assert_far_columns(&h, far, 4096, |_, _| true);
+    assert_eq!(h.queue.retained_resources(), 1);
+    assert!(Arc::ptr_eq(
+        &before,
+        &h.queue.prepared_resource(&near).unwrap()
+    ));
+    drop(proposal);
+
+    set_mirror(&mut h, &loaded);
+    assert!(publish(&mut h, center, one).unwrap().is_empty());
+    assert!(h.queue.prepared_resource(&far).is_err());
+    assert_eq!(h.publisher.published_resources(), &[near]);
+    assert!(Arc::ptr_eq(
+        &before,
+        &h.queue.prepared_resource(&near).unwrap()
+    ));
+    set_mirror(&mut h, &[]);
+    publish(&mut h, center, one).unwrap();
+    assert_ne!(tile(&h).unwrap(), far);
+    assert!(h.queue.prepared_resource(&near).is_err());
+    assert_eq!(h.queue.retained_resources(), 1);
+    let charge = h.queue.charge();
+    assert_eq!(h.queue.invalidate(h.epoch).bytes_released(), charge as u64);
+    assert_eq!(h.queue.charge(), 0);
+}
+
+#[test]
+fn an_unloaded_chunk_cannot_cull_both_sides_of_the_same_cliff() {
+    let mut h = scene();
+    let plateau = ChunkPos::new(1, 0);
+    set_mirror(&mut h, &[(Dimension::OVERWORLD, 1, 0, 5)]);
+    let mut blocks = vec![h.registry.barrier(); 110592];
+    let center = &mut blocks[13 * 4096..14 * 4096];
+    center[..12 * 256].fill(1);
+    center[12 * 256..].fill(0);
+    let mut present = [false; 9];
+    present[4] = true;
+    let view = OwnedMeshView::try_new(
+        blocks.into_boxed_slice().try_into().unwrap(),
+        present,
+        Box::new([[75; 256]; 9]),
+        64,
+        h.registry.clone(),
+    )
+    .unwrap();
+    let key = *near_job(&mut h, plateau, 8, 5, 1).key();
+    admit_near(
+        &mut h,
+        PreparationJob::try_new(key, PreparationPayload::Near(view)).unwrap(),
+    )
+    .unwrap();
+    let camera = ChunkPos::new(-1, 0);
+    publish(&mut h, camera, full_budget()).unwrap();
+    publish(&mut h, camera, full_budget()).unwrap();
+    let near = h.queue.prepared_resource(&key).unwrap();
+    let PreparedGeometry::Near(faces) = near.as_ref() else {
+        panic!("expected near plateau")
+    };
+    assert!(faces.iter().any(|q| q.face() == 3 && q.y() == 11));
+    assert!(!faces.iter().any(|q| q.face() == 0));
+    let far = h.queue.prepared_resource(&tile(&h).unwrap()).unwrap();
+    let PreparedGeometry::Far(shell) = far.as_ref() else {
+        panic!("expected cliff wall")
+    };
+    let walls = shell
+        .iter()
+        .filter(|q| q.face() == LodFace::NegX && q.x() == 16 && q.z() == 8);
+    assert!(walls.map(|q| (q.y(), q.d(), q.w())).eq([(74, 2, 4)]));
+    assert_far_columns(&h, tile(&h).unwrap(), 3840, |x, z| {
+        !(16..32).contains(&x) || z >= 16
+    });
+}
+
+#[test]
+fn retry_finishes_one_replacement_before_staging_the_next_at_capacity() {
+    let mut h = limited_scene(2);
+    h.limits = limits_with(2, frozen_limits().frame_bytes());
+    let origin = ChunkPos::new(0, 0);
+    set_mirror(
+        &mut h,
+        &[
+            (Dimension::OVERWORLD, 0, 0, 5),
+            (Dimension::OVERWORLD, 4, 0, 5),
+        ],
+    );
+    let first = admit_surface(&mut h, origin);
+    let second = admit_surface(&mut h, ChunkPos::new(4, 0));
+    publish(&mut h, origin, full_budget()).unwrap();
+    set_mirror(&mut h, &[]);
+    let center = ChunkPos::new(0, -1);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let proposal = prepare_publication(&mut h, center, one).unwrap();
+    assert_eq!(proposal.records().len(), 2);
+    drop(proposal);
+    for _ in 0..2 {
+        assert_eq!(publish(&mut h, center, one).unwrap().len(), 2);
+    }
+    assert!(h.queue.prepared_resource(&first).is_err());
+    assert!(h.queue.prepared_resource(&second).is_err());
+    assert_eq!(h.queue.retained_resources(), 2);
+}
+
+#[test]
+fn fully_covered_flat_shell_releases_its_last_slot() {
+    let mut h = limited_scene(17);
+    let outside = ChunkPos::new(-12, 8);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    publish(&mut h, outside, one).unwrap();
+    h.queue.work(one);
+    publish(&mut h, outside, ClientWorkBudget::try_new(0, 0).unwrap()).unwrap();
+    let flat = h.publisher.published_resources()[0];
+    assert_eq!(*flat.key(), TerrainKey::LodTile(TilePos::new(-4, 1)));
+    assert_eq!(h.queue.prepared_resource(&flat).unwrap().quads(), 1);
+    let chunks: Vec<_> = (-16..-12)
+        .flat_map(|x| (4..8).map(move |z| (Dimension::OVERWORLD, x, z, 5)))
+        .collect();
+    set_mirror(&mut h, &chunks);
+    for &(_, x, z, _) in &chunks {
+        admit_surface(&mut h, ChunkPos::new(x, z));
+    }
+    publish(&mut h, ChunkPos::new(-16, 4), full_budget()).unwrap();
+    assert_eq!(h.queue.retained_resources(), 16);
+    assert!(h.queue.prepared_resource(&flat).is_err());
+    admit_surface(&mut h, ChunkPos::new(-17, 4));
 }

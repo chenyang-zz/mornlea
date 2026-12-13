@@ -16,6 +16,7 @@ use std::sync::Arc;
 use domain::{ChunkPos, Dimension};
 use engine::native::contracts::mesh::{MeshQuad, MeshRegistry, MeshView};
 use engine::native::contracts::world::{LodQuad, LodRequest, WorldgenParams};
+use engine::native::lod::LodCoverage;
 use protocol::MIN_Y;
 
 use crate::contracts::{
@@ -293,13 +294,16 @@ struct CompletedUnit {
     charge: usize,
 }
 
-/// One arena-retained geometry: the delivered result's key beside its shared
-/// immutable allocation, held until explicit forget or invalidation releases it.
+struct RetainedSlot {
+    current: RetainedUnit,
+    proposed: Option<RetainedUnit>,
+}
+
 struct RetainedUnit {
     key: PreparedResourceKey,
     geometry: Arc<PreparedGeometry>,
     surface_sections: u32,
-    cutout: Option<(u16, Arc<PreparedGeometry>)>,
+    cutout: Option<(LodCoverage, Arc<PreparedGeometry>)>,
 }
 
 /// The freshest admitted identity of one terrain key: the epoch, generation
