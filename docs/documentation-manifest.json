@@ -61,7 +61,7 @@
       ],
       "english_path": "README.md",
       "chinese_path": "README.zh.md",
-      "revision": "2026-12-12.5"
+      "revision": "2026-12-13.1"
     },
     {
       "id": "docs-agent-guidance",
@@ -339,7 +339,7 @@
       ],
       "english_path": "docs/notes/test-quickstart.md",
       "chinese_path": "docs/notes/test-quickstart.zh.md",
-      "revision": "2026-12-13.1"
+      "revision": "2026-12-13.2"
     },
     {
       "id": "visual-verification-guide",

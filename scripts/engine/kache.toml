@@ -1,0 +1,9 @@
+[cache]
+local_only = true
+local_max_size = "8GiB"
+daemon_idle_timeout_secs = 300
+
+# Only evict from the store. Cargo owns each worktree's target directory.
+auto_clean_orphaned_targets = false
+auto_clean_outdated_units = false
+auto_clean_unused_units_days = 0

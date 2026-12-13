@@ -162,6 +162,8 @@ apps/
 | `make dev-check` | `make check-changed` 的别名 |
 | `make rust` | 构建固定版本的 Rust cdylib |
 | `make rust-check` | Rust fmt、clippy 和 workspace 测试 |
+| `make install-rust-cache` | 启用可选的 [Rust 工作树共享缓存](docs/notes/test-quickstart.zh.md#rust-工作树共享缓存)，每个用户安装一次 |
+| `make rust-cache-stats` | 查看缓存命中和磁盘占用 |
 | `make visual-check` | 把无头帧与视觉基线比较 |
 | `make companion-agent-check` | Python 格式、lint、类型和单元测试 |
 | `make companion-agent-integration` | 无外网的 Go/Python 进程合同 |

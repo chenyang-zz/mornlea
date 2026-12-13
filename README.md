@@ -162,6 +162,8 @@ Several player notes are written in Chinese.
 | `make dev-check` | Alias for `make check-changed` |
 | `make rust` | Build the pinned Rust cdylibs |
 | `make rust-check` | Rust fmt, clippy, and workspace tests |
+| `make install-rust-cache` | Enable the optional [Rust cache across worktrees](docs/notes/test-quickstart.md#rust-worktree-cache) once per user |
+| `make rust-cache-stats` | Show cache hits and disk usage |
 | `make visual-check` | Compare headless frames with the visual baselines |
 | `make companion-agent-check` | Python format, lint, types, and unit tests |
 | `make companion-agent-integration` | Go/Python process contract, no external network |

@@ -5,7 +5,7 @@ CARGO ?= rustup run 1.97.1 cargo
 export PATH := $(CURDIR)/packages/audit/.venv/bin:$(PATH)
 # Migration tests reject symlinked ancestors such as the macOS /var alias.
 export TMPDIR := $(shell cd "$${TMPDIR:-/tmp}" && pwd -P)
-# 默认目标目录隔离到当前 worktree；显式 CARGO_TARGET_DIR 仍可覆盖。
+# Share compiler results via .cargo/config.toml. Cargo locks and deployable libraries stay local.
 export CARGO_TARGET_DIR ?= $(CURDIR)/packages/engine/target/cargo
 RUST_DIR := packages/engine
 RUST_DYLIB := $(RUST_DIR)/target/release/libmornlea_engine.dylib
@@ -70,6 +70,8 @@ help:
 		'  make check-changed    Run tests related to working tree changes' \
 		'  make dev-check        Alias for check-changed' \
 		'  make local-check      Run the full host checks on demand' \
+		'  make install-rust-cache  Enable local Rust artifact reuse across Mornlea worktrees' \
+		'  make rust-cache-stats    Show shared Rust cache hits and disk usage' \
 		'  make ci-preflight     检查本地工具、代码规范和包分区' \
 		'  make ci-rust-quality  Run pinned Rust formatting, lint, and unit gates' \
 		'  make ci-frontend      Run the frozen frontend dependency and validation gates' \
@@ -126,6 +128,13 @@ help:
 
 run:
 	$(GO) run $(APP) $(ARGS)
+
+.PHONY: install-rust-cache rust-cache-stats
+install-rust-cache:
+	scripts/engine/rust-cache.sh --install
+
+rust-cache-stats:
+	scripts/engine/rust-cache.sh --stats
 
 rust:
 	cd $(RUST_DIR) && $(CARGO) build --locked --release
