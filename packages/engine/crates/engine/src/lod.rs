@@ -185,12 +185,14 @@ fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -
         top: i32::MIN,
         material: params.materials.air,
     };
+    let mut highest = [base_x, base_z];
     for lz in 0..step {
         for lx in 0..step {
             let wx = base_x + lx;
             let wz = base_z + lz;
             let mut column = params.column_at(wx, wz);
             if column.height > best.top {
+                highest = [wx, wz];
                 best = LodWindow {
                     top: column.height,
                     material: column.surface_block(),
@@ -198,7 +200,17 @@ fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -
             }
         }
     }
-    clamp_window_to_sea_level(params, best)
+    let mut best = clamp_window_to_sea_level(params, best);
+    // The shell has no thin geometry. Tint the exposed ground without
+    // lifting it by a full block or changing the ownership of skirts.
+    if params.snow_layer.is_some()
+        && best.material != params.materials.water
+        && best.material != params.materials.air
+        && params.snow_at_surface(highest[0], best.top, highest[1], best.material)
+    {
+        best.material = params.materials.snow;
+    }
+    best
 }
 
 /// 海平面钳制:有地表(top 哨兵已刷新)且固体顶面低于海平面的窗口,

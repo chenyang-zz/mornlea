@@ -1,0 +1,235 @@
+//! Snow in the default 26.3 overworld. Biomes share a class when their
+//! precipitation agrees across the heights reached by terrain and oak crowns.
+//! Recheck these intervals when the preset or terrain amplitude changes.
+mod depth;
+mod noise;
+mod temperature;
+
+use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+
+// A worker retains one seed. Cache complete quart coordinates so aliasing can
+// only evict an entry, never reuse the climate of a different block or seed.
+thread_local! {
+    static CLIMATE: RefCell<Option<Climate>> = const { RefCell::new(None) };
+}
+
+pub(super) fn snow_at(seed: i64, pos: [i32; 3]) -> bool {
+    CLIMATE.with_borrow_mut(|slot| {
+        let climate = match slot {
+            Some(c) if c.world_seed == seed => c,
+            _ => slot.insert(Climate::new(seed)),
+        };
+        climate.snowy(pos)
+    })
+}
+
+struct Climate {
+    world_seed: i64,
+    zoom_seed: u64,
+    cache: [Option<([i32; 3], Biome)>; 128],
+    fields: noise::Fields,
+}
+
+impl Climate {
+    fn new(seed: i64) -> Self {
+        let digest = Sha256::digest(seed.to_le_bytes());
+        Self {
+            world_seed: seed,
+            cache: [None; 128],
+            zoom_seed: u64::from_le_bytes(digest[..8].try_into().unwrap()),
+            fields: noise::Fields::new(seed),
+        }
+    }
+
+    fn snowy(&mut self, pos: [i32; 3]) -> bool {
+        let q = self.quart(pos);
+        let [x, y, z] = q;
+        let slot = ((x & 31) + 32 * (z & 3)) as usize;
+        if let Some((key, region)) = self.cache[slot]
+            && key == q
+        {
+            return region.snowy(pos);
+        }
+        let region = self.region([x, y, z]);
+        self.cache[slot] = Some((q, region));
+        region.snowy(pos)
+    }
+
+    fn region(&self, [x, y, z]: [i32; 3]) -> Biome {
+        let Some(fields) = self.fields.sample(x, y, z) else {
+            return Biome::Mild;
+        };
+        let coords = fields.map(|f| (f * 10_000.) as i32);
+        let region = biome(coords);
+        if !matches!(region, Biome::Dry | Biome::Mild) && depth::underground(coords, y, fields) {
+            return Biome::Mild;
+        }
+        region
+    }
+
+    /// Select the closest jittered corner of a four-block biome cell.
+    fn quart(&self, pos: [i32; 3]) -> [i32; 3] {
+        let shifted = pos.map(|n| n.wrapping_sub(2));
+        let mix = |s: u64, k: u64| {
+            s.wrapping_mul(
+                s.wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407),
+            )
+            .wrapping_add(k)
+        };
+        let mut nearest = [0; 3];
+        let mut best = f64::INFINITY;
+        for corner in 0..8 {
+            let offset = [corner >> 2, (corner >> 1) & 1, corner & 1];
+            let q = std::array::from_fn(|i| (shifted[i] >> 2) + offset[i]);
+            let mut state = self.zoom_seed;
+            for axis in q.into_iter().chain(q) {
+                state = mix(state, axis as u64);
+            }
+            let mut delta = [0.; 3];
+            for i in 0..3 {
+                let jitter = (((state >> 24) & 1023) as f64 / 1024. - 0.5) * 0.9;
+                delta[i] = f64::from(shifted[i] & 3) * 0.25 - f64::from(offset[i]) + jitter;
+                state = mix(state, self.zoom_seed);
+            }
+            let [dx, dy, dz] = delta;
+            let distance = dz * dz + dy * dy + dx * dx;
+            if distance < best {
+                best = distance;
+                nearest = q;
+            }
+        }
+        nearest
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Biome {
+    Snowy,
+    FrozenOcean,
+    DeepFrozenOcean,
+    Windy,
+    Mild,
+    Dry,
+}
+
+impl Biome {
+    fn snowy(self, pos: [i32; 3]) -> bool {
+        match self {
+            Self::Snowy => true,
+            Self::DeepFrozenOcean => {
+                temperature::ocean_thaw(pos) && 0.2 - temperature::altitude(pos) < 0.15
+            }
+            Self::FrozenOcean => {
+                !temperature::ocean_thaw(pos) || 0.2 - temperature::altitude(pos) < 0.15
+            }
+            Self::Windy => 0.2 - temperature::altitude(pos) < 0.15,
+            Self::Mild | Self::Dry => false,
+        }
+    }
+}
+
+/// Project the surface biome intervals onto precipitation classes.
+/// Climate coordinates are quantized to ten-thousandths before comparison.
+fn biome([t, h, c, e, w]: [i32; 5]) -> Biome {
+    use Biome::*;
+    // Resolve shared edges without depending on the worker's previous query.
+    // The positive valley bank retains its frozen river at the cold threshold.
+    let cold = t < -4500 || (t == -4500 && (501..=2666).contains(&w));
+    if c < -1900 {
+        return if !cold || c < -10500 {
+            Mild
+        } else if c < -4550 {
+            DeepFrozenOcean
+        } else {
+            FrozenOcean
+        };
+    }
+    let coast = c < -1100 || (c == -1100 && !cold);
+    let inland = c >= 300;
+    let far = c >= 3000;
+    let erosion = [-7799, -3750, -2225, 500, 4500, 5500].partition_point(|&a| e >= a);
+    let ridge = [
+        -9333, -7666, -5666, -4000, -2666, -500, 500, 2666, 4000, 5666, 7666, 9333,
+    ]
+    .partition_point(|&a| w > a || (w == a && a < 0));
+    let peak = matches!(ridge, 2 | 10);
+    let valley = matches!(ridge, 5..=7);
+    let high = matches!(ridge, 1..=3 | 9..=11);
+    if coast && erosion <= 2 && matches!(ridge, 0 | 4 | 5 | 7 | 8 | 12) {
+        return Windy;
+    }
+    if t >= 5500 {
+        return Dry;
+    }
+    if t >= 2000 {
+        return Mild;
+    }
+    let windswept = if inland {
+        !valley
+    } else {
+        peak && (ridge == 2 || t < -1500 || h > 3000)
+    };
+    if erosion == 5 && windswept {
+        return Windy;
+    }
+    if !cold {
+        let mountain = if coast { peak } else { !valley };
+        return if (erosion == 0 && mountain) || (inland && erosion == 1 && high) {
+            Snowy
+        } else {
+            Mild
+        };
+    }
+    if h <= 3000 {
+        return Snowy;
+    }
+    let icy = if coast {
+        match erosion {
+            0 | 1 => peak || ridge == 6,
+            2 => ridge == 6,
+            3 => valley,
+            5 => matches!(ridge, 0 | 4..=6),
+            _ => matches!(ridge, 0 | 4..=7),
+        }
+    } else if inland {
+        match erosion {
+            0 | 1 => ridge != 6,
+            2 if far => !valley || ridge == 6,
+            2 => high || ridge == 6,
+            3 if far => high || ridge == 6,
+            _ => ridge == 6,
+        }
+    } else {
+        ridge == 6 || (erosion <= 1 && !valley)
+    };
+    if icy { Snowy } else { Mild }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn precipitation_matches_normal_overworld_at_block_positions() {
+        // Positions span snowy plains, taiga, desert, high forest,
+        // shallow and deep frozen ocean, windswept hills and a cave.
+        for (seed, pos, expected) in [
+            (12345, [1931, 66, 1536], true),
+            (12345, [-30027, 79, -13959], true),
+            (12345, [-3613, 74, -4457], false),
+            (12345, [20758, 106, 14079], false),
+            (12345, [-2617, 94, -22486], true),
+            (12345, [-19761, 87, -32105], false),
+            (12345, [-19463, 100, -12438], false),
+            (1, [-23595, 124, 8048], true),
+            (1, [-22944, 109, -23344], false),
+            (1, [-11703, 122, -29180], true),
+            (1, [1931, 66, 1536], false),
+            (12345, [1931, 66, 1536], true),
+        ] {
+            assert_eq!(snow_at(seed, pos), expected, "{seed} {pos:?}");
+        }
+    }
+}

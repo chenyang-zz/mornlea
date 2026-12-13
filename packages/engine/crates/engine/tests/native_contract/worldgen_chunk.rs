@@ -195,3 +195,15 @@ fn seeded_params_preserves_material_rejection_and_water_alias() {
         Err(KernelError::InvalidInput)
     );
 }
+
+#[test]
+fn snow_layer_must_be_distinct_from_generated_materials() {
+    let params = dummy_params();
+    for id in params.materials().as_slice() {
+        assert_eq!(
+            params.clone().with_snow_layer(id),
+            Err(KernelError::InvalidInput)
+        );
+    }
+    assert!(params.with_snow_layer(85).is_ok());
+}

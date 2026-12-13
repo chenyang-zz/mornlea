@@ -2,6 +2,7 @@
 //! Callers supply the seed, material IDs and permutation table. Preserve the
 //! order of floating-point operations and wrapping integer arithmetic.
 
+mod climate;
 mod noise;
 mod terrain;
 mod trees;
@@ -172,6 +173,7 @@ impl Materials {
 /// 单次 worldgen 调用的全部确定性输入:seed、材料表与 Go 播种的 perm 表。
 pub(crate) struct WorldgenParams {
     pub seed: i64,
+    pub snow_layer: Option<u16>,
     pub materials: Materials,
     /// 512 项 Perlin 置换表;u8 取值域即合法域,索引 `perm[perm[i]+j]` 恒在界内。
     pub perm: [u8; 512],
@@ -180,13 +182,7 @@ pub(crate) struct WorldgenParams {
 type HeightMap = [[i32; SECTION_SIZE as usize]; SECTION_SIZE as usize];
 
 impl WorldgenParams {
-    /// 单点基础方块查询:地形非空优先,空气处叠加橡树,仍为空气时叠加海水,
-    /// 最终仍是空气的格才查询自然短草。
-    ///
-    /// 层叠顺序与 `generate_chunk` 冻结一致:地形 → 橡树 → 海水 → 短草。
-    /// 树或海水在当前格产生非空气即早返回,只有最终空气才进入短草判定,
-    /// 因此短草绝不可能覆盖既有内容;`TerrainBlockAt` 与 `HeightAt` 不经
-    /// 本函数,天然忽略装饰层。
+    /// Decorations follow the same priority as the full chunk pass.
     pub(crate) fn base_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
@@ -196,7 +192,7 @@ impl WorldgenParams {
         if base != self.materials.air {
             return base;
         }
-        let tree = self.tree_block_at(x, y, z);
+        let (tree, tree_top) = self.tree_block_at(x, y, z);
         if tree != self.materials.air {
             return tree;
         }
@@ -209,6 +205,12 @@ impl WorldgenParams {
             && column.surface_block() == self.materials.grass
         {
             return self.materials.short_grass;
+        }
+        if y == column.height.max(tree_top) + 1
+            && let Some(layer) = self.snow_layer
+            && climate::snow_at(self.seed, [x, y, z])
+        {
+            return layer;
         }
         self.materials.air
     }
@@ -225,6 +227,12 @@ impl WorldgenParams {
 
     fn short_grass_candidate(&self, x: i32, z: i32) -> bool {
         ore_hash(self.seed, x, 0, z, SHORT_GRASS_GENERATION_SALT) & 3 == 0
+    }
+
+    pub(crate) fn snow_at_surface(&self, x: i32, top: i32, z: i32, material: u16) -> bool {
+        top < WORLD_MAX_Y - 1
+            && !(material == self.materials.grass && self.short_grass_candidate(x, z))
+            && climate::snow_at(self.seed, [x, top + 1, z])
     }
 
     /// Lay down terrain first. Trees and water take precedence over short grass.
@@ -244,9 +252,40 @@ impl WorldgenParams {
                 column.write_into(lx, lz, dense);
             }
         }
-        self.apply_oak_trees(chunk_x, chunk_z, dense);
+        let mut tops = heights;
+        self.apply_oak_trees(chunk_x, chunk_z, dense, &mut tops);
         self.flood_sea_level(dense);
         self.apply_short_grass(base_x, base_z, &heights, dense);
+        if let Some(layer) = self.snow_layer {
+            self.apply_snow(base_x, base_z, &tops, layer, dense);
+        }
+    }
+
+    // Generated terrain and oak crowns support snow. There are no block
+    // light emitters at this stage. Water and short grass already occupy
+    // their target cells and must never be overwritten.
+    fn apply_snow(
+        &self,
+        base_x: i32,
+        base_z: i32,
+        tops: &HeightMap,
+        layer: u16,
+        dense: &mut [u16],
+    ) {
+        for (z, row) in tops.iter().enumerate() {
+            for (x, &top) in row.iter().enumerate() {
+                if !(WORLD_MIN_Y..WORLD_MAX_Y - 1).contains(&top) {
+                    continue;
+                }
+                let y = top + 1;
+                let index = dense_index(x as i32, y, z as i32);
+                if dense[index] == self.materials.air
+                    && climate::snow_at(self.seed, [base_x + x as i32, y, base_z + z as i32])
+                {
+                    dense[index] = layer;
+                }
+            }
+        }
     }
 
     fn apply_short_grass(&self, base_x: i32, base_z: i32, heights: &HeightMap, dense: &mut [u16]) {

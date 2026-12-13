@@ -83,7 +83,8 @@ impl TerrainColumn<'_> {
         }
 
         let depth = self.height - y;
-        if depth == 0 && self.height >= SNOW_LINE {
+        // In dimensions without precipitation the mountain cap is solid terrain.
+        if depth == 0 && p.snow_layer.is_none() && self.height >= SNOW_LINE {
             return m.snow;
         }
         if self.height <= SAND_LINE && depth < SOIL_DEPTH {

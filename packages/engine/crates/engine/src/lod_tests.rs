@@ -46,6 +46,7 @@ fn params_with_materials(seed: i64, materials: Materials) -> WorldgenParams {
         *entry = (i & 255) as u8;
     }
     WorldgenParams {
+        snow_layer: None,
         seed,
         materials,
         perm,

@@ -150,7 +150,8 @@ impl WorldgenParams {
     ///
     /// 邻域半径取 3:珍异大冠旁侧突出主干 3 格、分杈横向伸 3 格,任一候选
     /// 的影响都落在此半径内;半径不足会让跨界树在单点与整块之间分叉。
-    pub(super) fn tree_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
+    pub(super) fn tree_block_at(&self, x: i32, y: i32, z: i32) -> (u16, i32) {
+        let mut top = WORLD_MIN_Y - 1;
         let m = self.materials;
         let mut leaf = false;
         let cell_z_min = z.wrapping_sub(3) >> OAK_TREE_CELL_SHIFT;
@@ -164,14 +165,25 @@ impl WorldgenParams {
                 };
                 let block = oak_tree_block_at(&tree, &self.materials, x, y, z);
                 if block == m.oak_log {
-                    return m.oak_log;
+                    return (m.oak_log, y);
                 }
                 if block == m.leaves {
                     leaf = true;
                 }
+                if self.snow_layer.is_some() {
+                    // A point probe needs the highest canopy at this X/Z even
+                    // when the requested cell is in a gap below the leaves.
+                    let last = tree.root_y + tree.height + 1;
+                    for ty in (tree.root_y.max(top + 1)..=last).rev() {
+                        if oak_tree_block_at(&tree, &m, x, ty, z) != m.air {
+                            top = ty;
+                            break;
+                        }
+                    }
+                }
             }
         }
-        if leaf { m.leaves } else { m.air }
+        (if leaf { m.leaves } else { m.air }, top)
     }
 
     /// 把覆盖当前区块的有效候选树写入 dense 数组,与 Go `applyOakTrees` 一致:
@@ -182,7 +194,13 @@ impl WorldgenParams {
     /// 蓬松顶与大冠最高到顶上第二层;盒外不可能有本树的方块,盒内越界 Y
     /// 逐格跳过。原木(含分杈)只覆盖空气与树叶、树叶只覆盖空气,因此固体
     /// 地形永远不被改写,分杈撞上固体时自然截断。
-    pub(super) fn apply_oak_trees(&self, chunk_x: i32, chunk_z: i32, dense: &mut [u16]) {
+    pub(super) fn apply_oak_trees(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        dense: &mut [u16],
+        tops: &mut HeightMap,
+    ) {
         let m = self.materials;
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
@@ -210,14 +228,14 @@ impl WorldgenParams {
                             if block == m.air {
                                 continue;
                             }
-                            let index =
-                                dense_index(x & (SECTION_SIZE - 1), y, z & (SECTION_SIZE - 1));
+                            let lx = x & (SECTION_SIZE - 1);
+                            let lz = z & (SECTION_SIZE - 1);
+                            let index = dense_index(lx, y, lz);
                             let current = dense[index];
-                            if block == m.oak_log && (current == m.air || current == m.leaves) {
+                            if current == m.air || (current == m.leaves && block == m.oak_log) {
                                 dense[index] = block;
-                            }
-                            if block == m.leaves && current == m.air {
-                                dense[index] = block;
+                                let top = &mut tops[lz as usize][lx as usize];
+                                *top = (*top).max(y);
                             }
                         }
                     }

@@ -46,6 +46,7 @@ pub struct WorldgenParams {
     pub(crate) seed: i64,
     pub(crate) materials: Materials,
     pub(crate) perm: [u8; 512],
+    snow_layer: Option<u16>,
 }
 
 impl WorldgenParams {
@@ -65,7 +66,17 @@ impl WorldgenParams {
             seed,
             materials,
             perm,
+            snow_layer: None,
         })
+    }
+
+    /// The caller selects a precipitation layer only for dimensions with weather.
+    pub fn with_snow_layer(mut self, layer: u16) -> Result<Self, KernelError> {
+        if self.materials.as_slice().contains(&layer) {
+            return Err(KernelError::InvalidInput);
+        }
+        self.snow_layer = Some(layer);
+        Ok(self)
     }
 
     pub fn seed(&self) -> i64 {
@@ -84,6 +95,7 @@ impl WorldgenParams {
     pub(crate) fn as_legacy(&self) -> crate::worldgen::WorldgenParams {
         crate::worldgen::WorldgenParams {
             seed: self.seed,
+            snow_layer: self.snow_layer,
             materials: crate::worldgen::Materials {
                 air: self.materials.air,
                 stone: self.materials.stone,
