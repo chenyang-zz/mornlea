@@ -313,7 +313,10 @@ class rust_session_smoke_check(Node):
         assert isinstance(self._epoch, str) and int(self._epoch) > int(old), self._epoch
         stale = _plain(
             self._bridge.call(
-                "step", _native(self._token), old, _native({"messages": 64, "meshes": 32})
+                "step",
+                _native(self._token),
+                old,
+                _native({"messages": 64, "meshes": 32, "far_terrain": True}),
             )
         )
         assert stale["ok"] is False and stale["error"]["class"] == "StaleEpoch", stale

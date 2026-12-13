@@ -228,6 +228,31 @@ fn parallel_batches_preserve_budget_geometry_delivery_order_and_retirement() {
 }
 
 #[test]
+fn discarding_far_work_preserves_running_and_queued_sections_in_order() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let mut queue = PreparationQueue::new(ClientLimits::try_new().unwrap()).parallel_near(true);
+    let first = queue.try_submit(near_job(&registry, 1, 0)).unwrap();
+    let far = far_job_for(2);
+    let far_key = *far.key();
+    queue.try_submit(far).unwrap();
+    let last = queue.try_submit(near_job(&registry, 3, 2)).unwrap();
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 1).unwrap()), 0);
+    let charge = queue.charge();
+
+    queue.discard_far_work();
+    assert!(!queue.owns_key(&far_key));
+    assert!(queue.charge() < charge);
+    assert_eq!(queue.pending_jobs(), 2);
+    finish_jobs(&mut queue, 2);
+    for ticket in [first, last] {
+        let result = queue.poll_ready().unwrap();
+        assert_eq!(result.ticket(), ticket);
+        assert_eq!(result.into_outcome().unwrap().quads(), 6);
+    }
+    assert!(queue.poll_ready().is_none());
+}
+
+#[test]
 fn parallel_batch_discards_superseded_completion_and_releases_pending_work() {
     let registry = crate::runtime_data::mesh_registry().unwrap();
     let mut queue = PreparationQueue::new(ClientLimits::try_new().unwrap()).parallel_near(true);

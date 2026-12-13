@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-13.3
+doc_revision: 2026-12-13.4
 ---
 
 # Mornlea Godot Client
@@ -63,7 +63,9 @@ The production catalog opens Rust `client_core` and activates six features offli
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. The scene requests a view distance of 2. Each step retains the limits of 64 messages and 32 mesh jobs. The native bridge sends prepared near terrain to Godot's RenderingServer. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
+For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
+
+The scene requests a view distance of 2. Each `step` requires `messages`, `meshes` and `far_terrain`. The host requests up to 64 messages and 32 mesh jobs. Scene and combined scene/HUD frames use only near terrain. HUD-only frames request no mesh jobs. Only `pull_typed_frame` sets `far_terrain` to `true`. Rebuild the native bridge when updating the host.
 
 The desktop HUD sends number keys 1–9, clicks and scroll gestures to the Rust session. The selection outline moves when the server confirms the slot. The [HUD test guide](../../docs/notes/test-quickstart.md) covers standalone activation, the shared scene and HUD snapshot, and compatibility with older bridges.
 

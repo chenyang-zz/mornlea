@@ -258,7 +258,33 @@ mod rust_producer {
         BoundaryValue::fields([
             ("messages", BoundaryValue::Int(messages)),
             ("meshes", BoundaryValue::Int(meshes)),
+            ("far_terrain", BoundaryValue::Bool(true)),
         ])
+    }
+
+    #[test]
+    fn step_requires_explicit_boolean_far_terrain_demand() {
+        let work = |far| {
+            BoundaryValue::fields([
+                ("messages", BoundaryValue::Int(64)),
+                ("meshes", BoundaryValue::Int(32)),
+                ("far_terrain", far),
+            ])
+        };
+        for enabled in [false, true] {
+            let budget = boundary::decode_work(&work(BoundaryValue::Bool(enabled))).unwrap();
+            assert_eq!(budget.far_terrain(), enabled);
+        }
+        let missing = BoundaryValue::fields([
+            ("messages", BoundaryValue::Int(64)),
+            ("meshes", BoundaryValue::Int(32)),
+        ]);
+        for invalid in [missing, work(BoundaryValue::Int(1))] {
+            assert_eq!(
+                boundary::decode_work(&invalid),
+                Err(ClientError::InvalidInput)
+            );
+        }
     }
 
     // ------------------------------------------------------------------

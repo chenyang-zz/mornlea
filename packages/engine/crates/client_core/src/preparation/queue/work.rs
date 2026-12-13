@@ -15,6 +15,20 @@ impl PreparationQueue {
         self.workers.as_deref().map_or(0, Workers::bytes)
     }
 
+    pub(crate) fn discard_far_work(&mut self) {
+        let running = self.workers.as_deref().map_or(0, Workers::in_flight);
+        for index in 0..self.pending.len() {
+            let unit = self.pending.pop_front().expect("queued unit");
+            if index >= running && matches!(unit.job.payload(), PreparationPayload::Far(_)) {
+                self.release_ownership(unit.charge, &unit.references);
+                self.prune_high_water(unit.job.key());
+            } else {
+                self.pending.push_back(unit);
+            }
+        }
+        self.native.release_far_scratch();
+    }
+
     /// Retire a completed FIFO prefix and start at most one step's worth of
     /// fresh work. A zero budget advances neither side. Starting work does
     /// not count as completion and never waits for the worker.

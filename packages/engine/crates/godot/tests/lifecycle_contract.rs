@@ -258,6 +258,7 @@ mod lifecycle_contract {
         BoundaryValue::fields([
             ("messages", BoundaryValue::Int(messages)),
             ("meshes", BoundaryValue::Int(meshes)),
+            ("far_terrain", BoundaryValue::Bool(true)),
         ])
     }
 

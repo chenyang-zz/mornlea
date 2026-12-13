@@ -2156,7 +2156,11 @@ def _rust_dispatch(host: feature_host) -> int:
                         input_failure = f"submit_typed_input:{_rust_error_class(receipt)}"
                         break
     mesh_budget = 0 if plan.method == "pull_ui_frame" else host._mesh_budget
-    work = {"messages": RUST_STEP_MESSAGE_BUDGET, "meshes": mesh_budget}
+    work = {
+        "messages": RUST_STEP_MESSAGE_BUDGET,
+        "meshes": mesh_budget,
+        "far_terrain": plan.method == "pull_typed_frame",
+    }
     started = time.perf_counter_ns()
     step_result = _call_rust(bridge, "step", token, epoch, work)
     report = _rust_step_from(step_result, epoch)

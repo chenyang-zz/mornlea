@@ -2,6 +2,7 @@
 //! Only mirror admission replaces a column; readers never maintain a second world.
 
 use super::WorldConfirmed;
+use crate::preparation::near::SectionSummary;
 use crate::preparation::{OwnedMeshView, SectionKey};
 use crate::{ClientError, ClientLimits};
 use domain::{
@@ -10,11 +11,53 @@ use domain::{
 };
 use engine::native::contracts::MeshRegistry;
 use protocol::{MAX_Y, MIN_Y};
-use std::sync::Arc;
+use std::fmt;
+use std::sync::{Arc, OnceLock, Weak};
+
+struct ConfirmedSection {
+    blocks: PalettedSection,
+    cached_summary: OnceLock<(Weak<MeshRegistry>, SectionSummary)>,
+}
+
+impl ConfirmedSection {
+    fn new(blocks: PalettedSection) -> Self {
+        Self {
+            blocks,
+            cached_summary: OnceLock::new(),
+        }
+    }
+
+    fn summary(&self, cells: &[u16], registry: &Arc<MeshRegistry>) -> SectionSummary {
+        let classify = || match self.blocks.as_single() {
+            Some(id) => SectionSummary::from_block(id, registry),
+            None => SectionSummary::from_sections(cells, registry),
+        };
+        let (owner, summary) = self
+            .cached_summary
+            .get_or_init(|| (Arc::downgrade(registry), classify()));
+        if owner.as_ptr() == Arc::as_ptr(registry) {
+            *summary
+        } else {
+            classify()
+        }
+    }
+}
+
+impl PartialEq for ConfirmedSection {
+    fn eq(&self, other: &Self) -> bool {
+        self.blocks == other.blocks
+    }
+}
+
+impl fmt::Debug for ConfirmedSection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.blocks.fmt(f)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ChunkContent {
-    sections: Box<[Arc<PalettedSection>; 24]>,
+    sections: Box<[Arc<ConfirmedSection>; 24]>,
     // Heights count every non-air block and publish with the immutable sections.
     heights: [i16; 256],
     // Metadata revisions cannot replace the identity of held block content.
@@ -46,35 +89,32 @@ fn section_bytes(section: &PalettedSection) -> usize {
     } else {
         0
     };
-    std::mem::size_of::<PalettedSection>() + 2 * std::mem::size_of::<usize>() + dynamic
+    std::mem::size_of::<ConfirmedSection>() + 2 * std::mem::size_of::<usize>() + dynamic
 }
 
 impl ChunkContent {
-    fn column_top(sections: &[Arc<PalettedSection>; 24], column: usize, end: i32) -> i16 {
+    fn column_top(sections: &[Arc<ConfirmedSection>; 24], column: usize, end: i32) -> i16 {
         for y in (0..(end - MIN_Y) as usize).rev() {
             let index = (y % 16) * 256 + column;
-            if sections[y / 16].block_at(index).expect("checked section") != 0 {
+            if sections[y / 16]
+                .blocks
+                .block_at(index)
+                .expect("checked section")
+                != 0
+            {
                 return (MIN_Y + y as i32) as i16;
             }
         }
         (MIN_Y - 1) as i16
     }
 
-    fn charge(sections: &[Arc<PalettedSection>; 24]) -> Result<usize, ClientError> {
+    fn charge<'a>(
+        sections: impl Iterator<Item = &'a PalettedSection>,
+    ) -> Result<usize, ClientError> {
         // Reserve a full sparse tree node per entry, including its key and edges.
-        let mut bytes = 512 + std::mem::size_of::<Self>() + std::mem::size_of_val(sections);
-        for section in sections {
-            bytes = bytes
-                .checked_add(section_bytes(section))
-                .ok_or(ClientError::Capacity)?;
-        }
-        Ok(bytes)
-    }
-
-    fn snapshot_charge(snapshot: &ChunkSnapshot) -> Result<usize, ClientError> {
         let mut bytes =
-            512 + std::mem::size_of::<Self>() + std::mem::size_of::<[Arc<PalettedSection>; 24]>();
-        for section in snapshot.sections() {
+            512 + std::mem::size_of::<Self>() + std::mem::size_of::<[Arc<ConfirmedSection>; 24]>();
+        for section in sections {
             bytes = bytes
                 .checked_add(section_bytes(section))
                 .ok_or(ClientError::Capacity)?;
@@ -133,18 +173,20 @@ impl WorldConfirmed {
         self.content
             .get(&(dimension.get(), i64::from(chunk.x()), i64::from(chunk.z())))
             .is_some_and(|column| {
-                column.sections[usize::from(section.section())].as_single() == Some(air)
+                column.sections[usize::from(section.section())]
+                    .blocks
+                    .as_single()
+                    == Some(air)
             })
     }
 
-    /// Copies one native neighborhood; unknown columns and vertical edges stay barriers.
     pub(crate) fn mesh_view(
         &self,
         dimension: Dimension,
         section: SectionKey,
         predicted_break: Option<BlockPos>,
         registry: &Arc<MeshRegistry>,
-    ) -> Result<OwnedMeshView, ClientError> {
+    ) -> Result<(OwnedMeshView, SectionSummary), ClientError> {
         let chunk = section.chunk();
         if !self.content.contains_key(&(
             dimension.get(),
@@ -176,10 +218,13 @@ impl WorldConfirmed {
             .map_err(|_| ClientError::Capacity)?;
         heights.resize(9, [0i16; 256]);
         let mut heights_present = [false; 9];
+        let mut summary = SectionSummary::EMPTY;
+        let mut has_barrier = false;
         for cx in 0..3 {
             for cz in 0..3 {
                 let horizontal = cx * 3 + cz;
                 let Some(content) = self.content.get(&keys[horizontal]) else {
+                    has_barrier = true;
                     continue;
                 };
                 heights_present[horizontal] = true;
@@ -190,12 +235,13 @@ impl WorldConfirmed {
                 for cy in 0..3 {
                     let si = i32::from(section.section()) + cy as i32 - 1;
                     if !(0..24).contains(&si) {
+                        has_barrier = true;
                         continue;
                     }
                     let start = ((cx * 3 + cy) * 3 + cz) * BLOCKS_PER_SECTION;
                     let cells = &mut blocks[start..start + BLOCKS_PER_SECTION];
                     let source = &content.sections[si as usize];
-                    unpack_section(source, cells);
+                    unpack_section(&source.blocks, cells);
                     if let Some(pos) = hidden
                         && (pos.y() >> 4) == si + (MIN_Y >> 4)
                     {
@@ -206,11 +252,17 @@ impl WorldConfirmed {
                             heights[horizontal][column] =
                                 ChunkContent::column_top(&content.sections, column, pos.y());
                         }
+                        summary.merge(SectionSummary::from_sections(cells, registry));
+                    } else {
+                        summary.merge(source.summary(cells, registry));
                     }
                 }
             }
         }
-        OwnedMeshView::try_new(
+        if has_barrier {
+            summary.merge(SectionSummary::from_block(registry.barrier(), registry));
+        }
+        let view = OwnedMeshView::try_new(
             blocks
                 .into_boxed_slice()
                 .try_into()
@@ -222,7 +274,8 @@ impl WorldConfirmed {
                 .map_err(|_| ClientError::Internal)?,
             MIN_Y + i32::from(section.section()) * 16,
             Arc::clone(registry),
-        )
+        )?;
+        Ok((view, summary))
     }
 
     /// Metadata-only columns never enter the scheduler's content invalidation signature.
@@ -269,7 +322,7 @@ impl WorldConfirmed {
         );
         let content = self.content.get(&key)?;
         let index = chunk_block_index(position) as usize;
-        content.sections[index / 4096].block_at(index % 4096)
+        content.sections[index / 4096].blocks.block_at(index % 4096)
     }
 
     fn replacement_charge(
@@ -312,10 +365,10 @@ impl WorldConfirmed {
         {
             return Err(ClientError::InvalidInput);
         }
-        let bytes = ChunkContent::snapshot_charge(snapshot)?;
+        let bytes = ChunkContent::charge(snapshot.sections().iter())?;
         let next = self.replacement_charge(&key, bytes, limits)?;
         let sections = Box::new(std::array::from_fn(|index| {
-            Arc::new(snapshot.sections()[index].clone())
+            Arc::new(ConfirmedSection::new(snapshot.sections()[index].clone()))
         }));
         let heights =
             std::array::from_fn(|column| ChunkContent::column_top(&sections, column, MAX_Y));
@@ -355,7 +408,7 @@ impl WorldConfirmed {
         while offset < changes.changes().len() {
             let section = chunk_block_index(changes.changes()[offset].position()) as usize / 4096;
             let mut blocks = vec![0; BLOCKS_PER_SECTION];
-            unpack_section(&sections[section], &mut blocks);
+            unpack_section(&sections[section].blocks, &mut blocks);
             while offset < changes.changes().len()
                 && chunk_block_index(changes.changes()[offset].position()) as usize / 4096
                     == section
@@ -374,11 +427,11 @@ impl WorldConfirmed {
                 PalettedSection::direct(words.into_boxed_slice())
             }
             .map_err(|_| ClientError::InvalidInput)?;
-            sections[section] = Arc::new(compact);
+            sections[section] = Arc::new(ConfirmedSection::new(compact));
             window_revisions[section.saturating_sub(1)..=(section + 1).min(23)]
                 .fill(changes.new_revision());
         }
-        let bytes = ChunkContent::charge(&sections)?;
+        let bytes = ChunkContent::charge(sections.iter().map(|section| &section.blocks))?;
         let next = self.replacement_charge(&key, bytes, limits)?;
         let mut heights = prior.heights;
         let mut touched = [false; 256];

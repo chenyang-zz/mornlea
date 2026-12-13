@@ -93,7 +93,7 @@ fn mesh_view_preserves_all_native_section_and_local_indexes_at_negative_coordina
         }
     }
     let section = SectionKey::try_new(center, 10).unwrap();
-    let view = world
+    let (view, _) = world
         .mesh_view(Dimension::OVERWORLD, section, None, &registry)
         .unwrap();
     assert_eq!(view.section_origin_y(), 96);
@@ -150,9 +150,14 @@ fn predicted_break_overrides_one_cell_of_a_uniform_section() {
         )
         .unwrap();
     let registry = mesh_registry().unwrap();
-    let predicted = world
+    let (predicted, summary) = world
         .mesh_view(Dimension::OVERWORLD, section, Some(target), &registry)
         .unwrap();
+    assert_eq!(summary.light.sky(), 15);
+    let (_, restored) = world
+        .mesh_view(Dimension::OVERWORLD, section, None, &registry)
+        .unwrap();
+    assert_eq!(restored.light.sky(), 0);
     let center = &predicted.blocks()[13 * 4096..14 * 4096];
     assert!(center[..4095].iter().all(|&id| id == 2));
     assert_eq!(center[4095], registry.air());
@@ -170,13 +175,10 @@ fn mesh_heights_count_non_air_and_recompute_only_the_changed_columns() {
     world
         .apply_snapshot(&snapshot(Dimension::OVERWORLD, chunk, 1, [0; 24]), &limits)
         .unwrap();
-    assert_eq!(
-        world
-            .mesh_view(Dimension::OVERWORLD, section, None, &registry)
-            .unwrap()
-            .heights()[4],
-        [-65; 256]
-    );
+    let (empty, _) = world
+        .mesh_view(Dimension::OVERWORLD, section, None, &registry)
+        .unwrap();
+    assert_eq!(empty.heights()[4], [-65; 256]);
     world
         .apply_changes(
             &delta(
@@ -192,7 +194,7 @@ fn mesh_heights_count_non_air_and_recompute_only_the_changed_columns() {
             &limits,
         )
         .unwrap();
-    let held = world
+    let (held, _) = world
         .mesh_view(Dimension::OVERWORLD, section, None, &registry)
         .unwrap();
     assert_eq!(held.heights()[4][50], 319);
@@ -200,7 +202,7 @@ fn mesh_heights_count_non_air_and_recompute_only_the_changed_columns() {
     assert_eq!(held.heights()[4][73], 317);
     assert_eq!(held.heights()[4][0], -65);
     let target = BlockPos::new(-14, 319, -29);
-    let predicted = world
+    let (predicted, _) = world
         .mesh_view(Dimension::OVERWORLD, section, Some(target), &registry)
         .unwrap();
     assert_eq!(predicted.heights()[4][50], 5);
@@ -212,7 +214,7 @@ fn mesh_heights_count_non_air_and_recompute_only_the_changed_columns() {
             &limits,
         )
         .unwrap();
-    let current = world
+    let (current, _) = world
         .mesh_view(Dimension::OVERWORLD, section, None, &registry)
         .unwrap();
     assert_eq!(current.heights()[4][50], 5);
@@ -249,7 +251,7 @@ fn mesh_view_treats_unloaded_metadata_and_vertical_boundaries_as_barriers() {
         .unwrap();
     world = world.with_chunk(Dimension::OVERWORLD, ChunkPos::new(-3, -6), 8);
     for (si, barrier_cy) in [(0, 0), (23, 2)] {
-        let view = world
+        let (view, _) = world
             .mesh_view(
                 Dimension::OVERWORLD,
                 SectionKey::try_new(chunk, si).unwrap(),
@@ -295,7 +297,7 @@ fn mesh_view_treats_unloaded_metadata_and_vertical_boundaries_as_barriers() {
     world
         .apply_snapshot(&snapshot(Dimension::DEPTHS, chunk, 1, [2; 24]), &limits)
         .unwrap();
-    let depth = world
+    let (depth, _) = world
         .mesh_view(
             Dimension::DEPTHS,
             SectionKey::try_new(chunk, 0).unwrap(),
@@ -381,7 +383,7 @@ fn refused_snapshot_and_delta_preserve_mesh_content_heights_stamps_and_charge() 
         .apply_snapshot(&snapshot(Dimension::OVERWORLD, chunk, 1, [0; 24]), &limits)
         .unwrap();
     let before = world.clone();
-    let old = world
+    let (old, _) = world
         .mesh_view(Dimension::OVERWORLD, section, None, &registry)
         .unwrap();
     assert_eq!(
@@ -399,7 +401,7 @@ fn refused_snapshot_and_delta_preserve_mesh_content_heights_stamps_and_charge() 
         Err(ClientError::Capacity)
     );
     assert_eq!(world, before);
-    let after = world
+    let (after, _) = world
         .mesh_view(Dimension::OVERWORLD, section, None, &registry)
         .unwrap();
     assert_eq!(after.blocks(), old.blocks());
@@ -435,7 +437,7 @@ fn confirmed_mesh_view_runs_real_native_mesh_for_isolated_stone() {
     world
         .apply_changes(&delta(chunk, 1, &[(3, 8, 11, 2)]), &limits)
         .unwrap();
-    let view = world
+    let (view, _) = world
         .mesh_view(
             Dimension::OVERWORLD,
             SectionKey::try_new(chunk, 4).unwrap(),
@@ -532,4 +534,47 @@ fn neighbor_stamps_cover_local_edits_and_remote_sky_changes() {
         .unwrap();
     assert_eq!(stamps(&world, 1), 2);
     assert_eq!(stamps(&world, 10), 4);
+}
+
+#[test]
+fn mesh_summary_uses_the_active_registry_for_both_blocks_and_barriers() {
+    use crate::presentation::TerrainMaterial;
+    let dim = Dimension::OVERWORLD;
+    let chunk = ChunkPos::new(1, -2);
+    let section = SectionKey::try_new(chunk, 0).unwrap();
+    let mut world = WorldConfirmed::default();
+    world
+        .apply_snapshot(
+            &snapshot(dim, chunk, 1, [2; 24]),
+            &ClientLimits::try_new().unwrap(),
+        )
+        .unwrap();
+    let registry = mesh_registry().unwrap();
+    let mut entries = registry.entries().to_vec();
+    entries
+        .iter_mut()
+        .find(|entry| entry.id == 2)
+        .unwrap()
+        .opaque = false;
+    entries
+        .iter_mut()
+        .find(|entry| entry.id == registry.barrier())
+        .unwrap()
+        .emission = 11;
+    let alternate = Arc::new(
+        MeshRegistry::try_new(
+            &entries,
+            registry.visibility(),
+            registry.air(),
+            registry.barrier(),
+        )
+        .unwrap(),
+    );
+    let summary = |registry| {
+        let (_, facts) = world.mesh_view(dim, section, None, registry).unwrap();
+        (facts.material, facts.light.sky(), facts.light.block())
+    };
+    assert_eq!(summary(&registry), (TerrainMaterial::Opaque, 0, 0));
+    assert_eq!(summary(&alternate), (TerrainMaterial::Cutout, 0, 11));
+    assert_eq!(summary(&registry), (TerrainMaterial::Opaque, 0, 0));
 }

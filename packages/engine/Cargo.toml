@@ -14,3 +14,7 @@ resolver = "3"
 
 [profile.release]
 panic = "unwind"
+
+# macOS 27 rejects an unaligned Mach-O string table after the strip step.
+[profile.release.package."godot@0.1.0"]
+strip = "none"

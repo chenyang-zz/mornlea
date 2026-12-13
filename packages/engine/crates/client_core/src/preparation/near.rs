@@ -4,18 +4,86 @@ use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Included};
 use std::sync::Arc;
 
-use domain::{BlockPos, ChunkPos, Dimension};
+use domain::{BLOCKS_PER_SECTION, BlockPos, ChunkPos, Dimension};
 use engine::native::contracts::MeshRegistry;
 
 use super::{
-    PreparationJob, PreparationPayload, PreparationQueue, PreparedResourceKey, SectionKey,
-    TerrainKey,
+    LightSummary, PreparationJob, PreparationPayload, PreparationQueue, PreparedResourceKey,
+    SectionKey, TerrainKey,
 };
 use crate::contracts::{ClientError, ClientLimits, ClientWorkBudget, SessionEpoch};
+use crate::presentation::TerrainMaterial;
 use crate::presentation::family_terrain::TerrainPublisher;
 use crate::session::{MeshNeighborhood, WorldConfirmed};
 
 const PAYLOAD_BYTES: usize = 110592 * 2 + 9 + 9 * 256 * 2 + 4 + 8;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SectionSummary {
+    pub(crate) material: TerrainMaterial,
+    pub(crate) light: LightSummary,
+}
+
+impl SectionSummary {
+    pub(crate) const EMPTY: Self = Self {
+        material: TerrainMaterial::Opaque,
+        light: LightSummary { sky: 0, block: 0 },
+    };
+
+    pub(crate) fn from_block(id: u16, registry: &MeshRegistry) -> Self {
+        if id == registry.air() {
+            return Self {
+                light: LightSummary { sky: 15, block: 0 },
+                ..Self::EMPTY
+            };
+        }
+        let entries = registry.entries();
+        let Ok(index) = entries.binary_search_by_key(&id, |entry| entry.id) else {
+            return Self::EMPTY;
+        };
+        let entry = &entries[index];
+        let material = if entry.fluid_height > 0 {
+            TerrainMaterial::Water
+        } else if !entry.opaque {
+            TerrainMaterial::Cutout
+        } else {
+            TerrainMaterial::Opaque
+        };
+        Self {
+            material,
+            light: LightSummary::try_new(0, entry.emission).expect("checked registry emission"),
+        }
+    }
+
+    pub(crate) fn from_sections(blocks: &[u16], registry: &MeshRegistry) -> Self {
+        let mut summary = Self::EMPTY;
+        let mut seen = [0u64; 65_536 / 64];
+        for section in blocks.chunks_exact(BLOCKS_PER_SECTION) {
+            let repeated = [section[0]; 16];
+            if section.chunks_exact(16).all(|lane| lane == repeated) {
+                summary.merge(Self::from_block(section[0], registry));
+                continue;
+            }
+            for &id in section {
+                let word = &mut seen[usize::from(id) / 64];
+                let bit = 1u64 << (id % 64);
+                if *word & bit == 0 {
+                    *word |= bit;
+                    summary.merge(Self::from_block(id, registry));
+                }
+            }
+        }
+        summary
+    }
+
+    pub(crate) fn merge(&mut self, other: Self) {
+        if other.material == TerrainMaterial::Water || self.material == TerrainMaterial::Opaque {
+            self.material = other.material;
+        }
+        self.light.sky = self.light.sky.max(other.light.sky);
+        self.light.block = self.light.block.max(other.light.block);
+    }
+}
 
 struct Admission {
     key: PreparedResourceKey,
@@ -138,9 +206,10 @@ impl NearScheduler {
                 stamps[4].ok_or(ClientError::InvalidInput)?,
                 self.next_job_id,
             )?;
-            let payload = world.mesh_view(dimension, section, predicted_break, registry)?;
+            let (payload, summary) =
+                world.mesh_view(dimension, section, predicted_break, registry)?;
             let job = PreparationJob::try_new(key, PreparationPayload::Near(payload))?;
-            match batch.submit(job) {
+            match batch.submit_with_summary(job, Some(summary)) {
                 Ok(_) => {
                     self.admitted.insert(
                         section,

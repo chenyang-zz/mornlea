@@ -8,6 +8,8 @@ script = ExtResource("1_root")
 
 [node name="ClientBridge" type="MornleaClientBridge" parent="."]
 
+[node name="FramePacer" type="MornleaFramePacer" parent="."]
+
 [node name="FeatureHost" type="Node" parent="."]
 script = ExtResource("3_host")
 

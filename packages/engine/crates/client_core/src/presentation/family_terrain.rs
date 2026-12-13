@@ -18,10 +18,11 @@ use crate::contracts::{
     SessionEpoch,
 };
 use crate::preparation::lod::LodSelection;
+use crate::preparation::near::SectionSummary;
 use crate::preparation::{
-    InvalidationReport, LightSummary, OwnedMeshView, PreparationJob, PreparationPayload,
-    PreparationQueue, PreparationResult, PreparationTicket, PreparedResourceKey,
-    RejectedPreparation, TerrainKey, TerrainVisibility, lod,
+    InvalidationReport, LightSummary, PreparationJob, PreparationPayload, PreparationQueue,
+    PreparationResult, PreparationTicket, PreparedResourceKey, RejectedPreparation, TerrainKey,
+    TerrainVisibility, lod,
 };
 use crate::presentation::ProjectionView;
 use crate::presentation::assembly::validate_family_budget;
@@ -51,72 +52,6 @@ fn far_shell_summary() -> SectionSummary {
     SectionSummary {
         material: TerrainMaterial::Opaque,
         light: far_shell_light(),
-    }
-}
-
-/// The material class and light channels of one near payload, recorded once
-/// at admission from the real owned mesh view and its shared registry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct SectionSummary {
-    material: TerrainMaterial,
-    light: LightSummary,
-}
-
-/// Summarizes one owned near payload: a referenced fluid entry publishes
-/// `Water`, a referenced cutout entry `Cutout`, and otherwise the section is
-/// `Opaque`; the block channel is the brightest referenced emission and the
-/// sky channel is full exactly when the section contains air. These are the
-/// registry facts the accepted mesh oracles classify; per-quad light and
-/// sky occlusion above the section belong to the later native build seam
-/// and are deliberately not invented here.
-fn summarize_payload(payload: &OwnedMeshView) -> SectionSummary {
-    let registry = payload.registry();
-    let entries = registry.entries();
-    let air = registry.air();
-    let mut material = TerrainMaterial::Opaque;
-    let mut block = 0u8;
-    let mut sky = false;
-    // Repeated IDs cannot change the material class or maximum emission.
-    // One bit per u16 also covers unknown IDs and sparse custom registries.
-    let mut seen = [0u64; 65_536 / 64];
-    // Mesh input is laid out in 27 contiguous sections. Check uniform
-    // sections in wide lanes instead of looking up 4096 identical IDs.
-    let sections = payload.blocks().chunks_exact(domain::BLOCKS_PER_SECTION);
-    for &value in sections.flat_map(|section| {
-        let repeated = [section[0]; 16];
-        if section.chunks_exact(16).all(|lane| lane == repeated) {
-            &section[..1]
-        } else {
-            section
-        }
-    }) {
-        let word = &mut seen[usize::from(value) / 64];
-        let bit = 1u64 << (value % 64);
-        if *word & bit != 0 {
-            continue;
-        }
-        *word |= bit;
-        if value == air {
-            sky = true;
-            continue;
-        }
-        let Ok(index) = entries.binary_search_by(|entry| entry.id.cmp(&value)) else {
-            continue;
-        };
-        let entry = &entries[index];
-        if entry.fluid_height > 0 {
-            material = TerrainMaterial::Water;
-        } else if !entry.opaque && material != TerrainMaterial::Water {
-            material = TerrainMaterial::Cutout;
-        }
-        block = block.max(entry.emission);
-    }
-    // The registry constructor bounds every emission at fifteen, so both
-    // channels are always inside the checked light range.
-    SectionSummary {
-        material,
-        light: LightSummary::try_new(if sky { 15 } else { 0 }, block)
-            .expect("registry emissions are within the light range"),
     }
 }
 
