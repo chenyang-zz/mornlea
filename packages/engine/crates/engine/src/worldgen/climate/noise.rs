@@ -176,16 +176,15 @@ impl Fields {
         }
     }
 
-    pub(super) fn sample(&self, x: i32, y: i32, z: i32) -> Option<[f32; 5]> {
+    pub(super) fn sample(&self, x: i32, z: i32, below_windswept: bool) -> Option<[f32; 5]> {
         let (x, z) = (f64::from(x), f64::from(z));
         let px = x + f64::from(self.shift.sample([x, 0., z]) * 4.);
         let pz = z + f64::from(self.shift.sample([z, x, 0.]) * 4.);
         let at = [px, 0., pz];
         let temperature = self.temperature.sample(at);
         let erosion = self.erosion.sample(at);
-        // This entire quart lies below the lowest possible windswept snow.
-        // Outside the cold band, only low-erosion mountains can be snowy here.
-        if y <= 24 && temperature > -0.45 && (temperature >= 0.2 || erosion > -0.375) {
+        // Below windswept snow, only low-erosion mountains can be snowy outside the cold band.
+        if below_windswept && temperature > -0.45 && (temperature >= 0.2 || erosion > -0.375) {
             return None;
         }
         Some([
