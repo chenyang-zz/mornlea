@@ -202,7 +202,7 @@ fn registry_entry_ranges_match_the_byte_lane() {
     assert_eq!(
         ok(over_attenuating).unwrap_err(),
         KernelError::InvalidRegistry,
-        "the build_sky bucket proof only holds for attenuation 0 or 1",
+        "the registry supports only zero or unit light dampening",
     );
 }
 

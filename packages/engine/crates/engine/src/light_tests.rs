@@ -1,6 +1,4 @@
-use super::{
-    LIGHT_VOLUME, LightScratch, MeshError, build_light, build_light_core, build_light_view,
-};
+use super::{LIGHT_VOLUME, LightScratch, MeshError, build_light, build_light_view};
 use crate::input::{MeshInput, tests::valid_input};
 use crate::native::contracts::{MeshModel, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView};
 
@@ -34,7 +32,7 @@ impl ScratchFixture {
 fn single_block_light_reaches_fourteen_next_door() {
     let input = fixture_with_light_block(8, 8, 8);
     let mut storage = ScratchFixture::new();
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
     assert_eq!(storage.light.at(8, 8, 8) & 0x0f, 15);
     assert_eq!(storage.light.at(9, 8, 8) & 0x0f, 14);
 }
@@ -43,7 +41,7 @@ fn single_block_light_reaches_fourteen_next_door() {
 fn all_sources_fill_exact_queue_without_overflow() {
     let input = fixture_all_light_blocks();
     let mut storage = ScratchFixture::new();
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
     assert_eq!(storage.light.tail(), LIGHT_VOLUME);
 }
 
@@ -55,7 +53,7 @@ fn one_short_queue_reports_overflow() {
     let mut light = LightScratch::new(levels, queue);
 
     assert_eq!(
-        build_light(&input.mesh, &input.mesh.registry, &mut light),
+        build_light(&input.mesh, &mut light),
         Err(MeshError::QueueOverflow),
     );
 }
@@ -65,7 +63,7 @@ fn emission_sixteen_is_rejected() {
     let input = fixture_with_emission(16);
     let mut storage = ScratchFixture::new();
     assert_eq!(
-        build_light(&input.mesh, &input.mesh.registry, &mut storage.light),
+        build_light(&input.mesh, &mut storage.light),
         Err(MeshError::EmissionOutOfRange),
     );
 }
@@ -75,7 +73,7 @@ fn direct_sky_seed_is_fifteen() {
     let input = fixture_with_sky_column(8, 8, 7);
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(8, 8, 8) >> 4, 15);
 }
@@ -85,7 +83,7 @@ fn sky_light_attenuates_to_fourteen_next_door() {
     let input = fixture_with_sky_column(8, 8, 7);
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(9, 8, 8) >> 4, 14);
 }
@@ -98,7 +96,7 @@ fn opaque_cell_blocks_sky_propagation() {
     let input = parse_fixture(bytes);
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(9, 8, 8) >> 4, 0);
 }
@@ -108,34 +106,37 @@ fn missing_height_stays_dark() {
     let input = parse_fixture(base_input(0));
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(8, 8, 8) >> 4, 0);
 }
 
 #[test]
 fn queue_is_reused_between_sky_and_block_passes() {
-    let mut bytes = base_input(15);
+    let mut bytes = base_input(14);
+    bytes[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 19] = MeshModel::StandingTorch as u8;
     for x in -16..32 {
         for z in -16..32 {
             set_height(&mut bytes, x, z, Some(-17));
         }
     }
     set_block(&mut bytes, 8, 8, 8, LIGHT_ID);
+    set_height(&mut bytes, 8, 8, Some(8));
     let input = parse_fixture(bytes);
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
-    assert_eq!(storage.light.tail(), 4089);
-    assert_eq!(storage.light.at(9, 8, 8) & 0x0f, 14);
+    assert_eq!(storage.light.at(8, 8, 8), 0xfe);
+    assert_eq!(storage.light.at(21, 8, 8), 0xf1);
+    assert_eq!(storage.light.at(22, 8, 8), 0xf0);
 }
 
 #[test]
 fn outside_light_volume_returns_zero() {
     let input = fixture_with_light_block(8, 8, 8);
     let mut storage = ScratchFixture::new();
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(-17, 0, 0), 0);
     assert_eq!(storage.light.at(32, 0, 0), 0);
@@ -151,16 +152,16 @@ fn reused_scratch_clears_old_light_before_a_dark_build() {
     let dark = parse_fixture(base_input(0));
     let mut storage = ScratchFixture::new();
 
-    build_light(&lit.mesh, &lit.mesh.registry, &mut storage.light).unwrap();
+    build_light(&lit.mesh, &mut storage.light).unwrap();
     assert_eq!(storage.light.at(8, 8, 8) & 0x0f, 15);
-    build_light(&dark.mesh, &dark.mesh.registry, &mut storage.light).unwrap();
+    build_light(&dark.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(8, 8, 8), 0);
     assert_eq!(storage.light.at(9, 8, 8), 0);
 }
 
 #[test]
-fn non_plant_non_air_non_opaque_block_stops_block_light() {
+fn transparent_solid_stops_block_light() {
     let mut bytes = base_input(15);
     for block in bytes[BLOCKS_OFFSET..BLOCKS_OFFSET + BLOCKS_BYTES].chunks_exact_mut(2) {
         block.copy_from_slice(&1_u16.to_le_bytes());
@@ -171,7 +172,7 @@ fn non_plant_non_air_non_opaque_block_stops_block_light() {
     let input = parse_fixture(bytes);
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(9, 8, 8) & 0x0f, 0);
     assert_eq!(storage.light.at(10, 8, 8) & 0x0f, 0);
@@ -195,7 +196,7 @@ fn crop_and_short_grass_plant_block_light_steps_down_normally() {
         let input = parse_fixture(bytes);
         let mut storage = ScratchFixture::new();
 
-        build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+        build_light(&input.mesh, &mut storage.light).unwrap();
 
         assert_eq!(
             storage.light.at(9, 8, 8) & 0x0f,
@@ -230,7 +231,7 @@ fn crop_and_short_grass_plant_direct_sky_stays_fifteen() {
         let input = parse_fixture(bytes);
         let mut storage = ScratchFixture::new();
 
-        build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+        build_light(&input.mesh, &mut storage.light).unwrap();
 
         assert_eq!(
             storage.light.at(8, 8, 8) >> 4,
@@ -265,7 +266,7 @@ fn unknown_block_stops_plant_sky_seed_and_propagation() {
     let input = parse_fixture(bytes);
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(8, 9, 8) >> 4, 0);
     assert_eq!(storage.light.at(8, 8, 8) >> 4, 0);
@@ -285,7 +286,7 @@ fn unknown_block_stops_plant_sky_seed_and_propagation() {
     let stale = parse_fixture(stale);
     let mut stale_storage = ScratchFixture::new();
 
-    build_light(&stale.mesh, &stale.mesh.registry, &mut stale_storage.light).unwrap();
+    build_light(&stale.mesh, &mut stale_storage.light).unwrap();
 
     assert_eq!(stale_storage.light.at(8, 9, 8) >> 4, 0);
     assert_eq!(stale_storage.light.at(8, 8, 8) >> 4, 0);
@@ -304,7 +305,7 @@ fn unknown_block_stops_plant_block_light() {
     let input = parse_fixture(bytes);
     let mut storage = ScratchFixture::new();
 
-    build_light(&input.mesh, &input.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
     assert_eq!(storage.light.at(9, 8, 8) & 0x0f, 0);
     assert_eq!(storage.light.at(10, 8, 8) & 0x0f, 0);
@@ -329,81 +330,48 @@ fn crop_and_short_grass_plant_block_light_mixed_sources_fit_fixed_queue() {
         let input = parse_fixture(bytes);
         let mut storage = ScratchFixture::new();
 
-        build_light(&input.mesh, &input.mesh.registry, &mut storage.light)
-            .expect("混合 14/15 光源让固定方块光队列溢出");
+        build_light(&input.mesh, &mut storage.light).expect("混合 14/15 光源让固定方块光队列溢出");
 
         assert_eq!(storage.light.at(-16, -16, -16) & 0x0f, 14);
         assert_eq!(storage.light.tail(), LIGHT_VOLUME);
     }
 }
 
-/// 天空光穿过流体时每格额外衰减：固定的 1 加上查表得到的 `light_attenuation`。
-///
-/// 水的 `light_attenuation = 1`，所以每下沉一格扣 2：15 → 13 → 11 → … → 1 → 0。
-/// **竖直向下不再无损**：流体格即使严格高于列顶也不再是直射起点，光只能从上方的
-/// 空气逐格付费进入。
 #[test]
-fn sky_light_dims_by_two_per_fluid_cell() {
-    let water = open_water_fixture(LIGHT_ID);
-    // 夹具把 LIGHT_ID 当水用，靠的是 valid_input() 给它写了 light_attenuation=1
-    // 这一**隐式**事实（base_input 显式清零了 fluid_height 那个字节，却没碰它）。
-    // 显式钉住，免得夹具改动悄悄把「水」变成普通透明方块、整组断言退化。
-    assert_eq!(water.mesh.registry.light_attenuation(LIGHT_ID), 1);
+fn sky_light_dims_by_one_per_fluid_cell() {
     let mut storage = ScratchFixture::new();
-    build_light(&water.mesh, &water.mesh.registry, &mut storage.light).unwrap();
+    for (fill, expected) in [(LIGHT_ID, [14, 13, 12, 11, 10, 9, 8, 7]), (0, [15; 8])] {
+        let input = open_water_fixture(fill);
+        build_light(&input.mesh, &mut storage.light).unwrap();
 
-    // 水面之上的空气仍然是满亮直射起点。
-    assert_eq!(storage.light.at(8, 8, 8) >> 4, 15);
-    // 紧邻水面之下必须大于 0，且逐格严格变暗，足够深处到 0。
-    let want = [13, 11, 9, 7, 5, 3, 1, 0];
-    for (depth, expected) in want.into_iter().enumerate() {
-        let y = 7 - depth as i32;
-        assert_eq!(
-            storage.light.at(8, y, 8) >> 4,
-            expected,
-            "水下第 {} 格（y={y}）的天空光不符",
-            depth + 1,
-        );
-    }
-
-    // 防空转守卫排在真实断言之后：把水换成空气后同样八格必须全是 15。
-    // 若对照组也变暗，说明变暗来自夹具被封顶之类的原因，而不是流体衰减，
-    // 上面那串读数就不再证明任何事。
-    let air = open_water_fixture(0);
-    let mut control = ScratchFixture::new();
-    build_light(&air.mesh, &air.mesh.registry, &mut control.light).unwrap();
-    for y in 0..8 {
-        assert_eq!(
-            control.light.at(8, y, 8) >> 4,
-            15,
-            "空气对照组 y={y} 不是满亮，夹具本身就是暗的"
-        );
+        assert_eq!(storage.light.at(8, 8, 8) >> 4, 15);
+        for (depth, level) in expected.into_iter().enumerate() {
+            assert_eq!(storage.light.at(8, 7 - depth as i32, 8) >> 4, level);
+        }
     }
 }
 
-/// 流体透光：水下的光来自 BFS 逐格付费，而不是「被流体完全阻断」。
-/// 与 `opaque_cell_blocks_sky_propagation` 成对——不透明格是 0，流体格不是。
 #[test]
-fn fluid_attenuates_instead_of_blocking() {
-    let water = open_water_fixture(LIGHT_ID);
+fn side_light_crosses_chunk_edge_through_water() {
+    let mut bytes = water_input();
+    fill_height_section(&mut bytes, 16, 0, -17);
+    fill_height_section(&mut bytes, 0, 0, 31);
+    for y in -16..32 {
+        set_block(&mut bytes, 15, y, 8, LIGHT_ID);
+    }
+    let input = parse_fixture(bytes);
     let mut storage = ScratchFixture::new();
-    build_light(&water.mesh, &water.mesh.registry, &mut storage.light).unwrap();
+    build_light(&input.mesh, &mut storage.light).unwrap();
 
-    assert!(storage.light.at(8, 7, 8) >> 4 > 0);
-    assert!(storage.light.at(8, 7, 8) >> 4 < 15);
+    assert_eq!(storage.light.at(16, 8, 8) >> 4, 15);
+    assert_eq!(storage.light.at(15, 8, 8) >> 4, 14);
+    assert_eq!(storage.light.at(14, 8, 8) >> 4, 13);
 }
 
-/// mixed_media_fixture 造一份**队列压力最大**的天空光输入：
-///
-/// - 8 个外围区段列的列顶压到 `-17`（低于整个光照体积），于是它们的每一格都是
-///   满亮直射种子；中心区段列加一层 `roof` 高的顶盖，那 16×16 区域全靠 BFS 侧向灌入；
-/// - 方块按 4×4 的**水柱／空气柱棋盘**交替铺满全高。
-///
-/// 这两件事合起来正是重复入队的温床：中心暗区的同一格会先被穿水的 2 代价路径够到、
-/// 再被绕行的 1 代价路径改进一次。而整个 48³ 体积恰好全部有光，队列一格不剩，
-/// **任何一次重复入队都立刻溢出**。
+// A roof shades the central section column. Alternating 4x4 columns of air
+// and water around it leave enough direct light to reach every cell.
 fn mixed_media_fixture() -> InputFixture {
-    let mut bytes = base_input(0);
+    let mut bytes = water_input();
     for cx in [-16_i32, 0, 16] {
         for cz in [-16_i32, 0, 16] {
             let highest = if cx == 0 && cz == 0 { 31 } else { -17 };
@@ -415,6 +383,7 @@ fn mixed_media_fixture() -> InputFixture {
             if (x.div_euclid(4) + z.div_euclid(4)).rem_euclid(2) != 0 {
                 continue;
             }
+            set_height(&mut bytes, x, z, Some(31));
             for y in -16_i32..32 {
                 set_block(&mut bytes, x, y, z, LIGHT_ID);
             }
@@ -423,53 +392,29 @@ fn mixed_media_fixture() -> InputFixture {
     parse_fixture(bytes)
 }
 
-/// 天空光队列容量的承重守卫：**每格至多入队一次**，因此恰好 `LIGHT_VOLUME` 够用。
-///
-/// 这条不变量在「每步扣减固定为 1」的年代是显然的（BFS 值严格单调不增，一格被改进
-/// 之后不可能再被改进）。扣减改成按方块查表的 1 或 2 之后它**不再显然**：FIFO 里的值
-/// 不再单调，同一格可以先被 2 代价路径够到、再被 1 代价路径改进并重复入队。
-/// `build_sky` 因此改成按亮度降序分桶、每桶先放松零衰减邻居再放松有衰减邻居，
-/// 重新把「至多一次」变成可证的（推导见 `build_sky` 的注释）。
-///
-/// 队列容量是 `ffi.rs` 里写死的 `LIGHT_VOLUME`，溢出会一路变成 Go 侧
-/// `internal/mesh/native.go` 在渲染热路径上的 panic，所以这条必须钉死。
-/// 本夹具下整个体积恰好全部有光，队列一格不剩：不变量一破就是真溢出，不是余量问题。
 #[test]
-fn sky_queue_enqueues_each_cell_at_most_once_in_mixed_media() {
+fn sky_queue_skips_direct_interiors_in_mixed_media() {
     let input = mixed_media_fixture();
-    let levels = Box::leak(vec![0; LIGHT_VOLUME].into_boxed_slice());
-    let queue = Box::leak(vec![0; LIGHT_VOLUME].into_boxed_slice());
-    let mut light = LightScratch::new(levels, queue);
+    let mut storage = ScratchFixture::new();
+    build_light(&input.mesh, &mut storage.light).unwrap();
+    assert!(storage.light.levels.iter().all(|level| level >> 4 > 0));
+    assert!(storage.light.tail() < LIGHT_VOLUME);
+}
 
-    let access = super::RawLightAccess {
-        input: &input.mesh,
-        registry: &input.mesh.registry,
-    };
-    super::build_sky(&access, &mut light)
-        .expect("天空光队列溢出：每格至多入队一次的不变量已被破坏");
-
-    let mut lit = 0;
-    for x in -16..32 {
-        for y in -16..32 {
-            for z in -16..32 {
-                if light.at(x, y, z) >> 4 > 0 {
-                    lit += 1;
-                }
-            }
+#[test]
+fn flat_open_sky_needs_no_queue() {
+    let mut bytes = base_input(0);
+    for x in [-16, 0, 16] {
+        for z in [-16, 0, 16] {
+            fill_height_section(&mut bytes, x, z, -17);
         }
     }
-    // 夹具前提守卫排在真实断言之后：整个体积必须真的全部有光，否则队列还有余量，
-    // 上面那句 expect 就不再是「一次重复入队即溢出」的严格判据。
-    assert_eq!(
-        light.tail(),
-        lit,
-        "入队 {} 次但只有 {lit} 格有光：存在重复入队",
-        light.tail(),
-    );
-    assert_eq!(
-        lit, LIGHT_VOLUME,
-        "夹具没有把整个光照体积点亮，队列仍有余量"
-    );
+    let input = parse_fixture(bytes);
+    let mut levels = vec![0; LIGHT_VOLUME];
+    let mut light = LightScratch::new(&mut levels, &mut []);
+    build_light(&input.mesh, &mut light).unwrap();
+
+    assert!(levels.iter().all(|&level| level == 0xf0));
 }
 
 fn fixture_with_light_block(x: i32, y: i32, z: i32) -> InputFixture {
@@ -510,6 +455,7 @@ fn base_input(emission: u8) -> Vec<u8> {
     bytes[HEIGHTS_OFFSET..REGISTRY_OFFSET].fill(0);
     bytes[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 3] = emission;
     bytes[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 16] = 0;
+    bytes[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 17] = 0;
     bytes
 }
 
@@ -548,22 +494,17 @@ fn fill_height_section(bytes: &mut [u8], x: i32, z: i32, highest: i16) {
     }
 }
 
-/// open_water_fixture 造一片**露天水体**：`fill` 铺满中心 16×16 区段列的
-/// y=0..=7 八格，其上是空气，没有任何遮挡。
-///
-/// `fill` 传 `LIGHT_ID` 时就是水：在 `base_input(0)` 下它正好是一块「非不透明、
-/// 不发光、`light_attenuation = 1`」的方块。传 `0`（空气）就是同一夹具的对照组。
-///
-/// 列顶按 `fill` 派生，与 `world.Chunk` 的 `updateHeight` 同口径：水是非空气方块，
-/// 会把列顶抬到水面 `y=7`（于是水格自身 `sky_light=0`、只能靠 BFS 进光）；空气
-/// 对照组则是空列（-17，低于整个光照体积）。
-///
-/// 夹具刻意做成整段 16×16 满铺八格深：**单列水柱是测不出衰减的**——旁边的空气
-/// 会以每格 1 的代价把光送到同样深度再横向灌进来，读数被空气路径而不是水路径
-/// 决定。满铺之后中心列 (8,·,8) 的每个横向邻居都是同深度的水，唯一路径是竖直
-/// 穿水。八格深也是刻意的：一格深时「衰减 1」与「衰减 0」会给出同一批读数。
-fn open_water_fixture(fill: u16) -> InputFixture {
+fn water_input() -> Vec<u8> {
     let mut bytes = base_input(0);
+    let water = REGISTRY_OFFSET + 2 * ENTRY_BYTES;
+    bytes[water + 16] = 14;
+    bytes[water + 17] = 1;
+    bytes
+}
+
+// Fill the entire section footprint so side light cannot bypass the water.
+fn open_water_fixture(fill: u16) -> InputFixture {
+    let mut bytes = water_input();
     let highest = if fill == 0 { -17 } else { 7 };
     fill_height_section(&mut bytes, 8, 8, highest);
     for x in 0..16 {
@@ -706,6 +647,83 @@ fn typed_emitter_lights_fifteen_and_next_door_fourteen() {
 }
 
 #[test]
+fn typed_torch_models_preserve_direct_sky_and_emit_block_light() {
+    let mut fixture = TypedFixture::new();
+    fixture.set_height_section(8, 8, -17);
+    let mut entries = vec![typed_entry(TYPED_AIR, 0), typed_entry(TYPED_STONE, 0)];
+    for model in [
+        MeshModel::StandingTorch,
+        MeshModel::WallTorchPosX,
+        MeshModel::WallTorchNegX,
+        MeshModel::WallTorchPosZ,
+        MeshModel::WallTorchNegZ,
+    ] {
+        let id = entries.len() as u16;
+        entries.push(MeshRegistryEntry {
+            model,
+            ..typed_entry(id, 14)
+        });
+        let x = i32::from(id);
+        fixture.set_block(x, 8, 8, id);
+        fixture.set_height(x, 8, 8);
+    }
+    let registry = MeshRegistry::try_new(&entries, &[0; 7], TYPED_AIR, TYPED_STONE).unwrap();
+    let mut scratch = MeshScratch::try_new().unwrap();
+    build_light_view(&fixture.view(&registry), &mut scratch).unwrap();
+
+    for x in 2..=6 {
+        assert_eq!(typed_level(&scratch, x, 8, 8), 0xfe);
+        assert_eq!(typed_level(&scratch, x, 7, 8), 0xfd);
+    }
+}
+
+#[test]
+fn typed_torch_edits_relight_a_flooded_chunk_edge() {
+    const WATER: u16 = 3;
+    let entries = [
+        typed_entry(TYPED_AIR, 0),
+        typed_entry(TYPED_STONE, 0),
+        MeshRegistryEntry {
+            model: MeshModel::StandingTorch,
+            ..typed_entry(TYPED_LAMP, 14)
+        },
+        MeshRegistryEntry {
+            fluid_height: 14,
+            light_attenuation: 1,
+            ..typed_entry(WATER, 0)
+        },
+    ];
+    let registry = MeshRegistry::try_new(&entries, &[0; 4], TYPED_AIR, TYPED_STONE).unwrap();
+    let mut fixture = TypedFixture::new();
+    // A one-cell tunnel forces light through water to reach the opposite bank.
+    fixture.blocks.fill(TYPED_STONE);
+    for x in 4..=16 {
+        let block = if (13..=15).contains(&x) {
+            WATER
+        } else {
+            TYPED_AIR
+        };
+        fixture.set_block(x, 1, 8, block);
+    }
+    let mut scratch = MeshScratch::try_new().unwrap();
+    for (x, id, left, right) in [
+        (16, TYPED_AIR, 0_u8, 0_u8),
+        (16, TYPED_LAMP, 0, 14),
+        (6, TYPED_LAMP, 14, 14),
+        (16, TYPED_AIR, 14, 0),
+        (6, TYPED_AIR, 0, 0),
+    ] {
+        fixture.set_block(x, 1, 8, id);
+        build_light_view(&fixture.view(&registry), &mut scratch).unwrap();
+        for cell in 4_i32..=16 {
+            let from_left = left.saturating_sub(cell.abs_diff(6) as u8);
+            let from_right = right.saturating_sub((16 - cell) as u8);
+            assert_eq!(typed_level(&scratch, cell, 1, 8), from_left.max(from_right));
+        }
+    }
+}
+
+#[test]
 fn typed_direct_sky_seed_is_fifteen_and_spreads_to_fourteen() {
     let registry = typed_registry(0);
     let mut fixture = TypedFixture::new();
@@ -786,16 +804,15 @@ fn typed_queue_exact_fill_completes_and_one_short_overflows() {
     fixture.blocks.fill(TYPED_LAMP);
     let view = fixture.view(&registry);
     let mut scratch = MeshScratch::try_new().unwrap();
-    let access = crate::input::MeshViewAccess::new(&view);
 
     let mut light = LightScratch::new(&mut scratch.levels[..], &mut scratch.queue[..]);
-    build_light_core(&access, &mut light).unwrap();
+    build_light(&view, &mut light).unwrap();
     assert_eq!(light.tail(), LIGHT_VOLUME);
 
     let mut short = MeshScratch::try_new().unwrap();
     let mut light = LightScratch::new(&mut short.levels[..], &mut short.queue[..LIGHT_VOLUME - 1]);
     assert_eq!(
-        build_light_core(&access, &mut light),
+        build_light(&view, &mut light),
         Err(MeshError::QueueOverflow),
     );
 }

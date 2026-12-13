@@ -1,4 +1,32 @@
-use super::*;
+use super::{REGISTRY_ENTRY_BYTES, RegistryView, read_u16};
+use crate::native::contracts::{MeshModel, MeshRegistryEntry};
+
+impl RegistryView<'_> {
+    /// Decode the validated records once per consumer, including unaligned byte inputs.
+    pub(crate) fn entries(&self) -> impl ExactSizeIterator<Item = MeshRegistryEntry> + '_ {
+        self.entries
+            .chunks_exact(REGISTRY_ENTRY_BYTES)
+            .map(|record| MeshRegistryEntry {
+                id: read_u16(record, 0),
+                opaque: record[2] != 0,
+                emission: record[3],
+                material: std::array::from_fn(|face| read_u16(record, 4 + 2 * face)),
+                fluid_height: record[16],
+                light_attenuation: record[17],
+                block_top_raw: record[18],
+                model: match record[19] {
+                    0 => MeshModel::Default,
+                    1 => MeshModel::StandingTorch,
+                    2 => MeshModel::WallTorchPosX,
+                    3 => MeshModel::WallTorchNegX,
+                    4 => MeshModel::WallTorchPosZ,
+                    5 => MeshModel::WallTorchNegZ,
+                    6 => MeshModel::Bed,
+                    _ => unreachable!("validated mesh model"),
+                },
+            })
+    }
+}
 
 /// Resolves a neighborhood coordinate onto the 27-section cell index.
 ///
@@ -19,120 +47,6 @@ pub(crate) fn typed_height_slot(x: i32, z: i32) -> Option<(usize, usize)> {
     let (cx, lx) = neighbor_cell(x)?;
     let (cz, lz) = neighbor_cell(z)?;
     Some((cx * 3 + cz, (lz << 4) | lx))
-}
-
-/// Read accessor over one validated typed registry snapshot.
-///
-/// Mirrors the query surface of `RegistryView` so both lanes answer the same
-/// questions for the light and mesh rules: ids are unique and sorted, absent
-/// ids fall back to the same neutral answers, and a face outside `0..6` has no
-/// material.
-pub(crate) struct TypedRegistryView<'a> {
-    entries: &'a [MeshRegistryEntry],
-}
-
-impl<'a> TypedRegistryView<'a> {
-    pub(crate) fn new(registry: &'a MeshRegistry) -> Self {
-        Self {
-            entries: registry.entries(),
-        }
-    }
-
-    fn index(&self, id: u16) -> Option<usize> {
-        self.entries
-            .binary_search_by(|entry| entry.id.cmp(&id))
-            .ok()
-    }
-
-    /// `contains` reports whether the id has an explicit entry; light uses it
-    /// to close unknown ids.
-    pub(crate) fn contains(&self, id: u16) -> bool {
-        self.index(id).is_some()
-    }
-
-    pub(crate) fn opaque(&self, id: u16) -> bool {
-        self.index(id)
-            .is_some_and(|index| self.entries[index].opaque)
-    }
-
-    pub(crate) fn emission(&self, id: u16) -> u8 {
-        self.index(id)
-            .map_or(0, |index| self.entries[index].emission)
-    }
-
-    pub(crate) fn light_attenuation(&self, id: u16) -> u8 {
-        self.index(id)
-            .map_or(0, |index| self.entries[index].light_attenuation)
-    }
-
-    pub(crate) fn material(&self, id: u16, face: usize) -> Option<u16> {
-        if face >= 6 {
-            return None;
-        }
-        self.index(id)
-            .map(|index| self.entries[index].material[face])
-    }
-}
-
-/// Read accessor over one validated typed section view.
-///
-/// Ownership: the accessor copies the view (its references are `Copy`) and owns
-/// no cells. Coordinates resolve through the same `typed_cell_index` /
-/// `typed_height_slot` rules as the byte lane, and a coordinate outside the
-/// owned 3x3x3 neighborhood answers the barrier id exactly like `MeshInput`.
-pub(crate) struct MeshViewAccess<'a> {
-    view: MeshView<'a>,
-    registry: TypedRegistryView<'a>,
-}
-
-impl<'a> MeshViewAccess<'a> {
-    pub(crate) fn new(view: &MeshView<'a>) -> Self {
-        Self {
-            view: *view,
-            registry: TypedRegistryView::new(view.registry),
-        }
-    }
-
-    pub(crate) fn block(&self, x: i32, y: i32, z: i32) -> u16 {
-        match typed_cell_index(x, y, z) {
-            Some(index) => self.view.blocks[index],
-            None => self.view.registry.barrier(),
-        }
-    }
-
-    pub(crate) fn sky_light(&self, x: i32, y: i32, z: i32) -> u8 {
-        let Some((column, cell)) = typed_height_slot(x, z) else {
-            return 0;
-        };
-        if neighbor_cell(y).is_none() || !self.view.heights_present[column] {
-            return 0;
-        }
-        u8::from(self.view.section_origin_y + y > i32::from(self.view.heights[column][cell])) * 15
-    }
-
-    pub(crate) fn air_id(&self) -> u16 {
-        self.view.registry.air()
-    }
-
-    pub(crate) fn contains(&self, id: u16) -> bool {
-        self.registry.contains(id)
-    }
-
-    pub(crate) fn opaque(&self, id: u16) -> bool {
-        self.registry.opaque(id)
-    }
-
-    pub(crate) fn emission(&self, id: u16) -> u8 {
-        self.registry.emission(id)
-    }
-
-    pub(crate) fn light_attenuation(&self, id: u16) -> u8 {
-        self.registry.light_attenuation(id)
-    }
-
-    pub(crate) fn material(&self, id: u16, face: usize) -> Option<u16> {
-        self.registry.material(id, face)
-    }
 }
 
 pub(super) fn neighbor_cell(value: i32) -> Option<(usize, usize)> {

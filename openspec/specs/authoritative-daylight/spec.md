@@ -84,7 +84,13 @@
 - **THEN** 打开 MUST 失败且原文件不得被覆盖
 
 ### Requirement: 直射天空光由权威方块确定性派生
-系统 SHALL 仅从客户端已接受的权威方块镜像派生 `0..15` 总天空光。每个世界 X/Z 列严格高于最高非空气方块的空气单元 MUST 是亮度 `15` 的直射起点；非直射天空光每横向传播一格 MUST 减 `1`，从起点计第 `15` 格 MUST 为 `1`，下一格 MUST 为 `0`。只有完整不透明方块 MUST 阻断传播，所有非完整遮光方块 MUST 允许天空光透过；植物格（包括既有作物与 `ShortGrassID`）MUST 像空气一样不产生材料额外衰减，竖直向下穿过植物 MUST 保持直射等级不变。流体 MUST 继续透光但每格 MUST 产生既有额外衰减，且竖直向下穿过流体 MUST NOT 无损。缺失邻区或未知方块 MUST 同时按阻挡和黑暗处理。传播 MUST 跨已加载区段和区块连续。地形 packed 光照的高四位 MUST 保存天空光，低四位 MUST 保存独立派生的方块光；系统不得把任一派生值作为独立负载写入线上协议、玩家 schema、区块 schema 或 metadata。
+The client SHALL derive sky light in the range 0 to 15 from the accepted block mirror. Air above the highest non-air cell in a column starts at 15. Direct light MUST remain at 15 through air, plants and all five torch models. Water ends direct light. Each indirect step into a known non-opaque neighbor MUST cost one level, including downward steps into water. Opaque blocks, unknown IDs and missing neighbors MUST block light. Light MUST cross loaded chunk and section boundaries. The packed byte MUST store sky light in the upper four bits and block light in the lower four bits. Neither channel may be serialized in network packets, saves or metadata.
+
+#### Scenario: Direct sun on a torch
+
+- **GIVEN** an exposed torch with an unobstructed path to the sky
+- **WHEN** the client builds the section
+- **THEN** the torch cell MUST have sky light 15 and block light 14
 
 #### Scenario: 露天表面取得满天空光
 - **GIVEN** 一个可见方块面的相邻空气位置严格高于该列最高非空气方块

@@ -192,6 +192,41 @@ mod tests {
     }
 
     #[test]
+    fn native_mesh_lights_stone_under_a_torch_and_all_water_levels() {
+        let registry = mesh_registry().unwrap();
+        let mut blocks = Box::new([0_u16; 110592]);
+        let mut heights = [[-65_i16; 256]; 9];
+        let cell = |x: usize, y: usize| 13 * 4096 + y * 256 + 8 * 16 + x;
+        let mut scratch = MeshScratch::try_new().unwrap();
+        let mut output = [MeshQuad::default(); 128];
+        for x in [7, 8] {
+            blocks[cell(x, 0)] = 2;
+            heights[4][8 * 16 + x] = 1;
+        }
+        blocks[cell(7, 1)] = 71;
+        for water in 27..=34 {
+            blocks[cell(8, 1)] = water;
+            let view = MeshView {
+                blocks: &blocks,
+                heights_present: &[true; 9],
+                heights: &heights,
+                section_origin_y: 0,
+                registry: &registry,
+            };
+            let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+            let floor_light = |x| {
+                output[..n]
+                    .iter()
+                    .find(|q| q.face() == 3 && q.y() == 0 && q.z() == 8 && q.x() == x)
+                    .expect("stone top face")
+                    .light()
+            };
+            assert_eq!(floor_light(7), 0xfe, "direct sun and torch emission");
+            assert_eq!(floor_light(8), 0xed, "water id {water}");
+        }
+    }
+
+    #[test]
     fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
         for (dimension, expected) in [
             (
