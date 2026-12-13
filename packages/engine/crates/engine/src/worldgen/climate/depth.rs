@@ -1,15 +1,14 @@
 //! A cave biome can win the six-dimensional climate search even at the
 //! surface of Mornlea's height map. Only evaluate depth for snowy candidates.
 
-/// The land spline and horizontal squared distances are shared by all heights.
-pub(super) struct Profile {
-    offset: f32,
-    surface: i64,
-    shallow: i64,
-    dark: i64,
+pub(super) struct BiomeDistances {
+    land_offset: f32,
+    surface_horizontal_sq: i64,
+    shallow_cave_horizontal_sq: i64,
+    deep_dark_horizontal_sq: i64,
 }
 
-impl Profile {
+impl BiomeDistances {
     pub(super) fn new([_, h, c, e, w]: [i32; 5], [_, _, coast, erosion, ridge]: [f32; 5]) -> Self {
         let folded = ((ridge.abs() - 2. / 3.).abs() - 1. / 3.) * -3.;
         let gap = |x: i32, l: i32, r: i32| i64::from(x - x.clamp(l, r)).pow(2);
@@ -17,21 +16,20 @@ impl Profile {
         let lush = gap(h, 7000, 10000) + gap(c, -10000, 10000);
         let sulfur = gap(c, -1900, 5500) + gap(e, 4500, 10000) + gap(w, -11000, -8500);
         Self {
-            offset: land(coast, erosion, folded),
-            surface: gap(c, -12000, 10000),
-            shallow: dripstone.min(lush).min(sulfur),
-            dark: gap(e, -10000, -3750) + gap(c, -10000, 10000),
+            land_offset: land(coast, erosion, folded),
+            surface_horizontal_sq: gap(c, -12000, 10000),
+            shallow_cave_horizontal_sq: dripstone.min(lush).min(sulfur),
+            deep_dark_horizontal_sq: gap(e, -10000, -3750) + gap(c, -10000, 10000),
         }
     }
 
-    /// Compare the nearer surface depth plane with the four cave regions.
-    pub(super) fn underground(&self, y: i32) -> bool {
-        let vertical = (0.49625 - (y as f32 / 32.) + self.offset) * 10_000.;
+    pub(super) fn prefers_cave_biome(&self, y: i32) -> bool {
+        let vertical = (0.49625 - (y as f32 / 32.) + self.land_offset) * 10_000.;
         let d = vertical as i64;
-        let surface = d.pow(2).min((d - 10000).pow(2)) + self.surface;
-        let shallow = (d - d.clamp(2000, 9000)).pow(2) + self.shallow;
-        let dark = (d - 11000).pow(2) + self.dark;
-        surface > dark.min(shallow)
+        let surface = d.pow(2).min((d - 10000).pow(2)) + self.surface_horizontal_sq;
+        let shallow_cave = (d - d.clamp(2000, 9000)).pow(2) + self.shallow_cave_horizontal_sq;
+        let deep_dark = (d - 11000).pow(2) + self.deep_dark_horizontal_sq;
+        surface > deep_dark.min(shallow_cave)
     }
 }
 

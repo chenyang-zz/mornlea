@@ -8,8 +8,6 @@ mod temperature;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 
-// A worker retains one seed. Check full horizontal quart coordinates so
-// aliasing can only evict a column, never reuse another column's climate.
 thread_local! {
     static CLIMATE: RefCell<Option<Climate>> = const { RefCell::new(None) };
 }
@@ -31,9 +29,16 @@ struct Climate {
     fields: noise::Fields,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ColumnKey {
+    x: i32,
+    z: i32,
+    below_windswept_snow: bool,
+}
+
 struct Column {
-    key: (i32, i32, bool),
-    candidate: Option<(Biome, depth::Profile)>,
+    key: ColumnKey,
+    candidate: Option<(Biome, depth::BiomeDistances)>,
 }
 
 impl Climate {
@@ -48,25 +53,27 @@ impl Climate {
     }
 
     fn snowy(&mut self, pos: [i32; 3]) -> bool {
+        const MAX_QUART_Y_BELOW_WINDSWEPT_SNOW: i32 = 24;
         let [x, y, z] = self.quart(pos);
-        // The low-altitude shortcut must never suppress windswept snow higher up.
-        let below_windswept = y <= 24;
-        let key = (x, z, below_windswept);
+        let key = ColumnKey {
+            x,
+            z,
+            below_windswept_snow: y <= MAX_QUART_Y_BELOW_WINDSWEPT_SNOW,
+        };
         let slot = &mut self.columns[((x & 15) + 16 * (z & 7)) as usize];
         let column = match slot {
             Some(c) if c.key == key => c,
             _ => slot.insert(Column {
                 key,
-                candidate: self
-                    .fields
-                    .sample(x, z, below_windswept)
-                    .and_then(snow_candidate),
+                candidate: self.fields.sample(key).and_then(snow_candidate),
             }),
         };
         column
             .candidate
             .as_ref()
-            .is_some_and(|(region, depth)| !depth.underground(y) && region.snowy(pos))
+            .is_some_and(|(region, distances)| {
+                !distances.prefers_cave_biome(y) && region.snowy(pos)
+            })
     }
 
     /// Select the closest jittered corner of a four-block biome cell.
@@ -105,11 +112,11 @@ impl Climate {
     }
 }
 
-fn snow_candidate(fields: [f32; 5]) -> Option<(Biome, depth::Profile)> {
+fn snow_candidate(fields: [f32; 5]) -> Option<(Biome, depth::BiomeDistances)> {
     let coords = fields.map(|f| (f * 10_000.) as i32);
     match biome(coords) {
         Biome::Dry | Biome::Mild => None,
-        region => Some((region, depth::Profile::new(coords, fields))),
+        region => Some((region, depth::BiomeDistances::new(coords, fields))),
     }
 }
 
