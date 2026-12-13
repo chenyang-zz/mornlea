@@ -248,11 +248,12 @@ impl CoreArena {
             .ok_or(ClientError::Internal)
     }
 
-    /// Publish only the scene view of the last successful step.
-    pub(crate) fn pull_scene(
+    /// Publish a view of the last successful step without replacing the full copy.
+    pub(crate) fn pull_projection(
         &mut self,
         token: CoreTokenValue,
         epoch: SessionEpoch,
+        projection: boundary::FrameProjection,
     ) -> Result<BoundaryValue, ClientError> {
         let slot = self.slot_mut(token)?;
         let frame = slot.endpoint.snapshot(epoch)?;
@@ -263,7 +264,7 @@ impl CoreArena {
         if slot.expected_scene != Some(stamp) {
             return Err(ClientError::InvalidState);
         }
-        let projected = boundary::render_scene(&frame, &slot.limits)?;
+        let projected = boundary::render_projection(&frame, &slot.limits, projection)?;
         slot.terrain_frame = Some(frame);
         Ok(projected)
     }

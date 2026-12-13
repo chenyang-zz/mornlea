@@ -2,7 +2,7 @@ use super::*;
 
 impl CoreArena {
     // -------------------------------------------------------------
-    // The eight facade routines the exported Godot methods call. Each
+    // The facade routines the exported Godot methods call. Each
     // one decodes its arguments, runs the matching core operation and
     // renders the closed envelope. The decode happens before any arena
     // lookup, so a rejected decoding makes zero core calls.
@@ -88,6 +88,19 @@ impl CoreArena {
             Ok(envelope) => Cow::Borrowed(envelope),
             Err(error) => Cow::Owned(boundary::outcome(Err(error))),
         }
+    }
+
+    pub(crate) fn pull_projection_routine(
+        &mut self,
+        token: &BoundaryValue,
+        epoch: &BoundaryValue,
+        projection: boundary::FrameProjection,
+    ) -> BoundaryValue {
+        boundary::outcome(guarded(|| {
+            let token = CoreTokenValue::from_boundary(token)?;
+            let epoch = boundary::decode_epoch(epoch)?;
+            self.pull_projection(token, epoch, projection)
+        }))
     }
 
     /// `family_table`: the frozen producer descriptor table.

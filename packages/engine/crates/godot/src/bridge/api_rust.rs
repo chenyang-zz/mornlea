@@ -1,4 +1,5 @@
 use super::*;
+use crate::abi::boundary::FrameProjection;
 
 #[godot_api(secondary)]
 impl MornleaClientBridge {
@@ -65,12 +66,17 @@ impl MornleaClientBridge {
 
     #[func]
     fn pull_scene_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
-        use crate::abi::boundary::{CoreTokenValue, decode_epoch, outcome};
-
         self.epoch_call(token, epoch, |arena, token, epoch| {
-            Self::rust_envelope::<false>(&outcome(crate::client_core::rust_core::guarded(|| {
-                arena.pull_scene(CoreTokenValue::from_boundary(token)?, decode_epoch(epoch)?)
-            })))
+            let frame = arena.pull_projection_routine(token, epoch, FrameProjection::Scene);
+            Self::rust_envelope::<false>(&frame)
+        })
+    }
+
+    #[func]
+    fn pull_ui_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
+        self.epoch_call(token, epoch, |arena, token, epoch| {
+            let frame = arena.pull_projection_routine(token, epoch, FrameProjection::Ui);
+            Self::rust_envelope::<true>(&frame)
         })
     }
 

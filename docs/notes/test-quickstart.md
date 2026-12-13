@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.3
+doc_revision: 2026-12-13.4
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -44,6 +44,8 @@ Mount `res://features/ui/hud/canvas.tscn` independently. Call `apply_hud(patch)`
 Override the item label with `inventory.selected_name` of up to 32 UTF-8 bytes. The default `extras.indicator` is `crosshair`. Choose `hotbar` or `off` to move or hide it. `attack_delay` and `living_target` control the full marker. `recent_experience` temporarily prioritizes XP over locator markers. Display options include `gui_scale` (0 for auto), `force_unicode`, `third_person` and `hide_hud`. Godot uses the window size and the HUD computes its integer scale.
 
 Subscribe to `slot_requested(index)` and `swap_requested()`. Use `set_ui_blocked(true)` for a menu and `clear_hud()` on disconnect or reset. With a live Rust session, pass `res://config/rust_feature_catalog.tres` as the first argument to `activate_rust_catalog` on the feature host. The adapter forwards confirmed inventory and survival changes, and requests slot selection through the host. The Rust session currently supplies no `extras`, `vitals` or `context`. Successive selections follow the pending target. Only confirmations move the outline. Call `reject_slot(index)` after a failed submission. Listen to `spectator_requested(action)` and `bubble_popped(volume, pitch)` for spectator actions and bubble sounds.
+
+The two standalone features declare `metadata/accepts_ui_frame = true`. With a compatible Rust bridge the host calls `pull_ui_frame` once per step. Rust checks the full snapshot and returns only `session`, `input`, `player-view`, `inventory-ui` and `world-ui`. The host checks the step identity and validates every returned record before dispatch. If the bridge lacks the method or an active feature needs the full frame, the host uses `pull_typed_frame`. A refused projection preserves the previous frame without another pull. The desktop scene keeps its separate `pull_scene_frame` path.
 
 Call `set_hud_sprites(textures)` with a replacement set of `Texture2D` or `AtlasTexture` values. Keys include `hotbar`, `hotbar_selection`, `crosshair`, `item/1`, `heart/full` and `food/half`. Omitted textures use project defaults. An empty dictionary restores all defaults. Invalid input preserves the installed textures. See the [sprite mapping](../../packages/engine/crates/godot/src/hud/paint/sprites.rs) for all keys.
 

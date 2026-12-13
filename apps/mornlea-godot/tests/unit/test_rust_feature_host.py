@@ -620,6 +620,15 @@ def representative_records() -> list[list[dict[str, Any]]]:
     ]
 
 
+def ui_frame_value() -> dict[str, Any]:
+    names = ("session", "input", "player-view", "inventory-ui", "world-ui")
+    frame: dict[str, Any] = frame_value(families=names)
+    records = dict(zip(PRODUCER_FAMILIES, representative_records(), strict=True))
+    for family in frame["families"]:
+        family["records"] = records[family["key"]["logical_name"]]
+    return frame
+
+
 class ScriptedBridge(StubNode):
     """The scripted rust-facade boundary with call recording.
 
@@ -660,6 +669,7 @@ class ScriptedBridge(StubNode):
             },
         }
         self.frame_value: object = frame_value()
+        self.ui_frame = ui_frame_value()
         self.before_close: Callable[[], None] = lambda: None
 
     def has_method(self, name: str) -> bool:
@@ -684,6 +694,8 @@ class ScriptedBridge(StubNode):
             return native_value(ok_envelope(self.reset_value))
         if method == "family_table":
             return native_value(ok_envelope(self.table_value))
+        if method == "pull_ui_frame":
+            return native_value(ok_envelope(self.ui_frame))
         if method == "pull_scene_frame":
             return native_value(ok_envelope(self.scene))
         if method == "present_terrain":
@@ -815,6 +827,7 @@ class RustFeatureHostTest(unittest.TestCase):
         *,
         depends: tuple[str, ...] = (),
         families: tuple[str, ...] = ("session@1.0",),
+        accepts_ui_frame: bool = False,
         required: bool = True,
         enabled: bool = True,
         validate_failure: str = "",
@@ -842,6 +855,7 @@ class RustFeatureHostTest(unittest.TestCase):
                 "entry_scene_path": scene_path,
                 "dependencies": StringArray(*depends),
                 "required_bridge_families": StringArray(*families),
+                "accepts_ui_frame": accepts_ui_frame,
                 "required": required,
                 "enabled": enabled,
                 "budget_class": "standard",
@@ -948,6 +962,104 @@ class RustFeatureHostTest(unittest.TestCase):
         self.bridge.connect_value = "8"
         self.assertEqual(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON), "")
         self.assertEqual(self.host.rust_session_epoch(), "8")
+
+    def test_ui_projection_shares_the_five_negotiated_families_once(self) -> None:
+        self.register_feature(
+            "overlay", families=("session@1.0", "player-view@1.0"), accepts_ui_frame=True
+        )
+        self.register_feature(
+            "bar",
+            families=("inventory-ui@1.0", "world-ui@1.0", "input@1.0"),
+            accepts_ui_frame=True,
+        )
+        self.register_feature("disabled", enabled=False, required=False, families=("terrain@1.0",))
+        catalog = self.register_catalog("presentation", ("overlay", "bar", "disabled"))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        self.host._process(0.01)
+        self.assertEqual(self.host.last_rust_failure(), "")
+        self.assertEqual(self.bridge.count("pull_ui_frame"), 1)
+        self.assertEqual(self.bridge.count("step"), 1)
+        self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
+        self.assertEqual(self.bridge.count("pull_scene_frame"), 0)
+        frame = self.active_feature("overlay").frames[0]
+        self.assertIs(frame, self.active_feature("bar").frames[0])
+        self.assertEqual(plain_value(frame), self.bridge.ui_frame)
+
+    def test_ui_projection_falls_back_before_pull_for_older_or_mixed_consumers(self) -> None:
+        self.register_feature("bar", accepts_ui_frame=True)
+        self.register_feature("full")
+        self.register_feature("world", accepts_ui_frame=True, families=("terrain@1.0",))
+        solo = self.register_catalog("solo", ("bar",))
+        self.assertTrue(self.activate_rust(solo)["ok"])
+        self.host._process(0.01)
+        self.assertEqual(self.bridge.count("pull_ui_frame"), 1)
+        with patch.object(self.bridge, "has_method", side_effect=lambda n: n != "pull_ui_frame"):
+            self.assertTrue(self.activate_rust(solo)["ok"])
+            self.host._process(0.01)
+            self.assertEqual(self.host._rust_frame, self.bridge.frame_value)
+        for other in ("full", "world"):
+            catalog = self.register_catalog(other, ("bar", other))
+            self.assertTrue(self.activate_rust(catalog)["ok"])
+            self.host._process(0.01)
+            self.assertEqual(self.host._rust_frame, self.bridge.frame_value)
+            self.assertIs(
+                self.active_feature("bar").frames[0], self.active_feature(other).frames[0]
+            )
+        self.assertEqual(self.bridge.count("pull_typed_frame"), 3)
+        self.assertEqual(self.bridge.count("pull_ui_frame"), 1)
+
+    def test_ui_projection_refuses_bad_frames_without_retry_or_partial_publication(self) -> None:
+        self.register_feature("bar", families=("inventory-ui@1.0",), accepts_ui_frame=True)
+        catalog = self.register_catalog("guard", ("bar",))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        self.host._process(0.01)
+        previous = self.host._rust_frame
+        original = self.bridge.ui_frame
+        for case in ("missing", "extra", "duplicate", "epoch", "slot", "view", "stamp", "refused"):
+            with self.subTest(case=case):
+                frame = copy.deepcopy(original)
+                families = frame["families"]
+                inventory = next(
+                    r
+                    for f in families
+                    if f["key"]["logical_name"] == "inventory-ui"
+                    for r in f["records"]
+                    if r["view"]["tag"] == "Inventory"
+                )
+                match case:
+                    case "missing":
+                        families.pop()
+                    case "extra":
+                        families.append(
+                            {
+                                "key": {"logical_name": "terrain", "major": 1, "minor": 0},
+                                "records": [],
+                            }
+                        )
+                    case "duplicate":
+                        families[1] = families[0]
+                    case "epoch":
+                        inventory["header"]["epoch"] = "8"
+                    case "slot":
+                        inventory["view"]["value"]["selected"] = 9
+                    case "view":
+                        inventory["view"]["tag"] = "Unknown"
+                    case "stamp":
+                        frame["frame_index"] = "2"
+                    case "refused":
+                        self.bridge.refused.add("pull_ui_frame")
+                self.bridge.ui_frame = frame
+                self.host._process(0.01)
+                failure = "InvalidState" if case == "refused" else "InvalidInput"
+                self.assertEqual(self.host.last_rust_failure(), f"pull_ui_frame:{failure}")
+                self.assertIs(self.host._rust_frame, previous)
+                self.assertEqual(len(self.active_feature("bar").frames), 1)
+                self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
+        self.bridge.refused.clear()
+        self.bridge.ui_frame = original
+        self.host._process(0.01)
+        self.assertEqual(self.host.last_rust_failure(), "")
+        self.assertEqual(len(self.active_feature("bar").frames), 2)
 
     def test_scene_submits_only_validated_terrain_and_shares_small_views(self) -> None:
         self.register_feature("renderer", families=("terrain@1.0", "session@1.0"))
