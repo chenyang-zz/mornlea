@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use domain::{ChunkPos, CompanionId, Dimension};
-use storage::{HostileMobs, Metadata, PassiveMobs};
+use storage::{HostileMobs, PassiveMobs};
 
 use crate::contracts::{
     AgentHandle, AgentPoll, AgentRequest, AgentRequestId, ClientInstanceId, Clock, ConnectionId,
@@ -37,7 +37,7 @@ use crate::runtime::tick_loop::{ServerTick, TickStartup};
 use crate::runtime::trusted_observer::TrustedObserverHost;
 use crate::runtime::{LogLevel, RuntimeConfig};
 use crate::state::AuthorityState;
-use crate::store::disk::{DiskOptions, DiskStore};
+use crate::store::disk::DiskStore;
 use crate::store::mailbox::StoreMailbox;
 use crate::store::scheduler::{AutosaveScheduler, SchedulerConfig};
 use crate::store::shutdown::SharedScheduler;
@@ -154,28 +154,6 @@ fn uuid_v4(tag: u8) -> [u8; 16] {
     bytes[6] = 0x40;
     bytes[8] = 0x80;
     bytes
-}
-
-fn default_metadata() -> Metadata {
-    Metadata {
-        seed: 42,
-        spawn_dimension: 0,
-        spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
-        world_time_ticks: 0,
-        day_phase_offset: 0,
-        weather_kind: 0,
-        weather_ticks_remaining: 0,
-        depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
-        depths_seed_salt: 0,
-        difficulty: 0,
-    }
-}
-
-fn disk_options() -> DiskOptions {
-    DiskOptions {
-        region_handle_cap: 8,
-        create: default_metadata(),
-    }
 }
 
 fn server_limits() -> Result<ServerLimits, ServeError> {

@@ -2,6 +2,47 @@ use super::*;
 
 impl AuthorityState {
     pub fn try_new(limits: ServerLimits, world_seed: i64) -> Result<Self, ServerError> {
+        let metadata = Self::new_world_metadata(world_seed, 0x9e3779b97f4a7c15)?;
+        Self::try_new_with_metadata(limits, metadata)
+    }
+
+    pub(crate) fn new_world_metadata(
+        seed: i64,
+        depths_seed_salt: u64,
+    ) -> Result<Metadata, ServerError> {
+        let params = world::worldgen_params(seed, Dimension::OVERWORLD, true).map_err(|_| {
+            ServerError::Internal {
+                invariant: "worldgen parameters",
+            }
+        })?;
+        let [x, z] = engine::native::worldgen::overworld_spawn_anchor(&params).ok_or(
+            ServerError::Internal {
+                invariant: "dry overworld spawn anchor",
+            },
+        )?;
+        Ok(Metadata {
+            seed,
+            spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
+            spawn_anchor: storage::MetadataChunkPos { x, z },
+            world_time_ticks: 0,
+            day_phase_offset: 0,
+            weather_kind: 0,
+            weather_ticks_remaining: 0,
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_seed_salt,
+            difficulty: 0,
+        })
+    }
+
+    /// Restores a checked fixed record before any tick or provider starts.
+    /// Raw codec fields retain their source fidelity until live climate capture.
+    pub fn try_new_with_metadata(
+        limits: ServerLimits,
+        metadata: Metadata,
+    ) -> Result<Self, ServerError> {
+        storage::world_metadata_encoded_len(&metadata)
+            .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
+        let world_seed = metadata.seed;
         let mut commands = Vec::new();
         commands
             .try_reserve_exact(limits.queued_commands())
@@ -10,20 +51,6 @@ impl AuthorityState {
                 limit: limits.queued_commands(),
                 observed: limits.queued_commands(),
             })?;
-        let metadata = Metadata {
-            seed: world_seed,
-            spawn_dimension: 0,
-            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
-            world_time_ticks: 0,
-            day_phase_offset: 0,
-            weather_kind: 0,
-            weather_ticks_remaining: 0,
-            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
-            depths_seed_salt: 0x9e3779b97f4a7c15,
-            difficulty: 0,
-        };
-        storage::world_metadata_encoded_len(&metadata)
-            .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
         Ok(Self {
             limits,
             phase: ServerPhase::Running,
@@ -79,19 +106,6 @@ impl AuthorityState {
         })
     }
 
-    /// Restores a checked fixed record before any tick or provider starts.
-    /// Raw codec fields retain their source fidelity until live climate capture.
-    pub fn try_new_with_metadata(
-        limits: ServerLimits,
-        metadata: Metadata,
-    ) -> Result<Self, ServerError> {
-        storage::world_metadata_encoded_len(&metadata)
-            .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
-        let mut authority = Self::try_new(limits, metadata.seed)?;
-        authority.metadata = metadata;
-        Ok(authority)
-    }
-
     pub(crate) fn try_new_with_rules(
         limits: ServerLimits,
         metadata: Metadata,
@@ -115,6 +129,87 @@ impl AuthorityState {
             weather_remaining: metadata.weather_ticks_remaining,
             difficulty: metadata.difficulty,
             tunables,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::actor_placement::{
+        BodySpace, PlacementWorld, SpawnColumn, SpawnTier, body_space, scan_spawn_column,
+        support_contact,
+    };
+    use domain::{BlockPos, ChunkPos};
+    use engine::native::{contracts::world::WorldgenOp, worldgen::NativeWorldgen};
+
+    struct GeneratedChunk<'a> {
+        chunk: ChunkPos,
+        blocks: &'a [u16],
+        air: u16,
+    }
+
+    impl PlacementWorld for GeneratedChunk<'_> {
+        fn ready_revision(&self, key: crate::core::contracts::ChunkKey) -> Option<u64> {
+            (key.dimension == Dimension::OVERWORLD && key.pos == self.chunk).then_some(1)
+        }
+
+        fn block_at(&self, dimension: Dimension, pos: BlockPos) -> Option<u16> {
+            if dimension != Dimension::OVERWORLD
+                || pos.x() >> 4 != self.chunk.x()
+                || pos.z() >> 4 != self.chunk.z()
+            {
+                return None;
+            }
+            if !(domain::MIN_Y..domain::MAX_Y).contains(&pos.y()) {
+                return Some(self.air);
+            }
+            Some(self.blocks[domain::chunk_block_index(pos) as usize])
+        }
+    }
+
+    #[test]
+    fn new_overworld_spawn_anchor_has_dry_ground() {
+        let limits = ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap();
+        let mut blocks = vec![0; domain::BLOCKS_PER_SECTION * domain::SECTIONS_PER_CHUNK];
+        for (seed, expected) in [
+            (12345, (6, -2)),
+            (42, (-2, 0)),
+            (-617, (16, 2)),
+            (71239, (19, 28)),
+        ] {
+            let authority = AuthorityState::try_new(limits, seed).unwrap();
+            let anchor = authority.metadata.spawn_anchor;
+            assert_eq!((anchor.x, anchor.z), expected, "{seed}");
+            let params = world::worldgen_params(seed, Dimension::OVERWORLD, true).unwrap();
+            NativeWorldgen
+                .generate_chunk(&params, [anchor.x, anchor.z], &mut blocks)
+                .unwrap();
+            let generated = GeneratedChunk {
+                chunk: ChunkPos::new(anchor.x, anchor.z),
+                blocks: &blocks,
+                air: params.materials().air,
+            };
+            let column = SpawnColumn {
+                x: anchor.x * 16,
+                z: anchor.z * 16,
+            };
+            let spawn = scan_spawn_column(&generated, Dimension::OVERWORLD, column, 1.62)
+                .unwrap()
+                .site
+                .expect("anchor column has a spawn site");
+            assert_eq!(spawn.tier, SpawnTier::Dry, "{seed}: {anchor:?}");
+            assert_eq!(
+                body_space(&generated, Dimension::OVERWORLD, spawn.position).unwrap(),
+                BodySpace {
+                    free: true,
+                    ready: true,
+                },
+                "{seed}: {anchor:?}"
+            );
+            let support =
+                support_contact(&generated, Dimension::OVERWORLD, spawn.position).unwrap();
+            assert!(support.complete && support.any, "{seed}: {anchor:?}");
         }
     }
 }

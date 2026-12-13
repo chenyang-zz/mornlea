@@ -1,6 +1,3 @@
-//! Snow in the default 26.3 overworld. Biomes share a class when their
-//! precipitation agrees across the heights reached by terrain and oak crowns.
-//! Recheck these intervals when the preset or terrain amplitude changes.
 mod depth;
 mod noise;
 mod temperature;
@@ -8,17 +5,76 @@ mod temperature;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 
+const QUART_SIZE: i32 = 4;
+
 thread_local! {
     static CLIMATE: RefCell<Option<Climate>> = const { RefCell::new(None) };
 }
 
-pub(super) fn snow_at(seed: i64, pos: [i32; 3]) -> bool {
+fn with_climate<T>(seed: i64, sample: impl FnOnce(&mut Climate) -> T) -> T {
     CLIMATE.with_borrow_mut(|slot| {
         let climate = match slot {
             Some(c) if c.world_seed == seed => c,
             _ => slot.insert(Climate::new(seed)),
         };
-        climate.snowy(pos)
+        sample(climate)
+    })
+}
+
+pub(super) fn snow_at(seed: i64, pos: [i32; 3]) -> bool {
+    with_climate(seed, |c| c.snowy(pos))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Surface {
+    pub temperature: f32,
+    pub humidity: f32,
+    pub continents: f32,
+    pub erosion: f32,
+    pub ridge: f32,
+    pub offset: f32,
+}
+
+impl Surface {
+    pub(super) fn reference_y(self) -> f32 {
+        (depth::BASE_OFFSET + self.offset) * 128.
+    }
+
+    fn lerp(self, other: Self, t: f32) -> Self {
+        let mix = |a, b| a + t * (b - a);
+        Self {
+            temperature: mix(self.temperature, other.temperature),
+            humidity: mix(self.humidity, other.humidity),
+            continents: mix(self.continents, other.continents),
+            erosion: mix(self.erosion, other.erosion),
+            ridge: mix(self.ridge, other.ridge),
+            offset: mix(self.offset, other.offset),
+        }
+    }
+}
+
+fn quart_index(block: i32) -> i32 {
+    block.div_euclid(QUART_SIZE)
+}
+
+pub(super) fn quart_surface(seed: i64, block: [i32; 2]) -> Surface {
+    let [qx, qz] = block.map(quart_index);
+    with_climate(seed, |c| c.column(qx, qz).surface)
+}
+
+pub(super) fn surface(seed: i64, x: i32, z: i32) -> Surface {
+    with_climate(seed, |c| {
+        let [qx, qz] = [x, z].map(quart_index);
+        let [tx, tz] = [x, z].map(|n| n.rem_euclid(QUART_SIZE) as f32 / QUART_SIZE as f32);
+        if tx == 0. && tz == 0. {
+            return c.column(qx, qz).surface;
+        }
+        let mut row = |z| {
+            c.column(qx, z)
+                .surface
+                .lerp(c.column(qx + 1, z).surface, tx)
+        };
+        row(qz).lerp(row(qz + 1), tz)
     })
 }
 
@@ -29,15 +85,9 @@ struct Climate {
     fields: noise::Fields,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct ColumnKey {
-    x: i32,
-    z: i32,
-    below_windswept_snow: bool,
-}
-
 struct Column {
-    key: ColumnKey,
+    key: [i32; 2],
+    surface: Surface,
     candidate: Option<(Biome, depth::BiomeDistances)>,
 }
 
@@ -52,22 +102,30 @@ impl Climate {
         }
     }
 
-    fn snowy(&mut self, pos: [i32; 3]) -> bool {
-        const MAX_QUART_Y_BELOW_WINDSWEPT_SNOW: i32 = 24;
-        let [x, y, z] = self.quart(pos);
-        let key = ColumnKey {
-            x,
-            z,
-            below_windswept_snow: y <= MAX_QUART_Y_BELOW_WINDSWEPT_SNOW,
-        };
+    fn column(&mut self, x: i32, z: i32) -> &Column {
         let slot = &mut self.columns[((x & 15) + 16 * (z & 7)) as usize];
-        let column = match slot {
-            Some(c) if c.key == key => c,
-            _ => slot.insert(Column {
-                key,
-                candidate: self.fields.sample(key).and_then(snow_candidate),
-            }),
-        };
+        if slot.as_ref().is_none_or(|c| c.key != [x, z]) {
+            let surface = self.fields.sample(x, z);
+            *slot = Some(Column {
+                key: [x, z],
+                surface,
+                candidate: snow_candidate(surface),
+            });
+        }
+        slot.as_ref().unwrap()
+    }
+
+    fn snowy(&mut self, pos: [i32; 3]) -> bool {
+        let [x, y, z] = self.quart(pos);
+        let column = self.column(x, z);
+        let s = column.surface;
+        const MAX_QUART_Y_BELOW_WINDSWEPT_SNOW: i32 = 24;
+        if y <= MAX_QUART_Y_BELOW_WINDSWEPT_SNOW
+            && s.temperature > -0.45
+            && (s.temperature >= 0.2 || s.erosion > -0.375)
+        {
+            return false;
+        }
         column
             .candidate
             .as_ref()
@@ -112,11 +170,12 @@ impl Climate {
     }
 }
 
-fn snow_candidate(fields: [f32; 5]) -> Option<(Biome, depth::BiomeDistances)> {
-    let coords = fields.map(|f| (f * 10_000.) as i32);
+fn snow_candidate(s: Surface) -> Option<(Biome, depth::BiomeDistances)> {
+    let coords =
+        [s.temperature, s.humidity, s.continents, s.erosion, s.ridge].map(|f| (f * 10_000.) as i32);
     match biome(coords) {
         Biome::Dry | Biome::Mild => None,
-        region => Some((region, depth::BiomeDistances::new(coords, fields))),
+        region => Some((region, depth::BiomeDistances::new(coords, s.offset))),
     }
 }
 

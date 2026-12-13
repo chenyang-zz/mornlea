@@ -7,6 +7,7 @@ fn authority(time: u64) -> AuthorityState {
     let limits = ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap();
     let mut metadata = AuthorityState::try_new(limits, 42).unwrap().metadata;
     metadata.world_time_ticks = time;
+    metadata.spawn_anchor = storage::MetadataChunkPos { x: 0, z: 0 };
     AuthorityState::try_new_with_metadata(limits, metadata).unwrap()
 }
 

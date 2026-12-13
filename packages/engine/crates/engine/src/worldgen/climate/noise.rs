@@ -192,24 +192,21 @@ impl Fields {
         }
     }
 
-    pub(super) fn sample(&self, key: super::ColumnKey) -> Option<[f32; 5]> {
-        let (x, z) = (f64::from(key.x), f64::from(key.z));
+    pub(super) fn sample(&self, x: i32, z: i32) -> super::Surface {
+        let (x, z) = (f64::from(x), f64::from(z));
         let px = x + f64::from(self.shift.sample([x, 0., z]) * 4.);
         let pz = z + f64::from(self.shift.sample([z, x, 0.]) * 4.);
         let at = [px, 0., pz];
-        let temperature = self.temperature.sample(at);
+        let continents = self.continents.sample(at);
         let erosion = self.erosion.sample(at);
-        let outside_cold_band = temperature > -0.45;
-        let excludes_snowy_mountains = temperature >= 0.2 || erosion > -0.375;
-        if key.below_windswept_snow && outside_cold_band && excludes_snowy_mountains {
-            return None;
-        }
-        Some([
-            temperature,
-            self.humidity.sample(at),
-            self.continents.sample(at),
+        let ridge = self.ridge.sample(at);
+        super::Surface {
+            temperature: self.temperature.sample(at),
+            humidity: self.humidity.sample(at),
+            continents,
             erosion,
-            self.ridge.sample(at),
-        ])
+            ridge,
+            offset: super::depth::land(continents, erosion, ridge),
+        }
     }
 }

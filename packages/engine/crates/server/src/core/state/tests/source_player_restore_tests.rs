@@ -9,11 +9,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use storage::{ContainerSnapshot, StorageKind};
 
 fn fresh() -> AuthorityState {
-    AuthorityState::try_new(
+    let mut state = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         42,
     )
-    .unwrap()
+    .unwrap();
+    state.metadata.spawn_anchor = storage::MetadataChunkPos { x: 0, z: 0 };
+    state
 }
 fn login(tag: u8) -> AdmittedLogin {
     let mut id = [0; 16];

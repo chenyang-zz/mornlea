@@ -1,4 +1,5 @@
 use super::KernelError;
+use crate::worldgen::TerrainPreset;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Materials {
@@ -46,7 +47,7 @@ pub struct WorldgenParams {
     pub(crate) seed: i64,
     pub(crate) materials: Materials,
     pub(crate) perm: [u8; 512],
-    snow_layer: Option<u16>,
+    preset: TerrainPreset,
 }
 
 impl WorldgenParams {
@@ -66,16 +67,16 @@ impl WorldgenParams {
             seed,
             materials,
             perm,
-            snow_layer: None,
+            preset: TerrainPreset::Base,
         })
     }
 
-    /// The caller selects a precipitation layer only for dimensions with weather.
-    pub fn with_snow_layer(mut self, layer: u16) -> Result<Self, KernelError> {
-        if self.materials.as_slice().contains(&layer) {
+    /// Selects the climate-driven terrain and its thin snow material together.
+    pub fn with_overworld(mut self, snow_layer: u16) -> Result<Self, KernelError> {
+        if self.materials.as_slice().contains(&snow_layer) {
             return Err(KernelError::InvalidInput);
         }
-        self.snow_layer = Some(layer);
+        self.preset = TerrainPreset::Overworld { snow_layer };
         Ok(self)
     }
 
@@ -95,7 +96,7 @@ impl WorldgenParams {
     pub(crate) fn as_legacy(&self) -> crate::worldgen::WorldgenParams {
         crate::worldgen::WorldgenParams {
             seed: self.seed,
-            snow_layer: self.snow_layer,
+            preset: self.preset,
             materials: crate::worldgen::Materials {
                 air: self.materials.air,
                 stone: self.materials.stone,

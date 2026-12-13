@@ -16,7 +16,10 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     let listen = transport.local_addr().map_err(ServeError::Bind)?;
     let mut login = LoginDriver::new();
 
-    let mut disk = DiskStore::open(&options.world, disk_options()).map_err(ServeError::Disk)?;
+    let mut disk = DiskStore::open_with_create(&options.world, 8, || {
+        AuthorityState::new_world_metadata(42, 0)
+    })
+    .map_err(ServeError::Disk)?;
     let mut authority = AuthorityState::try_new_with_rules(
         server_limits()?,
         disk.metadata().clone(),

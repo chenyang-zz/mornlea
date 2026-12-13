@@ -52,6 +52,33 @@ impl DiskStore {
         options: DiskOptions,
         factory: Box<dyn Fn() -> Box<dyn DiskIo> + Send>,
     ) -> Result<Self, ServerError> {
+        Self::with_metadata_factory(
+            root,
+            options.region_handle_cap,
+            || Ok(options.create),
+            factory,
+        )
+    }
+
+    pub(crate) fn open_with_create(
+        root: &Path,
+        region_handle_cap: usize,
+        create: impl FnOnce() -> Result<Metadata, ServerError>,
+    ) -> Result<Self, ServerError> {
+        Self::with_metadata_factory(
+            root,
+            region_handle_cap,
+            create,
+            Box::new(|| Box::new(NativeDiskIo)),
+        )
+    }
+
+    fn with_metadata_factory(
+        root: &Path,
+        region_handle_cap: usize,
+        create: impl FnOnce() -> Result<Metadata, ServerError>,
+        factory: Box<dyn Fn() -> Box<dyn DiskIo> + Send>,
+    ) -> Result<Self, ServerError> {
         fs::create_dir_all(root).map_err(|error| io_error(Operation::Replace, error))?;
         let lease = WorldLease::acquire(root)?;
         let mut files = AtomicFiles::with_io(root, factory())?;
@@ -61,15 +88,16 @@ impl DiskStore {
                 operation: Operation::Load,
                 kind: io::ErrorKind::NotFound,
             }) => {
+                let metadata = create()?;
                 let snapshot = OwnedSnapshot {
                     key: SaveKey::Metadata,
                     revision: 1,
                     estimated_bytes: storage::METADATA_RECORD_LENGTH,
                     urgency: crate::core::contracts::SaveUrgency::Autosave,
-                    value: SaveValue::Metadata(options.create.clone()),
+                    value: SaveValue::Metadata(metadata.clone()),
                 };
                 files.save(&snapshot, &IoCancellation::new())?;
-                options.create
+                metadata
             }
             Ok(_) => unreachable!("metadata key decodes to metadata"),
             Err(error) => return Err(error),
@@ -80,10 +108,10 @@ impl DiskStore {
             lease,
             files,
             regions: Vec::new(),
-            cap: if options.region_handle_cap == 0 {
+            cap: if region_handle_cap == 0 {
                 256
             } else {
-                options.region_handle_cap
+                region_handle_cap
             },
             clock: 0,
             factory,

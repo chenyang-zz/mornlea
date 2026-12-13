@@ -1,5 +1,4 @@
-//! A cave biome can win the six-dimensional climate search even at the
-//! surface of Mornlea's height map. Only evaluate depth for snowy candidates.
+pub(super) const BASE_OFFSET: f32 = 0.49625;
 
 pub(super) struct BiomeDistances {
     land_offset: f32,
@@ -9,14 +8,13 @@ pub(super) struct BiomeDistances {
 }
 
 impl BiomeDistances {
-    pub(super) fn new([_, h, c, e, w]: [i32; 5], [_, _, coast, erosion, ridge]: [f32; 5]) -> Self {
-        let folded = ((ridge.abs() - 2. / 3.).abs() - 1. / 3.) * -3.;
+    pub(super) fn new([_, h, c, e, w]: [i32; 5], land_offset: f32) -> Self {
         let gap = |x: i32, l: i32, r: i32| i64::from(x - x.clamp(l, r)).pow(2);
         let dripstone = gap(c, 8000, 10000);
         let lush = gap(h, 7000, 10000) + gap(c, -10000, 10000);
         let sulfur = gap(c, -1900, 5500) + gap(e, 4500, 10000) + gap(w, -11000, -8500);
         Self {
-            land_offset: land(coast, erosion, folded),
+            land_offset,
             surface_horizontal_sq: gap(c, -12000, 10000),
             shallow_cave_horizontal_sq: dripstone.min(lush).min(sulfur),
             deep_dark_horizontal_sq: gap(e, -10000, -3750) + gap(c, -10000, 10000),
@@ -24,7 +22,7 @@ impl BiomeDistances {
     }
 
     pub(super) fn prefers_cave_biome(&self, y: i32) -> bool {
-        let vertical = (0.49625 - (y as f32 / 32.) + self.land_offset) * 10_000.;
+        let vertical = (BASE_OFFSET - (y as f32 / 32.) + self.land_offset) * 10_000.;
         let d = vertical as i64;
         let surface = d.pow(2).min((d - 10000).pow(2)) + self.surface_horizontal_sq;
         let shallow_cave = (d - d.clamp(2000, 9000)).pow(2) + self.shallow_cave_horizontal_sq;
@@ -46,7 +44,8 @@ fn spline(x: f32, points: &[(f32, f32, f32)]) -> f32 {
     v + t * (u - v) + t * (1. - t) * (left + t * (right - left))
 }
 
-fn land(c: f32, e: f32, r: f32) -> f32 {
+pub(super) fn land(c: f32, e: f32, ridge: f32) -> f32 {
+    let r = ((ridge.abs() - 2. / 3.).abs() - 1. / 3.) * -3.;
     let shore = region(e, r, 0);
     spline(
         c,

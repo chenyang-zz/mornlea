@@ -4,8 +4,10 @@
 
 mod climate;
 mod noise;
+pub(crate) mod spawn;
 mod terrain;
 mod trees;
+mod vegetation;
 use trees::*;
 mod tree_blocks;
 pub(crate) use tree_blocks::*;
@@ -24,16 +26,10 @@ pub(crate) const SECTION_SHIFT: u32 = 4;
 pub(crate) const CHUNK_VOLUME: usize =
     (SECTION_SIZE as usize) * (SECTION_SIZE as usize) * ((WORLD_MAX_Y - WORLD_MIN_Y) as usize);
 
-// 地形常量,与 Go 版逐字一致。
 const SEA_LEVEL: f64 = 64.0;
-/// 海平面的整数 Y 值,注水判定用。单独写成 i32 常量而不是由 `SEA_LEVEL`
-/// 转换,是为了避免在常量上下文里做浮点转换;`sea_level_constants_agree`
-/// 测试钉死两者一致。
-///
-/// `pub(crate)`:engine ABI v6 起远环壳(lod 模块)的海平面钳制与注水判定
-/// 必须引用同一个常量——两处各写一份 64 会在任一侧调整海平面时静默分叉
-/// (fluid × 远环,变更 rust-engine-lod-shell 的 Ruling 22)。
 pub(crate) const SEA_LEVEL_Y: i32 = 64;
+const OVERWORLD_SEA_LEVEL: i32 = 63;
+const OVERWORLD_WATER_TOP: i32 = OVERWORLD_SEA_LEVEL - 1;
 const TERRAIN_AMP: f64 = 48.0;
 const TERRAIN_SCALE: f64 = 1.0 / 256.0;
 const OCTAVES: usize = 5;
@@ -63,13 +59,6 @@ const IRON_SALT: u64 = 0xC2B2_AE3D_27D4_EB4F;
 const OAK_TREE_CELL_SHIFT: u32 = 3;
 const OAK_TREE_SALT: u64 = 0xA24B_AED4_963E_E407;
 
-/// 运行时树形几何(树苗长成橡树)的参数派生 salt,ASCII "SAPLTREE"。
-///
-/// 与 `OAK_TREE_SALT`(世界生成 8×8 候选格网格)和
-/// `SHORT_GRASS_GENERATION_SALT`(自然短草列)完全独立:生长几何必须能从
-/// 任意根坐标确定性派生,不能借用世界生成的候选格网格,否则同一坐标的
-/// 生长结果会随区块生成顺序与候选格布局漂移。冻结后不得改动,改动即让
-/// 既有世界里的树苗长成另一棵树。
 const TREE_BLOCKS_SALT: u64 = 0x5341_504C_5452_4545;
 
 /// 运行时树形几何写入的方块编号:协议稳定值,与 Go `core` 的 `OakLogID`
@@ -84,10 +73,6 @@ const TREE_BLOCKS_LEAVES: u16 = 19;
 /// 显式失败而不是静默截断。
 const TREE_BLOCKS_MAX_RECORDS: usize = 128;
 
-/// 自然短草列判定的冻结 salt(natural-grass-seeds design 决策 3)。
-/// 只借用既有 `ore_hash` wrapping 整数哈希,不用全局 RNG、浮点概率或
-/// 区块内坐标;`hash & 3 == 0` 给合格草地列恰 1/4 的独立稀疏命中,与玩家
-/// 除草掉落的 salt 完全独立。
 const SHORT_GRASS_GENERATION_SALT: u64 = 0x5348_4F52_5447_5253;
 
 /// 调用方传入的方块材料表;engine 不硬编码任何 BlockID。
@@ -173,15 +158,25 @@ impl Materials {
 /// 单次 worldgen 调用的全部确定性输入:seed、材料表与 Go 播种的 perm 表。
 pub(crate) struct WorldgenParams {
     pub seed: i64,
-    pub snow_layer: Option<u16>,
+    pub preset: TerrainPreset,
     pub materials: Materials,
     /// 512 项 Perlin 置换表;u8 取值域即合法域,索引 `perm[perm[i]+j]` 恒在界内。
     pub perm: [u8; 512],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TerrainPreset {
+    Base,
+    Overworld { snow_layer: u16 },
+}
+
 type HeightMap = [[i32; SECTION_SIZE as usize]; SECTION_SIZE as usize];
 
 impl WorldgenParams {
+    pub(crate) fn is_overworld(&self) -> bool {
+        matches!(self.preset, TerrainPreset::Overworld { .. })
+    }
+
     /// Decorations follow the same priority as the full chunk pass.
     pub(crate) fn base_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
@@ -207,7 +202,7 @@ impl WorldgenParams {
             return self.materials.short_grass;
         }
         if y == column.height.max(tree_top) + 1
-            && let Some(layer) = self.snow_layer
+            && let TerrainPreset::Overworld { snow_layer: layer } = self.preset
             && climate::snow_at(self.seed, [x, y, z])
         {
             return layer;
@@ -215,18 +210,20 @@ impl WorldgenParams {
         self.materials.air
     }
 
-    /// 海平面注水的单点形式:世界高度范围内且 `y <= SEA_LEVEL_Y` 时为 water,
-    /// 否则为 air。Y 界外不注水,与 `generate_chunk` 只写 `[MIN_Y, MAX_Y)` 一致。
+    pub(crate) fn water_top_y(&self) -> i32 {
+        if self.is_overworld() {
+            OVERWORLD_WATER_TOP
+        } else {
+            SEA_LEVEL_Y
+        }
+    }
+
     fn sea_block_at(&self, y: i32) -> u16 {
-        if (WORLD_MIN_Y..=SEA_LEVEL_Y).contains(&y) {
+        if (WORLD_MIN_Y..=self.water_top_y()).contains(&y) {
             self.materials.water
         } else {
             self.materials.air
         }
-    }
-
-    fn short_grass_candidate(&self, x: i32, z: i32) -> bool {
-        ore_hash(self.seed, x, 0, z, SHORT_GRASS_GENERATION_SALT) & 3 == 0
     }
 
     pub(crate) fn snow_at_surface(&self, x: i32, top: i32, z: i32, material: u16) -> bool {
@@ -243,20 +240,12 @@ impl WorldgenParams {
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
 
-        for lz in 0..SECTION_SIZE {
-            for lx in 0..SECTION_SIZE {
-                let wx = base_x.wrapping_add(lx);
-                let wz = base_z.wrapping_add(lz);
-                let column = self.column_at(wx, wz);
-                heights[lz as usize][lx as usize] = column.height;
-                column.write_into(lx, lz, dense);
-            }
-        }
+        self.write_terrain(base_x, base_z, &mut heights, dense);
         let mut tops = heights;
         self.apply_oak_trees(chunk_x, chunk_z, dense, &mut tops);
         self.flood_sea_level(dense);
         self.apply_short_grass(base_x, base_z, &heights, dense);
-        if let Some(layer) = self.snow_layer {
+        if let TerrainPreset::Overworld { snow_layer: layer } = self.preset {
             self.apply_snow(base_x, base_z, &tops, layer, dense);
         }
     }
@@ -326,7 +315,7 @@ impl WorldgenParams {
     fn flood_sea_level(&self, dense: &mut [u16]) {
         let m = self.materials;
         const LAYER_CELLS: usize = (SECTION_SIZE as usize) * (SECTION_SIZE as usize);
-        for y in WORLD_MIN_Y..=SEA_LEVEL_Y {
+        for y in WORLD_MIN_Y..=self.water_top_y() {
             let layer = (y - WORLD_MIN_Y) as usize * LAYER_CELLS;
             for cell in &mut dense[layer..layer + LAYER_CELLS] {
                 if *cell == m.air {
@@ -341,6 +330,7 @@ impl WorldgenParams {
 ///
 /// Go 侧表达式 `hash ^= uint64(v) + K + hash<<6 + hash>>2` 为一串 uint64
 /// 回绕加法后再异或,此处逐项用 wrapping_add 镜像。
+#[inline]
 fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
     let mut hash = (seed as u64) ^ salt;
     for value in [i64::from(x), i64::from(y), i64::from(z)] {
@@ -377,12 +367,6 @@ pub(crate) fn dense_index(lx: i32, y: i32, lz: i32) -> usize {
 #[path = "worldgen_tests.rs"]
 mod tests;
 
-/// 运行时树形几何(`tree_blocks`)的主题测试。
-///
-/// 该入口与世界生成的 8×8 候选格橡树是两条独立路径:参数由 `TREE_BLOCKS_SALT`
-/// 从 (世界种子, 根坐标) 派生,因此这里既不断言世界生成行为,也不复用
-/// `oak_tree_for_cell` 的语料;层形复用由「记录集合逐层等于普通档树冠层」
-/// 这一可观察断言覆盖。
 #[cfg(test)]
 #[path = "worldgen/tree_blocks_tests.rs"]
 mod tree_blocks_tests;
