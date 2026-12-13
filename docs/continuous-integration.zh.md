@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-13.1
+doc_revision: 2026-12-13.2
 language: zh-CN
 counterpart: continuous-integration.md
 ---
@@ -8,11 +8,13 @@ counterpart: continuous-integration.md
 
 每次克隆仓库后，运行一次 `make install-hooks`。安装器将 `core.hooksPath=scripts/ci` 写入当前仓库的 Git 配置，遇到已有的自定义钩子会停止。可用 `git config --local --get core.hooksPath` 确认。需要撤销安装时，先确认配置仍指向 `scripts/ci`，再执行 `git config --local --unset core.hooksPath`。
 
-[提交钩子](../scripts/ci/pre-commit)在暂存区的独立副本中检查空白字符、源码行数和模块存放位置。部分提交只检查选中的改动。检查失败、暂存区发生变化或检查改写了已跟踪文件时，提交会停止。钩子退出时清理临时副本，保留未暂存的修改。
+[提交钩子](../scripts/ci/pre-commit)在 Git 暂存区的临时副本中格式化本次改动的文件。`rustfmt` 处理已暂存的 `.rs` 文件，`ruff format` 处理已暂存的 `.py` 和 `.pyi` 文件，并遵守项目的排除规则。Rust 使用引擎工具链。Godot 工程及其脚本使用 Godot 锁定的 Ruff 版本，其他 Python 文件使用 Agent 锁定的版本。
 
-运行 `scripts/ci/pre-commit` 可复现暂存区检查。Git 钩子禁止启动测试。提交前请根据[改动路径](../scripts/ci/check-changed.py)单独运行受影响的测试。
+钩子只做格式化和暂存区空白检查，不运行构建或测试。格式化失败、空白检查失败或格式化期间暂存内容变化都会阻止提交。直接运行 `scripts/ci/pre-commit` 也会应用格式化结果。
 
-开发时用 `make check-changed` 检查工作区，包括已暂存、未暂存和 Git 未忽略的未跟踪文件。运行 `python3 scripts/ci/check-changed.py --dry-run` 可预览命令。跨组件改动时，对照清单补跑未覆盖的[调用方测试](notes/test-quickstart.zh.md)。
+钩子只同步工作区里没有未暂存改动的文件。如果执行 `git commit` 时指定了文件路径，且格式化产生了改动，钩子会更新这些文件并暂停提交。再次执行原命令即可提交。
+
+遵守[仓库测试范围规定](../AGENTS.md#never-run-full-test-suites)，只运行与本次改动有关的[专项测试](notes/test-quickstart.zh.md)。禁止运行全量测试。 运行 `python3 scripts/ci/check-changed.py --dry-run` 预览受影响的测试，跨组件改动时还需检查调用方。
 
 ## 源码行数与模块存放位置
 
@@ -21,15 +23,3 @@ counterpart: continuous-integration.md
 - 新增、复制或改名的生产源码文件最多 **500 个物理行**，注释、空行和末尾没有换行符的最后一行都计入。原路径下已超限的文件仍可修改。文件缩减到上限以内后，后续提交就必须保持合规。
 - 新增文件时，若本次提交的目录树中已有 `remote/`，请使用 `remote/transport.rs`。同级的 `remote_transport.rs` 和目录内的 `remote/remote_transport.rs` 都重复了模块名。允许基础文件 `remote.rs` 与同名目录并存。已有文件可保留原路径。
 - 测试文件只检查存放位置。移动时保留测试发现标记，例如 `remote/transport_test.go`。
-
-## 可选的全量检查
-
-手动运行 `make local-check` 可在工作区启动[当前平台的全量检查](../scripts/ci/local-check.sh)。下载依赖可能需要联网。所有 `ci-*` 目标都在本地运行。
-
-- `make ci-preflight` 检查工具、格式、代理钩子测试、注释、包清单和静态审计。依赖原生库的资源生成测试在 Rust 构建后执行。
-- `make ci-frontend` 根据锁文件安装 pnpm 依赖，检查类型、测试和已提交的构建产物。`make ci-rust-quality` 检查格式、Clippy、工作区测试和迁移样本。
-- macOS 构建并验证动态库，打包桌面程序和许可声明，对五个 Go 模块执行 vet 和竞态测试，并验证服务端、Agent 和客户端集成。八人实测在竞态检测器外运行。
-- Linux amd64 构建并验证服务端包，检查支持的 Go 包，运行服务端及其他 Linux 竞态测试，以及服务端和 Agent 集成测试。
-- 所有主机都会检查 Godot 工程、生成资源和回滚边界。在 Apple 芯片的 Mac 上，改动涉及 Godot 输入路径时，还会验证固定版本的编辑器、内嵌 Python、原生构建、无窗口冒烟测试和离线导出运行时。其他主机会明确报告未验证该运行时。
-
-原生产物清单绑定候选版本和本机平台。报告问题时请记录失败命令和运行平台。一次成功的检查仅覆盖实际运行的平台。

@@ -1,6 +1,6 @@
 # Build and runtime tools
 
-[Local checks](ci/AGENTS.md) select tests by changed path. `agents/gates.sh` checks the working tree. Test the agent hooks with `node --test scripts/agent-hooks/guard.test.mjs`.
+[Commit checks](ci/AGENTS.md) format staged sources and check whitespace. Run affected tests separately. `agents/gates.sh` checks the working tree. Test the agent hooks with `node --test scripts/agent-hooks/guard.test.mjs`.
 
 ## Server activation and restore
 

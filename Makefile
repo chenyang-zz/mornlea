@@ -32,7 +32,7 @@ GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./pa
 .PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check frontend-check frontend-visual-check frontend-visual-update dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-target-check godot-entity-check godot-environment-check godot-hud-check godot-disconnect-check godot-smoke godot-terrain-check godot-capability-check godot-playable-smoke godot-visual-evidence godot-visual-compare godot-benchmark
 .PHONY: ci-rust-quality ci-frontend ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
-.PHONY: install-hooks check-changed local-check vet
+.PHONY: install-hooks check-changed vet
 install-hooks:
 	@set -e; current=$$(git config --get core.hooksPath || :); \
 	if [ "$$current" = scripts/ci ]; then exit 0; fi; \
@@ -49,9 +49,6 @@ vet:
 check-changed:
 	python3 scripts/ci/check-changed.py
 
-local-check:
-	scripts/ci/local-check.sh
-
 run test test-multiplayer bench-multiplayer visual-check visual-update: rust
 build: rust
 test-race: rust
@@ -62,14 +59,9 @@ help:
 		'  make run              运行游戏，可通过 ARGS 传递参数' \
 		'  make build            构建 bin/mornlea、bin/mornlea-server 与同目录 Rust dylib' \
 		'  make build-linux-server 构建 Linux amd64 专服与同目录 Rust .so' \
-		'  make test             运行全部测试(按 go.work 五模块逐一循环)' \
-		'  make test-race        使用 race detector 运行全部测试(五模块循环,语义与单模块仓库一致)' \
-		'  make test-race-short   race detector 快速冒烟(五模块循环 + `-short` 跳过重型测试)' \
 		'  make test-race-changed 只对改动包及其反向依赖跑 race(T1 层;RACE_BASE=ref 换基线)' \
-		'  make install-hooks    Enable staged checks in this clone' \
+		'  make install-hooks    Enable staged formatting and whitespace checks' \
 		'  make check-changed    Run tests related to working tree changes' \
-		'  make dev-check        Alias for check-changed' \
-		'  make local-check      Run the full host checks on demand' \
 		'  make install-rust-cache  Enable local Rust artifact reuse across Mornlea worktrees' \
 		'  make rust-cache-stats    Show shared Rust cache hits and disk usage' \
 		'  make ci-preflight     检查本地工具、代码规范和包分区' \
@@ -90,7 +82,6 @@ help:
 		'  make archcheck        验证依赖闭包与无图形服务端边界' \
 		'  make comment-language-check 验证英文源码注释迁移基线只能下降' \
 		'  make rust             构建固定版本的 Rust cdylib' \
-		'  make rust-check       运行 Rust 格式、clippy 与单测' \
 		'  make frontend-check   菜单 WebView 前端门禁(冻结安装+typecheck+vitest+构建+dist 一致)' \
 		'  make companion-agent-check 运行伙伴 Agent locked 安装、格式、静态检查、类型检查与 Python 单测' \
 		'  make companion-agent-integration 运行无外网 Go/Python 伙伴 Agent 真进程合同' \

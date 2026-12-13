@@ -61,7 +61,7 @@
       ],
       "english_path": "README.md",
       "chinese_path": "README.zh.md",
-      "revision": "2026-12-13.1"
+      "revision": "2026-12-13.2"
     },
     {
       "id": "docs-agent-guidance",
@@ -141,7 +141,7 @@
       ],
       "english_path": "docs/continuous-integration.md",
       "chinese_path": "docs/continuous-integration.zh.md",
-      "revision": "2026-12-13.1"
+      "revision": "2026-12-13.2"
     },
     {
       "id": "runtime-interface-architecture",
@@ -339,7 +339,7 @@
       ],
       "english_path": "docs/notes/test-quickstart.md",
       "chinese_path": "docs/notes/test-quickstart.zh.md",
-      "revision": "2026-12-13.2"
+      "revision": "2026-12-13.3"
     },
     {
       "id": "visual-verification-guide",

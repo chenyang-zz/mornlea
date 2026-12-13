@@ -1,5 +1,11 @@
 # Architecture and ownership
 
+## Project layout
+
+Map each responsibility to its Mornlea owner. Trace which packages may depend on it and where its tests and tools belong. Prefer an existing module when it fits. Split a package or crate when it clarifies ownership or isolates a dependency. Verify changed boundaries with the relevant dependency audits or contract tests.
+
+## Runtime boundaries
+
 - The server owns world and player state. Clients mirror state, predict reversible actions and present confirmed results. Memory and TCP share login, validation and simulation.
 - The [current runtime](../docs/architecture.md) uses five Go modules in [go.work](../go.work). The root is a workspace. The server must stay independent of client packages.
 - Go calls Rust through the existing ABI bridges. `engine` owns numerical kernels. `client` owns GPU rendering. Keep WebGPU bindings out of Go.

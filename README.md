@@ -155,13 +155,8 @@ Several player notes are written in Chinese.
 | `make build` | Package both executables, both Rust libraries and the Pastelcraft notices |
 | `make install-hooks` | Enable [local pre-commit checks](docs/continuous-integration.md) once per clone |
 | `make check-changed` | Run tests for the changes in your working tree |
-| `make local-check` | Run the full platform checks on demand |
 | `make build-linux-server` | Linux amd64 headless server plus `libmornlea_engine.so` |
-| `make test` | Go tests for all five modules |
-| `make test-race` | The same tests with the race detector |
-| `make dev-check` | Alias for `make check-changed` |
 | `make rust` | Build the pinned Rust cdylibs |
-| `make rust-check` | Rust fmt, clippy, and workspace tests |
 | `make install-rust-cache` | Enable the optional [Rust cache across worktrees](docs/notes/test-quickstart.md#rust-worktree-cache) once per user |
 | `make rust-cache-stats` | Show cache hits and disk usage |
 | `make visual-check` | Compare headless frames with the visual baselines |

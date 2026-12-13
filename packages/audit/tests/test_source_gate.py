@@ -14,7 +14,9 @@ class Repository:
         self.root = root
 
     def run(self, *args, check=True):
-        return subprocess.run(args, cwd=self.root, capture_output=True, text=True, check=check)
+        return subprocess.run(
+            args, cwd=self.root, capture_output=True, text=True, check=check
+        )
 
     def git(self, *args, check=True):
         return self.run("git", *args, check=check)
@@ -47,12 +49,11 @@ def staged(repo_root: Path, tmp_path: Path):
     return repo
 
 
-def test_commit_checks_index_and_preserves_worktree(staged):
-    staged.git("config", "core.hooksPath", "scripts/ci")
+def test_source_checker_reads_index_and_preserves_worktree(staged):
     source = "packages/engine/crates/server/src/rules/water flow.rs"
     path = staged.stage(source, b"// code\n" * 500 + b"last line")
     path.write_bytes(b"short\n")
-    failed = staged.git("commit", "-qm", "test: reject oversized module", check=False)
+    failed = staged.check()
     assert failed.returncode != 0
     assert f"{source}: 501 physical lines (limit 500)" in failed.stderr
     assert "related-checks-ran" not in failed.stderr
@@ -60,11 +61,12 @@ def test_commit_checks_index_and_preserves_worktree(staged):
 
     staged.stage(source, b"// code\n" * 500)
     path.write_bytes(b"unstaged\n" * 501)
+    assert staged.check().returncode == 0
     staged.git("commit", "-qm", "test: accept exactly five hundred lines")
     assert staged.git("show", "HEAD:" + source).stdout == "// code\n" * 500
     assert path.read_bytes() == b"unstaged\n" * 501
     staged.git("add", source)
-    assert staged.git("commit", "-qm", "test: reject later growth", check=False).returncode != 0
+    assert staged.check().returncode != 0
 
 
 def test_crlf_blank_lines_and_unterminated_last_line(staged):
@@ -76,8 +78,8 @@ def test_crlf_blank_lines_and_unterminated_last_line(staged):
 
 
 def test_partial_commit_checks_only_selected_files(staged):
-    staged.git("config", "core.hooksPath", "scripts/ci")
     staged.git("commit", "-qm", "test: install hook")
+    staged.git("config", "core.hooksPath", "scripts/ci")
     large = "packages/server/large.go"
     small = "packages/server/small.go"
     staged.stage(large, b"line\n" * 501)
@@ -87,21 +89,19 @@ def test_partial_commit_checks_only_selected_files(staged):
     assert f"{large}: 501 physical lines" in staged.check().stderr
 
 
-def test_commit_runs_the_staged_source_checker(staged):
+def test_commit_leaves_source_checks_to_the_explicit_command(staged):
     staged.git("commit", "-qm", "test: seed checker")
     staged.git("config", "core.hooksPath", "scripts/ci")
-    checker = "scripts/ci/check-source.py"
-    original = (staged.root / checker).read_bytes()
-    strict = original.replace(b"LIMIT = 500", b"LIMIT = 400")
-    staged.stage("packages/shared/world/cell.go", b"code\n" * 450)
-    path = staged.stage(checker, strict)
-    path.write_bytes(original)
-    rejected = staged.git("commit", "-qm", "test: reject staged violation", check=False)
-    assert "450 physical lines (limit 400)" in rejected.stderr
-    staged.stage(checker, original)
-    path.write_bytes(strict)
-    staged.git("commit", "-qm", "test: accept staged source")
-    assert path.read_bytes() == strict
+    path = staged.stage("packages/shared/world/cell.go", b"code\n" * 501)
+    path.write_bytes(b"unstaged\n")
+    assert "501 physical lines (limit 500)" in staged.check().stderr
+    staged.git("commit", "-qm", "test: commit without running source checks")
+    assert path.read_bytes() == b"unstaged\n"
+    result = staged.run(
+        sys.executable, "scripts/ci/check-source.py", "--base", "HEAD^", check=False
+    )
+    assert result.returncode == 1
+    assert "501 physical lines (limit 500)" in result.stderr
 
 
 def test_legacy_exemptions_do_not_follow_copies_or_renames(staged):
@@ -140,31 +140,43 @@ def test_module_paths_use_staged_directories_and_keep_test_markers(staged):
     nested = f"{root}/src/network/codec/packet.rs"
     staged.stage(nested)
     staged.git("commit", "-qm", "test: seed existing module")
-    staged.git("config", "core.hooksPath", "scripts/ci")
     staged.stage(f"{root}/src/network/codec_frame.rs")
     staged.stage(f"{root}/src/network/network_send.rs")
     staged.stage(f"{root}/tests/server/server_load.rs", b"test\n" * 800)
     staged.stage("packages/server/fluid/fluid_edge_test.go")
     staged.stage("packages/agent/tests/tools/test_tools_call.py")
-    result = staged.git("commit", "-qm", "test: reject misplaced modules", check=False)
+    result = staged.check()
     assert result.returncode != 0
-    for target in ("src/network/codec/frame.rs", "src/network/send.rs", "tests/server/load.rs"):
+    for target in (
+        "src/network/codec/frame.rs",
+        "src/network/send.rs",
+        "tests/server/load.rs",
+    ):
         assert f"use {root}/{target}" in result.stderr
     assert "use packages/server/fluid/edge_test.go" in result.stderr
     assert "use packages/agent/tests/tools/test_call.py" in result.stderr
     assert "physical lines" not in result.stderr
     assert "network_peer.rs" not in result.stderr
-    staged.git("mv", f"{root}/src/network/codec_frame.rs", f"{root}/src/network/codec/frame.rs")
-    staged.git("mv", f"{root}/src/network/network_send.rs", f"{root}/src/network/send.rs")
-    staged.git("mv", f"{root}/tests/server/server_load.rs", f"{root}/tests/server/load.rs")
     staged.git(
-        "mv", "packages/server/fluid/fluid_edge_test.go", "packages/server/fluid/edge_test.go"
+        "mv", f"{root}/src/network/codec_frame.rs", f"{root}/src/network/codec/frame.rs"
+    )
+    staged.git(
+        "mv", f"{root}/src/network/network_send.rs", f"{root}/src/network/send.rs"
+    )
+    staged.git(
+        "mv", f"{root}/tests/server/server_load.rs", f"{root}/tests/server/load.rs"
+    )
+    staged.git(
+        "mv",
+        "packages/server/fluid/fluid_edge_test.go",
+        "packages/server/fluid/edge_test.go",
     )
     staged.git(
         "mv",
         "packages/agent/tests/tools/test_tools_call.py",
         "packages/agent/tests/tools/test_call.py",
     )
+    assert staged.check().returncode == 0
     staged.git("commit", "-qm", "test: use suggested placement")
 
 
@@ -234,7 +246,9 @@ def test_checker_selects_its_own_tests(repo_root, staged, monkeypatch):
     monkeypatch.delenv("MORNLEA_VALIDATION_BASE", raising=False)
     staged.git("commit", "-qm", "test: seed checker")
     staged.stage("scripts/ci/check-source.py")
-    preview = staged.run(sys.executable, repo_root / "scripts/ci/check-changed.py", "--dry-run")
+    preview = staged.run(
+        sys.executable, repo_root / "scripts/ci/check-changed.py", "--dry-run"
+    )
     assert [arg for arg in shlex.split(preview.stdout) if arg.endswith(".py")] == [
         "packages/audit/tests/test_source_gate.py"
     ]

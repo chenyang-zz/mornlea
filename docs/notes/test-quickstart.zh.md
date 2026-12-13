@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.2
+doc_revision: 2026-12-13.3
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -8,11 +8,15 @@ counterpart: test-quickstart.md
 
 [English](test-quickstart.md)
 
-在仓库根目录运行 `make check-changed`。要运行单个用例，可向 pytest 传入节点 ID。要在一个文件里选择一组相关用例，可加 `-k`。例如，`uv run --project packages/audit --locked pytest packages/audit/tests/test_local_validation.py -k hook` 只检查提交钩子。
+在仓库根目录运行以下命令。要运行单个用例，可向 pytest 传入节点 ID。要在一个文件里选择一组相关用例，可加 `-k`。例如，`uv run --project packages/audit --locked pytest packages/audit/tests/test_local_validation.py -k hook` 只检查提交钩子。
 
 | 范围 | 命令 |
 | --- | --- |
-| 暂存区空白字符和源码检查（不运行测试） | `scripts/ci/pre-commit` |
+| 暂存区格式化和空白检查（不运行测试） | `scripts/ci/pre-commit` |
+| 暂存区源码行数与模块位置 | `python3 scripts/ci/check-source.py` |
+| 提交格式化 | `uv run --project packages/audit --locked pytest packages/audit/tests/test_commit_formatting.py` |
+| Go 物理包 | `go test ./packages/shared/physics` |
+| Rust 协议包 | `cd packages/engine && cargo test -p protocol --locked` |
 | 存储编解码 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p storage` |
 | 服务端持久化与还原 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test persistence_failure` |
 | 自分支分叉以来改动的 Go 包及其依赖方 | `make test-race-changed` |

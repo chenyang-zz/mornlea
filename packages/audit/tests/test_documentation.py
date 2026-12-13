@@ -52,10 +52,20 @@ from audit.dependencies import get_package_imports
 def test_repository_has_no_tracked_project_skills_or_commands(repo_root: Path) -> None:
     """Verify that Git tracks no repository-local skills or OpenSpec commands."""
     tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", ".codex/skills", ".claude/skills", ".claude/commands/opsx"],
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--",
+            ".codex/skills",
+            ".claude/skills",
+            ".claude/commands/opsx",
+        ],
         cwd=repo_root,
     )
-    assert not tracked, "Tracked project skills or commands:\n" + tracked.decode().replace("\0", "\n")
+    assert not tracked, (
+        "Tracked project skills or commands:\n" + tracked.decode().replace("\0", "\n")
+    )
 
 
 def test_documentation_verification_default_signatures() -> None:
@@ -69,20 +79,35 @@ def test_documentation_verification_default_signatures() -> None:
 def test_documentation_manifest_classifies_current_markdown(repo_root: Path) -> None:
     """Validate documentation manifest shape against governed markdown files in the repository."""
     problems = verify_doc_manifest(repo_root)
-    assert not problems, f"Documentation manifest verification failed:\n" + "\n".join(problems)
+    assert not problems, f"Documentation manifest verification failed:\n" + "\n".join(
+        problems
+    )
 
 
-def test_documentation_manifest_validation_rejects_duplicate_and_unclassified_entries() -> None:
+def test_documentation_manifest_validation_rejects_duplicate_and_unclassified_entries() -> (
+    None
+):
     """Verify manifest shape validation rejects duplicate IDs and unclassified paths."""
     manifest = {
         "schema_version": 1,
         "documents": [
             {"id": "duplicate", "classification": "machine", "paths": ["AGENTS.md"]},
-            {"id": "duplicate", "classification": "machine", "paths": ["AGENTS.md", "README.en.md"]},
+            {
+                "id": "duplicate",
+                "classification": "machine",
+                "paths": ["AGENTS.md", "README.en.md"],
+            },
         ],
     }
-    problems = "\n".join(validate_documentation_manifest_shape(manifest, ["AGENTS.md", "README.md"]))
-    for want in ["duplicate document id", "classified by both", "README.en.md", "README.md"]:
+    problems = "\n".join(
+        validate_documentation_manifest_shape(manifest, ["AGENTS.md", "README.md"])
+    )
+    for want in [
+        "duplicate document id",
+        "classified by both",
+        "README.en.md",
+        "README.md",
+    ]:
         assert want in problems, f"Manifest problems must mention {want!r}:\n{problems}"
 
 
@@ -99,18 +124,25 @@ def test_documentation_manifest_legacy_entries_cannot_declare_partial_pairs() ->
             }
         ],
     }
-    problems = "\n".join(validate_documentation_manifest_shape(manifest, ["docs/legacy.md"]))
+    problems = "\n".join(
+        validate_documentation_manifest_shape(manifest, ["docs/legacy.md"])
+    )
     assert "must not declare bilingual path or revision metadata" in problems, (
         f"Legacy partial pair was accepted:\n{problems}"
     )
 
 
-def test_legacy_documentation_remains_unchanged_until_pair_migration(repo_root: Path) -> None:
+def test_legacy_documentation_remains_unchanged_until_pair_migration(
+    repo_root: Path,
+) -> None:
     """Verify that governed legacy documentation in the manifest has not been modified."""
     manifest = read_documentation_manifest(repo_root)
     changed = changed_repository_paths(repo_root)
     problems = legacy_documentation_change_problems(manifest, changed)
-    assert not problems, f"Legacy documentation was modified without pair migration:\n" + "\n".join(problems)
+    assert not problems, (
+        f"Legacy documentation was modified without pair migration:\n"
+        + "\n".join(problems)
+    )
 
 
 def test_legacy_documentation_change_requires_pair_migration() -> None:
@@ -118,10 +150,16 @@ def test_legacy_documentation_change_requires_pair_migration() -> None:
     manifest = {
         "schema_version": 1,
         "documents": [
-            {"id": "legacy-guide", "classification": "legacy", "paths": ["docs/legacy.md"]},
+            {
+                "id": "legacy-guide",
+                "classification": "legacy",
+                "paths": ["docs/legacy.md"],
+            },
         ],
     }
-    problems = "\n".join(legacy_documentation_change_problems(manifest, {"docs/legacy.md": True}))
+    problems = "\n".join(
+        legacy_documentation_change_problems(manifest, {"docs/legacy.md": True})
+    )
     assert "must migrate to an English *.md and Chinese *.zh.md pair" in problems, (
         f"Changed legacy document was accepted:\n{problems}"
     )
@@ -130,10 +168,14 @@ def test_legacy_documentation_change_requires_pair_migration() -> None:
 def test_completed_documentation_pairs_are_synchronized(repo_root: Path) -> None:
     """Verify that all completed bilingual documentation pairs have valid synchronized front matter."""
     problems = verify_doc_pairs(repo_root)
-    assert not problems, f"Bilingual documentation pair verification failed:\n" + "\n".join(problems)
+    assert not problems, (
+        f"Bilingual documentation pair verification failed:\n" + "\n".join(problems)
+    )
 
 
-def test_documentation_pair_validation_rejects_missing_and_mismatched_metadata(tmp_path: Path) -> None:
+def test_documentation_pair_validation_rejects_missing_and_mismatched_metadata(
+    tmp_path: Path,
+) -> None:
     """Verify bilingual pair validation detects missing counterparts and mismatched metadata."""
     entry = {
         "id": "sample",
@@ -172,7 +214,9 @@ def test_documentation_pair_validation_rejects_missing_and_mismatched_metadata(t
     )
     problems_str = "\n".join(validate_documentation_pair(tmp_path, entry))
     for want in ["doc_id", "doc_revision", "language", "counterpart"]:
-        assert want in problems_str, f"Mismatched pair problems must mention {want}:\n{problems_str}"
+        assert want in problems_str, (
+            f"Mismatched pair problems must mention {want}:\n{problems_str}"
+        )
 
 
 def test_public_root_readme_omits_front_matter(tmp_path: Path) -> None:
@@ -188,10 +232,14 @@ def test_public_root_readme_omits_front_matter(tmp_path: Path) -> None:
     (tmp_path / "README.md").write_text("# Mornlea\n", encoding="utf-8")
     (tmp_path / "README.zh.md").write_text("# Mornlea\n", encoding="utf-8")
     problems = validate_documentation_pair(tmp_path, entry)
-    assert not problems, f"Public README pair without front matter was rejected:\n" + "\n".join(problems)
+    assert not problems, (
+        f"Public README pair without front matter was rejected:\n" + "\n".join(problems)
+    )
 
 
-def test_documentation_pair_validation_accepts_relative_counterparts(tmp_path: Path) -> None:
+def test_documentation_pair_validation_accepts_relative_counterparts(
+    tmp_path: Path,
+) -> None:
     """Verify valid relative counterparts in front matter are accepted."""
     entry = {
         "id": "sample",
@@ -228,7 +276,9 @@ def test_documentation_pair_validation_accepts_relative_counterparts(tmp_path: P
     assert not problems, f"Valid pair rejected:\n" + "\n".join(problems)
 
 
-def test_documentation_pair_validation_rejects_wrong_language_suffixes(tmp_path: Path) -> None:
+def test_documentation_pair_validation_rejects_wrong_language_suffixes(
+    tmp_path: Path,
+) -> None:
     """Verify pair validation rejects non-standard language path suffixes."""
     entry = {
         "id": "sample",
@@ -263,7 +313,9 @@ def test_documentation_pair_validation_rejects_wrong_language_suffixes(tmp_path:
     )
     problems_str = "\n".join(validate_documentation_pair(tmp_path, entry))
     for want in ["unsuffixed *.md", "*.zh.md"]:
-        assert want in problems_str, f"Pair problems must mention {want!r}:\n{problems_str}"
+        assert want in problems_str, (
+            f"Pair problems must mention {want!r}:\n{problems_str}"
+        )
 
 
 def test_documentation_manifest_forbids_english_suffix(repo_root: Path) -> None:
@@ -271,20 +323,28 @@ def test_documentation_manifest_forbids_english_suffix(repo_root: Path) -> None:
     manifest = read_documentation_manifest(repo_root)
     for entry in manifest.get("documents", []):
         for path in entry.get("paths", []):
-            assert not path.endswith(".en.md"), f"English-suffixed documentation path {path!r} is forbidden"
+            assert not path.endswith(".en.md"), (
+                f"English-suffixed documentation path {path!r} is forbidden"
+            )
 
 
 def test_documentation_links(repo_root: Path) -> None:
     """Verify all relative links in governed documentation and active changes resolve to existing files."""
     problems = verify_markdown_links(repo_root)
-    assert not problems, f"Documentation link verification failed:\n" + "\n".join(problems)
+    assert not problems, f"Documentation link verification failed:\n" + "\n".join(
+        problems
+    )
 
 
-def test_documentation_link_scope_covers_active_changes_but_not_archive(tmp_path: Path) -> None:
+def test_documentation_link_scope_covers_active_changes_but_not_archive(
+    tmp_path: Path,
+) -> None:
     """Verify documentation link scope covers active changes while skipping the frozen top-level archive."""
     manifest_file = tmp_path / DOCUMENTATION_MANIFEST_PATH
     manifest_file.parent.mkdir(parents=True, exist_ok=True)
-    manifest_file.write_text(json.dumps({"schema_version": 1, "documents": []}), encoding="utf-8")
+    manifest_file.write_text(
+        json.dumps({"schema_version": 1, "documents": []}), encoding="utf-8"
+    )
 
     files = {
         "openspec/changes/sample-change/proposal.md": "[gone](missing.md)\n",
@@ -323,7 +383,8 @@ def test_documentation_link_scope_covers_active_changes_but_not_archive(tmp_path
         assert problems[i].startswith(rel + " ")
 
     non_english = [
-        rel for rel in active_openspec_markdown(tmp_path)
+        rel
+        for rel in active_openspec_markdown(tmp_path)
         if len(non_english_markdown_prose_lines(files[rel])) != 0
     ]
     want_non_english = [
@@ -335,11 +396,19 @@ def test_documentation_link_scope_covers_active_changes_but_not_archive(tmp_path
 
 def test_documentation_link_validation_rejects_missing_target(tmp_path: Path) -> None:
     """Verify local link validator rejects missing targets and ignores external links."""
-    problems = documentation_link_problems(tmp_path, "docs/sample.md", "[missing](missing.md)\n")
-    assert len(problems) == 1 and "missing.md" in problems[0], f"Missing local link problems = {problems}"
+    problems = documentation_link_problems(
+        tmp_path, "docs/sample.md", "[missing](missing.md)\n"
+    )
+    assert len(problems) == 1 and "missing.md" in problems[0], (
+        f"Missing local link problems = {problems}"
+    )
 
-    ext_problems = documentation_link_problems(tmp_path, "docs/sample.md", "[external](https://example.com)\n")
-    assert len(ext_problems) == 0, f"External link must not be treated as a repository path: {ext_problems}"
+    ext_problems = documentation_link_problems(
+        tmp_path, "docs/sample.md", "[external](https://example.com)\n"
+    )
+    assert len(ext_problems) == 0, (
+        f"External link must not be treated as a repository path: {ext_problems}"
+    )
 
 
 def test_documentation_semantic_claims(repo_root: Path) -> None:
@@ -355,19 +424,34 @@ def test_documentation_semantic_claims(repo_root: Path) -> None:
         if en_path in paths and zh_path in paths:
             en_text = (repo_root / en_path).read_text(encoding="utf-8")
             zh_text = (repo_root / zh_path).read_text(encoding="utf-8")
-            all_problems.extend(validate_documentation_semantic_pair(
-                entry["id"], en_path, zh_path, en_text, zh_text
-            ))
-    assert not all_problems, "Semantic pair claim differences detected:\n" + "\n".join(all_problems)
+            all_problems.extend(
+                validate_documentation_semantic_pair(
+                    entry["id"], en_path, zh_path, en_text, zh_text
+                )
+            )
+    assert not all_problems, "Semantic pair claim differences detected:\n" + "\n".join(
+        all_problems
+    )
 
 
 def test_documentation_semantic_pair_rejects_command_path_and_version_drift() -> None:
     """Verify semantic claims checker rejects differences in commands, paths, links, and versions."""
     english = "Run `make dev-check`, then inspect `packages/client/runtime` and [architecture](architecture.md). Current protocol v44.\n"
     chinese = "Run `make test-race`, then inspect `packages/server/runtime` and [architecture](other.zh.md). Current protocol v43.\n"
-    problems_str = "\n".join(validate_documentation_semantic_pair("sample", "docs/sample.md", "docs/sample.zh.md", english, chinese))
-    for want in ["command claims differ", "repository path claims differ", "local link claims differ", "version claims differ"]:
-        assert want in problems_str, f"Semantic pair problems must mention {want!r}:\n{problems_str}"
+    problems_str = "\n".join(
+        validate_documentation_semantic_pair(
+            "sample", "docs/sample.md", "docs/sample.zh.md", english, chinese
+        )
+    )
+    for want in [
+        "command claims differ",
+        "repository path claims differ",
+        "local link claims differ",
+        "version claims differ",
+    ]:
+        assert want in problems_str, (
+            f"Semantic pair problems must mention {want!r}:\n{problems_str}"
+        )
 
 
 def test_current_documentation_versions(repo_root: Path) -> None:
@@ -390,7 +474,9 @@ def test_current_documentation_version_guard_ignores_explicit_history() -> None:
     """Verify that version checks ignore headings designated as historical."""
     text = "## Current\nengine ABI v11\n\n## Historical note\nengine ABI v10\n\n## Next\nclient ABI v19\n"
     stripped = strip_historical_markdown_sections(text)
-    assert "engine ABI v10" not in stripped, f"Historical section was not stripped:\n{stripped}"
+    assert "engine ABI v10" not in stripped, (
+        f"Historical section was not stripped:\n{stripped}"
+    )
     for want in ["engine ABI v11", "client ABI v19"]:
         assert want in stripped, f"Current claim {want!r} was incorrectly stripped"
 
@@ -400,18 +486,32 @@ def test_current_documentation_version_pattern_captures_one_value() -> None:
     for mapping in BASELINE_VERSION_MAPPINGS:
         for pat in current_documentation_version_patterns(mapping):
             compiled = re.compile(pat)
-            assert compiled.groups == 1, f"{mapping['name']} pattern {pat!r} has {compiled.groups} capture groups, want 1"
+            assert compiled.groups == 1, (
+                f"{mapping['name']} pattern {pat!r} has {compiled.groups} capture groups, want 1"
+            )
 
 
 def test_architecture_target_documents_foundation_and_rollback(repo_root: Path) -> None:
     """Verify target architecture documents foundation milestones, rollback principles, and cross-links."""
-    en_text = (repo_root / "docs" / "architecture-target.md").read_text(encoding="utf-8")
-    zh_text = (repo_root / "docs" / "architecture-target.zh.md").read_text(encoding="utf-8")
+    en_text = (repo_root / "docs" / "architecture-target.md").read_text(
+        encoding="utf-8"
+    )
+    zh_text = (repo_root / "docs" / "architecture-target.zh.md").read_text(
+        encoding="utf-8"
+    )
 
     en_fragments = [
         "status: target-not-current",
-        "F1", "F2", "F3",
-        "P8", "P9", "P10", "P11", "P12", "P13", "P14",
+        "F1",
+        "F2",
+        "F3",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
         "`apps/mornlea-godot/`",
         "`scripts/godot`",
         "No-Go rollback",
@@ -424,8 +524,11 @@ def test_architecture_target_documents_foundation_and_rollback(repo_root: Path) 
 
     zh_fragments = [
         "status: target-not-current",
-        "F1", "F2", "F3",
-        "P8", "P14",
+        "F1",
+        "F2",
+        "F3",
+        "P8",
+        "P14",
         "`apps/mornlea-godot/`",
         "`scripts/godot`",
         "No-Go rollback",
@@ -447,16 +550,24 @@ def test_architecture_target_documents_foundation_and_rollback(repo_root: Path) 
     }
     for rel, needle in cross_links.items():
         text = (repo_root / rel).read_text(encoding="utf-8")
-        assert needle in text, f"{rel} does not cross-link the target architecture document via {needle!r}"
+        assert needle in text, (
+            f"{rel} does not cross-link the target architecture document via {needle!r}"
+        )
 
 
 def test_root_guide_indexes_the_shared_instructions(repo_root: Path) -> None:
     guide = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
-    pages = {p.relative_to(repo_root).as_posix() for p in (repo_root / "instructions").rglob("*.md")}
+    guidance, _, index = guide.partition("\n## Shared instructions\n")
+    assert "[Horizon](https://github.com/horizon-rust/horizon)" in guidance
+    assert "## Never run full test suites" in guidance
+    pages = {
+        p.relative_to(repo_root).as_posix()
+        for p in (repo_root / "instructions").rglob("*.md")
+    }
     assert pages
     links = []
-    for line in guide.splitlines():
-        if not line.strip() or line.startswith("# "):
+    for line in index.splitlines():
+        if not line.strip():
             continue
         match = re.fullmatch(r"- \[[^]]+\]\((instructions/[^)]+\.md)\)", line)
         assert match, f"Expected an instruction link in AGENTS.md, got {line!r}"
@@ -471,11 +582,21 @@ def test_instruction_links_are_checked(tmp_path: Path) -> None:
     (tmp_path / page).write_text("[Missing](gone.md)")
     manifest = tmp_path / DOCUMENTATION_MANIFEST_PATH
     manifest.parent.mkdir()
-    manifest.write_text(json.dumps({"schema_version": 1, "documents": [
-        {"id": "engineering", "classification": "machine", "paths": [page]},
-    ]}))
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "documents": [
+                    {"id": "engineering", "classification": "machine", "paths": [page]},
+                ],
+            }
+        )
+    )
     assert page in current_governed_markdown(tmp_path)
-    assert any(page in error and "gone.md" in error for error in verify_markdown_links(tmp_path))
+    assert any(
+        page in error and "gone.md" in error
+        for error in verify_markdown_links(tmp_path)
+    )
 
 
 def test_scoped_guides_link_to_existing_targets(repo_root: Path) -> None:
@@ -503,12 +624,16 @@ def test_scoped_guides_link_to_existing_targets(repo_root: Path) -> None:
 def test_openspec_language(repo_root: Path) -> None:
     """Verify all active OpenSpec change artifacts and debt inventory contain only English prose."""
     problems = verify_openspec_language(repo_root)
-    assert not problems, f"OpenSpec language verification failed:\n" + "\n".join(problems)
+    assert not problems, f"OpenSpec language verification failed:\n" + "\n".join(
+        problems
+    )
 
 
-def test_openspec_language_classifier_excludes_only_code_and_localized_literals() -> None:
+def test_openspec_language_classifier_excludes_only_code_and_localized_literals() -> (
+    None
+):
     """Verify language classifier excludes code blocks, inline code, and localized literals."""
-    text = "English prose with `中文标识符`.\n\n```text\n中文 fixture\n```\n\nlocalized(\"中文界面文字\")\n"
+    text = 'English prose with `中文标识符`.\n\n```text\n中文 fixture\n```\n\nlocalized("中文界面文字")\n'
     assert len(non_english_markdown_prose_lines(text)) == 0
     text += "Normative 中文 prose must fail.\n"
     lines = non_english_markdown_prose_lines(text)
@@ -521,7 +646,9 @@ def test_openspec_language_debt_rejects_growth_and_replacement() -> None:
         "schema_version": 1,
         "total_files": 1,
         "total_lines": 2,
-        "files": [{"path": "openspec/specs/example/spec.md", "count": 2, "digest": "old"}],
+        "files": [
+            {"path": "openspec/specs/example/spec.md", "count": 2, "digest": "old"}
+        ],
     }
     current_new = {
         "schema_version": 1,
@@ -532,28 +659,44 @@ def test_openspec_language_debt_rejects_growth_and_replacement() -> None:
             {"path": "openspec/specs/new/spec.md", "count": 1, "digest": "new"},
         ],
     }
-    problems_new = "\n".join(compare_planning_language_debt(baseline, current_new, allow_decrease=True))
+    problems_new = "\n".join(
+        compare_planning_language_debt(baseline, current_new, allow_decrease=True)
+    )
     assert "new non-English planning debt" in problems_new
 
     current_replace = {
         "schema_version": 1,
         "total_files": 1,
         "total_lines": 2,
-        "files": [{"path": "openspec/specs/example/spec.md", "count": 2, "digest": "different"}],
+        "files": [
+            {
+                "path": "openspec/specs/example/spec.md",
+                "count": 2,
+                "digest": "different",
+            }
+        ],
     }
-    problems_replace = "\n".join(compare_planning_language_debt(baseline, current_replace, allow_decrease=True))
+    problems_replace = "\n".join(
+        compare_planning_language_debt(baseline, current_replace, allow_decrease=True)
+    )
     assert "changed without decreasing" in problems_replace
 
     current_decrease = {
         "schema_version": 1,
         "total_files": 1,
         "total_lines": 1,
-        "files": [{"path": "openspec/specs/example/spec.md", "count": 1, "digest": "smaller"}],
+        "files": [
+            {"path": "openspec/specs/example/spec.md", "count": 1, "digest": "smaller"}
+        ],
     }
-    problems_no_allow = "\n".join(compare_planning_language_debt(baseline, current_decrease, allow_decrease=False))
+    problems_no_allow = "\n".join(
+        compare_planning_language_debt(baseline, current_decrease, allow_decrease=False)
+    )
     assert "decreased from 2 to 1" in problems_no_allow
 
-    assert not compare_planning_language_debt(baseline, current_decrease, allow_decrease=True)
+    assert not compare_planning_language_debt(
+        baseline, current_decrease, allow_decrease=True
+    )
 
 
 def test_openspec_language_grandfather_allows_unchanged_debt() -> None:
@@ -562,7 +705,13 @@ def test_openspec_language_grandfather_allows_unchanged_debt() -> None:
         "schema_version": 1,
         "total_files": 1,
         "total_lines": 2,
-        "files": [{"path": "openspec/specs/example/spec.md", "count": 2, "digest": "unchanged-prose"}],
+        "files": [
+            {
+                "path": "openspec/specs/example/spec.md",
+                "count": 2,
+                "digest": "unchanged-prose",
+            }
+        ],
     }
     assert not compare_planning_language_debt(baseline, baseline, allow_decrease=False)
     assert not compare_planning_language_debt(baseline, baseline, allow_decrease=True)
@@ -585,17 +734,36 @@ def test_historical_planning_exemption(tmp_path: Path) -> None:
 def test_visual_baseline_routing(repo_root: Path) -> None:
     """Verify the repository has no renderer-specific visual class."""
     forbidden = repo_root / "testdata" / "visual-golden" / "godot"
-    assert not forbidden.exists(), f"Renderer-specific visual class must not exist: {forbidden}"
+    assert not forbidden.exists(), (
+        f"Renderer-specific visual class must not exist: {forbidden}"
+    )
 
 
 def test_visual_producer_ownership() -> None:
     """Verify visual evidence routing rules across test cases."""
     cases = [
-        {"path": "build/visual/godot-pilot/run-1/frame.png", "pilot": True, "want_error": False},
-        {"path": "testdata/visual-golden/world/frame.png", "pilot": True, "want_error": True},
+        {
+            "path": "build/visual/godot-pilot/run-1/frame.png",
+            "pilot": True,
+            "want_error": False,
+        },
+        {
+            "path": "testdata/visual-golden/world/frame.png",
+            "pilot": True,
+            "want_error": True,
+        },
         {"path": "testdata/visual-golden/godot/frame.png", "want_error": True},
-        {"path": "testdata/visual-golden/ui/panel.png", "update": True, "want_error": True},
-        {"path": "testdata/visual-golden/ui/panel.png", "update": True, "has_handoff": True, "want_error": False},
+        {
+            "path": "testdata/visual-golden/ui/panel.png",
+            "update": True,
+            "want_error": True,
+        },
+        {
+            "path": "testdata/visual-golden/ui/panel.png",
+            "update": True,
+            "has_handoff": True,
+            "want_error": False,
+        },
     ]
     for case in cases:
         err = validate_visual_evidence_route(
@@ -604,7 +772,9 @@ def test_visual_producer_ownership() -> None:
             update=case.get("update", False),
             has_handoff=case.get("has_handoff", False),
         )
-        assert (err is not None) == case["want_error"], f"Route test failed for {case}: {err}"
+        assert (err is not None) == case["want_error"], (
+            f"Route test failed for {case}: {err}"
+        )
 
 
 def test_architecture_pilot_profile(repo_root: Path) -> None:
@@ -613,33 +783,53 @@ def test_architecture_pilot_profile(repo_root: Path) -> None:
     assert PILOT_GO_CLIENT_CORE_PACKAGE in packages, (
         f"pilot profile must register the Go client-core transition package {PILOT_GO_CLIENT_CORE_PACKAGE}"
     )
-    assert "packages/client/runtime" in packages, "pilot profile must register packages/client/runtime"
-    assert "packages/client/presentation" in packages, "pilot profile must register packages/client/presentation"
+    assert "packages/client/runtime" in packages, (
+        "pilot profile must register packages/client/runtime"
+    )
+    assert "packages/client/presentation" in packages, (
+        "pilot profile must register packages/client/presentation"
+    )
 
     violations = architecture_realtime_growth_violations(packages, "pilot")
-    assert not violations, f"pilot real-time inventory drifted:\n" + "\n".join(violations)
+    assert not violations, f"pilot real-time inventory drifted:\n" + "\n".join(
+        violations
+    )
 
     gd_violations = architecture_gdscript_violations(repo_root, "pilot")
-    assert not gd_violations, f"pilot Bootstrap allowlist drifted:\n" + "\n".join(gd_violations)
+    assert not gd_violations, f"pilot Bootstrap allowlist drifted:\n" + "\n".join(
+        gd_violations
+    )
 
 
 def test_architecture_target_profile(repo_root: Path) -> None:
     """Verify target architecture profile rejects new Go real-time ownership and foreign host bindings."""
     packages = get_package_imports(repo_root)
     violations = architecture_realtime_growth_violations(packages, "target")
-    assert not violations, f"target profile found new Go real-time ownership:\n" + "\n".join(violations)
+    assert not violations, (
+        f"target profile found new Go real-time ownership:\n" + "\n".join(violations)
+    )
 
     gd_violations = architecture_gdscript_violations(repo_root, "target")
-    assert not gd_violations, f"target profile found production GDScript outside Bootstrap:\n" + "\n".join(gd_violations)
+    assert not gd_violations, (
+        f"target profile found production GDScript outside Bootstrap:\n"
+        + "\n".join(gd_violations)
+    )
 
     engine_violations = architecture_godot_engine_access_violations(repo_root)
-    assert not engine_violations, f"godot must not call the engine ABI directly:\n" + "\n".join(engine_violations)
+    assert not engine_violations, (
+        f"godot must not call the engine ABI directly:\n" + "\n".join(engine_violations)
+    )
 
     host_violations = architecture_go_host_boundary_from_imports(packages)
-    assert not host_violations, f"Go packages must not import Godot, Python, or GPU bindings:\n" + "\n".join(host_violations)
+    assert not host_violations, (
+        f"Go packages must not import Godot, Python, or GPU bindings:\n"
+        + "\n".join(host_violations)
+    )
 
     findings = scan_godot_script_discipline(repo_root / "apps" / "mornlea-godot")
-    assert not findings, f"Python/Godot feature code crossed a target ownership boundary:\n{findings}"
+    assert not findings, (
+        f"Python/Godot feature code crossed a target ownership boundary:\n{findings}"
+    )
 
 
 def test_architecture_profiles_detect_drift() -> None:
@@ -652,9 +842,15 @@ def test_architecture_profiles_detect_drift() -> None:
 
     # New client core is rejected in target profile
     drift_client = dict(contract)
-    drift_client["packages/client/cmd/mornlea-godot-core-v2"] = ["packages/client/runtime", "packages/shared/network/protocol"]
+    drift_client["packages/client/cmd/mornlea-godot-core-v2"] = [
+        "packages/client/runtime",
+        "packages/shared/network/protocol",
+    ]
     v_client = architecture_realtime_growth_violations(drift_client, "target")
-    assert len(v_client) == 1 and "packages/client/cmd/mornlea-godot-core-v2" in v_client[0]
+    assert (
+        len(v_client) == 1
+        and "packages/client/cmd/mornlea-godot-core-v2" in v_client[0]
+    )
 
     # New protocol owning package is rejected
     drift_proto = dict(contract)
@@ -675,14 +871,17 @@ def test_architecture_profiles_detect_drift() -> None:
     assert len(engine_violations) == 2
 
     # Go Godot import is rejected
-    host_violations = architecture_go_host_boundary_from_imports({
-        "packages/client/runtime": ["github.com/godot-rust/gdext"],
-    })
+    host_violations = architecture_go_host_boundary_from_imports(
+        {
+            "packages/client/runtime": ["github.com/godot-rust/gdext"],
+        }
+    )
     assert len(host_violations) == 1 and "Godot" in host_violations[0]
 
 
-
-def test_staged_checkout_retains_documentation_delta(tmp_path: Path, monkeypatch) -> None:
+def test_staged_checkout_retains_documentation_delta(
+    tmp_path: Path, monkeypatch
+) -> None:
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
 

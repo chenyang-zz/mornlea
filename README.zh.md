@@ -155,13 +155,8 @@ apps/
 | `make build` | 打包两个可执行文件、两份 Rust 动态库和 Pastelcraft 许可声明 |
 | `make install-hooks` | 每次克隆后启用[本地提交前检查](docs/continuous-integration.zh.md) |
 | `make check-changed` | 只运行与工作区改动相关的测试 |
-| `make local-check` | 按需手动运行当前平台的全量检查 |
 | `make build-linux-server` | Linux amd64 无图形服务端以及 `libmornlea_engine.so` |
-| `make test` | 五个模块的 Go 测试 |
-| `make test-race` | 带 race detector 的同一组测试 |
-| `make dev-check` | `make check-changed` 的别名 |
 | `make rust` | 构建固定版本的 Rust cdylib |
-| `make rust-check` | Rust fmt、clippy 和 workspace 测试 |
 | `make install-rust-cache` | 启用可选的 [Rust 工作树共享缓存](docs/notes/test-quickstart.zh.md#rust-工作树共享缓存)，每个用户安装一次 |
 | `make rust-cache-stats` | 查看缓存命中和磁盘占用 |
 | `make visual-check` | 把无头帧与视觉基线比较 |

@@ -58,10 +58,14 @@ def changed_paths(snapshot_base):
         return subprocess.check_output(["git", *args])
 
     if snapshot_base:
-        data = git("diff", "--no-renames", "--name-only", "-z", snapshot_base, "HEAD", "--")
+        data = git(
+            "diff", "--no-renames", "--name-only", "-z", snapshot_base, "HEAD", "--"
+        )
     else:
         ref = subprocess.run(
-            ["git", "rev-parse", "--verify", "-q", "HEAD"], stdout=subprocess.PIPE, check=False
+            ["git", "rev-parse", "--verify", "-q", "HEAD"],
+            stdout=subprocess.PIPE,
+            check=False,
         )
         if ref.returncode == 1:
             head = git("hash-object", "-t", "tree", os.devnull).strip()
@@ -75,19 +79,26 @@ def changed_paths(snapshot_base):
 
 def python_tests(project, path):
     tests = Path(project, "tests")
-    if path.is_relative_to(tests) and (path.match("test_*.py") or path.match("*_test.py")):
+    if path.is_relative_to(tests) and (
+        path.match("test_*.py") or path.match("*_test.py")
+    ):
         return {path} if path.is_file() else set()
     if project == AUDIT:
         owners = AUDIT_TESTS.get(path.stem, "workspace")
     else:
-        owners = next((AGENT_TESTS[p] for p in path.parts[2:] if p in AGENT_TESTS), "import_boundaries")
+        owners = next(
+            (AGENT_TESTS[p] for p in path.parts[2:] if p in AGENT_TESTS),
+            "import_boundaries",
+        )
     selected = {tests / f"test_{owner}.py" for owner in owners.split()}
     if project == AGENT and "src" in path.parts and path.suffix == ".py":
-        module = ".".join(path.with_suffix("").parts[path.parts.index("src") + 1 :]).removesuffix(
-            ".__init__"
-        )
+        module = ".".join(
+            path.with_suffix("").parts[path.parts.index("src") + 1 :]
+        ).removesuffix(".__init__")
         selected.update(
-            test for test in tests.glob("test_*.py") if module in test.read_text(encoding="utf-8")
+            test
+            for test in tests.glob("test_*.py")
+            if module in test.read_text(encoding="utf-8")
         )
     return selected
 
@@ -132,7 +143,9 @@ def commands(paths):
     rust_workspace = False
     for name in paths:
         path = Path(name)
-        frontend = next((root for root in FRONTENDS if name.startswith(root + "/")), None)
+        frontend = next(
+            (root for root in FRONTENDS if name.startswith(root + "/")), None
+        )
         if name.endswith(".md") or name.startswith("docs/"):
             audit.update(f"test_documentation.py::test_{node}" for node in DOC_CHECKS)
             if name.startswith("docs/architecture-target"):
@@ -140,10 +153,14 @@ def commands(paths):
                     "test_documentation.py::test_architecture_target_documents_foundation_and_rollback"
                 )
         elif name.startswith(AUDIT + "/"):
-            audit.update(str(p.relative_to(AUDIT + "/tests")) for p in python_tests(AUDIT, path))
+            audit.update(
+                str(p.relative_to(AUDIT + "/tests")) for p in python_tests(AUDIT, path)
+            )
         elif name.startswith(AGENT + "/"):
             agent.update(python_tests(AGENT, path))
-        elif name.startswith("packages/contracts/companion-agent/") and name.endswith(".json"):
+        elif name.startswith("packages/contracts/companion-agent/") and name.endswith(
+            ".json"
+        ):
             agent.add(Path(AGENT, "tests/test_contracts.py"))
             audit.add("test_companion_agent.py")
         elif name in {"go.work", "go.work.sum"} or path.name in {"go.mod", "go.sum"}:
@@ -163,8 +180,10 @@ def commands(paths):
         }:
             audit.add("test_local_validation.py")
             if name == "scripts/ci/pre-commit":
-                audit.add("test_source_gate.py")
-        elif name == "Makefile" or name.startswith(("scripts/ci/", ".github/workflows/")):
+                audit.update(("test_source_gate.py", "test_commit_formatting.py"))
+        elif name == "Makefile" or name.startswith(
+            ("scripts/ci/", ".github/workflows/")
+        ):
             audit.add("test_ci_workflows.py")
             if name == "Makefile" or name.startswith(".github/"):
                 audit.add("test_local_validation.py")
@@ -174,7 +193,17 @@ def commands(paths):
             test = script_test(path)
             if test.is_file():
                 scripts.add(
-                    ("uv", "run", "--project", AUDIT, "--locked", "python", "-m", "unittest", str(test))
+                    (
+                        "uv",
+                        "run",
+                        "--project",
+                        AUDIT,
+                        "--locked",
+                        "python",
+                        "-m",
+                        "unittest",
+                        str(test),
+                    )
                 )
             elif name.startswith(("apps/mornlea-godot/", "scripts/godot/")):
                 audit.add("test_godot.py")
@@ -195,7 +224,9 @@ def commands(paths):
             if not (root / "Cargo.toml").is_file():
                 continue
             target = (
-                Path(path.parts[5]).stem if len(path.parts) >= 6 and path.parts[4] == "tests" else ""
+                Path(path.parts[5]).stem
+                if len(path.parts) >= 6 and path.parts[4] == "tests"
+                else ""
             )
             if not (root / "tests" / (target + ".rs")).is_file():
                 target = ""
@@ -209,9 +240,24 @@ def commands(paths):
 
     if audit:
         files = sorted(
-            f"{AUDIT}/tests/{t}" for t in audit if "::" not in t or t.split("::")[0] not in audit
+            f"{AUDIT}/tests/{t}"
+            for t in audit
+            if "::" not in t or t.split("::")[0] not in audit
         )
-        yield ".", ["uv", "run", "--project", AUDIT, "--locked", "pytest", "-m", "not native", *files]
+        yield (
+            ".",
+            [
+                "uv",
+                "run",
+                "--project",
+                AUDIT,
+                "--locked",
+                "pytest",
+                "-m",
+                "not native",
+                *files,
+            ],
+        )
     if agent:
         files = sorted(str(test.relative_to(AGENT)) for test in agent)
         yield AGENT, ["uv", "run", "--locked", "pytest", *files]
@@ -261,7 +307,10 @@ def main():
         print("No applicable tests for changed files.")
     for cwd, argv in checks:
         command = shlex.join(argv)
-        print(command if cwd == "." else f"(cd {shlex.quote(cwd)} && {command})", flush=True)
+        print(
+            command if cwd == "." else f"(cd {shlex.quote(cwd)} && {command})",
+            flush=True,
+        )
         if not args.dry_run:
             subprocess.run(argv, cwd=cwd, check=True)
 
