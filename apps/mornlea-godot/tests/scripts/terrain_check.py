@@ -2,10 +2,8 @@
 
 This is the headless terrain check: it activates the production feature
 catalog (including session, input, actors, view, HUD, and world), connects
-the pilot session to the transcript
-helper started by the gate script, and steps the session while the world
-feature's own per-frame typed calls ingest world batches and drive the
-terrain stage. After each scenario stage it asserts the bridge's structural
+the pilot session to the transcript helper, and observes the production
+host's session and terrain updates. After each stage it checks the bridge's
 terrain summary: the initial snapshot's section appears at its first
 revision, the chunk delta advances revisions and adds the delta section,
 the forget stage leaves no live section (the no-stale proof), the server
@@ -38,9 +36,6 @@ PORT_VARIABLE = "MORNLEA_TERRAIN_CHECK_PORT"
 # plus mesh and step convergence fits comfortably inside 3600 frames at the
 # engine's frame cadence, and the gate's own deadline bounds the run.
 STAGE_FRAME_BUDGET = 3600
-STEP_ELAPSED_NS = 16_666_667
-STEP_MESSAGE_BUDGET = 64
-STEP_MESH_BUDGET = 64
 
 PLAY_TEXT = "Play"
 DISCONNECTED_TEXT = "Disconnected"
@@ -101,8 +96,6 @@ class terrain_check(Node):
     _address: str
     _initial_revisions: dict[tuple[int, int, int, int], int]
     _last_summary: str
-    _steps_ok: int
-    _first_step_error: int
     _last_status: str
 
     def _ready(self) -> None:
@@ -116,8 +109,6 @@ class terrain_check(Node):
         self._address = ""
         self._initial_revisions = {}
         self._last_summary = ""
-        self._steps_ok = 0
-        self._first_step_error = -1
         self._last_status = ""
         if self._bridge is None:
             self._failures.append("the typed bridge node is missing from the check scene")
@@ -189,17 +180,10 @@ class terrain_check(Node):
         if session is None or self._stage == "done" or self._failures:
             return
         self._frames += 1
-        # The driver owns the bounded step; the world feature's own
-        # `_process` performs its two typed terrain calls in the same frame.
+        # The host steps and consumes the world batch once per frame. A
+        # second step here can overwrite a snapshot before the world pull.
         bridge = self._bridge
         if bridge is not None:
-            step_word = _word(
-                bridge.call("session_step", STEP_ELAPSED_NS, STEP_MESSAGE_BUDGET, STEP_MESH_BUDGET)
-            )
-            if step_word == 0:
-                self._steps_ok += 1
-            elif self._first_step_error == -1:
-                self._first_step_error = step_word
             typed = bridge.call("session_status_typed")
             if isinstance(typed, _DictionaryView) and _word(typed["status"]) == 0:
                 self._last_status = _describe_status(typed)
@@ -260,8 +244,12 @@ class terrain_check(Node):
                     self._failures.append(
                         f"the re-entry floor revision is {floor['revision']}, want a fresh 1"
                     )
-                self._conclude()
-                return
+                # The transcript sends a final disconnect after this snapshot.
+                # Closing now would abort the helper before its last packet.
+                self._enter_stage("wait-reentry-disconnect")
+        elif self._stage == "wait-reentry-disconnect" and phase == DISCONNECTED_TEXT:
+            self._conclude()
+            return
 
         if self._frames > STAGE_FRAME_BUDGET:
             self._failures.append(f"stage {self._stage} exceeded its frame budget")
@@ -301,6 +289,8 @@ class terrain_check(Node):
         session = self._session
         if session is not None:
             session.call("close_connection")
+            if self._live_sections(self._summary()):
+                self._failures.append("sections survived the final disconnect-and-close reset")
         host = self._host
         if host is not None:
             host.call("deactivate_features")
@@ -352,10 +342,6 @@ class terrain_check(Node):
             for failure in self._failures:
                 print(f"Python terrain check failed: {failure}")
             print(f"Python terrain check state: stage={self._stage} frames={self._frames}")
-            print(
-                f"Python terrain check step history: ok={self._steps_ok}"
-                f" first_error={self._first_step_error}"
-            )
             print(f"Python terrain check status: {self._last_status}")
             print(f"Python terrain check summary: {self._last_summary}")
         self.call_deferred("_quit", exit_code)

@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.3
+doc_revision: 2026-12-13.4
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -21,10 +21,35 @@ counterpart: test-quickstart.md
 | 服务端持久化与还原 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test persistence_failure` |
 | 自分支分叉以来改动的 Go 包及其依赖方 | `make test-race-changed` |
 | Rust 服务端契约 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test server_contract` |
+| Godot HUD（先构建调试版扩展） | `scripts/godot/godot.sh --headless --path apps/mornlea-godot --script res://tests/scripts/hud_bar_check.gd` |
 | Python 规划器 | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |
 | 文档链接 | `uv run --project packages/audit --locked pytest packages/audit/tests/test_documentation.py::test_documentation_links` |
 
 全新检出时，链接原生库的 Go 包依赖 `make rust` 的产物。仅运行伙伴服务的三项跨语言测试可用 `go test ./packages/server/server -run 'CrossLanguage|CompanionAgent.*Integration'`。
+
+## 无服务端验证 Godot HUD
+
+构建调试版扩展后，运行 `scripts/godot/godot.sh --path apps/mornlea-godot --script res://tests/scripts/hud_preview.gd` 打开独立预览。用数字键 1–9、鼠标点击或滚轮选槽。Tab 切换扩展数据，F 交换主副手，H 镜像左右布局，M 模拟弹窗接管输入。C 切换生存、骑乘、定位、创造和旁观模式，V 切换状态效果，A 切换攻击提示位置。旁观模式下用数字键或中键打开菜单、选择并确认，滚轮跳过不可用项，第 9 格关闭。预览使用本地测试数据确认请求。自动测试时，在 `--path` 前加 `--headless`，并在末尾加 `-- --verify`。
+
+可独立挂载 `res://features/ui/hud/canvas.tscn`。调用 `apply_hud(patch)` 时按需传入下表中的字典。省略一组表示保留当前值，传入空字典表示清除该组。任一组无效时，接口返回 false 并保留上一份完整视图。
+
+| 分组 | 内容 |
+| --- | --- |
+| `inventory` | `selected` 是从零开始的槽位索引。`hotbar` 有九格，每格包含 `item`、`count` 和 `durability`。 |
+| `survival` | `health`、`hunger`、`armor_points`、`oxygen` 和 `saturation_zero`。 |
+| `extras` | 整组替换可选能力。`offhand` 沿用单格物品格式。`left_handed` 和 `underwater` 为布尔值。`experience` 包含 `level` 和 `progress`。`progress` 和 `attack` 均为 [0, 1] 范围内的浮点数。 |
+| `vitals` | `max_health` 为 1–60，`max_air` 为正整数，`absorption` 为 0–60。可选布尔值有 `damage_cooldown`、`hardcore`、`regeneration`、`poisoned`、`withered`、`frozen`、`hunger_effect`。`mount` 包含 `health` 和 `max_health`。 |
+| `context` | `mode` 取 `survival`、`creative` 或 `spectator`。`jump` 包含 `progress`、`charging`、`cooldown`。`locator` 最多 32 个标记，每个包含 `yaw`、`distance`、`pitch`、`color`。`spectator.slots` 恰好 8 项，每项为 null 或包含 `item`、`label`、`enabled`、`action`。`spectator_crosshair` 控制旁观准星。 |
+
+`inventory.selected_name` 可覆盖选中物品名称，最多 32 个 UTF-8 字节。`extras.indicator` 默认 `crosshair`，也可选 `hotbar` 或 `off`。`attack_delay` 和 `living_target` 决定满蓄力标记。`recent_experience` 让经验条暂时优先于定位条。可选显示参数有 `gui_scale`（0 自动）、`force_unicode`、`third_person` 和 `hide_hud`。Godot 使用实际窗口尺寸，由 HUD 计算整数倍率。
+
+订阅 `slot_requested(index)` 和 `swap_requested()` 接收请求。打开菜单时调用 `set_ui_blocked(true)`，断线或重置时调用 `clear_hud()`。使用真实 Rust 会话时，调用功能宿主的 `activate_rust_catalog`，首个参数传入 `res://config/rust_feature_catalog.tres`。适配器转发已确认的物品栏与生存状态变化，通过宿主提交选槽请求。当前 Rust 会话尚未提供 `extras`、`vitals` 或 `context`。连续选槽以待确认目标为起点，选中框只跟随确认值。提交失败时调用 `reject_slot(index)`。订阅 `spectator_requested(action)` 和 `bubble_popped(volume, pitch)` 处理旁观操作和气泡音效。
+
+两个独立功能都声明了 `metadata/accepts_ui_frame = true`。桥接层支持时，宿主每步调用一次 `pull_ui_frame`。Rust 校验完整快照，只返回 `session`、`input`、`player-view`、`inventory-ui` 和 `world-ui`。宿主在分发前核对本步的帧号、会话和已确认版本，并逐条校验返回记录。若桥接层缺少该方法，或任一已启用功能需要完整帧，宿主使用 `pull_typed_frame`。精简帧校验失败时保留上一帧，本步不再取帧。桌面场景继续单独使用 `pull_scene_frame`。
+
+通过 `set_hud_sprites(textures)` 一次替换自定义图案。值支持 `Texture2D` 和 `AtlasTexture`，如 `hotbar`、`hotbar_selection`、`crosshair`、`item/1`、`heart/full`、`food/half`。省略的图案沿用项目默认值，空字典恢复全部默认图案。无效输入会保留原图集。完整键名见 [图案映射](../../packages/engine/crates/godot/src/hud/paint/sprites.rs)。
+
+在至少 1920 × 1080 的隔离虚拟显示器中执行 `scripts/godot/godot.sh --path apps/mornlea-godot --rendering-method gl_compatibility --script res://tests/scripts/hud_render_check.gd` 验证 8 个窗口的全部 72 个选中位置及准星反色。像素测试需要真实渲染目标，不能使用 `--headless`。
 
 另见[视觉比对](visual-verification.zh.md)和[本地提交检查](../continuous-integration.zh.md)。
 

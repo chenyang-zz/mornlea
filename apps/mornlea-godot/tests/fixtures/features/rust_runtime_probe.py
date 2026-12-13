@@ -41,6 +41,9 @@ class rust_runtime_probe(Node):
     def apply_typed_frame(self, frame: object) -> None:
         if not isinstance(frame, Dictionary):
             raise ValueError("the consumer did not receive an owned native Dictionary")
+        families: Any = frame.get("families")
+        if not frame.is_read_only() or not families.get(0).is_read_only():
+            raise ValueError("the consumer received a mutable Rust frame")
         self._frame = frame
         self._count += 1
 

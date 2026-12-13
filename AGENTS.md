@@ -12,6 +12,8 @@ Study both the implementation and where it belongs. Use Horizon's [workspace](ht
 
 Check the applicable license and preserve required notices before reusing code. Keep Mornlea's assets independent.
 
+For the Godot HUD, compare `crates/horizon-client-render/src/hud_layout.rs` and `crates/horizon-client/src/game.rs` at [5c0aadc](https://github.com/horizon-rust/horizon/tree/5c0aadc25eb9ee84298178141739fe4a4227a1d6). Bind confirmed Rust state to the UI and test unavailable capabilities with standalone presentation fixtures.
+
 ## Never run full test suites
 
 Run only the tests that cover the change. This rule applies throughout the repository, including hooks, scripts, and delegated work. Never run repository-wide or workspace-wide tests, directly or through wrappers such as `make local-check`, `scripts/ci/local-check.sh`, `make test`, `make test-race`, `make dev-check`, or `make rust-check`. Do not run `go test ./...`, `cargo test --workspace`, or unscoped `pytest`.

@@ -473,4 +473,4 @@ mod render;
 #[cfg_attr(test, allow(unused_imports))]
 pub use render::render_frame;
 #[cfg_attr(test, allow(unused_imports))]
-pub(crate) use render::render_scene;
+pub(crate) use render::{FrameProjection, render_projection};

@@ -9,6 +9,7 @@ from typing import Any
 
 from py4godot.classes import gdclass
 from py4godot.classes.core import Array, Dictionary
+from py4godot.classes.JSON import JSON
 from py4godot.classes.Node import Node
 from py4godot.classes.OS import OS
 from py4godot.utils.smart_cast import register_cast_function  # type: ignore[import-not-found]
@@ -47,8 +48,18 @@ FAMILIES = (
 def _native(value: Any) -> Any:
     if isinstance(value, dict):
         result = Dictionary.new0()
+        # Dictionary.set(key, None) can write an integer in Py4Godot. Parse
+        # only nil fields so that Godot keeps integer arguments as integers.
+        nulls = {key: None for key, item in value.items() if item is None}
+        if nulls:
+            parser = JSON.new()
+            assert parser.parse(json.dumps(nulls)) == 0
+            parsed = parser.get_data()
+            assert isinstance(parsed, Dictionary)
+            result = parsed
         for key, item in value.items():
-            result.set(key, _native(item))
+            if item is not None:
+                result.set(key, _native(item))
         return result
     if isinstance(value, list):
         array = Array.new0()
@@ -133,7 +144,7 @@ class rust_session_smoke_check(Node):
             )
             assert isinstance(raw, str), raw
             activated = json.loads(raw)
-            assert activated["ok"] and self._host.call("active_count") == 2, activated
+            assert activated["ok"] and self._host.call("active_count") == 3, activated
             self._exercise_mining_overlay()
             self._consumer = self._host.get_node("RustRuntimeProbe")
             self._token = _success(self._probe.call("current_token"))
@@ -286,7 +297,15 @@ class rust_session_smoke_check(Node):
     def _reset(self) -> None:
         # A retained native copy must outlive subsequent producer publications and close.
         self._retained = self._bridge.call("pull_typed_frame", _native(self._token), self._epoch)
-        self._retained_json = json.dumps(_success(self._retained), sort_keys=True)
+        full = _success(self._retained)
+        self._retained_json = json.dumps(full, sort_keys=True)
+        ui = self._bridge.call("pull_ui_frame", _native(self._token), self._epoch)
+        expected = {"session", "input", "player-view", "inventory-ui", "world-ui"}
+        families = [f for f in full["families"] if f["key"]["logical_name"] in expected]
+        assert _success(ui) == {**full, "families": families}
+        assert isinstance(ui, Dictionary)
+        value: Any = ui.get("value")
+        assert value.is_read_only() and value.get("families").get(0).get("key").is_read_only()
         old = self._epoch
         assert isinstance(old, str), old
         self._host.call("reset_features", 2)
@@ -299,6 +318,7 @@ class rust_session_smoke_check(Node):
         )
         assert stale["ok"] is False and stale["error"]["class"] == "StaleEpoch", stale
         assert json.dumps(_success(self._retained), sort_keys=True) == self._retained_json
+        assert _success(ui) == {**full, "families": families}
         self._phase = "reset"
         self._admitted = False
         self._prepared = False

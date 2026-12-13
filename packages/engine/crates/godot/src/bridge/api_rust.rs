@@ -1,4 +1,5 @@
 use super::*;
+use crate::abi::boundary::FrameProjection;
 
 #[godot_api(secondary)]
 impl MornleaClientBridge {
@@ -58,26 +59,25 @@ impl MornleaClientBridge {
 
     #[func]
     fn pull_typed_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
-        self.rust_call2(
-            || boundary_from_variant(&token.to_variant()),
-            || boundary_from_variant(&Variant::from(epoch)),
-            |arena, token, epoch| arena.pull_frame_routine(token, epoch),
-        )
+        self.epoch_call(token, epoch, |arena, token, epoch| {
+            Self::rust_envelope::<true>(&arena.pull_frame_routine(token, epoch))
+        })
     }
 
     #[func]
     fn pull_scene_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
-        use crate::abi::boundary::{CoreTokenValue, decode_epoch, outcome};
+        self.epoch_call(token, epoch, |arena, token, epoch| {
+            let frame = arena.pull_projection_routine(token, epoch, FrameProjection::Scene);
+            Self::rust_envelope::<false>(&frame)
+        })
+    }
 
-        self.rust_call2(
-            || boundary_from_variant(&token.to_variant()),
-            || boundary_from_variant(&Variant::from(epoch)),
-            |arena, token, epoch| {
-                outcome(crate::client_core::rust_core::guarded(|| {
-                    arena.pull_scene(CoreTokenValue::from_boundary(token)?, decode_epoch(epoch)?)
-                }))
-            },
-        )
+    #[func]
+    fn pull_ui_frame(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
+        self.epoch_call(token, epoch, |arena, token, epoch| {
+            let frame = arena.pull_projection_routine(token, epoch, FrameProjection::Ui);
+            Self::rust_envelope::<true>(&frame)
+        })
     }
 
     #[func]
@@ -122,11 +122,9 @@ impl MornleaClientBridge {
 
     #[func]
     fn reset(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
-        self.rust_call2(
-            || boundary_from_variant(&token.to_variant()),
-            || boundary_from_variant(&Variant::from(epoch)),
-            |arena, token, epoch| arena.reset_routine(token, epoch),
-        )
+        self.epoch_call(token, epoch, |arena, token, epoch| {
+            Self::rust_envelope::<false>(&arena.reset_routine(token, epoch))
+        })
     }
 
     #[func]
@@ -139,11 +137,12 @@ impl MornleaClientBridge {
 }
 
 impl MornleaClientBridge {
-    fn rust_envelope(&mut self, value: crate::abi::boundary::BoundaryValue) -> VarDictionary {
-        match variant_from_boundary(&value).try_to::<VarDictionary>() {
-            Ok(dictionary) => dictionary,
-            Err(_) => VarDictionary::new(),
-        }
+    fn rust_envelope<const READ_ONLY: bool>(
+        value: &crate::abi::boundary::BoundaryValue,
+    ) -> VarDictionary {
+        variant_from_boundary::<READ_ONLY>(value, &mut std::collections::HashMap::new())
+            .try_to::<VarDictionary>()
+            .unwrap_or_default()
     }
 
     pub(super) fn rust_call<T>(
@@ -154,12 +153,23 @@ impl MornleaClientBridge {
             &T,
         ) -> crate::abi::boundary::BoundaryValue,
     ) -> VarDictionary {
+        self.guarded_reply(|arena| {
+            let arguments = arguments()?;
+            Ok(Self::rust_envelope::<false>(&call(arena, &arguments)))
+        })
+    }
+
+    fn guarded_reply(
+        &mut self,
+        reply: impl FnOnce(
+            &mut crate::client_core::rust_core::CoreArena,
+        ) -> Result<VarDictionary, ::client_core::contracts::ClientError>,
+    ) -> VarDictionary {
         use crate::abi::boundary;
         let result = boundary::guard_native(Self::on_main_thread(), || {
-            let arguments = arguments()?;
-            let value = call(&mut self.rust_cores, &arguments);
+            let envelope = reply(&mut self.rust_cores)?;
             self.session.retire_terrain(&self.rust_cores);
-            Ok(self.rust_envelope(value))
+            Ok(envelope)
         });
         match result {
             Ok(value) => value,
@@ -167,33 +177,30 @@ impl MornleaClientBridge {
                 // The failure envelope is bounded too; a secondary engine panic
                 // must still never unwind across the native method boundary.
                 boundary::guard_native(true, || {
-                    Ok(self.rust_envelope(boundary::outcome(Err(error))))
+                    Ok(Self::rust_envelope::<false>(&boundary::outcome(Err(error))))
                 })
                 .unwrap_or_default()
             }
         }
     }
 
-    fn rust_call2(
+    fn epoch_call(
         &mut self,
-        first: impl FnOnce() -> Result<
-            crate::abi::boundary::BoundaryValue,
-            ::client_core::contracts::ClientError,
-        >,
-        second: impl FnOnce() -> Result<
-            crate::abi::boundary::BoundaryValue,
-            ::client_core::contracts::ClientError,
-        >,
+        token: VarDictionary,
+        epoch: GString,
         call: impl FnOnce(
             &mut crate::client_core::rust_core::CoreArena,
             &crate::abi::boundary::BoundaryValue,
             &crate::abi::boundary::BoundaryValue,
-        ) -> crate::abi::boundary::BoundaryValue,
+        ) -> VarDictionary,
     ) -> VarDictionary {
-        self.rust_call(
-            || crate::abi::boundary::join_arguments2(first(), second()),
-            |arena, (first, second)| call(arena, first, second),
-        )
+        self.guarded_reply(|arena| {
+            let (token, epoch) = abi::boundary::join_arguments2(
+                boundary_from_variant(&token.to_variant()),
+                boundary_from_variant(&Variant::from(epoch)),
+            )?;
+            Ok(call(arena, &token, &epoch))
+        })
     }
 
     fn rust_call3(

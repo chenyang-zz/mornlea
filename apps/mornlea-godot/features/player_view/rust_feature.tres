@@ -8,6 +8,7 @@ metadata/host_protocol_minor = 0
 metadata/entry_scene_path = "res://features/player_view/target_feedback/mining_overlay.tscn"
 metadata/dependencies = PackedStringArray()
 metadata/required_bridge_families = PackedStringArray("session@1.0", "player-view@1.0")
+metadata/accepts_ui_frame = true
 metadata/required = true
 metadata/enabled = true
 metadata/budget_class = "light"

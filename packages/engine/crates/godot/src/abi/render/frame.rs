@@ -21,7 +21,14 @@ pub fn render_frame(
     if !has_session {
         return Err(ClientError::InvalidInput);
     }
-    Ok(BoundaryValue::fields([
+    Ok(typed_frame(frame, |_| true))
+}
+
+fn typed_frame(
+    frame: &PresentationFrame,
+    include: impl Fn(&FamilyRecords) -> bool,
+) -> BoundaryValue {
+    BoundaryValue::fields([
         (
             "layout_major",
             BoundaryValue::Int(i64::from(frame.layout_major())),
@@ -42,6 +49,7 @@ pub fn render_frame(
                 frame
                     .families()
                     .iter()
+                    .filter(|family| include(family.records()))
                     .map(|family: &FamilyFrame| {
                         BoundaryValue::fields([
                             (
@@ -61,17 +69,23 @@ pub fn render_frame(
                     .collect(),
             ),
         ),
-    ]))
+    ])
 }
 
-/// Check every native record before allocating any scene-facing values. The
-/// renderer resolves terrain from this same immutable snapshot in the arena.
-pub(crate) fn render_scene(
+#[derive(Clone, Copy)]
+pub(crate) enum FrameProjection {
+    Scene,
+    Ui,
+}
+
+/// Check the whole snapshot before allocating either view. Native terrain
+/// still consumes this same snapshot, including the omitted records.
+pub(crate) fn render_projection(
     frame: &PresentationFrame,
     limits: &ClientLimits,
+    projection: FrameProjection,
 ) -> Result<BoundaryValue, ClientError> {
     use crate::feature_negotiation::RUST_PRODUCER_FAMILIES;
-    use ::client_core::SessionPhase;
 
     frame.validate(limits)?;
     // Validation already rejects duplicates. Matching all ten descriptors
@@ -89,6 +103,24 @@ pub(crate) fn render_scene(
             return Err(ClientError::InvalidInput);
         }
     }
+
+    Ok(match projection {
+        FrameProjection::Scene => scene_frame(frame),
+        FrameProjection::Ui => typed_frame(frame, |records| {
+            matches!(
+                records,
+                FamilyRecords::Session(_)
+                    | FamilyRecords::Input(_)
+                    | FamilyRecords::PlayerView(_)
+                    | FamilyRecords::InventoryUi(_)
+                    | FamilyRecords::WorldUi(_)
+            )
+        }),
+    })
+}
+
+fn scene_frame(frame: &PresentationFrame) -> BoundaryValue {
+    use ::client_core::SessionPhase;
 
     let mut scene = Vec::with_capacity(5);
     let mut admitted = false;
@@ -109,7 +141,7 @@ pub(crate) fn render_scene(
         ));
     }
     scene.push(("admitted".to_owned(), BoundaryValue::Bool(admitted)));
-    Ok(BoundaryValue::fields([
+    BoundaryValue::fields([
         ("session_epoch", u64_text(frame.session_epoch().get())),
         (
             "confirmed_revision",
@@ -117,5 +149,5 @@ pub(crate) fn render_scene(
         ),
         ("frame_index", u64_text(frame.frame_index())),
         ("scene", BoundaryValue::Fields(scene)),
-    ]))
+    ])
 }
