@@ -85,8 +85,14 @@ impl IControl for MornleaHud {
             if key.is_ctrl_pressed() || key.is_alt_pressed() || key.is_meta_pressed() {
                 return;
             }
-            let code = key.get_keycode().ord() - Key::KEY_1.ord();
-            if key.get_keycode() == Key::F && self.view.extras.offhand.is_some() && !spectating {
+            let logical_key = key.get_keycode();
+            // Keep number-row positions across layouts and support logical-only input events.
+            let number_key = match key.get_physical_keycode() {
+                Key::NONE => logical_key,
+                physical => physical,
+            };
+            let code = number_key.ord() - Key::KEY_1.ord();
+            if logical_key == Key::F && self.view.extras.offhand.is_some() && !spectating {
                 Action::Swap
             } else if (0..HOTBAR_SLOTS as i32).contains(&code) {
                 Action::Select(code as usize)

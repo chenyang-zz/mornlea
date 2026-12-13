@@ -150,14 +150,21 @@ func _shortcut(event: InputEvent) -> void:
 
 func _verify() -> void:
 	await process_frame
-	for code in [KEY_3, KEY_F, KEY_H, KEY_M, KEY_1, KEY_M, KEY_TAB, KEY_F,
+	# The physical 3 key produces a quote on French AZERTY without Shift.
+	for code in [KEY_QUOTEDBL, KEY_F, KEY_H, KEY_M, KEY_1, KEY_M, KEY_TAB, KEY_F,
 		KEY_TAB, KEY_C, KEY_V, KEY_C, KEY_V, KEY_C, KEY_V, KEY_C, KEY_1, KEY_1, KEY_1
 	]:
 		var key := InputEventKey.new()
 		key.pressed = true
 		key.keycode = code
+		if code == KEY_QUOTEDBL:
+			key.physical_keycode = KEY_3
 		root.push_input(key, true)
 		await process_frame
+		if code == KEY_QUOTEDBL and inventory.selected != 2:
+			push_error("Physical number row did not select slot 3")
+			quit(1)
+			return
 	if (
 		inventory.selected != 2 or inventory.hotbar[2].item != 56
 		or not extended or blocked or not extras.left_handed or action != 10
