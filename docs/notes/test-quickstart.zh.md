@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.6
+doc_revision: 2026-12-13.7
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -56,7 +56,9 @@ counterpart: test-quickstart.md
 
 使用 UI 视图的功能须显式声明 `metadata/accepts_ui_frame = true`。视图包含 `session`、`input`、`player-view`、`inventory-ui` 和 `world-ui`。Rust 校验一次完整快照后，一并返回 `scene_frame` 和 `ui_frame`。宿主将两份视图的会话、帧号和已确认版本与本步回执核对，全部通过后才提交地形并更新各功能。取帧或校验失败时，宿主保留上次发布的帧，等到下一步再取帧。
 
-通过 `set_hud_sprites(textures)` 一次替换自定义图案。值支持 `Texture2D` 和 `AtlasTexture`，如 `hotbar`、`hotbar_selection`、`crosshair`、`item/1`、`heart/full`、`food/half`。省略的图案沿用项目默认值，空字典恢复全部默认图案。无效输入会保留原图集。完整键名见 [图案映射](../../packages/engine/crates/godot/src/hud/paint/sprites.rs)。
+调用 `set_hud_sprites(textures)` 可一次替换手动覆盖层。值支持 `Texture2D` 和 `AtlasTexture`，如 `hotbar`、`hotbar_selection`、`crosshair`、`item/1`、`heart/full`、`food/half`。每个键依次使用手动覆盖、[本地图标](../../apps/mornlea-godot/README.zh.md#本地-hud-图标)和内置图案。空字典清除手动覆盖，恢复启动时选定的图案。无效输入保留上一套完整图案。参见[图标映射](../../packages/engine/crates/godot/src/hud/paint/sprites.rs)和[面板尺寸](../../packages/engine/crates/godot/src/hud/paint/sprites/panels.rs)。
+
+从 `packages/engine` 运行 `cargo test --locked -p godot@0.1.0 --lib -- hud::paint::sprites::`。测试临时生成图案与 JAR，覆盖版本选择、越界路径、逐图回退和叠图。单张 PNG 上限为 256 KiB，支持逻辑尺寸 1 至 4 倍的整数倍率静态图。每个 JAR 上限为 128 MiB 和 131072 个条目。版本目录超过 1024 项时需指定版本。
 
 按[仅使用 CPU 运行](../../apps/mornlea-godot/README.zh.md#仅使用-cpu-运行)的要求，在 Linux 上使用 Mesa llvmpipe 和至少 1920 × 1080 的隔离虚拟显示器。HUD 像素检查需要帧缓冲区。启动时省略 `--headless`，并确认日志中显示 `llvmpipe`。
 

@@ -61,11 +61,12 @@ impl Painter<'_> {
     }
 
     fn ink(&mut self, tile: usize, dest: Rect2, ink: Color) {
+        let glyph = &self.sprites.tiles[tile];
         self.canvas
             .draw_texture_rect_region_ex(
-                self.sheet,
+                &glyph.texture,
                 dest,
-                rect(0., tile as f32 * 16., dest.size.x, dest.size.y),
+                Rect2::new(glyph.region.position, dest.size),
             )
             .modulate(ink)
             .done();

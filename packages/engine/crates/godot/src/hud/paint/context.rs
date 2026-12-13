@@ -174,38 +174,20 @@ impl Painter<'_> {
         match bar {
             Bar::Jump => {
                 let Some(jump) = context.jump else { return };
-                if !self.sprite("jump_bar_background", panel) {
-                    self.fill(0., BAR_TOP, WIDTH, 5., 0x161926ff);
-                    self.fill(1., BAR_TOP + 1., WIDTH - 2., 3., 0x46404aff);
-                }
+                self.sprite("jump_bar_background", panel);
                 if jump.cooldown {
-                    if !self.sprite("jump_bar_cooldown", panel) {
-                        self.fill(1., BAR_TOP + 1., WIDTH - 2., 3., 0xaa523dff);
-                        for x in (4..WIDTH as i32 - 1).step_by(5) {
-                            self.fill(x as f32, BAR_TOP + 1., 1., 3., 0xdb7951ff);
-                        }
-                    }
+                    self.sprite("jump_bar_cooldown", panel);
                 } else if jump.progress > 0. {
                     let width = 1. + ((WIDTH - 1.) * jump.progress).floor();
-                    if !self.partial(
+                    self.partial(
                         "jump_bar_progress",
                         rect(0., BAR_TOP, width, 5.),
                         rect(0., 0., width / WIDTH, 1.),
-                    ) {
-                        self.fill(0., BAR_TOP, width, 5., 0x71442fff);
-                        self.fill(0., BAR_TOP + 1., width, 3., 0xd89548ff);
-                        self.fill(0., BAR_TOP + 1., width, 1., 0xffdb94ff);
-                    }
+                    );
                 }
             }
             Bar::Locator => {
-                if !self.sprite("locator_bar_background", panel) {
-                    self.fill(0., BAR_TOP, WIDTH, 5., 0x161926ff);
-                    self.fill(1., BAR_TOP + 1., WIDTH - 2., 3., 0x354858ff);
-                    for x in [46., 91., 136.] {
-                        self.fill(x, BAR_TOP + 1., 1., 3., 0x647683ff);
-                    }
-                }
+                self.sprite("locator_bar_background", panel);
                 for &marker in &context.locator.markers[..context.locator.len] {
                     if marker.yaw > -60. && marker.yaw <= 60. {
                         self.waypoint(marker);

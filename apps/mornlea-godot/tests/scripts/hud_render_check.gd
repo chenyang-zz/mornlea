@@ -91,6 +91,21 @@ func _run() -> void:
 			and absf(ink.b + bg.b - 1.) < 0.01,
 			"Reticle did not invert the current backdrop"
 		)
+	# A rejected change preserves the current layer. Clearing it restores
+	# the startup source, including any local artwork.
+	var probe := Vector2i(370, 660)
+	var initial := (await _capture()).get_pixelv(probe)
+	var image := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
+	image.fill(Color.MAGENTA)
+	var custom := ImageTexture.create_from_image(image)
+	_check(canvas.call("set_hud_sprites", {"hotbar": custom}), "Override rejected")
+	_check((await _capture()).get_pixelv(probe) == Color.MAGENTA, "Override not rendered")
+	image.fill(Color.CYAN)
+	var invalid := {"hotbar": ImageTexture.create_from_image(image), "unknown": custom}
+	_check(not canvas.call("set_hud_sprites", invalid), "Invalid set accepted")
+	_check((await _capture()).get_pixelv(probe) == Color.MAGENTA, "Rejected layer replaced the HUD")
+	_check(canvas.call("set_hud_sprites", {}), "Reset rejected")
+	_check((await _capture()).get_pixelv(probe) == initial, "Startup texture lost on reset")
 	if failures.is_empty():
 		print("HUD raster passed: 8 windows, 72 selection positions, 2 reticle backgrounds.")
 	quit(0 if failures.is_empty() else 1)

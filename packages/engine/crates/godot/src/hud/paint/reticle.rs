@@ -38,7 +38,8 @@ impl Art {
             full,
             width,
         };
-        if self.reticle_state.get() == Some(next) {
+        let previous = self.reticle_state.get();
+        if previous == Some(next) {
             return;
         }
         let Some(mut region) = canvas.try_get_node_as::<BackBufferCopy>("Reticle") else {
@@ -68,8 +69,16 @@ impl Art {
         shader.set_shader_parameter("center_offset", &offset.to_variant());
         shader.set_shader_parameter("progress", &width.to_variant());
         shader.set_shader_parameter("ready_mark", &full.to_variant());
-        let mask = self.sprites.get("crosshair");
-        shader.set_shader_parameter("custom", &mask.is_some().to_variant());
-        shader.set_shader_parameter("custom_mask", &mask.cloned().to_variant());
+        if previous.is_some_and(|s| s.visible) {
+            return;
+        }
+        for key in [
+            "crosshair",
+            "crosshair_attack_indicator_full",
+            "crosshair_attack_indicator_background",
+            "crosshair_attack_indicator_progress",
+        ] {
+            shader.set_shader_parameter(key, &self.sprites().get(key).to_variant());
+        }
     }
 }

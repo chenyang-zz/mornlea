@@ -4,7 +4,7 @@ use godot::prelude::*;
 const MAX_HEALTH: u8 = 60;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum HeartKind {
+pub(in crate::hud::paint) enum HeartKind {
     Normal,
     Poisoned,
     Withered,

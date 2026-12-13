@@ -12,6 +12,8 @@ runtime-qualification = []
 
 [dependencies]
 godot_api = { package = "godot", version = "=0.5.5", features = ["api-4-7"] }
+png = "0.18.1"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # The safe Rust client core the rust-producer facade adapts. Domain and
 # protocol enter beside it because the facade's checked boundary builds and
 # renders the exact F1/protocol values those crates own. No engine ABI

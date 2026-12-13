@@ -217,7 +217,6 @@ impl Painter<'_> {
                     });
                     self.tile(
                         usize::from(action.item),
-                        16.,
                         rect(x + 1., y + 3., 16., 16.),
                         color,
                     );

@@ -3,7 +3,7 @@
 
 use crate::bridge::{ATLAS_LAYER_BYTES, ATLAS_PIXELS_PATH};
 use domain::items::ITEM_ID_MAX;
-use godot::classes::{FileAccess, Image, ImageTexture, Texture2D, image::Format};
+use godot::classes::FileAccess;
 use godot::prelude::*;
 
 mod font;
@@ -15,85 +15,115 @@ pub(super) use meters::{
     HUNGER_FOOD,
 };
 pub(super) const DIGITS: usize = AIR + 3;
-const TILES: usize = meters::END;
-const TILE_BYTES: usize = 16 * 16 * 4;
+pub(super) const TILES: usize = meters::END;
+pub(super) const TILE_BYTES: usize = 16 * 16 * 4;
 
-enum Icon {
-    Flat(usize),
-    Block(usize, usize),
+pub(super) enum Icon {
+    Flat(usize, Option<&'static str>),
+    Block(usize, usize, Option<(&'static str, &'static str)>),
 }
 
 // Item id is the stable index. Layer numbers refer to the project's RGBA8
 // material atlas. A block samples its top and side, a sprite uses mip zero.
-const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
+pub(super) const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
     use Icon::*;
     [
-        ("", Flat(0)),
-        ("Stone", Block(0, 0)),
-        ("Dirt", Block(1, 1)),
-        ("Grass", Block(2, 3)),
-        ("Stone Bricks", Block(5, 5)),
-        ("Coal", Flat(83)),
-        ("Raw Iron", Flat(84)),
-        ("Iron Ingot", Flat(85)),
-        ("Furnace", Block(0, 8)),
-        ("Iron Block", Block(9, 9)),
-        ("Stone Pickaxe", Flat(86)),
-        ("Iron Pickaxe", Flat(87)),
-        ("Broken Stone Pickaxe", Flat(88)),
-        ("Broken Iron Pickaxe", Flat(89)),
-        ("Chest", Block(10, 10)),
-        ("Light Block", Block(11, 11)),
-        ("Cobblestone", Block(14, 14)),
-        ("Smooth Stone", Block(15, 15)),
-        ("Sand", Block(16, 16)),
-        ("Gravel", Block(17, 17)),
-        ("Oak Log", Block(19, 18)),
-        ("Oak Planks", Block(20, 20)),
-        ("Leaves", Block(12, 12)),
-        ("Glass", Block(13, 13)),
-        ("Brick", Block(21, 21)),
-        ("White Wool", Block(22, 22)),
-        ("Roof Tile", Block(23, 23)),
-        ("Clay", Block(24, 24)),
-        ("Snow Block", Block(25, 26)),
-        ("Mossy Cobblestone", Block(27, 27)),
-        ("Stone Hoe", Flat(90)),
-        ("Iron Hoe", Flat(91)),
-        ("Broken Stone Hoe", Flat(92)),
-        ("Broken Iron Hoe", Flat(93)),
-        ("Wheat Seeds", Flat(94)),
-        ("Wheat", Flat(95)),
-        ("Bread", Flat(96)),
-        ("Stick", Flat(97)),
-        ("Workbench", Block(56, 57)),
-        ("Bone Meal", Flat(98)),
-        ("Potato", Flat(99)),
-        ("Carrot", Flat(100)),
-        ("Poisonous Potato", Flat(101)),
-        ("Door", Flat(102)),
-        ("Torch", Flat(103)),
-        ("Rotten Flesh", Flat(104)),
-        ("Bed", Flat(105)),
-        ("Wooden Sword", Flat(106)),
-        ("Stone Sword", Flat(107)),
-        ("Iron Sword", Flat(108)),
-        ("Broken Wooden Sword", Flat(109)),
-        ("Broken Stone Sword", Flat(110)),
-        ("Broken Iron Sword", Flat(111)),
-        ("Raw Beef", Flat(81)),
-        ("Cooked Beef", Flat(82)),
-        ("Bucket", Flat(112)),
-        ("Water Bucket", Flat(113)),
-        ("Oak Sapling", Flat(164)),
-        ("Iron Helmet", Flat(165)),
-        ("Iron Chestplate", Flat(166)),
-        ("Iron Leggings", Flat(167)),
-        ("Iron Boots", Flat(168)),
-        ("Bow", Flat(169)),
-        ("Arrow", Flat(170)),
-        ("Bone", Flat(171)),
-        ("Broken Bow", Flat(172)),
+        ("", Flat(0, None)),
+        ("Stone", Block(0, 0, Some(("stone", "stone")))),
+        ("Dirt", Block(1, 1, Some(("dirt", "dirt")))),
+        (
+            "Grass",
+            Block(2, 3, Some(("grass_block_top", "grass_block_side"))),
+        ),
+        (
+            "Stone Bricks",
+            Block(5, 5, Some(("stone_bricks", "stone_bricks"))),
+        ),
+        ("Coal", Flat(83, Some("item/coal"))),
+        ("Raw Iron", Flat(84, Some("item/raw_iron"))),
+        ("Iron Ingot", Flat(85, Some("item/iron_ingot"))),
+        (
+            "Furnace",
+            Block(0, 8, Some(("furnace_top", "furnace_side"))),
+        ),
+        (
+            "Iron Block",
+            Block(9, 9, Some(("iron_block", "iron_block"))),
+        ),
+        ("Stone Pickaxe", Flat(86, Some("item/stone_pickaxe"))),
+        ("Iron Pickaxe", Flat(87, Some("item/iron_pickaxe"))),
+        ("Broken Stone Pickaxe", Flat(88, None)),
+        ("Broken Iron Pickaxe", Flat(89, None)),
+        ("Chest", Block(10, 10, None)),
+        ("Light Block", Block(11, 11, None)),
+        (
+            "Cobblestone",
+            Block(14, 14, Some(("cobblestone", "cobblestone"))),
+        ),
+        (
+            "Smooth Stone",
+            Block(15, 15, Some(("smooth_stone", "smooth_stone"))),
+        ),
+        ("Sand", Block(16, 16, Some(("sand", "sand")))),
+        ("Gravel", Block(17, 17, Some(("gravel", "gravel")))),
+        ("Oak Log", Block(19, 18, Some(("oak_log_top", "oak_log")))),
+        (
+            "Oak Planks",
+            Block(20, 20, Some(("oak_planks", "oak_planks"))),
+        ),
+        ("Leaves", Block(12, 12, Some(("oak_leaves", "oak_leaves")))),
+        ("Glass", Block(13, 13, Some(("glass", "glass")))),
+        ("Brick", Block(21, 21, Some(("bricks", "bricks")))),
+        (
+            "White Wool",
+            Block(22, 22, Some(("white_wool", "white_wool"))),
+        ),
+        ("Roof Tile", Block(23, 23, None)),
+        ("Clay", Block(24, 24, Some(("clay", "clay")))),
+        ("Snow Block", Block(25, 26, Some(("snow", "snow")))),
+        (
+            "Mossy Cobblestone",
+            Block(27, 27, Some(("mossy_cobblestone", "mossy_cobblestone"))),
+        ),
+        ("Stone Hoe", Flat(90, Some("item/stone_hoe"))),
+        ("Iron Hoe", Flat(91, Some("item/iron_hoe"))),
+        ("Broken Stone Hoe", Flat(92, None)),
+        ("Broken Iron Hoe", Flat(93, None)),
+        ("Wheat Seeds", Flat(94, Some("item/wheat_seeds"))),
+        ("Wheat", Flat(95, Some("item/wheat"))),
+        ("Bread", Flat(96, Some("item/bread"))),
+        ("Stick", Flat(97, Some("item/stick"))),
+        (
+            "Workbench",
+            Block(56, 57, Some(("crafting_table_top", "crafting_table_side"))),
+        ),
+        ("Bone Meal", Flat(98, Some("item/bone_meal"))),
+        ("Potato", Flat(99, Some("item/potato"))),
+        ("Carrot", Flat(100, Some("item/carrot"))),
+        ("Poisonous Potato", Flat(101, Some("item/poisonous_potato"))),
+        ("Door", Flat(102, Some("item/oak_door"))),
+        ("Torch", Flat(103, Some("block/torch"))),
+        ("Rotten Flesh", Flat(104, Some("item/rotten_flesh"))),
+        ("Bed", Flat(105, None)),
+        ("Wooden Sword", Flat(106, Some("item/wooden_sword"))),
+        ("Stone Sword", Flat(107, Some("item/stone_sword"))),
+        ("Iron Sword", Flat(108, Some("item/iron_sword"))),
+        ("Broken Wooden Sword", Flat(109, None)),
+        ("Broken Stone Sword", Flat(110, None)),
+        ("Broken Iron Sword", Flat(111, None)),
+        ("Raw Beef", Flat(81, Some("item/beef"))),
+        ("Cooked Beef", Flat(82, Some("item/cooked_beef"))),
+        ("Bucket", Flat(112, Some("item/bucket"))),
+        ("Water Bucket", Flat(113, Some("item/water_bucket"))),
+        ("Oak Sapling", Flat(164, Some("block/oak_sapling"))),
+        ("Iron Helmet", Flat(165, Some("item/iron_helmet"))),
+        ("Iron Chestplate", Flat(166, Some("item/iron_chestplate"))),
+        ("Iron Leggings", Flat(167, Some("item/iron_leggings"))),
+        ("Iron Boots", Flat(168, Some("item/iron_boots"))),
+        ("Bow", Flat(169, Some("item/bow"))),
+        ("Arrow", Flat(170, Some("item/arrow"))),
+        ("Bone", Flat(171, Some("item/bone"))),
+        ("Broken Bow", Flat(172, None)),
     ]
 };
 
@@ -101,7 +131,7 @@ pub(super) fn item_name(id: u16) -> &'static str {
     ITEMS[id as usize].0
 }
 
-fn block_pixel(x: usize, y: usize, top: usize, side: usize) -> Option<(usize, usize, usize, u16)> {
+fn block_pixel(x: usize, y: usize) -> Option<(bool, usize, usize, u16)> {
     let edge = x.min(15 - x);
     let slope = edge / 2;
     if !(3 - slope..=11 + slope).contains(&y) {
@@ -111,10 +141,10 @@ fn block_pixel(x: usize, y: usize, top: usize, side: usize) -> Option<(usize, us
         let depth = 2 * y as i32 - 8;
         let x = x as i32;
         let texel = |a: i32| a.clamp(0, 15) as usize;
-        Some((top, texel(depth + x), texel(depth + 15 - x), 255))
+        Some((true, texel(depth + x), texel(depth + 15 - x), 255))
     } else {
         Some((
-            side,
+            false,
             (x % 8) * 2 + 1,
             (y - 5 - slope) * 2 + 1,
             if x < 8 { 218 } else { 158 },
@@ -122,25 +152,28 @@ fn block_pixel(x: usize, y: usize, top: usize, side: usize) -> Option<(usize, us
     }
 }
 
+pub(super) fn block(tile: &mut [u8], top: &[u8], side: &[u8]) {
+    for (i, pixel) in tile.chunks_exact_mut(4).enumerate() {
+        if let Some((upper, u, v, shade)) = block_pixel(i % 16, i / 16) {
+            let offset = (u + 16 * v) * 4;
+            let source = if upper { top } else { side };
+            for c in 0..3 {
+                pixel[c] = (u16::from(source[offset + c]) * shade / 255) as u8;
+            }
+            pixel[3] = source[offset + 3];
+        }
+    }
+}
+
 fn icons(source: &[u8], dest: &mut [u8]) -> Option<()> {
+    let layer = |id: usize| {
+        let start = id * ATLAS_LAYER_BYTES;
+        source.get(start..start + TILE_BYTES)
+    };
     for (tile, (_, icon)) in dest.chunks_exact_mut(TILE_BYTES).zip(ITEMS).skip(1) {
         match icon {
-            Icon::Flat(layer) => {
-                let offset = layer * ATLAS_LAYER_BYTES;
-                tile.copy_from_slice(source.get(offset..offset + TILE_BYTES)?);
-            }
-            Icon::Block(top, side) => {
-                for (i, pixel) in tile.chunks_exact_mut(4).enumerate() {
-                    if let Some((layer, u, v, shade)) = block_pixel(i % 16, i / 16, top, side) {
-                        let offset = layer * ATLAS_LAYER_BYTES + (u + 16 * v) * 4;
-                        let texel = source.get(offset..offset + 4)?;
-                        for c in 0..3 {
-                            pixel[c] = (u16::from(texel[c]) * shade / 255) as u8;
-                        }
-                        pixel[3] = texel[3];
-                    }
-                }
-            }
+            Icon::Flat(id, _) => tile.copy_from_slice(layer(id)?),
+            Icon::Block(top, side, _) => block(tile, layer(top)?, layer(side)?),
         }
     }
     Some(())
@@ -164,13 +197,12 @@ fn bake(source: &[u8], dest: &mut [u8]) -> Option<()> {
     Some(())
 }
 
-pub(super) fn load() -> Option<Gd<Texture2D>> {
+pub(super) fn pixels() -> Option<PackedByteArray> {
     let source = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
     let mut pixels = PackedByteArray::new();
     pixels.resize(TILES * TILE_BYTES);
     bake(source.as_slice(), pixels.as_mut_slice())?;
-    let image = Image::create_from_data(16, (TILES * 16) as i32, false, Format::RGBA8, &pixels)?;
-    Some(ImageTexture::create_from_image(&image)?.upcast())
+    Some(pixels)
 }
 
 #[cfg(test)]

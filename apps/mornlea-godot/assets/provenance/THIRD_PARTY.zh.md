@@ -14,3 +14,9 @@
 | Plugin | mornlea_bridge | packages/engine/crates/godot | 试点源码，未发布 | MIT (project-owned) | 只能从已钉定的仓库工作区构建，保留根 LICENSE，并且只打包发布清单声明的目标桌面端库。 | 只允许这个项目自有插件；禁止应用市场或下载插件。 |
 
 Godot 可执行文件、导出模板、godot-rust 绑定、Py4Godot 扩展与 CPython 解释器均为独立的上游作品，本仓库不主张其所有权。试点不授权移动端、Web、主机、应用市场、系统搜索路径或运行时下载的组件。
+
+## 本地 HUD 资源
+
+`mornlea_bridge` 插件通过 [zip 9.9.0](https://crates.io/crates/zip/9.9.0)（MIT，版权归 Mathijs van de Nes 所有，2014 年）读取用户指定的归档文件，通过 [png 0.18.1](https://crates.io/crates/png/0.18.1)（MIT 或 Apache-2.0，版权归 nwin 所有，2015 年）解码图像。分发二进制文件时须保留上游 MIT 版权与许可声明，以及所链接依赖的相关声明。Rust 工作区通过 `Cargo.lock` 锁定具体版本。
+
+[本地 HUD 图标](../../README.zh.md#本地-hud-图标)由用户另行提供。此记录不授予 Minecraft 美术资源的再分发权。用户提供的贴图和客户端归档文件不得进入仓库、生成图集或发行包。

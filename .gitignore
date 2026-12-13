@@ -74,3 +74,8 @@ scripts/agents/.npm-cache/
 /assets/models/mornlea/**/*.[mM][kK][vV]
 /assets/models/mornlea/**/*.[aA][vV][iI]
 /assets/models/mornlea/**/*.[zZ][iI][pP]
+
+# Local Java Edition installations and user-provided textures stay private.
+.minecraft/
+**/versions/*/*.jar
+**/assets/minecraft/textures/

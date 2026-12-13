@@ -85,7 +85,7 @@ pub fn check(name: &str) {
             "libc",
             "windows-sys",
         ],
-        "godot" => &["client_core", "domain", "protocol", "godot"],
+        "godot" => &["client_core", "domain", "protocol", "godot", "png", "zip"],
         "client" => &[
             "block2",
             "objc2",

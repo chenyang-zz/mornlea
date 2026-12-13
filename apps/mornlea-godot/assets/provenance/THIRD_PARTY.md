@@ -14,3 +14,9 @@ This file is the initial resource and dependency allowlist for the desktop-only 
 | Plugin | mornlea_bridge | packages/engine/crates/godot | Pilot source, unreleased | MIT (project-owned) | Build only from the pinned repository workspace, retain the root LICENSE, and package only target-specific desktop libraries declared by the release manifest. | Allowed as the sole project-owned plugin; marketplace or downloaded plugins are forbidden. |
 
 The Godot executable, export templates, godot-rust binding, Py4Godot extension, and CPython interpreter remain separate upstream works. This repository does not claim ownership of them. The pilot does not authorize mobile, Web, console, marketplace, system-path, or runtime-downloaded components.
+
+## Local HUD resources
+
+The `mornlea_bridge` plugin reads user-selected archives with [zip 9.9.0](https://crates.io/crates/zip/9.9.0) (MIT, copyright 2014 Mathijs van de Nes) and decodes images with [png 0.18.1](https://crates.io/crates/png/0.18.1) (MIT or Apache-2.0, copyright 2015 nwin). Keep the upstream MIT copyright and license notices and the notices for their linked dependencies with any binary distribution. The Rust workspace locks the exact versions in `Cargo.lock`.
+
+[Local HUD icons](../../README.md#local-hud-icons) remain external user input. This entry grants no redistribution rights for Minecraft artwork. Keep user-supplied textures and client archives out of the repository, generated atlas and distribution.

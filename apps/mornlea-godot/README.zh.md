@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh-CN
 counterpart: README.md
-doc_revision: 2026-12-13.3
+doc_revision: 2026-12-13.4
 ---
 
 # Mornlea Godot 客户端
@@ -66,6 +66,22 @@ LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path ap
 省略用户参数即可离线启动，随后调用 `AppRoot.request_connect(address)` 仍使用同一个宿主。首次连接创建 `user://player.uuid`，以后登录沿用该身份。场景请求的视距为 2，每步仍限制为 64 条消息与 32 项网格任务。原生桥将准备好的近景地形提交给 Godot 的 RenderingServer。调用 `activate_catalog` 的旧试点测试需单独准备，不参与主场景运行。
 
 桌面 HUD 将数字键 1–9、点击和滚轮选槽请求提交给 Rust 会话，收到服务端确认后才移动选中框。[HUD 测试指南](../../docs/notes/test-quickstart.zh.md) 说明了独立启动、场景与 HUD 共用快照以及旧桥接库的兼容方式。
+
+## 本地 HUD 图标
+
+HUD 初始化时将项目现有图案转成带有固定名称或槽位和逻辑尺寸的 RGBA8 图标。本地图标通过同一套映射替换对应图案。未指定资源、缺图、文件损坏或尺寸不匹配时，受影响的图标沿用内置图案。绘制和按键处理期间不再读盘。
+
+在 Linux 上用自己的 Minecraft Java 版安装目录预览 HUD。将路径换成实际目录。
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot --script res://tests/scripts/hud_preview.gd -- --minecraft-dir="$HOME/.minecraft"
+```
+
+主场景也接受 `--` 后的相同参数。HUD 只读取指定的目录。可传入含有 `assets/minecraft/textures/` 的已解包资源包，也可传入含有 `versions/<id>/<id>.jar` 的安装目录。未指定版本时，优先使用已解包的目录，否则按数字版本从高到低检查最多 16 个正式版，选择首个包含独立 HUD 图标的 JAR。追加 `--minecraft-version=<id>` 可固定版本，指定版本不可用时直接使用内置图案。
+
+支持 `gui/sprites/hud/` 下的快捷栏、状态条、准星和攻击指示图标，以及已映射的 `item/` 和 `block/` 贴图。依赖模型的物品、没有对应贴图的物品和旧版合并图集沿用内置图案。启动日志中的 `local_sprites` 表示本地资源替换的图标槽位数。更换资源后重新打开 HUD。
+
+请将有权使用的素材保存在仓库外。客户端只在内存中解码，不下载、不解压到磁盘，也不将本地素材加入发行包。请勿将原版资源提交到 Git。替换优先级和测试方法见 [HUD 验证指南](../../docs/notes/test-quickstart.zh.md)。
 
 ## Linux x86_64 发行单元
 

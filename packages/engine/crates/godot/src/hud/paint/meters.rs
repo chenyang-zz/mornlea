@@ -3,7 +3,8 @@ mod state;
 use super::{Painter, WIDTH, atlas, rect};
 use crate::hud::model::Survival;
 use godot::prelude::*;
-use state::{Bubble, Bubbles, Frame, HeartKind, Mount};
+pub(super) use state::HeartKind;
+use state::{Bubble, Bubbles, Frame, Mount};
 
 pub(in crate::hud) use state::{BubblePop, Pulse, Vitals};
 
@@ -80,7 +81,7 @@ impl Jitter {
     }
 }
 
-fn heart_tile(kind: HeartKind, hardcore: bool, flash: bool) -> usize {
+pub(super) fn heart_tile(kind: HeartKind, hardcore: bool, flash: bool) -> usize {
     let index = match kind {
         HeartKind::Normal => 0,
         HeartKind::Poisoned => 1,
@@ -201,15 +202,15 @@ impl Painter<'_> {
     }
 
     fn meter(&mut self, tile: usize, x: f32, y: f32) {
-        self.tile(tile, 9., rect(x, y, 9., 9.), Color::WHITE);
+        self.tile(tile, rect(x, y, 9., 9.), Color::WHITE);
     }
 
     fn meter_front_half(&mut self, tile: usize, x: f32, y: f32) {
-        self.canvas.draw_texture_rect_region(
-            self.sheet,
-            rect(x, y, 5., 9.),
-            rect(0., tile as f32 * 16., 5., 9.),
-        );
+        let source = &self.sprites.tiles[tile];
+        let mut front = source.region;
+        front.size.x *= 5. / 9.;
+        self.canvas
+            .draw_texture_rect_region(&source.texture, rect(x, y, 5., 9.), front);
     }
 }
 

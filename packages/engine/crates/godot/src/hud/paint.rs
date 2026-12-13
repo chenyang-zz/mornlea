@@ -1,5 +1,5 @@
 //! Positions in logical GUI pixels follow Horizon 5c0aadc's hotbar, health
-//! and experience passes. The palette and sprites belong to Mornlea.
+//! and experience passes. The built-in palette and sprites belong to Mornlea.
 pub(super) mod context;
 mod lettering;
 pub(super) mod meters;
@@ -12,7 +12,7 @@ use super::{
 };
 use context::{Bar, Mode};
 use domain::items::{HOTBAR_SLOTS, ItemStack, durability_max};
-use godot::classes::{Control, Texture2D};
+use godot::classes::Control;
 use godot::prelude::*;
 use sprites::Sprites;
 const PITCH: f32 = 20.;
@@ -62,31 +62,37 @@ fn tint(rgba: u32) -> Color {
 }
 
 pub(super) struct Art {
-    sheet: Gd<Texture2D>,
-    sprites: Sprites,
+    defaults: Sprites,
+    overrides: Option<Sprites>,
     reticle_state: std::cell::Cell<Option<reticle::State>>,
 }
 
 struct Painter<'a> {
     canvas: &'a mut Gd<Control>,
-    sheet: &'a Gd<Texture2D>,
     sprites: &'a Sprites,
 }
 
 impl Art {
     pub fn load() -> Option<Self> {
         Some(Self {
-            sheet: atlas::load()?,
-            sprites: Sprites::default(),
+            defaults: Sprites::load()?,
+            overrides: None,
             reticle_state: Default::default(),
         })
     }
 
+    fn sprites(&self) -> &Sprites {
+        self.overrides.as_ref().unwrap_or(&self.defaults)
+    }
+
     pub fn install(&mut self, textures: &VarDictionary) -> bool {
-        let Some(sprites) = Sprites::parse(textures) else {
+        self.overrides = if textures.is_empty() {
+            None
+        } else if let Some(next) = self.defaults.with_overrides(textures) {
+            Some(next)
+        } else {
             return false;
         };
-        self.sprites = sprites;
         self.reticle_state.set(None);
         true
     }
@@ -105,8 +111,7 @@ impl Art {
         }
         let mut p = Painter {
             canvas,
-            sheet: &self.sheet,
-            sprites: &self.sprites,
+            sprites: self.sprites(),
         };
         p.canvas
             .draw_set_transform_ex(layout.origin)
@@ -117,13 +122,11 @@ impl Art {
         if spectator {
             p.spectator(state.context.spectator, &fx.menu);
         } else if let Some(bar) = state.inventory {
-            if !p.sprite("hotbar", rect(0., 0., WIDTH, 22.)) {
-                p.panel(0., 0., WIDTH, 22.);
-                for n in 0..HOTBAR_SLOTS {
-                    p.inset(PITCH * n as f32 + 1., 1.);
-                }
-            }
-            p.selection(bar.selected as f32 * PITCH - 1.);
+            p.sprite("hotbar", rect(0., 0., WIDTH, 22.));
+            p.sprite(
+                "hotbar_selection",
+                rect(bar.selected as f32 * PITCH - 1., -1., 24., 23.),
+            );
             let left = state.extras.left_handed;
             let hand = state.extras.offhand.filter(|s| s.item() != 0);
             let item_x = if left { WIDTH + 10. } else { -26. };
@@ -133,10 +136,7 @@ impl Art {
                 } else {
                     (-29., "hotbar_offhand_left")
                 };
-                if !p.sprite(key, rect(x, -1., 29., 24.)) {
-                    p.panel(x, -1., 29., 24.);
-                    p.inset(item_x - 2., 1.);
-                }
+                p.sprite(key, rect(x, -1., 29., 24.));
             }
             for (i, stack) in bar.slots.into_iter().enumerate() {
                 p.item(stack, 3. + PITCH * i as f32, fx.pop[i]);
@@ -193,48 +193,6 @@ impl Painter<'_> {
         self.canvas.draw_rect(rect(x, y, w, h), tint(rgba));
     }
 
-    fn tile(&mut self, tile: usize, side: f32, dest: Rect2, color: Color) {
-        if let Some(texture) = self.sprites.tiles.get(&tile) {
-            self.canvas
-                .draw_texture_rect_ex(texture, dest, false)
-                .modulate(color)
-                .done();
-            return;
-        }
-        self.canvas
-            .draw_texture_rect_region_ex(self.sheet, dest, rect(0., tile as f32 * 16., side, side))
-            .modulate(color)
-            .done();
-    }
-
-    fn panel(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        self.fill(x, y, w, h, 0x10121bd9);
-        self.fill(x + 1., y + 1., w - 2., h - 2., 0x626678f2);
-        self.fill(x + 1., y + 1., w - 2., 1., 0xb3b4b8ff);
-    }
-
-    fn inset(&mut self, x: f32, y: f32) {
-        self.fill(x, y, 20., 20., 0x91939eff);
-        self.fill(x, y, 19., 19., 0x151828ff);
-        self.fill(x + 1., y + 1., 18., 18., 0x393e4eff);
-        self.fill(x + 1., y + 1., 18., 1., 0x2a2e3cff);
-    }
-
-    fn selection(&mut self, x: f32) {
-        if self.sprite("hotbar_selection", rect(x, -1., 24., 23.)) {
-            return;
-        }
-        self.fill(x, -1., 24., 23., 0x2d2330ff);
-        self.fill(x + 1., 0., 22., 21., 0xf3f4f6ff);
-        self.fill(x + 2., 1., 20., 19., 0x9ca5b0ff);
-        self.fill(x + 3., 2., 18., 17., 0x494e58ff);
-        for dx in [1., 21.] {
-            for y in [0., 19.] {
-                self.fill(x + dx, y, 2., 2., 0xffffffff);
-            }
-        }
-    }
-
     fn item(&mut self, stack: ItemStack, x: f32, pop: f32) {
         if stack.item() == 0 {
             return;
@@ -242,7 +200,7 @@ impl Painter<'_> {
         let width = 16. / (1. + pop * 4.);
         let height = 16. * (1. + pop * 2.);
         let dest = rect(x + 8. - width * 0.5, 15. - height * 0.75, width, height);
-        self.tile(usize::from(stack.item()), 16., dest, Color::WHITE);
+        self.tile(usize::from(stack.item()), dest, Color::WHITE);
         if let Some(max) = durability_max(stack.item())
             && stack.durability() < max
         {
@@ -258,48 +216,31 @@ impl Painter<'_> {
     }
 
     fn experience(&mut self, progress: f32) {
-        if !self.sprite("experience_bar_background", rect(0., -7., WIDTH, 5.)) {
-            self.fill(0., -7., WIDTH, 5., 0x161926ff);
-            self.fill(1., -6., WIDTH - 2., 3., 0x394244ff);
-        }
-        let width = (183. * progress).floor();
-        if width > 0.
-            && !self.partial(
+        self.sprite("experience_bar_background", rect(0., -7., WIDTH, 5.));
+        let width = (183. * progress).floor().min(WIDTH);
+        if width > 0. {
+            self.partial(
                 "experience_bar_progress",
                 rect(0., -7., width, 5.),
                 rect(0., 0., width / WIDTH, 1.),
-            )
-        {
-            self.fill(0., -7., width, 5., 0x36671eff);
-            self.fill(0., -6., width, 3., 0x67b73bff);
-            self.fill(0., -6., width, 1., 0xc4f072ff);
-            for i in 1..18 {
-                if (i as f32 * 10.) < width {
-                    self.fill(i as f32 * 10., -7., 1., 5., 0x1619248a);
-                }
-            }
+            );
         }
     }
 
     fn charge(&mut self, x: f32, charge: f32) {
-        if !self.sprite("hotbar_attack_indicator_background", rect(x, 2., 18., 18.)) {
-            self.fill(x, 2., 18., 18., 0x161925bb);
-            self.fill(x + 1., 3., 16., 16., 0x434755ed);
-        }
+        let area = rect(x, 2., 18., 18.);
+        self.sprite("hotbar_attack_indicator_background", area);
         let height = (19. * charge).floor();
-        if height > 0.
-            && !self.partial(
+        if height > 0. {
+            self.partial(
                 "hotbar_attack_indicator_progress",
                 rect(x, 20. - height, 18., height),
                 rect(0., 1. - height / 18., 1., height / 18.),
-            )
-        {
-            self.fill(x, 20. - height, 18., height, 0xe89d54ff);
+            );
         }
-        for dy in [0., 1., 2., 3.] {
-            self.fill(x + 8. - dy, 7. + dy, 2. + 2. * dy, 1., 0xfff3d9ff);
+        if self.sprites.draw_arrow {
+            self.sprite("hotbar_attack_indicator_foreground", area);
         }
-        self.fill(x + 8., 11., 2., 4., 0xfff3d9ff);
     }
 }
 

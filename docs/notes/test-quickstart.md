@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.6
+doc_revision: 2026-12-13.7
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -56,7 +56,9 @@ The [desktop scene](../../apps/mornlea-godot/README.md) loads the Rust hotbar th
 
 The UI view requires explicit `metadata/accepts_ui_frame = true`. It includes `session`, `input`, `player-view`, `inventory-ui` and `world-ui`. Rust validates one complete snapshot before returning `scene_frame` and `ui_frame` together. The host checks both views against the step's epoch, frame index and confirmed revision before it submits terrain or updates either consumer. A failed pull or invalid view keeps the previous publication. The host waits until the next step to pull again.
 
-Call `set_hud_sprites(textures)` with a replacement set of `Texture2D` or `AtlasTexture` values. Keys include `hotbar`, `hotbar_selection`, `crosshair`, `item/1`, `heart/full` and `food/half`. Omitted textures use project defaults. An empty dictionary restores all defaults. Invalid input preserves the installed textures. See the [sprite mapping](../../packages/engine/crates/godot/src/hud/paint/sprites.rs) for all keys.
+Call `set_hud_sprites(textures)` to replace the manual override layer with `Texture2D` or `AtlasTexture` values. Keys include `hotbar`, `hotbar_selection`, `crosshair`, `item/1`, `heart/full` and `food/half`. Each key uses a manual override first, then a [local icon](../../apps/mornlea-godot/README.md#local-hud-icons), then built-in art. An empty dictionary clears manual overrides and restores the startup selection. Invalid input preserves the previous set. See the [sprite mapping](../../packages/engine/crates/godot/src/hud/paint/sprites.rs) and [panel dimensions](../../packages/engine/crates/godot/src/hud/paint/sprites/panels.rs).
+
+From `packages/engine`, run `cargo test --locked -p godot@0.1.0 --lib -- hud::paint::sprites::`. Tests generate temporary images and JARs for version selection, path containment, per-icon fallback and compositing. Static PNGs can be up to 256 KiB and one to four times the logical size at integer scales. A JAR can contain up to 131072 entries and occupy up to 128 MiB. Pin a version if your versions directory exceeds 1024 entries.
 
 For the [CPU-only runtime](../../apps/mornlea-godot/README.md#cpu-only-runtime), use Mesa llvmpipe on an isolated Linux display of at least 1920 × 1080. The HUD pixel check needs a framebuffer. Omit `--headless` and confirm that the startup log names `llvmpipe`.
 

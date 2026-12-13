@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-13.3
+doc_revision: 2026-12-13.4
 ---
 
 # Mornlea Godot Client
@@ -66,6 +66,22 @@ LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path ap
 For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. The scene requests a view distance of 2. Each step retains the limits of 64 messages and 32 mesh jobs. The native bridge sends prepared near terrain to Godot's RenderingServer. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
 
 The desktop HUD sends number keys 1–9, clicks and scroll gestures to the Rust session. The selection outline moves when the server confirms the slot. The [HUD test guide](../../docs/notes/test-quickstart.md) covers standalone activation, the shared scene and HUD snapshot, and compatibility with older bridges.
+
+## Local HUD icons
+
+At startup the HUD converts the existing artwork into RGBA8 icons with stable names or slots and logical sizes. Local icons replace matching entries in the same registry. Each icon keeps its built-in artwork if you omit the source or a file is missing, malformed or the wrong size. Drawing and input handling require no disk reads.
+
+On Linux, preview the HUD with your own Minecraft Java Edition installation. Replace the path with your installation directory.
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot --script res://tests/scripts/hud_preview.gd -- --minecraft-dir="$HOME/.minecraft"
+```
+
+The main scene accepts the same arguments after `--`. The HUD reads only the directory you supply. Provide an unpacked pack with `assets/minecraft/textures/` or an installation with `versions/<id>/<id>.jar`. Without a version, the HUD prefers the unpacked directory. Otherwise it checks up to 16 numeric releases in descending order for a JAR with individual HUD sprites. Append `--minecraft-version=<id>` to pin one version. An unavailable pin restores built-in art.
+
+The HUD supports hotbar, meter, reticle and attack indicator sprites under `gui/sprites/hud/` and mapped `item/` and `block/` textures. Model-dependent items, unmapped items and legacy combined sheets use built-in art. The startup log reports the number of replaced slots as `local_sprites`. Reopen the HUD after changing resources.
+
+Keep artwork you have permission to use outside the repository. The client decodes it in memory without downloads or extraction to disk. Local artwork stays out of release packages. Never commit original game assets to Git. See the [HUD test guide](../../docs/notes/test-quickstart.md) for override priority and checks.
 
 ## Linux x86_64 distribution
 
