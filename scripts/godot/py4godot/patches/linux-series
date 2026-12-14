@@ -3,3 +3,4 @@
 0004-release-variant-returns.patch
 0005-free-script-string-buffers.patch
 0006-free-unicode-buffers.patch
+0007-release-script-source.patch
