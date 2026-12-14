@@ -1457,6 +1457,7 @@ def test_godot_linux_python_fork_has_independent_build_pins(repo_root: Path) -> 
     for k in [
         "PY4GODOT_HARDENED_LOADER_SHA256",
         "PY4GODOT_HARDENED_MAIN_SHA256",
+        "PY4GODOT_HARDENED_UTILS_SHA256",
         "PY4GODOT_HARDENED_ARTIFACT_SHA256",
     ]:
         assert SHA256_PATTERN.match(linux_env.get(k, ""))

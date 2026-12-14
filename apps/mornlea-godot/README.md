@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-14.2
+doc_revision: 2026-12-14.3
 ---
 
 # Mornlea Godot Client
@@ -87,7 +87,7 @@ make godot-export-linux
 
 The default output is the ignored `build/godot-linux/` directory. Distribute that entire directory: `mornlea.x86_64`, `mornlea.pck`, the Rust GDExtension, and `addons/py4godot/cpython-3.14.4-linux64/` are one unit. CPython loads its standard library from this filesystem tree, so copying only the executable and PCK is insufficient. Production Python scripts also remain at their mapped filesystem paths because Py4Godot executes their classes through its file loader. The current ELF artifacts require glibc 2.34 or newer and a system `libstdc++` providing `GLIBCXX_3.4.32` (GCC 13.2 or newer). Launch the exported executable directly; no system Python, `PYTHONPATH`, `LD_LIBRARY_PATH`, runtime installer, or network download is needed.
 
-The Linux build compiles both the Python loader and `main.so` with the toolchain pinned in `scripts/godot/py4godot/linux-build-inputs.env`. The first build uses `uv` to cache Cython 3.3.0 for the bundled Python. Offline builds need that cache or the verified native library. The installer checks the loader, native library, patch series, source archive and complete runtime separately. A different compiler or altered runtime is rejected before export. The editor and template archives are SHA-256 checked against `scripts/godot/version.env`; the Linux editor digest was obtained after checking the official release SHA-512 manifest.
+The Linux build compiles the Python loader, `main.so` and `utils.so` with the toolchain pinned in `scripts/godot/py4godot/linux-build-inputs.env`. The first build uses `uv` to cache Cython 3.3.0 for the bundled Python. Offline builds need that cache or verified copies of both libraries. The installer checks separate SHA-256 digests for the loader, `main.so`, `utils.so`, patch series, source archive and complete runtime. A different compiler or altered runtime is rejected before export. The editor and template archives are SHA-256 checked against `scripts/godot/version.env`. The Linux editor digest was obtained after checking the official release SHA-512 manifest.
 
 `make godot-build` builds debug and release native artifacts from the verified external cache offline. `make godot-export-linux` requires those prepared artifacts, validates source/resource closure and generated assets, restores the clean embedded runtime from its verified offline cache, verifies its checksums, then activates and closes the production catalog from the release bundle. Verification requires Bootstrap readiness, the six active features (session, actors, desktop input, player view, UI, and world), the two explicitly disabled audio/lifecycle skeletons, and clean Python teardown. Run export while no other Godot process uses the project runtime, since it rematerializes the ignored Python add-on. All automated checks run headlessly. To export already prepared artifacts into a different absolute directory:
 
@@ -178,9 +178,14 @@ under `/private/tmp/mornlea-rust-session-smoke.*`. Its sandbox allows only that
 server's IPv4 loopback port. The qualification-only native probe is absent from
 ordinary builds.
 
-The Linux Py4Godot bindings release temporary Variant results and excess Python
-references after calls and reads. The runtime probe checks Godot's native memory
-and tracks CPython's allocated blocks across repeated calls to `Dictionary.keys()`,
+On Linux, Py4Godot preserves the caller's destruction flag when converting
+`Array` and `Dictionary` arguments to Variants. This prevents Python and C++
+from destroying the same value twice. The bindings use `free` for temporary
+script string buffers allocated with `malloc`. They release temporary Variant
+results and excess Python references after calls and reads.
+
+The Linux runtime probe checks Godot's native memory and tracks CPython's
+allocated blocks across repeated calls to `Dictionary.keys()`,
 `Dictionary.values()`, `Dictionary.duplicate()`, `Object.get_class()`, and the
 per-frame focus check `Node.get_window().has_focus()`. After garbage collection,
 it verifies that retained dictionary results outlive the source and that a

@@ -109,7 +109,7 @@ def main_sources(source_root, python):
     return sorted(sources)
 
 
-def generate(source_root, python_root, build_root):
+def generate(source_root, python_root, build_root, *, linux):
     python = python_root / "bin/python3.14"
     for name in ("classes", "enums", "cppclasses"):
         (source_root / "py4godot" / name).mkdir(exist_ok=True)
@@ -168,6 +168,8 @@ def generate(source_root, python_root, build_root):
         str(source_root),
     ]
     command.extend(str(source_root / "py4godot" / name) for name in CYTHON_INPUTS)
+    if linux:
+        command.append(str(source_root / "py4godot/utils/utils.pyx"))
     run(command, source_root, build_root / "cython.log")
     for name in CYTHON_INPUTS:
         header = (source_root / "py4godot" / name).with_name(Path(name).stem + "_api.h")
@@ -193,7 +195,9 @@ def linux_units(source_root, build_root, sources):
     return units
 
 
-def compile_main(source_root, python_root, output, build_root, sources, jobs):
+def compile_main(
+    source_root, python_root, output, build_root, sources, jobs, *, utils_output=None
+):
     includes = [
         source_root,
         source_root / "py4godot/godot_bindings",
@@ -231,6 +235,7 @@ def compile_main(source_root, python_root, output, build_root, sources, jobs):
         for _ in pool.map(compile_unit, range(len(sources))):
             pass
     pending = build_root / ("main.pending" + output.suffix)
+    python_link = ["-L" + str(python_root / "lib"), "-lpython3.14"]
     run(
         [
             compiler,
@@ -238,14 +243,34 @@ def compile_main(source_root, python_root, output, build_root, sources, jobs):
             *flags,
             *link,
             *(str(path) for path in objects),
-            "-L" + str(python_root / "lib"),
-            "-lpython3.14",
+            *python_link,
             "-o",
             str(pending),
         ],
         source_root,
         build_root / "link.log",
     )
+    if utils_output is not None:
+        utils = build_root / "utils.pending.so"
+        run(
+            [
+                compiler,
+                library,
+                *flags,
+                "-Wl,-s",
+                "-Wl,-z,defs",
+                "-Wl,-soname,py4godot#utils#utils.so",
+                "-Wl,-rpath,$ORIGIN/../../../../../bin:$ORIGIN/../../../..",
+                str(source_root / "py4godot/utils/utils.cpp"),
+                str(pending),
+                *python_link,
+                "-o",
+                str(utils),
+            ],
+            source_root,
+            build_root / "utils.log",
+        )
+        utils.replace(utils_output)
     pending.replace(output)
 
 
@@ -253,6 +278,9 @@ def build(source_root, python_root, output, jobs):
     suffix = check_host()
     if output.suffix != "." + suffix:
         raise ValueError(f"native main output must end in .{suffix}")
+    utils_output = output.with_name("utils.so") if suffix == "so" else None
+    if output == utils_output:
+        raise ValueError("native main output conflicts with utils.so")
     if not 1 <= jobs <= 4:
         raise ValueError("native main build jobs must be between 1 and 4")
     if any(not path.is_absolute() for path in (source_root, python_root, output)):
@@ -282,7 +310,7 @@ def build(source_root, python_root, output, jobs):
     output.parent.mkdir(parents=True, exist_ok=True)
     build_root = output.with_name(output.name + ".build")
     build_root.mkdir(exist_ok=True)
-    generate(source_root, python_root, build_root)
+    generate(source_root, python_root, build_root, linux=utils_output is not None)
     sources = main_sources(source_root, python_root / "bin/python3.14")
     if len(sources) != 1122:
         raise ValueError(
@@ -292,7 +320,15 @@ def build(source_root, python_root, output, jobs):
         json.dumps([str(path.relative_to(source_root)) for path in sources], indent=2)
         + "\n"
     )
-    compile_main(source_root, python_root, output, build_root, sources, jobs)
+    compile_main(
+        source_root,
+        python_root,
+        output,
+        build_root,
+        sources,
+        jobs,
+        utils_output=utils_output,
+    )
     print(
         f"Py4Godot native main built: units={len(sources)} sha256={hashlib.sha256(output.read_bytes()).hexdigest()} logs={build_root}"
     )

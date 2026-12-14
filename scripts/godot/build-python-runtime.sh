@@ -267,7 +267,8 @@ ln -s -- "${staged_addon}/${runtime_directory}" \
   "${source_root}/python_files/${runtime_directory}"
 main_cache="${source_dir}/native-main/${target}/${PY4GODOT_HARDENED_VERSION}"
 built_main="${main_cache}/main.${library_suffix}"
-if [[ ! -f "${built_main}" ]]; then
+built_utils="${main_cache}/utils.so"
+if [[ ! -f "${built_main}" || ( "${target}" == "x86_64-unknown-linux-gnu" && ! -f "${built_utils}" ) ]]; then
   if [[ "${offline}" == "false" ]]; then
     uv run --no-project --no-config --isolated --no-python-downloads \
       --with Cython==3.3.0 --python "${python_root}/bin/python3.14" \
@@ -278,6 +279,10 @@ if [[ ! -f "${built_main}" ]]; then
     --output "${built_main}" --jobs 4
 fi
 verify_file "hardened native main" "${built_main}" "${PY4GODOT_HARDENED_MAIN_SHA256}"
+if [[ "${target}" == "x86_64-unknown-linux-gnu" ]]; then
+  verify_file "hardened native utils" "${built_utils}" "${PY4GODOT_HARDENED_UTILS_SHA256}"
+  cp -- "${built_utils}" "${python_stdlib}/site-packages/py4godot/utils/utils.so"
+fi
 cp -- "${built_main}" "${python_root}/bin/main.${library_suffix}"
 (
   cd -- "${source_root}"

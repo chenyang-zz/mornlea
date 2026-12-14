@@ -263,5 +263,73 @@ int main() {
             subprocess.run([str(executable)], check=True)
 
 
+@unittest.skipUnless(platform.system() == "Linux", "requires the Linux linker")
+class LinuxUtilsBuildTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.source = root / "source"
+        self.runtime = root / "runtime"
+        self.logs = root / "logs"
+        self.logs.mkdir()
+        self.main = root / "main.so"
+        self.utils = root / "utils.so"
+        module = self.source / "py4godot/utils/utils.cpp"
+        module.parent.mkdir(parents=True)
+        module.write_text(
+            'extern "C" int bridge_value();\n'
+            'extern "C" int runtime_value();\n'
+            'extern "C" const char* module_file() { return __FILE__; }\n'
+            'extern "C" int probe() { return bridge_value() + runtime_value(); }\n'
+        )
+        self.bridge = self.source / "bridge.cpp"
+        self.bridge.write_text('extern "C" int bridge_value() { return 20; }\n')
+        python = self.runtime / "lib/libpython3.14.so"
+        python.parent.mkdir(parents=True)
+        subprocess.run(
+            ["g++", "-shared", "-fPIC", "-x", "c++", "-", "-o", str(python)],
+            input='extern "C" int runtime_value() { return 22; }\n',
+            text=True,
+            check=True,
+        )
+
+    def build(self):
+        builder.compile_main(
+            self.source,
+            self.runtime,
+            self.main,
+            self.logs,
+            [self.bridge],
+            1,
+            utils_output=self.utils,
+        )
+
+    def test_installed_utils_loads_main_and_python_using_relative_paths(self):
+        self.build()
+        info = subprocess.check_output(["readelf", "-d", str(self.utils)], text=True)
+        self.assertIn("[py4godot#utils#utils.so]", info)
+        self.assertIn("[main.so]", info)
+        self.assertIn("[libpython3.14.so]", info)
+        self.assertNotIn(bytes(self.source.parent), self.utils.read_bytes())
+        installed = (
+            self.runtime / "lib/python3.14/site-packages/py4godot/utils/utils.so"
+        )
+        installed.parent.mkdir(parents=True)
+        (self.runtime / "bin").mkdir()
+        self.main.replace(self.runtime / "bin/main.so")
+        self.utils.replace(installed)
+        self.assertEqual(ctypes.CDLL(str(installed)).probe(), 42)
+
+    def test_utils_link_failure_keeps_both_previous_libraries(self):
+        self.main.write_bytes(b"previous main")
+        self.utils.write_bytes(b"previous utils")
+        self.bridge.write_text('extern "C" int incompatible() { return 0; }\n')
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.build()
+        self.assertEqual(self.main.read_bytes(), b"previous main")
+        self.assertEqual(self.utils.read_bytes(), b"previous utils")
+
+
 if __name__ == "__main__":
     unittest.main()

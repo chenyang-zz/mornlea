@@ -2,3 +2,4 @@
 0002-repair-generated-wrapper-ownership.patch
 0004-release-variant-returns.patch
 0005-free-script-string-buffers.patch
+0006-free-unicode-buffers.patch
