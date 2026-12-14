@@ -1,7 +1,7 @@
 From: Mornlea project hardening
-Subject: release native Variant results and their Python wrappers
-Upstream-Defect: Generated calls leave owned Variant results and their converted containers alive. The Cython return cast adds a second Python reference to a new result.
-Deletion-Condition: Remove when upstream releases temporary results and wrappers while retained nested values remain readable after their parent is gone.
+Subject: preserve Variant input ownership and release temporary results
+Upstream-Defect: Converting Array and Dictionary arguments changes the caller's destruction flag, allowing Python and C++ to destroy the same value. Generated calls leak owned Variant results and their converted containers. The Cython return cast adds a second Python reference to a new result.
+Deletion-Condition: Remove when upstream preserves input ownership, releases temporary results and wrappers, and keeps retained nested values readable after their parent is gone.
 
 --- a/py4godot/cppcore/Variant.cpp
 +++ b/py4godot/cppcore/Variant.cpp
@@ -35,6 +35,38 @@ Deletion-Condition: Remove when upstream releases temporary results and wrappers
 +    functions::get_variant_destroy()(&native_ptr);
      auto val = type_helper_create_array(string);
      return val;
+@@ -1373,9 +1376,8 @@
+ void Variant::construct_Dictionary(PyObject* object){
+ auto converted_val =  get_dictionary_from_pyobject(object);
+         auto constructor = functions::get_get_variant_from_type_constructor()(GDExtensionVariantType::GDEXTENSION_VARIANT_TYPE_DICTIONARY);
+         constructor(native_ptr, &converted_val->godot_owner);
+-        converted_val->shouldBeDeleted=true;
+ }
+ void Variant::construct_Projection(PyObject* object){
+ auto converted_val =  get_projection_from_pyobject(object);
+         auto constructor = functions::get_get_variant_from_type_constructor()(GDExtensionVariantType::GDEXTENSION_VARIANT_TYPE_PROJECTION);
+@@ -1525,9 +1527,8 @@
+ void Variant::construct_Array(PyObject* object){
+ auto converted_val =  get_array_from_pyobject(object);
+         auto constructor = functions::get_get_variant_from_type_constructor()(GDExtensionVariantType::GDEXTENSION_VARIANT_TYPE_ARRAY);
+         constructor(native_ptr, &converted_val->godot_owner);
+-        converted_val->shouldBeDeleted=true;
+ }
+ void Variant::construct_Quaternion(PyObject* object){
+ auto converted_val =  get_quaternion_from_pyobject(object);
+         auto constructor = functions::get_get_variant_from_type_constructor()(GDExtensionVariantType::GDEXTENSION_VARIANT_TYPE_QUATERNION);
+@@ -1610,5 +1611,4 @@
+ void Variant::construct_Dictionary_native_ptr(PyObject* object){
+ auto converted_val =  get_dictionary_from_pyobject(object);
+-        converted_val->shouldBeDeleted=true;
+         auto constructor = functions::get_get_variant_from_type_constructor()(GDExtensionVariantType::GDEXTENSION_VARIANT_TYPE_DICTIONARY);
+         constructor(&native_ptr, &converted_val->godot_owner);
+@@ -1763,5 +1763,4 @@
+ void Variant::construct_Array_native_ptr(PyObject* object){
+ auto converted_val =  get_array_from_pyobject(object);
+-        converted_val->shouldBeDeleted=true;
+         auto constructor = functions::get_get_variant_from_type_constructor()(GDExtensionVariantType::GDEXTENSION_VARIANT_TYPE_ARRAY);
+         constructor(&native_ptr, &converted_val->godot_owner);
 --- /dev/null
 +++ b/generation_files/repair_variant_returns.py
 @@ -0,0 +1,73 @@
