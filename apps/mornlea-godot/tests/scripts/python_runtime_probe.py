@@ -6,7 +6,25 @@ import platform
 import sys
 
 from py4godot.classes import gdclass
+from py4godot.classes.core import Array, Dictionary
 from py4godot.classes.Node import Node
+from py4godot.classes.OS import OS
+
+
+def _returned_view(node: Node, text: str) -> Dictionary:
+    view = Dictionary.new0()
+    view.set("text", text)
+    views = Array.new0()
+    views.append(view)
+    frame = Dictionary.new0()
+    frame.set("views", views)
+    result = node.call("get_meta", "absent_frame", frame)
+    assert isinstance(result, Dictionary)
+    returned = result.get("views")
+    assert isinstance(returned, Array)
+    child = returned.get(0)
+    assert isinstance(child, Dictionary)
+    return child
 
 
 @gdclass
@@ -60,6 +78,19 @@ class python_runtime_probe(Node):
                 failures.append("Linux network denial lost no-new-privileges protection")
             if process_status.get("Seccomp", "").strip() != "2":
                 failures.append("Linux network denial lost its inherited seccomp filter")
+            retained = _returned_view(self, "first")
+            payload = "x" * 4096
+            memory = OS.instance()
+            before = memory.get_static_memory_usage()
+            for _ in range(128):
+                if _returned_view(self, payload).get("text") != payload:
+                    failures.append("nested Variant lost its string")
+                    break
+            growth = memory.get_static_memory_usage() - before
+            if before > 0 and growth > 512 * 1024:
+                failures.append(f"temporary Variants retained {growth} bytes")
+            if retained.get("text") != "first":
+                failures.append("retained Variant changed after subsequent calls")
         if failures:
             for failure in failures:
                 print(f"Py4Godot runtime check failed: {failure}")

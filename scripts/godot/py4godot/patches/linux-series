@@ -1,2 +1,3 @@
 0001-isolate-runtime-and-repair-lifecycle.patch
 0002-repair-generated-wrapper-ownership.patch
+0004-release-variant-returns.patch

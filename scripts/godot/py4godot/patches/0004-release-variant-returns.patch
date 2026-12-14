@@ -1,0 +1,77 @@
+From: Mornlea project hardening
+Subject: release native Variant results and their Python wrappers
+Upstream-Defect: Generated calls leave owned Variant results and their converted containers alive. The Cython return cast adds a second Python reference to a new result.
+Deletion-Condition: Remove when upstream releases temporary results and wrappers while retained nested values remain readable after their parent is gone.
+
+--- a/py4godot/cppcore/Variant.cpp
++++ b/py4godot/cppcore/Variant.cpp
+@@ -569,6 +569,7 @@
+     auto constructor = functions::get_get_variant_to_type_constructor()(type);
+     auto string = std::make_shared<String>();
+-    string->shouldBeDeleted=false;
+-    constructor(&string->godot_owner, &native_ptr);
++    constructor(&string->godot_owner, &native_ptr);
++    string->shouldBeDeleted = true;
++    functions::get_variant_destroy()(&native_ptr);
+
+     auto val = type_helper_create_py_string(string);
+@@ -625,6 +626,7 @@
+     auto constructor = functions::get_get_variant_to_type_constructor()(type);
+     auto string = std::make_shared<Dictionary>();
+-    string->shouldBeDeleted=false;
+-    constructor(&string->godot_owner, &native_ptr);
++    constructor(&string->godot_owner, &native_ptr);
++    string->shouldBeDeleted = true;
++    functions::get_variant_destroy()(&native_ptr);
+     auto val = type_helper_create_dictionary(string);
+     return val;
+@@ -846,6 +848,7 @@
+     auto constructor = functions::get_get_variant_to_type_constructor()(type);
+     auto string = std::make_shared<Array>();
+-    string->shouldBeDeleted=false;
+-    constructor(&string->godot_owner, &native_ptr);
++    constructor(&string->godot_owner, &native_ptr);
++    string->shouldBeDeleted = true;
++    functions::get_variant_destroy()(&native_ptr);
+     auto val = type_helper_create_array(string);
+     return val;
+--- /dev/null
++++ b/generation_files/repair_variant_returns.py
+@@ -0,0 +1,37 @@
++import ast
++import sys
++from pathlib import Path
++
++
++def repair(path, targets):
++    source = path.read_text()
++    lines = source.splitlines(keepends=True)
++    for cls in ast.parse(source).body:
++        if not isinstance(cls, ast.ClassDef):
++            continue
++        for method in cls.body:
++            if not isinstance(method, ast.FunctionDef):
++                continue
++            key = cls.name, method.name
++            if key not in targets:
++                continue
++            targets.remove(key)
++            end = method.end_lineno
++            if (
++                not lines[end - 2].startswith("    _ret = self._ptr.call_with_return(")
++                or lines[end - 1] != "    return _ret\n"
++            ):
++                raise ValueError(f"unexpected Py4Godot return in {key}")
++            lines[end - 1] = (
++                "    if type(_ret) in (Dictionary, Array, str, int, float):\n"
++                "      c_utils.decref(_ret)\n"
++                "    return _ret\n"
++            )
++    if targets:
++        raise ValueError(f"missing Py4Godot methods: {targets}")
++    path.write_text("".join(lines))
++
++
++classes = Path(sys.argv[1])
++repair(classes / "Object.py", {("Object", name) for name in ("call", "callv", "get", "get_meta")})
++repair(classes / "core.py", {("Dictionary", "get"), ("Array", "get")})

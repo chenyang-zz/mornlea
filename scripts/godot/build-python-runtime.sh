@@ -256,29 +256,29 @@ if grep -R -Eq '^      singleton = [A-Za-z0-9_]+\(\)$' \
   "${python_stdlib}/site-packages/py4godot/classes"; then
   fail "generated singleton rewrite left an owning temporary"
 fi
+if [[ "${target}" == "x86_64-unknown-linux-gnu" ]]; then
+  "${python_root}/bin/python3.14" -B -I "${source_root}/generation_files/repair_variant_returns.py" \
+    "${python_stdlib}/site-packages/py4godot/classes"
+fi
 
 built_loader="${source_root}/build/mornlea/pythonscript.${library_suffix}"
 mkdir -p -- "${source_root}/build/mornlea" "${source_root}/python_files"
 ln -s -- "${staged_addon}/${runtime_directory}" \
   "${source_root}/python_files/${runtime_directory}"
-if [[ "${target}" == "darwin-arm64" ]]; then
-  # Retain the native rebuild and logs outside disposable materialization roots.
-  main_cache="${source_dir}/native-main/${target}/${PY4GODOT_HARDENED_VERSION}"
-  built_main="${main_cache}/main.dylib"
-  if [[ ! -f "${built_main}" ]]; then
-    if [[ "${offline}" == "false" ]]; then
-      # build-main.py resolves Cython with --offline; warm uv's cache for this interpreter first.
-      uv run --no-project --no-config --isolated --no-python-downloads \
-        --with Cython==3.3.0 --python "${python_root}/bin/python3.14" \
-        python -B -I -c 'import Cython'
-    fi
-    "${python_root}/bin/python3.14" -B -I "${fork_root}/build-main.py" \
-      --source-root "${source_root}" --python-root "${python_root}" \
-      --output "${built_main}" --jobs 4
+main_cache="${source_dir}/native-main/${target}/${PY4GODOT_HARDENED_VERSION}"
+built_main="${main_cache}/main.${library_suffix}"
+if [[ ! -f "${built_main}" ]]; then
+  if [[ "${offline}" == "false" ]]; then
+    uv run --no-project --no-config --isolated --no-python-downloads \
+      --with Cython==3.3.0 --python "${python_root}/bin/python3.14" \
+      python -B -I -c 'import Cython'
   fi
-  verify_file "hardened native main" "${built_main}" "${PY4GODOT_HARDENED_MAIN_SHA256}"
-  cp -- "${built_main}" "${python_root}/bin/main.dylib"
+  "${python_root}/bin/python3.14" -B -I "${fork_root}/build-main.py" \
+    --source-root "${source_root}" --python-root "${python_root}" \
+    --output "${built_main}" --jobs 4
 fi
+verify_file "hardened native main" "${built_main}" "${PY4GODOT_HARDENED_MAIN_SHA256}"
+cp -- "${built_main}" "${python_root}/bin/main.${library_suffix}"
 (
   cd -- "${source_root}"
   # The Darwin linker version affects the bytes even with the same SDK.

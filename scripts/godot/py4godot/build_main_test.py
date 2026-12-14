@@ -1,4 +1,6 @@
+import ctypes
 import importlib.util
+import platform
 import subprocess
 import tempfile
 import unittest
@@ -28,10 +30,23 @@ class MainBuildTests(unittest.TestCase):
             output = Path(directory) / "untouched" / "main.dylib"
             with (
                 patch.object(builder.platform, "system", return_value="Linux"),
+                patch.object(builder.platform, "machine", return_value="aarch64"),
                 self.assertRaisesRegex(ValueError, "Darwin-arm64"),
             ):
                 builder.build(Path(directory), PYTHON_ROOT, output, 4)
             self.assertFalse(output.parent.exists())
+
+    def test_linux_build_requires_pinned_gcc(self):
+        with (
+            patch.object(builder.platform, "system", return_value="Linux"),
+            patch.object(builder.platform, "machine", return_value="x86_64"),
+            patch.object(
+                builder.subprocess, "check_output", side_effect=["14.2.0\n", "14.1.0\n"]
+            ),
+        ):
+            self.assertEqual(builder.check_host(), "so")
+            with self.assertRaises(ValueError):
+                builder.check_host()
 
     def test_version_check_uses_the_compiler_sdk_selection(self):
         with (
@@ -116,7 +131,8 @@ class MainBuildTests(unittest.TestCase):
             output.parent.mkdir()
             output.write_text("previous artifact")
             with (
-                patch.object(builder, "check_host"),
+                patch.object(builder, "check_host", return_value="dylib"),
+                patch.object(builder.platform, "machine", return_value="arm64"),
                 self.assertRaises(subprocess.CalledProcessError) as result,
             ):
                 builder.build(source, python_root, output, 4)
@@ -131,7 +147,9 @@ class MainBuildTests(unittest.TestCase):
             root = Path(directory)
             source = root / "broken.cpp"
             source.write_text("this is not C++;\n")
-            output = root / "main.dylib"
+            output = root / (
+                "main.so" if platform.system() == "Linux" else "main.dylib"
+            )
             output.write_text("previous artifact")
             logs = root / "logs"
             logs.mkdir()
@@ -140,6 +158,42 @@ class MainBuildTests(unittest.TestCase):
             self.assertEqual(output.read_text(), "previous artifact")
             self.assertIn("error:", (logs / "compile-0000.log").read_text())
             self.assertFalse((logs / "link.log").exists())
+
+    @unittest.skipUnless(platform.system() == "Linux", "requires the Linux linker")
+    def test_linux_library_includes_every_unit_and_uses_relative_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            classes = source / "py4godot/cppclasses"
+            classes.mkdir(parents=True)
+            for i in range(33):
+                (classes / f"class{i}.cpp").write_text(
+                    f'extern "C" int value{i}() {{ return {i}; }}\n'
+                )
+            (classes / "generated4_core.cpp").write_text(
+                'extern "C" const char* core_file() { return __FILE__; }\n'
+            )
+            (source / "other.cpp").write_text('extern "C" int other() { return 71; }\n')
+            python_root = root / "runtime"
+            output = python_root / "bin/main.so"
+            output.parent.mkdir(parents=True)
+            (python_root / "lib").mkdir()
+            (python_root / "lib/libpython3.14.so").touch()
+            logs = root / "logs"
+            logs.mkdir()
+            builder.compile_main(
+                source, python_root, output, logs, sorted(source.rglob("*.cpp")), 2
+            )
+            lib = ctypes.CDLL(str(output))
+            for i in range(33):
+                self.assertEqual(getattr(lib, f"value{i}")(), i)
+            self.assertEqual(lib.other(), 71)
+            lib.core_file.restype = ctypes.c_char_p
+            self.assertTrue(lib.core_file().endswith(b"/generated4_core.cpp"))
+            self.assertNotIn(directory.encode(), output.read_bytes())
+            info = subprocess.check_output(["readelf", "-d", str(output)], text=True)
+            self.assertIn("[main.so]", info)
+            self.assertIn("[$ORIGIN/../lib]", info)
 
     def test_nil_patch_calls_real_nil_interface_for_both_storage_routes(self):
         patch_file = SCRIPT.parent / "patches/0003-repair-native-nil-construction.patch"
@@ -202,7 +256,7 @@ int main() {
             )
             executable = root / "nil-check"
             subprocess.run(
-                ["clang++", "-std=c++17", str(path), "-o", str(executable)],
+                ["c++", "-std=c++17", str(path), "-o", str(executable)],
                 check=True,
                 capture_output=True,
             )
