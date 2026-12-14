@@ -37,7 +37,7 @@ Deletion-Condition: Remove when upstream releases temporary results and wrappers
      return val;
 --- /dev/null
 +++ b/generation_files/repair_variant_returns.py
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,73 @@
 +import ast
 +import sys
 +from pathlib import Path
@@ -58,14 +58,15 @@ Deletion-Condition: Remove when upstream releases temporary results and wrappers
 +            wrapper = targets.pop(key)
 +            end = method.end_lineno
 +            if wrapper is not None:
-+                container, call = wrapper
-+                if lines[end - 3 : end] != [
-+                    f"    _ret = {container}.construct_without_init()\n",
-+                    f"    _ret._ptr = self._ptr.call_with_return({call})\n",
-+                    "    return _ret\n",
-+                ]:
++                container, call, result = wrapper
++                constructor = lines[end - 3].partition("#")[0].rstrip()
++                if (
++                    constructor != f"    _ret = {container}.construct_without_init()"
++                    or lines[end - 2] != f"    _ret._ptr = self._ptr.call_with_return({call})\n"
++                    or lines[end - 1] != f"    return {result}\n"
++                ):
 +                    raise ValueError(f"unexpected Py4Godot wrapper in {key}")
-+                lines[end - 1] = "    c_utils.decref(_ret._ptr)\n    return _ret\n"
++                lines[end - 1] = "    c_utils.decref(_ret._ptr)\n" + lines[end - 1]
 +                continue
 +            if (
 +                not lines[end - 2].startswith("    _ret = self._ptr.call_with_return(")
@@ -85,15 +86,28 @@ Deletion-Condition: Remove when upstream releases temporary results and wrappers
 +classes = Path(sys.argv[1])
 +repair(
 +    classes / "Object.py",
-+    {("Object", name): None for name in ("call", "callv", "get", "get_meta")},
++    {
++        **{("Object", name): None for name in ("call", "callv", "get", "get_meta")},
++        ("Object", "get_class"): ("String", "0,tuple([])", "utils.gd_string_to_py_string(_ret)"),
++    },
++)
++repair(
++    classes / "Node.py",
++    {
++        ("Node", "get_window"): (
++            "classes.Object.Object",
++            "145,tuple([])",
++            "smart_cast(_ret) if not _ret._ptr.is_null() else None",
++        ),
++    },
 +)
 +repair(
 +    classes / "core.py",
 +    {
 +        ("Dictionary", "get"): None,
 +        ("Array", "get"): None,
-+        ("Dictionary", "keys"): ("Array", "12,tuple([])"),
-+        ("Dictionary", "values"): ("Array", "13,tuple([])"),
-+        ("Dictionary", "duplicate"): ("Dictionary", "14,tuple([deep])"),
++        ("Dictionary", "keys"): ("Array", "12,tuple([])", "_ret"),
++        ("Dictionary", "values"): ("Array", "13,tuple([])", "_ret"),
++        ("Dictionary", "duplicate"): ("Dictionary", "14,tuple([deep])", "_ret"),
 +    },
 +)

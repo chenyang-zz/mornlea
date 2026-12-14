@@ -5,6 +5,7 @@ import importlib.util
 import os
 import platform
 import sys
+from collections.abc import Callable
 
 from py4godot.classes import gdclass
 from py4godot.classes.core import Array, Dictionary
@@ -28,6 +29,18 @@ def _returned_view(node: Node, text: str) -> Dictionary:
     return child
 
 
+def _check_temporary_results(name: str, read: Callable[[], object], failures: list[str]) -> None:
+    read()
+    gc.collect()
+    before = sys.getallocatedblocks()
+    for _ in range(1024):
+        read()
+    gc.collect()
+    growth = sys.getallocatedblocks() - before
+    if growth > 512:
+        failures.append(f"temporary {name} results retained {growth} Python blocks")
+
+
 def _check_dictionary_returns(failures: list[str]) -> None:
     source = Dictionary.new0()
     source.set("text", "é🌿")
@@ -35,20 +48,24 @@ def _check_dictionary_returns(failures: list[str]) -> None:
     keys = source.keys()
     values = source.values()
     duplicate = source.duplicate()
-    gc.collect()
-    before = sys.getallocatedblocks()
-    for _ in range(1024):
-        source.keys()
-        source.values()
-        source.duplicate()
-    gc.collect()
-    growth = sys.getallocatedblocks() - before
-    if growth > 512:
-        failures.append(f"temporary Dictionary results retained {growth} Python blocks")
+    _check_temporary_results("Dictionary.keys", source.keys, failures)
+    _check_temporary_results("Dictionary.values", source.values, failures)
+    _check_temporary_results("Dictionary.duplicate", source.duplicate, failures)
     del source
     gc.collect()
     if keys.get(0) != "text" or values.get(0) != "é🌿" or duplicate.get("text") != "é🌿":
         failures.append("retained Dictionary results changed after source release")
+
+
+def _check_window_returns(node: Node, failures: list[str]) -> None:
+    window = node.get_window()
+    class_name = node.get_class()
+    _check_temporary_results("Object.get_class", node.get_class, failures)
+    _check_temporary_results("Node.get_window", lambda: node.get_window().has_focus(), failures)
+    if class_name != "Node":
+        failures.append(f"unexpected retained class name: {class_name!r}")
+    if not isinstance(window.has_focus(), bool):
+        failures.append("retained window returned an invalid focus state after garbage collection")
 
 
 @gdclass
@@ -116,6 +133,7 @@ class python_runtime_probe(Node):
             if retained.get("text") != "first":
                 failures.append("retained Variant changed after subsequent calls")
             _check_dictionary_returns(failures)
+            _check_window_returns(self, failures)
         if failures:
             for failure in failures:
                 print(f"Py4Godot runtime check failed: {failure}")

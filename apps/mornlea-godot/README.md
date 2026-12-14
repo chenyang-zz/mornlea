@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-14.1
+doc_revision: 2026-12-14.2
 ---
 
 # Mornlea Godot Client
@@ -179,11 +179,12 @@ server's IPv4 loopback port. The qualification-only native probe is absent from
 ordinary builds.
 
 The Linux Py4Godot bindings release temporary Variant results and excess Python
-references after calls and reads. This includes extra references to the wrappers
-returned by `Dictionary.keys()`, `Dictionary.values()`, and `Dictionary.duplicate()`.
-The runtime probe checks Godot's native memory and CPython's allocated block
-count. It also verifies that retained results remain readable after the source
-dictionary is released and garbage collection runs. Features can still retain
+references after calls and reads. The runtime probe checks Godot's native memory
+and tracks CPython's allocated blocks across repeated calls to `Dictionary.keys()`,
+`Dictionary.values()`, `Dictionary.duplicate()`, `Object.get_class()`, and the
+per-frame focus check `Node.get_window().has_focus()`. After garbage collection,
+it verifies that retained dictionary results outlive the source and that a
+retained window can still report focus. Features can still retain
 a snapshot across a reset. Darwin uses its own patch series, including a separate
 NIL conversion fix. Each platform has independent build and checksum requirements.
 
