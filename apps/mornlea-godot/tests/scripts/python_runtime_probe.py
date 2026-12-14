@@ -1,5 +1,6 @@
 """Prove that Godot uses only the pinned project-local embedded interpreter."""
 
+import gc
 import importlib.util
 import os
 import platform
@@ -25,6 +26,29 @@ def _returned_view(node: Node, text: str) -> Dictionary:
     child = returned.get(0)
     assert isinstance(child, Dictionary)
     return child
+
+
+def _check_dictionary_returns(failures: list[str]) -> None:
+    source = Dictionary.new0()
+    source.set("text", "é🌿")
+    source.make_read_only()
+    keys = source.keys()
+    values = source.values()
+    duplicate = source.duplicate()
+    gc.collect()
+    before = sys.getallocatedblocks()
+    for _ in range(1024):
+        source.keys()
+        source.values()
+        source.duplicate()
+    gc.collect()
+    growth = sys.getallocatedblocks() - before
+    if growth > 512:
+        failures.append(f"temporary Dictionary results retained {growth} Python blocks")
+    del source
+    gc.collect()
+    if keys.get(0) != "text" or values.get(0) != "é🌿" or duplicate.get("text") != "é🌿":
+        failures.append("retained Dictionary results changed after source release")
 
 
 @gdclass
@@ -91,6 +115,7 @@ class python_runtime_probe(Node):
                 failures.append(f"temporary Variants retained {growth} bytes")
             if retained.get("text") != "first":
                 failures.append("retained Variant changed after subsequent calls")
+            _check_dictionary_returns(failures)
         if failures:
             for failure in failures:
                 print(f"Py4Godot runtime check failed: {failure}")

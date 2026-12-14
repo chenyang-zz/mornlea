@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh-CN
 counterpart: README.md
-doc_revision: 2026-12-13.4
+doc_revision: 2026-12-14.1
 ---
 
 # Mornlea Godot 客户端
@@ -175,6 +175,9 @@ Python 消费者再关闭 Rust 核心。源码和制品身份、每次日志及�
 测试探针不进入普通构建。
 
 Linux 的 Py4Godot 绑定会在调用和读取后释放临时 Variant 返回值及多余的 Python 引用。
+其中包括对 `Dictionary.keys()`、`Dictionary.values()` 和 `Dictionary.duplicate()`
+返回的包装对象的多余引用。运行时探针检查 Godot 原生内存和 CPython 已分配的内存块数，
+并验证释放源字典并执行垃圾回收后，调用方保留的结果仍可读取。
 功能模块仍可在会话重置后使用自己持有的快照。Darwin 使用独立补丁系列，包含单独的 NIL 空值转换修复。
 两个平台各自固定构建条件和校验和。
 

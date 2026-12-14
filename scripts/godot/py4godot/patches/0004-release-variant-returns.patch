@@ -37,7 +37,7 @@ Deletion-Condition: Remove when upstream releases temporary results and wrappers
      return val;
 --- /dev/null
 +++ b/generation_files/repair_variant_returns.py
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,59 @@
 +import ast
 +import sys
 +from pathlib import Path
@@ -55,8 +55,18 @@ Deletion-Condition: Remove when upstream releases temporary results and wrappers
 +            key = cls.name, method.name
 +            if key not in targets:
 +                continue
-+            targets.remove(key)
++            wrapper = targets.pop(key)
 +            end = method.end_lineno
++            if wrapper is not None:
++                container, call = wrapper
++                if lines[end - 3 : end] != [
++                    f"    _ret = {container}.construct_without_init()\n",
++                    f"    _ret._ptr = self._ptr.call_with_return({call})\n",
++                    "    return _ret\n",
++                ]:
++                    raise ValueError(f"unexpected Py4Godot wrapper in {key}")
++                lines[end - 1] = "    c_utils.decref(_ret._ptr)\n    return _ret\n"
++                continue
 +            if (
 +                not lines[end - 2].startswith("    _ret = self._ptr.call_with_return(")
 +                or lines[end - 1] != "    return _ret\n"
@@ -73,5 +83,17 @@ Deletion-Condition: Remove when upstream releases temporary results and wrappers
 +
 +
 +classes = Path(sys.argv[1])
-+repair(classes / "Object.py", {("Object", name) for name in ("call", "callv", "get", "get_meta")})
-+repair(classes / "core.py", {("Dictionary", "get"), ("Array", "get")})
++repair(
++    classes / "Object.py",
++    {("Object", name): None for name in ("call", "callv", "get", "get_meta")},
++)
++repair(
++    classes / "core.py",
++    {
++        ("Dictionary", "get"): None,
++        ("Array", "get"): None,
++        ("Dictionary", "keys"): ("Array", "12,tuple([])"),
++        ("Dictionary", "values"): ("Array", "13,tuple([])"),
++        ("Dictionary", "duplicate"): ("Dictionary", "14,tuple([deep])"),
++    },
++)

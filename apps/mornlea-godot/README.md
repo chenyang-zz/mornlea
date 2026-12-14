@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-13.4
+doc_revision: 2026-12-14.1
 ---
 
 # Mornlea Godot Client
@@ -178,10 +178,14 @@ under `/private/tmp/mornlea-rust-session-smoke.*`. Its sandbox allows only that
 server's IPv4 loopback port. The qualification-only native probe is absent from
 ordinary builds.
 
-The Linux Py4Godot bindings release temporary Variant results and their Python
-references after calls and reads. Features can still retain a returned snapshot
-across a reset. Darwin uses its own patch series, including a separate NIL
-conversion fix. Each platform has independent build and checksum requirements.
+The Linux Py4Godot bindings release temporary Variant results and excess Python
+references after calls and reads. This includes extra references to the wrappers
+returned by `Dictionary.keys()`, `Dictionary.values()`, and `Dictionary.duplicate()`.
+The runtime probe checks Godot's native memory and CPython's allocated block
+count. It also verifies that retained results remain readable after the source
+dictionary is released and garbage collection runs. Features can still retain
+a snapshot across a reset. Darwin uses its own patch series, including a separate
+NIL conversion fix. Each platform has independent build and checksum requirements.
 
 To return a host to the pilot, call `deactivate_features` and wait for successful
 Rust core close, then select the existing pilot catalog through `activate_catalog`.
