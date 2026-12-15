@@ -1403,11 +1403,14 @@ def test_godot_python_fork_is_pinned_and_minimal(repo_root: Path) -> None:
     values = _read_env_file(fork_root / "build-inputs.env")
 
     want = {
-        "PY4GODOT_HARDENED_VERSION": "4.7-alpha21-mornlea.3",
+        "PY4GODOT_HARDENED_VERSION": "4.7-alpha21-mornlea.4",
         "PY4GODOT_BUILD_TARGET": "darwin-arm64",
         "PY4GODOT_PATCH_SERIES": "series",
         "PY4GODOT_APPLE_CLANG_VERSION": "21.0.0",
+        "PY4GODOT_APPLE_CLANG_BUILD": "clang-2100.4.1.1",
+        "PY4GODOT_APPLE_LINKER_VERSION": "27106.1",
         "PY4GODOT_MACOS_SDK_VERSION": "26.5",
+        "PY4GODOT_MACOS_DEPLOYMENT_TARGET": "26.0",
     }
     for k, v in want.items():
         assert values.get(k) == v
@@ -1415,7 +1418,12 @@ def test_godot_python_fork_is_pinned_and_minimal(repo_root: Path) -> None:
     series_lines = (
         (fork_root / "patches" / "series").read_text(encoding="utf-8").split()
     )
-    assert 1 <= len(series_lines) <= 3
+    assert series_lines == [
+        "0001-isolate-runtime-and-repair-lifecycle.patch",
+        "0002-repair-generated-wrapper-ownership.patch",
+        "0003-repair-native-nil-construction.patch",
+        "0004-release-variant-returns.patch",
+    ]
     for patch_name in series_lines:
         patch_text = (fork_root / "patches" / patch_name).read_text(encoding="utf-8")
         assert "Upstream-Defect:" in patch_text

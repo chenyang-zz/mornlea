@@ -48,6 +48,8 @@ def _check_dictionary_returns(failures: list[str]) -> None:
     keys = source.keys()
     values = source.values()
     duplicate = source.duplicate()
+    _check_temporary_results("Dictionary.get", lambda: source.get("text"), failures)
+    _check_temporary_results("Array.get", lambda: values.get(0), failures)
     _check_temporary_results("Dictionary.keys", source.keys, failures)
     _check_temporary_results("Dictionary.values", source.values, failures)
     _check_temporary_results("Dictionary.duplicate", source.duplicate, failures)
@@ -55,6 +57,22 @@ def _check_dictionary_returns(failures: list[str]) -> None:
     gc.collect()
     if keys.get(0) != "text" or values.get(0) != "é🌿" or duplicate.get("text") != "é🌿":
         failures.append("retained Dictionary results changed after source release")
+
+
+def _check_nil_round_trip(node: Node, failures: list[str]) -> None:
+    values = Array.new0()
+    values.append(None)
+    data = Dictionary.new0()
+    data.set("nil", None)
+    observed = (values.get(0), data.get("nil", "wrong"), data.get("absent"))
+    if any(value is not None for value in observed):
+        failures.append(f"native NIL did not round-trip as None: {observed!r}")
+    node.set_meta("nil_probe", 42)
+    if not node.has_meta("nil_probe"):
+        failures.append("could not set metadata for the native NIL check")
+    node.call("set_meta", "nil_probe", None)
+    if node.has_meta("nil_probe"):
+        failures.append("Object.call did not pass None as native NIL")
 
 
 def _check_window_returns(node: Node, failures: list[str]) -> None:
@@ -119,21 +137,23 @@ class python_runtime_probe(Node):
                 failures.append("Linux network denial lost no-new-privileges protection")
             if process_status.get("Seccomp", "").strip() != "2":
                 failures.append("Linux network denial lost its inherited seccomp filter")
-            retained = _returned_view(self, "first")
-            payload = "x" * 4096
-            memory = OS.instance()
-            before = memory.get_static_memory_usage()
-            for _ in range(128):
-                if _returned_view(self, payload).get("text") != payload:
-                    failures.append("nested Variant lost its string")
-                    break
-            growth = memory.get_static_memory_usage() - before
-            if before > 0 and growth > 512 * 1024:
-                failures.append(f"temporary Variants retained {growth} bytes")
-            if retained.get("text") != "first":
-                failures.append("retained Variant changed after subsequent calls")
-            _check_dictionary_returns(failures)
-            _check_window_returns(self, failures)
+        if sys.platform == "darwin":
+            _check_nil_round_trip(self, failures)
+        retained = _returned_view(self, "first")
+        payload = "x" * 4096
+        memory = OS.instance()
+        before = memory.get_static_memory_usage()
+        for _ in range(128):
+            if _returned_view(self, payload).get("text") != payload:
+                failures.append("nested Variant lost its string")
+                break
+        growth = memory.get_static_memory_usage() - before
+        if before > 0 and growth > 512 * 1024:
+            failures.append(f"temporary Variants retained {growth} bytes")
+        if retained.get("text") != "first":
+            failures.append("retained Variant changed after subsequent calls")
+        _check_dictionary_returns(failures)
+        _check_window_returns(self, failures)
         if failures:
             for failure in failures:
                 print(f"Py4Godot runtime check failed: {failure}")
