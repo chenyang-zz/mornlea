@@ -6,6 +6,7 @@ import os
 import platform
 import sys
 from collections.abc import Callable
+from functools import partial
 
 from py4godot.classes import gdclass
 from py4godot.classes.core import Array, Dictionary
@@ -48,8 +49,8 @@ def _check_dictionary_returns(failures: list[str]) -> None:
     keys = source.keys()
     values = source.values()
     duplicate = source.duplicate()
-    _check_temporary_results("Dictionary.get", lambda: source.get("text"), failures)
-    _check_temporary_results("Array.get", lambda: values.get(0), failures)
+    _check_temporary_results("Dictionary.get", partial(source.get, "text"), failures)
+    _check_temporary_results("Array.get", partial(values.get, 0), failures)
     _check_temporary_results("Dictionary.keys", source.keys, failures)
     _check_temporary_results("Dictionary.values", source.values, failures)
     _check_temporary_results("Dictionary.duplicate", source.duplicate, failures)
