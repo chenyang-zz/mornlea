@@ -1,12 +1,71 @@
 """Prove that Godot uses only the pinned project-local embedded interpreter."""
 
+import gc
 import importlib.util
 import os
 import platform
 import sys
+from collections.abc import Callable
 
 from py4godot.classes import gdclass
+from py4godot.classes.core import Array, Dictionary
 from py4godot.classes.Node import Node
+from py4godot.classes.OS import OS
+
+
+def _returned_view(node: Node, text: str) -> Dictionary:
+    view = Dictionary.new0()
+    view.set("text", text)
+    views = Array.new0()
+    views.append(view)
+    frame = Dictionary.new0()
+    frame.set("views", views)
+    result = node.call("get_meta", "absent_frame", frame)
+    assert isinstance(result, Dictionary)
+    returned = result.get("views")
+    assert isinstance(returned, Array)
+    child = returned.get(0)
+    assert isinstance(child, Dictionary)
+    return child
+
+
+def _check_temporary_results(name: str, read: Callable[[], object], failures: list[str]) -> None:
+    read()
+    gc.collect()
+    before = sys.getallocatedblocks()
+    for _ in range(1024):
+        read()
+    gc.collect()
+    growth = sys.getallocatedblocks() - before
+    if growth > 512:
+        failures.append(f"temporary {name} results retained {growth} Python blocks")
+
+
+def _check_dictionary_returns(failures: list[str]) -> None:
+    source = Dictionary.new0()
+    source.set("text", "é🌿")
+    source.make_read_only()
+    keys = source.keys()
+    values = source.values()
+    duplicate = source.duplicate()
+    _check_temporary_results("Dictionary.keys", source.keys, failures)
+    _check_temporary_results("Dictionary.values", source.values, failures)
+    _check_temporary_results("Dictionary.duplicate", source.duplicate, failures)
+    del source
+    gc.collect()
+    if keys.get(0) != "text" or values.get(0) != "é🌿" or duplicate.get("text") != "é🌿":
+        failures.append("retained Dictionary results changed after source release")
+
+
+def _check_window_returns(node: Node, failures: list[str]) -> None:
+    window = node.get_window()
+    class_name = node.get_class()
+    _check_temporary_results("Object.get_class", node.get_class, failures)
+    _check_temporary_results("Node.get_window", lambda: node.get_window().has_focus(), failures)
+    if class_name != "Node":
+        failures.append(f"unexpected retained class name: {class_name!r}")
+    if not isinstance(window.has_focus(), bool):
+        failures.append("retained window returned an invalid focus state after garbage collection")
 
 
 @gdclass
@@ -60,6 +119,21 @@ class python_runtime_probe(Node):
                 failures.append("Linux network denial lost no-new-privileges protection")
             if process_status.get("Seccomp", "").strip() != "2":
                 failures.append("Linux network denial lost its inherited seccomp filter")
+            retained = _returned_view(self, "first")
+            payload = "x" * 4096
+            memory = OS.instance()
+            before = memory.get_static_memory_usage()
+            for _ in range(128):
+                if _returned_view(self, payload).get("text") != payload:
+                    failures.append("nested Variant lost its string")
+                    break
+            growth = memory.get_static_memory_usage() - before
+            if before > 0 and growth > 512 * 1024:
+                failures.append(f"temporary Variants retained {growth} bytes")
+            if retained.get("text") != "first":
+                failures.append("retained Variant changed after subsequent calls")
+            _check_dictionary_returns(failures)
+            _check_window_returns(self, failures)
         if failures:
             for failure in failures:
                 print(f"Py4Godot runtime check failed: {failure}")

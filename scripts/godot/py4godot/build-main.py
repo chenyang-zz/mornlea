@@ -46,8 +46,16 @@ CYTHON_INPUTS = (
 
 
 def check_host():
-    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
-        raise ValueError("native main build requires Darwin-arm64")
+    host = platform.system(), platform.machine()
+    if host == ("Linux", "x86_64"):
+        if (
+            subprocess.check_output(["g++", "-dumpfullversion"], text=True).strip()
+            != "14.2.0"
+        ):
+            raise ValueError("native main build requires GCC 14.2.0")
+        return "so"
+    if host != ("Darwin", "arm64"):
+        raise ValueError("native main build requires Darwin-arm64 or Linux-x86_64")
     compiler = subprocess.check_output(["clang++", "--version"], text=True)
     sdk = subprocess.check_output(["xcrun", "--show-sdk-version"], text=True).strip()
     if (
@@ -57,6 +65,7 @@ def check_host():
         raise ValueError(
             "native main build requires Apple clang 21.0.0 and macOS SDK 26.5"
         )
+    return "dylib"
 
 
 def run(command, cwd, log):
@@ -100,7 +109,7 @@ def main_sources(source_root, python):
     return sorted(sources)
 
 
-def generate(source_root, python_root, build_root):
+def generate(source_root, python_root, build_root, *, linux):
     python = python_root / "bin/python3.14"
     for name in ("classes", "enums", "cppclasses"):
         (source_root / "py4godot" / name).mkdir(exist_ok=True)
@@ -159,6 +168,8 @@ def generate(source_root, python_root, build_root):
         str(source_root),
     ]
     command.extend(str(source_root / "py4godot" / name) for name in CYTHON_INPUTS)
+    if linux:
+        command.append(str(source_root / "py4godot/utils/utils.pyx"))
     run(command, source_root, build_root / "cython.log")
     for name in CYTHON_INPUTS:
         header = (source_root / "py4godot" / name).with_name(Path(name).stem + "_api.h")
@@ -166,7 +177,27 @@ def generate(source_root, python_root, build_root):
             raise ValueError(f"Cython omitted required API header: {name}")
 
 
-def compile_main(source_root, python_root, output, build_root, sources, jobs):
+def linux_units(source_root, build_root, sources):
+    classes = source_root / "py4godot/cppclasses"
+    generated = []
+    units = []
+    for path in sources:
+        if classes in path.parents and path.name != "generated4_core.cpp":
+            generated.append(path.relative_to(source_root))
+        else:
+            units.append(path)
+    for start in range(0, len(generated), 32):
+        unit = build_root / f"unity-{start // 32:04d}.cpp"
+        unit.write_text(
+            "".join(f'#include "{path}"\n' for path in generated[start : start + 32])
+        )
+        units.append(unit)
+    return units
+
+
+def compile_main(
+    source_root, python_root, output, build_root, sources, jobs, *, utils_output=None
+):
     includes = [
         source_root,
         source_root / "py4godot/godot_bindings",
@@ -175,14 +206,27 @@ def compile_main(source_root, python_root, output, build_root, sources, jobs):
         source_root / "py4godot/script_instance",
         python_root / "include/python3.14",
     ]
-    # These are the upstream native release flags; the loader has a separate warning policy.
-    flags = ["-std=c++17", "-O3", "-DNDEBUG", "-w", "-Wno-address-of-temporary"]
+    if output.suffix == ".so":
+        sources = linux_units(source_root, build_root, sources)
+        compiler = "g++"
+        flags = ["-std=c++17", "-O1", "-DNDEBUG", "-w", "-fPIC", "-fpermissive"]
+        flags.extend(
+            f"-ffile-prefix-map={path}=."
+            for path in (source_root, build_root, python_root)
+        )
+        library = "-shared"
+        link = ["-Wl,-s", "-Wl,-soname,main.so", "-Wl,-rpath,$ORIGIN/../lib"]
+    else:
+        compiler = "clang++"
+        flags = ["-std=c++17", "-O3", "-DNDEBUG", "-w", "-Wno-address-of-temporary"]
+        library = "-dynamiclib"
+        link = ["-Wl,-install_name,@rpath/main.dylib", "-Wl,-rpath,@loader_path/../lib"]
     flags.extend("-I" + str(path) for path in includes)
     objects = [build_root / f"unit-{index:04d}.o" for index in range(len(sources))]
 
     def compile_unit(index):
         run(
-            ["clang++", *flags, "-c", str(sources[index]), "-o", str(objects[index])],
+            [compiler, *flags, "-c", str(sources[index]), "-o", str(objects[index])],
             source_root,
             build_root / f"compile-{index:04d}.log",
         )
@@ -190,29 +234,53 @@ def compile_main(source_root, python_root, output, build_root, sources, jobs):
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         for _ in pool.map(compile_unit, range(len(sources))):
             pass
-    # A failed compile never reaches linking or replaces an earlier output.
-    pending = build_root / "main.pending.dylib"
+    pending = build_root / ("main.pending" + output.suffix)
+    python_link = ["-L" + str(python_root / "lib"), "-lpython3.14"]
     run(
         [
-            "clang++",
-            "-dynamiclib",
+            compiler,
+            library,
             *flags,
-            "-Wl,-install_name,@rpath/main.dylib",
-            "-Wl,-rpath,@loader_path/../lib",
+            *link,
             *(str(path) for path in objects),
-            "-L" + str(python_root / "lib"),
-            "-lpython3.14",
+            *python_link,
             "-o",
             str(pending),
         ],
         source_root,
         build_root / "link.log",
     )
+    if utils_output is not None:
+        utils = build_root / "utils.pending.so"
+        run(
+            [
+                compiler,
+                library,
+                *flags,
+                "-Wl,-s",
+                "-Wl,-z,defs",
+                "-Wl,-soname,py4godot#utils#utils.so",
+                "-Wl,-rpath,$ORIGIN/../../../../../bin:$ORIGIN/../../../..",
+                str(source_root / "py4godot/utils/utils.cpp"),
+                str(pending),
+                *python_link,
+                "-o",
+                str(utils),
+            ],
+            source_root,
+            build_root / "utils.log",
+        )
+        utils.replace(utils_output)
     pending.replace(output)
 
 
 def build(source_root, python_root, output, jobs):
-    check_host()
+    suffix = check_host()
+    if output.suffix != "." + suffix:
+        raise ValueError(f"native main output must end in .{suffix}")
+    utils_output = output.with_name("utils.so") if suffix == "so" else None
+    if output == utils_output:
+        raise ValueError("native main output conflicts with utils.so")
     if not 1 <= jobs <= 4:
         raise ValueError("native main build jobs must be between 1 and 4")
     if any(not path.is_absolute() for path in (source_root, python_root, output)):
@@ -222,7 +290,7 @@ def build(source_root, python_root, output, jobs):
     for name in (
         "bin/python3.14",
         "include/python3.14/Python.h",
-        "lib/libpython3.14.dylib",
+        f"lib/libpython3.14.{suffix}",
     ):
         if not (python_root / name).is_file():
             raise ValueError("staged CPython 3.14 runtime is incomplete")
@@ -236,12 +304,13 @@ def build(source_root, python_root, output, jobs):
         ],
         text=True,
     ).strip()
-    if runtime != "3.14.4 arm64":
-        raise ValueError("native main build requires staged CPython 3.14.4 arm64")
+    expected = f"3.14.4 {platform.machine()}"
+    if runtime != expected:
+        raise ValueError(f"native main build requires staged CPython {expected}")
     output.parent.mkdir(parents=True, exist_ok=True)
     build_root = output.with_name(output.name + ".build")
     build_root.mkdir(exist_ok=True)
-    generate(source_root, python_root, build_root)
+    generate(source_root, python_root, build_root, linux=utils_output is not None)
     sources = main_sources(source_root, python_root / "bin/python3.14")
     if len(sources) != 1122:
         raise ValueError(
@@ -251,7 +320,15 @@ def build(source_root, python_root, output, jobs):
         json.dumps([str(path.relative_to(source_root)) for path in sources], indent=2)
         + "\n"
     )
-    compile_main(source_root, python_root, output, build_root, sources, jobs)
+    compile_main(
+        source_root,
+        python_root,
+        output,
+        build_root,
+        sources,
+        jobs,
+        utils_output=utils_output,
+    )
     print(
         f"Py4Godot native main built: units={len(sources)} sha256={hashlib.sha256(output.read_bytes()).hexdigest()} logs={build_root}"
     )

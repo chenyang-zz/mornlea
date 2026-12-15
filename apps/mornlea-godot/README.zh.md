@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh-CN
 counterpart: README.md
-doc_revision: 2026-12-13.4
+doc_revision: 2026-12-14.3
 ---
 
 # Mornlea Godot 客户端
@@ -75,7 +75,7 @@ Linux 构建使用与 macOS 项目相同的生产功能目录。已资格验证�
 
 导出工具在构建时使用 Go 和宿主引擎库校验生成的图集。游戏运行时加载 Rust GDExtension。
 
-准备 Go 1.26、Rust 1.97.1、`scripts/godot/py4godot/linux-build-inputs.env` 固定的 GNU C++ 工具链，以及 `patchelf`、`binutils`、`ripgrep`、`unzip` 和 `shasum`。然后准备宿主 Rust 库、官方 Godot 编辑器及导出模板和内嵌 Python 运行时，再无窗口导出并验证生产主场景：
+准备 Go 1.26、Rust 1.97.1、`uv`、`scripts/godot/py4godot/linux-build-inputs.env` 固定的 GNU C++ 工具链，以及 `patchelf`、`binutils`、`ripgrep`、`unzip` 和 `shasum`。然后准备宿主 Rust 库、官方 Godot 编辑器及导出模板和内嵌 Python 运行时，再无窗口导出并验证生产主场景：
 
 ```bash
 make rust
@@ -87,7 +87,9 @@ make godot-export-linux
 
 默认输出为已忽略的 `build/godot-linux/` 目录。分发时必须保留整个目录：`mornlea.x86_64`、`mornlea.pck`、Rust GDExtension和 `addons/py4godot/cpython-3.14.4-linux64/` 是一个完整单元。CPython 从文件系统中的运行时目录加载标准库，因此仅复制可执行文件和 PCK 不够。生产 Python 脚本也保留在映射的文件系统路径中，以满足 Py4Godot 的类加载契约。当前 ELF 文件要求 glibc 2.34 或更新版本，以及提供 `GLIBCXX_3.4.32` 的系统 `libstdc++`（GCC 13.2 或更新版本）。直接启动导出的可执行文件即可，无需系统 Python、`PYTHONPATH`、`LD_LIBRARY_PATH`、运行时安装器或网络下载。
 
-Python 加载器使用 `scripts/godot/py4godot/linux-build-inputs.env` 标识的编译器构建；加载器、补丁系列、源码归档和完整运行时校验和分别固定。不同编译器或被修改的运行时会在导出前被拒绝。编辑器和模板归档依据 `scripts/godot/version.env` 进行 SHA-256 校验；Linux 编辑器摘要是在核对官方发行 SHA-512 清单后得到的。
+Linux 使用 `scripts/godot/py4godot/linux-build-inputs.env` 指定的工具链编译 Python 加载器、`main.so` 和 `utils.so`。首次构建用 `uv` 为内嵌 Python 缓存 Cython 3.3.0。离线构建需要这份缓存或两份已验证的原生库。安装脚本分别校验加载器、`main.so`、`utils.so`、补丁系列、源码归档和完整运行时的 SHA-256 摘要。不同编译器或被修改的运行时会在导出前被拒绝。编辑器和模板归档依据 `scripts/godot/version.env` 进行 SHA-256 校验。Linux 编辑器摘要是在核对官方发行 SHA-512 清单后得到的。
+
+Py4Godot 缓存目录须归构建用户所有。安装脚本拒绝缓存中的符号链接和允许同组或其他用户写入的目录。如果默认缓存由多人共享，请将 `MORNLEA_PY4GODOT_CACHE_DIR` 设为仓库外的私有目录绝对路径。每次构建单独保留日志，所有原生库的摘要都匹配后才写入缓存。新构建校验失败时，修正工具链后即可重试。
 
 `make godot-build` 离线使用经过校验的外部缓存构建 debug 和 release 原生文件。`make godot-export-linux` 要求这些已准备的文件，校验源码与资源闭包和生成资产，从已验证的离线缓存恢复干净的内嵌运行时并校验其摘要，再从 release 发行单元激活并关闭生产功能目录。验证要求 Bootstrap 就绪，六个活跃功能（会话、角色、桌面输入、玩家视角、UI 和世界），两个明确禁用的音频与生命周期骨架，以及 Python 干净退出。导出会重新物化被忽略的 Python 插件，因此应在没有其他 Godot 进程使用项目运行时时执行。所有自动化检查均无窗口运行。已有原生文件准备完毕时，可导出到另一个绝对路径目录：
 
@@ -174,8 +176,17 @@ Python 消费者再关闭 Rust 核心。源码和制品身份、每次日志及�
 `/private/tmp/mornlea-rust-session-smoke.*`；沙箱只放行该服务端的 IPv4 回环端口。
 测试探针不进入普通构建。
 
-Darwin Python 衍生版同时重建加载器与原生主库，修复 NIL 空值转换。独立钉定的
-Linux 试点保留先前衍生版；Linux Rust 原生传值需要单独重建主库并验证。
+Linux 的 Py4Godot 绑定将 `Array` 和 `Dictionary` 参数转换为 Variant 时保留调用方的析构标志，
+避免 Python 和 C++ 重复销毁同一个值。绑定用 `free` 释放 `malloc` 分配的脚本临时字符串缓冲区，
+并在调用和读取后释放临时 Variant 返回值及多余的 Python 引用。
+
+Linux 运行时探针检查 Godot 原生内存，并在重复调用 `Dictionary.keys()`、`Dictionary.values()`、
+`Dictionary.duplicate()`、`Object.get_class()` 和每帧焦点查询 `Node.get_window().has_focus()`
+时跟踪 CPython 已分配的内存块数。探针还会验证，释放源字典并执行垃圾回收后，
+调用方仍可读取保留的字典结果，也能通过保留的窗口查询焦点状态。
+功能模块仍可在会话重置后使用自己持有的快照。Darwin 使用独立补丁系列，包含单独的 NIL 空值转换修复。
+两个平台各自固定构建条件和校验和。
+
 切回试点时，先调用 `deactivate_features` 并确认 Rust 关闭成功，再通过
 `activate_catalog` 选择现有试点目录。关闭失败时保留所有权，显式重试成功前禁止
 新激活。验证命令不改变生产目录的选择。

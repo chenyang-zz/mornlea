@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-13.4
+doc_revision: 2026-12-14.3
 ---
 
 # Mornlea Godot Client
@@ -75,7 +75,7 @@ Linux builds use the same production feature catalog as the macOS project. The q
 
 The export tool uses Go and the host engine library to verify the generated atlas at build time. The running game loads the Rust GDExtension.
 
-Prepare Go 1.26, Rust 1.97.1, the pinned GNU C++ toolchain from `scripts/godot/py4godot/linux-build-inputs.env`, `patchelf`, `binutils`, `ripgrep`, `unzip`, and `shasum`. Then prepare the host-native Rust libraries, official Godot editor/templates, and embedded Python runtime, and export and verify the production main scene headlessly:
+Prepare Go 1.26, Rust 1.97.1, `uv`, the pinned GNU C++ toolchain from `scripts/godot/py4godot/linux-build-inputs.env`, `patchelf`, `binutils`, `ripgrep`, `unzip`, and `shasum`. Then prepare the host-native Rust libraries, official Godot editor/templates, and embedded Python runtime, and export and verify the production main scene headlessly:
 
 ```bash
 make rust
@@ -87,7 +87,9 @@ make godot-export-linux
 
 The default output is the ignored `build/godot-linux/` directory. Distribute that entire directory: `mornlea.x86_64`, `mornlea.pck`, the Rust GDExtension, and `addons/py4godot/cpython-3.14.4-linux64/` are one unit. CPython loads its standard library from this filesystem tree, so copying only the executable and PCK is insufficient. Production Python scripts also remain at their mapped filesystem paths because Py4Godot executes their classes through its file loader. The current ELF artifacts require glibc 2.34 or newer and a system `libstdc++` providing `GLIBCXX_3.4.32` (GCC 13.2 or newer). Launch the exported executable directly; no system Python, `PYTHONPATH`, `LD_LIBRARY_PATH`, runtime installer, or network download is needed.
 
-The Python loader is compiled with the compiler identified in `scripts/godot/py4godot/linux-build-inputs.env`; its loader, patch series, source archive, and complete runtime checksums are independently pinned. A different compiler or altered runtime is rejected before export. The editor and template archives are SHA-256 checked against `scripts/godot/version.env`; the Linux editor digest was obtained after checking the official release SHA-512 manifest.
+The Linux build compiles the Python loader, `main.so` and `utils.so` with the toolchain pinned in `scripts/godot/py4godot/linux-build-inputs.env`. The first build uses `uv` to cache Cython 3.3.0 for the bundled Python. Offline builds need that cache or verified copies of both libraries. The installer checks separate SHA-256 digests for the loader, `main.so`, `utils.so`, patch series, source archive and complete runtime. A different compiler or altered runtime is rejected before export. The editor and template archives are SHA-256 checked against `scripts/godot/version.env`. The Linux editor digest was obtained after checking the official release SHA-512 manifest.
+
+Use a Py4Godot cache owned by the build user. The installer rejects symlinks and group- or world-writable directories in the cache. Set `MORNLEA_PY4GODOT_CACHE_DIR` to a private absolute path outside the repository if the default cache is shared. Each build keeps its own logs and publishes native libraries only after all their digests match. After a failed build, correct the toolchain and retry.
 
 `make godot-build` builds debug and release native artifacts from the verified external cache offline. `make godot-export-linux` requires those prepared artifacts, validates source/resource closure and generated assets, restores the clean embedded runtime from its verified offline cache, verifies its checksums, then activates and closes the production catalog from the release bundle. Verification requires Bootstrap readiness, the six active features (session, actors, desktop input, player view, UI, and world), the two explicitly disabled audio/lifecycle skeletons, and clean Python teardown. Run export while no other Godot process uses the project runtime, since it rematerializes the ignored Python add-on. All automated checks run headlessly. To export already prepared artifacts into a different absolute directory:
 
@@ -178,11 +180,20 @@ under `/private/tmp/mornlea-rust-session-smoke.*`. Its sandbox allows only that
 server's IPv4 loopback port. The qualification-only native probe is absent from
 ordinary builds.
 
-The Darwin Python derivative rebuilds both the loader and native main library,
-including proper NIL construction. The independently pinned Linux pilot remains
-on its earlier derivative; Rust native marshalling on Linux requires a separately
-rebuilt and qualified native main library. Compiler/SDK/source and all resulting
-artifact checksums remain mandatory.
+On Linux, Py4Godot preserves the caller's destruction flag when converting
+`Array` and `Dictionary` arguments to Variants. This prevents Python and C++
+from destroying the same value twice. The bindings use `free` for temporary
+script string buffers allocated with `malloc`. They release temporary Variant
+results and excess Python references after calls and reads.
+
+The Linux runtime probe checks Godot's native memory and tracks CPython's
+allocated blocks across repeated calls to `Dictionary.keys()`,
+`Dictionary.values()`, `Dictionary.duplicate()`, `Object.get_class()`, and the
+per-frame focus check `Node.get_window().has_focus()`. After garbage collection,
+it verifies that retained dictionary results outlive the source and that a
+retained window can still report focus. Features can still retain
+a snapshot across a reset. Darwin uses its own patch series, including a separate
+NIL conversion fix. Each platform has independent build and checksum requirements.
 
 To return a host to the pilot, call `deactivate_features` and wait for successful
 Rust core close, then select the existing pilot catalog through `activate_catalog`.

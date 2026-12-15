@@ -1,0 +1,29 @@
+From: Mornlea project hardening
+Subject: free script string buffers with the matching allocator
+Upstream-Defect: gd_string_to_c_string allocates with malloc. Script language lookup uses delete and script path conversion uses delete[] on these buffers.
+Deletion-Condition: Remove when upstream releases both buffers with the allocator used by gd_string_to_c_string.
+
+--- a/py4godot/script_language/PyLanguage.cpp
++++ b/py4godot/script_language/PyLanguage.cpp
+@@ -6,4 +6,5 @@
+ #include "py4godot/cppcore/Variant.h"
+ #include <cassert>
++#include <cstdlib>
+ #include "py4godot/script_language/template.h"
+ #include "py4godot/cppclasses/EditorInterface/EditorInterface.h"
+@@ -1230,5 +1231,5 @@
+     print_error("called function:");
+     print_error(res_string);
+-    delete res_string;
++    std::free(res_string);
+
+     if (string_names_equal(func_name__get_name, name)){
+--- a/py4godot/script_extension/PyScriptExtension.cpp
++++ b/py4godot/script_extension/PyScriptExtension.cpp
+@@ -347,5 +347,5 @@
+         gd_string_to_c_string(gd_path, &res_string);
+         result_string = std::string{res_string};
+-        delete[] res_string;
++        std::free(res_string);
+     }
+     return result_string;

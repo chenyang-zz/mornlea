@@ -1454,7 +1454,12 @@ def test_godot_linux_python_fork_has_independent_build_pins(repo_root: Path) -> 
     assert linux_env.get("PY4GODOT_GCC_VERSION") == "14.2.0"
     assert linux_env.get("PY4GODOT_PATCH_SERIES") == "linux-series"
 
-    for k in ["PY4GODOT_HARDENED_LOADER_SHA256", "PY4GODOT_HARDENED_ARTIFACT_SHA256"]:
+    for k in [
+        "PY4GODOT_HARDENED_LOADER_SHA256",
+        "PY4GODOT_HARDENED_MAIN_SHA256",
+        "PY4GODOT_HARDENED_UTILS_SHA256",
+        "PY4GODOT_HARDENED_ARTIFACT_SHA256",
+    ]:
         assert SHA256_PATTERN.match(linux_env.get(k, ""))
         assert linux_env.get(k) != mac_env.get(k)
 
