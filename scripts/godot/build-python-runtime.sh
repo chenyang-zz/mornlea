@@ -20,6 +20,7 @@ fi
 cache_root="${MORNLEA_PY4GODOT_CACHE_DIR:-/tmp/mornlea-py4godot-cache}"
 partial_path=""
 work_root=""
+native_stage=""
 
 fail() {
   printf 'Py4Godot build: %s\n' "$*" >&2
@@ -43,6 +44,11 @@ cleanup() {
   local exit_status="$?"
   if [[ -n "${partial_path}" && -f "${partial_path}" ]]; then
     rm -f -- "${partial_path}"
+  fi
+  # Keep diagnostics without accumulating object files on each retry.
+  if [[ -n "${native_stage}" ]]; then
+    rm -f -- "${native_stage}/main.${library_suffix}" "${native_stage}/utils.so" \
+      "${native_stage}/main.${library_suffix}.build"/unit-*.o
   fi
   if [[ -n "${work_root}" && -d "${work_root}" ]]; then
     safe_remove_generated "${work_root}"
@@ -104,7 +110,26 @@ esac
 [[ "${target}" == "${PY4GODOT_BUILD_TARGET}" ]] || fail "unsupported Py4Godot build target: ${target}"
 [[ "${cache_root}" == /* ]] || fail "cache directory must be an absolute path outside the repository"
 
-mkdir -p -- "${cache_root}"
+# The default cache lives under /tmp. Validate each cache directory before
+# descending into it, including existing directories from previous installs.
+cache_directory() {
+  local directory="$1"
+  (umask 077; mkdir -p -- "${directory}")
+  perl -e '
+    my @info = lstat($ARGV[0]);
+    exit 1 unless @info && -d _ && $info[4] == $> && !($info[2] & 0022);
+  ' -- "${directory}" || fail "unsafe cache directory: ${directory}"
+}
+
+# A directory or a link to one would redirect mv into a different destination.
+check_cache_file() {
+  [[ ! -L "$1" && ( ! -e "$1" || -f "$1" ) ]] || fail "unsafe cache file: $1"
+}
+
+while [[ "${cache_root}" != "/" && "${cache_root}" == */ ]]; do
+  cache_root="${cache_root%/}"
+done
+cache_directory "${cache_root}"
 cache_root="$(cd -- "${cache_root}" && pwd -P)"
 case "${cache_root}/" in
   "${repository_root}/"*) fail "cache directory must stay outside the repository: ${cache_root}" ;;
@@ -140,17 +165,26 @@ verify_file() {
   [[ "${actual}" == "${expected}" ]] || fail "${label} checksum mismatch: got ${actual}, want ${expected}"
 }
 
+verify_native_libraries() {
+  local directory="$1"
+  verify_file "hardened native main" "${directory}/main.${library_suffix}" "${PY4GODOT_HARDENED_MAIN_SHA256}"
+  if [[ "${target}" == "x86_64-unknown-linux-gnu" ]]; then
+    verify_file "hardened native utils" "${directory}/utils.so" "${PY4GODOT_HARDENED_UTILS_SHA256}"
+  fi
+}
+
 download_file() {
   local label="$1"
   local url="$2"
   local expected="$3"
   local destination="$4"
+  check_cache_file "${destination}"
   if [[ -f "${destination}" ]]; then
     verify_file "${label}" "${destination}" "${expected}"
     return
   fi
   [[ "${offline}" == "false" ]] || fail "offline cache miss: ${destination}"
-  partial_path="${destination}.partial.$$"
+  partial_path="$(mktemp "${destination}.partial.XXXXXX")"
   curl --fail --show-error --location --retry 3 --retry-all-errors \
     --output "${partial_path}" "${url}"
   verify_file "${label}" "${partial_path}" "${expected}"
@@ -162,7 +196,10 @@ release_dir="${cache_root}/${PY4GODOT_VERSION}/${target}"
 source_dir="${cache_root}/source/${PY4GODOT_SOURCE_REVISION}"
 release_archive="${release_dir}/py4godot.zip"
 source_archive="${source_dir}/py4godot.tar.gz"
-mkdir -p -- "${release_dir}" "${source_dir}"
+cache_directory "${cache_root}/${PY4GODOT_VERSION}"
+cache_directory "${release_dir}"
+cache_directory "${cache_root}/source"
+cache_directory "${source_dir}"
 download_file "release archive" "${PY4GODOT_RELEASE_URL}" "${PY4GODOT_RELEASE_SHA256}" "${release_archive}"
 download_file "source archive" "${PY4GODOT_SOURCE_ARCHIVE_URL}" "${PY4GODOT_SOURCE_ARCHIVE_SHA256}" "${source_archive}"
 
@@ -266,21 +303,40 @@ mkdir -p -- "${source_root}/build/mornlea" "${source_root}/python_files"
 ln -s -- "${staged_addon}/${runtime_directory}" \
   "${source_root}/python_files/${runtime_directory}"
 main_cache="${source_dir}/native-main/${target}/${PY4GODOT_HARDENED_VERSION}"
+cache_directory "${source_dir}/native-main"
+cache_directory "${source_dir}/native-main/${target}"
+cache_directory "${main_cache}"
 built_main="${main_cache}/main.${library_suffix}"
 built_utils="${main_cache}/utils.so"
+check_cache_file "${built_main}"
+if [[ "${target}" == "x86_64-unknown-linux-gnu" ]]; then
+  check_cache_file "${built_utils}"
+else
+  check_cache_file "${main_cache}/pythonscript.dylib"
+fi
 if [[ ! -f "${built_main}" || ( "${target}" == "x86_64-unknown-linux-gnu" && ! -f "${built_utils}" ) ]]; then
   if [[ "${offline}" == "false" ]]; then
     uv run --no-project --no-config --isolated --no-python-downloads \
       --with Cython==3.3.0 --python "${python_root}/bin/python3.14" \
       python -B -I -c 'import Cython'
   fi
+  # The builder creates its logs next to the output. Give every attempt a
+  # private directory on the cache filesystem, even when two builds overlap.
+  native_stage="$(mktemp -d "${main_cache}/build.XXXXXX")"
+  printf 'Py4Godot native build logs: %s\n' "${native_stage}/main.${library_suffix}.build" >&2
   "${python_root}/bin/python3.14" -B -I "${fork_root}/build-main.py" \
     --source-root "${source_root}" --python-root "${python_root}" \
-    --output "${built_main}" --jobs 4
+    --output "${native_stage}/main.${library_suffix}" --jobs 4
+  # Both Linux outputs must match their pins before either can be reused.
+  verify_native_libraries "${native_stage}"
+  if [[ "${target}" == "x86_64-unknown-linux-gnu" ]]; then
+    mv -- "${native_stage}/utils.so" "${built_utils}"
+  fi
+  mv -- "${native_stage}/main.${library_suffix}" "${built_main}"
+else
+  verify_native_libraries "${main_cache}"
 fi
-verify_file "hardened native main" "${built_main}" "${PY4GODOT_HARDENED_MAIN_SHA256}"
 if [[ "${target}" == "x86_64-unknown-linux-gnu" ]]; then
-  verify_file "hardened native utils" "${built_utils}" "${PY4GODOT_HARDENED_UTILS_SHA256}"
   cp -- "${built_utils}" "${python_stdlib}/site-packages/py4godot/utils/utils.so"
 fi
 cp -- "${built_main}" "${python_root}/bin/main.${library_suffix}"

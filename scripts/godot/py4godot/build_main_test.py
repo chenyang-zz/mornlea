@@ -2,6 +2,7 @@ import ctypes
 import importlib.util
 import platform
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -319,7 +320,19 @@ class LinuxUtilsBuildTests(unittest.TestCase):
         (self.runtime / "bin").mkdir()
         self.main.replace(self.runtime / "bin/main.so")
         self.utils.replace(installed)
-        self.assertEqual(ctypes.CDLL(str(installed)).probe(), 42)
+        # A previous test may have loaded a different main.so with the same
+        # SONAME. Force the loader to resolve this fixture's relative paths.
+        result = subprocess.check_output(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "import ctypes, sys; print(ctypes.CDLL(sys.argv[1]).probe())",
+                str(installed),
+            ],
+            text=True,
+        )
+        self.assertEqual(result.strip(), "42")
 
     def test_utils_link_failure_keeps_both_previous_libraries(self):
         self.main.write_bytes(b"previous main")

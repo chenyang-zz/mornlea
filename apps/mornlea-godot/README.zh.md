@@ -89,6 +89,8 @@ make godot-export-linux
 
 Linux 使用 `scripts/godot/py4godot/linux-build-inputs.env` 指定的工具链编译 Python 加载器、`main.so` 和 `utils.so`。首次构建用 `uv` 为内嵌 Python 缓存 Cython 3.3.0。离线构建需要这份缓存或两份已验证的原生库。安装脚本分别校验加载器、`main.so`、`utils.so`、补丁系列、源码归档和完整运行时的 SHA-256 摘要。不同编译器或被修改的运行时会在导出前被拒绝。编辑器和模板归档依据 `scripts/godot/version.env` 进行 SHA-256 校验。Linux 编辑器摘要是在核对官方发行 SHA-512 清单后得到的。
 
+Py4Godot 缓存目录须归构建用户所有。安装脚本拒绝缓存中的符号链接和允许同组或其他用户写入的目录。如果默认缓存由多人共享，请将 `MORNLEA_PY4GODOT_CACHE_DIR` 设为仓库外的私有目录绝对路径。每次构建单独保留日志，所有原生库的摘要都匹配后才写入缓存。新构建校验失败时，修正工具链后即可重试。
+
 `make godot-build` 离线使用经过校验的外部缓存构建 debug 和 release 原生文件。`make godot-export-linux` 要求这些已准备的文件，校验源码与资源闭包和生成资产，从已验证的离线缓存恢复干净的内嵌运行时并校验其摘要，再从 release 发行单元激活并关闭生产功能目录。验证要求 Bootstrap 就绪，六个活跃功能（会话、角色、桌面输入、玩家视角、UI 和世界），两个明确禁用的音频与生命周期骨架，以及 Python 干净退出。导出会重新物化被忽略的 Python 插件，因此应在没有其他 Godot 进程使用项目运行时时执行。所有自动化检查均无窗口运行。已有原生文件准备完毕时，可导出到另一个绝对路径目录：
 
 ```bash
