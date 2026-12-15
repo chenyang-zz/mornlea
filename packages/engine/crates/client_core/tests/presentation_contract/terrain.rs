@@ -1,32 +1,18 @@
-//! Terrain family publication contract cases.
-//!
-//! The named cases drive the terrain family integrator over the two real
-//! preparation owners — the bounded queue arena and the far-tile selection —
-//! plus the confirmed mirror: near and far records coexisting without the
-//! far band ever covering the near disk, payload-derived material and light
-//! summaries, section replacement through an ordered remove before the
-//! reused full key, the stale-mesh reset across epochs and generations,
-//! exact full-range negative tiles, and the family record and frame byte
-//! caps preserving the prior output. The red run of this table drove the
-//! deliberately wrong `Wrong` publisher — the only behavior that existed
-//! while the provider file was the contract landing's doc-only stub — and
-//! its recorded wrong behavior stays executable by flipping `DRIVER`.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use client_core::contracts::{
     ClientError, ClientLimits, ClientWorkBudget, ConfirmedRevision, FAMILY_TERRAIN, FamilyKey,
-    FamilyOperation, PreparationPort, RecordHeader, SessionEpoch, SessionPhase,
+    FamilyOperation, PreparationPort, SessionEpoch, SessionPhase,
 };
 use client_core::input::InputProjectionState;
 use client_core::prediction::PlayerProjectionState;
 use client_core::preparation::lod;
 use client_core::preparation::lod::LodSelection;
 use client_core::preparation::{
-    InvalidationReport, LightSummary, LodConfig, LodStep, OwnedLodRequest, OwnedMeshView,
-    PreparationJob, PreparationPayload, PreparationQueue, PreparationResult, PreparationTicket,
-    PreparedResourceKey, RejectedPreparation, SectionKey, TerrainKey, TerrainVisibility, TilePos,
+    LightSummary, LodConfig, LodStep, OwnedLodRequest, OwnedMeshView, PreparationJob,
+    PreparationPayload, PreparationQueue, PreparationTicket, PreparedResourceKey,
+    RejectedPreparation, SectionKey, TerrainKey, TerrainVisibility, TilePos,
 };
 use client_core::presentation::family_terrain::TerrainPublisher;
 use client_core::presentation::frame::{
@@ -44,19 +30,8 @@ use protocol::MIN_Y;
 
 use crate::preparation_port::fixture_params;
 
-/// Which publisher the named cases drive. `Wrong` is the deliberately
-/// wrong stand-in the behavioral reds ran against: a truncating tile
-/// center, no mirror or ring identity checks, no removals, no caps and the
-/// neutral material and light everywhere.
-enum Driver {
-    Provider,
-    Wrong,
-}
-
-/// The implementation the named cases run against.
-const DRIVER: Driver = Driver::Provider;
-
-// --- shared fixtures ---
+#[path = "terrain/coverage.rs"]
+mod coverage;
 
 fn frozen_limits() -> ClientLimits {
     ClientLimits::try_new().expect("frozen limits")
@@ -176,8 +151,6 @@ fn rich_registry() -> Arc<MeshRegistry> {
         .into()
 }
 
-/// The driver-neutral harness: the real queue, the real selection, the
-/// real publisher and the staged mirror, beside the shared job counter.
 struct Harness {
     publisher: TerrainPublisher,
     queue: PreparationQueue,
@@ -202,8 +175,7 @@ fn new_harness(
     Harness {
         publisher: TerrainPublisher::try_new().expect("publisher"),
         queue: PreparationQueue::new(limits),
-        selection: LodSelection::try_new(epoch, Dimension::OVERWORLD, config, generation)
-            .expect("checked selection"),
+        selection: LodSelection::new(epoch, Dimension::OVERWORLD, config, generation),
         mirror: ConfirmedMirror::try_new(ConfirmedMirrorParts::pending(epoch))
             .expect("pending mirror"),
         epoch,
@@ -290,20 +262,13 @@ fn far_job(h: &mut Harness, tile: TilePos, generation: u64) -> PreparationJob {
     PreparationJob::try_new(key, PreparationPayload::Far(request)).expect("paired far job")
 }
 
-/// The driver-switched near admission: the real publisher records the
-/// payload summary and delegates to the real queue; the wrong driver
-/// submits directly and records nothing.
 fn admit_near(
     h: &mut Harness,
     job: PreparationJob,
 ) -> Result<PreparationTicket, RejectedPreparation> {
-    match DRIVER {
-        Driver::Provider => h.publisher.admit_near(&mut h.queue, job),
-        Driver::Wrong => h.queue.try_submit(job),
-    }
+    h.publisher.admit_near(&mut h.queue, job)
 }
 
-/// Builds one near job and admits it through the driver-switched path.
 fn admit_section(
     h: &mut Harness,
     chunk: ChunkPos,
@@ -316,142 +281,15 @@ fn admit_section(
     admit_near(h, job).expect(label);
 }
 
-/// The test-side recording drain port for the wrong driver: identical
-/// delegation, with the drained identities kept for the wrong publisher.
-struct DrainProbe<'a> {
-    queue: &'a mut PreparationQueue,
-    drained: Vec<(PreparedResourceKey, bool)>,
-}
-
-impl PreparationPort for DrainProbe<'_> {
-    fn try_submit(
-        &mut self,
-        job: PreparationJob,
-    ) -> Result<PreparationTicket, RejectedPreparation> {
-        self.queue.try_submit(job)
-    }
-
-    fn poll_ready(&mut self) -> Option<PreparationResult> {
-        let result = self.queue.poll_ready()?;
-        let key = *result.key();
-        let delivered = result.outcome().is_ok();
-        self.drained.push((key, delivered));
-        Some(result)
-    }
-
-    fn invalidate(&mut self, epoch: SessionEpoch) -> InvalidationReport {
-        self.queue.invalidate(epoch)
-    }
-}
-
-/// The wrong publisher: a truncating tile center, no mirror or ring
-/// identity checks, no removals, no caps, and the neutral material and
-/// light on every upsert it emits.
-fn wrong_publish(
-    h: &mut Harness,
-    center: ChunkPos,
-    budget: ClientWorkBudget,
-) -> Result<Vec<TerrainRecord>, ClientError> {
-    let center_tile = TilePos::new(center.x() / 4, center.z() / 4);
-    h.selection.remove_out_of_ring(center_tile);
-    h.selection.queue_ring(center_tile);
-    h.queue.work(budget);
-    let drained = {
-        let mut probe = DrainProbe {
-            queue: &mut h.queue,
-            drained: Vec::new(),
-        };
-        h.selection
-            .dispatch_frame(&mut probe, center_tile, &h.params)
-            .expect("wrong selection frame");
-        probe.drained
-    };
-    let mut records = Vec::new();
-    for (key, delivered) in drained {
-        if !delivered {
-            continue;
-        }
-        let visibility = match key.key() {
-            TerrainKey::Section(_) => TerrainVisibility::Near,
-            TerrainKey::LodTile(_) => TerrainVisibility::Far,
-        };
-        let header = RecordHeader::try_new(
-            h.epoch,
-            ConfirmedRevision::new(h.frame_revision),
-            None,
-            FamilyOperation::Upsert,
-        )
-        .expect("wrong header");
-        records.push(
-            TerrainRecord::try_new(
-                header,
-                key.dimension(),
-                *key.key(),
-                key.content_revision(),
-                key.generation(),
-                TerrainMaterial::Opaque,
-                visibility,
-                LightSummary::try_new(0, 0).expect("neutral light"),
-                Some(key),
-            )
-            .expect("wrong record"),
-        );
-    }
-    Ok(records)
-}
-
-/// The driver-switched publication of one terrain frame.
 fn publish(
     h: &mut Harness,
     center: ChunkPos,
     budget: ClientWorkBudget,
 ) -> Result<Vec<TerrainRecord>, ClientError> {
-    h.frame_index += 1;
-    let input = InputProjectionState::try_new(1).expect("input state");
-    let player = PlayerProjectionState::try_new(
-        h.epoch,
-        ConfirmedRevision::new(h.frame_revision),
-        Pose::try_new([0.0; 3], 0.0, 0.0).expect("pose"),
-        None,
-        Vec::new(),
-        None,
-        None,
-        MovementIntent::try_new(None, true).expect("movement"),
-    )
-    .expect("player state");
-    let audio = AudioProjectionState::try_new().expect("audio state");
-    let lifecycle = LifecycleProjectionState::try_new(1).expect("lifecycle state");
-    let diagnostics = DiagnosticProjectionState::try_new(
-        ProducerIdentity::try_new([0; 20], [0; 32]).expect("producer"),
-        QueueCounters::try_new(0, 0, 0, 0, 0, 0, 0).expect("queue counters"),
-        ErrorClassCounters::try_new(0, 0, 0, 0, 0, 0).expect("rejection counters"),
-    )
-    .expect("diagnostics state");
-    let view = ProjectionView::try_new(
-        &h.mirror,
-        &[],
-        &input,
-        &player,
-        &audio,
-        &lifecycle,
-        &diagnostics,
-        h.epoch,
-        ConfirmedRevision::new(h.frame_revision),
-        h.frame_index,
-        &h.limits,
-    )
-    .expect("projection view");
-    match DRIVER {
-        Driver::Provider => h.publisher.publish(
-            &view,
-            &mut h.queue,
-            &mut h.selection,
-            center,
-            &h.params,
-            budget,
-        ),
-        Driver::Wrong => wrong_publish(h, center, budget),
-    }
+    let proposal = prepare_publication(h, center, budget)?;
+    let records = proposal.records().to_vec();
+    h.publisher.commit(&mut h.queue, proposal);
+    Ok(records)
 }
 
 /// The work budget that drains everything the fixtures stage.
@@ -799,13 +637,12 @@ fn stale_mesh_reset() {
     // resets without a record and nothing stale publishes.
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
-    h.selection = LodSelection::try_new(
+    h.selection = LodSelection::new(
         epoch,
         Dimension::OVERWORLD,
         far_config(false, 2, 3, 24 * charge()),
         7,
-    )
-    .expect("fresh selection");
+    );
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 1, 1, 4)]);
     let records = publish(&mut h, chunk, full_budget()).expect("reset frame publishes");
     assert!(records.is_empty(), "the stale mesh never republishes");
@@ -1222,13 +1059,12 @@ fn summary_slots_stay_bounded() {
     // re-admitted section records its summary again.
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
-    h.selection = LodSelection::try_new(
+    h.selection = LodSelection::new(
         epoch,
         Dimension::OVERWORLD,
         far_config(false, 2, 3, 24 * charge()),
         7,
-    )
-    .expect("fresh selection");
+    );
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
     let records = publish(&mut h, a, full_budget()).expect("the reset frame publishes");
     assert!(records.is_empty());
@@ -1273,13 +1109,12 @@ fn summary_slots_stay_bounded() {
     );
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
-    h.selection = LodSelection::try_new(
+    h.selection = LodSelection::new(
         epoch,
         Dimension::OVERWORLD,
         far_config(false, 2, 3, 24 * charge()),
         7,
-    )
-    .expect("fresh selection");
+    );
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 5, 5, 3)]);
     let records = publish(&mut h, chunk, full_budget()).expect("the rebased frame publishes");
     assert!(
@@ -1661,4 +1496,39 @@ fn failed_native_far_build_keeps_tile_retryable() {
         ClientError::Capacity
     );
     assert_eq!(h.selection.retained_len(), 0);
+}
+
+#[test]
+fn camera_route_retires_far_tiles_and_keeps_shared_geometry() {
+    let mut h = new_harness(1, 7, far_config(true, 2, 2, 8 * charge()), frozen_limits());
+    let mut previous = BTreeMap::new();
+    for (x, z) in [(0, 0), (3, 3), (4, 3), (4, -1), (-1, -1), (0, 0)] {
+        let center = ChunkPos::new(x, z);
+        let mut current = BTreeMap::new();
+        for _ in 0..2 {
+            let records = publish(&mut h, center, full_budget()).unwrap();
+            assert_resources_resolve(&h, &records);
+        }
+        for &key in h.publisher.published_resources() {
+            let TerrainKey::LodTile(tile) = *key.key() else {
+                panic!("expected far terrain")
+            };
+            assert_eq!(
+                cheb(tile, TilePos::new(x.div_euclid(4), z.div_euclid(4))),
+                1
+            );
+            assert!(current.insert(tile, key).is_none());
+            assert!(h.queue.prepared_resource(&key).is_ok());
+        }
+        assert_eq!(current.len(), 8);
+        assert_eq!(h.queue.retained_resources(), 8);
+        for (tile, key) in previous {
+            if let Some(kept) = current.get(&tile) {
+                assert_eq!(*kept, key);
+            } else {
+                assert!(h.queue.prepared_resource(&key).is_err());
+            }
+        }
+        previous = current;
+    }
 }

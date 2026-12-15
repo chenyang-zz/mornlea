@@ -4,6 +4,7 @@ impl TerrainPublisher {
     pub fn try_new() -> Result<Self, ClientError> {
         Ok(Self {
             published: Vec::new(),
+            evicted: EvictedShells::new(),
             summaries: Vec::new(),
             retry: Vec::new(),
         })
@@ -55,32 +56,6 @@ impl TerrainPublisher {
         }
     }
 
-    /// Publishes one terrain family change vector through the real owners.
-    ///
-    /// The step order is fixed: far-ring maintenance around the center
-    /// tile, removal derivation against the mirror and the ring, the real
-    /// work step under the demanded budget, then the real selection frame
-    /// drained through the port probe with every drained identity captured
-    /// before any error propagates. Results completed by this frame's work
-    /// step are therefore drained by the next frame's dispatch, which is
-    /// the owners' own pipelined discipline. Retry-owned upserts from a
-    /// previously rejected frame re-attempt first, so rejected work never
-    /// strands behind fresher work.
-    pub fn publish(
-        &mut self,
-        view: &ProjectionView<'_>,
-        queue: &mut PreparationQueue,
-        selection: &mut LodSelection,
-        center: ChunkPos,
-        params: &Arc<WorldgenParams>,
-        budget: ClientWorkBudget,
-    ) -> Result<Vec<TerrainRecord>, ClientError> {
-        let publication = self.prepare(view, queue, selection, center, params, budget)?;
-        let records = publication.records.clone();
-        self.commit(queue, publication);
-        Ok(records)
-    }
-
     /// Advances bounded preparation without retiring previously published resources.
     /// The caller commits this proposal only after complete-frame admission succeeds.
     pub fn prepare(
@@ -119,209 +94,96 @@ impl TerrainPublisher {
             // frame's terrain family must be rebased by its controller.
             return Err(ClientError::StaleEpoch);
         }
-        let center_tile = lod::tile_from_chunk(center);
-        // Ring maintenance first: release what left the band, then queue
-        // what entered it, so membership is exact before anything drains.
-        selection.remove_out_of_ring(center_tile);
-        selection.queue_ring(center_tile);
-
-        // Removal derivation and release staging. A published key leaves
-        // publication through one ordered Remove record when its chunk left
-        // the mirror or fell behind the confirmed chunk revision, or when
-        // the ring no longer tracks its tile at the current generation. A
-        // key of another epoch is the cross-epoch reset: released without
-        // a record, because the old frame was dropped wholesale. These
-        // releases retire references the prior output still holds, so they
-        // apply only on the successful path.
-        let mut removes: Vec<TerrainRecord> = Vec::new();
-        let mut kept: Vec<PreparedResourceKey> = Vec::new();
-        let mut retire: Vec<PreparedResourceKey> = Vec::new();
-        for key in &self.published {
-            if key.epoch() != view.frame_epoch() {
-                retire.push(*key);
-                continue;
-            }
-            let current = key.dimension() == selection.dimension()
-                && match key.key() {
-                    TerrainKey::Section(section) => {
-                        // The committed effect of a forget or a newer snapshot:
-                        // the mirror holds the chunk at a different revision.
-                        held_revision(view, key.dimension(), section.chunk())
-                            == Some(key.content_revision())
-                    }
-                    TerrainKey::LodTile(tile) => {
-                        selection.tracks(*tile) && key.generation() == selection.generation()
-                    }
-                };
-            if current {
-                kept.push(*key);
-            } else {
-                removes.push(removal_record(view, *key)?);
-                retire.push(*key);
-            }
-        }
-        // The real work step, then the real selection frame over the same
-        // real queue through the recording probe. The drained identities
-        // are captured before any dispatch error propagates, so every exit
-        // path below handles them.
-        let processed_meshes = queue.work(budget);
-        let (drained, dispatch_error) = {
+        selection.set_frame_center(lod::tile_from_chunk(center), &self.published);
+        let mut processed_meshes = queue.work(budget);
+        let mut evicted = self.current_evictions(selection);
+        let remaining = far_jobs.min(budget.meshes());
+        let boundaries = if remaining == 0 || evicted.is_empty() {
+            Vec::new()
+        } else {
+            self.exposed_boundaries(view, selection, queue, &evicted)
+        };
+        let (drained, dispatch_error, queue_full) = {
             let mut probe = PortProbe {
                 queue,
                 drained: Vec::new(),
-                remaining: far_jobs.min(budget.meshes()),
+                remaining,
                 failure: None,
+                queue_full: false,
             };
-            let outcome = selection.dispatch_frame(&mut probe, center_tile, params);
+            let outcome = selection.dispatch_with_boundaries(&mut probe, params, boundaries);
             let drained = probe.drained;
-            (drained, probe.failure.or(outcome.err()))
+            (drained, probe.failure.or(outcome.err()), probe.queue_full)
         };
 
-        // Classification shared by every exit path from here on: upserts
-        // this frame attempts (retry-owned entries first, then the fresh
-        // drain) and the never-published keys that must release.
-        let mut near_upserts: Vec<TerrainRecord> = Vec::new();
-        let mut far_upserts: Vec<TerrainRecord> = Vec::new();
-        let mut attempted: Vec<(PreparedResourceKey, SectionSummary)> = Vec::new();
-        let mut dropped: Vec<PreparedResourceKey> = Vec::new();
-
-        // Retry-owned re-attempts: an upsert a previously rejected frame
-        // did not publish retries first. It survives only while its
-        // identity is still current and the real arena still retains its
-        // geometry; anything else releases as never-published.
-        let retrying = std::mem::take(&mut self.retry);
-        for (key, summary) in retrying {
-            if !self.retry_current(view, selection, queue, &key) {
-                dropped.push(key);
-                continue;
+        for (key, summary) in std::mem::take(&mut self.retry) {
+            if self.retry_current(view, selection, queue, &evicted, &key) {
+                if let TerrainKey::LodTile(tile) = *key.key()
+                    && let Some(source) = queue.replacement_source(&key)
+                    && let TerrainKey::Section(section) = source.key()
+                    && held_revision(view, source.dimension(), section.chunk())
+                        == Some(source.content_revision())
+                {
+                    selection.cancel_replacement(tile);
+                } else {
+                    self.retry.push((key, summary));
+                    continue;
+                }
             }
-            let record = upsert_record(view, key, summary.material, summary.light)?;
-            push_upsert(&mut near_upserts, &mut far_upserts, record);
-            attempted.push((key, summary));
+            queue.forget(&key)?;
+            self.forget_summary(&key);
         }
-
-        // The fresh drain. A failed build retained nothing; a result of
-        // another epoch, a far result of another generation or an untracked
-        // tile, a near result that no longer matches the confirmed chunk
-        // revision or was never admitted through this publisher, and a
-        // result the arena no longer retains never publish — each releases
-        // as never-published. The freshest delivery of one full key wins
-        // the upsert slot.
         for (key, delivered) in drained {
             if !delivered {
                 continue;
             }
-            if key.epoch() != view.frame_epoch() || key.dimension() != selection.dimension() {
-                dropped.push(key);
+            let Some(summary) = self.current_result(view, selection, &key) else {
+                queue.forget(&key)?;
+                self.forget_summary(&key);
                 continue;
-            }
-            let summary = match key.key() {
-                TerrainKey::Section(section) => {
-                    if held_revision(view, key.dimension(), section.chunk())
-                        != Some(key.content_revision())
-                    {
-                        // A stale mesh resets: it never publishes and its
-                        // arena slot returns through the release below.
-                        dropped.push(key);
-                        continue;
-                    }
-                    match self.summaries.iter().find(|(held, _)| held == &key) {
-                        Some((_, summary)) => *summary,
-                        None => {
-                            // Only a job this publisher admitted carries the
-                            // attribution a record needs.
-                            dropped.push(key);
-                            continue;
-                        }
-                    }
-                }
-                TerrainKey::LodTile(tile) => {
-                    if key.generation() != selection.generation() || !selection.tracks(*tile) {
-                        dropped.push(key);
-                        continue;
-                    }
-                    far_shell_summary()
-                }
             };
-            // Explicit retirement owns geometry release; delivery alone cannot remove it.
-            if queue.prepared_resource(&key).is_err() {
-                dropped.push(key);
-                continue;
-            }
-            let record = upsert_record(view, key, summary.material, summary.light)?;
-            push_upsert(&mut near_upserts, &mut far_upserts, record);
-            attempted.push((key, summary));
-        }
-
-        // A proposal owns only its winning full key for each semantic terrain identity.
-        let mut winners = Vec::new();
-        for (key, summary) in attempted {
-            let winning = near_upserts
-                .iter()
-                .chain(&far_upserts)
-                .any(|record| record.resource() == Some(&key));
-            if winning {
-                if !winners.iter().any(|(held, _)| *held == key) {
-                    winners.push((key, summary));
-                }
-            } else if !self.published.contains(&key) {
-                dropped.push(key);
+            if let Some(slot) = self
+                .retry
+                .iter_mut()
+                .find(|(old, _)| old.key() == key.key())
+            {
+                let (old, _) = std::mem::replace(slot, (key, summary));
+                queue.forget(&old)?;
+                self.forget_summary(&old);
+            } else {
+                self.retry.push((key, summary));
             }
         }
-        let attempted = winners;
-        // Replacement retirement is staged even when only the neighbor generation changed.
-        for (key, _) in &attempted {
-            let mut index = 0;
-            while index < kept.len() {
-                if kept[index].dimension() == key.dimension()
-                    && kept[index].key() == key.key()
-                    && kept[index] != *key
-                {
-                    let old = kept.remove(index);
-                    removes.push(removal_record(view, old)?);
-                    retire.push(old);
-                } else {
-                    index += 1;
-                }
-            }
-        }
-
-        // Never-published releases apply on every exit path from here,
-        // before any cap decision: the arena retains nothing the prior
-        // output does not reference, exactly as the retry-owned model
-        // requires — the dropped keys were never referenced. Each death of
-        // a never-published admission also drops its summary slot: a
-        // dropped key never appears in `leaving` (it was never published)
-        // and never drains again (its result was already consumed), so this
-        // loop is the only prune that class gets — idempotent for repeated
-        // deaths of one key and a no-op for far or foreign keys with no
-        // slot.
-        for key in dropped {
-            let _ = queue.forget(&key);
-            self.forget_summary(&key);
-        }
-
         self.prune_summaries(queue);
-
         if let Some(error) = dispatch_error {
-            // The frame failed inside the real selection dispatch after it
-            // drained: the attempted upserts stay retry-owned, the dropped
-            // geometries released above, and the prior output and its
-            // references are untouched.
-            self.retry = attempted;
             return Err(error);
         }
 
-        // Assemble and check the complete vector before the reference set
-        // commits: the frozen per-family record count, then the measured
-        // frame byte bound through the accepted frame validator's own
-        // accounting over a minimal terrain-only frame, so a family that
-        // could never fit a legal frame rejects here instead of at
-        // publication. A rejected vector leaves its upserts retry-owned.
-        let mut records = removes;
-        records.append(&mut near_upserts);
-        records.append(&mut far_upserts);
-        let records = match validate_family_budget(
+        if queue_full
+            && self.retry.is_empty()
+            && processed_meshes == 0
+            && queue.pending_jobs() == 0
+            && queue.completed_results() == 0
+            && self.replace_blocked_shell(view, selection, queue, params)?
+        {
+            processed_meshes = 1;
+        }
+        let (mut kept, retire) = self.stage_replacements(view, selection, queue, &mut evicted)?;
+        let mut records = Vec::new();
+        for &key in &retire {
+            if key.epoch() == view.frame_epoch() {
+                records.push(removal_record(view, key)?);
+            }
+        }
+        for class in [TerrainVisibility::Near, TerrainVisibility::Far] {
+            for &(key, summary) in &self.retry {
+                if visibility_of(key.key()) == class {
+                    records.push(upsert_record(view, key, summary.material, summary.light)?);
+                    kept.push(key);
+                }
+            }
+        }
+        let records = validate_family_budget(
             view.frame_epoch(),
             view.frame_revision(),
             FAMILY_TERRAIN,
@@ -329,23 +191,11 @@ impl TerrainPublisher {
             view.limits(),
             || records,
             |records| FamilyRecords::Terrain(records.to_vec()),
-        ) {
-            Ok(records) => records,
-            Err(error) => {
-                self.retry = attempted;
-                return Err(error);
-            }
-        };
-
-        kept.extend(
-            records
-                .iter()
-                .filter_map(|record| record.resource().copied()),
-        );
-        self.retry = attempted;
+        )?;
         Ok(TerrainPublication {
             records,
             published: kept,
+            evicted,
             retire,
             processed_meshes,
         })
@@ -361,6 +211,7 @@ impl TerrainPublisher {
             self.forget_summary(key);
         }
         self.published = publication.published;
+        self.evicted = publication.evicted;
         self.retry.clear();
     }
 
@@ -378,11 +229,38 @@ impl TerrainPublisher {
             .retain(|(key, _)| held.binary_search(&key).is_ok());
     }
 
+    fn current_result(
+        &self,
+        view: &ProjectionView<'_>,
+        selection: &mut LodSelection,
+        key: &PreparedResourceKey,
+    ) -> Option<SectionSummary> {
+        if key.epoch() != view.frame_epoch() || key.dimension() != selection.dimension() {
+            return None;
+        }
+        match key.key() {
+            TerrainKey::Section(section)
+                if held_revision(view, key.dimension(), section.chunk())
+                    == Some(key.content_revision()) =>
+            {
+                self.summaries
+                    .iter()
+                    .find(|(held, _)| held == key)
+                    .map(|(_, summary)| *summary)
+            }
+            TerrainKey::LodTile(tile) if selection.take_accepted(*tile, key) => {
+                Some(far_shell_summary())
+            }
+            _ => None,
+        }
+    }
+
     fn retry_current(
         &self,
         view: &ProjectionView<'_>,
         selection: &LodSelection,
         queue: &PreparationQueue,
+        evicted: &EvictedShells,
         key: &PreparedResourceKey,
     ) -> bool {
         if key.epoch() != view.frame_epoch() || key.dimension() != selection.dimension() {
@@ -397,7 +275,13 @@ impl TerrainPublisher {
                     == Some(key.content_revision())
             }
             TerrainKey::LodTile(tile) => {
-                selection.tracks(*tile) && key.generation() == selection.generation()
+                key.generation() == selection.generation()
+                    && (selection.tracks(*tile)
+                        || selection.inside_near_square(*tile)
+                            && self.published.iter().any(|old| {
+                                old.key() == key.key() && old.generation() == key.generation()
+                            })
+                        || evicted.contains_key(tile))
             }
         }
     }
@@ -442,7 +326,9 @@ impl NearAdmissions<'_> {
         summary: Option<SectionSummary>,
     ) -> Result<PreparationTicket, RejectedPreparation> {
         let key = *job.key();
-        let ticket = self.queue.try_submit(job)?;
+        let ticket = self
+            .queue
+            .submit_for_frame(job, &self.publisher.published)?;
         if !self.pruned {
             self.publisher.prune_summaries(self.queue);
             self.pruned = true;

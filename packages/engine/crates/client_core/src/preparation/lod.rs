@@ -1,22 +1,7 @@
-//! Bounded far-terrain tile selection.
-//!
-//! This owner selects which far tiles the client prepares, in which order,
-//! and under which byte allowance; real generation stays with the shared
-//! bounded `PreparationPort` and the accepted native facade. Every
-//! dispatched job is a `TerrainKey::LodTile` pairing — a far tile is never
-//! published under a fake section identity — and every drained result whose
-//! epoch or seed/config generation no longer matches is released exactly
-//! once instead of being retained.
-//!
-//! The ring geometry mirrors the measured source scheduler: one tile spans
-//! a fixed 4x4 chunk grid, the center tile is the chunk column shifted
-//! along that grid, and the band is the closed Chebyshev ring between the
-//! near-mesh exclusion radius and the far coverage radius. Because the
-//! shell's windows take the column maximum, a tile inside the near disk
-//! would poke through the precise surface at a nearer depth, so the band's
-//! lower edge starts strictly outside it.
+//! Selects far terrain in a closed Chebyshev band of 4 × 4 chunk tiles.
+//! The preparation port owns job storage and geometry.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use domain::{ChunkPos, Dimension};
@@ -47,10 +32,7 @@ pub fn tile_from_chunk(chunk: ChunkPos) -> TilePos {
     TilePos::new(chunk.x() >> 2, chunk.z() >> 2)
 }
 
-/// The band's inner Chebyshev radius `floor(view_distance/4)+1`: the
-/// near-mesh exclusion, so the shell's nearest covered block
-/// `radius * 64` starts at or beyond the near coverage
-/// `view_distance * 16` and the two disks never overlap.
+/// First tile radius outside the near exclusion square.
 pub fn near_tile_radius(view_distance: u8) -> u32 {
     u32::from(view_distance) / TILE_CHUNKS + 1
 }
@@ -74,16 +56,43 @@ pub fn static_charge_bytes(step: LodStep) -> u32 {
     (3 * windows * windows + 2 * windows) * QUAD_BYTES
 }
 
-/// The Chebyshev tile distance, computed in i64 so legal extreme tiles
-/// cannot overflow the subtraction.
-fn chebyshev_distance(tile: TilePos, center: TilePos) -> i64 {
-    let dx = i64::from(tile.x()) - i64::from(center.x());
-    let dz = i64::from(tile.z()) - i64::from(center.z());
-    dx.abs().max(dz.abs())
+#[derive(Clone, Copy)]
+struct TileRing {
+    center: TilePos,
+    inner: u32,
+    outer: u32,
 }
 
-/// What one selection frame observably did; every count is measured, never
-/// invented.
+impl TileRing {
+    fn distance(self, tile: TilePos) -> u32 {
+        let dx = tile.x().abs_diff(self.center.x());
+        let dz = tile.z().abs_diff(self.center.z());
+        dx.max(dz)
+    }
+
+    fn contains(self, tile: TilePos) -> bool {
+        (self.inner..=self.outer).contains(&self.distance(tile))
+    }
+
+    fn tiles(self) -> impl Iterator<Item = TilePos> {
+        (self.inner as i32..=self.outer as i32).flat_map(move |radius| {
+            (-radius..=radius).flat_map(move |dx| {
+                let x = self.center.x().checked_add(dx);
+                let on_vertical_edge = dx.abs() == radius;
+                let z_stride = if on_vertical_edge {
+                    1
+                } else {
+                    2 * radius as usize
+                };
+                (-radius..=radius)
+                    .step_by(z_stride)
+                    .filter_map(move |dz| Some(TilePos::new(x?, self.center.z().checked_add(dz)?)))
+            })
+        })
+    }
+}
+
+/// Work admitted and results drained in one frame.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SelectionReport {
     dispatched: u32,
@@ -121,61 +130,38 @@ impl SelectionReport {
     }
 }
 
-/// The far-tile selection owner of one epoch, dimension and checked
-/// seed/config generation.
-///
-/// It tracks pending (queued, not dispatched), in-flight (dispatched and
-/// admitted by the port) and retained (current-generation results) tiles,
-/// and owns no generation itself: the port's workers build the geometry.
-/// The state transitions are all-or-nothing per tile — a tile is queued,
-/// dispatched, retained or released, never partially owned. A mirrored
-/// hash-set of every tracked tile answers membership in constant time, so
-/// the full-ring scan a center move performs stays linear in the ring even
-/// once tens of thousands of tiles are tracked.
+/// Tile selection for one epoch, dimension and seed generation.
+/// The ring determines membership. Pending tiles follow distance, x, then z order.
 pub struct LodSelection {
     epoch: SessionEpoch,
     dimension: Dimension,
     config: LodConfig,
     generation: u64,
     next_job_id: u64,
+    ring: Option<TileRing>,
     pending: VecDeque<TilePos>,
-    in_flight: Vec<TilePos>,
-    retained: Vec<TilePos>,
-    members: HashSet<TilePos>,
+    in_flight: HashMap<TilePos, u64>,
+    retained: HashMap<TilePos, u64>,
 }
 
 impl LodSelection {
-    /// Checked construction. The configuration is re-validated at this
-    /// boundary exactly as the contract landing validated it, so an
-    /// out-of-range view distance or multiplier is a typed rejection here
-    /// too — never a silent clamp — while a disabled configuration
-    /// constructs fine and simply selects no jobs.
-    pub fn try_new(
+    pub fn new(
         epoch: SessionEpoch,
         dimension: Dimension,
         config: LodConfig,
         seed_generation: u64,
-    ) -> Result<Self, ClientError> {
-        let view = u32::from(config.view_distance());
-        let far = u32::from(config.far_multiplier());
-        let view_min = u32::from(LodConfig::VIEW_DISTANCE_MIN);
-        let view_max = u32::from(LodConfig::VIEW_DISTANCE_MAX);
-        let far_min = u32::from(LodConfig::FAR_MULTIPLIER_MIN);
-        let far_max = u32::from(LodConfig::FAR_MULTIPLIER_MAX);
-        if !(view_min..=view_max).contains(&view) || !(far_min..=far_max).contains(&far) {
-            return Err(ClientError::InvalidInput);
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             epoch,
             dimension,
             config,
             generation: seed_generation,
             next_job_id: 1,
+            ring: None,
             pending: VecDeque::new(),
-            in_flight: Vec::new(),
-            retained: Vec::new(),
-            members: HashSet::new(),
-        })
+            in_flight: HashMap::new(),
+            retained: HashMap::new(),
+        }
     }
 
     /// The closed Chebyshev ring bounds of the checked configuration.
@@ -222,110 +208,165 @@ impl LodSelection {
         self.retained.len()
     }
 
-    /// Whether any state tracks the tile, answered from the mirrored
-    /// membership set in constant time.
     pub fn tracks(&self, tile: TilePos) -> bool {
-        self.members.contains(&tile)
+        self.ring.is_some_and(|ring| ring.contains(tile))
     }
 
-    /// Queues every tile of the closed ring around `center` that no state
-    /// already tracks. Repeated calls merge — a tile already pending,
-    /// in-flight or retained never queues twice — and the near disk inside
-    /// the inner radius is never queued. A disabled configuration queues
-    /// nothing. Returns the newly queued count.
-    pub fn queue_ring(&mut self, center: TilePos) -> usize {
-        if !self.config.enabled() {
-            return 0;
+    pub(crate) fn inside_near_square(&self, tile: TilePos) -> bool {
+        self.ring
+            .is_some_and(|ring| ring.distance(tile) < ring.inner)
+    }
+
+    pub(crate) fn waiting_for_shell(&self, tile: TilePos) -> bool {
+        self.tracks(tile)
+            && !self.retained.contains_key(&tile)
+            && self.config.bytes_per_frame() >= static_charge_bytes(self.config.step())
+    }
+
+    fn can_adopt_pending_shell(&self, tile: TilePos, id: u64) -> bool {
+        id >= self.next_job_id && self.tracks(tile) && !self.retained.contains_key(&tile)
+    }
+
+    pub(crate) fn take_accepted(&mut self, tile: TilePos, key: &PreparedResourceKey) -> bool {
+        if key.generation() != self.generation
+            || self.retained.get(&tile) != Some(&key.job_id().get())
+        {
+            return false;
+        }
+        if self.inside_near_square(tile) {
+            self.retained.remove(&tile);
+        }
+        true
+    }
+
+    fn next_key(&self, tile: TilePos) -> Result<PreparedResourceKey, ClientError> {
+        PreparedResourceKey::try_new(
+            self.epoch,
+            self.dimension,
+            TerrainKey::LodTile(tile),
+            self.generation,
+            self.generation,
+            self.next_job_id,
+        )
+    }
+
+    pub(crate) fn cutout_key(&mut self, tile: TilePos) -> Result<PreparedResourceKey, ClientError> {
+        let key = self.next_key(tile)?;
+        self.next_job_id = self
+            .next_job_id
+            .checked_add(1)
+            .ok_or(ClientError::Capacity)?;
+        Ok(key)
+    }
+
+    fn shell_job(
+        &self,
+        tile: TilePos,
+        params: &Arc<WorldgenParams>,
+    ) -> Result<PreparationJob, ClientError> {
+        let request =
+            OwnedLodRequest::try_new(Arc::clone(params), [tile.x(), tile.z()], self.config.step())?;
+        PreparationJob::try_new(self.next_key(tile)?, PreparationPayload::Far(request))
+    }
+
+    pub(crate) fn replace_waiting(
+        &mut self,
+        tile: TilePos,
+        params: &Arc<WorldgenParams>,
+        stage: impl FnOnce(PreparationJob) -> Result<(), ClientError>,
+    ) -> Result<PreparedResourceKey, ClientError> {
+        let index = self
+            .pending
+            .iter()
+            .position(|&pending| pending == tile)
+            .ok_or(ClientError::Internal)?;
+        let job = self.shell_job(tile, params)?;
+        let key = *job.key();
+        let next = self
+            .next_job_id
+            .checked_add(1)
+            .ok_or(ClientError::Capacity)?;
+        stage(job)?;
+        self.next_job_id = next;
+        self.pending.remove(index);
+        self.retained.insert(tile, key.job_id().get());
+        Ok(key)
+    }
+
+    pub(crate) fn cancel_replacement(&mut self, tile: TilePos) {
+        if self.retained.remove(&tile).is_some() {
+            self.rebuild_pending();
+        }
+    }
+
+    /// Retire tiles outside the new band before publication inspects any results.
+    pub fn set_center(&mut self, center: TilePos) {
+        self.set_frame_center(center, &[]);
+    }
+
+    pub(crate) fn set_frame_center(&mut self, center: TilePos, published: &[PreparedResourceKey]) {
+        if !self.config.enabled() || self.ring.is_some_and(|ring| ring.center == center) {
+            return;
         }
         let (inner, outer) = self.ring_bounds();
-        let (inner, outer) = (i64::from(inner), i64::from(outer));
-        let mut queued = 0usize;
-        for dz in -outer..=outer {
-            for dx in -outer..=outer {
-                if dx.abs().max(dz.abs()) < inner {
-                    continue;
-                }
-                let x = i64::from(center.x()) + dx;
-                let z = i64::from(center.z()) + dz;
-                // A legal ring cannot leave the checked tile plane; the
-                // checked conversion simply skips an impossible coordinate
-                // instead of wrapping it.
-                let (Ok(x), Ok(z)) = (i32::try_from(x), i32::try_from(z)) else {
-                    continue;
-                };
-                let tile = TilePos::new(x, z);
-                if self.members.contains(&tile) {
-                    continue;
-                }
-                self.pending.push_back(tile);
-                self.members.insert(tile);
-                queued += 1;
+        let ring = TileRing {
+            center,
+            inner,
+            outer,
+        };
+        let previous = self.ring.replace(ring);
+        self.in_flight.retain(|&tile, _| {
+            ring.contains(tile)
+                || ring.distance(tile) < inner
+                    && previous.is_some_and(|old| old.distance(tile) < old.inner)
+        });
+        self.retained.retain(|&tile, _| ring.contains(tile));
+        for key in published {
+            if let TerrainKey::LodTile(tile) = *key.key()
+                && key.epoch() == self.epoch
+                && key.dimension() == self.dimension
+                && key.generation() == self.generation
+                && ring.contains(tile)
+            {
+                self.retained.entry(tile).or_insert(key.job_id().get());
             }
         }
-        queued
+        self.rebuild_pending();
     }
 
-    /// Removes every tracked tile outside the closed ring around `center`.
-    /// Both edges release: a tile beyond the outer radius leaves the band,
-    /// and a tile that crossed inside the inner radius yields to the near
-    /// mesh, so the zero-overlap guarantee survives movement. A removed
-    /// in-flight tile's late result is released by the next frame's poll.
-    /// Returns the removed count.
-    pub fn remove_out_of_ring(&mut self, center: TilePos) -> usize {
-        let (inner, outer) = self.ring_bounds();
-        let (inner, outer) = (i64::from(inner), i64::from(outer));
-        let out_of_band = |tile: &TilePos| {
-            let distance = chebyshev_distance(*tile, center);
-            distance < inner || distance > outer
-        };
-        let before = self.pending.len() + self.in_flight.len() + self.retained.len();
-        self.pending.retain(|tile| !out_of_band(tile));
-        self.in_flight.retain(|tile| !out_of_band(tile));
-        self.retained.retain(|tile| !out_of_band(tile));
-        // Rebuild the mirrored membership set from the survivors; the set
-        // mirrors the three owners exactly, so no released tile lingers in
-        // it and a later ring scan cannot skip a re-entering tile.
-        self.members.clear();
-        self.members.extend(self.pending.iter().copied());
-        self.members.extend(self.in_flight.iter().copied());
-        self.members.extend(self.retained.iter().copied());
-        before - (self.pending.len() + self.in_flight.len() + self.retained.len())
+    fn rebuild_pending(&mut self) {
+        self.pending.clear();
+        if let Some(ring) = self.ring {
+            self.pending.extend(ring.tiles().filter(|tile| {
+                !self.in_flight.contains_key(tile) && !self.retained.contains_key(tile)
+            }));
+        }
     }
 
-    /// Re-bases the selection onto a new checked seed/config generation.
-    ///
-    /// Every tile of the old generation must regenerate, so in-flight and
-    /// retained tiles return to pending and their late results arrive
-    /// stale; the job identity counter continues, so a stale result can
-    /// never collide with a new job's key.
+    /// Requeue all tiles without reusing any outstanding job identities.
     pub fn regenerate(&mut self, seed_generation: u64) {
         self.generation = seed_generation;
-        let superseded = std::mem::take(&mut self.in_flight);
-        self.pending.extend(superseded);
-        let superseded = std::mem::take(&mut self.retained);
-        self.pending.extend(superseded);
+        self.in_flight.clear();
+        self.retained.clear();
+        self.rebuild_pending();
     }
 
-    /// One bounded selection frame through the shared port.
-    ///
-    /// First the ready results drain and classify: a result of another
-    /// epoch or an old seed/config generation is stale and releases exactly
-    /// once — the poll itself consumed it — a current-generation result of
-    /// a tracked tile is retained only on success; a failure restores its
-    /// pending slot and returns the error. A current-generation result of an
-    /// untracked tile (its ring left it behind) is released. Then pending
-    /// tiles dispatch in the deterministic total order, Chebyshev distance
-    /// first, then x, then z: each next job is precharged its full static
-    /// maximum before it submits, so an allowance of N charges plus one
-    /// byte retains job N+1 whole and a job never dispatches on a partial
-    /// charge. A job the port rejects returns complete, its tile keeps its
-    /// pending slot and the frame stops; the accepted in-flight work and
-    /// the un-dispatched remainder are both kept.
+    /// Drain ready work, then admit whole jobs within the byte allowance.
+    /// A failed build returns to its position in distance order. A rejected
+    /// submission stays at the front for the next frame.
     pub fn dispatch_frame<P: PreparationPort>(
         &mut self,
         port: &mut P,
-        center: TilePos,
         params: &Arc<WorldgenParams>,
+    ) -> Result<SelectionReport, ClientError> {
+        self.dispatch_with_boundaries(port, params, Vec::new())
+    }
+
+    pub(crate) fn dispatch_with_boundaries<P: PreparationPort>(
+        &mut self,
+        port: &mut P,
+        params: &Arc<WorldgenParams>,
+        boundaries: Vec<TilePos>,
     ) -> Result<SelectionReport, ClientError> {
         let mut report = SelectionReport::default();
         while let Some(result) = port.poll_ready() {
@@ -335,84 +376,58 @@ impl LodSelection {
                 continue;
             }
             let TerrainKey::LodTile(tile) = *key.key() else {
-                // Only far jobs of this selection share the port; a foreign
-                // key is treated as untracked and released.
                 report.abandoned_released += 1;
                 continue;
             };
-            if let Some(index) = self.in_flight.iter().position(|wanted| *wanted == tile) {
-                self.in_flight.swap_remove(index);
-                if let Err(error) = result.outcome() {
-                    // A failed build still owns a pending tile, never completed geometry.
-                    self.pending.push_back(tile);
-                    return Err(*error);
-                }
-                self.retained.push(tile);
-                report.accepted_results += 1;
-            } else {
+            if key.dimension() != self.dimension || key.content_revision() != self.generation {
                 report.abandoned_released += 1;
+                continue;
             }
+            let id = key.job_id().get();
+            match self.in_flight.get(&tile) {
+                Some(&expected) if expected == id => {
+                    self.in_flight.remove(&tile);
+                }
+                None if self.can_adopt_pending_shell(tile, id) => {
+                    self.next_job_id = id.checked_add(1).ok_or(ClientError::Capacity)?;
+                    self.pending.retain(|pending| *pending != tile);
+                }
+                _ => {
+                    report.abandoned_released += 1;
+                    continue;
+                }
+            }
+            if let Err(error) = result.outcome() {
+                self.rebuild_pending();
+                return Err(*error);
+            }
+            self.retained.insert(tile, key.job_id().get());
+            report.accepted_results += 1;
         }
 
-        if self.config.enabled() {
-            let charge = static_charge_bytes(self.config.step());
-            let allowance = self.config.bytes_per_frame();
-            let mut spent = 0u32;
-            // The stable sort over the queue's front-to-back order yields
-            // the same total order the scan produced; membership-structure
-            // order never leaks into the dispatch sequence.
-            self.pending.make_contiguous().sort_by(|left, right| {
-                chebyshev_distance(*left, center)
-                    .cmp(&chebyshev_distance(*right, center))
-                    .then_with(|| left.x().cmp(&right.x()))
-                    .then_with(|| left.z().cmp(&right.z()))
+        let allowance = self.config.bytes_per_frame() / static_charge_bytes(self.config.step());
+        let mut boundaries = boundaries.into_iter();
+        while report.dispatched < allowance {
+            let boundary = boundaries.find(|tile| {
+                !self.in_flight.contains_key(tile) && !self.retained.contains_key(tile)
             });
-            while !self.pending.is_empty() {
-                // The precharge gate: the remaining allowance must cover the
-                // next job's full static maximum, or the job is retained.
-                // The source pilot's budget admits one over-budget request
-                // per empty frame; that quirk is deliberately not ported —
-                // here a charge that does not fit never dispatches.
-                if allowance.saturating_sub(spent) < charge {
-                    break;
-                }
-                let tile = *self.pending.front().expect("nonempty");
-                let key = PreparedResourceKey::try_new(
-                    self.epoch,
-                    self.dimension,
-                    TerrainKey::LodTile(tile),
-                    self.generation,
-                    // Procedural far content has no authoritative chunk
-                    // revision; the checked seed/config generation is its
-                    // content revision.
-                    self.generation,
-                    self.next_job_id,
-                )?;
-                let request = OwnedLodRequest::try_new(
-                    Arc::clone(params),
-                    [tile.x(), tile.z()],
-                    self.config.step(),
-                )?;
-                let job = PreparationJob::try_new(key, PreparationPayload::Far(request))?;
-                match port.try_submit(job) {
-                    Ok(_ticket) => {
-                        spent = spent.saturating_add(charge);
-                        self.next_job_id = self
-                            .next_job_id
-                            .checked_add(1)
-                            .ok_or(ClientError::Capacity)?;
-                        self.pending.pop_front();
-                        self.in_flight.push(tile);
-                        report.dispatched += 1;
-                    }
-                    Err(rejected) => {
-                        // The port returned the complete job; nothing was
-                        // charged and the tile keeps its pending slot.
-                        let _ = rejected.into_job();
-                        break;
-                    }
-                }
+            let Some(tile) = boundary.or_else(|| self.pending.front().copied()) else {
+                break;
+            };
+            let job = self.shell_job(tile, params)?;
+            let key = *job.key();
+            if port.try_submit(job).is_err() {
+                break;
             }
+            self.next_job_id = self
+                .next_job_id
+                .checked_add(1)
+                .ok_or(ClientError::Capacity)?;
+            if boundary.is_none() {
+                self.pending.pop_front();
+            }
+            self.in_flight.insert(tile, key.job_id().get());
+            report.dispatched += 1;
         }
         report.retained_pending = u32::try_from(self.pending.len()).unwrap_or(u32::MAX);
         Ok(report)

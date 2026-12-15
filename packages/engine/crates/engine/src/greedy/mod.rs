@@ -215,7 +215,7 @@ impl<'a> MeshStage<'a> {
     }
 
     /// Published prefix of the staged records.
-    pub(crate) fn output(&self) -> &[MeshQuad] {
+    pub(crate) fn output(self) -> &'a [MeshQuad] {
         &self.stage[..self.written]
     }
 }

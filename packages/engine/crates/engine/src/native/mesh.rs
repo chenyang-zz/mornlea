@@ -113,35 +113,44 @@ impl MeshOp for NativeMesh {
         scratch: &mut MeshScratch,
         dst: &mut [MeshQuad],
     ) -> Result<usize, KernelError> {
+        super::copy_quads(self.stage(view, scratch)?, dst)
+    }
+}
+
+impl NativeMesh {
+    /// Borrows the completed mesh until the next use of the scratch buffer.
+    pub fn stage<'a>(
+        &self,
+        view: &MeshView<'_>,
+        scratch: &'a mut MeshScratch,
+    ) -> Result<&'a [MeshQuad], KernelError> {
         build_light(view, scratch)?;
-        mesh_lit(view, scratch, dst)
+        mesh_lit(view, scratch)
     }
 }
 
 /// Scene geometry uses directional lighting. Without a retained section the
 /// same full solve serves both initial loads and constrained worker budgets.
-pub fn mesh_scene(
+pub fn mesh_scene<'a>(
     view: &MeshView<'_>,
-    scratch: &mut MeshScratch,
-    dst: &mut [MeshQuad],
+    scratch: &'a mut MeshScratch,
     previous: Option<&mut SceneLighting>,
-) -> Result<usize, KernelError> {
+) -> Result<&'a [MeshQuad], KernelError> {
     validate_view(view)?;
     if let Some(cache) = previous {
         cache.update(view, scratch)?;
     } else {
         crate::light::build_scene_light(view, scratch)?;
     }
-    mesh_lit(view, scratch, dst)
+    mesh_lit(view, scratch)
 }
 
-fn mesh_lit(
+fn mesh_lit<'a>(
     view: &MeshView<'_>,
-    scratch: &mut MeshScratch,
-    dst: &mut [MeshQuad],
-) -> Result<usize, KernelError> {
+    scratch: &'a mut MeshScratch,
+) -> Result<&'a [MeshQuad], KernelError> {
     if center_is_air(view) {
-        return Ok(0);
+        return Ok(&[]);
     }
     let access = crate::greedy::TypedMeshAccess::new(view);
     let MeshScratch {
@@ -152,13 +161,5 @@ fn mesh_lit(
     let light = crate::light::LightScratch::new(&mut levels[..], &mut queue[..]);
     let mut staged = crate::greedy::MeshStage::new(&mut stage[..]);
     crate::greedy::mesh_geometry(&access, &light, &mut staged)?;
-    let quads = staged.output();
-    if dst.len() < quads.len() {
-        return Err(KernelError::OutputTooSmall {
-            needed: quads.len(),
-            available: dst.len(),
-        });
-    }
-    dst[..quads.len()].copy_from_slice(quads);
-    Ok(quads.len())
+    Ok(staged.output())
 }

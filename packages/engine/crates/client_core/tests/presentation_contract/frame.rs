@@ -762,8 +762,7 @@ fn terrain_fixture(value: u64, limits: client_core::contracts::ClientLimits) -> 
     TerrainFixture {
         publisher: TerrainPublisher::try_new().expect("terrain publisher"),
         queue: PreparationQueue::new(limits),
-        selection: LodSelection::try_new(epoch(value), Dimension::OVERWORLD, config, 7)
-            .expect("checked selection"),
+        selection: LodSelection::new(epoch(value), Dimension::OVERWORLD, config, 7),
         params: fixture_params(),
         registry: engine::native::mesh::try_new_registry(
             &[
@@ -817,14 +816,17 @@ fn publish_near_terrain(
         .publisher
         .admit_near(&mut terrain.queue, job)
         .expect("near admission");
-    terrain.publisher.publish(
+    let proposal = terrain.publisher.prepare(
         view,
         &mut terrain.queue,
         &mut terrain.selection,
         ChunkPos::new(0, 0),
         &terrain.params,
         ClientWorkBudget::try_new(0, 4096).expect("budget"),
-    )
+    )?;
+    let records = proposal.records().to_vec();
+    terrain.publisher.commit(&mut terrain.queue, proposal);
+    Ok(records)
 }
 
 // --- the real login lifecycle fixture ---

@@ -10,8 +10,7 @@ use std::thread::{self, JoinHandle};
 
 const LANES: usize = 2;
 const MAX_IN_FLIGHT: usize = 32;
-pub(super) const DESTINATION: usize =
-    PreparedGeometry::MAX_SECTION_QUADS * std::mem::size_of::<MeshQuad>() + 1;
+pub(super) use native::NEAR_DESTINATION as DESTINATION;
 const LANE_PEAK: usize = native::STREAMING_SCRATCH_BYTES + DESTINATION;
 
 type Outcome = Result<PreparedGeometry, ClientError>;
@@ -82,7 +81,11 @@ impl Workers {
     }
 
     pub(super) fn bytes(&self) -> usize {
-        self.senders.len() * native::STREAMING_SCRATCH_BYTES + self.receipts.len() * DESTINATION
+        self.scratch_bytes() + self.receipts.len() * DESTINATION
+    }
+
+    pub(super) fn scratch_bytes(&self) -> usize {
+        self.senders.len() * native::STREAMING_SCRATCH_BYTES
     }
 
     pub(super) fn in_flight(&self) -> usize {

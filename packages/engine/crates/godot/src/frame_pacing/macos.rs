@@ -15,14 +15,21 @@ use objc2_core_video::{
 };
 use objc2_foundation::{MainThreadMarker, NSNumber, ns_string};
 
-use super::schedule::{PERIOD_US, Schedule};
+use super::{
+    allows_software_pacing,
+    schedule::{PERIOD_US, Schedule},
+};
 
 pub(super) fn internal_panel() -> Option<u32> {
     let _main_thread = MainThreadMarker::new()?;
     if Engine::singleton().get_max_fps() != 0 || Os::singleton().is_in_low_processor_usage_mode() {
         return None;
     }
-    let handle = DisplayServer::singleton().window_get_native_handle(HandleType::WINDOW_HANDLE);
+    let display_server = DisplayServer::singleton();
+    if !allows_software_pacing(display_server.window_get_vsync_mode()) {
+        return None;
+    }
+    let handle = display_server.window_get_native_handle(HandleType::WINDOW_HANDLE);
     // Godot's macOS main window owns this NSWindow throughout the synchronous
     // main-thread signal. Never cache the borrowed window across frames.
     let screen = unsafe { (handle as *const NSWindow).as_ref()? }.screen()?;

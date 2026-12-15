@@ -171,7 +171,7 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
     write(&mut world, chunk, 1, -56, 2);
     let (mut scheduler, mut queue, mut publisher) = owners(limits);
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
-    let mut selection = crate::preparation::lod::LodSelection::try_new(
+    let mut selection = crate::preparation::lod::LodSelection::new(
         scheduler.epoch,
         Dimension::OVERWORLD,
         LodConfig::try_new(
@@ -183,8 +183,7 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
         )
         .unwrap(),
         1,
-    )
-    .unwrap();
+    );
     scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     assert_eq!(
         scheduler
@@ -301,7 +300,7 @@ fn remaining_far_allowance_bounds_admissions_and_reports_only_actual_work() {
     let world = WorldConfirmed::default();
     let (scheduler, mut queue, mut publisher) = owners(limits);
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
-    let mut selection = crate::preparation::lod::LodSelection::try_new(
+    let mut selection = crate::preparation::lod::LodSelection::new(
         scheduler.epoch,
         Dimension::OVERWORLD,
         LodConfig::try_new(
@@ -313,8 +312,7 @@ fn remaining_far_allowance_bounds_admissions_and_reports_only_actual_work() {
         )
         .unwrap(),
         1,
-    )
-    .unwrap();
+    );
     let empty = stage(
         &world,
         scheduler.epoch,
@@ -749,14 +747,13 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
             one,
         )
         .unwrap();
-    let mut selection = crate::preparation::lod::LodSelection::try_new(
+    let mut selection = crate::preparation::lod::LodSelection::new(
         scheduler.epoch,
         Dimension::OVERWORLD,
         crate::preparation::LodConfig::try_new(false, 2, 3, crate::preparation::LodStep::Four, 1)
             .unwrap(),
         1,
-    )
-    .unwrap();
+    );
     let first = stage(
         &world,
         scheduler.epoch,
@@ -961,13 +958,12 @@ fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
                 one,
             )
             .unwrap();
-        let mut selection = crate::preparation::lod::LodSelection::try_new(
+        let mut selection = crate::preparation::lod::LodSelection::new(
             scheduler.epoch,
             dim,
             LodConfig::try_new(false, 2, 3, LodStep::Four, 4 << 20).unwrap(),
             1,
-        )
-        .unwrap();
+        );
         let frame = stage(
             world,
             scheduler.epoch,
@@ -1009,4 +1005,250 @@ fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
     assert_eq!(publish(&world, None), (Cutout, 15, 14));
     write_at(&mut world, torch, 3, 0);
     assert_eq!(publish(&world, None), (Opaque, 15, 0));
+}
+
+#[test]
+fn far_coverage_waits_for_every_surface_section_of_a_confirmed_column() {
+    use crate::preparation::{LodConfig, LodStep, TilePos, lod::LodSelection};
+    use engine::native::contracts::LodFace;
+    let limits = ClientLimits::try_new().unwrap();
+    let dimension = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let chunk = ChunkPos::new(-1, -1);
+    let mut world = WorldConfirmed::default();
+    column(&mut world, dimension, chunk, 1);
+    write(&mut world, chunk, 1, -56, 2);
+    write_at(&mut world, BlockPos::new(-10, 64, -10), 2, 2);
+    let (mut scheduler, mut queue, mut publisher) = owners(limits);
+    let config = LodConfig::try_new(true, 2, 2, LodStep::Four, u32::MAX).unwrap();
+    let mut selection = LodSelection::new(scheduler.epoch, dimension, config, 1);
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let all = ClientWorkBudget::try_new(0, 32).unwrap();
+    for section in [None, Some(0), Some(8)] {
+        if let Some(index) = section {
+            scheduler.cursor = Some((chunk.x(), chunk.z(), index));
+            assert_eq!(
+                scheduler
+                    .dispatch(
+                        &world,
+                        dimension,
+                        None,
+                        &registry,
+                        &mut publisher,
+                        &mut queue,
+                        one
+                    )
+                    .unwrap(),
+                1
+            );
+        }
+        let proposal = stage(
+            &world,
+            scheduler.epoch,
+            limits,
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+            all,
+            8,
+        )
+        .unwrap();
+        publisher.commit(&mut queue, proposal);
+        if section.is_none() {
+            continue;
+        }
+        let tile = publisher
+            .published_resources()
+            .iter()
+            .find(|k| *k.key() == TerrainKey::LodTile(TilePos::new(-1, -1)))
+            .unwrap();
+        let geometry = queue.prepared_resource(tile).unwrap();
+        let PreparedGeometry::Far(quads) = geometry.as_ref() else {
+            panic!("expected far shell")
+        };
+        let tops = quads.iter().filter(|q| q.face() == LodFace::Top);
+        let mut overlap = 0;
+        for q in tops {
+            for x in q.x()..q.x() + i32::from(q.w()) {
+                for z in q.z()..q.z() + i32::from(q.d()) {
+                    if x >= -16 && z >= -16 {
+                        overlap += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(overlap, if section == Some(8) { 0 } else { 256 });
+    }
+}
+
+#[test]
+fn full_arena_refreshes_the_surviving_neighbor_after_a_forget() {
+    use crate::preparation::{LodConfig, LodStep, TilePos, lod::LodSelection};
+    let dim = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let mut world = WorldConfirmed::default();
+    let current = ChunkPos::new(0, 0);
+    let forgotten = ChunkPos::new(-1, 0);
+    for chunk in [current, forgotten] {
+        column(&mut world, dim, chunk, 1);
+        write_at(&mut world, BlockPos::new(chunk.x() * 16, 4, 8), 1, 2);
+    }
+    let limits = limits(2, ClientLimits::MAX_PREPARATION_BYTES);
+    let (mut scheduler, queue, mut publisher) = owners(limits);
+    let mut queue = queue.parallel_near(true);
+    let config = LodConfig::try_new(
+        true,
+        2,
+        2,
+        LodStep::Four,
+        super::super::lod::static_charge_bytes(LodStep::Four),
+    )
+    .unwrap();
+    let mut selection = LodSelection::new(scheduler.epoch, dim, config, 1);
+    let budget = ClientWorkBudget::try_new(0, 2).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut step =
+        |world: &WorldConfirmed, publisher: &mut TerrainPublisher, queue: &mut PreparationQueue| {
+            let near = scheduler
+                .dispatch(world, dim, None, &registry, publisher, queue, budget)
+                .unwrap();
+            let proposal = stage(
+                world,
+                scheduler.epoch,
+                limits,
+                publisher,
+                queue,
+                &mut selection,
+                budget,
+                2 - near as u16,
+            )
+            .unwrap();
+            assert!(proposal.processed_meshes() <= 2);
+            assert!(queue.charge() <= limits.preparation_bytes());
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+            proposal
+        };
+    while publisher.published_resources().len() < 2 {
+        let proposal = step(&world, &mut publisher, &mut queue);
+        publisher.commit(&mut queue, proposal);
+    }
+    let old = *publisher
+        .published_resources()
+        .iter()
+        .find(|k| matches!(k.key(), TerrainKey::Section(s) if s.chunk() == current))
+        .unwrap();
+    assert_eq!(queue.prepared_resource(&old).unwrap().quads(), 6);
+    world.remove_chunk(dim, forgotten);
+    let mut abandoned = false;
+    for _ in 0..8 {
+        let proposal = step(&world, &mut publisher, &mut queue);
+        if !abandoned
+            && proposal
+                .records()
+                .iter()
+                .filter_map(|r| r.resource())
+                .any(|key| key.key() == old.key())
+        {
+            drop(proposal);
+            assert_eq!(queue.prepared_resource(&old).unwrap().quads(), 6);
+            abandoned = true;
+        } else {
+            publisher.commit(&mut queue, proposal);
+        }
+        while queue.pending_jobs() != 0 {
+            queue.work(budget);
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+    let keys = publisher.published_resources();
+    assert!(
+        keys.iter()
+            .any(|k| *k.key() == TerrainKey::LodTile(TilePos::new(-1, 0)))
+    );
+    let refreshed = keys.iter().find(|k| k.key() == old.key()).unwrap();
+    assert_eq!(queue.prepared_resource(refreshed).unwrap().quads(), 5);
+    assert!(abandoned);
+    assert!(queue.prepared_resource(&old).is_err());
+    assert_eq!(queue.retained_resources(), 2);
+    assert_eq!(publisher.summary_slots(), 1);
+    let charge = queue.charge();
+    assert_eq!(
+        queue.invalidate(old.epoch()).bytes_released(),
+        charge as u64
+    );
+}
+
+#[test]
+fn tight_refresh_budget_never_stalls_frame_publication() {
+    use crate::preparation::{LodConfig, LodStep, lod::LodSelection, native, registry_allocation};
+    use engine::native::contracts::MeshQuad;
+
+    let dim = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let input = PAYLOAD_BYTES + registry_allocation(&registry);
+    let output = 1 + PreparedGeometry::MAX_SECTION_QUADS * size_of::<MeshQuad>();
+    let first_peak = input + native::NEAR_SCRATCH_BYTES + output;
+    let published_bytes = 1 + 6 * size_of::<MeshQuad>();
+    for (slots, spare) in [
+        (2, 0),
+        (1, 0),
+        (1, published_bytes - 1),
+        (1, published_bytes),
+    ] {
+        let limits = limits(slots, first_peak + spare);
+        let (mut scheduler, queue, mut publisher) = owners(limits);
+        let mut queue = queue.parallel_near(true);
+        let config = LodConfig::try_new(false, 2, 2, LodStep::Four, 0).unwrap();
+        let mut selection = LodSelection::new(scheduler.epoch, dim, config, 1);
+        let budget = ClientWorkBudget::try_new(0, 1).unwrap();
+        let mut world = WorldConfirmed::default();
+        let neighbor = ChunkPos::new(1, 0);
+        column(&mut world, dim, ChunkPos::new(0, 0), 1);
+        column(&mut world, dim, neighbor, 1);
+        write_at(&mut world, BlockPos::new(15, 4, 8), 1, 2);
+
+        let mut step = |world: &WorldConfirmed,
+                        publisher: &mut TerrainPublisher,
+                        queue: &mut PreparationQueue| {
+            let admitted = scheduler
+                .dispatch(world, dim, None, &registry, publisher, queue, budget)
+                .unwrap();
+            let proposal = stage(
+                world,
+                scheduler.epoch,
+                limits,
+                publisher,
+                queue,
+                &mut selection,
+                budget,
+                0,
+            )
+            .expect("a deferred refresh must not fail the frame");
+            assert_eq!(usize::from(proposal.processed_meshes()), admitted);
+            publisher.commit(queue, proposal);
+            assert!(queue.charge() <= limits.preparation_bytes());
+            assert_eq!(publisher.summary_slots(), 1);
+            let key = publisher.published_resources()[0];
+            (key, queue.prepared_resource(&key).unwrap().quads())
+        };
+
+        let original = step(&world, &mut publisher, &mut queue);
+        assert_eq!(original.1, 6);
+        assert_eq!(queue.charge(), published_bytes);
+        world.remove_chunk(dim, neighbor);
+        for _ in 0..3 {
+            let current = step(&world, &mut publisher, &mut queue);
+            if spare < published_bytes {
+                assert_eq!(current, original);
+                assert_eq!(queue.tickets_issued(), 1);
+                assert_eq!(queue.charge(), published_bytes);
+            } else {
+                assert_ne!(current.0, original.0);
+                assert_eq!(current.1, 5);
+                assert_eq!(queue.tickets_issued(), 2);
+            }
+        }
+    }
 }

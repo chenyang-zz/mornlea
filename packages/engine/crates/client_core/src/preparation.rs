@@ -16,6 +16,7 @@ use std::sync::Arc;
 use domain::{ChunkPos, Dimension};
 use engine::native::contracts::mesh::{MeshQuad, MeshRegistry, MeshView};
 use engine::native::contracts::world::{LodQuad, LodRequest, WorldgenParams};
+use engine::native::lod::LodCoverage;
 use protocol::MIN_Y;
 
 use crate::contracts::{
@@ -280,6 +281,7 @@ impl PreparedResourceKey {
 struct PendingUnit {
     /// A skip hint for queued workers. Only the owner's freshness check can publish.
     cancelled: std::sync::atomic::AtomicBool,
+    frame_near: bool,
     ticket: PreparationTicket,
     job: PreparationJob,
     charge: usize,
@@ -288,16 +290,26 @@ struct PendingUnit {
 
 /// One worker-held completed result awaiting delivery and arena retention.
 struct CompletedUnit {
+    surface_sections: u32,
     result: PreparationResult,
     charge: usize,
 }
 
-/// One arena-retained geometry: the delivered result's key beside its shared
-/// immutable allocation, held until explicit forget or invalidation releases it.
+struct RetainedSlot {
+    current: RetainedUnit,
+    proposed: Option<RetainedUnit>,
+}
+
+pub(crate) enum CutoutSource {
+    Published,
+    Candidate,
+}
+
 struct RetainedUnit {
     key: PreparedResourceKey,
     geometry: Arc<PreparedGeometry>,
-    charge: usize,
+    surface_sections: u32,
+    cutout: Option<(LodCoverage, Arc<PreparedGeometry>)>,
 }
 
 /// The freshest admitted identity of one terrain key: the epoch, generation
