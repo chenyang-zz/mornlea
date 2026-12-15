@@ -18,10 +18,8 @@ fn scripted_renderer() -> (TerrainRenderer, ScriptedBackend) {
 fn vertex(layer: u16) -> ExpandedVertex {
     ExpandedVertex {
         position: [1.0, 2.0, 3.0],
-        normal: [0.0, 1.0, 0.0],
         uv: [0.25, 0.75],
         layer,
-        ao_factor: 0.8,
         sky: 12,
         block: 3,
         shade: 0.9,

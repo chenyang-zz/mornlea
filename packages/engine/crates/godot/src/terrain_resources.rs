@@ -50,8 +50,8 @@
 //! allocated itself. Instance transforms carry the section world origin
 //! (section coordinates times sixteen blocks per edge, with storage Y
 //! translated by the world's minimum height); vertex positions
-//! stay section-local per the terrain shader contract, so the GPU adds
-//! them.
+//! stay section-local until projection. The Apple software renderer uses
+//! one additional shared color and depth pass for opaque and cutout faces.
 //!
 //! Accounting: each live section holds at most
 //! [`SECTION_SURFACE_CLASSES`] surfaces inside exactly two table-owned
@@ -70,6 +70,7 @@
 
 mod renderer;
 mod server;
+mod software;
 
 use std::collections::BTreeMap;
 
@@ -177,7 +178,8 @@ pub(crate) trait RenderBackend {
 struct ServerRenderBackend {
     // RenderingServer borrows the RIDs. ResourceLoader releases its reference
     // after loading, so the renderer keeps the resources alive for its meshes.
-    _materials: [Gd<ShaderMaterial>; 3],
+    materials: [Gd<ShaderMaterial>; 3],
+    software: Option<software::TerrainPass>,
 }
 
 /// The production backend constructor, in the `production_core_calls`
@@ -185,10 +187,30 @@ struct ServerRenderBackend {
 /// first singleton access is not a decodable failure.
 pub(crate) fn production_render_backend(
     materials: [Gd<ShaderMaterial>; 3],
-) -> Box<dyn RenderBackend> {
-    Box::new(ServerRenderBackend {
-        _materials: materials,
-    })
+    node: &Gd<godot::classes::Node3D>,
+    scenario: Rid,
+    pixels: &PackedByteArray,
+) -> Result<Box<dyn RenderBackend>, (u32, String)> {
+    let software = if cfg!(target_os = "macos")
+        && RenderingServer::singleton().get_video_adapter_name() == "Apple Software Renderer"
+    {
+        let viewport = node.get_viewport().ok_or_else(|| {
+            (
+                abi::STATUS_INPUT_REJECTED,
+                "the terrain viewport is missing".to_owned(),
+            )
+        })?;
+        Some(
+            software::TerrainPass::new(viewport, scenario, &materials[0], pixels)
+                .map_err(|message| (abi::STATUS_INTERNAL, message.to_owned()))?,
+        )
+    } else {
+        None
+    };
+    Ok(Box::new(ServerRenderBackend {
+        materials,
+        software,
+    }))
 }
 
 /// All three unshaded materials consume the light and layer values from

@@ -235,12 +235,17 @@ series_digest="$({
   fail "patch-series checksum mismatch: got ${series_digest}, want ${PY4GODOT_PATCH_SERIES_SHA256}"
 
 if [[ "${target}" == "darwin-arm64" ]]; then
-  clang_version="$(clang++ --version | sed -n 's/^Apple clang version \([^ ]*\).*/\1/p')"
-  [[ "${clang_version}" == "${PY4GODOT_APPLE_CLANG_VERSION}" ]] || \
-    fail "Apple clang version mismatch: got ${clang_version}, want ${PY4GODOT_APPLE_CLANG_VERSION}"
+  clang_version="$(clang++ --version | sed -n 's/^Apple clang version \([^)]*)\).*/\1/p')"
+  clang_version_pin="${PY4GODOT_APPLE_CLANG_VERSION} (${PY4GODOT_APPLE_CLANG_BUILD})"
+  [[ "${clang_version}" == "${clang_version_pin}" ]] || \
+    fail "Apple clang version mismatch: got ${clang_version}, want ${clang_version_pin}"
+  linker_version="$(xcrun ld -v 2>&1 | sed -n 's/.*PROJECT:ld-\([^[:space:]]*\).*/\1/p')"
+  [[ "${linker_version}" == "${PY4GODOT_APPLE_LINKER_VERSION}" ]] || \
+    fail "Apple linker version mismatch: got ${linker_version}, want ${PY4GODOT_APPLE_LINKER_VERSION}"
   # Select the pinned SDK for both compiler invocations and version checks.
   SDKROOT="$(xcrun --sdk "macosx${PY4GODOT_MACOS_SDK_VERSION}" --show-sdk-path)"
   export SDKROOT
+  export MACOSX_DEPLOYMENT_TARGET="${PY4GODOT_MACOS_DEPLOYMENT_TARGET}"
   sdk_version="$(xcrun --show-sdk-version)"
   [[ "${sdk_version}" == "${PY4GODOT_MACOS_SDK_VERSION}" ]] || \
     fail "macOS SDK version mismatch: got ${sdk_version}, want ${PY4GODOT_MACOS_SDK_VERSION}"
@@ -293,10 +298,8 @@ if grep -R -Eq '^      singleton = [A-Za-z0-9_]+\(\)$' \
   "${python_stdlib}/site-packages/py4godot/classes"; then
   fail "generated singleton rewrite left an owning temporary"
 fi
-if [[ "${target}" == "x86_64-unknown-linux-gnu" ]]; then
-  "${python_root}/bin/python3.14" -B -I "${source_root}/generation_files/repair_variant_returns.py" \
-    "${python_stdlib}/site-packages/py4godot/classes"
-fi
+"${python_root}/bin/python3.14" -B -I "${source_root}/generation_files/repair_variant_returns.py" \
+  "${python_stdlib}/site-packages/py4godot/classes"
 
 built_loader="${source_root}/build/mornlea/pythonscript.${library_suffix}"
 mkdir -p -- "${source_root}/build/mornlea" "${source_root}/python_files"

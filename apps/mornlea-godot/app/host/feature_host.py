@@ -821,16 +821,21 @@ _RUST_VALUE_NODES = 8 << 20
 _RUST_VALUE_TEXT_BYTES = 64 << 20
 
 
-def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]:
-    """Copy bounded native/plain trees without coercing the closed facade schema."""
-    nodes = 0
-    text_bytes = 0
-    ancestors: set[int] = set()
+class _RustValueCopy:
+    """Share the traversal budget across arguments without a recursive closure."""
 
-    def copy_value(value: object, depth: int) -> object:
-        nonlocal nodes, text_bytes
-        nodes += 1
-        if depth > _RUST_VALUE_DEPTH or nodes > _RUST_VALUE_NODES:
+    __slots__ = ("ancestors", "native", "nodes", "text_bytes")
+
+    def __init__(self, native: bool) -> None:
+        self.native = native
+        self.nodes = 0
+        self.text_bytes = 0
+        self.ancestors: set[int] = set()
+
+    def copy_value(self, value: object, depth: int) -> object:
+        native = self.native
+        self.nodes += 1
+        if depth > _RUST_VALUE_DEPTH or self.nodes > _RUST_VALUE_NODES:
             raise ValueError("rust value traversal exceeds its bound")
         if value is None or type(value) in (bool, int):
             return value
@@ -841,24 +846,24 @@ def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]
         if type(value) is str:
             text = value
             # Bounded UTF-8 chunks avoid allocating an oversized encoded string.
-            if len(text) > _RUST_VALUE_TEXT_BYTES - text_bytes:
+            if len(text) > _RUST_VALUE_TEXT_BYTES - self.text_bytes:
                 raise ValueError("rust value text exceeds its bound")
             for offset in range(0, len(text), 65536):
-                text_bytes += len(text[offset : offset + 65536].encode("utf-8"))
-                if text_bytes > _RUST_VALUE_TEXT_BYTES:
+                self.text_bytes += len(text[offset : offset + 65536].encode("utf-8"))
+                if self.text_bytes > _RUST_VALUE_TEXT_BYTES:
                     raise ValueError("rust value text exceeds its bound")
             return value
         if not isinstance(value, (dict, Dictionary, list, Array)):
             raise ValueError("rust value contains an unsupported type")
         dictionary = isinstance(value, (dict, Dictionary))
         identity = id(value)
-        if identity in ancestors:
+        if identity in self.ancestors:
             raise ValueError("rust value contains a cycle")
         size = len(value) if isinstance(value, (dict, list)) else value.size()
         width = 2 if dictionary else 1
-        if type(size) is not int or size < 0 or size * width > _RUST_VALUE_NODES - nodes:
+        if type(size) is not int or size < 0 or size * width > _RUST_VALUE_NODES - self.nodes:
             raise ValueError("rust value container exceeds its bound")
-        ancestors.add(identity)
+        self.ancestors.add(identity)
         try:
             if isinstance(value, (dict, Dictionary)):
                 entries: Iterator[object]
@@ -874,9 +879,9 @@ def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]
                 for key in entries:
                     if type(key) is not str:
                         raise ValueError("rust value dictionary requires string keys")
-                    copied_key = copy_value(key, depth + 1)
+                    copied_key = self.copy_value(key, depth + 1)
                     entry = value.get(key)
-                    copied = copy_value(entry, depth + 1)
+                    copied = self.copy_value(entry, depth + 1)
                     if not native:
                         result[copied_key] = copied
                     elif copied is None:
@@ -899,13 +904,17 @@ def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]
             result = Array.new0() if native else []
             for index in range(size):
                 entry = value[index] if isinstance(value, list) else value.get(index)
-                copied = copy_value(entry, depth + 1)
+                copied = self.copy_value(entry, depth + 1)
                 result.append(copied)
             return result
         finally:
-            ancestors.remove(identity)
+            self.ancestors.remove(identity)
 
-    return tuple(copy_value(value, 0) for value in values)
+
+def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]:
+    """Copy bounded native/plain trees without coercing the closed facade schema."""
+    copier = _RustValueCopy(native)
+    return tuple(copier.copy_value(value, 0) for value in values)
 
 
 def _call_rust(target: Node, method: str, *arguments: object) -> object:

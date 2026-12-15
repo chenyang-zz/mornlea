@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh-CN
 counterpart: README.md
-doc_revision: 2026-12-14.3
+doc_revision: 2026-12-15.2
 ---
 
 # Mornlea Godot 客户端
@@ -12,6 +12,8 @@ doc_revision: 2026-12-14.3
 ## 仅使用 CPU 运行
 
 当前阶段，Godot 与 Rust 应用只在 CPU 上运行。游戏模拟、网格准备、场景和 HUD 绘制都使用 CPU。现阶段无需适配 GPU，也不要求 GPU 调优或在实体 GPU 上进行性能测试。
+
+在 macOS 上，客户端检测到 `Apple Software Renderer` 后，会按视口分辨率绘制不透明地形和镂空植物。Godot 根据同一份深度数据绘制水面、角色和挖掘裂纹。相机、视口、光照和可见几何体都没有变化时，客户端会复用地形图像。
 
 在使用 Mesa 的 Linux 环境中，用 llvmpipe 在 CPU 上进行软件渲染。下方连接 Rust 服务器的命令会指定软件驱动。启动后请确认 Godot 日志中显示 `llvmpipe`。仅设置项目的 `gl_compatibility` 渲染模式无法保证使用 CPU 渲染。若运行环境没有音频设备，在 `--path` 前加上 `--audio-driver Dummy`。
 
@@ -41,7 +43,8 @@ Godot 4.7.2 的 Linux EditorHelp 文档回调可能在首次导入后的立即�
 
 永久主场景仅使用纯 GDScript 和 Godot 内置节点。打开编辑器时，Python 与原生制品都不是前置条件。Bootstrap 会报告缺失的 Python 扩展、内嵌解释器、标准库与项目桥文件，不兼容的 Godot 或扩展描述符、检测到的桌面目标，以及精确的准备命令。此诊断路径既不会导入 Python 功能，也不会连接服务器。
 
-当前 macOS Apple Silicon 运行时与桥接使用以下命令准备：
+使用 `scripts/godot/py4godot/build-inputs.env` 固定的工具链准备当前 macOS Apple Silicon 运行时和桥接。
+首次离线构建需要已验证的 Py4Godot 归档及内嵌解释器的 Cython 3.3.0 缓存。
 
 ```bash
 scripts/godot/build-python-runtime.sh --verify --offline
@@ -56,6 +59,13 @@ scripts/godot/openable-smoke.sh --without-python
 ```
 
 ## 在主场景连接 Rust 服务器
+
+在 macOS 上，先按上文准备 Python 运行时并导入项目。下方启动脚本在屏幕 0 打开 800 × 450 窗口。脚本用 Apple clang 临时编译 OpenGL 渲染器选择工具，只在本次 Godot 进程中加载。标准编辑器在临时项目副本中使用发布版桥接库。启动日志应显示 `Apple Software Renderer`。
+
+```bash
+scripts/godot/build-extension.sh --profile release --verify
+scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
+```
 
 生产目录离线打开 Rust `client_core` 并激活六项功能。准备好运行时和 GDExtension 后，在使用 Mesa 的 Linux 环境中传入服务器的数字 IP 和端口即可连接。
 
@@ -176,16 +186,14 @@ Python 消费者再关闭 Rust 核心。源码和制品身份、每次日志及�
 `/private/tmp/mornlea-rust-session-smoke.*`；沙箱只放行该服务端的 IPv4 回环端口。
 测试探针不进入普通构建。
 
-Linux 的 Py4Godot 绑定将 `Array` 和 `Dictionary` 参数转换为 Variant 时保留调用方的析构标志，
-避免 Python 和 C++ 重复销毁同一个值。绑定用 `free` 释放 `malloc` 分配的脚本临时字符串缓冲区，
-并在调用和读取后释放临时 Variant 返回值及多余的 Python 引用。
+Darwin 和 Linux 的 Py4Godot 绑定将 `Array` 和 `Dictionary` 参数转换为 Variant 时保留调用方的析构标志，
+避免 Python 和 C++ 重复销毁同一个值。绑定在调用和读取后释放临时 Variant 返回值及多余的 Python 引用。
+Linux 还用 `free` 释放 `malloc` 分配的脚本字符串缓冲区。
 
-Linux 运行时探针检查 Godot 原生内存，并在重复调用 `Dictionary.keys()`、`Dictionary.values()`、
-`Dictionary.duplicate()`、`Object.get_class()` 和每帧焦点查询 `Node.get_window().has_focus()`
-时跟踪 CPython 已分配的内存块数。探针还会验证，释放源字典并执行垃圾回收后，
-调用方仍可读取保留的字典结果，也能通过保留的窗口查询焦点状态。
-功能模块仍可在会话重置后使用自己持有的快照。Darwin 使用独立补丁系列，包含单独的 NIL 空值转换修复。
-两个平台各自固定构建条件和校验和。
+运行时探针在重复调用 `Dictionary.get()`、`Array.get()`、`Dictionary.keys()`、`Dictionary.values()`、
+`Dictionary.duplicate()`、`Object.get_class()` 和 `Node.get_window().has_focus()` 时检查 Godot 原生内存和
+CPython 已分配的内存块数。探针还会验证垃圾回收后仍可读取保留的字典结果并查询窗口焦点。
+Darwin 上还检查 Python `None` 是否以 NIL 穿过原生边界。两个平台各自固定构建条件和校验和。
 
 切回试点时，先调用 `deactivate_features` 并确认 Rust 关闭成功，再通过
 `activate_catalog` 选择现有试点目录。关闭失败时保留所有权，显式重试成功前禁止

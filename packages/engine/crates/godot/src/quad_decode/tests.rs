@@ -19,7 +19,6 @@ const CORE_WORLD_GO: &str = include_str!("../../../../../client/cmd/mornlea-godo
 const SCHEDULER_GO: &str = include_str!("../../../../../client/render/section_scheduler.go");
 const TERRAIN_WGSL: &str = include_str!("../../../client/shaders/terrain.wgsl");
 const WATER_WGSL: &str = include_str!("../../../client/shaders/water.wgsl");
-const CULL_WGSL: &str = include_str!("../../../client/shaders/cull.wgsl");
 const RENDER_SETUP_RS: &str = include_str!("../../../client/src/render/setup.rs");
 
 /// Parse one Go const declaration whose value is a decimal literal,
@@ -288,16 +287,11 @@ fn quad_decode_pins_the_water_split_against_the_go_scheduler() {
 }
 
 #[test]
-fn quad_decode_pins_winding_and_diagonal_normals_against_the_wgpu_client() {
+fn quad_decode_pins_winding_against_the_wgpu_client() {
     // The shared quad index buffer of the terrain and water passes
     // fixes the winding this expansion must reproduce.
     assert!(RENDER_SETUP_RS.contains("u32s_to_bytes(&[0, 1, 2, 0, 2, 3])"));
     assert_eq!(QUAD_INDICES, [0, 1, 2, 0, 2, 3]);
-    // Cross-diagonal normals and the back-flag negation come from the
-    // GPU cull pass, the only consumer of face normals today.
-    assert!(CULL_WGSL.contains("var n = vec3f(1.0, 0.0, -1.0);"));
-    assert!(CULL_WGSL.contains("n = vec3f(1.0, 0.0, 1.0);"));
-    assert!(CULL_WGSL.contains("if (((lo >> 12u) & 1u) == 1u) {"));
 }
 
 #[test]
@@ -404,6 +398,7 @@ fn quad_decode_decodes_the_atlas_layer_domain_boundaries() {
 fn quad_decode_decodes_the_full_ao_and_light_domain() {
     for value in 0..=u8::MAX {
         let quad = decoded(TestQuad {
+            face: 3,
             ao: value,
             light: value,
             ..TestQuad::default()
@@ -413,23 +408,22 @@ fn quad_decode_decodes_the_full_ao_and_light_domain() {
         let expanded = expand(&quad);
         for (index, vertex) in expanded.vertices.iter().enumerate() {
             let level = f32::from((value >> (index * 2)) & 0x3);
-            approx(vertex.ao_factor, 0.55 + 0.45 * (level / 3.0));
+            approx(vertex.shade, 0.55 + 0.45 * (level / 3.0));
             assert_eq!(vertex.sky, value >> 4);
             assert_eq!(vertex.block, value & 0xF);
         }
     }
     // One patterned byte pins each two-bit slot and each nibble.
     let quad = decoded(TestQuad {
+        face: 3,
         ao: 0xE4,
         light: 0xA5,
         ..TestQuad::default()
     });
     let expanded = expand(&quad);
-    let levels: [f32; 4] = expanded.vertices.map(|vertex| vertex.ao_factor);
-    approx(levels[0], 0.55);
-    approx(levels[1], 0.55 + 0.45 * (1.0 / 3.0));
-    approx(levels[2], 0.55 + 0.45 * (2.0 / 3.0));
-    approx(levels[3], 1.00);
+    for (vertex, shade) in expanded.vertices.iter().zip([0.55, 0.70, 0.85, 1.00]) {
+        approx(vertex.shade, shade);
+    }
     assert_eq!(expanded.vertices[0].sky, 10);
     assert_eq!(expanded.vertices[0].block, 5);
 }
@@ -443,7 +437,7 @@ fn quad_decode_expands_every_axial_face() {
     // Merged quad x=2 y=3 z=5 w=4 h=6 on each axial face; the vertex
     // tables are hand-derived from terrain.wgsl's construction
     // (axis_vec / ua / va with the cu/cv corner table).
-    let cases: [(u8, PositionTable, [f32; 3], UvTable); 6] = [
+    let cases: [(u8, PositionTable, f32, UvTable); 6] = [
         // Face 0 (NegX): U along +Y scaled by w, V along +Z by h.
         (
             0,
@@ -453,7 +447,7 @@ fn quad_decode_expands_every_axial_face() {
                 [2.0, 7.0, 11.0],
                 [2.0, 3.0, 11.0],
             ],
-            [-1.0, 0.0, 0.0],
+            0.68 * 0.69,
             [[5.0, -3.0], [5.0, -7.0], [11.0, -7.0], [11.0, -3.0]],
         ),
         (
@@ -464,7 +458,7 @@ fn quad_decode_expands_every_axial_face() {
                 [3.0, 7.0, 11.0],
                 [3.0, 3.0, 11.0],
             ],
-            [1.0, 0.0, 0.0],
+            0.68 * 0.69,
             [[5.0, -3.0], [5.0, -7.0], [11.0, -7.0], [11.0, -3.0]],
         ),
         // Face 2 (NegY): U along +Z scaled by w, V along +X by h.
@@ -476,7 +470,7 @@ fn quad_decode_expands_every_axial_face() {
                 [8.0, 3.0, 9.0],
                 [8.0, 3.0, 5.0],
             ],
-            [0.0, -1.0, 0.0],
+            0.50 * 0.38,
             [[5.0, 2.0], [9.0, 2.0], [9.0, 8.0], [5.0, 8.0]],
         ),
         (
@@ -487,7 +481,7 @@ fn quad_decode_expands_every_axial_face() {
                 [8.0, 4.0, 9.0],
                 [8.0, 4.0, 5.0],
             ],
-            [0.0, 1.0, 0.0],
+            1.00,
             [[5.0, 2.0], [9.0, 2.0], [9.0, 8.0], [5.0, 8.0]],
         ),
         // Face 4 (NegZ): U along +X scaled by w, V along +Y by h.
@@ -499,7 +493,7 @@ fn quad_decode_expands_every_axial_face() {
                 [6.0, 9.0, 5.0],
                 [2.0, 9.0, 5.0],
             ],
-            [0.0, 0.0, -1.0],
+            0.84 * 0.69,
             [[2.0, -3.0], [6.0, -3.0], [6.0, -9.0], [2.0, -9.0]],
         ),
         (
@@ -510,11 +504,11 @@ fn quad_decode_expands_every_axial_face() {
                 [6.0, 9.0, 6.0],
                 [2.0, 9.0, 6.0],
             ],
-            [0.0, 0.0, 1.0],
+            0.84 * 0.69,
             [[2.0, -3.0], [6.0, -3.0], [6.0, -9.0], [2.0, -9.0]],
         ),
     ];
-    for (face, positions, normal, uvs) in cases {
+    for (face, positions, shade, uvs) in cases {
         let quad = decoded(TestQuad {
             x: 2,
             y: 3,
@@ -532,97 +526,63 @@ fn quad_decode_expands_every_axial_face() {
                 "face {face} vertex {index} position"
             );
             assert_eq!(
-                expanded.vertices[index].normal, normal,
-                "face {face} vertex {index} normal"
-            );
-            assert_eq!(
                 expanded.vertices[index].uv, uvs[index],
                 "face {face} vertex {index} uv"
             );
-            approx(
-                expanded.vertices[index].shade,
-                face_shade(quad.face) * expanded.vertices[index].ao_factor * hemi_factor(quad.face),
-            );
+            approx(expanded.vertices[index].shade, shade * 0.55);
         }
     }
 }
 
 #[test]
 fn quad_decode_expands_both_plant_diagonals_with_back_flags() {
-    // Diagonal A walks (x, z) -> (x+1, z+1); diagonal B walks
-    // (x+1, z) -> (x, z+1); the back flag never changes geometry,
-    // only the normal's sign. The diagonals' normals are the cull
-    // pass's raw directions scaled to unit length.
-    let unit = std::f32::consts::FRAC_1_SQRT_2;
-    let cases: [(u8, bool, PositionTable, [f32; 3]); 4] = [
+    let cases: [(u8, PositionTable); 2] = [
         (
             6,
-            false,
             [
                 [2.0, 3.0, 5.0],
                 [3.0, 3.0, 6.0],
                 [3.0, 4.0, 6.0],
                 [2.0, 4.0, 5.0],
             ],
-            [unit, 0.0, -unit],
-        ),
-        (
-            6,
-            true,
-            [
-                [2.0, 3.0, 5.0],
-                [3.0, 3.0, 6.0],
-                [3.0, 4.0, 6.0],
-                [2.0, 4.0, 5.0],
-            ],
-            [-unit, 0.0, unit],
         ),
         (
             7,
-            false,
             [
                 [3.0, 3.0, 5.0],
                 [2.0, 3.0, 6.0],
                 [2.0, 4.0, 6.0],
                 [3.0, 4.0, 5.0],
             ],
-            [unit, 0.0, unit],
-        ),
-        (
-            7,
-            true,
-            [
-                [3.0, 3.0, 5.0],
-                [2.0, 3.0, 6.0],
-                [2.0, 4.0, 6.0],
-                [3.0, 4.0, 5.0],
-            ],
-            [-unit, 0.0, -unit],
         ),
     ];
-    for (face, back, positions, normal) in cases {
-        let quad = decoded(TestQuad {
+    for (face, positions) in cases {
+        let front = TestQuad {
             x: 2,
             y: 3,
             z: 5,
             face,
-            back,
             material: PLANT_MATERIAL_FIRST,
+            ao: 0xE4,
+            light: 0xA5,
             ..TestQuad::default()
-        });
-        assert_eq!(
-            quad.shape,
-            Shape::PlantDiagonal { back },
-            "face {face} back {back}"
-        );
-        let expanded = expand(&quad);
-        for (vertex, want) in expanded.vertices.iter().zip(positions) {
-            assert_eq!(vertex.position, want, "face {face} back {back} vertex");
-            assert_eq!(vertex.normal, normal);
-            // Cross diagonals pin the wgpu UV override (world.x,
-            // -world.y) rather than the axial face_uv projection.
+        };
+        let back = TestQuad {
+            back: true,
+            ..front
+        };
+        let section = decode_pilot_section(&[front.pack(), back.pack()]).unwrap();
+        assert_eq!(section.cutout.vertices.len(), 8);
+        let (front, back) = section.cutout.vertices.split_at(4);
+        assert_eq!(front, back, "face {face}");
+        assert_eq!(section.cutout.indices, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+        for ((vertex, want), ao) in front.iter().zip(positions).zip([0.55, 0.70, 0.85, 1.00]) {
+            assert_eq!(vertex.position, want, "face {face} vertex");
             assert_eq!(vertex.uv[0], want[0], "diagonal u is the local x");
             assert_eq!(vertex.uv[1], -want[1], "diagonal v is the negated local y");
+            assert_eq!(vertex.layer, PLANT_MATERIAL_FIRST);
+            assert_eq!((vertex.sky, vertex.block), (10, 5));
+            approx(vertex.shade, 0.95 * ao);
         }
     }
 }
@@ -659,7 +619,7 @@ fn quad_decode_expands_water_corner_heights() {
     for index in 0..4 {
         assert_eq!(expanded.vertices[index].position, positions[index]);
         assert_eq!(expanded.vertices[index].uv, uvs[index]);
-        assert_eq!(expanded.vertices[index].normal, [0.0, 1.0, 0.0]);
+        approx(expanded.vertices[index].shade, 0.55);
         assert_eq!(expanded.vertices[index].layer, WATER_MATERIAL);
     }
 }
@@ -694,7 +654,7 @@ fn quad_decode_expands_a_side_face_with_base_and_lifted_corners() {
     for index in 0..4 {
         assert_eq!(expanded.vertices[index].position, positions[index]);
         assert_eq!(expanded.vertices[index].uv, uvs[index]);
-        assert_eq!(expanded.vertices[index].normal, [0.0, 0.0, 1.0]);
+        approx(expanded.vertices[index].shade, 0.84 * 0.69 * 0.55);
     }
 }
 
@@ -1081,40 +1041,30 @@ fn quad_decode_rejects_plant_materials_on_axial_faces() {
 
 #[test]
 fn quad_decode_rejects_nonzero_plant_reserved_bits() {
-    for bit in 13..20u32 {
-        let packed = TestQuad {
-            face: 6,
-            material: PLANT_MATERIAL_FIRST,
-            ..TestQuad::default()
+    for (face, material) in [(6, PLANT_MATERIAL_FIRST), (7, PLANT_MATERIAL_SAPLING)] {
+        for back in [false, true] {
+            let packed = TestQuad {
+                face,
+                back,
+                material,
+                ..TestQuad::default()
+            }
+            .pack();
+            let quad = decode_quad(packed).expect("diagonal must decode");
+            assert_eq!(quad.shape, Shape::PlantDiagonal);
+            for bit in 13..20 {
+                assert_eq!(
+                    decode_quad(packed | 1 << bit),
+                    Err(abi::STATUS_INTERNAL),
+                    "face {face} back {back} plant reserved bit {bit}"
+                );
+            }
+            assert_eq!(
+                decode_quad(packed | 0xFF << SHIFT_CORNER2),
+                Ok(quad),
+                "face {face} back {back} with bits 55..62 set"
+            );
         }
-        .pack()
-            | 1 << bit;
-        assert_eq!(
-            decode_quad(packed),
-            Err(abi::STATUS_INTERNAL),
-            "plant reserved bit {bit}"
-        );
-    }
-    // Both the front and the back flag forms stay legal, and the
-    // corner-2 area is tolerated on cross diagonals to keep this
-    // decode's acceptance domain identical to Go's boundary.
-    for back in [false, true] {
-        let packed = TestQuad {
-            face: 7,
-            back,
-            material: PLANT_MATERIAL_SAPLING,
-            ..TestQuad::default()
-        }
-        .pack();
-        assert_eq!(
-            decode_quad(packed).expect("diagonal must decode").shape,
-            Shape::PlantDiagonal { back }
-        );
-        assert_eq!(
-            decode_quad(packed | 1 << SHIFT_CORNER2),
-            decode_quad(packed),
-            "bits 55..62 are don't-care on cross diagonals, as in Go"
-        );
     }
 }
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from py4godot.classes.Node import WindowView
 
 try:
     from py4godot.classes import gdclass
@@ -67,6 +70,7 @@ class desktop_input_feature(Node):
         self._look_changed = False
         self._capture_click = False
         self._services = None
+        self._window: WindowView | None = None
         self._epoch = 0
         self._captured = False
         self._focused = True
@@ -109,9 +113,19 @@ class desktop_input_feature(Node):
         self.neutral_input()
         self._leave_scene()
         self._services = None
+        self._window = None
         self._epoch = 0
         self._f5_down = False
         self._escape_down = False
+
+    def _exit_tree(self) -> None:
+        self._window = None
+
+    def _window_focused(self) -> bool:
+        # Each get_window() constructs a new wrapper and all its signal objects.
+        if self._window is None:
+            self._window = self.get_window()
+        return self._window.has_focus()
 
     def capture_cursor(self) -> None:
         from py4godot.classes.Input import Input, MouseMode
@@ -205,7 +219,7 @@ class desktop_input_feature(Node):
             pose = views.get(0).get("confirmed_pose")
             self._yaw = pose.get("yaw")
             self._pitch = pose.get("pitch")
-        self._focused = self.get_window().has_focus()
+        self._focused = self._window_focused()
         if self._focused:
             self.capture_cursor()
         return ""
@@ -229,7 +243,7 @@ class desktop_input_feature(Node):
             or self._captured
             or not event.is_class("InputEventMouseButton")
             or not event.is_action_pressed("primary")
-            or not self.get_window().has_focus()
+            or not self._window_focused()
         ):
             return
 
@@ -245,7 +259,7 @@ class desktop_input_feature(Node):
 
         device = Input.instance()
         pressed = device.is_action_pressed
-        self._focused = self.get_window().has_focus()
+        self._focused = self._window_focused()
         if not self._focused or pressed("escape"):
             self.release_cursor()
         elif not pressed("primary"):
