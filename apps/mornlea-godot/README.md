@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-15.1
+doc_revision: 2026-12-15.2
 ---
 
 # Mornlea Godot Client
@@ -12,6 +12,8 @@ This directory is the stable Godot project root for the desktop client pilot and
 ## CPU-only runtime
 
 The Godot and Rust application runs on the CPU only in this phase. This applies to simulation, mesh preparation, scene rendering and the HUD. This phase requires no GPU support, GPU tuning or benchmarks on GPU hardware.
+
+On macOS, the client detects `Apple Software Renderer` and rasterizes solid terrain and cutout plants at the viewport resolution. Godot uses the resulting depth for water, actors and mining cracks. The client reuses the image until the camera, viewport, light or visible geometry changes.
 
 On Linux with Mesa, use llvmpipe to render on the CPU. The command for joining a Rust server below selects the software driver. Check the Godot startup log for `llvmpipe`. The `gl_compatibility` setting alone does not select a CPU renderer. On hosts without an audio device, add `--audio-driver Dummy` before `--path`.
 
@@ -58,6 +60,13 @@ scripts/godot/openable-smoke.sh --without-python
 ```
 
 ## Join a Rust server from the main scene
+
+On macOS, first prepare the Python runtime and import the project as described above. The following launcher opens an 800 × 450 window on screen 0. It builds a temporary OpenGL selector with Apple clang and loads it only in this Godot process. The standard editor uses the release bridge in a temporary project copy. Check for `Apple Software Renderer` in the startup log.
+
+```bash
+scripts/godot/build-extension.sh --profile release --verify
+scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
+```
 
 The production catalog opens Rust `client_core` and activates six features offline. On Linux with Mesa, join a running server at its numeric TCP address after preparing the runtime and GDExtension.
 
