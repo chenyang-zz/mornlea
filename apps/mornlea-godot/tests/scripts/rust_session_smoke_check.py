@@ -204,6 +204,15 @@ class rust_session_smoke_check(Node):
         overlay = self._host.get_node("MiningOverlay")
         mesh = overlay.get_node("Crack")
         material: Any = mesh.call("get_material_override")
+        assert mesh.call("is_visible") is False
+        preview = overlay.get_node("PrepareCrack")
+        assert preview.call("is_using_own_world_3d") is True
+        assert preview.call("is_queued_for_deletion") is True  # No draw signal in headless mode.
+        sample = preview.get_node("Sample")
+        for getter in ("get_mesh", "get_material_override"):
+            sample_resource: Any = sample.call(getter)
+            live_resource: Any = mesh.call(getter)
+            assert sample_resource.call("get_instance_id") == live_resource.call("get_instance_id")
         target = {"x": -7, "y": 8, "z": 9}
 
         def apply(tag: str, value: object) -> None:
@@ -295,6 +304,7 @@ class rust_session_smoke_check(Node):
         assert receipt["tag"] == "Queued" and receipt["value"]["sequenced_count"] == 2, receipt
 
     def _reset(self) -> None:
+        assert self._host.get_node_or_null("MiningOverlay/PrepareCrack") is None
         # A retained native copy must outlive subsequent producer publications and close.
         self._retained = self._bridge.call("pull_typed_frame", _native(self._token), self._epoch)
         full = _success(self._retained)
@@ -309,6 +319,7 @@ class rust_session_smoke_check(Node):
         old = self._epoch
         assert isinstance(old, str), old
         self._host.call("reset_features", 2)
+        assert self._host.get_node_or_null("MiningOverlay/PrepareCrack") is None
         self._epoch = self._host.call("rust_session_epoch")
         assert isinstance(self._epoch, str) and int(self._epoch) > int(old), self._epoch
         stale = _plain(

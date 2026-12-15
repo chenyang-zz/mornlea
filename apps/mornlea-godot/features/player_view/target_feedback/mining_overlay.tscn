@@ -18,3 +18,17 @@ mesh = SubResource("BoxMesh_crack")
 material_override = SubResource("Material_crack")
 cast_shadow = 0
 visible = false
+
+[node name="PrepareCrack" type="SubViewport" parent="."]
+own_world_3d = true
+size = Vector2i(8, 8)
+render_target_update_mode = 1
+
+[node name="Camera" type="Camera3D" parent="PrepareCrack"]
+position = Vector3(0, 0, 1.5)
+current = true
+
+[node name="Sample" type="MeshInstance3D" parent="PrepareCrack"]
+mesh = SubResource("BoxMesh_crack")
+material_override = SubResource("Material_crack")
+cast_shadow = 0
