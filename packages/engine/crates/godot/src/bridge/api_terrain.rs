@@ -13,8 +13,12 @@ impl MornleaClientBridge {
             let atlas = self
                 .atlas_texture()
                 .map_err(|_| ClientError::InvalidState)?;
+            RenderingServer::singleton().material_set_param(
+                rid,
+                "atlas",
+                &Variant::from(atlas.texture),
+            );
             self.terrain_atlas = Some(atlas);
-            RenderingServer::singleton().material_set_param(rid, "atlas", &Variant::from(atlas));
             Ok(())
         })
         .is_ok()
@@ -280,7 +284,7 @@ impl MornleaClientBridge {
     fn attach_terrain_resources(
         &self,
         inputs: &TerrainInputs,
-    ) -> Result<(BridgeTerrain, Rid), (u32, String)> {
+    ) -> Result<(BridgeTerrain, Rc<TerrainAtlas>), (u32, String)> {
         let rejected = |detail: String| (abi::STATUS_INPUT_REJECTED, detail);
         let mut loader = ResourceLoader::singleton();
         let mut load_material =
@@ -329,29 +333,27 @@ impl MornleaClientBridge {
             water: water.get_rid(),
         };
         for material in [materials.opaque, materials.cutout, materials.water] {
-            server.material_set_param(material, "atlas", &Variant::from(atlas));
+            server.material_set_param(material, "atlas", &Variant::from(atlas.texture));
         }
 
         let renderer = TerrainRenderer::new(
-            production_render_backend([opaque, cutout, water]),
+            production_render_backend(
+                [opaque, cutout, water],
+                &scenario_node,
+                scenario_rid,
+                &atlas.pixels,
+            )?,
             scenario_rid,
             materials,
         );
-        let stage = match TerrainBudgetStage::new(renderer) {
-            Ok(stage) => stage,
-            Err(word) => {
-                if self.terrain_atlas.is_none() {
-                    server.free_rid(atlas);
-                }
-                return Err((word, "the terrain mesh worker could not start".to_string()));
-            }
-        };
+        let stage = TerrainBudgetStage::new(renderer)
+            .map_err(|word| (word, "the terrain mesh worker could not start".to_string()))?;
         Ok((BridgeTerrain::assemble(stage, inputs.clone()), atlas))
     }
 
-    fn atlas_texture(&self) -> Result<Rid, (u32, String)> {
-        if let Some(atlas) = self.terrain_atlas {
-            return Ok(atlas);
+    fn atlas_texture(&self) -> Result<Rc<TerrainAtlas>, (u32, String)> {
+        if let Some(atlas) = &self.terrain_atlas {
+            return Ok(Rc::clone(atlas));
         }
         let rejected = |detail: String| (abi::STATUS_INPUT_REJECTED, detail) as (u32, String);
         let manifest_text = FileAccess::get_file_as_string(ATLAS_MANIFEST_PATH);
@@ -454,7 +456,10 @@ impl MornleaClientBridge {
                 "the layered atlas texture could not be created".to_string(),
             ));
         }
-        Ok(atlas)
+        Ok(Rc::new(TerrainAtlas {
+            texture: atlas,
+            pixels,
+        }))
     }
 
     pub(super) fn on_main_thread() -> bool {

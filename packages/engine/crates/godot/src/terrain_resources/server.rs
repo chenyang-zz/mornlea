@@ -38,6 +38,16 @@ impl RenderBackend for ServerRenderBackend {
         if surface.vertices.is_empty() || surface.indices.is_empty() {
             return Err(abi::STATUS_INPUT_REJECTED);
         }
+        if let Some(pass) = &self.software
+            && material != self.materials[2].get_rid()
+        {
+            pass.scene.borrow_mut().stage(
+                mesh,
+                &surface.vertices,
+                material == self.materials[1].get_rid(),
+            );
+            return Ok(());
+        }
         let arrays = build_surface_arrays(surface);
         let mut server = Self::server();
         let before = server.mesh_get_surface_count(mesh);
@@ -69,6 +79,15 @@ impl RenderBackend for ServerRenderBackend {
         if instance.is_invalid() {
             return Err(abi::STATUS_INTERNAL);
         }
+        if let Some(pass) = &self.software {
+            pass.scene
+                .borrow_mut()
+                .place(mesh, transform.origin.to_array());
+            // Only water needs a spatial mesh on the Apple software driver.
+            if server.mesh_get_surface_count(mesh) == 0 {
+                return Ok(instance);
+            }
+        }
         // The three registrations report misuse through Godot's own error
         // log and have no decodable failure; the valid instance RID is the
         // caller's to free either way.
@@ -86,6 +105,9 @@ impl RenderBackend for ServerRenderBackend {
             // table bug that reaches this branch is caught in tests.
             godot_error!("[mornlea-terrain] refusing off-main-thread RID free");
             return;
+        }
+        if let Some(pass) = &self.software {
+            pass.scene.borrow_mut().remove(rid);
         }
         Self::server().free_rid(rid);
     }

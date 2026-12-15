@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use godot::classes::image::Format as ImageFormat;
 use godot::classes::rendering_server::TextureLayeredType;
 use godot::classes::{
@@ -41,6 +43,17 @@ const ATLAS_LAYER_NAME: &str = "atlas.rgba8";
 /// Bytes of one atlas layer: the full 16x16 RGBA8 mip chain (256+64+16+4+1
 /// texels, four bytes each).
 pub(crate) const ATLAS_LAYER_BYTES: usize = 1364;
+
+struct TerrainAtlas {
+    texture: Rid,
+    pixels: PackedByteArray,
+}
+
+impl Drop for TerrainAtlas {
+    fn drop(&mut self) {
+        RenderingServer::singleton().free_rid(self.texture);
+    }
+}
 
 #[cfg(test)]
 pub(crate) const BRIDGE_CLASS_NAME: &str = "MornleaClientBridge";
@@ -109,7 +122,7 @@ pub(crate) struct MornleaClientBridge {
     /// path never touches a core token.
     rust_cores: crate::client_core::rust_core::CoreArena,
     /// The bridge owns this atlas until both sessions release their terrain resources.
-    terrain_atlas: Option<Rid>,
+    terrain_atlas: Option<Rc<TerrainAtlas>>,
     #[base]
     base: Base<Node>,
 }
@@ -136,9 +149,7 @@ impl INode for MornleaClientBridge {
         }) {
             godot_error!("Rust client bridge teardown failed: {error:?}");
         }
-        if let Some(atlas) = self.terrain_atlas.take() {
-            RenderingServer::singleton().free_rid(atlas);
-        }
+        self.terrain_atlas = None;
     }
 }
 
