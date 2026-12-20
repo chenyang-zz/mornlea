@@ -121,8 +121,8 @@ pub fn traverse_blocks<T>(
 }
 
 fn clip_box_direction(
-    world_box: RayBox,
-    start: [f64; 3],
+    local_box: RayBox,
+    local_start: [f64; 3],
     delta: [f64; 3],
     best: &mut f64,
 ) -> Option<RayFace> {
@@ -132,26 +132,26 @@ fn clip_box_direction(
         let k = (i + 2) % 3;
         let (plane, face) = if delta[i] > RAY_EPSILON {
             (
-                world_box.min[i],
+                local_box.min[i],
                 [RayFace::NegX, RayFace::NegY, RayFace::NegZ][i],
             )
         } else if delta[i] < -RAY_EPSILON {
             (
-                world_box.max[i],
+                local_box.max[i],
                 [RayFace::PosX, RayFace::PosY, RayFace::PosZ][i],
             )
         } else {
             continue;
         };
-        let t = (plane - start[i]) / delta[i];
-        let u = start[j] + t * delta[j];
-        let v = start[k] + t * delta[k];
+        let t = (plane - local_start[i]) / delta[i];
+        let u = local_start[j] + t * delta[j];
+        let v = local_start[k] + t * delta[k];
         if 0.0 < t
             && t < *best
-            && world_box.min[j] - RAY_EPSILON < u
-            && u < world_box.max[j] + RAY_EPSILON
-            && world_box.min[k] - RAY_EPSILON < v
-            && v < world_box.max[k] + RAY_EPSILON
+            && local_box.min[j] - RAY_EPSILON < u
+            && u < local_box.max[j] + RAY_EPSILON
+            && local_box.min[k] - RAY_EPSILON < v
+            && v < local_box.max[k] + RAY_EPSILON
         {
             *best = t;
             result = Some(face);
@@ -194,10 +194,17 @@ pub fn clip_boxes(
             inside: true,
         });
     }
+    // Evaluate slab tests in cell-local space so `RAY_EPSILON` is not rounded
+    // away near `i32::MIN` / `i32::MAX` world coordinates.
+    let local_start = [
+        start[0] - f64::from(cell[0]),
+        start[1] - f64::from(cell[1]),
+        start[2] - f64::from(cell[2]),
+    ];
     let mut best = 1.0;
     let mut best_face = None;
     for b in boxes {
-        if let Some(face) = clip_box_direction(b.offset(cell), start, delta, &mut best) {
+        if let Some(face) = clip_box_direction(*b, local_start, delta, &mut best) {
             best_face = Some(face);
         }
     }

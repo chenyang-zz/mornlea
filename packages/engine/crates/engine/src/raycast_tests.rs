@@ -188,6 +188,17 @@ fn clip_boxes_handles_all_faces_sub_voxel_and_inside_hits() {
 
     // Tiny segment below RAY_EPSILON squared produces no hit.
     assert!(clip_boxes(&unit, [0.5, 0.5, 0.5], [0.5 + 1e-4, 0.5, 0.5], [0, 0, 0]).is_none());
+
+    // Exact boundary face grazing at i32::MIN still hits (cell-local RAY_EPSILON).
+    let edge_hit = clip_boxes(
+        &bed,
+        [f64::from(i32::MIN), 2.37, 6.5],
+        [f64::from(i32::MIN), 2.37, 1.5],
+        [i32::MIN, 2, 5],
+    )
+    .expect("edge bed hit at i32::MIN");
+    assert_eq!(edge_hit.face, RayFace::PosZ);
+    assert!(!edge_hit.inside);
 }
 
 struct TestWorld {
