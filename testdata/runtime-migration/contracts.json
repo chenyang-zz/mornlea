@@ -1187,7 +1187,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/collision.rs",
@@ -1290,7 +1290,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_eval.rs",
@@ -1401,7 +1401,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_rescan.rs",
@@ -1513,7 +1513,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/lod.rs",
@@ -1637,7 +1637,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/mesh.rs",
@@ -1744,7 +1744,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/physics.rs",
@@ -1840,7 +1840,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/raycast.rs",
@@ -1947,7 +1947,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/tree_blocks.rs",
@@ -2058,7 +2058,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_chunk.rs",
@@ -2169,7 +2169,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_probe.rs",
@@ -2237,7 +2237,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/native/contracts/pathfind.rs",
-          "sha256": "sha256:9d53d2fdc3b6b0296e986230df2bd99abb10301b2089b53c3563bd201d775b0e"
+          "sha256": "sha256:d57ba4aa2f49b09811697c686704465ca4a94bdbf7a7aa612dcb61f4fc53ac8d"
         },
         {
           "path": "packages/engine/crates/engine/src/native/mod.rs",
@@ -2256,12 +2256,20 @@
           "sha256": "sha256:ab0b281fb7a9fac0024b1d2bbbfc7519c99e8bd3af6517b349ca6af91842bbe0"
         },
         {
+          "path": "packages/engine/crates/engine/src/pathfind/classify.rs",
+          "sha256": "sha256:1ef039da82207418fe659790f3995d6d45881196d7c205ad84af5c0d151d4f07"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/pathfind/expand.rs",
+          "sha256": "sha256:f4cf1c66a85f389d026b8b74c889818c20f6964197dcb2af74881bf5d2f23756"
+        },
+        {
           "path": "packages/engine/crates/engine/src/pathfind/heap.rs",
           "sha256": "sha256:442b8bd1da44a5926b3c610bcb19cabe65170c14552c0849583a2f915af2b1e5"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:5b5c1109941a5c1b41cdbf2f3667f404f874fdeb170d24c39756e073fa8ad88d"
+          "sha256": "sha256:8251407f01adbe334d07b68ea8935f0db478218de185ec6aabe374cf0992d21c"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/path_grid.rs",

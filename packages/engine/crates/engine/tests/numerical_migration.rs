@@ -1094,7 +1094,21 @@ fn engine_kernel_provenance_binds_live_sources() {
                 format!("packages/engine/crates/engine/src/native/{provider}.rs").as_str()
             )
         );
-        if id != "kernel.pathfind" {
+        if id == "kernel.pathfind" {
+            for entry in
+                std::fs::read_dir(root.join("packages/engine/crates/engine/src/pathfind")).unwrap()
+            {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+                    let name = path.file_name().unwrap().to_str().unwrap();
+                    let rel = format!("packages/engine/crates/engine/src/pathfind/{name}");
+                    assert!(
+                        seen.contains(rel.as_str()),
+                        "kernel.pathfind.sources missing {rel}"
+                    );
+                }
+            }
+        } else {
             assert!(seen.contains("packages/engine/crates/engine/src/ffi.rs"));
         }
     }
