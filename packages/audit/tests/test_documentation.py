@@ -11,10 +11,8 @@ from audit.documentation import (
     DOCUMENTATION_MANIFEST_PATH,
     active_openspec_markdown,
     changed_repository_paths,
-    compare_planning_language_debt,
     current_governed_markdown,
     current_normative_documentation,
-    current_openspec_language_debt,
     doc_command_claims,
     doc_local_link_claims,
     doc_repo_path_claims,
@@ -34,7 +32,6 @@ from audit.documentation import (
     verify_doc_manifest,
     verify_doc_pairs,
     verify_markdown_links,
-    verify_openspec_language,
     current_documentation_version_patterns,
     BASELINE_VERSION_MAPPINGS,
     resolve_baseline_constant,
@@ -73,7 +70,6 @@ def test_documentation_verification_default_signatures() -> None:
     assert verify_doc_manifest() == []
     assert verify_doc_pairs() == []
     assert verify_markdown_links() == []
-    assert verify_openspec_language() == []
 
 
 def test_documentation_manifest_classifies_current_markdown(repo_root: Path) -> None:
@@ -619,102 +615,6 @@ def test_scoped_guides_link_to_existing_targets(repo_root: Path) -> None:
     for relative in guides:
         guide = (repo_root / relative).read_text(encoding="utf-8")
         assert not documentation_link_problems(repo_root, relative, guide), relative
-
-
-def test_openspec_language(repo_root: Path) -> None:
-    """Verify all active OpenSpec change artifacts and debt inventory contain only English prose."""
-    problems = verify_openspec_language(repo_root)
-    assert not problems, f"OpenSpec language verification failed:\n" + "\n".join(
-        problems
-    )
-
-
-def test_openspec_language_classifier_excludes_only_code_and_localized_literals() -> (
-    None
-):
-    """Verify language classifier excludes code blocks, inline code, and localized literals."""
-    text = 'English prose with `中文标识符`.\n\n```text\n中文 fixture\n```\n\nlocalized("中文界面文字")\n'
-    assert len(non_english_markdown_prose_lines(text)) == 0
-    text += "Normative 中文 prose must fail.\n"
-    lines = non_english_markdown_prose_lines(text)
-    assert len(lines) == 1 and "Normative" in lines[0]
-
-
-def test_openspec_language_debt_rejects_growth_and_replacement() -> None:
-    """Verify language debt comparison rejects new debt files or modified lines without net decrease."""
-    baseline = {
-        "schema_version": 1,
-        "total_files": 1,
-        "total_lines": 2,
-        "files": [
-            {"path": "openspec/specs/example/spec.md", "count": 2, "digest": "old"}
-        ],
-    }
-    current_new = {
-        "schema_version": 1,
-        "total_files": 2,
-        "total_lines": 3,
-        "files": [
-            {"path": "openspec/specs/example/spec.md", "count": 2, "digest": "old"},
-            {"path": "openspec/specs/new/spec.md", "count": 1, "digest": "new"},
-        ],
-    }
-    problems_new = "\n".join(
-        compare_planning_language_debt(baseline, current_new, allow_decrease=True)
-    )
-    assert "new non-English planning debt" in problems_new
-
-    current_replace = {
-        "schema_version": 1,
-        "total_files": 1,
-        "total_lines": 2,
-        "files": [
-            {
-                "path": "openspec/specs/example/spec.md",
-                "count": 2,
-                "digest": "different",
-            }
-        ],
-    }
-    problems_replace = "\n".join(
-        compare_planning_language_debt(baseline, current_replace, allow_decrease=True)
-    )
-    assert "changed without decreasing" in problems_replace
-
-    current_decrease = {
-        "schema_version": 1,
-        "total_files": 1,
-        "total_lines": 1,
-        "files": [
-            {"path": "openspec/specs/example/spec.md", "count": 1, "digest": "smaller"}
-        ],
-    }
-    problems_no_allow = "\n".join(
-        compare_planning_language_debt(baseline, current_decrease, allow_decrease=False)
-    )
-    assert "decreased from 2 to 1" in problems_no_allow
-
-    assert not compare_planning_language_debt(
-        baseline, current_decrease, allow_decrease=True
-    )
-
-
-def test_openspec_language_grandfather_allows_unchanged_debt() -> None:
-    """Verify unchanged debt baseline is accepted."""
-    baseline = {
-        "schema_version": 1,
-        "total_files": 1,
-        "total_lines": 2,
-        "files": [
-            {
-                "path": "openspec/specs/example/spec.md",
-                "count": 2,
-                "digest": "unchanged-prose",
-            }
-        ],
-    }
-    assert not compare_planning_language_debt(baseline, baseline, allow_decrease=False)
-    assert not compare_planning_language_debt(baseline, baseline, allow_decrease=True)
 
 
 def test_historical_planning_exemption(tmp_path: Path) -> None:

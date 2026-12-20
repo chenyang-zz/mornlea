@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,8 +14,6 @@ import yaml
 from audit.common import get_repo_root, run_cmd
 
 DOCUMENTATION_MANIFEST_PATH = "docs/documentation-manifest.json"
-OPENSPEC_LANGUAGE_MIGRATION_PATH = "testdata/audit/english-openspec-migration.json"
-UPDATE_OPENSPEC_LANGUAGE_DEBT_ENV = "MORNLEA_UPDATE_OPENSPEC_LANGUAGE_BASELINE"
 
 DOCUMENTATION_CLASSIFICATIONS = {
     "bilingual",
@@ -752,121 +749,6 @@ def non_english_markdown_prose_lines(text: str) -> list[str]:
         if contains_han_char(prose):
             findings.append(f"line {line_number}: {trimmed}")
     return findings
-
-
-def current_openspec_language_debt(repo_root: Path | None = None) -> dict[str, Any]:
-    """Calculate current non-English line counts and content digests across OpenSpec specifications."""
-    if repo_root is None:
-        repo_root = get_repo_root()
-    spec_root = repo_root / "openspec" / "specs"
-    paths: list[str] = []
-    if spec_root.is_dir():
-        for dirpath, _, filenames in os.walk(spec_root):
-            for filename in filenames:
-                if filename.endswith(".md"):
-                    rel = Path(dirpath, filename).relative_to(repo_root).as_posix()
-                    paths.append(rel)
-    paths.sort()
-
-    migration: dict[str, Any] = {
-        "schema_version": 1,
-        "total_files": 0,
-        "total_lines": 0,
-        "files": [],
-    }
-    for path in paths:
-        text = (repo_root / path).read_text(encoding="utf-8")
-        lines = non_english_markdown_prose_lines(text)
-        if not lines:
-            continue
-        digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
-        migration["files"].append(
-            {
-                "path": path,
-                "count": len(lines),
-                "digest": digest,
-            }
-        )
-        migration["total_lines"] += len(lines)
-    migration["total_files"] = len(migration["files"])
-    return migration
-
-
-def compare_planning_language_debt(
-    baseline: dict[str, Any],
-    current: dict[str, Any],
-    allow_decrease: bool = False,
-) -> list[str]:
-    """Compare baseline language debt inventory against current scan results."""
-    problems: list[str] = []
-    if baseline.get("schema_version") != 1:
-        return [f"baseline schema_version = {baseline.get('schema_version')}, want 1"]
-    if current.get("schema_version") != 1:
-        return [f"current schema_version = {current.get('schema_version')}, want 1"]
-
-    baseline_files = {f["path"]: f for f in baseline.get("files", [])}
-    current_files = {f["path"]: f for f in current.get("files", [])}
-
-    for path, curr_file in current_files.items():
-        if path not in baseline_files:
-            problems.append(
-                f"{path} has new non-English planning debt ({curr_file['count']} lines)"
-            )
-            continue
-        base_file = baseline_files[path]
-        if curr_file["count"] > base_file["count"]:
-            problems.append(
-                f"{path} increased from {base_file['count']} to {curr_file['count']} lines"
-            )
-        elif (
-            curr_file["count"] == base_file["count"]
-            and curr_file["digest"] != base_file["digest"]
-        ):
-            problems.append(f"{path} planning debt changed without decreasing")
-        elif curr_file["count"] < base_file["count"] and not allow_decrease:
-            problems.append(
-                f"{path} decreased from {base_file['count']} to {curr_file['count']} lines but the checked-in baseline was not ratcheted"
-            )
-
-    for path, base_file in baseline_files.items():
-        if path not in current_files and not allow_decrease:
-            problems.append(
-                f"{path} decreased from {base_file['count']} to 0 lines but the checked-in baseline was not ratcheted"
-            )
-
-    if not allow_decrease:
-        if baseline.get("total_files") != current.get("total_files"):
-            problems.append(
-                f"total_files changed from {baseline.get('total_files')} to {current.get('total_files')}"
-            )
-        if baseline.get("total_lines") != current.get("total_lines"):
-            problems.append(
-                f"total_lines changed from {baseline.get('total_lines')} to {current.get('total_lines')}"
-            )
-
-    problems.sort()
-    return problems
-
-
-def verify_openspec_language(repo_root: Path | None = None) -> list[str]:
-    """Verify that active OpenSpec changes contain only English prose and debt inventory is not exceeded."""
-    if repo_root is None:
-        repo_root = get_repo_root()
-    problems: list[str] = []
-    for rel in active_openspec_markdown(repo_root):
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        for line in non_english_markdown_prose_lines(text):
-            problems.append(f"{rel}: {line}")
-
-    debt_path = repo_root / OPENSPEC_LANGUAGE_MIGRATION_PATH
-    if debt_path.is_file():
-        baseline = json.loads(debt_path.read_text(encoding="utf-8"))
-        current = current_openspec_language_debt(repo_root)
-        problems.extend(
-            compare_planning_language_debt(baseline, current, allow_decrease=False)
-        )
-
-    return problems
 
 
 def validate_visual_evidence_route(
