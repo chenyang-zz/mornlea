@@ -1,6 +1,8 @@
+use std::ops::ControlFlow;
+
 use engine::native::contracts::KernelError;
-use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
-use engine::native::raycast::NativeRaycast;
+use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RayTraversalError, RaycastOp};
+use engine::native::raycast::{NativeRaycast, traverse_ray, traverse_ray_limited};
 
 #[test]
 fn test_input_validation() {
@@ -191,4 +193,97 @@ fn retained_batch_is_independent_of_later_cursor_advances() {
     assert_eq!(first, first_before);
     assert_eq!(first.records()[63].cell, [63, 0, 0]);
     assert_eq!(first.records()[63].distance.to_bits(), 62.5_f32.to_bits());
+}
+
+#[test]
+fn traverse_ray_limited_enforces_exact_visit_boundary() {
+    let exact_five = Ray {
+        origin: [0.5; 3],
+        direction: [1.0, 0.0, 0.0],
+        maximum: 4.0,
+    };
+
+    let mut zero_visits = 0usize;
+    assert_eq!(
+        traverse_ray_limited(exact_five, 0, |_| {
+            zero_visits += 1;
+            ControlFlow::<()>::Continue(())
+        }),
+        Err(RayTraversalError::VisitLimit)
+    );
+    assert_eq!(zero_visits, 0);
+
+    let mut five_visits = 0usize;
+    assert_eq!(
+        traverse_ray_limited(exact_five, 5, |_| {
+            five_visits += 1;
+            ControlFlow::<()>::Continue(())
+        }),
+        Ok(None)
+    );
+    assert_eq!(five_visits, 5);
+
+    let mut capped_visits = 0usize;
+    assert_eq!(
+        traverse_ray_limited(
+            Ray {
+                maximum: 5.0,
+                ..exact_five
+            },
+            5,
+            |_| {
+                capped_visits += 1;
+                ControlFlow::<()>::Continue(())
+            }
+        ),
+        Err(RayTraversalError::VisitLimit)
+    );
+    assert_eq!(capped_visits, 5);
+
+    let mut break_visits = 0usize;
+    let found = traverse_ray_limited(
+        Ray {
+            maximum: 5.0,
+            ..exact_five
+        },
+        5,
+        |record| {
+            break_visits += 1;
+            if break_visits == 5 {
+                ControlFlow::Break(record.cell)
+            } else {
+                ControlFlow::Continue(())
+            }
+        },
+    );
+    assert_eq!(found, Ok(Some([4, 0, 0])));
+    assert_eq!(break_visits, 5);
+
+    let mut invalid_visits = 0usize;
+    assert_eq!(
+        traverse_ray_limited(
+            Ray {
+                direction: [0.0; 3],
+                ..exact_five
+            },
+            5,
+            |_| {
+                invalid_visits += 1;
+                ControlFlow::<()>::Continue(())
+            }
+        ),
+        Err(RayTraversalError::InvalidInput)
+    );
+    assert_eq!(invalid_visits, 0);
+
+    assert_eq!(
+        traverse_ray(
+            Ray {
+                maximum: f32::NAN,
+                ..exact_five
+            },
+            |_| ControlFlow::<()>::Continue(())
+        ),
+        Err(KernelError::InvalidInput)
+    );
 }

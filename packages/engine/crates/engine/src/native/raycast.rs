@@ -1,6 +1,12 @@
+use std::ops::ControlFlow;
+
 use crate::native::contracts::KernelError;
-use crate::native::contracts::raycast::{RayBatch, RayCursor, RayFace, RayRecord, RaycastOp};
-use crate::raycast::{RaycastCursor, RaycastInput, advance_raycast};
+use crate::native::contracts::raycast::{
+    Ray, RayBatch, RayCursor, RayFace, RayRecord, RayTraversalError, RaycastOp,
+};
+use crate::raycast::{
+    RaycastCursor, RaycastInput, advance_raycast, walk_raycast, walk_raycast_limited,
+};
 
 /// Unit look vector for yaw and pitch in radians. Round each trigonometric result before multiplication.
 pub fn look_direction(yaw: f32, pitch: f32) -> [f32; 3] {
@@ -27,19 +33,53 @@ pub fn normalized_direction(direction: [f32; 3]) -> Option<[f32; 3]> {
     Some(direction.map(|component| component * inverse))
 }
 
-/// Stateless provider; the caller owns complete DDA continuation and a call
-/// publishes its locally advanced cursor only after the full batch succeeds.
+/// Walks a validated ray cell by cell with zero batch buffer until `visit`
+/// breaks or the ray exceeds `ray.maximum`.
+#[inline]
+pub fn traverse_ray<T>(
+    ray: Ray,
+    visit: impl FnMut(RayRecord) -> ControlFlow<T>,
+) -> Result<Option<T>, KernelError> {
+    ray.validate()?;
+    let mut cursor = RaycastCursor::start(&RaycastInput {
+        origin: ray.origin,
+        direction: ray.direction,
+        maximum: ray.maximum,
+    });
+    Ok(walk_raycast(&mut cursor, ray.maximum, true, visit))
+}
+
+/// Walks a validated ray with an explicit cell-visit ceiling. Completing on
+/// exactly `max_visits` cells returns `Ok(None)`; crossing to a
+/// `(max_visits + 1)`-th cell returns `Err(RayTraversalError::VisitLimit)`
+/// without invoking `visit` on that cell.
+#[inline]
+pub fn traverse_ray_limited<T>(
+    ray: Ray,
+    max_visits: usize,
+    visit: impl FnMut(RayRecord) -> ControlFlow<T>,
+) -> Result<Option<T>, RayTraversalError> {
+    ray.validate()
+        .map_err(|_| RayTraversalError::InvalidInput)?;
+    let mut cursor = RaycastCursor::start(&RaycastInput {
+        origin: ray.origin,
+        direction: ray.direction,
+        maximum: ray.maximum,
+    });
+    walk_raycast_limited(&mut cursor, ray.maximum, max_visits, visit)
+}
+
+/// Stateless provider; the caller owns complete DDA continuation.
 pub struct NativeRaycast;
 
 impl RaycastOp for NativeRaycast {
     fn next_batch(&self, cursor: &mut RayCursor) -> Result<RayBatch, KernelError> {
-        let mut local = cursor.clone();
-        let fresh = local.continuation.is_none();
-        let mut inner = local.continuation.take().unwrap_or_else(|| {
+        let fresh = cursor.continuation.is_none();
+        let inner = cursor.continuation.get_or_insert_with(|| {
             RaycastCursor::start(&RaycastInput {
-                origin: local.ray.origin,
-                direction: local.ray.direction,
-                maximum: local.ray.maximum,
+                origin: cursor.ray.origin,
+                direction: cursor.ray.direction,
+                maximum: cursor.ray.maximum,
             })
         });
         let mut records = [RayRecord {
@@ -48,50 +88,18 @@ impl RaycastOp for NativeRaycast {
             distance: 0.0,
         }; 64];
         let mut slot = 0;
-        let mut invalid_face = false;
-        let count = advance_raycast(
-            &mut inner,
-            local.ray.maximum,
-            fresh,
-            |cell, face, distance| {
-                let face = match face {
-                    255 => RayFace::Origin,
-                    0 => RayFace::NegX,
-                    1 => RayFace::PosX,
-                    2 => RayFace::NegY,
-                    3 => RayFace::PosY,
-                    4 => RayFace::NegZ,
-                    5 => RayFace::PosZ,
-                    _ => {
-                        invalid_face = true;
-                        RayFace::Origin
-                    }
-                };
-                records[slot] = RayRecord {
-                    cell,
-                    face,
-                    distance,
-                };
-                slot += 1;
-            },
-        );
-        // A core invariant failure cannot publish a fabricated face or advance
-        // the caller's cursor; raw-byte validation remains in the ABI adapter.
-        if invalid_face {
-            return Err(KernelError::OutputInvariant);
-        }
+        let count = advance_raycast(inner, cursor.ray.maximum, fresh, |record| {
+            records[slot] = record;
+            slot += 1;
+        });
         let done = inner.state == 2;
-        local.continuation = Some(inner);
-        let batch = RayBatch::from_parts(records, count, done)?;
-        *cursor = local;
-        Ok(batch)
+        RayBatch::from_parts(records, count, done)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::contracts::raycast::Ray;
 
     #[test]
     fn raycast_late_batches_have_bounded_advance_work() {
@@ -117,6 +125,138 @@ mod tests {
             assert_eq!(batch.records().len(), 64);
             assert_eq!(batch.records()[63].cell, [63 + batch_index * 64, 0, 0]);
             assert!(!batch.is_done());
+        }
+    }
+
+    #[test]
+    fn traverse_ray_stops_immediately_on_break() {
+        crate::raycast::work::take();
+        let mut seen = 0usize;
+        let hit = traverse_ray(
+            Ray {
+                origin: [0.5; 3],
+                direction: [1.0, 0.0, 0.0],
+                maximum: 200.0,
+            },
+            |record| {
+                seen += 1;
+                if seen == 5 {
+                    ControlFlow::Break(record)
+                } else {
+                    ControlFlow::Continue(())
+                }
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let (starts, advances) = crate::raycast::work::take();
+        assert_eq!(starts, 1);
+        assert_eq!(
+            advances, 4,
+            "origin plus 4 advances, no trailing batch work"
+        );
+        assert_eq!(hit.cell, [4, 0, 0]);
+        assert_eq!(hit.face, RayFace::NegX);
+        assert_eq!(hit.distance.to_bits(), 3.5_f32.to_bits());
+    }
+
+    #[test]
+    fn traverse_ray_matches_batched_stream_on_deterministic_and_edge_rays() {
+        let mut rays = vec![
+            Ray {
+                origin: [-0.25, -1.75, -2.5],
+                direction: [-1.0, 0.0, 0.0],
+                maximum: 6.5,
+            },
+            Ray {
+                origin: [0.5; 3],
+                direction: [1.0 / 3.0_f32.sqrt(); 3],
+                maximum: 5.0,
+            },
+            Ray {
+                origin: [0.0, 0.5, 0.5],
+                direction: [1.0, 0.0, 0.0],
+                maximum: 6.0,
+            },
+            Ray {
+                origin: [6.0 - f32::from_bits(6.0_f32.to_bits() + 1), 0.5, 0.5],
+                direction: [1.0, 0.0, 0.0],
+                maximum: 6.0,
+            },
+            Ray {
+                origin: [i32::MIN as f32, 0.5, 0.5],
+                direction: [-1.0, 0.0, 0.0],
+                maximum: 2.0,
+            },
+            Ray {
+                origin: [i32::MAX as f32, 0.5, 0.5],
+                direction: [1.0, 0.0, 0.0],
+                maximum: 2.0,
+            },
+        ];
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next_f32 = |lo: f32, hi: f32| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let u = (state >> 40) as f32 / (1u32 << 24) as f32;
+            lo + (hi - lo) * u
+        };
+        for _ in 0..240 {
+            let origin = [
+                next_f32(-100.0, 100.0),
+                next_f32(-64.0, 320.0),
+                next_f32(-100.0, 100.0),
+            ];
+            let yaw = next_f32(-std::f32::consts::PI, std::f32::consts::PI);
+            let pitch = next_f32(-1.5, 1.5);
+            let Some(direction) = normalized_direction(look_direction(yaw, pitch)) else {
+                continue;
+            };
+            let maximum = next_f32(0.05, 80.0);
+            rays.push(Ray {
+                origin,
+                direction,
+                maximum,
+            });
+        }
+
+        for (index, ray) in rays.into_iter().enumerate() {
+            // In f32, i32::MAX rounds up to 2^31 and saturates the boundary
+            // arithmetic, so index 5 never terminates on the preserved f32 DDA.
+            let record_limit = if index == 5 { 256 } else { usize::MAX };
+            let mut batched = Vec::new();
+            let mut cursor = RayCursor::try_new(ray).unwrap();
+            let mut batch_done = false;
+            loop {
+                let batch = NativeRaycast.next_batch(&mut cursor).unwrap();
+                batched.extend_from_slice(batch.records());
+                if batch.is_done() {
+                    batch_done = true;
+                    break;
+                }
+                if batched.len() >= record_limit {
+                    batched.truncate(record_limit);
+                    break;
+                }
+            }
+            let mut streamed = Vec::new();
+            let result = traverse_ray(ray, |record| {
+                streamed.push(record);
+                if streamed.len() >= record_limit {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            })
+            .unwrap();
+            assert_eq!(result.is_none(), batch_done);
+            assert_eq!(streamed.len(), batched.len());
+            for (s, b) in streamed.iter().zip(&batched) {
+                assert_eq!(s.cell, b.cell);
+                assert_eq!(s.face, b.face);
+                assert_eq!(s.distance.to_bits(), b.distance.to_bits());
+            }
         }
     }
 }

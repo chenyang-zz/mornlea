@@ -7,6 +7,31 @@ pub struct Ray {
     pub maximum: f32,
 }
 
+impl Ray {
+    /// Rejects non-finite geometry, non-positive reach, and zero direction.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if !self.origin[0].is_finite()
+            || !self.origin[1].is_finite()
+            || !self.origin[2].is_finite()
+            || !self.direction[0].is_finite()
+            || !self.direction[1].is_finite()
+            || !self.direction[2].is_finite()
+            || !self.maximum.is_finite()
+            || self.maximum <= 0.0
+            || (self.direction[0] == 0.0 && self.direction[1] == 0.0 && self.direction[2] == 0.0)
+        {
+            return Err(KernelError::InvalidInput);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RayTraversalError {
+    InvalidInput,
+    VisitLimit,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum RayFace {
@@ -64,18 +89,7 @@ pub struct RayCursor {
 
 impl RayCursor {
     pub fn try_new(ray: Ray) -> Result<Self, KernelError> {
-        if !ray.origin[0].is_finite()
-            || !ray.origin[1].is_finite()
-            || !ray.origin[2].is_finite()
-            || !ray.direction[0].is_finite()
-            || !ray.direction[1].is_finite()
-            || !ray.direction[2].is_finite()
-            || !ray.maximum.is_finite()
-            || ray.maximum <= 0.0
-            || (ray.direction[0] == 0.0 && ray.direction[1] == 0.0 && ray.direction[2] == 0.0)
-        {
-            return Err(KernelError::InvalidInput);
-        }
+        ray.validate()?;
         Ok(Self {
             ray,
             continuation: None,
