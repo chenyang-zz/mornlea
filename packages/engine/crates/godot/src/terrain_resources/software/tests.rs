@@ -25,16 +25,17 @@ fn quad(layer: u16) -> [ExpandedVertex; 4] {
 fn failed_replacement_keeps_the_previous_image_and_last_eviction_hides_it() {
     let mut scene = Scene::default();
     let (old, new) = (Rid::new(1), Rid::new(2));
-    scene.stage(old, &quad(3), false);
+    assert!(!scene.stage(Rid::new(9), &quad(1)[..3], false));
+    assert!(scene.stage(old, &quad(3), false));
     assert!(!scene.draw(Some(view()), |_, _| panic!("unplaced mesh")));
     scene.place(old, [-16., 64., 0.]);
     assert!(scene.draw(Some(view()), |_, surfaces| {
         assert_eq!(surfaces.len(), 1);
         assert_eq!(surfaces[0].origin, [-16., 64., 0.]);
-        assert_eq!(surfaces[0].vertices, quad(3));
+        assert_eq!(surfaces[0].quads, [Quad::from_vertices(&quad(3))]);
         true
     }));
-    scene.stage(new, &quad(6), true);
+    assert!(scene.stage(new, &quad(6), true));
     scene.remove(new);
     scene.remove(Rid::new(3));
     assert!(scene.draw(Some(view()), |_, _| panic!("unchanged image")));
@@ -46,21 +47,21 @@ fn failed_replacement_keeps_the_previous_image_and_last_eviction_hides_it() {
 fn replacement_publishes_both_classes_and_only_successful_draws_are_reused() {
     let mut scene = Scene::default();
     let (old, new) = (Rid::new(1), Rid::new(2));
-    scene.stage(old, &quad(1), false);
+    assert!(scene.stage(old, &quad(1), false));
     scene.place(old, [0.; 3]);
     assert!(scene.draw(Some(view()), |_, _| true));
 
-    scene.stage(new, &quad(2), false);
-    scene.stage(new, &quad(3), true);
+    assert!(scene.stage(new, &quad(2), false));
+    assert!(scene.stage(new, &quad(3), true));
     scene.place(new, [0.; 3]);
     scene.remove(old);
     assert!(!scene.draw(Some(view()), |_, _| false));
     assert!(scene.draw(Some(view()), |_, surfaces| {
         assert_eq!(surfaces.len(), 2);
         assert!(!surfaces[0].cutout);
-        assert_eq!(surfaces[0].vertices, quad(2));
+        assert_eq!(surfaces[0].quads, [Quad::from_vertices(&quad(2))]);
         assert!(surfaces[1].cutout);
-        assert_eq!(surfaces[1].vertices, quad(3));
+        assert_eq!(surfaces[1].quads, [Quad::from_vertices(&quad(3))]);
         true
     }));
     assert!(scene.draw(Some(view()), |_, _| panic!("unchanged camera")));

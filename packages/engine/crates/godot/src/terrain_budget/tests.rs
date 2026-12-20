@@ -464,7 +464,6 @@ fn terrain_budget_metrics_record_bytes_durations_and_peaks_honestly() {
     // Expanded output is counted at drain: each quad expands to four
     // vertices and six indices in its surface class.
     let vertex_bytes = std::mem::size_of::<crate::quad_decode::ExpandedVertex>();
-    // Six floats for position, UV and shade, plus four bytes for layer and light.
     assert!(
         vertex_bytes <= 28,
         "expanded vertex grew to {vertex_bytes} bytes"

@@ -1,5 +1,3 @@
-//! Opaque terrain on Apple's software OpenGL driver. Godot still draws
-//! transparent water, actors and the mining overlay against the same depth.
 mod raster;
 
 use crate::quad_decode::ExpandedVertex;
@@ -8,44 +6,54 @@ use godot::classes::{
     Image, ImageTexture, QuadMesh, RenderingServer, Shader, ShaderMaterial, Viewport, image::Format,
 };
 use godot::prelude::*;
-use raster::{Camera, Surface};
+use raster::{Camera, Quad, Surface};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 #[derive(Default)]
-struct Section {
-    origin: Option<[f32; 3]>,
-    opaque: Vec<ExpandedVertex>,
-    cutout: Vec<ExpandedVertex>,
+struct SectionQuads {
+    opaque: Vec<Quad>,
+    cutout: Vec<Quad>,
+}
+
+struct PlacedSection {
+    origin: [f32; 3],
+    quads: SectionQuads,
 }
 
 #[derive(Default)]
 pub(super) struct Scene {
-    sections: BTreeMap<Rid, Section>,
+    staged: BTreeMap<Rid, SectionQuads>,
+    placed: BTreeMap<Rid, PlacedSection>,
     rendered: Option<Camera>,
 }
 
 impl Scene {
-    pub(super) fn stage(&mut self, mesh: Rid, vertices: &[ExpandedVertex], cutout: bool) {
-        let section = self.sections.entry(mesh).or_default();
+    pub(super) fn stage(&mut self, mesh: Rid, vertices: &[ExpandedVertex], cutout: bool) -> bool {
+        if !vertices.len().is_multiple_of(4) {
+            return false;
+        }
+        let section = self.staged.entry(mesh).or_default();
         let dest = if cutout {
             &mut section.cutout
         } else {
             &mut section.opaque
         };
-        dest.extend_from_slice(vertices);
+        dest.extend(vertices.as_chunks::<4>().0.iter().map(Quad::from_vertices));
+        true
     }
 
     pub(super) fn place(&mut self, mesh: Rid, origin: [f32; 3]) {
-        if let Some(section) = self.sections.get_mut(&mesh) {
-            section.origin = Some(origin);
+        if let Some(quads) = self.staged.remove(&mesh) {
+            self.placed.insert(mesh, PlacedSection { origin, quads });
             self.rendered = None;
         }
     }
 
     pub(super) fn remove(&mut self, rid: Rid) {
-        if self.sections.remove(&rid).and_then(|s| s.origin).is_some() {
+        self.staged.remove(&rid);
+        if self.placed.remove(&rid).is_some() {
             self.rendered = None;
         }
     }
@@ -55,7 +63,7 @@ impl Scene {
         camera: Option<Camera>,
         update: impl FnOnce(&Camera, &[Surface<'_>]) -> bool,
     ) -> bool {
-        let Some(camera) = camera.filter(|_| !self.sections.is_empty()) else {
+        let Some(camera) = camera.filter(|_| !self.placed.is_empty()) else {
             self.rendered = None;
             return false;
         };
@@ -69,17 +77,16 @@ impl Scene {
     }
 
     fn surfaces(&self) -> Vec<Surface<'_>> {
-        let mut surfaces = Vec::with_capacity(self.sections.len() * 2);
-        for section in self.sections.values() {
-            // The mesh is private until the table registers its instance.
-            let Some(origin) = section.origin else {
-                continue;
-            };
-            for (vertices, cutout) in [(&section.opaque, false), (&section.cutout, true)] {
-                if !vertices.is_empty() {
+        let mut surfaces = Vec::with_capacity(self.placed.len() * 2);
+        for section in self.placed.values() {
+            for (quads, cutout) in [
+                (&section.quads.opaque, false),
+                (&section.quads.cutout, true),
+            ] {
+                if !quads.is_empty() {
                     surfaces.push(Surface {
-                        origin,
-                        vertices,
+                        origin: section.origin,
+                        quads,
                         cutout,
                     });
                 }
@@ -131,7 +138,6 @@ impl TerrainPass {
             texture: ImageTexture::new_gd(),
             material,
         };
-        // Read the active camera after the host has applied this frame's pose.
         let callback = Callable::from_fn("draw_software_terrain", move |_| {
             let drawn = contents
                 .borrow_mut()

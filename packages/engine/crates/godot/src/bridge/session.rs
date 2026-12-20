@@ -211,8 +211,6 @@ impl BridgeSession {
         self.terrain = Some(terrain);
     }
 
-    /// Drop the attached terrain pipeline during node teardown so backend
-    /// passes and callbacks release before the owning atlas RID is freed.
     pub(crate) fn detach_terrain(&mut self) {
         self.terrain = None;
     }

@@ -45,7 +45,6 @@ pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {
         return Err(abi::STATUS_INTERNAL);
     }
     let shape = if face.plant() {
-        // Bit 12 marks the back face. Godot renders both sides with identical attributes.
         if packed & PLANT_RESERVED_MASK != 0 {
             return Err(abi::STATUS_INTERNAL);
         }

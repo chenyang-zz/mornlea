@@ -822,8 +822,6 @@ _RUST_VALUE_TEXT_BYTES = 64 << 20
 
 
 class _RustValueCopy:
-    """Share the traversal budget across arguments without a recursive closure."""
-
     __slots__ = ("ancestors", "native", "nodes", "text_bytes")
 
     def __init__(self, native: bool) -> None:
@@ -912,7 +910,6 @@ class _RustValueCopy:
 
 
 def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]:
-    """Copy bounded native/plain trees without coercing the closed facade schema."""
     copier = _RustValueCopy(native)
     return tuple(copier.copy_value(value, 0) for value in values)
 

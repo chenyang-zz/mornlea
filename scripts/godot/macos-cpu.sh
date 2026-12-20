@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Launch a local CPU window with the release bridge, leaving the editor install alone.
 set -euo pipefail
 
 usage() {

@@ -334,10 +334,14 @@ impl MornleaClientBridge {
 
         let renderer = TerrainRenderer::new(
             production_render_backend(
-                [opaque, cutout, water],
+                TerrainMaterialResources {
+                    opaque,
+                    cutout,
+                    water,
+                },
                 &scenario_node,
                 scenario_rid,
-                &atlas.pixels,
+                Rc::clone(&atlas),
             )?,
             scenario_rid,
             materials,

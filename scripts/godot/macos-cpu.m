@@ -1,5 +1,3 @@
-// Godot selects OpenGL before it loads GDExtensions. Only the opt-in
-// macOS launcher loads this selector, and only into its own editor process.
 #import <AppKit/AppKit.h>
 #import <OpenGL/CGLRenderers.h>
 #import <objc/runtime.h>

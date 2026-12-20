@@ -1,28 +1,3 @@
-//! CPU decode and expansion of the engine's 8-byte packed terrain quad.
-//!
-//! The engine packs one quad per `u64` in `engine/src/quad.rs`. Godot needs
-//! explicit vertices for its terrain meshes, so the worker expands them on
-//! the CPU using the same corner heights, UVs and shading as `terrain.wgsl`
-//! and `water.wgsl`. Only the main thread creates Godot resources.
-//!
-//! A single invalid quad rejects its section with [`abi::STATUS_INTERNAL`].
-//! Bit 63 must be clear, plant materials require diagonal faces and bits
-//! 13..19 are reserved on diagonals. Diagonals ignore the corner heights
-//! in bits 55..62. On axial faces, a zero third corner denotes a merged quad.
-//!
-//! UV convention: the wgpu convention is pinned here on purpose. v = 0 is
-//! the image top row, so side faces and the plant diagonals use -y as the
-//! longitudinal component; top and bottom faces project (z, x). Section
-//! origins are integer block coordinates and the atlas repeats once per
-//! block, so computing UVs from section-local positions samples exactly
-//! the same texels as the shader's world-space UVs.
-//!
-//! Lighting split: the shader multiplies `face_shade * ao_factor *
-//! hemi_factor * base * night_expo`, where `base` and the night gating
-//! depend on the per-frame daylight uniform. This decode emits the
-//! daylight-independent product plus the raw sky and block light nibbles;
-//! completing the blend is the Godot material's job.
-
 use crate::abi;
 
 /// Bit offset of the section-local X cell coordinate (4 bits). The
@@ -181,12 +156,16 @@ impl Face {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Shape {
     /// Plain greedily merged axis-face quad; width and height in 1..=16.
-    Merged { w: u8, h: u8 },
+    Merged {
+        w: u8,
+        h: u8,
+    },
     /// Corner-height quad (fluids, short blocks, torch slants): always
     /// 1x1, carrying four 4-bit raw corner heights. Real height is
     /// `(raw + 1) / 16`; zero means the vertex sits on the block base.
-    CornerHeights { corners: [u8; 4] },
-    /// Both sides of a plant diagonal have the same position, UV and shade.
+    CornerHeights {
+        corners: [u8; 4],
+    },
     PlantDiagonal,
 }
 
@@ -232,8 +211,6 @@ pub(crate) enum QuadClass {
     Water,
 }
 
-/// Section-local geometry and lighting consumed by `write_vertex_channels`.
-/// The shader combines the baked corner shade with sky and block light at draw time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ExpandedVertex {
     pub(crate) position: [f32; 3],

@@ -21,7 +21,9 @@ use crate::terrain_bridge::{
     BridgeTerrain, TerrainFrameSummary, TerrainIngestSummary, TerrainInputs,
 };
 use crate::terrain_budget::TerrainBudgetStage;
-use crate::terrain_resources::{TerrainMaterials, TerrainRenderer, production_render_backend};
+use crate::terrain_resources::{
+    TerrainMaterialResources, TerrainMaterials, TerrainRenderer, production_render_backend,
+};
 
 const GODOT_API_MAJOR: i64 = 4;
 const GODOT_API_MINOR: i64 = 7;
@@ -44,9 +46,9 @@ const ATLAS_LAYER_NAME: &str = "atlas.rgba8";
 /// texels, four bytes each).
 pub(crate) const ATLAS_LAYER_BYTES: usize = 1364;
 
-struct TerrainAtlas {
-    texture: Rid,
-    pixels: PackedByteArray,
+pub(crate) struct TerrainAtlas {
+    pub(crate) texture: Rid,
+    pub(crate) pixels: PackedByteArray,
 }
 
 impl Drop for TerrainAtlas {
@@ -143,10 +145,6 @@ impl INode for MornleaClientBridge {
     }
 
     fn exit_tree(&mut self) {
-        // Node teardown is the one owner-side moment the atlas may be
-        // freed: close resets the stage, detach_terrain drops the terrain
-        // backend (including any software draw callback and composite
-        // instance), and the rendering server still exists on this thread.
         self.session.close();
         if let Err(error) = crate::abi::boundary::guard_native(Self::on_main_thread(), || {
             self.rust_cores.close_all()

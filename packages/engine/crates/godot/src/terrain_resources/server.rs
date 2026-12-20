@@ -39,16 +39,16 @@ impl RenderBackend for ServerRenderBackend {
             return Err(abi::STATUS_INPUT_REJECTED);
         }
         if let Some(pass) = &self.software
-            && material != self.materials[2].get_rid()
+            && material != self.materials.water.get_rid()
         {
-            if !surface.vertices.len().is_multiple_of(4) {
+            let cutout = material == self.materials.cutout.get_rid();
+            if !pass
+                .scene
+                .borrow_mut()
+                .stage(mesh, &surface.vertices, cutout)
+            {
                 return Err(abi::STATUS_INPUT_REJECTED);
             }
-            pass.scene.borrow_mut().stage(
-                mesh,
-                &surface.vertices,
-                material == self.materials[1].get_rid(),
-            );
             return Ok(());
         }
         let arrays = build_surface_arrays(surface);
@@ -86,17 +86,15 @@ impl RenderBackend for ServerRenderBackend {
             pass.scene
                 .borrow_mut()
                 .place(mesh, transform.origin.to_array());
-            // Only water needs a spatial mesh on the Apple software driver.
-            if server.mesh_get_surface_count(mesh) == 0 {
-                return Ok(instance);
-            }
         }
-        // The three registrations report misuse through Godot's own error
-        // log and have no decodable failure; the valid instance RID is the
-        // caller's to free either way.
-        server.instance_set_base(instance, mesh);
-        server.instance_set_scenario(instance, scenario);
-        server.instance_set_transform(instance, transform);
+        if self.software.is_none() || server.mesh_get_surface_count(mesh) > 0 {
+            // The three registrations report misuse through Godot's own error
+            // log and have no decodable failure; the valid instance RID is the
+            // caller's to free either way.
+            server.instance_set_base(instance, mesh);
+            server.instance_set_scenario(instance, scenario);
+            server.instance_set_transform(instance, transform);
+        }
         Ok(instance)
     }
 

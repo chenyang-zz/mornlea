@@ -1882,7 +1882,6 @@ def test_godot_asset_generator_uses_portable_linux_source_set(repo_root: Path) -
 def test_godot_macos_cpu_launcher_checks_host_and_prerequisites(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Verify macos-cpu.sh supports --help and fails before spawning Godot or creating temp dirs."""
     script = repo_root / "scripts" / "godot" / "macos-cpu.sh"
     assert os.access(script, os.X_OK)
 
