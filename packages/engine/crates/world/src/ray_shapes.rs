@@ -63,7 +63,7 @@ pub fn block_ray_shape(
             let h = f64::from((block - 37 + 1) * 2) * PX;
             RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, h, 1.0]))
         }
-        46..=53 | 54..=61 => {
+        46..=61 => {
             if mode != RayBlockMode::Outline {
                 return RayShape::Empty;
             }
