@@ -246,7 +246,6 @@ mod tests {
                     PathType::DoorOpen
                 }
             } else {
-                // Solid terrain, farmland (35..=36), workbench (45), and beds (76..=83).
                 if (35..=36).contains(&id) {
                     assert!(domain::mining::is_farmland(id));
                 }

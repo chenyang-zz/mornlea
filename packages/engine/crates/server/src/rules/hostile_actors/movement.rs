@@ -298,8 +298,6 @@ pub(super) fn refresh_path(
             entry.dirty = true;
         }
         Ok(_) | Err(_) => {
-            // A failed, unreachable, or degenerate partial search clears the path
-            // and replans on the next tick.
             entry.path = None;
             entry.body.has_target = true;
             entry.body.player_id = PlayerId::from_bytes(fact.id);

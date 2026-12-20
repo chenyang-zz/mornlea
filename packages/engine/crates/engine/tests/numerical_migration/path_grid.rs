@@ -365,7 +365,6 @@ fn identical_constructions_agree() {
     }
 }
 
-/// PathType classification across water, water-border, open/closed doors, and dry grids.
 fn path_type_classification() {
     const WATER: u16 = 27;
     const DOOR_CLOSED: u16 = 62;
@@ -390,12 +389,6 @@ fn path_type_classification() {
     .expect("entry table must build");
     assert_eq!(static_table, owned_table);
 
-    // 5x5x1 strip at y=0..5:
-    // x=0: solid floor + air (Walkable, dry far from water)
-    // x=1: solid floor + air (WaterBorder, adjacent to x=2 water)
-    // x=2: solid floor + water (Water, standing/wading)
-    // x=3: solid floor + open door + door upper (DoorOpen at y=1, Open at y=2)
-    // x=4: solid floor + closed door + door upper (DoorWoodClosed at y=1, Open at y=2)
     let mut blocks = Vec::with_capacity(25);
     for x in 0..5 {
         for y in 0..5 {
@@ -433,7 +426,6 @@ fn path_type_classification() {
         node_path_type(&grid, cell(4, 1, 0)),
         PathType::DoorWoodClosed
     );
-    // Upper half of a door never provides standing support.
     assert_eq!(node_path_type(&grid, cell(3, 2, 0)), PathType::Open);
     assert_eq!(node_path_type(&grid, cell(4, 2, 0)), PathType::Open);
     assert_eq!(node_path_type(&grid, cell(0, 0, 0)), PathType::Blocked);

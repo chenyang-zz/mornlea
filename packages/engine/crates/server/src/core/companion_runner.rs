@@ -73,6 +73,21 @@ struct ActivePath {
     reached: bool,
 }
 
+impl ActivePath {
+    fn advance_arrived(&mut self, position: [f32; 3]) -> (bool, Option<BlockPos>) {
+        let mut made_progress = false;
+        while self.waypoint < self.waypoints.len()
+            && arrived(position, self.waypoints[self.waypoint])
+        {
+            if self.reached || self.waypoint > 0 {
+                made_progress = true;
+            }
+            self.waypoint += 1;
+        }
+        (made_progress, self.waypoints.get(self.waypoint).copied())
+    }
+}
+
 /// Per-task runner state. It is created when a task enters Running (or
 /// restored from its stored form) and dropped when the task finishes, so
 /// failure counters never leak into the next task.
@@ -288,31 +303,18 @@ impl TaskRunner {
                 goal,
             }];
         }
-        // Consume reached waypoints. For a partial path, reaching waypoints[0]
-        // (the starting cell) does not clear consecutive failures; only forward
-        // progress onto waypoints[1..] or any waypoint of a complete path does.
-        let mut reset_failures = false;
-        let next_target = {
-            let active = self.path.as_mut().expect("active path checked above");
-            while active.waypoint < active.waypoints.len()
-                && arrived(input.position, active.waypoints[active.waypoint])
-            {
-                if active.reached || active.waypoint > 0 {
-                    reset_failures = true;
-                }
-                active.waypoint += 1;
-            }
-            active.waypoints.get(active.waypoint).copied()
-        };
-        if reset_failures {
+        let (made_progress, next_target) = self
+            .path
+            .as_mut()
+            .expect("active path checked above")
+            .advance_arrived(input.position);
+        if made_progress {
             self.consecutive_failures = 0;
         }
         let Some(target) = next_target else {
             let reached = self.path.take().is_some_and(|active| active.reached);
             self.follow_goal = None;
             if is_follow || !reached {
-                // Follow steps never complete, and an exhausted partial path
-                // only reached a frontier cell, so replan immediately.
                 self.outstanding = true;
                 if is_follow {
                     self.follow_goal = Some(goal);

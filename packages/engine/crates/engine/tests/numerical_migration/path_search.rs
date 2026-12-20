@@ -520,8 +520,6 @@ fn deterministic_tie_and_decrease_key() {
         "north_before_south_tie",
     );
 
-    // Direct cell (1, 64, 1) is water; first seen via water (cost 9000) or dry detour
-    // around z=2 improves queued cells via decrease-key.
     let decrease = build_with_table(
         cell(0, 63, 0),
         [5, 3, 4],

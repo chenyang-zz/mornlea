@@ -92,8 +92,8 @@ pub fn is_standing(grid: &PathGrid, cell: PathCell) -> bool {
 
 pub const MAX_EXPANSIONS: usize = 4096;
 
-/// Up to 4 cardinal and 4 diagonal neighbors may be pushed for each popped node.
-const NET_PUSHES_PER_POP: usize = 7;
+const MAX_NEIGHBORS_PER_POP: usize = 8;
+const NET_PUSHES_PER_POP: usize = MAX_NEIGHBORS_PER_POP - 1;
 pub(super) const MAX_HEAP_ENTRIES: usize = 1 + MAX_EXPANSIONS * NET_PUSHES_PER_POP + 1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -340,7 +340,7 @@ pub fn find_path(
         }
         view.expand(space, current, node_cost, lx, ly, lz);
     };
-    if best_index != start_index && best_dist_sq < start_dist_sq {
+    if best_dist_sq < start_dist_sq {
         let waypoints = reconstruct(space, grid, cells, start_index, best_index)?;
         return owned_result(grid, waypoints, false);
     }

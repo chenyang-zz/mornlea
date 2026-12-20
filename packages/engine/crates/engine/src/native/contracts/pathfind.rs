@@ -37,11 +37,7 @@ impl PathType {
     /// Horizon-aligned traversal malus: negative blocks entry, positive penalizes cost.
     #[inline]
     pub const fn malus(self) -> f32 {
-        match self {
-            Self::Blocked | Self::DoorWoodClosed => -1.0,
-            Self::Water | Self::WaterBorder => 8.0,
-            Self::Open | Self::Walkable | Self::DoorOpen => 0.0,
-        }
+        self.malus_milli() as f32 / 1000.0
     }
 
     #[inline]

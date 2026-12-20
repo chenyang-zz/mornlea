@@ -3,12 +3,11 @@ use super::heap::MAX_HEAP_F;
 use super::{SearchSpace, local_index, offer};
 use crate::native::contracts::pathfind::PathType;
 
-/// Clockwise cardinal order (N, E, S, W) so adjacent pairs form the 4 diagonals.
-pub(super) const CARDINAL_ORDER: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
-pub(super) const MAX_FALL_DISTANCE: u32 = 3;
+const CLOCKWISE_CARDINALS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+const MAX_FALL_DISTANCE: u32 = 3;
 
 #[inline]
-pub(super) const fn step_cost_milli(is_diagonal: bool, dy: i32) -> u32 {
+const fn step_cost_milli(is_diagonal: bool, dy: i32) -> u32 {
     match (is_diagonal, dy) {
         (false, 0) => 1000,
         (true, 0) | (false, 1) | (false, -1) => 1414,
@@ -159,23 +158,20 @@ impl<'a> SearchView<'a> {
             can_jump_head,
         };
         let mut cardinals = [None; 4];
-        for (i, &(dx, dz)) in CARDINAL_ORDER.iter().enumerate() {
+        for (i, &(dx, dz)) in CLOCKWISE_CARDINALS.iter().enumerate() {
             if let Some(step) = self.find_accepted(&node, dx, dz) {
                 cardinals[i] = Some(step);
                 self.offer_step(space, &node, step, false);
             }
         }
-        // Admit diagonals only when both flanking cardinals are passable without climbing.
         for i in 0..4 {
             let next = (i + 1) & 3;
             if let (Some(a), Some(b)) = (cardinals[i], cardinals[next])
                 && a.ly <= node.ly
                 && b.ly <= node.ly
-                && a.step_type.malus_milli() >= 0
-                && b.step_type.malus_milli() >= 0
             {
-                let (dx_a, dz_a) = CARDINAL_ORDER[i];
-                let (dx_b, dz_b) = CARDINAL_ORDER[next];
+                let (dx_a, dz_a) = CLOCKWISE_CARDINALS[i];
+                let (dx_b, dz_b) = CLOCKWISE_CARDINALS[next];
                 if let Some(diag) = self.find_accepted(&node, dx_a + dx_b, dz_a + dz_b) {
                     self.offer_step(space, &node, diag, true);
                 }

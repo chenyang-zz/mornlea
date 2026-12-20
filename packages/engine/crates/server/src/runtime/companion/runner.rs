@@ -219,7 +219,6 @@ mod tests {
     #[test]
     fn out_of_grid_goal_yields_partial_frontier_and_blocked_start_fails() {
         let mut pending = PendingCompanionPaths::new();
-        // Out-of-grid goal walks to the nearest frontier cell with reached == false.
         pending.issue(vec![flat_request(companion(1), 9)]).unwrap();
         let outcomes = pending.take_outcomes();
         match &outcomes[0].outcome {
@@ -233,12 +232,10 @@ mod tests {
             other => panic!("expected a partial path, got {other:?}"),
         }
 
-        // Goal behind the start edge with no closer standing cell fails cleanly.
         pending.issue(vec![flat_request(companion(1), -5)]).unwrap();
         let outcomes = pending.take_outcomes();
         assert_eq!(outcomes[0].outcome, PathOutcome::Failed);
 
-        // Non-standing start also fails cleanly.
         let mut bad_start = flat_request(companion(1), 4);
         bad_start.start = BlockPos::new(0, 64, 0);
         pending.issue(vec![bad_start]).unwrap();
