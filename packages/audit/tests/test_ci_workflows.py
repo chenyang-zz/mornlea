@@ -694,7 +694,7 @@ def test_ci_linux_bundle_restores_target_and_rejects_mutations(
         "origin",
         "readelf-error",
         "mesh",
-        "collision",
+        "worldgen",
         "nm-error",
         "ldd-error",
         "wrong-library",
@@ -746,7 +746,7 @@ exit 0
             """#!/usr/bin/env bash
 [[ "$*" == '-D --defined-only bin/libmornlea_engine.so' ]] || exit 92
 [[ $CI_TEST_MODE != nm-error ]] || exit 42
-for entry in mesh:mornlea_mesh_section collision:mornlea_collision_resolve; do
+for entry in mesh:mornlea_mesh_section worldgen:mornlea_worldgen_chunk; do
   [[ $CI_TEST_MODE == "${entry%%:*}" ]] || printf '0001 T %s\n' "${entry#*:}"
 done
 exit 0
@@ -796,7 +796,7 @@ exit 1
             "origin",
             "readelf-error",
             "mesh",
-            "collision",
+            "worldgen",
             "nm-error",
         ]
         if before_detach:

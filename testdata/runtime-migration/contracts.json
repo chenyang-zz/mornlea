@@ -1134,105 +1134,6 @@
       ]
     },
     {
-      "id": "kernel.mornlea_collision_resolve",
-      "kind": "kernel",
-      "role": "event",
-      "current_version": "current",
-      "supported_versions": [
-        "current"
-      ],
-      "source": "packages/engine/include/mornlea_engine.h",
-      "eventual_owner": "mornlea_engine",
-      "numeric_semantics": "IEEE-754 binary32 little-endian; swept AABB; fail closed on invalid layout",
-      "sources": [
-        {
-          "path": "packages/engine/crates/engine/src/collision.rs",
-          "sha256": "sha256:a9fd1d17732e7c12e092acf6d6d275b6f6862239baf50f936cd4acd6b8707f1c"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/collision/bounds.rs",
-          "sha256": "sha256:3ddb54cd3d485d8f54970b3e4bb7dffdd19088d8cf13e26116af81ca49a420a8"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/collision.rs",
-          "sha256": "sha256:9b19070bfa9feafd28c1fd0cfe5994f6d6558d4d53a4ec5a46942a7edea5219b"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:ce0f1964638008f13261b85a6e0a9ed4460d35a34c7b16c6ce8b579d634545f1"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/collision.rs",
-          "sha256": "sha256:8762b467141f08908ec62a624e380b6794ef6e8658c2787fd61e9bb4dd87fcdb"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/collision.rs",
-          "sha256": "sha256:16bfb4a8538e33763a42b8b78520e6ad14921e14fbdb60b2438223fbd06a4a6a"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:edfd120f29e3e1541c5e5209b1159b6850350b749ecfdcf0ba96cb34c4e8b83d"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/collision.rs",
-          "sha256": "sha256:d619e9b765528efecec3786ababd11c9583f887cc7b0253e09e277e874be062a"
-        },
-        {
-          "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
-        },
-        {
-          "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
-        }
-      ],
-      "cases": [
-        "kernel.mornlea_collision_resolve/current/floor-wall",
-        "kernel.mornlea_collision_resolve/current/invalid-used-nan",
-        "kernel.mornlea_collision_resolve/current/short-output-15"
-      ]
-    },
-    {
       "id": "kernel.mornlea_fluid_eval_batch",
       "kind": "kernel",
       "role": "event",
@@ -1246,11 +1147,11 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
+          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
@@ -1290,7 +1191,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_eval.rs",
@@ -1298,7 +1199,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
+          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1349,11 +1250,11 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
+          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
@@ -1401,7 +1302,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_rescan.rs",
@@ -1409,7 +1310,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
+          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1461,11 +1362,11 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
+          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/lod.rs",
@@ -1513,7 +1414,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/lod.rs",
@@ -1521,7 +1422,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
+          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1573,11 +1474,11 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
+          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/mesh.rs",
@@ -1637,7 +1538,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/mesh.rs",
@@ -1645,7 +1546,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
+          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1683,114 +1584,6 @@
       ]
     },
     {
-      "id": "kernel.mornlea_physics_step",
-      "kind": "kernel",
-      "role": "event",
-      "current_version": "current",
-      "supported_versions": [
-        "current"
-      ],
-      "source": "packages/engine/include/mornlea_engine.h",
-      "eventual_owner": "mornlea_engine",
-      "numeric_semantics": "IEEE-754 binary32 little-endian; layout-versioned MGP1 header; reject non-finite used inputs",
-      "sources": [
-        {
-          "path": "packages/engine/crates/engine/src/collision.rs",
-          "sha256": "sha256:a9fd1d17732e7c12e092acf6d6d275b6f6862239baf50f936cd4acd6b8707f1c"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/collision/bounds.rs",
-          "sha256": "sha256:3ddb54cd3d485d8f54970b3e4bb7dffdd19088d8cf13e26116af81ca49a420a8"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/collision.rs",
-          "sha256": "sha256:9b19070bfa9feafd28c1fd0cfe5994f6d6558d4d53a4ec5a46942a7edea5219b"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:ce0f1964638008f13261b85a6e0a9ed4460d35a34c7b16c6ce8b579d634545f1"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/collision.rs",
-          "sha256": "sha256:16bfb4a8538e33763a42b8b78520e6ad14921e14fbdb60b2438223fbd06a4a6a"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/physics.rs",
-          "sha256": "sha256:9feffb86b97aa33e898cb941c3aa00c60b75256c3658a4557becf67f980d3b54"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:edfd120f29e3e1541c5e5209b1159b6850350b749ecfdcf0ba96cb34c4e8b83d"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/physics.rs",
-          "sha256": "sha256:7b012b5c4d718fa346fe7778885b43ea9a6d75b898250b52a02b1fc6c38ee0e9"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/step.rs",
-          "sha256": "sha256:37ecc74d1051587621692a4f81c1112e6c34e8b9a5c99187d93473ab5b4fb92d"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/physics.rs",
-          "sha256": "sha256:2c52d0bf65fcdc5cbda37b75a9b550b53ba4d76463b9ce462e3629994298d319"
-        },
-        {
-          "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
-        },
-        {
-          "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
-        }
-      ],
-      "cases": [
-        "kernel.mornlea_physics_step/current/axis-two",
-        "kernel.mornlea_physics_step/current/floor-landing",
-        "kernel.mornlea_physics_step/current/ulp-sweep-accept",
-        "kernel.mornlea_physics_step/current/ulp-sweep-reject"
-      ]
-    },
-    {
       "id": "kernel.mornlea_tree_blocks",
       "kind": "kernel",
       "role": "event",
@@ -1804,11 +1597,11 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
+          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
@@ -1852,7 +1645,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/tree_blocks.rs",
@@ -1860,7 +1653,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
+          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1911,11 +1704,11 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
+          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
@@ -1963,7 +1756,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_chunk.rs",
@@ -1971,7 +1764,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
+          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -2022,11 +1815,11 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
+          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:f10e815ca230863d4b502168260c834f49364bebbb28c9c304611b4a6b8c3765"
+          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
@@ -2074,7 +1867,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_probe.rs",
@@ -2082,7 +1875,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
+          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -2174,7 +1967,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:751cb04aa1ac211856904a28568a1034ee16e8ef2d6a3676c2fb17a6eae9b329"
+          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/path_grid.rs",
@@ -17744,75 +17537,6 @@
       "rust_consumer": "mornlea_domain"
     },
     {
-      "id": "kernel.mornlea_collision_resolve/current/floor-wall",
-      "family": "kernel.mornlea_collision_resolve",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 16
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/collision/floor-wall.input.bin",
-        "sha256": "sha256:120b466d45b3e34d4d0247386d117c1caeadb7af2d929eb5624fac6b34253d0e"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/collision/floor-wall.expected.json",
-        "sha256": "sha256:b20714fc575281bad7c2be52453d10aa2605bfac915d9fbfc718e74222d8b09b"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_collision_resolve/current/invalid-used-nan",
-      "family": "kernel.mornlea_collision_resolve",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 16
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/collision/invalid-used-nan.input.bin",
-        "sha256": "sha256:d553eb6c3952871286b7cec9869b3e30123e89a369073a25ceacd83339b4fdd0"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/collision/invalid-used-nan.expected.json",
-        "sha256": "sha256:8df0cbcc120820643663200c1c86e1fb9d1dccbd27f3f9f2b022d7b3e15c0f1b"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_collision_resolve/current/short-output-15",
-      "family": "kernel.mornlea_collision_resolve",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "short",
-        "output_capacity": 15
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/collision/short-output-15.input.bin",
-        "sha256": "sha256:120b466d45b3e34d4d0247386d117c1caeadb7af2d929eb5624fac6b34253d0e"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/collision/short-output-15.expected.json",
-        "sha256": "sha256:f1a1a8e4f6319c514e6c9beabf01007d1fb6d06d2f29f67ca63a987566d04969"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
       "id": "kernel.mornlea_fluid_eval_batch/current/count-4097",
       "family": "kernel.mornlea_fluid_eval_batch",
       "version": "current",
@@ -18131,98 +17855,6 @@
       "expected": {
         "path": "testdata/runtime-migration/cases/kernel/mesh/six-faces.expected.json",
         "sha256": "sha256:8442f6fb9282c77266920cafa4c3e21e545ab80bfb30ec3b595a54bea68d9278"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_physics_step/current/axis-two",
-      "family": "kernel.mornlea_physics_step",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 32
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/axis-two.input.bin",
-        "sha256": "sha256:8e619cb0f1b22a879130d09e164e6726d51b8afb09c9a1d0047d4ec6aaecc31c"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/axis-two.expected.json",
-        "sha256": "sha256:5e6b50efda972d861b4fd239efbf5640584493d4e01f593b7432ac0765b5ab08"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_physics_step/current/floor-landing",
-      "family": "kernel.mornlea_physics_step",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 32
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/floor-landing.input.bin",
-        "sha256": "sha256:bbcf612f20587f766c02ac87cdaaa0a1da4d06931ae2d4390bfa8188012ae7df"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/floor-landing.expected.json",
-        "sha256": "sha256:e4a4c0491f911ada98a5adca880292569f02191715be76185e975d1af84505e7"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_physics_step/current/ulp-sweep-accept",
-      "family": "kernel.mornlea_physics_step",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 32
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/ulp-sweep-accept.input.bin",
-        "sha256": "sha256:ac6577ddf1061414c86211c8c38febc77bf82e93f85a880240429d41fede75c3"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/ulp-sweep-accept.expected.json",
-        "sha256": "sha256:a81db92d711f8359de17878c0f6b4922779311317cb5085e01a625e7e06f6bac"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_physics_step/current/ulp-sweep-reject",
-      "family": "kernel.mornlea_physics_step",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 32
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/ulp-sweep-reject.input.bin",
-        "sha256": "sha256:17cff78a0d55194844eae48ef06a6e34fc07f71665479bbc7421563e5d44b44c"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/physics/ulp-sweep-reject.expected.json",
-        "sha256": "sha256:5e6b50efda972d861b4fd239efbf5640584493d4e01f593b7432ac0765b5ab08"
       },
       "checkpoints": [
         "0"
