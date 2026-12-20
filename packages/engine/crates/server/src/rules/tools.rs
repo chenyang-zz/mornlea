@@ -220,6 +220,9 @@ fn prepare_tool(
                 )
             }
             Command::PlaceWater(_) => {
+                if hit.inside {
+                    return Err(ToolFailure::Refused(RejectReason::Occupied));
+                }
                 let target = adjacent(hit.observed.pos, hit.face)?;
                 let observed = view
                     .observation(dimension, target)

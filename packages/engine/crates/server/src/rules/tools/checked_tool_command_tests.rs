@@ -219,3 +219,98 @@ fn checked_tool_trace_capacity_contract_example() {
     );
     assert!(context.events().is_empty());
 }
+
+#[test]
+fn place_water_inside_outline_refuses_occupied_while_collect_water_allows_inside() {
+    let wheat_pos = BlockPos::new(1, 65, 0);
+    let west_pos = BlockPos::new(0, 65, 0);
+    let look_east = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+    let chunk_key = crate::core::contracts::ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let stage_scene = |context: &mut TickContext<'_>, block_at_eye: u16, held_item: u16| {
+        let session = SessionKey::from_raw(1).unwrap();
+        let mut actor_record = owned_actor(session);
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = ItemStack {
+            item: held_item,
+            count: 1,
+            durability: 0,
+        };
+        let env = EnvironmentState {
+            seed: 7,
+            next_tick: 0,
+            world_time: 0,
+            day_phase_offset: 0,
+            season_offset: 0,
+            weather: Weather::Clear,
+            weather_remaining: 0,
+            difficulty: 0,
+            tunables: RuleTunables::source_defaults(),
+        };
+        if let ActorBody::Player(ref mut save) = actor_record.body {
+            save.current.position = [1.5, 64.0, 0.5];
+            save.yaw = -std::f32::consts::FRAC_PI_2;
+            save.pitch = 0.0;
+        }
+        actor_record = ActorRecord::try_new(
+            actor_record.key,
+            actor_record.lifecycle,
+            actor_record.dimension,
+            MotionState::new(MotionStateParts {
+                position: FiniteVec3::try_new([1.5, 64.0, 0.5]).unwrap(),
+                velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+                on_ground: true,
+            }),
+            look_east,
+            actor_record.survival,
+            actor_record.body,
+        )
+        .unwrap();
+        context.stage(RuleEffect::Environment(env)).unwrap();
+        context.stage(RuleEffect::Actor(actor_record)).unwrap();
+        context.preload_inventory(ActorKey::Player(session), inv);
+        context.preload_block(BlockObservation::try_new(chunk_key, 1, 1, west_pos, AIR).unwrap());
+        context.preload_block(
+            BlockObservation::try_new(chunk_key, 1, 1, wheat_pos, block_at_eye).unwrap(),
+        );
+        session
+    };
+
+    let mut place_state = authority();
+    let mut context = TickContext::harness(&mut place_state, TickBudget::full());
+    let session = stage_scene(&mut context, WHEAT_LAST, ITEM_WATER_BUCKET);
+    let place_cmd = envelope(Command::PlaceWater(look_east));
+    assert_eq!(
+        settle_command(&mut context, &place_cmd),
+        Ok(CommandDisposition::Refused(RejectReason::Occupied))
+    );
+    assert_eq!(
+        context
+            .read()
+            .observation(Dimension::OVERWORLD, west_pos)
+            .unwrap()
+            .block,
+        AIR
+    );
+    assert_eq!(
+        context
+            .read()
+            .inventory(ActorKey::Player(session))
+            .unwrap()
+            .slots[0]
+            .item,
+        ITEM_WATER_BUCKET
+    );
+
+    drop(context);
+    let mut collect_state = authority();
+    let mut context = TickContext::harness(&mut collect_state, TickBudget::full());
+    stage_scene(&mut context, WATER_SOURCE, ITEM_EMPTY_BUCKET);
+    let collect_cmd = envelope(Command::CollectWater(look_east));
+    assert!(matches!(
+        settle_command(&mut context, &collect_cmd),
+        Ok(CommandDisposition::Settled(_))
+    ));
+}

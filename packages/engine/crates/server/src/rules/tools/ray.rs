@@ -18,6 +18,7 @@ enum ToolCell {
 pub(super) struct RayHit {
     pub(super) observed: BlockObservation,
     pub(super) face: RayFace,
+    pub(super) inside: bool,
 }
 
 struct ToolRayWorld<'a, 'b> {
@@ -111,6 +112,7 @@ pub(super) fn cast_ray(
                 RayHit {
                     observed,
                     face: found.hit.face,
+                    inside: found.hit.inside,
                 },
             )),
             ToolCell::OutOfBoundsAir => Err(ToolFailure::Refused(RejectReason::NoTarget)),

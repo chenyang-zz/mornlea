@@ -99,6 +99,9 @@ fn resolve_place_inner(
     )
     .map_err(PlacementResolveFailure::from_preflight)?
     .ok_or(Refused(RejectReason::NoTarget))?;
+    if hit.inside {
+        return Err(Refused(RejectReason::Occupied));
+    }
     let form =
         placeable_block_at_face(held.item, hit.face).ok_or(Refused(RejectReason::InvalidBlock))?;
     let target = adjacent(hit.observed.pos, hit.face);

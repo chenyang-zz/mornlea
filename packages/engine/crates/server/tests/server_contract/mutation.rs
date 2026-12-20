@@ -1281,7 +1281,7 @@ fn missing_item_occupied_protected_refused() {
                 BlockPos::new(0, 65, 1),
                 BlockPos::new(0, 65, 2),
             ];
-            context.preload_block(observation(BlockPos::new(0, 65, -1), STONE));
+            context.preload_block(observation(BlockPos::new(0, 65, -1), AIR));
             let before = probe(context, &cells, &[actor], &[], &[]);
             let refused = resolve_place(actor, &south_intent(), &context.read());
             assert_eq!(refused, Err(RuleReject::Wire(RejectReason::Occupied)));
@@ -3481,4 +3481,46 @@ fn torch_fluid_refusal_precedes_full_cell_overlap() {
             },
         );
     }
+}
+
+#[test]
+fn placement_inside_mature_wheat_outline_refuses_occupied_with_empty_back_cell() {
+    let wheat_pos = BlockPos::new(1, 65, 0);
+    let west_pos = BlockPos::new(0, 65, 0);
+    let cells = [(west_pos, AIR), (wheat_pos, 44)];
+    let look_east = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+    support_geometry(
+        [1.5, 64.0, 0.5],
+        look_east,
+        ITEM_DIRT,
+        &cells,
+        |ctx, session, intent| {
+            let actor = ActorKey::Player(session);
+            let before = probe(ctx, &[west_pos, wheat_pos], &[actor], &[], &[]);
+            assert_eq!(
+                resolve_place(actor, intent, &ctx.read()),
+                Err(RuleReject::Wire(RejectReason::Occupied))
+            );
+            assert_eq!(
+                probe(ctx, &[west_pos, wheat_pos], &[actor], &[], &[]),
+                before
+            );
+            assert_eq!(
+                ctx.read()
+                    .observation(Dimension::OVERWORLD, west_pos)
+                    .unwrap()
+                    .block,
+                AIR
+            );
+            let mined = resolve_mine(
+                actor,
+                &primary_control(-std::f32::consts::FRAC_PI_2, 0.0),
+                &ctx.read(),
+            )
+            .expect("mining inside mature wheat outline still resolves")
+            .expect("mature wheat breaks on first hit");
+            let outcome = ctx.transaction().try_mine(mined).expect("mine wheat");
+            assert_eq!(outcome.changed[0].pos, wheat_pos);
+        },
+    );
 }

@@ -306,6 +306,7 @@ fn block_center(pos: BlockPos) -> FiniteVec3 {
 struct RayHit {
     observed: BlockObservation,
     face: RayFace,
+    inside: bool,
 }
 
 fn cast_interaction_ray(
@@ -320,6 +321,7 @@ fn cast_interaction_ray(
         Ok(hit) => Ok(hit.map(|hit| RayHit {
             observed: hit.observed,
             face: hit.face,
+            inside: hit.inside,
         })),
         Err(TargetRayError::InvalidRay | TargetRayError::VisitLimit) => {
             Err(RuleReject::Wire(RejectReason::InvalidRay))
