@@ -249,3 +249,37 @@ fn far_plane_clips_a_crossing_quad_and_preserves_empty_depth() {
         assert_eq!(row[2..], [[0.; 4]; 2]);
     }
 }
+
+#[test]
+fn non_finite_daylight_renders_finite_dark_pixels() {
+    let mut cam = camera(4);
+    cam.daylight = f32::NAN;
+    let mut out = [[1.; 4]; 16];
+    render(
+        &cam,
+        &[solid(&quad(2., 0))],
+        &[255; ATLAS_LAYER_BYTES],
+        &mut out,
+    );
+    assert!(out.iter().all(|pixel| pixel.iter().all(|c| c.is_finite())));
+    assert!(out.iter().all(|pixel| pixel[3] > 0. && pixel[0] < 0.1));
+}
+
+#[test]
+fn nan_footprint_falls_back_to_mip0_and_enforces_cutout_discard() {
+    let mut layer = [[0u8; 4]; 341];
+    layer[0] = [255, 128, 0, 0];
+    let linear = std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2));
+    let opaque = Material {
+        layer: &layer,
+        cutout: false,
+    };
+    let cutout = Material {
+        layer: &layer,
+        cutout: true,
+    };
+    let color = opaque.sample(0.0, 0.0, f32::NAN, &linear).expect("opaque");
+    assert!(color.iter().all(|c| c.is_finite()));
+    assert_eq!(color[0], 1.0);
+    assert_eq!(cutout.sample(0.0, 0.0, f32::NAN, &linear), None);
+}

@@ -41,6 +41,9 @@ impl RenderBackend for ServerRenderBackend {
         if let Some(pass) = &self.software
             && material != self.materials[2].get_rid()
         {
+            if !surface.vertices.len().is_multiple_of(4) {
+                return Err(abi::STATUS_INPUT_REJECTED);
+            }
             pass.scene.borrow_mut().stage(
                 mesh,
                 &surface.vertices,

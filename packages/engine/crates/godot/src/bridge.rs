@@ -51,6 +51,10 @@ struct TerrainAtlas {
 
 impl Drop for TerrainAtlas {
     fn drop(&mut self) {
+        if !MornleaClientBridge::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread atlas RID free");
+            return;
+        }
         RenderingServer::singleton().free_rid(self.texture);
     }
 }
@@ -140,15 +144,16 @@ impl INode for MornleaClientBridge {
 
     fn exit_tree(&mut self) {
         // Node teardown is the one owner-side moment the atlas may be
-        // freed: the session close inside has already reset the stage and
-        // freed every table-owned mesh and instance RID, and the rendering
-        // server still exists on this (main) thread.
+        // freed: close resets the stage, detach_terrain drops the terrain
+        // backend (including any software draw callback and composite
+        // instance), and the rendering server still exists on this thread.
         self.session.close();
         if let Err(error) = crate::abi::boundary::guard_native(Self::on_main_thread(), || {
             self.rust_cores.close_all()
         }) {
             godot_error!("Rust client bridge teardown failed: {error:?}");
         }
+        self.session.detach_terrain();
         self.terrain_atlas = None;
     }
 }

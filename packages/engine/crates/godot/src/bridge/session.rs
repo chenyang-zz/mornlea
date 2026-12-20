@@ -211,6 +211,12 @@ impl BridgeSession {
         self.terrain = Some(terrain);
     }
 
+    /// Drop the attached terrain pipeline during node teardown so backend
+    /// passes and callbacks release before the owning atlas RID is freed.
+    pub(crate) fn detach_terrain(&mut self) {
+        self.terrain = None;
+    }
+
     /// One renderer may consume the pilot or one token-bound Rust publication.
     pub(super) fn present_terrain(
         &mut self,

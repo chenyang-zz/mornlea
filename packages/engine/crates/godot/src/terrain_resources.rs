@@ -58,7 +58,9 @@
 //! RIDs (one mesh plus one instance — surfaces are mesh-internal, not
 //! separate RIDs), so the worst case is two table-owned RIDs per live
 //! section on top of the three borrowed material RIDs and the borrowed
-//! scenario. The live-section count itself is bounded by the caller's
+//! scenario. On `Apple Software Renderer`, the backend also holds one
+//! shared composite instance RID for the software terrain pass. The
+//! live-section count itself is bounded by the caller's
 //! upload budget and reclamation policy, which the later terrain tasks
 //! own; [`TerrainRenderer::facts`] is the pilot report's decodable
 //! accounting surface for those limits.

@@ -3,6 +3,7 @@
 mod raster;
 
 use crate::quad_decode::ExpandedVertex;
+use godot::classes::rendering_server::ShadowCastingSetting;
 use godot::classes::{
     Image, ImageTexture, QuadMesh, RenderingServer, Shader, ShaderMaterial, Viewport, image::Format,
 };
@@ -117,6 +118,7 @@ impl TerrainPass {
         }
         server.instance_set_base(instance, mesh.get_rid());
         server.instance_set_ignore_culling(instance, true);
+        server.instance_geometry_set_cast_shadows_setting(instance, ShadowCastingSetting::OFF);
         server.instance_set_visible(instance, false);
         server.instance_set_scenario(instance, scenario);
 
@@ -157,10 +159,36 @@ impl TerrainPass {
 
 impl Drop for TerrainPass {
     fn drop(&mut self) {
+        if !godot::init::is_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread software pass teardown");
+            return;
+        }
         let mut server = RenderingServer::singleton();
-        server.disconnect("frame_pre_draw", &self.callback);
+        if server.is_connected("frame_pre_draw", &self.callback) {
+            server.disconnect("frame_pre_draw", &self.callback);
+        }
         server.free_rid(self.instance);
     }
+}
+
+fn viewport_dimensions(width: f32, height: f32) -> Option<(usize, usize)> {
+    if !width.is_finite() || !height.is_finite() || width < 1.0 || height < 1.0 {
+        return None;
+    }
+    Some((width as usize, height as usize))
+}
+
+fn parse_daylight(value: Variant) -> Option<f32> {
+    let daylight = if value.is_nil() {
+        1.0
+    } else if let Ok(level) = value.try_to::<f32>() {
+        level
+    } else if let Ok(level) = value.try_to::<i64>() {
+        level as f32
+    } else {
+        return None;
+    };
+    daylight.is_finite().then_some(daylight)
 }
 
 fn camera(viewport: &Gd<Viewport>, opaque: &Gd<ShaderMaterial>) -> Option<Camera> {
@@ -169,14 +197,12 @@ fn camera(viewport: &Gd<Viewport>, opaque: &Gd<ShaderMaterial>) -> Option<Camera
     }
     let camera = viewport.get_camera_3d()?;
     let size = viewport.get_visible_rect().size;
-    if size.x < 1.0 || size.y < 1.0 {
-        return None;
-    }
+    let (width, height) = viewport_dimensions(size.x, size.y)?;
     let view = camera.get_camera_transform().affine_inverse();
     let projection = camera.get_camera_projection();
     Some(Camera {
-        width: size.x as usize,
-        height: size.y as usize,
+        width,
+        height,
         view: std::array::from_fn(|i| {
             let [x, y, z] = view.basis.rows[i].to_array();
             [x, y, z, view.origin.to_array()[i]]
@@ -184,10 +210,7 @@ fn camera(viewport: &Gd<Viewport>, opaque: &Gd<ShaderMaterial>) -> Option<Camera
         projection: std::array::from_fn(|i| {
             std::array::from_fn(|j| projection.cols[j].to_array()[i])
         }),
-        daylight: opaque
-            .get_shader_parameter("daylight")
-            .try_to::<f32>()
-            .ok()?,
+        daylight: parse_daylight(opaque.get_shader_parameter("daylight"))?,
     })
 }
 

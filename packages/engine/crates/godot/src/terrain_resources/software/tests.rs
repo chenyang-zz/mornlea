@@ -73,3 +73,20 @@ fn replacement_publishes_both_classes_and_only_successful_draws_are_reused() {
     assert!(!scene.draw(None, |_, _| panic!("missing camera")));
     assert!(!scene.draw(Some(view()), |_, _| false));
 }
+
+#[test]
+fn viewport_dimensions_rejects_degenerate_and_non_finite_extents() {
+    assert_eq!(viewport_dimensions(800.0, 450.0), Some((800, 450)));
+    for (width, height) in [
+        (0.5, 450.0),
+        (800.0, 0.5),
+        (0.0, 0.0),
+        (-4.0, 16.0),
+        (f32::NAN, 16.0),
+        (16.0, f32::NAN),
+        (f32::INFINITY, 16.0),
+        (16.0, f32::NEG_INFINITY),
+    ] {
+        assert_eq!(viewport_dimensions(width, height), None);
+    }
+}

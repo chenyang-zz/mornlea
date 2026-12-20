@@ -326,15 +326,11 @@ impl MornleaClientBridge {
         }
 
         let atlas = self.atlas_texture()?;
-        let mut server = RenderingServer::singleton();
         let materials = TerrainMaterials {
             opaque: opaque.get_rid(),
             cutout: cutout.get_rid(),
             water: water.get_rid(),
         };
-        for material in [materials.opaque, materials.cutout, materials.water] {
-            server.material_set_param(material, "atlas", &Variant::from(atlas.texture));
-        }
 
         let renderer = TerrainRenderer::new(
             production_render_backend(
@@ -348,6 +344,10 @@ impl MornleaClientBridge {
         );
         let stage = TerrainBudgetStage::new(renderer)
             .map_err(|word| (word, "the terrain mesh worker could not start".to_string()))?;
+        let mut server = RenderingServer::singleton();
+        for material in [materials.opaque, materials.cutout, materials.water] {
+            server.material_set_param(material, "atlas", &Variant::from(atlas.texture));
+        }
         Ok((BridgeTerrain::assemble(stage, inputs.clone()), atlas))
     }
 

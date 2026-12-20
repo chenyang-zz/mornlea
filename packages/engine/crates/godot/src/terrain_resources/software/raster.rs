@@ -62,7 +62,11 @@ pub(super) fn render(
         pixels: output,
         linear: std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2)),
     };
-    let level = camera.daylight.clamp(0.0, 1.0);
+    let level = if camera.daylight.is_finite() {
+        camera.daylight.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let gate = ((level - 0.15) / 0.35).clamp(0.0, 1.0);
     let day = gate * gate * (3.0 - 2.0 * gate);
     let ambient = 0.3 + 0.7 * day;
@@ -201,7 +205,7 @@ impl Target<'_> {
         let (bx, by) = (b.x - a.x, b.y - a.y);
         let (cx, cy) = (c.x - a.x, c.y - a.y);
         let area = bx * cy - cx * by;
-        if area == 0.0 {
+        if !area.is_finite() || area == 0.0 {
             return;
         }
         // Planes for depth, reciprocal w, UV and light in screen space.
@@ -235,10 +239,14 @@ impl Target<'_> {
                 let offset = x as f64 - a.x;
                 let value = |i: usize| row_values[i] + dx[i] * offset;
                 let depth = value(0) as f32;
-                if depth <= pixel[3] {
+                if !depth.is_finite() || depth <= pixel[3] {
                     continue;
                 }
-                let w = value(1).recip();
+                let inv_w = value(1);
+                if !inv_w.is_finite() || inv_w <= 0.0 {
+                    continue;
+                }
+                let w = inv_w.recip();
                 let (u, v) = (value(2) * w, value(3) * w);
                 // Match the shader's 2x2 fragment derivatives. The finite
                 // difference of (u/w)/(1/w) uses the neighbor's reciprocal
@@ -274,8 +282,12 @@ impl Material<'_> {
             let start = [0, 256, 320, 336, 340][level];
             self.layer[start + (y >> level) * (16 >> level) + (x >> level)]
         };
-        if area <= 1.0 || area >= 256.0 {
-            let [r, g, b, a] = texel(if area <= 1.0 { 0 } else { 4 });
+        if area.is_nan() || area <= 1.0 {
+            let [r, g, b, a] = texel(0);
+            return (!self.cutout || a >= 128).then(|| [r, g, b].map(|i| linear[i as usize]));
+        }
+        if area >= 256.0 {
+            let [r, g, b, a] = texel(4);
             return (!self.cutout || a >= 128).then(|| [r, g, b].map(|i| linear[i as usize]));
         }
         let lod = area.log2() * 0.5;
