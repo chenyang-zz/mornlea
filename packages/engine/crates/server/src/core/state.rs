@@ -16,8 +16,6 @@ use domain::{
     EventRecipient, FiniteVec3, HostileId, LookAngles, MotionState, PassiveId, PlayerId,
     RejectReason, RoutedEvent, TaskFailure, TaskState, Weather, WorldState,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 use protocol::{
     AdmittedLogin, Direction, PlayIntent, ProtocolCodec, ProtocolError, ServerPacket, State,
 };
@@ -67,6 +65,8 @@ mod ports;
 mod restoration;
 pub(crate) use ports::encode_packet;
 mod path_read;
+mod ray_read;
+pub use ray_read::AuthorityRayReader;
 mod read;
 pub(crate) use read::{DropRehearsal, ObservationTrace};
 mod budget;

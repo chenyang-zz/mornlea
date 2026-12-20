@@ -347,33 +347,30 @@ pub(super) fn clear_ray(
             field: "combat_actor",
         });
     };
-    let mut cursor = RayCursor::try_new(Ray {
-        origin: eye,
-        direction: unit,
-        maximum: REACH,
-    })
-    .map_err(|_| ServerError::InvalidInput {
-        field: "combat_actor",
-    })?;
-    for _ in 0..8 {
-        let batch =
-            NativeRaycast
-                .next_batch(&mut cursor)
-                .map_err(|_| ServerError::InvalidInput {
-                    field: "combat_actor",
-                })?;
-        for cell in batch.records() {
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    match traverse_ray_limited(
+        Ray {
+            origin: eye,
+            direction: unit,
+            maximum: REACH,
+        },
+        8 * 64,
+        |cell| {
             let pos = BlockPos::new(cell.cell[0], cell.cell[1], cell.cell[2]);
-            let Some(observed) = view.observation(dimension, pos) else {
-                return Ok(false);
+            let Some(observed) = reader.observation(pos) else {
+                return ControlFlow::Break(false);
             };
-            if target_block(view, dimension, pos, observed.block) {
-                return Ok(cell.distance >= target_distance);
+            if reader.is_target(pos, observed.block) {
+                return ControlFlow::Break(cell.distance >= target_distance);
             }
-        }
-        if batch.is_done() {
-            return Ok(true);
-        }
+            ControlFlow::Continue(())
+        },
+    ) {
+        Ok(Some(clear)) => Ok(clear),
+        Ok(None) => Ok(true),
+        Err(RayTraversalError::VisitLimit) => Ok(false),
+        Err(RayTraversalError::InvalidInput) => Err(ServerError::InvalidInput {
+            field: "combat_actor",
+        }),
     }
-    Ok(false)
 }

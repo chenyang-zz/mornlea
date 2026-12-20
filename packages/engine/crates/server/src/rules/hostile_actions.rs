@@ -32,16 +32,17 @@
 //! only shard spawns and shoot-cooldown runtimes. The producer never reads
 //! or writes attack cooldowns and never damages.
 
+use std::ops::ControlFlow;
+
 use domain::{BlockPos, Dimension, FiniteVec3, ProjectileKind};
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
+use engine::native::contracts::raycast::{Ray, RayTraversalError};
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, HostileMeleeAttack,
     HostileMeleeBatch, PhaseReport, ProjectileRecord, RuleCall, RuleEffect, RulePhase, ServerError,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
-use crate::core::state::{AuthorityReadView, TickContext};
+use crate::core::interaction::{look_direction, normalized_direction, traverse_ray_limited};
+use crate::core::state::{AuthorityRayReader, AuthorityReadView, TickContext};
 use crate::rules::hostile_actors::{PlayerFact, nearest_target};
 use crate::rules::projectiles;
 
@@ -310,40 +311,34 @@ fn line_of_sight(
         floor_to_i32(target_eye[1])?,
         floor_to_i32(target_eye[2])?,
     );
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction,
-        maximum,
-    })
-    .map_err(|_| ServerError::Internal {
-        invariant: "hostile shot ray",
-    })?;
-    let mut visited = 0usize;
-    loop {
-        let batch = NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| ServerError::Internal {
-                invariant: "hostile shot ray",
-            })?;
-        for record in batch.records() {
-            visited += 1;
-            if visited > MAX_SIGHT_CELLS {
-                return Ok(false);
-            }
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    match traverse_ray_limited(
+        Ray {
+            origin,
+            direction,
+            maximum,
+        },
+        MAX_SIGHT_CELLS,
+        |record| {
             let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
             if cell == target {
-                return Ok(true);
+                return ControlFlow::Break(true);
             }
-            let Some(observed) = view.observation(dimension, cell) else {
-                return Ok(false);
+            let Some(observed) = reader.observation(cell) else {
+                return ControlFlow::Break(false);
             };
-            if target_block(view, dimension, cell, observed.block) {
-                return Ok(false);
+            if reader.is_target(cell, observed.block) {
+                return ControlFlow::Break(false);
             }
-        }
-        if batch.is_done() {
-            return Ok(true);
-        }
+            ControlFlow::Continue(())
+        },
+    ) {
+        Ok(Some(clear)) => Ok(clear),
+        Ok(None) => Ok(true),
+        Err(RayTraversalError::VisitLimit) => Ok(false),
+        Err(RayTraversalError::InvalidInput) => Err(ServerError::Internal {
+            invariant: "hostile shot ray",
+        }),
     }
 }
 

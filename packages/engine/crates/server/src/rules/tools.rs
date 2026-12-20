@@ -7,6 +7,8 @@
 //! dry farmland, and the later moisture phase reconciles hydration from the
 //! queued block change, matching the Go tick order.
 
+use std::ops::ControlFlow;
+
 use domain::items::{
     ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_EMPTY_BUCKET, ITEM_IRON_HOE,
     ITEM_STONE_HOE, ITEM_WATER_BUCKET,
@@ -15,8 +17,7 @@ use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, LookAngles,
     PlacementSuccess, RejectReason, RoutedEvent,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
-use engine::native::raycast::NativeRaycast;
+use engine::native::contracts::raycast::{Ray, RayFace};
 use storage::ItemStack;
 
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
@@ -25,8 +26,10 @@ use crate::core::contracts::{
     InventoryRecord, MutationProducer, PhaseReport, ResolvedPlacement, RuleCall, RulePhase,
     ServerError, SessionKey, WorkKind,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
-use crate::core::state::{ActionKind, AuthorityReadView, ObservationTrace, TickContext};
+use crate::core::interaction::{look_direction, normalized_direction, traverse_ray};
+use crate::core::state::{
+    ActionKind, AuthorityRayReader, AuthorityReadView, ObservationTrace, TickContext,
+};
 use std::cell::RefCell;
 
 const AIR: u16 = 0;
@@ -100,18 +103,6 @@ fn is_immature_crop(block: u16) -> bool {
         || (CARROT_FIRST..CARROT_LAST).contains(&block)
 }
 
-/// Collection adds source water to the shared solid classifier. Flowing water
-/// and open doors remain transparent; an unavailable in-height cell refuses.
-fn ray_target(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    observed: BlockObservation,
-    collect: bool,
-) -> bool {
-    (collect && observed.block == WATER_SOURCE)
-        || target_block(view, dimension, observed.pos, observed.block)
-}
-
 fn cast_ray(
     view: &AuthorityReadView<'_>,
     actor: ActorKey,
@@ -135,38 +126,37 @@ fn cast_ray(
     ];
     let direction = normalized_direction(look_direction(look.yaw(), look.pitch()))
         .ok_or(ToolFailure::Refused(RejectReason::InvalidRay))?;
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction,
-        maximum: tunables.interaction_reach(),
-    })
-    .map_err(|_| ToolFailure::Refused(RejectReason::InvalidRay))?;
-    loop {
-        let batch = NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| ToolFailure::Refused(RejectReason::InvalidRay))?;
-        for record in batch.records() {
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    let outcome = traverse_ray(
+        Ray {
+            origin,
+            direction,
+            maximum: tunables.interaction_reach(),
+        },
+        |record| {
             let pos = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
             // Source world reads outside height are immutable air, without mutation observations.
             if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&pos.y()) {
-                continue;
+                return ControlFlow::Continue(());
             }
-            let observed = view
-                .observation(dimension, pos)
-                .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))?;
-            if ray_target(view, dimension, observed, collect) {
-                return Ok((
-                    dimension,
-                    RayHit {
-                        observed,
-                        face: record.face,
-                    },
-                ));
+            let Some(observed) = reader.observation(pos) else {
+                return ControlFlow::Break(Err(ToolFailure::Refused(RejectReason::ChunkNotReady)));
+            };
+            if (collect && observed.block == WATER_SOURCE) || reader.is_target(pos, observed.block)
+            {
+                return ControlFlow::Break(Ok(RayHit {
+                    observed,
+                    face: record.face,
+                }));
             }
-        }
-        if batch.is_done() {
-            return Err(ToolFailure::Refused(RejectReason::NoTarget));
-        }
+            ControlFlow::Continue(())
+        },
+    )
+    .map_err(|_| ToolFailure::Refused(RejectReason::InvalidRay))?;
+    match outcome {
+        Some(Ok(hit)) => Ok((dimension, hit)),
+        Some(Err(err)) => Err(err),
+        None => Err(ToolFailure::Refused(RejectReason::NoTarget)),
     }
 }
 

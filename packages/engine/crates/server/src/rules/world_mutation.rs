@@ -36,8 +36,6 @@ use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, PlacementSuccess,
     RejectReason, RoutedEvent,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::RuleReject;
@@ -45,7 +43,7 @@ use crate::core::contracts::{
     ActorKey, ActorLifecycle, AuthorityInteraction, BlockObservation, BlockWrite, InteractionKind,
     PhaseReport, RuleCall, RulePhase, ServerError, SessionKey, SystemRule,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
+use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::mutation::{PlacementResolveFailure, resolve_place, resolve_place_checked};
 use crate::core::state::{AuthorityReadView, TickContext};
 
@@ -100,12 +98,7 @@ struct RayHit {
     observed: BlockObservation,
 }
 
-/// Walks the numerical ray kernel batch by batch and classifies every
-/// traversed cell against the authority view, the same walk the accepted
-/// resolvers perform: an unobserved cell refuses because the authority cannot
-/// certify geometry it has not observed, cells the shared `target_block`
-/// classifier passes over continue the walk, and the first target cell is the
-/// hit. No hit within reach refuses.
+/// Walks the shared interaction ray and returns the first observed target cell.
 fn cast_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -116,27 +109,13 @@ fn cast_ray(
     const REFUSAL: ServerError = ServerError::InvalidInput {
         field: "interaction",
     };
-    let normalized = normalized_direction(direction).ok_or(REFUSAL)?;
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction: normalized,
-        maximum: reach,
-    })
-    .map_err(|_| REFUSAL)?;
-    loop {
-        let batch = NativeRaycast.next_batch(&mut cursor).map_err(|_| REFUSAL)?;
-        for record in batch.records() {
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            match view.observation(dimension, cell) {
-                None => return Err(REFUSAL),
-                Some(observed) if !target_block(view, dimension, cell, observed.block) => {}
-                Some(observed) => return Ok(Some(RayHit { observed })),
-            }
-        }
-        if batch.is_done() {
-            return Ok(None);
-        }
-    }
+    cast_target_ray(view, dimension, origin, direction, reach)
+        .map(|hit| {
+            hit.map(|hit| RayHit {
+                observed: hit.observed,
+            })
+        })
+        .map_err(|_| REFUSAL)
 }
 
 /// Derives the door-toggle write from one authority-owned look: the ray meets

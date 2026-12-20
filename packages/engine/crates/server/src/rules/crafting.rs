@@ -54,8 +54,6 @@ use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CraftingSize, Dimension, LookAngles,
     RejectReason, StackView,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 use storage::ItemStack;
 
 use crate::contracts::{
@@ -64,7 +62,7 @@ use crate::contracts::{
     SessionKey,
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
+use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
 use crate::rules::stack_transfer;
 use crate::state::{AuthorityReadView, TickContext};
 

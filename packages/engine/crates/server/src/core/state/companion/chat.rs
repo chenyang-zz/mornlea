@@ -263,42 +263,34 @@ impl AuthorityState {
             return None;
         }
         let normalized = normalized_direction(look_direction(look.yaw(), look.pitch()))?;
-        let mut cursor = RayCursor::try_new(Ray {
-            origin,
-            direction: normalized,
-            maximum: reach,
-        })
-        .ok()?;
-        loop {
-            let batch = NativeRaycast.next_batch(&mut cursor).ok()?;
-            for record in batch.records() {
+        let mut reader = AuthorityRayReader::new(view, dimension);
+        engine::native::raycast::traverse_ray(
+            engine::native::contracts::raycast::Ray {
+                origin,
+                direction: normalized,
+                maximum: reach,
+            },
+            |record| {
                 let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
                 // Outside the fixed 3x3, out of height, or unready cells are
                 // non-targets: the walk continues past them.
                 if !(-64..320).contains(&cell.y()) {
-                    continue;
+                    return std::ops::ControlFlow::Continue(());
                 }
                 if ((cell.x() >> 4) - foot_cx).abs() > 1 || ((cell.z() >> 4) - foot_cz).abs() > 1 {
-                    continue;
+                    return std::ops::ControlFlow::Continue(());
                 }
-                let key = ChunkKey {
-                    dimension,
-                    pos: ChunkPos::new(cell.x() >> 4, cell.z() >> 4),
-                };
-                if !view.ready_chunk(key) {
-                    continue;
-                }
-                let Some(block) = view.block(dimension, cell) else {
-                    continue;
+                let Some(block) = reader.ready_block(cell) else {
+                    return std::ops::ControlFlow::Continue(());
                 };
                 if Self::chat_cell_solid(block) {
-                    return Some(cell);
+                    return std::ops::ControlFlow::Break(cell);
                 }
-            }
-            if batch.is_done() {
-                return None;
-            }
-        }
+                std::ops::ControlFlow::Continue(())
+            },
+        )
+        .ok()
+        .flatten()
     }
 
     /// Context-free solid predicate for the chat issuer capture.

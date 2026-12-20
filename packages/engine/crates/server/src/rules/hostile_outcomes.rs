@@ -4,13 +4,14 @@
 //! freezes post-motion geometry, builds all intents before any cooldown write,
 //! then validates live identity and stages each successful hit atomically.
 
+use std::ops::ControlFlow;
+
 use domain::items::{ITEM_BONE, ITEM_BOW, ITEM_NONE, ITEM_ROTTEN_FLESH};
 use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
     MotionState, MotionStateParts, RoutedEvent, SurvivalState, SurvivalStateParts,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
+use engine::native::contracts::raycast::{Ray, RayTraversalError};
 use storage::{ItemStack, PlayerLocation};
 
 use crate::core::contracts::{
@@ -18,8 +19,8 @@ use crate::core::contracts::{
     DropSource, EnvironmentState, HostileMeleeBatch, InventoryPatch, MAX_PLAYERS, PhaseReport,
     Resource, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
-use crate::core::state::{AuthorityReadView, DropRehearsal, TickContext};
+use crate::core::interaction::{look_direction, normalized_direction, traverse_ray_limited};
+use crate::core::state::{AuthorityRayReader, AuthorityReadView, DropRehearsal, TickContext};
 use crate::rules::{crafting, inventory, player_survival};
 
 const MAX_ACTORS: usize = 104;

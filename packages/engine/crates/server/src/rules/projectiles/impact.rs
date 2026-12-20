@@ -197,49 +197,28 @@ pub(super) fn block_hit_t(
         direction: delta.map(|component| component * normalize as f32),
         maximum,
     };
-    let mut cursor = RayCursor::try_new(ray).map_err(|_| ServerError::InvalidInput {
-        field: "projectile_ray",
-    })?;
-    // Production arrows and shards cross at most a few cells per step. A
-    // malformed resolved record cannot turn one tick into an unbounded walk.
-    for _ in 0..MAX_RAY_BATCHES {
-        let batch =
-            NativeRaycast
-                .next_batch(&mut cursor)
-                .map_err(|_| ServerError::InvalidInput {
-                    field: "projectile_ray",
-                })?;
-        for record in batch.records() {
-            let pos = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            let Some(observed) = view.observation(dimension, pos) else {
-                return Ok(None);
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    match traverse_ray_limited(ray, MAX_RAY_CELLS, |record| {
+        let pos = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
+        let Some(observed) = reader.observation(pos) else {
+            return ControlFlow::Break(None);
+        };
+        if reader.is_target(pos, observed.block) {
+            let t = if source_length.is_finite() {
+                record.distance / source_length
+            } else {
+                (f64::from(record.distance) / length64) as f32
             };
-            if target_block(view, dimension, pos, observed.block) {
-                let t = if source_length.is_finite() {
-                    record.distance / source_length
-                } else {
-                    (f64::from(record.distance) / length64) as f32
-                };
-                return Ok(Some(t));
-            }
+            return ControlFlow::Break(Some(t));
         }
-        if batch.is_done() {
-            return Ok(None);
-        }
-    }
-    // A full final batch does not check the next crossing. One bounded
-    // numerical lookahead distinguishes completion at cell 512 from a 513th
-    // visit, without observing any additional world cell.
-    let lookahead =
-        NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| ServerError::InvalidInput {
-                field: "projectile_ray",
-            })?;
-    if lookahead.records().is_empty() && lookahead.is_done() {
-        Ok(None)
-    } else {
-        Err(ray_capacity())
+        ControlFlow::Continue(())
+    }) {
+        Ok(Some(hit)) => Ok(hit),
+        Ok(None) => Ok(None),
+        Err(RayTraversalError::VisitLimit) => Err(ray_capacity()),
+        Err(RayTraversalError::InvalidInput) => Err(ServerError::InvalidInput {
+            field: "projectile_ray",
+        }),
     }
 }
 pub(super) fn ray_capacity() -> ServerError {
