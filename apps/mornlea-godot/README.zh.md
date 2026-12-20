@@ -67,7 +67,7 @@ scripts/godot/build-extension.sh --profile release --verify
 scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-生产目录离线打开 Rust `client_core` 并激活六项功能。准备好运行时和 GDExtension 后，在使用 Mesa 的 Linux 环境中传入服务器的数字 IP 和端口即可连接。
+生产目录离线打开 Rust `client` 并激活六项功能。准备好运行时和 GDExtension 后，在使用 Mesa 的 Linux 环境中传入服务器的数字 IP 和端口即可连接。
 
 ```bash
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
@@ -164,7 +164,7 @@ scripts/godot/terrain-smoke.sh
 
 ## 架构边界
 
-Godot 只负责桌面窗口、键盘鼠标采集、呈现、试点 UI 与 Godot 资源生命周期。Rust client_core 负责 Godot 主场景的协议 v45 会话、镜像、预测、语义帧状态与有界网络处理。网格、光照、碰撞、射线检测和物理由 engine ABI v11 中的数值实现继续负责。服务器仍是世界与玩家状态的唯一权威来源。
+Godot 只负责桌面窗口、键盘鼠标采集、呈现、试点 UI 与 Godot 资源生命周期。Rust `client` 负责 Godot 主场景的协议 v45 会话、镜像、预测、语义帧状态与有界网络处理。网格、光照、碰撞、射线检测和物理由 engine ABI v11 中的数值实现继续负责。服务器仍是世界与玩家状态的唯一权威来源。
 
 未来功能通过同一根目录中的粗粒度 `features/`、`platform/desktop/`、`config/` 与唯一 `addons/mornlea_bridge/` 边界扩展。Bootstrap 必须保持与具体功能无关。移动端、Web、主机、触摸、传感器和移动生命周期支持均不属于本项目范围。
 

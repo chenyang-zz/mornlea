@@ -68,7 +68,7 @@ scripts/godot/build-extension.sh --profile release --verify
 scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-The production catalog opens Rust `client_core` and activates six features offline. On Linux with Mesa, join a running server at its numeric TCP address after preparing the runtime and GDExtension.
+The production catalog opens Rust `client` and activates six features offline. On Linux with Mesa, join a running server at its numeric TCP address after preparing the runtime and GDExtension.
 
 ```bash
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
@@ -165,7 +165,7 @@ scripts/godot/terrain-smoke.sh
 
 ## Architecture boundary
 
-Godot owns desktop windowing, keyboard/mouse collection, presentation, pilot UI, and Godot resource lifecycles. Rust client_core owns the Godot main scene’s protocol v45 session, mirrors, prediction, semantic frame state and bounded network processing. Numerical mesh, lighting, collision, raycast, and physics remain in engine ABI v11. The server remains authoritative for world and player state.
+Godot owns desktop windowing, keyboard/mouse collection, presentation, pilot UI, and Godot resource lifecycles. Rust `client` owns the Godot main scene’s protocol v45 session, mirrors, prediction, semantic frame state and bounded network processing. Numerical mesh, lighting, collision, raycast, and physics remain in engine ABI v11. The server remains authoritative for world and player state.
 
 Future functionality extends the same root through coarse `features/`, `platform/desktop/`, `config/`, and the single `addons/mornlea_bridge/` boundary. Bootstrap must remain feature-agnostic. Mobile, Web, console, touch, sensors, and mobile lifecycle support are outside this project.
 

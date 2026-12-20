@@ -38,6 +38,10 @@ impl ChunkBlockObservations {
         self.chunks.get(&cell.0)?.get(cell)
     }
 
+    pub(crate) fn chunk(&self, key: ChunkKey) -> Option<&InnerMap> {
+        self.chunks.get(&key)
+    }
+
     pub fn insert(
         &mut self,
         cell: (ChunkKey, BlockPos),

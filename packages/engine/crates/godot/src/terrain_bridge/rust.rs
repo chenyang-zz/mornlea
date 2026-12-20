@@ -4,7 +4,7 @@
 use super::*;
 use crate::abi::boundary::CoreTokenValue;
 use crate::terrain_budget::UploadPacing;
-use ::client_core::{
+use ::client::{
     ClientError, ClientLimits, FamilyOperation, FamilyRecords, PreparedGeometry,
     PreparedResourceKey, PresentationFrame, SessionEpoch, SessionPhase, TerrainKey,
 };

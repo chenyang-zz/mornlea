@@ -16,6 +16,7 @@ pub(super) fn advance_movement(
     ctx: &TickContext<'_>,
     environment: &EnvironmentState,
     entry: &mut HostileEntry,
+    path_scratch: &mut Option<PathScratch>,
 ) -> Result<(), ServerError> {
     let now = environment.world_time;
     let view = ctx.read();
@@ -46,7 +47,7 @@ pub(super) fn advance_movement(
                     entry.dirty = true;
                 } else {
                     let raw_goal = block_pos_of(fact.position)?;
-                    refresh_path(ctx, entry, &fact, raw_goal, generation, now)?;
+                    refresh_path(ctx, entry, &fact, raw_goal, generation, now, path_scratch)?;
                 }
             }
             None if entry.body.has_target => {
@@ -225,6 +226,7 @@ pub(super) fn refresh_path(
     raw_goal: BlockPos,
     generation: u64,
     now: u64,
+    path_scratch: &mut Option<PathScratch>,
 ) -> Result<(), ServerError> {
     let view = ctx.read();
     let start_cell = standing_cell(entry.body.position)?;
@@ -248,10 +250,19 @@ pub(super) fn refresh_path(
         return Ok(());
     };
     let cells = grid.size()[0] as usize * grid.size()[1] as usize * grid.size()[2] as usize;
-    let mut scratch = PathScratch::try_with_capacity(cells).map_err(|_| ServerError::Internal {
-        invariant: "hostile path scratch",
-    })?;
-    match NativePathfind.find(&grid, start_cell, goal, &mut scratch) {
+    let scratch = match path_scratch {
+        Some(existing) if existing.capacity() >= cells => existing,
+        slot => {
+            *slot =
+                Some(
+                    PathScratch::try_with_capacity(cells).map_err(|_| ServerError::Internal {
+                        invariant: "hostile path scratch",
+                    })?,
+                );
+            slot.as_mut().expect("hostile path scratch initialized")
+        }
+    };
+    match NativePathfind.find(&grid, start_cell, goal, scratch) {
         Ok(result) => {
             entry.body.has_target = true;
             entry.body.player_id = PlayerId::from_bytes(fact.id);

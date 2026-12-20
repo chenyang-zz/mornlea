@@ -33,15 +33,15 @@ mod lifecycle_contract {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use ::client_core::contracts::{
+    use ::client::contracts::{
         ClientConfig, ClientEndpoint, ClientError, ClientIdentity, ClientLimits, ClientWorkBudget,
         Connector, ConnectorRegistry, Endpoint, InputReceipt, MonotonicClock, SessionEpoch,
         StepReport,
     };
-    use ::client_core::input::InputBatch;
-    use ::client_core::presentation::frame::PresentationFrame;
-    use ::client_core::session::io::{MemoryConnector, MemoryPeer};
-    use ::client_core::session::login::LoginSession;
+    use ::client::input::InputBatch;
+    use ::client::presentation::frame::PresentationFrame;
+    use ::client::session::io::{MemoryConnector, MemoryPeer};
+    use ::client::session::login::LoginSession;
     use domain::{Identities, PlayerId};
     use protocol::{LoginSuccess, ServerHello, write_frame};
 

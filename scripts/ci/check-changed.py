@@ -9,7 +9,7 @@ from pathlib import Path
 AUDIT = "packages/audit"
 AGENT = "packages/agent"
 ENGINE = "packages/engine"
-WEBVIEW = f"{ENGINE}/crates/client/frontend"
+WEBVIEW = f"{ENGINE}/crates/client_legacy/frontend"
 FRONTENDS = (WEBVIEW, "packages/tools/agent-board/web")
 FLUID_REPLAY_INPUTS = {
     f"{ENGINE}/crates/server/src/rules/fluids.rs",
@@ -232,7 +232,8 @@ def commands(paths):
                 target = ""
             crates[root.name].add(target)
         elif name.startswith(ENGINE + "/include/"):
-            crates[path.stem.removeprefix("mornlea_")].add("")
+            stem = path.stem.removeprefix("mornlea_")
+            crates["client_legacy" if stem == "client" else stem].add("")
         elif name.startswith((ENGINE + "/tests/", "testdata/runtime-migration/")):
             crates["domain"].add("corpus_loader")
         elif name.startswith(ENGINE + "/"):

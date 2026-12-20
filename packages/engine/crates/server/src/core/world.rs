@@ -10,6 +10,7 @@ use super::container_store::ContainerState;
 use super::contracts::{BlockObservation, ChunkKey, RecoveredChunk, ServerError};
 use super::drop_store::DropState;
 
+mod box_read;
 mod pages;
 mod snapshot;
 use pages::{PageNode, apply_cell, page_leaf, visit_pages, write_page};

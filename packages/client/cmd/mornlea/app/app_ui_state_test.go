@@ -2,15 +2,6 @@
 
 package app
 
-// app_ui_state_test.go:三端钉值测试的 Go 组装侧半部。把 `buildUIState` 组装
-// 的下行 JSON 对单源 schema
-// `packages/engine/crates/client/frontend/src/bridge/schema.json`
-// (JSON Schema 草案 2020-12)做**完整校验**:本文件实现 schema 中实际用到的
-// 关键字子集($ref/oneOf/allOf/if-then/type/enum/const/required/properties/
-// additionalProperties/items/maxItems/minItems/maxLength/minimum/maximum/
-// pattern/integer),任何关键字超集都会以未知键拒绝。schema 或组装任一漂移即红;
-// Rust 半部在 crate `bridge` 模块,前端半部在 vitest(schema.test.ts)。
-
 import (
 	"encoding/json"
 	"fmt"
@@ -26,10 +17,9 @@ import (
 	"github.com/channing771/mornlea/packages/shared/core"
 )
 
-// loadBridgeSchema 读取单源 schema 文件并解析为通用 JSON 值。
 func loadBridgeSchema(t *testing.T) map[string]any {
 	t.Helper()
-	raw, err := os.ReadFile("../../../../../packages/engine/crates/client/frontend/src/bridge/schema.json")
+	raw, err := os.ReadFile("../../../../../packages/engine/crates/client_legacy/frontend/src/bridge/schema.json")
 	if err != nil {
 		t.Fatalf("读取单源 schema.json: %v", err)
 	}

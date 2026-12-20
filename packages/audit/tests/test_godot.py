@@ -329,7 +329,7 @@ def test_godot_build_core_script_pin(repo_root: Path) -> None:
         "make rust",
         "libmornlea_client_core.dylib",
         "libmornlea_engine.dylib",
-        "libmornlea_client.dylib",
+        "libmornlea_client_legacy.dylib",
         "include/mornlea_client_core.h",
         "libmornlea_client_core.h",
         "nm -gU",
@@ -342,7 +342,6 @@ def test_godot_build_core_script_pin(repo_root: Path) -> None:
         "dlopen",
         "mornlea_client_core_abi_version",
         "mktemp",
-        "user-level Go build cache",
     ]
     for token in required_tokens:
         assert token in script_text, f"build-core.sh missing token {token!r}"

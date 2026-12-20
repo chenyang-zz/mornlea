@@ -66,6 +66,7 @@ mod persistence;
 mod ports;
 mod restoration;
 pub(crate) use ports::encode_packet;
+mod path_read;
 mod read;
 pub(crate) use read::{DropRehearsal, ObservationTrace};
 mod budget;
@@ -242,6 +243,7 @@ pub struct AuthorityState {
     /// Attached trusted observers; capped at `MAX_TRUSTED_OBSERVERS`.
     trusted_observers: BTreeMap<SessionKey, trusted_observer::TrustedObserverRecord>,
     trusted_observer_generation: u64,
+    path_scratch: Option<engine::native::contracts::pathfind::PathScratch>,
 }
 
 impl AuthorityState {
