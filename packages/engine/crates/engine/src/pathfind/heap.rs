@@ -11,8 +11,8 @@ const ORDINAL_INDEX_MASK: u64 = (1u64 << F_SHIFT) - 1;
 
 const _: () = assert!(MAX_GRID_CELLS == (1usize << INDEX_BITS));
 const _: () = assert!(F_SHIFT + 30 == 64);
-const _: () = assert!(MAX_HEAP_ENTRIES <= (1usize << ORDINAL_BITS));
-const _: () = assert!(MAX_EXPANSIONS * 8 < (1usize << ORDINAL_BITS));
+const _: () = assert!(MAX_HEAP_ENTRIES <= MAX_GRID_CELLS);
+const _: () = assert!(MAX_INSERTIONS <= (1usize << ORDINAL_BITS));
 
 #[inline]
 fn pack_heap(f: u32, ordinal: u32, index: u32) -> u64 {

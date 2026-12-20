@@ -59,9 +59,9 @@ fn walk_path_type(view: GridView<'_>, idx: usize, lx: u32, ly: u32, lz: u32) -> 
                 PathType::Open
             }
         }
-        PathType::DoorOpen => {
+        kind if kind.is_door_open() => {
             if view.block_type(view.blocks[idx - 1]) == PathType::Blocked {
-                PathType::DoorOpen
+                kind
             } else {
                 PathType::Open
             }

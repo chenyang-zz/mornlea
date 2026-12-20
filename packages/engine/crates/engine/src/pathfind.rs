@@ -94,7 +94,8 @@ pub const MAX_EXPANSIONS: usize = 4096;
 
 const MAX_NEIGHBORS_PER_POP: usize = 8;
 const NET_PUSHES_PER_POP: usize = MAX_NEIGHBORS_PER_POP - 1;
-pub(super) const MAX_HEAP_ENTRIES: usize = 1 + MAX_EXPANSIONS * NET_PUSHES_PER_POP + 1;
+pub(super) const MAX_HEAP_ENTRIES: usize = 1 + MAX_EXPANSIONS * NET_PUSHES_PER_POP;
+pub(super) const MAX_INSERTIONS: usize = 1 + MAX_EXPANSIONS * MAX_NEIGHBORS_PER_POP;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct HeapSlot(u32);

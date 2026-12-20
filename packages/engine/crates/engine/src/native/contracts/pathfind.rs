@@ -31,6 +31,10 @@ pub enum PathType {
     WaterBorder = 4,
     DoorOpen = 5,
     DoorWoodClosed = 6,
+    DoorOpenPosX = 7,
+    DoorOpenNegX = 8,
+    DoorOpenPosZ = 9,
+    DoorOpenNegZ = 10,
 }
 
 impl PathType {
@@ -45,13 +49,42 @@ impl PathType {
         match self {
             Self::Blocked | Self::DoorWoodClosed => -1000,
             Self::Water | Self::WaterBorder => 8000,
-            Self::Open | Self::Walkable | Self::DoorOpen => 0,
+            Self::Open
+            | Self::Walkable
+            | Self::DoorOpen
+            | Self::DoorOpenPosX
+            | Self::DoorOpenNegX
+            | Self::DoorOpenPosZ
+            | Self::DoorOpenNegZ => 0,
         }
     }
 
     #[inline]
     pub const fn is_passable(self) -> bool {
         self.malus_milli() >= 0
+    }
+
+    #[inline]
+    pub const fn is_door_open(self) -> bool {
+        matches!(
+            self,
+            Self::DoorOpen
+                | Self::DoorOpenPosX
+                | Self::DoorOpenNegX
+                | Self::DoorOpenPosZ
+                | Self::DoorOpenNegZ
+        )
+    }
+
+    #[inline]
+    pub const fn door_panel_face(self) -> Option<(i32, i32)> {
+        match self {
+            Self::DoorOpenPosX => Some((1, 0)),
+            Self::DoorOpenNegX => Some((-1, 0)),
+            Self::DoorOpenPosZ => Some((0, 1)),
+            Self::DoorOpenNegZ => Some((0, -1)),
+            _ => None,
+        }
     }
 }
 

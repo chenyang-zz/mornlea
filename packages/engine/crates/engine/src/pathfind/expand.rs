@@ -7,6 +7,28 @@ const CLOCKWISE_CARDINALS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 const MAX_FALL_DISTANCE: u32 = 3;
 
 #[inline]
+const fn door_face_bit(kind: PathType) -> u8 {
+    match kind {
+        PathType::DoorOpenPosX => 1 << 0,
+        PathType::DoorOpenNegX => 1 << 1,
+        PathType::DoorOpenPosZ => 1 << 2,
+        PathType::DoorOpenNegZ => 1 << 3,
+        _ => 0,
+    }
+}
+
+#[inline]
+const fn cardinal_face_bit(dx: i32, dz: i32) -> u8 {
+    match (dx, dz) {
+        (1, 0) => 1 << 0,
+        (-1, 0) => 1 << 1,
+        (0, 1) => 1 << 2,
+        (0, -1) => 1 << 3,
+        _ => 0,
+    }
+}
+
+#[inline]
 const fn step_cost_milli(is_diagonal: bool, dy: i32) -> u32 {
     match (is_diagonal, dy) {
         (false, 0) => 1000,
@@ -27,6 +49,8 @@ struct PoppedNode {
     ly: u32,
     lz: u32,
     can_jump_head: bool,
+    source_panel_mask: u8,
+    jump_panel_mask: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -45,6 +69,26 @@ pub(super) struct SearchView<'a> {
 
 impl<'a> SearchView<'a> {
     #[inline]
+    fn raw_panel_bit(&self, idx: u32) -> u8 {
+        door_face_bit(self.grid.block_type(self.grid.blocks[idx as usize]))
+    }
+
+    #[inline]
+    fn cell_panel_mask(&self, idx: u32) -> u8 {
+        self.raw_panel_bit(idx) | self.raw_panel_bit(idx + 1)
+    }
+
+    #[inline]
+    fn column_has_door_panel(&self, col_base: u32, y_lo: u32, y_hi: u32) -> bool {
+        for y in y_lo..=y_hi {
+            if self.raw_panel_bit(col_base + y) != 0 {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[inline]
     pub(super) fn dist_sq(&self, lx: u32, ly: u32, lz: u32) -> u128 {
         let dx = i64::from(lx).abs_diff(self.goal_rel[0]) as u128;
         let dy = i64::from(ly).abs_diff(self.goal_rel[1]) as u128;
@@ -62,6 +106,11 @@ impl<'a> SearchView<'a> {
 
     #[inline]
     fn find_accepted(&self, node: &PoppedNode, dx: i32, dz: i32) -> Option<AcceptedStep> {
+        let exit = cardinal_face_bit(dx, dz);
+        let entry = cardinal_face_bit(-dx, -dz);
+        if (node.source_panel_mask & exit) != 0 {
+            return None;
+        }
         let nx = node.lx.checked_add_signed(dx)?;
         let nz = node.lz.checked_add_signed(dz)?;
         if nx >= self.grid.size[0] || nz >= self.grid.size[2] {
@@ -71,7 +120,15 @@ impl<'a> SearchView<'a> {
         let same_idx = col_base + node.ly;
         let step_type = mob_path_type_at(self.grid, same_idx as usize, nx, node.ly, nz);
         let malus = step_type.malus_milli();
+        let same_panels = if entry != 0 {
+            self.cell_panel_mask(same_idx)
+        } else {
+            0
+        };
         if step_type != PathType::Open && malus >= 0 {
+            if (same_panels & entry) != 0 {
+                return None;
+            }
             return Some(AcceptedStep {
                 index: same_idx,
                 lx: nx,
@@ -81,13 +138,16 @@ impl<'a> SearchView<'a> {
             });
         }
         if malus < 0 {
-            if !node.can_jump_head {
+            if !node.can_jump_head || (node.jump_panel_mask & exit) != 0 {
                 return None;
             }
             let up_y = node.ly + 1;
             let up_idx = same_idx + 1;
             let up = mob_path_type_at(self.grid, up_idx as usize, nx, up_y, nz);
             if up != PathType::Open && up.malus_milli() >= 0 {
+                if entry != 0 && (self.cell_panel_mask(up_idx) & entry) != 0 {
+                    return None;
+                }
                 return Some(AcceptedStep {
                     index: up_idx,
                     lx: nx,
@@ -98,12 +158,18 @@ impl<'a> SearchView<'a> {
             }
             return None;
         }
+        if (same_panels & entry) != 0 {
+            return None;
+        }
         for drop in 1..=MAX_FALL_DISTANCE {
             if node.ly <= drop {
                 return None;
             }
             let land_y = node.ly - drop;
             let land_idx = same_idx - drop;
+            if entry != 0 && (self.raw_panel_bit(land_idx) & entry) != 0 {
+                return None;
+            }
             let land = mob_path_type_at(self.grid, land_idx as usize, nx, land_y, nz);
             if land == PathType::Open {
                 continue;
@@ -155,6 +221,12 @@ impl<'a> SearchView<'a> {
                 .block_type(self.grid.blocks[index as usize + 2])
                 .malus_milli()
                 >= 0;
+        let source_panel_mask = self.cell_panel_mask(index);
+        let jump_panel_mask = if can_jump_head {
+            source_panel_mask | self.raw_panel_bit(index + 2)
+        } else {
+            source_panel_mask
+        };
         let node = PoppedNode {
             index,
             cost,
@@ -162,6 +234,8 @@ impl<'a> SearchView<'a> {
             ly,
             lz,
             can_jump_head,
+            source_panel_mask,
+            jump_panel_mask,
         };
         let mut cardinals = [None; 4];
         for (i, &(dx, dz)) in CLOCKWISE_CARDINALS.iter().enumerate() {
@@ -169,6 +243,9 @@ impl<'a> SearchView<'a> {
                 cardinals[i] = Some(step);
                 self.offer_step(space, &node, step, false);
             }
+        }
+        if node.source_panel_mask != 0 {
+            return;
         }
         for i in 0..4 {
             let next = (i + 1) & 3;
@@ -179,6 +256,35 @@ impl<'a> SearchView<'a> {
                 let (dx_a, dz_a) = CLOCKWISE_CARDINALS[i];
                 let (dx_b, dz_b) = CLOCKWISE_CARDINALS[next];
                 if let Some(diag) = self.find_accepted(&node, dx_a + dx_b, dz_a + dz_b) {
+                    if diag.ly > node.ly {
+                        let a_head2 = (a.index + (node.ly + 2 - a.ly)) as usize;
+                        let b_head2 = (b.index + (node.ly + 2 - b.ly)) as usize;
+                        if node.jump_panel_mask != 0
+                            || self
+                                .grid
+                                .block_type(self.grid.blocks[a_head2])
+                                .malus_milli()
+                                < 0
+                            || self
+                                .grid
+                                .block_type(self.grid.blocks[b_head2])
+                                .malus_milli()
+                                < 0
+                        {
+                            continue;
+                        }
+                    }
+                    let y_lo = diag.ly.min(node.ly);
+                    let y_hi = diag.ly.max(node.ly) + 1;
+                    let col_a = a.index - a.ly;
+                    let col_b = b.index - b.ly;
+                    let col_diag = diag.index - diag.ly;
+                    if self.column_has_door_panel(col_a, y_lo, y_hi)
+                        || self.column_has_door_panel(col_b, y_lo, y_hi)
+                        || self.column_has_door_panel(col_diag, y_lo, y_hi)
+                    {
+                        continue;
+                    }
                     self.offer_step(space, &node, diag, true);
                 }
             }

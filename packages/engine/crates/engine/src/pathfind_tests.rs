@@ -445,3 +445,169 @@ fn water_scan_range_boundaries_and_non_contiguous_table() {
         assert_eq!(grid.has_water, expected, "non-contiguous id {id}");
     }
 }
+
+#[test]
+fn oriented_open_door_panels_block_panel_edges_and_diagonals() {
+    const POS_X: u16 = 63;
+    const POS_Z: u16 = 65;
+    const NEG_X: u16 = 67;
+    const NEG_Z: u16 = 69;
+    let table = PathBlockTable::try_from_entries(&[
+        (AIR, PathType::Open),
+        (POS_X, PathType::DoorOpenPosX),
+        (POS_Z, PathType::DoorOpenPosZ),
+        (NEG_X, PathType::DoorOpenNegX),
+        (NEG_Z, PathType::DoorOpenNegZ),
+        (DOOR_UPPER, PathType::Open),
+    ])
+    .unwrap();
+
+    for (door, expect) in [
+        (POS_Z, Some((true, cell(2, 1, 1)))),
+        (NEG_Z, Some((true, cell(2, 1, 1)))),
+        (POS_X, Some((false, cell(1, 1, 1)))),
+        (NEG_X, None),
+    ] {
+        let grid = make_grid(cell(0, 0, 0), [3, 5, 3], table.clone(), |x, y, z| {
+            if y == 0 {
+                STONE
+            } else if x == 1 && z == 1 && y == 1 {
+                door
+            } else if x == 1 && z == 1 && y == 2 {
+                DOOR_UPPER
+            } else if x == 1 {
+                STONE
+            } else {
+                AIR
+            }
+        });
+        match expect {
+            Some((expect_reached, expect_last)) => {
+                let result = run(&grid, cell(0, 1, 1), cell(2, 1, 1)).unwrap();
+                assert_eq!(result.reached(), expect_reached, "door={door}");
+                assert_eq!(result.waypoints().last(), Some(&expect_last), "door={door}");
+            }
+            None => {
+                assert_eq!(
+                    run(&grid, cell(0, 1, 1), cell(2, 1, 1)),
+                    Err(PathError::Unreachable),
+                    "door={door}"
+                );
+            }
+        }
+    }
+
+    // No diagonal corner cut past an open door panel in an open flat room.
+    let flat_door = make_grid(cell(0, 0, 0), [3, 5, 3], table.clone(), |x, y, z| {
+        if y == 0 {
+            STONE
+        } else if x == 1 && z == 0 && y == 1 {
+            POS_X
+        } else if x == 1 && z == 0 && y == 2 {
+            DOOR_UPPER
+        } else {
+            AIR
+        }
+    });
+    let around = run(&flat_door, cell(0, 1, 0), cell(1, 1, 1)).unwrap();
+    assert!(around.reached());
+    assert!(
+        around
+            .waypoints()
+            .windows(2)
+            .all(|pair| !(pair[0] == cell(0, 1, 0) && pair[1] == cell(1, 1, 1))),
+        "must not cut diagonally past door panel: {:?}",
+        around.waypoints()
+    );
+    assert_eq!(around.waypoints().len(), 3, "{:?}", around.waypoints());
+    assert!(
+        around.waypoints()[1] == cell(0, 1, 1) || around.waypoints()[1] == cell(1, 1, 0),
+        "must detour cardinally past door panel: {:?}",
+        around.waypoints()
+    );
+
+    // Dropping into a door cell rejects an entry-face panel and allows a side panel.
+    for (door, expect_reached) in [(NEG_X, false), (POS_Z, true)] {
+        let drop_grid = make_grid(cell(0, 0, 0), [2, 6, 1], table.clone(), |x, y, _| {
+            if y == 0 || (x == 0 && y == 1) {
+                STONE
+            } else if x == 1 && y == 1 {
+                door
+            } else if x == 1 && y == 2 {
+                DOOR_UPPER
+            } else {
+                AIR
+            }
+        });
+        let drop = run(&drop_grid, cell(0, 2, 0), cell(1, 1, 0));
+        if expect_reached {
+            assert!(drop.unwrap().reached(), "drop door={door}");
+        } else {
+            assert_eq!(drop, Err(PathError::Unreachable), "drop door={door}");
+        }
+    }
+}
+
+#[test]
+fn rising_diagonal_rejects_low_side_ceilings_and_detours() {
+    let table = world_table();
+
+    // Both side ceilings at local y=3 block the direct diagonal climb from (0,1,0) to (1,2,1),
+    // so the search detours through the outer corridor at x=2.
+    let detour_grid = make_grid(cell(0, 0, 0), [3, 5, 2], table.clone(), |x, y, z| {
+        if y == 0 || (x == 1 && y == 1 && z == 1) {
+            STONE
+        } else if y == 3 && ((x == 1 && z == 0) || (x == 0 && z == 1)) {
+            STONE
+        } else {
+            AIR
+        }
+    });
+    let detour = run(&detour_grid, cell(0, 1, 0), cell(1, 2, 1)).unwrap();
+    assert!(detour.reached());
+    assert!(
+        detour.waypoints().windows(2).all(|pair| {
+            let dx = (pair[1].x - pair[0].x).abs();
+            let dz = (pair[1].z - pair[0].z).abs();
+            let dy = pair[1].y - pair[0].y;
+            !(dx == 1 && dz == 1 && dy == 1)
+        }),
+        "must not climb diagonally past low side ceilings: {:?}",
+        detour.waypoints()
+    );
+    assert!(detour.waypoints().contains(&cell(2, 1, 1)));
+
+    // A single low side ceiling at (1,3,0) still forbids the direct diagonal and uses (0,1,1).
+    let one_ceiling = make_grid(cell(0, 0, 0), [2, 5, 2], table.clone(), |x, y, z| {
+        if y == 0 || (x == 1 && y == 1 && z == 1) || (x == 1 && y == 3 && z == 0) {
+            STONE
+        } else {
+            AIR
+        }
+    });
+    let single = run(&one_ceiling, cell(0, 1, 0), cell(1, 2, 1)).unwrap();
+    assert!(single.reached());
+    assert!(
+        single
+            .waypoints()
+            .windows(2)
+            .all(|pair| !(pair[0] == cell(0, 1, 0) && pair[1] == cell(1, 2, 1))),
+        "single low side ceiling must block rising diagonal: {:?}",
+        single.waypoints()
+    );
+    assert!(single.waypoints().contains(&cell(0, 1, 1)));
+
+    // Tight 2x5x2 grid with both low side ceilings cannot reach the raised corner at all.
+    let blocked = make_grid(cell(0, 0, 0), [2, 5, 2], table, |x, y, z| {
+        if y == 0 || (x == 1 && y == 1 && z == 1) {
+            STONE
+        } else if y == 3 && ((x == 1 && z == 0) || (x == 0 && z == 1)) {
+            STONE
+        } else {
+            AIR
+        }
+    });
+    let res = run(&blocked, cell(0, 1, 0), cell(1, 2, 1)).unwrap();
+    assert!(!res.reached());
+    assert!(res.waypoints().last() != Some(&cell(1, 2, 1)));
+}
