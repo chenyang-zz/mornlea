@@ -479,7 +479,6 @@ fn partial_path_on_mine_and_place_never_enters_interaction_ready() {
         assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
         assert!(!runner.interaction_ready());
 
-        // Exhausting the partial frontier replans immediately instead of entering interaction.
         let replan = runner.on_tick(&steps, &observed(3, [4.5, 0.0, 8.5], sight(Some(3))));
         assert_eq!(
             replan,
@@ -490,7 +489,6 @@ fn partial_path_on_mine_and_place_never_enters_interaction_ready() {
         );
         assert!(!runner.interaction_ready());
 
-        // Only a reached: true path transitions into interaction_ready.
         let _ = runner.on_path_outcome(
             3,
             1,

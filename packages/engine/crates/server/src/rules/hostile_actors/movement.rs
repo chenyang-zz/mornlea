@@ -375,9 +375,6 @@ pub(super) fn path_revisions_current(
             && view.ready_chunk_revision(*key) == Some(*revision)
     }))
 }
-/// Consumes waypoints already reached by the body within the horizontal and
-/// vertical arrival bounds while not still falling through the waypoint.
-/// Returns whether any waypoint was consumed.
 pub(super) fn consume_arrived(
     path: &mut PathState,
     position: [f32; 3],

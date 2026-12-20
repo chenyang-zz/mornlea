@@ -1,7 +1,3 @@
-//! Deterministic bounded pathfinding checks aligned with Horizon (`5c0aadc`):
-//! 1-3 block drops, 4-way diagonals with anti-corner-cutting, partial frontier
-//! paths, and typed `PathType` malus costs.
-
 use engine::native::contracts::{
     PathBlockTable, PathCell, PathError, PathGrid, PathResult, PathRevision, PathScratch, PathType,
 };
@@ -174,7 +170,6 @@ fn assert_revisions_match_grid(result: &PathResult, grid: &PathGrid, scene: &str
     );
 }
 
-/// Straight corridor walks step by step with no 2-cell leap.
 fn corridor() {
     let grid = flat_floor(cell(0, 63, 0), [5, 3, 1], 63);
     let res = search_result(&grid, cell(0, 64, 0), cell(4, 64, 0)).expect("corridor must succeed");
@@ -186,7 +181,6 @@ fn corridor() {
     );
 }
 
-/// One-block step up requires headroom above the origin.
 fn jump_up_and_headroom() {
     let open = build(
         cell(0, 63, 0),
@@ -227,8 +221,6 @@ fn jump_up_and_headroom() {
     );
 }
 
-/// Horizon drop bounds: 1, 2, and 3 block drops succeed; 4-block drops and
-/// obstructed drop clearances fail.
 fn drops_and_clearances() {
     for drop in 1..=3_i32 {
         let grid = build(
@@ -271,7 +263,6 @@ fn drops_and_clearances() {
         "four-block drop must be rejected"
     );
 
-    // Ceiling block at destination head (y=66) prevents stepping off into a 2-block drop.
     let head_blocked = build(
         cell(0, 60, 0),
         [2, 8, 1],
@@ -290,7 +281,6 @@ fn drops_and_clearances() {
         "drop with blocked destination head must be rejected"
     );
 
-    // One-block gap cannot be crossed by a 2-cell leap.
     let gap = build(
         cell(0, 63, 0),
         [3, 3, 1],
@@ -310,7 +300,6 @@ fn drops_and_clearances() {
     );
 }
 
-/// 4-way diagonals, anti-corner-cutting, diagonal climb, and diagonal drop.
 fn diagonals_and_corners() {
     let open = flat_floor(cell(0, 63, 0), [3, 3, 3], 63);
     let diag = search_result(&open, cell(0, 64, 0), cell(2, 64, 2)).expect("diagonal must work");
@@ -321,7 +310,6 @@ fn diagonals_and_corners() {
         "open_diagonal",
     );
 
-    // 1-block climbable shoulder blocks cutting across the corner diagonally.
     let corner_pillar = build(
         cell(0, 63, 0),
         [2, 4, 2],
@@ -343,7 +331,6 @@ fn diagonals_and_corners() {
         "anti_corner_cutting",
     );
 
-    // Diagonal 1-block climb succeeds when both cardinal shoulders are flat.
     let diag_climb = build(
         cell(0, 63, 0),
         [2, 4, 2],
@@ -365,7 +352,6 @@ fn diagonals_and_corners() {
         "diagonal_climb",
     );
 
-    // Diagonal 3-block drop succeeds when both cardinal shoulders are passable without climbing.
     let diag_drop = build(
         cell(0, 60, 0),
         [2, 8, 2],
@@ -388,8 +374,6 @@ fn diagonals_and_corners() {
     );
 }
 
-/// Water and water-border malus (8.0) steer paths onto dry detours when cheaper,
-/// while still permitting wading when water is the only route.
 fn water_and_doors() {
     let pond = build_with_table(
         cell(0, 63, 0),
@@ -418,7 +402,6 @@ fn water_and_doors() {
         dry_detour.waypoints()
     );
 
-    // Narrow channel filled with water forces wading.
     let channel = build_with_table(
         cell(0, 63, 0),
         [4, 3, 1],
@@ -444,7 +427,6 @@ fn water_and_doors() {
         "water_wade",
     );
 
-    // Open door admits passage; closed door blocks passage and yields a partial path.
     let open_door = build_with_table(
         cell(0, 63, 0),
         [4, 4, 1],
@@ -498,7 +480,6 @@ fn water_and_doors() {
     );
 }
 
-/// Equal-cost tie breaks deterministically by clockwise cardinal order (N before S).
 fn deterministic_tie_and_decrease_key() {
     let diamond = build(
         cell(0, 63, 0),
@@ -546,7 +527,6 @@ fn deterministic_tie_and_decrease_key() {
     );
 }
 
-/// Start equals goal on standing ground returns a complete single-cell path.
 fn start_equals_goal() {
     let grid = build(
         cell(100, 63, -50),
@@ -571,8 +551,6 @@ fn start_equals_goal() {
     assert_revisions_match_grid(&result, &grid, "start_equals_goal");
 }
 
-/// Non-standing start fails unreachable; unreachable, non-standing, and
-/// out-of-grid goals yield partial paths when strict progress exists.
 fn partial_and_unreachable_endpoints() {
     let grid = build(
         cell(0, 63, 0),
@@ -605,8 +583,6 @@ fn partial_and_unreachable_endpoints() {
     );
 }
 
-/// Expansion budget: 4096-cell corridor reaches goal; 4097-cell corridor returns
-/// partial path; budget exhaustion with no strict progress returns BudgetExceeded.
 fn budget_boundary() {
     let corridor = |length: i32| {
         build(
@@ -632,7 +608,6 @@ fn budget_boundary() {
         Some(&cell(BUDGET as i32 - 1, 64, 0))
     );
 
-    // Budget exhaustion without any cell strictly closer than start returns BudgetExceeded.
     let away = corridor(BUDGET as i32 + 2);
     assert_eq!(
         search_result(&away, cell(0, 64, 0), cell(-5, 64, 0)),
@@ -641,7 +616,6 @@ fn budget_boundary() {
     );
 }
 
-/// One scratch serves success, failure, success without corrupting retained results.
 fn scratch_reuse_success_failure_success() {
     let grid = flat_floor(cell(0, 63, 0), [5, 3, 1], 63);
     let start = cell(0, 64, 0);
@@ -670,7 +644,6 @@ fn scratch_reuse_success_failure_success() {
     );
 }
 
-/// The provider object serves the same search through the frozen trait.
 fn provider_matches_free_search() {
     let grid = flat_floor(cell(0, 63, 0), [5, 3, 1], 63);
     let start = cell(0, 64, 0);
@@ -849,7 +822,6 @@ fn path_search_allocation_failures_are_typed() {
         }),
         Err(PathError::Allocation)
     );
-    // Trimming overridden trailing Blocked entries is also fallible.
     assert_eq!(
         with_failed_allocation(1, || {
             PathBlockTable::try_from_entries(&[
@@ -882,7 +854,6 @@ fn path_search_allocation_failures_are_typed() {
     );
     let mut scratch = scratch_for(&grid);
     let start = cell(0, 1, 0);
-    // Covers trivial complete, multi-step complete, and partial frontier results.
     for (goal, expect_reached) in [(start, true), (cell(1, 1, 0), true), (cell(3, 1, 0), false)] {
         SEARCH_ALLOCATIONS.with(|count| count.set(Some(0)));
         let first = find_path(&grid, start, goal, &mut scratch).unwrap();

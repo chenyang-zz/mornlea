@@ -356,7 +356,6 @@ fn partial_path_replans_without_advancing_then_fails_unreachable_at_wall() {
     let moved = runner.on_tick(&steps, &tick(2, 0, [0.5, 64.0, 0.5]));
     assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
 
-    // Exhausting the partial frontier replans immediately instead of advancing step_index.
     let replan = runner.on_tick(&steps, &tick(3, 0, [4.5, 64.0, 0.5]));
     assert_eq!(runner.step_index(), 0);
     assert!(!runner.is_finished());
@@ -368,7 +367,6 @@ fn partial_path_replans_without_advancing_then_fails_unreachable_at_wall() {
         }]
     );
 
-    // Three consecutive failures at the wall terminate with PathUnreachable.
     assert!(runner.on_path_outcome(3, 1, PathOutcome::Failed).is_empty());
     assert_eq!(
         runner.on_tick(&steps, &tick(23, 0, [4.5, 64.0, 0.5])).len(),
@@ -440,14 +438,12 @@ fn degenerate_partial_path_counts_as_failure() {
 fn partial_start_waypoint_keeps_failure_count_while_forward_step_resets_it() {
     let steps = vec![go_to(10, 64, 0)];
     let mut runner = TaskRunner::installed(1, 0);
-    // Accumulate two failures first.
     let _ = runner.on_tick(&steps, &tick(1, 0, [0.5, 64.0, 0.5]));
     let _ = runner.on_path_outcome(1, 1, PathOutcome::Failed);
     let _ = runner.on_tick(&steps, &tick(21, 0, [0.5, 64.0, 0.5]));
     let _ = runner.on_path_outcome(21, 1, PathOutcome::Failed);
     assert_eq!(runner.consecutive_failures(), 2);
 
-    // Deliver a partial path; consuming waypoints[0] at the start cell does not reset failures.
     let _ = runner.on_tick(&steps, &tick(41, 0, [0.5, 64.0, 0.5]));
     let _ = runner.on_path_outcome(
         41,
@@ -462,7 +458,6 @@ fn partial_start_waypoint_keeps_failure_count_while_forward_step_resets_it() {
     assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
     assert_eq!(runner.consecutive_failures(), 2);
 
-    // Reaching waypoints[1] demonstrates forward progress and resets failures.
     let replan = runner.on_tick(&steps, &tick(43, 0, [1.5, 64.0, 0.5]));
     assert_eq!(runner.consecutive_failures(), 0);
     assert_eq!(
@@ -489,12 +484,10 @@ fn drop_waypoint_requires_vertical_and_grounded_arrival() {
         },
     );
 
-    // Horizontally inside 0.35 of (1.5, 0.5), but still standing on the upper ledge at y=64.
     let upper = runner.on_tick(&steps, &tick(2, 0, [1.18, 64.0, 0.5]));
     assert!(!runner.is_finished());
     assert!(matches!(upper.as_slice(), [RunnerEffect::Move(_)]));
 
-    // Still falling through the vertical band of the landing waypoint: do not finish early.
     let mut falling = tick(3, 0, [1.5, 61.3, 0.5]);
     falling.velocity = [0.0, -9.6, 0.0];
     falling.on_ground = false;
@@ -502,7 +495,6 @@ fn drop_waypoint_requires_vertical_and_grounded_arrival() {
     assert!(!runner.is_finished());
     assert!(mid_fall.is_empty());
 
-    // Landed on the lower cell: complete now.
     let done = runner.on_tick(&steps, &tick(4, 0, [1.5, 61.0, 0.5]));
     assert_eq!(done, vec![RunnerEffect::Finish(TaskState::Completed)]);
 }

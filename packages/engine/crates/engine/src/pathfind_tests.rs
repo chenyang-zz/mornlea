@@ -159,7 +159,6 @@ fn drops_one_to_three_allowed_four_rejected_and_clearance_checked() {
         assert_eq!(res.waypoints(), &[cell(0, 5, 0), cell(1, 5 - drop, 0)]);
     }
 
-    // Four-block drop exceeds MAX_FALL_DISTANCE and cannot make partial progress.
     let drop4 = make_grid(cell(0, 0, 0), [2, 8, 1], table.clone(), |x, y, _| {
         if (x == 0 && y == 4) || (x == 1 && y == 0) {
             STONE
@@ -172,7 +171,6 @@ fn drops_one_to_three_allowed_four_rejected_and_clearance_checked() {
         Err(PathError::Unreachable)
     );
 
-    // Low ceiling at destination head (ly + 1) blocks stepping off into a 2-block drop.
     let ceiling_blocked = make_grid(cell(0, 0, 0), [2, 8, 1], table.clone(), |x, y, _| {
         if (x == 0 && y == 4) || (x == 1 && y == 2) || (x == 1 && y == 6) {
             STONE
@@ -185,7 +183,6 @@ fn drops_one_to_three_allowed_four_rejected_and_clearance_checked() {
         Err(PathError::Unreachable)
     );
 
-    // Mid-drop obstacle at y=4 stops a 3-block drop to y=2 even if y=5..6 are clear.
     let mid_blocked = make_grid(cell(0, 0, 0), [2, 8, 1], table, |x, y, _| {
         if (x == 0 && y == 4) || (x == 1 && y == 4) || (x == 1 && y == 1) {
             STONE
@@ -194,7 +191,6 @@ fn drops_one_to_three_allowed_four_rejected_and_clearance_checked() {
         }
     });
     let res = run(&mid_blocked, cell(0, 5, 0), cell(1, 2, 0)).unwrap();
-    // Can step onto the ledge at (1, 5, 0), which is closer to (1, 2, 0) than (0, 5, 0).
     assert!(!res.reached());
     assert_eq!(res.waypoints(), &[cell(0, 5, 0), cell(1, 5, 0)]);
 }
@@ -202,7 +198,6 @@ fn drops_one_to_three_allowed_four_rejected_and_clearance_checked() {
 #[test]
 fn window_33x9x33_vertical_drop_boundaries() {
     let table = PathBlockTable::from_passable_ids(&[AIR]).unwrap();
-    // From middle ly=4, a 3-block drop lands at ly=1 with support at ly=0.
     let drop_from_mid = make_grid(cell(0, 0, 0), [33, 9, 33], table.clone(), |x, y, z| {
         if z == 16 && ((x == 16 && y == 3) || (x == 17 && y == 0)) {
             STONE
@@ -214,7 +209,6 @@ fn window_33x9x33_vertical_drop_boundaries() {
     assert!(ok.reached());
     assert_eq!(ok.waypoints(), &[cell(16, 4, 16), cell(17, 1, 16)]);
 
-    // From ly=3, a 3-block drop would land at ly=0 which has no support cell in-grid.
     let drop_to_ly0 = make_grid(cell(0, 0, 0), [33, 9, 33], table.clone(), |x, y, z| {
         if z == 16 && x == 16 && y == 2 {
             STONE
@@ -227,7 +221,6 @@ fn window_33x9x33_vertical_drop_boundaries() {
         Err(PathError::Unreachable)
     );
 
-    // From ly=5, dropping to ly=1 is 4 blocks and rejected.
     let drop4 = make_grid(cell(0, 0, 0), [33, 9, 33], table, |x, y, z| {
         if z == 16 && ((x == 16 && y == 4) || (x == 17 && y == 0)) {
             STONE
@@ -244,7 +237,6 @@ fn window_33x9x33_vertical_drop_boundaries() {
 #[test]
 fn diagonals_anti_corner_cutting_and_no_two_cell_leap() {
     let table = PathBlockTable::from_passable_ids(&[AIR]).unwrap();
-    // Open 3x3 floor: direct diagonal step to all four diagonal corners.
     let open = make_grid(cell(0, 0, 0), [3, 3, 3], table.clone(), |_, y, _| {
         if y == 0 { STONE } else { AIR }
     });
@@ -254,7 +246,6 @@ fn diagonals_anti_corner_cutting_and_no_two_cell_leap() {
         assert_eq!(res.waypoints(), &[cell(1, 1, 1), cell(gx, 1, gz)]);
     }
 
-    // Pillar at (1, 1, 0) blocks diagonal NE from (0, 1, 0) to (1, 1, 1) even though climbable.
     let corner_step = make_grid(cell(0, 0, 0), [2, 4, 2], table.clone(), |x, y, z| {
         if y == 0 || (x == 1 && z == 0 && y == 1) {
             STONE
@@ -269,7 +260,6 @@ fn diagonals_anti_corner_cutting_and_no_two_cell_leap() {
         &[cell(0, 1, 0), cell(0, 1, 1), cell(1, 1, 1)]
     );
 
-    // One-cell gap has no 2-cell leap transition.
     let gap = make_grid(cell(0, 0, 0), [3, 3, 1], table, |x, y, _| {
         if y == 0 && (x == 0 || x == 2) {
             STONE
@@ -286,7 +276,6 @@ fn diagonals_anti_corner_cutting_and_no_two_cell_leap() {
 #[test]
 fn partial_paths_for_wall_out_of_grid_and_budget() {
     let table = PathBlockTable::from_passable_ids(&[AIR]).unwrap();
-    // Wall splits grid: reaches frontier cell (2, 1, 0) with reached == false.
     let walled = make_grid(cell(0, 0, 0), [6, 3, 1], table.clone(), |x, y, _| {
         if y == 0 || x == 3 { STONE } else { AIR }
     });
@@ -297,12 +286,10 @@ fn partial_paths_for_wall_out_of_grid_and_budget() {
         &[cell(0, 1, 0), cell(1, 1, 0), cell(2, 1, 0)]
     );
 
-    // Out-of-grid goal walks to nearest grid edge with reached == false.
     let edge = run(&walled, cell(0, 1, 0), cell(100, 1, 0)).unwrap();
     assert!(!edge.reached());
     assert_eq!(edge.waypoints().last(), Some(&cell(2, 1, 0)));
 
-    // Corridor of 4097 cells: budget exhausts after 4096 pops and returns partial path to x=4095.
     let long = make_grid(
         cell(0, 0, 0),
         [MAX_EXPANSIONS as u32 + 1, 3, 1],
@@ -316,8 +303,6 @@ fn partial_paths_for_wall_out_of_grid_and_budget() {
         Some(&cell(MAX_EXPANSIONS as i32 - 1, 1, 0))
     );
 
-    // Budget exhausted with no node strictly closer than start returns Err(BudgetExceeded).
-    // Start at x=0, goal at x=-10 (outside grid on -X side), only +X corridor exists.
     let away = make_grid(
         cell(0, 0, 0),
         [MAX_EXPANSIONS as u32 + 2, 3, 1],
@@ -340,14 +325,12 @@ fn path_type_malus_water_doors_and_dry_fast_path() {
     assert_eq!(PathType::Walkable.malus(), 0.0);
     assert_eq!(PathType::DoorOpen.malus(), 0.0);
 
-    // Dry grid sets has_water == false even when table includes Water.
     let dry = make_grid(cell(0, 0, 0), [3, 3, 1], world_table(), |_, y, _| {
         if y == 0 { STONE } else { AIR }
     });
     assert!(!dry.has_water);
     assert_eq!(node_path_type(&dry, cell(1, 1, 0)), PathType::Walkable);
 
-    // Water pond with dry detour around z=2..3 avoids water (malus 8.0) and WaterBorder (malus 8.0).
     let pond = make_grid(cell(0, 0, 0), [5, 3, 5], world_table(), |x, y, z| {
         if y == 0 {
             STONE
@@ -372,7 +355,6 @@ fn path_type_malus_water_doors_and_dry_fast_path() {
         detour.waypoints()
     );
 
-    // Open door lets actor walk through; closed door blocks and cannot be stood on.
     let doors = make_grid(cell(0, 0, 0), [3, 5, 2], world_table(), |x, y, z| {
         if y == 0 {
             STONE
@@ -391,7 +373,6 @@ fn path_type_malus_water_doors_and_dry_fast_path() {
         PathType::DoorWoodClosed
     );
     assert!(!is_standing(&doors, cell(1, 1, 1)));
-    // Cannot stand on top of either an open or closed door leaf.
     assert_eq!(node_path_type(&doors, cell(1, 2, 0)), PathType::Open);
     assert_eq!(node_path_type(&doors, cell(1, 2, 1)), PathType::Open);
     assert!(!is_standing(&doors, cell(1, 2, 0)));
@@ -402,7 +383,6 @@ fn path_type_malus_water_doors_and_dry_fast_path() {
         through_open.waypoints(),
         &[cell(0, 1, 0), cell(1, 1, 0), cell(2, 1, 0)]
     );
-    // In a 1-wide closed-door corridor, cannot pass or climb over the closed door.
     let closed_only = make_grid(cell(0, 0, 0), [3, 5, 1], world_table(), |x, y, _| {
         if y == 0 {
             STONE
@@ -497,7 +477,6 @@ fn oriented_open_door_panels_block_panel_edges_and_diagonals() {
         }
     }
 
-    // No diagonal corner cut past an open door panel in an open flat room.
     let flat_door = make_grid(cell(0, 0, 0), [3, 5, 3], table.clone(), |x, y, z| {
         if y == 0 {
             STONE
@@ -526,7 +505,6 @@ fn oriented_open_door_panels_block_panel_edges_and_diagonals() {
         around.waypoints()
     );
 
-    // Dropping into a door cell rejects an entry-face panel and allows a side panel.
     for (door, expect_reached) in [(NEG_X, false), (POS_Z, true)] {
         let drop_grid = make_grid(cell(0, 0, 0), [2, 6, 1], table.clone(), |x, y, _| {
             if y == 0 || (x == 0 && y == 1) {
@@ -552,8 +530,6 @@ fn oriented_open_door_panels_block_panel_edges_and_diagonals() {
 fn rising_diagonal_rejects_low_side_ceilings_and_detours() {
     let table = world_table();
 
-    // Both side ceilings at local y=3 block the direct diagonal climb from (0,1,0) to (1,2,1),
-    // so the search detours through the outer corridor at x=2.
     let detour_grid = make_grid(cell(0, 0, 0), [3, 5, 2], table.clone(), |x, y, z| {
         if y == 0 || (x == 1 && y == 1 && z == 1) {
             STONE
@@ -577,7 +553,6 @@ fn rising_diagonal_rejects_low_side_ceilings_and_detours() {
     );
     assert!(detour.waypoints().contains(&cell(2, 1, 1)));
 
-    // A single low side ceiling at (1,3,0) still forbids the direct diagonal and uses (0,1,1).
     let one_ceiling = make_grid(cell(0, 0, 0), [2, 5, 2], table.clone(), |x, y, z| {
         if y == 0 || (x == 1 && y == 1 && z == 1) || (x == 1 && y == 3 && z == 0) {
             STONE
@@ -597,7 +572,6 @@ fn rising_diagonal_rejects_low_side_ceilings_and_detours() {
     );
     assert!(single.waypoints().contains(&cell(0, 1, 1)));
 
-    // Tight 2x5x2 grid with both low side ceilings cannot reach the raised corner at all.
     let blocked = make_grid(cell(0, 0, 0), [2, 5, 2], table, |x, y, z| {
         if y == 0 || (x == 1 && y == 1 && z == 1) {
             STONE

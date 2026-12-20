@@ -216,22 +216,27 @@ impl PathBlockTable {
             .iter()
             .rposition(|&kind| kind != PathType::Blocked)
             .map_or(0, |last| last + 1);
-        let boxed = if trimmed_len == table.len() {
-            table.into_boxed_slice()
-        } else {
-            // Re-reserve explicitly so trimming overridden trailing entries stays fallible.
-            let mut trimmed = Vec::new();
-            trimmed
-                .try_reserve_exact(trimmed_len)
-                .map_err(|_| PathError::Allocation)?;
-            trimmed.extend_from_slice(&table[..trimmed_len]);
-            trimmed.into_boxed_slice()
-        };
+        let boxed = Self::try_trim_boxed(table, trimmed_len)?;
         let water_scan = WaterScan::from_slice(&boxed);
         Ok(Self {
             storage: TableStorage::Owned(boxed),
             water_scan,
         })
+    }
+
+    fn try_trim_boxed(
+        table: Vec<PathType>,
+        trimmed_len: usize,
+    ) -> Result<Box<[PathType]>, PathError> {
+        if trimmed_len == table.len() {
+            return Ok(table.into_boxed_slice());
+        }
+        let mut trimmed = Vec::new();
+        trimmed
+            .try_reserve_exact(trimmed_len)
+            .map_err(|_| PathError::Allocation)?;
+        trimmed.extend_from_slice(&table[..trimmed_len]);
+        Ok(trimmed.into_boxed_slice())
     }
 
     pub fn from_passable_ids(passable: &[u16]) -> Result<Self, PathError> {

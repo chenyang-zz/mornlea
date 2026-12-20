@@ -3241,7 +3241,6 @@ fn hostile_partial_path_walks_to_wall_then_stops_without_looping() {
         Some(&domain::BlockPos::new(104, 40, 100))
     );
 
-    // Walk up to the wall and verify the path exhausts cleanly and stops without looping.
     let mut time = 1001;
     for _ in 0..40 {
         cadence_tick(&mut state, time);
@@ -3268,7 +3267,6 @@ fn hostile_partial_path_walks_to_wall_then_stops_without_looping() {
 #[test]
 fn hostile_drops_three_blocks_to_chase_target() {
     let (mut state, _) = cadence_seed([104.5, 40.0, 100.5], 1000, true);
-    // Raise a 3-block ledge at x<=101 so the hostile starts at y=43 and drops to y=40.
     mutate_ready_blocks(&mut state, |pos| {
         if pos.x() <= 101 && (96..=104).contains(&pos.z()) && (40..=42).contains(&pos.y()) {
             Some(STONE)
@@ -3328,7 +3326,6 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
     const DOOR_OPEN_NEG_Z: u16 = 69;
     const DOOR_UPPER: u16 = 70;
 
-    // Clear X-crossing doorways have their swung panel on +Z or -Z.
     for door_lower in [DOOR_OPEN_POS_Z, DOOR_OPEN_NEG_Z] {
         let (mut state, _) = cadence_seed([106.5, 40.0, 100.5], 1000, true);
         mutate_ready_blocks(&mut state, |pos| {
@@ -3364,7 +3361,6 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
         );
     }
 
-    // Swung panels on +X (exit) or -X (entry) block the doorway, as does a closed door.
     for (door_lower, expect_last) in [
         (DOOR_OPEN_POS_X, domain::BlockPos::new(103, 40, 100)),
         (DOOR_OPEN_NEG_X, domain::BlockPos::new(102, 40, 100)),
@@ -3461,8 +3457,6 @@ fn hostile_detours_around_low_side_ceilings_to_climb_step() {
 
 #[test]
 fn hostile_detours_around_water_and_wades_when_forced() {
-    // Small water pool directly between hostile (100,40,100) and player (106,40,100):
-    // dry ground around z=102..103 is cheaper than water/water-border malus.
     let (mut state, _) = cadence_seed([106.5, 40.0, 100.5], 1000, true);
     mutate_ready_blocks(&mut state, |pos| {
         if pos.y() == 40 && (102..=104).contains(&pos.x()) && pos.z() == 100 {
@@ -3483,7 +3477,6 @@ fn hostile_detours_around_water_and_wades_when_forced() {
         detour.waypoints
     );
 
-    // Narrow stone-walled water channel forces wading directly across.
     let (mut walled, _) = cadence_seed([105.5, 40.0, 100.5], 1000, true);
     mutate_ready_blocks(&mut walled, |pos| {
         if !(84..=116).contains(&pos.z()) || !(40..=44).contains(&pos.y()) {

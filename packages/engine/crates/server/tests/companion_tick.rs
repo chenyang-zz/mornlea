@@ -1124,7 +1124,6 @@ fn companion_descends_three_block_ledge_and_lands_before_completing() {
                     set_chunk_block(&mut chunk, BlockPos::new(x, 64, z), 0);
                 }
             }
-            // Isolated 1-wide landing pad at (9, 61, 8) (standing feet at y=62).
             set_chunk_block(&mut chunk, BlockPos::new(9, 61, 8), GRASS);
             context.preload_ready_chunk(ReadyChunk::try_new(key, 1, 2, chunk).unwrap());
             context
@@ -1161,7 +1160,6 @@ fn companion_descends_three_block_ledge_and_lands_before_completing() {
         }
         assert!(completed, "start_x={start_x} never completed drop task");
 
-        // Post-completion neutral ticks must remain grounded on the 1-wide landing pad.
         for _ in 0..10 {
             world.state.advance_tick(TickBudget::full()).unwrap();
         }

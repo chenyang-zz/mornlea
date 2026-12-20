@@ -7,8 +7,6 @@ const FALL_LOOKAHEAD_GRAVITY: f32 = 32.0;
 const FALL_LOOKAHEAD_MAX_SECONDS: f32 = 0.40;
 const AIR_HOLD_DEADBAND: f32 = 0.08;
 
-/// Whether the body is within the horizontal and vertical arrival bounds of a
-/// waypoint centre without still falling through it.
 pub(crate) fn waypoint_arrived(
     position: [f32; 3],
     velocity: [f32; 3],
