@@ -103,87 +103,133 @@ pub(in crate::prediction) fn physics_controls(
     }
 }
 
-/// Walks the zero-buffer engine raycast kernel along one pose's look ray and
-/// records the first target cell it reaches within `FiniteRay::MAX_REACH`.
-/// Cells outside the borrowed view stop the walk without claiming a hit.
-pub(in crate::prediction) fn ray_target(
+const MAX_CLIENT_RAY_VISITS: usize = 256;
+
+struct WorldRayWorld<'a> {
+    cursor: crate::WorldBlockCursor<'a>,
+}
+
+impl RayWorld for WorldRayWorld<'_> {
+    type Error = ();
+    type Block = u16;
+
+    fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+        self.cursor
+            .block_at(BlockPos::new(cell[0], cell[1], cell[2]))
+            .ok_or(())
+    }
+
+    fn block_shape(
+        &mut self,
+        block: Self::Block,
+        cell: [i32; 3],
+        mode: RayBlockMode,
+    ) -> Result<RayShape, Self::Error> {
+        Ok(::world::block_ray_shape(block, mode, || {
+            self.cursor
+                .block_at(BlockPos::new(cell[0], cell[1].saturating_sub(1), cell[2]))
+        }))
+    }
+
+    fn fluid_shape(
+        &mut self,
+        _block: Self::Block,
+        _cell: [i32; 3],
+        _mode: RayFluidMode,
+    ) -> Result<RayShape, Self::Error> {
+        Ok(RayShape::Empty)
+    }
+}
+
+pub(in crate::prediction) fn ray_target_grid(
     origin: [f32; 3],
     look: LookAngles,
     source_revision: ConfirmedRevision,
-    mut classify: impl FnMut([i32; 3]) -> CellView,
+    grid: &CollisionGrid<'_>,
 ) -> Result<Option<RayTarget>, ClientError> {
-    let direction = look_direction(look.yaw(), look.pitch());
-    let Some(direction) = normalized_direction(direction) else {
+    use std::ops::ControlFlow;
+    let Some((start, end)) = ray_segment(
+        origin,
+        look_direction(look.yaw(), look.pitch()),
+        FiniteRay::MAX_REACH,
+    ) else {
         return Ok(None);
     };
-    let outcome = traverse_ray(
-        Ray {
-            origin,
-            direction,
-            maximum: FiniteRay::MAX_REACH,
-        },
-        |record| match classify(record.cell) {
-            CellView::Uncovered => ControlFlow::Break(Ok(None)),
-            CellView::Passes => ControlFlow::Continue(()),
-            CellView::Target => ControlFlow::Break(
-                RayTarget::try_new(
-                    BlockPos::new(record.cell[0], record.cell[1], record.cell[2]),
-                    source_revision,
-                )
-                .map(Some),
-            ),
-        },
-    )
-    .map_err(|_| ClientError::Internal)?;
-    outcome.unwrap_or(Ok(None))
-}
-
-/// The classification of one traversed cell against the borrowed grid.
-pub(in crate::prediction) enum CellView {
-    /// Inside the grid's cover, loaded, and carrying at least one collision
-    /// box: a target cell.
-    Target,
-    /// Inside the cover, loaded, and empty of boxes: the walk passes over
-    /// it.
-    Passes,
-    /// Outside the grid's cover or unloaded: nothing may be claimed past it.
-    Uncovered,
-}
-
-/// Classifies one world cell against the borrowed collision grid, mirroring
-/// the native physics wrapper's cell order (y-major, then x, then z) with the
-/// same widened relative arithmetic, so the ray walk and the physics solver
-/// read one grid. An unloaded in-cover cell is a knowledge boundary, not an
-/// empty one: the collision core treats it as unknown and the accepted
-/// target walk terminates at the first unobserved cell, so the ray walk ends
-/// there too instead of claiming a solid cell beyond data the view does not
-/// carry.
-pub(in crate::prediction) fn grid_target_cell(
-    grid: &CollisionGrid<'_>,
-    cell: [i32; 3],
-) -> CellView {
-    let origin = grid.origin();
+    let grid_origin = grid.origin();
     let dims = grid.dimensions();
-    let relative = [
-        i64::from(cell[0]) - i64::from(origin[0]),
-        i64::from(cell[1]) - i64::from(origin[1]),
-        i64::from(cell[2]) - i64::from(origin[2]),
-    ];
-    if (0..3).any(|axis| relative[axis] < 0 || relative[axis] >= i64::from(dims[axis])) {
-        return CellView::Uncovered;
+    let mut local_boxes = [RayBox::UNIT; 8];
+    let outcome =
+        engine::native::raycast::traverse_blocks(start, end, MAX_CLIENT_RAY_VISITS, |cell| {
+            let relative = [
+                i64::from(cell[0]) - i64::from(grid_origin[0]),
+                i64::from(cell[1]) - i64::from(grid_origin[1]),
+                i64::from(cell[2]) - i64::from(grid_origin[2]),
+            ];
+            if (0..3).any(|axis| relative[axis] < 0 || relative[axis] >= i64::from(dims[axis])) {
+                return ControlFlow::Break(None);
+            }
+            let index = ((relative[1] as usize * dims[0] as usize) + relative[0] as usize)
+                * dims[2] as usize
+                + relative[2] as usize;
+            let Some(observed) = grid.cells().get(index) else {
+                return ControlFlow::Break(None);
+            };
+            if !observed.loaded() {
+                return ControlFlow::Break(None);
+            }
+            let boxes = observed.boxes();
+            if boxes.is_empty() {
+                return ControlFlow::Continue(());
+            }
+            let count = boxes.len().min(local_boxes.len());
+            for (dst, src) in local_boxes[..count].iter_mut().zip(boxes) {
+                *dst = RayBox::new(src.minimum.map(f64::from), src.maximum.map(f64::from));
+            }
+            if engine::native::raycast::clip_boxes(&local_boxes[..count], start, end, cell)
+                .is_some()
+            {
+                ControlFlow::Break(Some(cell))
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .map_err(|_| ClientError::Internal)?;
+    match outcome.flatten() {
+        Some(cell) => {
+            RayTarget::try_new(BlockPos::new(cell[0], cell[1], cell[2]), source_revision).map(Some)
+        }
+        None => Ok(None),
     }
-    let index = ((relative[1] as usize * dims[0] as usize) + relative[0] as usize)
-        * dims[2] as usize
-        + relative[2] as usize;
-    let Some(observed) = grid.cells().get(index) else {
-        return CellView::Uncovered;
+}
+
+pub(in crate::prediction) fn ray_target_world(
+    origin: [f32; 3],
+    look: LookAngles,
+    source_revision: ConfirmedRevision,
+    cursor: crate::WorldBlockCursor<'_>,
+) -> Result<Option<RayTarget>, ClientError> {
+    let Some((start, end)) = ray_segment(
+        origin,
+        look_direction(look.yaw(), look.pitch()),
+        FiniteRay::MAX_REACH,
+    ) else {
+        return Ok(None);
     };
-    if !observed.loaded() {
-        return CellView::Uncovered;
-    }
-    if observed.used() > 0 {
-        CellView::Target
-    } else {
-        CellView::Passes
+    let mut ray_world = WorldRayWorld { cursor };
+    match clip_world(
+        &mut ray_world,
+        start,
+        end,
+        RayBlockMode::Outline,
+        RayFluidMode::None,
+        MAX_CLIENT_RAY_VISITS,
+    ) {
+        Ok(Some(hit)) => RayTarget::try_new(
+            BlockPos::new(hit.hit.cell[0], hit.hit.cell[1], hit.hit.cell[2]),
+            source_revision,
+        )
+        .map(Some),
+        Ok(None) | Err(RayError::World(())) => Ok(None),
+        Err(RayError::Traversal(_)) => Err(ClientError::Internal),
     }
 }

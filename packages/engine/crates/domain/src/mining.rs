@@ -29,17 +29,6 @@ pub fn is_door(block: u16) -> bool {
     (DOOR_LOWER_FIRST..=DOOR_UPPER).contains(&block)
 }
 
-pub fn interaction_target(block: u16, below: impl FnOnce() -> Option<u16>) -> bool {
-    if block == 0 || (27..=34).contains(&block) {
-        return false;
-    }
-    let open = |id: u16| (DOOR_LOWER_FIRST..DOOR_UPPER).contains(&id) && !id.is_multiple_of(2);
-    if block == DOOR_UPPER {
-        return !below().is_some_and(open);
-    }
-    !open(block)
-}
-
 pub fn is_bed(block: u16) -> bool {
     (BED_FOOT_SOUTH..=BED_FOOT_SOUTH + BED_HEAD_SPAN).contains(&block)
 }

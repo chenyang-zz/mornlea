@@ -70,28 +70,9 @@ impl BorrowedEnvironment<'_> {
         revision: ConfirmedRevision,
     ) -> Result<Option<RayTarget>, ClientError> {
         match self {
-            Self::Grid(environment) => ray_target(origin, look, revision, |cell| {
-                grid_target_cell(environment.grid(), cell)
-            }),
+            Self::Grid(environment) => ray_target_grid(origin, look, revision, environment.grid()),
             Self::World(world, dimension) => {
-                let mut cursor = world.block_cursor(dimension);
-                ray_target(origin, look, revision, |cell| {
-                    match cursor.block_at(BlockPos::new(cell[0], cell[1], cell[2])) {
-                        None => CellView::Uncovered,
-                        Some(block)
-                            if domain::mining::interaction_target(block, || {
-                                cursor.block_at(BlockPos::new(
-                                    cell[0],
-                                    cell[1].saturating_sub(1),
-                                    cell[2],
-                                ))
-                            }) =>
-                        {
-                            CellView::Target
-                        }
-                        Some(_) => CellView::Passes,
-                    }
-                })
+                ray_target_world(origin, look, revision, world.block_cursor(dimension))
             }
         }
     }
