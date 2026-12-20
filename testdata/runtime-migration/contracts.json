@@ -1137,9 +1137,9 @@
       "id": "kernel.mornlea_collision_resolve",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1155,11 +1155,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/collision.rs",
-          "sha256": "sha256:9c0ae9f289b5d19de714bee5f38d82c382fced1756c299bca9b02cd748f22c3e"
+          "sha256": "sha256:1b54aacfe4841c5630a754acc525908d8030fae9cac035d5e76e4b77c0d55986"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1187,19 +1187,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/collision.rs",
-          "sha256": "sha256:f95bf9a75980ec47a538ff5739a6d576c940a54ef4c0902b9362ce4e695d74ee"
+          "sha256": "sha256:d619e9b765528efecec3786ababd11c9583f887cc7b0253e09e277e874be062a"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -1227,18 +1227,18 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_collision_resolve/11/floor-wall",
-        "kernel.mornlea_collision_resolve/11/invalid-used-nan",
-        "kernel.mornlea_collision_resolve/11/short-output-15"
+        "kernel.mornlea_collision_resolve/current/floor-wall",
+        "kernel.mornlea_collision_resolve/current/invalid-used-nan",
+        "kernel.mornlea_collision_resolve/current/short-output-15"
       ]
     },
     {
       "id": "kernel.mornlea_fluid_eval_batch",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1246,7 +1246,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1254,7 +1254,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
-          "sha256": "sha256:9ba7431776f34eac2a17d35f3769cba417f48b873277badd0312b493642ba76e"
+          "sha256": "sha256:cc34b748ed7f666228b3858bea9ac35d0c92f02a52a2472a281809a7885e185d"
         },
         {
           "path": "packages/engine/crates/engine/src/fluid_eval.rs",
@@ -1290,19 +1290,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_eval.rs",
-          "sha256": "sha256:021f3843539db91d20b20ff1c0ba2366e0e4ea825f734237540d5b6c9ffd7a38"
+          "sha256": "sha256:d035b53d6c24476635199a99ac04e8adb392f8696b4559896c622a274d9682ba"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -1330,18 +1330,18 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_fluid_eval_batch/11/count-4097",
-        "kernel.mornlea_fluid_eval_batch/11/malformed-length",
-        "kernel.mornlea_fluid_eval_batch/11/vertical-priority"
+        "kernel.mornlea_fluid_eval_batch/current/count-4097",
+        "kernel.mornlea_fluid_eval_batch/current/malformed-length",
+        "kernel.mornlea_fluid_eval_batch/current/vertical-priority"
       ]
     },
     {
       "id": "kernel.mornlea_fluid_rescan",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1349,7 +1349,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1357,7 +1357,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
-          "sha256": "sha256:9ba7431776f34eac2a17d35f3769cba417f48b873277badd0312b493642ba76e"
+          "sha256": "sha256:cc34b748ed7f666228b3858bea9ac35d0c92f02a52a2472a281809a7885e185d"
         },
         {
           "path": "packages/engine/crates/engine/src/fluid_eval.rs",
@@ -1401,19 +1401,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_rescan.rs",
-          "sha256": "sha256:2ab8b370c9f4902c5bae29bfcee280cd692eaf8831b17e328a78d38994f8fc65"
+          "sha256": "sha256:d88deed21840e4b74c58fde6d79653e128e471e05311f1e3cfe51c5bad2834e4"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -1441,19 +1441,19 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_fluid_rescan/11/budget-one-retry",
-        "kernel.mornlea_fluid_rescan/11/budget-one-short",
-        "kernel.mornlea_fluid_rescan/11/interior-source",
-        "kernel.mornlea_fluid_rescan/11/outer-missing-halo"
+        "kernel.mornlea_fluid_rescan/current/budget-one-retry",
+        "kernel.mornlea_fluid_rescan/current/budget-one-short",
+        "kernel.mornlea_fluid_rescan/current/interior-source",
+        "kernel.mornlea_fluid_rescan/current/outer-missing-halo"
       ]
     },
     {
       "id": "kernel.mornlea_lod_shell",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1461,7 +1461,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1469,7 +1469,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/lod.rs",
-          "sha256": "sha256:6bc1929ad90000c78336058528ef0c4709eca090e492fa30097d837d6ece7b3d"
+          "sha256": "sha256:4af6001e56902030381be04d358051c8bad7708841d47831883d9fe5426a2d6c"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1513,19 +1513,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/lod.rs",
-          "sha256": "sha256:e6af847e28fa8fcb6681488892a54adf785007f7ce1c6a3069aa2190617c6dac"
+          "sha256": "sha256:6a8bb62a539863444428cc474ca2db9383b14c54ece669519bf4dc0839f566ae"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -1553,19 +1553,19 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_lod_shell/11/exact-needed-retry",
-        "kernel.mornlea_lod_shell/11/exact-needed-short",
-        "kernel.mornlea_lod_shell/11/invalid-step",
-        "kernel.mornlea_lod_shell/11/step-two"
+        "kernel.mornlea_lod_shell/current/exact-needed-retry",
+        "kernel.mornlea_lod_shell/current/exact-needed-short",
+        "kernel.mornlea_lod_shell/current/invalid-step",
+        "kernel.mornlea_lod_shell/current/step-two"
       ]
     },
     {
       "id": "kernel.mornlea_mesh_section",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1573,7 +1573,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1581,7 +1581,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/mesh.rs",
-          "sha256": "sha256:d75ce4bd929616b0a25b18c0272a4ce9e8dc9d00f1c64412477ca83940a659f6"
+          "sha256": "sha256:9bff7df69a3b1351905be773994a93a92889b1c21aa338ba082f4dc248d4631a"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/bed.rs",
@@ -1637,19 +1637,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/mesh.rs",
-          "sha256": "sha256:0a1607e65e43c60a3613915e92543cc73e0f18cfb1f3c4cd65dec0a446fbe890"
+          "sha256": "sha256:2a2cb920eb8104dffec18ab91ba38f28a83eabaa23766876b27e61aa2c936ab3"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -1677,18 +1677,18 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_mesh_section/11/model-plant-late-overflow",
-        "kernel.mornlea_mesh_section/11/registry-97",
-        "kernel.mornlea_mesh_section/11/six-faces"
+        "kernel.mornlea_mesh_section/current/model-plant-late-overflow",
+        "kernel.mornlea_mesh_section/current/registry-97",
+        "kernel.mornlea_mesh_section/current/six-faces"
       ]
     },
     {
       "id": "kernel.mornlea_physics_step",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1704,11 +1704,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/collision.rs",
-          "sha256": "sha256:9c0ae9f289b5d19de714bee5f38d82c382fced1756c299bca9b02cd748f22c3e"
+          "sha256": "sha256:1b54aacfe4841c5630a754acc525908d8030fae9cac035d5e76e4b77c0d55986"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1744,19 +1744,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/physics.rs",
-          "sha256": "sha256:530e043a1a6c72535a624fc358b808c1c4fd0cca733e39e8c583b8eeb555a3db"
+          "sha256": "sha256:2c52d0bf65fcdc5cbda37b75a9b550b53ba4d76463b9ce462e3629994298d319"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -1784,19 +1784,19 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_physics_step/11/axis-two",
-        "kernel.mornlea_physics_step/11/floor-landing",
-        "kernel.mornlea_physics_step/11/ulp-sweep-accept",
-        "kernel.mornlea_physics_step/11/ulp-sweep-reject"
+        "kernel.mornlea_physics_step/current/axis-two",
+        "kernel.mornlea_physics_step/current/floor-landing",
+        "kernel.mornlea_physics_step/current/ulp-sweep-accept",
+        "kernel.mornlea_physics_step/current/ulp-sweep-reject"
       ]
     },
     {
       "id": "kernel.mornlea_tree_blocks",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1804,7 +1804,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1812,7 +1812,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
-          "sha256": "sha256:cd1c5beff3e622be62ba50d3c890510ac1df79cab358a7ca8e4dd45ae920b3f3"
+          "sha256": "sha256:a0458cb7ab425e622ae43eb2585f4622944a4543974e23df54168b9f6ca8284c"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1852,19 +1852,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/tree_blocks.rs",
-          "sha256": "sha256:e160fe9f93bad18bc1a1c03c6ff7fd9e93fd15103899c00fb4e30a551b4b90e6"
+          "sha256": "sha256:8570e3b40bfcecd7dbea8a6ff7cbea8dc1b437fe117deceb554fca453999f5c4"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -1892,18 +1892,18 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_tree_blocks/11/oak-order",
-        "kernel.mornlea_tree_blocks/11/root-y-minus-65",
-        "kernel.mornlea_tree_blocks/11/short-by-one"
+        "kernel.mornlea_tree_blocks/current/oak-order",
+        "kernel.mornlea_tree_blocks/current/root-y-minus-65",
+        "kernel.mornlea_tree_blocks/current/short-by-one"
       ]
     },
     {
       "id": "kernel.mornlea_worldgen_chunk",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -1911,7 +1911,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1919,7 +1919,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
-          "sha256": "sha256:cd1c5beff3e622be62ba50d3c890510ac1df79cab358a7ca8e4dd45ae920b3f3"
+          "sha256": "sha256:a0458cb7ab425e622ae43eb2585f4622944a4543974e23df54168b9f6ca8284c"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -1963,19 +1963,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_chunk.rs",
-          "sha256": "sha256:532b9429f52464f60f90f67fe250d906558efbdd87b4c22a27bfcff9b10fc74a"
+          "sha256": "sha256:dc8cbab28c113e65be675b685aad089b993423748bffce82599e490e9a1c9e4a"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -2003,18 +2003,18 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_worldgen_chunk/11/duplicate-material",
-        "kernel.mornlea_worldgen_chunk/11/seed-zero-chunk-zero",
-        "kernel.mornlea_worldgen_chunk/11/signed-extreme"
+        "kernel.mornlea_worldgen_chunk/current/duplicate-material",
+        "kernel.mornlea_worldgen_chunk/current/seed-zero-chunk-zero",
+        "kernel.mornlea_worldgen_chunk/current/signed-extreme"
       ]
     },
     {
       "id": "kernel.mornlea_worldgen_probe",
       "kind": "kernel",
       "role": "event",
-      "current_version": "11",
+      "current_version": "current",
       "supported_versions": [
-        "11"
+        "current"
       ],
       "source": "packages/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
@@ -2022,7 +2022,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:a94fd946e951b8a5bbeef6a7ac6dea6b7af2abd91ba51f9a2b3a5f13fd0e49c6"
+          "sha256": "sha256:1832ff2c0a0efdd4eb0e91cfb2baaa873d55f608809c28fe2858011a4434de79"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -2030,7 +2030,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
-          "sha256": "sha256:cd1c5beff3e622be62ba50d3c890510ac1df79cab358a7ca8e4dd45ae920b3f3"
+          "sha256": "sha256:a0458cb7ab425e622ae43eb2585f4622944a4543974e23df54168b9f6ca8284c"
         },
         {
           "path": "packages/engine/crates/engine/src/lib.rs",
@@ -2074,19 +2074,19 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_probe.rs",
-          "sha256": "sha256:98f9e7ed49609f5438f4104ee7adb4e0a4410c7ae0fe047b49d235cbec1a1be1"
+          "sha256": "sha256:37352faae1a0233c96bab110aea7c8842e31c76f5a37a7663432a7bf221e3a15"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:3b5c64ac7366e6a85e9b259db491de080b6899a0fca9a12c64e3d3d28f304dbd"
+          "sha256": "sha256:d926988af1b14159d911276d61c444a10adbfc59869f2c2abca680a2ebef952f"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/nativeabi/kernel_oracle_test.go",
@@ -2114,10 +2114,10 @@
         }
       ],
       "cases": [
-        "kernel.mornlea_worldgen_probe/11/height-terrain-base",
-        "kernel.mornlea_worldgen_probe/11/mode-three",
-        "kernel.mornlea_worldgen_probe/11/query-64",
-        "kernel.mornlea_worldgen_probe/11/query-65"
+        "kernel.mornlea_worldgen_probe/current/height-terrain-base",
+        "kernel.mornlea_worldgen_probe/current/mode-three",
+        "kernel.mornlea_worldgen_probe/current/query-64",
+        "kernel.mornlea_worldgen_probe/current/query-65"
       ]
     },
     {
@@ -2166,7 +2166,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:656159279c2fbd039d6b0784a04897cb4ac3a06028e7fd35cbdf41bdd8cc014f"
+          "sha256": "sha256:2241ba4d4b8d22a6b413a01e29c4ea892e3ac01ed1377599873e068d3fe8263a"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/path_grid.rs",
@@ -2178,7 +2178,7 @@
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:8f604d1cac15da28d9bbd562be02706324adac7e1057cfb1306ed4a9659deede"
+          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
         },
         {
           "path": "packages/shared/pathfind/pathfind.go",
@@ -17736,12 +17736,11 @@
       "rust_consumer": "mornlea_domain"
     },
     {
-      "id": "kernel.mornlea_collision_resolve/11/floor-wall",
+      "id": "kernel.mornlea_collision_resolve/current/floor-wall",
       "family": "kernel.mornlea_collision_resolve",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 16
       },
@@ -17760,12 +17759,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_collision_resolve/11/invalid-used-nan",
+      "id": "kernel.mornlea_collision_resolve/current/invalid-used-nan",
       "family": "kernel.mornlea_collision_resolve",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 16
       },
@@ -17784,12 +17782,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_collision_resolve/11/short-output-15",
+      "id": "kernel.mornlea_collision_resolve/current/short-output-15",
       "family": "kernel.mornlea_collision_resolve",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "short",
         "output_capacity": 15
       },
@@ -17808,12 +17805,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_fluid_eval_batch/11/count-4097",
+      "id": "kernel.mornlea_fluid_eval_batch/current/count-4097",
       "family": "kernel.mornlea_fluid_eval_batch",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 49164
       },
@@ -17832,12 +17828,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_fluid_eval_batch/11/malformed-length",
+      "id": "kernel.mornlea_fluid_eval_batch/current/malformed-length",
       "family": "kernel.mornlea_fluid_eval_batch",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 12
       },
@@ -17856,12 +17851,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_fluid_eval_batch/11/vertical-priority",
+      "id": "kernel.mornlea_fluid_eval_batch/current/vertical-priority",
       "family": "kernel.mornlea_fluid_eval_batch",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 24
       },
@@ -17880,12 +17874,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_fluid_rescan/11/budget-one-retry",
+      "id": "kernel.mornlea_fluid_rescan/current/budget-one-retry",
       "family": "kernel.mornlea_fluid_rescan",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 8
       },
@@ -17904,12 +17897,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_fluid_rescan/11/budget-one-short",
+      "id": "kernel.mornlea_fluid_rescan/current/budget-one-short",
       "family": "kernel.mornlea_fluid_rescan",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "short",
         "output_capacity": 7
       },
@@ -17928,12 +17920,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_fluid_rescan/11/interior-source",
+      "id": "kernel.mornlea_fluid_rescan/current/interior-source",
       "family": "kernel.mornlea_fluid_rescan",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 20
       },
@@ -17952,12 +17943,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_fluid_rescan/11/outer-missing-halo",
+      "id": "kernel.mornlea_fluid_rescan/current/outer-missing-halo",
       "family": "kernel.mornlea_fluid_rescan",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 64
       },
@@ -17976,12 +17966,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_lod_shell/11/exact-needed-retry",
+      "id": "kernel.mornlea_lod_shell/current/exact-needed-retry",
       "family": "kernel.mornlea_lod_shell",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 4820
       },
@@ -18000,12 +17989,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_lod_shell/11/exact-needed-short",
+      "id": "kernel.mornlea_lod_shell/current/exact-needed-short",
       "family": "kernel.mornlea_lod_shell",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "short",
         "output_capacity": 4819
       },
@@ -18024,12 +18012,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_lod_shell/11/invalid-step",
+      "id": "kernel.mornlea_lod_shell/current/invalid-step",
       "family": "kernel.mornlea_lod_shell",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 1
       },
@@ -18048,12 +18035,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_lod_shell/11/step-two",
+      "id": "kernel.mornlea_lod_shell/current/step-two",
       "family": "kernel.mornlea_lod_shell",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 4820
       },
@@ -18072,12 +18058,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_mesh_section/11/model-plant-late-overflow",
+      "id": "kernel.mornlea_mesh_section/current/model-plant-late-overflow",
       "family": "kernel.mornlea_mesh_section",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "short",
         "output_capacity": 24576,
         "scratch_capacity": 69120
@@ -18097,12 +18082,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_mesh_section/11/registry-97",
+      "id": "kernel.mornlea_mesh_section/current/registry-97",
       "family": "kernel.mornlea_mesh_section",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 24576,
         "scratch_capacity": 69120
@@ -18122,12 +18106,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_mesh_section/11/six-faces",
+      "id": "kernel.mornlea_mesh_section/current/six-faces",
       "family": "kernel.mornlea_mesh_section",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 24576,
         "scratch_capacity": 69120
@@ -18147,12 +18130,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_physics_step/11/axis-two",
+      "id": "kernel.mornlea_physics_step/current/axis-two",
       "family": "kernel.mornlea_physics_step",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 32
       },
@@ -18171,12 +18153,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_physics_step/11/floor-landing",
+      "id": "kernel.mornlea_physics_step/current/floor-landing",
       "family": "kernel.mornlea_physics_step",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 32
       },
@@ -18195,12 +18176,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_physics_step/11/ulp-sweep-accept",
+      "id": "kernel.mornlea_physics_step/current/ulp-sweep-accept",
       "family": "kernel.mornlea_physics_step",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 32
       },
@@ -18219,12 +18199,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_physics_step/11/ulp-sweep-reject",
+      "id": "kernel.mornlea_physics_step/current/ulp-sweep-reject",
       "family": "kernel.mornlea_physics_step",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 32
       },
@@ -18243,12 +18222,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_tree_blocks/11/oak-order",
+      "id": "kernel.mornlea_tree_blocks/current/oak-order",
       "family": "kernel.mornlea_tree_blocks",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 1028
       },
@@ -18267,12 +18245,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_tree_blocks/11/root-y-minus-65",
+      "id": "kernel.mornlea_tree_blocks/current/root-y-minus-65",
       "family": "kernel.mornlea_tree_blocks",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 1028
       },
@@ -18291,12 +18268,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_tree_blocks/11/short-by-one",
+      "id": "kernel.mornlea_tree_blocks/current/short-by-one",
       "family": "kernel.mornlea_tree_blocks",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "short",
         "output_capacity": 467
       },
@@ -18315,12 +18291,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_worldgen_chunk/11/duplicate-material",
+      "id": "kernel.mornlea_worldgen_chunk/current/duplicate-material",
       "family": "kernel.mornlea_worldgen_chunk",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 196608
       },
@@ -18339,12 +18314,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_worldgen_chunk/11/seed-zero-chunk-zero",
+      "id": "kernel.mornlea_worldgen_chunk/current/seed-zero-chunk-zero",
       "family": "kernel.mornlea_worldgen_chunk",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 196608
       },
@@ -18363,12 +18337,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_worldgen_chunk/11/signed-extreme",
+      "id": "kernel.mornlea_worldgen_chunk/current/signed-extreme",
       "family": "kernel.mornlea_worldgen_chunk",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 196608
       },
@@ -18387,12 +18360,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_worldgen_probe/11/height-terrain-base",
+      "id": "kernel.mornlea_worldgen_probe/current/height-terrain-base",
       "family": "kernel.mornlea_worldgen_probe",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 24
       },
@@ -18411,12 +18383,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_worldgen_probe/11/mode-three",
+      "id": "kernel.mornlea_worldgen_probe/current/mode-three",
       "family": "kernel.mornlea_worldgen_probe",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 8
       },
@@ -18435,12 +18406,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_worldgen_probe/11/query-64",
+      "id": "kernel.mornlea_worldgen_probe/current/query-64",
       "family": "kernel.mornlea_worldgen_probe",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 512
       },
@@ -18459,12 +18429,11 @@
       "rust_consumer": "mornlea_engine"
     },
     {
-      "id": "kernel.mornlea_worldgen_probe/11/query-65",
+      "id": "kernel.mornlea_worldgen_probe/current/query-65",
       "family": "kernel.mornlea_worldgen_probe",
-      "version": "11",
+      "version": "current",
       "operation": "kernel",
       "arguments": {
-        "abi_version": 11,
         "buffer_variant": "normal",
         "output_capacity": 520
       },

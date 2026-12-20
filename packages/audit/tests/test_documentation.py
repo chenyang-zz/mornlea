@@ -468,12 +468,12 @@ def test_current_documentation_versions(repo_root: Path) -> None:
 
 def test_current_documentation_version_guard_ignores_explicit_history() -> None:
     """Verify that version checks ignore headings designated as historical."""
-    text = "## Current\nengine ABI v11\n\n## Historical note\nengine ABI v10\n\n## Next\nclient ABI v19\n"
+    text = "## Current\nprotocol v45\n\n## Historical note\nprotocol v44\n\n## Next\nclient ABI v19\n"
     stripped = strip_historical_markdown_sections(text)
-    assert "engine ABI v10" not in stripped, (
+    assert "protocol v44" not in stripped, (
         f"Historical section was not stripped:\n{stripped}"
     )
-    for want in ["engine ABI v11", "client ABI v19"]:
+    for want in ["protocol v45", "client ABI v19"]:
         assert want in stripped, f"Current claim {want!r} was incorrectly stripped"
 
 

@@ -16,7 +16,6 @@ use super::*;
 /// Rust panic 一律收敛为 status 9。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_fluid_eval_batch(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
@@ -24,16 +23,7 @@ pub unsafe extern "C" fn mornlea_fluid_eval_batch(
     output_len: *mut usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe {
-        fluid_eval_batch_with(
-            abi_version,
-            input,
-            input_len,
-            output,
-            output_capacity,
-            output_len,
-        )
-    }
+    unsafe { fluid_eval_batch_with(input, input_len, output, output_capacity, output_len) }
 }
 
 /// 流体重扫扫描生产入口(两段式容量探测)。
@@ -59,7 +49,6 @@ pub unsafe extern "C" fn mornlea_fluid_eval_batch(
 /// `*output_len` 恒为 0 且输出缓冲原样。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_fluid_rescan(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
@@ -67,16 +56,7 @@ pub unsafe extern "C" fn mornlea_fluid_rescan(
     output_len: *mut usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe {
-        fluid_rescan_with(
-            abi_version,
-            input,
-            input_len,
-            output,
-            output_capacity,
-            output_len,
-        )
-    }
+    unsafe { fluid_rescan_with(input, input_len, output, output_capacity, output_len) }
 }
 
 /// Largest item count staged through the bounded native core in one call.
@@ -109,7 +89,6 @@ pub(crate) fn encode_eval_writes(writes: &FluidWrites, record: &mut [u8; EVAL_IT
 /// word is cleared; evaluation and encoding complete in a local buffer and
 /// publish in one copy, so failure paths never touch caller output.
 pub(super) unsafe fn fluid_eval_batch_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
@@ -128,9 +107,6 @@ pub(super) unsafe fn fluid_eval_batch_with(
     // `output_len` is never stored through.
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
-    }
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
     }
     if !input_range_is_valid(input, input_len) {
         return MORNLEA_STATUS_INPUT;
@@ -237,7 +213,6 @@ pub(super) unsafe fn fluid_eval_batch_with(
 /// word is cleared; scanning and encoding complete in a local buffer and
 /// publish in one copy, so failure paths never touch caller output.
 pub(super) unsafe fn fluid_rescan_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
@@ -256,9 +231,6 @@ pub(super) unsafe fn fluid_rescan_with(
     // `output_len` is never stored through.
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
-    }
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
     }
     if !input_range_is_valid(input, input_len) {
         return MORNLEA_STATUS_INPUT;

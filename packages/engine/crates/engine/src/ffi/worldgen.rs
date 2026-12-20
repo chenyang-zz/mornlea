@@ -7,14 +7,13 @@ use super::*;
 /// 违约返回错误状态且不修改输出缓冲;结果只在完整成功后一次发布。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_worldgen_chunk(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe { worldgen_chunk_with(abi_version, input, input_len, output, output_len) }
+    unsafe { worldgen_chunk_with(input, input_len, output, output_len) }
 }
 
 /// 单点查询的 worldgen 生产入口(batch,最多 64 条)。
@@ -24,14 +23,13 @@ pub unsafe extern "C" fn mornlea_worldgen_chunk(
 /// 匹配;任何输入违约返回错误状态且不修改输出缓冲。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_worldgen_probe(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe { worldgen_probe_with(abi_version, input, input_len, output, output_len) }
+    unsafe { worldgen_probe_with(input, input_len, output, output_len) }
 }
 
 /// 运行时树形几何生产入口(无状态纯函数)。
@@ -49,26 +47,21 @@ pub unsafe extern "C" fn mornlea_worldgen_probe(
 /// 错误状态且不修改输出缓冲;结果只在完整成功后一次发布。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_tree_blocks(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe { tree_blocks_with(abi_version, input, input_len, output, output_len) }
+    unsafe { tree_blocks_with(input, input_len, output, output_len) }
 }
 
 pub(super) unsafe fn worldgen_chunk_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
-    }
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }
@@ -112,15 +105,11 @@ pub(super) unsafe fn worldgen_chunk_with(
 }
 
 pub(super) unsafe fn worldgen_probe_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
-    }
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }
@@ -165,15 +154,11 @@ pub(super) unsafe fn worldgen_probe_with(
 /// → 两两重叠;生成与编码全部在本地缓冲完成后才一次性拷贝发布,失败路径
 /// 不触碰调用方输出。
 pub(super) unsafe fn tree_blocks_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
-    }
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }

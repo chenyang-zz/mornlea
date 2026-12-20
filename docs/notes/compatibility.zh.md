@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-13.1
+doc_revision: 2026-12-20.1
 language: zh-CN
 counterpart: compatibility.md
 ---
@@ -15,7 +15,6 @@ counterpart: compatibility.md
 | 契约 | 当前版本 | 权威源码常量 |
 |---|---|---|
 | protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
-| engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`；Rust `engine/src/ffi.rs` `ABI_VERSION` |
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`；Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
@@ -42,7 +41,7 @@ counterpart: compatibility.md
 
 ## engine 与 client ABI
 
-- 数值引擎的 engine ABI 版本见上方矩阵：同一次构建的 Go binary 与 `libmornlea_engine` 是不可跨版本混装的 release unit；`packages/shared/nativeabi`、C header 和 Rust 动态库必须同步替换，不提供旧版 fallback；逐版变化见 `packages/engine/crates/engine/src/ffi.rs` 中 `ABI_VERSION` 处的注释；
+- 数值引擎的 engine C ABI 只保留单一当前布局，不带版本号或版本握手（`packages/engine/include/mornlea_engine.h`，Rust `packages/engine/crates/engine/src/ffi.rs`）；C header 与 Rust 动态库必须同构建替换，不提供旧版 fallback；
 - 图形客户端的 client ABI 版本见上方矩阵：同一次构建的 `mornlea` 与 `libmornlea_client_legacy.dylib` 是不可跨版本混装的 release unit；无图形专服不链接 client 库，不受 client ABI 演进影响；无参数 identity export `mornlea_client_abi_version()` 只报告实际动态库身份，不接收期望版本，也不执行协商或返回 client status；逐版变化见 `packages/engine/crates/client_legacy/src/ffi.rs` 中 `CLIENT_ABI_VERSION` 处的注释；
 - 协议、服务端存档格式和 benchmark scenario 分别独立于两条 ABI。
 

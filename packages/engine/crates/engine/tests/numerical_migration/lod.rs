@@ -307,14 +307,12 @@ fn required_counts_match_go_abi_observations() {
 
 unsafe extern "C" {
     fn mornlea_lod_shell(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_capacity: usize,
         output_len: *mut usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 const ABI_CANARY: u8 = 0xA5;
@@ -362,12 +360,10 @@ fn lod_abi_input(tile: [i32; 2], step: u32) -> Vec<u8> {
 /// bytes. The caller keeps no aliasing: input, output and metadata are
 /// disjoint by construction.
 fn call_lod_abi(input: &[u8], output_len: usize) -> (u32, usize, Vec<u8>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut output = vec![ABI_CANARY; output_len];
     let mut written = usize::MAX;
     let status = unsafe {
         mornlea_lod_shell(
-            version,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),

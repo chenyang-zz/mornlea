@@ -15,7 +15,6 @@ use super::*;
 /// 0 且输出缓冲原样;Rust panic 一律收敛为 status 9。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_lod_shell(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
@@ -23,16 +22,7 @@ pub unsafe extern "C" fn mornlea_lod_shell(
     output_len: *mut usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe {
-        lod_shell_with(
-            abi_version,
-            input,
-            input_len,
-            output,
-            output_capacity,
-            output_len,
-        )
-    }
+    unsafe { lod_shell_with(input, input_len, output, output_capacity, output_len) }
 }
 
 /// Converts the validated shell request into the typed native request: the
@@ -101,7 +91,6 @@ pub(super) fn native_quad_to_legacy(quad: &NativeQuad) -> LodQuad {
 /// word is cleared; generation and encoding complete in a local buffer and
 /// publish in one copy, so failure paths never touch caller output.
 pub(super) unsafe fn lod_shell_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
@@ -120,9 +109,6 @@ pub(super) unsafe fn lod_shell_with(
     // `output_len` is never stored through.
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
-    }
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
     }
     if !input_range_is_valid(input, input_len) {
         return MORNLEA_STATUS_INPUT;

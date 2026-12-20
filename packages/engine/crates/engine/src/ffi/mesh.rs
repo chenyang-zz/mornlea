@@ -2,7 +2,6 @@ use super::*;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_mesh_section(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     scratch: *mut u8,
@@ -23,9 +22,6 @@ pub unsafe extern "C" fn mornlea_mesh_section(
     // `output_len` is never stored through.
     if input.is_null() || scratch.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
-    }
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
     }
     if !input_range_is_valid(input, input_len) {
         return MORNLEA_STATUS_INPUT;

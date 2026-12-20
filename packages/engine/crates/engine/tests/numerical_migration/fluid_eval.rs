@@ -160,14 +160,12 @@ fn count_boundary_is_native_bounded() {
 
 unsafe extern "C" {
     fn mornlea_fluid_eval_batch(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_capacity: usize,
         output_len: *mut usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 /// Wire widths of the v1 eval request and its output records.
@@ -212,12 +210,10 @@ fn raw_digest(bytes: &[u8]) -> u64 {
 /// the destination bytes. The caller keeps no aliasing: input, output and
 /// metadata are disjoint by construction.
 fn call_eval_abi(input: &[u8], output_len: usize) -> (u32, usize, Vec<u8>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut output = vec![ABI_CANARY; output_len];
     let mut written = usize::MAX;
     let status = unsafe {
         mornlea_fluid_eval_batch(
-            version,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),

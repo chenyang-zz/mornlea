@@ -944,7 +944,6 @@ pub fn assert_rejected_unchanged<T: PartialEq + std::fmt::Debug>(
 pub fn engine_status_category(status: u32) -> Option<&'static str> {
     match status {
         0 => Some("ok"),
-        1 => Some("abi-version"),
         2 => Some("invalid-argument"),
         3 => Some("input"),
         4 => Some("scratch"),
@@ -986,7 +985,6 @@ pub fn engine_digest_hex(data: &[u8]) -> String {
 /// beside them; every other binary family counts output capacity in bytes.
 #[allow(dead_code)]
 pub struct EngineBinaryArgs {
-    pub abi_version: u32,
     pub output_capacity: usize,
     pub scratch_capacity: Option<usize>,
     pub buffer_variant: String,
@@ -1004,13 +1002,6 @@ pub fn validate_engine_binary_arguments(
     let object = arguments.as_object().ok_or_else(|| CorpusError {
         message: format!("case {case_id} arguments must be an object"),
     })?;
-    let abi_version = object
-        .get("abi_version")
-        .and_then(|v| v.as_u64())
-        .and_then(|v| u32::try_from(v).ok())
-        .ok_or_else(|| CorpusError {
-            message: format!("case {case_id} arguments missing integer abi_version"),
-        })?;
     let output_capacity = object
         .get("output_capacity")
         .and_then(|v| v.as_u64())
@@ -1071,7 +1062,6 @@ pub fn validate_engine_binary_arguments(
         }
     }
     Ok(EngineBinaryArgs {
-        abi_version,
         output_capacity,
         scratch_capacity,
         buffer_variant: buffer_variant.to_string(),

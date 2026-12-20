@@ -3,13 +3,11 @@ use engine::native::contracts::collision::{CollisionCell, CollisionGrid, Collisi
 
 unsafe extern "C" {
     fn mornlea_collision_resolve(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 const HEADER_BYTES: usize = 64;
@@ -98,11 +96,9 @@ impl RawCollision {
 /// Calls the real exported `mornlea_collision_resolve` symbol with a
 /// canary-filled destination, returning the status and the destination bytes.
 fn call_abi(input: &[u8], output_len: usize) -> (u32, Vec<u8>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut output = vec![CANARY; output_len];
     let status = unsafe {
         mornlea_collision_resolve(
-            version,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),

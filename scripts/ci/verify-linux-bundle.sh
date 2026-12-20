@@ -15,7 +15,7 @@ dynamic=$(readelf -d bin/mornlea-server) || fail 'cannot inspect server ELF depe
 [[ "$dynamic" == *'$ORIGIN'* ]] || fail 'server ELF does not name $ORIGIN'
 symbols=$(nm -D --defined-only bin/libmornlea_engine.so) || fail 'cannot inspect engine symbols'
 symbol_names=$(awk '{print $NF}' <<< "$symbols") || fail 'cannot parse engine symbols'
-for symbol in mornlea_engine_abi_version mornlea_mesh_section mornlea_collision_resolve; do
+for symbol in mornlea_mesh_section mornlea_collision_resolve; do
 	grep -Fx "$symbol" <<< "$symbol_names" >/dev/null || fail "missing engine symbol: $symbol"
 done
 

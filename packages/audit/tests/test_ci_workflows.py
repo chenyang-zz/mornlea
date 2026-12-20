@@ -693,7 +693,6 @@ def test_ci_linux_bundle_restores_target_and_rejects_mutations(
         "needed",
         "origin",
         "readelf-error",
-        "abi",
         "mesh",
         "collision",
         "nm-error",
@@ -747,7 +746,7 @@ exit 0
             """#!/usr/bin/env bash
 [[ "$*" == '-D --defined-only bin/libmornlea_engine.so' ]] || exit 92
 [[ $CI_TEST_MODE != nm-error ]] || exit 42
-for entry in abi:mornlea_engine_abi_version mesh:mornlea_mesh_section collision:mornlea_collision_resolve; do
+for entry in mesh:mornlea_mesh_section collision:mornlea_collision_resolve; do
   [[ $CI_TEST_MODE == "${entry%%:*}" ]] || printf '0001 T %s\n' "${entry#*:}"
 done
 exit 0
@@ -796,7 +795,6 @@ exit 1
             "needed",
             "origin",
             "readelf-error",
-            "abi",
             "mesh",
             "collision",
             "nm-error",

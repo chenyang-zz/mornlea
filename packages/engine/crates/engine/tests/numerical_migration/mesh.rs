@@ -363,7 +363,6 @@ fn combined_model_plant_cells_reach_the_dense_abi_digest() {
 
 unsafe extern "C" {
     fn mornlea_mesh_section(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         scratch: *mut u8,
@@ -372,7 +371,6 @@ unsafe extern "C" {
         output_capacity: usize,
         output_len: *mut usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 /// Legacy minimum output capacity in `u64` slots: the dense scene needs more,
@@ -462,13 +460,11 @@ fn dense_raw_input(block: u16, torch_emission: u8) -> Vec<u8> {
 /// caller keeps no aliasing: input, scratch, output and metadata are disjoint
 /// by construction.
 fn call_mesh_abi(input: &[u8], slots: usize) -> (u32, usize, Vec<u64>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut scratch = vec![0u64; LEGACY_SCRATCH_BYTES / 8];
     let mut output = vec![MESH_ABI_CANARY; slots];
     let mut written = usize::MAX;
     let status = unsafe {
         mornlea_mesh_section(
-            version,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast::<u8>(),

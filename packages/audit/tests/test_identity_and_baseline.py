@@ -77,12 +77,6 @@ BASELINE_VERSION_MAPPINGS = [
         "code_pattern": r"const\s+ProtocolVersion\s+uint32\s*=\s*(\w+)",
     },
     {
-        "name": "engine_abi",
-        "doc_pattern": r"engine ABI v(\d+)",
-        "source_path": "packages/engine/include/mornlea_engine.h",
-        "code_pattern": r"#define\s+MORNLEA_ENGINE_ABI_VERSION\s+(\d+)u",
-    },
-    {
         "name": "client_abi",
         "doc_pattern": r"client ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_client.h",
@@ -97,10 +91,6 @@ BASELINE_VERSION_MAPPINGS = [
 ]
 
 COMPATIBILITY_RUST_MIRRORS = {
-    "engine_abi": (
-        "packages/engine/crates/engine/src/ffi.rs",
-        r"pub\(crate\) const ABI_VERSION: u32 = (\d+);",
-    ),
     "client_abi": (
         "packages/engine/crates/client_legacy/src/ffi.rs",
         r"pub const CLIENT_ABI_VERSION: u32 = (\d+);",

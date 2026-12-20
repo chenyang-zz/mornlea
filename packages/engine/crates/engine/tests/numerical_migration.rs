@@ -57,42 +57,36 @@ use std::collections::{HashMap, HashSet};
 
 unsafe extern "C" {
     fn mornlea_collision_resolve(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
     fn mornlea_physics_step(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
     fn mornlea_worldgen_chunk(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
     fn mornlea_worldgen_probe(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
     fn mornlea_tree_blocks(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
     fn mornlea_lod_shell(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
@@ -100,7 +94,6 @@ unsafe extern "C" {
         output_len: *mut usize,
     ) -> u32;
     fn mornlea_fluid_eval_batch(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
@@ -108,7 +101,6 @@ unsafe extern "C" {
         output_len: *mut usize,
     ) -> u32;
     fn mornlea_fluid_rescan(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
@@ -116,7 +108,6 @@ unsafe extern "C" {
         output_len: *mut usize,
     ) -> u32;
     fn mornlea_mesh_section(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         scratch: *mut u8,
@@ -125,7 +116,6 @@ unsafe extern "C" {
         output_capacity: usize,
         output_len: *mut usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 const ENGINE_CANARY_BYTE: u8 = 0xa5;
@@ -133,36 +123,32 @@ const ENGINE_CANARY_WORD: u64 = 0xa5a5_a5a5_a5a5_a5a5;
 const ENGINE_MAX_CELLS: usize = 131072;
 
 const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
-    ("kernel.mornlea_collision_resolve", "11"),
-    ("kernel.mornlea_physics_step", "11"),
-    ("kernel.mornlea_worldgen_chunk", "11"),
-    ("kernel.mornlea_worldgen_probe", "11"),
-    ("kernel.mornlea_tree_blocks", "11"),
-    ("kernel.mornlea_lod_shell", "11"),
-    ("kernel.mornlea_fluid_eval_batch", "11"),
-    ("kernel.mornlea_fluid_rescan", "11"),
-    ("kernel.mornlea_mesh_section", "11"),
+    ("kernel.mornlea_collision_resolve", "current"),
+    ("kernel.mornlea_physics_step", "current"),
+    ("kernel.mornlea_worldgen_chunk", "current"),
+    ("kernel.mornlea_worldgen_probe", "current"),
+    ("kernel.mornlea_tree_blocks", "current"),
+    ("kernel.mornlea_lod_shell", "current"),
+    ("kernel.mornlea_fluid_eval_batch", "current"),
+    ("kernel.mornlea_fluid_rescan", "current"),
+    ("kernel.mornlea_mesh_section", "current"),
     ("kernel.pathfind", "1"),
 ];
 
 /// Boundary labels with one executed observation each. The table mirrors the
 /// Go closure's boundary flags so both consumers pin the same rows.
 const ENGINE_BOUNDARY_LABELS: &[&str] = &[
-    "kernel.mornlea_collision_resolve/11/short-output-15",
-    "kernel.mornlea_physics_step/11/ulp-sweep-reject",
-    "kernel.mornlea_worldgen_chunk/11/signed-extreme",
-    "kernel.mornlea_worldgen_probe/11/query-65",
-    "kernel.mornlea_tree_blocks/11/short-by-one",
-    "kernel.mornlea_lod_shell/11/exact-needed-short",
-    "kernel.mornlea_fluid_eval_batch/11/count-4097",
-    "kernel.mornlea_fluid_rescan/11/budget-one-short",
-    "kernel.mornlea_mesh_section/11/model-plant-late-overflow",
+    "kernel.mornlea_collision_resolve/current/short-output-15",
+    "kernel.mornlea_physics_step/current/ulp-sweep-reject",
+    "kernel.mornlea_worldgen_chunk/current/signed-extreme",
+    "kernel.mornlea_worldgen_probe/current/query-65",
+    "kernel.mornlea_tree_blocks/current/short-by-one",
+    "kernel.mornlea_lod_shell/current/exact-needed-short",
+    "kernel.mornlea_fluid_eval_batch/current/count-4097",
+    "kernel.mornlea_fluid_rescan/current/budget-one-short",
+    "kernel.mornlea_mesh_section/current/model-plant-late-overflow",
     "kernel.pathfind/1/goal-pop-4097",
 ];
-
-fn engine_abi_version() -> u32 {
-    unsafe { mornlea_engine_abi_version() }
-}
 
 fn engine_f32_hex(data: &[u8]) -> Vec<serde_json::Value> {
     data.chunks_exact(4)
@@ -238,11 +224,9 @@ fn engine_ok_fields(
 
 fn execute_engine_collision(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, output) =
         invoke_fixed(&case.input, args.output_capacity, |ip, il, op, ol| unsafe {
-            mornlea_collision_resolve(version, ip, il, op, ol)
+            mornlea_collision_resolve(ip, il, op, ol)
         });
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -263,11 +247,9 @@ fn execute_engine_collision(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_physics(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, output) =
         invoke_fixed(&case.input, args.output_capacity, |ip, il, op, ol| unsafe {
-            mornlea_physics_step(version, ip, il, op, ol)
+            mornlea_physics_step(ip, il, op, ol)
         });
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -288,11 +270,9 @@ fn execute_engine_physics(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_chunk(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, output) =
         invoke_fixed(&case.input, args.output_capacity, |ip, il, op, ol| unsafe {
-            mornlea_worldgen_chunk(version, ip, il, op, ol)
+            mornlea_worldgen_chunk(ip, il, op, ol)
         });
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -309,11 +289,9 @@ fn execute_engine_chunk(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_probe(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, output) =
         invoke_fixed(&case.input, args.output_capacity, |ip, il, op, ol| unsafe {
-            mornlea_worldgen_probe(version, ip, il, op, ol)
+            mornlea_worldgen_probe(ip, il, op, ol)
         });
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -339,11 +317,9 @@ fn execute_engine_probe(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_tree(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, output) =
         invoke_fixed(&case.input, args.output_capacity, |ip, il, op, ol| unsafe {
-            mornlea_tree_blocks(version, ip, il, op, ol)
+            mornlea_tree_blocks(ip, il, op, ol)
         });
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -369,12 +345,10 @@ fn execute_engine_tree(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_lod(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, written, output) = invoke_sized(
         &case.input,
         args.output_capacity,
-        |ip, il, op, ol, out| unsafe { mornlea_lod_shell(version, ip, il, op, ol, out) },
+        |ip, il, op, ol, out| unsafe { mornlea_lod_shell(ip, il, op, ol, out) },
     );
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -411,12 +385,10 @@ fn execute_engine_lod(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_fluid_eval(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, written, output) = invoke_sized(
         &case.input,
         args.output_capacity,
-        |ip, il, op, ol, out| unsafe { mornlea_fluid_eval_batch(version, ip, il, op, ol, out) },
+        |ip, il, op, ol, out| unsafe { mornlea_fluid_eval_batch(ip, il, op, ol, out) },
     );
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -445,12 +417,10 @@ fn execute_engine_fluid_eval(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_fluid_rescan(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let (status, written, output) = invoke_sized(
         &case.input,
         args.output_capacity,
-        |ip, il, op, ol, out| unsafe { mornlea_fluid_rescan(version, ip, il, op, ol, out) },
+        |ip, il, op, ol, out| unsafe { mornlea_fluid_rescan(ip, il, op, ol, out) },
     );
     let category = engine_status_category(status)
         .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
@@ -488,15 +458,12 @@ fn execute_engine_fluid_rescan(case: &FrozenCase) -> serde_json::Value {
 
 fn execute_engine_mesh(case: &FrozenCase) -> serde_json::Value {
     let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    let version = args.abi_version;
     let scratch_words = args.scratch_capacity.expect("mesh scratch capacity");
     let mut scratch = vec![ENGINE_CANARY_BYTE; scratch_words * 8];
     let mut output = vec![ENGINE_CANARY_WORD; args.output_capacity];
     let mut written = usize::MAX;
     let status = unsafe {
         mornlea_mesh_section(
-            version,
             case.input.as_ptr(),
             case.input.len(),
             scratch.as_mut_ptr(),
@@ -826,27 +793,25 @@ fn engine_kernel_corpus_rejects_unregistered_route() {
 
 #[test]
 fn engine_kernel_corpus_rejects_invalid_arguments() {
-    let binary =
-        serde_json::json!({"abi_version": 11, "output_capacity": 16, "buffer_variant": "bogus"});
+    let binary = serde_json::json!({"output_capacity": 16, "buffer_variant": "bogus"});
     assert!(
         validate_engine_binary_arguments(&binary, "id", "kernel.mornlea_collision_resolve")
             .is_err(),
         "unknown buffer variant must fail loading"
     );
-    let missing_scratch =
-        serde_json::json!({"abi_version": 11, "output_capacity": 16, "buffer_variant": "normal"});
+    let missing_scratch = serde_json::json!({"output_capacity": 16, "buffer_variant": "normal"});
     assert!(
         validate_engine_binary_arguments(&missing_scratch, "id", "kernel.mornlea_mesh_section")
             .is_err(),
         "mesh cases without scratch capacity must fail loading"
     );
-    let stray_scratch = serde_json::json!({"abi_version": 11, "output_capacity": 16, "scratch_capacity": 8, "buffer_variant": "normal"});
+    let stray_scratch = serde_json::json!({"output_capacity": 16, "scratch_capacity": 8, "buffer_variant": "normal"});
     assert!(
         validate_engine_binary_arguments(&stray_scratch, "id", "kernel.mornlea_collision_resolve")
             .is_err(),
         "scratch capacity outside mesh must fail loading"
     );
-    let over_budget = serde_json::json!({"abi_version": 11, "output_capacity": 8388608, "buffer_variant": "normal"});
+    let over_budget = serde_json::json!({"output_capacity": 8388608, "buffer_variant": "normal"});
     assert!(
         validate_engine_binary_arguments(&over_budget, "id", "kernel.mornlea_collision_resolve")
             .is_err(),
@@ -861,12 +826,13 @@ fn engine_kernel_corpus_rejects_invalid_arguments() {
 
 #[test]
 fn engine_kernel_corpus_status_and_path_categories_cover_the_vocabulary() {
-    for status in 0..=9 {
+    for status in [0, 2, 3, 4, 5, 6, 7, 8, 9] {
         assert!(
             runtime_corpus::engine_status_category(status).is_some(),
             "status {status} has no frozen category"
         );
     }
+    assert!(runtime_corpus::engine_status_category(1).is_none());
     assert!(runtime_corpus::engine_status_category(10).is_none());
     for name in [
         "ok",
@@ -887,7 +853,7 @@ fn engine_kernel_corpus_status_and_path_categories_cover_the_vocabulary() {
 
 #[test]
 fn engine_kernel_corpus_mutation_fails_comparison() {
-    let floor = runtime_corpus::load_case("kernel.mornlea_collision_resolve/11/floor-wall");
+    let floor = runtime_corpus::load_case("kernel.mornlea_collision_resolve/current/floor-wall");
     let actual = execute_engine_case(&floor);
     assert_normalized(&floor, actual.clone());
     let mut mutated = actual;
