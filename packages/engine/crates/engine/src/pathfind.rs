@@ -76,7 +76,7 @@ pub fn node_path_type(grid: &PathGrid, cell: PathCell) -> PathType {
     let size = grid.size();
     let view = GridView {
         blocks: &grid.blocks,
-        table: &grid.passability,
+        table: grid.passability.as_slice(),
         has_water: grid.has_water,
         size,
         stride_x: size[2] * size[1],
@@ -200,12 +200,19 @@ fn index_cell(grid: &PathGrid, index: u32) -> PathCell {
 }
 
 #[inline]
-pub(super) fn offer(space: &mut SearchSpace, index: u32, candidate: u32, h: u32, parent: u32) {
+pub(super) fn offer(
+    space: &mut SearchSpace,
+    index: u32,
+    candidate: u32,
+    parent: u32,
+    heuristic: impl FnOnce() -> u32,
+) {
     let entry = space.entries[index as usize];
-    let f = candidate.saturating_add(h).min(MAX_HEAP_F);
     if entry.is_unseen(space.current) {
+        let f = candidate.saturating_add(heuristic()).min(MAX_HEAP_F);
         heap_insert(space, index, candidate, f, parent);
     } else if entry.is_open(space.current) && candidate < entry.cost {
+        let f = candidate.saturating_add(heuristic()).min(MAX_HEAP_F);
         heap_decrease(space, index, candidate, f, parent);
     }
 }
@@ -303,7 +310,7 @@ pub fn find_path(
     let view = SearchView {
         grid: GridView {
             blocks: &grid.blocks,
-            table: &grid.passability,
+            table: grid.passability.as_slice(),
             has_water: grid.has_water,
             size,
             stride_x: size[2] * size[1],

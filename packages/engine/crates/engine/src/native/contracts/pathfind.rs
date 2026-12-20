@@ -63,10 +63,70 @@ enum TableStorage {
     Static(&'static [PathType]),
 }
 
+#[derive(Debug, Clone, Copy)]
+enum WaterScan {
+    None,
+    Range { first: u16, span: u16 },
+    Table,
+}
+
+impl WaterScan {
+    const fn from_slice(types: &[PathType]) -> Self {
+        let len = if types.len() > 65_536 {
+            65_536
+        } else {
+            types.len()
+        };
+        let mut first: Option<u16> = None;
+        let mut last: u16 = 0;
+        let mut closed_gap = false;
+        let mut i = 0;
+        while i < len {
+            if matches!(types[i], PathType::Water) {
+                match first {
+                    None => {
+                        first = Some(i as u16);
+                        last = i as u16;
+                    }
+                    Some(_) if closed_gap => return Self::Table,
+                    Some(_) => last = i as u16,
+                }
+            } else if first.is_some() {
+                closed_gap = true;
+            }
+            i += 1;
+        }
+        match first {
+            Some(lo) => Self::Range {
+                first: lo,
+                span: last - lo,
+            },
+            None => Self::None,
+        }
+    }
+
+    #[inline]
+    fn grid_has_water(self, blocks: &[u16], types: &[PathType]) -> bool {
+        match self {
+            Self::None => false,
+            Self::Range { first, span } => blocks.chunks(64).any(|chunk| {
+                let mut found = false;
+                for &id in chunk {
+                    found |= id.wrapping_sub(first) <= span;
+                }
+                found
+            }),
+            Self::Table => blocks
+                .iter()
+                .any(|&id| matches!(types.get(usize::from(id)), Some(PathType::Water))),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PathBlockTable {
     storage: TableStorage,
-    has_water: bool,
+    water_scan: WaterScan,
 }
 
 impl PartialEq for PathBlockTable {
@@ -95,18 +155,9 @@ impl PathBlockTable {
     }
 
     pub const fn from_static(types: &'static [PathType]) -> Self {
-        let mut has_water = false;
-        let mut i = 0;
-        while i < types.len() {
-            if matches!(types[i], PathType::Water) {
-                has_water = true;
-                break;
-            }
-            i += 1;
-        }
         Self {
             storage: TableStorage::Static(types),
-            has_water,
+            water_scan: WaterScan::from_slice(types),
         }
     }
 
@@ -143,10 +194,10 @@ impl PathBlockTable {
             trimmed.extend_from_slice(&table[..trimmed_len]);
             trimmed.into_boxed_slice()
         };
-        let has_water = boxed.contains(&PathType::Water);
+        let water_scan = WaterScan::from_slice(&boxed);
         Ok(Self {
             storage: TableStorage::Owned(boxed),
-            has_water,
+            water_scan,
         })
     }
 
@@ -166,12 +217,12 @@ impl PathBlockTable {
         }
         Ok(Self {
             storage: TableStorage::Owned(table.into_boxed_slice()),
-            has_water: false,
+            water_scan: WaterScan::None,
         })
     }
 
     #[inline]
-    fn as_slice(&self) -> &[PathType] {
+    pub(crate) fn as_slice(&self) -> &[PathType] {
         match &self.storage {
             TableStorage::Owned(types) => types,
             TableStorage::Static(types) => types,
@@ -201,8 +252,8 @@ impl PathBlockTable {
     }
 
     #[inline]
-    pub(crate) fn has_water(&self) -> bool {
-        self.has_water
+    pub(crate) fn grid_has_water(&self, blocks: &[u16]) -> bool {
+        self.water_scan.grid_has_water(blocks, self.as_slice())
     }
 }
 
@@ -258,10 +309,7 @@ impl PathGrid {
             return Err(PathError::InvalidRevision);
         }
         revisions.dedup_by_key(|revision| revision.chunk);
-        let has_water = passability.has_water()
-            && blocks
-                .iter()
-                .any(|&id| passability.path_type(id) == PathType::Water);
+        let has_water = passability.grid_has_water(&blocks);
         Ok(Self {
             origin,
             size,

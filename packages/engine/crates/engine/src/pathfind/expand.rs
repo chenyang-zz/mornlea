@@ -1,6 +1,6 @@
-use super::classify::{GridView, mob_path_type};
+use super::classify::{GridView, mob_path_type_at};
 use super::heap::MAX_HEAP_F;
-use super::{SearchSpace, local_index, offer};
+use super::{SearchSpace, offer};
 use crate::native::contracts::pathfind::PathType;
 
 const CLOCKWISE_CARDINALS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
@@ -54,8 +54,10 @@ impl<'a> SearchView<'a> {
 
     #[inline]
     pub(super) fn heuristic_milli(&self, lx: u32, ly: u32, lz: u32) -> u32 {
-        let d2 = self.dist_sq(lx, ly, lz);
-        ((d2 as f64).sqrt() * 1000.0).min(MAX_HEAP_F as f64) as u32
+        let dx = i64::from(lx).abs_diff(self.goal_rel[0]) as f64;
+        let dy = i64::from(ly).abs_diff(self.goal_rel[1]) as f64;
+        let dz = i64::from(lz).abs_diff(self.goal_rel[2]) as f64;
+        ((dx * dx + dy * dy + dz * dz).sqrt() * 1000.0).min(MAX_HEAP_F as f64) as u32
     }
 
     #[inline]
@@ -65,11 +67,13 @@ impl<'a> SearchView<'a> {
         if nx >= self.grid.size[0] || nz >= self.grid.size[2] {
             return None;
         }
-        let step_type = mob_path_type(self.grid, nx, node.ly, nz);
+        let col_base = nx * self.grid.stride_x + nz * self.grid.size[1];
+        let same_idx = col_base + node.ly;
+        let step_type = mob_path_type_at(self.grid, same_idx as usize, nx, node.ly, nz);
         let malus = step_type.malus_milli();
         if step_type != PathType::Open && malus >= 0 {
             return Some(AcceptedStep {
-                index: local_index(self.grid.size, nx, node.ly, nz),
+                index: same_idx,
                 lx: nx,
                 ly: node.ly,
                 lz: nz,
@@ -81,10 +85,11 @@ impl<'a> SearchView<'a> {
                 return None;
             }
             let up_y = node.ly + 1;
-            let up = mob_path_type(self.grid, nx, up_y, nz);
+            let up_idx = same_idx + 1;
+            let up = mob_path_type_at(self.grid, up_idx as usize, nx, up_y, nz);
             if up != PathType::Open && up.malus_milli() >= 0 {
                 return Some(AcceptedStep {
-                    index: local_index(self.grid.size, nx, up_y, nz),
+                    index: up_idx,
                     lx: nx,
                     ly: up_y,
                     lz: nz,
@@ -98,13 +103,14 @@ impl<'a> SearchView<'a> {
                 return None;
             }
             let land_y = node.ly - drop;
-            let land = mob_path_type(self.grid, nx, land_y, nz);
+            let land_idx = same_idx - drop;
+            let land = mob_path_type_at(self.grid, land_idx as usize, nx, land_y, nz);
             if land == PathType::Open {
                 continue;
             }
             if land.malus_milli() >= 0 {
                 return Some(AcceptedStep {
-                    index: local_index(self.grid.size, nx, land_y, nz),
+                    index: land_idx,
                     lx: nx,
                     ly: land_y,
                     lz: nz,
@@ -128,8 +134,9 @@ impl<'a> SearchView<'a> {
         let move_cost = step_cost_milli(is_diagonal, dy);
         let malus = step.step_type.malus_milli() as u32;
         let candidate = node.cost.saturating_add(move_cost).saturating_add(malus);
-        let h = self.heuristic_milli(step.lx, step.ly, step.lz);
-        offer(space, step.index, candidate, h, node.index);
+        offer(space, step.index, candidate, node.index, || {
+            self.heuristic_milli(step.lx, step.ly, step.lz)
+        });
     }
 
     #[inline]
@@ -145,8 +152,7 @@ impl<'a> SearchView<'a> {
         let can_jump_head = ly + 2 < self.grid.size[1]
             && self
                 .grid
-                .table
-                .path_type(self.grid.blocks[index as usize + 2])
+                .block_type(self.grid.blocks[index as usize + 2])
                 .malus_milli()
                 >= 0;
         let node = PoppedNode {

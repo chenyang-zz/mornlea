@@ -82,8 +82,8 @@ fn path_block_table_static_owned_equality_and_trimming() {
     let static_table = PathBlockTable::from_static(&TYPES);
     let owned_table = world_table();
     assert_eq!(static_table, owned_table);
-    assert!(static_table.has_water());
-    assert!(owned_table.has_water());
+    assert!(static_table.grid_has_water(&[WATER]));
+    assert!(owned_table.grid_has_water(&[WATER]));
 
     let overridden = PathBlockTable::try_from_entries(&[
         (AIR, PathType::Open),
@@ -95,7 +95,7 @@ fn path_block_table_static_owned_equality_and_trimming() {
     .unwrap();
     let air_only = PathBlockTable::from_passable_ids(&[AIR]).unwrap();
     assert_eq!(overridden, air_only);
-    assert!(!overridden.has_water());
+    assert!(!overridden.grid_has_water(&[WATER]));
     assert_eq!(static_table.path_type(DOOR_OPEN), PathType::DoorOpen);
     assert_eq!(
         static_table.path_type(DOOR_CLOSED),
@@ -418,4 +418,30 @@ fn path_type_malus_water_doors_and_dry_fast_path() {
         run(&closed_only, cell(0, 1, 0), cell(2, 1, 0)),
         Err(PathError::Unreachable)
     );
+}
+
+#[test]
+fn water_scan_range_boundaries_and_non_contiguous_table() {
+    let range_table = PathBlockTable::try_from_entries(&[
+        (0, PathType::Open),
+        (3, PathType::Water),
+        (4, PathType::Water),
+        (5, PathType::Water),
+    ])
+    .unwrap();
+    for (id, expected) in [(2, false), (3, true), (4, true), (5, true), (6, false)] {
+        let grid = make_grid(cell(0, 0, 0), [1, 1, 1], range_table.clone(), |_, _, _| id);
+        assert_eq!(grid.has_water, expected, "range id {id}");
+    }
+
+    let split_table = PathBlockTable::try_from_entries(&[
+        (0, PathType::Open),
+        (2, PathType::Water),
+        (5, PathType::Water),
+    ])
+    .unwrap();
+    for (id, expected) in [(1, false), (2, true), (3, false), (4, false), (5, true)] {
+        let grid = make_grid(cell(0, 0, 0), [1, 1, 1], split_table.clone(), |_, _, _| id);
+        assert_eq!(grid.has_water, expected, "non-contiguous id {id}");
+    }
 }
