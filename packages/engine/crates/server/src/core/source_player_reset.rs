@@ -318,6 +318,7 @@ mod tests {
             waypoints,
             cursor: 2,
             next_repath_tick: 900,
+            reached: true,
         });
         // Snapshots allocate outside the helper; pointer checks qualify owner preservation.
         let want = expected(actor.clone(), runtime.clone(), [-31.5, 321.0, 48.5]);

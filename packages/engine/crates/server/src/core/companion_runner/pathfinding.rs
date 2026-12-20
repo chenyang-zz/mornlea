@@ -40,12 +40,22 @@ pub struct CompanionRunnerOutput {
 }
 
 const AIR: u16 = 0;
+const WATER_FIRST: u16 = 27;
+const WATER_LAST: u16 = 34;
 const WHEAT_FIRST: u16 = 37;
 const WHEAT_LAST: u16 = 44;
 const POTATO_FIRST: u16 = 46;
 const POTATO_LAST: u16 = 53;
 const CARROT_FIRST: u16 = 54;
 const CARROT_LAST: u16 = 61;
+const DOOR_CLOSED_NORTH: u16 = 62;
+const DOOR_OPEN_NORTH: u16 = 63;
+const DOOR_CLOSED_SOUTH: u16 = 64;
+const DOOR_OPEN_SOUTH: u16 = 65;
+const DOOR_CLOSED_WEST: u16 = 66;
+const DOOR_OPEN_WEST: u16 = 67;
+const DOOR_CLOSED_EAST: u16 = 68;
+const DOOR_OPEN_EAST: u16 = 69;
 const DOOR_UPPER: u16 = 70;
 const TORCH_FIRST: u16 = 71;
 const TORCH_LAST: u16 = 75;
@@ -54,21 +64,40 @@ const SNOW_FIRST: u16 = 85;
 const SNOW_LAST: u16 = 88;
 const SAPLING: u16 = 89;
 
-static PATH_PASSABLE_WORDS: [u64; 1024] =
-    engine::native::contracts::pathfind::PathBlockTable::pack_passable_ranges(&[
-        (AIR, AIR),
-        (WHEAT_FIRST, WHEAT_LAST),
-        (POTATO_FIRST, POTATO_LAST),
-        (CARROT_FIRST, CARROT_LAST),
-        (DOOR_UPPER, DOOR_UPPER),
-        (TORCH_FIRST, TORCH_LAST),
-        (SHORT_GRASS, SHORT_GRASS),
-        (SNOW_FIRST, SNOW_LAST),
-        (SAPLING, SAPLING),
-    ]);
+static WORLD_PATH_TYPES: [engine::native::contracts::pathfind::PathType; 90] = {
+    use engine::native::contracts::pathfind::{PathBlockTable, PathType};
+    PathBlockTable::pack_table(&[
+        (AIR, AIR, PathType::Open),
+        (WATER_FIRST, WATER_LAST, PathType::Water),
+        (WHEAT_FIRST, WHEAT_LAST, PathType::Open),
+        (POTATO_FIRST, POTATO_LAST, PathType::Open),
+        (CARROT_FIRST, CARROT_LAST, PathType::Open),
+        (
+            DOOR_CLOSED_NORTH,
+            DOOR_CLOSED_NORTH,
+            PathType::DoorWoodClosed,
+        ),
+        (DOOR_OPEN_NORTH, DOOR_OPEN_NORTH, PathType::DoorOpen),
+        (
+            DOOR_CLOSED_SOUTH,
+            DOOR_CLOSED_SOUTH,
+            PathType::DoorWoodClosed,
+        ),
+        (DOOR_OPEN_SOUTH, DOOR_OPEN_SOUTH, PathType::DoorOpen),
+        (DOOR_CLOSED_WEST, DOOR_CLOSED_WEST, PathType::DoorWoodClosed),
+        (DOOR_OPEN_WEST, DOOR_OPEN_WEST, PathType::DoorOpen),
+        (DOOR_CLOSED_EAST, DOOR_CLOSED_EAST, PathType::DoorWoodClosed),
+        (DOOR_OPEN_EAST, DOOR_OPEN_EAST, PathType::DoorOpen),
+        (DOOR_UPPER, DOOR_UPPER, PathType::Open),
+        (TORCH_FIRST, TORCH_LAST, PathType::Open),
+        (SHORT_GRASS, SHORT_GRASS, PathType::Open),
+        (SNOW_FIRST, SNOW_LAST, PathType::Open),
+        (SAPLING, SAPLING, PathType::Open),
+    ])
+};
 
-pub(crate) fn path_passable_table() -> engine::native::contracts::pathfind::PathBlockTable {
-    engine::native::contracts::pathfind::PathBlockTable::from_static(&PATH_PASSABLE_WORDS)
+pub(crate) fn world_path_table() -> engine::native::contracts::pathfind::PathBlockTable {
+    engine::native::contracts::pathfind::PathBlockTable::from_static(&WORLD_PATH_TYPES)
 }
 
 /// Builds the tick-boundary path grid for one companion from settled
@@ -127,7 +156,7 @@ pub fn build_path_grid(
         origin,
         size,
         blocks.into_boxed_slice(),
-        path_passable_table(),
+        world_path_table(),
         revisions,
     )
     .ok()

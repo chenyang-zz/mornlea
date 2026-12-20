@@ -40,7 +40,7 @@ pub use navigation::{
     interaction_goal, move_toward, plan_block_id, standing_cell, within_interaction_reach,
 };
 mod pathfinding;
-pub(crate) use pathfinding::path_passable_table;
+pub(crate) use pathfinding::world_path_table;
 pub use pathfinding::{
     CompanionPathOutcome, CompanionPathRequest, CompanionRunnerOutput, build_path_grid,
 };
@@ -65,6 +65,14 @@ pub const MIN_TIMEOUT_MINUTES: u32 = 1;
 /// Largest accepted task timeout, in minutes (Go `ValidateTaskTimeoutMinutes`).
 pub const MAX_TIMEOUT_MINUTES: u32 = 60;
 
+#[derive(Clone, Debug, PartialEq)]
+struct ActivePath {
+    waypoints: Vec<BlockPos>,
+    revisions: Vec<(domain::ChunkPos, u64)>,
+    waypoint: usize,
+    reached: bool,
+}
+
 /// Per-task runner state. It is created when a task enters Running (or
 /// restored from its stored form) and dropped when the task finishes, so
 /// failure counters never leak into the next task.
@@ -73,9 +81,7 @@ pub struct TaskRunner {
     generation: u64,
     step_index: usize,
     deadline_ticks: u64,
-    path: Option<Vec<BlockPos>>,
-    path_revisions: Vec<(domain::ChunkPos, u64)>,
-    waypoint: usize,
+    path: Option<ActivePath>,
     consecutive_failures: u32,
     replan_at: Option<u64>,
     outstanding: bool,
@@ -96,8 +102,6 @@ impl TaskRunner {
             step_index: 0,
             deadline_ticks,
             path: None,
-            path_revisions: Vec::new(),
-            waypoint: 0,
             consecutive_failures: 0,
             replan_at: None,
             outstanding: false,
@@ -179,16 +183,19 @@ impl TaskRunner {
             PathOutcome::Found {
                 waypoints,
                 revisions,
-            } => {
-                self.path = Some(waypoints);
-                self.path_revisions = revisions;
-                self.waypoint = 0;
+                reached,
+            } if !waypoints.is_empty() && (reached || waypoints.len() >= 2) => {
+                self.path = Some(ActivePath {
+                    waypoints,
+                    revisions,
+                    waypoint: 0,
+                    reached,
+                });
                 self.replan_at = None;
                 Vec::new()
             }
-            PathOutcome::Failed => {
+            PathOutcome::Found { .. } | PathOutcome::Failed => {
                 self.path = None;
-                self.path_revisions = Vec::new();
                 self.consecutive_failures = self.consecutive_failures.saturating_add(1);
                 if self.consecutive_failures >= MAX_CONSECUTIVE_PATH_FAILURES {
                     self.finished = true;
@@ -226,7 +233,6 @@ impl TaskRunner {
         if self.deadline_ticks != 0 && input.world_time >= self.deadline_ticks {
             self.finished = true;
             self.path = None;
-            self.path_revisions = Vec::new();
             return vec![RunnerEffect::Finish(TaskState::TimedOut)];
         }
         let Some(step) = steps.get(self.step_index) else {
@@ -265,12 +271,11 @@ impl TaskRunner {
         // cooldown, without counting a path failure.
         if self.path.is_some() && !self.path_still_valid(input) {
             self.path = None;
-            self.path_revisions = Vec::new();
             self.follow_goal = None;
             self.replan_at = Some(input.tick.saturating_add(PATH_REPLAN_COOLDOWN_TICKS));
             return Vec::new();
         }
-        let Some(path) = self.path.clone() else {
+        if self.path.is_none() {
             if self.replan_at.is_some_and(|at| input.tick < at) {
                 return Vec::new();
             }
@@ -282,21 +287,36 @@ impl TaskRunner {
                 generation: self.generation,
                 goal,
             }];
+        }
+        // Consume reached waypoints. For a partial path, reaching waypoints[0]
+        // (the starting cell) does not clear consecutive failures; only forward
+        // progress onto waypoints[1..] or any waypoint of a complete path does.
+        let mut reset_failures = false;
+        let next_target = {
+            let active = self.path.as_mut().expect("active path checked above");
+            while active.waypoint < active.waypoints.len()
+                && arrived(input.position, active.waypoints[active.waypoint])
+            {
+                if active.reached || active.waypoint > 0 {
+                    reset_failures = true;
+                }
+                active.waypoint += 1;
+            }
+            active.waypoints.get(active.waypoint).copied()
         };
-        // Consume every waypoint already reached; each consumption is a
-        // successful path use and clears the failure budget.
-        while self.waypoint < path.len() && arrived(input.position, path[self.waypoint]) {
-            self.waypoint += 1;
+        if reset_failures {
             self.consecutive_failures = 0;
         }
-        if self.waypoint >= path.len() {
-            self.path = None;
-            self.path_revisions = Vec::new();
+        let Some(target) = next_target else {
+            let reached = self.path.take().is_some_and(|active| active.reached);
             self.follow_goal = None;
-            if is_follow {
-                // A follow step never completes: the path ran out while
-                // the target is still away, so search again from here.
+            if is_follow || !reached {
+                // Follow steps never complete, and an exhausted partial path
+                // only reached a frontier cell, so replan immediately.
                 self.outstanding = true;
+                if is_follow {
+                    self.follow_goal = Some(goal);
+                }
                 return vec![RunnerEffect::RequestPath {
                     generation: self.generation,
                     goal,
@@ -311,11 +331,8 @@ impl TaskRunner {
                 return Vec::new();
             }
             return self.advance_step(steps);
-        }
-        vec![RunnerEffect::Move(move_toward(
-            input.position,
-            path[self.waypoint],
-        ))]
+        };
+        vec![RunnerEffect::Move(move_toward(input.position, target))]
     }
 
     /// Marks the current step done: a non-final step reports progress and
@@ -341,13 +358,13 @@ impl TaskRunner {
     /// must be inside the path and every carried chunk revision must be
     /// present with the same value in the current window.
     fn path_still_valid(&self, input: &RunnerTick) -> bool {
-        let Some(path) = &self.path else {
+        let Some(active) = &self.path else {
             return false;
         };
-        if self.waypoint >= path.len() {
+        if active.waypoint >= active.waypoints.len() {
             return false;
         }
-        self.path_revisions.iter().all(|(chunk, revision)| {
+        active.revisions.iter().all(|(chunk, revision)| {
             input
                 .current_revisions
                 .iter()

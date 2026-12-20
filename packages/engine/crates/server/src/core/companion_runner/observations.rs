@@ -65,13 +65,15 @@ pub struct RunnerSubmission {
 /// matching the Go runner, which handles them identically.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PathOutcome {
-    /// Ordered waypoints from start to goal, with the chunk revisions
+    /// Ordered waypoints from start toward goal, with the chunk revisions
     /// the search grid carried, for per-tick revalidation.
     Found {
-        /// Ordered waypoints from start to goal.
+        /// Ordered waypoints from start toward goal.
         waypoints: Vec<BlockPos>,
         /// Chunk revisions carried by the searched grid.
         revisions: Vec<(domain::ChunkPos, u64)>,
+        /// Whether the final waypoint reached the requested goal rather than a partial frontier.
+        reached: bool,
     },
     /// The search produced no path.
     Failed,

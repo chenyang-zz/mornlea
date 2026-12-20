@@ -2585,11 +2585,11 @@ fn cadence_failed_search_retries_next_calendar_tick() {
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ready_hydrate(&mut ctx, &residents, None);
     for (key, generation, revision, mut chunk) in residents.ready_snapshot() {
-        if key.pos.x() == 105 >> 4 {
+        if key.pos.x() == 101 >> 4 {
             for z in 84..=116 {
                 if z >> 4 == key.pos.z() {
                     for y in 40..=44 {
-                        set_ready_cell(&mut chunk, domain::BlockPos::new(105, y, z), STONE);
+                        set_ready_cell(&mut chunk, domain::BlockPos::new(101, y, z), STONE);
                     }
                 }
             }
@@ -2776,6 +2776,7 @@ fn assert_ready_cache_retained(
     assert_eq!(actual.revisions, expected.revisions);
     assert_eq!(actual.waypoints, expected.waypoints);
     assert_eq!(actual.next_repath_tick, expected.next_repath_tick);
+    assert_eq!(actual.reached, expected.reached);
     assert!(actual.cursor >= expected.cursor);
     assert!(actual.cursor < actual.waypoints.len());
 }
@@ -3187,4 +3188,212 @@ fn ready_actual_container_change_invalidates_carried_path() {
         StoredPlayerId::from_bytes(uuid_bytes(1))
     );
     assert_eq!(cadence_body(&state).next_repath_ticks, 1002);
+}
+
+fn mutate_ready_blocks(
+    state: &mut AuthorityState,
+    write: impl Fn(domain::BlockPos) -> Option<u16>,
+) {
+    let residents = state.residents();
+    let mut ctx = TickContext::harness(state, TickBudget::full());
+    ready_hydrate(&mut ctx, &residents, None);
+    for (key, generation, revision, mut chunk) in residents.ready_snapshot() {
+        let mut changed = false;
+        let base_x = key.pos.x() * 16;
+        let base_z = key.pos.z() * 16;
+        for x in base_x..base_x + 16 {
+            for z in base_z..base_z + 16 {
+                for y in 36..=44 {
+                    let pos = domain::BlockPos::new(x, y, z);
+                    if let Some(block) = write(pos) {
+                        set_ready_cell(&mut chunk, pos, block);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            ctx.preload_ready_chunk(
+                server::core::world::ReadyChunk::try_new(key, generation, revision, chunk).unwrap(),
+            );
+        }
+    }
+    let next = ctx.resident_snapshot();
+    drop(ctx);
+    state.commit_residents(next);
+}
+
+#[test]
+fn hostile_partial_path_walks_to_wall_then_stops_without_looping() {
+    let (mut state, _) = cadence_seed([110.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if pos.x() == 105 && (84..=116).contains(&pos.z()) && (40..=44).contains(&pos.y()) {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
+    cadence_tick(&mut state, 1000);
+    let initial = cadence_path(&state).expect("wall at x=105 yields partial frontier path");
+    assert!(!initial.reached);
+    assert_eq!(
+        initial.waypoints.last(),
+        Some(&domain::BlockPos::new(104, 40, 100))
+    );
+
+    // Walk up to the wall and verify the path exhausts cleanly and stops without looping.
+    let mut time = 1001;
+    for _ in 0..40 {
+        cadence_tick(&mut state, time);
+        time += 1;
+    }
+    let stopped_pos = cadence_body(&state).position;
+    assert!(
+        stopped_pos[0] > 103.5 && stopped_pos[0] < 105.0,
+        "hostile should stop against x=105 wall, got {stopped_pos:?}"
+    );
+    assert!(cadence_path(&state).is_none());
+    for _ in 0..5 {
+        cadence_tick(&mut state, time);
+        time += 1;
+        assert!(cadence_path(&state).is_none());
+        let pos = cadence_body(&state).position;
+        assert!(
+            (pos[0] - stopped_pos[0]).abs() < 0.05 && (pos[2] - stopped_pos[2]).abs() < 0.05,
+            "stopped hostile must not pace or loop: {pos:?} vs {stopped_pos:?}"
+        );
+    }
+}
+
+#[test]
+fn hostile_drops_three_blocks_to_chase_target() {
+    let (mut state, _) = cadence_seed([104.5, 40.0, 100.5], 1000, true);
+    // Raise a 3-block ledge at x<=101 so the hostile starts at y=43 and drops to y=40.
+    mutate_ready_blocks(&mut state, |pos| {
+        if pos.x() <= 101 && (96..=104).contains(&pos.z()) && (40..=42).contains(&pos.y()) {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
+    let mut residents = state.residents();
+    let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
+    let ActorBody::Hostile(body) = &mut residents
+        .actors
+        .iter_mut()
+        .find(|a| a.key == key)
+        .unwrap()
+        .body
+    else {
+        unreachable!()
+    };
+    body.position = [100.5, 43.0, 100.5];
+    state.commit_residents(residents);
+
+    cadence_tick(&mut state, 1000);
+    let path = cadence_path(&state).expect("3-block drop chase path must succeed");
+    assert!(path.reached);
+    assert!(
+        path.waypoints.iter().any(|wp| wp.y() == 43)
+            && path.waypoints.iter().any(|wp| wp.y() == 40),
+        "expected drop waypoints from y=43 to y=40: {:?}",
+        path.waypoints
+    );
+}
+
+#[test]
+fn hostile_passes_open_door_and_stops_at_closed_door() {
+    const DOOR_CLOSED: u16 = 62;
+    const DOOR_OPEN: u16 = 63;
+    const DOOR_UPPER: u16 = 70;
+
+    for (door_lower, expect_reached) in [(DOOR_OPEN, true), (DOOR_CLOSED, false)] {
+        let (mut state, _) = cadence_seed([106.5, 40.0, 100.5], 1000, true);
+        mutate_ready_blocks(&mut state, |pos| {
+            if pos.x() != 103 || !(84..=116).contains(&pos.z()) || !(40..=44).contains(&pos.y()) {
+                return None;
+            }
+            if pos.z() == 100 && pos.y() == 40 {
+                Some(door_lower)
+            } else if pos.z() == 100 && pos.y() == 41 {
+                Some(DOOR_UPPER)
+            } else {
+                Some(STONE)
+            }
+        });
+        cadence_tick(&mut state, 1000);
+        let path = cadence_path(&state).expect("door wall chase must return path");
+        assert_eq!(path.reached, expect_reached, "door_lower={door_lower}");
+        if expect_reached {
+            assert!(
+                path.waypoints
+                    .contains(&domain::BlockPos::new(103, 40, 100)),
+                "open door path must traverse doorway: {:?}",
+                path.waypoints
+            );
+        } else {
+            assert_eq!(
+                path.waypoints.last(),
+                Some(&domain::BlockPos::new(102, 40, 100)),
+                "closed door path must stop before doorway: {:?}",
+                path.waypoints
+            );
+        }
+    }
+}
+
+#[test]
+fn hostile_detours_around_water_and_wades_when_forced() {
+    // Small water pool directly between hostile (100,40,100) and player (106,40,100):
+    // dry ground around z=102..103 is cheaper than water/water-border malus.
+    let (mut state, _) = cadence_seed([106.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if pos.y() == 40 && (102..=104).contains(&pos.x()) && pos.z() == 100 {
+            Some(WATER)
+        } else {
+            None
+        }
+    });
+    cadence_tick(&mut state, 1000);
+    let detour = cadence_path(&state).expect("dry detour around water must succeed");
+    assert!(detour.reached);
+    assert!(
+        detour
+            .waypoints
+            .iter()
+            .all(|wp| !(wp.z() == 100 && (102..=104).contains(&wp.x()))),
+        "hostile should avoid wading when dry bypass exists: {:?}",
+        detour.waypoints
+    );
+
+    // Narrow stone-walled water channel forces wading directly across.
+    let (mut walled, _) = cadence_seed([105.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut walled, |pos| {
+        if !(84..=116).contains(&pos.z()) || !(40..=44).contains(&pos.y()) {
+            return None;
+        }
+        if (102..=103).contains(&pos.x()) {
+            if pos.z() == 100 && pos.y() == 40 {
+                Some(WATER)
+            } else if pos.z() == 100 {
+                Some(AIR)
+            } else {
+                Some(STONE)
+            }
+        } else {
+            None
+        }
+    });
+    cadence_tick(&mut walled, 1000);
+    let wade = cadence_path(&walled).expect("forced water channel must be waded");
+    assert!(wade.reached);
+    assert!(
+        wade.waypoints
+            .contains(&domain::BlockPos::new(102, 40, 100))
+            && wade
+                .waypoints
+                .contains(&domain::BlockPos::new(103, 40, 100)),
+        "expected wading waypoints through water channel: {:?}",
+        wade.waypoints
+    );
 }

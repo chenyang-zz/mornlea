@@ -1949,6 +1949,7 @@ fn ctx_add_allocations(a: &mut AuthorityState, s: SessionKey) {
         waypoints,
         cursor: 2,
         next_repath_tick: 900,
+        reached: true,
     });
 }
 fn ctx_allocations(

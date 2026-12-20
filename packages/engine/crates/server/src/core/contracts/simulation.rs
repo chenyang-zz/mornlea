@@ -21,6 +21,7 @@ pub struct PathState {
     pub waypoints: Vec<BlockPos>,
     pub cursor: usize,
     pub next_repath_tick: u64,
+    pub reached: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

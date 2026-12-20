@@ -345,6 +345,7 @@ fn motion_preserves_sibling_runtime() {
                 waypoints: vec![BlockPos::new(2, 1, 0)],
                 cursor: 0,
                 next_repath_tick: 29,
+                reached: true,
             }),
             aux: ActorAux::Player {
                 respawn: Some((Dimension::DEPTHS, BlockPos::new(16, 64, 32))),

@@ -263,7 +263,10 @@ pub(super) fn refresh_path(
         }
     };
     match NativePathfind.find(&grid, start_cell, goal, scratch) {
-        Ok(result) => {
+        Ok(result)
+            if !result.waypoints().is_empty()
+                && (result.reached() || result.waypoints().len() >= 2) =>
+        {
             entry.body.has_target = true;
             entry.body.player_id = PlayerId::from_bytes(fact.id);
             entry.body.next_repath_ticks = now.saturating_add(REPATH_PERIOD_TICKS);
@@ -290,12 +293,13 @@ pub(super) fn refresh_path(
                     .collect(),
                 cursor: 0,
                 next_repath_tick: entry.body.next_repath_ticks,
+                reached: result.reached(),
             });
             entry.dirty = true;
         }
-        Err(_) => {
-            // A failed or unreachable search clears the path and replans on
-            // the next tick (`applyPathOutcome` failure branch).
+        Ok(_) | Err(_) => {
+            // A failed, unreachable, or degenerate partial search clears the path
+            // and replans on the next tick.
             entry.path = None;
             entry.body.has_target = true;
             entry.body.player_id = PlayerId::from_bytes(fact.id);

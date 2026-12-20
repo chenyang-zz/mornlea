@@ -77,6 +77,7 @@ fn approached(steps: &[PlanStep], runner: &mut TaskRunner) {
         PathOutcome::Found {
             waypoints: vec![goal_pos()],
             revisions: Vec::new(),
+            reached: true,
         },
     );
     assert!(
@@ -447,4 +448,64 @@ fn a_second_place_step_approaches_its_own_target_first() {
         }]
     );
     assert!(!runner.interaction_ready());
+}
+
+#[test]
+fn partial_path_on_mine_and_place_never_enters_interaction_ready() {
+    for step in [mine(), place()] {
+        let steps = vec![step];
+        let mut runner = TaskRunner::installed(1, 0);
+        let req1 = runner.on_tick(&steps, &observed(1, [0.5, 0.0, 8.5], sight(Some(3))));
+        assert_eq!(
+            req1,
+            vec![RunnerEffect::RequestPath {
+                generation: 1,
+                goal: goal_pos(),
+            }]
+        );
+        let delivered = runner.on_path_outcome(
+            1,
+            1,
+            PathOutcome::Found {
+                waypoints: vec![BlockPos::new(0, 0, 8), BlockPos::new(4, 0, 8)],
+                revisions: Vec::new(),
+                reached: false,
+            },
+        );
+        assert!(delivered.is_empty());
+        let moved = runner.on_tick(&steps, &observed(2, [0.5, 0.0, 8.5], sight(Some(3))));
+        assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
+        assert!(!runner.interaction_ready());
+
+        // Exhausting the partial frontier replans immediately instead of entering interaction.
+        let replan = runner.on_tick(&steps, &observed(3, [4.5, 0.0, 8.5], sight(Some(3))));
+        assert_eq!(
+            replan,
+            vec![RunnerEffect::RequestPath {
+                generation: 1,
+                goal: goal_pos(),
+            }]
+        );
+        assert!(!runner.interaction_ready());
+
+        // Only a reached: true path transitions into interaction_ready.
+        let _ = runner.on_path_outcome(
+            3,
+            1,
+            PathOutcome::Found {
+                waypoints: vec![BlockPos::new(4, 0, 8), goal_pos()],
+                revisions: Vec::new(),
+                reached: true,
+            },
+        );
+        let approach = runner.on_tick(&steps, &observed(4, [4.5, 0.0, 8.5], sight(Some(3))));
+        assert!(matches!(approach.as_slice(), [RunnerEffect::Move(_)]));
+        assert!(!runner.interaction_ready());
+        assert!(
+            runner
+                .on_tick(&steps, &observed(5, AT_GOAL, sight(Some(3))))
+                .is_empty()
+        );
+        assert!(runner.interaction_ready());
+    }
 }

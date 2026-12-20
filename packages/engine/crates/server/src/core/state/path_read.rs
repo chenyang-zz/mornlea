@@ -223,18 +223,45 @@ mod tests {
     }
 
     #[test]
-    fn shared_passable_table_matches_registered_passable_ids() {
-        let mut ids = vec![0u16, 70, 84, 89];
-        ids.extend(37..=44);
-        ids.extend(46..=53);
-        ids.extend(54..=61);
-        ids.extend(71..=75);
-        ids.extend(85..=88);
-        let expected =
-            engine::native::contracts::pathfind::PathBlockTable::from_passable_ids(&ids).unwrap();
-        assert_eq!(
-            crate::core::companion_runner::path_passable_table(),
-            expected
-        );
+    fn shared_world_path_table_matches_all_registered_block_ids() {
+        use engine::native::contracts::pathfind::PathType;
+
+        let table = crate::core::companion_runner::world_path_table();
+        for id in 0u16..90 {
+            let expected = if id == 0
+                || id == domain::mining::DOOR_UPPER
+                || domain::mining::is_crop(id)
+                || domain::mining::is_wild_grass(id)
+                || domain::mining::is_snow_layer(id)
+                || domain::mining::is_sapling(id)
+                || (71..=75).contains(&id)
+            {
+                PathType::Open
+            } else if (27..=34).contains(&id) {
+                PathType::Water
+            } else if domain::mining::is_door(id) {
+                if domain::mining::interaction_target(id, || None) {
+                    PathType::DoorWoodClosed
+                } else {
+                    PathType::DoorOpen
+                }
+            } else {
+                // Solid terrain, farmland (35..=36), workbench (45), and beds (76..=83).
+                if (35..=36).contains(&id) {
+                    assert!(domain::mining::is_farmland(id));
+                }
+                if (76..=83).contains(&id) {
+                    assert!(domain::mining::is_bed(id));
+                }
+                PathType::Blocked
+            };
+            assert_eq!(
+                table.path_type(id),
+                expected,
+                "block id {id} PathType mismatch"
+            );
+        }
+        assert_eq!(table.path_type(90), PathType::Blocked);
+        assert_eq!(table.path_type(u16::MAX), PathType::Blocked);
     }
 }
