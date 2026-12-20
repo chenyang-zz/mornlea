@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-13.1
+doc_revision: 2026-12-20.1
 language: en
 counterpart: compatibility.zh.md
 ---
@@ -15,7 +15,6 @@ counterpart: compatibility.zh.md
 | Contract | Current version | Authoritative source constant |
 |---|---|---|
 | protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
-| engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`; Rust `engine/src/ffi.rs` `ABI_VERSION` |
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
@@ -42,7 +41,7 @@ counterpart: compatibility.zh.md
 
 ## Engine and client ABI
 
-- The numerical engine ABI version is in the matrix above. A Go binary and `libmornlea_engine` from the same build form one release unit that must not be mixed across versions; `packages/shared/nativeabi`, the C header, and the Rust dynamic library must be replaced together, with no legacy fallback. Per-version changes are in the comment at `ABI_VERSION` in `packages/engine/crates/engine/src/ffi.rs`.
+- The engine C ABI uses a single unversioned layout with no version number or handshake (`packages/engine/include/mornlea_engine.h`, Rust `packages/engine/crates/engine/src/ffi.rs`). The C header and Rust dynamic library must be built and replaced together, with no legacy fallback.
 - The graphical client ABI version is in the matrix above. `mornlea` and `libmornlea_client_legacy.dylib` from the same build form one release unit that must not be mixed across versions; the headless dedicated server does not link the client library and is unaffected by client ABI changes. The argument-free identity export `mornlea_client_abi_version()` reports only the actual library identity; it takes no expected version and performs no negotiation or client status return. Per-version changes are in the comment at `CLIENT_ABI_VERSION` in `packages/engine/crates/client_legacy/src/ffi.rs`.
 - The protocol, server save layout and benchmark scenario evolve independently of both ABIs.
 

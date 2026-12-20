@@ -2,35 +2,24 @@ use super::*;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_collision_resolve(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe {
-        collision_resolve_with(
-            abi_version,
-            input,
-            input_len,
-            output,
-            output_len,
-            resolve_collision,
-        )
-    }
+    unsafe { collision_resolve_with(input, input_len, output, output_len, resolve_collision) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_physics_step(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
     // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
-    unsafe { physics_step_with(abi_version, input, input_len, output, output_len) }
+    unsafe { physics_step_with(input, input_len, output, output_len) }
 }
 
 // 输入长度校验委托给 step::step_input_is_valid（内部使用 STEP_HEADER_BYTES），此常量保留供 ABI 文档对齐。
@@ -168,16 +157,12 @@ pub(super) fn catch_collision(
 }
 
 pub(super) unsafe fn collision_resolve_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
     resolver: impl FnOnce(&[u8]) -> [u8; COLLISION_OUTPUT_BYTES],
 ) -> u32 {
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
-    }
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }
@@ -215,15 +200,11 @@ pub(super) unsafe fn collision_resolve_with(
 }
 
 pub(super) unsafe fn physics_step_with(
-    abi_version: u32,
     input: *const u8,
     input_len: usize,
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
-    if abi_version != ABI_VERSION {
-        return MORNLEA_STATUS_ABI_VERSION;
-    }
     if input.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }

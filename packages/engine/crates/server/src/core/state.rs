@@ -16,8 +16,6 @@ use domain::{
     EventRecipient, FiniteVec3, HostileId, LookAngles, MotionState, PassiveId, PlayerId,
     RejectReason, RoutedEvent, TaskFailure, TaskState, Weather, WorldState,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 use protocol::{
     AdmittedLogin, Direction, PlayIntent, ProtocolCodec, ProtocolError, ServerPacket, State,
 };
@@ -41,7 +39,7 @@ use super::container_store::ContainerState;
 use super::contracts::*;
 use super::deferred_commands::DeferredCommands;
 use super::drop_store::{self, DropState};
-use super::interaction::{look_direction, normalized_direction};
+use super::interaction::look_direction;
 use super::login_seed::{SeededPlayer, seed_player};
 use super::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
 use super::publication_project::{PublicationCategory, TickOutcome, trusted_observer_receives};
@@ -67,6 +65,9 @@ mod ports;
 mod restoration;
 pub(crate) use ports::encode_packet;
 mod path_read;
+mod ray_read;
+pub use ray_read::AuthorityRayReader;
+pub(crate) use ray_read::RayCell;
 mod read;
 pub(crate) use read::{DropRehearsal, ObservationTrace};
 mod budget;

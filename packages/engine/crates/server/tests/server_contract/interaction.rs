@@ -27,10 +27,10 @@ fn observe(ctx: &mut TickContext<'_>, dimension: Dimension, pos: BlockPos, block
 }
 
 #[test]
-fn literal_source_target_matrix_keeps_plants_and_glass() {
+fn literal_source_target_matrix_keeps_plants_glass_and_doors() {
     let mut authority = authority();
     let ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let non_targets = [0, 27, 28, 29, 30, 31, 32, 33, 34, 63, 65, 67, 69];
+    let non_targets = [0, 27, 28, 29, 30, 31, 32, 33, 34];
     for block in (0..=89).chain([u16::MAX]) {
         assert_eq!(
             target_block(
@@ -48,27 +48,26 @@ fn literal_source_target_matrix_keeps_plants_and_glass() {
 
 #[test]
 fn upper_door_follows_exact_lower_in_its_own_dimension() {
-    let upper = BlockPos::new(-1, 65, -1);
+    use engine::native::contracts::raycast::RayBlockMode;
     let lower = BlockPos::new(-1, 64, -1);
     for block in 62..=69 {
         let mut authority = authority();
         let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
+        let other = if block % 2 == 0 { 63 } else { 62 };
         observe(&mut ctx, Dimension::OVERWORLD, lower, block);
-        observe(
-            &mut ctx,
-            Dimension::DEPTHS,
-            lower,
-            if block % 2 == 0 { 63 } else { 62 },
+        observe(&mut ctx, Dimension::DEPTHS, lower, other);
+        let view = ctx.read();
+        assert_eq!(
+            world::block_ray_shape(70, RayBlockMode::Outline, || view
+                .block(Dimension::OVERWORLD, lower)),
+            world::block_ray_shape(block, RayBlockMode::Outline, || None),
         );
         assert_eq!(
-            target_block(&ctx.read(), Dimension::OVERWORLD, upper, 70),
-            block % 2 == 0
+            world::block_ray_shape(70, RayBlockMode::Outline, || view
+                .block(Dimension::DEPTHS, lower)),
+            world::block_ray_shape(other, RayBlockMode::Outline, || None),
         );
-        assert_eq!(
-            target_block(&ctx.read(), Dimension::DEPTHS, upper, 70),
-            block % 2 != 0
-        );
-        assert_eq!(ctx.read().block(Dimension::OVERWORLD, lower), Some(block));
+        assert_eq!(view.block(Dimension::OVERWORLD, lower), Some(block));
         assert!(ctx.events().is_empty());
     }
 }

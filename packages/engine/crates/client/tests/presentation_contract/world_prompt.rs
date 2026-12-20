@@ -346,7 +346,7 @@ fn absent_stale_future_and_unknown_targets_clear() {
 
 #[test]
 fn non_interaction_blocks_clear() {
-    for block in [0, 1, 27, 28, 29, 30, 31, 32, 33, 34, 63, 65, 67, 69] {
+    for block in [0, 1, 27, 28, 29, 30, 31, 32, 33, 34] {
         let mut provider = admitted_mirror(EPOCH);
         load(&mut provider, Dimension::OVERWORLD, block);
         let revision = provider.mirror().revision().get() + 1;

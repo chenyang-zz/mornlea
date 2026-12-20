@@ -1,194 +1,132 @@
-use engine::native::contracts::KernelError;
-use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
-use engine::native::raycast::NativeRaycast;
+use std::ops::ControlFlow;
+
+use engine::native::contracts::raycast::{
+    RayBlockMode, RayBox, RayError, RayFace, RayFluidMode, RayShape, RayTraversalError, RayWorld,
+};
+use engine::native::raycast::{
+    clip_boxes, clip_world, look_direction, normalized_direction, ray_distance_squared,
+    ray_segment, traverse_blocks,
+};
 
 #[test]
-fn test_input_validation() {
-    // Valid ray
-    let ray = Ray {
-        origin: [0.0; 3],
-        direction: [1.0, 0.0, 0.0],
-        maximum: 10.0,
-    };
-    assert!(RayCursor::try_new(ray).is_ok());
+fn ray_segment_rejects_invalid_inputs_and_builds_unit_end() {
+    assert!(ray_segment([0.0; 3], [0.0; 3], 5.0).is_none());
+    assert!(ray_segment([f32::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], 5.0).is_none());
+    assert!(ray_segment([0.0; 3], [1.0, f32::INFINITY, 0.0], 5.0).is_none());
+    assert!(ray_segment([0.0; 3], [1.0, 0.0, 0.0], 0.0).is_none());
+    assert!(ray_segment([0.0; 3], [1.0, 0.0, 0.0], -1.0).is_none());
+    assert!(ray_segment([0.0; 3], [1.0, 0.0, 0.0], f32::INFINITY).is_none());
 
-    // zero direction
-    let ray = Ray {
-        origin: [0.0; 3],
-        direction: [0.0; 3],
-        maximum: 10.0,
-    };
-    assert_eq!(
-        RayCursor::try_new(ray).unwrap_err(),
-        KernelError::InvalidInput
-    );
+    let (start, end) = ray_segment([1.0, 2.0, 3.0], [3.0, 4.0, 0.0], 5.0).unwrap();
+    assert_eq!(start, [1.0, 2.0, 3.0]);
+    assert!((end[0] - 4.0).abs() < 1e-12);
+    assert!((end[1] - 6.0).abs() < 1e-12);
+    assert!((end[2] - 3.0).abs() < 1e-12);
+    assert!((ray_distance_squared(start, end) - 25.0).abs() < 1e-11);
+}
 
-    // nonfinite origin
-    let ray = Ray {
-        origin: [f32::NAN, 0.0, 0.0],
-        direction: [1.0; 3],
-        maximum: 10.0,
-    };
-    assert_eq!(
-        RayCursor::try_new(ray).unwrap_err(),
-        KernelError::InvalidInput
-    );
-    let ray = Ray {
-        origin: [0.0, f32::INFINITY, 0.0],
-        direction: [1.0; 3],
-        maximum: 10.0,
-    };
-    assert_eq!(
-        RayCursor::try_new(ray).unwrap_err(),
-        KernelError::InvalidInput
-    );
+#[test]
+fn traverse_blocks_contract_covers_negative_floor_ties_and_limits() {
+    let mut visited = Vec::new();
+    traverse_blocks([-0.25, 0.5, 0.5], [-2.25, 0.5, 0.5], 10, |cell| {
+        visited.push(cell);
+        ControlFlow::<()>::Continue(())
+    })
+    .unwrap();
+    assert_eq!(visited, vec![[-1, 0, 0], [-2, 0, 0], [-3, 0, 0]]);
 
-    // nonfinite direction
-    let ray = Ray {
-        origin: [0.0; 3],
-        direction: [1.0, f32::NAN, 0.0],
-        maximum: 10.0,
-    };
-    assert_eq!(
-        RayCursor::try_new(ray).unwrap_err(),
-        KernelError::InvalidInput
-    );
+    let mut diagonal = Vec::new();
+    traverse_blocks([0.5, 0.5, 0.5], [1.5, 1.5, 1.5], 10, |cell| {
+        diagonal.push(cell);
+        ControlFlow::<()>::Continue(())
+    })
+    .unwrap();
+    assert_eq!(diagonal, vec![[0, 0, 0], [0, 0, 1], [0, 1, 1], [1, 1, 1]]);
 
-    // negative max
-    let ray = Ray {
-        origin: [0.0; 3],
-        direction: [1.0; 3],
-        maximum: -5.0,
-    };
     assert_eq!(
-        RayCursor::try_new(ray).unwrap_err(),
-        KernelError::InvalidInput
+        traverse_blocks([0.5; 3], [10.5, 0.5, 0.5], 3, |_| {
+            ControlFlow::<()>::Continue(())
+        }),
+        Err(RayTraversalError::VisitLimit)
     );
-
-    // zero max
-    let ray = Ray {
-        origin: [0.0; 3],
-        direction: [1.0; 3],
-        maximum: 0.0,
-    };
     assert_eq!(
-        RayCursor::try_new(ray).unwrap_err(),
-        KernelError::InvalidInput
-    );
-
-    // nonfinite max
-    let ray = Ray {
-        origin: [0.0; 3],
-        direction: [1.0; 3],
-        maximum: f32::INFINITY,
-    };
-    assert_eq!(
-        RayCursor::try_new(ray).unwrap_err(),
-        KernelError::InvalidInput
+        traverse_blocks([f64::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], 3, |_| {
+            ControlFlow::<()>::Continue(())
+        }),
+        Err(RayTraversalError::NonFinite)
     );
 }
 
 #[test]
-fn test_repeated_call_on_done() {
-    let ray = Ray {
-        origin: [0.0; 3],
-        direction: [1.0, 0.0, 0.0],
-        maximum: 0.5,
-    };
-    let mut cursor = RayCursor::try_new(ray).unwrap();
-    let provider = NativeRaycast;
+fn ray_shape_and_clip_boxes_contract() {
+    assert!(RayShape::Empty.is_empty());
+    assert!(RayShape::Empty.as_slice().is_empty());
+    let single = RayShape::Box(RayBox::UNIT);
+    assert!(!single.is_empty());
+    assert_eq!(single.as_slice(), &[RayBox::UNIT]);
 
-    let batch = provider.next_batch(&mut cursor).unwrap();
-    assert!(batch.is_done());
-
-    let empty_batch = provider.next_batch(&mut cursor).unwrap();
-    assert!(empty_batch.is_done());
-    assert!(empty_batch.records().is_empty());
+    let door_slab = [RayBox::new([0.0, 0.0, 13.0 / 16.0], [1.0, 1.0, 1.0])];
+    assert!(clip_boxes(&door_slab, [0.5, 0.5, -1.0], [0.5, 0.5, 0.5], [0, 0, 0]).is_none());
+    let hit = clip_boxes(&door_slab, [0.5, 0.5, -1.0], [0.5, 0.5, 1.5], [0, 0, 0]).unwrap();
+    assert_eq!(hit.face, RayFace::NegZ);
+    assert!(!hit.inside);
+    assert!((hit.location[2] - 13.0 / 16.0).abs() < 1e-12);
 }
 
 #[test]
-fn test_negative_floor() {
-    let ray = Ray {
-        origin: [-0.25, 0.0, 0.0],
-        direction: [-1.0, 0.0, 0.0],
-        maximum: 1.0,
-    };
-    let mut cursor = RayCursor::try_new(ray).unwrap();
-    let provider = NativeRaycast;
-
-    let batch = provider.next_batch(&mut cursor).unwrap();
-    assert_eq!(batch.records()[0].cell, [-1, 0, 0]);
-    assert_eq!(batch.records()[0].face, RayFace::Origin);
-}
-
-#[test]
-fn test_strict_priority() {
-    let comp = 1.0 / (3.0_f32).sqrt();
-    let ray = Ray {
-        origin: [0.5; 3],
-        direction: [comp; 3],
-        maximum: 1.0,
-    };
-    let mut cursor = RayCursor::try_new(ray).unwrap();
-    let provider = NativeRaycast;
-
-    let batch = provider.next_batch(&mut cursor).unwrap();
-    assert_eq!(batch.records()[1].cell, [1, 0, 0]);
-    assert_eq!(batch.records()[2].cell, [1, 1, 0]);
-    assert_eq!(batch.records()[3].cell, [1, 1, 1]);
-}
-
-#[test]
-fn test_exact_endpoint() {
-    let ray = Ray {
-        origin: [0.0, 0.5, 0.5],
-        direction: [1.0, 0.0, 0.0],
-        maximum: 6.0,
-    };
-    let mut cursor = RayCursor::try_new(ray).unwrap();
-    let provider = NativeRaycast;
-
-    let batch = provider.next_batch(&mut cursor).unwrap();
-    assert!(batch.is_done());
-    assert_eq!(batch.records().len(), 7);
-    assert_eq!(batch.records()[6].cell, [6, 0, 0]);
-    assert_eq!(batch.records()[6].distance, 6.0);
-}
-
-#[test]
-fn test_multi_batch_continuation() {
-    let ray = Ray {
-        origin: [0.5; 3],
-        direction: [1.0, 0.0, 0.0],
-        maximum: 70.0,
-    };
-    let mut cursor = RayCursor::try_new(ray).unwrap();
-    let provider = NativeRaycast;
-
-    let batch1 = provider.next_batch(&mut cursor).unwrap();
-    assert_eq!(batch1.records().len(), 64);
-    assert!(!batch1.is_done());
-
-    let batch2 = provider.next_batch(&mut cursor).unwrap();
-    assert_eq!(batch2.records().len(), 7);
-    assert!(batch2.is_done());
-    assert_eq!(batch2.records()[6].cell, [70, 0, 0]);
-}
-
-#[test]
-fn retained_batch_is_independent_of_later_cursor_advances() {
-    let ray = Ray {
-        origin: [0.5; 3],
-        direction: [1.0, 0.0, 0.0],
-        maximum: 200.0,
-    };
-    let mut cursor = RayCursor::try_new(ray).unwrap();
-    let first = NativeRaycast.next_batch(&mut cursor).unwrap();
-    let first_before = first;
-    for _ in 0..4 {
-        NativeRaycast.next_batch(&mut cursor).unwrap();
+fn clip_world_contract_with_look_direction() {
+    struct SingleBlockWorld;
+    impl RayWorld for SingleBlockWorld {
+        type Error = ();
+        type Block = u16;
+        fn block(&mut self, cell: [i32; 3]) -> Result<u16, ()> {
+            Ok(if cell == [0, 0, -3] { 2 } else { 0 })
+        }
+        fn block_shape(
+            &mut self,
+            block: u16,
+            _cell: [i32; 3],
+            _mode: RayBlockMode,
+        ) -> Result<RayShape, ()> {
+            Ok(if block == 2 {
+                RayShape::Box(RayBox::UNIT)
+            } else {
+                RayShape::Empty
+            })
+        }
+        fn fluid_shape(
+            &mut self,
+            _block: u16,
+            _cell: [i32; 3],
+            _mode: RayFluidMode,
+        ) -> Result<RayShape, ()> {
+            Ok(RayShape::Empty)
+        }
     }
-    assert_eq!(first, first_before);
-    assert_eq!(first.records()[63].cell, [63, 0, 0]);
-    assert_eq!(first.records()[63].distance.to_bits(), 62.5_f32.to_bits());
+
+    let dir = normalized_direction(look_direction(0.0, 0.0)).unwrap();
+    let (start, end) = ray_segment([0.5, 0.5, 0.5], dir, 5.0).unwrap();
+    let hit = clip_world(
+        &mut SingleBlockWorld,
+        start,
+        end,
+        RayBlockMode::Outline,
+        RayFluidMode::None,
+        64,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(hit.block, 2);
+    assert_eq!(hit.hit.cell, [0, 0, -3]);
+    assert_eq!(hit.hit.face, RayFace::PosZ);
+
+    let err = clip_world(
+        &mut SingleBlockWorld,
+        start,
+        end,
+        RayBlockMode::Outline,
+        RayFluidMode::None,
+        1,
+    );
+    assert_eq!(err, Err(RayError::Traversal(RayTraversalError::VisitLimit)));
 }

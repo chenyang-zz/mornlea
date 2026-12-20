@@ -99,9 +99,7 @@ fn resolve_place_inner(
     )
     .map_err(PlacementResolveFailure::from_preflight)?
     .ok_or(Refused(RejectReason::NoTarget))?;
-    if hit.face == RayFace::Origin {
-        // The ray starts inside a solid cell, so there is no entry face to
-        // place against; Go rejects the faceless hit as `Occupied`.
+    if hit.inside {
         return Err(Refused(RejectReason::Occupied));
     }
     let form =

@@ -1610,6 +1610,15 @@ fn bench_open_passes_transparent_cells() {
         InventoryRecord::empty(),
         ActorLifecycle::Active,
     );
+    context
+        .stage(RuleEffect::Actor(player_actor(
+            session,
+            [0.5, 64.0, 0.9],
+            0.0,
+            0.0,
+            ActorLifecycle::Active,
+        )))
+        .expect("actor");
     context.preload_block(observation(BlockPos::new(0, 65, 0), AIR));
     context.preload_block(observation(
         BlockPos::new(0, 64, 0),

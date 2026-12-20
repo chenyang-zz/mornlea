@@ -155,7 +155,7 @@ fn mine(
 fn mining_ray_sees_through_the_upper_half_of_an_open_door() {
     let dimension = Dimension::OVERWORLD;
     let world = world(dimension, |p| match (p.x(), p.y(), p.z()) {
-        (3, 1, 0) => 63,
+        (3, 1, 0) => 65,
         (3, 2, 0) => 70,
         (5, 2, 0) => 3,
         (_, 0, _) => 1,
@@ -252,7 +252,7 @@ fn mining_restarts_on_tool_change_and_stops_on_release_or_world_replacement() {
     owner.reject_world(3, &world, dimension).unwrap();
     assert_eq!(owner.projection().unwrap().mining_feedback(), crack(2));
     assert_eq!(mine(&mut owner, &world, 4, false), MiningFeedback::Idle);
-    let crop = mining_world(37);
+    let crop = mining_world(44);
     assert_eq!(
         mine(&mut owner, &crop, 5, true),
         MiningFeedback::Broken { target }
@@ -270,7 +270,7 @@ fn mining_restarts_on_tool_change_and_stops_on_release_or_world_replacement() {
 fn rejection_never_replays_an_old_swing_against_a_replacement_block() {
     let dimension = Dimension::OVERWORLD;
     let original = mining_world(3);
-    let replacement = mining_world(37);
+    let replacement = mining_world(44);
     let mut owner = owner(
         &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
         &original,
@@ -310,17 +310,51 @@ fn projection_keeps_the_actual_authority_dimension() {
 
 #[test]
 fn world_ray_targets_interaction_cells_without_collision_boxes() {
-    for id in [37, 44, 70, 84, 89] {
+    const WHEAT_STAGE_0: u16 = 37;
+    const WHEAT_STAGE_7: u16 = 44;
+    const DOOR_UPPER: u16 = 70;
+    const TORCH: u16 = 84;
+    const WALL_TORCH: u16 = 89;
+    const WHEAT_STAGE_0_AIM_Y: f32 = 2.06;
+    const MID_CELL_AIM_Y: f32 = 2.5;
+    for id in [WHEAT_STAGE_0, WHEAT_STAGE_7, DOOR_UPPER, TORCH, WALL_TORCH] {
         let world = world(Dimension::OVERWORLD, |p| {
             if p == BlockPos::new(6, 2, 5) { id } else { 0 }
         });
-        let state = authority(1, 0, Dimension::OVERWORLD, [3.5, 2.5, 5.5], [0.0; 3], true);
+        let low = authority(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [3.5, WHEAT_STAGE_0_AIM_Y, 5.5],
+            [0.0; 3],
+            true,
+        );
         assert_eq!(
-            owner(&state, &world)
+            owner(&low, &world)
                 .confirmed_target()
                 .map(|hit| hit.position()),
             Some(BlockPos::new(6, 2, 5)),
-            "id {id}"
+            "low ray id {id}"
+        );
+        let mid = authority(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [3.5, MID_CELL_AIM_Y, 5.5],
+            [0.0; 3],
+            true,
+        );
+        let expected = if id == WHEAT_STAGE_0 {
+            None
+        } else {
+            Some(BlockPos::new(6, 2, 5))
+        };
+        assert_eq!(
+            owner(&mid, &world)
+                .confirmed_target()
+                .map(|hit| hit.position()),
+            expected,
+            "mid ray id {id}"
         );
     }
 }

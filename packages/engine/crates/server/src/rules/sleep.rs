@@ -48,15 +48,13 @@
 //!   carries the new display offset with the untouched absolute clock.
 
 use domain::{BlockPos, Dimension, WorldState, WorldStateParts};
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, AuthorityInteraction,
     BlockObservation, InteractionKind, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
     SessionKey, SleepState,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
+use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::state::{AuthorityReadView, TickContext};
 use crate::rules::environment::{
     day_arc_ticks, effective_day_phase_at, season_at, season_progress_at, year_phase_at,

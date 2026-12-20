@@ -45,27 +45,11 @@ pub(super) fn cast_ray(
     direction: [f32; 3],
     reach: f32,
 ) -> Result<Option<RayHit>, RayFailure> {
-    let normalized = normalized_direction(direction).ok_or(RayFailure::Invalid)?;
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction: normalized,
-        maximum: reach,
-    })
-    .map_err(|_| RayFailure::Invalid)?;
-    loop {
-        let batch = NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| RayFailure::Invalid)?;
-        for record in batch.records() {
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            match view.observation(dimension, cell) {
-                None => return Err(RayFailure::Unavailable),
-                Some(observed) if !target_block(view, dimension, cell, observed.block) => {}
-                Some(observed) => return Ok(Some(RayHit { observed })),
-            }
-        }
-        if batch.is_done() {
-            return Ok(None);
-        }
+    match cast_target_ray(view, dimension, origin, direction, reach) {
+        Ok(hit) => Ok(hit.map(|hit| RayHit {
+            observed: hit.observed,
+        })),
+        Err(TargetRayError::InvalidRay | TargetRayError::VisitLimit) => Err(RayFailure::Invalid),
+        Err(TargetRayError::Unobserved) => Err(RayFailure::Unavailable),
     }
 }

@@ -7,14 +7,15 @@
 //! Ready subscription squares and hostile ranged decisions come from the
 //! serial reducer, never from a client or from this provider's own state.
 
-use crate::core::interaction::target_block;
+use crate::core::interaction::{
+    RayBlockMode, RayError, RayFluidMode, RayShape, RayTraversalError, RayWorld, clip_world,
+    ray_distance_squared,
+};
 use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
     MotionState, MotionStateParts, ProjectileId, ProjectileKind, RejectReason, RoutedEvent,
     SurvivalState, SurvivalStateParts,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 use storage::ItemStack;
 
 use crate::core::contracts::{
@@ -22,14 +23,13 @@ use crate::core::contracts::{
     MAX_PLAYERS, PhaseReport, ProjectileRecord, Resource, RuleCall, RuleEffect, RulePhase,
     RuleReject, ServerError, SessionKey,
 };
-use crate::core::state::{AuthorityReadView, TickContext};
+use crate::core::state::{AuthorityRayReader, AuthorityReadView, TickContext};
 use crate::rules::inventory;
 
 const MAX_PROJECTILES: usize = 128;
 /// One flight scope per online player.
 const MAX_SCOPES: usize = MAX_PLAYERS as usize;
-const MAX_RAY_BATCHES: usize = 8;
-const MAX_RAY_CELLS: usize = MAX_RAY_BATCHES * 64;
+const MAX_RAY_CELLS: usize = 512;
 const GRAVITY_STEP: f32 = 18.0 * 0.05;
 const DELTA_SECONDS: f32 = 0.05;
 const MAX_AGE: u32 = 100;

@@ -1,11 +1,5 @@
 use super::*;
 
-/// Walks the numerical ray kernel batch by batch and returns the full
-/// observation of the first target cell, the same walk the accepted
-/// placement geometry performs: an unobserved cell refuses because the
-/// authority cannot certify geometry it has not observed, cells the shared
-/// `target_block` classifier passes over continue the walk, and no hit within
-/// reach reports `None`.
 pub(super) fn cast_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -16,27 +10,9 @@ pub(super) fn cast_ray(
     const REFUSAL: ServerError = ServerError::InvalidInput {
         field: "interaction",
     };
-    let normalized = normalized_direction(direction).ok_or(REFUSAL)?;
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction: normalized,
-        maximum: reach,
-    })
-    .map_err(|_| REFUSAL)?;
-    loop {
-        let batch = NativeRaycast.next_batch(&mut cursor).map_err(|_| REFUSAL)?;
-        for record in batch.records() {
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            match view.observation(dimension, cell) {
-                None => return Err(REFUSAL),
-                Some(observed) if !target_block(view, dimension, cell, observed.block) => {}
-                Some(observed) => return Ok(Some(observed)),
-            }
-        }
-        if batch.is_done() {
-            return Ok(None);
-        }
-    }
+    cast_target_ray(view, dimension, origin, direction, reach)
+        .map(|hit| hit.map(|hit| hit.observed))
+        .map_err(|_| REFUSAL)
 }
 /// Reports whether a block number is any bed half (`core.IsBed`,
 /// `packages/shared/core/bed.go`).

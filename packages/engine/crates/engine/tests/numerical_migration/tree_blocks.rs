@@ -324,13 +324,11 @@ fn different_seed_changes_ordered_records() {
 
 unsafe extern "C" {
     fn mornlea_tree_blocks(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 const ABI_CANARY: u8 = 0xA5;
@@ -372,11 +370,9 @@ fn tree_encoded(records: &[TreeBlock]) -> Vec<u8> {
 /// Calls the real exported `mornlea_tree_blocks` symbol with a
 /// canary-filled destination, returning the status and the destination bytes.
 fn call_tree_abi(input: &[u8], output_len: usize) -> (u32, Vec<u8>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut output = vec![ABI_CANARY; output_len];
     let status = unsafe {
         mornlea_tree_blocks(
-            version,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),

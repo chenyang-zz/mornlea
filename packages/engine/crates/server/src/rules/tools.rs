@@ -12,22 +12,23 @@ use domain::items::{
     ITEM_STONE_HOE, ITEM_WATER_BUCKET,
 };
 use domain::{
-    BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, LookAngles,
-    PlacementSuccess, RejectReason, RoutedEvent,
+    BlockPos, Command, CommandEnvelope, Event, EventRecipient, LookAngles, PlacementSuccess,
+    RejectReason, RoutedEvent,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 use storage::ItemStack;
 
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::{
-    ActorKey, ActorLifecycle, BlockObservation, BlockTxn, BlockWrite, InventoryPatch,
-    InventoryRecord, MutationProducer, PhaseReport, ResolvedPlacement, RuleCall, RulePhase,
-    ServerError, SessionKey, WorkKind,
+    ActorKey, ActorLifecycle, BlockTxn, BlockWrite, InventoryPatch, InventoryRecord,
+    MutationProducer, PhaseReport, ResolvedPlacement, RuleCall, RulePhase, ServerError, SessionKey,
+    WorkKind,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
+use crate::core::interaction::{RayFace, RayFluidMode};
 use crate::core::state::{ActionKind, AuthorityReadView, ObservationTrace, TickContext};
 use std::cell::RefCell;
+
+mod ray;
+use self::ray::cast_ray;
 
 const AIR: u16 = 0;
 const DIRT: u16 = 3;
@@ -74,18 +75,12 @@ struct ToolPrepared {
     bucket: bool,
 }
 
-#[derive(Clone, Copy)]
-struct RayHit {
-    observed: BlockObservation,
-    face: RayFace,
-}
-
-fn tool_look(command: Command) -> Option<(LookAngles, bool)> {
+fn tool_look(command: Command) -> Option<(LookAngles, RayFluidMode)> {
     match command {
         Command::TillSoil(look) | Command::BoneMeal(look) | Command::PlaceWater(look) => {
-            Some((look, false))
+            Some((look, RayFluidMode::None))
         }
-        Command::CollectWater(look) => Some((look, true)),
+        Command::CollectWater(look) => Some((look, RayFluidMode::SourceOnly)),
         _ => None,
     }
 }
@@ -100,76 +95,6 @@ fn is_immature_crop(block: u16) -> bool {
         || (CARROT_FIRST..CARROT_LAST).contains(&block)
 }
 
-/// Collection adds source water to the shared solid classifier. Flowing water
-/// and open doors remain transparent; an unavailable in-height cell refuses.
-fn ray_target(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    observed: BlockObservation,
-    collect: bool,
-) -> bool {
-    (collect && observed.block == WATER_SOURCE)
-        || target_block(view, dimension, observed.pos, observed.block)
-}
-
-fn cast_ray(
-    view: &AuthorityReadView<'_>,
-    actor: ActorKey,
-    look: LookAngles,
-    collect: bool,
-) -> Result<(Dimension, RayHit), ToolFailure> {
-    let record = view
-        .actor(actor)
-        .filter(|record| record.lifecycle == ActorLifecycle::Active)
-        .ok_or(ToolFailure::Refused(RejectReason::PlayerNotReady))?;
-    let dimension = record.dimension;
-    let tunables = view
-        .environment()
-        .ok_or_else(|| trusted("tool environment"))?
-        .tunables;
-    let position = record.motion.position().get();
-    let origin = [
-        position[0],
-        position[1] + tunables.eye_height(),
-        position[2],
-    ];
-    let direction = normalized_direction(look_direction(look.yaw(), look.pitch()))
-        .ok_or(ToolFailure::Refused(RejectReason::InvalidRay))?;
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction,
-        maximum: tunables.interaction_reach(),
-    })
-    .map_err(|_| ToolFailure::Refused(RejectReason::InvalidRay))?;
-    loop {
-        let batch = NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| ToolFailure::Refused(RejectReason::InvalidRay))?;
-        for record in batch.records() {
-            let pos = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            // Source world reads outside height are immutable air, without mutation observations.
-            if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&pos.y()) {
-                continue;
-            }
-            let observed = view
-                .observation(dimension, pos)
-                .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))?;
-            if ray_target(view, dimension, observed, collect) {
-                return Ok((
-                    dimension,
-                    RayHit {
-                        observed,
-                        face: record.face,
-                    },
-                ));
-            }
-        }
-        if batch.is_done() {
-            return Err(ToolFailure::Refused(RejectReason::NoTarget));
-        }
-    }
-}
-
 fn adjacent(pos: BlockPos, face: RayFace) -> Result<BlockPos, ToolFailure> {
     let (dx, dy, dz) = match face {
         RayFace::NegX => (-1, 0, 0),
@@ -178,7 +103,6 @@ fn adjacent(pos: BlockPos, face: RayFace) -> Result<BlockPos, ToolFailure> {
         RayFace::PosY => (0, 1, 0),
         RayFace::NegZ => (0, 0, -1),
         RayFace::PosZ => (0, 0, 1),
-        RayFace::Origin => return Err(ToolFailure::Refused(RejectReason::Occupied)),
     };
     let invalid = || ToolFailure::Refused(RejectReason::InvalidBlock);
     let x = pos.x().checked_add(dx).ok_or_else(invalid)?;
@@ -206,12 +130,12 @@ fn prepare_tool(
     actor: ActorKey,
     command: Command,
 ) -> Result<ToolPrepared, ToolFailure> {
-    let (look, collect) = tool_look(command).ok_or_else(|| trusted("tool command owner"))?;
+    let (look, fluid_mode) = tool_look(command).ok_or_else(|| trusted("tool command owner"))?;
     let trace = RefCell::new(ObservationTrace::default());
     let base = ctx.read();
     let view = base.with_observation_trace(&trace);
     let result = (|| {
-        let (dimension, hit) = cast_ray(&view, actor, look, collect)?;
+        let (dimension, hit) = cast_ray(&view, actor, look, fluid_mode)?;
         let (inventory, index, stack) = selected(&view, actor)?;
         let invalid = || ToolFailure::Refused(RejectReason::InvalidBlock);
         let (observed, replacement, next_stack, bucket, till) = match command {
@@ -296,6 +220,9 @@ fn prepare_tool(
                 )
             }
             Command::PlaceWater(_) => {
+                if hit.inside {
+                    return Err(ToolFailure::Refused(RejectReason::Occupied));
+                }
                 let target = adjacent(hit.observed.pos, hit.face)?;
                 let observed = view
                     .observation(dimension, target)

@@ -1,19 +1,15 @@
 use std::mem::{align_of, size_of};
 
 use super::{
-    ABI_VERSION, COLLISION_CELL_BYTES, COLLISION_HEADER_BYTES, COLLISION_MAX_CELLS,
-    COLLISION_OUTPUT_BYTES, COLLISION_STEP_HEIGHT_OFFSET, MORNLEA_STATUS_ABI_VERSION,
-    MORNLEA_STATUS_EMISSION, MORNLEA_STATUS_INPUT, MORNLEA_STATUS_INVALID_ARGUMENT,
-    MORNLEA_STATUS_OK, MORNLEA_STATUS_OUTPUT_OVERFLOW, MORNLEA_STATUS_PANIC,
-    MORNLEA_STATUS_QUEUE_OVERFLOW, MORNLEA_STATUS_REGISTRY, MORNLEA_STATUS_SCRATCH, SCRATCH_BYTES,
-    catch_and_publish, catch_collision, catch_raycast, collision_resolve_with,
-    input_range_is_valid, mornlea_collision_resolve, mornlea_mesh_section, output_range_is_valid,
-    raycast_batch_with, read_f32, read_i32, read_u32, scratch_range_is_valid,
+    COLLISION_CELL_BYTES, COLLISION_HEADER_BYTES, COLLISION_MAX_CELLS, COLLISION_OUTPUT_BYTES,
+    COLLISION_STEP_HEIGHT_OFFSET, MORNLEA_STATUS_EMISSION, MORNLEA_STATUS_INPUT,
+    MORNLEA_STATUS_INVALID_ARGUMENT, MORNLEA_STATUS_OK, MORNLEA_STATUS_OUTPUT_OVERFLOW,
+    MORNLEA_STATUS_PANIC, MORNLEA_STATUS_QUEUE_OVERFLOW, MORNLEA_STATUS_REGISTRY,
+    MORNLEA_STATUS_SCRATCH, SCRATCH_BYTES, catch_and_publish, catch_collision,
+    collision_resolve_with, input_range_is_valid, mornlea_collision_resolve, mornlea_mesh_section,
+    output_range_is_valid, read_f32, read_i32, read_u32, scratch_range_is_valid,
 };
 use crate::input::tests::valid_input;
-use crate::raycast::{
-    RAYCAST_CURSOR_BYTES, RAYCAST_INPUT_BYTES, RAYCAST_OUTPUT_BYTES, RaycastBatch, raycast_batch,
-};
 
 #[test]
 fn caught_panic_keeps_output_count_zero() {
@@ -136,7 +132,6 @@ fn collision_publishes_the_single_resolver_result() {
     let mut output = [0xa5; COLLISION_OUTPUT_BYTES + 2];
     let status = unsafe {
         collision_resolve_with(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output[1..].as_mut_ptr(),
@@ -169,7 +164,6 @@ fn collision_panic_through_publish_path_keeps_caller_output_unchanged() {
 
     let status = unsafe {
         collision_resolve_with(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             caller_output[1..].as_mut_ptr(),
@@ -180,809 +174,6 @@ fn collision_panic_through_publish_path_keeps_caller_output_unchanged() {
 
     assert_eq!(status, MORNLEA_STATUS_PANIC);
     assert_eq!(caller_output, [0xa5; COLLISION_OUTPUT_BYTES + 2]);
-}
-
-#[test]
-fn raycast_panic_through_publish_path_is_atomic() {
-    // The panic boundary itself still converges to status 9: prove it
-    // directly against `catch_raycast`, since the production route no
-    // longer takes an injectable resolver.
-    let result =
-        catch_raycast(|| -> Result<RaycastBatch, u32> { panic!("raycast panic boundary probe") });
-    assert!(matches!(result, Err(MORNLEA_STATUS_PANIC)));
-
-    // And the real shared core never panics on the tested vectors: a
-    // valid call publishes through the same path with arenas intact
-    // outside the published ranges.
-    let input = valid_raycast_input();
-    let mut cursor_arena = [0xa5_u8; RAYCAST_CURSOR_BYTES + 2];
-    cursor_arena[1..1 + RAYCAST_CURSOR_BYTES].copy_from_slice(&fresh_raycast_cursor());
-    let mut output_arena = [0xa5_u8; RAYCAST_OUTPUT_BYTES + 2];
-    let mut count = usize::MAX;
-    let mut done = 0xff;
-
-    let status = unsafe {
-        raycast_batch_with(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            cursor_arena[1..].as_mut_ptr(),
-            RAYCAST_CURSOR_BYTES,
-            output_arena[1..].as_mut_ptr(),
-            RAYCAST_OUTPUT_BYTES,
-            &mut count,
-            &mut done,
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_OK);
-    assert_eq!(cursor_arena[0], 0xa5);
-    assert_eq!(cursor_arena[RAYCAST_CURSOR_BYTES + 1], 0xa5);
-    assert_eq!(output_arena[0], 0xa5);
-    assert_eq!(output_arena[RAYCAST_OUTPUT_BYTES + 1], 0xa5);
-}
-
-#[test]
-fn raycast_success_publishes_local_cursor_and_output_once() {
-    // The real shared core stages the full local result and publishes
-    // cursor, output, count, and done together only on success.
-    let input = valid_raycast_input();
-    let mut cursor_arena = [0xa5_u8; RAYCAST_CURSOR_BYTES + 2];
-    cursor_arena[1..1 + RAYCAST_CURSOR_BYTES].copy_from_slice(&fresh_raycast_cursor());
-    let mut output_arena = [0xa5_u8; RAYCAST_OUTPUT_BYTES + 2];
-    let mut count = usize::MAX;
-    let mut done = 0xff;
-
-    let status = unsafe {
-        raycast_batch_with(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            cursor_arena[1..].as_mut_ptr(),
-            RAYCAST_CURSOR_BYTES,
-            output_arena[1..].as_mut_ptr(),
-            RAYCAST_OUTPUT_BYTES,
-            &mut count,
-            &mut done,
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_OK);
-    assert_eq!(cursor_arena[0], 0xa5);
-    assert_eq!(cursor_arena[RAYCAST_CURSOR_BYTES + 1], 0xa5);
-    assert_eq!(output_arena[0], 0xa5);
-    assert_eq!(output_arena[RAYCAST_OUTPUT_BYTES + 1], 0xa5);
-    // The valid fixture ray (origin [0.5,-1.25,2.75], direction
-    // [+X,0,0], maximum 6.0) publishes at least the origin record and
-    // advances the cursor state past fresh.
-    assert!(count >= 1);
-    assert_ne!(
-        &cursor_arena[1..1 + RAYCAST_CURSOR_BYTES],
-        &fresh_raycast_cursor()
-    );
-}
-
-#[test]
-fn null_raycast_buffer_clears_metadata_before_invalid_argument() {
-    for buffer in [
-        RaycastBuffer::Input,
-        RaycastBuffer::Cursor,
-        RaycastBuffer::Output,
-    ] {
-        let input = valid_raycast_input();
-        let mut cursor = fresh_raycast_cursor();
-        let mut output = [0xa5_u8; RAYCAST_OUTPUT_BYTES];
-        let mut count = usize::MAX;
-        let mut done = 0xff;
-        let input_pointer = if matches!(buffer, RaycastBuffer::Input) {
-            std::ptr::null()
-        } else {
-            input.as_ptr()
-        };
-        let cursor_pointer = if matches!(buffer, RaycastBuffer::Cursor) {
-            std::ptr::null_mut()
-        } else {
-            cursor.as_mut_ptr()
-        };
-        let output_pointer = if matches!(buffer, RaycastBuffer::Output) {
-            std::ptr::null_mut()
-        } else {
-            output.as_mut_ptr()
-        };
-
-        let status = unsafe {
-            super::mornlea_raycast_batch(
-                ABI_VERSION,
-                input_pointer,
-                input.len(),
-                cursor_pointer,
-                cursor.len(),
-                output_pointer,
-                output.len(),
-                &mut count,
-                &mut done,
-            )
-        };
-
-        assert_eq!((count, done), (0, 0), "{buffer:?}");
-        assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT, "{buffer:?}");
-    }
-}
-
-#[test]
-fn wrapping_raycast_buffer_clears_metadata_without_publishing() {
-    for buffer in [
-        RaycastBuffer::Input,
-        RaycastBuffer::Cursor,
-        RaycastBuffer::Output,
-    ] {
-        let input = valid_raycast_input();
-        let mut cursor = fresh_raycast_cursor();
-        let mut output = [0xa5_u8; RAYCAST_OUTPUT_BYTES];
-        let before_input = input;
-        let before_cursor = cursor;
-        let before_output = output;
-        let mut count = usize::MAX;
-        let mut done = 0xff;
-        let input_pointer = if matches!(buffer, RaycastBuffer::Input) {
-            std::ptr::without_provenance::<u8>(usize::MAX)
-        } else {
-            input.as_ptr()
-        };
-        let cursor_pointer = if matches!(buffer, RaycastBuffer::Cursor) {
-            std::ptr::without_provenance_mut::<u8>(usize::MAX)
-        } else {
-            cursor.as_mut_ptr()
-        };
-        let output_pointer = if matches!(buffer, RaycastBuffer::Output) {
-            std::ptr::without_provenance_mut::<u8>(usize::MAX)
-        } else {
-            output.as_mut_ptr()
-        };
-
-        let status = unsafe {
-            super::mornlea_raycast_batch(
-                ABI_VERSION,
-                input_pointer,
-                RAYCAST_INPUT_BYTES,
-                cursor_pointer,
-                RAYCAST_CURSOR_BYTES,
-                output_pointer,
-                RAYCAST_OUTPUT_BYTES,
-                &mut count,
-                &mut done,
-            )
-        };
-
-        assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT, "{buffer:?}");
-        assert_eq!((count, done), (0, 0), "{buffer:?}");
-        assert_eq!(input, before_input, "{buffer:?}");
-        assert_eq!(cursor, before_cursor, "{buffer:?}");
-        assert_eq!(output, before_output, "{buffer:?}");
-    }
-}
-
-#[test]
-fn raycast_metadata_alias_wins_over_a_wrapping_other_buffer() {
-    let input = valid_raycast_input();
-    let mut cursor = AlignedBytes(fresh_raycast_cursor());
-    let mut output = AlignedBytes([0xa5_u8; RAYCAST_OUTPUT_BYTES]);
-    let before_input = input;
-    let before_cursor = cursor.0;
-    let before_output = output.0;
-    let mut done = 0xff;
-
-    let status = unsafe {
-        super::mornlea_raycast_batch(
-            ABI_VERSION,
-            std::ptr::without_provenance::<u8>(usize::MAX),
-            RAYCAST_INPUT_BYTES,
-            cursor.0.as_mut_ptr(),
-            RAYCAST_CURSOR_BYTES,
-            output.0.as_mut_ptr(),
-            RAYCAST_OUTPUT_BYTES,
-            cursor.0.as_mut_ptr().cast::<usize>(),
-            &mut done,
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
-    assert_eq!(done, 0xff);
-    assert_eq!(input, before_input);
-    assert_eq!(cursor.0, before_cursor);
-    assert_eq!(output.0, before_output);
-}
-
-#[test]
-fn invalid_raycast_metadata_is_not_partially_cleared() {
-    let input = valid_raycast_input();
-    let mut cursor = fresh_raycast_cursor();
-    let mut output = [0xa5_u8; RAYCAST_OUTPUT_BYTES];
-    let before_cursor = cursor;
-    let before_output = output;
-    let mut count = usize::MAX;
-
-    let status = unsafe {
-        super::mornlea_raycast_batch(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            cursor.as_mut_ptr(),
-            cursor.len(),
-            output.as_mut_ptr(),
-            output.len(),
-            &mut count,
-            std::ptr::null_mut(),
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
-    assert_eq!(count, usize::MAX);
-    assert_eq!(cursor, before_cursor);
-    assert_eq!(output, before_output);
-}
-
-#[test]
-fn overlapping_raycast_metadata_is_not_partially_cleared() {
-    let input = valid_raycast_input();
-    let mut cursor = fresh_raycast_cursor();
-    let mut output = [0xa5_u8; RAYCAST_OUTPUT_BYTES];
-    let before_cursor = cursor;
-    let before_output = output;
-    let mut count = usize::MAX;
-
-    let status = unsafe {
-        super::mornlea_raycast_batch(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            cursor.as_mut_ptr(),
-            cursor.len(),
-            output.as_mut_ptr(),
-            output.len(),
-            &mut count,
-            (&mut count as *mut usize).cast(),
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
-    assert_eq!(count, usize::MAX);
-    assert_eq!(cursor, before_cursor);
-    assert_eq!(output, before_output);
-}
-
-#[test]
-fn raycast_metadata_overlapping_cursor_is_not_published() {
-    #[repr(align(8))]
-    struct AlignedCursor([u8; RAYCAST_CURSOR_BYTES]);
-
-    let input = valid_raycast_input();
-    let mut cursor = AlignedCursor(fresh_raycast_cursor());
-    let mut output = [0xa5_u8; RAYCAST_OUTPUT_BYTES];
-    let before_cursor = cursor.0;
-    let before_output = output;
-    let mut done = 0xff;
-
-    let status = unsafe {
-        super::mornlea_raycast_batch(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            cursor.0.as_mut_ptr(),
-            cursor.0.len(),
-            output.as_mut_ptr(),
-            output.len(),
-            cursor.0.as_mut_ptr().cast(),
-            &mut done,
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
-    assert_eq!(done, 0xff);
-    assert_eq!(cursor.0, before_cursor);
-    assert_eq!(output, before_output);
-}
-
-#[test]
-fn malformed_raycast_input_and_cursor_matrix_is_atomic() {
-    let valid_input = valid_raycast_input();
-    let fresh = fresh_raycast_cursor();
-    let mut active_input = valid_input;
-    active_input[32..36].copy_from_slice(&130.0_f32.to_bits().to_le_bytes());
-    let active_result = raycast_batch(&active_input, &fresh);
-    assert_eq!((active_result.count, active_result.done), (64, false));
-    let done_result = raycast_batch(&valid_input, &fresh);
-    assert!(done_result.done);
-
-    let mut cases = Vec::new();
-    push_raycast_mutation(&mut cases, "input magic", valid_input, fresh, |input, _| {
-        input[0] = b'X';
-    });
-    push_raycast_mutation(
-        &mut cases,
-        "input layout",
-        valid_input,
-        fresh,
-        |input, _| {
-            input[4] = 2;
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "input reserved",
-        valid_input,
-        fresh,
-        |input, _| {
-            input[36] = 1;
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "input origin NaN",
-        valid_input,
-        fresh,
-        |input, _| {
-            write_test_f32(input, 8, f32::NAN);
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "input direction NaN",
-        valid_input,
-        fresh,
-        |input, _| {
-            write_test_f32(input, 20, f32::NAN);
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "input zero direction",
-        valid_input,
-        fresh,
-        |input, _| {
-            input[20..32].fill(0);
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "input maximum NaN",
-        valid_input,
-        fresh,
-        |input, _| {
-            write_test_f32(input, 32, f32::NAN);
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "input maximum zero",
-        valid_input,
-        fresh,
-        |input, _| {
-            write_test_f32(input, 32, 0.0);
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "cursor magic",
-        valid_input,
-        fresh,
-        |_, cursor| {
-            cursor[0] = b'X';
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "cursor layout",
-        valid_input,
-        fresh,
-        |_, cursor| {
-            cursor[4] = 2;
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "cursor state 3",
-        valid_input,
-        fresh,
-        |_, cursor| {
-            cursor[8] = 3;
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "cursor header reserved",
-        valid_input,
-        fresh,
-        |_, cursor| {
-            cursor[9] = 1;
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "cursor tail reserved",
-        valid_input,
-        fresh,
-        |_, cursor| {
-            cursor[60] = 1;
-        },
-    );
-    push_raycast_mutation(
-        &mut cases,
-        "fresh nonzero payload",
-        valid_input,
-        fresh,
-        |_, cursor| {
-            cursor[12] = 1;
-        },
-    );
-
-    for (state_name, input, base) in [
-        ("active", active_input, active_result.cursor),
-        ("done", valid_input, done_result.cursor),
-    ] {
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} step"),
-            input,
-            base,
-            |_, cursor| {
-                cursor[24..28].fill(0);
-            },
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} delta NaN"),
-            input,
-            base,
-            |_, cursor| {
-                write_test_f32(cursor, 36, f32::NAN);
-            },
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} delta -Inf"),
-            input,
-            base,
-            |_, cursor| {
-                write_test_f32(cursor, 36, f32::NEG_INFINITY);
-            },
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} delta zero"),
-            input,
-            base,
-            |_, cursor| {
-                write_test_f32(cursor, 36, 0.0);
-            },
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} delta finite mismatch"),
-            input,
-            base,
-            |_, cursor| {
-                write_test_f32(cursor, 36, 2.0);
-            },
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} maximum NaN"),
-            input,
-            base,
-            |_, cursor| {
-                write_test_f32(cursor, 48, f32::NAN);
-            },
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} maximum -Inf"),
-            input,
-            base,
-            |_, cursor| {
-                write_test_f32(cursor, 48, f32::NEG_INFINITY);
-            },
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} zero-axis delta finite"),
-            input,
-            base,
-            |_, cursor| write_test_f32(cursor, 40, 1.0),
-        );
-        push_raycast_mutation(
-            &mut cases,
-            &format!("{state_name} zero-axis maximum finite"),
-            input,
-            base,
-            |_, cursor| write_test_f32(cursor, 52, 1.0),
-        );
-    }
-
-    for (name, input, cursor) in cases {
-        assert_raycast_input_failure_is_atomic(&name, input, cursor);
-    }
-}
-
-#[test]
-fn invalid_raycast_metadata_pointer_matrix_is_atomic() {
-    for kind in [
-        InvalidMetadataPointer::MisalignedCount,
-        InvalidMetadataPointer::WrappingCount,
-        InvalidMetadataPointer::WrappingDone,
-    ] {
-        assert_invalid_raycast_metadata_pointer_is_atomic(kind);
-    }
-}
-
-#[test]
-fn raycast_metadata_buffer_overlap_matrix_is_atomic() {
-    for metadata in [MetadataField::Count, MetadataField::Done] {
-        for buffer in [
-            RaycastBuffer::Input,
-            RaycastBuffer::Cursor,
-            RaycastBuffer::Output,
-        ] {
-            for length in [
-                RaycastBufferLength::Exact,
-                RaycastBufferLength::Zero,
-                RaycastBufferLength::Short,
-                RaycastBufferLength::Long,
-                RaycastBufferLength::Wrapping,
-            ] {
-                assert_raycast_metadata_overlap_is_atomic(metadata, buffer, length);
-            }
-        }
-    }
-}
-
-fn valid_raycast_input() -> [u8; RAYCAST_INPUT_BYTES] {
-    let mut input = [0_u8; RAYCAST_INPUT_BYTES];
-    input[0..4].copy_from_slice(b"MGR1");
-    input[4..8].copy_from_slice(&1_u32.to_le_bytes());
-    for (offset, value) in [(8, 0.5_f32), (12, -1.25), (16, 2.75), (20, 1.0), (32, 6.0)] {
-        input[offset..offset + 4].copy_from_slice(&value.to_bits().to_le_bytes());
-    }
-    input
-}
-
-fn fresh_raycast_cursor() -> [u8; RAYCAST_CURSOR_BYTES] {
-    let mut cursor = [0_u8; RAYCAST_CURSOR_BYTES];
-    cursor[0..4].copy_from_slice(b"MRC1");
-    cursor[4..8].copy_from_slice(&1_u32.to_le_bytes());
-    cursor
-}
-
-fn push_raycast_mutation(
-    cases: &mut Vec<(
-        String,
-        [u8; RAYCAST_INPUT_BYTES],
-        [u8; RAYCAST_CURSOR_BYTES],
-    )>,
-    name: &str,
-    mut input: [u8; RAYCAST_INPUT_BYTES],
-    mut cursor: [u8; RAYCAST_CURSOR_BYTES],
-    mutate: impl FnOnce(&mut [u8; RAYCAST_INPUT_BYTES], &mut [u8; RAYCAST_CURSOR_BYTES]),
-) {
-    mutate(&mut input, &mut cursor);
-    cases.push((name.to_owned(), input, cursor));
-}
-
-fn write_test_f32<const N: usize>(bytes: &mut [u8; N], offset: usize, value: f32) {
-    bytes[offset..offset + 4].copy_from_slice(&value.to_bits().to_le_bytes());
-}
-
-fn assert_raycast_input_failure_is_atomic(
-    name: &str,
-    input: [u8; RAYCAST_INPUT_BYTES],
-    cursor: [u8; RAYCAST_CURSOR_BYTES],
-) {
-    let mut input_arena = [0xa5_u8; RAYCAST_INPUT_BYTES + 2];
-    input_arena[1..1 + RAYCAST_INPUT_BYTES].copy_from_slice(&input);
-    let mut cursor_arena = [0xa5_u8; RAYCAST_CURSOR_BYTES + 2];
-    cursor_arena[1..1 + RAYCAST_CURSOR_BYTES].copy_from_slice(&cursor);
-    let mut output_arena = [0xa5_u8; RAYCAST_OUTPUT_BYTES + 2];
-    let before_input = input_arena;
-    let before_cursor = cursor_arena;
-    let before_output = output_arena;
-    let mut count = usize::MAX;
-    let mut done = 0xff;
-
-    let status = unsafe {
-        super::mornlea_raycast_batch(
-            ABI_VERSION,
-            input_arena[1..].as_ptr(),
-            RAYCAST_INPUT_BYTES,
-            cursor_arena[1..].as_mut_ptr(),
-            RAYCAST_CURSOR_BYTES,
-            output_arena[1..].as_mut_ptr(),
-            RAYCAST_OUTPUT_BYTES,
-            &mut count,
-            &mut done,
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_INPUT, "{name}");
-    assert_eq!((count, done), (0, 0), "{name}");
-    assert_eq!(input_arena, before_input, "{name}");
-    assert_eq!(cursor_arena, before_cursor, "{name}");
-    assert_eq!(output_arena, before_output, "{name}");
-}
-
-#[derive(Clone, Copy, Debug)]
-enum InvalidMetadataPointer {
-    MisalignedCount,
-    WrappingCount,
-    WrappingDone,
-}
-
-fn assert_invalid_raycast_metadata_pointer_is_atomic(kind: InvalidMetadataPointer) {
-    let input = valid_raycast_input();
-    let mut cursor_arena = [0xa5_u8; RAYCAST_CURSOR_BYTES + 2];
-    cursor_arena[1..1 + RAYCAST_CURSOR_BYTES].copy_from_slice(&fresh_raycast_cursor());
-    let mut output_arena = [0xa5_u8; RAYCAST_OUTPUT_BYTES + 2];
-    let before_cursor = cursor_arena;
-    let before_output = output_arena;
-    let mut count = usize::MAX;
-    let mut done = 0xff;
-    let mut count_bytes = AlignedBytes([0xa5_u8; size_of::<usize>() + 1]);
-    let before_count_bytes = count_bytes.0;
-    let (count_pointer, done_pointer): (*mut usize, *mut u8) = match kind {
-        InvalidMetadataPointer::MisalignedCount => (
-            unsafe { count_bytes.0.as_mut_ptr().add(1).cast::<usize>() },
-            &mut done,
-        ),
-        InvalidMetadataPointer::WrappingCount => (
-            (usize::MAX & !(align_of::<usize>() - 1)) as *mut usize,
-            &mut done,
-        ),
-        InvalidMetadataPointer::WrappingDone => (&mut count, usize::MAX as *mut u8),
-    };
-
-    let status = unsafe {
-        super::mornlea_raycast_batch(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            cursor_arena[1..].as_mut_ptr(),
-            RAYCAST_CURSOR_BYTES,
-            output_arena[1..].as_mut_ptr(),
-            RAYCAST_OUTPUT_BYTES,
-            count_pointer,
-            done_pointer,
-        )
-    };
-
-    assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT, "{kind:?}");
-    assert_eq!(count, usize::MAX, "{kind:?}");
-    assert_eq!(done, 0xff, "{kind:?}");
-    assert_eq!(count_bytes.0, before_count_bytes, "{kind:?}");
-    assert_eq!(cursor_arena, before_cursor, "{kind:?}");
-    assert_eq!(output_arena, before_output, "{kind:?}");
-}
-
-#[derive(Clone, Copy, Debug)]
-enum MetadataField {
-    Count,
-    Done,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum RaycastBuffer {
-    Input,
-    Cursor,
-    Output,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum RaycastBufferLength {
-    Exact,
-    Zero,
-    Short,
-    Long,
-    Wrapping,
-}
-
-#[repr(align(8))]
-struct AlignedBytes<const N: usize>([u8; N]);
-
-fn raycast_buffer_length(buffer: RaycastBuffer, length: RaycastBufferLength) -> usize {
-    let exact = match buffer {
-        RaycastBuffer::Input => RAYCAST_INPUT_BYTES,
-        RaycastBuffer::Cursor => RAYCAST_CURSOR_BYTES,
-        RaycastBuffer::Output => RAYCAST_OUTPUT_BYTES,
-    };
-    match length {
-        RaycastBufferLength::Exact => exact,
-        RaycastBufferLength::Zero => 0,
-        RaycastBufferLength::Short => exact - 1,
-        RaycastBufferLength::Long => exact + 1,
-        RaycastBufferLength::Wrapping => usize::MAX,
-    }
-}
-
-fn assert_raycast_metadata_overlap_is_atomic(
-    metadata: MetadataField,
-    buffer: RaycastBuffer,
-    length: RaycastBufferLength,
-) {
-    const CANARY_BYTES: usize = 8;
-    let mut input_arena = AlignedBytes([0xa5_u8; RAYCAST_INPUT_BYTES + 2 * CANARY_BYTES]);
-    input_arena.0[CANARY_BYTES..CANARY_BYTES + RAYCAST_INPUT_BYTES]
-        .copy_from_slice(&valid_raycast_input());
-    let mut cursor_arena = AlignedBytes([0xa5_u8; RAYCAST_CURSOR_BYTES + 2 * CANARY_BYTES]);
-    cursor_arena.0[CANARY_BYTES..CANARY_BYTES + RAYCAST_CURSOR_BYTES]
-        .copy_from_slice(&fresh_raycast_cursor());
-    let mut output_arena = AlignedBytes([0xa5_u8; RAYCAST_OUTPUT_BYTES + 2 * CANARY_BYTES]);
-    let before_input = input_arena.0;
-    let before_cursor = cursor_arena.0;
-    let before_output = output_arena.0;
-    let input_pointer = unsafe { input_arena.0.as_mut_ptr().add(CANARY_BYTES) };
-    let cursor_pointer = unsafe { cursor_arena.0.as_mut_ptr().add(CANARY_BYTES) };
-    let output_pointer = unsafe { output_arena.0.as_mut_ptr().add(CANARY_BYTES) };
-    let overlap_pointer = match buffer {
-        RaycastBuffer::Input => input_pointer,
-        RaycastBuffer::Cursor => cursor_pointer,
-        RaycastBuffer::Output => output_pointer,
-    };
-    let mut count = usize::MAX;
-    let mut done = 0xff;
-    let count_pointer = match metadata {
-        MetadataField::Count => overlap_pointer.cast::<usize>(),
-        MetadataField::Done => &mut count,
-    };
-    let done_pointer = match metadata {
-        MetadataField::Count => &mut done,
-        MetadataField::Done => overlap_pointer,
-    };
-    let input_len = if matches!(buffer, RaycastBuffer::Input) {
-        raycast_buffer_length(buffer, length)
-    } else {
-        RAYCAST_INPUT_BYTES
-    };
-    let cursor_len = if matches!(buffer, RaycastBuffer::Cursor) {
-        raycast_buffer_length(buffer, length)
-    } else {
-        RAYCAST_CURSOR_BYTES
-    };
-    let output_len = if matches!(buffer, RaycastBuffer::Output) {
-        raycast_buffer_length(buffer, length)
-    } else {
-        RAYCAST_OUTPUT_BYTES
-    };
-
-    let status = unsafe {
-        super::mornlea_raycast_batch(
-            ABI_VERSION,
-            input_pointer,
-            input_len,
-            cursor_pointer,
-            cursor_len,
-            output_pointer,
-            output_len,
-            count_pointer,
-            done_pointer,
-        )
-    };
-
-    assert_eq!(
-        input_arena.0, before_input,
-        "{metadata:?}/{buffer:?}/{length:?}"
-    );
-    assert_eq!(
-        cursor_arena.0, before_cursor,
-        "{metadata:?}/{buffer:?}/{length:?}"
-    );
-    assert_eq!(
-        output_arena.0, before_output,
-        "{metadata:?}/{buffer:?}/{length:?}"
-    );
-    assert_eq!(count, usize::MAX, "{metadata:?}/{buffer:?}/{length:?}");
-    assert_eq!(done, 0xff, "{metadata:?}/{buffer:?}/{length:?}");
-    assert_eq!(
-        status, MORNLEA_STATUS_INVALID_ARGUMENT,
-        "{metadata:?}/{buffer:?}/{length:?}"
-    );
 }
 
 #[test]
@@ -1002,7 +193,6 @@ fn malformed_collision_input_keeps_output_unchanged() {
 
     let status = unsafe {
         mornlea_collision_resolve(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -1022,7 +212,6 @@ fn valid_input_returns_ok_and_zero_quads() {
     let mut output_len = usize::MAX;
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1047,7 +236,6 @@ fn uniform_air_returns_without_touching_light_scratch() {
 
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1109,7 +297,6 @@ fn uniform_air_skips_unused_registry_semantics_and_light() {
         let mut output_len = usize::MAX;
         let status = unsafe {
             mornlea_mesh_section(
-                ABI_VERSION,
                 input.as_ptr(),
                 input.len(),
                 scratch.as_mut_ptr().cast(),
@@ -1139,7 +326,6 @@ fn uniform_air_still_rejects_structural_presence_error() {
 
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1172,7 +358,6 @@ fn ffi_publishes_six_quads_only_after_complete_mesh() {
 
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1240,7 +425,6 @@ fn oversized_input_len_returns_input_atomically() {
     // SAFETY: 被测入口在构造 slice 前拒绝超过 isize::MAX 的长度。
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             isize::MAX as usize + 1,
             scratch.as_mut_ptr().cast(),
@@ -1262,7 +446,6 @@ fn wrapping_input_range_returns_input_atomically() {
     // SAFETY: 被测入口在构造 slice 前拒绝地址加一发生回绕的范围。
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             std::ptr::without_provenance(usize::MAX),
             1,
             scratch.as_mut_ptr().cast(),
@@ -1281,7 +464,6 @@ fn status_numbers_match_the_c_abi() {
     assert_eq!(
         [
             MORNLEA_STATUS_OK,
-            MORNLEA_STATUS_ABI_VERSION,
             MORNLEA_STATUS_INVALID_ARGUMENT,
             MORNLEA_STATUS_INPUT,
             MORNLEA_STATUS_SCRATCH,
@@ -1291,30 +473,8 @@ fn status_numbers_match_the_c_abi() {
             MORNLEA_STATUS_QUEUE_OVERFLOW,
             MORNLEA_STATUS_PANIC,
         ],
-        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        [0, 2, 3, 4, 5, 6, 7, 8, 9]
     );
-}
-
-#[test]
-fn abi_version_failure_is_atomic() {
-    let input = valid_input();
-    let mut scratch = vec![0_u32; (48 * 48 * 48 * 5) / 4];
-    let mut output = vec![0_u64; 6 * 4096];
-    let mut output_len = usize::MAX;
-    let status = unsafe {
-        mornlea_mesh_section(
-            ABI_VERSION + 1,
-            input.as_ptr(),
-            input.len(),
-            scratch.as_mut_ptr().cast(),
-            scratch.len() * 4,
-            output.as_mut_ptr(),
-            output.len(),
-            &mut output_len,
-        )
-    };
-    assert_eq!(status, MORNLEA_STATUS_ABI_VERSION);
-    assert_eq!(output_len, usize::MAX);
 }
 
 #[test]
@@ -1365,7 +525,6 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
         // SAFETY: 本测试提供有效对齐的独占缓冲区，长度均与切片一致。
         let status = unsafe {
             mornlea_mesh_section(
-                ABI_VERSION,
                 case.as_ptr(),
                 case.len(),
                 scratch.as_mut_ptr().cast(),
@@ -1383,7 +542,6 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
     // SAFETY: 除被测的空 input 指针外，其余缓冲区均有效且对齐。
     let null_input = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             std::ptr::null(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1400,7 +558,6 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
     // SAFETY: scratch 指针有效但长度被刻意缩短一个字节。
     let short_scratch = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1417,7 +574,6 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
     // SAFETY: output 指针有效且对齐，capacity 被刻意缩短一个元素。
     let short_output = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1441,7 +597,6 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     // SAFETY: 除被测的空 output_len 指针外，其余指针均有效且对齐。
     let null_output_len = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1456,7 +611,6 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     // SAFETY: 除被测的空 scratch 指针外，其余指针均有效且对齐。
     let null_scratch = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             std::ptr::null_mut(),
@@ -1473,7 +627,6 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     // SAFETY: 除被测的空 output 指针外，其余指针均有效且对齐。
     let null_output = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1490,7 +643,6 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     // SAFETY: scratch 分配足够大；加一字节只用于验证未对齐检查，函数不会解引用。
     let misaligned_scratch = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast::<u8>().add(1),
@@ -1507,7 +659,6 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     // SAFETY: scratch 额外分配了一个 u64；加四字节仅用于验证 8-byte 对齐检查。
     let four_byte_aligned_scratch = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast::<u8>().add(4),
@@ -1524,7 +675,6 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     // SAFETY: output 分配足够大；加一字节只用于验证未对齐检查，函数不会解引用。
     let misaligned_output = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1541,7 +691,6 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     // SAFETY: output_len 分配足够大；加一字节只用于验证未对齐检查，函数不会解引用。
     let misaligned_output_len = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1565,7 +714,6 @@ fn aligned_wrapping_output_len_is_rejected_before_write() {
     // SAFETY: output_len 为被测的对齐伪地址；入口必须在任何 write 前因地址回绕返回。
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1588,7 +736,6 @@ fn overlapping_scratch_and_output_are_rejected_atomically() {
     // SAFETY: 共享 buffer 容量同时满足 scratch 与 output；入口应在创建任何 Rust slice 前拒绝重叠。
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared.as_mut_ptr().cast(),
@@ -1618,7 +765,6 @@ fn overlapping_input_and_output_are_rejected_atomically() {
     // SAFETY: 每个指针都有效且容量足够；被测入口必须在创建 slice 前拒绝 input/output 别名。
     let status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             shared.as_ptr().cast(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1649,7 +795,6 @@ fn overlapping_output_len_with_input_or_output_is_rejected_atomically() {
     // SAFETY: output_len 刻意指向 input；入口必须在构造 input slice 前拒绝别名，且不得经别名写入。
     let input_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             shared_input.as_ptr().cast(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1666,7 +811,6 @@ fn overlapping_output_len_with_input_or_output_is_rejected_atomically() {
     // SAFETY: output_len 刻意指向 output；入口必须在构造 output slice 前拒绝别名。
     let output_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -1694,7 +838,6 @@ fn overlapping_scratch_with_input_or_output_len_is_rejected_atomically() {
     // SAFETY: 除被测的 input/scratch 重叠外，其余指针与容量都有效；入口应在构造 slice 前拒绝。
     let input_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             shared_input_ptr,
             input.len(),
             shared_input_ptr,
@@ -1712,7 +855,6 @@ fn overlapping_scratch_with_input_or_output_len_is_rejected_atomically() {
     // SAFETY: 除被测的 scratch/output_len 重叠外，其余指针与容量都有效；入口不得经别名写入即拒绝重叠。
     let output_len_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared_output_len.as_mut_ptr().cast(),
@@ -1776,18 +918,11 @@ fn worldgen_chunk_is_deterministic_and_wrong_abi_is_rejected() {
     let mut second = vec![0u8; WORLDGEN_CHUNK_OUTPUT_BYTES];
     // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
     let status_first = unsafe {
-        mornlea_worldgen_chunk(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            first.as_mut_ptr(),
-            first.len(),
-        )
+        mornlea_worldgen_chunk(input.as_ptr(), input.len(), first.as_mut_ptr(), first.len())
     };
     // SAFETY: 同上。
     let status_second = unsafe {
         mornlea_worldgen_chunk(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             second.as_mut_ptr(),
@@ -1806,18 +941,6 @@ fn worldgen_chunk_is_deterministic_and_wrong_abi_is_rejected() {
         .filter(|c| u16::from_le_bytes([c[0], c[1]]) == 15)
         .count();
     assert!(short_grass_cells > 0, "chunk (0,0) 未出现任何短草");
-
-    // SAFETY: 同上;仅 abi_version 不匹配。
-    let status_abi = unsafe {
-        mornlea_worldgen_chunk(
-            ABI_VERSION + 1,
-            input.as_ptr(),
-            input.len(),
-            second.as_mut_ptr(),
-            second.len(),
-        )
-    };
-    assert_eq!(status_abi, MORNLEA_STATUS_ABI_VERSION);
 }
 
 #[test]
@@ -1857,7 +980,6 @@ fn worldgen_chunk_invalid_input_leaves_output_untouched() {
         // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
         let status = unsafe {
             mornlea_worldgen_chunk(
-                ABI_VERSION,
                 input.as_ptr(),
                 input.len(),
                 output.as_mut_ptr(),
@@ -1872,7 +994,6 @@ fn worldgen_chunk_invalid_input_leaves_output_untouched() {
     // SAFETY: 输出缓冲不足,入口应在写入前拒绝。
     let status_short = unsafe {
         mornlea_worldgen_chunk(
-            ABI_VERSION,
             valid.as_ptr(),
             valid.len(),
             output.as_mut_ptr(),
@@ -1890,7 +1011,6 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
     let chunk_status = unsafe {
         mornlea_worldgen_chunk(
-            ABI_VERSION,
             chunk_input.as_ptr(),
             chunk_input.len(),
             dense.as_mut_ptr(),
@@ -1910,7 +1030,6 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     // SAFETY: 同上。
     let probe_status = unsafe {
         mornlea_worldgen_probe(
-            ABI_VERSION,
             probe_input.as_ptr(),
             probe_input.len(),
             probe_out.as_mut_ptr(),
@@ -1939,7 +1058,6 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     // SAFETY: 同上。
     let status_mode = unsafe {
         mornlea_worldgen_probe(
-            ABI_VERSION,
             bad_mode.as_ptr(),
             bad_mode.len(),
             out_one.as_mut_ptr(),
@@ -1953,7 +1071,6 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     // SAFETY: 同上。
     let status_truncated = unsafe {
         mornlea_worldgen_probe(
-            ABI_VERSION,
             bad_mode.as_ptr(),
             bad_mode.len(),
             out_one.as_mut_ptr(),
@@ -1967,7 +1084,6 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     // SAFETY: 输出缓冲不足,入口应在写入前拒绝。
     let status_short = unsafe {
         mornlea_worldgen_probe(
-            ABI_VERSION,
             valid_one.as_ptr(),
             valid_one.len(),
             out_one.as_mut_ptr(),
@@ -2000,18 +1116,11 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     let mut second = vec![0xAAu8; TREE_BLOCKS_MAX_OUTPUT_BYTES];
     // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
     let status_first = unsafe {
-        mornlea_tree_blocks(
-            ABI_VERSION,
-            input.as_ptr(),
-            input.len(),
-            first.as_mut_ptr(),
-            first.len(),
-        )
+        mornlea_tree_blocks(input.as_ptr(), input.len(), first.as_mut_ptr(), first.len())
     };
     // SAFETY: 同上。
     let status_second = unsafe {
         mornlea_tree_blocks(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             second.as_mut_ptr(),
@@ -2044,36 +1153,15 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     let canary = vec![0xAAu8; TREE_BLOCKS_MAX_OUTPUT_BYTES];
     let mut untouched = canary.clone();
 
-    // ABI 版本不匹配:输出缓冲原样。
-    // SAFETY: 指针来自有效 Vec;仅 abi_version 不匹配。
-    let status_abi = unsafe {
-        mornlea_tree_blocks(
-            ABI_VERSION + 1,
-            input.as_ptr(),
-            input.len(),
-            untouched.as_mut_ptr(),
-            untouched.len(),
-        )
-    };
-    assert_eq!(status_abi, MORNLEA_STATUS_ABI_VERSION);
-    assert_eq!(untouched, canary);
-
     // 空输入指针与空输出指针都必须拒绝。
     // SAFETY: 被测的就是空指针路径,入口在解引用前拒绝。
     let status_null_input = unsafe {
-        mornlea_tree_blocks(
-            ABI_VERSION,
-            std::ptr::null(),
-            0,
-            untouched.as_mut_ptr(),
-            untouched.len(),
-        )
+        mornlea_tree_blocks(std::ptr::null(), 0, untouched.as_mut_ptr(), untouched.len())
     };
     assert_eq!(status_null_input, MORNLEA_STATUS_INVALID_ARGUMENT);
     // SAFETY: 同上。
     let status_null_output = unsafe {
         mornlea_tree_blocks(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             std::ptr::null_mut(),
@@ -2103,7 +1191,6 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
         // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
         let status = unsafe {
             mornlea_tree_blocks(
-                ABI_VERSION,
                 input.as_ptr(),
                 input.len(),
                 untouched.as_mut_ptr(),
@@ -2120,7 +1207,6 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
         // SAFETY: 输出指针有效,容量由参数控制。
         let status_short = unsafe {
             mornlea_tree_blocks(
-                ABI_VERSION,
                 valid.as_ptr(),
                 valid.len(),
                 untouched.as_mut_ptr(),
@@ -2179,7 +1265,6 @@ fn expected_shell(input: &[u8]) -> Vec<u8> {
 
 /// 统一透传参数调用 `mornlea_lod_shell` 的测试助手,返回 status。
 unsafe fn call_lod_shell(
-    abi_version: u32,
     input: &[u8],
     output: *mut u8,
     output_capacity: usize,
@@ -2188,7 +1273,6 @@ unsafe fn call_lod_shell(
     // SAFETY: 指针来自有效分配,容量不超出实际分配范围。
     unsafe {
         mornlea_lod_shell(
-            abi_version,
             input.as_ptr(),
             input.len(),
             output,
@@ -2196,27 +1280,6 @@ unsafe fn call_lod_shell(
             output_len,
         )
     }
-}
-
-#[test]
-fn lod_shell_wrong_abi_is_rejected_atomically() {
-    let input = lod_shell_input(0, 0, 64, 4);
-    let mut output = vec![0xA5_u8; 64];
-    let canary = output.clone();
-    let mut output_len = usize::MAX;
-    // SAFETY: 指针来自有效 Vec;仅 abi_version 不匹配。
-    let status = unsafe {
-        call_lod_shell(
-            ABI_VERSION + 1,
-            &input,
-            output.as_mut_ptr(),
-            output.len(),
-            &mut output_len,
-        )
-    };
-    assert_eq!(status, MORNLEA_STATUS_ABI_VERSION);
-    assert_eq!(output_len, usize::MAX);
-    assert_eq!(output, canary);
 }
 
 #[test]
@@ -2265,15 +1328,7 @@ fn lod_shell_invalid_input_matrix_is_atomic() {
         let canary = output.clone();
         let mut output_len = usize::MAX;
         // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
-        let status = unsafe {
-            call_lod_shell(
-                ABI_VERSION,
-                &input,
-                output.as_mut_ptr(),
-                64,
-                &mut output_len,
-            )
-        };
+        let status = unsafe { call_lod_shell(&input, output.as_mut_ptr(), 64, &mut output_len) };
         assert_eq!(status, MORNLEA_STATUS_INPUT, "{name}");
         assert_eq!(output_len, 0, "{name}");
         assert_eq!(output, canary, "{name}");
@@ -2290,7 +1345,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     // 空输入指针。
     let mut status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             std::ptr::null(),
             input.len(),
             output.as_mut_ptr(),
@@ -2304,7 +1358,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     // 空输出指针。
     status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             std::ptr::null_mut(),
@@ -2318,7 +1371,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     // 地址回绕的输入指针。
     status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             std::ptr::without_provenance(usize::MAX),
             1,
             output.as_mut_ptr(),
@@ -2332,7 +1384,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     // 空输出长度指针:必须在任何写入前拒绝。
     status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2347,7 +1398,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     let mut metadata = [usize::MAX; 2];
     status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2363,7 +1413,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     let aligned_max = usize::MAX & !(align_of::<usize>() - 1);
     status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2387,8 +1436,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     let mut probe = vec![0xA5_u8; 8];
     let probe_canary = probe.clone();
     let mut output_len = usize::MAX;
-    let mut status =
-        unsafe { call_lod_shell(ABI_VERSION, &input, probe.as_mut_ptr(), 0, &mut output_len) };
+    let mut status = unsafe { call_lod_shell(&input, probe.as_mut_ptr(), 0, &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OUTPUT_OVERFLOW);
     assert_eq!(output_len, needed);
     assert_eq!(probe, probe_canary);
@@ -2397,15 +1445,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     let mut short = vec![0xA5_u8; needed - 1];
     let short_canary = short.clone();
     output_len = usize::MAX;
-    status = unsafe {
-        call_lod_shell(
-            ABI_VERSION,
-            &input,
-            short.as_mut_ptr(),
-            short.len(),
-            &mut output_len,
-        )
-    };
+    status = unsafe { call_lod_shell(&input, short.as_mut_ptr(), short.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OUTPUT_OVERFLOW);
     assert_eq!(output_len, needed);
     assert_eq!(short, short_canary);
@@ -2413,15 +1453,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     // 第二段:按报告容量扩容后重试必须成功,输出与模块编码逐字节一致。
     let mut exact = vec![0_u8; needed];
     output_len = usize::MAX;
-    status = unsafe {
-        call_lod_shell(
-            ABI_VERSION,
-            &input,
-            exact.as_mut_ptr(),
-            exact.len(),
-            &mut output_len,
-        )
-    };
+    status = unsafe { call_lod_shell(&input, exact.as_mut_ptr(), exact.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OK);
     assert_eq!(output_len, needed);
     assert_eq!(exact, expected);
@@ -2430,15 +1462,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     let mut pooled = vec![0xA5_u8; needed + 64];
     let pooled_canary = pooled.clone();
     output_len = usize::MAX;
-    status = unsafe {
-        call_lod_shell(
-            ABI_VERSION,
-            &input,
-            pooled.as_mut_ptr(),
-            pooled.len(),
-            &mut output_len,
-        )
-    };
+    status = unsafe { call_lod_shell(&input, pooled.as_mut_ptr(), pooled.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OK);
     assert_eq!(output_len, needed);
     assert_eq!(&pooled[..needed], &expected[..]);
@@ -2453,15 +1477,8 @@ fn lod_shell_matches_module_encoding_for_all_steps() {
         assert!(!expected.is_empty(), "step={step}");
         let mut output = vec![0_u8; expected.len()];
         let mut output_len = usize::MAX;
-        let status = unsafe {
-            call_lod_shell(
-                ABI_VERSION,
-                &input,
-                output.as_mut_ptr(),
-                output.len(),
-                &mut output_len,
-            )
-        };
+        let status =
+            unsafe { call_lod_shell(&input, output.as_mut_ptr(), output.len(), &mut output_len) };
         assert_eq!(status, MORNLEA_STATUS_OK, "step={step}");
         assert_eq!(output_len, expected.len(), "step={step}");
         assert_eq!(output, expected, "step={step}");
@@ -2469,15 +1486,8 @@ fn lod_shell_matches_module_encoding_for_all_steps() {
         // 同输入两次调用逐字节一致(确定性契约)。
         let mut second = vec![0_u8; expected.len()];
         let mut second_len = usize::MAX;
-        let second_status = unsafe {
-            call_lod_shell(
-                ABI_VERSION,
-                &input,
-                second.as_mut_ptr(),
-                second.len(),
-                &mut second_len,
-            )
-        };
+        let second_status =
+            unsafe { call_lod_shell(&input, second.as_mut_ptr(), second.len(), &mut second_len) };
         assert_eq!(second_status, MORNLEA_STATUS_OK, "step={step}");
         assert_eq!(second, output, "step={step}");
     }
@@ -2503,7 +1513,6 @@ fn lod_shell_panic_is_contained_without_output() {
     // SAFETY: 指针来自有效 Vec;合法输入经共享原生壳层生成。
     let status = unsafe {
         lod_shell_with(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2523,7 +1532,6 @@ fn lod_shell_panic_is_contained_without_output() {
     // SAFETY: 指针来自有效 Vec;坏 magic 在边界内拒绝。
     let bad_status = unsafe {
         lod_shell_with(
-            ABI_VERSION,
             bad.as_ptr(),
             bad.len(),
             bad_out.as_mut_ptr(),
@@ -2545,7 +1553,6 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     // SAFETY: 指针来自有效 Vec,刻意把输出指向输入缓冲以验证别名拒绝。
     let status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             shared.as_ptr(),
             shared.len(),
             shared.as_mut_ptr(),
@@ -2570,7 +1577,6 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     // SAFETY: output_len 刻意指向 input 缓冲,验证别名拒绝。
     let input_status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             shared_input.as_ptr().cast(),
             input.len(),
             output.as_mut_ptr(),
@@ -2588,7 +1594,6 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     // SAFETY: output 与 output_len 刻意指向同一缓冲,验证别名拒绝。
     let output_status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared_output.as_mut_ptr().cast(),
@@ -2631,7 +1636,6 @@ fn expected_eval_output(items: &[[u16; EVAL_SLOTS_PER_ITEM]]) -> Vec<u8> {
 
 /// 统一透传参数调用 `mornlea_fluid_eval_batch` 的测试助手,返回 status。
 unsafe fn call_fluid_eval(
-    abi_version: u32,
     input: &[u8],
     output: *mut u8,
     output_capacity: usize,
@@ -2640,7 +1644,6 @@ unsafe fn call_fluid_eval(
     // SAFETY: 指针来自有效分配,容量不超出实际分配范围。
     unsafe {
         mornlea_fluid_eval_batch(
-            abi_version,
             input.as_ptr(),
             input.len(),
             output,
@@ -2648,27 +1651,6 @@ unsafe fn call_fluid_eval(
             output_len,
         )
     }
-}
-
-#[test]
-fn fluid_eval_wrong_abi_is_rejected_atomically() {
-    let input = encode_eval_input(&fluid_eval_two_items());
-    let mut output = vec![0xA5_u8; 24];
-    let canary = output.clone();
-    let mut output_len = usize::MAX;
-    // SAFETY: 指针来自有效 Vec;仅 abi_version 不匹配。
-    let status = unsafe {
-        call_fluid_eval(
-            ABI_VERSION + 1,
-            &input,
-            output.as_mut_ptr(),
-            output.len(),
-            &mut output_len,
-        )
-    };
-    assert_eq!(status, MORNLEA_STATUS_ABI_VERSION);
-    assert_eq!(output_len, usize::MAX);
-    assert_eq!(output, canary);
 }
 
 #[test]
@@ -2695,15 +1677,8 @@ fn fluid_eval_invalid_input_matrix_is_atomic() {
         let canary = output.clone();
         let mut output_len = usize::MAX;
         // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
-        let status = unsafe {
-            call_fluid_eval(
-                ABI_VERSION,
-                &input,
-                output.as_mut_ptr(),
-                output.len(),
-                &mut output_len,
-            )
-        };
+        let status =
+            unsafe { call_fluid_eval(&input, output.as_mut_ptr(), output.len(), &mut output_len) };
         assert_eq!(status, MORNLEA_STATUS_INPUT, "{name}");
         assert_eq!(output_len, 0, "{name}");
         assert_eq!(output, canary, "{name}");
@@ -2720,15 +1695,8 @@ fn fluid_eval_short_capacity_is_invalid_argument_not_overflow() {
         let canary = output.clone();
         let mut output_len = usize::MAX;
         // SAFETY: 指针来自有效 Vec;仅容量参数不足。
-        let status = unsafe {
-            call_fluid_eval(
-                ABI_VERSION,
-                &input,
-                output.as_mut_ptr(),
-                capacity,
-                &mut output_len,
-            )
-        };
+        let status =
+            unsafe { call_fluid_eval(&input, output.as_mut_ptr(), capacity, &mut output_len) };
         assert_eq!(
             status, MORNLEA_STATUS_INVALID_ARGUMENT,
             "capacity={capacity}"
@@ -2749,15 +1717,8 @@ fn fluid_eval_success_matches_module_encoding() {
     let mut output = vec![0_u8; 24];
     let mut output_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec,长度与容量一致。
-    let status = unsafe {
-        call_fluid_eval(
-            ABI_VERSION,
-            &input,
-            output.as_mut_ptr(),
-            output.len(),
-            &mut output_len,
-        )
-    };
+    let status =
+        unsafe { call_fluid_eval(&input, output.as_mut_ptr(), output.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OK);
     assert_eq!(output_len, 24);
     assert_eq!(output, expected);
@@ -2766,15 +1727,8 @@ fn fluid_eval_success_matches_module_encoding() {
     let mut second = vec![0_u8; 24];
     let mut second_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec,长度与容量一致。
-    let second_status = unsafe {
-        call_fluid_eval(
-            ABI_VERSION,
-            &input,
-            second.as_mut_ptr(),
-            second.len(),
-            &mut second_len,
-        )
-    };
+    let second_status =
+        unsafe { call_fluid_eval(&input, second.as_mut_ptr(), second.len(), &mut second_len) };
     assert_eq!(second_status, MORNLEA_STATUS_OK);
     assert_eq!(second, output);
 
@@ -2783,15 +1737,8 @@ fn fluid_eval_success_matches_module_encoding() {
     let padded_canary = padded.clone();
     let mut padded_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec,容量覆盖写入区。
-    let padded_status = unsafe {
-        call_fluid_eval(
-            ABI_VERSION,
-            &input,
-            padded.as_mut_ptr(),
-            padded.len(),
-            &mut padded_len,
-        )
-    };
+    let padded_status =
+        unsafe { call_fluid_eval(&input, padded.as_mut_ptr(), padded.len(), &mut padded_len) };
     assert_eq!(padded_status, MORNLEA_STATUS_OK);
     assert_eq!(padded_len, 24);
     assert_eq!(&padded[..24], &expected[..]);
@@ -2817,7 +1764,6 @@ fn fluid_eval_panic_is_contained_without_output() {
     // SAFETY: pointers come from live vectors; valid input evaluates through the shared native core.
     let status = unsafe {
         fluid_eval_batch_with(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2837,7 +1783,6 @@ fn fluid_eval_panic_is_contained_without_output() {
     // SAFETY: pointers come from live vectors; the short input is rejected inside the boundary.
     let bad_status = unsafe {
         fluid_eval_batch_with(
-            ABI_VERSION,
             bad.as_ptr(),
             bad.len(),
             bad_out.as_mut_ptr(),
@@ -2861,7 +1806,6 @@ fn fluid_eval_null_and_bad_pointer_arguments_are_atomic() {
     // SAFETY: 其余指针来自有效 Vec;仅验证空输入指针的拒绝路径。
     let mut status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             std::ptr::null(),
             input.len(),
             output.as_mut_ptr(),
@@ -2876,7 +1820,6 @@ fn fluid_eval_null_and_bad_pointer_arguments_are_atomic() {
     // SAFETY: 输入指针来自有效 Vec;仅验证空输出指针的拒绝路径。
     status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             std::ptr::null_mut(),
@@ -2891,7 +1834,6 @@ fn fluid_eval_null_and_bad_pointer_arguments_are_atomic() {
     // SAFETY: 其余指针来自有效 Vec;仅验证回绕地址的拒绝路径。
     status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             std::ptr::without_provenance(usize::MAX),
             1,
             output.as_mut_ptr(),
@@ -2906,7 +1848,6 @@ fn fluid_eval_null_and_bad_pointer_arguments_are_atomic() {
     // SAFETY: 指针来自有效 Vec;仅验证空 metadata 指针的拒绝路径。
     status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2922,7 +1863,6 @@ fn fluid_eval_null_and_bad_pointer_arguments_are_atomic() {
     // SAFETY: 刻意偏移一字节构造未对齐 metadata 指针。
     status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2939,7 +1879,6 @@ fn fluid_eval_null_and_bad_pointer_arguments_are_atomic() {
     // SAFETY: 其余指针来自有效 Vec;仅验证回绕 metadata 地址的拒绝路径。
     status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -2960,7 +1899,6 @@ fn fluid_eval_overlapping_buffers_are_rejected_atomically() {
     // SAFETY: 指针来自有效 Vec,刻意把输出指向输入缓冲以验证别名拒绝。
     let status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             shared.as_ptr(),
             shared.len(),
             shared.as_mut_ptr(),
@@ -2985,7 +1923,6 @@ fn fluid_eval_overlapping_buffers_are_rejected_atomically() {
     // SAFETY: output_len 刻意指向 input 缓冲,验证别名拒绝。
     let input_status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             shared_input.as_ptr().cast(),
             input.len(),
             output.as_mut_ptr(),
@@ -3003,7 +1940,6 @@ fn fluid_eval_overlapping_buffers_are_rejected_atomically() {
     // SAFETY: output 与 output_len 刻意指向同一缓冲,验证别名拒绝。
     let output_status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared_output.as_mut_ptr().cast(),
@@ -3034,7 +1970,6 @@ fn fluid_rescan_test_box() -> RescanBox {
 
 /// 统一透传参数调用 `mornlea_fluid_rescan` 的测试助手,返回 status。
 unsafe fn call_fluid_rescan(
-    abi_version: u32,
     input: &[u8],
     output: *mut u8,
     output_capacity: usize,
@@ -3043,7 +1978,6 @@ unsafe fn call_fluid_rescan(
     // SAFETY: 指针来自有效分配,容量不超出实际分配范围。
     unsafe {
         mornlea_fluid_rescan(
-            abi_version,
             input.as_ptr(),
             input.len(),
             output,
@@ -3071,15 +2005,8 @@ fn fluid_rescan_success_matches_module_scan() {
     let mut output = vec![0_u8; expected.len()];
     let mut output_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec,长度与容量一致。
-    let status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION,
-            &input,
-            output.as_mut_ptr(),
-            output.len(),
-            &mut output_len,
-        )
-    };
+    let status =
+        unsafe { call_fluid_rescan(&input, output.as_mut_ptr(), output.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OK);
     assert_eq!(output_len, expected.len());
     assert_eq!(output, expected);
@@ -3088,15 +2015,8 @@ fn fluid_rescan_success_matches_module_scan() {
     let mut second = vec![0_u8; expected.len()];
     let mut second_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec,长度与容量一致。
-    let second_status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION,
-            &input,
-            second.as_mut_ptr(),
-            second.len(),
-            &mut second_len,
-        )
-    };
+    let second_status =
+        unsafe { call_fluid_rescan(&input, second.as_mut_ptr(), second.len(), &mut second_len) };
     assert_eq!(second_status, MORNLEA_STATUS_OK);
     assert_eq!(second, output);
 
@@ -3105,15 +2025,8 @@ fn fluid_rescan_success_matches_module_scan() {
     let padded_canary = padded.clone();
     let mut padded_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec,容量覆盖写入区。
-    let padded_status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION,
-            &input,
-            padded.as_mut_ptr(),
-            padded.len(),
-            &mut padded_len,
-        )
-    };
+    let padded_status =
+        unsafe { call_fluid_rescan(&input, padded.as_mut_ptr(), padded.len(), &mut padded_len) };
     assert_eq!(padded_status, MORNLEA_STATUS_OK);
     assert_eq!(padded_len, expected.len());
     assert_eq!(&padded[..expected.len()], &expected[..]);
@@ -3131,15 +2044,8 @@ fn fluid_rescan_two_phase_overflow_is_exact_and_atomic() {
     let mut tiny = vec![0xA5_u8; 1];
     let mut output_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec;仅容量参数不足。
-    let status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION,
-            &input,
-            tiny.as_mut_ptr(),
-            tiny.len(),
-            &mut output_len,
-        )
-    };
+    let status =
+        unsafe { call_fluid_rescan(&input, tiny.as_mut_ptr(), tiny.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OUTPUT_OVERFLOW);
     assert_eq!(output_len, needed);
     assert_eq!(tiny, vec![0xA5_u8; 1]);
@@ -3147,15 +2053,8 @@ fn fluid_rescan_two_phase_overflow_is_exact_and_atomic() {
     // 差 1 字节仍是 overflow,所需字节数保持不变。
     let mut short = vec![0xA5_u8; needed - 1];
     // SAFETY: 指针来自有效 Vec;容量差 1。
-    let status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION,
-            &input,
-            short.as_mut_ptr(),
-            short.len(),
-            &mut output_len,
-        )
-    };
+    let status =
+        unsafe { call_fluid_rescan(&input, short.as_mut_ptr(), short.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OUTPUT_OVERFLOW);
     assert_eq!(output_len, needed);
     assert_eq!(short, vec![0xA5_u8; needed - 1]);
@@ -3163,15 +2062,8 @@ fn fluid_rescan_two_phase_overflow_is_exact_and_atomic() {
     // 恰好容量即成功,写入字节数 == 所需。
     let mut exact = vec![0_u8; needed];
     // SAFETY: 指针来自有效 Vec,长度与容量一致。
-    let status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION,
-            &input,
-            exact.as_mut_ptr(),
-            exact.len(),
-            &mut output_len,
-        )
-    };
+    let status =
+        unsafe { call_fluid_rescan(&input, exact.as_mut_ptr(), exact.len(), &mut output_len) };
     assert_eq!(status, MORNLEA_STATUS_OK);
     assert_eq!(output_len, needed);
     assert_eq!(exact, module_scan(&view));
@@ -3204,13 +2096,7 @@ fn fluid_rescan_invalid_input_matrix_is_atomic() {
         let mut output_len = usize::MAX;
         // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
         let status = unsafe {
-            call_fluid_rescan(
-                ABI_VERSION,
-                &input,
-                output.as_mut_ptr(),
-                output.len(),
-                &mut output_len,
-            )
+            call_fluid_rescan(&input, output.as_mut_ptr(), output.len(), &mut output_len)
         };
         assert_eq!(status, MORNLEA_STATUS_INPUT, "{name}");
         assert_eq!(output_len, 0, "{name}");
@@ -3218,30 +2104,12 @@ fn fluid_rescan_invalid_input_matrix_is_atomic() {
     }
 
     // ABI 版本不匹配。
-    let mut output = vec![0xA5_u8; 64];
-    let canary = output.clone();
-    let mut output_len = usize::MAX;
-    // SAFETY: 指针来自有效 Vec;仅 abi_version 不匹配。
-    let status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION + 1,
-            &valid,
-            output.as_mut_ptr(),
-            output.len(),
-            &mut output_len,
-        )
-    };
-    assert_eq!(status, MORNLEA_STATUS_ABI_VERSION);
-    assert_eq!(output_len, usize::MAX);
-    assert_eq!(output, canary);
-
     // input/output 别名。
     let mut shared = valid.clone();
     let mut output_len = usize::MAX;
     // SAFETY: 指针来自有效 Vec,刻意把输出指向输入缓冲以验证别名拒绝。
     let status = unsafe {
         mornlea_fluid_rescan(
-            ABI_VERSION,
             shared.as_ptr(),
             shared.len(),
             shared.as_mut_ptr(),
@@ -3265,7 +2133,6 @@ fn fluid_rescan_pointer_arguments_are_atomic() {
     // SAFETY: 其余指针来自有效 Vec;仅验证空输入指针的拒绝路径。
     let mut status = unsafe {
         mornlea_fluid_rescan(
-            ABI_VERSION,
             std::ptr::null(),
             input.len(),
             output.as_mut_ptr(),
@@ -3280,7 +2147,6 @@ fn fluid_rescan_pointer_arguments_are_atomic() {
     // SAFETY: 输入指针来自有效 Vec;仅验证空输出指针的拒绝路径。
     status = unsafe {
         mornlea_fluid_rescan(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             std::ptr::null_mut(),
@@ -3295,7 +2161,6 @@ fn fluid_rescan_pointer_arguments_are_atomic() {
     // SAFETY: 指针来自有效 Vec;仅验证空 metadata 指针的拒绝路径。
     status = unsafe {
         mornlea_fluid_rescan(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -3328,7 +2193,6 @@ fn fluid_rescan_panic_is_contained_without_output() {
     // the shared core.
     let status = unsafe {
         fluid_rescan_with(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),
@@ -3349,7 +2213,6 @@ fn fluid_rescan_panic_is_contained_without_output() {
     // rejected inside the boundary.
     let bad_status = unsafe {
         fluid_rescan_with(
-            ABI_VERSION,
             bad.as_ptr(),
             bad.len(),
             bad_out.as_mut_ptr(),
@@ -3375,7 +2238,6 @@ fn metadata_alias_mesh() {
     // deliberately sits at the start of the input range.
     let input_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input_arena.as_ptr().cast(),
             input_arena.len() * size_of::<usize>(),
             scratch.as_mut_ptr().cast(),
@@ -3396,7 +2258,6 @@ fn metadata_alias_mesh() {
     // deliberately sits at the start of the output range.
     let output_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             scratch.as_mut_ptr().cast(),
@@ -3416,7 +2277,6 @@ fn metadata_alias_mesh() {
     // deliberately sits at the start of the scratch range.
     let scratch_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared_scratch.as_mut_ptr().cast(),
@@ -3439,7 +2299,6 @@ fn metadata_alias_mesh() {
     // is one byte short so parsing fails after the metadata clear.
     let invalid_status = unsafe {
         mornlea_mesh_section(
-            ABI_VERSION,
             short.as_ptr(),
             short.len(),
             scratch.as_mut_ptr().cast(),
@@ -3467,7 +2326,6 @@ fn metadata_alias_lod() {
     // deliberately sits at the start of the input range.
     let input_status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             input_arena.as_ptr().cast(),
             input_arena.len() * size_of::<usize>(),
             output.as_mut_ptr(),
@@ -3487,7 +2345,6 @@ fn metadata_alias_lod() {
     // deliberately sits at the start of the output range.
     let output_status = unsafe {
         mornlea_lod_shell(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared_output.as_mut_ptr().cast(),
@@ -3509,7 +2366,6 @@ fn metadata_alias_lod() {
     // wrong so parsing fails after the metadata clear.
     let invalid_status = unsafe {
         call_lod_shell(
-            ABI_VERSION,
             &bad_magic,
             payload.as_mut_ptr(),
             payload.len(),
@@ -3530,15 +2386,8 @@ fn metadata_alias_lod() {
     let mut probe_len = usize::MAX;
     // SAFETY: every pointer is valid and aligned; only the capacity is
     // zero so the two-phase probe reports the needed count.
-    let probe_status = unsafe {
-        call_lod_shell(
-            ABI_VERSION,
-            &probe_input,
-            probe.as_mut_ptr(),
-            0,
-            &mut probe_len,
-        )
-    };
+    let probe_status =
+        unsafe { call_lod_shell(&probe_input, probe.as_mut_ptr(), 0, &mut probe_len) };
     assert_eq!(probe_status, MORNLEA_STATUS_OUTPUT_OVERFLOW);
     assert_eq!(probe_len, needed);
     assert_eq!(probe, probe_canary);
@@ -3557,7 +2406,6 @@ fn metadata_alias_fluid_eval() {
     // deliberately sits at the start of the input range.
     let input_status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             input_arena.as_ptr().cast(),
             input_arena.len() * size_of::<usize>(),
             output.as_mut_ptr(),
@@ -3577,7 +2425,6 @@ fn metadata_alias_fluid_eval() {
     // deliberately sits at the start of the output range.
     let output_status = unsafe {
         mornlea_fluid_eval_batch(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared_output.as_mut_ptr().cast(),
@@ -3599,7 +2446,6 @@ fn metadata_alias_fluid_eval() {
     // version is wrong so parsing fails after the metadata clear.
     let invalid_status = unsafe {
         call_fluid_eval(
-            ABI_VERSION,
             &wrong_layout,
             payload.as_mut_ptr(),
             payload.len(),
@@ -3624,7 +2470,6 @@ fn metadata_alias_fluid_rescan() {
     // deliberately sits at the start of the input range.
     let input_status = unsafe {
         mornlea_fluid_rescan(
-            ABI_VERSION,
             input_arena.as_ptr().cast(),
             input_arena.len() * size_of::<usize>(),
             output.as_mut_ptr(),
@@ -3644,7 +2489,6 @@ fn metadata_alias_fluid_rescan() {
     // deliberately sits at the start of the output range.
     let output_status = unsafe {
         mornlea_fluid_rescan(
-            ABI_VERSION,
             input.as_ptr(),
             input.len(),
             shared_output.as_mut_ptr().cast(),
@@ -3666,7 +2510,6 @@ fn metadata_alias_fluid_rescan() {
     // version is wrong so parsing fails after the metadata clear.
     let invalid_status = unsafe {
         call_fluid_rescan(
-            ABI_VERSION,
             &wrong_layout,
             payload.as_mut_ptr(),
             payload.len(),
@@ -3686,15 +2529,8 @@ fn metadata_alias_fluid_rescan() {
     let mut probe_len = usize::MAX;
     // SAFETY: every pointer is valid and aligned; only the capacity is
     // short so the two-phase probe reports the needed count.
-    let probe_status = unsafe {
-        call_fluid_rescan(
-            ABI_VERSION,
-            &input,
-            probe.as_mut_ptr(),
-            probe.len(),
-            &mut probe_len,
-        )
-    };
+    let probe_status =
+        unsafe { call_fluid_rescan(&input, probe.as_mut_ptr(), probe.len(), &mut probe_len) };
     assert_eq!(probe_status, MORNLEA_STATUS_OUTPUT_OVERFLOW);
     assert_eq!(probe_len, needed);
     assert_eq!(probe, vec![0xa5_u8; 1]);

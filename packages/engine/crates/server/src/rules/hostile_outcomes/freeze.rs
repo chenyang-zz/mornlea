@@ -342,38 +342,60 @@ pub(super) fn clear_ray(
     direction: [f32; 3],
     target_distance: f32,
 ) -> Result<bool, ServerError> {
-    let Some(unit) = normalized_direction(direction) else {
+    let Some((start, end)) = ray_segment(eye, direction, REACH) else {
         return Err(ServerError::InvalidInput {
             field: "combat_actor",
         });
     };
-    let mut cursor = RayCursor::try_new(Ray {
-        origin: eye,
-        direction: unit,
-        maximum: REACH,
-    })
-    .map_err(|_| ServerError::InvalidInput {
-        field: "combat_actor",
-    })?;
-    for _ in 0..8 {
-        let batch =
-            NativeRaycast
-                .next_batch(&mut cursor)
-                .map_err(|_| ServerError::InvalidInput {
-                    field: "combat_actor",
-                })?;
-        for cell in batch.records() {
-            let pos = BlockPos::new(cell.cell[0], cell.cell[1], cell.cell[2]);
-            let Some(observed) = view.observation(dimension, pos) else {
-                return Ok(false);
-            };
-            if target_block(view, dimension, pos, observed.block) {
-                return Ok(cell.distance >= target_distance);
-            }
+    struct MeleeRayWorld<'a, 'b> {
+        reader: &'b mut AuthorityRayReader<'a>,
+    }
+    impl RayWorld for MeleeRayWorld<'_, '_> {
+        type Error = ();
+        type Block = u16;
+        fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+            self.reader
+                .block(BlockPos::new(cell[0], cell[1], cell[2]))
+                .ok_or(())
         }
-        if batch.is_done() {
-            return Ok(true);
+        fn block_shape(
+            &mut self,
+            block: Self::Block,
+            cell: [i32; 3],
+            mode: RayBlockMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(self
+                .reader
+                .block_shape(BlockPos::new(cell[0], cell[1], cell[2]), block, mode))
+        }
+        fn fluid_shape(
+            &mut self,
+            _block: Self::Block,
+            _cell: [i32; 3],
+            _mode: RayFluidMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(RayShape::Empty)
         }
     }
-    Ok(false)
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    let mut ray_world = MeleeRayWorld {
+        reader: &mut reader,
+    };
+    match clip_world(
+        &mut ray_world,
+        start,
+        end,
+        RayBlockMode::Collider,
+        RayFluidMode::None,
+        8 * 64,
+    ) {
+        Ok(Some(hit)) => {
+            Ok(ray_distance_squared(start, hit.hit.location).sqrt() >= f64::from(target_distance))
+        }
+        Ok(None) => Ok(true),
+        Err(RayError::World(()) | RayError::Traversal(RayTraversalError::VisitLimit)) => Ok(false),
+        Err(RayError::Traversal(RayTraversalError::NonFinite)) => Err(ServerError::InvalidInput {
+            field: "combat_actor",
+        }),
+    }
 }

@@ -21,8 +21,7 @@ use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
     PlayerControl, RejectReason, registered_block,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RayFace, RaycastOp};
-use engine::native::raycast::NativeRaycast;
+use engine::native::contracts::raycast::RayFace;
 use storage::ItemStack;
 
 use super::contracts::{
@@ -30,7 +29,7 @@ use super::contracts::{
     ContainerRecord, ContainerSlots, DropBatch, DropSource, EnvironmentState, InventoryPatch,
     InventoryRecord, MutationProducer, ResolvedMining, ResolvedPlacement, RuleReject,
 };
-use super::interaction::{look_direction, normalized_direction, target_block};
+use super::interaction::{TargetRayError, cast_target_ray, look_direction};
 use super::state::{AuthorityReadView, ObservationTrace};
 use crate::rules::harvest;
 use std::cell::RefCell;
@@ -307,15 +306,9 @@ fn block_center(pos: BlockPos) -> FiniteVec3 {
 struct RayHit {
     observed: BlockObservation,
     face: RayFace,
+    inside: bool,
 }
 
-/// Walks the F1 ray kernel (`NativeRaycast`) batch by batch and classifies
-/// every traversed cell against the view: an unobserved cell reports
-/// `unobserved` (the authority cannot certify geometry it has not observed),
-/// cells the shared `target_block` classifier passes over continue the walk,
-/// and the first target cell is the hit. The origin record is classified like
-/// any other cell, so a ray starting inside a solid cell hits it with the
-/// `Origin` face.
 fn cast_interaction_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -324,34 +317,16 @@ fn cast_interaction_ray(
     reach: f32,
     unobserved: RuleReject,
 ) -> Result<Option<RayHit>, RuleReject> {
-    let normalized =
-        normalized_direction(direction).ok_or(RuleReject::Wire(RejectReason::InvalidRay))?;
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction: normalized,
-        maximum: reach,
-    })
-    .map_err(|_| RuleReject::Wire(RejectReason::InvalidRay))?;
-    loop {
-        let batch = NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| RuleReject::Wire(RejectReason::InvalidRay))?;
-        for record in batch.records() {
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            match view.observation(dimension, cell) {
-                None => return Err(unobserved),
-                Some(observed) if !target_block(view, dimension, cell, observed.block) => {}
-                Some(observed) => {
-                    return Ok(Some(RayHit {
-                        observed,
-                        face: record.face,
-                    }));
-                }
-            }
+    match cast_target_ray(view, dimension, origin, direction, reach) {
+        Ok(hit) => Ok(hit.map(|hit| RayHit {
+            observed: hit.observed,
+            face: hit.face,
+            inside: hit.inside,
+        })),
+        Err(TargetRayError::InvalidRay | TargetRayError::VisitLimit) => {
+            Err(RuleReject::Wire(RejectReason::InvalidRay))
         }
-        if batch.is_done() {
-            return Ok(None);
-        }
+        Err(TargetRayError::Unobserved) => Err(unobserved),
     }
 }
 
@@ -365,7 +340,6 @@ fn adjacent(cell: BlockPos, face: RayFace) -> BlockPos {
         RayFace::PosY => (0, 1, 0),
         RayFace::NegZ => (0, 0, -1),
         RayFace::PosZ => (0, 0, 1),
-        RayFace::Origin => (0, 0, 0),
     };
     BlockPos::new(cell.x() + dx, cell.y() + dy, cell.z() + dz)
 }

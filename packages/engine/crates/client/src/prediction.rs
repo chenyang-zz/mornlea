@@ -39,15 +39,17 @@ mod replay;
 use domain::{
     BlockPos, Dimension, LookAngles, MiningState, PlayerControl, PlayerControlParts, PlayerState,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::contracts::raycast::{
+    RayBlockMode, RayBox, RayError, RayFluidMode, RayShape, RayWorld,
+};
 use engine::native::contracts::{
     CollisionGrid, KernelError, PhysicsControls, PhysicsState, PhysicsTuning,
 };
 use engine::native::physics::PreparedMotion;
-use engine::native::raycast::{NativeRaycast, look_direction, normalized_direction};
+use engine::native::raycast::{clip_world, look_direction, ray_segment};
 pub use mining::MiningFeedback;
 use mining::Swing;
-use replay::run::{CellView, effective_control, grid_target_cell, physics_controls, ray_target};
+use replay::run::{effective_control, physics_controls, ray_target_grid, ray_target_world};
 use world::BorrowedEnvironment;
 
 /// One accepted prediction journal observation, keyed by epoch and local

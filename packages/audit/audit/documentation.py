@@ -36,12 +36,6 @@ BASELINE_VERSION_MAPPINGS = [
         "code_pattern": r"const\s+ProtocolVersion\s+uint32\s*=\s*(\w+)",
     },
     {
-        "name": "engine ABI",
-        "doc_pattern": r"engine ABI v(\d+)",
-        "source_path": "packages/engine/include/mornlea_engine.h",
-        "code_pattern": r"#define\s+MORNLEA_ENGINE_ABI_VERSION\s+(\d+)u",
-    },
-    {
         "name": "client ABI",
         "doc_pattern": r"client ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_client.h",
@@ -605,8 +599,6 @@ def current_documentation_version_patterns(mapping: dict[str, Any]) -> list[str]
     name = mapping["name"]
     if name == "协议版本":
         patterns.append(r"协议 v(\d+)")
-    elif name == "engine ABI":
-        patterns.append(r"engine C ABI (?:is currently |currently |当前为 )?v(\d+)")
     elif name == "client ABI":
         patterns.append(r"client C ABI (?:is currently |currently |当前为 )?v(\d+)")
     elif name == "benchmark scenario":

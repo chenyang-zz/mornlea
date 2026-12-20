@@ -602,7 +602,7 @@ fn resolved_mining_rechecks_ray_before_tool_or_credit_settlement() {
                 } else {
                     resolve_mine(
                         actor,
-                        &primary_control(std::f32::consts::PI, 0.0),
+                        &primary_control(std::f32::consts::PI, -0.272),
                         &ctx.read(),
                     )
                     .unwrap()
@@ -1276,10 +1276,12 @@ fn missing_item_occupied_protected_refused() {
         |context, session| {
             let actor = ActorKey::Player(session);
             let cells = [
+                BlockPos::new(0, 65, -1),
                 BlockPos::new(0, 65, 0),
                 BlockPos::new(0, 65, 1),
                 BlockPos::new(0, 65, 2),
             ];
+            context.preload_block(observation(BlockPos::new(0, 65, -1), AIR));
             let before = probe(context, &cells, &[actor], &[], &[]);
             let refused = resolve_place(actor, &south_intent(), &context.read());
             assert_eq!(refused, Err(RuleReject::Wire(RejectReason::Occupied)));
@@ -1361,7 +1363,7 @@ fn wrong_tool_clears_without_body_or_drop_capacity() {
             }
             let resolved = resolve_mine(
                 actor,
-                &primary_control(std::f32::consts::PI, 0.0),
+                &primary_control(std::f32::consts::PI, -0.272),
                 &context.read(),
             )
             .expect("wrong tool still resolves")
@@ -1452,7 +1454,7 @@ fn source_harvest_outputs_settle_in_fixed_order() {
             let actor = ActorKey::Player(session);
             let resolved = resolve_mine(
                 actor,
-                &primary_control(std::f32::consts::PI, 0.0),
+                &primary_control(std::f32::consts::PI, -0.272),
                 &context.read(),
             )
             .expect("resolve")
@@ -1601,7 +1603,7 @@ fn cross_chunk_bed_head_requires_current_foot_and_anchors_hit_drop() {
     context
         .stage(RuleEffect::Actor(player_actor(
             session,
-            [16.5, 64.0, 0.5],
+            [16.5, 63.75, 0.5],
             std::f32::consts::PI,
             0.0,
         )))
@@ -1848,7 +1850,7 @@ fn wrong_tool_chest_contents_are_atomic_without_body() {
             );
             let resolved = resolve_mine(
                 actor,
-                &primary_control(std::f32::consts::PI, 0.0),
+                &primary_control(std::f32::consts::PI, -0.272),
                 &context.read(),
             );
             if full {
@@ -2476,7 +2478,7 @@ fn mine_ray_stops_at_closed_door() {
             context.preload_block(observation(BlockPos::new(0, 66, 1), DOOR_UPPER));
             let resolved = resolve_mine(
                 actor,
-                &primary_control(std::f32::consts::PI, 0.0),
+                &primary_control(std::f32::consts::PI, -0.272),
                 &context.read(),
             )
             .expect("closed door resolves")
@@ -3142,8 +3144,19 @@ fn torch_standing_rejects_zero_collision_support_and_accepts_source_boxes() {
             (BlockPos::new(0, 65, 0), AIR),
             (BlockPos::new(0, 64, 0), support),
         ];
+        let (px, pz) = match support {
+            72 => (0.15, 0.5),
+            73 => (0.85, 0.5),
+            74 => (0.5, 0.15),
+            75 => (0.5, 0.85),
+            62 => (0.5, 0.9),
+            64 => (0.1, 0.5),
+            66 => (0.5, 0.1),
+            68 => (0.9, 0.5),
+            _ => (0.5, 0.5),
+        };
         support_geometry(
-            [0.5, 66.0, 0.5],
+            [px, 66.0, pz],
             LookAngles::try_new(0.0, -std::f32::consts::FRAC_PI_2).unwrap(),
             44,
             &cells,
@@ -3356,9 +3369,10 @@ fn torch_full_cell_overlap_precedes_unsupported_shape() {
     for support in [37, STONE] {
         let target = BlockPos::new(0, 65, 0);
         let cells = [(target, AIR), (BlockPos::new(0, 65, 1), support)];
+        let pitch = if support == 37 { -0.85 } else { 0.0 };
         support_geometry(
             [0.5, 64.0, 0.5],
-            south_intent().look(),
+            LookAngles::try_new(std::f32::consts::PI, pitch).unwrap(),
             44,
             &cells,
             |ctx, session, intent| {
@@ -3467,4 +3481,46 @@ fn torch_fluid_refusal_precedes_full_cell_overlap() {
             },
         );
     }
+}
+
+#[test]
+fn placement_inside_mature_wheat_outline_refuses_occupied_with_empty_back_cell() {
+    let wheat_pos = BlockPos::new(1, 65, 0);
+    let west_pos = BlockPos::new(0, 65, 0);
+    let cells = [(west_pos, AIR), (wheat_pos, 44)];
+    let look_east = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+    support_geometry(
+        [1.5, 64.0, 0.5],
+        look_east,
+        ITEM_DIRT,
+        &cells,
+        |ctx, session, intent| {
+            let actor = ActorKey::Player(session);
+            let before = probe(ctx, &[west_pos, wheat_pos], &[actor], &[], &[]);
+            assert_eq!(
+                resolve_place(actor, intent, &ctx.read()),
+                Err(RuleReject::Wire(RejectReason::Occupied))
+            );
+            assert_eq!(
+                probe(ctx, &[west_pos, wheat_pos], &[actor], &[], &[]),
+                before
+            );
+            assert_eq!(
+                ctx.read()
+                    .observation(Dimension::OVERWORLD, west_pos)
+                    .unwrap()
+                    .block,
+                AIR
+            );
+            let mined = resolve_mine(
+                actor,
+                &primary_control(-std::f32::consts::FRAC_PI_2, 0.0),
+                &ctx.read(),
+            )
+            .expect("mining inside mature wheat outline still resolves")
+            .expect("mature wheat breaks on first hit");
+            let outcome = ctx.transaction().try_mine(mined).expect("mine wheat");
+            assert_eq!(outcome.changed[0].pos, wheat_pos);
+        },
+    );
 }

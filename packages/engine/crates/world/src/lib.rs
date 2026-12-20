@@ -5,6 +5,9 @@ use domain::{Dimension, mining};
 use engine::native::contracts::{Aabb, CollisionCell, KernelError, Materials, WorldgenParams};
 use engine::native::worldgen::seeded_params;
 
+pub mod ray_shapes;
+pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_water, is_water_source};
+
 pub fn worldgen_params(
     seed: i64,
     dimension: Dimension,

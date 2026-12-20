@@ -1322,15 +1322,15 @@ fn night_entry_passes_transparent_cells() {
                 0.0,
             )))
             .expect("actor");
-        stage_corridor(
-            &mut context,
-            3,
-            &[
-                (3, 1, 7, corridor),
-                (3, 1, 5, BED_FOOT_SOUTH),
-                (3, 1, 6, BED_HEAD_SOUTH),
-            ],
-        );
+        let mut corridor_cells = vec![
+            (3, 1, 7, corridor),
+            (3, 1, 5, BED_FOOT_SOUTH),
+            (3, 1, 6, BED_HEAD_SOUTH),
+        ];
+        if corridor == DOOR_LOWER_SOUTH_OPEN {
+            corridor_cells.push((3, 2, 7, 70));
+        }
+        stage_corridor(&mut context, 3, &corridor_cells);
         let carried = SleepState::try_new(Vec::new(), u64::from(EXPECTED_MORNING_OFFSET), None)
             .expect("carried record");
         let (yaw, pitch) = look_at_point(eye, [3.5, 1.5, 5.5]);
@@ -1370,6 +1370,7 @@ fn night_entry_passes_transparent_cells() {
         3,
         &[
             (3, 1, 7, DOOR_LOWER_SOUTH_CLOSED),
+            (3, 2, 7, 70),
             (3, 1, 5, BED_FOOT_SOUTH),
             (3, 1, 6, BED_HEAD_SOUTH),
         ],
@@ -1502,9 +1503,17 @@ fn stage_edge_scene(
     block: u16,
 ) -> AuthorityInteraction {
     let mut baseline = environment(SETTLE_WORLD_TIME, 0, WINTER_SOLSTICE_SEASON_OFFSET);
-    let mut position = [target.x() as f32, 1.0, target.z() as f32];
+    let mut position = [target.x() as f32 + 0.5, 0.75, target.z() as f32 + 0.5];
     let mut yaw = 0.0;
-    if target.x() == i32::MAX || target.z() == i32::MAX {
+    if target.x() == i32::MIN {
+        position = [i32::MIN as f32 + 0.5, 0.75, 6.5];
+        yaw = 0.0;
+        context.preload_block(observation(BlockPos::new(i32::MIN, 2, 6), AIR));
+    } else if target.z() == i32::MIN {
+        position = [4.5, 0.75, i32::MIN as f32 + 0.5];
+        yaw = -std::f32::consts::FRAC_PI_2;
+        context.preload_block(observation(BlockPos::new(4, 2, i32::MIN), AIR));
+    } else if target.x() == i32::MAX || target.z() == i32::MAX {
         baseline.tunables = RuleTunables::try_new(
             RuleTunables::source_defaults().physics(),
             100,
@@ -1529,15 +1538,15 @@ fn stage_edge_scene(
         .expect("edge reach");
         let origin = i32::MAX - 127;
         if target.x() == i32::MAX {
-            position = [origin as f32, 1.0, 5.5];
+            position = [origin as f32, 0.75, 5.5];
             yaw = -std::f32::consts::FRAC_PI_2;
-            for x in origin..i32::MAX {
+            for x in (origin - 1)..i32::MAX {
                 context.preload_block(observation(BlockPos::new(x, 2, 5), AIR));
             }
         } else {
-            position = [5.5, 1.0, origin as f32];
+            position = [5.5, 0.75, origin as f32];
             yaw = std::f32::consts::PI;
-            for z in origin..i32::MAX {
+            for z in (origin - 1)..i32::MAX {
                 context.preload_block(observation(BlockPos::new(5, 2, z), AIR));
             }
         }
@@ -1559,38 +1568,22 @@ fn stage_edge_scene(
         yaw,
     );
     context.preload_block(observation(target, block));
-    use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
     let direction = server::core::interaction::look_direction(yaw, 0.0);
-    let direction = server::core::interaction::normalized_direction(direction).expect("direction");
-    let mut ray = RayCursor::try_new(Ray {
-        origin: [
+    let actual_hit = server::core::interaction::cast_target_ray(
+        &context.read(),
+        Dimension::OVERWORLD,
+        [
             position[0],
             position[1] + baseline.tunables.eye_height(),
             position[2],
         ],
         direction,
-        maximum: baseline.tunables.interaction_reach(),
-    })
-    .expect("certified ray");
-    let actual_hit = 'walk: loop {
-        let batch = engine::native::raycast::NativeRaycast
-            .next_batch(&mut ray)
-            .expect("ray batch");
-        for record in batch.records() {
-            let pos = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            let observed = context
-                .read()
-                .block(Dimension::OVERWORLD, pos)
-                .expect("observed ray corridor");
-            if observed != AIR {
-                break 'walk pos;
-            }
-        }
-        assert!(
-            !batch.is_done(),
-            "the actual ray must reach the boundary bed"
-        );
-    };
+        baseline.tunables.interaction_reach(),
+    )
+    .expect("certified ray")
+    .expect("the actual ray must reach the boundary bed")
+    .observed
+    .pos;
     assert_eq!(actual_hit, target);
     bed_interaction(session, yaw, 0.0, 1)
 }

@@ -47,15 +47,13 @@
 use domain::{
     BlockPos, CompanionId, Dimension, HotbarSlot, PlayerControl, PlayerControlParts, RejectReason,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 use storage::ItemStack;
 
 use crate::core::contracts::{
     ActorKey, ActorLifecycle, BlockObservation, CompanionAction, MiningProgress, PhaseReport,
     RuleCall, RuleEffect, RulePhase, RuleReject, ServerError,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
+use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::mutation::{
     MiningResolveFailure, is_crop, is_farmland, is_fluid, is_snow_layer, is_torch, is_wild_grass,
     mining_rule, resolve_companion_mine, resolve_mine_checked,
@@ -71,11 +69,6 @@ enum TargetOutcome {
     Unready,
 }
 
-/// Walks the numerical ray kernel batch by batch and classifies every
-/// traversed cell against the authority view, the same walk the accepted
-/// resolvers perform: an unobserved cell is unready, cells the shared
-/// `target_block` classifier passes over continue, and the first target cell
-/// is the hit. No hit within reach is empty.
 fn walk_target(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -83,34 +76,10 @@ fn walk_target(
     direction: [f32; 3],
     reach: f32,
 ) -> TargetOutcome {
-    let normalized = match normalized_direction(direction) {
-        Some(normalized) => normalized,
-        None => return TargetOutcome::Unready,
-    };
-    let mut cursor = match RayCursor::try_new(Ray {
-        origin,
-        direction: normalized,
-        maximum: reach,
-    }) {
-        Ok(cursor) => cursor,
-        Err(_) => return TargetOutcome::Unready,
-    };
-    loop {
-        let batch = match NativeRaycast.next_batch(&mut cursor) {
-            Ok(batch) => batch,
-            Err(_) => return TargetOutcome::Unready,
-        };
-        for record in batch.records() {
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            match view.observation(dimension, cell) {
-                None => return TargetOutcome::Unready,
-                Some(observed) if !target_block(view, dimension, cell, observed.block) => {}
-                Some(observed) => return TargetOutcome::Hit(observed),
-            }
-        }
-        if batch.is_done() {
-            return TargetOutcome::Empty;
-        }
+    match cast_target_ray(view, dimension, origin, direction, reach) {
+        Ok(Some(hit)) => TargetOutcome::Hit(hit.observed),
+        Ok(None) => TargetOutcome::Empty,
+        Err(_) => TargetOutcome::Unready,
     }
 }
 

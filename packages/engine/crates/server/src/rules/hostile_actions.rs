@@ -33,15 +33,16 @@
 //! or writes attack cooldowns and never damages.
 
 use domain::{BlockPos, Dimension, FiniteVec3, ProjectileKind};
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, HostileMeleeAttack,
     HostileMeleeBatch, PhaseReport, ProjectileRecord, RuleCall, RuleEffect, RulePhase, ServerError,
 };
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
-use crate::core::state::{AuthorityReadView, TickContext};
+use crate::core::interaction::{
+    RayBlockMode, RayError, RayFluidMode, RayShape, RayTraversalError, RayWorld, clip_world,
+    look_direction, normalized_direction,
+};
+use crate::core::state::{AuthorityRayReader, AuthorityReadView, TickContext};
 use crate::rules::hostile_actors::{PlayerFact, nearest_target};
 use crate::rules::projectiles;
 
@@ -279,7 +280,7 @@ fn stage_shot(
     let Some(aim) = normalized_direction(delta) else {
         return Ok(None);
     };
-    if !line_of_sight(view, dimension, eye, aim, target_eye)? {
+    if !line_of_sight(view, dimension, eye, target_eye)? {
         return Ok(None);
     }
     Ok(Some(ShotStaging {
@@ -291,59 +292,71 @@ fn stage_shot(
     }))
 }
 
-/// Reports whether the eye-to-eye segment is unobstructed: any blocking
-/// cell strictly before the target eye blocks, while the target cell
-/// itself never does. Unobserved cells read as blocking, so a shot never
-/// fires on world the authority was not handed.
 fn line_of_sight(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     origin: [f32; 3],
-    direction: [f32; 3],
     target_eye: [f32; 3],
 ) -> Result<bool, ServerError> {
-    let maximum = f64::from(target_eye[0] - origin[0])
-        .hypot(f64::from(target_eye[1] - origin[1]))
-        .hypot(f64::from(target_eye[2] - origin[2])) as f32;
     let target = BlockPos::new(
         floor_to_i32(target_eye[0])?,
         floor_to_i32(target_eye[1])?,
         floor_to_i32(target_eye[2])?,
     );
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction,
-        maximum,
-    })
-    .map_err(|_| ServerError::Internal {
-        invariant: "hostile shot ray",
-    })?;
-    let mut visited = 0usize;
-    loop {
-        let batch = NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| ServerError::Internal {
-                invariant: "hostile shot ray",
-            })?;
-        for record in batch.records() {
-            visited += 1;
-            if visited > MAX_SIGHT_CELLS {
-                return Ok(false);
+    struct SightRayWorld<'a, 'b> {
+        reader: &'b mut AuthorityRayReader<'a>,
+        target: BlockPos,
+    }
+    impl RayWorld for SightRayWorld<'_, '_> {
+        type Error = ();
+        type Block = u16;
+        fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+            let pos = BlockPos::new(cell[0], cell[1], cell[2]);
+            if pos == self.target {
+                return Ok(0);
             }
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            if cell == target {
-                return Ok(true);
-            }
-            let Some(observed) = view.observation(dimension, cell) else {
-                return Ok(false);
-            };
-            if target_block(view, dimension, cell, observed.block) {
-                return Ok(false);
-            }
+            self.reader.block(pos).ok_or(())
         }
-        if batch.is_done() {
-            return Ok(true);
+        fn block_shape(
+            &mut self,
+            block: Self::Block,
+            cell: [i32; 3],
+            mode: RayBlockMode,
+        ) -> Result<RayShape, Self::Error> {
+            let pos = BlockPos::new(cell[0], cell[1], cell[2]);
+            if pos == self.target {
+                return Ok(RayShape::Empty);
+            }
+            Ok(self.reader.block_shape(pos, block, mode))
         }
+        fn fluid_shape(
+            &mut self,
+            _block: Self::Block,
+            _cell: [i32; 3],
+            _mode: RayFluidMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(RayShape::Empty)
+        }
+    }
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    let mut ray_world = SightRayWorld {
+        reader: &mut reader,
+        target,
+    };
+    match clip_world(
+        &mut ray_world,
+        origin.map(f64::from),
+        target_eye.map(f64::from),
+        RayBlockMode::Collider,
+        RayFluidMode::None,
+        MAX_SIGHT_CELLS,
+    ) {
+        Ok(Some(_)) | Err(RayError::World(())) => Ok(false),
+        Ok(None) => Ok(true),
+        Err(RayError::Traversal(RayTraversalError::VisitLimit)) => Ok(false),
+        Err(RayError::Traversal(RayTraversalError::NonFinite)) => Err(ServerError::Internal {
+            invariant: "hostile shot ray",
+        }),
     }
 }
 

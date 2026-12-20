@@ -108,6 +108,11 @@ impl ChunkContent {
         (MIN_Y - 1) as i16
     }
 
+    pub(super) fn block_at(&self, position: BlockPos) -> Option<u16> {
+        let index = chunk_block_index(position) as usize;
+        self.sections[index / 4096].blocks.block_at(index % 4096)
+    }
+
     fn charge<'a>(
         sections: impl Iterator<Item = &'a PalettedSection>,
     ) -> Result<usize, ClientError> {
@@ -321,8 +326,7 @@ impl WorldConfirmed {
             i64::from(position.z() >> 4),
         );
         let content = self.content.get(&key)?;
-        let index = chunk_block_index(position) as usize;
-        content.sections[index / 4096].blocks.block_at(index % 4096)
+        content.block_at(position)
     }
 
     fn replacement_charge(

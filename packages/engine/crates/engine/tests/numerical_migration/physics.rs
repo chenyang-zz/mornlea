@@ -8,13 +8,11 @@ use engine::native::physics::NativePhysics;
 
 unsafe extern "C" {
     fn mornlea_physics_step(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 const RAW_STEP_HEADER_BYTES: usize = 160;
@@ -108,11 +106,9 @@ impl RawStep {
 /// Calls the real exported `mornlea_physics_step` symbol with a full-word
 /// canary destination, returning the status and the destination bytes.
 fn call_physics_abi(input: &[u8]) -> (u32, Vec<u8>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut words = vec![CANARY_WORD; PHYSICS_OUTPUT_BYTES / 4];
     let status = unsafe {
         mornlea_physics_step(
-            version,
             input.as_ptr(),
             input.len(),
             words.as_mut_ptr().cast::<u8>(),
@@ -359,7 +355,6 @@ fn physics_abi_native_bits() {
         [0.0, displacement.next_down(), 0.0],
         [0.0, displacement.next_down().next_down(), 0.0],
     );
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut rejected_words = vec![CANARY_WORD; PHYSICS_OUTPUT_BYTES / 4];
     let rejected_before: Vec<u8> = rejected_words
         .iter()
@@ -367,7 +362,6 @@ fn physics_abi_native_bits() {
         .collect();
     let status = unsafe {
         mornlea_physics_step(
-            version,
             ulp_rejected.bytes.as_ptr(),
             ulp_rejected.bytes.len(),
             rejected_words.as_mut_ptr().cast::<u8>(),
@@ -395,7 +389,6 @@ fn physics_abi_native_bits() {
         .collect();
     let status = unsafe {
         mornlea_physics_step(
-            version,
             malformed.as_ptr(),
             malformed.len(),
             malformed_words.as_mut_ptr().cast::<u8>(),
@@ -420,7 +413,6 @@ fn physics_abi_native_bits() {
     let short_before = short.clone();
     let status = unsafe {
         mornlea_physics_step(
-            version,
             landing.bytes.as_ptr(),
             landing.bytes.len(),
             short.as_mut_ptr(),

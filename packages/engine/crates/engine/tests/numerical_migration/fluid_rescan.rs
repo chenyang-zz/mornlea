@@ -346,14 +346,12 @@ fn native_range_matches_go_rejections() {
 
 unsafe extern "C" {
     fn mornlea_fluid_rescan(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_capacity: usize,
         output_len: *mut usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 /// ABI status codes mirrored from the engine exports: only success,
@@ -509,12 +507,10 @@ fn decode_abi_positions(output: &[u8]) -> Vec<[i32; 3]> {
 /// the destination bytes. The caller keeps no aliasing: input, output and
 /// metadata are disjoint by construction.
 fn call_rescan_abi(input: &[u8], output_len: usize) -> (u32, usize, Vec<u8>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut output = vec![ABI_CANARY; output_len];
     let mut written = usize::MAX;
     let status = unsafe {
         mornlea_fluid_rescan(
-            version,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),

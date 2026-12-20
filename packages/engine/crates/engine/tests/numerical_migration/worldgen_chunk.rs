@@ -3,13 +3,11 @@ use engine::native::worldgen::NativeWorldgen;
 
 unsafe extern "C" {
     fn mornlea_worldgen_chunk(
-        abi_version: u32,
         input: *const u8,
         input_len: usize,
         output: *mut u8,
         output_len: usize,
     ) -> u32;
-    fn mornlea_engine_abi_version() -> u32;
 }
 
 const CHUNK_CELLS: usize = 98304;
@@ -220,11 +218,9 @@ fn abi_bytes_cells(bytes: &[u8]) -> Vec<u16> {
 /// Calls the real exported `mornlea_worldgen_chunk` symbol with a
 /// canary-filled destination, returning the status and the destination bytes.
 fn call_chunk_abi(input: &[u8], output_len: usize) -> (u32, Vec<u8>) {
-    let version = unsafe { mornlea_engine_abi_version() };
     let mut output = vec![ABI_CANARY; output_len];
     let status = unsafe {
         mornlea_worldgen_chunk(
-            version,
             input.as_ptr(),
             input.len(),
             output.as_mut_ptr(),

@@ -39,12 +39,14 @@ pub(crate) fn worldgen_params(
         .map_err(|_| ClientError::Internal)
 }
 
-/// The compatibility interaction predicate differs from physical collision occupancy.
 pub(crate) fn interaction_target(block: u16) -> bool {
-    generated::INTERACTION_TARGET
-        .get(usize::from(block))
-        .copied()
-        .unwrap_or(false)
+    usize::from(block) < generated::INTERACTION_TARGET.len()
+        && !world::block_ray_shape(
+            block,
+            engine::native::contracts::raycast::RayBlockMode::Outline,
+            || None,
+        )
+        .is_empty()
 }
 
 pub(crate) fn is_water(block: u16) -> bool {

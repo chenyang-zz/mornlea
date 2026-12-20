@@ -4,59 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ABI v11:新增运行时树形几何出口 mornlea_tree_blocks(树苗长成橡树的无状态
- * 纯函数):输入 28 字节 = MTB1 magic(4)+ layout u32(4,必须为 1)+ 世界种子
- * i64(8)+ 根坐标 x/y/z i32(12);输出 = count u32 加每条 8 字节记录
- * (dx i8、dy i8、dz i8、保留 u8、block u16 LE、保留 u16),记录上限 128。
- * 几何由独立冻结 salt 从 (世界种子, 根坐标) 派生,限定为普通橡树家族
- * (高度 5..7、水平半径 ≤ 2、普通与蓬松两档固定树冠、无分杈、无珍异巨树),
- * 不依赖世界生成的 8×8 候选格网格,因此 GenerateChunk/BaseBlockAt 逐格不变
- * ——oak-sapling-regrowth 变更。既有入口签名与语义不变。engine 与 Go 侧是
- * 同一不可跨版本混装的 release unit。
- * ABI v10:worldgen `MGW1` 请求材料表由 14 项扩为 15 项(末项 short_grass,
- * 位于偏移 52,perm 后移到偏移 54):带内 layout 2 → 3、公共 header 564 →
- * 566 字节、chunk 输入 572 → 574 字节、probe 输入 570 + 16×N(输出仍为每条
- * 8 字节)、LOD 壳输入 580 → 582 字节;自然短草在树与海水之后按确定性整数
- * 判定写入草地表面——natural-grass-seeds 变更。三个输出格式与长度契约均不
- * 因新材料改变。既有入口签名与语义不变。engine 与 Go 侧是同一不可跨版本
- * 混装的 release unit。
- * ABI v9:新增流体双内核 mornlea_fluid_eval_batch(批量单格流体规则求值,
- * 输入布局 v1 = 8 字节头 + 每项 14 字节 7×u16,输出每项定长 12 字节 4 条
- * 候选写入;输出尺寸是输入的确定函数,容量不足按参数违约拒绝,无两段式
- * 探测)与 mornlea_fluid_rescan(确定性流体重扫扫描:输入 MFL1 布局 v1,
- * 输出世界坐标流 + summary,两段式输出容量探测)——rust-engine-fluid
- * 变更。既有入口签名与语义不变。engine 与 Go 侧是同一不可跨版本混装的
- * release unit。
- * ABI v8:mesh `MGM1` 输入的单条 registry 条目由 19 字节扩到 20 字节,末尾追加
- * `model`(有限模型 tag 的封闭集合:0=默认、1..=5=火把五形态[1=落地、2..=5=墙面
- * +X/−X/+Z/−Z,与火把方块编号 71..75 同序]、6=床[床尾/床头 × 四向八形态共用
- * 半高板几何,朝向差异由逐形态床面材质层表达]、7 起未知拒绝),由
- * greedy 的 model dispatcher 消费:0 走既有几何,1..5 走火把、6 走 emit_bed 发射。条目上限
- * 64→80(v7 期内)与 80→96(床批次)均为同批同步的容量调整,不随升版记账
- * (条目上限不在版本契约内的同一先例)。既有入口签名与语义不变。
- * engine 与 Go 侧是同一不可跨版本混装的 release unit。
- * ABI v7:mesh `MGM1` 输入的单条 registry 条目由 18 字节扩到 19 字节,末尾追加
- * `block_top_raw`(该方块的 4-bit 顶面高度原值:0 为「满格」哨兵,1..=14 表示
- * 全部可见面的上缘按 (h_raw+1)/16 下沉,15 非法;与 fluid_height 互斥)。承载
- * 耕地(干/湿填 14,呈现高度 15/16 与碰撞体一致)等非满格方块的常量角高度
- * 几何。既有入口签名与语义不变。engine 与 Go 侧是同一不可跨版本混装的
- * release unit。
- * ABI v6:新增 `mornlea_lod_shell` 远环壳出口(rust-engine-lod-shell 变更),
- * 既有入口签名与语义不变。变基重编说明:该出口在旧基线上原编号 v4,main
- * 合并 fluid 系列已占用 v4(worldgen 注水)与 v5(mesh registry 扩容),故
- * 顺延重编为 v6;engine 与 Go 侧是同一不可跨版本混装的 release unit。
- * ABI v5:mesh `MGM1` 输入的 registry 条目上限由 27 扩到 35,流体的 8 个方块
- * 编号随之进入 registry 快照(见 input.rs 的 MAX_REGISTRY_ENTRIES);同一版本内
- * 单条 registry 条目由 16 字节扩到 18 字节,末尾追加 `fluid_height`(该格孤立时
- * 的 4-bit 流体高度原值,0 为「非流体」哨兵)与 `light_attenuation`(天空光穿过
- * 该方块的额外衰减)两个每方块字节。engine 与 Go 侧是同一不可跨版本混装的
- * release unit。
- * ABI v4:worldgen `MGW1` header 的材料表由 13 项扩到 14 项(末项 water,
- * 占用 v3 的 reserved 槽,header 总长仍为 564 字节)。 */
-#define MORNLEA_ENGINE_ABI_VERSION 11u
-
 #define MORNLEA_STATUS_OK 0u
-#define MORNLEA_STATUS_ABI_VERSION 1u
 #define MORNLEA_STATUS_INVALID_ARGUMENT 2u
 #define MORNLEA_STATUS_INPUT 3u
 #define MORNLEA_STATUS_SCRATCH 4u
@@ -66,12 +14,9 @@
 #define MORNLEA_STATUS_QUEUE_OVERFLOW 8u
 #define MORNLEA_STATUS_PANIC 9u
 
-uint32_t mornlea_engine_abi_version(void);
-
 /* A water entry has nonzero fluid_height and light_attenuation 1.
  * Water ends direct sunlight. Both propagated channels lose one level per cell. */
 uint32_t mornlea_mesh_section(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *scratch,
@@ -81,39 +26,24 @@ uint32_t mornlea_mesh_section(
     size_t *output_len);
 
 uint32_t mornlea_collision_resolve(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,
     size_t output_len);
 
-uint32_t mornlea_raycast_batch(
-    uint32_t abi_version,
-    const uint8_t *input,
-    size_t input_len,
-    uint8_t *cursor,
-    size_t cursor_len,
-    uint8_t *output,
-    size_t output_len,
-    size_t *output_count,
-    uint8_t *done);
-
 uint32_t mornlea_physics_step(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,
     size_t output_len);
 
 uint32_t mornlea_worldgen_chunk(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,
     size_t output_len);
 
 uint32_t mornlea_worldgen_probe(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,
@@ -138,14 +68,12 @@ uint32_t mornlea_worldgen_probe(
  * 的顶格在 root_y + 8,越界即按输入违约拒绝,而不是返回被截断的几何。
  * 根坐标 x/z 的 ±2 邻域不得越出 i32 值域,否则几何坐标加法会回绕。
  *
- * abi_version 不匹配返回 MORNLEA_STATUS_ABI_VERSION;指针、范围或重叠
- * 违约返回 MORNLEA_STATUS_INVALID_ARGUMENT;输入内容违约(长度、magic、
+ * 指针、范围或重叠违约返回 MORNLEA_STATUS_INVALID_ARGUMENT;输入内容违约(长度、magic、
  * layout、根坐标越界)返回 MORNLEA_STATUS_INPUT;输出容量不足或记录数
  * 超过上限返回 MORNLEA_STATUS_OUTPUT_OVERFLOW;Rust panic 收敛为
  * MORNLEA_STATUS_PANIC。任何失败路径都不写入输出缓冲。
  */
 uint32_t mornlea_tree_blocks(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,
@@ -168,15 +96,13 @@ uint32_t mornlea_tree_blocks(
  * 容量语义(两段式探测):output_capacity 不足时返回
  * MORNLEA_STATUS_OUTPUT_OVERFLOW 并把所需字节数写入 *output_len(输出
  * 缓冲不写入任何字节);调用方扩容(≥所需)后重试即成功,成功时
- * *output_len 为实际写入字节数。其余状态语义与既有导出一致:abi_version
- * 不匹配返回 MORNLEA_STATUS_ABI_VERSION;指针、范围或重叠违约返回
+ * *output_len 为实际写入字节数。其余状态语义与既有导出一致:指针、范围或重叠违约返回
  * MORNLEA_STATUS_INVALID_ARGUMENT;输入内容违约(长度、header、列数、
  * 步长、越界 tile)返回 MORNLEA_STATUS_INPUT;Rust panic 收敛为
  * MORNLEA_STATUS_PANIC。除两段式 overflow 报告所需容量外,失败路径
  * *output_len 恒为 0 且输出缓冲原样。
  */
 uint32_t mornlea_lod_shell(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,
@@ -201,7 +127,6 @@ uint32_t mornlea_lod_shell(
  * 其余状态语义与既有导出一致。
  */
 uint32_t mornlea_fluid_eval_batch(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,
@@ -249,7 +174,6 @@ uint32_t mornlea_fluid_eval_batch(
  * 路径 *output_len 恒为 0 且输出缓冲原样。
  */
 uint32_t mornlea_fluid_rescan(
-    uint32_t abi_version,
     const uint8_t *input,
     size_t input_len,
     uint8_t *output,

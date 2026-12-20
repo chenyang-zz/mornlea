@@ -38,11 +38,9 @@
 /// prunes retired sessions. Publication owns later reach invalidation.
 use domain::items::{INVENTORY_SLOTS, ITEM_COAL, ITEM_NONE, MAX_STACK_COUNT};
 use domain::{
-    BlockPos, Command, CommandEnvelope, ContainerKind, ContainerMove, ContainerRef, CraftingSize,
-    Dimension, LookAngles, PartialMove, RejectReason, StackSource, StackView,
+    Command, CommandEnvelope, ContainerKind, ContainerMove, ContainerRef, CraftingSize, Dimension,
+    LookAngles, PartialMove, RejectReason, StackSource, StackView,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
-use engine::native::raycast::NativeRaycast;
 use storage::ItemStack;
 
 use crate::contracts::{
@@ -51,7 +49,7 @@ use crate::contracts::{
     ServerError, SessionKey, ViewLease,
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult, RejectionStage};
-use crate::core::interaction::{look_direction, normalized_direction, target_block};
+use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
 use crate::rules::{crafting, drops, stack_transfer};
 use crate::state::{AuthorityReadView, TickContext};
 
