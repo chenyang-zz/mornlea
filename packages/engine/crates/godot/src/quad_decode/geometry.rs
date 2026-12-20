@@ -26,14 +26,7 @@ pub(crate) fn hemi_factor(face: Face) -> f32 {
     0.38 + (1.0 - 0.38) * (ny * 0.5 + 0.5)
 }
 
-/// Decode one packed quad into its typed view, fail-closed on every
-/// contract-forbidden bit pattern (see the module docs for the exact
-/// rejection and tolerance list).
 pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {
-    // The rejection order mirrors `UnpackQuad`: the reserved bit first,
-    // then the plant-material placement, then the per-shape reserved
-    // bits. Every later read is masked to its field width, so no decode
-    // below can observe another field's bits.
     if packed >> 63 != 0 {
         return Err(abi::STATUS_INTERNAL);
     }
@@ -52,18 +45,10 @@ pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {
         return Err(abi::STATUS_INTERNAL);
     }
     let shape = if face.plant() {
-        // Bits 13..19 are reserved for future plant forms; any nonzero
-        // value is an encoding error on both sides of the language
-        // boundary. Bits 55..62 are deliberately not inspected: the
-        // producer writes zero there, Go's boundary ignores them for
-        // cross diagonals, and this decode keeps the same acceptance
-        // domain.
         if packed & PLANT_RESERVED_MASK != 0 {
             return Err(abi::STATUS_INTERNAL);
         }
-        Shape::PlantDiagonal {
-            back: (packed >> SHIFT_PLANT_BACK) & 1 == 1,
-        }
+        Shape::PlantDiagonal
     } else {
         let corner2 = ((packed >> SHIFT_CORNER2) & 0xF) as u8;
         if corner2 == 0 {
@@ -172,34 +157,10 @@ fn face_uv(face: Face, position: [f32; 3]) -> [f32; 2] {
     }
 }
 
-/// Unit face normal mirroring `cull.wgsl`: axial faces take their axis
-/// vector negated on the negative end; the diagonals take the cull pass's
-/// raw directions scaled to unit length, negated on the back face. The
-/// cull pass consumes only the normal's sign, so scaling preserves it.
-fn face_normal(face: Face, back: bool) -> [f32; 3] {
-    let unit = std::f32::consts::FRAC_1_SQRT_2;
-    let sign = if back { -1.0 } else { 1.0 };
-    match face {
-        Face::NegX => [-1.0, 0.0, 0.0],
-        Face::PosX => [1.0, 0.0, 0.0],
-        Face::NegY => [0.0, -1.0, 0.0],
-        Face::PosY => [0.0, 1.0, 0.0],
-        Face::NegZ => [0.0, 0.0, -1.0],
-        Face::PosZ => [0.0, 0.0, 1.0],
-        Face::PlantDiagA => [unit * sign, 0.0, -unit * sign],
-        Face::PlantDiagB => [unit * sign, 0.0, unit * sign],
-    }
-}
-
-/// Expand one decoded quad into four section-local vertices, mirroring
-/// `terrain.wgsl` and `water.wgsl` vertex construction plus `cull.wgsl`
-/// normals; see the module docs for the UV and lighting conventions.
 pub(crate) fn expand(quad: &DecodedQuad) -> ExpandedQuad {
     let base = [f32::from(quad.x), f32::from(quad.y), f32::from(quad.z)];
     let shade_base = face_shade(quad.face) * hemi_factor(quad.face);
-    let back = matches!(quad.shape, Shape::PlantDiagonal { back: true });
-    let mut vertices = [zero_vertex(); 4];
-    for (corner, vertex) in vertices.iter_mut().enumerate() {
+    let vertices = std::array::from_fn(|corner| {
         let (mut position, raw) = match quad.shape {
             Shape::Merged { w, h } => (
                 axial_position(
@@ -214,7 +175,7 @@ pub(crate) fn expand(quad: &DecodedQuad) -> ExpandedQuad {
                 axial_position(quad.face, base, CU[corner], CV[corner]),
                 corners[corner],
             ),
-            Shape::PlantDiagonal { .. } => (diagonal_position(quad.face, base, corner), 0),
+            Shape::PlantDiagonal => (diagonal_position(quad.face, base, corner), 0),
         };
         // Corner-height lift: a nonzero raw height places the vertex on
         // the cell's top layer at (raw + 1) / 16; zero leaves the
@@ -224,16 +185,14 @@ pub(crate) fn expand(quad: &DecodedQuad) -> ExpandedQuad {
         }
         let ao_level = f32::from((quad.ao >> (corner * 2)) & 0x3);
         let ao_factor = 0.55 + 0.45 * (ao_level / 3.0);
-        *vertex = ExpandedVertex {
+        ExpandedVertex {
             uv: face_uv(quad.face, position),
-            normal: face_normal(quad.face, back),
             position,
             layer: quad.material,
-            ao_factor,
             sky: (quad.light >> 4) & 0xF,
             block: quad.light & 0xF,
             shade: shade_base * ao_factor,
-        };
-    }
+        }
+    });
     ExpandedQuad { vertices }
 }

@@ -211,6 +211,10 @@ impl BridgeSession {
         self.terrain = Some(terrain);
     }
 
+    pub(crate) fn detach_terrain(&mut self) {
+        self.terrain = None;
+    }
+
     /// One renderer may consume the pilot or one token-bound Rust publication.
     pub(super) fn present_terrain(
         &mut self,

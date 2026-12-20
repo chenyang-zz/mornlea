@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use godot::classes::image::Format as ImageFormat;
 use godot::classes::rendering_server::TextureLayeredType;
 use godot::classes::{
@@ -19,7 +21,9 @@ use crate::terrain_bridge::{
     BridgeTerrain, TerrainFrameSummary, TerrainIngestSummary, TerrainInputs,
 };
 use crate::terrain_budget::TerrainBudgetStage;
-use crate::terrain_resources::{TerrainMaterials, TerrainRenderer, production_render_backend};
+use crate::terrain_resources::{
+    TerrainMaterialResources, TerrainMaterials, TerrainRenderer, production_render_backend,
+};
 
 const GODOT_API_MAJOR: i64 = 4;
 const GODOT_API_MINOR: i64 = 7;
@@ -41,6 +45,21 @@ const ATLAS_LAYER_NAME: &str = "atlas.rgba8";
 /// Bytes of one atlas layer: the full 16x16 RGBA8 mip chain (256+64+16+4+1
 /// texels, four bytes each).
 pub(crate) const ATLAS_LAYER_BYTES: usize = 1364;
+
+pub(crate) struct TerrainAtlas {
+    pub(crate) texture: Rid,
+    pub(crate) pixels: PackedByteArray,
+}
+
+impl Drop for TerrainAtlas {
+    fn drop(&mut self) {
+        if !MornleaClientBridge::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread atlas RID free");
+            return;
+        }
+        RenderingServer::singleton().free_rid(self.texture);
+    }
+}
 
 #[cfg(test)]
 pub(crate) const BRIDGE_CLASS_NAME: &str = "MornleaClientBridge";
@@ -109,7 +128,7 @@ pub(crate) struct MornleaClientBridge {
     /// path never touches a core token.
     rust_cores: crate::client_core::rust_core::CoreArena,
     /// The bridge owns this atlas until both sessions release their terrain resources.
-    terrain_atlas: Option<Rid>,
+    terrain_atlas: Option<Rc<TerrainAtlas>>,
     #[base]
     base: Base<Node>,
 }
@@ -126,19 +145,14 @@ impl INode for MornleaClientBridge {
     }
 
     fn exit_tree(&mut self) {
-        // Node teardown is the one owner-side moment the atlas may be
-        // freed: the session close inside has already reset the stage and
-        // freed every table-owned mesh and instance RID, and the rendering
-        // server still exists on this (main) thread.
         self.session.close();
         if let Err(error) = crate::abi::boundary::guard_native(Self::on_main_thread(), || {
             self.rust_cores.close_all()
         }) {
             godot_error!("Rust client bridge teardown failed: {error:?}");
         }
-        if let Some(atlas) = self.terrain_atlas.take() {
-            RenderingServer::singleton().free_rid(atlas);
-        }
+        self.session.detach_terrain();
+        self.terrain_atlas = None;
     }
 }
 

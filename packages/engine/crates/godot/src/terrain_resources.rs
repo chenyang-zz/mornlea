@@ -1,68 +1,3 @@
-//! Whole-section `RenderingServer` RID table for the pilot Godot terrain path.
-//!
-//! Design decision 5 of the Godot client migration: after the mesh-prepare
-//! worker expanded a section payload into owned per-surface arrays, the
-//! extension manages terrain meshes and instances through the low-level
-//! `RenderingServer`, and section identity is
-//! `(dimension, x, y, z, revision)`. This module owns the table half of
-//! that ruling: replacement and drop are atomic whole-section operations,
-//! and no intermediate state is ever partially visible.
-//!
-//! Threading model: the table is data plus a [`RenderBackend`], and the
-//! production backend is main-thread-only — every `RenderingServer` call
-//! it makes is guarded by `godot::init::is_main_thread` exactly the way
-//! the bridge guards its instance methods, answering off-thread calls
-//! with the stable internal status word instead of panicking or touching
-//! engine state. Cargo tests have no live Godot engine, so every backend
-//! interaction sits behind the [`RenderBackend`] seam: the scripted test
-//! backend allocates monotonic fake RIDs, records an event and free
-//! history, panics on double frees and use-after-free, and injects
-//! submission failures.
-//!
-//! Atomicity contract of [`TerrainRenderer::upsert_section`]: ALL surfaces
-//! of the replacement mesh are built before any live state changes. The
-//! new mesh is only attached to the scenario by the final
-//! instance-registration call, which happens after every surface
-//! submission succeeded — so a section never appears partially drawn. On
-//! any failure mid-build, only the partially built NEW resources are
-//! freed; the old section stays fully intact and visible, and the table
-//! records no revision for the failed attempt (a retry of the same
-//! revision is therefore not stale, mirroring the all-or-nothing
-//! presentation batch whose rejection consumes no state).
-//!
-//! Revision policy, pinned against the Go presentation contract
-//! (`presentation.WorldBatch.ValidateAfter`): revisions are strictly
-//! monotonic per section and zero is not a valid revision. An upsert or
-//! drop with a revision less than OR EQUAL to the stored revision is
-//! refused with `abi::STATUS_INPUT_REJECTED` without any backend call —
-//! an equal-revision re-upsert is a producer bug, not an idempotent
-//! retry, because the producer's own validation rejects it the same way.
-//! Dropping a section the table never held is a successful no-op: the Go
-//! validation rule only compares revisions of sections that exist, so a
-//! batch-valid drop of an absent section can legitimately reach the
-//! renderer.
-//!
-//! Ownership boundary: the renderer does NOT create or free materials,
-//! the scenario, or the atlas texture. The three per-surface-class
-//! material RIDs (opaque, cutout, water) and the scenario RID are
-//! construction inputs owned by the integration that wires the bridge to
-//! the world feature; the table frees only the mesh and instance RIDs it
-//! allocated itself. Instance transforms carry the section world origin
-//! (section coordinates times sixteen blocks per edge, with storage Y
-//! translated by the world's minimum height); vertex positions
-//! stay section-local per the terrain shader contract, so the GPU adds
-//! them.
-//!
-//! Accounting: each live section holds at most
-//! [`SECTION_SURFACE_CLASSES`] surfaces inside exactly two table-owned
-//! RIDs (one mesh plus one instance — surfaces are mesh-internal, not
-//! separate RIDs), so the worst case is two table-owned RIDs per live
-//! section on top of the three borrowed material RIDs and the borrowed
-//! scenario. The live-section count itself is bounded by the caller's
-//! upload budget and reclamation policy, which the later terrain tasks
-//! own; [`TerrainRenderer::facts`] is the pilot report's decodable
-//! accounting surface for those limits.
-
 // This module's `#![allow(dead_code)]` era ended when the bridge terrain
 // surface became its production consumer: every item below is either
 // production code (the table, the backend, the constructors the bridge
@@ -70,8 +5,10 @@
 
 mod renderer;
 mod server;
+mod software;
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use godot::classes::mesh::ArrayType;
 use godot::classes::rendering_server::{ArrayCustomFormat, ArrayFormat, PrimitiveType};
@@ -80,6 +17,7 @@ use godot::obj::{EngineBitfield, EngineEnum};
 use godot::prelude::*;
 
 use crate::abi;
+use crate::bridge::TerrainAtlas;
 use crate::mesh_worker::SectionId;
 use crate::quad_decode::{SectionGeometry, SurfaceGeometry};
 
@@ -174,21 +112,50 @@ pub(crate) trait RenderBackend {
 /// report misuse through Godot's error log instead of return values: a
 /// returned mesh or instance RID must be valid, and a surface submission
 /// must grow the mesh's surface count.
+pub(crate) struct TerrainMaterialResources {
+    pub(crate) opaque: Gd<ShaderMaterial>,
+    pub(crate) cutout: Gd<ShaderMaterial>,
+    pub(crate) water: Gd<ShaderMaterial>,
+}
+
 struct ServerRenderBackend {
     // RenderingServer borrows the RIDs. ResourceLoader releases its reference
     // after loading, so the renderer keeps the resources alive for its meshes.
-    _materials: [Gd<ShaderMaterial>; 3],
+    materials: TerrainMaterialResources,
+    _atlas: Rc<TerrainAtlas>,
+    software: Option<software::TerrainPass>,
 }
 
 /// The production backend constructor, in the `production_core_calls`
 /// style. Never call it from cargo tests: without a live Godot engine the
 /// first singleton access is not a decodable failure.
 pub(crate) fn production_render_backend(
-    materials: [Gd<ShaderMaterial>; 3],
-) -> Box<dyn RenderBackend> {
-    Box::new(ServerRenderBackend {
-        _materials: materials,
-    })
+    materials: TerrainMaterialResources,
+    node: &Gd<godot::classes::Node3D>,
+    scenario: Rid,
+    atlas: Rc<TerrainAtlas>,
+) -> Result<Box<dyn RenderBackend>, (u32, String)> {
+    let software = if cfg!(target_os = "macos")
+        && RenderingServer::singleton().get_video_adapter_name() == "Apple Software Renderer"
+    {
+        let viewport = node.get_viewport().ok_or_else(|| {
+            (
+                abi::STATUS_INPUT_REJECTED,
+                "the terrain viewport is missing".to_owned(),
+            )
+        })?;
+        Some(
+            software::TerrainPass::new(viewport, scenario, &materials.opaque, &atlas.pixels)
+                .map_err(|message| (abi::STATUS_INTERNAL, message.to_owned()))?,
+        )
+    } else {
+        None
+    };
+    Ok(Box::new(ServerRenderBackend {
+        materials,
+        _atlas: atlas,
+        software,
+    }))
 }
 
 /// All three unshaded materials consume the light and layer values from

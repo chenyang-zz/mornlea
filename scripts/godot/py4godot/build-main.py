@@ -45,25 +45,53 @@ CYTHON_INPUTS = (
 )
 
 
+def _read_pins(filename):
+    pins = {}
+    for line in Path(__file__).with_name(filename).read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        pins[key.strip()] = value.strip()
+    return pins
+
+
 def check_host():
     host = platform.system(), platform.machine()
     if host == ("Linux", "x86_64"):
+        gcc_pin = _read_pins("linux-build-inputs.env")["PY4GODOT_GCC_VERSION"]
         if (
             subprocess.check_output(["g++", "-dumpfullversion"], text=True).strip()
-            != "14.2.0"
+            != gcc_pin
         ):
-            raise ValueError("native main build requires GCC 14.2.0")
+            raise ValueError(f"native main build requires GCC {gcc_pin}")
         return "so"
     if host != ("Darwin", "arm64"):
         raise ValueError("native main build requires Darwin-arm64 or Linux-x86_64")
+    pins = _read_pins("build-inputs.env")
+    clang_pin = (
+        f"{pins['PY4GODOT_APPLE_CLANG_VERSION']} ({pins['PY4GODOT_APPLE_CLANG_BUILD']})"
+    )
+    linker_pin = pins["PY4GODOT_APPLE_LINKER_VERSION"]
+    sdk_pin = pins["PY4GODOT_MACOS_SDK_VERSION"]
+    deployment_pin = pins["PY4GODOT_MACOS_DEPLOYMENT_TARGET"]
     compiler = subprocess.check_output(["clang++", "--version"], text=True)
+    clang_match = re.match(r"^Apple clang version ([^)]+\))", compiler)
+    if not clang_match or clang_match.group(1) != clang_pin:
+        raise ValueError(f"native main build requires Apple clang {clang_pin}")
+    linker = subprocess.check_output(
+        ["xcrun", "ld", "-v"], text=True, stderr=subprocess.STDOUT
+    )
+    linker_match = re.search(r"PROJECT:ld-(\S+)", linker)
+    if not linker_match or linker_match.group(1) != linker_pin:
+        raise ValueError(f"native main build requires Apple linker {linker_pin}")
     sdk = subprocess.check_output(["xcrun", "--show-sdk-version"], text=True).strip()
-    if (
-        not re.search(r"^Apple clang version 21\.0\.0(?:\s|$)", compiler)
-        or sdk != "26.5"
-    ):
+    if sdk != sdk_pin:
+        raise ValueError(f"native main build requires macOS SDK {sdk_pin}")
+    configured_target = os.environ.get("MACOSX_DEPLOYMENT_TARGET")
+    if configured_target is not None and configured_target != deployment_pin:
         raise ValueError(
-            "native main build requires Apple clang 21.0.0 and macOS SDK 26.5"
+            f"native main build requires MACOSX_DEPLOYMENT_TARGET={deployment_pin}"
         )
     return "dylib"
 
@@ -72,6 +100,11 @@ def run(command, cwd, log):
     environment = dict(os.environ, PYTHONHASHSEED="0")
     environment.pop("PYTHONPATH", None)
     environment.pop("PYTHONHOME", None)
+    if platform.system() == "Darwin":
+        environment.setdefault(
+            "MACOSX_DEPLOYMENT_TARGET",
+            _read_pins("build-inputs.env")["PY4GODOT_MACOS_DEPLOYMENT_TARGET"],
+        )
     with log.open("w") as stream:
         stream.write(json.dumps([str(value) for value in command]) + "\n")
         stream.flush()

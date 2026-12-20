@@ -1,56 +1,3 @@
-//! CPU decode and expansion of the engine's 8-byte packed terrain quad.
-//!
-//! Ownership: the pilot Godot terrain path (design decision 5 of the Godot
-//! client migration). The engine mesher emits one packed `u64` per quad and
-//! the wgpu client expands it on the GPU (`terrain.wgsl` / `water.wgsl`);
-//! Godot's standard `ArrayMesh` path needs real vertex attributes, so this
-//! module performs the same expansion on the CPU inside the GDExtension.
-//! The module is pure computation over an owned copy of the pulled bytes:
-//! no unsafe code, no Godot objects, no workers and no RIDs, which land with
-//! the later terrain tasks.
-//!
-//! Producer contract: the bit layout is owned by `packages/client/mesh/
-//! quad.go` (`Pack`/`UnpackQuad`) and restated bit-for-bit by the engine's
-//! `quad.rs` packer; the expansion semantics mirrored here are
-//! `terrain.wgsl`, `water.wgsl` (corner heights, UV projection, face
-//! shading) and `cull.wgsl` (face normals, plant back-face flags). The
-//! pinning tests below parse those sources so a change on any side fails
-//! here first.
-//!
-//! Fail-closed contract: decoding one packed quad rejects, with
-//! [`abi::STATUS_INTERNAL`], exactly the patterns the producer contract
-//! forbids and Go's own trust boundary (`UnpackQuad`) treats as panics:
-//! bit 63 set (the layout's only spare bit and it must stay clear), a
-//! plant-set material on an axial face, and a cross-diagonal quad (face
-//! 6/7) with nonzero reserved bits 13..19. Through one section decode
-//! (either entry point below), one
-//! invalid quad rejects the whole section, mirroring the all-or-nothing
-//! presentation batch. Violations that the 4-bit field widths make
-//! structurally impossible (x/y/z beyond 15, w/h beyond 16, ao/light beyond
-//! 255, material beyond u16) are not checked because no bit pattern can
-//! express them. Two tolerances are deliberate: a cross-diagonal quad may
-//! carry nonzero bits 55..62 (the producer writes zero there, but Go's
-//! boundary ignores those bits for face 6/7, and this decode keeps an
-//! identical acceptance domain), and a corner-height quad with corner 2
-//! equal to zero is indistinguishable from a merged quad (the format
-//! cannot express that rejection; the corner-2 structural discriminator is
-//! the shared boundary rule).
-//!
-//! UV convention: the wgpu convention is pinned here on purpose. v = 0 is
-//! the image top row, so side faces and the plant diagonals use -y as the
-//! longitudinal component; top and bottom faces project (z, x). Section
-//! origins are integer block coordinates and the atlas repeats once per
-//! block, so computing UVs from section-local positions samples exactly
-//! the same texels as the shader's world-space UVs. Godot's texture
-//! coordinate convention differs; flipping is a presentation concern owned
-//! by the later Godot material tasks, not this decode.
-//!
-//! Lighting split: the shader multiplies `face_shade * ao_factor *
-//! hemi_factor * base * night_expo`, where `base` and the night gating
-//! depend on the per-frame daylight uniform. This decode emits the
-//! daylight-independent product plus the raw sky and block light nibbles;
-//! completing the blend is the Godot material's job.
-
 use crate::abi;
 
 /// Bit offset of the section-local X cell coordinate (4 bits). The
@@ -209,15 +156,17 @@ impl Face {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Shape {
     /// Plain greedily merged axis-face quad; width and height in 1..=16.
-    Merged { w: u8, h: u8 },
+    Merged {
+        w: u8,
+        h: u8,
+    },
     /// Corner-height quad (fluids, short blocks, torch slants): always
     /// 1x1, carrying four 4-bit raw corner heights. Real height is
     /// `(raw + 1) / 16`; zero means the vertex sits on the block base.
-    CornerHeights { corners: [u8; 4] },
-    /// In-cell cross diagonal (plants, standing torch): always 1x1; the
-    /// back flag flips the normal used for back-face culling while the
-    /// geometry stays identical.
-    PlantDiagonal { back: bool },
+    CornerHeights {
+        corners: [u8; 4],
+    },
+    PlantDiagonal,
 }
 
 /// The typed, validated view of one packed quad. Decode guarantees the
@@ -262,20 +211,11 @@ pub(crate) enum QuadClass {
     Water,
 }
 
-/// One expanded vertex in section-local coordinates. `shade` is the
-/// daylight-independent lighting product `face_shade * ao_factor *
-/// hemi_factor`; `sky` and `block` are the raw light nibbles the Godot
-/// material blends with the per-frame daylight uniform. Normals are unit
-/// length: `cull.wgsl` only consumes their sign, so normalizing the
-/// diagonal normals preserves its semantics while giving Godot well-formed
-/// normal attributes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ExpandedVertex {
     pub(crate) position: [f32; 3],
-    pub(crate) normal: [f32; 3],
     pub(crate) uv: [f32; 2],
     pub(crate) layer: u16,
-    pub(crate) ao_factor: f32,
     pub(crate) sky: u8,
     pub(crate) block: u8,
     pub(crate) shade: f32,
@@ -380,25 +320,9 @@ pub(crate) fn check_world_batch(operations: usize, packed_quads: usize) -> Resul
     Ok(())
 }
 
-/// The all-zero vertex used to initialize `expand`'s output array before
-/// every slot is overwritten in the corner loop.
-fn zero_vertex() -> ExpandedVertex {
-    ExpandedVertex {
-        position: [0.0; 3],
-        normal: [0.0; 3],
-        uv: [0.0; 2],
-        layer: 0,
-        ao_factor: 0.0,
-        sky: 0,
-        block: 0,
-        shade: 0.0,
-    }
-}
-
 #[cfg(test)]
 #[path = "quad_decode/test_support_tests.rs"]
 mod test_support;
-#[cfg(test)]
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

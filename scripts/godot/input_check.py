@@ -99,6 +99,27 @@ class InputContractTests(unittest.TestCase):
         views = SimpleNamespace(size=lambda: 1, get=lambda _i: record)
         feature.apply_rust_frame({"admitted": True, "player-view": views})
 
+    def test_focus_is_sampled_live_from_one_window_per_tree_entry(self):
+        feature = self.make_feature()
+        with patch.object(feature, "get_window", wraps=feature.get_window) as lookup:
+            self.join(feature)
+            for _ in range(20):
+                self.assertEqual(feature.rust_input(), "")
+            self.focused = False
+            feature.rust_input()
+            self.assertEqual(self.modes, [2, 0])
+            lookup.assert_called_once_with()
+            feature._exit_tree()
+            self.focused = True
+            feature._unhandled_input(self.primary_click())
+            self.assertEqual(self.modes, [2, 0, 2])
+            self.assertEqual(lookup.call_count, 2)
+            feature.deactivate_feature()
+            self.assertIsNone(feature._window)
+            self.assertEqual(feature.activate_feature(2), "")
+            self.join(feature)
+            self.assertEqual(lookup.call_count, 3)
+
     def test_stationary_look_is_sent_once_and_reused_for_mining(self):
         feature = self.make_feature()
         self.join(feature, yaw=0.4, pitch=-0.1)

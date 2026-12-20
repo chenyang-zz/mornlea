@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-14.3
+doc_revision: 2026-12-20.1
 ---
 
 # Mornlea Godot Client
@@ -12,6 +12,8 @@ This directory is the stable Godot project root for the desktop client pilot and
 ## CPU-only runtime
 
 The Godot and Rust application runs on the CPU only in this phase. This applies to simulation, mesh preparation, scene rendering and the HUD. This phase requires no GPU support, GPU tuning or benchmarks on GPU hardware.
+
+On macOS, the client detects `Apple Software Renderer` and rasterizes solid terrain and cutout plants at the viewport resolution. Godot uses the resulting depth for water, actors and mining cracks. The client reuses the image until the camera, viewport, light or visible geometry changes.
 
 On Linux with Mesa, use llvmpipe to render on the CPU. The command for joining a Rust server below selects the software driver. Check the Godot startup log for `llvmpipe`. The `gl_compatibility` setting alone does not select a CPU renderer. On hosts without an audio device, add `--audio-driver Dummy` before `--path`.
 
@@ -41,7 +43,9 @@ You may set `MORNLEA_GODOT_BIN` to an absolute path for an exact Godot 4.7.2 exe
 
 The permanent main scene is pure GDScript and built-in Godot nodes. Python and native artifacts are optional while opening the editor. Bootstrap reports missing Python extension, embedded interpreter, standard-library, and project-bridge files; incompatible Godot or extension descriptors; the detected desktop target; and the exact preparation command. This diagnostic path neither imports Python features nor connects to a server.
 
-Prepare the current macOS Apple Silicon runtime and bridge with:
+Prepare the current macOS Apple Silicon runtime and bridge with the toolchain
+pinned in `scripts/godot/py4godot/build-inputs.env`. The first offline build needs
+the verified Py4Godot archives and the bundled interpreter's Cython 3.3.0 cache.
 
 ```bash
 scripts/godot/build-python-runtime.sh --verify --offline
@@ -56,6 +60,13 @@ scripts/godot/openable-smoke.sh --without-python
 ```
 
 ## Join a Rust server from the main scene
+
+On macOS, first prepare the Python runtime, build the debug GDExtension, and import the project as described above; release verification checks the debug library slot. The following launcher opens an 800 × 450 window on screen 0. It builds a temporary OpenGL selector with Apple clang and loads it only in this Godot process. The standard editor uses the release bridge in a temporary project copy. Check for `Apple Software Renderer` in the startup log.
+
+```bash
+scripts/godot/build-extension.sh --profile release --verify
+scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
+```
 
 The production catalog opens Rust `client` and activates six features offline. On Linux with Mesa, join a running server at its numeric TCP address after preparing the runtime and GDExtension.
 
@@ -180,20 +191,19 @@ under `/private/tmp/mornlea-rust-session-smoke.*`. Its sandbox allows only that
 server's IPv4 loopback port. The qualification-only native probe is absent from
 ordinary builds.
 
-On Linux, Py4Godot preserves the caller's destruction flag when converting
-`Array` and `Dictionary` arguments to Variants. This prevents Python and C++
-from destroying the same value twice. The bindings use `free` for temporary
-script string buffers allocated with `malloc`. They release temporary Variant
-results and excess Python references after calls and reads.
+On Darwin and Linux, Py4Godot preserves the caller's destruction flag when
+converting `Array` and `Dictionary` arguments to Variants. This prevents Python
+and C++ from destroying the same value twice. The bindings release temporary
+Variant results and excess Python references after calls and reads. On Linux,
+they also use `free` for script string buffers allocated with `malloc`.
 
-The Linux runtime probe checks Godot's native memory and tracks CPython's
-allocated blocks across repeated calls to `Dictionary.keys()`,
-`Dictionary.values()`, `Dictionary.duplicate()`, `Object.get_class()`, and the
-per-frame focus check `Node.get_window().has_focus()`. After garbage collection,
-it verifies that retained dictionary results outlive the source and that a
-retained window can still report focus. Features can still retain
-a snapshot across a reset. Darwin uses its own patch series, including a separate
-NIL conversion fix. Each platform has independent build and checksum requirements.
+The runtime probe checks Godot's native memory and CPython's allocated blocks
+while repeatedly calling `Dictionary.get()`, `Array.get()`, `Dictionary.keys()`,
+`Dictionary.values()`, `Dictionary.duplicate()`, `Object.get_class()`, and
+`Node.get_window().has_focus()`. After garbage collection, it verifies retained
+dictionary results and window access. On Darwin, it also verifies that Python
+`None` crosses the native boundary as NIL. Each platform has independent build
+and checksum requirements.
 
 To return a host to the pilot, call `deactivate_features` and wait for successful
 Rust core close, then select the existing pilot catalog through `activate_catalog`.

@@ -912,3 +912,54 @@ fn bridge_terrain_surface_requires_attachment_before_pulling() {
     assert_eq!(core.state().pull_calls, 0);
     assert_eq!(session.close(), STATUS_OK);
 }
+
+#[test]
+fn bridge_session_detach_terrain_frees_live_sections_and_clears_attachment() {
+    let (mut session, core) = scripted_session();
+    assert_eq!(session.create(), STATUS_OK);
+    let (renderer, render_script) = ScriptedBackend::scripted_renderer();
+    let stage = TerrainBudgetStage::new(renderer).expect("stage starts");
+    let inputs = TerrainInputs {
+        opaque: "res://test/opaque.tres".into(),
+        cutout: "res://test/cutout.tres".into(),
+        water: "res://test/water.tres".into(),
+        scenario: "/root/ScenarioNode".into(),
+    };
+    session.attach_terrain(BridgeTerrain::assemble(stage, inputs));
+
+    let record = world_record(
+        1,
+        1,
+        &[(section(0, 0, 0, 1), vec![TestQuad::default().pack()])],
+        &[],
+    );
+    script_world(&core, &record);
+    session.terrain_ingest().expect("ingest");
+    let frame = frame_record_with_camera(true, [8.0, -32.0, 8.0]);
+    let deadline = Instant::now() + TEST_TIMEOUT;
+    loop {
+        script_world(&core, &frame);
+        session.terrain_frame().expect("frame");
+        if session
+            .terrain_summary()
+            .expect("summary")
+            .contains("\"live_sections\":1")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the section never went live");
+        thread::sleep(POLL_STEP);
+    }
+    assert!(!render_script.live_ids().is_empty());
+
+    session.detach_terrain();
+    assert!(session.terrain_inputs().is_none());
+    assert_eq!(session.terrain_summary(), Err(STATUS_INVALID_STATE));
+    assert!(render_script.live_ids().is_empty());
+    assert!(!render_script.allocated().is_empty());
+
+    session.detach_terrain();
+    assert_eq!(session.close(), STATUS_OK);
+    drop(session);
+    assert!(render_script.live_ids().is_empty());
+}

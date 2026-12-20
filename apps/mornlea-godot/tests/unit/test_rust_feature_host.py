@@ -11,6 +11,7 @@ Godot engine or launches a window.
 from __future__ import annotations
 
 import copy
+import gc
 import importlib.util
 import json
 import sys
@@ -2386,6 +2387,18 @@ class EchoBridge(StubNode):
 class NativeConversionTest(unittest.TestCase):
     def setUp(self) -> None:
         self.bridge = EchoBridge()
+
+    def test_frame_copies_release_temporary_values_before_cyclic_gc(self) -> None:
+        frame = {"sections": [{"x": -2, "y": 8, "z": 1}]}
+        self.assertEqual(HOST._call_rust(self.bridge, "echo", frame), frame)
+        gc.collect()
+        if gc.isenabled():
+            self.addCleanup(gc.enable)
+            gc.disable()
+        before = sys.getallocatedblocks()
+        for _ in range(512):
+            HOST._call_rust(self.bridge, "echo", frame)
+        self.assertLess(sys.getallocatedblocks() - before, 512)
 
     def test_owned_copy_preserves_exact_scalar_and_union_values(self) -> None:
         original = {
