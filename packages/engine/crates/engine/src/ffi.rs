@@ -20,10 +20,6 @@ use crate::native::contracts::{
 use crate::native::fluid_eval::NativeFluidEval;
 use crate::native::lod::NativeLod;
 use crate::native::mesh::try_new_registry;
-use crate::raycast::{
-    RAYCAST_CURSOR_BYTES, RAYCAST_INPUT_BYTES, RAYCAST_OUTPUT_BYTES, RaycastBatch, raycast_batch,
-    raycast_cursor_overflow_is_valid,
-};
 use crate::step::{STEP_HEADER_BYTES, STEP_OUTPUT_BYTES, physics_step};
 use crate::worldgen::{
     CHUNK_VOLUME, TREE_BLOCKS_COUNT_BYTES, TREE_BLOCKS_MAX_OUTPUT_BYTES, TREE_BLOCKS_RECORD_BYTES,
@@ -42,9 +38,6 @@ use worldgen::*;
 mod lod;
 #[cfg(test)]
 use lod::*;
-mod raycast;
-#[cfg(test)]
-use raycast::*;
 mod fluid;
 #[cfg(test)]
 pub(crate) use fluid::encode_eval_writes;

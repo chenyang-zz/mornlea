@@ -1,204 +1,335 @@
-use super::{
-    RAYCAST_CURSOR_BYTES, RAYCAST_INPUT_BYTES, RAYCAST_OUTPUT_BYTES, RAYCAST_RECORD_BYTES,
-    RAYCAST_RECORD_CAPACITY, raycast_batch,
+use std::ops::ControlFlow;
+
+use super::{clip_boxes, clip_world, ray_distance_squared, traverse_blocks};
+use crate::native::contracts::raycast::{
+    RayBlockMode, RayBox, RayError, RayFace, RayFluidMode, RayShape, RayTraversalError, RayWorld,
 };
 
-fn read_u32(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
-}
-
-fn read_i32(bytes: &[u8], offset: usize) -> i32 {
-    i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+#[test]
+fn traverse_blocks_uses_z_then_y_then_x_corner_priority() {
+    let mut visited = Vec::new();
+    let result = traverse_blocks([0.5, 0.5, 0.5], [1.5, 1.5, 1.5], 10, |cell| {
+        visited.push(cell);
+        ControlFlow::<()>::Continue(())
+    });
+    assert_eq!(result, Ok(None));
+    assert_eq!(visited, vec![[0, 0, 0], [0, 0, 1], [0, 1, 1], [1, 1, 1]]);
 }
 
 #[test]
-fn raycast_layout_v1_is_stable() {
-    assert_eq!(RAYCAST_INPUT_BYTES, 40);
-    assert_eq!(RAYCAST_CURSOR_BYTES, 64);
-    assert_eq!(RAYCAST_RECORD_BYTES, 20);
-    assert_eq!(RAYCAST_RECORD_CAPACITY, 64);
-    assert_eq!(RAYCAST_OUTPUT_BYTES, 1280);
+fn traverse_blocks_handles_equal_negative_zero_and_non_finite() {
+    let mut visits = 0usize;
+    assert_eq!(
+        traverse_blocks([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 0, |_| {
+            visits += 1;
+            ControlFlow::<()>::Continue(())
+        }),
+        Ok(None)
+    );
+    assert_eq!(visits, 0);
 
-    let input = [
-        0x4d, 0x47, 0x52, 0x31, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa0, 0x3f, 0x00, 0x00, 0x20,
-        0xc0, 0x00, 0x00, 0x70, 0x40, 0x00, 0x00, 0x80, 0xbe, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00,
-        0x40, 0xbf, 0x00, 0x00, 0xd0, 0x40, 0x00, 0x00, 0x00, 0x00,
+    let mut neg_zero_visits = 0usize;
+    assert_eq!(
+        traverse_blocks([-0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 10, |_| {
+            neg_zero_visits += 1;
+            ControlFlow::<()>::Continue(())
+        }),
+        Ok(None)
+    );
+    assert_eq!(neg_zero_visits, 4);
+
+    for (start, end) in [
+        ([f64::NAN, 0.0, 0.0], [1.0, 0.0, 0.0]),
+        ([0.0, 0.0, 0.0], [f64::INFINITY, 0.0, 0.0]),
+        ([f64::NEG_INFINITY, 0.0, 0.0], [1.0, 0.0, 0.0]),
+    ] {
+        assert_eq!(
+            traverse_blocks(start, end, 4, |_| ControlFlow::<()>::Continue(())),
+            Err(RayTraversalError::NonFinite)
+        );
+    }
+}
+
+#[test]
+fn traverse_blocks_applies_start_lerp_and_zero_sign_finite_step() {
+    let mut visited = Vec::new();
+    let result = traverse_blocks([0.0, 0.0, 0.0], [2.0, 0.0, 0.0], 10, |cell| {
+        visited.push(cell);
+        ControlFlow::<()>::Continue(())
+    });
+    assert_eq!(result, Ok(None));
+    assert_eq!(
+        visited,
+        vec![
+            [-1, 0, 0],
+            [-1, 0, 0],
+            [-1, 0, 0],
+            [0, 0, 0],
+            [1, 0, 0],
+            [2, 0, 0]
+        ]
+    );
+}
+
+#[test]
+fn traverse_blocks_enforces_visit_limit_and_handles_i32_max_finitely() {
+    let mut seen = 0usize;
+    assert_eq!(
+        traverse_blocks([0.5, 0.5, 0.5], [4.5, 0.5, 0.5], 0, |_| {
+            seen += 1;
+            ControlFlow::<()>::Continue(())
+        }),
+        Err(RayTraversalError::VisitLimit)
+    );
+    assert_eq!(seen, 0);
+
+    let mut exact = 0usize;
+    assert_eq!(
+        traverse_blocks([0.5, 0.5, 0.5], [4.5, 0.5, 0.5], 5, |_| {
+            exact += 1;
+            ControlFlow::<()>::Continue(())
+        }),
+        Ok(None)
+    );
+    assert_eq!(exact, 5);
+
+    let mut capped = 0usize;
+    assert_eq!(
+        traverse_blocks([0.5, 0.5, 0.5], [5.5, 0.5, 0.5], 5, |_| {
+            capped += 1;
+            ControlFlow::<()>::Continue(())
+        }),
+        Err(RayTraversalError::VisitLimit)
+    );
+    assert_eq!(capped, 5);
+
+    let mut edge_visits = 0usize;
+    assert_eq!(
+        traverse_blocks(
+            [f64::from(i32::MAX), 0.5, 0.5],
+            [f64::from(i32::MAX) + 2.0, 0.5, 0.5],
+            16,
+            |_| {
+                edge_visits += 1;
+                ControlFlow::<()>::Continue(())
+            }
+        ),
+        Ok(None)
+    );
+    assert!(edge_visits > 0 && edge_visits <= 16);
+}
+
+#[test]
+fn approximate_nearest_matches_horizon_tie_order() {
+    assert_eq!(RayFace::approximate_nearest([0.0, 0.0, 0.0]), RayFace::NegZ);
+    assert_eq!(
+        RayFace::approximate_nearest([0.0, -1.0, -1.0]),
+        RayFace::NegY
+    );
+    assert_eq!(RayFace::approximate_nearest([0.0, 0.0, 1.0]), RayFace::PosZ);
+    assert_eq!(
+        RayFace::approximate_nearest([0.0, -0.6428, -0.7660]).opposite(),
+        RayFace::PosZ
+    );
+    assert_eq!(RayFace::approximate_nearest([1.0, 0.0, 0.0]), RayFace::PosX);
+    assert_eq!(
+        RayFace::approximate_nearest([-1.0, 0.0, 0.0]),
+        RayFace::NegX
+    );
+    assert_eq!(RayFace::approximate_nearest([0.0, 1.0, 0.0]), RayFace::PosY);
+    assert_eq!(
+        RayFace::approximate_nearest([0.0, -1.0, 0.0]),
+        RayFace::NegY
+    );
+}
+
+#[test]
+fn clip_boxes_handles_all_faces_sub_voxel_and_inside_hits() {
+    let unit = [RayBox::UNIT];
+    for (start, end, expected_face) in [
+        ([0.5, 0.5, 0.5], [2.5, 0.5, 0.5], RayFace::NegX),
+        ([3.5, 0.5, 0.5], [1.5, 0.5, 0.5], RayFace::PosX),
+        ([2.5, -0.5, 0.5], [2.5, 1.5, 0.5], RayFace::NegY),
+        ([2.5, 2.5, 0.5], [2.5, 0.5, 0.5], RayFace::PosY),
+        ([2.5, 0.5, -1.5], [2.5, 0.5, 1.5], RayFace::NegZ),
+        ([2.5, 0.5, 2.5], [2.5, 0.5, -0.5], RayFace::PosZ),
+    ] {
+        let hit = clip_boxes(&unit, start, end, [2, 0, 0]).unwrap();
+        assert_eq!(hit.face, expected_face);
+        assert!(!hit.inside);
+    }
+
+    // Sub-voxel bed height 9/16: ray at y = 0.7 misses, ray at y = 0.5 hits.
+    let bed = [RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 / 16.0, 1.0])];
+    assert!(clip_boxes(&bed, [0.5, 0.7, -1.0], [0.5, 0.7, 2.0], [0, 0, 0]).is_none());
+    let bed_hit = clip_boxes(&bed, [0.5, 0.5, -1.0], [0.5, 0.5, 2.0], [0, 0, 0]).unwrap();
+    assert_eq!(bed_hit.face, RayFace::NegZ);
+    assert!(!bed_hit.inside);
+
+    // Multi-box union picks the nearer box along the segment.
+    let two = [
+        RayBox::new([0.0, 0.0, 0.6], [1.0, 1.0, 1.0]),
+        RayBox::new([0.0, 0.0, 0.2], [1.0, 1.0, 0.4]),
     ];
-    assert_eq!(&input[0..4], b"MGR1");
-    assert_eq!(read_u32(&input, 4), 1);
-    assert_eq!(read_u32(&input, 8), 1.25_f32.to_bits());
-    assert_eq!(read_u32(&input, 12), (-2.5_f32).to_bits());
-    assert_eq!(read_u32(&input, 16), 3.75_f32.to_bits());
-    assert_eq!(read_u32(&input, 20), (-0.25_f32).to_bits());
-    assert_eq!(read_u32(&input, 24), 0.5_f32.to_bits());
-    assert_eq!(read_u32(&input, 28), (-0.75_f32).to_bits());
-    assert_eq!(read_u32(&input, 32), 6.5_f32.to_bits());
-    assert_eq!(&input[36..40], &[0; 4]);
+    let hit = clip_boxes(&two, [0.5, 0.5, -1.0], [0.5, 0.5, 2.0], [0, 0, 0]).unwrap();
+    assert!((hit.location[2] - 0.2).abs() < 1e-12);
 
-    let mut cursor = [0_u8; RAYCAST_CURSOR_BYTES];
-    cursor[0..4].copy_from_slice(b"MRC1");
-    cursor[4..8].copy_from_slice(&1_u32.to_le_bytes());
-    cursor[8] = 1;
-    for (index, value) in [-7_i32, 8, -9].into_iter().enumerate() {
-        cursor[12 + index * 4..16 + index * 4].copy_from_slice(&value.to_le_bytes());
-    }
-    for (index, value) in [-1_i32, 0, 1].into_iter().enumerate() {
-        cursor[24 + index * 4..28 + index * 4].copy_from_slice(&value.to_le_bytes());
-    }
-    for (index, value) in [4.0_f32, f32::INFINITY, 2.0].into_iter().enumerate() {
-        cursor[36 + index * 4..40 + index * 4].copy_from_slice(&value.to_bits().to_le_bytes());
-    }
-    for (index, value) in [-0.0_f32, f32::INFINITY, 1.25].into_iter().enumerate() {
-        cursor[48 + index * 4..52 + index * 4].copy_from_slice(&value.to_bits().to_le_bytes());
-    }
-    assert_eq!(&cursor[0..4], b"MRC1");
-    assert_eq!(read_u32(&cursor, 4), 1);
-    assert_eq!(&cursor[8..12], &[1, 0, 0, 0]);
-    assert_eq!(
-        [
-            read_i32(&cursor, 12),
-            read_i32(&cursor, 16),
-            read_i32(&cursor, 20)
-        ],
-        [-7, 8, -9]
-    );
-    assert_eq!(
-        [
-            read_i32(&cursor, 24),
-            read_i32(&cursor, 28),
-            read_i32(&cursor, 32)
-        ],
-        [-1, 0, 1]
-    );
-    assert_eq!(read_u32(&cursor, 36), 4.0_f32.to_bits());
-    assert_eq!(read_u32(&cursor, 40), f32::INFINITY.to_bits());
-    assert_eq!(read_u32(&cursor, 44), 2.0_f32.to_bits());
-    assert_eq!(read_u32(&cursor, 48), (-0.0_f32).to_bits());
-    assert_eq!(read_u32(&cursor, 52), f32::INFINITY.to_bits());
-    assert_eq!(read_u32(&cursor, 56), 1.25_f32.to_bits());
-    assert_eq!(&cursor[60..64], &[0; 4]);
-
-    let record = [
-        0xf9, 0xff, 0xff, 0xff, 0x08, 0x00, 0x00, 0x00, 0xf7, 0xff, 0xff, 0xff, 0x03, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0xa0, 0x3f,
+    // Inside start nudges by 0.001 and returns opposite of approximate look direction.
+    let sapling = [RayBox::new([0.1, 0.0, 0.1], [0.9, 0.8, 0.9])];
+    let start = [0.5, 0.07625, 0.5];
+    let end = [
+        start[0],
+        start[1] - 0.642_787_609_686_539_4 * 4.5,
+        start[2] - 0.766_044_443_118_978 * 4.5,
     ];
-    assert_eq!(read_i32(&record, 0), -7);
-    assert_eq!(read_i32(&record, 4), 8);
-    assert_eq!(read_i32(&record, 8), -9);
-    assert_eq!(&record[12..16], &[3, 0, 0, 0]);
-    assert_eq!(read_u32(&record, 16), 1.25_f32.to_bits());
+    let inside = clip_boxes(&sapling, start, end, [0, 0, 0]).unwrap();
+    assert!(inside.inside);
+    assert_eq!(inside.face, RayFace::PosZ);
+
+    // Tiny segment below RAY_EPSILON squared produces no hit.
+    assert!(clip_boxes(&unit, [0.5, 0.5, 0.5], [0.5 + 1e-4, 0.5, 0.5], [0, 0, 0]).is_none());
 }
 
-#[test]
-fn raycast_emits_origin_with_negative_floor() {
-    let input = test_input([-0.25, -1.75, -2.5], [-1.0, 0.0, 0.0], 0.1);
-    let cursor = fresh_cursor();
-
-    let result = raycast_batch(&input, &cursor);
-
-    assert_eq!(result.count, 1);
-    assert!(result.done);
-    assert_eq!(read_i32(&result.output, 0), -1);
-    assert_eq!(read_i32(&result.output, 4), -2);
-    assert_eq!(read_i32(&result.output, 8), -3);
-    assert_eq!(result.output[12], 0xff);
-    assert_eq!(read_u32(&result.output, 16), 0.0_f32.to_bits());
+struct TestWorld {
+    cells: Vec<([i32; 3], u16)>,
+    fail_at: Option<[i32; 3]>,
 }
 
-#[test]
-fn raycast_uses_strict_xyz_tie_priority() {
-    let component = 1.0_f32 / 3.0_f32.sqrt();
-    let input = test_input([0.5; 3], [component; 3], 1.0);
-    let cursor = fresh_cursor();
+impl RayWorld for TestWorld {
+    type Error = &'static str;
+    type Block = u16;
 
-    let result = raycast_batch(&input, &cursor);
-
-    assert_eq!(result.count, 4);
-    assert!(result.done);
-    assert_eq!(record_block(&result.output, 0), [0, 0, 0]);
-    assert_eq!(record_block(&result.output, 1), [1, 0, 0]);
-    assert_eq!(record_block(&result.output, 2), [1, 1, 0]);
-    assert_eq!(record_block(&result.output, 3), [1, 1, 1]);
-    assert_eq!(
-        [result.output[32], result.output[52], result.output[72]],
-        [0, 2, 4]
-    );
-}
-
-#[test]
-fn raycast_includes_exact_endpoint_and_rejects_next_float() {
-    let cursor = fresh_cursor();
-    let exact = raycast_batch(&test_input([0.0, 0.5, 0.5], [1.0, 0.0, 0.0], 6.0), &cursor);
-    assert_eq!(exact.count, 7);
-    assert!(exact.done);
-    assert_eq!(record_block(&exact.output, 6), [6, 0, 0]);
-    assert_eq!(
-        read_u32(&exact.output, 6 * RAYCAST_RECORD_BYTES + 16),
-        6.0_f32.to_bits()
-    );
-
-    let next = f32::from_bits(6.0_f32.to_bits() + 1);
-    let outside = raycast_batch(
-        &test_input([6.0 - next, 0.5, 0.5], [1.0, 0.0, 0.0], 6.0),
-        &cursor,
-    );
-    assert!(outside.done);
-    assert_ne!(record_block(&outside.output, outside.count - 1), [6, 0, 0]);
-}
-
-#[test]
-fn raycast_continues_after_sixty_four_records() {
-    let input = test_input([0.5; 3], [1.0, 0.0, 0.0], 70.0);
-    let first = raycast_batch(&input, &fresh_cursor());
-    assert_eq!(first.count, 64);
-    assert!(!first.done);
-    assert_eq!(record_block(&first.output, 63), [63, 0, 0]);
-
-    let second = raycast_batch(&input, &first.cursor);
-    assert_eq!(second.count, 7);
-    assert!(second.done);
-    assert_eq!(record_block(&second.output, 6), [70, 0, 0]);
-}
-
-#[test]
-fn raycast_wraps_i32_cell_advance() {
-    let input = test_input([i32::MIN as f32, 0.5, 0.5], [-1.0, 0.0, 0.0], 1.0);
-    let result = raycast_batch(&input, &fresh_cursor());
-
-    assert_eq!(record_block(&result.output, 0), [i32::MIN, 0, 0]);
-    assert_eq!(record_block(&result.output, 1), [i32::MAX, 0, 0]);
-    assert_eq!(
-        read_u32(&result.output, RAYCAST_RECORD_BYTES + 16),
-        (-0.0_f32).to_bits()
-    );
-}
-
-fn test_input(origin: [f32; 3], direction: [f32; 3], maximum: f32) -> [u8; RAYCAST_INPUT_BYTES] {
-    let mut input = [0_u8; RAYCAST_INPUT_BYTES];
-    input[0..4].copy_from_slice(b"MGR1");
-    input[4..8].copy_from_slice(&1_u32.to_le_bytes());
-    for (index, value) in origin.into_iter().enumerate() {
-        input[8 + index * 4..12 + index * 4].copy_from_slice(&value.to_bits().to_le_bytes());
+    fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+        if self.fail_at == Some(cell) {
+            return Err("unobserved");
+        }
+        Ok(self
+            .cells
+            .iter()
+            .find(|(pos, _)| *pos == cell)
+            .map_or(0, |(_, id)| *id))
     }
-    for (index, value) in direction.into_iter().enumerate() {
-        input[20 + index * 4..24 + index * 4].copy_from_slice(&value.to_bits().to_le_bytes());
+
+    fn block_shape(
+        &mut self,
+        block: Self::Block,
+        _cell: [i32; 3],
+        _mode: RayBlockMode,
+    ) -> Result<RayShape, Self::Error> {
+        Ok(match block {
+            2 => RayShape::Box(RayBox::UNIT),
+            3 => RayShape::Box(RayBox::new([0.0, 0.0, 0.5], [1.0, 1.0, 1.0])),
+            _ => RayShape::Empty,
+        })
     }
-    input[32..36].copy_from_slice(&maximum.to_bits().to_le_bytes());
-    input
+
+    fn fluid_shape(
+        &mut self,
+        block: Self::Block,
+        _cell: [i32; 3],
+        mode: RayFluidMode,
+    ) -> Result<RayShape, Self::Error> {
+        let picked = match (block, mode) {
+            (_, RayFluidMode::None) => false,
+            (27, RayFluidMode::SourceOnly | RayFluidMode::Any | RayFluidMode::Water) => true,
+            (28, RayFluidMode::Any | RayFluidMode::Water) => true,
+            (3, RayFluidMode::Any | RayFluidMode::Water) => true,
+            _ => false,
+        };
+        Ok(if picked {
+            RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 8.0 / 9.0, 1.0]))
+        } else {
+            RayShape::Empty
+        })
+    }
 }
 
-fn fresh_cursor() -> [u8; RAYCAST_CURSOR_BYTES] {
-    let mut cursor = [0_u8; RAYCAST_CURSOR_BYTES];
-    cursor[0..4].copy_from_slice(b"MRC1");
-    cursor[4..8].copy_from_slice(&1_u32.to_le_bytes());
-    cursor
-}
+#[test]
+fn clip_world_handles_fluid_modes_distance_tie_and_errors() {
+    let mut world = TestWorld {
+        cells: vec![([0, 0, 1], 27), ([0, 0, 2], 2)],
+        fail_at: None,
+    };
+    let none = clip_world(
+        &mut world,
+        [0.5, 0.5, 0.0],
+        [0.5, 0.5, 4.0],
+        RayBlockMode::Outline,
+        RayFluidMode::None,
+        16,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(none.block, 2);
+    assert_eq!(none.hit.cell, [0, 0, 2]);
 
-fn record_block(output: &[u8], index: usize) -> [i32; 3] {
-    let offset = index * RAYCAST_RECORD_BYTES;
-    [
-        read_i32(output, offset),
-        read_i32(output, offset + 4),
-        read_i32(output, offset + 8),
-    ]
+    let source = clip_world(
+        &mut world,
+        [0.5, 0.5, 0.0],
+        [0.5, 0.5, 4.0],
+        RayBlockMode::Outline,
+        RayFluidMode::SourceOnly,
+        16,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(source.block, 27);
+    assert_eq!(source.hit.cell, [0, 0, 1]);
+
+    // Flowing water ignored in SourceOnly, hit in Any/Water.
+    world.cells = vec![([0, 0, 1], 28), ([0, 0, 2], 2)];
+    let flowing_skip = clip_world(
+        &mut world,
+        [0.5, 0.5, 0.0],
+        [0.5, 0.5, 4.0],
+        RayBlockMode::Outline,
+        RayFluidMode::SourceOnly,
+        16,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(flowing_skip.hit.cell, [0, 0, 2]);
+
+    let flowing_hit = clip_world(
+        &mut world,
+        [0.5, 0.5, 0.0],
+        [0.5, 0.5, 4.0],
+        RayBlockMode::Outline,
+        RayFluidMode::Any,
+        16,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(flowing_hit.hit.cell, [0, 0, 1]);
+
+    // Solid wins exact distance ties (waterlogged/coincident front face at z = 0).
+    let mut tie_world = TestWorld {
+        cells: vec![([0, 0, 1], 3)],
+        fail_at: None,
+    };
+    let tie = clip_world(
+        &mut tie_world,
+        [0.5, 0.5, 0.0],
+        [0.5, 0.5, 4.0],
+        RayBlockMode::Outline,
+        RayFluidMode::Water,
+        16,
+    )
+    .unwrap()
+    .unwrap();
+    // Fluid box starts at z = 0.0 (nearer than solid box at z = 0.5).
+    assert!(ray_distance_squared([0.5, 0.5, 0.0], tie.hit.location) <= 1.01);
+
+    tie_world.fail_at = Some([0, 0, 1]);
+    assert_eq!(
+        clip_world(
+            &mut tie_world,
+            [0.5, 0.5, 0.0],
+            [0.5, 0.5, 4.0],
+            RayBlockMode::Outline,
+            RayFluidMode::None,
+            16,
+        ),
+        Err(RayError::World("unobserved"))
+    );
 }

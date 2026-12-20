@@ -29,18 +29,28 @@ impl PhysicsOp for DoublePhysics {
     }
 }
 
-struct DoubleRaycast;
-impl RaycastOp for DoubleRaycast {
-    fn next_batch(&self, _cursor: &mut RayCursor) -> Result<RayBatch, KernelError> {
-        RayBatch::from_parts(
-            [RayRecord {
-                cell: [0; 3],
-                face: RayFace::Origin,
-                distance: 0.0,
-            }; 64],
-            0,
-            true,
-        )
+struct DoubleRayWorld;
+impl RayWorld for DoubleRayWorld {
+    type Error = ();
+    type Block = u16;
+    fn block(&mut self, _cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+        Ok(0)
+    }
+    fn block_shape(
+        &mut self,
+        _block: Self::Block,
+        _cell: [i32; 3],
+        _mode: RayBlockMode,
+    ) -> Result<RayShape, Self::Error> {
+        Ok(RayShape::Empty)
+    }
+    fn fluid_shape(
+        &mut self,
+        _block: Self::Block,
+        _cell: [i32; 3],
+        _mode: RayFluidMode,
+    ) -> Result<RayShape, Self::Error> {
+        Ok(RayShape::Empty)
     }
 }
 
@@ -213,13 +223,13 @@ fn contract_doubles_compile_and_dispatch() {
         },
         grid,
     });
-    let _ = DoubleRaycast.next_batch(
-        &mut RayCursor::try_new(Ray {
-            origin: [0.0; 3],
-            direction: [0.0, 1.0, 0.0],
-            maximum: 1.0,
-        })
-        .unwrap(),
+    let _ = engine::native::raycast::clip_world(
+        &mut DoubleRayWorld,
+        [0.0; 3],
+        [0.0, 1.0, 0.0],
+        RayBlockMode::Outline,
+        RayFluidMode::None,
+        8,
     );
     let perm = [0u8; 512];
     let materials = Materials {

@@ -7,10 +7,6 @@ mod collision;
 mod physics;
 
 #[allow(dead_code)]
-#[path = "numerical_migration/raycast.rs"]
-mod raycast;
-
-#[allow(dead_code)]
 #[path = "numerical_migration/worldgen_chunk.rs"]
 mod worldgen_chunk;
 
@@ -74,17 +70,6 @@ unsafe extern "C" {
         output: *mut u8,
         output_len: usize,
     ) -> u32;
-    fn mornlea_raycast_batch(
-        abi_version: u32,
-        input: *const u8,
-        input_len: usize,
-        cursor: *mut u8,
-        cursor_len: usize,
-        output: *mut u8,
-        output_len: usize,
-        output_count: *mut usize,
-        done: *mut u8,
-    ) -> u32;
     fn mornlea_worldgen_chunk(
         abi_version: u32,
         input: *const u8,
@@ -145,7 +130,6 @@ unsafe extern "C" {
 
 const ENGINE_CANARY_BYTE: u8 = 0xa5;
 const ENGINE_CANARY_WORD: u64 = 0xa5a5_a5a5_a5a5_a5a5;
-const ENGINE_MAX_BATCH_CALLS: usize = 4;
 const ENGINE_MAX_CELLS: usize = 131072;
 
 /// Closed engine route table: the ten ABI families at v11 plus the typed
@@ -153,7 +137,6 @@ const ENGINE_MAX_CELLS: usize = 131072;
 const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
     ("kernel.mornlea_collision_resolve", "11"),
     ("kernel.mornlea_physics_step", "11"),
-    ("kernel.mornlea_raycast_batch", "11"),
     ("kernel.mornlea_worldgen_chunk", "11"),
     ("kernel.mornlea_worldgen_probe", "11"),
     ("kernel.mornlea_tree_blocks", "11"),
@@ -169,7 +152,6 @@ const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
 const ENGINE_BOUNDARY_LABELS: &[&str] = &[
     "kernel.mornlea_collision_resolve/11/short-output-15",
     "kernel.mornlea_physics_step/11/ulp-sweep-reject",
-    "kernel.mornlea_raycast_batch/11/record-65",
     "kernel.mornlea_worldgen_chunk/11/signed-extreme",
     "kernel.mornlea_worldgen_probe/11/query-65",
     "kernel.mornlea_tree_blocks/11/short-by-one",
@@ -301,92 +283,6 @@ fn execute_engine_physics(case: &FrozenCase) -> serde_json::Value {
         fields.insert(
             "f32_bits".to_string(),
             serde_json::Value::Array(engine_f32_hex(&output[..24])),
-        );
-    }
-    serde_json::json!({"kind": kind, "category": category, "fields": fields})
-}
-
-fn execute_engine_raycast(case: &FrozenCase) -> serde_json::Value {
-    let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    assert_eq!(args.abi_version, engine_abi_version());
-    assert_eq!(
-        case.input.len(),
-        104,
-        "case {} raycast input must carry request plus cursor",
-        case.id
-    );
-    let version = args.abi_version;
-    let request = case.input[..40].to_vec();
-    let mut cursor = case.input[40..].to_vec();
-    let mut output = vec![ENGINE_CANARY_BYTE; args.output_capacity];
-    let mut batches = Vec::new();
-    let mut status = 0;
-    for _ in 0..ENGINE_MAX_BATCH_CALLS {
-        let mut count = usize::MAX;
-        let mut done = 0xff_u8;
-        status = unsafe {
-            mornlea_raycast_batch(
-                version,
-                request.as_ptr(),
-                request.len(),
-                cursor.as_mut_ptr(),
-                cursor.len(),
-                output.as_mut_ptr(),
-                output.len(),
-                &mut count,
-                &mut done,
-            )
-        };
-        if status != 0 {
-            break;
-        }
-        let records = engine_hex_lines(&output[..count * 20], 20);
-        let distances = output[..count * 20]
-            .chunks_exact(20)
-            .map(|record| {
-                serde_json::Value::String(format!(
-                    "{:08x}",
-                    u32::from_le_bytes(record[16..20].try_into().expect("distance slice"))
-                ))
-            })
-            .collect::<Vec<_>>();
-        batches.push(serde_json::json!({
-            "count": count as u64,
-            "done": if done == 1 { 1 } else { 0 },
-            "records": records,
-            "distances": distances,
-            "cursor_sha256": engine_digest_hex(&cursor),
-        }));
-        if done == 1 {
-            break;
-        }
-    }
-    let category = engine_status_category(status)
-        .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
-    let mut fields = engine_ok_fields(status, output.len(), engine_digest_hex(&output));
-    let kind = if status == 0 { "ok" } else { "error" };
-    if status == 0 {
-        assert!(
-            !batches.is_empty()
-                && batches.last().expect("batch").get("done") == Some(&serde_json::Value::from(1)),
-            "case {} sequence finished without a done batch",
-            case.id
-        );
-        let last_count = batches
-            .last()
-            .expect("batch")
-            .get("count")
-            .and_then(|v| v.as_u64())
-            .expect("count") as usize;
-        fields.insert("batches".to_string(), serde_json::Value::Array(batches));
-        fields.insert(
-            "used_payload_sha256".to_string(),
-            serde_json::Value::String(engine_digest_hex(&output[..last_count * 20])),
-        );
-    } else {
-        fields.insert(
-            "cursor_sha256".to_string(),
-            serde_json::Value::String(engine_digest_hex(&cursor)),
         );
     }
     serde_json::json!({"kind": kind, "category": category, "fields": fields})
@@ -850,7 +746,6 @@ fn execute_engine_case(case: &FrozenCase) -> serde_json::Value {
     match route.0 {
         "kernel.mornlea_collision_resolve" => execute_engine_collision(case),
         "kernel.mornlea_physics_step" => execute_engine_physics(case),
-        "kernel.mornlea_raycast_batch" => execute_engine_raycast(case),
         "kernel.mornlea_worldgen_chunk" => execute_engine_chunk(case),
         "kernel.mornlea_worldgen_probe" => execute_engine_probe(case),
         "kernel.mornlea_tree_blocks" => execute_engine_tree(case),
@@ -1078,7 +973,6 @@ fn engine_kernel_provenance_binds_live_sources() {
         let provider = match id {
             "kernel.mornlea_collision_resolve" => "collision",
             "kernel.mornlea_physics_step" => "physics",
-            "kernel.mornlea_raycast_batch" => "raycast",
             "kernel.mornlea_worldgen_chunk" => "worldgen",
             "kernel.mornlea_worldgen_probe" => "world_probe",
             "kernel.mornlea_tree_blocks" => "tree",
