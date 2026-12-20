@@ -1,12 +1,13 @@
 use super::*;
 use crate::core::command_outcome::CommandDisposition;
 use crate::core::contracts::{
-    ActorBody, ActorRecord, EnvironmentState, RuleEffect, RuleTunables, ServerLimits, TickBudget,
+    ActorBody, ActorRecord, BlockObservation, EnvironmentState, RuleEffect, RuleTunables,
+    ServerLimits, TickBudget,
 };
 use crate::core::state::AuthorityState;
 use domain::{
-    ChunkPos, CommandEnvelope, CommandEnvelopeParts, FiniteVec3, MotionState, MotionStateParts,
-    SurvivalState, SurvivalStateParts, Weather,
+    ChunkPos, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3, MotionState,
+    MotionStateParts, SurvivalState, SurvivalStateParts, Weather,
 };
 use storage::{PlayerLocation, PlayerSave};
 
