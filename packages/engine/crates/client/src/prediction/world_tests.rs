@@ -684,3 +684,52 @@ fn oversized_sweep_preserves_owner_and_sequence_for_retry() {
         .unwrap();
     assert_eq!(owner.pending.len(), 1);
 }
+
+#[test]
+fn door_upper_blocks_movement_only_above_lower_door() {
+    for (lower_id, expect_blocked) in [(64, true), (2, false)] {
+        let world = world(Dimension::OVERWORLD, |pos| {
+            if pos.y() == -1 || pos == BlockPos::new(0, 0, 0) {
+                2
+            } else if pos == BlockPos::new(1, 0, 0) {
+                lower_id
+            } else if pos == BlockPos::new(1, 1, 0) {
+                70
+            } else {
+                0
+            }
+        });
+        let mut owner = owner(
+            &authority(
+                1,
+                0,
+                Dimension::OVERWORLD,
+                [0.5, 1.0, 0.5],
+                [12.0, 0.0, 0.0],
+                true,
+            ),
+            &world,
+        );
+        owner.admit_through(1).unwrap();
+        owner
+            .predict_world(1, control(), &world, Dimension::OVERWORLD)
+            .unwrap();
+        let projected = owner
+            .projection()
+            .unwrap()
+            .predicted_pose()
+            .unwrap()
+            .position();
+        if expect_blocked {
+            assert!(
+                projected[0] < 0.71,
+                "lower {lower_id} should block upper door panel, got {projected:?}"
+            );
+        } else {
+            assert!(
+                projected[0] > 0.75,
+                "orphaned upper door should not block movement, got {projected:?}"
+            );
+        }
+    }
+}

@@ -277,7 +277,13 @@ pub(super) fn sneak_edge_holds(
         let Some(observed) = view.observation(dimension, pos) else {
             return Ok(true);
         };
-        if collision_cell(observed.block)?.used() > 0 {
+        if world::block_collision_box(observed.block, || {
+            let below_y = pos.y().checked_sub(1)?;
+            view.observation(dimension, BlockPos::new(pos.x(), below_y, pos.z()))
+                .map(|below| below.block)
+        })
+        .is_some()
+        {
             return Ok(true);
         }
     }

@@ -344,14 +344,8 @@ pub struct WorldBlockCursor<'a> {
 }
 
 impl<'a> WorldBlockCursor<'a> {
-    /// Returns a loaded block, or `None` for missing columns and out-of-height cells.
-    pub fn block_at(&mut self, position: BlockPos) -> Option<u16> {
-        if !(protocol::MIN_Y..protocol::MAX_Y).contains(&position.y()) {
-            return None;
-        }
-        let cx = i64::from(position.x() >> 4);
-        let cz = i64::from(position.z() >> 4);
-        let content = match self.cached {
+    fn column(&mut self, cx: i64, cz: i64) -> Option<&'a world::ChunkContent> {
+        match self.cached {
             Some((cached_x, cached_z, content)) if cached_x == cx && cached_z == cz => content,
             _ => {
                 let content = self
@@ -362,8 +356,29 @@ impl<'a> WorldBlockCursor<'a> {
                 self.cached = Some((cx, cz, content));
                 content
             }
-        }?;
+        }
+    }
+
+    /// Returns a loaded block, or `None` for missing columns and out-of-height cells.
+    pub fn block_at(&mut self, position: BlockPos) -> Option<u16> {
+        if !(protocol::MIN_Y..protocol::MAX_Y).contains(&position.y()) {
+            return None;
+        }
+        let content = self.column(i64::from(position.x() >> 4), i64::from(position.z() >> 4))?;
         content.block_at(position)
+    }
+
+    /// Returns `true` only when the loaded section is uniformly non-colliding.
+    pub fn section_is_empty(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
+        let Some(sy) = section_y
+            .checked_add(4)
+            .and_then(|s| usize::try_from(s).ok())
+            .filter(|&s| s < 24)
+        else {
+            return false;
+        };
+        self.column(i64::from(chunk[0]), i64::from(chunk[1]))
+            .is_some_and(|content| content.section_is_empty(sy))
     }
 }
 
@@ -415,5 +430,10 @@ mod tests {
                 "pos {pos:?}"
             );
         }
+        assert!(cursor.section_is_empty([0, 0], 0));
+        assert!(!cursor.section_is_empty([0, 0], 4));
+        assert!(!cursor.section_is_empty([9, 9], 0));
+        assert!(!cursor.section_is_empty([0, 0], -5));
+        assert!(!cursor.section_is_empty([0, 0], 20));
     }
 }

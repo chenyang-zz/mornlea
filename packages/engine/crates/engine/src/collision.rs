@@ -57,12 +57,12 @@ fn collide_box(axis: usize, entity: CollisionBox, collider: CollisionBox, amount
     }
     let p = (axis + 1) % 3;
     let q = (axis + 2) % 3;
-    if !(entity.minimum[p] + COLLISION_EPSILON < collider.maximum[p])
+    if entity.minimum[p] + COLLISION_EPSILON >= collider.maximum[p]
         || entity.maximum[p] - COLLISION_EPSILON < collider.minimum[p]
     {
         return amount;
     }
-    if !(entity.minimum[q] + COLLISION_EPSILON < collider.maximum[q])
+    if entity.minimum[q] + COLLISION_EPSILON >= collider.maximum[q]
         || entity.maximum[q] - COLLISION_EPSILON < collider.minimum[q]
     {
         return amount;
@@ -75,7 +75,7 @@ fn collide_box(axis: usize, entity: CollisionBox, collider: CollisionBox, amount
                 return amount.min(distance);
             }
         }
-    } else if amount < 0.0 && !(entity.minimum[axis] + COLLISION_EPSILON < collider.maximum[axis]) {
+    } else if amount < 0.0 && entity.minimum[axis] + COLLISION_EPSILON >= collider.maximum[axis] {
         let distance = collider.maximum[axis] - entity.minimum[axis];
         if distance <= COLLISION_EPSILON {
             return amount.max(distance);

@@ -19,6 +19,7 @@ impl TaggedBox {
     };
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(super) enum InlineColliders {
     Inline {
         items: [TaggedBox; INLINE_COLLIDERS_CAP],

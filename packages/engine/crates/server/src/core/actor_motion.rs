@@ -1,19 +1,16 @@
-//! Authority reads staged blocks only after bounding the integrated sweep.
+//! Authority advances actors directly against chunk-cached world collision reads.
 
 use domain::{BlockPos, Dimension};
 use engine::native::contracts::{
-    CollisionCell, CollisionGrid, PhysicsControls, PhysicsResult, PhysicsState, PhysicsTuning,
+    CollisionError, PhysicsControls, PhysicsResult, PhysicsState, PhysicsTuning,
 };
 use engine::native::physics::PreparedMotion;
 
 use super::contracts::ServerError;
-use super::state::AuthorityReadView;
+use super::state::{AuthorityCollisionReader, AuthorityReadView};
 
 const HALF_WIDTH: f32 = 0.3;
 const PLAYER_HEIGHT: f32 = 1.8;
-const COLLISION_EPSILON: f32 = 1e-5;
-const GROUND_PROBE: f32 = 1e-4;
-const PRISM_MAX_CELLS: u64 = 4096;
 
 pub(crate) enum Body {
     Player,
@@ -47,31 +44,12 @@ impl Body {
         };
         let failure = |_| ServerError::Internal { invariant };
         let motion = PreparedMotion::try_new(state, controls, tuning).map_err(failure)?;
-        let sweep = motion.sweep();
-        let (origin, dimensions) = step_prism(
-            state.position,
-            sweep.minimum,
-            sweep.maximum,
-            tuning.step_height,
-        )?;
-        let cells = prism_cells(view, dimension, origin, dimensions)?;
-        let grid = CollisionGrid::try_new(origin, dimensions, &cells).map_err(|_| match self {
-            Self::Player | Self::Passive => ServerError::InvalidInput { field: "actor" },
-            Self::Hostile => ServerError::Internal {
-                invariant: "hostile motion grid",
-            },
-            Self::Companion => ServerError::Internal {
-                invariant: "companion motion grid",
-            },
-        })?;
-        motion.resolve(grid).map_err(failure)
+        let mut reader = AuthorityCollisionReader::new(view, dimension);
+        motion.resolve_world(&mut reader).map_err(|err| match err {
+            CollisionError::InvalidInput => ServerError::InvalidInput { field: "actor" },
+            CollisionError::World(never) => match never {},
+        })
     }
-}
-
-pub(crate) fn collision_cell(block: u16) -> Result<CollisionCell, ServerError> {
-    world::collision_cell(block).map_err(|_| ServerError::Internal {
-        invariant: "player motion grid",
-    })
 }
 
 pub(crate) fn submersion_flags(
@@ -145,78 +123,4 @@ fn checked_ceil(value: f32) -> Result<i32, ServerError> {
         return Err(ServerError::InvalidInput { field: "actor" });
     }
     Ok(ceiling as i32)
-}
-
-fn step_prism(
-    position: [f32; 3],
-    sweep_min: [f32; 3],
-    sweep_max: [f32; 3],
-    step_height: f32,
-) -> Result<([i32; 3], [u32; 3]), ServerError> {
-    let minimum = [
-        position[0] + sweep_min[0] - HALF_WIDTH - COLLISION_EPSILON,
-        position[1] + 0.0f32.min(sweep_min[1]).min(step_height) - GROUND_PROBE - COLLISION_EPSILON,
-        position[2] + sweep_min[2] - HALF_WIDTH - COLLISION_EPSILON,
-    ];
-    let maximum = [
-        position[0] + sweep_max[0] + HALF_WIDTH + COLLISION_EPSILON,
-        position[1] + 0.0f32.max(sweep_max[1]).max(step_height) + PLAYER_HEIGHT + COLLISION_EPSILON,
-        position[2] + sweep_max[2] + HALF_WIDTH + COLLISION_EPSILON,
-    ];
-    let origin = [
-        checked_floor(minimum[0])?,
-        checked_floor(minimum[1])?,
-        checked_floor(minimum[2])?,
-    ];
-    let end = [
-        checked_floor(maximum[0])?,
-        checked_floor(maximum[1])?,
-        checked_floor(maximum[2])?,
-    ];
-    let mut dimensions = [0u32; 3];
-    let mut cells: u64 = 1;
-    for axis in 0..3 {
-        let span = i64::from(end[axis]) - i64::from(origin[axis]) + 1;
-        if span <= 0 || span > u64::from(u32::MAX) as i64 {
-            return Err(ServerError::InvalidInput { field: "actor" });
-        }
-        if i64::from(origin[axis]) + span - 1 > i64::from(i32::MAX) {
-            return Err(ServerError::InvalidInput { field: "actor" });
-        }
-        dimensions[axis] = span as u32;
-        cells *= span as u64;
-        if cells > PRISM_MAX_CELLS {
-            return Err(ServerError::InvalidInput { field: "actor" });
-        }
-    }
-    Ok((origin, dimensions))
-}
-
-fn prism_cells(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    origin: [i32; 3],
-    dimensions: [u32; 3],
-) -> Result<Vec<CollisionCell>, ServerError> {
-    let total = u64::from(dimensions[0]) * u64::from(dimensions[1]) * u64::from(dimensions[2]);
-    let mut cells = Vec::new();
-    cells
-        .try_reserve_exact(total as usize)
-        .map_err(|_| ServerError::InvalidInput { field: "actor" })?;
-    for y in 0..dimensions[1] {
-        for x in 0..dimensions[0] {
-            for z in 0..dimensions[2] {
-                let pos = BlockPos::new(
-                    origin[0] + x as i32,
-                    origin[1] + y as i32,
-                    origin[2] + z as i32,
-                );
-                match view.live_collision_block(dimension, pos) {
-                    None => cells.push(CollisionCell::default()),
-                    Some(block) => cells.push(collision_cell(block)?),
-                }
-            }
-        }
-    }
-    Ok(cells)
 }

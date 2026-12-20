@@ -196,6 +196,7 @@ impl<'a> AuthorityReadView<'a> {
     }
     /// Managed collision reads normalize out-of-height air without a mutation address.
     /// In-height reads retain current observations and their trace refusal policy.
+    #[cfg(test)]
     pub(crate) fn live_collision_block(
         &self,
         dimension: Dimension,
