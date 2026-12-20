@@ -11,7 +11,7 @@ def test_desktop_package_ships_native_libraries_and_default_notices(
     shutil.copy(repo_root / "Makefile", tmp_path)
     release = tmp_path / "packages/engine/target/release"
     release.mkdir(parents=True)
-    for lib in ("engine", "client"):
+    for lib in ("engine", "client_legacy"):
         (release / f"libmornlea_{lib}.dylib").write_text(lib)
     pack = Path("packages/client/assets/packs/pastelcraft")
     notices = ("ATTRIBUTION.md", "LICENSE.txt", "PROVENANCE.json")
@@ -23,7 +23,7 @@ def test_desktop_package_ships_native_libraries_and_default_notices(
         cwd=tmp_path,
         check=True,
     )
-    for lib in ("engine", "client"):
+    for lib in ("engine", "client_legacy"):
         assert (tmp_path / "bin" / f"libmornlea_{lib}.dylib").read_text() == lib
     for name in notices:
         assert (tmp_path / "bin/third-party/pastelcraft" / name).read_bytes() == (
@@ -346,12 +346,12 @@ def test_changed_checks_select_only_affected_files(
     assert mixed.index("make rust\n") < mixed.index("cargo test")
     assert "--lib" not in mixed and "pnpm" not in mixed
 
-    frontend = tmp_path / "packages/engine/crates/client/frontend/src/bridge"
+    frontend = tmp_path / "packages/engine/crates/client_legacy/frontend/src/bridge"
     frontend.mkdir(parents=True)
     (frontend / "client.ts").touch()
     web = preview()
     assert "vitest related" in web and "src/bridge/client.ts" in web
-    assert "-p client" not in web
+    assert "-p client_legacy" not in web
 
 
 def test_short_crate_names_in_changed_checks(repo_root: Path, monkeypatch):
@@ -363,7 +363,7 @@ def test_short_crate_names_in_changed_checks(repo_root: Path, monkeypatch):
     ]
     for source, package in [
         ("include/mornlea_engine.h", "engine"),
-        ("include/mornlea_client.h", "client"),
+        ("include/mornlea_client.h", "client_legacy"),
         ("crates/godot/src/lib.rs", "godot@0.1.0"),
     ]:
         plan = list(commands({f"packages/engine/{source}"}))
@@ -453,7 +453,7 @@ def test_webview_changes_verify_the_bundle(
         "commands"
     ]
     monkeypatch.chdir(tmp_path)
-    webview = Path("packages/engine/crates/client/frontend")
+    webview = Path("packages/engine/crates/client_legacy/frontend")
     board = Path("packages/tools/agent-board/web")
     for root in (webview, board):
         (root / "src").mkdir(parents=True)
@@ -485,7 +485,7 @@ def test_webview_dist_check_compares_the_complete_build(
     script = Path("scripts/ci/check-webview-dist.sh")
     (tmp_path / script.parent).mkdir(parents=True)
     shutil.copy(repo_root / script, tmp_path / script)
-    webview = tmp_path / "packages/engine/crates/client/frontend"
+    webview = tmp_path / "packages/engine/crates/client_legacy/frontend"
     dist = webview / "dist"
     dist.mkdir(parents=True)
     bundle = dist / "index.js"

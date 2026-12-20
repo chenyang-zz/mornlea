@@ -65,7 +65,7 @@ class RunnerTests(unittest.TestCase):
     def test_contract_digest_follows_manifest_order_and_requires_nested_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
-            core = repo / "packages/engine/crates/client_core"
+            core = repo / "packages/engine/crates/client"
             frame = "src/presentation/frame/terrain.rs"
             family = "src/contracts/family.rs"
             for name in (frame, family):
@@ -96,7 +96,9 @@ class RunnerTests(unittest.TestCase):
                 runner.validate_report(dict(REPORT, **{key: value}), SOURCE, CONTRACT)
         with self.assertRaises(ValueError):
             runner.validate_report(
-                {k: v for k, v in REPORT.items() if k != "preparation"}, SOURCE, CONTRACT
+                {k: v for k, v in REPORT.items() if k != "preparation"},
+                SOURCE,
+                CONTRACT,
             )
 
     def test_json_duplicate_and_nonfinite_values_are_refused(self):
@@ -167,7 +169,10 @@ class RunnerTests(unittest.TestCase):
                     2,
                 )
                 pids.append(
-                    (root / f"iteration-{index + 1}.log").read_text().split("pid=")[1].strip()
+                    (root / f"iteration-{index + 1}.log")
+                    .read_text()
+                    .split("pid=")[1]
+                    .strip()
                 )
             self.assertNotEqual(*pids)
 
@@ -193,7 +198,9 @@ class RunnerTests(unittest.TestCase):
                 ],
             )
             for command in commands:
-                subprocess.run(["git", "-C", str(root), *command], check=True, capture_output=True)
+                subprocess.run(
+                    ["git", "-C", str(root), *command], check=True, capture_output=True
+                )
             self.assertEqual(len(runner.source_identity(root)), 40)
             source.write_text("changed")
             with self.assertRaisesRegex(ValueError, "uncommitted"):
@@ -208,9 +215,13 @@ class RunnerTests(unittest.TestCase):
             root = Path(directory)
             scripts = root / "scripts/godot"
             (scripts / "py4godot").mkdir(parents=True)
-            (scripts / "python-version.env").write_text("PY4GODOT_CPYTHON_VERSION=3.14.4\n")
+            (scripts / "python-version.env").write_text(
+                "PY4GODOT_CPYTHON_VERSION=3.14.4\n"
+            )
             (scripts / "py4godot/build-inputs.env").write_text(
-                "PY4GODOT_HARDENED_LOADER_SHA256=" + hashlib.sha256(b"loader").hexdigest() + "\n"
+                "PY4GODOT_HARDENED_LOADER_SHA256="
+                + hashlib.sha256(b"loader").hexdigest()
+                + "\n"
                 "PY4GODOT_HARDENED_ARTIFACT_SHA256=" + "a" * 64 + "\n"
             )
             project = root / "project"
@@ -233,7 +244,8 @@ class RunnerTests(unittest.TestCase):
             )
             (cache / "ordinary.py").write_bytes(b"source")
             self.assertNotEqual(
-                after["static_sha256"], runner.python_identity(root, project)["static_sha256"]
+                after["static_sha256"],
+                runner.python_identity(root, project)["static_sha256"],
             )
 
     def test_stale_result_is_refused_before_process_launch(self):
@@ -283,7 +295,9 @@ class RunnerTests(unittest.TestCase):
             ("--core", "pilot", "--exercise-session"),
         ):
             with self.subTest(args=args):
-                result = subprocess.run([str(smoke), *args], capture_output=True, text=True)
+                result = subprocess.run(
+                    [str(smoke), *args], capture_output=True, text=True
+                )
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("together", result.stderr)
 

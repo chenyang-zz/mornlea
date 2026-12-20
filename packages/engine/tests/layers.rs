@@ -72,7 +72,7 @@ pub fn check(name: &str) {
         "engine" => &["sha2"],
         "protocol" | "storage" => &["domain", "zstd"],
         "world" => &["domain", "engine"],
-        "client_core" => &["domain", "engine", "world", "protocol"],
+        "client" => &["domain", "engine", "world", "protocol"],
         "server" => &[
             "domain",
             "engine",
@@ -85,8 +85,8 @@ pub fn check(name: &str) {
             "libc",
             "windows-sys",
         ],
-        "godot" => &["client_core", "domain", "protocol", "godot"],
-        "client" => &[
+        "godot" => &["client", "domain", "protocol", "godot"],
+        "client_legacy" => &[
             "block2",
             "objc2",
             "objc2-foundation",
@@ -106,7 +106,7 @@ pub fn check(name: &str) {
             "{name} cannot depend on {dep} in production"
         );
     }
-    if matches!(name, "server" | "client_core") {
+    if matches!(name, "server" | "client") {
         assert!(actual.contains("world"), "{name} must share world rules");
     }
     if matches!(name, "storage" | "protocol" | "world") {

@@ -1,40 +1,4 @@
 #!/usr/bin/env bash
-# Build the Go client core as a c-shared dynamic library into the Godot
-# bridge distribution tree, colocate the Rust engine dynamic libraries it
-# links, and optionally verify the loaded contract.
-#
-# Rulings pinned by this script (mirror scripts/godot/build-extension.sh and
-# apps/mornlea-godot/addons/mornlea_bridge/mornlea_bridge.gdextension):
-#   - Target naming: macOS builds are distributed through the established
-#     "macos-universal" directory, the same tree the GDExtension descriptor
-#     selects for every macOS arch. The Go pilot core is a single host-arch
-#     slice inside that directory; a true universal library would need a
-#     lipo of two Go builds plus matching universal engine libraries and is
-#     reserved for a later change, exactly like the host-only GDExtension
-#     slice build-extension.sh places there today.
-#   - Generated header: go build -buildmode=c-shared emits a derived header
-#     (libmornlea_client_core.h) next to the library. It is deleted here;
-#     the canonical ABI contract stays the committed
-#     packages/client/cmd/mornlea-godot-core/include/mornlea_client_core.h,
-#     and the export-declaration content of the generated file is pinned by
-#     the nm symbol verification below instead of a drifting second header.
-#   - Linux uses libmornlea_client_core.so and libmornlea_engine.so with a
-#     $ORIGIN RUNPATH. Verification loads a detached copy without loader env
-#     overrides; the macOS renderer is not part of the Linux Godot bundle.
-#   - Engine colocation: the macOS core transitively links libmornlea_engine.dylib
-#     (through packages/shared/nativeabi) and libmornlea_client.dylib
-#     (through packages/client/client). Both are copied from the canonical
-#     engine release directory and the core's link-time absolute rpaths are
-#     replaced with @loader_path so both dependencies resolve from the same
-#     distribution directory. The engine release directory is produced by
-#     "make rust"; this script never rebuilds Rust itself.
-#   - Cache discipline: no repository-external persistent cache is needed.
-#     The Go build uses the standard user-level Go build cache (GOCACHE),
-#     and the verification caller below is compiled inside a mktemp scratch
-#     directory that the exit trap removes. The script writes only inside
-#     apps/mornlea-godot/addons/mornlea_bridge/bin/, the user-level Go
-#     build cache, and that scratch directory; it never writes system
-#     directories.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -112,7 +76,7 @@ done
 case "${target}" in
   aarch64-apple-darwin|x86_64-apple-darwin)
     platform_dir="macos-universal"
-    engine_libraries=(libmornlea_engine.dylib libmornlea_client.dylib)
+    engine_libraries=(libmornlea_engine.dylib libmornlea_client_legacy.dylib)
     ;;
   x86_64-unknown-linux-gnu)
     platform_dir="linux-x86_64"
@@ -261,14 +225,14 @@ if [[ "${verify}" == "true" ]]; then
     dependencies="$(patchelf --print-needed "${core_library}")"
     grep -qx 'libmornlea_engine.so' <<<"${dependencies}" || \
       fail "client core is missing its Linux engine dependency"
-    [[ "${dependencies}" != *libmornlea_client* ]] || \
+    [[ "${dependencies}" != *libmornlea_client_legacy* ]] || \
       fail "Linux Godot core must not depend on the macOS renderer"
     while IFS= read -r dependency; do
       [[ "${dependency}" != */* ]] || fail "absolute ELF dependency: ${dependency}"
     done <<<"${dependencies}"
     printf 'client-core dependencies verified: $ORIGIN resolves %s\n' "${destination_dir}/libmornlea_engine.so"
   else
-    for dependency in '@rpath/libmornlea_engine.dylib' '@rpath/libmornlea_client.dylib'; do
+    for dependency in '@rpath/libmornlea_engine.dylib' '@rpath/libmornlea_client_legacy.dylib'; do
       otool -L "${core_library}" | grep -qF "${dependency}" || \
         fail "client core is missing dynamic-library dependency ${dependency}"
     done
@@ -292,7 +256,7 @@ if [[ "${verify}" == "true" ]]; then
       esac
     done <<<"${core_rpaths}"
     printf 'client-core dependencies verified: @loader_path resolves %s and %s\n' \
-      "${destination_dir}/libmornlea_engine.dylib" "${destination_dir}/libmornlea_client.dylib"
+      "${destination_dir}/libmornlea_engine.dylib" "${destination_dir}/libmornlea_client_legacy.dylib"
 
   fi
 

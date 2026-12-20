@@ -18,7 +18,7 @@ Godot 场景 / 设备 / 嵌入式 Python
 godot（Rust GDExtension；唯一桥接层与家族注册表）
             │ 语义输入批次 / 不可变展示帧
             ▼
-client_core（F3 已验收；会话、镜像、预测、帧构建）
+client（F3 已验收；会话、镜像、预测、帧构建）
             │ v45 协议帧，承载于 Memory 或 TCP
             ▼
 server（F2 库及可选服务端，唯一权威与 tick 所有者）
@@ -31,7 +31,7 @@ server（F2 库及可选服务端，唯一权威与 tick 所有者）
 独立 Python Agent ── 带版本的回环 HTTP/MCP ──► 服务器候选动作入口
 ```
 
-`domain`、`protocol` 和 `storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `client_core` 拥有会话、镜像、预测和不可变语义发布；`godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `client` 渲染器 ABI 与客户端核心不同。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
+`domain`、`protocol` 和 `storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `client` 拥有会话、镜像、预测和不可变语义发布；`godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `client_legacy` 渲染器 ABI 与客户端核心不同。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
 
 依赖图必须无环：domain 不依赖运行时；protocol 依赖 domain；storage 编解码器使用已校验值；kernel 拥有数值算法；server 和 client core 只向下依赖；Godot 适配器依赖 client core；Python 仅使用桥接层给出的有类型数据。client core 不导入 server 或 storage；两个 Python 环境互不导入。
 
@@ -49,8 +49,8 @@ server（F2 库及可选服务端，唯一权威与 tick 所有者）
 | S2 | `server::transport`：Memory/TCP 分帧与会话准入 | 本地游玩、局域网、客户端测试 | S1 后的目标接口；共用核心路径。 |
 | S3 | `server::persistence`：异步请求、确认与恢复 | server core、激活工具 | S1/S0 后的目标接口；世界只允许一个可写租约。 |
 | S4 | `server::agent`：有界候选结果适配器 | server core、Agent 服务 | S1 后的目标接口；现有 HTTP/MCP 合同保持独立。 |
-| C1 | `client_core::session`：状态、镜像、预测、纠正 | Godot 适配器、无界面回放 | F3 源码 `2cea2020091168ea5a6845517bc49ccbdbae0268` 已接受，使用已验收的 F1/F2 会话前置契约。 |
-| C2 | `client_core::presentation`：不可变帧与有界准备 | Godot 适配器、功能家族 | 同一源码上的 F3 已接受；每次有界原子发布统一 epoch/revision。 |
+| C1 | `client::session`：状态、镜像、预测、纠正 | Godot 适配器、无界面回放 | F3 源码 `2cea2020091168ea5a6845517bc49ccbdbae0268` 已接受，使用已验收的 F1/F2 会话前置契约。 |
+| C2 | `client::presentation`：不可变帧与有界准备 | Godot 适配器、功能家族 | 同一源码上的 F3 已接受；每次有界原子发布统一 epoch/revision。 |
 | G1 | `godot`：有类型桥接、ABI/家族协商、生命周期 | 嵌入式 Python 宿主 | 同一源码上的 F3 Rust 核心生产者已接受，原生验收覆盖 Darwin arm64；Go ABI 保留为独立试点。 |
 | V1 | 地形、角色、UI、音频、输入、生命周期语义家族 | Godot/Python 功能 P8–P11 | 十类 Rust 语义生产者随 C2/G1 验收；P8–P11 功能消费者仍须独立过门，逐家族版本化与禁用。 |
 | T1 | 回放、诊断、资产与桌面激活清单 | P12/P13/P14 工具 | 所属运行时契约之后的目标接口；不得形成第二权威。 |

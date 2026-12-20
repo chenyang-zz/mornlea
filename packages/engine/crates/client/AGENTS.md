@@ -1,10 +1,10 @@
-# Rust graphics client
+# Rust client core
 
-This crate owns the macOS window, input, GPU renderer, and in-process WKWebView. Windowing and rendering compile only on macOS. The camera math is portable. The Go client owns game and menu state, the Go ABI bridge, and audio output.
+This crate owns the semantic client session, confirmed mirror, reversible prediction, and complete presentation frames. It depends on `domain`, `protocol`, `world`, and `engine`. Keep server, storage, and presentation host code outside this crate.
 
-- `src/ffi.rs` implements the client ABI. Keep it in sync with [the C header](../../include/mornlea_client.h), the [Go bridge](../../../client/client/), the ABI version, and cross-language tests. Validate the calling thread, handle, layout, lengths, and capacities before touching caller buffers. Convert panics to status codes and leave caller output unchanged on failure.
-- `src/render/` owns pass order, resource pools, shaders and GPU layouts. After warmup, reuse per-frame resources. Report capacity exhaustion or apply the existing whole-batch skip policy.
-- `src/webview.rs` embeds [the frontend](frontend/AGENTS.md) and serves it through `mornlea://`. `src/overlay.rs` owns native input participation. Apply the first phase and cursor state on mount. Clear native key and button state at focus handoff. Captured `GameOverlay` passes input through to winit. Free cursor and game panels let the WebView consume it.
-- `src/capture.rs` handles offscreen capture. Capture and benchmark paths use no interactive window, cursor capture, WebView, or audio device. Keep the environment-gated overlay spike out of production input handling and the ABI.
+- Start at `ClientCore::new` and the `ClientEndpoint` trait in `src/contracts.rs`. `src/session/` owns login, the confirmed world and other mirrors, and session lifecycle. Numeric TCP and injected Memory use the same login and `protocol` codec.
+- `src/input.rs` translates bounded semantic input batches. Validate the whole batch before advancing the sequence or committing view tokens. `src/prediction.rs` replays pending inputs over confirmed data in the current epoch.
+- `src/session/publication.rs` assembles a complete candidate before consuming source state or retiring resources. The validator in `src/presentation/frame.rs` checks matching epoch and revision, family records, and resource budgets before publication. A rejected frame leaves the last published frame intact.
+- The confirmed mirror owns compact immutable columns and retires them on chunk forget or epoch replacement. `src/preparation/` owns bounded near and far terrain jobs, results, and their byte charges. Hold resource charges until their jobs are reclaimed and discard stale epoch completions.
 
-From `packages/engine`, run `cargo test -p client --locked`. See the [window spec](../../../../openspec/specs/rust-client-window/spec.md) and [renderer spec](../../../../openspec/specs/rust-client-render-cutover/spec.md).
+From `packages/engine`, run `cargo test -p client --locked`. The focused test targets are `session_replay`, `prediction_replay`, `presentation_contract`, and `lifecycle_contract`. See the [client core specification](../../../../openspec/changes/rust-client-core/specs/rust-client-core/spec.md).

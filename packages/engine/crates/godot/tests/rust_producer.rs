@@ -29,25 +29,23 @@ mod rust_producer {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use ::client_core::contracts::{
+    use ::client::contracts::{
         ClientConfig, ClientEndpoint, ClientError, ClientIdentity, ClientLimits, ClientWorkBudget,
         ConfirmedRevision, Connector, ConnectorRegistry, Endpoint, FamilyKey, FamilyOperation,
         InputReceipt, MonotonicClock, RecordHeader, SessionEpoch, SessionPhase, StepReport,
     };
-    use ::client_core::input::{ClientIntent, InputBatch};
-    use ::client_core::preparation::{
-        LightSummary, SectionKey, TerrainKey, TerrainVisibility, TilePos,
-    };
-    use ::client_core::presentation::frame::{
+    use ::client::input::{ClientIntent, InputBatch};
+    use ::client::preparation::{LightSummary, SectionKey, TerrainKey, TerrainVisibility, TilePos};
+    use ::client::presentation::frame::{
         DiagnosticRecord, FamilyFrame, FamilyRecords, PlayerViewRecord, PresentationFrame,
         SessionRecord, TerrainMaterial, TerrainRecord,
     };
-    use ::client_core::presentation::{
+    use ::client::presentation::{
         BoundedText, ErrorClassCounters, MovementIntent, Pose, ProducerIdentity, QueueCounters,
         TextKind,
     };
-    use ::client_core::session::io::{MemoryConnector, MemoryPeer};
-    use ::client_core::session::login::LoginSession;
+    use ::client::session::io::{MemoryConnector, MemoryPeer};
+    use ::client::session::login::LoginSession;
     use domain::{
         ActiveMining, ActiveMiningParts, BlockPos, ChunkPos, ContainerKind, ContainerRef,
         Dimension, HeldActions, HotbarSlot, Identities, LookAngles, MiningState, Movement,
@@ -974,7 +972,7 @@ mod rust_producer {
 
     #[test]
     fn predicted_mining_keeps_the_confirmed_swing_separate() {
-        use ::client_core::prediction::MiningFeedback;
+        use ::client::prediction::MiningFeedback;
         let target = BlockPos::new(-7, 8, 9);
         let idle = PlayerViewRecord::try_new(
             header(2, 1),
@@ -1023,7 +1021,7 @@ mod rust_producer {
 
     #[test]
     fn survival_schema_uses_bounded_integer_leaves() {
-        use ::client_core::presentation::{WorldUiRecord, WorldUiView};
+        use ::client::presentation::{WorldUiRecord, WorldUiView};
         use domain::{SurvivalState, SurvivalStateParts};
         let state = SurvivalState::try_new(SurvivalStateParts {
             health: 20,
@@ -1061,7 +1059,7 @@ mod rust_producer {
 
     #[test]
     fn drop_schema_preserves_u32_integer_leaves() {
-        use ::client_core::presentation::frame::{
+        use ::client::presentation::frame::{
             ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord,
         };
         use domain::{DropId, ItemStack};
@@ -1100,7 +1098,7 @@ mod rust_producer {
 
     #[test]
     fn chat_schema_preserves_named_companion_and_variant_fields() {
-        use ::client_core::presentation::{WorldUiRecord, WorldUiView};
+        use ::client::presentation::{WorldUiRecord, WorldUiView};
         use domain::{
             ChatBody, ChatEvent, ChatEventParts, CommandText, CompanionId, CompanionName,
             CompanionSpeaker, DisplayName, SpeechText, TaskState,
@@ -1194,8 +1192,8 @@ mod rust_producer {
 
     #[test]
     fn confirmed_audio_schema_nests_observation() {
-        use ::client_core::contracts::ObservationKey;
-        use ::client_core::presentation::{
+        use ::client::contracts::ObservationKey;
+        use ::client::presentation::{
             AudioCueCategory, AudioCueRecord, CueId, CueProvenance, FinitePositive, FiniteUnit,
         };
         let observation = ObservationKey::try_new(
@@ -1330,13 +1328,8 @@ mod rust_producer {
             "no go producer may be reachable before rust mode runs"
         );
 
-        // The full rust-mode open path: the checked config decodes, the
-        // C1 owner validates it and the arena issues a nonzero slot with
-        // generation one. The token round-trips through its own boundary
-        // shape.
         let mut arena = CoreArena::new();
-        let clock =
-            Arc::new(::client_core::contracts::StdMonotonicClock) as Arc<dyn MonotonicClock>;
+        let clock = Arc::new(::client::contracts::StdMonotonicClock) as Arc<dyn MonotonicClock>;
         let connectors = Arc::new(ConnectorRegistry::new());
         let opened = arena.open_core_routine(&config_value(), clock, connectors);
         let token = token_of(&opened);

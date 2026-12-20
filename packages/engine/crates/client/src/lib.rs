@@ -1,56 +1,64 @@
-//! client:darwin 客户端的窗口与事件循环库(R1)。
+//! The standalone semantic client core: checked C1 session/input contracts,
+//! C2 family records, the frame validator and the substitution ports.
 //!
-//! 本 crate 以 winit 独占客户端窗口与输入采集的生产实现,通过独立 C ABI
-//! (版本见 `mornlea_client_abi_version`,当前 v14,与 `engine` ABI
-//! 互不耦合)供 Go `internal/client` 调用。client ABI v14 在 v13 窗口合成
-//! 捕获出口 `mornlea_client_window_capture`(见 [`capture`] 模块)上新增
-//! render world update 入口；v12
-//! 退役菜单字体上传出口与帧 tag 9 UI 段,新增 `mornlea_client_ui_push_state`
-//! 菜单状态下行出口;事件排空出口格式改为版本化 JSON 信封。
-//! 控制权保持在 Go 主线程:每帧一次
-//! `mornlea_client_window_poll` 以零超时 `pump_app_events` 驱动事件循环,
-//! 并返回固定布局的输入快照(见 [`input`] 模块的布局说明)。
+//! This crate is the compile-ready contract landing of the client-core
+//! migration. It owns the frozen public boundary (`ClientCore`,
+//! `ClientEndpoint`, `InputTranslator`, `PreparationPort`), the checked
+//! supporting values, the `PresentationFrame` validator, and the checked
+//! drop-geometry helper. It consumes validated `protocol`
+//! observations and emits owned immutable publications; it never imports the
+//! server implementation, a Godot host, Python, or GPU code, and it adds no
+//! wire decoder of its own: inbound bytes always go through
+//! `protocol::ProtocolCodec::decode_server`.
 //!
-//! 平台约束:窗口栈只在 `target_os = "macos"` 生产;其他平台本 crate 编译
-//! 为空库,保证 Linux 专服 workspace 构建不引入任何窗口依赖。
+//! Session, mirror, transport, prediction and family projection logic live in
+//! the per-node provider files beneath `session/` and `presentation/`; this
+//! root only declares modules and re-exports the frozen boundary.
 
-/// 纯数学相机内核（前向／投影／视锥），与平台无关，各目标均可编译。
-pub mod camera;
+#![deny(unsafe_code)]
 
-#[cfg(target_os = "macos")]
-pub mod bridge;
-#[cfg(target_os = "macos")]
-mod capture;
-#[cfg(target_os = "macos")]
+pub mod contracts;
 pub mod input;
-#[cfg(target_os = "macos")]
-mod overlay;
-#[cfg(target_os = "macos")]
-mod overlay_spike;
-#[cfg(target_os = "macos")]
-pub mod render;
-#[cfg(target_os = "macos")]
-mod spike_auto;
-#[cfg(target_os = "macos")]
-pub mod webview;
-#[cfg(target_os = "macos")]
-mod window;
+pub mod prediction;
+pub mod preparation;
+pub mod presentation;
+pub mod session;
 
-#[cfg(target_os = "macos")]
-mod ffi;
+pub(crate) mod runtime_data;
 
-#[cfg(test)]
-mod godot_isolation {
-    #[test]
-    fn crate_does_not_depend_on_the_godot_pilot() {
-        let manifest = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
-        assert!(
-            !manifest.contains("godot"),
-            "the production client crate must not depend on the Godot pilot"
-        );
-        assert!(
-            !manifest.contains("py4godot"),
-            "the production client crate must not depend on Py4Godot"
-        );
-    }
-}
+pub use contracts::{
+    ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,
+    ClientWorkBudget, CloseReason, ConfirmedRevision, Connector, ConnectorRegistry, Endpoint,
+    FamilyKey, FamilyOperation, InputReceipt, MonotonicClock, ObservationKey, PreparationPort,
+    RecordHeader, SessionEpoch, SessionPhase, StdMonotonicClock, StepReport, TransportLaunch,
+    TransportPoll, TransportTicket,
+};
+pub use input::{
+    ClientIntent, ClientIntentKind, ContainerOperation, ContainerToken, CraftingViewToken,
+    InputAction, InputAdmissionState, InputBatch, InputTranslator, LocalCueSource,
+    LocalViewValidity, ValidatedInputBatch,
+};
+pub use prediction::{JournalEntry, PlayerProjectionState};
+pub use preparation::{
+    InvalidationReport, LightSummary, LodConfig, LodStep, OwnedLodRequest, OwnedMeshView,
+    PreparationJob, PreparationPayload, PreparationResult, PreparationTicket, PreparedGeometry,
+    PreparedResourceKey, RejectedPreparation, SectionKey, TerrainKey, TerrainVisibility, TilePos,
+};
+pub use presentation::geometry::drop_position;
+pub use presentation::{
+    AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioCueCategory,
+    AudioCueRecord, AudioDedupDelta, AudioDedupKey, AudioProjection, AudioProjectionState,
+    BoundedText, Correction, CorrectionReason, CueId, CueProvenance, DiagnosticProjectionState,
+    DiagnosticRecord, EnvironmentView, ErrorClassCounters, FRAME_LAYOUT_MAJOR, FRAME_LAYOUT_MINOR,
+    FamilyFrame, FamilyRecords, FinitePositive, FiniteRay, FiniteUnit, InputAdmissionOwner,
+    InputReceiptState, InputRecord, InventoryTopic, InventoryUiRecord, InventoryUiView,
+    LifecycleProjectionState, LifecycleRecord, LifecycleTransition, MovementIntent, OrderedRecord,
+    PlayerViewRecord, PresentationFrame, ProjectionOrder, ProjectionView, PromptView,
+    PublicationConsumption, PublicationOwners, PublicationReservation, QueueCounters,
+    ResolvedActor, ResourceKey, SessionRecord, StableRecordKey, SurvivalView, TaskView,
+    TerrainMaterial, TerrainRecord, TextKind, UiOutcome, WorldTopic, WorldUiRecord, WorldUiView,
+};
+pub use session::{
+    ActorConfirmed, ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed, WorldConfirmed,
+    WorldUiConfirmed,
+};

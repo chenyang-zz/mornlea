@@ -216,9 +216,9 @@ impl BridgeSession {
         &mut self,
         arena: &client_core::rust_core::CoreArena,
         token: abi::boundary::CoreTokenValue,
-        epoch: ::client_core::SessionEpoch,
-    ) -> Result<crate::terrain_bridge::RustTerrainReport, ::client_core::ClientError> {
-        use ::client_core::ClientError;
+        epoch: ::client::SessionEpoch,
+    ) -> Result<crate::terrain_bridge::RustTerrainReport, ::client::ClientError> {
+        use ::client::ClientError;
         if self.handle.is_some() {
             return Err(ClientError::InvalidState);
         }

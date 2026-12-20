@@ -14,7 +14,7 @@ The migration project root is `apps/mornlea-godot/`, organized around coarse fea
 
 ## 1. System overview
 
-Mornlea consists of Go applications, an independent Python companion Agent service, and two Rust `cdylib` libraries. Go owns application assembly, the world and authoritative simulation, protocol and transport, storage, client mirrors, and CPU-side render layout and upload orchestration. Python runs only Planner, Dialogue, and compact memory. Rust `engine` provides the windowless numerical kernel, while Rust `client` provides Darwin windows, events, and the GPU backend. Go and Rust cooperate only through established C ABI bridges; Go and Python cooperate only through loopback HTTP/MCP contracts. There is no interchangeable second authoritative implementation.
+Mornlea consists of Go applications, an independent Python companion Agent service, and two Rust `cdylib` libraries. Go owns application assembly, the world and authoritative simulation, protocol and transport, storage, client mirrors, and CPU-side render layout and upload orchestration. Python runs only Planner, Dialogue, and compact memory. Rust `engine` provides the windowless numerical kernel, while Rust `client_legacy` provides Darwin windows, events, and the GPU backend. Go and Rust cooperate only through established C ABI bridges; Go and Python cooperate only through loopback HTTP/MCP contracts. There is no interchangeable second authoritative implementation.
 
 ## 2. Server authority and client mirrors
 
@@ -61,9 +61,9 @@ The independent [Python audit package](../packages/audit/AGENTS.md) checks modul
 
 Only `packages/shared/nativeabi` may touch it from Go; domain packages construct semantic inputs and decode results. Header, Rust FFI, Go bridge, ABI version, and cross-language consistency checks evolve as one unit. Neither side may retain the other side's pointers after a call returns.
 
-## 7. `client`
+## 7. `client_legacy`
 
-`client` owns Darwin windows and event collection, the in-process WKWebView menu layer, GPU resources, shaders, render passes, window surfaces, and off-screen rendering. The embedded Vite + TypeScript + React frontend presents window-oriented UI (main menu, settings, pause, and F3) through WKWebView; Rust serves assets from embedded bytes through the `mornlea://` scheme handler. It also presents the persistent HUD, inventory/crafting, character page, workbench, chest, furnace, and tooltips, so production frames no longer prepare or submit panel GPU instances. `-connect` is the interactive online entry point and mounts the same frontend on its first downstream state; only capture and benchmark remain windowless and without WebView. Go imports no WebGPU binding and uses window and renderer domain interfaces only through the client ABI bridge in `packages/client/client`.
+`client_legacy` owns Darwin windows and event collection, the in-process WKWebView menu layer, GPU resources, shaders, render passes, window surfaces, and off-screen rendering. The embedded Vite + TypeScript + React frontend presents window-oriented UI (main menu, settings, pause, and F3) through WKWebView; Rust serves assets from embedded bytes through the `mornlea://` scheme handler. It also presents the persistent HUD, inventory/crafting, character page, workbench, chest, furnace, and tooltips, so production frames no longer prepare or submit panel GPU instances. `-connect` is the interactive online entry point and mounts the same frontend on its first downstream state; only capture and benchmark remain windowless and without WebView. Go imports no WebGPU binding and uses window and renderer domain interfaces only through the client ABI bridge in `packages/client/client`.
 
 The client C ABI evolves independently from the engine ABI. Header, Rust FFI, the `packages/client/client` bridge, version checks, and cross-language checks must move together. A failure or insufficient capacity must not publish partial output.
 
@@ -71,7 +71,7 @@ The renderer has a compact derived `RenderWorld` cache updated atomically by MRW
 
 ## 8. Graphical-client and headless-dedicated-server release units
 
-The Darwin graphical client `mornlea` depends on `engine` and `client` from the same build and must not mix ABI components across builds. The headless dedicated server `mornlea-server` does not depend on `client`, windows, or the GPU stack, but its authoritative physics and spatial queries still depend on `engine` from the same build.
+The Darwin graphical client `mornlea` depends on `engine` and `client_legacy` from the same build and must not mix ABI components across builds. The headless dedicated server `mornlea-server` does not depend on `client_legacy`, windows, or the GPU stack, but its authoritative physics and spatial queries still depend on `engine` from the same build.
 
 The Linux dedicated-server release unit consists of `mornlea-server` and adjacent `libmornlea_engine.so`, loaded through `$ORIGIN`. They must be distributed as a single release unit that cannot be mixed across versions.
 

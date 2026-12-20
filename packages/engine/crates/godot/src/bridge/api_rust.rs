@@ -10,8 +10,8 @@ impl MornleaClientBridge {
             |arena, config| {
                 arena.open_core_routine(
                     config,
-                    std::sync::Arc::new(::client_core::contracts::StdMonotonicClock),
-                    std::sync::Arc::new(::client_core::contracts::ConnectorRegistry::new()),
+                    std::sync::Arc::new(::client::contracts::StdMonotonicClock),
+                    std::sync::Arc::new(::client::contracts::ConnectorRegistry::new()),
                 )
             },
         )
@@ -91,7 +91,7 @@ impl MornleaClientBridge {
     #[func]
     fn present_terrain(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
         use crate::abi::boundary::{CoreTokenValue, decode_epoch, guard_native};
-        use ::client_core::ClientError;
+        use ::client::ClientError;
 
         let report = guard_native(Self::on_main_thread(), || {
             let token =
@@ -155,7 +155,7 @@ impl MornleaClientBridge {
 
     pub(super) fn rust_call<T>(
         &mut self,
-        arguments: impl FnOnce() -> Result<T, ::client_core::contracts::ClientError>,
+        arguments: impl FnOnce() -> Result<T, ::client::contracts::ClientError>,
         call: impl FnOnce(
             &mut crate::client_core::rust_core::CoreArena,
             &T,
@@ -171,7 +171,7 @@ impl MornleaClientBridge {
         &mut self,
         reply: impl FnOnce(
             &mut crate::client_core::rust_core::CoreArena,
-        ) -> Result<VarDictionary, ::client_core::contracts::ClientError>,
+        ) -> Result<VarDictionary, ::client::contracts::ClientError>,
     ) -> VarDictionary {
         use crate::abi::boundary;
         let result = boundary::guard_native(Self::on_main_thread(), || {
@@ -215,15 +215,15 @@ impl MornleaClientBridge {
         &mut self,
         first: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            ::client_core::contracts::ClientError,
+            ::client::contracts::ClientError,
         >,
         second: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            ::client_core::contracts::ClientError,
+            ::client::contracts::ClientError,
         >,
         third: impl FnOnce() -> Result<
             crate::abi::boundary::BoundaryValue,
-            ::client_core::contracts::ClientError,
+            ::client::contracts::ClientError,
         >,
         call: impl FnOnce(
             &mut crate::client_core::rust_core::CoreArena,

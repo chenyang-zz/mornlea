@@ -18,7 +18,7 @@ Godot scenes / devices / embedded Python
 godot (Rust GDExtension; one bridge and family registry)
             │ semantic input batches / immutable presentation frames
             ▼
-client_core (accepted F3; session, mirror, prediction, frame builder)
+client (accepted F3; session, mirror, prediction, frame builder)
             │ v45 protocol frames through Memory or TCP
             ▼
 server (F2 library and opt-in server, sole authority and tick owner)
@@ -31,7 +31,7 @@ server (F2 library and opt-in server, sole authority and tick owner)
 Independent Python Agent ── versioned loopback HTTP/MCP ──► server candidate intake
 ```
 
-`domain`, `protocol`, and `storage` contain validated Rust value and codec surfaces. The accepted F3 `client_core` owns session, mirror, prediction and immutable semantic publication; `godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `client` renderer ABI is separate from the client core. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
+`domain`, `protocol`, and `storage` contain validated Rust value and codec surfaces. The accepted F3 `client` owns session, mirror, prediction and immutable semantic publication; `godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `client_legacy` renderer ABI is separate from the client core. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
 
 The dependency graph is acyclic: domain has no runtime dependency; protocol depends on domain; storage codecs depend on validated values; kernel owns numerical algorithms; server and client core depend downward on these contracts; Godot adapter depends on client core; Python depends only on typed bridge values. The client core never imports server or storage. Neither Python runtime imports the other.
 
@@ -49,8 +49,8 @@ Each row names the **one owner** of a boundary. `Existing` means source and test
 | S2 | `server::transport`: Memory/TCP framing and session admission | local play, LAN, client tests | Target after S1; one core path. |
 | S3 | `server::persistence`: async requests, acknowledgments, recovery | server core, activation tooling | Target after S1/S0; one writable world lease. |
 | S4 | `server::agent`: bounded candidate/result adapter | server core, Agent service | Target after S1; existing HTTP/MCP contract remains independent. |
-| C1 | `client_core::session`: state, mirror, prediction, correction | Godot adapter, headless replay | Accepted F3 at `2cea2020091168ea5a6845517bc49ccbdbae0268`, using the accepted F1/F2 session prerequisites. |
-| C2 | `client_core::presentation`: immutable frame and bounded preparation | Godot adapter, feature families | Accepted F3 at the same source; one epoch/revision per bounded atomic publication. |
+| C1 | `client::session`: state, mirror, prediction, correction | Godot adapter, headless replay | Accepted F3 at `2cea2020091168ea5a6845517bc49ccbdbae0268`, using the accepted F1/F2 session prerequisites. |
+| C2 | `client::presentation`: immutable frame and bounded preparation | Godot adapter, feature families | Accepted F3 at the same source; one epoch/revision per bounded atomic publication. |
 | G1 | `godot`: typed bridge, ABI/family negotiation, lifecycle | embedded Python host | Accepted F3 Rust-core producer at the same source; native qualification covers Darwin arm64. Go ABI remains a separate pilot. |
 | V1 | terrain, actors, UI, audio, input and lifecycle semantic families | Godot/Python features P8–P11 | Ten Rust semantic producer families accepted with C2/G1; P8–P11 feature consumers remain separately gated, individually versioned and disableable. |
 | T1 | replay, diagnostics, assets and desktop activation manifests | P12/P13/P14 tooling | Target after the owning runtime contracts; no second authority. |

@@ -16,7 +16,7 @@ counterpart: compatibility.zh.md
 |---|---|---|
 | protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
 | engine ABI | v11 | `packages/engine/include/mornlea_engine.h` `MORNLEA_ENGINE_ABI_VERSION`; Rust `engine/src/ffi.rs` `ABI_VERSION` |
-| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client/src/ffi.rs` `CLIENT_ABI_VERSION` |
+| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 ## Wire protocol
@@ -43,7 +43,7 @@ counterpart: compatibility.zh.md
 ## Engine and client ABI
 
 - The numerical engine ABI version is in the matrix above. A Go binary and `libmornlea_engine` from the same build form one release unit that must not be mixed across versions; `packages/shared/nativeabi`, the C header, and the Rust dynamic library must be replaced together, with no legacy fallback. Per-version changes are in the comment at `ABI_VERSION` in `packages/engine/crates/engine/src/ffi.rs`.
-- The graphical client ABI version is in the matrix above. `mornlea` and `libmornlea_client.dylib` from the same build form one release unit that must not be mixed across versions; the headless dedicated server does not link the client library and is unaffected by client ABI changes. The argument-free identity export `mornlea_client_abi_version()` reports only the actual library identity; it takes no expected version and performs no negotiation or client status return. Per-version changes are in the comment at `CLIENT_ABI_VERSION` in `packages/engine/crates/client/src/ffi.rs`.
+- The graphical client ABI version is in the matrix above. `mornlea` and `libmornlea_client_legacy.dylib` from the same build form one release unit that must not be mixed across versions; the headless dedicated server does not link the client library and is unaffected by client ABI changes. The argument-free identity export `mornlea_client_abi_version()` reports only the actual library identity; it takes no expected version and performs no negotiation or client status return. Per-version changes are in the comment at `CLIENT_ABI_VERSION` in `packages/engine/crates/client_legacy/src/ffi.rs`.
 - The protocol, server save layout and benchmark scenario evolve independently of both ABIs.
 
 ### Historical: engine ABI v10 and client ABI v12–v14 notes
