@@ -3299,15 +3299,37 @@ fn hostile_drops_three_blocks_to_chase_target() {
         "expected drop waypoints from y=43 to y=40: {:?}",
         path.waypoints
     );
+
+    let mut time = 1001;
+    for _ in 0..60 {
+        cadence_tick(&mut state, time);
+        time += 1;
+    }
+    let body = cadence_body(&state);
+    assert!(
+        (body.position[1] - 40.0).abs() < 1e-3,
+        "hostile must land at y=40: {:?}",
+        body.position
+    );
+    assert!(body.on_ground, "hostile must finish grounded at y=40");
+    assert!(
+        body.position[0] > 102.5,
+        "hostile must approach player across ledge: {:?}",
+        body.position
+    );
 }
 
 #[test]
 fn hostile_passes_open_door_and_stops_at_closed_door() {
     const DOOR_CLOSED: u16 = 62;
-    const DOOR_OPEN: u16 = 63;
+    const DOOR_OPEN_POS_X: u16 = 63;
+    const DOOR_OPEN_POS_Z: u16 = 65;
+    const DOOR_OPEN_NEG_X: u16 = 67;
+    const DOOR_OPEN_NEG_Z: u16 = 69;
     const DOOR_UPPER: u16 = 70;
 
-    for (door_lower, expect_reached) in [(DOOR_OPEN, true), (DOOR_CLOSED, false)] {
+    // Clear X-crossing doorways have their swung panel on +Z or -Z.
+    for door_lower in [DOOR_OPEN_POS_Z, DOOR_OPEN_NEG_Z] {
         let (mut state, _) = cadence_seed([106.5, 40.0, 100.5], 1000, true);
         mutate_ready_blocks(&mut state, |pos| {
             if pos.x() != 103 || !(84..=116).contains(&pos.z()) || !(40..=44).contains(&pos.y()) {
@@ -3322,24 +3344,119 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
             }
         });
         cadence_tick(&mut state, 1000);
-        let path = cadence_path(&state).expect("door wall chase must return path");
-        assert_eq!(path.reached, expect_reached, "door_lower={door_lower}");
-        if expect_reached {
-            assert!(
-                path.waypoints
-                    .contains(&domain::BlockPos::new(103, 40, 100)),
-                "open door path must traverse doorway: {:?}",
-                path.waypoints
-            );
-        } else {
-            assert_eq!(
-                path.waypoints.last(),
-                Some(&domain::BlockPos::new(102, 40, 100)),
-                "closed door path must stop before doorway: {:?}",
-                path.waypoints
-            );
+        let path = cadence_path(&state).expect("clear doorway chase must return path");
+        assert!(path.reached, "door_lower={door_lower}");
+        assert!(
+            path.waypoints
+                .contains(&domain::BlockPos::new(103, 40, 100)),
+            "open door path must traverse doorway: {:?}",
+            path.waypoints
+        );
+        let mut time = 1001;
+        for _ in 0..80 {
+            cadence_tick(&mut state, time);
+            time += 1;
         }
+        let pos = cadence_body(&state).position;
+        assert!(
+            pos[0] > 104.5,
+            "door_lower={door_lower} must physically cross x=103: {pos:?}"
+        );
     }
+
+    // Swung panels on +X (exit) or -X (entry) block the doorway, as does a closed door.
+    for (door_lower, expect_last) in [
+        (DOOR_OPEN_POS_X, domain::BlockPos::new(103, 40, 100)),
+        (DOOR_OPEN_NEG_X, domain::BlockPos::new(102, 40, 100)),
+        (DOOR_CLOSED, domain::BlockPos::new(102, 40, 100)),
+    ] {
+        let (mut state, _) = cadence_seed([106.5, 40.0, 100.5], 1000, true);
+        mutate_ready_blocks(&mut state, |pos| {
+            if pos.x() != 103 || !(84..=116).contains(&pos.z()) || !(40..=44).contains(&pos.y()) {
+                return None;
+            }
+            if pos.z() == 100 && pos.y() == 40 {
+                Some(door_lower)
+            } else if pos.z() == 100 && pos.y() == 41 {
+                Some(DOOR_UPPER)
+            } else {
+                Some(STONE)
+            }
+        });
+        cadence_tick(&mut state, 1000);
+        let path = cadence_path(&state).expect("blocked door wall must return partial path");
+        assert!(!path.reached, "door_lower={door_lower}");
+        assert!(
+            !path
+                .waypoints
+                .contains(&domain::BlockPos::new(104, 40, 100)),
+            "door_lower={door_lower} must not route past blocking panel: {:?}",
+            path.waypoints
+        );
+        assert_eq!(
+            path.waypoints.last(),
+            Some(&expect_last),
+            "door_lower={door_lower}"
+        );
+        let mut time = 1001;
+        for _ in 0..40 {
+            cadence_tick(&mut state, time);
+            time += 1;
+        }
+        let pos = cadence_body(&state).position;
+        assert!(
+            pos[0] < 104.0,
+            "door_lower={door_lower} must not cross blocked doorway: {pos:?}"
+        );
+    }
+}
+
+#[test]
+fn hostile_detours_around_low_side_ceilings_to_climb_step() {
+    let (mut state, _) = cadence_seed([104.5, 41.0, 101.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if pos.y() == 40 && (101..=105).contains(&pos.x()) && pos.z() == 101 {
+            Some(STONE)
+        } else if pos.y() == 42
+            && ((pos.x() == 101 && pos.z() == 100) || (pos.x() == 100 && pos.z() == 101))
+        {
+            Some(STONE)
+        } else if (103..=105).contains(&pos.x()) && pos.z() == 100 && (40..=43).contains(&pos.y()) {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
+    cadence_tick(&mut state, 1000);
+    let path = cadence_path(&state).expect("detour path onto raised platform must succeed");
+    assert!(path.reached, "{:?}", path.waypoints);
+    assert!(
+        path.waypoints.windows(2).all(|pair| {
+            !(pair[0] == domain::BlockPos::new(100, 40, 100)
+                && pair[1] == domain::BlockPos::new(101, 41, 101))
+        }),
+        "must not climb diagonally past low side ceilings: {:?}",
+        path.waypoints
+    );
+
+    let mut time = 1001;
+    for _ in 0..120 {
+        cadence_tick(&mut state, time);
+        time += 1;
+    }
+    let body = cadence_body(&state);
+    assert!(
+        (body.position[1] - 41.0).abs() < 1e-3,
+        "hostile must climb onto raised platform via detour: {:?}",
+        body.position
+    );
+    let dx = body.position[0] - 104.5;
+    let dz = body.position[2] - 101.5;
+    assert!(
+        dx.hypot(dz) <= 2.0,
+        "hostile must reach melee proximity on raised platform: {:?}",
+        body.position
+    );
 }
 
 #[test]

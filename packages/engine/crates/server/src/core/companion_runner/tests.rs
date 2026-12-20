@@ -9,6 +9,8 @@ fn tick(tick: u64, world_time: u64, position: [f32; 3]) -> RunnerTick {
         tick,
         world_time,
         position,
+        velocity: [0.0; 3],
+        on_ground: true,
         follow: FollowObservation::NotFollow,
         current_revisions: Vec::new(),
         interaction: InteractionObservation::default(),
@@ -470,4 +472,37 @@ fn partial_start_waypoint_keeps_failure_count_while_forward_step_resets_it() {
             goal: BlockPos::new(10, 64, 0),
         }]
     );
+}
+
+#[test]
+fn drop_waypoint_requires_vertical_and_grounded_arrival() {
+    let steps = vec![go_to(1, 61, 0)];
+    let mut runner = TaskRunner::installed(1, 0);
+    let _ = runner.on_tick(&steps, &tick(1, 0, [0.45, 64.0, 0.5]));
+    let _ = runner.on_path_outcome(
+        1,
+        1,
+        PathOutcome::Found {
+            waypoints: vec![BlockPos::new(1, 61, 0)],
+            revisions: Vec::new(),
+            reached: true,
+        },
+    );
+
+    // Horizontally inside 0.35 of (1.5, 0.5), but still standing on the upper ledge at y=64.
+    let upper = runner.on_tick(&steps, &tick(2, 0, [1.18, 64.0, 0.5]));
+    assert!(!runner.is_finished());
+    assert!(matches!(upper.as_slice(), [RunnerEffect::Move(_)]));
+
+    // Still falling through the vertical band of the landing waypoint: do not finish early.
+    let mut falling = tick(3, 0, [1.5, 61.3, 0.5]);
+    falling.velocity = [0.0, -9.6, 0.0];
+    falling.on_ground = false;
+    let mid_fall = runner.on_tick(&steps, &falling);
+    assert!(!runner.is_finished());
+    assert!(mid_fall.is_empty());
+
+    // Landed on the lower cell: complete now.
+    let done = runner.on_tick(&steps, &tick(4, 0, [1.5, 61.0, 0.5]));
+    assert_eq!(done, vec![RunnerEffect::Finish(TaskState::Completed)]);
 }

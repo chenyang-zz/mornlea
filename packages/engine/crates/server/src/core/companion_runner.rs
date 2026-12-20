@@ -36,6 +36,7 @@ pub use observations::{
 mod interaction;
 mod navigation;
 use navigation::{AIR_BLOCK, arrived, drifted, within_follow_distance};
+pub(crate) use navigation::{DescentSteer, descent_steer, waypoint_arrived};
 pub use navigation::{
     interaction_goal, move_toward, plan_block_id, standing_cell, within_interaction_reach,
 };
@@ -59,6 +60,8 @@ pub const FOLLOW_DISTANCE_BLOCKS: f32 = 4.0;
 pub const FOLLOW_REPLAN_DRIFT_BLOCKS: f32 = 2.0;
 /// Horizontal arrival radius around a waypoint centre, in blocks.
 pub const WAYPOINT_ARRIVAL_RADIUS: f32 = 0.35;
+/// Vertical arrival tolerance around a waypoint's standing height, in blocks.
+pub const WAYPOINT_VERTICAL_TOLERANCE: f32 = 0.5;
 
 /// Smallest accepted task timeout, in minutes (Go `ValidateTaskTimeoutMinutes`).
 pub const MIN_TIMEOUT_MINUTES: u32 = 1;
@@ -74,10 +77,15 @@ struct ActivePath {
 }
 
 impl ActivePath {
-    fn advance_arrived(&mut self, position: [f32; 3]) -> (bool, Option<BlockPos>) {
+    fn advance_arrived(
+        &mut self,
+        position: [f32; 3],
+        velocity: [f32; 3],
+        on_ground: bool,
+    ) -> (bool, Option<BlockPos>) {
         let mut made_progress = false;
         while self.waypoint < self.waypoints.len()
-            && arrived(position, self.waypoints[self.waypoint])
+            && arrived(position, velocity, on_ground, self.waypoints[self.waypoint])
         {
             if self.reached || self.waypoint > 0 {
                 made_progress = true;
@@ -307,7 +315,7 @@ impl TaskRunner {
             .path
             .as_mut()
             .expect("active path checked above")
-            .advance_arrived(input.position);
+            .advance_arrived(input.position, input.velocity, input.on_ground);
         if made_progress {
             self.consecutive_failures = 0;
         }
@@ -334,7 +342,10 @@ impl TaskRunner {
             }
             return self.advance_step(steps);
         };
-        vec![RunnerEffect::Move(move_toward(input.position, target))]
+        match navigation::steer_toward(input.position, input.velocity, input.on_ground, target) {
+            Some(action) => vec![RunnerEffect::Move(action)],
+            None => Vec::new(),
+        }
     }
 
     /// Marks the current step done: a non-final step reports progress and

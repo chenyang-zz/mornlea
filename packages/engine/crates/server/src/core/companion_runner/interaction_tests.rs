@@ -33,6 +33,8 @@ fn observed(tick: u64, position: [f32; 3], interaction: InteractionObservation) 
         tick,
         world_time: 0,
         position,
+        velocity: [0.0; 3],
+        on_ground: true,
         follow: FollowObservation::NotFollow,
         current_revisions: Vec::new(),
         interaction,

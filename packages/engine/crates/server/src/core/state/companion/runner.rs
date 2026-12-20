@@ -24,6 +24,8 @@ impl AuthorityState {
             current: CompanionChatTask,
             steps: Vec<PlanStep>,
             position: [f32; 3],
+            velocity: [f32; 3],
+            on_ground: bool,
             follow: FollowObservation,
             current_revisions: Vec<(domain::ChunkPos, u64)>,
             grid: Option<engine::native::contracts::pathfind::PathGrid>,
@@ -57,6 +59,8 @@ impl AuthorityState {
                     continue;
                 };
                 let position = actor.motion.position().get();
+                let velocity = actor.motion.velocity().get();
+                let on_ground = actor.motion.on_ground();
                 let stored_task = self
                     .residents
                     .runtimes
@@ -163,6 +167,8 @@ impl AuthorityState {
                     current,
                     steps,
                     position,
+                    velocity,
+                    on_ground,
                     follow,
                     current_revisions,
                     grid,
@@ -215,6 +221,8 @@ impl AuthorityState {
                         tick,
                         world_time,
                         position: snapshot.position,
+                        velocity: snapshot.velocity,
+                        on_ground: snapshot.on_ground,
                         follow: snapshot.follow,
                         current_revisions: snapshot.current_revisions,
                         interaction: snapshot.interaction,

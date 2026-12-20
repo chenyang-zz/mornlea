@@ -243,7 +243,21 @@ mod tests {
                 if domain::mining::interaction_target(id, || None) {
                     PathType::DoorWoodClosed
                 } else {
-                    PathType::DoorOpen
+                    let cell = world::collision_cell(id).expect("door collision cell");
+                    let boxes = cell.boxes();
+                    assert_eq!(boxes.len(), 1, "open door {id} must have one panel AABB");
+                    let panel = boxes[0];
+                    if panel.minimum[0] > 0.5 {
+                        PathType::DoorOpenPosX
+                    } else if panel.maximum[0] < 0.5 {
+                        PathType::DoorOpenNegX
+                    } else if panel.minimum[2] > 0.5 {
+                        PathType::DoorOpenPosZ
+                    } else if panel.maximum[2] < 0.5 {
+                        PathType::DoorOpenNegZ
+                    } else {
+                        panic!("unexpected door panel bounds for block {id}: {panel:?}");
+                    }
                 }
             } else {
                 if (35..=36).contains(&id) {
