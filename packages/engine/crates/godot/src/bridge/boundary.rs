@@ -7,10 +7,6 @@ use super::*;
 // routines through `client_core::rust_core` directly, so no dictionary
 // round-trip is claimed as adapter acceptance here.
 
-/// Converts one Godot variant into the owned boundary copy. Typed leaves
-/// keep their type: booleans never become integers, floats must be finite
-/// to cross, and dictionaries and arrays become owned field lists and
-/// vectors.
 pub(super) fn boundary_from_variant(
     variant: &Variant,
 ) -> Result<crate::abi::boundary::BoundaryValue, ::client::contracts::ClientError> {

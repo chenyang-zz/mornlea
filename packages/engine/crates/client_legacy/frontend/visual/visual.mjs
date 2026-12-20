@@ -22,7 +22,6 @@ import { PNG } from "pngjs";
 
 const visualDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(visualDir, "..");
-// frontend 位于 packages/engine/crates/client_legacy/frontend，向上五级即仓库根。
 const repoRoot = path.resolve(frontendDir, "..", "..", "..", "..", "..");
 const visualDistDir = path.join(frontendDir, "visual-dist");
 const goldenDir = path.join(repoRoot, "testdata", "visual-golden", "ui");

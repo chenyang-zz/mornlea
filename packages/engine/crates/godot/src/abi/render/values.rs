@@ -1,6 +1,5 @@
 use super::super::*;
 
-/// Renders the shared record header every family record carries.
 pub(super) fn render_header(header: &::client::contracts::RecordHeader) -> BoundaryValue {
     BoundaryValue::fields([
         ("epoch", u64_text(header.epoch().get())),
@@ -91,7 +90,6 @@ pub(super) fn container_ref(reference: ContainerRef) -> BoundaryValue {
     ])
 }
 
-/// Renders the terrain key union: a near section or a far tile.
 pub(super) fn terrain_key(key: &::client::preparation::TerrainKey) -> BoundaryValue {
     match key {
         ::client::preparation::TerrainKey::Section(section) => BoundaryValue::tagged(
@@ -150,7 +148,6 @@ pub(super) fn player_control(control: &PlayerControl) -> BoundaryValue {
     ])
 }
 
-/// Renders the checked pose.
 pub(super) fn pose(pose: &::client::presentation::Pose) -> BoundaryValue {
     BoundaryValue::fields([
         ("position", vec3(pose.position())),

@@ -1,7 +1,6 @@
 use super::super::*;
 use super::*;
 
-/// Renders the actor identity union.
 pub(super) fn actor_id(id: &::client::presentation::frame::ActorId) -> BoundaryValue {
     use ::client::presentation::frame::ActorId;
     match id {
@@ -33,7 +32,6 @@ pub(super) fn actor_id(id: &::client::presentation::frame::ActorId) -> BoundaryV
     }
 }
 
-/// Renders the actor dimension union.
 pub(super) fn actor_dimension(
     dimension: &::client::presentation::frame::ActorDimension,
 ) -> BoundaryValue {
@@ -47,7 +45,6 @@ pub(super) fn actor_dimension(
     }
 }
 
-/// Renders the actor detail union.
 pub(super) fn actor_detail(detail: &::client::presentation::frame::ActorDetail) -> BoundaryValue {
     use ::client::presentation::frame::ActorDetail;
     match detail {

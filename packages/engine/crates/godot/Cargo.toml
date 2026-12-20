@@ -12,10 +12,6 @@ runtime-qualification = []
 
 [dependencies]
 godot_api = { package = "godot", version = "=0.5.5", features = ["api-4-7"] }
-# The safe Rust client core the rust-producer facade adapts. Domain and
-# protocol enter beside it because the facade's checked boundary builds and
-# renders the exact F1/protocol values those crates own. No engine ABI
-# dependency is introduced here.
 client = { path = "../client" }
 domain = { path = "../domain" }
 protocol = { path = "../protocol" }

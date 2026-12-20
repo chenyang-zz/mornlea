@@ -12,7 +12,6 @@ cargo_release_dir=$1
 release_dir=$2
 
 mkdir -p "$release_dir"
-# Each host builds only its own library format.
 for f in \
   libmornlea_engine.dylib \
   libmornlea_engine.so \

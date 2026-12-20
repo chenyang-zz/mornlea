@@ -336,8 +336,6 @@ fn reason_tag(reason: CorrectionReason) -> u8 {
     }
 }
 
-/// The comparable view of one recorded ray target: its world cell beside the
-/// confirmed revision the hit was observed against.
 fn target_view(target: &client::prediction::RayTarget) -> ([i32; 3], u64) {
     (
         [

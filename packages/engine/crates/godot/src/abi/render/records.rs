@@ -56,7 +56,6 @@ pub(super) fn intent_kind(kind: &ClientIntentKind) -> BoundaryValue {
     )
 }
 
-/// Renders one closed family record vector.
 pub(super) fn render_records(records: &FamilyRecords) -> BoundaryValue {
     match records {
         FamilyRecords::Session(records) => BoundaryValue::List(

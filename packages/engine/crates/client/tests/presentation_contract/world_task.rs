@@ -301,8 +301,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// The task payload of one record, refusing a foreign view tag: this
-/// projection publishes the task view alone.
 fn task_view(entry: &OrderedRecord<WorldUiRecord>) -> &client::presentation::TaskView {
     match entry.record().view() {
         WorldUiView::Task(view) => view,

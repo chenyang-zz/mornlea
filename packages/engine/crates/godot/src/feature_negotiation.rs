@@ -225,14 +225,8 @@ pub fn negotiate(
 /// of the producer's numeric IDs, and the pilot path stays exactly as it is.
 pub const RUST_PRODUCER_NAME: &str = "rust-client-core";
 
-/// The per-family record limit, mirrored from the accepted client-core
-/// contract value `ClientLimits::MAX_FAMILY_RECORDS` in
-/// `client/src/contracts.rs`: 4096 records per family per
-/// frame, frozen from the measurements of the prerequisite capability
-/// inventory. The Godot crate does not depend on the client-core crate, so
-/// the mirror is a literal; the registry tests pin the value so the two
-/// sides cannot drift silently.
-pub const RUST_PRODUCER_FAMILY_RECORD_LIMIT: u64 = 4096;
+pub const RUST_PRODUCER_FAMILY_RECORD_LIMIT: u64 =
+    ::client::contracts::ClientLimits::MAX_FAMILY_RECORDS as u64;
 
 /// One producer-scoped semantic family descriptor: the symbolic logical key
 /// consumers resolve, the numeric ID the producer assigns, the family

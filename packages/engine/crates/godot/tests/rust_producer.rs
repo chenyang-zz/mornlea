@@ -1328,10 +1328,6 @@ mod rust_producer {
             "no go producer may be reachable before rust mode runs"
         );
 
-        // The full rust-mode open path: the checked config decodes, the
-        // C1 owner validates it and the arena issues a nonzero slot with
-        // generation one. The token round-trips through its own boundary
-        // shape.
         let mut arena = CoreArena::new();
         let clock = Arc::new(::client::contracts::StdMonotonicClock) as Arc<dyn MonotonicClock>;
         let connectors = Arc::new(ConnectorRegistry::new());

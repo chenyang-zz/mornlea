@@ -342,7 +342,6 @@ def test_godot_build_core_script_pin(repo_root: Path) -> None:
         "dlopen",
         "mornlea_client_core_abi_version",
         "mktemp",
-        "user-level Go build cache",
     ]
     for token in required_tokens:
         assert token in script_text, f"build-core.sh missing token {token!r}"

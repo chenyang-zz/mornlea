@@ -125,6 +125,10 @@ impl MemoryConnectorDouble {
     pub fn releases(&self) -> u32 {
         self.inner.lock().expect("connector mutex").releases
     }
+
+    pub fn close_from_peer(&self) {
+        self.inner.lock().expect("connector mutex").closed = true;
+    }
 }
 
 impl Default for MemoryConnectorDouble {
@@ -331,9 +335,6 @@ impl ContractDouble {
         self
     }
 
-    /// The checked pending-connection constructor: a nonzero epoch at
-    /// revision zero with a Connecting session record, one lifecycle Open
-    /// record and no world state.
     pub fn connect(
         &mut self,
         _endpoint: client::contracts::Endpoint,
@@ -567,7 +568,6 @@ impl ContractDouble {
         Ok(next)
     }
 
-    /// Closes the session and releases the transport exactly once.
     pub fn close(&mut self) -> Result<(), ClientError> {
         self.phase = SessionPhase::Closing;
         self.terminal = Some(client::contracts::CloseReason::LocalClose);
@@ -654,19 +654,14 @@ impl ContractDouble {
         self.frame_cap_override = Some(cap);
     }
 
-    /// Stages one proposed audio dedup delta. A failed publication retains it
-    /// unchanged; a successful publication commits its insertions exactly
-    /// once and consumes the proposal.
     pub fn stage_dedup_proposal(&mut self, delta: client::presentation::AudioDedupDelta) {
         self.pending_dedup = delta;
     }
 
-    /// The staged, not yet committed, dedup proposal.
     pub fn pending_dedup_proposal(&self) -> &client::presentation::AudioDedupDelta {
         &self.pending_dedup
     }
 
-    /// The committed epoch-scoped dedup keys.
     pub fn committed_dedup(&self) -> &[client::presentation::AudioDedupKey] {
         &self.committed_dedup
     }
@@ -684,8 +679,6 @@ impl ContractDouble {
             .extend(delta.insertions().iter().copied());
     }
 
-    /// Stages one confirmed container view at the current revision, the
-    /// checked stand-in for a confirmed reopened view.
     pub fn stage_inventory_for_test(&mut self, inventory: client::session::InventoryConfirmed) {
         let epoch = self.epoch.expect("connected");
         let mirror = self.mirror.clone().expect("connected");

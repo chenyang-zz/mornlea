@@ -141,15 +141,8 @@ impl UnderTest {
         }
     }
 
-    /// Simulates the peer vanishing: the shared transport reports `Closed`
-    /// afterwards. The release it counts belongs to the peer, not the session.
     fn peer_closes_transport(&mut self) {
-        let ticket = client::contracts::TransportTicket::try_new(
-            NonZeroU64::new(1).expect("one"),
-            NonZeroU64::new(u64::MAX).expect("max generation"),
-        )
-        .expect("ticket shape");
-        self.harness.connector.close(ticket).expect("peer close");
+        self.harness.connector.close_from_peer();
     }
 
     fn double_close(&mut self) {
@@ -457,10 +450,6 @@ fn bad_login_exchange_frames_reject() {
     assert_eq!(test.session_phase(), SessionPhase::Admitted);
 }
 
-/// `login::disconnect_during_login_terminates_once`: a transport that reports
-/// closed during the login exchange terminates the session exactly once — one
-/// terminal publication, one session release beyond the peer's own — and a
-/// later step cannot publish or release a second time.
 #[test]
 fn disconnect_during_login_terminates_once() {
     let mut test = UnderTest::new();
@@ -477,11 +466,7 @@ fn disconnect_during_login_terminates_once() {
         Some(&CloseReason::RemoteDisconnect(control_text(""))),
         "the transport carried no disconnect text"
     );
-    assert_eq!(
-        test.releases(),
-        before + 2,
-        "the peer's close plus exactly one session release"
-    );
+    assert_eq!(test.releases(), before + 1, "exactly one session release");
     let (phase, _, terminal) = test.session_parts();
     assert_eq!(phase, SessionPhase::Closing);
     assert_eq!(
@@ -490,9 +475,8 @@ fn disconnect_during_login_terminates_once() {
         "the terminal session record is published"
     );
 
-    // No second publication and no second release.
     assert_eq!(test.step(), Err(ClientError::Disconnected));
-    assert_eq!(test.releases(), before + 2);
+    assert_eq!(test.releases(), before + 1);
     assert_eq!(
         test.session_terminal(),
         Some(CloseReason::RemoteDisconnect(control_text("")))

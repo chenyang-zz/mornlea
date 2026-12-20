@@ -283,8 +283,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied player state,
-    /// mirror and observation queue, at the coherent candidate revision.
     #[allow(clippy::too_many_arguments)]
     fn view<'a>(
         &'a self,
@@ -297,9 +295,6 @@ impl ViewFixture {
         self.view_with_input(&self.input, player, mirror, observations, value, revision)
     }
 
-    /// Builds one immutable projection view over an externally owned input
-    /// projection state — the admission owner's exposed state — beside this
-    /// fixture's other owners.
     #[allow(clippy::too_many_arguments)]
     fn view_with_input<'a>(
         &'a self,
@@ -326,8 +321,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(
         &'a self,
         player: &'a client::prediction::PlayerProjectionState,
@@ -345,9 +338,6 @@ impl ViewFixture {
     }
 }
 
-/// One directly constructed checked player state with an empty journal: the
-/// frame-coherent stand-in for tests that project confirmed or local cues
-/// only.
 fn idle_player(value: u64) -> client::prediction::PlayerProjectionState {
     use client::prediction::PlayerProjectionState;
     PlayerProjectionState::try_new(

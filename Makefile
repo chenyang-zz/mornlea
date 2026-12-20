@@ -138,9 +138,6 @@ rust-check:
 	cd $(RUST_DIR) && $(CARGO) clippy --workspace --all-targets -- -D warnings
 	cd $(RUST_DIR) && $(CARGO) test --workspace --locked
 
-# frontend-check:菜单 WebView 前端门禁。pnpm 不全局安装,由 package.json 的
-# packageManager 字段经 corepack 按钉版自动供给,--frozen-lockfile 是唯一安装
-# 姿势;末行校验构建产物与入库 dist 一致,dist 入库后任何漂移都会让门禁变红。
 FRONTEND_DIR := packages/engine/crates/client_legacy/frontend
 
 frontend-check:

@@ -7,20 +7,6 @@ import (
 	"github.com/channing771/mornlea/packages/shared/core"
 )
 
-// 游戏相位常显 HUD 的下行状态族组装（桥 schema 的 hudState 分节）。
-//
-// 协议形状以单源 schema
-// `packages/engine/crates/client_legacy/frontend/src/bridge/schema.json` 为权威：本文件的
-// 结构体形状与数值边界逐值钉在该文件上，演进顺序是先改 schema、再同步本文件与
-// 前端守卫，任一侧漂移即钉值测试红。与 `ui_bridge.go` 的上行解码同一纪律——这
-// 里只承载桥协议，不做任何玩法推算。
-//
-// 职责边界：本文件只做「已确认镜像值 → 语义字段」的换算与序列化，不决定何时
-// 推送；每权威 tick 合并脏标记、无变化零推送与 marker 计时属独立一层，组装结果
-// 由调用方交 `Window.PushUIState` 下行。全部字段都是语义值（数值/比例/标志），
-// 不含任何坐标矩形：布局由前端 CSS 组件按 design 基准与 viewport 推导，弹条与
-// marker 的窗口计时留在 Go 侧，下行只携带结果状态。
-
 // HUD 分节的字段边界，与 schema 的 integer/maxLength 上界及 Go 镜像域逐值同源。
 const (
 	// UIIconMaxChars 与 schema `hudSlot.icon` 的 maxLength 同值。图标目录在

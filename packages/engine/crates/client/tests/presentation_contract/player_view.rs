@@ -245,8 +245,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied player state,
-    /// mirror and observation queue, at the given coherent candidate revision.
     #[allow(clippy::too_many_arguments)]
     fn view<'a>(
         &'a self,

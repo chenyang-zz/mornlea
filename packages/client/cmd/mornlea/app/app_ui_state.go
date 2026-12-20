@@ -2,27 +2,6 @@
 
 package app
 
-// 下行 UI 状态的 JSON 组装与事件驱动推送(client ABI v12 桥)。
-//
-// Go 是菜单与游戏相位呈现状态的唯一权威:本文件把相位机、主菜单、设置草稿、
-// 暂停层、调试面板行与游戏相位 hud 分节组装成单份 `uiState` JSON,仅在状态
-// 变化时经 `Window.PushUIState` 下行,由 Rust 转发给 WebView
-// (`window.mornlea.onState`)。协议形状以单源 schema
-// `packages/engine/crates/client_legacy/frontend/src/bridge/schema.json` 为
-// 权威,钉值测试(`app_ui_state_test.go`)用同一文件校验本组装输出。
-//
-// 两条下行路径在本文档汇合,任意时刻前端拿到的都是一份完整 `uiState`:
-//   - 菜单/设置/加载/暂停相位、调试面板叠加与会话已关闭走「整份文档变化才
-//     下行」,每帧判一次(暂停分节因此总能下行,hud 分节经回填继续呈现);
-//   - 游戏相位(会话存活、调试面板关闭)的 hud 分节由 `packages/client/client` 的推送
-//     纪律层按权威 tick 合并脏标记下行:同一 tick 内的多处变化合并为至多一次
-//     终态载荷,无变化的 tick 零推送且零组装求值,推送点绑定权威 tick 边界而非
-//     渲染帧。纪律层的出口(`hudStateSink`)把 hud 分节载荷包回同一份文档,
-//     裸 hud 分节不是合法下行。
-//
-// 零参与语义:无窗口(基准/capture)从不推送——纪律层出口为 nil,冲刷退化为
-// 空操作；`-connect` 交互窗口下行同一前端状态。
-
 import (
 	"encoding/json"
 	"strconv"

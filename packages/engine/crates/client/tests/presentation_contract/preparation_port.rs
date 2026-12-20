@@ -83,7 +83,6 @@ pub fn near_payload(registry: &Arc<MeshRegistry>, origin_y: i32) -> OwnedMeshVie
     .expect("checked mesh view")
 }
 
-/// One checked far-LOD payload.
 pub fn far_payload(params: &Arc<WorldgenParams>, tile: [i32; 2]) -> OwnedLodRequest {
     OwnedLodRequest::try_new(Arc::clone(params), tile, client::preparation::LodStep::Four)
         .expect("checked lod request")

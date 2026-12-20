@@ -435,18 +435,6 @@ func assertBinaryAlpha(t *testing.T, pixels []byte, name string) {
 	}
 }
 
-// TestOpaqueLayersAreFullyOpaque 锁定"非 cutout 层必须全图不透明、cutout 层 alpha 必须二值"这条契约。
-//
-// 判据来源：packages/engine/crates/client_legacy/shaders/terrain.wgsl 的片段着色器对
-// alpha<0.5 的片段判 discard。不透明层（不在 `isCutoutLayer` 集合里）一旦带有透明
-// 像素，这一整块面就会被着色器丢弃，方块面出现看穿/破洞（历史上 grass_side.png
-// 就因此把草方块侧面的下半部整段丢弃）。cutout 层（leaves、glass、wheat_0..7）
-// 允许 0 与 255 二值 alpha，由 mip 链的 `downsampleCutout` 保住覆盖率。
-//
-// 唯一的例外是 `LayerWater`：它不带进不透明 terrain pass，而是被按 material 分流到
-// 半透明 water pass（见 render 的区段调度），在那里走 alpha blend 而非 cutout
-// discard，因此允许固定的中间 alpha（`waterAlpha`=160），不适用本测试的"不透明层必须
-// 全图不透明"约束，这里显式跳过。
 func TestOpaqueLayersAreFullyOpaque(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

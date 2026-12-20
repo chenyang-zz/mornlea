@@ -1698,8 +1698,6 @@ fn wrong_double_sequence_consumption_rejected() {
     );
 }
 
-/// One checked login identity for the harness cases, reusing the harness
-/// smoke fixture's valid versioned uuid with a per-call distinct tail.
 fn identity(name: &str, salt: u8) -> client::ClientIdentity {
     let mut bytes = [0u8; 16];
     bytes[6] = 0x40;

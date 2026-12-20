@@ -19,13 +19,6 @@ import (
 // lodTileFromChunk/`LodFarTileRadius` 两处,不散落第二套推导。
 const lodTileChunks = 4
 
-// lodMaxTiles 镜像 Rust client 渲染器的 tile 表容量上界 MAX_LOD_TILES
-// (packages/engine/crates/client_legacy/src/render/lod.rs;client ABI 没有导出该
-// 常量,只能镜像)。锚定要求:最大合法配置 `viewDistance`=64 ×
-// lodFarMultiplier=8 → tile 半径 128 → 全方环 (2×128+1)² = 66049,容量
-// 131072(2^17)留约 2 倍余量。同步断言见
-// `TestLodMaxTilesMirrorsRustConstant`——Rust 侧改动而本镜像未跟会直接
-// 测试失败,防止容量论证双源漂移。
 const lodMaxTiles = 131072
 
 // lodWiringEnabled 报告本次运行是否接线远环 LOD:配置 lodEnabled 关闭

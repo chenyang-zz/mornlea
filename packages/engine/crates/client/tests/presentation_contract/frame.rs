@@ -118,8 +118,6 @@ fn limits() -> client::contracts::ClientLimits {
     client::contracts::ClientLimits::try_new().expect("frozen limits")
 }
 
-/// The frozen limits with only the family-record and frame-byte caps
-/// replaced, the accepted tighter-configuration proof technique.
 fn limits_with(family_records: usize, frame_bytes: usize) -> client::contracts::ClientLimits {
     let frozen = limits();
     client::contracts::ClientLimits::try_new_with(
@@ -747,7 +745,6 @@ struct TerrainFixture {
 }
 
 fn terrain_fixture(value: u64, limits: client::contracts::ClientLimits) -> TerrainFixture {
-    // Far selection disabled: the fixture publishes near sections alone.
     let config = LodConfig::try_new(false, 2, 3, LodStep::Four, 4096).expect("checked lod config");
     let entries = [MeshRegistryEntry {
         id: 1,
@@ -1665,7 +1662,6 @@ fn caps_plus_one_preserve_the_visible_frame() {
     };
     assert_eq!(committed.frame_index(), 1, "the aggregate publishes");
 
-    // One byte less configured capacity rejects whole, preserving everything.
     let starved_limits = limits_with(
         client::contracts::ClientLimits::MAX_FAMILY_RECORDS,
         aggregate.validated_size().expect("complete size") - 1,
@@ -1829,7 +1825,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
     );
     assert_eq!(family_count(&second.frame, FAMILY_INPUT), 1);
 
-    // The publication fails on a configured frame cap one byte short.
     let tight = limits_with(
         client::contracts::ClientLimits::MAX_FAMILY_RECORDS,
         second.frame.validated_size().expect("checked size") - 1,
@@ -1968,7 +1963,6 @@ fn assemble_prepares_immutable_arc_and_empty_families_publish() {
         "the prepared Arc is a complete valid frame"
     );
 
-    // A later failed preparation cannot invalidate the prepared Arc.
     let tight = limits_with(
         client::contracts::ClientLimits::MAX_FAMILY_RECORDS,
         build.frame.validated_size().expect("checked size") - 1,

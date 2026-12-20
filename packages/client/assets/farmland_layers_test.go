@@ -9,21 +9,6 @@ import (
 	"github.com/channing771/mornlea/packages/shared/world"
 )
 
-// TestFarmlandLayerNumbersMatchClientShaderContract 是耕地 material 区间在
-// Go 侧的机械守卫（farmland-mesh-top-sink D2a）。
-//
-// 区间的数值真值源是本包 blocks.go 的层枚举，但 Rust 客户端在
-// packages/engine/crates/client_legacy 的 src/render/shaders.rs
-// （FARMLAND_MATERIAL_FIRST/FARMLAND_MATERIAL_LAST = 29/30）与其 terrain.wgsl
-// 的 farmland_material 各硬编码了一份——WGSL 没有常量注入机制，三处没有共享
-// 定义也没有生成步骤，只能人手同步。在 `LayerFarmlandDry` **之前**插层会整体
-// 平移这段区间，客户端会把耕地当普通满格方块渲染（顶面不下沉）、甚至把相邻
-// 层误判成短方块而误读尺寸位；本条与 Rust 侧 render/farmland_tests.rs 的
-// farmland_range_constants_match_go_layer_enum 是仅有的两处报警点。
-//
-// 反引号纪律：本注释只对 Go 声明用反引号——archcheck 的
-// TestCommentBacktickIdentifiersExist 把反引号名按全仓 Go 声明核对存在性，
-// wgsl 函数与 Rust 测试名不是 Go 声明，一律纯文本提及。
 func TestFarmlandLayerNumbersMatchClientShaderContract(t *testing.T) {
 	// 字面量与 Rust 客户端 shaders.rs 的两个常量逐一对应，改任何一侧必须同步。
 	if want := uint16(29); assets.LayerFarmlandDry != want {
