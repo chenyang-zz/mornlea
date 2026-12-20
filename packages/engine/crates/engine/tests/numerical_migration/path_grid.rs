@@ -6,8 +6,12 @@
 //! terrain must read back through the same Y-fast order on both sides, so a
 //! mismatch here fails before any search work builds on these reads.
 
-use engine::native::contracts::{PathBlockTable, PathCell, PathError, PathGrid, PathRevision};
-use engine::native::pathfind::{block_at, flat_index, is_passable, is_standing};
+use engine::native::contracts::{
+    PathBlockTable, PathCell, PathError, PathGrid, PathRevision, PathType,
+};
+use engine::native::pathfind::{
+    block_at, block_path_type, flat_index, is_passable, is_standing, node_path_type,
+};
 
 /// Passable air id shared with the block table used by the Go oracle.
 const AIR: u16 = 0;
@@ -361,6 +365,92 @@ fn identical_constructions_agree() {
     }
 }
 
+/// PathType classification across water, water-border, open/closed doors, and dry grids.
+fn path_type_classification() {
+    const WATER: u16 = 27;
+    const DOOR_CLOSED: u16 = 62;
+    const DOOR_OPEN: u16 = 63;
+    const DOOR_UPPER: u16 = 70;
+
+    static STATIC_TYPES: [PathType; 71] = PathBlockTable::pack_table(&[
+        (AIR, AIR, PathType::Open),
+        (WATER, WATER, PathType::Water),
+        (DOOR_CLOSED, DOOR_CLOSED, PathType::DoorWoodClosed),
+        (DOOR_OPEN, DOOR_OPEN, PathType::DoorOpen),
+        (DOOR_UPPER, DOOR_UPPER, PathType::Open),
+    ]);
+    let static_table = PathBlockTable::from_static(&STATIC_TYPES);
+    let owned_table = PathBlockTable::try_from_entries(&[
+        (AIR, PathType::Open),
+        (WATER, PathType::Water),
+        (DOOR_CLOSED, PathType::DoorWoodClosed),
+        (DOOR_OPEN, PathType::DoorOpen),
+        (DOOR_UPPER, PathType::Open),
+    ])
+    .expect("entry table must build");
+    assert_eq!(static_table, owned_table);
+
+    // 5x5x1 strip at y=0..5:
+    // x=0: solid floor + air (Walkable, dry far from water)
+    // x=1: solid floor + air (WaterBorder, adjacent to x=2 water)
+    // x=2: solid floor + water (Water, standing/wading)
+    // x=3: solid floor + open door + door upper (DoorOpen at y=1, Open at y=2)
+    // x=4: solid floor + closed door + door upper (DoorWoodClosed at y=1, Open at y=2)
+    let mut blocks = Vec::with_capacity(25);
+    for x in 0..5 {
+        for y in 0..5 {
+            let block = match (x, y) {
+                (_, 0) => STONE,
+                (2, 1) => WATER,
+                (3, 1) => DOOR_OPEN,
+                (4, 1) => DOOR_CLOSED,
+                (3 | 4, 2) => DOOR_UPPER,
+                _ => AIR,
+            };
+            blocks.push(block);
+        }
+    }
+    let grid = PathGrid::try_new(
+        cell(0, 0, 0),
+        [5, 5, 1],
+        blocks.into_boxed_slice(),
+        static_table,
+        Vec::new(),
+    )
+    .expect("typed grid must build");
+
+    assert_eq!(block_path_type(&grid, 0, 0, 0), PathType::Blocked);
+    assert_eq!(block_path_type(&grid, 2, 1, 0), PathType::Water);
+    assert_eq!(block_path_type(&grid, 3, 1, 0), PathType::DoorOpen);
+    assert_eq!(block_path_type(&grid, 4, 1, 0), PathType::DoorWoodClosed);
+    assert_eq!(block_path_type(&grid, -1, 0, 0), PathType::Blocked);
+
+    assert_eq!(node_path_type(&grid, cell(0, 1, 0)), PathType::Walkable);
+    assert_eq!(node_path_type(&grid, cell(1, 1, 0)), PathType::WaterBorder);
+    assert_eq!(node_path_type(&grid, cell(2, 1, 0)), PathType::Water);
+    assert_eq!(node_path_type(&grid, cell(3, 1, 0)), PathType::DoorOpen);
+    assert_eq!(
+        node_path_type(&grid, cell(4, 1, 0)),
+        PathType::DoorWoodClosed
+    );
+    // Upper half of a door never provides standing support.
+    assert_eq!(node_path_type(&grid, cell(3, 2, 0)), PathType::Open);
+    assert_eq!(node_path_type(&grid, cell(4, 2, 0)), PathType::Open);
+    assert_eq!(node_path_type(&grid, cell(0, 0, 0)), PathType::Blocked);
+    assert_eq!(node_path_type(&grid, cell(0, 4, 0)), PathType::Blocked);
+
+    assert!(is_standing(&grid, cell(0, 1, 0)));
+    assert!(is_standing(&grid, cell(1, 1, 0)));
+    assert!(is_standing(&grid, cell(2, 1, 0)));
+    assert!(is_standing(&grid, cell(3, 1, 0)));
+    assert!(!is_standing(&grid, cell(4, 1, 0)));
+    assert!(!is_standing(&grid, cell(3, 2, 0)));
+    assert!(!is_standing(&grid, cell(4, 2, 0)));
+    assert!(is_passable(&grid, 2, 1, 0));
+    assert!(is_passable(&grid, 3, 1, 0));
+    assert!(!is_passable(&grid, 4, 1, 0));
+}
+
 #[test]
 fn path_grid_shape_revision_and_snapshot() {
     unit_cube_and_shape_rejections();
@@ -370,6 +460,7 @@ fn path_grid_shape_revision_and_snapshot() {
     unknown_ids_stay_blocked();
     ownership_snapshot();
     identical_constructions_agree();
+    path_type_classification();
 }
 
 #[test]

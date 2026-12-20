@@ -825,7 +825,7 @@ fn execute_engine_pathfind(case: &FrozenCase) -> serde_json::Value {
             let normalized = result.revisions().iter().map(|revision| {
                 serde_json::json!({"chunk": revision.chunk, "revision": revision.revision.to_string()})
             }).collect::<Vec<_>>();
-            serde_json::json!({"kind": "ok", "category": "ok", "fields": {"revisions": normalized, "waypoints": waypoints}})
+            serde_json::json!({"kind": "ok", "category": "ok", "fields": {"reached": result.reached(), "revisions": normalized, "waypoints": waypoints}})
         }
         Err(error) => {
             serde_json::json!({"kind": "error", "category": engine_path_error_category(&error), "fields": {}})

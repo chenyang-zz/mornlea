@@ -18664,7 +18664,7 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/kernel/pathfind/blocked-support.expected.json",
-        "sha256": "sha256:9411013a2ec6f65e19be0813994ae95c8843bc9268e98ac7b5605d8d87c631c2"
+        "sha256": "sha256:0d73917414e88babfb65a9b0b3bcc5d3e4efb9a1868107b5a62bf40ec29c3b4a"
       },
       "checkpoints": [
         "0"
@@ -18686,7 +18686,7 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/kernel/pathfind/corridor.expected.json",
-        "sha256": "sha256:de0917b564258f7c057a67f69230c0e2806016d8384f106669c0ae3c9c237305"
+        "sha256": "sha256:7edc0b512bfed309b8076489eff69979093632e2a1f179696ea00f367dd75e4f"
       },
       "checkpoints": [
         "0"
@@ -18708,7 +18708,7 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/kernel/pathfind/goal-pop-4096.expected.json",
-        "sha256": "sha256:8aa87cd7130d92b41e4c715b045f0f1df8c57373f9818150f28d3c4fa628012c"
+        "sha256": "sha256:95ead5cf08aa358dab78d6e9a43dba02876932d8ea87f33cb6f3c3e00b1fe7ba"
       },
       "checkpoints": [
         "0"
@@ -18730,7 +18730,7 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/kernel/pathfind/goal-pop-4097.expected.json",
-        "sha256": "sha256:6527979737a3441604feb084b699f386673f8c478045d7e77c9b176b5cebff04"
+        "sha256": "sha256:7526c4b2337d57d9cefd6ce81b0d33c1daa05e1c7f4049a50168d2b45b84df77"
       },
       "checkpoints": [
         "0"
