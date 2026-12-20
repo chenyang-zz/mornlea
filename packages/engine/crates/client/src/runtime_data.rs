@@ -39,7 +39,6 @@ pub(crate) fn worldgen_params(
         .map_err(|_| ClientError::Internal)
 }
 
-/// Reports whether a registered block has a non-empty outline shape.
 pub(crate) fn interaction_target(block: u16) -> bool {
     usize::from(block) < generated::INTERACTION_TARGET.len()
         && !world::block_ray_shape(

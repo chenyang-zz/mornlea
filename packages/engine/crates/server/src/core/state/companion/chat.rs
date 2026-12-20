@@ -242,7 +242,6 @@ impl AuthorityState {
         })
     }
 
-    /// Walks the Horizon-aligned outline ray for one issuer look hit, if any.
     pub(in super::super) fn capture_look_hit(
         view: &AuthorityReadView<'_>,
         position: FiniteVec3,

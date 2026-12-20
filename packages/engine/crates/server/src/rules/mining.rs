@@ -69,8 +69,6 @@ enum TargetOutcome {
     Unready,
 }
 
-/// Walks the shared interaction ray and maps invalid or unobserved walks to
-/// `TargetOutcome::Unready`.
 fn walk_target(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

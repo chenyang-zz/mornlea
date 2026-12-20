@@ -292,8 +292,6 @@ fn stage_shot(
     }))
 }
 
-/// Reports whether the eye-to-eye segment is unobstructed by collider shapes.
-/// The target cell itself never blocks; unobserved cells block.
 fn line_of_sight(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

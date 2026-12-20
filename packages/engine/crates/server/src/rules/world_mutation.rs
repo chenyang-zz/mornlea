@@ -98,7 +98,6 @@ struct RayHit {
     observed: BlockObservation,
 }
 
-/// Walks the shared interaction ray and returns the first observed target cell.
 fn cast_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

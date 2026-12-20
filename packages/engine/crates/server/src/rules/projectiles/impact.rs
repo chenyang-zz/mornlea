@@ -164,9 +164,21 @@ pub(super) fn subscribed(
             && (z - i64::from(scope.center.z())).unsigned_abs() <= scope.radius
     })
 }
-/// Clips a projectile segment against Horizon collider shapes. An unavailable
-/// cell stops the query without inventing a solid hit; exceeding `MAX_RAY_CELLS`
-/// reports capacity before staging effects.
+
+fn capped_walk_endpoint(start: [f64; 3], delta: [f64; 3], length: f64) -> [f64; 3] {
+    const MAX_WALK_DISTANCE: f64 = (MAX_RAY_CELLS as f64) + 2.0;
+    let scale = if length > MAX_WALK_DISTANCE {
+        MAX_WALK_DISTANCE / length
+    } else {
+        1.0
+    };
+    [
+        start[0] + delta[0] * scale,
+        start[1] + delta[1] * scale,
+        start[2] + delta[2] * scale,
+    ]
+}
+
 pub(super) fn block_hit_t(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -189,23 +201,7 @@ pub(super) fn block_hit_t(
         return Ok(None);
     }
     let start = origin.map(f64::from);
-    // Any hit reachable within MAX_RAY_CELLS lies within MAX_WALK_DISTANCE;
-    // capping keeps Horizon's -1e-7 start lerp inside representable space.
-    const MAX_WALK_DISTANCE: f64 = (MAX_RAY_CELLS as f64) + 2.0;
-    let end = if length64 > MAX_WALK_DISTANCE {
-        let scale = MAX_WALK_DISTANCE / length64;
-        [
-            start[0] + delta64[0] * scale,
-            start[1] + delta64[1] * scale,
-            start[2] + delta64[2] * scale,
-        ]
-    } else {
-        [
-            start[0] + delta64[0],
-            start[1] + delta64[1],
-            start[2] + delta64[2],
-        ]
-    };
+    let end = capped_walk_endpoint(start, delta64, length64);
     struct ProjectileRayWorld<'a, 'b> {
         reader: &'b mut AuthorityRayReader<'a>,
     }

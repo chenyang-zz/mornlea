@@ -308,8 +308,6 @@ struct RayHit {
     face: RayFace,
 }
 
-/// Walks the shared interaction ray against `view`, reporting `unobserved` on
-/// the first cell the authority cannot observe.
 fn cast_interaction_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

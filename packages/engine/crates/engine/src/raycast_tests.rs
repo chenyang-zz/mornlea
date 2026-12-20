@@ -1,6 +1,6 @@
 use std::ops::ControlFlow;
 
-use super::{clip_boxes, clip_world, ray_distance_squared, traverse_blocks};
+use super::{clip_boxes, clip_world, traverse_blocks};
 use crate::native::contracts::raycast::{
     RayBlockMode, RayBox, RayError, RayFace, RayFluidMode, RayShape, RayTraversalError, RayWorld,
 };
@@ -159,14 +159,12 @@ fn clip_boxes_handles_all_faces_sub_voxel_and_inside_hits() {
         assert!(!hit.inside);
     }
 
-    // Sub-voxel bed height 9/16: ray at y = 0.7 misses, ray at y = 0.5 hits.
     let bed = [RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 / 16.0, 1.0])];
     assert!(clip_boxes(&bed, [0.5, 0.7, -1.0], [0.5, 0.7, 2.0], [0, 0, 0]).is_none());
     let bed_hit = clip_boxes(&bed, [0.5, 0.5, -1.0], [0.5, 0.5, 2.0], [0, 0, 0]).unwrap();
     assert_eq!(bed_hit.face, RayFace::NegZ);
     assert!(!bed_hit.inside);
 
-    // Multi-box union picks the nearer box along the segment.
     let two = [
         RayBox::new([0.0, 0.0, 0.6], [1.0, 1.0, 1.0]),
         RayBox::new([0.0, 0.0, 0.2], [1.0, 1.0, 0.4]),
@@ -174,7 +172,6 @@ fn clip_boxes_handles_all_faces_sub_voxel_and_inside_hits() {
     let hit = clip_boxes(&two, [0.5, 0.5, -1.0], [0.5, 0.5, 2.0], [0, 0, 0]).unwrap();
     assert!((hit.location[2] - 0.2).abs() < 1e-12);
 
-    // Inside start nudges by 0.001 and returns opposite of approximate look direction.
     let sapling = [RayBox::new([0.1, 0.0, 0.1], [0.9, 0.8, 0.9])];
     let start = [0.5, 0.07625, 0.5];
     let end = [
@@ -186,10 +183,8 @@ fn clip_boxes_handles_all_faces_sub_voxel_and_inside_hits() {
     assert!(inside.inside);
     assert_eq!(inside.face, RayFace::PosZ);
 
-    // Tiny segment below RAY_EPSILON squared produces no hit.
     assert!(clip_boxes(&unit, [0.5, 0.5, 0.5], [0.5 + 1e-4, 0.5, 0.5], [0, 0, 0]).is_none());
 
-    // Exact boundary face grazing at i32::MIN still hits (cell-local RAY_EPSILON).
     let edge_hit = clip_boxes(
         &bed,
         [f64::from(i32::MIN), 2.37, 6.5],
@@ -229,7 +224,8 @@ impl RayWorld for TestWorld {
     ) -> Result<RayShape, Self::Error> {
         Ok(match block {
             2 => RayShape::Box(RayBox::UNIT),
-            3 => RayShape::Box(RayBox::new([0.0, 0.0, 0.5], [1.0, 1.0, 1.0])),
+            3 => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 0.5, 1.0])),
+            4 => RayShape::Box(RayBox::new([0.0, 0.0, 0.5], [1.0, 1.0, 1.0])),
             _ => RayShape::Empty,
         })
     }
@@ -240,18 +236,16 @@ impl RayWorld for TestWorld {
         _cell: [i32; 3],
         mode: RayFluidMode,
     ) -> Result<RayShape, Self::Error> {
-        let picked = match (block, mode) {
-            (_, RayFluidMode::None) => false,
-            (27, RayFluidMode::SourceOnly | RayFluidMode::Any | RayFluidMode::Water) => true,
-            (28, RayFluidMode::Any | RayFluidMode::Water) => true,
-            (3, RayFluidMode::Any | RayFluidMode::Water) => true,
-            _ => false,
+        let shape = match (block, mode) {
+            (_, RayFluidMode::None) => RayShape::Empty,
+            (27, RayFluidMode::SourceOnly | RayFluidMode::Any | RayFluidMode::Water)
+            | (28 | 4, RayFluidMode::Any | RayFluidMode::Water) => {
+                RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 8.0 / 9.0, 1.0]))
+            }
+            (3, RayFluidMode::Any | RayFluidMode::Water) => RayShape::Box(RayBox::UNIT),
+            _ => RayShape::Empty,
         };
-        Ok(if picked {
-            RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 8.0 / 9.0, 1.0]))
-        } else {
-            RayShape::Empty
-        })
+        Ok(shape)
     }
 }
 
@@ -287,7 +281,6 @@ fn clip_world_handles_fluid_modes_distance_tie_and_errors() {
     assert_eq!(source.block, 27);
     assert_eq!(source.hit.cell, [0, 0, 1]);
 
-    // Flowing water ignored in SourceOnly, hit in Any/Water.
     world.cells = vec![([0, 0, 1], 28), ([0, 0, 2], 2)];
     let flowing_skip = clip_world(
         &mut world,
@@ -313,13 +306,30 @@ fn clip_world_handles_fluid_modes_distance_tie_and_errors() {
     .unwrap();
     assert_eq!(flowing_hit.hit.cell, [0, 0, 1]);
 
-    // Solid wins exact distance ties (waterlogged/coincident front face at z = 0).
     let mut tie_world = TestWorld {
         cells: vec![([0, 0, 1], 3)],
         fail_at: None,
     };
     let tie = clip_world(
         &mut tie_world,
+        [0.5, 1.0, 0.5],
+        [0.5, 0.0, 1.5],
+        RayBlockMode::Outline,
+        RayFluidMode::Water,
+        16,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(tie.hit.face, RayFace::PosY);
+    assert!((tie.hit.location[1] - 0.5).abs() < 1e-12);
+    assert!((tie.hit.location[2] - 1.0).abs() < 1e-12);
+
+    let mut nearer_fluid_world = TestWorld {
+        cells: vec![([0, 0, 1], 4)],
+        fail_at: None,
+    };
+    let nearer_fluid = clip_world(
+        &mut nearer_fluid_world,
         [0.5, 0.5, 0.0],
         [0.5, 0.5, 4.0],
         RayBlockMode::Outline,
@@ -328,8 +338,8 @@ fn clip_world_handles_fluid_modes_distance_tie_and_errors() {
     )
     .unwrap()
     .unwrap();
-    // Fluid box starts at z = 0.0 (nearer than solid box at z = 0.5).
-    assert!(ray_distance_squared([0.5, 0.5, 0.0], tie.hit.location) <= 1.01);
+    assert_eq!(nearer_fluid.hit.face, RayFace::NegZ);
+    assert!((nearer_fluid.hit.location[2] - 1.0).abs() < 1e-12);
 
     tie_world.fail_at = Some([0, 0, 1]);
     assert_eq!(

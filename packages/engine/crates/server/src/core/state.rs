@@ -67,6 +67,7 @@ pub(crate) use ports::encode_packet;
 mod path_read;
 mod ray_read;
 pub use ray_read::AuthorityRayReader;
+pub(crate) use ray_read::RayCell;
 mod read;
 pub(crate) use read::{DropRehearsal, ObservationTrace};
 mod budget;

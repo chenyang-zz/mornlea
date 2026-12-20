@@ -2,7 +2,6 @@ use std::fmt;
 
 pub const RAY_EPSILON: f64 = 1.0e-7;
 
-/// Six cardinal block faces in Horizon's tie-break order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum RayFace {

@@ -1,6 +1,3 @@
-//! World-aware target classification and shared raycast walks for
-//! authoritative interactions.
-
 use domain::{BlockPos, Dimension};
 pub use engine::native::contracts::raycast::{
     RayBlockMode, RayError, RayFace, RayFluidMode, RayHit, RayShape, RayTraversalError, RayWorld,
@@ -81,8 +78,6 @@ impl RayWorld for AuthorityRayWorld<'_, '_> {
     }
 }
 
-/// Clips a finite double-precision segment against the authority world view
-/// using Horizon block and fluid shapes.
 pub fn cast_world_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -227,7 +222,6 @@ mod tests {
             .unwrap();
 
         let view = ctx.read();
-        // Open doorway center passes along +Z past open DOOR_UPPER to solid behind.
         let center_hit = cast_target_ray(
             &view,
             Dimension::OVERWORLD,
@@ -240,7 +234,6 @@ mod tests {
         assert_eq!(center_hit.observed.pos, solid);
         assert_eq!(center_hit.face, RayFace::NegZ);
 
-        // Aiming at the open door leaf slab (x in 13/16..1.0) hits DOOR_UPPER.
         let leaf_hit = cast_target_ray(
             &view,
             Dimension::OVERWORLD,
@@ -252,7 +245,6 @@ mod tests {
         .unwrap();
         assert_eq!(leaf_hit.observed.pos, open_high);
 
-        // Ray above 9/16 bed misses bed and hits stone behind; ray at 0.5 hits bed.
         let over_bed = cast_target_ray(
             &view,
             Dimension::OVERWORLD,
@@ -274,7 +266,6 @@ mod tests {
         .unwrap();
         assert_eq!(on_bed.observed.pos, bed);
 
-        // Fluid mode SourceOnly hits water source; None passes through.
         assert_eq!(
             cast_target_ray_with_fluid(
                 &view,
@@ -302,7 +293,6 @@ mod tests {
             Ok(None)
         );
 
-        // Inside start returns inside: true with opposite cardinal face.
         let inside = cast_target_ray(
             &view,
             Dimension::OVERWORLD,
@@ -316,7 +306,6 @@ mod tests {
         assert_eq!(inside.observed.pos, solid);
         assert_eq!(inside.face, RayFace::PosX);
 
-        // Unobserved chunk, invalid ray, invalid reach, and visit limit.
         assert_eq!(
             cast_target_ray(
                 &view,

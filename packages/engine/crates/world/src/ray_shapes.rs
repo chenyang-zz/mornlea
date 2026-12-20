@@ -1,5 +1,3 @@
-//! Authoritative block outline, collider, visual, and fluid ray shapes.
-
 use domain::mining;
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, RayShape};
 

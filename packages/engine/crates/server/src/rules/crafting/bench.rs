@@ -314,8 +314,6 @@ pub(crate) fn repack_all(before: InventoryRecord) -> Option<InventoryRecord> {
 pub(super) struct RayHit {
     observed: BlockObservation,
 }
-/// Walks the shared interaction ray through certified observations and reports
-/// the first target cell; an unobserved cell refuses with `ChunkNotReady`.
 pub(super) fn cast_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

@@ -1,6 +1,5 @@
 use super::*;
 
-/// Walks the shared interaction ray and returns the first observed target cell.
 pub(super) fn cast_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

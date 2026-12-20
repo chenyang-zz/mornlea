@@ -310,12 +310,25 @@ fn projection_keeps_the_actual_authority_dimension() {
 
 #[test]
 fn world_ray_targets_interaction_cells_without_collision_boxes() {
-    for id in [37, 44, 70, 84, 89] {
+    const WHEAT_STAGE_0: u16 = 37;
+    const WHEAT_STAGE_7: u16 = 44;
+    const DOOR_UPPER: u16 = 70;
+    const TORCH: u16 = 84;
+    const WALL_TORCH: u16 = 89;
+    const WHEAT_STAGE_0_AIM_Y: f32 = 2.06;
+    const MID_CELL_AIM_Y: f32 = 2.5;
+    for id in [WHEAT_STAGE_0, WHEAT_STAGE_7, DOOR_UPPER, TORCH, WALL_TORCH] {
         let world = world(Dimension::OVERWORLD, |p| {
             if p == BlockPos::new(6, 2, 5) { id } else { 0 }
         });
-        // Aim at y = 2.06 so 2/16 wheat stage 0 (id 37) is also intersected.
-        let low = authority(1, 0, Dimension::OVERWORLD, [3.5, 2.06, 5.5], [0.0; 3], true);
+        let low = authority(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [3.5, WHEAT_STAGE_0_AIM_Y, 5.5],
+            [0.0; 3],
+            true,
+        );
         assert_eq!(
             owner(&low, &world)
                 .confirmed_target()
@@ -323,8 +336,15 @@ fn world_ray_targets_interaction_cells_without_collision_boxes() {
             Some(BlockPos::new(6, 2, 5)),
             "low ray id {id}"
         );
-        let mid = authority(1, 0, Dimension::OVERWORLD, [3.5, 2.5, 5.5], [0.0; 3], true);
-        let expected = if id == 37 {
+        let mid = authority(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [3.5, MID_CELL_AIM_Y, 5.5],
+            [0.0; 3],
+            true,
+        );
+        let expected = if id == WHEAT_STAGE_0 {
             None
         } else {
             Some(BlockPos::new(6, 2, 5))

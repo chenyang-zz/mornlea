@@ -1,12 +1,18 @@
 use domain::{BlockPos, Dimension, LookAngles, RejectReason};
 
-use super::{ToolFailure, WORLD_MAX_Y, WORLD_MIN_Y, trusted};
+use super::{ToolFailure, trusted};
 use crate::core::contracts::{ActorKey, ActorLifecycle, BlockObservation};
 use crate::core::interaction::{
     DEFAULT_MAX_RAY_VISITS, RayBlockMode, RayError, RayFace, RayFluidMode, RayShape, RayWorld,
     clip_world, look_direction, ray_segment,
 };
-use crate::core::state::{AuthorityRayReader, AuthorityReadView};
+use crate::core::state::{AuthorityRayReader, AuthorityReadView, RayCell};
+
+#[derive(Clone, Copy)]
+enum ToolCell {
+    Observed(BlockObservation),
+    OutOfBoundsAir,
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct RayHit {
@@ -20,18 +26,15 @@ struct ToolRayWorld<'a, 'b> {
 
 impl RayWorld for ToolRayWorld<'_, '_> {
     type Error = ToolFailure;
-    type Block = Option<BlockObservation>;
+    type Block = ToolCell;
 
     fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
         let pos = BlockPos::new(cell[0], cell[1], cell[2]);
-        // Source world reads outside height are immutable air, without mutation observations.
-        if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&pos.y()) {
-            return Ok(None);
+        match self.reader.cell(pos) {
+            RayCell::Observed(observed) => Ok(ToolCell::Observed(observed)),
+            RayCell::OutOfBounds => Ok(ToolCell::OutOfBoundsAir),
+            RayCell::Unobserved => Err(ToolFailure::Refused(RejectReason::ChunkNotReady)),
         }
-        self.reader
-            .observation(pos)
-            .map(Some)
-            .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))
     }
 
     fn block_shape(
@@ -41,8 +44,10 @@ impl RayWorld for ToolRayWorld<'_, '_> {
         mode: RayBlockMode,
     ) -> Result<RayShape, Self::Error> {
         Ok(match block {
-            Some(observed) => self.reader.block_shape(observed.pos, observed.block, mode),
-            None => RayShape::Empty,
+            ToolCell::Observed(observed) => {
+                self.reader.block_shape(observed.pos, observed.block, mode)
+            }
+            ToolCell::OutOfBoundsAir => RayShape::Empty,
         })
     }
 
@@ -53,8 +58,10 @@ impl RayWorld for ToolRayWorld<'_, '_> {
         mode: RayFluidMode,
     ) -> Result<RayShape, Self::Error> {
         Ok(match block {
-            Some(observed) => self.reader.fluid_shape(observed.pos, observed.block, mode),
-            None => RayShape::Empty,
+            ToolCell::Observed(observed) => {
+                self.reader.fluid_shape(observed.pos, observed.block, mode)
+            }
+            ToolCell::OutOfBoundsAir => RayShape::Empty,
         })
     }
 }
@@ -99,14 +106,14 @@ pub(super) fn cast_ray(
         DEFAULT_MAX_RAY_VISITS,
     ) {
         Ok(Some(found)) => match found.block {
-            Some(observed) => Ok((
+            ToolCell::Observed(observed) => Ok((
                 dimension,
                 RayHit {
                     observed,
                     face: found.hit.face,
                 },
             )),
-            None => Err(ToolFailure::Refused(RejectReason::NoTarget)),
+            ToolCell::OutOfBoundsAir => Err(ToolFailure::Refused(RejectReason::NoTarget)),
         },
         Ok(None) => Err(ToolFailure::Refused(RejectReason::NoTarget)),
         Err(RayError::World(err)) => Err(err),

@@ -1610,7 +1610,6 @@ fn bench_open_passes_transparent_cells() {
         InventoryRecord::empty(),
         ActorLifecycle::Active,
     );
-    // Position over the closed door's 3/16 slab (z in 13/16..1.0).
     context
         .stage(RuleEffect::Actor(player_actor(
             session,

@@ -1,5 +1,14 @@
 use super::*;
 
+const WORLD_HEIGHT: std::ops::Range<i32> = -64..320;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RayCell {
+    Observed(BlockObservation),
+    OutOfBounds,
+    Unobserved,
+}
+
 #[derive(Clone, Copy)]
 struct CachedChunk<'a> {
     key: ChunkKey,
@@ -8,8 +17,6 @@ struct CachedChunk<'a> {
     staged: Option<&'a BTreeMap<(ChunkKey, BlockPos), BlockObservation>>,
 }
 
-/// Caches the most recently accessed chunk column while walking a ray so
-/// adjacent cells avoid repeating chunk availability and `BTreeMap` lookups.
 pub struct AuthorityRayReader<'a> {
     view: &'a AuthorityReadView<'a>,
     dimension: Dimension,
@@ -58,7 +65,7 @@ impl<'a> AuthorityRayReader<'a> {
     }
 
     fn untracked_observation(&mut self, pos: BlockPos) -> Option<BlockObservation> {
-        if !(-64..320).contains(&pos.y()) {
+        if !WORLD_HEIGHT.contains(&pos.y()) {
             return None;
         }
         let cached = self.chunk(ChunkPos::new(pos.x() >> 4, pos.z() >> 4));
@@ -90,14 +97,22 @@ impl<'a> AuthorityRayReader<'a> {
         observed
     }
 
+    pub(crate) fn cell(&mut self, pos: BlockPos) -> RayCell {
+        if !WORLD_HEIGHT.contains(&pos.y()) {
+            return RayCell::OutOfBounds;
+        }
+        match self.observation(pos) {
+            Some(observed) => RayCell::Observed(observed),
+            None => RayCell::Unobserved,
+        }
+    }
+
     pub fn block(&mut self, pos: BlockPos) -> Option<u16> {
         self.observation(pos).map(|observed| observed.block)
     }
 
-    /// Reads a block only when its column is both available and backed by a
-    /// `ReadyChunk`, matching chat target capture semantics.
     pub(crate) fn ready_block(&mut self, pos: BlockPos) -> Option<u16> {
-        if !(-64..320).contains(&pos.y()) {
+        if !WORLD_HEIGHT.contains(&pos.y()) {
             return None;
         }
         let cached = self.chunk(ChunkPos::new(pos.x() >> 4, pos.z() >> 4));
@@ -162,7 +177,6 @@ mod tests {
             let chunk = generator.generate(key).unwrap();
             ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, chunk).unwrap());
         }
-        // Overlay an open door lower/upper pair and a closed door pair on ready chunk (0, 0).
         let open_low = BlockPos::new(15, 100, 3);
         let open_high = BlockPos::new(15, 101, 3);
         let closed_low = BlockPos::new(16, 100, 3);
@@ -201,7 +215,6 @@ mod tests {
             .try_system(SystemRule::Fluid, writes)
             .unwrap();
 
-        // Sparse-only fixture cell in an unloaded chunk.
         let sparse_pos = BlockPos::new(-1, 80, 0);
         let sparse_key = ChunkKey {
             dimension: Dimension::OVERWORLD,
@@ -280,7 +293,6 @@ mod tests {
                 engine::native::contracts::raycast::RayBlockMode::Outline
             )
         );
-        // DOOR_UPPER at y = -64 saturates below to y = -64 without panicking.
         assert!(
             !reader
                 .block_shape(

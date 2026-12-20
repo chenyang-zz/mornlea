@@ -45,7 +45,6 @@ impl WorldConfirmed {
         self.chunks.len()
     }
 
-    /// Creates a chunk-cached block reader for repeated lookups in one dimension.
     pub fn block_cursor(&self, dimension: Dimension) -> WorldBlockCursor<'_> {
         WorldBlockCursor {
             world: self,
@@ -338,8 +337,6 @@ impl ConfirmedMirror {
     }
 }
 
-/// Caches the last queried chunk column for sequential block lookups such as
-/// ray traversal across `WorldConfirmed`.
 pub struct WorldBlockCursor<'a> {
     world: &'a WorldConfirmed,
     dimension: u8,

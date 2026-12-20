@@ -132,8 +132,6 @@ const ENGINE_CANARY_BYTE: u8 = 0xa5;
 const ENGINE_CANARY_WORD: u64 = 0xa5a5_a5a5_a5a5_a5a5;
 const ENGINE_MAX_CELLS: usize = 131072;
 
-/// Closed engine route table: the ten ABI families at v11 plus the typed
-/// pathfinding route at v1. A case on any other route fails before execution.
 const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
     ("kernel.mornlea_collision_resolve", "11"),
     ("kernel.mornlea_physics_step", "11"),
