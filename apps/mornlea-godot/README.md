@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-15.2
+doc_revision: 2026-12-20.1
 ---
 
 # Mornlea Godot Client
@@ -61,7 +61,7 @@ scripts/godot/openable-smoke.sh --without-python
 
 ## Join a Rust server from the main scene
 
-On macOS, first prepare the Python runtime and import the project as described above. The following launcher opens an 800 × 450 window on screen 0. It builds a temporary OpenGL selector with Apple clang and loads it only in this Godot process. The standard editor uses the release bridge in a temporary project copy. Check for `Apple Software Renderer` in the startup log.
+On macOS, first prepare the Python runtime, build the debug GDExtension, and import the project as described above; release verification checks the debug library slot. The following launcher opens an 800 × 450 window on screen 0. It builds a temporary OpenGL selector with Apple clang and loads it only in this Godot process. The standard editor uses the release bridge in a temporary project copy. Check for `Apple Software Renderer` in the startup log.
 
 ```bash
 scripts/godot/build-extension.sh --profile release --verify

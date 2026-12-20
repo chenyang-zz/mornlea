@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh-CN
 counterpart: README.md
-doc_revision: 2026-12-15.2
+doc_revision: 2026-12-20.1
 ---
 
 # Mornlea Godot 客户端
@@ -60,7 +60,7 @@ scripts/godot/openable-smoke.sh --without-python
 
 ## 在主场景连接 Rust 服务器
 
-在 macOS 上，先按上文准备 Python 运行时并导入项目。下方启动脚本在屏幕 0 打开 800 × 450 窗口。脚本用 Apple clang 临时编译 OpenGL 渲染器选择工具，只在本次 Godot 进程中加载。标准编辑器在临时项目副本中使用发布版桥接库。启动日志应显示 `Apple Software Renderer`。
+在 macOS 上，先按上文准备 Python 运行时、构建 debug GDExtension 并导入项目；release 校验需要检查 debug 库槽位。下方启动脚本在屏幕 0 打开 800 × 450 窗口。脚本用 Apple clang 临时编译 OpenGL 渲染器选择工具，只在本次 Godot 进程中加载。标准编辑器在临时项目副本中使用发布版桥接库。启动日志应显示 `Apple Software Renderer`。
 
 ```bash
 scripts/godot/build-extension.sh --profile release --verify
