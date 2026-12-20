@@ -101,7 +101,7 @@ Cross-language calls are coarse-grained and bounded. A frame, input batch, world
 
 ## 6. Target Rust crate direction
 
-Arrows point to permitted production dependencies inside the workspace. `packages/engine/tests/layers.rs` checks Cargo metadata across aliases, build scripts, optional dependencies and platforms. The transitional window client `client` stays independent.
+Arrows point to permitted production dependencies inside the workspace. `packages/engine/tests/layers.rs` checks Cargo metadata across aliases, build scripts, optional dependencies and platforms. The transitional window client `client_legacy` stays independent.
 
 ```text
 domain
@@ -109,13 +109,13 @@ engine
 world        -> domain, engine
 protocol     -> domain
 storage      -> domain
-client_core  -> domain, engine, world, protocol
+client       -> domain, engine, world, protocol
 server       -> domain, engine, world, protocol, storage
-godot        -> client_core, domain, protocol
-client
+godot        -> client, domain, protocol
+client_legacy
 ```
 
-Cargo names match the directories under `packages/engine/crates/`. Select the local Godot extension with `-p godot@0.1.0` because the upstream `godot` package is also in the lockfile. Its dependency key is `godot_api`. Deployment keeps the external `libmornlea_engine`, `libmornlea_client` and `libmornlea_godot` library names. Recorded migration cases still identify their original producers.
+Cargo names match the directories under `packages/engine/crates/`. Select the local Godot extension with `-p godot@0.1.0` because the upstream `godot` package is also in the lockfile. Its dependency key is `godot_api`. Deployment keeps the external `libmornlea_engine`, `libmornlea_client_legacy` and `libmornlea_godot` library names. Recorded migration cases still identify their original producers.
 
 The domain owns items, mining rules and chunk sections. Save validation borrows packed data. Network snapshots can transfer ownership. The protocol derives packet types and both dispatch directions from one registry. Storage has no dependency on protocol. The server owns world writes and commits saves under the [compatibility contract](notes/compatibility.md).
 
@@ -130,10 +130,10 @@ The multiplayer mining HUD uses confirmed progress. Client core predicts cracks 
 | `world` | World materials, dimension seeds and block collision shapes shared by authority and prediction | Converts domain facts to kernel inputs without owning a chunk, clock, player or connection. |
 | `protocol` and `storage` | Wire framing and disk records respectively | Each codec admits a complete value before publishing it. Neither calls the other. |
 | `server` | Residents, tick transactions, outbound queues and durable acknowledgments | A tick stages changes. Publication retains the exact recipient and admitted record prefix. A worker returns a result only to the request that issued it. |
-| `client_core` | Confirmed mirror, pending controls, replay, mesh work and frame publication | The session accepts authoritative observations. A rejected prediction cannot overwrite the mirror or publish a stale mesh. |
+| `client` | Confirmed mirror, pending controls, replay, mesh work and frame publication | The session accepts authoritative observations. A rejected prediction cannot overwrite the mirror or publish a stale mesh. |
 | `godot` and embedded Python | Native resource lifetimes, feature activation, scenes and interaction | The extension validates typed frames. Python controls presentation. Neither writes gameplay state. |
 | Independent Agent | Request lifetime, fenced memory and candidate generation | HTTP and MCP carry proposals and read-only observations. Only the server accepts an action. |
-| `client` | Transitional window, GPU targets and WebView | The existing C ABI remains isolated from the Rust session host. |
+| `client_legacy` | Transitional window, GPU targets and WebView | The existing C ABI remains isolated from the Rust session host. |
 
 ### Migration order and checks
 

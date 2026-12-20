@@ -874,8 +874,8 @@ mod client {
     use super::*;
     use crate::abi::boundary::{BoundaryValue, CoreOpenSpec, CoreTokenValue};
     use crate::client_core::rust_core::CoreArena;
-    use ::client_core::session::io::{MemoryConnector, MemoryPeer};
-    use ::client_core::{
+    use ::client::session::io::{MemoryConnector, MemoryPeer};
+    use ::client::{
         ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,
         ClientWorkBudget, Connector, ConnectorRegistry, Endpoint, InputAction, InputBatch,
         InputReceipt, PresentationFrame, SessionEpoch, StdMonotonicClock, StepReport,
@@ -960,7 +960,7 @@ mod client {
         pub frame: Option<Arc<PresentationFrame>>,
         pub inject: Option<PresentationFrame>,
         pub prepared: usize,
-        resources: Vec<::client_core::PreparedResourceKey>,
+        resources: Vec<::client::PreparedResourceKey>,
         pub retired_resources: usize,
     }
     struct ObservedCore {
@@ -987,8 +987,8 @@ mod client {
         }
         fn prepared_resource(
             &self,
-            key: &::client_core::PreparedResourceKey,
-        ) -> Result<Arc<::client_core::PreparedGeometry>, ClientError> {
+            key: &::client::PreparedResourceKey,
+        ) -> Result<Arc<::client::PreparedGeometry>, ClientError> {
             self.core.prepared_resource(key)
         }
         fn snapshot(&self, e: SessionEpoch) -> Result<Arc<PresentationFrame>, ClientError> {
@@ -998,7 +998,7 @@ mod client {
             let frame = self.core.snapshot(e)?;
             let mut capture = self.capture.borrow_mut();
             for family in frame.families() {
-                if let ::client_core::FamilyRecords::Terrain(records) = family.records() {
+                if let ::client::FamilyRecords::Terrain(records) = family.records() {
                     for record in records {
                         if let Some(key) = record.resource() {
                             assert!(self.core.prepared_resource(key).is_ok());
@@ -1282,7 +1282,7 @@ mod client {
                     report.terminal()
                 );
                 let frame = self.frame();
-                let admitted=frame.families().iter().any(|family|matches!(family.records(),::client_core::FamilyRecords::Session(records) if records.iter().any(|record|*record.phase()==::client_core::SessionPhase::Admitted)));
+                let admitted=frame.families().iter().any(|family|matches!(family.records(),::client::FamilyRecords::Session(records) if records.iter().any(|record|*record.phase()==::client::SessionPhase::Admitted)));
                 if admitted && self.server.driver.pending() == 0 && self.server.loads.next >= 2 {
                     break;
                 }

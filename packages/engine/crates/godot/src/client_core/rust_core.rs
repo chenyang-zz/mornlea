@@ -3,12 +3,12 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ::client_core::PresentationFrame;
-use ::client_core::contracts::{
+use ::client::PresentationFrame;
+use ::client::contracts::{
     ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,
     ConnectorRegistry, Endpoint, InputReceipt, MonotonicClock, SessionEpoch, StdMonotonicClock,
 };
-use ::client_core::input::InputBatch;
+use ::client::input::InputBatch;
 
 use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
 use crate::feature_negotiation::{
@@ -201,8 +201,8 @@ impl CoreArena {
         &mut self,
         token: CoreTokenValue,
         epoch: SessionEpoch,
-        work: ::client_core::contracts::ClientWorkBudget,
-    ) -> Result<::client_core::contracts::StepReport, ClientError> {
+        work: ::client::contracts::ClientWorkBudget,
+    ) -> Result<::client::contracts::StepReport, ClientError> {
         let slot = self.slot_mut(token)?;
         let report = slot.endpoint.step(epoch, work)?;
         slot.terrain_frame = None;

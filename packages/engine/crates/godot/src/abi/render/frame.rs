@@ -129,7 +129,7 @@ fn ui_frame(frame: &PresentationFrame) -> BoundaryValue {
 }
 
 fn scene_frame(frame: &PresentationFrame) -> BoundaryValue {
-    use ::client_core::SessionPhase;
+    use ::client::SessionPhase;
 
     let mut scene = Vec::with_capacity(5);
     let mut admitted = false;

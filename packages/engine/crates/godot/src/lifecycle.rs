@@ -148,7 +148,7 @@ fn runtime_lifecycle() -> &'static Mutex<Lifecycle> {
 pub(crate) mod ownership {
     use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
     use crate::client_core::rust_core::CoreArena;
-    use ::client_core::contracts::{ClientEndpoint, ClientError};
+    use ::client::contracts::{ClientEndpoint, ClientError};
 
     /// One host-side consumer of a live rust core, in the host's own
     /// callback vocabulary. The defaults are deliberate no-ops: a consumer

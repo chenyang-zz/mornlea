@@ -101,7 +101,7 @@ server 是唯一权威。客户端预测可回滚，并由确认快照替换或�
 
 ## 6. Rust crate 方向
 
-箭头指向允许引用的生产依赖。`packages/engine/tests/layers.rs` 从 Cargo 元数据检查依赖，包括改名依赖、构建依赖、可选依赖和各平台依赖。过渡窗口客户端 `client` 保持独立。
+箭头指向允许引用的生产依赖。`packages/engine/tests/layers.rs` 从 Cargo 元数据检查依赖，包括改名依赖、构建依赖、可选依赖和各平台依赖。过渡窗口客户端 `client_legacy` 保持独立。
 
 ```text
 domain
@@ -109,13 +109,13 @@ engine
 world        -> domain, engine
 protocol     -> domain
 storage      -> domain
-client_core  -> domain, engine, world, protocol
+client       -> domain, engine, world, protocol
 server       -> domain, engine, world, protocol, storage
-godot        -> client_core, domain, protocol
-client
+godot        -> client, domain, protocol
+client_legacy
 ```
 
-Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里还有上游的 `godot`，所以用 `-p godot@0.1.0` 选择本地扩展，上游依赖在清单中记为 `godot_api`。部署时继续使用 `libmornlea_engine`、`libmornlea_client` 和 `libmornlea_godot` 三个对外库名。迁移样本保留原生产者标识。
+Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里还有上游的 `godot`，所以用 `-p godot@0.1.0` 选择本地扩展，上游依赖在清单中记为 `godot_api`。部署时继续使用 `libmornlea_engine`、`libmornlea_client_legacy` 和 `libmornlea_godot` 三个对外库名。迁移样本保留原生产者标识。
 
 领域层统一定义物品、采掘规则和区块分段。存档校验借用紧凑数据，网络快照可以移交所有权。协议层从同一份注册表生成包类型和双向编解码分派。存储层不依赖协议。服务端持有世界写权限，按[兼容性约定](notes/compatibility.zh.md)提交存档。
 
@@ -130,10 +130,10 @@ Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里�
 | `world` | 服务端与预测端共享的世界材质、维度种子和方块碰撞形状 | 把领域事实转换为数值内核输入，不持有区块、时钟、玩家或连接。 |
 | `protocol` 和 `storage` | 分别负责网络帧和磁盘记录 | 各自校验完整数据后再发布，互不调用。 |
 | `server` | 常驻状态、单步事务、发件队列和持久写入确认 | 每步先暂存变更。发布时只登记指定接收者实际获准入队的记录。后台结果必须对应原请求。 |
-| `client_core` | 已确认的世界镜像、待确认输入、回放、网格任务和帧发布 | 会话接收权威结果。预测被拒绝后不能改写镜像，也不能发布过期网格。 |
+| `client` | 已确认的世界镜像、待确认输入、回放、网格任务和帧发布 | 会话接收权威结果。预测被拒绝后不能改写镜像，也不能发布过期网格。 |
 | `godot` 和嵌入式 Python | 原生资源生命周期、功能启停、场景和交互 | 扩展校验结构化帧，Python 控制呈现，两者都没有玩法状态写权限。 |
 | 独立 Agent | 请求生命周期、受租约约束的记忆和候选行动生成 | HTTP 和 MCP 传递候选行动与只读观察，只有服务端能批准行动。 |
-| `client` | 过渡期窗口、GPU 渲染目标与 WebView | 现有 C ABI 与 Rust 会话宿主隔离。 |
+| `client_legacy` | 过渡期窗口、GPU 渲染目标与 WebView | 现有 C ABI 与 Rust 会话宿主隔离。 |
 
 ### 迁移顺序与验证
 

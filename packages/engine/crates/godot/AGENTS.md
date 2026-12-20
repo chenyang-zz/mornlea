@@ -1,6 +1,6 @@
 # Godot Rust adapter
 
-This extension owns Godot resource lifetimes and copies checked semantic values into Godot. The Rust producer uses `client_core`. The separately selectable Go pilot owns its own FFI path. Keep server and storage dependencies confined to tests and examples.
+This extension owns Godot resource lifetimes and copies checked semantic values into Godot. The Rust producer uses `client`. The separately selectable Go pilot owns its own FFI path. Keep server and storage dependencies confined to tests and examples.
 
 - `src/bridge.rs` registers Godot methods and owns Variant conversion and panic containment. Enforce depth, record, and byte budgets before allocating nested values. Check complete frames before replacing the last owned copy.
 - `src/client_core.rs` owns the Rust `CoreArena` and the pilot entry points. A token identifies a slot and generation. Retire the slot only after endpoint close succeeds. A failed close preserves the token for retry.

@@ -259,7 +259,7 @@ mod rust {
     use super::*;
     use crate::abi::boundary::CoreTokenValue;
     use crate::mesh_worker::MeshWorker;
-    use ::client_core::{
+    use ::client::{
         ClientError, ConfirmedRevision, FamilyFrame, FamilyOperation, FamilyRecords, LightSummary,
         PreparedGeometry, PreparedResourceKey, PresentationFrame, RecordHeader, SectionKey,
         SessionEpoch, SessionPhase, SessionRecord, TerrainKey, TerrainMaterial, TerrainRecord,

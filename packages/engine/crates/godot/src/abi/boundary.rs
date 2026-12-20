@@ -1,16 +1,16 @@
-use ::client_core::contracts::CloseReason;
-use ::client_core::contracts::InputReceipt;
-use ::client_core::contracts::StepReport;
-use ::client_core::contracts::{
+use ::client::contracts::CloseReason;
+use ::client::contracts::InputReceipt;
+use ::client::contracts::StepReport;
+use ::client::contracts::{
     ClientError, ClientIdentity, ClientLimits, ClientWorkBudget, ConfirmedRevision, Endpoint,
     SessionEpoch,
 };
-use ::client_core::input::{
+use ::client::input::{
     ClientIntent, ClientIntentKind, ContainerToken, CraftingViewToken, InputAction, InputBatch,
 };
-use ::client_core::prediction::MiningFeedback;
-use ::client_core::presentation::frame::{FamilyFrame, FamilyRecords, PresentationFrame};
-use ::client_core::presentation::{CueProvenance, InputReceiptState, InventoryUiView, WorldUiView};
+use ::client::prediction::MiningFeedback;
+use ::client::presentation::frame::{FamilyFrame, FamilyRecords, PresentationFrame};
+use ::client::presentation::{CueProvenance, InputReceiptState, InventoryUiView, WorldUiView};
 use domain::{
     ChatBody, ChatIntent, CommandText, ContainerKind, ContainerMove, ContainerRef, CraftingMove,
     CraftingSize, HeldActions, HotbarSlot, InventoryMove, ItemStack, LookAngles, MiningState,

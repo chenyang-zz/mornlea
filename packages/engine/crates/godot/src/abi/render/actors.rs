@@ -2,8 +2,8 @@ use super::super::*;
 use super::*;
 
 /// Renders the actor identity union.
-pub(super) fn actor_id(id: &::client_core::presentation::frame::ActorId) -> BoundaryValue {
-    use ::client_core::presentation::frame::ActorId;
+pub(super) fn actor_id(id: &::client::presentation::frame::ActorId) -> BoundaryValue {
+    use ::client::presentation::frame::ActorId;
     match id {
         ActorId::RemotePlayer(player) => {
             BoundaryValue::tagged("RemotePlayer", hex_text(&player.bytes()))
@@ -35,23 +35,21 @@ pub(super) fn actor_id(id: &::client_core::presentation::frame::ActorId) -> Boun
 
 /// Renders the actor dimension union.
 pub(super) fn actor_dimension(
-    dimension: &::client_core::presentation::frame::ActorDimension,
+    dimension: &::client::presentation::frame::ActorDimension,
 ) -> BoundaryValue {
     match dimension {
-        ::client_core::presentation::frame::ActorDimension::Known(known) => {
+        ::client::presentation::frame::ActorDimension::Known(known) => {
             BoundaryValue::tagged("Known", BoundaryValue::Int(i64::from(known.get())))
         }
-        ::client_core::presentation::frame::ActorDimension::DropRaw(raw) => {
+        ::client::presentation::frame::ActorDimension::DropRaw(raw) => {
             BoundaryValue::tagged("DropRaw", BoundaryValue::Int(i64::from(*raw)))
         }
     }
 }
 
 /// Renders the actor detail union.
-pub(super) fn actor_detail(
-    detail: &::client_core::presentation::frame::ActorDetail,
-) -> BoundaryValue {
-    use ::client_core::presentation::frame::ActorDetail;
+pub(super) fn actor_detail(detail: &::client::presentation::frame::ActorDetail) -> BoundaryValue {
+    use ::client::presentation::frame::ActorDetail;
     match detail {
         ActorDetail::RemotePlayer {
             display_name,

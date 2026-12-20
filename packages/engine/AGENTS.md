@@ -6,8 +6,8 @@
 
 - `world` converts domain values into common world generation and collision inputs. Keep sessions, persistence and protocol out of this crate.
 - `engine` owns windowless numerical kernels and the engine ABI in `include/mornlea_engine.h`.
-- `client` owns the Darwin window, events, GPU backend and separate client ABI in `include/mornlea_client.h`.
-- `client_core` owns client session, mirror, prediction and typed presentation data. `godot` adapts those contracts to Godot and Python.
+- `client_legacy` owns the Darwin window, events, GPU backend and separate client ABI in `include/mornlea_client.h`.
+- `client` owns client session, mirror, prediction and typed presentation data. `godot` adapts those contracts to Godot and Python.
 - `server` owns Rust server authority. `domain` owns shared values, `protocol` owns framing and packets, and `storage` owns unversioned save records and validation.
 - Domain, protocol and storage contracts must not depend on runtime hosts or online authority. The Rust runtime contracts enforce allowed crate edges.
 

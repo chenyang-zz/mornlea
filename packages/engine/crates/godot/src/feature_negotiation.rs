@@ -227,7 +227,7 @@ pub const RUST_PRODUCER_NAME: &str = "rust-client-core";
 
 /// The per-family record limit, mirrored from the accepted client-core
 /// contract value `ClientLimits::MAX_FAMILY_RECORDS` in
-/// `client_core/src/contracts.rs`: 4096 records per family per
+/// `client/src/contracts.rs`: 4096 records per family per
 /// frame, frozen from the measurements of the prerequisite capability
 /// inventory. The Godot crate does not depend on the client-core crate, so
 /// the mirror is a literal; the registry tests pin the value so the two

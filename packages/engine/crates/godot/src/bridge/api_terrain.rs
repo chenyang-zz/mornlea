@@ -4,7 +4,7 @@ use super::*;
 impl MornleaClientBridge {
     #[func]
     fn bind_mining_overlay(&mut self, material: Gd<ShaderMaterial>) -> bool {
-        use ::client_core::contracts::ClientError;
+        use ::client::contracts::ClientError;
         abi::boundary::guard_native(Self::on_main_thread(), || {
             let rid = material.get_rid();
             if rid.is_invalid() {

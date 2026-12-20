@@ -13,7 +13,7 @@ use super::*;
 /// vectors.
 pub(super) fn boundary_from_variant(
     variant: &Variant,
-) -> Result<crate::abi::boundary::BoundaryValue, ::client_core::contracts::ClientError> {
+) -> Result<crate::abi::boundary::BoundaryValue, ::client::contracts::ClientError> {
     boundary_from_variant_at(
         variant,
         1,
@@ -25,9 +25,9 @@ pub(super) fn boundary_from_variant_at(
     variant: &Variant,
     depth: usize,
     budget: &mut crate::abi::boundary::InputConversionBudget,
-) -> Result<crate::abi::boundary::BoundaryValue, ::client_core::contracts::ClientError> {
+) -> Result<crate::abi::boundary::BoundaryValue, ::client::contracts::ClientError> {
     use crate::abi::boundary::BoundaryValue;
-    use ::client_core::contracts::ClientError;
+    use ::client::contracts::ClientError;
     use godot::builtin::VariantType;
     budget.node(depth)?;
     match variant.get_type() {
@@ -92,9 +92,9 @@ pub(super) fn bounded_native_text(
     text: &GString,
     budget: &mut crate::abi::boundary::InputConversionBudget,
     key: bool,
-) -> Result<String, ::client_core::contracts::ClientError> {
+) -> Result<String, ::client::contracts::ClientError> {
     use crate::abi::boundary::InputConversionBudget;
-    use ::client_core::contracts::ClientError;
+    use ::client::contracts::ClientError;
     let maximum = if key {
         InputConversionBudget::MAX_KEY_BYTES
     } else {
@@ -119,8 +119,8 @@ pub(super) fn bounded_native_text(
 
 pub(super) fn boundary_from_input_batch(
     batch: &VarDictionary,
-) -> Result<crate::abi::boundary::BoundaryValue, ::client_core::contracts::ClientError> {
-    use ::client_core::contracts::ClientError;
+) -> Result<crate::abi::boundary::BoundaryValue, ::client::contracts::ClientError> {
+    use ::client::contracts::ClientError;
     if batch.len() != 2 || !batch.contains_key("epoch") || !batch.contains_key("actions") {
         return Err(ClientError::InvalidInput);
     }

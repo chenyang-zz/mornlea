@@ -8,7 +8,7 @@ members = [
     "crates/protocol",
     "crates/storage",
     "crates/server",
-    "crates/client_core",
+    "crates/client",
 ]
 resolver = "3"
 

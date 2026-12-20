@@ -1,7 +1,7 @@
 use super::super::*;
 
 /// Renders the shared record header every family record carries.
-pub(super) fn render_header(header: &::client_core::contracts::RecordHeader) -> BoundaryValue {
+pub(super) fn render_header(header: &::client::contracts::RecordHeader) -> BoundaryValue {
     BoundaryValue::fields([
         ("epoch", u64_text(header.epoch().get())),
         ("revision", u64_text(header.revision().get())),
@@ -13,8 +13,8 @@ pub(super) fn render_header(header: &::client_core::contracts::RecordHeader) -> 
             "operation",
             BoundaryValue::Text(
                 match header.operation() {
-                    ::client_core::contracts::FamilyOperation::Upsert => "Upsert",
-                    ::client_core::contracts::FamilyOperation::Remove => "Remove",
+                    ::client::contracts::FamilyOperation::Upsert => "Upsert",
+                    ::client::contracts::FamilyOperation::Remove => "Remove",
                 }
                 .to_string(),
             ),
@@ -92,9 +92,9 @@ pub(super) fn container_ref(reference: ContainerRef) -> BoundaryValue {
 }
 
 /// Renders the terrain key union: a near section or a far tile.
-pub(super) fn terrain_key(key: &::client_core::preparation::TerrainKey) -> BoundaryValue {
+pub(super) fn terrain_key(key: &::client::preparation::TerrainKey) -> BoundaryValue {
     match key {
-        ::client_core::preparation::TerrainKey::Section(section) => BoundaryValue::tagged(
+        ::client::preparation::TerrainKey::Section(section) => BoundaryValue::tagged(
             "Section",
             BoundaryValue::fields([
                 (
@@ -107,7 +107,7 @@ pub(super) fn terrain_key(key: &::client_core::preparation::TerrainKey) -> Bound
                 ("section", BoundaryValue::Int(i64::from(section.section()))),
             ]),
         ),
-        ::client_core::preparation::TerrainKey::LodTile(tile) => BoundaryValue::tagged(
+        ::client::preparation::TerrainKey::LodTile(tile) => BoundaryValue::tagged(
             "LodTile",
             BoundaryValue::fields([
                 ("x", BoundaryValue::Int(i64::from(tile.x()))),
@@ -151,7 +151,7 @@ pub(super) fn player_control(control: &PlayerControl) -> BoundaryValue {
 }
 
 /// Renders the checked pose.
-pub(super) fn pose(pose: &::client_core::presentation::Pose) -> BoundaryValue {
+pub(super) fn pose(pose: &::client::presentation::Pose) -> BoundaryValue {
     BoundaryValue::fields([
         ("position", vec3(pose.position())),
         ("yaw", BoundaryValue::Float(pose.yaw())),
@@ -346,9 +346,7 @@ pub(super) fn companion_speaker(companion: &domain::CompanionSpeaker) -> Boundar
     ])
 }
 
-pub(super) fn observation_key(
-    observation: &::client_core::contracts::ObservationKey,
-) -> BoundaryValue {
+pub(super) fn observation_key(observation: &::client::contracts::ObservationKey) -> BoundaryValue {
     BoundaryValue::fields([
         ("epoch", u64_text(observation.epoch().get())),
         (
