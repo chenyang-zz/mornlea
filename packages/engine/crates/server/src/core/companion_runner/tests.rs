@@ -9,6 +9,8 @@ fn tick(tick: u64, world_time: u64, position: [f32; 3]) -> RunnerTick {
         tick,
         world_time,
         position,
+        velocity: [0.0; 3],
+        on_ground: true,
         follow: FollowObservation::NotFollow,
         current_revisions: Vec::new(),
         interaction: InteractionObservation::default(),
@@ -92,6 +94,7 @@ fn timeout_finishes_the_runner_exactly_once() {
         PathOutcome::Found {
             waypoints: vec![BlockPos::new(0, 64, 0), BlockPos::new(3, 64, 0)],
             revisions: Vec::new(),
+            reached: true,
         },
     );
     assert!(late.is_empty(), "{late:?}");
@@ -197,6 +200,7 @@ fn path_result_moves_only_on_a_later_tick() {
         PathOutcome::Found {
             waypoints: vec![BlockPos::new(0, 64, 0), BlockPos::new(1, 64, 0)],
             revisions: Vec::new(),
+            reached: true,
         },
     );
     assert!(delivered.is_empty());
@@ -214,6 +218,7 @@ fn path_result_moves_only_on_a_later_tick() {
         PathOutcome::Found {
             waypoints: vec![BlockPos::new(2, 64, 0)],
             revisions: Vec::new(),
+            reached: true,
         },
     );
     let done = runner.on_tick(&steps, &tick(5, 0, [2.5, 64.0, 0.5]));
@@ -231,6 +236,7 @@ fn stale_path_revisions_discard_without_strike_and_cool_down() {
         PathOutcome::Found {
             waypoints: vec![BlockPos::new(5, 64, 0), BlockPos::new(10, 64, 0)],
             revisions: vec![(domain::ChunkPos::new(0, 0), 5)],
+            reached: true,
         },
     );
     // The world underfoot changed after the result returned: the
@@ -262,6 +268,7 @@ fn matching_path_revisions_consume_normally() {
         PathOutcome::Found {
             waypoints: vec![BlockPos::new(5, 64, 0), BlockPos::new(10, 64, 0)],
             revisions: vec![(domain::ChunkPos::new(0, 0), 5)],
+            reached: true,
         },
     );
     let mut current = tick(11, 0, [0.5, 64.0, 0.5]);
@@ -303,6 +310,7 @@ fn follow_moves_toward_target_and_holds_when_close() {
         PathOutcome::Found {
             waypoints: vec![BlockPos::new(5, 64, 0)],
             revisions: Vec::new(),
+            reached: true,
         },
     );
     let moved = runner.on_tick(&steps, &input);
@@ -319,4 +327,174 @@ fn follow_moves_toward_target_and_holds_when_close() {
             TaskFailure::WorldChanged
         ))]
     );
+}
+
+#[test]
+fn partial_path_replans_without_advancing_then_fails_unreachable_at_wall() {
+    let steps = vec![go_to(10, 64, 0), go_to(12, 64, 0)];
+    let mut runner = TaskRunner::installed(1, 0);
+    assert_eq!(
+        runner.on_tick(&steps, &tick(1, 0, [0.5, 64.0, 0.5])),
+        vec![RunnerEffect::RequestPath {
+            generation: 1,
+            goal: BlockPos::new(10, 64, 0),
+        }]
+    );
+    assert!(
+        runner
+            .on_path_outcome(
+                1,
+                1,
+                PathOutcome::Found {
+                    waypoints: vec![BlockPos::new(0, 64, 0), BlockPos::new(4, 64, 0)],
+                    revisions: Vec::new(),
+                    reached: false,
+                },
+            )
+            .is_empty()
+    );
+    let moved = runner.on_tick(&steps, &tick(2, 0, [0.5, 64.0, 0.5]));
+    assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
+
+    let replan = runner.on_tick(&steps, &tick(3, 0, [4.5, 64.0, 0.5]));
+    assert_eq!(runner.step_index(), 0);
+    assert!(!runner.is_finished());
+    assert_eq!(
+        replan,
+        vec![RunnerEffect::RequestPath {
+            generation: 1,
+            goal: BlockPos::new(10, 64, 0),
+        }]
+    );
+
+    assert!(runner.on_path_outcome(3, 1, PathOutcome::Failed).is_empty());
+    assert_eq!(
+        runner.on_tick(&steps, &tick(23, 0, [4.5, 64.0, 0.5])).len(),
+        1
+    );
+    assert!(
+        runner
+            .on_path_outcome(23, 1, PathOutcome::Failed)
+            .is_empty()
+    );
+    assert_eq!(
+        runner.on_tick(&steps, &tick(43, 0, [4.5, 64.0, 0.5])).len(),
+        1
+    );
+    assert_eq!(
+        runner.on_path_outcome(43, 1, PathOutcome::Failed),
+        vec![RunnerEffect::Finish(TaskState::Failed(
+            TaskFailure::PathUnreachable
+        ))]
+    );
+}
+
+#[test]
+fn degenerate_partial_path_counts_as_failure() {
+    let steps = vec![go_to(10, 64, 0)];
+    let mut runner = TaskRunner::installed(1, 0);
+    let _ = runner.on_tick(&steps, &tick(1, 0, [0.5, 64.0, 0.5]));
+    assert!(
+        runner
+            .on_path_outcome(
+                1,
+                1,
+                PathOutcome::Found {
+                    waypoints: vec![BlockPos::new(0, 64, 0)],
+                    revisions: Vec::new(),
+                    reached: false,
+                },
+            )
+            .is_empty()
+    );
+    assert!(!runner.has_path());
+    assert_eq!(runner.consecutive_failures(), 1);
+    assert!(
+        runner
+            .on_tick(&steps, &tick(20, 0, [0.5, 64.0, 0.5]))
+            .is_empty()
+    );
+    assert_eq!(
+        runner.on_tick(&steps, &tick(21, 0, [0.5, 64.0, 0.5])).len(),
+        1
+    );
+    assert!(
+        runner
+            .on_path_outcome(
+                21,
+                1,
+                PathOutcome::Found {
+                    waypoints: Vec::new(),
+                    revisions: Vec::new(),
+                    reached: true,
+                },
+            )
+            .is_empty()
+    );
+    assert_eq!(runner.consecutive_failures(), 2);
+}
+
+#[test]
+fn partial_start_waypoint_keeps_failure_count_while_forward_step_resets_it() {
+    let steps = vec![go_to(10, 64, 0)];
+    let mut runner = TaskRunner::installed(1, 0);
+    let _ = runner.on_tick(&steps, &tick(1, 0, [0.5, 64.0, 0.5]));
+    let _ = runner.on_path_outcome(1, 1, PathOutcome::Failed);
+    let _ = runner.on_tick(&steps, &tick(21, 0, [0.5, 64.0, 0.5]));
+    let _ = runner.on_path_outcome(21, 1, PathOutcome::Failed);
+    assert_eq!(runner.consecutive_failures(), 2);
+
+    let _ = runner.on_tick(&steps, &tick(41, 0, [0.5, 64.0, 0.5]));
+    let _ = runner.on_path_outcome(
+        41,
+        1,
+        PathOutcome::Found {
+            waypoints: vec![BlockPos::new(0, 64, 0), BlockPos::new(1, 64, 0)],
+            revisions: Vec::new(),
+            reached: false,
+        },
+    );
+    let moved = runner.on_tick(&steps, &tick(42, 0, [0.5, 64.0, 0.5]));
+    assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
+    assert_eq!(runner.consecutive_failures(), 2);
+
+    let replan = runner.on_tick(&steps, &tick(43, 0, [1.5, 64.0, 0.5]));
+    assert_eq!(runner.consecutive_failures(), 0);
+    assert_eq!(
+        replan,
+        vec![RunnerEffect::RequestPath {
+            generation: 1,
+            goal: BlockPos::new(10, 64, 0),
+        }]
+    );
+}
+
+#[test]
+fn drop_waypoint_requires_vertical_and_grounded_arrival() {
+    let steps = vec![go_to(1, 61, 0)];
+    let mut runner = TaskRunner::installed(1, 0);
+    let _ = runner.on_tick(&steps, &tick(1, 0, [0.45, 64.0, 0.5]));
+    let _ = runner.on_path_outcome(
+        1,
+        1,
+        PathOutcome::Found {
+            waypoints: vec![BlockPos::new(1, 61, 0)],
+            revisions: Vec::new(),
+            reached: true,
+        },
+    );
+
+    let upper = runner.on_tick(&steps, &tick(2, 0, [1.18, 64.0, 0.5]));
+    assert!(!runner.is_finished());
+    assert!(matches!(upper.as_slice(), [RunnerEffect::Move(_)]));
+
+    let mut falling = tick(3, 0, [1.5, 61.3, 0.5]);
+    falling.velocity = [0.0, -9.6, 0.0];
+    falling.on_ground = false;
+    let mid_fall = runner.on_tick(&steps, &falling);
+    assert!(!runner.is_finished());
+    assert!(mid_fall.is_empty());
+
+    let done = runner.on_tick(&steps, &tick(4, 0, [1.5, 61.0, 0.5]));
+    assert_eq!(done, vec![RunnerEffect::Finish(TaskState::Completed)]);
 }

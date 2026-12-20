@@ -119,11 +119,21 @@ pub(super) fn advance_movement(
             entry.dirty = true;
         }
         if let Some(path) = path.as_mut() {
-            if consume_arrived(path, entry.body.position) {
+            if consume_arrived(
+                path,
+                entry.body.position,
+                entry.body.velocity,
+                entry.body.on_ground,
+            ) {
                 entry.dirty = true;
             }
             if let Some(waypoint) = path.waypoints.get(path.cursor) {
-                if let Some(input) = input_toward(entry.body.position, *waypoint)? {
+                if let Some(input) = input_toward(
+                    entry.body.position,
+                    entry.body.velocity,
+                    entry.body.on_ground,
+                    *waypoint,
+                )? {
                     move_input = input;
                 }
             } else {
@@ -263,7 +273,10 @@ pub(super) fn refresh_path(
         }
     };
     match NativePathfind.find(&grid, start_cell, goal, scratch) {
-        Ok(result) => {
+        Ok(result)
+            if !result.waypoints().is_empty()
+                && (result.reached() || result.waypoints().len() >= 2) =>
+        {
             entry.body.has_target = true;
             entry.body.player_id = PlayerId::from_bytes(fact.id);
             entry.body.next_repath_ticks = now.saturating_add(REPATH_PERIOD_TICKS);
@@ -290,12 +303,11 @@ pub(super) fn refresh_path(
                     .collect(),
                 cursor: 0,
                 next_repath_tick: entry.body.next_repath_ticks,
+                reached: result.reached(),
             });
             entry.dirty = true;
         }
-        Err(_) => {
-            // A failed or unreachable search clears the path and replans on
-            // the next tick (`applyPathOutcome` failure branch).
+        Ok(_) | Err(_) => {
             entry.path = None;
             entry.body.has_target = true;
             entry.body.player_id = PlayerId::from_bytes(fact.id);
@@ -312,10 +324,21 @@ pub(super) fn refresh_path(
 /// more above the feet.
 pub(super) fn input_toward(
     position: [f32; 3],
+    velocity: [f32; 3],
+    on_ground: bool,
     waypoint: BlockPos,
 ) -> Result<Option<MovementInput>, ServerError> {
-    let dx = waypoint.x() as f32 + 0.5 - position[0];
-    let dz = waypoint.z() as f32 + 0.5 - position[2];
+    let (dx, dz, jump) =
+        match crate::core::companion_runner::descent_steer(position, velocity, on_ground, waypoint)
+        {
+            crate::core::companion_runner::DescentSteer::Hold => return Ok(None),
+            crate::core::companion_runner::DescentSteer::Toward { dx, dz } => (dx, dz, false),
+            crate::core::companion_runner::DescentSteer::NotDescending => (
+                waypoint.x() as f32 + 0.5 - position[0],
+                waypoint.z() as f32 + 0.5 - position[2],
+                waypoint.y() > floor_to_i32(position[1])?,
+            ),
+        };
     let length = (f64::from(dx) * f64::from(dx) + f64::from(dz) * f64::from(dz)).sqrt();
     if length == 0.0 {
         return Ok(None);
@@ -327,7 +350,7 @@ pub(super) fn input_toward(
     Ok(Some(MovementInput {
         move_x: 0,
         move_z: 1,
-        jump: waypoint.y() > floor_to_i32(position[1])?,
+        jump,
         yaw,
     }))
 }
@@ -352,16 +375,17 @@ pub(super) fn path_revisions_current(
             && view.ready_chunk_revision(*key) == Some(*revision)
     }))
 }
-/// Consumes waypoints already reached by the body (`advanceRunners`): the
-/// 0.35 arrival radius compares horizontal components only. Returns whether
-/// any waypoint was consumed.
-pub(super) fn consume_arrived(path: &mut PathState, position: [f32; 3]) -> bool {
+pub(super) fn consume_arrived(
+    path: &mut PathState,
+    position: [f32; 3],
+    velocity: [f32; 3],
+    on_ground: bool,
+) -> bool {
     let mut consumed = false;
     while path.cursor < path.waypoints.len() {
         let waypoint = path.waypoints[path.cursor];
-        let dx = position[0] - (waypoint.x() as f32 + 0.5);
-        let dz = position[2] - (waypoint.z() as f32 + 0.5);
-        if dx * dx + dz * dz <= WAYPOINT_ARRIVAL_RADIUS_SQ {
+        if crate::core::companion_runner::waypoint_arrived(position, velocity, on_ground, waypoint)
+        {
             path.cursor += 1;
             consumed = true;
         } else {

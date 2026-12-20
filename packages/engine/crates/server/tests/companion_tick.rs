@@ -1090,3 +1090,86 @@ fn frozen_timeout_cannot_change_after_startup() {
         stored.start_tick + 3 * TICKS_PER_MINUTE
     );
 }
+
+fn set_chunk_block(chunk: &mut Chunk, pos: BlockPos, block: u16) {
+    let index = domain::chunk_block_index(pos) as usize;
+    let section = &mut chunk.sections[index / 4096];
+    if section.kind == StorageKind::Single {
+        *section = ContainerSnapshot {
+            kind: StorageKind::Direct,
+            bits: 15,
+            single: 0,
+            palette: vec![],
+            packed: vec![0; 1024],
+        };
+    }
+    let word = (index % 4096) / 4;
+    let shift = (index % 4) * 15;
+    section.packed[word] &= !(0x7fffu64 << shift);
+    section.packed[word] |= u64::from(block) << shift;
+}
+
+#[test]
+fn companion_descends_three_block_ledge_and_lands_before_completing() {
+    for start_x in [8.45f32, 6.5f32] {
+        let mut world = World::new(10);
+        stage(&mut world.state, |context| {
+            let key = ChunkKey {
+                dimension: Dimension::OVERWORLD,
+                pos: ChunkPos::new(0, 0),
+            };
+            let mut chunk = ground_chunk();
+            for x in 9..16 {
+                for z in 0..16 {
+                    set_chunk_block(&mut chunk, BlockPos::new(x, 64, z), 0);
+                }
+            }
+            set_chunk_block(&mut chunk, BlockPos::new(9, 61, 8), GRASS);
+            context.preload_ready_chunk(ReadyChunk::try_new(key, 1, 2, chunk).unwrap());
+            context
+                .stage(RuleEffect::Actor(companion_actor(
+                    amu(),
+                    [start_x, 65.0, 8.5],
+                )))
+                .unwrap();
+        });
+
+        let goal = BlockPos::new(9, 62, 8);
+        world.install(plan(vec![PlanStep::GoTo {
+            x: goal.x(),
+            y: goal.y(),
+            z: goal.z(),
+        }]));
+
+        let mut completed = false;
+        for _ in 0..80 {
+            let report = world.step();
+            if task_states(report).contains(&TaskState::Completed) {
+                completed = true;
+                let body = world.body();
+                let pos = body.motion.position().get();
+                assert_eq!(standing_cell(pos), goal, "start_x={start_x}, pos={pos:?}");
+                assert!(
+                    (pos[1] - 62.0).abs() < 1e-3,
+                    "start_x={start_x}, pos={pos:?}"
+                );
+                assert!(body.motion.on_ground(), "start_x={start_x}, pos={pos:?}");
+                assert_eq!(world.stored().state, COMPANION_TASK_COMPLETED);
+                break;
+            }
+        }
+        assert!(completed, "start_x={start_x} never completed drop task");
+
+        for _ in 0..10 {
+            world.state.advance_tick(TickBudget::full()).unwrap();
+        }
+        let body = world.body();
+        let pos = body.motion.position().get();
+        assert_eq!(standing_cell(pos), goal, "start_x={start_x}, pos={pos:?}");
+        assert!(
+            (pos[1] - 62.0).abs() < 1e-3,
+            "start_x={start_x}, pos={pos:?}"
+        );
+        assert!(body.motion.on_ground(), "start_x={start_x}, pos={pos:?}");
+    }
+}

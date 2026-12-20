@@ -391,6 +391,7 @@ impl Harness {
                         .iter()
                         .map(|r| (ChunkPos::new(r.chunk[0], r.chunk[1]), r.revision))
                         .collect(),
+                    reached: result.reached(),
                 },
                 Err(_) => PathOutcome::Failed,
             };

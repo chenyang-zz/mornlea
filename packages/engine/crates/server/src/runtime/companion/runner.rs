@@ -120,6 +120,7 @@ impl PendingCompanionPaths {
                             )
                         })
                         .collect(),
+                    reached: result.reached(),
                 },
                 Err(_) => PathOutcome::Failed,
             };
@@ -203,7 +204,10 @@ mod tests {
         assert_eq!(outcomes.len(), 1);
         assert_eq!(outcomes[0].generation, 1);
         match &outcomes[0].outcome {
-            PathOutcome::Found { waypoints, .. } => {
+            PathOutcome::Found {
+                waypoints, reached, ..
+            } => {
+                assert!(*reached);
                 assert_eq!(waypoints.first(), Some(&BlockPos::new(0, 65, 0)));
                 assert_eq!(waypoints.last(), Some(&BlockPos::new(4, 65, 0)));
             }
@@ -213,10 +217,28 @@ mod tests {
     }
 
     #[test]
-    fn unreachable_goal_holds_a_failure_outcome() {
+    fn out_of_grid_goal_yields_partial_frontier_and_blocked_start_fails() {
         let mut pending = PendingCompanionPaths::new();
-        // Goal outside the grid cannot stand, so the search fails.
         pending.issue(vec![flat_request(companion(1), 9)]).unwrap();
+        let outcomes = pending.take_outcomes();
+        match &outcomes[0].outcome {
+            PathOutcome::Found {
+                waypoints, reached, ..
+            } => {
+                assert!(!*reached);
+                assert_eq!(waypoints.first(), Some(&BlockPos::new(0, 65, 0)));
+                assert_eq!(waypoints.last(), Some(&BlockPos::new(4, 65, 0)));
+            }
+            other => panic!("expected a partial path, got {other:?}"),
+        }
+
+        pending.issue(vec![flat_request(companion(1), -5)]).unwrap();
+        let outcomes = pending.take_outcomes();
+        assert_eq!(outcomes[0].outcome, PathOutcome::Failed);
+
+        let mut bad_start = flat_request(companion(1), 4);
+        bad_start.start = BlockPos::new(0, 64, 0);
+        pending.issue(vec![bad_start]).unwrap();
         let outcomes = pending.take_outcomes();
         assert_eq!(outcomes[0].outcome, PathOutcome::Failed);
     }

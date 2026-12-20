@@ -1,5 +1,35 @@
 {
-  "category": "unreachable",
-  "fields": {},
-  "kind": "error"
+  "category": "ok",
+  "fields": {
+    "reached": false,
+    "revisions": [
+      {
+        "chunk": [
+          0,
+          0
+        ],
+        "revision": "1"
+      },
+      {
+        "chunk": [
+          1,
+          0
+        ],
+        "revision": "2"
+      }
+    ],
+    "waypoints": [
+      [
+        0,
+        64,
+        0
+      ],
+      [
+        1,
+        64,
+        0
+      ]
+    ]
+  },
+  "kind": "ok"
 }

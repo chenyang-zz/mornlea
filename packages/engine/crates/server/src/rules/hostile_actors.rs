@@ -136,9 +136,6 @@ const ATTACK_RANGE: f32 = 1.8;
 /// line without pathfinding. Both edges hold.
 const HURLER_APPROACH_DISTANCE_SQ: f32 = 14.0 * 14.0;
 const HURLER_RETREAT_DISTANCE_SQ: f32 = 6.0 * 6.0;
-/// Waypoint arrival threshold (`waypointArrivalRadiusSquared` in
-/// `packages/server/server/companion_manager.go`, shared with companions).
-const WAYPOINT_ARRIVAL_RADIUS_SQ: f32 = 0.35 * 0.35;
 /// Path window radii (`PathWindowHorizontalRadius` /
 /// `PathWindowVerticalRadius` in `packages/shared/pathfind/pathfind.go`):
 /// the window is 33x9x33 cells.

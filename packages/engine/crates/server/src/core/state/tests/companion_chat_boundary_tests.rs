@@ -679,6 +679,8 @@ fn stop_clears_runner_state_for_the_next_task() {
             tick: 5,
             world_time: 0,
             position: [8.5, 65.0, 8.5],
+            velocity: [0.0; 3],
+            on_ground: true,
             follow: FollowObservation::Online {
                 position: [30.5, 65.0, 8.5],
             },
