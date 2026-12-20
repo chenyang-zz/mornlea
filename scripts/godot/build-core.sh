@@ -22,7 +22,7 @@
 #     $ORIGIN RUNPATH. Verification loads a detached copy without loader env
 #     overrides; the macOS renderer is not part of the Linux Godot bundle.
 #   - Engine colocation: the macOS core transitively links libmornlea_engine.dylib
-#     (through packages/shared/nativeabi) and libmornlea_client.dylib
+#     (through packages/shared/nativeabi) and libmornlea_client_legacy.dylib
 #     (through packages/client/client). Both are copied from the canonical
 #     engine release directory and the core's link-time absolute rpaths are
 #     replaced with @loader_path so both dependencies resolve from the same
@@ -112,7 +112,7 @@ done
 case "${target}" in
   aarch64-apple-darwin|x86_64-apple-darwin)
     platform_dir="macos-universal"
-    engine_libraries=(libmornlea_engine.dylib libmornlea_client.dylib)
+    engine_libraries=(libmornlea_engine.dylib libmornlea_client_legacy.dylib)
     ;;
   x86_64-unknown-linux-gnu)
     platform_dir="linux-x86_64"
@@ -261,14 +261,14 @@ if [[ "${verify}" == "true" ]]; then
     dependencies="$(patchelf --print-needed "${core_library}")"
     grep -qx 'libmornlea_engine.so' <<<"${dependencies}" || \
       fail "client core is missing its Linux engine dependency"
-    [[ "${dependencies}" != *libmornlea_client* ]] || \
+    [[ "${dependencies}" != *libmornlea_client_legacy* ]] || \
       fail "Linux Godot core must not depend on the macOS renderer"
     while IFS= read -r dependency; do
       [[ "${dependency}" != */* ]] || fail "absolute ELF dependency: ${dependency}"
     done <<<"${dependencies}"
     printf 'client-core dependencies verified: $ORIGIN resolves %s\n' "${destination_dir}/libmornlea_engine.so"
   else
-    for dependency in '@rpath/libmornlea_engine.dylib' '@rpath/libmornlea_client.dylib'; do
+    for dependency in '@rpath/libmornlea_engine.dylib' '@rpath/libmornlea_client_legacy.dylib'; do
       otool -L "${core_library}" | grep -qF "${dependency}" || \
         fail "client core is missing dynamic-library dependency ${dependency}"
     done
@@ -292,7 +292,7 @@ if [[ "${verify}" == "true" ]]; then
       esac
     done <<<"${core_rpaths}"
     printf 'client-core dependencies verified: @loader_path resolves %s and %s\n' \
-      "${destination_dir}/libmornlea_engine.dylib" "${destination_dir}/libmornlea_client.dylib"
+      "${destination_dir}/libmornlea_engine.dylib" "${destination_dir}/libmornlea_client_legacy.dylib"
 
   fi
 

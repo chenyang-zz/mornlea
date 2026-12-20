@@ -17,10 +17,10 @@ const POS_GO: &str = include_str!("../../../../../shared/core/pos.go");
 const PRESENTATION_GO: &str = include_str!("../../../../../client/presentation/world.go");
 const CORE_WORLD_GO: &str = include_str!("../../../../../client/cmd/mornlea-godot-core/world.go");
 const SCHEDULER_GO: &str = include_str!("../../../../../client/render/section_scheduler.go");
-const TERRAIN_WGSL: &str = include_str!("../../../client/shaders/terrain.wgsl");
-const WATER_WGSL: &str = include_str!("../../../client/shaders/water.wgsl");
-const CULL_WGSL: &str = include_str!("../../../client/shaders/cull.wgsl");
-const RENDER_SETUP_RS: &str = include_str!("../../../client/src/render/setup.rs");
+const TERRAIN_WGSL: &str = include_str!("../../../client_legacy/shaders/terrain.wgsl");
+const WATER_WGSL: &str = include_str!("../../../client_legacy/shaders/water.wgsl");
+const CULL_WGSL: &str = include_str!("../../../client_legacy/shaders/cull.wgsl");
+const RENDER_SETUP_RS: &str = include_str!("../../../client_legacy/src/render/setup.rs");
 
 /// Parse one Go const declaration whose value is a decimal literal,
 /// typed (`Name uint16 = 31`) or untyped (`shiftX = 0`). Mirrors the

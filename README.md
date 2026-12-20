@@ -126,7 +126,7 @@ apps/
   mornlea-godot/   optional Godot desktop pilot
 ```
 
-Today, Go owns the live server, protocol session used by the default client, and storage. `engine` is the numerical kernel (mesh, light, collision, raycast, physics, worldgen, fluids). `client` owns the Darwin window, input, WebView shell, and GPU rendering. Go does not call WebGPU. The Rust domain, protocol, and storage crates, and the Godot app, are migration work. The intended end state is described in [docs/architecture-target.md](docs/architecture-target.md); the running system is described in [docs/architecture.md](docs/architecture.md).
+Today, Go owns the live server, protocol session used by the default client, and storage. `engine` is the numerical kernel (mesh, light, collision, raycast, physics, worldgen, fluids). `client_legacy` owns the Darwin window, input, WebView shell, and GPU rendering. Go does not call WebGPU. The Rust domain, protocol, and storage crates, and the Godot app, are migration work. The intended end state is described in [docs/architecture-target.md](docs/architecture-target.md); the running system is described in [docs/architecture.md](docs/architecture.md).
 
 ## Documentation
 

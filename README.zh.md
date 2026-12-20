@@ -126,7 +126,7 @@ apps/
   mornlea-godot/   可选的 Godot 桌面试点
 ```
 
-当前由 Go 持有正在运行的服务端、默认客户端使用的协议会话，以及存储。`engine` 是数值内核（网格、光照、碰撞、射线、物理、世界生成、流体）。`client` 持有 Darwin 窗口、输入、WebView 壳和 GPU 渲染。Go 不调用 WebGPU。Rust 的 domain、protocol、storage crate 以及 Godot 应用属于迁移工作。目标终态见 [docs/architecture-target.zh.md](docs/architecture-target.zh.md)；正在运行的系统见 [docs/architecture.zh.md](docs/architecture.zh.md)。
+当前由 Go 持有正在运行的服务端、默认客户端使用的协议会话，以及存储。`engine` 是数值内核（网格、光照、碰撞、射线、物理、世界生成、流体）。`client_legacy` 持有 Darwin 窗口、输入、WebView 壳和 GPU 渲染。Go 不调用 WebGPU。Rust 的 domain、protocol、storage crate 以及 Godot 应用属于迁移工作。目标终态见 [docs/architecture-target.zh.md](docs/architecture-target.zh.md)；正在运行的系统见 [docs/architecture.zh.md](docs/architecture.zh.md)。
 
 ## 文档
 

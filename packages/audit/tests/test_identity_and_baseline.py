@@ -102,7 +102,7 @@ COMPATIBILITY_RUST_MIRRORS = {
         r"pub\(crate\) const ABI_VERSION: u32 = (\d+);",
     ),
     "client_abi": (
-        "packages/engine/crates/client/src/ffi.rs",
+        "packages/engine/crates/client_legacy/src/ffi.rs",
         r"pub const CLIENT_ABI_VERSION: u32 = (\d+);",
     ),
 }

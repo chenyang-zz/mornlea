@@ -86,7 +86,7 @@ pub fn check(name: &str) {
             "windows-sys",
         ],
         "godot" => &["client_core", "domain", "protocol", "godot"],
-        "client" => &[
+        "client_legacy" => &[
             "block2",
             "objc2",
             "objc2-foundation",

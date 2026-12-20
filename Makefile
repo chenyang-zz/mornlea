@@ -141,7 +141,7 @@ rust-check:
 # frontend-check:菜单 WebView 前端门禁。pnpm 不全局安装,由 package.json 的
 # packageManager 字段经 corepack 按钉版自动供给,--frozen-lockfile 是唯一安装
 # 姿势;末行校验构建产物与入库 dist 一致,dist 入库后任何漂移都会让门禁变红。
-FRONTEND_DIR := packages/engine/crates/client/frontend
+FRONTEND_DIR := packages/engine/crates/client_legacy/frontend
 
 frontend-check:
 	cd $(FRONTEND_DIR) && corepack pnpm install --frozen-lockfile
@@ -163,7 +163,7 @@ build:
 	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(BINARY) $(APP)
 	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(SERVER_BINARY) $(SERVER)
 	cp $(RUST_DYLIB) $(MORNLEA_DYLIB)
-	cp $(RUST_DIR)/target/release/libmornlea_client.dylib $(dir $(BINARY))
+	cp $(RUST_DIR)/target/release/libmornlea_client_legacy.dylib $(dir $(BINARY))
 	@mkdir -p $(PASTELCRAFT_NOTICE_DEST)
 	cp $(PASTELCRAFT_NOTICE_DIR)/ATTRIBUTION.md $(PASTELCRAFT_NOTICE_DEST)/ATTRIBUTION.md
 	cp $(PASTELCRAFT_NOTICE_DIR)/LICENSE.txt $(PASTELCRAFT_NOTICE_DEST)/LICENSE.txt
@@ -239,7 +239,7 @@ ci-native-macos:
 	@platform=$$(scripts/ci/platform-id.sh) && \
 		case "$$platform" in macos-arm64|macos-x86_64) ;; *) printf 'macOS artifact requires a macOS host\n' >&2; exit 1 ;; esac && \
 		scripts/ci/package-native-artifact.sh --platform "$$platform" --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_MACOS_MANIFEST)" -- \
-		packages/engine/target/release/libmornlea_engine.dylib packages/engine/target/release/libmornlea_client.dylib
+		packages/engine/target/release/libmornlea_engine.dylib packages/engine/target/release/libmornlea_client_legacy.dylib
 
 ci-verify-linux-artifact:
 	scripts/ci/verify-native-artifact.sh --platform linux-amd64 --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_LINUX_MANIFEST)"
