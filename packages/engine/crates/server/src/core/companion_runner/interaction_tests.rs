@@ -357,6 +357,84 @@ fn upper_layer_wins_over_lower_when_the_same_layer_is_blocked() {
     );
 }
 
+fn grid_from_block_at(block_at: impl Fn(BlockPos) -> u16) -> PathGrid {
+    use engine::native::contracts::pathfind::PathCell;
+
+    let origin = PathCell { x: 8, y: -3, z: 6 };
+    let size = [5u32, 7u32, 5u32];
+    let mut blocks = Vec::with_capacity((size[0] * size[1] * size[2]) as usize);
+    for lx in 0..size[0] as i32 {
+        for lz in 0..size[2] as i32 {
+            for ly in 0..size[1] as i32 {
+                blocks.push(block_at(BlockPos::new(
+                    origin.x + lx,
+                    origin.y + ly,
+                    origin.z + lz,
+                )));
+            }
+        }
+    }
+    PathGrid::try_new(
+        origin,
+        size,
+        blocks.into_boxed_slice(),
+        world_path_table(),
+        Vec::new(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn interaction_goal_skips_non_solid_support_and_falls_back_to_wadeable_water() {
+    use engine::native::contracts::pathfind::PathCell;
+
+    let dry_world = |pos: BlockPos| -> u16 {
+        if pos == BlockPos::new(9, -1, 8) {
+            27
+        } else if pos == BlockPos::new(11, -1, 8) {
+            84
+        } else if pos == BlockPos::new(10, -1, 7) {
+            62
+        } else if pos.y() < 0 {
+            2
+        } else {
+            0
+        }
+    };
+    let dry_goal = interaction_goal(target_pos(), |pos| Some(dry_world(pos)));
+    assert_eq!(dry_goal, BlockPos::new(10, 0, 9));
+    let dry_grid = grid_from_block_at(dry_world);
+    assert!(engine::native::pathfind::is_standing(
+        &dry_grid,
+        PathCell {
+            x: dry_goal.x(),
+            y: dry_goal.y(),
+            z: dry_goal.z(),
+        }
+    ));
+
+    let water_world = |pos: BlockPos| -> u16 {
+        if pos.y() < -1 {
+            2
+        } else if pos.y() == -1 {
+            27
+        } else {
+            0
+        }
+    };
+    let water_goal = interaction_goal(target_pos(), |pos| Some(water_world(pos)));
+    assert_eq!(water_goal, BlockPos::new(9, -1, 8));
+    let water_grid = grid_from_block_at(water_world);
+    assert!(engine::native::pathfind::is_standing(
+        &water_grid,
+        PathCell {
+            x: water_goal.x(),
+            y: water_goal.y(),
+            z: water_goal.z(),
+        }
+    ));
+}
+
 /// Observes `first`, then `second`, as consecutive mining ticks.
 fn mine_twice(first: (u32, u32), second: (u32, u32)) -> Vec<RunnerEffect> {
     let steps = vec![mine()];

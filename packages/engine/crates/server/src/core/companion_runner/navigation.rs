@@ -124,12 +124,15 @@ pub fn within_interaction_reach(
     dx * dx + dy * dy + dz * dz <= reach * reach
 }
 
-/// The fixed approach goal for a mine or place target: the first adjacent
-/// standing cell, same layer then one up then one down, each in -X, +X,
-/// -Z, +Z order. A standing cell has air feet and head over a non-air
-/// support; an unreadable cell never stands. When nothing stands the +X
-/// same-layer cell is returned and path search decides reachability.
+/// The fixed approach goal for a mine or place target: checks adjacent cells
+/// in `dy in [0, 1, -1]` then `-X, +X, -Z, +Z` order using `world_path_table()`.
+/// Prefers dry open standing cells on `PathType::Blocked` support, falls back
+/// to solid-supported water or open-door cells, then wadeable water cells, and
+/// returns the +X same-layer sentinel when nothing stands.
 pub fn interaction_goal(target: BlockPos, block_at: impl Fn(BlockPos) -> Option<u16>) -> BlockPos {
+    use engine::native::contracts::pathfind::PathType;
+
+    let table = world_path_table();
     let offset = |dx: i32, dy: i32, dz: i32| {
         BlockPos::new(
             target.x().saturating_add(dx),
@@ -137,21 +140,40 @@ pub fn interaction_goal(target: BlockPos, block_at: impl Fn(BlockPos) -> Option<
             target.z().saturating_add(dz),
         )
     };
+    let mut supported_fallback = None;
+    let mut water_fallback = None;
     for dy in [0, 1, -1] {
         for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
             let cell = offset(dx, dy, dz);
-            let feet = block_at(cell);
-            let head = block_at(offset(dx, dy + 1, dz));
-            let support = block_at(offset(dx, dy - 1, dz));
-            if feet == Some(AIR_BLOCK)
-                && head == Some(AIR_BLOCK)
-                && support.is_some_and(|block| block != AIR_BLOCK)
+            let (Some(feet), Some(head), Some(support)) = (
+                block_at(cell),
+                block_at(offset(dx, dy + 1, dz)),
+                block_at(offset(dx, dy - 1, dz)),
+            ) else {
+                continue;
+            };
+            let feet_type = table.path_type(feet);
+            let head_type = table.path_type(head);
+            let support_type = table.path_type(support);
+            if feet_type == PathType::Open
+                && head_type == PathType::Open
+                && support_type == PathType::Blocked
             {
                 return cell;
             }
+            if head_type.is_passable()
+                && (feet_type == PathType::Water || feet_type.is_door_open())
+                && support_type == PathType::Blocked
+            {
+                supported_fallback.get_or_insert(cell);
+            } else if feet_type == PathType::Water && head_type.is_passable() {
+                water_fallback.get_or_insert(cell);
+            }
         }
     }
-    offset(1, 0, 0)
+    supported_fallback
+        .or(water_fallback)
+        .unwrap_or_else(|| offset(1, 0, 0))
 }
 
 /// The standing (feet) cell a position occupies.
