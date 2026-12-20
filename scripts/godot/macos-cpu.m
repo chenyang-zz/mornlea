@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #import <OpenGL/CGLRenderers.h>
 #import <objc/runtime.h>
+#include <stdint.h>
 
 typedef id (*FormatInitializer)(id, SEL, const NSOpenGLPixelFormatAttribute *);
 static FormatInitializer initializeFormat;
@@ -17,9 +18,17 @@ static id cpuFormat(id object, SEL selector, const NSOpenGLPixelFormatAttribute 
         NSOpenGLPFAStencilSize, 8, 0
     };
     NSOpenGLPixelFormat *format = initializeFormat(object, selector, attributes);
+    if (!format) {
+        fprintf(stderr, "Apple software OpenGL is unavailable.\n");
+        exit(1);
+    }
     GLint accelerated = 1;
+    GLint rendererID = 0;
     [format getValues:&accelerated forAttribute:NSOpenGLPFAAccelerated forVirtualScreen:0];
-    if (!format || accelerated) {
+    [format getValues:&rendererID forAttribute:NSOpenGLPFARendererID forVirtualScreen:0];
+    if (accelerated ||
+        ((uint32_t)rendererID & (uint32_t)kCGLRendererIDMatchingMask) !=
+            (uint32_t)kCGLRendererGenericFloatID) {
         fprintf(stderr, "Apple software OpenGL is unavailable.\n");
         exit(1);
     }

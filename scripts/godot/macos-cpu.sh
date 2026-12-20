@@ -2,21 +2,47 @@
 # Launch a local CPU window with the release bridge, leaving the editor install alone.
 set -euo pipefail
 
-[[ "$(uname -s)" == Darwin ]] || { printf 'This launcher requires macOS.\n' >&2; exit 1; }
+usage() {
+  printf 'usage: %s [-- <Godot user arguments>]\n' "${0##*/}"
+}
+
+case "${1:-}" in
+  --help|-h)
+    usage
+    exit 0
+    ;;
+esac
+
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64) ;;
+  *)
+    printf 'This launcher requires macOS Apple Silicon (Darwin-arm64).\n' >&2
+    exit 1
+    ;;
+esac
+
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-project="${script_dir}/../../apps/mornlea-godot"
-godot="$("${script_dir}/godot.sh" --print-path)"
+project="${MORNLEA_GODOT_PROJECT_ROOT:-${script_dir}/../../apps/mornlea-godot}"
 bridge="addons/mornlea_bridge/bin/macos-universal"
 library="libmornlea_godot.dylib"
+extension_list="${project}/.godot/extension_list.cfg"
 if [[ ! -f "${project}/${bridge}/release/${library}" ||
       ! -f "${project}/addons/py4godot/python.gdextension" ||
-      ! -s "${project}/.godot/extension_list.cfg" ]]; then
+      ! -f "${extension_list}" ]] ||
+   ! grep -Fqx 'res://addons/py4godot/python.gdextension' "${extension_list}" ||
+   ! grep -Fqx 'res://addons/mornlea_bridge/mornlea_bridge.gdextension' "${extension_list}"; then
   printf 'Prepare the Python runtime and release bridge and import the Godot project before launching.\n' >&2
   exit 1
 fi
 
+project="$(cd -- "${project}" && pwd -P)"
+godot="$("${script_dir}/godot.sh" --print-path)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/mornlea-cpu.XXXXXXXX")"
 trap 'rm -rf -- "${work}"' EXIT
+if [[ "${work}" == *:* ]]; then
+  printf 'Temporary directory path must not contain a colon for DYLD_INSERT_LIBRARIES: %s\n' "${work}" >&2
+  exit 1
+fi
 xcrun clang -dynamiclib -framework AppKit -Wno-deprecated-declarations \
   "${script_dir}/macos-cpu.m" -o "${work}/cpu.dylib"
 

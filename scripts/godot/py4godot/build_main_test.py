@@ -1,5 +1,6 @@
 import ctypes
 import importlib.util
+import os
 import platform
 import subprocess
 import sys
@@ -50,33 +51,92 @@ class MainBuildTests(unittest.TestCase):
                 builder.check_host()
 
     def test_version_check_uses_the_compiler_sdk_selection(self):
+        env = dict(os.environ)
+        env.pop("MACOSX_DEPLOYMENT_TARGET", None)
         with (
+            patch.dict(builder.os.environ, env, clear=True),
             patch.object(builder.platform, "system", return_value="Darwin"),
             patch.object(builder.platform, "machine", return_value="arm64"),
             patch.object(
                 builder.subprocess,
                 "check_output",
-                side_effect=["Apple clang version 21.0.0", "26.5"],
+                side_effect=[
+                    "Apple clang version 21.0.0 (clang-2100.4.1.1)\n",
+                    "@(#)PROGRAM:ld PROJECT:ld-27106.1\n",
+                    "26.5\n",
+                ],
             ) as query,
         ):
-            builder.check_host()
+            self.assertEqual(builder.check_host(), "dylib")
         query.assert_called_with(["xcrun", "--show-sdk-version"], text=True)
 
     def test_unpinned_compiler_and_sdk_are_refused(self):
-        for clang, sdk in (
-            ("Apple clang version 20.0.0", "26.5"),
-            ("Apple clang version 21.0.0", "26.4"),
+        base_env = dict(os.environ)
+        base_env.pop("MACOSX_DEPLOYMENT_TARGET", None)
+        for clang, linker, sdk, deployment in (
+            (
+                "Apple clang version 20.0.0 (clang-2100.4.1.1)\n",
+                "PROJECT:ld-27106.1\n",
+                "26.5\n",
+                None,
+            ),
+            (
+                "Apple clang version 21.0.0 (clang-2100.0.0.0)\n",
+                "PROJECT:ld-27106.1\n",
+                "26.5\n",
+                None,
+            ),
+            (
+                "Apple clang version 21.0.0 (clang-2100.4.1.1)\n",
+                "PROJECT:ld-27000.0\n",
+                "26.5\n",
+                None,
+            ),
+            (
+                "Apple clang version 21.0.0 (clang-2100.4.1.1)\n",
+                "PROJECT:ld-27106.1\n",
+                "26.4\n",
+                None,
+            ),
+            (
+                "Apple clang version 21.0.0 (clang-2100.4.1.1)\n",
+                "PROJECT:ld-27106.1\n",
+                "26.5\n",
+                "15.0",
+            ),
         ):
+            env = dict(base_env)
+            if deployment is not None:
+                env["MACOSX_DEPLOYMENT_TARGET"] = deployment
             with (
-                self.subTest(clang=clang, sdk=sdk),
+                self.subTest(
+                    clang=clang, linker=linker, sdk=sdk, deployment=deployment
+                ),
+                patch.dict(builder.os.environ, env, clear=True),
                 patch.object(builder.platform, "system", return_value="Darwin"),
                 patch.object(builder.platform, "machine", return_value="arm64"),
                 patch.object(
-                    builder.subprocess, "check_output", side_effect=[clang, sdk]
+                    builder.subprocess,
+                    "check_output",
+                    side_effect=[clang, linker, sdk],
                 ),
                 self.assertRaises(ValueError),
             ):
                 builder.check_host()
+
+    def test_run_defaults_macos_deployment_target_on_darwin(self):
+        env = dict(os.environ)
+        env.pop("MACOSX_DEPLOYMENT_TARGET", None)
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "env.log"
+            with (
+                patch.dict(builder.os.environ, env, clear=True),
+                patch.object(builder.platform, "system", return_value="Darwin"),
+                patch.object(builder.subprocess, "run") as run_mock,
+            ):
+                builder.run(["/usr/bin/true"], Path(directory), log)
+        passed_env = run_mock.call_args.kwargs["env"]
+        self.assertEqual(passed_env["MACOSX_DEPLOYMENT_TARGET"], "26.0")
 
     def test_child_failure_retains_log_and_exit_status(self):
         with tempfile.TemporaryDirectory() as directory:

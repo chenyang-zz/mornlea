@@ -1877,3 +1877,95 @@ def test_godot_asset_generator_uses_portable_linux_source_set(repo_root: Path) -
         "github.com/channing771/mornlea/packages/client/cmd/mornlea-godot-assets"
         in packages
     )
+
+
+def test_godot_macos_cpu_launcher_checks_host_and_prerequisites(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    """Verify macos-cpu.sh supports --help and fails before spawning Godot or creating temp dirs."""
+    script = repo_root / "scripts" / "godot" / "macos-cpu.sh"
+    assert os.access(script, os.X_OK)
+
+    help_res = subprocess.run(
+        [str(script), "--help"], cwd=repo_root, capture_output=True, text=True
+    )
+    assert help_res.returncode == 0
+    assert "usage:" in help_res.stdout
+
+    fake_godot = tmp_path / "godot-should-not-run"
+    _write_executable(
+        fake_godot, "#!/bin/sh\necho unexpected-godot-call >&2\nexit 99\n"
+    )
+
+    temp_root = tmp_path / "tmp"
+    temp_root.mkdir()
+
+    for os_name, arch in [("Linux", "x86_64"), ("Darwin", "x86_64")]:
+        bin_dir = tmp_path / f"bin_{os_name}_{arch}"
+        _write_executable(
+            bin_dir / "uname",
+            f'#!/bin/sh\ncase "$1" in -s) echo {os_name} ;; -m) echo {arch} ;; *) exit 2 ;; esac\n',
+        )
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        env["MORNLEA_GODOT_BIN"] = str(fake_godot)
+        env["TMPDIR"] = str(temp_root)
+        res = subprocess.run(
+            [str(script)], cwd=repo_root, env=env, capture_output=True, text=True
+        )
+        assert res.returncode != 0
+        assert "Darwin-arm64" in res.stderr
+        assert "unexpected-godot-call" not in res.stderr
+        assert list(temp_root.iterdir()) == []
+
+    arm_bin = tmp_path / "bin_Darwin_arm64"
+    _write_executable(
+        arm_bin / "uname",
+        '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) exit 2 ;; esac\n',
+    )
+    project_root = tmp_path / "project"
+    (project_root / "addons" / "py4godot").mkdir(parents=True)
+    (project_root / "addons" / "py4godot" / "python.gdextension").write_text(
+        "", encoding="utf-8"
+    )
+    (project_root / ".godot").mkdir(parents=True)
+    ext_list = project_root / ".godot" / "extension_list.cfg"
+    ext_list.write_text(
+        "res://addons/py4godot/python.gdextension\n"
+        "res://addons/mornlea_bridge/mornlea_bridge.gdextension\n",
+        encoding="utf-8",
+    )
+
+    env = dict(os.environ)
+    env["PATH"] = f"{arm_bin}:{env.get('PATH', '')}"
+    env["MORNLEA_GODOT_BIN"] = str(fake_godot)
+    env["MORNLEA_GODOT_PROJECT_ROOT"] = str(project_root)
+    env["TMPDIR"] = str(temp_root)
+
+    missing_bridge = subprocess.run(
+        [str(script)], cwd=repo_root, env=env, capture_output=True, text=True
+    )
+    assert missing_bridge.returncode != 0
+    assert "release bridge" in missing_bridge.stderr
+    assert "unexpected-godot-call" not in missing_bridge.stderr
+    assert list(temp_root.iterdir()) == []
+
+    release_lib = (
+        project_root
+        / "addons"
+        / "mornlea_bridge"
+        / "bin"
+        / "macos-universal"
+        / "release"
+        / "libmornlea_godot.dylib"
+    )
+    release_lib.parent.mkdir(parents=True)
+    release_lib.write_text("", encoding="utf-8")
+    ext_list.write_text("res://addons/py4godot/python.gdextension\n", encoding="utf-8")
+    incomplete_list = subprocess.run(
+        [str(script)], cwd=repo_root, env=env, capture_output=True, text=True
+    )
+    assert incomplete_list.returncode != 0
+    assert "import the Godot project" in incomplete_list.stderr
+    assert "unexpected-godot-call" not in incomplete_list.stderr
+    assert list(temp_root.iterdir()) == []

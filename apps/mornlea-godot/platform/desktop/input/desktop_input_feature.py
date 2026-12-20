@@ -50,6 +50,7 @@ class desktop_input_feature(Node):
     """Own cursor/focus state and map Godot device state to semantic events."""
 
     _services: Node | None
+    _window: WindowView | None
     _epoch: int
     _last_active: bool
     _playing: bool
@@ -70,7 +71,7 @@ class desktop_input_feature(Node):
         self._look_changed = False
         self._capture_click = False
         self._services = None
-        self._window: WindowView | None = None
+        self._window = None
         self._epoch = 0
         self._captured = False
         self._focused = True
