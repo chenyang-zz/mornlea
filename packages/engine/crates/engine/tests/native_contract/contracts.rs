@@ -150,6 +150,7 @@ impl PathfindOp for DoublePathfind {
         Ok(PathResult::new(
             vec![].into_boxed_slice(),
             vec![].into_boxed_slice(),
+            true,
         ))
     }
 }

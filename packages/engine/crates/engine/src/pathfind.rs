@@ -1,8 +1,12 @@
 use crate::native::contracts::pathfind::{
-    PathCell, PathError, PathGrid, PathResult, PathRevision, PathScratch,
+    PathCell, PathError, PathGrid, PathResult, PathRevision, PathScratch, PathType,
 };
 mod buffers;
 use buffers::*;
+mod classify;
+use classify::{GridView, mob_path_type};
+mod expand;
+use expand::SearchView;
 mod heap;
 use heap::*;
 
@@ -40,14 +44,8 @@ fn local_coords(grid: &PathGrid, x: i32, y: i32, z: i32) -> Option<(u32, u32, u3
 }
 
 #[inline]
-fn local_index(size: [u32; 3], lx: u32, ly: u32, lz: u32) -> u32 {
+pub(super) fn local_index(size: [u32; 3], lx: u32, ly: u32, lz: u32) -> u32 {
     (lx * size[2] + lz) * size[1] + ly
-}
-
-#[inline]
-fn is_pass_word(words: &[u64; 1024], id: u16) -> bool {
-    let idx = usize::from(id);
-    (words[idx >> 6] >> (idx & 63)) & 1 != 0
 }
 
 /// Block id stored at world coordinates, or `None` outside the grid.
@@ -57,42 +55,46 @@ pub fn block_at(grid: &PathGrid, x: i32, y: i32, z: i32) -> Option<u16> {
     grid.blocks.get(index).copied()
 }
 
-/// Whether the cell at world coordinates is in the grid and marked passable.
-pub fn is_passable(grid: &PathGrid, x: i32, y: i32, z: i32) -> bool {
+/// Raw `PathType` of the block stored at world coordinates, or `Blocked` outside the grid.
+pub fn block_path_type(grid: &PathGrid, x: i32, y: i32, z: i32) -> PathType {
     match block_at(grid, x, y, z) {
-        Some(id) => grid.passability.is_passable(id),
-        None => false,
+        Some(id) => grid.passability.path_type(id),
+        None => PathType::Blocked,
     }
 }
 
-/// Whether an actor can stand with feet at `cell`: feet and head passable,
-/// and the support cell below in the grid and nonpassable.
-pub fn is_standing(grid: &PathGrid, cell: PathCell) -> bool {
+/// Whether the cell at world coordinates is in the grid and marked passable.
+pub fn is_passable(grid: &PathGrid, x: i32, y: i32, z: i32) -> bool {
+    block_path_type(grid, x, y, z).is_passable()
+}
+
+/// Effective 1x2x1 actor `PathType` with feet at `cell`, or `Blocked` outside the grid.
+pub fn node_path_type(grid: &PathGrid, cell: PathCell) -> PathType {
     let Some((lx, ly, lz)) = local_coords(grid, cell.x, cell.y, cell.z) else {
-        return false;
+        return PathType::Blocked;
     };
     let size = grid.size();
-    if ly == 0 || ly + 1 >= size[1] {
-        return false;
-    }
-    let idx = local_index(size, lx, ly, lz) as usize;
-    let words = grid.passability.as_words();
-    is_pass_word(words, grid.blocks[idx])
-        && is_pass_word(words, grid.blocks[idx + 1])
-        && !is_pass_word(words, grid.blocks[idx - 1])
+    let view = GridView {
+        blocks: &grid.blocks,
+        table: &grid.passability,
+        has_water: grid.has_water,
+        size,
+        stride_x: size[2] * size[1],
+    };
+    mob_path_type(view, lx, ly, lz)
+}
+
+/// Whether an actor can stand or wade with feet at `cell`.
+pub fn is_standing(grid: &PathGrid, cell: PathCell) -> bool {
+    let kind = node_path_type(grid, cell);
+    kind != PathType::Open && kind.is_passable()
 }
 
 pub const MAX_EXPANSIONS: usize = 4096;
 
-const CARDINAL_ORDER: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
-const TRANSITIONS_PER_DIRECTION: usize = 4;
-const NET_PUSHES_PER_POP: usize = CARDINAL_ORDER.len() * TRANSITIONS_PER_DIRECTION - 1;
-const MAX_HEAP_ENTRIES: usize = 1 + MAX_EXPANSIONS * NET_PUSHES_PER_POP + 1;
-
-const COST_FLAT: u32 = 1;
-const COST_JUMP: u32 = 2;
-const COST_FALL: u32 = 1;
-const COST_LEAP: u32 = 2;
+/// Up to 4 cardinal and 4 diagonal neighbors may be pushed for each popped node.
+const NET_PUSHES_PER_POP: usize = 7;
+pub(super) const MAX_HEAP_ENTRIES: usize = 1 + MAX_EXPANSIONS * NET_PUSHES_PER_POP + 1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct HeapSlot(u32);
@@ -198,135 +200,13 @@ fn index_cell(grid: &PathGrid, index: u32) -> PathCell {
 }
 
 #[inline]
-fn offer(space: &mut SearchSpace, index: u32, candidate: u32, h: u32, parent: u32) {
+pub(super) fn offer(space: &mut SearchSpace, index: u32, candidate: u32, h: u32, parent: u32) {
     let entry = space.entries[index as usize];
+    let f = candidate.saturating_add(h).min(MAX_HEAP_F);
     if entry.is_unseen(space.current) {
-        heap_insert(space, index, candidate, candidate + h, parent);
+        heap_insert(space, index, candidate, f, parent);
     } else if entry.is_open(space.current) && candidate < entry.cost {
-        heap_decrease(space, index, candidate, candidate + h, parent);
-    }
-}
-
-struct PoppedNode {
-    index: u32,
-    cost: u32,
-    lx: u32,
-    ly: u32,
-    lz: u32,
-    can_jump_head: bool,
-}
-
-struct CardinalStep {
-    adj_index: u32,
-    adj_lx: u32,
-    adj_lz: u32,
-    leap: Option<(u32, u32, u32)>,
-}
-
-struct SearchView<'a> {
-    blocks: &'a [u16],
-    passable: &'a [u64; 1024],
-    size_x: u32,
-    size_y: u32,
-    size_z: u32,
-    stride_x: u32,
-    goal_lx: u32,
-    goal_lz: u32,
-}
-
-impl<'a> SearchView<'a> {
-    #[inline]
-    fn cardinal_step(&self, node: &PoppedNode, dx: i32, dz: i32) -> Option<CardinalStep> {
-        let adj_lx = node.lx.checked_add_signed(dx)?;
-        let adj_lz = node.lz.checked_add_signed(dz)?;
-        if adj_lx >= self.size_x || adj_lz >= self.size_z {
-            return None;
-        }
-        let delta = dx * self.stride_x as i32 + dz * self.size_y as i32;
-        let adj_index = node.index.wrapping_add_signed(delta);
-        let leap = adj_lx
-            .checked_add_signed(dx)
-            .zip(adj_lz.checked_add_signed(dz))
-            .filter(|&(lx, lz)| lx < self.size_x && lz < self.size_z)
-            .map(|(lx, lz)| (adj_index.wrapping_add_signed(delta), lx, lz));
-        Some(CardinalStep {
-            adj_index,
-            adj_lx,
-            adj_lz,
-            leap,
-        })
-    }
-
-    #[inline]
-    fn expand(&self, space: &mut SearchSpace, index: u32, cost: u32, lx: u32, ly: u32, lz: u32) {
-        let node = PoppedNode {
-            index,
-            cost,
-            lx,
-            ly,
-            lz,
-            can_jump_head: ly + 2 < self.size_y
-                && is_pass_word(self.passable, self.blocks[index as usize + 2]),
-        };
-        for (dx, dz) in CARDINAL_ORDER {
-            if let Some(step) = self.cardinal_step(&node, dx, dz) {
-                self.expand_step(space, &node, step);
-            }
-        }
-    }
-
-    #[inline]
-    fn expand_step(&self, space: &mut SearchSpace, node: &PoppedNode, step: CardinalStep) {
-        let adj = step.adj_index as usize;
-        let p_feet = is_pass_word(self.passable, self.blocks[adj]);
-        let p_head = is_pass_word(self.passable, self.blocks[adj + 1]);
-        let p_below = is_pass_word(self.passable, self.blocks[adj - 1]);
-        let adj_h = step.adj_lx.abs_diff(self.goal_lx) + step.adj_lz.abs_diff(self.goal_lz);
-
-        if p_feet && p_head && !p_below {
-            offer(
-                space,
-                step.adj_index,
-                node.cost + COST_FLAT,
-                adj_h,
-                node.index,
-            );
-        }
-        if node.can_jump_head
-            && !p_feet
-            && p_head
-            && is_pass_word(self.passable, self.blocks[adj + 2])
-        {
-            offer(
-                space,
-                step.adj_index + 1,
-                node.cost + COST_JUMP,
-                adj_h,
-                node.index,
-            );
-        }
-        if node.ly >= 2 && p_below && p_feet && !is_pass_word(self.passable, self.blocks[adj - 2]) {
-            offer(
-                space,
-                step.adj_index - 1,
-                node.cost + COST_FALL,
-                adj_h,
-                node.index,
-            );
-        }
-        if p_feet
-            && p_head
-            && let Some((leap_index, leap_lx, leap_lz)) = step.leap
-        {
-            let g = leap_index as usize;
-            if is_pass_word(self.passable, self.blocks[g])
-                && is_pass_word(self.passable, self.blocks[g + 1])
-                && !is_pass_word(self.passable, self.blocks[g - 1])
-            {
-                let leap_h = leap_lx.abs_diff(self.goal_lx) + leap_lz.abs_diff(self.goal_lz);
-                offer(space, leap_index, node.cost + COST_LEAP, leap_h, node.index);
-            }
-        }
+        heap_decrease(space, index, candidate, f, parent);
     }
 }
 
@@ -335,10 +215,10 @@ fn reconstruct(
     grid: &PathGrid,
     cells: usize,
     start: u32,
-    goal: u32,
+    target: u32,
 ) -> Result<Box<[PathCell]>, PathError> {
     let mut count = 0;
-    let mut cursor = goal;
+    let mut cursor = target;
     loop {
         if cursor as usize >= cells
             || count == cells
@@ -353,7 +233,7 @@ fn reconstruct(
         cursor = space.entries[cursor as usize].parent;
     }
     let mut chain = reserved_buffer(count)?;
-    cursor = goal;
+    cursor = target;
     for _ in 0..count {
         chain.push(index_cell(grid, cursor));
         if cursor != start {
@@ -364,13 +244,30 @@ fn reconstruct(
     Ok(chain.into_boxed_slice())
 }
 
-fn owned_result(grid: &PathGrid, waypoints: Box<[PathCell]>) -> Result<PathResult, PathError> {
+fn owned_result(
+    grid: &PathGrid,
+    waypoints: Box<[PathCell]>,
+    reached: bool,
+) -> Result<PathResult, PathError> {
     let mut revisions: Vec<PathRevision> = reserved_buffer(grid.revisions().len())?;
     revisions.extend_from_slice(grid.revisions());
-    Ok(PathResult::new(waypoints, revisions.into_boxed_slice()))
+    Ok(PathResult::new(
+        waypoints,
+        revisions.into_boxed_slice(),
+        reached,
+    ))
+}
+
+enum StopReason {
+    EmptyHeap,
+    Budget,
 }
 
 /// Runs the deterministic bounded search over an immutable grid snapshot.
+///
+/// When `goal` is unreachable, non-standing, out of grid bounds, or outside the
+/// expansion budget, returns a partial path (`reached == false`) to the closest
+/// explored standing cell that makes strict Euclidean progress toward `goal`.
 pub fn find_path(
     grid: &PathGrid,
     start: PathCell,
@@ -378,7 +275,7 @@ pub fn find_path(
     scratch: &mut PathScratch,
 ) -> Result<PathResult, PathError> {
     scratch.space.reset();
-    if !is_standing(grid, start) || !is_standing(grid, goal) {
+    if !is_standing(grid, start) {
         return Err(PathError::Unreachable);
     }
     let size = grid.size();
@@ -389,45 +286,67 @@ pub fn find_path(
     let Some((start_lx, start_ly, start_lz)) = local_coords(grid, start.x, start.y, start.z) else {
         return Err(PathError::Unreachable);
     };
-    let Some((goal_lx, goal_ly, goal_lz)) = local_coords(grid, goal.x, goal.y, goal.z) else {
-        return Err(PathError::Unreachable);
-    };
     if start == goal {
         let mut waypoints = reserved_buffer(1)?;
         waypoints.push(start);
-        return owned_result(grid, waypoints.into_boxed_slice());
+        return owned_result(grid, waypoints.into_boxed_slice(), true);
     }
+    let origin = grid.origin();
+    let goal_rel = [
+        i64::from(goal.x) - i64::from(origin.x),
+        i64::from(goal.y) - i64::from(origin.y),
+        i64::from(goal.z) - i64::from(origin.z),
+    ];
+    let goal_index = local_coords(grid, goal.x, goal.y, goal.z)
+        .map(|(lx, ly, lz)| local_index(size, lx, ly, lz));
     let start_index = local_index(size, start_lx, start_ly, start_lz);
-    let goal_index = local_index(size, goal_lx, goal_ly, goal_lz);
     let view = SearchView {
-        blocks: &grid.blocks,
-        passable: grid.passability.as_words(),
-        size_x: size[0],
-        size_y: size[1],
-        size_z: size[2],
-        stride_x: size[2] * size[1],
-        goal_lx,
-        goal_lz,
+        grid: GridView {
+            blocks: &grid.blocks,
+            table: &grid.passability,
+            has_water: grid.has_water,
+            size,
+            stride_x: size[2] * size[1],
+        },
+        goal_rel,
     };
     let space = &mut scratch.space;
-    let start_h = start_lx.abs_diff(goal_lx) + start_lz.abs_diff(goal_lz);
+    let start_dist_sq = view.dist_sq(start_lx, start_ly, start_lz);
+    let mut best_index = start_index;
+    let mut best_dist_sq = start_dist_sq;
+    let mut best_cost = 0u32;
+    let start_h = view.heuristic_milli(start_lx, start_ly, start_lz);
     heap_insert(space, start_index, 0, start_h, u32::MAX);
     let mut expansions = 0_usize;
-    loop {
+    let stop_reason = loop {
         let Some(current) = heap_pop(space) else {
-            return Err(PathError::Unreachable);
+            break StopReason::EmptyHeap;
         };
         if expansions == MAX_EXPANSIONS {
-            return Err(PathError::BudgetExceeded);
+            break StopReason::Budget;
         }
         expansions += 1;
-        if current == goal_index {
-            let waypoints = reconstruct(space, grid, cells, start_index, goal_index)?;
-            return owned_result(grid, waypoints);
+        if Some(current) == goal_index {
+            let waypoints = reconstruct(space, grid, cells, start_index, current)?;
+            return owned_result(grid, waypoints, true);
         }
         let node_cost = space.entries[current as usize].cost;
         let (lx, ly, lz) = index_local(size, current);
+        let d2 = view.dist_sq(lx, ly, lz);
+        if d2 < best_dist_sq || (d2 == best_dist_sq && node_cost < best_cost) {
+            best_index = current;
+            best_dist_sq = d2;
+            best_cost = node_cost;
+        }
         view.expand(space, current, node_cost, lx, ly, lz);
+    };
+    if best_index != start_index && best_dist_sq < start_dist_sq {
+        let waypoints = reconstruct(space, grid, cells, start_index, best_index)?;
+        return owned_result(grid, waypoints, false);
+    }
+    match stop_reason {
+        StopReason::EmptyHeap => Err(PathError::Unreachable),
+        StopReason::Budget => Err(PathError::BudgetExceeded),
     }
 }
 

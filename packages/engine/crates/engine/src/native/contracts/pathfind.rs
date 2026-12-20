@@ -21,93 +21,192 @@ pub enum PathError {
     Allocation,
 }
 
-const PASSABLE_WORDS: usize = 1024;
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PathType {
+    Blocked = 0,
+    Open = 1,
+    Walkable = 2,
+    Water = 3,
+    WaterBorder = 4,
+    DoorOpen = 5,
+    DoorWoodClosed = 6,
+}
+
+impl PathType {
+    /// Horizon-aligned traversal malus: negative blocks entry, positive penalizes cost.
+    #[inline]
+    pub const fn malus(self) -> f32 {
+        match self {
+            Self::Blocked | Self::DoorWoodClosed => -1.0,
+            Self::Water | Self::WaterBorder => 8.0,
+            Self::Open | Self::Walkable | Self::DoorOpen => 0.0,
+        }
+    }
+
+    #[inline]
+    pub(crate) const fn malus_milli(self) -> i32 {
+        match self {
+            Self::Blocked | Self::DoorWoodClosed => -1000,
+            Self::Water | Self::WaterBorder => 8000,
+            Self::Open | Self::Walkable | Self::DoorOpen => 0,
+        }
+    }
+
+    #[inline]
+    pub const fn is_passable(self) -> bool {
+        self.malus_milli() >= 0
+    }
+}
+
 pub(crate) const MAX_GRID_CELLS: usize = 131_072;
 
 #[derive(Debug, Clone)]
-enum TableBits {
-    Owned(Box<[u64; PASSABLE_WORDS]>),
-    Static(&'static [u64; PASSABLE_WORDS]),
+enum TableStorage {
+    Owned(Box<[PathType]>),
+    Static(&'static [PathType]),
 }
 
 #[derive(Debug, Clone)]
 pub struct PathBlockTable {
-    bits: TableBits,
+    storage: TableStorage,
+    has_water: bool,
 }
 
 impl PartialEq for PathBlockTable {
     fn eq(&self, other: &Self) -> bool {
-        self.as_words() == other.as_words()
+        self.trimmed() == other.trimmed()
     }
 }
 
 impl Eq for PathBlockTable {}
 
 impl PathBlockTable {
-    pub const fn pack_passable_ids(passable: &[u16]) -> [u64; PASSABLE_WORDS] {
-        let mut words = [0u64; PASSABLE_WORDS];
-        let mut i = 0;
-        while i < passable.len() {
-            let id = passable[i] as usize;
-            words[id >> 6] |= 1u64 << (id & 63);
-            i += 1;
-        }
-        words
-    }
-
-    pub const fn pack_passable_ranges(ranges: &[(u16, u16)]) -> [u64; PASSABLE_WORDS] {
-        let mut words = [0u64; PASSABLE_WORDS];
+    pub const fn pack_table<const N: usize>(ranges: &[(u16, u16, PathType)]) -> [PathType; N] {
+        let mut table = [PathType::Blocked; N];
         let mut i = 0;
         while i < ranges.len() {
-            let (first, last) = ranges[i];
+            let (first, last, kind) = ranges[i];
             let mut id = first as usize;
             let end = last as usize;
             while id <= end {
-                words[id >> 6] |= 1u64 << (id & 63);
+                table[id] = kind;
                 id += 1;
             }
             i += 1;
         }
-        words
+        table
     }
 
-    pub const fn from_static(words: &'static [u64; PASSABLE_WORDS]) -> Self {
-        Self {
-            bits: TableBits::Static(words),
+    pub const fn from_static(types: &'static [PathType]) -> Self {
+        let mut has_water = false;
+        let mut i = 0;
+        while i < types.len() {
+            if matches!(types[i], PathType::Water) {
+                has_water = true;
+                break;
+            }
+            i += 1;
         }
+        Self {
+            storage: TableStorage::Static(types),
+            has_water,
+        }
+    }
+
+    pub fn try_from_entries(entries: &[(u16, PathType)]) -> Result<Self, PathError> {
+        let max_len = entries
+            .iter()
+            .filter(|&&(_, kind)| kind != PathType::Blocked)
+            .map(|&(id, _)| usize::from(id) + 1)
+            .max()
+            .unwrap_or(0);
+        let mut table = Vec::new();
+        table
+            .try_reserve_exact(max_len)
+            .map_err(|_| PathError::Allocation)?;
+        table.resize(max_len, PathType::Blocked);
+        for &(id, kind) in entries {
+            let idx = usize::from(id);
+            if idx < table.len() {
+                table[idx] = kind;
+            }
+        }
+        let trimmed_len = table
+            .iter()
+            .rposition(|&kind| kind != PathType::Blocked)
+            .map_or(0, |last| last + 1);
+        let boxed = if trimmed_len == table.len() {
+            table.into_boxed_slice()
+        } else {
+            // Re-reserve explicitly so trimming overridden trailing entries stays fallible.
+            let mut trimmed = Vec::new();
+            trimmed
+                .try_reserve_exact(trimmed_len)
+                .map_err(|_| PathError::Allocation)?;
+            trimmed.extend_from_slice(&table[..trimmed_len]);
+            trimmed.into_boxed_slice()
+        };
+        let has_water = boxed.contains(&PathType::Water);
+        Ok(Self {
+            storage: TableStorage::Owned(boxed),
+            has_water,
+        })
     }
 
     pub fn from_passable_ids(passable: &[u16]) -> Result<Self, PathError> {
-        let mut words = Vec::new();
-        words
-            .try_reserve_exact(PASSABLE_WORDS)
+        let len = passable
+            .iter()
+            .map(|&id| usize::from(id) + 1)
+            .max()
+            .unwrap_or(0);
+        let mut table = Vec::new();
+        table
+            .try_reserve_exact(len)
             .map_err(|_| PathError::Allocation)?;
-        words.resize(PASSABLE_WORDS, 0);
+        table.resize(len, PathType::Blocked);
         for &id in passable {
-            let idx = usize::from(id);
-            words[idx >> 6] |= 1u64 << (idx & 63);
+            table[usize::from(id)] = PathType::Open;
         }
-        let words: Box<[u64; PASSABLE_WORDS]> = words
-            .into_boxed_slice()
-            .try_into()
-            .map_err(|_| PathError::Allocation)?;
         Ok(Self {
-            bits: TableBits::Owned(words),
+            storage: TableStorage::Owned(table.into_boxed_slice()),
+            has_water: false,
         })
     }
 
     #[inline]
-    pub(crate) fn as_words(&self) -> &[u64; PASSABLE_WORDS] {
-        match &self.bits {
-            TableBits::Owned(words) => words,
-            TableBits::Static(words) => words,
+    fn as_slice(&self) -> &[PathType] {
+        match &self.storage {
+            TableStorage::Owned(types) => types,
+            TableStorage::Static(types) => types,
         }
+    }
+
+    fn trimmed(&self) -> &[PathType] {
+        let slice = self.as_slice();
+        let len = slice
+            .iter()
+            .rposition(|&kind| kind != PathType::Blocked)
+            .map_or(0, |last| last + 1);
+        &slice[..len]
+    }
+
+    #[inline]
+    pub fn path_type(&self, id: u16) -> PathType {
+        self.as_slice()
+            .get(usize::from(id))
+            .copied()
+            .unwrap_or(PathType::Blocked)
     }
 
     #[inline]
     pub fn is_passable(&self, id: u16) -> bool {
-        let idx = usize::from(id);
-        (self.as_words()[idx >> 6] >> (idx & 63)) & 1 != 0
+        self.path_type(id).is_passable()
+    }
+
+    #[inline]
+    pub(crate) fn has_water(&self) -> bool {
+        self.has_water
     }
 }
 
@@ -117,6 +216,7 @@ pub struct PathGrid {
     pub(crate) size: [u32; 3],
     pub(crate) blocks: Box<[u16]>,
     pub(crate) passability: PathBlockTable,
+    pub(crate) has_water: bool,
     pub(crate) revisions: Vec<PathRevision>,
 }
 
@@ -162,11 +262,16 @@ impl PathGrid {
             return Err(PathError::InvalidRevision);
         }
         revisions.dedup_by_key(|revision| revision.chunk);
+        let has_water = passability.has_water()
+            && blocks
+                .iter()
+                .any(|&id| passability.path_type(id) == PathType::Water);
         Ok(Self {
             origin,
             size,
             blocks,
             passability,
+            has_water,
             revisions,
         })
     }
@@ -217,13 +322,15 @@ impl PathScratch {
 pub struct PathResult {
     pub(crate) waypoints: Box<[PathCell]>,
     pub(crate) revisions: Box<[PathRevision]>,
+    pub(crate) reached: bool,
 }
 
 impl PathResult {
-    pub fn new(waypoints: Box<[PathCell]>, revisions: Box<[PathRevision]>) -> Self {
+    pub fn new(waypoints: Box<[PathCell]>, revisions: Box<[PathRevision]>, reached: bool) -> Self {
         Self {
             waypoints,
             revisions,
+            reached,
         }
     }
 
@@ -233,6 +340,10 @@ impl PathResult {
 
     pub fn revisions(&self) -> &[PathRevision] {
         &self.revisions
+    }
+
+    pub fn reached(&self) -> bool {
+        self.reached
     }
 }
 

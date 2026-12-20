@@ -1,11 +1,26 @@
 use super::*;
+use crate::native::contracts::pathfind::MAX_GRID_CELLS;
 
-const INDEX_MASK: u64 = (1u64 << 20) - 1;
-const ORDINAL_INDEX_MASK: u64 = (1u64 << 40) - 1;
+const INDEX_BITS: u32 = 17;
+const ORDINAL_BITS: u32 = 17;
+const F_SHIFT: u32 = INDEX_BITS + ORDINAL_BITS;
+pub(super) const MAX_HEAP_F: u32 = (1u32 << (64 - F_SHIFT)) - 1;
+
+const INDEX_MASK: u64 = (1u64 << INDEX_BITS) - 1;
+const ORDINAL_INDEX_MASK: u64 = (1u64 << F_SHIFT) - 1;
+
+const _: () = assert!(MAX_GRID_CELLS == (1usize << INDEX_BITS));
+const _: () = assert!(F_SHIFT + 30 == 64);
+const _: () = assert!(MAX_HEAP_ENTRIES <= (1usize << ORDINAL_BITS));
+const _: () = assert!(MAX_EXPANSIONS * 8 < (1usize << ORDINAL_BITS));
 
 #[inline]
 fn pack_heap(f: u32, ordinal: u32, index: u32) -> u64 {
-    (u64::from(f) << 40) | (u64::from(ordinal) << 20) | u64::from(index)
+    debug_assert!((index as usize) < MAX_GRID_CELLS);
+    debug_assert!((ordinal as usize) < (1usize << ORDINAL_BITS));
+    (u64::from(f.min(MAX_HEAP_F)) << F_SHIFT)
+        | (u64::from(ordinal) << INDEX_BITS)
+        | u64::from(index)
 }
 
 #[inline]
@@ -86,6 +101,7 @@ pub(super) fn heap_decrease(space: &mut SearchSpace, index: u32, cost: u32, f: u
     entry.cost = cost;
     entry.parent = parent;
     let slot = entry.heap_slot.as_usize();
-    space.heap[slot] = (u64::from(f) << 40) | (space.heap[slot] & ORDINAL_INDEX_MASK);
+    space.heap[slot] =
+        (u64::from(f.min(MAX_HEAP_F)) << F_SHIFT) | (space.heap[slot] & ORDINAL_INDEX_MASK);
     sift_up(space, slot);
 }
