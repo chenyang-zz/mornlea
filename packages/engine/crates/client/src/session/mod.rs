@@ -19,7 +19,7 @@ pub(crate) use world::MeshNeighborhood;
 
 use std::collections::BTreeMap;
 
-use domain::{ChatEvent, ChunkPos, ContainerRef, CraftingSize, Dimension};
+use domain::{BlockPos, ChatEvent, ChunkPos, ContainerRef, CraftingSize, Dimension};
 
 use crate::contracts::{ClientError, ConfirmedRevision, SessionEpoch, SessionPhase};
 
@@ -43,6 +43,15 @@ impl WorldConfirmed {
 
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
+    }
+
+    /// Creates a chunk-cached block reader for repeated lookups in one dimension.
+    pub fn block_cursor(&self, dimension: Dimension) -> WorldBlockCursor<'_> {
+        WorldBlockCursor {
+            world: self,
+            dimension: dimension.get(),
+            cached: None,
+        }
     }
 
     pub fn chunks(&self) -> &BTreeMap<(u8, i64, i64), u64> {
@@ -326,5 +335,88 @@ impl ConfirmedMirror {
 
     pub fn crafting_revision(&self, size: CraftingSize) -> Option<ConfirmedRevision> {
         self.inventory.crafting_revision(size)
+    }
+}
+
+/// Caches the last queried chunk column for sequential block lookups such as
+/// ray traversal across `WorldConfirmed`.
+pub struct WorldBlockCursor<'a> {
+    world: &'a WorldConfirmed,
+    dimension: u8,
+    cached: Option<(i64, i64, Option<&'a world::ChunkContent>)>,
+}
+
+impl<'a> WorldBlockCursor<'a> {
+    /// Returns a loaded block, or `None` for missing columns and out-of-height cells.
+    pub fn block_at(&mut self, position: BlockPos) -> Option<u16> {
+        if !(protocol::MIN_Y..protocol::MAX_Y).contains(&position.y()) {
+            return None;
+        }
+        let cx = i64::from(position.x() >> 4);
+        let cz = i64::from(position.z() >> 4);
+        let content = match self.cached {
+            Some((cached_x, cached_z, content)) if cached_x == cx && cached_z == cz => content,
+            _ => {
+                let content = self
+                    .world
+                    .content
+                    .get(&(self.dimension, cx, cz))
+                    .map(std::sync::Arc::as_ref);
+                self.cached = Some((cx, cz, content));
+                content
+            }
+        }?;
+        content.block_at(position)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ClientLimits;
+    use domain::{ChunkSnapshot, ChunkSnapshotParts, PalettedSection, chunk_block_index};
+
+    #[test]
+    fn world_block_cursor_matches_direct_lookups_across_chunks_and_bounds() {
+        let mut world = WorldConfirmed::default();
+        let limits = ClientLimits::try_new().unwrap();
+        for cx in 0..=1 {
+            let mut sections =
+                Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
+            let mut words = vec![0u64; 1024];
+            let block: u16 = if cx == 0 { 2 } else { 3 };
+            let pos = BlockPos::new(cx * 16 + 15, 64, 3);
+            let index = chunk_block_index(pos) as usize % 4096;
+            words[index / 4] |= u64::from(block) << ((index % 4) * 15);
+            sections[8] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
+            world
+                .apply_snapshot(
+                    &ChunkSnapshot::try_new(ChunkSnapshotParts {
+                        dimension: Dimension::OVERWORLD,
+                        chunk: ChunkPos::new(cx, 0),
+                        revision: 1,
+                        sections,
+                    })
+                    .unwrap(),
+                    &limits,
+                )
+                .unwrap();
+        }
+        let mut cursor = world.block_cursor(Dimension::OVERWORLD);
+        for pos in [
+            BlockPos::new(15, 64, 3),
+            BlockPos::new(14, 64, 3),
+            BlockPos::new(31, 64, 3),
+            BlockPos::new(16, 64, 3),
+            BlockPos::new(-1, 64, 3),
+            BlockPos::new(15, protocol::MIN_Y - 1, 3),
+            BlockPos::new(15, protocol::MAX_Y, 3),
+        ] {
+            assert_eq!(
+                cursor.block_at(pos),
+                world.block_at(Dimension::OVERWORLD, pos),
+                "pos {pos:?}"
+            );
+        }
     }
 }

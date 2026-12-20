@@ -59,6 +59,6 @@ pub use presentation::{
     TerrainMaterial, TerrainRecord, TextKind, UiOutcome, WorldTopic, WorldUiRecord, WorldUiView,
 };
 pub use session::{
-    ActorConfirmed, ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed, WorldConfirmed,
-    WorldUiConfirmed,
+    ActorConfirmed, ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed, WorldBlockCursor,
+    WorldConfirmed, WorldUiConfirmed,
 };

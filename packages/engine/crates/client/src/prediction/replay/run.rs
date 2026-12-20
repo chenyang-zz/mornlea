@@ -103,61 +103,39 @@ pub(in crate::prediction) fn physics_controls(
     }
 }
 
-/// Walks the accepted engine raycast kernel (`NativeRaycast`, the landed
-/// `RaycastOp` implementation whose DDA the authority's own target walks
-/// drive) along one pose's look ray against the step-borrowed grid, and
-/// records the first target cell it reaches.
-///
-/// The walk mirrors the accepted target-walk shape: a checked cursor over
-/// the normalized look direction, batch-by-batch kernel batches, every
-/// traversed cell classified against the only world data the step borrowed —
-/// a covered, loaded cell carrying at least one collision box is a target
-/// cell, a covered, loaded empty cell passes over, and the first cell the
-/// grid does not cover — outside its extent or not loaded — ends the walk
-/// with no hit, because nothing beyond the borrowed view may be claimed. The
-/// reach is the landed authority interaction
-/// distance, so the recorded hit is a hit of exactly the ray the projection
-/// publishes. The bounded DDA crosses at most `3 x reach + 2` cells inside
-/// one 64-record kernel batch, so the walk is one bounded kernel call.
+/// Walks the zero-buffer engine raycast kernel along one pose's look ray and
+/// records the first target cell it reaches within `FiniteRay::MAX_REACH`.
+/// Cells outside the borrowed view stop the walk without claiming a hit.
 pub(in crate::prediction) fn ray_target(
     origin: [f32; 3],
     look: LookAngles,
     source_revision: ConfirmedRevision,
-    classify: impl Fn([i32; 3]) -> CellView,
+    mut classify: impl FnMut([i32; 3]) -> CellView,
 ) -> Result<Option<RayTarget>, ClientError> {
     let direction = look_direction(look.yaw(), look.pitch());
     let Some(direction) = normalized_direction(direction) else {
-        // No normalizable direction means no ray to walk; recording no hit
-        // invents nothing.
         return Ok(None);
     };
-    let mut cursor = RayCursor::try_new(Ray {
-        origin,
-        direction,
-        maximum: FiniteRay::MAX_REACH,
-    })
+    let outcome = traverse_ray(
+        Ray {
+            origin,
+            direction,
+            maximum: FiniteRay::MAX_REACH,
+        },
+        |record| match classify(record.cell) {
+            CellView::Uncovered => ControlFlow::Break(Ok(None)),
+            CellView::Passes => ControlFlow::Continue(()),
+            CellView::Target => ControlFlow::Break(
+                RayTarget::try_new(
+                    BlockPos::new(record.cell[0], record.cell[1], record.cell[2]),
+                    source_revision,
+                )
+                .map(Some),
+            ),
+        },
+    )
     .map_err(|_| ClientError::Internal)?;
-    loop {
-        let batch = NativeRaycast
-            .next_batch(&mut cursor)
-            .map_err(|_| ClientError::Internal)?;
-        for record in batch.records() {
-            match classify(record.cell) {
-                CellView::Uncovered => return Ok(None),
-                CellView::Passes => {}
-                CellView::Target => {
-                    return RayTarget::try_new(
-                        BlockPos::new(record.cell[0], record.cell[1], record.cell[2]),
-                        source_revision,
-                    )
-                    .map(Some);
-                }
-            }
-        }
-        if batch.is_done() {
-            return Ok(None);
-        }
-    }
+    outcome.unwrap_or(Ok(None))
 }
 
 /// The classification of one traversed cell against the borrowed grid.

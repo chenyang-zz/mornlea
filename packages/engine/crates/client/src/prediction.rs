@@ -36,15 +36,17 @@ mod player_state;
 mod world;
 pub use player_state::PlayerProjectionState;
 mod replay;
+use std::ops::ControlFlow;
+
 use domain::{
     BlockPos, Dimension, LookAngles, MiningState, PlayerControl, PlayerControlParts, PlayerState,
 };
-use engine::native::contracts::raycast::{Ray, RayCursor, RaycastOp};
+use engine::native::contracts::raycast::Ray;
 use engine::native::contracts::{
     CollisionGrid, KernelError, PhysicsControls, PhysicsState, PhysicsTuning,
 };
 use engine::native::physics::PreparedMotion;
-use engine::native::raycast::{NativeRaycast, look_direction, normalized_direction};
+use engine::native::raycast::{look_direction, normalized_direction, traverse_ray};
 pub use mining::MiningFeedback;
 use mining::Swing;
 use replay::run::{CellView, effective_control, grid_target_cell, physics_controls, ray_target};
