@@ -327,7 +327,9 @@ pub(super) fn cast_ray(
         Ok(hit) => Ok(hit.map(|hit| RayHit {
             observed: hit.observed,
         })),
-        Err(TargetRayError::InvalidRay) => Err(RejectReason::InvalidRay),
+        Err(TargetRayError::InvalidRay | TargetRayError::VisitLimit) => {
+            Err(RejectReason::InvalidRay)
+        }
         Err(TargetRayError::Unobserved) => Err(RejectReason::ChunkNotReady),
     }
 }

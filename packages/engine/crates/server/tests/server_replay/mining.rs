@@ -1479,6 +1479,13 @@ fn last_durability_and_exemptions() {
         tool(ITEM_STONE_HOE, 40),
         &[(target, WHEAT_STAGE0)],
     );
+    context
+        .stage(RuleEffect::Runtime(human_runtime(
+            actor,
+            control(true, std::f32::consts::PI, -0.5),
+            false,
+        )))
+        .expect("aim runtime at crop outline");
     let call = mine_call(actor);
     provider::run(&mut context, call).expect("one-tick crop completion");
     assert_eq!(
@@ -1571,6 +1578,13 @@ fn last_durability_and_exemptions() {
         },
         &[(target, SNOW_LAYER1)],
     );
+    context
+        .stage(RuleEffect::Runtime(human_runtime(
+            actor,
+            control(true, std::f32::consts::PI, -0.5),
+            false,
+        )))
+        .expect("aim runtime at snow outline");
     fill_drop_table(&mut context, target);
     let call = mine_call(actor);
     provider::run(&mut context, call).expect("one-tick snow clear");
@@ -1837,6 +1851,14 @@ fn action_costs_human_scene<'a>(
         vec![(target, block)]
     };
     let key = south_scene(&mut c, s, held, &cells);
+    if block == SNOW_LAYER1 {
+        c.stage(RuleEffect::Runtime(human_runtime(
+            key,
+            control(true, std::f32::consts::PI, -0.5),
+            false,
+        )))
+        .unwrap();
+    }
     (c, key, target)
 }
 #[test]

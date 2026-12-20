@@ -242,13 +242,54 @@ impl AuthorityState {
         })
     }
 
-    /// Walks the native ray kernel for one issuer look hit, if any.
+    /// Walks the Horizon-aligned outline ray for one issuer look hit, if any.
     pub(in super::super) fn capture_look_hit(
         view: &AuthorityReadView<'_>,
         position: FiniteVec3,
         look: LookAngles,
         dimension: Dimension,
     ) -> Option<BlockPos> {
+        use engine::native::contracts::raycast::{RayBlockMode, RayFluidMode, RayShape, RayWorld};
+        struct ChatRayWorld<'a, 'b> {
+            reader: &'b mut AuthorityRayReader<'a>,
+            foot_cx: i32,
+            foot_cz: i32,
+        }
+        impl RayWorld for ChatRayWorld<'_, '_> {
+            type Error = ();
+            type Block = Option<u16>;
+            fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+                let pos = BlockPos::new(cell[0], cell[1], cell[2]);
+                if !(-64..320).contains(&pos.y())
+                    || ((pos.x() >> 4) - self.foot_cx).abs() > 1
+                    || ((pos.z() >> 4) - self.foot_cz).abs() > 1
+                {
+                    return Ok(None);
+                }
+                Ok(self.reader.ready_block(pos))
+            }
+            fn block_shape(
+                &mut self,
+                block: Self::Block,
+                cell: [i32; 3],
+                mode: RayBlockMode,
+            ) -> Result<RayShape, Self::Error> {
+                let Some(id) = block else {
+                    return Ok(RayShape::Empty);
+                };
+                Ok(self
+                    .reader
+                    .block_shape(BlockPos::new(cell[0], cell[1], cell[2]), id, mode))
+            }
+            fn fluid_shape(
+                &mut self,
+                _block: Self::Block,
+                _cell: [i32; 3],
+                _mode: RayFluidMode,
+            ) -> Result<RayShape, Self::Error> {
+                Ok(RayShape::Empty)
+            }
+        }
         let environment = view.environment()?;
         let eye_height = environment.tunables.eye_height();
         let reach = environment.tunables.interaction_reach();
@@ -259,50 +300,27 @@ impl AuthorityState {
         let foot_cx = (base[0] / 16.0).floor() as i32;
         let foot_cz = (base[2] / 16.0).floor() as i32;
         let origin = [base[0], base[1] + eye_height, base[2]];
-        if origin.iter().any(|component| !component.is_finite()) {
-            return None;
-        }
-        let normalized = normalized_direction(look_direction(look.yaw(), look.pitch()))?;
+        let (start, end) = engine::native::raycast::ray_segment(
+            origin,
+            look_direction(look.yaw(), look.pitch()),
+            reach,
+        )?;
         let mut reader = AuthorityRayReader::new(view, dimension);
-        engine::native::raycast::traverse_ray(
-            engine::native::contracts::raycast::Ray {
-                origin,
-                direction: normalized,
-                maximum: reach,
-            },
-            |record| {
-                let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-                // Outside the fixed 3x3, out of height, or unready cells are
-                // non-targets: the walk continues past them.
-                if !(-64..320).contains(&cell.y()) {
-                    return std::ops::ControlFlow::Continue(());
-                }
-                if ((cell.x() >> 4) - foot_cx).abs() > 1 || ((cell.z() >> 4) - foot_cz).abs() > 1 {
-                    return std::ops::ControlFlow::Continue(());
-                }
-                let Some(block) = reader.ready_block(cell) else {
-                    return std::ops::ControlFlow::Continue(());
-                };
-                if Self::chat_cell_solid(block) {
-                    return std::ops::ControlFlow::Break(cell);
-                }
-                std::ops::ControlFlow::Continue(())
-            },
+        let mut ray_world = ChatRayWorld {
+            reader: &mut reader,
+            foot_cx,
+            foot_cz,
+        };
+        engine::native::raycast::clip_world(
+            &mut ray_world,
+            start,
+            end,
+            RayBlockMode::Outline,
+            RayFluidMode::None,
+            crate::core::interaction::DEFAULT_MAX_RAY_VISITS,
         )
         .ok()
         .flatten()
-    }
-
-    /// Context-free solid predicate for the chat issuer capture.
-    ///
-    /// A cell targets when its id is nonzero, not fluid, and either outside
-    /// the door range or an even (solid-leaf) form; the upper door form
-    /// always targets with no lower-cell query. This capture predicate is
-    /// intentionally narrower than the world-aware interaction classifier.
-    pub(in super::super) fn chat_cell_solid(block: u16) -> bool {
-        if block == 0 || (27..=34).contains(&block) {
-            return false;
-        }
-        !(62..=69).contains(&block) || block.is_multiple_of(2)
+        .map(|found| BlockPos::new(found.hit.cell[0], found.hit.cell[1], found.hit.cell[2]))
     }
 }

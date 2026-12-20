@@ -3511,7 +3511,7 @@ fn native_tool_outcome_trusted_revision() {
             &mut state,
             owner,
             1,
-            tool_outcome_command(family, std::f32::consts::PI, 0.0),
+            tool_outcome_command(family, std::f32::consts::PI, -0.184),
         );
         let want = Err(ServerError::Internal {
             invariant: "tool staging",
@@ -3540,7 +3540,7 @@ fn native_tool_outcome_preserves_actor_look_control() {
             &mut state,
             owner,
             1,
-            tool_outcome_command(family, std::f32::consts::PI, 0.0),
+            tool_outcome_command(family, std::f32::consts::PI, -0.184),
         );
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         assert_eq!(
@@ -3642,7 +3642,7 @@ fn native_tool_outcome_bone_meal_late_selected() {
         &mut state,
         owner,
         2,
-        tool_outcome_command(1, std::f32::consts::PI, 0.0),
+        tool_outcome_command(1, std::f32::consts::PI, -0.184),
     );
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(record(&state, owner), want);
@@ -3839,7 +3839,20 @@ fn native_held_mining_outcome_footprint_unready() {
         &mut state,
         owner,
         23,
-        held_outcome_control(true, -std::f32::consts::FRAC_PI_2),
+        Command::PlayerInput(PlayerControl::new(PlayerControlParts {
+            movement: Movement {
+                move_x: 0,
+                move_z: 0,
+                jump: false,
+            },
+            look: look(-std::f32::consts::FRAC_PI_2, -0.15),
+            actions: HeldActions {
+                primary: true,
+                eating: false,
+                sprinting: false,
+                sneaking: false,
+            },
+        })),
     );
     for elapsed in 1..=14 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
@@ -4099,7 +4112,20 @@ fn native_held_mining_outcome_trusted_clear_only_staging() {
         &mut state,
         owner,
         37,
-        held_outcome_control(true, std::f32::consts::PI),
+        Command::PlayerInput(PlayerControl::new(PlayerControlParts {
+            movement: Movement {
+                move_x: 0,
+                move_z: 0,
+                jump: false,
+            },
+            look: look(std::f32::consts::PI, -0.184),
+            actions: HeldActions {
+                primary: true,
+                eating: false,
+                sprinting: false,
+                sneaking: false,
+            },
+        })),
     );
     let want = Err(ServerError::Internal {
         invariant: "mining staging",

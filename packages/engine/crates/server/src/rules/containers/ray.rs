@@ -49,7 +49,7 @@ pub(super) fn cast_ray(
         Ok(hit) => Ok(hit.map(|hit| RayHit {
             observed: hit.observed,
         })),
-        Err(TargetRayError::InvalidRay) => Err(RayFailure::Invalid),
+        Err(TargetRayError::InvalidRay | TargetRayError::VisitLimit) => Err(RayFailure::Invalid),
         Err(TargetRayError::Unobserved) => Err(RayFailure::Unavailable),
     }
 }

@@ -342,34 +342,59 @@ pub(super) fn clear_ray(
     direction: [f32; 3],
     target_distance: f32,
 ) -> Result<bool, ServerError> {
-    let Some(unit) = normalized_direction(direction) else {
+    let Some((start, end)) = ray_segment(eye, direction, REACH) else {
         return Err(ServerError::InvalidInput {
             field: "combat_actor",
         });
     };
+    struct MeleeRayWorld<'a, 'b> {
+        reader: &'b mut AuthorityRayReader<'a>,
+    }
+    impl RayWorld for MeleeRayWorld<'_, '_> {
+        type Error = ();
+        type Block = u16;
+        fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+            self.reader
+                .block(BlockPos::new(cell[0], cell[1], cell[2]))
+                .ok_or(())
+        }
+        fn block_shape(
+            &mut self,
+            block: Self::Block,
+            cell: [i32; 3],
+            mode: RayBlockMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(self
+                .reader
+                .block_shape(BlockPos::new(cell[0], cell[1], cell[2]), block, mode))
+        }
+        fn fluid_shape(
+            &mut self,
+            _block: Self::Block,
+            _cell: [i32; 3],
+            _mode: RayFluidMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(RayShape::Empty)
+        }
+    }
     let mut reader = AuthorityRayReader::new(view, dimension);
-    match traverse_ray_limited(
-        Ray {
-            origin: eye,
-            direction: unit,
-            maximum: REACH,
-        },
+    let mut ray_world = MeleeRayWorld {
+        reader: &mut reader,
+    };
+    match clip_world(
+        &mut ray_world,
+        start,
+        end,
+        RayBlockMode::Collider,
+        RayFluidMode::None,
         8 * 64,
-        |cell| {
-            let pos = BlockPos::new(cell.cell[0], cell.cell[1], cell.cell[2]);
-            let Some(observed) = reader.observation(pos) else {
-                return ControlFlow::Break(false);
-            };
-            if reader.is_target(pos, observed.block) {
-                return ControlFlow::Break(cell.distance >= target_distance);
-            }
-            ControlFlow::Continue(())
-        },
     ) {
-        Ok(Some(clear)) => Ok(clear),
+        Ok(Some(hit)) => {
+            Ok(ray_distance_squared(start, hit.hit.location).sqrt() >= f64::from(target_distance))
+        }
         Ok(None) => Ok(true),
-        Err(RayTraversalError::VisitLimit) => Ok(false),
-        Err(RayTraversalError::InvalidInput) => Err(ServerError::InvalidInput {
+        Err(RayError::World(()) | RayError::Traversal(RayTraversalError::VisitLimit)) => Ok(false),
+        Err(RayError::Traversal(RayTraversalError::NonFinite)) => Err(ServerError::InvalidInput {
             field: "combat_actor",
         }),
     }

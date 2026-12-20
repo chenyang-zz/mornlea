@@ -1,47 +1,136 @@
 //! World-aware target classification and shared raycast walks for
 //! authoritative interactions.
-use std::ops::ControlFlow;
 
 use domain::{BlockPos, Dimension};
-use engine::native::contracts::raycast::{Ray, RayFace};
+pub use engine::native::contracts::raycast::{
+    RayBlockMode, RayError, RayFace, RayFluidMode, RayHit, RayShape, RayTraversalError, RayWorld,
+    WorldRayHit,
+};
 pub use engine::native::raycast::{
-    look_direction, normalized_direction, traverse_ray, traverse_ray_limited,
+    clip_boxes, clip_world, look_direction, normalized_direction, ray_distance_squared,
+    ray_segment, traverse_blocks,
 };
 
 use super::contracts::BlockObservation;
 use super::state::{AuthorityRayReader, AuthorityReadView};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub const DEFAULT_MAX_RAY_VISITS: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TargetRayHit {
     pub observed: BlockObservation,
     pub face: RayFace,
+    pub location: [f64; 3],
+    pub inside: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetRayError {
     InvalidRay,
     Unobserved,
+    VisitLimit,
 }
 
-/// Classify an already observed cell. The caller owns observation/readiness
-/// errors; a target is not proof of collision, support or harvestability.
+/// Classify whether a cell has a non-empty outline shape.
 pub fn target_block(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     pos: BlockPos,
     block: u16,
 ) -> bool {
-    domain::mining::interaction_target(block, || {
+    !world::block_ray_shape(block, RayBlockMode::Outline, || {
         view.block(
             dimension,
             BlockPos::new(pos.x(), pos.y().saturating_sub(1), pos.z()),
         )
     })
+    .is_empty()
 }
 
-/// Walks the zero-buffer ray kernel with a chunk-cached authority reader and
-/// returns the first interaction target within `reach`. Any unobserved cell
-/// stops the walk with `TargetRayError::Unobserved`.
+struct AuthorityRayWorld<'a, 'b> {
+    reader: &'b mut AuthorityRayReader<'a>,
+}
+
+impl RayWorld for AuthorityRayWorld<'_, '_> {
+    type Error = TargetRayError;
+    type Block = BlockObservation;
+
+    fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+        let pos = BlockPos::new(cell[0], cell[1], cell[2]);
+        self.reader
+            .observation(pos)
+            .ok_or(TargetRayError::Unobserved)
+    }
+
+    fn block_shape(
+        &mut self,
+        block: Self::Block,
+        _cell: [i32; 3],
+        mode: RayBlockMode,
+    ) -> Result<RayShape, Self::Error> {
+        Ok(self.reader.block_shape(block.pos, block.block, mode))
+    }
+
+    fn fluid_shape(
+        &mut self,
+        block: Self::Block,
+        _cell: [i32; 3],
+        mode: RayFluidMode,
+    ) -> Result<RayShape, Self::Error> {
+        Ok(self.reader.fluid_shape(block.pos, block.block, mode))
+    }
+}
+
+/// Clips a finite double-precision segment against the authority world view
+/// using Horizon block and fluid shapes.
+pub fn cast_world_ray(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    start: [f64; 3],
+    end: [f64; 3],
+    blocks: RayBlockMode,
+    fluids: RayFluidMode,
+    max_visits: usize,
+) -> Result<Option<TargetRayHit>, TargetRayError> {
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    let mut ray_world = AuthorityRayWorld {
+        reader: &mut reader,
+    };
+    match clip_world(&mut ray_world, start, end, blocks, fluids, max_visits) {
+        Ok(hit) => Ok(hit.map(|found| TargetRayHit {
+            observed: found.block,
+            face: found.hit.face,
+            location: found.hit.location,
+            inside: found.hit.inside,
+        })),
+        Err(RayError::World(err)) => Err(err),
+        Err(RayError::Traversal(RayTraversalError::VisitLimit)) => Err(TargetRayError::VisitLimit),
+        Err(RayError::Traversal(RayTraversalError::NonFinite)) => Err(TargetRayError::InvalidRay),
+    }
+}
+
+/// Walks the Horizon-aligned outline ray with a selectable fluid mode.
+pub fn cast_target_ray_with_fluid(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    reach: f32,
+    fluids: RayFluidMode,
+) -> Result<Option<TargetRayHit>, TargetRayError> {
+    let (start, end) = ray_segment(origin, direction, reach).ok_or(TargetRayError::InvalidRay)?;
+    cast_world_ray(
+        view,
+        dimension,
+        start,
+        end,
+        RayBlockMode::Outline,
+        fluids,
+        DEFAULT_MAX_RAY_VISITS,
+    )
+}
+
+/// Walks the Horizon-aligned outline ray ignoring fluids.
 pub fn cast_target_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -49,30 +138,14 @@ pub fn cast_target_ray(
     direction: [f32; 3],
     reach: f32,
 ) -> Result<Option<TargetRayHit>, TargetRayError> {
-    let direction = normalized_direction(direction).ok_or(TargetRayError::InvalidRay)?;
-    let mut reader = AuthorityRayReader::new(view, dimension);
-    let outcome = traverse_ray(
-        Ray {
-            origin,
-            direction,
-            maximum: reach,
-        },
-        |record| {
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            match reader.observation(cell) {
-                None => ControlFlow::Break(Err(TargetRayError::Unobserved)),
-                Some(observed) if !reader.is_target(cell, observed.block) => {
-                    ControlFlow::Continue(())
-                }
-                Some(observed) => ControlFlow::Break(Ok(TargetRayHit {
-                    observed,
-                    face: record.face,
-                })),
-            }
-        },
+    cast_target_ray_with_fluid(
+        view,
+        dimension,
+        origin,
+        direction,
+        reach,
+        RayFluidMode::None,
     )
-    .map_err(|_| TargetRayError::InvalidRay)?;
-    outcome.transpose()
 }
 
 #[cfg(test)]
@@ -83,49 +156,10 @@ mod tests {
     use crate::core::state::{AuthorityState, TickContext};
     use crate::core::world::ReadyChunk;
     use domain::ChunkPos;
-    use domain::mining::{DOOR_LOWER_FIRST, DOOR_UPPER};
-    use engine::native::contracts::raycast::{RayCursor, RaycastOp};
-    use engine::native::raycast::NativeRaycast;
-
-    fn reference_cast(
-        view: &AuthorityReadView<'_>,
-        dimension: Dimension,
-        origin: [f32; 3],
-        direction: [f32; 3],
-        reach: f32,
-    ) -> Result<Option<TargetRayHit>, TargetRayError> {
-        let direction = normalized_direction(direction).ok_or(TargetRayError::InvalidRay)?;
-        let mut cursor = RayCursor::try_new(Ray {
-            origin,
-            direction,
-            maximum: reach,
-        })
-        .map_err(|_| TargetRayError::InvalidRay)?;
-        loop {
-            let batch = NativeRaycast
-                .next_batch(&mut cursor)
-                .map_err(|_| TargetRayError::InvalidRay)?;
-            for record in batch.records() {
-                let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-                match view.observation(dimension, cell) {
-                    None => return Err(TargetRayError::Unobserved),
-                    Some(observed) if !target_block(view, dimension, cell, observed.block) => {}
-                    Some(observed) => {
-                        return Ok(Some(TargetRayHit {
-                            observed,
-                            face: record.face,
-                        }));
-                    }
-                }
-            }
-            if batch.is_done() {
-                return Ok(None);
-            }
-        }
-    }
+    use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER};
 
     #[test]
-    fn cast_target_ray_matches_batched_reference_across_outcomes() {
+    fn cast_target_ray_aligns_with_horizon_shapes_fluids_and_errors() {
         let mut authority = AuthorityState::try_new(
             ServerLimits::try_new(4, 512, 64, 16, 16, 1_048_576).unwrap(),
             12345,
@@ -144,7 +178,10 @@ mod tests {
         }
         let open_low = BlockPos::new(3, 120, 2);
         let open_high = BlockPos::new(3, 121, 2);
-        let solid = BlockPos::new(5, 121, 2);
+        let solid = BlockPos::new(3, 121, 4);
+        let bed = BlockPos::new(2, 121, 4);
+        let behind_bed = BlockPos::new(2, 121, 5);
+        let water_source = BlockPos::new(1, 121, 6);
         let writes = vec![
             BlockWrite::try_new(
                 ctx.read()
@@ -165,24 +202,162 @@ mod tests {
                 2,
             )
             .unwrap(),
+            BlockWrite::try_new(
+                ctx.read().observation(Dimension::OVERWORLD, bed).unwrap(),
+                BED_FOOT_SOUTH,
+            )
+            .unwrap(),
+            BlockWrite::try_new(
+                ctx.read()
+                    .observation(Dimension::OVERWORLD, behind_bed)
+                    .unwrap(),
+                2,
+            )
+            .unwrap(),
+            BlockWrite::try_new(
+                ctx.read()
+                    .observation(Dimension::OVERWORLD, water_source)
+                    .unwrap(),
+                27,
+            )
+            .unwrap(),
         ];
         ctx.transaction()
             .try_system(SystemRule::Fluid, writes)
             .unwrap();
 
         let view = ctx.read();
-        let cases = [
-            ([0.5, 121.5, 2.5], [1.0, 0.0, 0.0], 8.0), // passes open DOOR_UPPER, hits solid
-            ([0.5, 121.5, 2.5], look_direction(-1.5, 0.0), 3.0), // miss in open air
-            ([0.5, 121.5, 2.5], [-1.0, 0.0, 0.0], 5.0), // unobserved chunk (-1, 0)
-            ([0.5, 121.5, 2.5], [0.0, 0.0, 0.0], 5.0), // invalid ray
-            ([0.5, 121.5, 2.5], [1.0, 0.0, 0.0], -1.0), // invalid reach
-        ];
-        for (origin, direction, reach) in cases {
-            assert_eq!(
-                cast_target_ray(&view, Dimension::OVERWORLD, origin, direction, reach),
-                reference_cast(&view, Dimension::OVERWORLD, origin, direction, reach),
-            );
-        }
+        // Open doorway center passes along +Z past open DOOR_UPPER to solid behind.
+        let center_hit = cast_target_ray(
+            &view,
+            Dimension::OVERWORLD,
+            [3.5, 121.5, 0.5],
+            [0.0, 0.0, 1.0],
+            8.0,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(center_hit.observed.pos, solid);
+        assert_eq!(center_hit.face, RayFace::NegZ);
+
+        // Aiming at the open door leaf slab (x in 13/16..1.0) hits DOOR_UPPER.
+        let leaf_hit = cast_target_ray(
+            &view,
+            Dimension::OVERWORLD,
+            [3.9, 121.5, 0.5],
+            [0.0, 0.0, 1.0],
+            4.0,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(leaf_hit.observed.pos, open_high);
+
+        // Ray above 9/16 bed misses bed and hits stone behind; ray at 0.5 hits bed.
+        let over_bed = cast_target_ray(
+            &view,
+            Dimension::OVERWORLD,
+            [2.5, 121.7, 2.5],
+            [0.0, 0.0, 1.0],
+            5.0,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(over_bed.observed.pos, behind_bed);
+        let on_bed = cast_target_ray(
+            &view,
+            Dimension::OVERWORLD,
+            [2.5, 121.5, 2.5],
+            [0.0, 0.0, 1.0],
+            5.0,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(on_bed.observed.pos, bed);
+
+        // Fluid mode SourceOnly hits water source; None passes through.
+        assert_eq!(
+            cast_target_ray_with_fluid(
+                &view,
+                Dimension::OVERWORLD,
+                [1.5, 121.5, 4.5],
+                [0.0, 0.0, 1.0],
+                4.0,
+                RayFluidMode::SourceOnly,
+            )
+            .unwrap()
+            .unwrap()
+            .observed
+            .pos,
+            water_source
+        );
+        assert_eq!(
+            cast_target_ray_with_fluid(
+                &view,
+                Dimension::OVERWORLD,
+                [1.5, 121.5, 4.5],
+                [0.0, 0.0, 1.0],
+                4.0,
+                RayFluidMode::None,
+            ),
+            Ok(None)
+        );
+
+        // Inside start returns inside: true with opposite cardinal face.
+        let inside = cast_target_ray(
+            &view,
+            Dimension::OVERWORLD,
+            [3.5, 121.5, 4.5],
+            [-1.0, 0.0, 0.0],
+            4.0,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(inside.inside);
+        assert_eq!(inside.observed.pos, solid);
+        assert_eq!(inside.face, RayFace::PosX);
+
+        // Unobserved chunk, invalid ray, invalid reach, and visit limit.
+        assert_eq!(
+            cast_target_ray(
+                &view,
+                Dimension::OVERWORLD,
+                [0.5, 121.5, 2.5],
+                [-1.0, 0.0, 0.0],
+                5.0
+            ),
+            Err(TargetRayError::Unobserved)
+        );
+        assert_eq!(
+            cast_target_ray(
+                &view,
+                Dimension::OVERWORLD,
+                [0.5, 121.5, 2.5],
+                [0.0, 0.0, 0.0],
+                5.0
+            ),
+            Err(TargetRayError::InvalidRay)
+        );
+        assert_eq!(
+            cast_target_ray(
+                &view,
+                Dimension::OVERWORLD,
+                [0.5, 121.5, 2.5],
+                [1.0, 0.0, 0.0],
+                -1.0
+            ),
+            Err(TargetRayError::InvalidRay)
+        );
+        assert_eq!(
+            cast_world_ray(
+                &view,
+                Dimension::OVERWORLD,
+                [0.5, 121.5, 2.5],
+                [6.5, 121.5, 2.5],
+                RayBlockMode::Outline,
+                RayFluidMode::None,
+                1,
+            ),
+            Err(TargetRayError::VisitLimit)
+        );
     }
 }

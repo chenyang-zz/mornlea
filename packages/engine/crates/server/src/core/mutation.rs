@@ -323,7 +323,9 @@ fn cast_interaction_ray(
             observed: hit.observed,
             face: hit.face,
         })),
-        Err(TargetRayError::InvalidRay) => Err(RuleReject::Wire(RejectReason::InvalidRay)),
+        Err(TargetRayError::InvalidRay | TargetRayError::VisitLimit) => {
+            Err(RuleReject::Wire(RejectReason::InvalidRay))
+        }
         Err(TargetRayError::Unobserved) => Err(unobserved),
     }
 }
@@ -338,7 +340,6 @@ fn adjacent(cell: BlockPos, face: RayFace) -> BlockPos {
         RayFace::PosY => (0, 1, 0),
         RayFace::NegZ => (0, 0, -1),
         RayFace::PosZ => (0, 0, 1),
-        RayFace::Origin => (0, 0, 0),
     };
     BlockPos::new(cell.x() + dx, cell.y() + dy, cell.z() + dz)
 }

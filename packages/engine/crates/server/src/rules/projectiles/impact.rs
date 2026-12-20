@@ -164,59 +164,97 @@ pub(super) fn subscribed(
             && (z - i64::from(scope.center.z())).unsigned_abs() <= scope.radius
     })
 }
-/// Uses the accepted F1 DDA kernel. An unavailable cell invalidates the
-/// ray's hit observation, so it never becomes an invented solid block. A
-/// traversal beyond 512 cells reports capacity before this projectile stages
-/// a removal or hit; earlier projectiles in the ordered batch remain staged.
+/// Clips a projectile segment against Horizon collider shapes. An unavailable
+/// cell stops the query without inventing a solid hit; exceeding `MAX_RAY_CELLS`
+/// reports capacity before staging effects.
 pub(super) fn block_hit_t(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     origin: [f32; 3],
     delta: [f32; 3],
 ) -> Result<Option<f32>, ServerError> {
-    // Go's Vec3.Len rounds the sum of f32 squares before its f64 square
-    // root. Retain that ordinary distance for block/entity ordering.
-    let squared = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
-    let source_length = f64::from(squared).sqrt() as f32;
-    if source_length < 1e-6 {
+    if origin.iter().chain(&delta).any(|v| !v.is_finite()) {
+        return Err(ServerError::InvalidInput {
+            field: "projectile_ray",
+        });
+    }
+    let delta64 = delta.map(f64::from);
+    let length64 = delta64[0].hypot(delta64[1]).hypot(delta64[2]);
+    if !length64.is_finite() {
+        return Err(ServerError::InvalidInput {
+            field: "projectile_ray",
+        });
+    }
+    if length64 < 1e-6 {
         return Ok(None);
     }
-    let length64 = f64::from(delta[0])
-        .hypot(f64::from(delta[1]))
-        .hypot(f64::from(delta[2]));
-    // An extreme finite delta can overflow f32 square accumulation. The
-    // f64 fallback keeps traversal bounded rather than treating it as no hit.
-    let maximum = if source_length.is_finite() {
-        source_length
+    let start = origin.map(f64::from);
+    // Any hit reachable within MAX_RAY_CELLS lies within MAX_WALK_DISTANCE;
+    // capping keeps Horizon's -1e-7 start lerp inside representable space.
+    const MAX_WALK_DISTANCE: f64 = (MAX_RAY_CELLS as f64) + 2.0;
+    let end = if length64 > MAX_WALK_DISTANCE {
+        let scale = MAX_WALK_DISTANCE / length64;
+        [
+            start[0] + delta64[0] * scale,
+            start[1] + delta64[1] * scale,
+            start[2] + delta64[2] * scale,
+        ]
     } else {
-        length64.min(f64::from(f32::MAX)) as f32
+        [
+            start[0] + delta64[0],
+            start[1] + delta64[1],
+            start[2] + delta64[2],
+        ]
     };
-    let normalize = 1.0 / length64;
-    let ray = Ray {
-        origin,
-        direction: delta.map(|component| component * normalize as f32),
-        maximum,
-    };
-    let mut reader = AuthorityRayReader::new(view, dimension);
-    match traverse_ray_limited(ray, MAX_RAY_CELLS, |record| {
-        let pos = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-        let Some(observed) = reader.observation(pos) else {
-            return ControlFlow::Break(None);
-        };
-        if reader.is_target(pos, observed.block) {
-            let t = if source_length.is_finite() {
-                record.distance / source_length
-            } else {
-                (f64::from(record.distance) / length64) as f32
-            };
-            return ControlFlow::Break(Some(t));
+    struct ProjectileRayWorld<'a, 'b> {
+        reader: &'b mut AuthorityRayReader<'a>,
+    }
+    impl RayWorld for ProjectileRayWorld<'_, '_> {
+        type Error = ();
+        type Block = u16;
+        fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+            self.reader
+                .block(BlockPos::new(cell[0], cell[1], cell[2]))
+                .ok_or(())
         }
-        ControlFlow::Continue(())
-    }) {
-        Ok(Some(hit)) => Ok(hit),
-        Ok(None) => Ok(None),
-        Err(RayTraversalError::VisitLimit) => Err(ray_capacity()),
-        Err(RayTraversalError::InvalidInput) => Err(ServerError::InvalidInput {
+        fn block_shape(
+            &mut self,
+            block: Self::Block,
+            cell: [i32; 3],
+            mode: RayBlockMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(self
+                .reader
+                .block_shape(BlockPos::new(cell[0], cell[1], cell[2]), block, mode))
+        }
+        fn fluid_shape(
+            &mut self,
+            _block: Self::Block,
+            _cell: [i32; 3],
+            _mode: RayFluidMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(RayShape::Empty)
+        }
+    }
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    let mut ray_world = ProjectileRayWorld {
+        reader: &mut reader,
+    };
+    match clip_world(
+        &mut ray_world,
+        start,
+        end,
+        RayBlockMode::Collider,
+        RayFluidMode::None,
+        MAX_RAY_CELLS,
+    ) {
+        Ok(Some(hit)) => {
+            let dist = ray_distance_squared(start, hit.hit.location).sqrt();
+            Ok(Some((dist / length64) as f32))
+        }
+        Ok(None) | Err(RayError::World(())) => Ok(None),
+        Err(RayError::Traversal(RayTraversalError::VisitLimit)) => Err(ray_capacity()),
+        Err(RayError::Traversal(RayTraversalError::NonFinite)) => Err(ServerError::InvalidInput {
             field: "projectile_ray",
         }),
     }

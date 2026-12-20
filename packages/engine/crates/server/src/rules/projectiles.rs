@@ -7,15 +7,15 @@
 //! Ready subscription squares and hostile ranged decisions come from the
 //! serial reducer, never from a client or from this provider's own state.
 
-use std::ops::ControlFlow;
-
-use crate::core::interaction::traverse_ray_limited;
+use crate::core::interaction::{
+    RayBlockMode, RayError, RayFluidMode, RayShape, RayTraversalError, RayWorld, clip_world,
+    ray_distance_squared,
+};
 use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
     MotionState, MotionStateParts, ProjectileId, ProjectileKind, RejectReason, RoutedEvent,
     SurvivalState, SurvivalStateParts,
 };
-use engine::native::contracts::raycast::{Ray, RayTraversalError};
 use storage::ItemStack;
 
 use crate::core::contracts::{

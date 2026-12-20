@@ -261,7 +261,11 @@ fn bone_meal_one_stage() {
             stack(BONE_MEAL, 2, 0),
             &ray_cells(initial, AIR),
         );
-        let intent = command(session, 2, Command::BoneMeal(look()));
+        let intent = command(
+            session,
+            2,
+            Command::BoneMeal(LookAngles::try_new(std::f32::consts::PI, -0.272).unwrap()),
+        );
         assert_eq!(
             provider::run(&mut context, call(&intent)).unwrap().applied,
             1
@@ -618,7 +622,11 @@ fn tool_rays_pass_transparent_cells_and_stop_at_closed_doors() {
             (target, WHEAT_STAGE_3),
         ],
     );
-    let intent = command(session, 21, Command::BoneMeal(look()));
+    let intent = command(
+        session,
+        21,
+        Command::BoneMeal(LookAngles::try_new(std::f32::consts::PI, -0.272).unwrap()),
+    );
     assert_eq!(
         provider::run(&mut context, call(&intent)).unwrap().applied,
         1

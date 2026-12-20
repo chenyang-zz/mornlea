@@ -107,9 +107,27 @@ impl<'a> AuthorityRayReader<'a> {
         self.observation(pos).map(|observed| observed.block)
     }
 
-    pub fn is_target(&mut self, pos: BlockPos, block: u16) -> bool {
-        domain::mining::interaction_target(block, || {
+    pub fn block_shape(
+        &mut self,
+        pos: BlockPos,
+        block: u16,
+        mode: engine::native::contracts::raycast::RayBlockMode,
+    ) -> engine::native::contracts::raycast::RayShape {
+        world::block_ray_shape(block, mode, || {
             self.block(BlockPos::new(pos.x(), pos.y().saturating_sub(1), pos.z()))
+        })
+    }
+
+    pub fn fluid_shape(
+        &mut self,
+        pos: BlockPos,
+        block: u16,
+        mode: engine::native::contracts::raycast::RayFluidMode,
+    ) -> engine::native::contracts::raycast::RayShape {
+        world::fluid_ray_shape(block, mode, || {
+            pos.y()
+                .checked_add(1)
+                .and_then(|y| self.block(BlockPos::new(pos.x(), y, pos.z())))
         })
     }
 }
@@ -226,16 +244,52 @@ mod tests {
             assert_eq!(reader.ready_block(pos), ready_expected, "ready {pos:?}");
             if let Some(obs) = expected {
                 assert_eq!(
-                    reader.is_target(pos, obs.block),
+                    !reader
+                        .block_shape(
+                            pos,
+                            obs.block,
+                            engine::native::contracts::raycast::RayBlockMode::Outline
+                        )
+                        .is_empty(),
                     target_block(&view, Dimension::OVERWORLD, pos, obs.block),
                     "target {pos:?}"
                 );
             }
         }
-        assert!(!reader.is_target(open_high, DOOR_UPPER));
-        assert!(reader.is_target(closed_high, DOOR_UPPER));
+        assert_eq!(
+            reader.block_shape(
+                open_high,
+                DOOR_UPPER,
+                engine::native::contracts::raycast::RayBlockMode::Outline
+            ),
+            reader.block_shape(
+                open_low,
+                DOOR_LOWER_FIRST + 1,
+                engine::native::contracts::raycast::RayBlockMode::Outline
+            )
+        );
+        assert_eq!(
+            reader.block_shape(
+                closed_high,
+                DOOR_UPPER,
+                engine::native::contracts::raycast::RayBlockMode::Outline
+            ),
+            reader.block_shape(
+                closed_low,
+                DOOR_LOWER_FIRST,
+                engine::native::contracts::raycast::RayBlockMode::Outline
+            )
+        );
         // DOOR_UPPER at y = -64 saturates below to y = -64 without panicking.
-        assert!(reader.is_target(BlockPos::new(0, -64, 0), DOOR_UPPER));
+        assert!(
+            !reader
+                .block_shape(
+                    BlockPos::new(0, -64, 0),
+                    DOOR_UPPER,
+                    engine::native::contracts::raycast::RayBlockMode::Outline
+                )
+                .is_empty()
+        );
     }
 
     #[test]

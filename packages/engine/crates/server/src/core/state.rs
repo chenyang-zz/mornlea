@@ -39,7 +39,7 @@ use super::container_store::ContainerState;
 use super::contracts::*;
 use super::deferred_commands::DeferredCommands;
 use super::drop_store::{self, DropState};
-use super::interaction::{look_direction, normalized_direction};
+use super::interaction::look_direction;
 use super::login_seed::{SeededPlayer, seed_player};
 use super::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
 use super::publication_project::{PublicationCategory, TickOutcome, trusted_observer_receives};

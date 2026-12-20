@@ -3158,16 +3158,17 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         .look_hit;
     assert_eq!(hit, None);
 
-    // The upper door targets even above an open lower; open doors, fluids,
-    // and plain air do not.
-    for (target, lower, expected) in [
-        (70u16, 63u16, Some(BlockPos::new(0, 66, -1))),
-        (63u16, 0u16, None),
-        (30u16, 0u16, None),
+    // Open doorway center passes through (None); aiming at the open door leaf
+    // hits the upper door slab; fluids do not target in outline mode.
+    for (x, target, lower, expected) in [
+        (0.5_f32, 70u16, 63u16, None),
+        (0.9_f32, 70u16, 63u16, Some(BlockPos::new(0, 66, -1))),
+        (0.5_f32, 63u16, 0u16, None),
+        (0.5_f32, 30u16, 0u16, None),
     ] {
         let mut state = authority();
         seed_world(&mut state);
-        let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
+        let sender = login(&mut state, 1, "Ada", [x, 65.0, 0.5], 0.0, 0.0);
         configure_amu(&mut state);
         let mut cells = ground_chunk();
         set_cell(&mut cells, BlockPos::new(0, 66, -1), target);

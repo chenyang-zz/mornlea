@@ -32,16 +32,16 @@
 //! only shard spawns and shoot-cooldown runtimes. The producer never reads
 //! or writes attack cooldowns and never damages.
 
-use std::ops::ControlFlow;
-
 use domain::{BlockPos, Dimension, FiniteVec3, ProjectileKind};
-use engine::native::contracts::raycast::{Ray, RayTraversalError};
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, HostileMeleeAttack,
     HostileMeleeBatch, PhaseReport, ProjectileRecord, RuleCall, RuleEffect, RulePhase, ServerError,
 };
-use crate::core::interaction::{look_direction, normalized_direction, traverse_ray_limited};
+use crate::core::interaction::{
+    RayBlockMode, RayError, RayFluidMode, RayShape, RayTraversalError, RayWorld, clip_world,
+    look_direction, normalized_direction,
+};
 use crate::core::state::{AuthorityRayReader, AuthorityReadView, TickContext};
 use crate::rules::hostile_actors::{PlayerFact, nearest_target};
 use crate::rules::projectiles;
@@ -280,7 +280,7 @@ fn stage_shot(
     let Some(aim) = normalized_direction(delta) else {
         return Ok(None);
     };
-    if !line_of_sight(view, dimension, eye, aim, target_eye)? {
+    if !line_of_sight(view, dimension, eye, target_eye)? {
         return Ok(None);
     }
     Ok(Some(ShotStaging {
@@ -292,51 +292,71 @@ fn stage_shot(
     }))
 }
 
-/// Reports whether the eye-to-eye segment is unobstructed: any blocking
-/// cell strictly before the target eye blocks, while the target cell
-/// itself never does. Unobserved cells read as blocking, so a shot never
-/// fires on world the authority was not handed.
+/// Reports whether the eye-to-eye segment is unobstructed by collider shapes.
+/// The target cell itself never blocks; unobserved cells block.
 fn line_of_sight(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     origin: [f32; 3],
-    direction: [f32; 3],
     target_eye: [f32; 3],
 ) -> Result<bool, ServerError> {
-    let maximum = f64::from(target_eye[0] - origin[0])
-        .hypot(f64::from(target_eye[1] - origin[1]))
-        .hypot(f64::from(target_eye[2] - origin[2])) as f32;
     let target = BlockPos::new(
         floor_to_i32(target_eye[0])?,
         floor_to_i32(target_eye[1])?,
         floor_to_i32(target_eye[2])?,
     );
+    struct SightRayWorld<'a, 'b> {
+        reader: &'b mut AuthorityRayReader<'a>,
+        target: BlockPos,
+    }
+    impl RayWorld for SightRayWorld<'_, '_> {
+        type Error = ();
+        type Block = u16;
+        fn block(&mut self, cell: [i32; 3]) -> Result<Self::Block, Self::Error> {
+            let pos = BlockPos::new(cell[0], cell[1], cell[2]);
+            if pos == self.target {
+                return Ok(0);
+            }
+            self.reader.block(pos).ok_or(())
+        }
+        fn block_shape(
+            &mut self,
+            block: Self::Block,
+            cell: [i32; 3],
+            mode: RayBlockMode,
+        ) -> Result<RayShape, Self::Error> {
+            let pos = BlockPos::new(cell[0], cell[1], cell[2]);
+            if pos == self.target {
+                return Ok(RayShape::Empty);
+            }
+            Ok(self.reader.block_shape(pos, block, mode))
+        }
+        fn fluid_shape(
+            &mut self,
+            _block: Self::Block,
+            _cell: [i32; 3],
+            _mode: RayFluidMode,
+        ) -> Result<RayShape, Self::Error> {
+            Ok(RayShape::Empty)
+        }
+    }
     let mut reader = AuthorityRayReader::new(view, dimension);
-    match traverse_ray_limited(
-        Ray {
-            origin,
-            direction,
-            maximum,
-        },
+    let mut ray_world = SightRayWorld {
+        reader: &mut reader,
+        target,
+    };
+    match clip_world(
+        &mut ray_world,
+        origin.map(f64::from),
+        target_eye.map(f64::from),
+        RayBlockMode::Collider,
+        RayFluidMode::None,
         MAX_SIGHT_CELLS,
-        |record| {
-            let cell = BlockPos::new(record.cell[0], record.cell[1], record.cell[2]);
-            if cell == target {
-                return ControlFlow::Break(true);
-            }
-            let Some(observed) = reader.observation(cell) else {
-                return ControlFlow::Break(false);
-            };
-            if reader.is_target(cell, observed.block) {
-                return ControlFlow::Break(false);
-            }
-            ControlFlow::Continue(())
-        },
     ) {
-        Ok(Some(clear)) => Ok(clear),
+        Ok(Some(_)) | Err(RayError::World(())) => Ok(false),
         Ok(None) => Ok(true),
-        Err(RayTraversalError::VisitLimit) => Ok(false),
-        Err(RayTraversalError::InvalidInput) => Err(ServerError::Internal {
+        Err(RayError::Traversal(RayTraversalError::VisitLimit)) => Ok(false),
+        Err(RayError::Traversal(RayTraversalError::NonFinite)) => Err(ServerError::Internal {
             invariant: "hostile shot ray",
         }),
     }
