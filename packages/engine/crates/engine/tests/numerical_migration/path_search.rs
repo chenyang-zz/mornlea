@@ -1,17 +1,7 @@
-//! Deterministic bounded search migration: the typed search must preserve
-//! the Go oracle expansion, tie, cost and budget choices exactly.
-//!
-//! Every waypoint sequence below is the Go `FindPath` observation for the
-//! same terrain (see the matching scene in the runtime oracle search test),
-//! never a handcrafted golden. A real path mismatch reports the first
-//! differing waypoint so an ordering drift is attributable to one decision.
-//! Fixture origins stay near zero, far from the signed extremes, to avoid the
-//! ruled integer-origin divergence edge.
-
 use engine::native::contracts::{
-    PathBlockTable, PathCell, PathError, PathGrid, PathRevision, PathScratch,
+    PathBlockTable, PathCell, PathError, PathGrid, PathResult, PathRevision, PathScratch, PathType,
 };
-use engine::native::pathfind::{NativePathfind, find_path};
+use engine::native::pathfind::{NativePathfind, block_at, find_path, is_standing};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -72,12 +62,12 @@ unsafe impl GlobalAlloc for SearchCountingAllocator {
 #[global_allocator]
 static SEARCH_ALLOCATOR: SearchCountingAllocator = SearchCountingAllocator;
 
-/// Passable air id shared with the Go oracle table.
 const AIR: u16 = 0;
-/// Solid stone id shared with the Go oracle table.
 const STONE: u16 = 2;
-
-/// Expansion budget shared with the Go oracle.
+const WATER: u16 = 27;
+const DOOR_CLOSED: u16 = 62;
+const DOOR_OPEN: u16 = 63;
+const DOOR_UPPER: u16 = 70;
 const BUDGET: usize = 4096;
 
 fn cell(x: i32, y: i32, z: i32) -> PathCell {
@@ -92,11 +82,21 @@ fn air_table() -> PathBlockTable {
     PathBlockTable::from_passable_ids(&[AIR]).expect("air-only table must build")
 }
 
-/// Builds a grid from a block writer over an origin box, mirroring the Go
-/// `NewPathGrid` fetch loop cell by cell in Y-fast order.
-fn build(
+fn typed_table() -> PathBlockTable {
+    PathBlockTable::try_from_entries(&[
+        (AIR, PathType::Open),
+        (WATER, PathType::Water),
+        (DOOR_CLOSED, PathType::DoorWoodClosed),
+        (DOOR_OPEN, PathType::DoorOpen),
+        (DOOR_UPPER, PathType::Open),
+    ])
+    .expect("typed table must build")
+}
+
+fn build_with_table(
     origin: PathCell,
     size: [u32; 3],
+    table: PathBlockTable,
     write: &dyn Fn(i32, i32, i32) -> u16,
     revisions: Vec<PathRevision>,
 ) -> PathGrid {
@@ -109,17 +109,19 @@ fn build(
             }
         }
     }
-    PathGrid::try_new(
-        origin,
-        size,
-        blocks.into_boxed_slice(),
-        air_table(),
-        revisions,
-    )
-    .expect("search fixture grid must build")
+    PathGrid::try_new(origin, size, blocks.into_boxed_slice(), table, revisions)
+        .expect("search fixture grid must build")
 }
 
-/// Flat floor fixture: solid floor at `floor_y`, air elsewhere.
+fn build(
+    origin: PathCell,
+    size: [u32; 3],
+    write: &dyn Fn(i32, i32, i32) -> u16,
+    revisions: Vec<PathRevision>,
+) -> PathGrid {
+    build_with_table(origin, size, air_table(), write, revisions)
+}
+
 fn flat_floor(origin: PathCell, size: [u32; 3], floor_y: i32) -> PathGrid {
     build(
         origin,
@@ -135,13 +137,15 @@ fn scratch_for(grid: &PathGrid) -> PathScratch {
     PathScratch::try_with_capacity(cells).expect("scratch must fit the fixture grid")
 }
 
-fn search(grid: &PathGrid, start: PathCell, goal: PathCell) -> Result<Vec<PathCell>, PathError> {
+fn search_result(
+    grid: &PathGrid,
+    start: PathCell,
+    goal: PathCell,
+) -> Result<PathResult, PathError> {
     let mut scratch = scratch_for(grid);
-    find_path(grid, start, goal, &mut scratch).map(|result| result.waypoints().to_vec())
+    find_path(grid, start, goal, &mut scratch)
 }
 
-/// Compares two ordered waypoint sequences and reports the first differing
-/// waypoint, so a real mismatch names the decision that drifted.
 fn assert_waypoints(got: &[PathCell], want: &[PathCell], scene: &str) {
     assert_eq!(
         got.len(),
@@ -158,35 +162,27 @@ fn assert_waypoints(got: &[PathCell], want: &[PathCell], scene: &str) {
     }
 }
 
-fn assert_revisions_match_grid(
-    result: &engine::native::contracts::PathResult,
-    grid: &PathGrid,
-    scene: &str,
-) {
-    let want = grid.revisions();
+fn assert_revisions_match_grid(result: &PathResult, grid: &PathGrid, scene: &str) {
     assert_eq!(
         result.revisions(),
-        want,
+        grid.revisions(),
         "{scene}: normalized revision identity must flow into the result"
     );
 }
 
-/// Straight corridor: gap jumps (cost 2 over two cells) tie with two flats,
-/// and the fixed expansion order settles on the even cells.
 fn corridor() {
     let grid = flat_floor(cell(0, 63, 0), [5, 3, 1], 63);
-    let got = search(&grid, cell(0, 64, 0), cell(4, 64, 0)).expect("corridor must succeed");
-    // Go observation for the same floor strip.
+    let res = search_result(&grid, cell(0, 64, 0), cell(4, 64, 0)).expect("corridor must succeed");
+    assert!(res.reached());
     assert_waypoints(
-        &got,
-        &cells(&[(0, 64, 0), (2, 64, 0), (4, 64, 0)]),
+        res.waypoints(),
+        &cells(&[(0, 64, 0), (1, 64, 0), (2, 64, 0), (3, 64, 0), (4, 64, 0)]),
         "corridor",
     );
 }
 
-/// One-block step up: the jump transition climbs with cost 2.
-fn jump_up() {
-    let grid = build(
+fn jump_up_and_headroom() {
+    let open = build(
         cell(0, 63, 0),
         [2, 4, 1],
         &|x, y, _| {
@@ -198,14 +194,15 @@ fn jump_up() {
         },
         Vec::new(),
     );
-    let got = search(&grid, cell(0, 64, 0), cell(1, 65, 0)).expect("jump must succeed");
-    assert_waypoints(&got, &cells(&[(0, 64, 0), (1, 65, 0)]), "jump_up");
-}
+    let res = search_result(&open, cell(0, 64, 0), cell(1, 65, 0)).expect("jump must succeed");
+    assert!(res.reached());
+    assert_waypoints(
+        res.waypoints(),
+        &cells(&[(0, 64, 0), (1, 65, 0)]),
+        "jump_up",
+    );
 
-/// Blocked jump headroom: stone at the clearance cell above the start refuses
-/// the only climb, and no detour exists in the one-column box.
-fn jump_head_blocked() {
-    let grid = build(
+    let blocked = build(
         cell(0, 63, 0),
         [2, 4, 1],
         &|x, y, _| {
@@ -218,37 +215,41 @@ fn jump_head_blocked() {
         Vec::new(),
     );
     assert_eq!(
-        search(&grid, cell(0, 64, 0), cell(1, 65, 0)),
+        search_result(&blocked, cell(0, 64, 0), cell(1, 65, 0)),
         Err(PathError::Unreachable),
-        "blocked jump clearance must be unreachable, never a new category"
+        "blocked jump headroom must be unreachable"
     );
 }
 
-/// One-cell drop: the fall transition descends with cost 1.
-fn fall_one() {
-    let grid = build(
-        cell(0, 63, 0),
-        [2, 4, 1],
-        &|x, y, _| {
-            if (x == 0 && y == 64) || (x == 1 && y == 63) {
-                STONE
-            } else {
-                AIR
-            }
-        },
-        Vec::new(),
-    );
-    let got = search(&grid, cell(0, 65, 0), cell(1, 64, 0)).expect("fall must succeed");
-    assert_waypoints(&got, &cells(&[(0, 65, 0), (1, 64, 0)]), "fall_one");
-}
+fn drops_and_clearances() {
+    for drop in 1..=3_i32 {
+        let grid = build(
+            cell(0, 60, 0),
+            [2, 8, 1],
+            &|x, y, _| {
+                if (x == 0 && y == 64) || (x == 1 && y == 64 - drop) {
+                    STONE
+                } else {
+                    AIR
+                }
+            },
+            Vec::new(),
+        );
+        let res = search_result(&grid, cell(0, 65, 0), cell(1, 65 - drop, 0))
+            .expect("drop within 3 blocks must succeed");
+        assert!(res.reached());
+        assert_waypoints(
+            res.waypoints(),
+            &cells(&[(0, 65, 0), (1, 65 - drop, 0)]),
+            "drop_within_3",
+        );
+    }
 
-/// Two-cell drop exceeds the model: only a one-cell fall is admitted.
-fn fall_two_blocked() {
-    let grid = build(
-        cell(0, 63, 0),
-        [2, 4, 1],
+    let drop4 = build(
+        cell(0, 60, 0),
+        [2, 8, 1],
         &|x, y, _| {
-            if (x == 0 && y == 65) || (x == 1 && y == 63) {
+            if (x == 0 && y == 64) || (x == 1 && y == 60) {
                 STONE
             } else {
                 AIR
@@ -257,16 +258,30 @@ fn fall_two_blocked() {
         Vec::new(),
     );
     assert_eq!(
-        search(&grid, cell(0, 66, 0), cell(1, 64, 0)),
+        search_result(&drop4, cell(0, 65, 0), cell(1, 61, 0)),
         Err(PathError::Unreachable),
-        "two-cell drop must be unreachable"
+        "four-block drop must be rejected"
     );
-}
 
-/// One-cell gap: the gap transition crosses in a single step of cost 2 with
-/// no support required under the middle cell.
-fn gap_two() {
-    let grid = build(
+    let head_blocked = build(
+        cell(0, 60, 0),
+        [2, 8, 1],
+        &|x, y, _| {
+            if (x == 0 && y == 64) || (x == 1 && y == 62) || (x == 1 && y == 66) {
+                STONE
+            } else {
+                AIR
+            }
+        },
+        Vec::new(),
+    );
+    assert_eq!(
+        search_result(&head_blocked, cell(0, 65, 0), cell(1, 63, 0)),
+        Err(PathError::Unreachable),
+        "drop with blocked destination head must be rejected"
+    );
+
+    let gap = build(
         cell(0, 63, 0),
         [3, 3, 1],
         &|x, y, _| {
@@ -278,17 +293,28 @@ fn gap_two() {
         },
         Vec::new(),
     );
-    let got = search(&grid, cell(0, 64, 0), cell(2, 64, 0)).expect("gap must succeed");
-    assert_waypoints(&got, &cells(&[(0, 64, 0), (2, 64, 0)]), "gap_two");
+    assert_eq!(
+        search_result(&gap, cell(0, 64, 0), cell(2, 64, 0)),
+        Err(PathError::Unreachable),
+        "one-cell gap must not leap"
+    );
 }
 
-/// Blocked gap headroom: stone in the middle head cell refuses the crossing.
-fn gap_head_blocked() {
-    let grid = build(
+fn diagonals_and_corners() {
+    let open = flat_floor(cell(0, 63, 0), [3, 3, 3], 63);
+    let diag = search_result(&open, cell(0, 64, 0), cell(2, 64, 2)).expect("diagonal must work");
+    assert!(diag.reached());
+    assert_waypoints(
+        diag.waypoints(),
+        &cells(&[(0, 64, 0), (1, 64, 1), (2, 64, 2)]),
+        "open_diagonal",
+    );
+
+    let corner_pillar = build(
         cell(0, 63, 0),
-        [3, 3, 1],
-        &|x, y, _| {
-            if (y == 63 && (x == 0 || x == 2)) || (x == 1 && y == 65) {
+        [2, 4, 2],
+        &|x, y, z| {
+            if y == 63 || (x == 1 && z == 0 && y == 64) {
                 STONE
             } else {
                 AIR
@@ -296,113 +322,170 @@ fn gap_head_blocked() {
         },
         Vec::new(),
     );
-    assert_eq!(
-        search(&grid, cell(0, 64, 0), cell(2, 64, 0)),
-        Err(PathError::Unreachable),
-        "gap with blocked middle head must be unreachable"
+    let detour = search_result(&corner_pillar, cell(0, 64, 0), cell(1, 64, 1))
+        .expect("corner detour must work");
+    assert!(detour.reached());
+    assert_waypoints(
+        detour.waypoints(),
+        &cells(&[(0, 64, 0), (0, 64, 1), (1, 64, 1)]),
+        "anti_corner_cutting",
+    );
+
+    let diag_climb = build(
+        cell(0, 63, 0),
+        [2, 4, 2],
+        &|x, y, z| {
+            if y == 63 || (x == 1 && z == 1 && y == 64) {
+                STONE
+            } else {
+                AIR
+            }
+        },
+        Vec::new(),
+    );
+    let climbed = search_result(&diag_climb, cell(0, 64, 0), cell(1, 65, 1))
+        .expect("diagonal climb must work");
+    assert!(climbed.reached());
+    assert_waypoints(
+        climbed.waypoints(),
+        &cells(&[(0, 64, 0), (1, 65, 1)]),
+        "diagonal_climb",
+    );
+
+    let diag_drop = build(
+        cell(0, 60, 0),
+        [2, 8, 2],
+        &|x, y, z| {
+            if (x == 1 && z == 1 && y == 60) || ((x != 1 || z != 1) && y == 63) {
+                STONE
+            } else {
+                AIR
+            }
+        },
+        Vec::new(),
+    );
+    let dropped = search_result(&diag_drop, cell(0, 64, 0), cell(1, 61, 1))
+        .expect("diagonal 3-block drop must work");
+    assert!(dropped.reached());
+    assert_waypoints(
+        dropped.waypoints(),
+        &cells(&[(0, 64, 0), (1, 61, 1)]),
+        "diagonal_drop_3",
     );
 }
 
-/// Two-cell gap exceeds the model: the crossing admits exactly one cell.
-fn gap_two_cells_blocked() {
-    let grid = build(
+fn water_and_doors() {
+    let pond = build_with_table(
+        cell(0, 63, 0),
+        [5, 3, 5],
+        typed_table(),
+        &|x, y, z| {
+            if y == 63 {
+                STONE
+            } else if y == 64 && z == 0 && (1..=3).contains(&x) {
+                WATER
+            } else {
+                AIR
+            }
+        },
+        Vec::new(),
+    );
+    let dry_detour = search_result(&pond, cell(0, 64, 0), cell(4, 64, 0))
+        .expect("dry detour around pond must succeed");
+    assert!(dry_detour.reached());
+    assert!(
+        dry_detour
+            .waypoints()
+            .iter()
+            .all(|&wp| block_at(&pond, wp.x, wp.y, wp.z) != Some(WATER)),
+        "expected dry detour instead of wading: {:?}",
+        dry_detour.waypoints()
+    );
+
+    let channel = build_with_table(
         cell(0, 63, 0),
         [4, 3, 1],
+        typed_table(),
         &|x, y, _| {
-            if y == 63 && (x == 0 || x == 3) {
+            if y == 63 {
                 STONE
+            } else if y == 64 && (1..=2).contains(&x) {
+                WATER
             } else {
                 AIR
             }
         },
         Vec::new(),
     );
-    assert_eq!(
-        search(&grid, cell(0, 64, 0), cell(3, 64, 0)),
-        Err(PathError::Unreachable),
-        "two-cell gap must be unreachable"
-    );
-}
-
-/// Flat and gap both eligible in one direction: the fixed order emits flat
-/// first, and the tied costs keep the first-insertion waypoint choice.
-fn flat_and_gap_both_eligible() {
-    let grid = flat_floor(cell(0, 63, 0), [4, 3, 1], 63);
-    let got = search(&grid, cell(0, 64, 0), cell(2, 64, 0)).expect("flat+gap must succeed");
-    // Go emits flat `(1, 64, 0)` before gap `(2, 64, 0)` from the start, yet
-    // the goal pop still selects the direct gap step; pin the observation.
-    assert_waypoints(&got, &cells(&[(0, 64, 0), (2, 64, 0)]), "flat_and_gap");
-}
-
-/// Symmetric diamond: two equal shortest routes tie, and the first-insertion
-/// order (negative X before positive Z) freezes the X-first path.
-fn diamond_first_insertion_tie() {
-    let grid = flat_floor(cell(0, 63, 0), [2, 3, 2], 63);
-    let got = search(&grid, cell(0, 64, 0), cell(1, 64, 1)).expect("diamond must succeed");
+    assert!(is_standing(&channel, cell(1, 64, 0)));
+    let wade = search_result(&channel, cell(0, 64, 0), cell(3, 64, 0))
+        .expect("wading through water channel must succeed");
+    assert!(wade.reached());
     assert_waypoints(
-        &got,
-        &cells(&[(0, 64, 0), (1, 64, 0), (1, 64, 1)]),
-        "diamond_tie",
+        wade.waypoints(),
+        &cells(&[(0, 64, 0), (1, 64, 0), (2, 64, 0), (3, 64, 0)]),
+        "water_wade",
     );
-    let mirror = search(&grid, cell(1, 64, 0), cell(0, 64, 1)).expect("mirror must succeed");
-    assert_waypoints(
-        &mirror,
-        &cells(&[(1, 64, 0), (0, 64, 0), (0, 64, 1)]),
-        "diamond_mirror",
-    );
-}
 
-/// Strict decrease-key: cell `(0, 64, 2)` is first discovered with a higher
-/// cost and later improved, which the retained ordinal must survive. The
-/// waypoint sequence is the Go observation for this terrain.
-fn decrease_key() {
-    let grid = build(
+    let open_door = build_with_table(
         cell(0, 63, 0),
-        [8, 4, 4],
-        &|x, y, z| {
-            // Solid walking floor plus the step block east of the start and
-            // the head block south of the start; the detour they force makes
-            // the oracle improve one queued cell through a strict decrease.
-            let floor = y == 63;
-            let step = x == 1 && z == 0 && y == 64;
-            let head = x == 0 && z == 1 && y == 65;
-            if floor || step || head { STONE } else { AIR }
+        [4, 4, 1],
+        typed_table(),
+        &|x, y, _| {
+            if y == 63 {
+                STONE
+            } else if x == 2 && y == 64 {
+                DOOR_OPEN
+            } else if x == 2 && y == 65 {
+                DOOR_UPPER
+            } else {
+                AIR
+            }
         },
         Vec::new(),
     );
-    let got = search(&grid, cell(0, 64, 0), cell(7, 64, 3)).expect("detour must succeed");
+    let through = search_result(&open_door, cell(0, 64, 0), cell(3, 64, 0))
+        .expect("open door must be passable");
+    assert!(through.reached());
     assert_waypoints(
-        &got,
-        &cells(&[
-            (0, 64, 0),
-            (1, 65, 0),
-            (1, 64, 1),
-            (3, 64, 1),
-            (5, 64, 1),
-            (7, 64, 1),
-            (7, 64, 3),
-        ]),
-        "decrease_key",
+        through.waypoints(),
+        &cells(&[(0, 64, 0), (1, 64, 0), (2, 64, 0), (3, 64, 0)]),
+        "open_door",
+    );
+
+    let closed_door = build_with_table(
+        cell(0, 63, 0),
+        [4, 4, 1],
+        typed_table(),
+        &|x, y, _| {
+            if y == 63 {
+                STONE
+            } else if x == 2 && y == 64 {
+                DOOR_CLOSED
+            } else if x == 2 && y == 65 {
+                DOOR_UPPER
+            } else {
+                AIR
+            }
+        },
+        Vec::new(),
+    );
+    let stopped = search_result(&closed_door, cell(0, 64, 0), cell(3, 64, 0))
+        .expect("closed door yields partial frontier path");
+    assert!(!stopped.reached());
+    assert_waypoints(
+        stopped.waypoints(),
+        &cells(&[(0, 64, 0), (1, 64, 0)]),
+        "closed_door_partial",
     );
 }
 
-/// Equal-cost parent tie: the terraced climb rediscovers cells at equal cost,
-/// and the original parent with the lower ordinal must be retained. The
-/// waypoint sequence is the Go observation for this terrain.
-fn equal_cost_parent_tie() {
-    let grid = build(
-        cell(0, 60, 0),
-        [7, 6, 5],
+fn deterministic_tie_and_decrease_key() {
+    let diamond = build(
+        cell(0, 63, 0),
+        [3, 3, 3],
         &|x, y, z| {
-            if z == 2 {
-                if x < 2 {
-                    if y == 60 { STONE } else { AIR }
-                } else if y == 61 {
-                    STONE
-                } else {
-                    AIR
-                }
-            } else if y == 60 {
+            if y == 63 || (x == 1 && z == 1 && (y == 64 || y == 65)) {
                 STONE
             } else {
                 AIR
@@ -410,16 +493,40 @@ fn equal_cost_parent_tie() {
         },
         Vec::new(),
     );
-    let got = search(&grid, cell(0, 61, 2), cell(6, 62, 2)).expect("terrace must succeed");
+    let res = search_result(&diamond, cell(0, 64, 1), cell(2, 64, 1)).expect("detour must work");
+    assert!(res.reached());
     assert_waypoints(
-        &got,
-        &cells(&[(0, 61, 2), (1, 61, 2), (2, 62, 2), (4, 62, 2), (6, 62, 2)]),
-        "equal_cost_parent",
+        res.waypoints(),
+        &cells(&[(0, 64, 1), (0, 64, 0), (1, 64, 0), (2, 64, 0), (2, 64, 1)]),
+        "north_before_south_tie",
+    );
+
+    let decrease = build_with_table(
+        cell(0, 63, 0),
+        [5, 3, 4],
+        typed_table(),
+        &|x, y, z| {
+            if y == 63 {
+                STONE
+            } else if y == 64 && x == 1 && z == 0 {
+                WATER
+            } else {
+                AIR
+            }
+        },
+        Vec::new(),
+    );
+    let improved = search_result(&decrease, cell(0, 64, 0), cell(4, 64, 0))
+        .expect("decrease-key detour must succeed");
+    assert!(improved.reached());
+    assert!(
+        improved
+            .waypoints()
+            .iter()
+            .all(|&wp| block_at(&decrease, wp.x, wp.y, wp.z) != Some(WATER))
     );
 }
 
-/// Start equals goal on standing ground: a single waypoint after standing
-/// validation, carrying the normalized revision identity.
 fn start_equals_goal() {
     let grid = build(
         cell(100, 63, -50),
@@ -439,35 +546,43 @@ fn start_equals_goal() {
     let start = cell(100, 64, -50);
     let mut scratch = scratch_for(&grid);
     let result = find_path(&grid, start, start, &mut scratch).expect("start==goal must succeed");
+    assert!(result.reached());
     assert_waypoints(result.waypoints(), &[start], "start_equals_goal");
     assert_revisions_match_grid(&result, &grid, "start_equals_goal");
 }
 
-/// Non-standing endpoints fail with the unreachable category, matching the
-/// oracle: no new failure variant exists for bad endpoints.
-fn nonstanding_endpoints_unreachable() {
+fn partial_and_unreachable_endpoints() {
     let grid = build(
         cell(0, 63, 0),
-        [3, 3, 1],
-        &|x, y, _| if y == 63 && x != 0 { STONE } else { AIR },
+        [5, 3, 1],
+        &|x, y, _| if y == 63 && x != 2 { STONE } else { AIR },
         Vec::new(),
     );
     assert_eq!(
-        search(&grid, cell(0, 64, 0), cell(2, 64, 0)),
+        search_result(&grid, cell(2, 64, 0), cell(4, 64, 0)),
         Err(PathError::Unreachable),
         "non-standing start must be unreachable"
     );
-    assert_eq!(
-        search(&grid, cell(2, 64, 0), cell(0, 64, 0)),
-        Err(PathError::Unreachable),
-        "non-standing goal must be unreachable"
+
+    let nonstanding_goal = search_result(&grid, cell(0, 64, 0), cell(2, 64, 0))
+        .expect("non-standing goal with closer standing cell yields partial path");
+    assert!(!nonstanding_goal.reached());
+    assert_waypoints(
+        nonstanding_goal.waypoints(),
+        &cells(&[(0, 64, 0), (1, 64, 0)]),
+        "nonstanding_goal_partial",
+    );
+
+    let out_of_grid = search_result(&grid, cell(0, 64, 0), cell(40, 64, 0))
+        .expect("out-of-grid goal yields partial path to nearest reachable cell");
+    assert!(!out_of_grid.reached());
+    assert_waypoints(
+        out_of_grid.waypoints(),
+        &cells(&[(0, 64, 0), (1, 64, 0)]),
+        "out_of_grid_partial",
     );
 }
 
-/// Narrow one-cell corridor forcing a linear pop order: the budget check runs
-/// before the 4097th pop, so a goal at the end of a 4096-long corridor
-/// succeeds while the same shape one cell longer exhausts the budget. These
-/// lengths are the Go-observed boundary pair for this corridor shape.
 fn budget_boundary() {
     let corridor = |length: i32| {
         build(
@@ -478,46 +593,48 @@ fn budget_boundary() {
         )
     };
     let inside = corridor(BUDGET as i32);
-    let ok = search(&inside, cell(0, 64, 0), cell(BUDGET as i32 - 1, 64, 0));
-    assert!(ok.is_ok(), "4096-long corridor goal must succeed: {ok:?}");
+    let ok = search_result(&inside, cell(0, 64, 0), cell(BUDGET as i32 - 1, 64, 0))
+        .expect("4096-long corridor goal must succeed");
+    assert!(ok.reached());
+    assert_eq!(ok.waypoints().len(), BUDGET);
+
     let outside = corridor(BUDGET as i32 + 1);
+    let partial = search_result(&outside, cell(0, 64, 0), cell(BUDGET as i32, 64, 0))
+        .expect("4097-long corridor must yield partial path at budget");
+    assert!(!partial.reached());
+    assert_eq!(partial.waypoints().len(), BUDGET);
     assert_eq!(
-        search(&outside, cell(0, 64, 0), cell(BUDGET as i32, 64, 0)),
+        partial.waypoints().last(),
+        Some(&cell(BUDGET as i32 - 1, 64, 0))
+    );
+
+    let away = corridor(BUDGET as i32 + 2);
+    assert_eq!(
+        search_result(&away, cell(0, 64, 0), cell(-5, 64, 0)),
         Err(PathError::BudgetExceeded),
-        "4097-long corridor goal must exhaust the budget"
+        "budget exhausted with no closer node must return BudgetExceeded"
     );
 }
 
-/// One scratch serves success, failure, success: the second success matches a
-/// fresh-scratch run and the retained first result is unchanged.
 fn scratch_reuse_success_failure_success() {
     let grid = flat_floor(cell(0, 63, 0), [5, 3, 1], 63);
     let start = cell(0, 64, 0);
     let goal = cell(4, 64, 0);
+    let want = cells(&[(0, 64, 0), (1, 64, 0), (2, 64, 0), (3, 64, 0), (4, 64, 0)]);
     let mut scratch = scratch_for(&grid);
     let first = find_path(&grid, start, goal, &mut scratch).expect("first must succeed");
     let first_kept = first.waypoints().to_vec();
-    assert_waypoints(
-        &first_kept,
-        &cells(&[(0, 64, 0), (2, 64, 0), (4, 64, 0)]),
-        "reuse_first",
-    );
+    assert!(first.reached());
+    assert_waypoints(&first_kept, &want, "reuse_first");
     assert_eq!(
         find_path(&grid, cell(0, 64, 0), cell(0, 63, 0), &mut scratch),
         Err(PathError::Unreachable),
         "middle failure must be unreachable"
     );
     let third = find_path(&grid, start, goal, &mut scratch).expect("reuse must succeed again");
-    assert_waypoints(
-        third.waypoints(),
-        &cells(&[(0, 64, 0), (2, 64, 0), (4, 64, 0)]),
-        "reuse_third",
-    );
-    assert_waypoints(
-        &first_kept,
-        &cells(&[(0, 64, 0), (2, 64, 0), (4, 64, 0)]),
-        "retained_first",
-    );
+    assert!(third.reached());
+    assert_waypoints(third.waypoints(), &want, "reuse_third");
+    assert_waypoints(&first_kept, &want, "retained_first");
     let mut fresh = scratch_for(&grid);
     let fresh_result = find_path(&grid, start, goal, &mut fresh).expect("fresh must succeed");
     assert_waypoints(
@@ -527,7 +644,6 @@ fn scratch_reuse_success_failure_success() {
     );
 }
 
-/// The provider object serves the same search through the frozen trait.
 fn provider_matches_free_search() {
     let grid = flat_floor(cell(0, 63, 0), [5, 3, 1], 63);
     let start = cell(0, 64, 0);
@@ -540,9 +656,10 @@ fn provider_matches_free_search() {
             .find(&grid, start, goal, &mut scratch)
             .expect("provider must succeed")
     };
+    assert!(result.reached());
     assert_waypoints(
         result.waypoints(),
-        &cells(&[(0, 64, 0), (2, 64, 0), (4, 64, 0)]),
+        &cells(&[(0, 64, 0), (1, 64, 0), (2, 64, 0), (3, 64, 0), (4, 64, 0)]),
         "provider_search",
     );
     assert_revisions_match_grid(&result, &grid, "provider_search");
@@ -551,19 +668,13 @@ fn provider_matches_free_search() {
 #[test]
 fn path_search_transition_matrix() {
     corridor();
-    jump_up();
-    jump_head_blocked();
-    fall_one();
-    fall_two_blocked();
-    gap_two();
-    gap_head_blocked();
-    gap_two_cells_blocked();
-    flat_and_gap_both_eligible();
-    diamond_first_insertion_tie();
-    decrease_key();
-    equal_cost_parent_tie();
+    jump_up_and_headroom();
+    drops_and_clearances();
+    diagonals_and_corners();
+    water_and_doors();
+    deterministic_tie_and_decrease_key();
     start_equals_goal();
-    nonstanding_endpoints_unreachable();
+    partial_and_unreachable_endpoints();
     budget_boundary();
     scratch_reuse_success_failure_success();
     provider_matches_free_search();
@@ -588,9 +699,11 @@ fn extreme_horizontal_path(axis: usize, maximum: bool) {
     let mut scratch = scratch_for(&grid);
     let result =
         find_path(&grid, start, goal, &mut scratch).expect("boundary goal must be reachable");
+    assert!(result.reached());
     assert_eq!(result.waypoints(), &[start, goal]);
     let reverse =
         find_path(&grid, goal, start, &mut scratch).expect("reverse boundary path must exist");
+    assert!(reverse.reached());
     assert_eq!(reverse.waypoints(), &[goal, start]);
 }
 
@@ -673,16 +786,21 @@ fn path_search_result_retains_full_revisions_across_reuse() {
     ];
     let mut scratch = scratch_for(&grid);
     let first = find_path(&grid, cell(0, 1, 0), cell(2, 1, 0), &mut scratch).unwrap();
+    assert!(first.reached());
     assert_eq!(first.revisions(), &expected);
     assert_eq!(
         find_path(&grid, cell(0, 0, 0), cell(2, 1, 0), &mut scratch),
         Err(PathError::Unreachable)
     );
     let trivial = find_path(&grid, cell(1, 1, 0), cell(1, 1, 0), &mut scratch).unwrap();
+    assert!(trivial.reached());
     assert_eq!(trivial.revisions(), &expected);
     assert_eq!(trivial.waypoints(), &[cell(1, 1, 0)]);
     assert_eq!(first.revisions(), &expected);
-    assert_eq!(first.waypoints(), &[cell(0, 1, 0), cell(2, 1, 0)]);
+    assert_eq!(
+        first.waypoints(),
+        &[cell(0, 1, 0), cell(1, 1, 0), cell(2, 1, 0)]
+    );
 }
 
 fn with_failed_allocation<T>(index: usize, operation: impl FnOnce() -> T) -> T {
@@ -694,8 +812,27 @@ fn with_failed_allocation<T>(index: usize, operation: impl FnOnce() -> T) -> T {
 
 #[test]
 fn path_search_allocation_failures_are_typed() {
-    let table = with_failed_allocation(0, air_table_result);
-    assert_eq!(table, Err(PathError::Allocation));
+    assert_eq!(
+        with_failed_allocation(0, || PathBlockTable::from_passable_ids(&[AIR])),
+        Err(PathError::Allocation)
+    );
+    assert_eq!(
+        with_failed_allocation(0, || {
+            PathBlockTable::try_from_entries(&[(AIR, PathType::Open), (WATER, PathType::Water)])
+        }),
+        Err(PathError::Allocation)
+    );
+    assert_eq!(
+        with_failed_allocation(1, || {
+            PathBlockTable::try_from_entries(&[
+                (AIR, PathType::Open),
+                (WATER, PathType::Water),
+                (WATER, PathType::Blocked),
+            ])
+        }),
+        Err(PathError::Allocation)
+    );
+
     SEARCH_ALLOCATIONS.with(|count| count.set(Some(0)));
     let scratch = PathScratch::try_with_capacity(9).unwrap();
     let scratch_allocations = SEARCH_ALLOCATIONS.with(|count| count.replace(None).unwrap());
@@ -708,8 +845,8 @@ fn path_search_allocation_failures_are_typed() {
 
     let grid = build(
         cell(0, 0, 0),
-        [3, 3, 1],
-        &|_, y, _| if y == 0 { STONE } else { AIR },
+        [4, 3, 1],
+        &|x, y, _| if y == 0 || x == 2 { STONE } else { AIR },
         vec![PathRevision {
             chunk: [0, 0],
             revision: u64::MAX,
@@ -717,10 +854,11 @@ fn path_search_allocation_failures_are_typed() {
     );
     let mut scratch = scratch_for(&grid);
     let start = cell(0, 1, 0);
-    for goal in [start, cell(2, 1, 0)] {
+    for (goal, expect_reached) in [(start, true), (cell(1, 1, 0), true), (cell(3, 1, 0), false)] {
         SEARCH_ALLOCATIONS.with(|count| count.set(Some(0)));
         let first = find_path(&grid, start, goal, &mut scratch).unwrap();
         let result_allocations = SEARCH_ALLOCATIONS.with(|count| count.replace(None).unwrap());
+        assert_eq!(first.reached(), expect_reached);
         assert_eq!(
             result_allocations, 2,
             "only the exact path and revisions allocate"
@@ -735,10 +873,6 @@ fn path_search_allocation_failures_are_typed() {
     }
 }
 
-fn air_table_result() -> Result<PathBlockTable, PathError> {
-    PathBlockTable::from_passable_ids(&[AIR])
-}
-
 #[test]
 fn path_search_scratch_capacity_failure_can_reuse_smaller_grid() {
     let larger = flat_floor(cell(0, 0, 0), [3, 3, 1], 0);
@@ -749,5 +883,6 @@ fn path_search_scratch_capacity_failure_can_reuse_smaller_grid() {
         Err(PathError::ScratchTooSmall)
     );
     let result = find_path(&smaller, cell(0, 1, 0), cell(1, 1, 0), &mut scratch).unwrap();
+    assert!(result.reached());
     assert_eq!(result.waypoints(), &[cell(0, 1, 0), cell(1, 1, 0)]);
 }

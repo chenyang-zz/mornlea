@@ -10,7 +10,9 @@ use crate::native::contracts::pathfind::{
     PathCell, PathError, PathGrid, PathResult, PathScratch, PathfindOp,
 };
 
-pub use crate::pathfind::{block_at, flat_index, is_passable, is_standing};
+pub use crate::pathfind::{
+    block_at, block_path_type, flat_index, is_passable, is_standing, node_path_type,
+};
 
 /// Runs the deterministic bounded search through caller scratch capacity.
 ///
@@ -37,7 +39,7 @@ pub struct NativePathfind;
 impl PathfindOp for NativePathfind {
     /// Searches the immutable grid snapshot for an owned waypoint path.
     ///
-    /// Endpoint standing and scratch capacity are validated before the trivial
+    /// Start standing and scratch capacity are validated before the trivial
     /// start-equals-goal result or bounded expansion. Failures publish no path.
     fn find(
         &self,

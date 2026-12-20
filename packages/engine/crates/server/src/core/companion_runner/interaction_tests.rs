@@ -33,6 +33,8 @@ fn observed(tick: u64, position: [f32; 3], interaction: InteractionObservation) 
         tick,
         world_time: 0,
         position,
+        velocity: [0.0; 3],
+        on_ground: true,
         follow: FollowObservation::NotFollow,
         current_revisions: Vec::new(),
         interaction,
@@ -77,6 +79,7 @@ fn approached(steps: &[PlanStep], runner: &mut TaskRunner) {
         PathOutcome::Found {
             waypoints: vec![goal_pos()],
             revisions: Vec::new(),
+            reached: true,
         },
     );
     assert!(
@@ -354,6 +357,84 @@ fn upper_layer_wins_over_lower_when_the_same_layer_is_blocked() {
     );
 }
 
+fn grid_from_block_at(block_at: impl Fn(BlockPos) -> u16) -> PathGrid {
+    use engine::native::contracts::pathfind::PathCell;
+
+    let origin = PathCell { x: 8, y: -3, z: 6 };
+    let size = [5u32, 7u32, 5u32];
+    let mut blocks = Vec::with_capacity((size[0] * size[1] * size[2]) as usize);
+    for lx in 0..size[0] as i32 {
+        for lz in 0..size[2] as i32 {
+            for ly in 0..size[1] as i32 {
+                blocks.push(block_at(BlockPos::new(
+                    origin.x + lx,
+                    origin.y + ly,
+                    origin.z + lz,
+                )));
+            }
+        }
+    }
+    PathGrid::try_new(
+        origin,
+        size,
+        blocks.into_boxed_slice(),
+        world_path_table(),
+        Vec::new(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn interaction_goal_skips_non_solid_support_and_falls_back_to_wadeable_water() {
+    use engine::native::contracts::pathfind::PathCell;
+
+    let dry_world = |pos: BlockPos| -> u16 {
+        if pos == BlockPos::new(9, -1, 8) {
+            27
+        } else if pos == BlockPos::new(11, -1, 8) {
+            84
+        } else if pos == BlockPos::new(10, -1, 7) {
+            62
+        } else if pos.y() < 0 {
+            2
+        } else {
+            0
+        }
+    };
+    let dry_goal = interaction_goal(target_pos(), |pos| Some(dry_world(pos)));
+    assert_eq!(dry_goal, BlockPos::new(10, 0, 9));
+    let dry_grid = grid_from_block_at(dry_world);
+    assert!(engine::native::pathfind::is_standing(
+        &dry_grid,
+        PathCell {
+            x: dry_goal.x(),
+            y: dry_goal.y(),
+            z: dry_goal.z(),
+        }
+    ));
+
+    let water_world = |pos: BlockPos| -> u16 {
+        if pos.y() < -1 {
+            2
+        } else if pos.y() == -1 {
+            27
+        } else {
+            0
+        }
+    };
+    let water_goal = interaction_goal(target_pos(), |pos| Some(water_world(pos)));
+    assert_eq!(water_goal, BlockPos::new(9, -1, 8));
+    let water_grid = grid_from_block_at(water_world);
+    assert!(engine::native::pathfind::is_standing(
+        &water_grid,
+        PathCell {
+            x: water_goal.x(),
+            y: water_goal.y(),
+            z: water_goal.z(),
+        }
+    ));
+}
+
 /// Observes `first`, then `second`, as consecutive mining ticks.
 fn mine_twice(first: (u32, u32), second: (u32, u32)) -> Vec<RunnerEffect> {
     let steps = vec![mine()];
@@ -447,4 +528,62 @@ fn a_second_place_step_approaches_its_own_target_first() {
         }]
     );
     assert!(!runner.interaction_ready());
+}
+
+#[test]
+fn partial_path_on_mine_and_place_never_enters_interaction_ready() {
+    for step in [mine(), place()] {
+        let steps = vec![step];
+        let mut runner = TaskRunner::installed(1, 0);
+        let req1 = runner.on_tick(&steps, &observed(1, [0.5, 0.0, 8.5], sight(Some(3))));
+        assert_eq!(
+            req1,
+            vec![RunnerEffect::RequestPath {
+                generation: 1,
+                goal: goal_pos(),
+            }]
+        );
+        let delivered = runner.on_path_outcome(
+            1,
+            1,
+            PathOutcome::Found {
+                waypoints: vec![BlockPos::new(0, 0, 8), BlockPos::new(4, 0, 8)],
+                revisions: Vec::new(),
+                reached: false,
+            },
+        );
+        assert!(delivered.is_empty());
+        let moved = runner.on_tick(&steps, &observed(2, [0.5, 0.0, 8.5], sight(Some(3))));
+        assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
+        assert!(!runner.interaction_ready());
+
+        let replan = runner.on_tick(&steps, &observed(3, [4.5, 0.0, 8.5], sight(Some(3))));
+        assert_eq!(
+            replan,
+            vec![RunnerEffect::RequestPath {
+                generation: 1,
+                goal: goal_pos(),
+            }]
+        );
+        assert!(!runner.interaction_ready());
+
+        let _ = runner.on_path_outcome(
+            3,
+            1,
+            PathOutcome::Found {
+                waypoints: vec![BlockPos::new(4, 0, 8), goal_pos()],
+                revisions: Vec::new(),
+                reached: true,
+            },
+        );
+        let approach = runner.on_tick(&steps, &observed(4, [4.5, 0.0, 8.5], sight(Some(3))));
+        assert!(matches!(approach.as_slice(), [RunnerEffect::Move(_)]));
+        assert!(!runner.interaction_ready());
+        assert!(
+            runner
+                .on_tick(&steps, &observed(5, AT_GOAL, sight(Some(3))))
+                .is_empty()
+        );
+        assert!(runner.interaction_ready());
+    }
 }

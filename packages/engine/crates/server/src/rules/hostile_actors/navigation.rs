@@ -72,7 +72,7 @@ pub(super) fn build_path_grid(
     if cells > 131072 {
         return Ok(None);
     }
-    let table = crate::core::companion_runner::path_passable_table();
+    let table = crate::core::companion_runner::world_path_table();
     let mut blocks = vec![u16::MAX; cells];
     view.fill_block_box_y_fast(
         dimension,
