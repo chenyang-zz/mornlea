@@ -61,7 +61,7 @@ use domain::{
     SurvivalStateParts,
 };
 use engine::native::contracts::pathfind::{
-    PathBlockTable, PathCell, PathGrid, PathRevision, PathScratch, PathfindOp,
+    PathCell, PathGrid, PathRevision, PathScratch, PathfindOp,
 };
 use engine::native::contracts::physics::{PhysicsControls, PhysicsState, PhysicsTuning};
 use engine::native::pathfind::{NativePathfind, is_standing};

@@ -178,4 +178,17 @@ impl<'a> TickContext<'a> {
     pub fn take_charges(&mut self) -> Vec<(ActorKey, ActionKind)> {
         std::mem::take(&mut self.charges)
     }
+
+    pub(crate) fn take_path_scratch(
+        &mut self,
+    ) -> Option<engine::native::contracts::pathfind::PathScratch> {
+        self.authority.path_scratch.take()
+    }
+
+    pub(crate) fn restore_path_scratch(
+        &mut self,
+        scratch: Option<engine::native::contracts::pathfind::PathScratch>,
+    ) {
+        self.authority.path_scratch = scratch;
+    }
 }

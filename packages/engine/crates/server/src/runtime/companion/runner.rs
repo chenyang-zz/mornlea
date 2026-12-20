@@ -30,6 +30,7 @@ pub const MAX_PENDING_COMPANION_PATHS: usize = 4;
 pub struct PendingCompanionPaths {
     outcomes: Vec<CompanionPathOutcome>,
     companions: BTreeSet<CompanionId>,
+    scratch: Option<PathScratch>,
 }
 
 impl PendingCompanionPaths {
@@ -78,10 +79,17 @@ impl PendingCompanionPaths {
                 grid,
             } = request;
             let cells = grid.size().iter().map(|size| *size as usize).product();
-            let mut scratch =
-                PathScratch::try_with_capacity(cells).map_err(|_| ServerError::Internal {
-                    invariant: "companion path scratch",
-                })?;
+            let scratch = match &mut self.scratch {
+                Some(existing) if existing.capacity() >= cells => existing,
+                slot => {
+                    *slot = Some(PathScratch::try_with_capacity(cells).map_err(|_| {
+                        ServerError::Internal {
+                            invariant: "companion path scratch",
+                        }
+                    })?);
+                    slot.as_mut().expect("companion path scratch initialized")
+                }
+            };
             let outcome = match NativePathfind.find(
                 &grid,
                 PathCell {
@@ -94,7 +102,7 @@ impl PendingCompanionPaths {
                     y: goal.y(),
                     z: goal.z(),
                 },
-                &mut scratch,
+                scratch,
             ) {
                 Ok(result) => PathOutcome::Found {
                     waypoints: result
@@ -224,5 +232,50 @@ mod tests {
             })
         ));
         assert_eq!(pending.len(), 1, "the held outcome is untouched");
+    }
+
+    #[test]
+    fn scratch_reuses_and_grows_across_repeated_issues() {
+        let mut pending = PendingCompanionPaths::new();
+        assert!(pending.scratch.is_none());
+        pending.issue(vec![flat_request(companion(1), 4)]).unwrap();
+        assert_eq!(
+            pending.scratch.as_ref().map(PathScratch::capacity),
+            Some(15)
+        );
+        let _ = pending.take_outcomes();
+
+        pending.issue(vec![flat_request(companion(1), 3)]).unwrap();
+        assert_eq!(
+            pending.scratch.as_ref().map(PathScratch::capacity),
+            Some(15)
+        );
+        let outcomes = pending.take_outcomes();
+        assert!(matches!(outcomes[0].outcome, PathOutcome::Found { .. }));
+
+        let blocks: Vec<u16> = (0..10).flat_map(|_| [1u16, 0, 0]).collect();
+        let grid = PathGrid::try_new(
+            PathCell { x: 0, y: 64, z: 0 },
+            [10, 3, 1],
+            blocks.into_boxed_slice(),
+            PathBlockTable::from_passable_ids(&[0]).unwrap(),
+            Vec::new(),
+        )
+        .unwrap();
+        pending
+            .issue(vec![CompanionPathRequest {
+                companion: companion(2),
+                generation: 2,
+                start: BlockPos::new(0, 65, 0),
+                goal: BlockPos::new(9, 65, 0),
+                grid,
+            }])
+            .unwrap();
+        assert_eq!(
+            pending.scratch.as_ref().map(PathScratch::capacity),
+            Some(30)
+        );
+        let outcomes = pending.take_outcomes();
+        assert!(matches!(outcomes[0].outcome, PathOutcome::Found { .. }));
     }
 }

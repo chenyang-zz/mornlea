@@ -27,19 +27,25 @@ pub(super) fn hostile_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, S
 
     // Movement advance (`advanceHostileMovement`): each body steps exactly
     // once, in id order, through the shared physics kernels.
-    for entry in entries.iter_mut() {
-        if entry.dead {
-            continue;
+    let mut path_scratch = ctx.take_path_scratch();
+    let motion_result = (|| -> Result<(), ServerError> {
+        for entry in entries.iter_mut() {
+            if entry.dead {
+                continue;
+            }
+            if entry.fresh {
+                // A just-spawned body skips its first movement tick; clearing
+                // the flag is the skip's only observable effect.
+                entry.fresh = false;
+                entry.dirty = true;
+                continue;
+            }
+            advance_movement(ctx, &environment, entry, &mut path_scratch)?;
         }
-        if entry.fresh {
-            // A just-spawned body skips its first movement tick; clearing
-            // the flag is the skip's only observable effect.
-            entry.fresh = false;
-            entry.dirty = true;
-            continue;
-        }
-        advance_movement(ctx, &environment, entry)?;
-    }
+        Ok(())
+    })();
+    ctx.restore_path_scratch(path_scratch);
+    motion_result?;
 
     let applied = stage_entries(ctx, &entries)?;
     Ok(PhaseReport {
