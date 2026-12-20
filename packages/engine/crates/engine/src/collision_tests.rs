@@ -67,12 +67,10 @@ impl CollisionWorld for MapWorld {
 
 #[test]
 fn axis_order_prefers_larger_horizontal_displacement() {
-    // Wall blocks diagonal corner (1,1,1): whichever horizontal axis moves first wins.
     let mut world = MapWorld::new();
     world.set_solid([0, 0, 0]);
     world.set_solid([1, 1, 1]);
 
-    // |dx| = 0.5 > |dz| = 0.4 => X moves first, Z clips against (1,1,1).
     let x_first = world
         .resolve([0.5, 1.0, 0.5], [0.5, -0.08, 0.4], true, 0.0)
         .unwrap();
@@ -81,7 +79,6 @@ fn axis_order_prefers_larger_horizontal_displacement() {
     assert_eq!(x_first.clipped, [false, true, true]);
     assert!(x_first.on_ground);
 
-    // |dx| = 0.4 < |dz| = 0.5 => Z moves first, X clips against (1,1,1).
     let z_first = world
         .resolve([0.5, 1.0, 0.5], [0.4, -0.08, 0.5], true, 0.0)
         .unwrap();
@@ -96,14 +93,12 @@ fn pure_horizon_grounding_handles_zero_dy_and_cliff_edge() {
     let mut world = MapWorld::new();
     world.set_solid([0, 0, 0]);
 
-    // Stationary dy == 0 produces on_ground = false under pure Horizon grounding.
     let flat_zero = world
         .resolve([0.5, 1.0, 0.5], [0.1, 0.0, 0.0], true, 0.6)
         .unwrap();
     assert!(!flat_zero.on_ground);
     assert!(!flat_zero.clipped[1]);
 
-    // Stepping off a ledge while dy < 0 already clipped against the floor stays on_ground.
     let cliff = world
         .resolve([0.9, 1.0, 0.5], [0.5, -0.08, 0.0], true, 0.6)
         .unwrap();
@@ -111,7 +106,6 @@ fn pure_horizon_grounding_handles_zero_dy_and_cliff_edge() {
     assert!(cliff.clipped[1]);
     assert!(cliff.on_ground);
 
-    // Next tick over air falls cleanly and loses grounding.
     let falling = world
         .resolve(cliff.position, [0.0, -0.08, 0.0], cliff.on_ground, 0.6)
         .unwrap();
@@ -130,7 +124,6 @@ fn step_up_uses_landed_height_and_respects_low_ceiling() {
         CollisionBox::new([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
     );
 
-    // Falling onto y=1 while moving into a 0.5-block step should step up to y=1.5.
     let stepped = world
         .resolve([0.5, 1.05, 0.5], [0.5, -0.2, 0.0], false, 0.6)
         .unwrap();
@@ -139,7 +132,6 @@ fn step_up_uses_landed_height_and_respects_low_ceiling() {
     assert_eq!(stepped.position[0], 1.0);
     assert!(stepped.on_ground);
 
-    // Low ceiling at y=3 (clearance 1.5 < 1.8) blocks stepping up onto the 0.5 slab.
     world.set_solid([1, 3, 0]);
     let blocked = world
         .resolve([0.5, 1.05, 0.5], [0.5, -0.2, 0.0], false, 0.6)
@@ -169,7 +161,6 @@ fn rejected_step_unknown_does_not_leak_into_result() {
 
 #[test]
 fn unknown_flag_is_order_independent_against_closer_solid_and_ties() {
-    // Solid at x=1 blocks at max_x=1.0; unloaded at x=2 is farther and must not set hit_unknown.
     let mut world = MapWorld::new();
     world.set_solid([1, 1, 0]);
     world.set_unloaded([2, 1, 0]);
@@ -179,7 +170,6 @@ fn unknown_flag_is_order_independent_against_closer_solid_and_ties() {
     assert!(solid_closer.clipped[0]);
     assert!(!solid_closer.hit_unknown);
 
-    // Solid at (1,1,0) and unloaded at (1,2,0) tie at x=1.0 -> hit_unknown must be true.
     let mut tied = MapWorld::new();
     tied.set_solid([1, 1, 0]);
     tied.set_unloaded([1, 2, 0]);
