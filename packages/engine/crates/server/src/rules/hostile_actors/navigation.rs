@@ -1,24 +1,5 @@
 use super::*;
 
-/// The passable-block table shared with companion pathing
-/// (`productionCompanionPassableBlocks` in
-/// `packages/server/server/companion_snapshot.go`): air, plants, snow
-/// layers, the door upper half and torches pass; everything else blocks.
-pub(super) fn passable_table() -> Result<PathBlockTable, ServerError> {
-    let mut passable = Vec::new();
-    passable.push(AIR);
-    passable.extend(WHEAT_FIRST..=WHEAT_LAST);
-    passable.extend(POTATO_FIRST..=POTATO_LAST);
-    passable.extend(CARROT_FIRST..=CARROT_LAST);
-    passable.push(SHORT_GRASS);
-    passable.push(SAPLING);
-    passable.extend(SNOW_FIRST..=SNOW_LAST);
-    passable.push(DOOR_UPPER);
-    passable.extend(TORCH_FIRST..=TORCH_LAST);
-    PathBlockTable::from_passable_ids(&passable).map_err(|_| ServerError::Internal {
-        invariant: "hostile path table",
-    })
-}
 /// Validate both ends before any window offset or allocation can use them.
 pub(super) fn window_bounds(
     center: [i32; 3],
@@ -88,28 +69,18 @@ pub(super) fn build_path_grid(
         }
     }
     let cells = size[0] as usize * size[1] as usize * size[2] as usize;
-    // The search cap (`PathGrid::try_new` rejects grids above 131072
-    // cells); the 33x9x33 window always fits.
     if cells > 131072 {
         return Ok(None);
     }
-    let table = passable_table()?;
+    let table = crate::core::companion_runner::path_passable_table();
     let mut blocks = vec![u16::MAX; cells];
-    // Fill in the kernel's `flat_index` order (x-outer, z-middle, y-inner)
-    // so every staged cell lands on the slot `block_at` reads back.
-    for lx in 0..size[0] as i32 {
-        for lz in 0..size[2] as i32 {
-            for ly in 0..size[1] as i32 {
-                let pos = BlockPos::new(origin.x + lx, origin.y + ly, origin.z + lz);
-                let Some(observed) = view.observation(dimension, pos) else {
-                    continue;
-                };
-                let index =
-                    (lx as usize * size[2] as usize + lz as usize) * size[1] as usize + ly as usize;
-                blocks[index] = observed.block;
-            }
-        }
-    }
+    view.fill_block_box_y_fast(
+        dimension,
+        [origin.x, origin.y, origin.z],
+        size,
+        None,
+        &mut blocks,
+    );
     let grid = PathGrid::try_new(origin, size, blocks.into_boxed_slice(), table, revisions)
         .map_err(|_| ServerError::Internal {
             invariant: "hostile path grid",

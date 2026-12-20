@@ -21,32 +21,93 @@ pub enum PathError {
     Allocation,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PathBlockTable {
-    pub(crate) table: Box<[bool; 65536]>,
+const PASSABLE_WORDS: usize = 1024;
+pub(crate) const MAX_GRID_CELLS: usize = 131_072;
+
+#[derive(Debug, Clone)]
+enum TableBits {
+    Owned(Box<[u64; PASSABLE_WORDS]>),
+    Static(&'static [u64; PASSABLE_WORDS]),
 }
 
+#[derive(Debug, Clone)]
+pub struct PathBlockTable {
+    bits: TableBits,
+}
+
+impl PartialEq for PathBlockTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_words() == other.as_words()
+    }
+}
+
+impl Eq for PathBlockTable {}
+
 impl PathBlockTable {
-    pub fn from_passable_ids(passable: &[u16]) -> Result<Self, PathError> {
-        // Reserve on the heap before initialization so allocation failure is typed.
-        let mut table = Vec::new();
-        table
-            .try_reserve_exact(65536)
-            .map_err(|_| PathError::Allocation)?;
-        table.resize(65536, false);
-        let mut table = table.into_boxed_slice();
-        for &id in passable {
-            table[id as usize] = true;
+    pub const fn pack_passable_ids(passable: &[u16]) -> [u64; PASSABLE_WORDS] {
+        let mut words = [0u64; PASSABLE_WORDS];
+        let mut i = 0;
+        while i < passable.len() {
+            let id = passable[i] as usize;
+            words[id >> 6] |= 1u64 << (id & 63);
+            i += 1;
         }
-        let table = match table.try_into() {
-            Ok(b) => b,
-            Err(_) => return Err(PathError::Allocation),
-        };
-        Ok(Self { table })
+        words
     }
 
+    pub const fn pack_passable_ranges(ranges: &[(u16, u16)]) -> [u64; PASSABLE_WORDS] {
+        let mut words = [0u64; PASSABLE_WORDS];
+        let mut i = 0;
+        while i < ranges.len() {
+            let (first, last) = ranges[i];
+            let mut id = first as usize;
+            let end = last as usize;
+            while id <= end {
+                words[id >> 6] |= 1u64 << (id & 63);
+                id += 1;
+            }
+            i += 1;
+        }
+        words
+    }
+
+    pub const fn from_static(words: &'static [u64; PASSABLE_WORDS]) -> Self {
+        Self {
+            bits: TableBits::Static(words),
+        }
+    }
+
+    pub fn from_passable_ids(passable: &[u16]) -> Result<Self, PathError> {
+        let mut words = Vec::new();
+        words
+            .try_reserve_exact(PASSABLE_WORDS)
+            .map_err(|_| PathError::Allocation)?;
+        words.resize(PASSABLE_WORDS, 0);
+        for &id in passable {
+            let idx = usize::from(id);
+            words[idx >> 6] |= 1u64 << (idx & 63);
+        }
+        let words: Box<[u64; PASSABLE_WORDS]> = words
+            .into_boxed_slice()
+            .try_into()
+            .map_err(|_| PathError::Allocation)?;
+        Ok(Self {
+            bits: TableBits::Owned(words),
+        })
+    }
+
+    #[inline]
+    pub(crate) fn as_words(&self) -> &[u64; PASSABLE_WORDS] {
+        match &self.bits {
+            TableBits::Owned(words) => words,
+            TableBits::Static(words) => words,
+        }
+    }
+
+    #[inline]
     pub fn is_passable(&self, id: u16) -> bool {
-        self.table[id as usize]
+        let idx = usize::from(id);
+        (self.as_words()[idx >> 6] >> (idx & 63)) & 1 != 0
     }
 }
 
@@ -74,7 +135,7 @@ impl PathGrid {
             .checked_mul(size[1] as usize)
             .and_then(|count| count.checked_mul(size[2] as usize))
             .ok_or(PathError::InvalidGrid)?;
-        if cells > 131072 || blocks.len() != cells {
+        if cells > MAX_GRID_CELLS || blocks.len() != cells {
             return Err(PathError::InvalidGrid);
         }
         #[allow(clippy::needless_range_loop)]
@@ -124,20 +185,31 @@ impl PathGrid {
 }
 
 pub struct PathScratch {
-    // The search owns no transient buffers; this exclusive scratch owns them all.
     pub(crate) space: crate::pathfind::SearchSpace,
+}
+
+impl std::fmt::Debug for PathScratch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PathScratch")
+            .field("capacity", &self.capacity())
+            .finish()
+    }
 }
 
 impl PathScratch {
     /// Reserves every working buffer once within the grid cell bound.
     /// Allocation failure leaves no partially constructed scratch available.
     pub fn try_with_capacity(cells: usize) -> Result<Self, PathError> {
-        if cells > 131072 {
+        if cells > MAX_GRID_CELLS {
             return Err(PathError::InvalidGrid);
         }
         Ok(Self {
             space: crate::pathfind::SearchSpace::try_new(cells)?,
         })
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.space.capacity()
     }
 }
 

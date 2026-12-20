@@ -40,6 +40,7 @@ pub use navigation::{
     interaction_goal, move_toward, plan_block_id, standing_cell, within_interaction_reach,
 };
 mod pathfinding;
+pub(crate) use pathfinding::path_passable_table;
 pub use pathfinding::{
     CompanionPathOutcome, CompanionPathRequest, CompanionRunnerOutput, build_path_grid,
 };

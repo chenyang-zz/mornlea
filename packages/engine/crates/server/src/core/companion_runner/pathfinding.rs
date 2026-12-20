@@ -39,26 +39,53 @@ pub struct CompanionRunnerOutput {
     pub path_requests: Vec<CompanionPathRequest>,
 }
 
+const AIR: u16 = 0;
+const WHEAT_FIRST: u16 = 37;
+const WHEAT_LAST: u16 = 44;
+const POTATO_FIRST: u16 = 46;
+const POTATO_LAST: u16 = 53;
+const CARROT_FIRST: u16 = 54;
+const CARROT_LAST: u16 = 61;
+const DOOR_UPPER: u16 = 70;
+const TORCH_FIRST: u16 = 71;
+const TORCH_LAST: u16 = 75;
+const SHORT_GRASS: u16 = 84;
+const SNOW_FIRST: u16 = 85;
+const SNOW_LAST: u16 = 88;
+const SAPLING: u16 = 89;
+
+static PATH_PASSABLE_WORDS: [u64; 1024] =
+    engine::native::contracts::pathfind::PathBlockTable::pack_passable_ranges(&[
+        (AIR, AIR),
+        (WHEAT_FIRST, WHEAT_LAST),
+        (POTATO_FIRST, POTATO_LAST),
+        (CARROT_FIRST, CARROT_LAST),
+        (DOOR_UPPER, DOOR_UPPER),
+        (TORCH_FIRST, TORCH_LAST),
+        (SHORT_GRASS, SHORT_GRASS),
+        (SNOW_FIRST, SNOW_LAST),
+        (SAPLING, SAPLING),
+    ]);
+
+pub(crate) fn path_passable_table() -> engine::native::contracts::pathfind::PathBlockTable {
+    engine::native::contracts::pathfind::PathBlockTable::from_static(&PATH_PASSABLE_WORDS)
+}
+
 /// Builds the tick-boundary path grid for one companion from settled
 /// state: the 33x9x33 window around the standing cell, every covered
 /// chunk Ready. A window whose chunks are not all Ready returns `None`;
 /// the caller defers the search to a later tick without recording a
-/// failure, matching the Go grid construction.
+/// failure.
 pub fn build_path_grid(
     view: &super::super::state::AuthorityReadView<'_>,
     dimension: domain::Dimension,
     center: BlockPos,
 ) -> Option<PathGrid> {
-    use engine::native::contracts::pathfind::{PathBlockTable, PathCell, PathRevision};
+    use engine::native::contracts::pathfind::{PathCell, PathRevision};
 
     const HORIZONTAL_RADIUS: i32 = 16;
     const VERTICAL_RADIUS: i32 = 4;
-    const WORLD_MIN_Y: i32 = -64;
-    const WORLD_MAX_Y: i32 = 320;
 
-    // The window is always the fixed 33x9x33 around the centre, as in
-    // Go: heights are never clamped, and cells outside the world
-    // vertical range read as air in the fill below.
     let origin = PathCell {
         x: center.x().checked_sub(HORIZONTAL_RADIUS)?,
         y: center.y().checked_sub(VERTICAL_RADIUS)?,
@@ -87,35 +114,21 @@ pub fn build_path_grid(
             });
         }
     }
-    // Passable ids mirror the Go companion path block table: air, crops,
-    // snow layers, the door upper half, torches, short grass and saplings
-    // pass; everything else blocks.
-    let mut passable: Vec<u16> = vec![0, 84, 89];
-    passable.extend(37..=44u16);
-    passable.extend(46..=53u16);
-    passable.extend(54..=61u16);
-    passable.push(70);
-    passable.extend(71..=75u16);
-    passable.extend(85..=88u16);
-    let table = PathBlockTable::from_passable_ids(&passable).ok()?;
     let cells = size[0] as usize * size[1] as usize * size[2] as usize;
     let mut blocks = vec![u16::MAX; cells];
-    for lx in 0..size[0] as i32 {
-        for lz in 0..size[2] as i32 {
-            for ly in 0..size[1] as i32 {
-                let pos = BlockPos::new(origin.x + lx, origin.y + ly, origin.z + lz);
-                if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&pos.y()) {
-                    // Out-of-world heights read as air, as the Go chunk
-                    // read normalises them.
-                    blocks[(lx as usize * size[2] as usize + lz as usize) * size[1] as usize
-                        + ly as usize] = 0;
-                } else if let Some(observed) = view.observation(dimension, pos) {
-                    let index = (lx as usize * size[2] as usize + lz as usize) * size[1] as usize
-                        + ly as usize;
-                    blocks[index] = observed.block;
-                }
-            }
-        }
-    }
-    PathGrid::try_new(origin, size, blocks.into_boxed_slice(), table, revisions).ok()
+    view.fill_block_box_y_fast(
+        dimension,
+        [origin.x, origin.y, origin.z],
+        size,
+        Some(0),
+        &mut blocks,
+    );
+    PathGrid::try_new(
+        origin,
+        size,
+        blocks.into_boxed_slice(),
+        path_passable_table(),
+        revisions,
+    )
+    .ok()
 }
