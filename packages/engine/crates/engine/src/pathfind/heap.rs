@@ -1,102 +1,91 @@
 use super::*;
 
-/// Orders two heap entries by `(f, insertion-ordinal)`: lower key first,
-/// earlier emission winning every tie, exactly like the oracle pop order.
-pub(super) fn heap_less(space: &SearchSpace, a: usize, b: usize) -> bool {
-    if space.key[a] != space.key[b] {
-        return space.key[a] < space.key[b];
-    }
-    space.ordinal[a] < space.ordinal[b]
+const INDEX_MASK: u64 = (1u64 << 20) - 1;
+const ORDINAL_INDEX_MASK: u64 = (1u64 << 40) - 1;
+
+#[inline]
+fn pack_heap(f: u32, ordinal: u32, index: u32) -> u64 {
+    (u64::from(f) << 40) | (u64::from(ordinal) << 20) | u64::from(index)
 }
 
-/// Moves the entry at `slot` toward the root while the heap order is
-/// violated; used for both insertion and decrease-key updates.
+#[inline]
+fn entry_index(entry: u64) -> u32 {
+    (entry & INDEX_MASK) as u32
+}
+
+#[inline]
 pub(super) fn sift_up(space: &mut SearchSpace, mut slot: usize) {
+    let entry = space.heap[slot];
     while slot > 0 {
-        let parent = (slot - 1) / 2;
-        if heap_less(space, space.heap[slot], space.heap[parent]) {
-            space.heap.swap(slot, parent);
-            space.position[space.heap[slot]] = slot;
-            space.position[space.heap[parent]] = parent;
+        let parent = (slot - 1) >> 1;
+        let parent_entry = space.heap[parent];
+        if entry < parent_entry {
+            space.heap[slot] = parent_entry;
+            space.entries[entry_index(parent_entry) as usize].heap_slot = HeapSlot::from_slot(slot);
             slot = parent;
         } else {
             break;
         }
     }
+    space.heap[slot] = entry;
+    space.entries[entry_index(entry) as usize].heap_slot = HeapSlot::from_slot(slot);
 }
 
-/// Removes and returns the minimum heap entry, or `None` when empty.
-pub(super) fn heap_pop(space: &mut SearchSpace) -> Option<usize> {
-    let top = *space.heap.first()?;
+#[inline]
+pub(super) fn heap_pop(space: &mut SearchSpace) -> Option<u32> {
+    let top = entry_index(*space.heap.first()?);
     let last = space.heap.pop().expect("nonempty heap has a last entry");
-    if !space.heap.is_empty() {
-        space.heap[0] = last;
-        space.position[last] = 0;
+    space.entries[top as usize].heap_slot = HeapSlot::CLOSED;
+    let len = space.heap.len();
+    if len > 0 {
         let mut slot = 0;
         loop {
-            let left = slot * 2 + 1;
-            let right = slot * 2 + 2;
-            let mut smallest = slot;
-            if left < space.heap.len() && heap_less(space, space.heap[left], space.heap[smallest]) {
-                smallest = left;
-            }
-            if right < space.heap.len() && heap_less(space, space.heap[right], space.heap[smallest])
-            {
-                smallest = right;
-            }
-            if smallest == slot {
+            let left = (slot << 1) + 1;
+            if left >= len {
                 break;
             }
-            space.heap.swap(slot, smallest);
-            space.position[space.heap[slot]] = slot;
-            space.position[space.heap[smallest]] = smallest;
-            slot = smallest;
+            let right = left + 1;
+            let smallest = if right < len && space.heap[right] < space.heap[left] {
+                right
+            } else {
+                left
+            };
+            let child = space.heap[smallest];
+            if child < last {
+                space.heap[slot] = child;
+                space.entries[entry_index(child) as usize].heap_slot = HeapSlot::from_slot(slot);
+                slot = smallest;
+            } else {
+                break;
+            }
         }
+        space.heap[slot] = last;
+        space.entries[entry_index(last) as usize].heap_slot = HeapSlot::from_slot(slot);
     }
-    space.position[top] = usize::MAX;
     Some(top)
 }
 
-/// Queues a fresh address with its cost, parent and next insertion ordinal.
-pub(super) fn heap_insert(
-    space: &mut SearchSpace,
-    grid: &PathGrid,
-    goal: PathCell,
-    index: usize,
-    cost: u32,
-    parent: usize,
-) -> Result<(), PathError> {
-    space.touch(index);
-    space.cost[index] = cost;
-    space.parent[index] = parent;
-    space.state[index] = CellState::Open;
-    space.ordinal[index] = space.insertions;
-    space.insertions = space
-        .insertions
-        .checked_add(1)
-        .ok_or(PathError::Allocation)?;
-    space.key[index] = key_of(space, grid, goal, index).ok_or(PathError::Allocation)?;
-    space.heap.push(index);
-    let slot = space.heap.len() - 1;
-    space.position[index] = slot;
+#[inline]
+pub(super) fn heap_insert(space: &mut SearchSpace, index: u32, cost: u32, f: u32, parent: u32) {
+    let ordinal = space.insertions;
+    space.insertions = ordinal + 1;
+    let slot = space.heap.len();
+    space.entries[index as usize] = CellEntry {
+        generation: space.current,
+        cost,
+        parent,
+        heap_slot: HeapSlot::from_slot(slot),
+    };
+    space.heap.push(pack_heap(f, ordinal, index));
     sift_up(space, slot);
-    Ok(())
 }
 
-/// Lowers the cost and parent of a queued address, retaining its original
-/// insertion ordinal so earlier emission keeps winning later ties.
-pub(super) fn heap_decrease(
-    space: &mut SearchSpace,
-    grid: &PathGrid,
-    goal: PathCell,
-    index: usize,
-    cost: u32,
-    parent: usize,
-) -> Result<(), PathError> {
-    space.cost[index] = cost;
-    space.parent[index] = parent;
-    space.key[index] = key_of(space, grid, goal, index).ok_or(PathError::Allocation)?;
-    let slot = space.position[index];
+#[inline]
+pub(super) fn heap_decrease(space: &mut SearchSpace, index: u32, cost: u32, f: u32, parent: u32) {
+    let entry = &mut space.entries[index as usize];
+    entry.cost = cost;
+    entry.parent = parent;
+    let slot = entry.heap_slot.as_usize();
+    space.heap[slot] = (u64::from(f) << 40) | (space.heap[slot] & ORDINAL_INDEX_MASK);
     sift_up(space, slot);
-    Ok(())
 }
