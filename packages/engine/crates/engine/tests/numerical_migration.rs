@@ -1,12 +1,4 @@
 #[allow(dead_code)]
-#[path = "numerical_migration/collision.rs"]
-mod collision;
-
-#[allow(dead_code)]
-#[path = "numerical_migration/physics.rs"]
-mod physics;
-
-#[allow(dead_code)]
 #[path = "numerical_migration/worldgen_chunk.rs"]
 mod worldgen_chunk;
 
@@ -56,18 +48,6 @@ use runtime_corpus::{
 use std::collections::{HashMap, HashSet};
 
 unsafe extern "C" {
-    fn mornlea_collision_resolve(
-        input: *const u8,
-        input_len: usize,
-        output: *mut u8,
-        output_len: usize,
-    ) -> u32;
-    fn mornlea_physics_step(
-        input: *const u8,
-        input_len: usize,
-        output: *mut u8,
-        output_len: usize,
-    ) -> u32;
     fn mornlea_worldgen_chunk(
         input: *const u8,
         input_len: usize,
@@ -123,8 +103,6 @@ const ENGINE_CANARY_WORD: u64 = 0xa5a5_a5a5_a5a5_a5a5;
 const ENGINE_MAX_CELLS: usize = 131072;
 
 const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
-    ("kernel.mornlea_collision_resolve", "current"),
-    ("kernel.mornlea_physics_step", "current"),
     ("kernel.mornlea_worldgen_chunk", "current"),
     ("kernel.mornlea_worldgen_probe", "current"),
     ("kernel.mornlea_tree_blocks", "current"),
@@ -135,11 +113,7 @@ const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
     ("kernel.pathfind", "1"),
 ];
 
-/// Boundary labels with one executed observation each. The table mirrors the
-/// Go closure's boundary flags so both consumers pin the same rows.
 const ENGINE_BOUNDARY_LABELS: &[&str] = &[
-    "kernel.mornlea_collision_resolve/current/short-output-15",
-    "kernel.mornlea_physics_step/current/ulp-sweep-reject",
     "kernel.mornlea_worldgen_chunk/current/signed-extreme",
     "kernel.mornlea_worldgen_probe/current/query-65",
     "kernel.mornlea_tree_blocks/current/short-by-one",
@@ -149,17 +123,6 @@ const ENGINE_BOUNDARY_LABELS: &[&str] = &[
     "kernel.mornlea_mesh_section/current/model-plant-late-overflow",
     "kernel.pathfind/1/goal-pop-4097",
 ];
-
-fn engine_f32_hex(data: &[u8]) -> Vec<serde_json::Value> {
-    data.chunks_exact(4)
-        .map(|word| {
-            serde_json::Value::String(format!(
-                "{:08x}",
-                u32::from_le_bytes(word.try_into().expect("word slice"))
-            ))
-        })
-        .collect()
-}
 
 fn engine_hex_lines(data: &[u8], stride: usize) -> Vec<serde_json::Value> {
     data.chunks_exact(stride)
@@ -220,52 +183,6 @@ fn engine_ok_fields(
         serde_json::Value::String(digest),
     );
     fields
-}
-
-fn execute_engine_collision(case: &FrozenCase) -> serde_json::Value {
-    let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    let (status, output) =
-        invoke_fixed(&case.input, args.output_capacity, |ip, il, op, ol| unsafe {
-            mornlea_collision_resolve(ip, il, op, ol)
-        });
-    let category = engine_status_category(status)
-        .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
-    let mut fields = engine_ok_fields(status, output.len(), engine_digest_hex(&output));
-    let kind = if status == 0 { "ok" } else { "error" };
-    if status == 0 {
-        fields.insert(
-            "used_payload_sha256".to_string(),
-            serde_json::Value::String(engine_digest_hex(&output)),
-        );
-        fields.insert(
-            "f32_bits".to_string(),
-            serde_json::Value::Array(engine_f32_hex(&output[..12])),
-        );
-    }
-    serde_json::json!({"kind": kind, "category": category, "fields": fields})
-}
-
-fn execute_engine_physics(case: &FrozenCase) -> serde_json::Value {
-    let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    let (status, output) =
-        invoke_fixed(&case.input, args.output_capacity, |ip, il, op, ol| unsafe {
-            mornlea_physics_step(ip, il, op, ol)
-        });
-    let category = engine_status_category(status)
-        .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
-    let mut fields = engine_ok_fields(status, output.len(), engine_digest_hex(&output));
-    let kind = if status == 0 { "ok" } else { "error" };
-    if status == 0 {
-        fields.insert(
-            "used_payload_sha256".to_string(),
-            serde_json::Value::String(engine_digest_hex(&output)),
-        );
-        fields.insert(
-            "f32_bits".to_string(),
-            serde_json::Value::Array(engine_f32_hex(&output[..24])),
-        );
-    }
-    serde_json::json!({"kind": kind, "category": category, "fields": fields})
 }
 
 fn execute_engine_chunk(case: &FrozenCase) -> serde_json::Value {
@@ -709,8 +626,6 @@ fn execute_engine_case(case: &FrozenCase) -> serde_json::Value {
         .find(|(family, version)| *family == case.family && *version == case.version)
         .unwrap_or_else(|| panic!("case {} rides an unregistered engine route", case.id));
     match route.0 {
-        "kernel.mornlea_collision_resolve" => execute_engine_collision(case),
-        "kernel.mornlea_physics_step" => execute_engine_physics(case),
         "kernel.mornlea_worldgen_chunk" => execute_engine_chunk(case),
         "kernel.mornlea_worldgen_probe" => execute_engine_probe(case),
         "kernel.mornlea_tree_blocks" => execute_engine_tree(case),
@@ -795,8 +710,7 @@ fn engine_kernel_corpus_rejects_unregistered_route() {
 fn engine_kernel_corpus_rejects_invalid_arguments() {
     let binary = serde_json::json!({"output_capacity": 16, "buffer_variant": "bogus"});
     assert!(
-        validate_engine_binary_arguments(&binary, "id", "kernel.mornlea_collision_resolve")
-            .is_err(),
+        validate_engine_binary_arguments(&binary, "id", "kernel.mornlea_lod_shell").is_err(),
         "unknown buffer variant must fail loading"
     );
     let missing_scratch = serde_json::json!({"output_capacity": 16, "buffer_variant": "normal"});
@@ -807,14 +721,12 @@ fn engine_kernel_corpus_rejects_invalid_arguments() {
     );
     let stray_scratch = serde_json::json!({"output_capacity": 16, "scratch_capacity": 8, "buffer_variant": "normal"});
     assert!(
-        validate_engine_binary_arguments(&stray_scratch, "id", "kernel.mornlea_collision_resolve")
-            .is_err(),
+        validate_engine_binary_arguments(&stray_scratch, "id", "kernel.mornlea_lod_shell").is_err(),
         "scratch capacity outside mesh must fail loading"
     );
     let over_budget = serde_json::json!({"output_capacity": 8388608, "buffer_variant": "normal"});
     assert!(
-        validate_engine_binary_arguments(&over_budget, "id", "kernel.mornlea_collision_resolve")
-            .is_err(),
+        validate_engine_binary_arguments(&over_budget, "id", "kernel.mornlea_lod_shell").is_err(),
         "capacity above the harness budget must fail loading"
     );
     let bad_kind = serde_json::json!({"operation_kind": "flood"});
@@ -853,27 +765,29 @@ fn engine_kernel_corpus_status_and_path_categories_cover_the_vocabulary() {
 
 #[test]
 fn engine_kernel_corpus_mutation_fails_comparison() {
-    let floor = runtime_corpus::load_case("kernel.mornlea_collision_resolve/current/floor-wall");
-    let actual = execute_engine_case(&floor);
-    assert_normalized(&floor, actual.clone());
+    let lod = runtime_corpus::load_case("kernel.mornlea_lod_shell/current/step-two");
+    let actual = execute_engine_case(&lod);
+    assert_normalized(&lod, actual.clone());
     let mut mutated = actual;
-    let bits = mutated
+    let fields = mutated
         .get_mut("fields")
-        .and_then(|fields| fields.get_mut("f32_bits"))
-        .and_then(|bits| bits.as_array_mut())
-        .expect("float bit strings");
-    let first = bits
-        .first()
+        .and_then(|fields| fields.as_object_mut())
+        .expect("lod fields");
+    let digest = fields
+        .get("payload_sha256")
         .and_then(|v| v.as_str())
-        .expect("first bit string")
+        .expect("payload digest")
         .to_string();
-    let flipped = match first.strip_prefix('0') {
+    let flipped = match digest.strip_prefix('0') {
         Some(rest) => format!("1{rest}"),
-        None => format!("0{}", &first[1..]),
+        None => format!("0{}", &digest[1..]),
     };
-    bits[0] = serde_json::Value::String(flipped);
-    let err = std::panic::catch_unwind(|| assert_normalized(&floor, mutated));
-    assert!(err.is_err(), "mutated float bit must fail comparison");
+    fields.insert(
+        "payload_sha256".to_string(),
+        serde_json::Value::String(flipped),
+    );
+    let err = std::panic::catch_unwind(|| assert_normalized(&lod, mutated));
+    assert!(err.is_err(), "mutated payload digest must fail comparison");
 
     let corridor = runtime_corpus::load_case("kernel.pathfind/1/corridor");
     let actual = execute_engine_case(&corridor);
@@ -935,8 +849,6 @@ fn engine_kernel_provenance_binds_live_sources() {
         let id = family["id"].as_str().unwrap();
         assert!(seen.contains("packages/engine/crates/engine/tests/numerical_migration.rs"));
         let provider = match id {
-            "kernel.mornlea_collision_resolve" => "collision",
-            "kernel.mornlea_physics_step" => "physics",
             "kernel.mornlea_worldgen_chunk" => "worldgen",
             "kernel.mornlea_worldgen_probe" => "world_probe",
             "kernel.mornlea_tree_blocks" => "tree",

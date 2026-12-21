@@ -240,13 +240,11 @@ mod tests {
             } else if (27..=34).contains(&id) {
                 PathType::Water
             } else if domain::mining::is_door(id) {
-                if domain::mining::interaction_target(id, || None) {
+                if (id - domain::mining::DOOR_LOWER_FIRST).is_multiple_of(2) {
                     PathType::DoorWoodClosed
                 } else {
-                    let cell = world::collision_cell(id).expect("door collision cell");
-                    let boxes = cell.boxes();
-                    assert_eq!(boxes.len(), 1, "open door {id} must have one panel AABB");
-                    let panel = boxes[0];
+                    let panel =
+                        world::block_collision_box(id, || None).expect("open door collision box");
                     if panel.minimum[0] > 0.5 {
                         PathType::DoorOpenPosX
                     } else if panel.maximum[0] < 0.5 {

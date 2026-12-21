@@ -64,7 +64,6 @@ use domain::{
 };
 use engine::native::contracts::physics::{PhysicsControls, PhysicsState, PhysicsTuning};
 
-use crate::core::actor_motion::collision_cell;
 use crate::core::actor_motion::{Body, checked_floor, submersion_flags};
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::{

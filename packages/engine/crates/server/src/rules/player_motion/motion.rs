@@ -247,8 +247,6 @@ pub(super) fn normalize_yaw(yaw: f32) -> f32 {
     }
     (normalized - std::f64::consts::PI) as f32
 }
-/// Source `SneakEdgeHolds`: at most two forward foot queries. An unavailable
-/// cell counts as support, so loading cannot invent an input clamp.
 pub(super) fn sneak_edge_holds(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -277,7 +275,13 @@ pub(super) fn sneak_edge_holds(
         let Some(observed) = view.observation(dimension, pos) else {
             return Ok(true);
         };
-        if collision_cell(observed.block)?.used() > 0 {
+        if world::block_collision_box(observed.block, || {
+            let below_y = pos.y().checked_sub(1)?;
+            view.observation(dimension, BlockPos::new(pos.x(), below_y, pos.z()))
+                .map(|below| below.block)
+        })
+        .is_some()
+        {
             return Ok(true);
         }
     }

@@ -113,6 +113,13 @@ impl ChunkContent {
         self.sections[index / 4096].blocks.block_at(index % 4096)
     }
 
+    pub(super) fn section_is_empty(&self, section: usize) -> bool {
+        self.sections[section]
+            .blocks
+            .as_single()
+            .is_some_and(world::is_empty_collision_block)
+    }
+
     fn charge<'a>(
         sections: impl Iterator<Item = &'a PalettedSection>,
     ) -> Result<usize, ClientError> {

@@ -34,26 +34,6 @@ pub(super) fn byte_range_is_valid(pointer: *const u8, length: usize) -> bool {
     length <= isize::MAX as usize && pointer.addr().checked_add(length).is_some()
 }
 
-pub(super) fn read_u32(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(
-        bytes[offset..offset + 4]
-            .try_into()
-            .expect("validated range"),
-    )
-}
-
-pub(super) fn read_i32(bytes: &[u8], offset: usize) -> i32 {
-    i32::from_le_bytes(
-        bytes[offset..offset + 4]
-            .try_into()
-            .expect("validated range"),
-    )
-}
-
-pub(super) fn read_f32(bytes: &[u8], offset: usize) -> f32 {
-    f32::from_bits(read_u32(bytes, offset))
-}
-
 pub(super) fn catch_and_publish(
     output_len: &mut usize,
     operation: impl FnOnce() -> Result<usize, u32>,

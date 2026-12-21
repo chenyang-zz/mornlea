@@ -1,8 +1,8 @@
 //! Common domain-to-kernel inputs for authority and prediction.
 #![forbid(unsafe_code)]
 
-use domain::{Dimension, mining};
-use engine::native::contracts::{Aabb, CollisionCell, KernelError, Materials, WorldgenParams};
+use domain::Dimension;
+use engine::native::contracts::{CollisionBox, KernelError, Materials, WorldgenParams};
 use engine::native::worldgen::seeded_params;
 
 pub mod ray_shapes;
@@ -43,45 +43,44 @@ pub fn worldgen_params(
     }
 }
 
-/// A loaded block. Unregistered terrain stays solid on authority.
-pub fn collision_cell(block: u16) -> Result<CollisionCell, KernelError> {
-    let mut boxes = [Aabb {
-        minimum: [0.0; 3],
-        maximum: [0.0; 3],
-    }; 8];
-    if matches!(block, 0 | 27..=34 | 71..=75 | mining::DOOR_UPPER)
-        || mining::is_crop(block)
-        || mining::is_wild_grass(block)
-        || mining::is_sapling(block)
-        || mining::is_snow_layer(block)
-    {
-        return CollisionCell::try_new(true, boxes, 0);
-    }
-    boxes[0] = if mining::is_door(block) {
-        let index = block - mining::DOOR_LOWER_FIRST;
-        let thin = 3.0 / 16.0;
-        let wide = 1.0 - thin;
-        let [minimum, maximum] = match (index / 2, index % 2 == 1) {
-            (0, false) | (1, true) => [[0.0, 0.0, wide], [1.0, 1.0, 1.0]],
-            (1, false) | (2, true) => [[0.0, 0.0, 0.0], [thin, 1.0, 1.0]],
-            (2, false) | (3, true) => [[0.0, 0.0, 0.0], [1.0, 1.0, thin]],
-            _ => [[wide, 0.0, 0.0], [1.0, 1.0, 1.0]],
-        };
-        Aabb { minimum, maximum }
-    } else {
-        let height = if mining::is_bed(block) {
-            9.0 / 16.0
-        } else if mining::is_farmland(block) {
-            15.0 / 16.0
-        } else {
-            1.0
-        };
-        Aabb {
-            minimum: [0.0; 3],
-            maximum: [1.0, height, 1.0],
+/// Returns `true` only when `block` never collides under any neighbor state.
+/// `DOOR_UPPER` (70) depends on the lower block and therefore returns `false`.
+pub const fn is_empty_collision_block(block: u16) -> bool {
+    matches!(
+        block,
+        0 | 27..=34 | 37..=44 | 46..=61 | 71..=75 | 84..=89
+    )
+}
+
+/// Returns the authoritative collision box for a block ID.
+/// `below` is queried lazily only for `DOOR_UPPER` (70); snow layers stay empty.
+pub fn block_collision_box(
+    block: u16,
+    below: impl FnOnce() -> Option<u16>,
+) -> Option<CollisionBox> {
+    match block {
+        0 | 27..=34 | 37..=44 | 46..=61 | 71..=75 | 84..=89 => None,
+        35..=36 => Some(CollisionBox::new(
+            [0.0, 0.0, 0.0],
+            [1.0, 15.0 * ray_shapes::PX, 1.0],
+        )),
+        76..=83 => Some(CollisionBox::new(
+            [0.0, 0.0, 0.0],
+            [1.0, 9.0 * ray_shapes::PX, 1.0],
+        )),
+        62..=69 => {
+            let b = ray_shapes::door_lower_box(block);
+            Some(CollisionBox::new(b.min, b.max))
         }
-    };
-    CollisionCell::try_new(true, boxes, 1)
+        70 => match below() {
+            Some(lower) if (62..=69).contains(&lower) => {
+                let b = ray_shapes::door_lower_box(lower);
+                Some(CollisionBox::new(b.min, b.max))
+            }
+            _ => None,
+        },
+        _ => Some(CollisionBox::UNIT),
+    }
 }
 
 #[cfg(test)]
@@ -294,5 +293,52 @@ mod tests {
         assert!(ocean[sea..sea + 256].iter().all(|&b| b == 27));
         let depths = worldgen_params(12345, Dimension::DEPTHS, true).unwrap();
         assert!(!chunk(&depths, [120, 96]).contains(&85));
+    }
+
+    #[test]
+    fn block_collision_boxes_align_door_upper_and_preserve_empty_snow() {
+        let called = std::cell::Cell::new(false);
+        for id in 0..90u16 {
+            called.set(false);
+            let box_opt = block_collision_box(id, || {
+                called.set(true);
+                Some(62)
+            });
+            if id != 70 {
+                assert!(!called.get(), "unexpected below query for {id}");
+            }
+            assert_eq!(
+                is_empty_collision_block(id),
+                id != 70 && box_opt.is_none(),
+                "id {id}"
+            );
+        }
+        for lower in 62..=69u16 {
+            let lower_box = block_collision_box(lower, || None).expect("lower door box");
+            let upper_box = block_collision_box(70, || Some(lower)).expect("upper door box");
+            assert_eq!(upper_box, lower_box, "lower {lower}");
+            let ray = ray_shapes::block_ray_shape(
+                70,
+                engine::native::contracts::raycast::RayBlockMode::Collider,
+                || Some(lower),
+            );
+            assert_eq!(
+                ray,
+                engine::native::contracts::raycast::RayShape::Box(
+                    engine::native::contracts::raycast::RayBox::new(
+                        upper_box.minimum,
+                        upper_box.maximum
+                    )
+                )
+            );
+        }
+        assert_eq!(block_collision_box(70, || None), None);
+        assert_eq!(block_collision_box(70, || Some(2)), None);
+        assert!(!is_empty_collision_block(70));
+        for snow in 85..=88u16 {
+            assert_eq!(block_collision_box(snow, || None), None);
+            assert!(is_empty_collision_block(snow));
+        }
+        assert_eq!(block_collision_box(90, || None), Some(CollisionBox::UNIT));
     }
 }

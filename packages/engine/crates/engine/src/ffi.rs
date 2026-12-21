@@ -1,6 +1,5 @@
 use std::mem::{align_of, size_of};
 
-use crate::collision::{COLLISION_STEP_HEIGHT_OFFSET, resolve_collision};
 use crate::fluid_eval::{
     EVAL_ITEM_OUTPUT_BYTES, EVAL_SLOTS_PER_ITEM, SLOT_NO_WRITE, parse_eval_input, read_eval_item,
 };
@@ -20,7 +19,6 @@ use crate::native::contracts::{
 use crate::native::fluid_eval::NativeFluidEval;
 use crate::native::lod::NativeLod;
 use crate::native::mesh::try_new_registry;
-use crate::step::{STEP_HEADER_BYTES, STEP_OUTPUT_BYTES, physics_step};
 use crate::worldgen::{
     CHUNK_VOLUME, TREE_BLOCKS_COUNT_BYTES, TREE_BLOCKS_MAX_OUTPUT_BYTES, TREE_BLOCKS_RECORD_BYTES,
     WORLDGEN_CHUNK_OUTPUT_BYTES, WORLDGEN_PROBE_OUTPUT_RECORD_BYTES, encode_tree_blocks,
@@ -29,9 +27,6 @@ use crate::worldgen::{
 mod mesh;
 #[cfg(test)]
 use mesh::*;
-mod collision;
-#[cfg(test)]
-use collision::*;
 mod worldgen;
 #[cfg(test)]
 use worldgen::*;

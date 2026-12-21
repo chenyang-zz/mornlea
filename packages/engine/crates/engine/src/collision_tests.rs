@@ -1,225 +1,303 @@
-use super::{CELL_BYTES, HEADER_BYTES, resolve_collision};
+use std::cell::Cell;
+use std::collections::HashMap;
 
-const TEST_CELLS: usize = 64;
+use super::{FinalResult, resolve_move_world};
+use crate::native::contracts::collision::{
+    CellBoxes, CollisionBox, CollisionError, CollisionWorld,
+};
 
-struct TestInput {
-    bytes: [u8; HEADER_BYTES + TEST_CELLS * CELL_BYTES],
-    length: usize,
-    origin: [i32; 3],
-    dimensions: [u32; 3],
+struct MapWorld {
+    cells: HashMap<[i32; 3], Option<CollisionBox>>,
+    unloaded: Vec<[i32; 3]>,
+    empty_sections: Vec<([i32; 2], i32)>,
+    cell_reads: Cell<usize>,
 }
 
-impl TestInput {
-    fn new(
+impl MapWorld {
+    fn new() -> Self {
+        Self {
+            cells: HashMap::new(),
+            unloaded: Vec::new(),
+            empty_sections: Vec::new(),
+            cell_reads: Cell::new(0),
+        }
+    }
+
+    fn set_solid(&mut self, pos: [i32; 3]) {
+        self.cells.insert(pos, Some(CollisionBox::UNIT));
+    }
+
+    fn set_box(&mut self, pos: [i32; 3], bounds: CollisionBox) {
+        self.cells.insert(pos, Some(bounds));
+    }
+
+    fn set_unloaded(&mut self, pos: [i32; 3]) {
+        self.unloaded.push(pos);
+    }
+
+    fn resolve(
+        &mut self,
         position: [f32; 3],
         displacement: [f32; 3],
         began_grounded: bool,
         step_height: f32,
-        origin: [i32; 3],
-        dimensions: [u32; 3],
-    ) -> Self {
-        let cells = dimensions
-            .into_iter()
-            .map(|value| value as usize)
-            .product::<usize>();
-        assert!(cells <= TEST_CELLS);
-        let mut input = Self {
-            bytes: [0; HEADER_BYTES + TEST_CELLS * CELL_BYTES],
-            length: HEADER_BYTES + cells * CELL_BYTES,
-            origin,
-            dimensions,
-        };
-        input.bytes[0..4].copy_from_slice(b"MGC1");
-        input.bytes[4..8].copy_from_slice(&1_u32.to_le_bytes());
-        for (index, value) in position.into_iter().enumerate() {
-            input.put_f32(8 + index * 4, value);
-        }
-        for (index, value) in displacement.into_iter().enumerate() {
-            input.put_f32(20 + index * 4, value);
-        }
-        input.bytes[32] = u8::from(began_grounded);
-        input.put_f32(36, step_height);
-        for (index, value) in origin.into_iter().enumerate() {
-            input.bytes[40 + index * 4..44 + index * 4].copy_from_slice(&value.to_le_bytes());
-        }
-        for (index, value) in dimensions.into_iter().enumerate() {
-            input.bytes[52 + index * 4..56 + index * 4].copy_from_slice(&value.to_le_bytes());
-        }
-        for cell in input.bytes[HEADER_BYTES..input.length].chunks_exact_mut(CELL_BYTES) {
-            cell[0] = 1;
-        }
-        input
-    }
-
-    fn set_full_cube(&mut self, position: [i32; 3], loaded: bool) {
-        let offset = self.cell_offset(position);
-        self.bytes[offset] = u8::from(loaded);
-        self.bytes[offset + 1] = u8::from(loaded);
-        if loaded {
-            for (index, value) in [0.0_f32, 0.0, 0.0, 1.0, 1.0, 1.0].into_iter().enumerate() {
-                self.put_f32(offset + 4 + index * 4, value);
-            }
-        }
-    }
-
-    fn set_half_block(&mut self, position: [i32; 3]) {
-        let offset = self.cell_offset(position);
-        self.bytes[offset] = 1;
-        self.bytes[offset + 1] = 1;
-        for (index, value) in [0.0_f32, 0.0, 0.0, 1.0, 0.5, 1.0].into_iter().enumerate() {
-            self.put_f32(offset + 4 + index * 4, value);
-        }
-    }
-
-    fn set_unknown(&mut self, position: [i32; 3]) {
-        let offset = self.cell_offset(position);
-        self.bytes[offset] = 0;
-        self.bytes[offset + 1] = 0;
-    }
-
-    fn as_slice(&self) -> &[u8] {
-        &self.bytes[..self.length]
-    }
-
-    fn cell_offset(&self, position: [i32; 3]) -> usize {
-        let x = (position[0] - self.origin[0]) as usize;
-        let y = (position[1] - self.origin[1]) as usize;
-        let z = (position[2] - self.origin[2]) as usize;
-        HEADER_BYTES
-            + ((y * self.dimensions[0] as usize + x) * self.dimensions[2] as usize + z) * CELL_BYTES
-    }
-
-    fn put_f32(&mut self, offset: usize, value: f32) {
-        self.bytes[offset..offset + 4].copy_from_slice(&value.to_bits().to_le_bytes());
+    ) -> Result<FinalResult, CollisionError<()>> {
+        resolve_move_world(self, position, displacement, began_grounded, step_height)
     }
 }
 
-struct RejectingScan {
-    calls: std::cell::Cell<usize>,
-}
+impl CollisionWorld for MapWorld {
+    type Error = ();
 
-impl super::CollisionCells for RejectingScan {
-    fn scan_is_admitted(&self, _minimum: [f32; 3], _maximum: [f32; 3]) -> bool {
-        self.calls.set(self.calls.get() + 1);
-        false
+    fn cell(&mut self, pos: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
+        self.cell_reads.set(self.cell_reads.get() + 1);
+        if self.unloaded.contains(&pos) {
+            return Ok(CellBoxes::Unloaded);
+        }
+        match self.cells.get(&pos).copied().flatten() {
+            Some(b) => Ok(CellBoxes::One(b)),
+            None => Ok(CellBoxes::Empty),
+        }
     }
-    fn loaded(&self, _position: [i32; 3]) -> bool {
-        panic!("rejected scan read a cell")
-    }
-    fn count(&self, _position: [i32; 3]) -> usize {
-        panic!("rejected scan read a box count")
-    }
-    fn bounds(&self, _position: [i32; 3], _index: usize) -> super::Bounds {
-        panic!("rejected scan read bounds")
+
+    fn section_is_empty(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
+        self.empty_sections.contains(&(chunk, section_y))
     }
 }
 
 #[test]
-fn collision_rejected_scans_never_enter_cell_loops() {
-    let cells = RejectingScan {
-        calls: std::cell::Cell::new(0),
-    };
-    let input = super::CollisionInputData {
-        cells: &cells,
-        position: [0.5, 1.0, 0.5],
-        displacement: [1.0, -1.0, 1.0],
-        began_grounded: true,
-        step_height: 0.6,
-    };
-    let _ = super::resolve_move_and_step(&input);
+fn axis_order_prefers_larger_horizontal_displacement() {
+    let mut world = MapWorld::new();
+    world.set_solid([0, 0, 0]);
+    world.set_solid([1, 1, 1]);
+
+    let x_first = world
+        .resolve([0.5, 1.0, 0.5], [0.5, -0.08, 0.4], true, 0.0)
+        .unwrap();
+    assert_eq!(x_first.position[0], 1.0);
+    assert!(x_first.position[2] <= 0.7);
+    assert_eq!(x_first.clipped, [false, true, true]);
+    assert!(x_first.on_ground);
+
+    let z_first = world
+        .resolve([0.5, 1.0, 0.5], [0.4, -0.08, 0.5], true, 0.0)
+        .unwrap();
+    assert_eq!(z_first.position[2], 1.0);
+    assert!(z_first.position[0] <= 0.7);
+    assert_eq!(z_first.clipped, [true, true, false]);
+    assert!(z_first.on_ground);
+}
+
+#[test]
+fn pure_horizon_grounding_handles_zero_dy_and_cliff_edge() {
+    let mut world = MapWorld::new();
+    world.set_solid([0, 0, 0]);
+
+    let flat_zero = world
+        .resolve([0.5, 1.0, 0.5], [0.1, 0.0, 0.0], true, 0.6)
+        .unwrap();
+    assert!(!flat_zero.on_ground);
+    assert!(!flat_zero.clipped[1]);
+
+    let cliff = world
+        .resolve([0.9, 1.0, 0.5], [0.5, -0.08, 0.0], true, 0.6)
+        .unwrap();
+    assert_eq!(cliff.position[1], 1.0);
+    assert!(cliff.clipped[1]);
+    assert!(cliff.on_ground);
+
+    let falling = world
+        .resolve(cliff.position, [0.0, -0.08, 0.0], cliff.on_ground, 0.6)
+        .unwrap();
+    assert!(!falling.on_ground);
+    assert!(falling.position[1] < 1.0);
+}
+
+#[test]
+fn step_up_uses_landed_height_and_respects_low_ceiling() {
+    let mut world = MapWorld::new();
+    for x in 0..=2 {
+        world.set_solid([x, 0, 0]);
+    }
+    world.set_box(
+        [1, 1, 0],
+        CollisionBox::new([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
+    );
+
+    let stepped = world
+        .resolve([0.5, 1.05, 0.5], [0.5, -0.2, 0.0], false, 0.6)
+        .unwrap();
+    assert!(stepped.used_step);
+    assert_eq!(stepped.position[1], 1.5);
+    assert_eq!(stepped.position[0], 1.0);
+    assert!(stepped.on_ground);
+
+    world.set_solid([1, 3, 0]);
+    let blocked = world
+        .resolve([0.5, 1.05, 0.5], [0.5, -0.2, 0.0], false, 0.6)
+        .unwrap();
+    assert!(!blocked.used_step);
+    assert_eq!(blocked.position[1], 1.0);
+    assert!(blocked.clipped[0]);
+}
+
+#[test]
+fn rejected_step_unknown_does_not_leak_into_result() {
+    let mut world = MapWorld::new();
+    world.set_solid([0, 0, 0]);
+    world.set_solid([1, 0, 0]);
+    world.set_box(
+        [1, 1, 0],
+        CollisionBox::new([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
+    );
+    world.set_unloaded([0, 3, 0]);
+
+    let result = world
+        .resolve([0.5, 1.0, 0.5], [0.5, 0.0, 0.0], true, 0.6)
+        .unwrap();
+    assert!(!result.used_step);
+    assert!(!result.hit_unknown);
+}
+
+#[test]
+fn unknown_flag_is_order_independent_against_closer_solid_and_ties() {
+    let mut world = MapWorld::new();
+    world.set_solid([1, 1, 0]);
+    world.set_unloaded([2, 1, 0]);
+    let solid_closer = world
+        .resolve([0.5, 1.0, 0.5], [2.0, 0.0, 0.0], false, 0.0)
+        .unwrap();
+    assert!(solid_closer.clipped[0]);
+    assert!(!solid_closer.hit_unknown);
+
+    let mut tied = MapWorld::new();
+    tied.set_solid([1, 1, 0]);
+    tied.set_unloaded([1, 2, 0]);
+    let res = tied
+        .resolve([0.5, 1.0, 0.5], [1.0, 0.0, 0.0], false, 0.0)
+        .unwrap();
+    assert!(res.clipped[0]);
+    assert!(res.hit_unknown);
+}
+
+#[test]
+fn large_coordinate_multi_tick_wall_push_never_penetrates() {
+    for wall_x in [17i32, 10_000i32] {
+        let mut world = MapWorld::new();
+        for y in 0..=3 {
+            world.set_solid([wall_x, y, 0]);
+        }
+        let mut pos = [wall_x as f32 - 0.5, 1.0, 0.5];
+        for tick in 0..1000 {
+            let res = world.resolve(pos, [0.25, 0.0, 0.0], false, 0.0).unwrap();
+            let max_x = f64::from(res.position[0]) + 0.3;
+            assert!(
+                max_x <= f64::from(wall_x),
+                "wall_x={wall_x} tick={tick}: max_x={max_x} penetrated wall"
+            );
+            pos = res.position;
+        }
+    }
+}
+
+#[test]
+fn section_is_empty_skips_reads_without_changing_result() {
+    let mut plain = MapWorld::new();
+    plain.set_solid([0, 0, 0]);
+    let expected = plain
+        .resolve([0.5, 17.0, 0.5], [2.0, -0.5, 0.0], false, 0.6)
+        .unwrap();
+
+    let mut skipped = MapWorld::new();
+    skipped.set_solid([0, 0, 0]);
+    skipped.empty_sections.push(([0, 0], 1));
+    let actual = skipped
+        .resolve([0.5, 17.0, 0.5], [2.0, -0.5, 0.0], false, 0.6)
+        .unwrap();
+
+    assert_eq!(actual, expected);
     assert!(
-        cells.calls.get() > 0 && cells.calls.get() <= 10,
-        "solver scan work remains fixed after rejection"
-    );
-    assert_eq!(
-        super::bounds_are_collision_free(&input, input.position),
-        (false, false)
+        skipped.cell_reads.get() < plain.cell_reads.get(),
+        "empty section skip should reduce cell reads ({} vs {})",
+        skipped.cell_reads.get(),
+        plain.cell_reads.get()
     );
 }
 
 #[test]
-fn collision_resolves_in_y_x_z_order() {
-    let mut input = TestInput::new(
-        [0.5, 1.2, 0.5],
-        [0.5, -0.5, 0.5],
-        true,
-        0.6,
-        [0, 0, 0],
-        [2, 4, 2],
+fn unclipped_quantization_never_rounds_into_colliders() {
+    let cases = [
+        (
+            vec![[18, 1, 0], [18, 2, 0]],
+            [17.699_999_f32, 1.0, 0.5],
+            [0.000_001_f32, 0.0, 0.0],
+            [0.25_f32, 0.0, 0.0],
+            0usize,
+            0.3_f64,
+            18.0_f64,
+        ),
+        (
+            vec![[-19, 1, 0], [-19, 2, 0]],
+            [-17.699_999_f32, 1.0, 0.5],
+            [-0.000_001_f32, 0.0, 0.0],
+            [-0.25_f32, 0.0, 0.0],
+            0usize,
+            -0.3_f64,
+            -18.0_f64,
+        ),
+        (
+            vec![[0, 20, 0]],
+            [0.5_f32, 18.199_999_f32, 0.5],
+            [0.0_f32, 0.000_001_f32, 0.0],
+            [0.0_f32, 0.25_f32, 0.0],
+            1usize,
+            1.8_f64,
+            20.0_f64,
+        ),
+    ];
+    for (solids, start, nudge, push, axis, extent, wall) in cases {
+        let mut world = MapWorld::new();
+        for pos in solids {
+            world.set_solid(pos);
+        }
+        let first = world.resolve(start, nudge, false, 0.0).unwrap();
+        assert!(!first.clipped[axis]);
+        let edge_first = f64::from(first.position[axis]) + extent;
+        if extent > 0.0 {
+            assert!(edge_first <= wall, "first edge {edge_first} > {wall}");
+        } else {
+            assert!(edge_first >= wall, "first edge {edge_first} < {wall}");
+        }
+        let second = world.resolve(first.position, push, false, 0.0).unwrap();
+        assert!(second.clipped[axis]);
+        let edge_second = f64::from(second.position[axis]) + extent;
+        if extent > 0.0 {
+            assert!(edge_second <= wall, "second edge {edge_second} > {wall}");
+        } else {
+            assert!(edge_second >= wall, "second edge {edge_second} < {wall}");
+        }
+    }
+
+    let mut corner = MapWorld::new();
+    corner.set_solid([18, 1, 18]);
+    corner.set_solid([18, 2, 18]);
+    let first = corner
+        .resolve(
+            [17.699_999_f32, 1.0, 17.699_999_f32],
+            [0.000_001_f32, 0.0, 0.000_001_f32],
+            false,
+            0.0,
+        )
+        .unwrap();
+    assert!(!first.clipped[0] && !first.clipped[2]);
+    assert!(
+        f64::from(first.position[0]) + 0.3 <= 18.0 || f64::from(first.position[2]) + 0.3 <= 18.0
     );
-    input.set_full_cube([0, 0, 0], true);
-    input.set_full_cube([1, 1, 0], true);
-    input.set_full_cube([0, 1, 1], true);
-
-    let output = resolve_collision(input.as_slice());
-
-    assert_eq!(
-        u32::from_le_bytes(output[0..4].try_into().unwrap()),
-        0.7_f32.to_bits()
-    );
-    assert_eq!(
-        u32::from_le_bytes(output[4..8].try_into().unwrap()),
-        1.0_f32.to_bits()
-    );
-    assert_eq!(
-        u32::from_le_bytes(output[8..12].try_into().unwrap()),
-        0.7_f32.to_bits()
-    );
-    assert_eq!(&output[12..16], &[7, 1, 0, 0]);
-}
-
-#[test]
-fn collision_treats_unknown_as_closed() {
-    let mut input = TestInput::new(
-        [0.5, 1.0, 0.5],
-        [0.5, 0.0, 0.0],
-        true,
-        0.6,
-        [0, 0, 0],
-        [2, 4, 1],
-    );
-    input.set_unknown([1, 1, 0]);
-
-    let output = resolve_collision(input.as_slice());
-
-    assert_eq!(
-        u32::from_le_bytes(output[0..4].try_into().unwrap()),
-        0.7_f32.to_bits()
-    );
-    assert_eq!(output[12] & 1, 1);
-    assert_eq!(output[15], 1);
-}
-
-#[test]
-fn rejected_step_unknown_does_not_reach_selected_result() {
-    let mut input = TestInput::new(
-        [0.5, 1.0, 0.5],
-        [0.5, 0.0, 0.0],
-        true,
-        0.6,
-        [0, 0, 0],
-        [2, 4, 1],
-    );
-    input.set_full_cube([0, 0, 0], true);
-    input.set_full_cube([1, 0, 0], true);
-    input.set_half_block([1, 1, 0]);
-    input.set_unknown([0, 3, 0]);
-
-    let output = resolve_collision(input.as_slice());
-
-    assert_eq!(output[14], 0);
-    assert_eq!(output[15], 0);
-}
-
-#[test]
-fn next_after_matches_ieee_neighbor_bits() {
-    assert_eq!(
-        super::next_after(1.0, f32::NEG_INFINITY).to_bits(),
-        0x3f7f_ffff
-    );
-    assert_eq!(super::next_after(1.0, f32::INFINITY).to_bits(), 0x3f80_0001);
-    assert_eq!(
-        super::next_after(0.0, f32::NEG_INFINITY).to_bits(),
-        0x8000_0001
+    let second = corner
+        .resolve(first.position, [0.25_f32, 0.0, 0.25_f32], false, 0.0)
+        .unwrap();
+    assert!(second.clipped[0] || second.clipped[2]);
+    assert!(
+        f64::from(second.position[0]) + 0.3 <= 18.0 || f64::from(second.position[2]) + 0.3 <= 18.0
     );
 }

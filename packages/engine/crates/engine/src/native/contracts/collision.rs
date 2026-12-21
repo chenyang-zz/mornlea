@@ -1,9 +1,112 @@
 use super::KernelError;
 
+pub const COLLISION_EPSILON: f64 = 1.0e-7;
+pub const PLAYER_WIDTH: f64 = 0.6;
+pub const PLAYER_HEIGHT: f64 = 1.8;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CollisionBox {
+    pub minimum: [f64; 3],
+    pub maximum: [f64; 3],
+}
+
+impl CollisionBox {
+    pub const UNIT: Self = Self {
+        minimum: [0.0; 3],
+        maximum: [1.0; 3],
+    };
+
+    pub const fn new(minimum: [f64; 3], maximum: [f64; 3]) -> Self {
+        Self { minimum, maximum }
+    }
+
+    #[inline]
+    pub fn offset(self, cell: [i32; 3]) -> Self {
+        Self {
+            minimum: [
+                self.minimum[0] + f64::from(cell[0]),
+                self.minimum[1] + f64::from(cell[1]),
+                self.minimum[2] + f64::from(cell[2]),
+            ],
+            maximum: [
+                self.maximum[0] + f64::from(cell[0]),
+                self.maximum[1] + f64::from(cell[1]),
+                self.maximum[2] + f64::from(cell[2]),
+            ],
+        }
+    }
+
+    #[inline]
+    pub fn translate(self, delta: [f64; 3]) -> Self {
+        Self {
+            minimum: [
+                self.minimum[0] + delta[0],
+                self.minimum[1] + delta[1],
+                self.minimum[2] + delta[2],
+            ],
+            maximum: [
+                self.maximum[0] + delta[0],
+                self.maximum[1] + delta[1],
+                self.maximum[2] + delta[2],
+            ],
+        }
+    }
+
+    #[inline]
+    pub fn expand_towards(self, delta: [f64; 3]) -> Self {
+        let mut minimum = self.minimum;
+        let mut maximum = self.maximum;
+        for axis in 0..3 {
+            if delta[axis] < 0.0 {
+                minimum[axis] += delta[axis];
+            } else if delta[axis] > 0.0 {
+                maximum[axis] += delta[axis];
+            }
+        }
+        Self { minimum, maximum }
+    }
+
+    #[inline]
+    pub fn intersects(self, other: Self) -> bool {
+        self.minimum[0] < other.maximum[0]
+            && self.maximum[0] > other.minimum[0]
+            && self.minimum[1] < other.maximum[1]
+            && self.maximum[1] > other.minimum[1]
+            && self.minimum[2] < other.maximum[2]
+            && self.maximum[2] > other.minimum[2]
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Aabb {
     pub minimum: [f32; 3],
     pub maximum: [f32; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CellBoxes<'a> {
+    Unloaded,
+    Empty,
+    One(CollisionBox),
+    Slice(&'a [Aabb]),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollisionError<E> {
+    InvalidInput,
+    World(E),
+}
+
+pub trait CollisionWorld {
+    type Error;
+
+    fn cell(&mut self, cell: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error>;
+
+    /// Returns `true` only when every block in `section_y` (`y >> 4`) has no
+    /// collision box under any neighbor state (so never for `DOOR_UPPER`).
+    fn section_is_empty(&mut self, _chunk: [i32; 2], _section_y: i32) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -1,7 +1,7 @@
 use domain::mining;
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, RayShape};
 
-const PX: f64 = 1.0 / 16.0;
+pub(crate) const PX: f64 = 1.0 / 16.0;
 
 pub fn is_water(block: u16) -> bool {
     (27..=34).contains(&block)
@@ -11,7 +11,7 @@ pub fn is_water_source(block: u16) -> bool {
     block == 27
 }
 
-fn door_lower_box(block: u16) -> RayBox {
+pub(crate) fn door_lower_box(block: u16) -> RayBox {
     let index = block - mining::DOOR_LOWER_FIRST;
     let thin = 3.0 * PX;
     let wide = 1.0 - thin;

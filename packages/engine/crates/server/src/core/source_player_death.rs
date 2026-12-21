@@ -54,8 +54,6 @@ pub(super) fn prepare_inventory(
     Ok(PreparedDeathInventory { after, drops })
 }
 
-/// Preserve unavailable live beds, clear proven invalid pairs, and defer geometry.
-/// The placement boundary supplies outside-height AIR before horizontal readiness.
 pub(super) fn prepare_bed(
     view: &super::state::AuthorityReadView<'_>,
     dimension: domain::Dimension,
@@ -94,14 +92,11 @@ pub(super) fn prepare_bed(
     if head_form != form + 4 {
         return Ok(invalid);
     }
-    let shape = crate::core::actor_motion::collision_cell(form)?;
-    let top = shape
-        .boxes()
-        .first()
+    let top = world::block_collision_box(form, || None)
         .ok_or(super::contracts::ServerError::Internal {
             invariant: "source player death bed",
         })?
-        .maximum[1];
+        .maximum[1] as f32;
     Ok(PreparedDeathBed {
         respawn,
         candidate: Some(super::actor_placement::RestoreCandidate {

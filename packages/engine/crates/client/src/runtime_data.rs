@@ -1,9 +1,7 @@
-//! Session-owned native inputs derived from the compatibility registry.
-
 use std::sync::Arc;
 
 use domain::Dimension;
-use engine::native::contracts::{CollisionCell, MeshRegistry, WorldgenParams};
+use engine::native::contracts::{CollisionBox, MeshRegistry, WorldgenParams};
 use engine::native::mesh::try_new_registry;
 
 use crate::ClientError;
@@ -11,22 +9,20 @@ use crate::ClientError;
 #[path = "generated/runtime_data_generated.rs"]
 mod generated;
 
-/// The caller caches this owned registry once per session, outside numerical work.
 pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     try_new_registry(&generated::MESH_ENTRIES, &generated::MESH_VISIBILITY, 0, 1)
         .map(Arc::new)
         .map_err(|_| ClientError::Internal)
 }
 
-/// Missing mirror data is unknown; an invalid registered ID is rejected.
-pub(crate) fn collision_cell(block: Option<u16>) -> Result<CollisionCell, ClientError> {
-    let Some(block) = block else {
-        return Ok(CollisionCell::default());
-    };
+pub(crate) fn block_collision_box(
+    block: u16,
+    below: impl FnOnce() -> Option<u16>,
+) -> Result<Option<CollisionBox>, ClientError> {
     if usize::from(block) >= generated::COLLISION.len() {
         return Err(ClientError::InvalidInput);
     }
-    world::collision_cell(block).map_err(|_| ClientError::Internal)
+    Ok(world::block_collision_box(block, below))
 }
 
 pub(crate) fn worldgen_params(
@@ -57,46 +53,53 @@ pub(crate) fn is_water(block: u16) -> bool {
 mod tests {
     use super::*;
     use engine::native::contracts::{
-        Aabb, CollisionGrid, CollisionOp, CollisionRequest, MeshOp, MeshQuad, MeshScratch, MeshView,
+        CollisionCell, CollisionGrid, CollisionOp, CollisionRequest, MeshOp, MeshQuad, MeshScratch,
+        MeshView,
     };
     use engine::native::{collision::NativeCollision, mesh::NativeMesh};
 
     #[test]
     fn all_shared_shapes_match_the_compatibility_registry() {
         for (id, &(used, boxes)) in generated::COLLISION.iter().enumerate() {
-            let expected = CollisionCell::try_new(true, boxes, used).unwrap();
+            let expected = (used > 0).then(|| {
+                let b = boxes[0];
+                CollisionBox::new(b.minimum.map(f64::from), b.maximum.map(f64::from))
+            });
             assert_eq!(
-                collision_cell(Some(id as u16)).unwrap(),
+                block_collision_box(id as u16, || None).unwrap(),
                 expected,
                 "block {id}"
             );
         }
+        for lower in 62..=69u16 {
+            let expected = block_collision_box(lower, || None).unwrap();
+            assert_eq!(
+                block_collision_box(70, || Some(lower)).unwrap(),
+                expected,
+                "upper door over {lower}"
+            );
+        }
+        assert_eq!(block_collision_box(70, || Some(2)).unwrap(), None);
+        assert_eq!(block_collision_box(70, || None).unwrap(), None);
     }
 
     #[test]
     fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
-        assert_eq!(collision_cell(None).unwrap(), CollisionCell::default());
-        assert_eq!(collision_cell(Some(90)), Err(ClientError::InvalidInput));
         assert_eq!(
-            collision_cell(Some(u16::MAX)),
+            block_collision_box(90, || None),
             Err(ClientError::InvalidInput)
         );
-        for id in 0..90 {
-            assert!(collision_cell(Some(id)).unwrap().loaded(), "id {id}");
-        }
+        assert_eq!(
+            block_collision_box(u16::MAX, || None),
+            Err(ClientError::InvalidInput)
+        );
         for id in [0, 27, 34, 37, 44, 46, 61, 70, 71, 75, 84, 85, 88, 89] {
-            assert!(
-                collision_cell(Some(id)).unwrap().boxes().is_empty(),
-                "id {id}"
-            );
+            assert_eq!(block_collision_box(id, || None).unwrap(), None, "id {id}");
         }
         for id in [1, 2, 19, 26] {
             assert_eq!(
-                collision_cell(Some(id)).unwrap().boxes(),
-                &[Aabb {
-                    minimum: [0.0; 3],
-                    maximum: [1.0; 3]
-                }]
+                block_collision_box(id, || None).unwrap(),
+                Some(CollisionBox::UNIT)
             );
         }
         for (ids, height) in [
@@ -105,11 +108,8 @@ mod tests {
         ] {
             for &id in ids {
                 assert_eq!(
-                    collision_cell(Some(id)).unwrap().boxes(),
-                    &[Aabb {
-                        minimum: [0.0; 3],
-                        maximum: [1.0, height, 1.0]
-                    }]
+                    block_collision_box(id, || None).unwrap(),
+                    Some(CollisionBox::new([0.0; 3], [1.0, height, 1.0]))
                 );
             }
         }
@@ -121,8 +121,8 @@ mod tests {
         ] {
             for id in ids {
                 assert_eq!(
-                    collision_cell(Some(id)).unwrap().boxes(),
-                    &[Aabb { minimum, maximum }]
+                    block_collision_box(id, || None).unwrap(),
+                    Some(CollisionBox::new(minimum, maximum))
                 );
             }
         }
@@ -130,10 +130,26 @@ mod tests {
 
     #[test]
     fn native_collision_lands_on_real_stone_bed_and_farmland() {
+        use engine::native::contracts::Aabb;
+        let to_cell = |id| {
+            let mut boxes = [Aabb {
+                minimum: [0.0; 3],
+                maximum: [0.0; 3],
+            }; 8];
+            match block_collision_box(id, || None).unwrap() {
+                Some(b) => {
+                    boxes[0] = Aabb {
+                        minimum: b.minimum.map(|v| v as f32),
+                        maximum: b.maximum.map(|v| v as f32),
+                    };
+                    CollisionCell::try_new(true, boxes, 1).unwrap()
+                }
+                None => CollisionCell::try_new(true, boxes, 0).unwrap(),
+            }
+        };
         for (id, height) in [(2, 1.0), (35, 15.0 / 16.0), (76, 9.0 / 16.0)] {
-            let mut cells = vec![collision_cell(Some(0)).unwrap(); 6 * 6 * 6];
-            // The native grid indexes YXZ, independently of chunk YZX storage.
-            cells[(2 * 6 + 2) * 6 + 2] = collision_cell(Some(id)).unwrap();
+            let mut cells = vec![to_cell(0); 6 * 6 * 6];
+            cells[(2 * 6 + 2) * 6 + 2] = to_cell(id);
             let grid = CollisionGrid::try_new([-2, -2, -2], [6, 6, 6], &cells).unwrap();
             let result = NativeCollision
                 .resolve(&CollisionRequest {

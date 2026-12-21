@@ -1,8 +1,8 @@
-use super::collision::CheckedGrid;
+use super::collision::CollisionGridWorld;
 pub use crate::step::movement_target;
 
 use crate::native::contracts::{
-    CollisionGrid, KernelError,
+    CollisionError, CollisionGrid, CollisionWorld, KernelError,
     physics::{
         PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsResult, PhysicsState, PhysicsTuning,
         SweepBounds,
@@ -53,17 +53,7 @@ impl PreparedMotion {
         controls: PhysicsControls,
         tuning: PhysicsTuning,
     ) -> Result<Self, KernelError> {
-        let motion = Self::integrated(state, controls, tuning)?;
-        if motion
-            .sweep
-            .minimum
-            .iter()
-            .chain(&motion.sweep.maximum)
-            .any(|v| !v.is_finite())
-        {
-            return Err(KernelError::InvalidInput);
-        }
-        Ok(motion)
+        Self::integrated(state, controls, tuning)
     }
 
     fn integrated(
@@ -156,39 +146,36 @@ impl PreparedMotion {
         self.sweep
     }
 
-    pub fn resolve(self, grid: CollisionGrid<'_>) -> Result<PhysicsResult, KernelError> {
+    pub fn resolve_world<W: CollisionWorld>(
+        self,
+        world: &mut W,
+    ) -> Result<PhysicsResult, CollisionError<W::Error>> {
         let Self {
             mut velocity,
             displacement,
             ..
         } = self;
-        // The raw ABI keeps its historical overflow behavior. Native callers must
-        // receive a typed failure before derived nonfinite state can be published.
         if velocity
             .iter()
             .chain(&displacement)
             .any(|value| !value.is_finite())
         {
-            return Err(KernelError::InvalidInput);
+            return Err(CollisionError::InvalidInput);
         }
 
-        let wrapper = CheckedGrid::new(grid);
-        let collision_input = crate::collision::CollisionInputData {
-            cells: &wrapper,
-            position: self.state.position,
+        let collision_result = crate::collision::resolve_move_world(
+            world,
+            self.state.position,
             displacement,
-            began_grounded: self.state.on_ground,
-            step_height: self.step_height,
-        };
-
-        let collision_result = crate::collision::resolve_move_and_step(&collision_input);
-        if wrapper.failed()
-            || collision_result
-                .position
-                .iter()
-                .any(|value| !value.is_finite())
+            self.state.on_ground,
+            self.step_height,
+        )?;
+        if collision_result
+            .position
+            .iter()
+            .any(|value| !value.is_finite())
         {
-            return Err(KernelError::InvalidInput);
+            return Err(CollisionError::InvalidInput);
         }
 
         for (i, &clip) in collision_result.clipped.iter().enumerate() {
@@ -207,5 +194,11 @@ impl PreparedMotion {
             used_step: collision_result.used_step,
             hit_unknown: collision_result.hit_unknown,
         })
+    }
+
+    pub fn resolve(self, grid: CollisionGrid<'_>) -> Result<PhysicsResult, KernelError> {
+        let mut world = CollisionGridWorld::new(grid);
+        self.resolve_world(&mut world)
+            .map_err(|_| KernelError::InvalidInput)
     }
 }

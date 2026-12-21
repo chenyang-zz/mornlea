@@ -1,7 +1,7 @@
 use super::super::{acquisition::LiveChunkPhase, actor_placement, world};
 use super::*;
 use domain::{BlockPos, ChunkPos};
-use engine::native::contracts::collision::{CollisionCell, CollisionGrid};
+use engine::native::contracts::collision::{CellBoxes, CollisionBox, CollisionWorld};
 use storage::{ContainerSnapshot, StorageKind};
 
 fn authority() -> AuthorityState {
@@ -40,7 +40,6 @@ fn boundary_chunk(block: u16) -> Chunk {
     chunk
 }
 
-// Manual prepared offers qualify the read owner, not disk or driver integration.
 fn queue(a: &mut AuthorityState, dimension: Dimension, block: u16, request: u64) {
     let key = key(dimension);
     let reservation = a.reserve_chunk_load(key).unwrap();
@@ -397,7 +396,6 @@ fn trace_delegation_preserves_entries_and_overflow_outside_bypasses_it() {
     }
     assert_eq!(full.borrow().cells.len(), 512);
     assert!(!full.borrow().overflow);
-    // This new known cell would be stone absent the existing trace refusal.
     assert_eq!(
         traced.live_collision_block(Dimension::OVERWORLD, known),
         None
@@ -412,69 +410,102 @@ fn trace_delegation_preserves_entries_and_overflow_outside_bypasses_it() {
     assert!(full.borrow().overflow);
 }
 
-// Contract double: builds accepted native input, without executing actor motion.
-fn grid_builder_double(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    origin: [i32; 3],
-    dimensions: [u32; 3],
-) -> Vec<CollisionCell> {
-    let count = dimensions
-        .into_iter()
-        .try_fold(1u32, u32::checked_mul)
-        .unwrap();
-    assert!((1..=4).contains(&count));
-    let mut cells = Vec::with_capacity(count as usize);
-    for y in 0..dimensions[1] {
-        for x in 0..dimensions[0] {
-            for z in 0..dimensions[2] {
-                let pos = BlockPos::new(
-                    origin[0].checked_add(x as i32).unwrap(),
-                    origin[1].checked_add(y as i32).unwrap(),
-                    origin[2].checked_add(z as i32).unwrap(),
-                );
-                cells.push(match view.live_collision_block(dimension, pos) {
-                    Some(block) => crate::core::actor_motion::collision_cell(block).unwrap(),
-                    None => CollisionCell::default(),
-                });
-            }
-        }
-    }
-    CollisionGrid::try_new(origin, dimensions, &cells).unwrap();
-    cells
+#[test]
+fn collision_reader_boundary_cells_and_sections_follow_contract() {
+    let a = live(&[Dimension::OVERWORLD]);
+    let view = a.settled_read().unwrap();
+    let mut reader = crate::core::state::AuthorityCollisionReader::new(&view, Dimension::OVERWORLD);
+    assert!(matches!(
+        reader.cell([144, 319, -48]).unwrap(),
+        CellBoxes::Unloaded
+    ));
+    assert!(matches!(
+        reader.cell([144, 320, -48]).unwrap(),
+        CellBoxes::Empty
+    ));
+    assert!(matches!(
+        reader.cell([8, 319, 8]).unwrap(),
+        CellBoxes::One(CollisionBox::UNIT)
+    ));
+    assert!(matches!(
+        reader.cell([8, 320, 8]).unwrap(),
+        CellBoxes::Empty
+    ));
+    assert!(reader.section_is_empty([9, -3], 20));
+    assert!(!reader.section_is_empty([9, -3], 19));
+    assert!(!reader.section_is_empty([0, 0], 19));
+    assert!(reader.section_is_empty([0, 0], 10));
+    assert!(reader.section_is_empty([0, 0], i32::MAX));
+
+    let trace = RefCell::new(ObservationTrace::default());
+    let traced_view = view.with_observation_trace(&trace);
+    let mut traced_reader =
+        crate::core::state::AuthorityCollisionReader::new(&traced_view, Dimension::OVERWORLD);
+    assert!(!traced_reader.section_is_empty([0, 0], 10));
+    assert!(matches!(
+        traced_reader.cell([8, 319, 8]).unwrap(),
+        CellBoxes::One(CollisionBox::UNIT)
+    ));
+    assert_eq!(trace.borrow().cells.len(), 1);
+
+    let disabled = authority();
+    let disabled_view = disabled.settled_read().unwrap();
+    let mut disabled_reader =
+        crate::core::state::AuthorityCollisionReader::new(&disabled_view, Dimension::OVERWORLD);
+    assert!(matches!(
+        disabled_reader.cell([144, 320, -48]).unwrap(),
+        CellBoxes::Unloaded
+    ));
+    assert!(!disabled_reader.section_is_empty([9, -3], 20));
+    assert!(!disabled_reader.section_is_empty([9, -3], i32::MAX));
+
+    let door_trace = RefCell::new(ObservationTrace::default());
+    let door_view = disabled_view.with_observation_trace(&door_trace);
+    let mut door_traced =
+        crate::core::state::AuthorityCollisionReader::new(&door_view, Dimension::OVERWORLD);
+    assert!(matches!(
+        door_traced.cell([144, 320, -48]).unwrap(),
+        CellBoxes::Unloaded
+    ));
+    assert_eq!(door_trace.borrow().cells.len(), 1);
 }
 
 #[test]
-fn grid_builder_double_boundary_cells_use_native_input_contract() {
-    let a = live(&[Dimension::OVERWORLD]);
-    let view = a.settled_read().unwrap();
-    for (origin, expected) in [
-        ([144, 319, -48], [(false, 0), (true, 0)]),
-        ([8, 319, 8], [(true, 1), (true, 0)]),
-    ] {
-        let cells = grid_builder_double(&view, Dimension::OVERWORLD, origin, [1, 2, 1]);
-        let grid = CollisionGrid::try_new(origin, [1, 2, 1], &cells).unwrap();
-        assert_eq!(grid.origin(), origin);
-        assert_eq!(grid.dimensions(), [1, 2, 1]);
-        assert_eq!(
-            grid.cells()
-                .iter()
-                .map(|v| (v.loaded(), v.used()))
-                .collect::<Vec<_>>(),
-            expected
-        );
+fn collision_reader_resolves_door_upper_from_lower_block() {
+    let mut a = live(&[Dimension::OVERWORLD]);
+    {
+        let mut context = TickContext::for_tick(&mut a, TickBudget::full());
+        let writes: Vec<_> = [
+            (BlockPos::new(2, 64, 2), 62),
+            (BlockPos::new(2, 65, 2), 70),
+            (BlockPos::new(4, 64, 2), 2),
+            (BlockPos::new(4, 65, 2), 70),
+        ]
+        .into_iter()
+        .map(|(pos, next)| {
+            let old = context
+                .read()
+                .observation(Dimension::OVERWORLD, pos)
+                .unwrap();
+            BlockWrite::try_new(old, next).unwrap()
+        })
+        .collect();
+        context
+            .transaction()
+            .try_system(SystemRule::Support, writes)
+            .unwrap();
+        context.commit_carried();
     }
-    let disabled = authority();
-    let cells = grid_builder_double(
-        &disabled.settled_read().unwrap(),
-        Dimension::OVERWORLD,
-        [144, 320, -48],
-        [1, 2, 1],
-    );
-    assert!(cells.iter().all(|v| !v.loaded()));
+    let view = a.settled_read().unwrap();
+    let mut reader = crate::core::state::AuthorityCollisionReader::new(&view, Dimension::OVERWORLD);
+    let expected = ::world::block_collision_box(62, || None).unwrap();
+    assert!(matches!(
+        reader.cell([2, 65, 2]).unwrap(),
+        CellBoxes::One(b) if b == expected
+    ));
+    assert!(matches!(reader.cell([4, 65, 2]).unwrap(), CellBoxes::Empty));
 }
 
-// Contract double: accepted geometry consumes the read adapter, not a motion provider.
 struct GeometryConsumerDouble<'a, 'b>(&'a AuthorityReadView<'b>);
 impl actor_placement::PlacementWorld for GeometryConsumerDouble<'_, '_> {
     fn ready_revision(&self, key: ChunkKey) -> Option<u64> {

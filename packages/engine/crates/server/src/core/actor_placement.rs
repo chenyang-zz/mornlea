@@ -3,9 +3,8 @@
 
 use super::contracts::{ChunkKey, ServerError};
 use super::state::AuthorityReadView;
-use crate::core::actor_motion::collision_cell;
 use domain::{BlockPos, ChunkPos, Dimension};
-use engine::native::contracts::collision::Aabb;
+use engine::native::contracts::collision::{Aabb, CollisionBox};
 
 mod spawn;
 pub use spawn::{scan_spawn_column, spawn_chunk_keys, spawn_columns};
@@ -165,13 +164,14 @@ pub fn body_space(
                         ready: false,
                     });
                 };
-                for local in collision_cell(block)?.boxes() {
-                    if overlaps(shape.bounds, translated(*local, x, y, z)) {
-                        return Ok(BodySpace {
-                            free: false,
-                            ready: true,
-                        });
-                    }
+                if let Some(local) = world::block_collision_box(block, || {
+                    world.block_at(dimension, BlockPos::new(x as i32, (y - 1) as i32, z as i32))
+                }) && overlaps(shape.bounds, translated_box(local, x, y, z))
+                {
+                    return Ok(BodySpace {
+                        free: false,
+                        ready: true,
+                    });
                 }
             }
         }
@@ -199,14 +199,14 @@ pub fn support_contact(
             let mut supported = false;
             if let Some(block) =
                 world.block_at(dimension, BlockPos::new(x as i32, y as i32, z as i32))
+                && let Some(local) = world::block_collision_box(block, || {
+                    world.block_at(dimension, BlockPos::new(x as i32, (y - 1) as i32, z as i32))
+                })
             {
-                for local in collision_cell(block)?.boxes() {
-                    let b = translated(*local, x, y, z);
-                    if b.maximum[1] < position[1] - GROUND_PROBE - EPSILON
-                        || b.maximum[1] > position[1] + EPSILON
-                    {
-                        continue;
-                    }
+                let b = translated_box(local, x, y, z);
+                if b.maximum[1] >= position[1] - GROUND_PROBE - EPSILON
+                    && b.maximum[1] <= position[1] + EPSILON
+                {
                     if horizontal_overlap(shape.bounds, b) {
                         contact.any = true;
                     }
@@ -216,7 +216,6 @@ pub fn support_contact(
                         && b.maximum[2] >= shape.bounds.maximum[2].min((z + 1) as f32)
                     {
                         supported = true;
-                        break;
                     }
                 }
             }
@@ -374,11 +373,11 @@ fn checked_floor(value: f32) -> Result<i32, ServerError> {
     }
     Ok(value as i32)
 }
-fn translated(local: Aabb, x: i64, y: i64, z: i64) -> Aabb {
-    let offset = [x as f32, y as f32, z as f32];
+fn translated_box(local: CollisionBox, x: i64, y: i64, z: i64) -> Aabb {
+    let offset = [x as f64, y as f64, z as f64];
     Aabb {
-        minimum: std::array::from_fn(|axis| local.minimum[axis] + offset[axis]),
-        maximum: std::array::from_fn(|axis| local.maximum[axis] + offset[axis]),
+        minimum: std::array::from_fn(|axis| (local.minimum[axis] + offset[axis]) as f32),
+        maximum: std::array::from_fn(|axis| (local.maximum[axis] + offset[axis]) as f32),
     }
 }
 fn horizontal_overlap(a: Aabb, b: Aabb) -> bool {

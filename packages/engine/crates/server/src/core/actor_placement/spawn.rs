@@ -93,40 +93,33 @@ pub fn scan_spawn_column(
                 site: None,
             });
         };
-        let cell = collision_cell(block)?;
-        let mut tops = [0.0; 8];
-        let count = cell.boxes().len();
-        for (index, b) in cell.boxes().iter().enumerate() {
-            let mut insert = index;
-            while insert > 0 && tops[insert - 1] < b.maximum[1] {
-                tops[insert] = tops[insert - 1];
-                insert -= 1;
-            }
-            tops[insert] = b.maximum[1];
+        let Some(local) = world::block_collision_box(block, || {
+            world.block_at(dimension, BlockPos::new(column.x, y - 1, column.z))
+        }) else {
+            continue;
+        };
+        let top = local.maximum[1] as f32;
+        let position = [column.x as f32 + 0.5, y as f32 + top, column.z as f32 + 0.5];
+        let space = body_space(world, dimension, position)?;
+        if !space.ready {
+            return Ok(ColumnSpawn {
+                ready: false,
+                site: None,
+            });
         }
-        for top in &tops[..count] {
-            let position = [column.x as f32 + 0.5, y as f32 + top, column.z as f32 + 0.5];
-            let space = body_space(world, dimension, position)?;
-            if !space.ready {
-                return Ok(ColumnSpawn {
-                    ready: false,
-                    site: None,
-                });
-            }
-            if !space.free || !support_contact(world, dimension, position)?.complete {
-                continue;
-            }
-            let tier = spawn_tier(world, dimension, position, eye_height)?;
-            let site = SpawnSite { position, tier };
-            if tier == SpawnTier::Dry {
-                return Ok(ColumnSpawn {
-                    ready: true,
-                    site: Some(site),
-                });
-            }
-            if best.is_none_or(|previous| tier_rank(tier) < tier_rank(previous.tier)) {
-                best = Some(site);
-            }
+        if !space.free || !support_contact(world, dimension, position)?.complete {
+            continue;
+        }
+        let tier = spawn_tier(world, dimension, position, eye_height)?;
+        let site = SpawnSite { position, tier };
+        if tier == SpawnTier::Dry {
+            return Ok(ColumnSpawn {
+                ready: true,
+                site: Some(site),
+            });
+        }
+        if best.is_none_or(|previous| tier_rank(tier) < tier_rank(previous.tier)) {
+            best = Some(site);
         }
     }
     Ok(ColumnSpawn {

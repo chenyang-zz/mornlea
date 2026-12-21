@@ -1,416 +1,383 @@
-mod bounds;
-use bounds::*;
-const HEADER_BYTES: usize = 64;
-const CELL_BYTES: usize = 196;
-pub(crate) const PLAYER_WIDTH: f32 = 0.6;
-pub(crate) const PLAYER_HEIGHT: f32 = 1.8;
-pub(crate) const EPSILON: f32 = 1e-5;
-pub(crate) const GROUND_PROBE: f32 = 1e-4;
+mod scan;
 
-pub(crate) const COLLISION_STEP_HEIGHT_OFFSET: usize = 36;
+use crate::native::contracts::collision::{
+    COLLISION_EPSILON, CollisionBox, CollisionError, CollisionWorld, PLAYER_HEIGHT, PLAYER_WIDTH,
+};
+use scan::{
+    InlineColliders, TaggedBox, collect_colliders, collect_step_heights, slab_hits_collider,
+};
 
-type Vector = [f32; 3];
+const STEP_DOWN_PAD: f64 = 1.0e-5_f32 as f64;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Bounds {
-    pub minimum: Vector,
-    pub maximum: Vector,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct MoveResult {
-    position: Vector,
+#[derive(Clone, Copy, Debug)]
+struct SweepOutcome {
+    resolved: [f64; 3],
     clipped: [bool; 3],
-    on_ground: bool,
     hit_unknown: bool,
+    horiz_dist_sq: f64,
 }
 
-struct CollisionInput<'a> {
-    bytes: &'a [u8],
-    position: Vector,
-    displacement: Vector,
-    began_grounded: bool,
-    step_height: f32,
-    origin: [i32; 3],
-    dimensions: [u32; 3],
-}
-
-pub(crate) trait CollisionCells {
-    /// Native views admit each actual read prism before traversal. Legacy byte
-    /// callers keep their established admission and panic-to-status boundary.
-    fn scan_is_admitted(&self, _minimum: [f32; 3], _maximum: [f32; 3]) -> bool {
-        true
-    }
-
-    fn loaded(&self, position: [i32; 3]) -> bool;
-    fn count(&self, position: [i32; 3]) -> usize;
-    fn bounds(&self, position: [i32; 3], index: usize) -> Bounds;
-    fn unknown_bounds(&self, position: [i32; 3]) -> Bounds {
-        block_bounds(
-            position,
-            Bounds {
-                minimum: [0.0; 3],
-                maximum: [1.0; 3],
-            },
-        )
-    }
-}
-
-pub(crate) struct CollisionInputData<'a, C: CollisionCells> {
-    pub(crate) cells: &'a C,
-    pub(crate) position: Vector,
-    pub(crate) displacement: Vector,
-    pub(crate) began_grounded: bool,
-    pub(crate) step_height: f32,
-}
-
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FinalResult {
-    pub position: Vector,
+    pub position: [f32; 3],
     pub clipped: [bool; 3],
     pub on_ground: bool,
     pub used_step: bool,
     pub hit_unknown: bool,
 }
-#[derive(Clone, Copy)]
-struct Cell<'a> {
-    bytes: &'a [u8],
-    position: [i32; 3],
-}
 
-impl<'a> CollisionInput<'a> {
-    fn decode(bytes: &'a [u8]) -> Self {
-        let position = [read_f32(bytes, 8), read_f32(bytes, 12), read_f32(bytes, 16)];
-        let displacement = [
-            read_f32(bytes, 20),
-            read_f32(bytes, 24),
-            read_f32(bytes, 28),
-        ];
-        let began_grounded = bytes[32] == 1;
-        let step_height = read_f32(bytes, COLLISION_STEP_HEIGHT_OFFSET);
-        let origin = [
-            read_i32(bytes, 40),
-            read_i32(bytes, 44),
-            read_i32(bytes, 48),
-        ];
-        let dimensions = [
-            read_u32(bytes, 52),
-            read_u32(bytes, 56),
-            read_u32(bytes, 60),
-        ];
-        Self::from_parts(
-            position,
-            displacement,
-            began_grounded,
-            step_height,
-            origin,
-            dimensions,
-            &bytes[HEADER_BYTES..],
-        )
-    }
-
-    fn from_parts(
-        position: Vector,
-        displacement: Vector,
-        began_grounded: bool,
-        step_height: f32,
-        origin: [i32; 3],
-        dimensions: [u32; 3],
-        cells: &'a [u8],
-    ) -> Self {
-        Self {
-            bytes: cells,
-            position,
-            displacement,
-            began_grounded,
-            step_height,
-            origin,
-            dimensions,
-        }
-    }
-
-    fn cell(&self, position: [i32; 3]) -> Cell<'a> {
-        let x = i64::from(position[0]) - i64::from(self.origin[0]);
-        let y = i64::from(position[1]) - i64::from(self.origin[1]);
-        let z = i64::from(position[2]) - i64::from(self.origin[2]);
-        debug_assert!(x >= 0 && x < i64::from(self.dimensions[0]));
-        debug_assert!(y >= 0 && y < i64::from(self.dimensions[1]));
-        debug_assert!(z >= 0 && z < i64::from(self.dimensions[2]));
-        let index = ((y as usize * self.dimensions[0] as usize) + x as usize)
-            * self.dimensions[2] as usize
-            + z as usize;
-        let offset = index * CELL_BYTES;
-        Cell {
-            bytes: &self.bytes[offset..offset + CELL_BYTES],
-            position,
-        }
-    }
-}
-
-impl<'a> CollisionCells for CollisionInput<'a> {
-    fn loaded(&self, position: [i32; 3]) -> bool {
-        self.cell(position).loaded()
-    }
-    fn count(&self, position: [i32; 3]) -> usize {
-        self.cell(position).count()
-    }
-    fn bounds(&self, position: [i32; 3], index: usize) -> Bounds {
-        self.cell(position).bounds(index)
-    }
-    fn unknown_bounds(&self, position: [i32; 3]) -> Bounds {
-        self.cell(position).unknown_bounds()
-    }
-}
-
-impl Cell<'_> {
-    fn loaded(&self) -> bool {
-        self.bytes[0] == 1
-    }
-
-    fn count(&self) -> usize {
-        self.bytes[1] as usize
-    }
-
-    fn bounds(&self, index: usize) -> Bounds {
-        let offset = 4 + index * 24;
-        let local = Bounds {
-            minimum: [
-                read_f32(self.bytes, offset),
-                read_f32(self.bytes, offset + 4),
-                read_f32(self.bytes, offset + 8),
-            ],
-            maximum: [
-                read_f32(self.bytes, offset + 12),
-                read_f32(self.bytes, offset + 16),
-                read_f32(self.bytes, offset + 20),
-            ],
-        };
-        block_bounds(self.position, local)
-    }
-
-    fn unknown_bounds(&self) -> Bounds {
-        block_bounds(
-            self.position,
-            Bounds {
-                minimum: [0.0; 3],
-                maximum: [1.0; 3],
-            },
-        )
-    }
-}
-
-pub(crate) fn resolve_collision(bytes: &[u8]) -> [u8; 16] {
-    let input = CollisionInput::decode(bytes);
-    resolve_collision_input(input)
-}
-
-// 供 Task 5 的 step.rs 零拷贝复用 cells。
-pub(crate) fn resolve_collision_parts(
-    position: Vector,
-    displacement: Vector,
-    began_grounded: bool,
-    step_height: f32,
-    origin: [i32; 3],
-    dimensions: [u32; 3],
-    cells: &[u8],
-) -> [u8; 16] {
-    let input = CollisionInput::from_parts(
-        position,
-        displacement,
-        began_grounded,
-        step_height,
-        origin,
-        dimensions,
-        cells,
-    );
-    resolve_collision_input(input)
-}
-
-fn resolve_collision_input(input: CollisionInput<'_>) -> [u8; 16] {
-    let data = CollisionInputData {
-        cells: &input,
-        position: input.position,
-        displacement: input.displacement,
-        began_grounded: input.began_grounded,
-        step_height: input.step_height,
-    };
-    let result = resolve_move_and_step(&data);
-    encode_result(
-        MoveResult {
-            position: result.position,
-            clipped: result.clipped,
-            on_ground: result.on_ground,
-            hit_unknown: result.hit_unknown,
-        },
-        result.used_step,
-    )
-}
-
-pub(crate) fn resolve_move_and_step<C: CollisionCells>(
-    input: &CollisionInputData<'_, C>,
-) -> FinalResult {
-    let mut ordinary = resolve_move(input);
-    let mut used_step = false;
-    if (ordinary.clipped[0] || ordinary.clipped[2])
-        && (input.began_grounded || ordinary.on_ground)
-        && (input.displacement[0] != 0.0 || input.displacement[2] != 0.0)
-    {
-        let (stepped, accepted) = resolve_step_move(input);
-        if accepted
-            && horizontal_distance_squared(input.position, stepped.position)
-                > horizontal_distance_squared(input.position, ordinary.position)
-        {
-            ordinary = stepped;
-            used_step = true;
-        }
-    }
-    FinalResult {
-        position: ordinary.position,
-        clipped: ordinary.clipped,
-        on_ground: ordinary.on_ground,
-        used_step,
-        hit_unknown: ordinary.hit_unknown,
-    }
-}
-
-fn resolve_move<C: CollisionCells>(input: &CollisionInputData<'_, C>) -> MoveResult {
-    let mut result = MoveResult {
-        position: input.position,
-        ..MoveResult::default()
-    };
-    for axis in [1, 0, 2] {
-        let (moved, clipped, hit_unknown) =
-            clip_axis(input, result.position, axis, input.displacement[axis]);
-        result.position[axis] += moved;
-        result.clipped[axis] = clipped;
-        result.hit_unknown |= hit_unknown;
-        if axis == 1 && clipped && input.displacement[axis] < 0.0 {
-            result.on_ground = true;
-        }
-    }
-
-    let (_, supported, hit_unknown) = clip_axis(input, result.position, 1, -GROUND_PROBE);
-    result.on_ground = supported;
-    result.hit_unknown |= hit_unknown;
-    result
-}
-
-fn resolve_step_move<C: CollisionCells>(input: &CollisionInputData<'_, C>) -> (MoveResult, bool) {
-    let mut result = MoveResult {
-        position: input.position,
-        ..MoveResult::default()
-    };
-    let (rise, rise_clipped, rise_unknown) =
-        clip_axis(input, result.position, 1, input.step_height);
-    result.position[1] += rise;
-    result.clipped[1] = rise_clipped;
-    result.hit_unknown = rise_unknown;
-    if result.hit_unknown {
-        return (result, false);
-    }
-
-    for axis in [0, 2] {
-        let (moved, clipped, hit_unknown) =
-            clip_axis(input, result.position, axis, input.displacement[axis]);
-        result.position[axis] += moved;
-        result.clipped[axis] = clipped;
-        result.hit_unknown |= hit_unknown;
-    }
-    if result.hit_unknown {
-        return (result, false);
-    }
-
-    let down = -(rise + 0_f32.max(-input.displacement[1]));
-    let (moved, clipped, hit_unknown) = clip_axis(input, result.position, 1, down);
-    result.position[1] += moved;
-    result.clipped[1] |= clipped;
-    result.hit_unknown |= hit_unknown;
-    if result.hit_unknown {
-        return (result, false);
-    }
-
-    let (_, on_ground, hit_unknown) = clip_axis(input, result.position, 1, -GROUND_PROBE);
-    result.on_ground = on_ground;
-    result.hit_unknown |= hit_unknown;
-    if result.hit_unknown || !result.on_ground {
-        return (result, false);
-    }
-    let (clear, hit_unknown) = bounds_are_collision_free(input, result.position);
-    if !clear || hit_unknown {
-        result.hit_unknown |= hit_unknown;
-        return (result, false);
-    }
-    (result, true)
-}
-
-fn player_bounds(position: Vector) -> Bounds {
+#[inline]
+fn player_box(position: [f64; 3]) -> CollisionBox {
     let half_width = PLAYER_WIDTH / 2.0;
-    Bounds {
-        minimum: [
+    CollisionBox::new(
+        [
             position[0] - half_width,
             position[1],
             position[2] - half_width,
         ],
-        maximum: [
+        [
             position[0] + half_width,
             position[1] + PLAYER_HEIGHT,
             position[2] + half_width,
         ],
-    }
+    )
 }
 
-fn next_after(value: f32, toward: f32) -> f32 {
-    if value == toward {
-        return toward;
-    }
-    if value == 0.0 {
-        return if toward > 0.0 {
-            f32::from_bits(1)
-        } else {
-            f32::from_bits(0x8000_0001)
-        };
-    }
-    let bits = value.to_bits();
-    if (toward > value) == (value > 0.0) {
-        f32::from_bits(bits + 1)
+#[inline]
+fn axis_order(movement: [f64; 3]) -> [usize; 3] {
+    if movement[0].abs() < movement[2].abs() {
+        [1, 2, 0]
     } else {
-        f32::from_bits(bits - 1)
+        [1, 0, 2]
     }
 }
 
-fn encode_result(result: MoveResult, used_step: bool) -> [u8; 16] {
-    let mut output = [0_u8; 16];
-    for (axis, value) in result.position.into_iter().enumerate() {
-        output[axis * 4..axis * 4 + 4].copy_from_slice(&value.to_bits().to_le_bytes());
+#[inline]
+fn collide_box(axis: usize, entity: CollisionBox, collider: CollisionBox, amount: f64) -> f64 {
+    if amount.abs() < COLLISION_EPSILON {
+        return 0.0;
     }
-    for (axis, clipped) in result.clipped.into_iter().enumerate() {
-        if clipped {
-            output[12] |= 1 << axis;
+    let p = (axis + 1) % 3;
+    let q = (axis + 2) % 3;
+    if entity.minimum[p] + COLLISION_EPSILON >= collider.maximum[p]
+        || entity.maximum[p] - COLLISION_EPSILON < collider.minimum[p]
+    {
+        return amount;
+    }
+    if entity.minimum[q] + COLLISION_EPSILON >= collider.maximum[q]
+        || entity.maximum[q] - COLLISION_EPSILON < collider.minimum[q]
+    {
+        return amount;
+    }
+    if amount > 0.0 {
+        let v_max = entity.maximum[axis] - COLLISION_EPSILON;
+        if v_max < collider.minimum[axis] && v_max < collider.maximum[axis] {
+            let distance = collider.minimum[axis] - entity.maximum[axis];
+            if distance >= -COLLISION_EPSILON {
+                return amount.min(distance);
+            }
+        }
+    } else if amount < 0.0 && entity.minimum[axis] + COLLISION_EPSILON >= collider.maximum[axis] {
+        let distance = collider.maximum[axis] - entity.minimum[axis];
+        if distance <= COLLISION_EPSILON {
+            return amount.max(distance);
         }
     }
-    output[13] = u8::from(result.on_ground);
-    output[14] = u8::from(used_step);
-    output[15] = u8::from(result.hit_unknown);
-    output
+    amount
 }
 
-fn read_u32(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(
-        bytes[offset..offset + 4]
-            .try_into()
-            .expect("validated range"),
+fn resolve_axes(start: CollisionBox, movement: [f64; 3], colliders: &[TaggedBox]) -> SweepOutcome {
+    if colliders.is_empty() {
+        return SweepOutcome {
+            resolved: movement,
+            clipped: [false; 3],
+            hit_unknown: false,
+            horiz_dist_sq: movement[0] * movement[0] + movement[2] * movement[2],
+        };
+    }
+    let mut resolved = [0.0; 3];
+    let mut clipped = [false; 3];
+    let mut hit_unknown = false;
+    let mut moved_box = start;
+
+    for axis in axis_order(movement) {
+        let requested = movement[axis];
+        if requested == 0.0 {
+            continue;
+        }
+        if requested.abs() < COLLISION_EPSILON {
+            continue;
+        }
+        let mut best_moved = requested;
+        let mut axis_clipped = false;
+        let mut axis_unknown = false;
+        for collider in colliders {
+            let raw = collide_box(axis, moved_box, collider.bounds, requested);
+            if raw == requested {
+                continue;
+            }
+            let effective = if raw.abs() < COLLISION_EPSILON {
+                0.0
+            } else {
+                raw
+            };
+            if !axis_clipped {
+                axis_clipped = true;
+                best_moved = effective;
+                axis_unknown = collider.unknown;
+            } else {
+                let closer = if requested > 0.0 {
+                    effective < best_moved
+                } else {
+                    effective > best_moved
+                };
+                if closer {
+                    best_moved = effective;
+                    axis_unknown = collider.unknown;
+                } else if effective == best_moved {
+                    axis_unknown |= collider.unknown;
+                }
+            }
+        }
+        resolved[axis] = best_moved;
+        clipped[axis] = axis_clipped;
+        hit_unknown |= axis_unknown;
+        if best_moved != 0.0 {
+            moved_box.minimum[axis] += best_moved;
+            moved_box.maximum[axis] += best_moved;
+        }
+    }
+
+    SweepOutcome {
+        resolved,
+        clipped,
+        hit_unknown,
+        horiz_dist_sq: resolved[0] * resolved[0] + resolved[2] * resolved[2],
+    }
+}
+
+#[inline]
+fn round_up_f32(target: f64) -> f32 {
+    let narrowed = target as f32;
+    if !narrowed.is_finite() {
+        return narrowed;
+    }
+    if f64::from(narrowed) < target {
+        narrowed.next_up()
+    } else {
+        narrowed
+    }
+}
+
+#[inline]
+fn round_down_f32(target: f64) -> f32 {
+    let narrowed = target as f32;
+    if !narrowed.is_finite() {
+        return narrowed;
+    }
+    if f64::from(narrowed) > target {
+        narrowed.next_down()
+    } else {
+        narrowed
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn narrow_position<W: CollisionWorld>(
+    world: &mut W,
+    scanned: CollisionBox,
+    colliders: &[TaggedBox],
+    origin: [f32; 3],
+    resolved: [f64; 3],
+    requested: [f64; 3],
+    clipped: [bool; 3],
+    on_ground: bool,
+    used_step: bool,
+    step_hit_ceiling: bool,
+) -> Result<[f32; 3], ()> {
+    let mut cur_pos = [0.0f64; 3];
+    for axis in 0..3 {
+        let target = f64::from(origin[axis]) + resolved[axis];
+        if !target.is_finite() {
+            return Err(());
+        }
+        cur_pos[axis] = target;
+    }
+    let mut out = [0.0f32; 3];
+    for axis in axis_order(requested) {
+        let target = cur_pos[axis];
+        if resolved[axis] == 0.0 && !(axis == 1 && (on_ground || used_step)) {
+            out[axis] = origin[axis];
+            cur_pos[axis] = f64::from(origin[axis]);
+            continue;
+        }
+        let safe = if axis == 1 && used_step {
+            if step_hit_ceiling {
+                round_down_f32(target)
+            } else {
+                round_up_f32(target)
+            }
+        } else if axis == 1 && on_ground {
+            round_up_f32(target)
+        } else if requested[axis] > 0.0 {
+            round_down_f32(target)
+        } else if requested[axis] < 0.0 {
+            round_up_f32(target)
+        } else {
+            target as f32
+        };
+        if !safe.is_finite() {
+            return Err(());
+        }
+        let chosen =
+            if clipped[axis] || (axis == 1 && (on_ground || used_step)) || requested[axis] == 0.0 {
+                safe
+            } else {
+                let nearest = target as f32;
+                if !nearest.is_finite() {
+                    return Err(());
+                }
+                let positive = requested[axis] > 0.0;
+                let overshot = if positive {
+                    f64::from(nearest) > target
+                } else {
+                    f64::from(nearest) < target
+                };
+                if !overshot {
+                    nearest
+                } else {
+                    let cur_box = player_box(cur_pos);
+                    let mut next_pos = cur_pos;
+                    next_pos[axis] = f64::from(nearest);
+                    let next_box = player_box(next_pos);
+                    let p = (axis + 1) % 3;
+                    let q = (axis + 2) % 3;
+                    let mut min = [0.0f64; 3];
+                    let mut max = [0.0f64; 3];
+                    min[p] = cur_box.minimum[p] + COLLISION_EPSILON;
+                    max[p] = cur_box.maximum[p] - COLLISION_EPSILON;
+                    min[q] = cur_box.minimum[q] + COLLISION_EPSILON;
+                    max[q] = cur_box.maximum[q] - COLLISION_EPSILON;
+                    if positive {
+                        min[axis] = cur_box.maximum[axis];
+                        max[axis] = next_box.maximum[axis];
+                    } else {
+                        min[axis] = next_box.minimum[axis];
+                        max[axis] = cur_box.minimum[axis];
+                    }
+                    let slab = CollisionBox::new(min, max);
+                    if slab_hits_collider(world, slab, axis, positive, scanned, colliders) {
+                        safe
+                    } else {
+                        nearest
+                    }
+                }
+            };
+        out[axis] = chosen;
+        cur_pos[axis] = f64::from(chosen);
+    }
+    Ok(out)
+}
+
+pub(crate) fn resolve_move_world<W: CollisionWorld>(
+    world: &mut W,
+    position: [f32; 3],
+    displacement: [f32; 3],
+    began_grounded: bool,
+    step_height: f32,
+) -> Result<FinalResult, CollisionError<W::Error>> {
+    if !step_height.is_finite() || !position.into_iter().chain(displacement).all(f32::is_finite) {
+        return Err(CollisionError::InvalidInput);
+    }
+    if displacement == [0.0, 0.0, 0.0] {
+        return Ok(FinalResult {
+            position,
+            clipped: [false; 3],
+            on_ground: false,
+            used_step: false,
+            hit_unknown: false,
+        });
+    }
+
+    let pos_f64 = position.map(f64::from);
+    let movement = displacement.map(f64::from);
+    let entity_box = player_box(pos_f64);
+    let mut colliders = InlineColliders::new();
+    let mut scanned =
+        collect_colliders(world, entity_box.expand_towards(movement), &mut colliders)?;
+    let ordinary = resolve_axes(entity_box, movement, colliders.as_slice());
+    let landed = ordinary.clipped[1] && movement[1] < 0.0;
+
+    let mut final_resolved = ordinary.resolved;
+    let mut final_clipped = ordinary.clipped;
+    let mut final_unknown = ordinary.hit_unknown;
+    let mut used_step = false;
+    let mut step_hit_ceiling = false;
+
+    if step_height > 0.0
+        && (landed || began_grounded)
+        && (ordinary.clipped[0] || ordinary.clipped[2])
+    {
+        let step_box = if landed {
+            entity_box.translate([0.0, ordinary.resolved[1], 0.0])
+        } else {
+            entity_box
+        };
+        let mut query = step_box.expand_towards([movement[0], f64::from(step_height), movement[2]]);
+        if !landed {
+            query = query.expand_towards([0.0, -STEP_DOWN_PAD, 0.0]);
+        }
+        scanned = collect_colliders(world, query, &mut colliders)?;
+        let heights = collect_step_heights(
+            step_box,
+            colliders.as_slice(),
+            step_height,
+            ordinary.resolved[1] as f32,
+        );
+        for &height in heights.as_slice() {
+            let candidate = resolve_axes(
+                step_box,
+                [movement[0], f64::from(height), movement[2]],
+                colliders.as_slice(),
+            );
+            if !candidate.hit_unknown && candidate.horiz_dist_sq > ordinary.horiz_dist_sq {
+                let total_y = candidate.resolved[1] + (step_box.minimum[1] - entity_box.minimum[1]);
+                final_resolved = [candidate.resolved[0], total_y, candidate.resolved[2]];
+                final_clipped = [
+                    candidate.clipped[0],
+                    total_y != movement[1] || candidate.clipped[1],
+                    candidate.clipped[2],
+                ];
+                final_unknown = false;
+                used_step = true;
+                step_hit_ceiling = candidate.clipped[1];
+                break;
+            }
+        }
+    }
+
+    let on_ground = movement[1] < 0.0 && final_clipped[1];
+    let final_position = narrow_position(
+        world,
+        scanned,
+        colliders.as_slice(),
+        position,
+        final_resolved,
+        movement,
+        final_clipped,
+        on_ground,
+        used_step,
+        step_hit_ceiling,
     )
-}
+    .map_err(|()| CollisionError::InvalidInput)?;
 
-fn read_i32(bytes: &[u8], offset: usize) -> i32 {
-    i32::from_le_bytes(
-        bytes[offset..offset + 4]
-            .try_into()
-            .expect("validated range"),
-    )
-}
-
-fn read_f32(bytes: &[u8], offset: usize) -> f32 {
-    f32::from_bits(read_u32(bytes, offset))
+    Ok(FinalResult {
+        position: final_position,
+        clipped: final_clipped,
+        on_ground,
+        used_step,
+        hit_unknown: final_unknown,
+    })
 }
 
 #[cfg(test)]

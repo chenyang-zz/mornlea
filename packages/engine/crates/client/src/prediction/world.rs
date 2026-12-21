@@ -1,8 +1,7 @@
-//! Bounded numerical views borrow the confirmed owner anew at each actual position.
-
 use super::*;
 use crate::runtime_data;
-use engine::native::contracts::CollisionCell;
+use crate::session::WorldBlockCursor;
+use engine::native::contracts::collision::{CellBoxes, CollisionError, CollisionWorld};
 
 #[derive(Clone, Copy)]
 pub(super) enum BorrowedEnvironment<'a> {
@@ -16,45 +15,44 @@ impl BorrowedEnvironment<'_> {
         state: PhysicsState,
         control: &PlayerControl,
     ) -> Result<(PhysicsState, [bool; 3], bool, bool), ClientError> {
-        let fluid = match self {
-            Self::Grid(environment) => environment.body_in_fluid(),
-            Self::World(world, dimension) => body_in_fluid(world, dimension, state.position)?,
-        };
         let map_error = |error| match error {
             KernelError::InvalidInput => ClientError::InvalidInput,
             _ => ClientError::Internal,
         };
-        let motion =
-            PreparedMotion::try_new(state, physics_controls(control, fluid), F1_DEFAULT_TUNING)
-                .map_err(map_error)?;
         let result = match self {
-            Self::Grid(environment) => motion.resolve(*environment.grid()),
-            Self::World(world, dimension) => {
-                let sweep = motion.sweep();
-                let lower = [
-                    f64::from(state.position[0]) + f64::from(sweep.minimum[0]) - 0.3,
-                    f64::from(state.position[1]) + f64::from(sweep.minimum[1]),
-                    f64::from(state.position[2]) + f64::from(sweep.minimum[2]) - 0.3,
-                ];
-                let upper = [
-                    f64::from(state.position[0]) + f64::from(sweep.maximum[0]) + 0.3,
-                    f64::from(state.position[1])
-                        + f64::from(sweep.maximum[1])
-                        + 1.8
-                        + f64::from(F1_DEFAULT_TUNING.step_height),
-                    f64::from(state.position[2]) + f64::from(sweep.maximum[2]) + 0.3,
-                ];
-                let mut minimum = [0; 3];
-                let mut maximum = [0; 3];
-                for axis in 0..3 {
-                    minimum[axis] = checked_integer(lower[axis].floor() - 1.0)?;
-                    maximum[axis] = checked_integer(upper[axis].floor() + 1.0)?;
-                }
-                let owned = WorldGrid::new(world, dimension, minimum, maximum)?;
-                motion.resolve(owned.borrow()?)
+            Self::Grid(environment) => {
+                let fluid = environment.body_in_fluid();
+                let motion = PreparedMotion::try_new(
+                    state,
+                    physics_controls(control, fluid),
+                    F1_DEFAULT_TUNING,
+                )
+                .map_err(map_error)?;
+                motion.resolve(*environment.grid()).map_err(map_error)?
             }
-        }
-        .map_err(map_error)?;
+            Self::World(world, dimension) => {
+                let mut cursor = world.block_cursor(dimension);
+                let fluid = body_in_fluid(&mut cursor, state.position)?;
+                let motion = PreparedMotion::try_new(
+                    state,
+                    physics_controls(control, fluid),
+                    F1_DEFAULT_TUNING,
+                )
+                .map_err(map_error)?;
+                let sweep = motion.sweep();
+                validate_sweep_bounds(
+                    state.position,
+                    [sweep.minimum, sweep.maximum],
+                    F1_DEFAULT_TUNING.step_height,
+                )?;
+                motion
+                    .resolve_world(&mut ClientCollisionWorld { cursor })
+                    .map_err(|error| match error {
+                        CollisionError::InvalidInput => ClientError::InvalidInput,
+                        CollisionError::World(client_error) => client_error,
+                    })?
+            }
+        };
         Ok((
             result.state,
             result.clipped,
@@ -92,61 +90,67 @@ fn checked_integer(value: f64) -> Result<i32, ClientError> {
     Ok(value as i32)
 }
 
-struct WorldGrid {
-    origin: [i32; 3],
-    dimensions: [u32; 3],
-    cells: Vec<CollisionCell>,
+fn validate_sweep_bounds(
+    position: [f32; 3],
+    sweep: [[f32; 3]; 2],
+    step_height: f32,
+) -> Result<(), ClientError> {
+    let lower = [
+        f64::from(position[0]) + f64::from(sweep[0][0]) - 0.3,
+        f64::from(position[1]) + f64::from(sweep[0][1]),
+        f64::from(position[2]) + f64::from(sweep[0][2]) - 0.3,
+    ];
+    let upper = [
+        f64::from(position[0]) + f64::from(sweep[1][0]) + 0.3,
+        f64::from(position[1]) + f64::from(sweep[1][1]) + 1.8 + f64::from(step_height),
+        f64::from(position[2]) + f64::from(sweep[1][2]) + 0.3,
+    ];
+    let mut count = 1u64;
+    for axis in 0..3 {
+        let min = checked_integer(lower[axis].floor() - 1.0)?;
+        let max = checked_integer(upper[axis].floor() + 1.0)?;
+        let length = i64::from(max) - i64::from(min) + 1;
+        let dim = u32::try_from(length).map_err(|_| ClientError::Capacity)?;
+        count = count
+            .checked_mul(u64::from(dim))
+            .ok_or(ClientError::Capacity)?;
+    }
+    if count == 0 || count > 4096 {
+        return Err(ClientError::Capacity);
+    }
+    Ok(())
 }
 
-impl WorldGrid {
-    fn new(
-        world: &WorldConfirmed,
-        dimension: Dimension,
-        minimum: [i32; 3],
-        maximum: [i32; 3],
-    ) -> Result<Self, ClientError> {
-        let mut dimensions = [0; 3];
-        let mut count = 1u64;
-        for axis in 0..3 {
-            let length = i64::from(maximum[axis]) - i64::from(minimum[axis]) + 1;
-            dimensions[axis] = u32::try_from(length).map_err(|_| ClientError::Capacity)?;
-            count = count
-                .checked_mul(u64::from(dimensions[axis]))
-                .ok_or(ClientError::Capacity)?;
-        }
-        if count == 0 || count > 4096 {
-            return Err(ClientError::Capacity);
-        }
-        let mut cells = Vec::with_capacity(count as usize);
-        // Native numerical views use YXZ; compact chunk storage uses YZX.
-        for y in minimum[1]..=maximum[1] {
-            for x in minimum[0]..=maximum[0] {
-                for z in minimum[2]..=maximum[2] {
-                    cells.push(runtime_data::collision_cell(
-                        world.block_at(dimension, BlockPos::new(x, y, z)),
-                    )?);
-                }
-            }
-        }
-        Ok(Self {
-            origin: minimum,
-            dimensions,
-            cells,
+struct ClientCollisionWorld<'a> {
+    cursor: WorldBlockCursor<'a>,
+}
+
+impl CollisionWorld for ClientCollisionWorld<'_> {
+    type Error = ClientError;
+
+    fn cell(&mut self, pos: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
+        let Some(block) = self.cursor.block_at(BlockPos::new(pos[0], pos[1], pos[2])) else {
+            return Ok(CellBoxes::Unloaded);
+        };
+        let bounds = runtime_data::block_collision_box(block, || {
+            let below_y = pos[1].checked_sub(1)?;
+            self.cursor.block_at(BlockPos::new(pos[0], below_y, pos[2]))
+        })?;
+        Ok(match bounds {
+            Some(bounds) => CellBoxes::One(bounds),
+            None => CellBoxes::Empty,
         })
     }
 
-    fn borrow(&self) -> Result<CollisionGrid<'_>, ClientError> {
-        CollisionGrid::try_new(self.origin, self.dimensions, &self.cells)
-            .map_err(|_| ClientError::InvalidInput)
+    fn section_is_empty(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
+        self.cursor.section_is_empty(chunk, section_y)
     }
 }
 
 fn body_in_fluid(
-    world: &WorldConfirmed,
-    dimension: Dimension,
+    cursor: &mut WorldBlockCursor<'_>,
     position: [f32; 3],
 ) -> Result<bool, ClientError> {
-    // Match Go's float32 body bounds, excluding cells touched with zero volume.
     let lower = [position[0] - 0.3, position[1], position[2] - 0.3];
     let upper = [position[0] + 0.3, position[1] + 1.8, position[2] + 0.3];
     let mut minimum = [0; 3];
@@ -159,8 +163,8 @@ fn body_in_fluid(
     for y in minimum[1]..=maximum[1] {
         for x in minimum[0]..=maximum[0] {
             for z in minimum[2]..=maximum[2] {
-                if world
-                    .block_at(dimension, BlockPos::new(x, y, z))
+                if cursor
+                    .block_at(BlockPos::new(x, y, z))
                     .is_some_and(runtime_data::is_water)
                 {
                     return Ok(true);
