@@ -13,7 +13,8 @@ use domain::{
 };
 use protocol::{LoginStart, LoginSuccess, PlayIntent, ProtocolCodec, ServerPacket, admit_login};
 use server::contracts::*;
-use server::state::{AuthorityState, ShutdownIo, TickContext, resolve_place};
+use server::core::mutation::resolve_place;
+use server::state::{AuthorityState, ShutdownIo, TickContext};
 use storage::{Chunk, ChunkSave, ItemStack, Metadata};
 
 struct ContractServer {
