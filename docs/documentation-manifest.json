@@ -53,6 +53,13 @@
       ]
     },
     {
+      "id": "root-security-review-guidelines",
+      "classification": "machine",
+      "paths": [
+        "SECURITY.md"
+      ]
+    },
+    {
       "id": "root-readme",
       "classification": "bilingual",
       "paths": [
