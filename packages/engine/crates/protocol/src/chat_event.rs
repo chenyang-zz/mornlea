@@ -28,6 +28,7 @@
 //! domain expresses that absence by the variant shape, and no other branch
 //! admits it.
 
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::chat_command::{
     CHAT_COMMAND_TEXT_MAX_BYTES, read_bounded_text, valid_bounded_text, valid_command_text,
@@ -35,7 +36,6 @@ use crate::chat_command::{
 use crate::entity_id::{CompanionId, valid_companion_name, valid_display_name};
 use crate::error::ProtocolError;
 use crate::player_id::{self, PlayerId};
-use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
 use domain::{
     ChatBody, ChatEvent as DomainChatEvent, ChatEventParts, CommandText, CompanionName,

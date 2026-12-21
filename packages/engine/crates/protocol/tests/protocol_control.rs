@@ -10,10 +10,7 @@
 //! `tests/protocol_corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
-use protocol::{
-    Disconnect, HandshakeReject, KeepAlive, KeepAliveReply, LoginReject, LoginSuccess,
-    ProtocolError, ServerHello,
-};
+use protocol::{Disconnect, KeepAlive, KeepAliveReply, LoginReject, LoginSuccess, ProtocolError};
 
 /// Identity the login success cases carry: version nibble 4 and variant bits 10.
 const CONTROL_PLAYER_ID: [u8; 16] = [
@@ -34,8 +31,6 @@ fn control_player_id() -> protocol::PlayerId {
 /// sequence for every family without generics over the packet types.
 #[derive(Debug, PartialEq)]
 enum ControlRecord {
-    ServerHello(ServerHello),
-    HandshakeReject(HandshakeReject),
     LoginSuccess(LoginSuccess),
     LoginReject(LoginReject),
     KeepAlive(KeepAlive),
@@ -46,8 +41,6 @@ enum ControlRecord {
 impl ControlRecord {
     fn validate(&self) -> Result<(), ProtocolError> {
         match self {
-            ControlRecord::ServerHello(record) => record.validate(),
-            ControlRecord::HandshakeReject(record) => record.validate(),
             ControlRecord::LoginSuccess(record) => record.validate(),
             ControlRecord::LoginReject(record) => record.validate(),
             ControlRecord::KeepAlive(record) => record.validate(),
@@ -58,8 +51,6 @@ impl ControlRecord {
 
     fn encoded_len(&self) -> Result<usize, ProtocolError> {
         match self {
-            ControlRecord::ServerHello(record) => record.encoded_len(),
-            ControlRecord::HandshakeReject(record) => record.encoded_len(),
             ControlRecord::LoginSuccess(record) => record.encoded_len(),
             ControlRecord::LoginReject(record) => record.encoded_len(),
             ControlRecord::KeepAlive(record) => record.encoded_len(),
@@ -70,8 +61,6 @@ impl ControlRecord {
 
     fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
         match self {
-            ControlRecord::ServerHello(record) => record.encode_into(dst),
-            ControlRecord::HandshakeReject(record) => record.encode_into(dst),
             ControlRecord::LoginSuccess(record) => record.encode_into(dst),
             ControlRecord::LoginReject(record) => record.encode_into(dst),
             ControlRecord::KeepAlive(record) => record.encode_into(dst),
@@ -82,8 +71,6 @@ impl ControlRecord {
 
     fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
         match self {
-            ControlRecord::ServerHello(record) => record.encode(),
-            ControlRecord::HandshakeReject(record) => record.encode(),
             ControlRecord::LoginSuccess(record) => record.encode(),
             ControlRecord::LoginReject(record) => record.encode(),
             ControlRecord::KeepAlive(record) => record.encode(),
@@ -107,29 +94,6 @@ struct ControlVector {
 /// beside the exact wire payload the Go encoder publishes for it.
 fn control_vectors() -> Vec<ControlVector> {
     vec![
-        ControlVector {
-            label: "server hello",
-            payload: vec![0x2e],
-            build: || ControlRecord::ServerHello(ServerHello::new(46).expect("current hello")),
-        },
-        ControlVector {
-            label: "handshake reject",
-            payload: vec![0x2a, 0x01, 0x00],
-            build: || {
-                ControlRecord::HandshakeReject(
-                    HandshakeReject::new(42, 1, "").expect("current reject"),
-                )
-            },
-        },
-        ControlVector {
-            label: "handshake reject with message",
-            payload: vec![0x2a, 0x01, 0x02, b'n', b'o'],
-            build: || {
-                ControlRecord::HandshakeReject(
-                    HandshakeReject::new(42, 1, "no").expect("reject with message"),
-                )
-            },
-        },
         ControlVector {
             label: "login success zero seed",
             payload: {
@@ -180,10 +144,6 @@ fn control_vectors() -> Vec<ControlVector> {
 
 fn decode_of(label: &str, payload: &[u8]) -> Result<ControlRecord, ProtocolError> {
     let decoded = match label {
-        "server hello" => ControlRecord::ServerHello(ServerHello::decode(payload)?),
-        "handshake reject" | "handshake reject with message" => {
-            ControlRecord::HandshakeReject(HandshakeReject::decode(payload)?)
-        }
         "login success zero seed" | "login success seeded" => {
             ControlRecord::LoginSuccess(LoginSuccess::decode(payload)?)
         }
@@ -320,44 +280,6 @@ struct ControlMutation {
 
 fn control_mutations() -> Vec<ControlMutation> {
     vec![
-        ControlMutation {
-            label: "server hello",
-            build: || ControlRecord::ServerHello(ServerHello::new(46).expect("current hello")),
-            mutate: |record| {
-                if let ControlRecord::ServerHello(hello) = record {
-                    hello.protocol_version = 45;
-                }
-            },
-            error: ProtocolError::UnsupportedVersion,
-        },
-        ControlMutation {
-            label: "handshake reject",
-            build: || {
-                ControlRecord::HandshakeReject(
-                    HandshakeReject::new(42, 1, "").expect("current reject"),
-                )
-            },
-            mutate: |record| {
-                if let ControlRecord::HandshakeReject(reject) = record {
-                    reject.code = 2;
-                }
-            },
-            error: ProtocolError::InvalidEnum,
-        },
-        ControlMutation {
-            label: "handshake reject with message",
-            build: || {
-                ControlRecord::HandshakeReject(
-                    HandshakeReject::new(42, 1, "no").expect("reject with message"),
-                )
-            },
-            mutate: |record| {
-                if let ControlRecord::HandshakeReject(reject) = record {
-                    reject.message = "a".repeat(257);
-                }
-            },
-            error: ProtocolError::InvalidString,
-        },
         ControlMutation {
             label: "login reject",
             build: || ControlRecord::LoginReject(LoginReject::new(1, "").expect("current reject")),
@@ -574,27 +496,6 @@ fn control_decode_rejects_one_trailing_byte() {
 #[test]
 fn control_decode_rejects_the_pinned_invalid_values() {
     assert_eq!(
-        ServerHello::decode(&[0x2d]),
-        Err(ProtocolError::UnsupportedVersion)
-    );
-
-    assert_eq!(
-        HandshakeReject::decode(&[0x2a, 0x02, 0x00]),
-        Err(ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        HandshakeReject::decode(&[0x2a, 0x01, 0x01, 0xff]),
-        Err(ProtocolError::InvalidString)
-    );
-    let mut oversized = vec![0x2a, 0x01];
-    oversized.extend(protocol::encode_uvarint(257));
-    oversized.extend(std::iter::repeat_n(b'a', 257));
-    assert_eq!(
-        HandshakeReject::decode(&oversized),
-        Err(ProtocolError::InvalidString)
-    );
-
-    assert_eq!(
         LoginSuccess::decode(&[0; 24]),
         Err(ProtocolError::InvalidIdentity)
     );
@@ -661,14 +562,6 @@ fn control_an_incomplete_message_payload_is_truncated() {
     // the three message-carrying control families, so the corpus and the Rust
     // consumer publish one category.
     assert_eq!(
-        HandshakeReject::decode(&[0x2a, 0x01, 0x02, b'n']),
-        Err(ProtocolError::Truncated)
-    );
-    assert_eq!(
-        HandshakeReject::decode(&[0x2a, 0x01, 0x02]),
-        Err(ProtocolError::Truncated)
-    );
-    assert_eq!(
         LoginReject::decode(&[0x01, 0x02, b'n']),
         Err(ProtocolError::Truncated)
     );
@@ -680,15 +573,12 @@ fn control_an_incomplete_message_payload_is_truncated() {
 
 #[test]
 fn control_packet_ids_and_reject_code_tables_are_pinned() {
-    assert_eq!(ServerHello::PACKET_ID, 0);
-    assert_eq!(HandshakeReject::PACKET_ID, 1);
     assert_eq!(LoginSuccess::PACKET_ID, 0);
     assert_eq!(LoginReject::PACKET_ID, 1);
     assert_eq!(KeepAlive::PACKET_ID, 5);
     assert_eq!(KeepAliveReply::PACKET_ID, 4);
     assert_eq!(Disconnect::PACKET_ID, 6);
 
-    assert_eq!(protocol::HANDSHAKE_VERSION_MISMATCH, 1);
     assert_eq!(protocol::LOGIN_SERVER_FULL, 1);
     assert_eq!(protocol::LOGIN_INVALID_IDENTITY, 2);
     assert_eq!(protocol::LOGIN_PLAYER_DATA_CORRUPT, 3);
@@ -705,20 +595,7 @@ fn control_packet_ids_and_reject_code_tables_are_pinned() {
 
 #[test]
 fn control_wide_values_keep_their_wire_shapes() {
-    // The version varint grows past one byte, the token and seed stay
-    // little-endian, and the version a reject answers with is informational,
-    // so it does not have to be the current protocol version.
-    let hello_payload = ServerHello::new(46)
-        .expect("hello")
-        .encode()
-        .expect("encode");
-    assert_eq!(hello_payload, vec![46]);
-
-    let reject = HandshakeReject::new(128, 1, "").expect("reject");
-    let payload = reject.encode().expect("encode");
-    assert_eq!(payload, vec![0x80, 0x01, 0x01, 0x00]);
-    assert_eq!(HandshakeReject::decode(&payload), Ok(reject));
-
+    // The token and seed stay little-endian.
     let keep_alive = KeepAlive::new(0x0102).expect("keep alive");
     let payload = keep_alive.encode().expect("encode");
     assert_eq!(

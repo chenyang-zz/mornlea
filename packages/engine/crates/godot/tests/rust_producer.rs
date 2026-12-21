@@ -48,10 +48,10 @@ mod rust_producer {
     use ::client::session::login::LoginSession;
     use domain::{
         ActiveMining, ActiveMiningParts, BlockPos, ChunkPos, ContainerKind, ContainerRef,
-        Dimension, HeldActions, HotbarSlot, Identities, LookAngles, MiningState, Movement,
-        PlayerControl, PlayerControlParts, PlayerId,
+        Dimension, HeldActions, HotbarSlot, LookAngles, MiningState, Movement, PlayerControl,
+        PlayerControlParts, PlayerId,
     };
-    use protocol::{LoginSuccess, ServerHello, write_frame};
+    use protocol::{LoginSuccess, write_frame};
 
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
     use super::client_core::producer_identity;
@@ -466,11 +466,6 @@ mod rust_producer {
     // Server-side fixtures and arena plumbing
     // ------------------------------------------------------------------
 
-    fn server_hello_frame() -> Vec<u8> {
-        let hello = ServerHello::new(Identities::current().protocol).expect("current hello");
-        write_frame(ServerHello::PACKET_ID, &hello.encode().expect("payload")).expect("hello frame")
-    }
-
     fn login_success_frame(for_player: PlayerId) -> Vec<u8> {
         let payload = LoginSuccess::new(for_player, 7).encode().expect("payload");
         write_frame(LoginSuccess::PACKET_ID, &payload).expect("login frame")
@@ -595,12 +590,6 @@ mod rust_producer {
             BoundaryValue::Text(text) => text.parse::<u64>().expect("epoch text"),
             _ => panic!("epoch is canonical text"),
         };
-        peer.feed(&server_hello_frame()).expect("hello fed");
-        assert_success(&arena.step_routine(
-            &token_boundary(token),
-            &epoch_text(epoch),
-            &work_value(4, 0),
-        ));
         peer.feed(&login_success_frame(player(seed)))
             .expect("login fed");
         assert_success(&arena.step_routine(
@@ -2277,7 +2266,7 @@ mod rust_producer {
     fn arena_lookup_and_submit_counts() {
         let (mut arena, token, counts, epoch) = counting_admitted();
         assert_eq!(counts.connects.get(), 1);
-        assert_eq!(counts.steps.get(), 2);
+        assert_eq!(counts.steps.get(), 1);
 
         // A rejected decoding makes zero core calls.
         let submits_before = counts.submits.get();

@@ -1,4 +1,4 @@
-//! Versioned framing, negotiation, and packet-family codecs.
+//! Framing, login admission, and packet-family codecs.
 //!
 //! This crate may depend on `domain` and must not depend on save
 //! codecs, the numerical kernel, a graphical host, or an online authority.
@@ -6,10 +6,10 @@
 //! empty, oversized, truncated, and non-canonical length prefixes before
 //! publishing a payload.
 //!
-//! Inbound negotiation is split in two: a packet family decodes a structurally
-//! valid record and keeps the peer's raw fields (`*_inbound` decoders), and the
-//! pure admission functions in [`admission`] decide whether those raw fields
-//! are usable. No admission function owns a session, a deadline or a transport.
+//! Inbound login is split in two: `login_start` decodes a structurally valid
+//! record and keeps the peer's raw fields (`decode_inbound`), and the pure
+//! admission function in [`admission`] decides whether those raw fields are
+//! usable. No admission function owns a session, a deadline or a transport.
 
 #![deny(unsafe_code)]
 
@@ -23,7 +23,6 @@ mod chat_command;
 mod chat_event;
 mod chest_state;
 mod chunk_snapshot;
-mod client_hello;
 mod close_container;
 mod codec;
 mod collect_water;
@@ -45,7 +44,6 @@ mod error;
 mod forget_chunks;
 mod frame;
 mod furnace_state;
-mod handshake_reject;
 mod hostile_despawn;
 mod hostile_id;
 mod hostile_spawn;
@@ -87,14 +85,11 @@ mod remote_player_states;
 mod request_chunk_resync;
 mod select_hotbar;
 mod semantic;
-mod server_hello;
 mod take_crafting_output;
 mod till_soil;
 mod varint;
 
-pub use admission::{
-    AdmittedLogin, HandshakeRejection, LoginAdmissionError, admit_login, validate_hello,
-};
+pub use admission::{AdmittedLogin, LoginAdmissionError, admit_login};
 pub use block::{
     BLOCKS_PER_SECTION, MAX_CHUNK_BLOCK_INDEX, MAX_Y, MIN_Y, SECTION_SIZE, SECTIONS_PER_CHUNK,
 };
@@ -115,7 +110,6 @@ pub use chunk_snapshot::{
     ChunkSnapshot, MAX_COMPRESSED_SNAPSHOT, MAX_DECODED_SNAPSHOT, SNAPSHOT_ENVELOPE_LENGTH,
     SectionData, SectionStorage, SnapshotEnvelope, compress_logical,
 };
-pub use client_hello::{ClientHello, InboundHello};
 pub use close_container::CloseContainer;
 pub use codec::ProtocolCodec;
 pub use collect_water::CollectWater;
@@ -167,7 +161,6 @@ pub use frame::{
 pub use furnace_state::{
     FURNACE_BURN_TICKS, FURNACE_SMELT_TICKS, FurnaceState, is_smelting_product,
 };
-pub use handshake_reject::{HANDSHAKE_VERSION_MISMATCH, HandshakeReject};
 pub use hostile_despawn::{HOSTILE_DESPAWN_WIRE_BYTES, HostileDespawn, MAX_HOSTILE_RECORDS};
 pub use hostile_id::{HOSTILE_ID_WIRE_BYTES, HostileId};
 pub use hostile_spawn::{
@@ -255,7 +248,6 @@ pub use remote_player_states::{
 pub use request_chunk_resync::RequestChunkResync;
 pub use select_hotbar::SelectHotbar;
 pub use semantic::PlayIntent;
-pub use server_hello::ServerHello;
 pub use take_crafting_output::TakeCraftingOutput;
 pub use till_soil::TillSoil;
 pub use varint::{decode_uvarint, encode_uvarint};

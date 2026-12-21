@@ -1,8 +1,8 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::container_ref::{CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE, ContainerRef};
 use crate::error::ProtocolError;
 use crate::move_inventory_stack::INVENTORY_SLOTS;
-use crate::server_hello::publish_packet;
 
 /// Unified furnace view slots: inventory `0..35`, then fuel, input, and output.
 pub const FURNACE_VIEW_SLOTS: u8 = INVENTORY_SLOTS + 3;

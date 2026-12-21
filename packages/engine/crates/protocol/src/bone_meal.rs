@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Fixed wire stride of one bone meal payload: the 8-byte sequence and the two
 /// look angles.

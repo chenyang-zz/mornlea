@@ -2,11 +2,10 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::varint::canonical_uvarint_length;
 
-/// Byte ceiling one control message carries, matching the Go codec's string
-/// bound for the handshake reject, login reject and disconnect families.
+/// Byte ceiling one control message carries for the login reject and
+/// disconnect families.
 pub(crate) const MESSAGE_MAX_BYTES: usize = 256;
-/// Rune ceiling one control message carries, matching the Go codec's string
-/// bound for the same three families.
+/// Rune ceiling one control message carries for the same two families.
 pub(crate) const MESSAGE_MAX_RUNES: usize = 256;
 
 /// Reports whether one control message is publishable.

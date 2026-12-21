@@ -8,10 +8,9 @@
 //! against the outcome the independent Go producer recorded.
 //!
 //! The packet cases this crate owns arrive one producer group at a time. The
-//! first group is the inbound negotiation pair: `protocol.client.ClientHello`
-//! and `protocol.client.LoginStart` each publish a decode and an encode
-//! operation, executed here through `ClientHello::decode_inbound` /
-//! `LoginStart::decode_inbound` and the strict outbound record encoders. The
+//! first group is inbound login: `protocol.client.LoginStart` publishes decode
+//! and encode operations, executed here through `LoginStart::decode_inbound`
+//! and the strict outbound record encoder. The
 //! second group is the seven non-gameplay control families, executed here
 //! through their common fallible surface (`validate` → checked `encoded_len`
 //! → capacity check → `encode_into`). The third group is the four Play
@@ -155,7 +154,6 @@ fn frozen_packet_key(case: &FrozenCase) -> protocol::PacketKey {
         other => panic!("case {} has unknown packet direction {other}", case.id),
     };
     let state = match frozen.state.as_str() {
-        "handshake" => State::Handshake,
         "login" => State::Login,
         "play" => State::Play,
         other => panic!("case {} has unknown packet state {other}", case.id),
@@ -206,7 +204,7 @@ fn packet_key_evidence() -> &'static PacketKeyEvidence {
         }
         assert_eq!(
             families.len(),
-            59,
+            56,
             "successful typed decode did not cover all packet families"
         );
         PacketKeyEvidence {
@@ -234,11 +232,8 @@ fn assert_family_packet_key(case: &FrozenCase) {
 const FRAME_ENCODE_WIRE: [u8; 6] = [5, 0x80, 0x01, 1, 2, 3];
 
 /// The two packet families the negotiation producer group registers.
-const CLIENT_HELLO_FAMILY: &str = "protocol.client.ClientHello";
 const LOGIN_START_FAMILY: &str = "protocol.client.LoginStart";
-/// The seven packet families the control producer group registers.
-const SERVER_HELLO_FAMILY: &str = "protocol.server.ServerHello";
-const HANDSHAKE_REJECT_FAMILY: &str = "protocol.server.HandshakeReject";
+/// The five packet families the control producer group registers.
 const LOGIN_SUCCESS_FAMILY: &str = "protocol.server.LoginSuccess";
 const LOGIN_REJECT_FAMILY: &str = "protocol.server.LoginReject";
 const KEEP_ALIVE_FAMILY: &str = "protocol.server.KeepAlive";
@@ -314,24 +309,20 @@ const PROJECTILE_SPAWN_FAMILY: &str = "protocol.server.ProjectileSpawn";
 const PROJECTILE_STATE_FAMILY: &str = "protocol.server.ProjectileState";
 const PROJECTILE_DESPAWN_FAMILY: &str = "protocol.server.ProjectileDespawn";
 /// The packet families' protocol version, matching the manifest family rows.
-const PACKET_VERSION: &str = "46";
+const PACKET_VERSION: &str = "current";
 /// The category label every accepted control packet outcome publishes.
 const PACKET_OUTCOME_CATEGORY: &str = "packet";
 
 /// The case identities the negotiation group registers. They mirror the Go
 /// producer's registration, so a case that only one side names is a mismatch
 /// rather than a shared name.
-const NEGOTIATION_CASE_IDS: [&str; 10] = [
-    "protocol.client.ClientHello/46/decode-current-version",
-    "protocol.client.ClientHello/46/encode-current-version",
-    "protocol.client.ClientHello/46/decode-trailing-byte",
-    "protocol.client.ClientHello/46/decode-noncanonical-version",
-    "protocol.client.LoginStart/46/decode-valid",
-    "protocol.client.LoginStart/46/encode-valid",
-    "protocol.client.LoginStart/46/decode-missing-distance",
-    "protocol.client.LoginStart/46/decode-trailing-byte",
-    "protocol.client.LoginStart/46/decode-invalid-utf8-name",
-    "protocol.client.LoginStart/46/decode-oversized-payload",
+const NEGOTIATION_CASE_IDS: [&str; 6] = [
+    "protocol.client.LoginStart/current/decode-valid",
+    "protocol.client.LoginStart/current/encode-valid",
+    "protocol.client.LoginStart/current/decode-missing-distance",
+    "protocol.client.LoginStart/current/decode-trailing-byte",
+    "protocol.client.LoginStart/current/decode-invalid-utf8-name",
+    "protocol.client.LoginStart/current/decode-oversized-payload",
 ];
 
 fn hex_lower(bytes: &[u8]) -> String {
@@ -457,7 +448,6 @@ fn packet_rejection_category(err: protocol::ProtocolError) -> String {
         }
         protocol::ProtocolError::Integrity => "integrity",
         protocol::ProtocolError::InvalidIdentity => "invalid-identity",
-        protocol::ProtocolError::UnsupportedVersion => "unsupported-version",
         protocol::ProtocolError::InvalidString
         | protocol::ProtocolError::InvalidRange
         | protocol::ProtocolError::InvalidFloat => "invalid-value",
@@ -2849,38 +2839,6 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
     assert_eq!(case.version, PACKET_VERSION, "unexpected packet version");
     assert_family_packet_key(case);
     match case.family.as_str() {
-        CLIENT_HELLO_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::ClientHello::decode_inbound(&case.input) {
-                Ok(hello) => serde_json::json!({
-                    "category": "packet",
-                    "fields": {"protocol_version": hello.protocol_version()},
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                let version = case
-                    .input_json
-                    .as_ref()
-                    .expect("encode case carries JSON fields")
-                    .get("protocol_version")
-                    .and_then(|value| value.as_u64())
-                    .and_then(|value| u32::try_from(value).ok())
-                    .unwrap_or_else(|| panic!("case {} names no protocol_version", case.id));
-                let hello = protocol::ClientHello::new(version)
-                    .unwrap_or_else(|err| panic!("case {} encode refused: {err:?}", case.id));
-                let wire = hello.encode().expect("validated client hello encodes");
-                let mut hasher = Sha256::new();
-                hasher.update(&wire);
-                serde_json::json!({
-                    "category": "packet",
-                    "encoded_payload_digest": format!("sha256:{:x}", hasher.finalize()),
-                    "fields": {"protocol_version": version},
-                    "kind": "ok"
-                })
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
         LOGIN_START_FAMILY => match case.operation.as_str() {
             "decode" => match protocol::LoginStart::decode_inbound(&case.input) {
                 Ok(start) => serde_json::json!({
@@ -2916,67 +2874,6 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                     },
                     "kind": "ok"
                 })
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        SERVER_HELLO_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::ServerHello::decode(&case.input) {
-                Ok(hello) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": {"protocol_version": hello.protocol_version},
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                let version = u32::try_from(unsigned_field(case, "protocol_version"))
-                    .unwrap_or_else(|_| panic!("case {} protocol_version exceeds u32", case.id));
-                // The record is built through its public field, so an invalid
-                // version is refused by the production validation rather than
-                // by a constructor guard.
-                let hello = protocol::ServerHello {
-                    protocol_version: version,
-                };
-                encode_ok_outcome(
-                    hello.encode(),
-                    serde_json::json!({"protocol_version": version}),
-                )
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        HANDSHAKE_REJECT_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::HandshakeReject::decode(&case.input) {
-                Ok(reject) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": {
-                        "server_protocol_version": reject.server_protocol_version,
-                        "code": reject.code,
-                        "message": reject.message
-                    },
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                let reject = protocol::HandshakeReject {
-                    server_protocol_version: u32::try_from(unsigned_field(
-                        case,
-                        "server_protocol_version",
-                    ))
-                    .unwrap_or_else(|_| {
-                        panic!("case {} server_protocol_version exceeds u32", case.id)
-                    }),
-                    code: byte_field(case, "code"),
-                    message: text_field(case, "message"),
-                };
-                encode_ok_outcome(
-                    reject.encode(),
-                    serde_json::json!({
-                        "server_protocol_version": reject.server_protocol_version,
-                        "code": reject.code,
-                        "message": reject.message
-                    }),
-                )
             }
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
@@ -4157,10 +4054,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
 fn dispatch_case(case: &FrozenCase) -> serde_json::Value {
     match case.family.as_str() {
         "protocol.frame" => dispatch_frame(case),
-        CLIENT_HELLO_FAMILY
-        | LOGIN_START_FAMILY
-        | SERVER_HELLO_FAMILY
-        | HANDSHAKE_REJECT_FAMILY
+        LOGIN_START_FAMILY
         | LOGIN_SUCCESS_FAMILY
         | LOGIN_REJECT_FAMILY
         | KEEP_ALIVE_FAMILY
@@ -4255,7 +4149,7 @@ fn protocol_corpus_packet_consumer_selection_is_executable() {
 
 #[test]
 fn protocol_corpus_rejects_mutated_packet_keys_without_payload_changes() {
-    let case = load_case("protocol.client.PlayerInput/46/decode-valid");
+    let case = load_case("protocol.client.PlayerInput/current/decode-valid");
     execute_selection(CorpusConsumer::Protocol, std::slice::from_ref(&case));
 
     for (part, value) in [
@@ -4300,7 +4194,7 @@ fn protocol_corpus_packet_negotiation_cases_are_executed() {
     let cases = load_cases_for_consumer(CorpusConsumer::Protocol);
     let negotiation: Vec<&FrozenCase> = cases
         .iter()
-        .filter(|case| case.family == CLIENT_HELLO_FAMILY || case.family == LOGIN_START_FAMILY)
+        .filter(|case| case.family == LOGIN_START_FAMILY)
         .collect();
     let executed: Vec<&str> = negotiation.iter().map(|case| case.id.as_str()).collect();
     let mut expected: Vec<&str> = NEGOTIATION_CASE_IDS.to_vec();
@@ -4335,50 +4229,40 @@ fn protocol_corpus_packet_negotiation_cases_are_executed() {
 /// producer's registration, so a case that only one side names is a mismatch
 /// rather than a shared name. The merged manifest sorts case IDs, so the
 /// comparison sorts this list too.
-const CONTROL_CASE_IDS: [&str; 34] = [
-    "protocol.client.KeepAliveReply/46/decode-valid",
-    "protocol.client.KeepAliveReply/46/decode-zero-token",
-    "protocol.client.KeepAliveReply/46/encode-valid",
-    "protocol.client.KeepAliveReply/46/encode-zero-token",
-    "protocol.server.Disconnect/46/decode-code-one-empty-message",
-    "protocol.server.Disconnect/46/decode-code-six",
-    "protocol.server.Disconnect/46/decode-code-zero",
-    "protocol.server.Disconnect/46/decode-declared-length-above-bound",
-    "protocol.server.Disconnect/46/decode-message-length-exceeds-payload",
-    "protocol.server.Disconnect/46/decode-trailing-byte",
-    "protocol.server.Disconnect/46/encode-code-five-maximum-message",
-    "protocol.server.Disconnect/46/encode-message-above-bound",
-    "protocol.server.HandshakeReject/46/decode-message-length-exceeds-payload",
-    "protocol.server.HandshakeReject/46/decode-unknown-code",
-    "protocol.server.HandshakeReject/46/decode-valid",
-    "protocol.server.HandshakeReject/46/encode-unknown-code",
-    "protocol.server.HandshakeReject/46/encode-valid",
-    "protocol.server.KeepAlive/46/decode-valid",
-    "protocol.server.KeepAlive/46/decode-zero-token",
-    "protocol.server.KeepAlive/46/encode-valid",
-    "protocol.server.LoginReject/46/decode-code-eight",
-    "protocol.server.LoginReject/46/decode-code-one-empty-message",
-    "protocol.server.LoginReject/46/decode-code-zero",
-    "protocol.server.LoginReject/46/decode-declared-length-above-bound",
-    "protocol.server.LoginReject/46/decode-message-length-exceeds-payload",
-    "protocol.server.LoginReject/46/encode-code-seven-maximum-message",
-    "protocol.server.LoginReject/46/encode-message-above-bound",
-    "protocol.server.LoginSuccess/46/decode-invalid-uuid",
-    "protocol.server.LoginSuccess/46/decode-trailing-byte",
-    "protocol.server.LoginSuccess/46/decode-zero-seed",
-    "protocol.server.LoginSuccess/46/encode-zero-seed",
-    "protocol.server.ServerHello/46/decode-current-version",
-    "protocol.server.ServerHello/46/decode-previous-version",
-    "protocol.server.ServerHello/46/encode-current-version",
+const CONTROL_CASE_IDS: [&str; 26] = [
+    "protocol.client.KeepAliveReply/current/decode-valid",
+    "protocol.client.KeepAliveReply/current/decode-zero-token",
+    "protocol.client.KeepAliveReply/current/encode-valid",
+    "protocol.client.KeepAliveReply/current/encode-zero-token",
+    "protocol.server.Disconnect/current/decode-code-one-empty-message",
+    "protocol.server.Disconnect/current/decode-code-six",
+    "protocol.server.Disconnect/current/decode-code-zero",
+    "protocol.server.Disconnect/current/decode-declared-length-above-bound",
+    "protocol.server.Disconnect/current/decode-message-length-exceeds-payload",
+    "protocol.server.Disconnect/current/decode-trailing-byte",
+    "protocol.server.Disconnect/current/encode-code-five-maximum-message",
+    "protocol.server.Disconnect/current/encode-message-above-bound",
+    "protocol.server.KeepAlive/current/decode-valid",
+    "protocol.server.KeepAlive/current/decode-zero-token",
+    "protocol.server.KeepAlive/current/encode-valid",
+    "protocol.server.LoginReject/current/decode-code-eight",
+    "protocol.server.LoginReject/current/decode-code-one-empty-message",
+    "protocol.server.LoginReject/current/decode-code-zero",
+    "protocol.server.LoginReject/current/decode-declared-length-above-bound",
+    "protocol.server.LoginReject/current/decode-message-length-exceeds-payload",
+    "protocol.server.LoginReject/current/encode-code-seven-maximum-message",
+    "protocol.server.LoginReject/current/encode-message-above-bound",
+    "protocol.server.LoginSuccess/current/decode-invalid-uuid",
+    "protocol.server.LoginSuccess/current/decode-trailing-byte",
+    "protocol.server.LoginSuccess/current/decode-zero-seed",
+    "protocol.server.LoginSuccess/current/encode-zero-seed",
 ];
 
 /// Reports whether one family belongs to the control producer group.
 fn is_control_family(family: &str) -> bool {
     matches!(
         family,
-        SERVER_HELLO_FAMILY
-            | HANDSHAKE_REJECT_FAMILY
-            | LOGIN_SUCCESS_FAMILY
+        LOGIN_SUCCESS_FAMILY
             | LOGIN_REJECT_FAMILY
             | KEEP_ALIVE_FAMILY
             | KEEP_ALIVE_REPLY_FAMILY
@@ -4426,25 +4310,25 @@ fn protocol_corpus_packet_control_cases_are_executed() {
 /// rather than a shared name. The merged manifest sorts case IDs, so the
 /// comparison sorts this list too.
 const CLIENT_CONTROL_CASE_IDS: [&str; 19] = [
-    "protocol.client.PlaceBlock/46/decode-infinite-pitch",
-    "protocol.client.PlaceBlock/46/decode-slot-nine",
-    "protocol.client.PlaceBlock/46/decode-valid",
-    "protocol.client.PlaceBlock/46/encode-slot-nine",
-    "protocol.client.PlaceBlock/46/encode-valid",
-    "protocol.client.PlayerInput/46/decode-bool-two",
-    "protocol.client.PlayerInput/46/decode-nan-yaw",
-    "protocol.client.PlayerInput/46/decode-trailing-byte",
-    "protocol.client.PlayerInput/46/decode-valid",
-    "protocol.client.PlayerInput/46/encode-nan-yaw",
-    "protocol.client.PlayerInput/46/encode-valid",
-    "protocol.client.RequestChunkResync/46/decode-dimension-two",
-    "protocol.client.RequestChunkResync/46/decode-valid",
-    "protocol.client.RequestChunkResync/46/encode-dimension-two",
-    "protocol.client.RequestChunkResync/46/encode-valid",
-    "protocol.client.SelectHotbar/46/decode-slot-nine",
-    "protocol.client.SelectHotbar/46/decode-valid",
-    "protocol.client.SelectHotbar/46/encode-slot-nine",
-    "protocol.client.SelectHotbar/46/encode-valid",
+    "protocol.client.PlaceBlock/current/decode-infinite-pitch",
+    "protocol.client.PlaceBlock/current/decode-slot-nine",
+    "protocol.client.PlaceBlock/current/decode-valid",
+    "protocol.client.PlaceBlock/current/encode-slot-nine",
+    "protocol.client.PlaceBlock/current/encode-valid",
+    "protocol.client.PlayerInput/current/decode-bool-two",
+    "protocol.client.PlayerInput/current/decode-nan-yaw",
+    "protocol.client.PlayerInput/current/decode-trailing-byte",
+    "protocol.client.PlayerInput/current/decode-valid",
+    "protocol.client.PlayerInput/current/encode-nan-yaw",
+    "protocol.client.PlayerInput/current/encode-valid",
+    "protocol.client.RequestChunkResync/current/decode-dimension-two",
+    "protocol.client.RequestChunkResync/current/decode-valid",
+    "protocol.client.RequestChunkResync/current/encode-dimension-two",
+    "protocol.client.RequestChunkResync/current/encode-valid",
+    "protocol.client.SelectHotbar/current/decode-slot-nine",
+    "protocol.client.SelectHotbar/current/decode-valid",
+    "protocol.client.SelectHotbar/current/encode-slot-nine",
+    "protocol.client.SelectHotbar/current/encode-valid",
 ];
 
 /// Reports whether one family belongs to the client control producer group.
@@ -4502,31 +4386,31 @@ fn protocol_corpus_packet_client_control_cases_are_executed() {
 /// rather than a shared name. The merged manifest sorts case IDs, so the
 /// comparison sorts this list too.
 const CLIENT_RAYS_CASE_IDS: [&str; 25] = [
-    "protocol.client.BoneMeal/46/decode-infinite-pitch",
-    "protocol.client.BoneMeal/46/decode-nan-yaw",
-    "protocol.client.BoneMeal/46/decode-valid",
-    "protocol.client.BoneMeal/46/encode-nan-yaw",
-    "protocol.client.BoneMeal/46/encode-valid",
-    "protocol.client.CollectWater/46/decode-infinite-pitch",
-    "protocol.client.CollectWater/46/decode-nan-yaw",
-    "protocol.client.CollectWater/46/decode-valid",
-    "protocol.client.CollectWater/46/encode-nan-yaw",
-    "protocol.client.CollectWater/46/encode-valid",
-    "protocol.client.OpenContainer/46/decode-infinite-pitch",
-    "protocol.client.OpenContainer/46/decode-nan-yaw",
-    "protocol.client.OpenContainer/46/decode-valid",
-    "protocol.client.OpenContainer/46/encode-nan-yaw",
-    "protocol.client.OpenContainer/46/encode-valid",
-    "protocol.client.PlaceWater/46/decode-infinite-pitch",
-    "protocol.client.PlaceWater/46/decode-nan-yaw",
-    "protocol.client.PlaceWater/46/decode-valid",
-    "protocol.client.PlaceWater/46/encode-nan-yaw",
-    "protocol.client.PlaceWater/46/encode-valid",
-    "protocol.client.TillSoil/46/decode-infinite-pitch",
-    "protocol.client.TillSoil/46/decode-nan-yaw",
-    "protocol.client.TillSoil/46/decode-valid",
-    "protocol.client.TillSoil/46/encode-nan-yaw",
-    "protocol.client.TillSoil/46/encode-valid",
+    "protocol.client.BoneMeal/current/decode-infinite-pitch",
+    "protocol.client.BoneMeal/current/decode-nan-yaw",
+    "protocol.client.BoneMeal/current/decode-valid",
+    "protocol.client.BoneMeal/current/encode-nan-yaw",
+    "protocol.client.BoneMeal/current/encode-valid",
+    "protocol.client.CollectWater/current/decode-infinite-pitch",
+    "protocol.client.CollectWater/current/decode-nan-yaw",
+    "protocol.client.CollectWater/current/decode-valid",
+    "protocol.client.CollectWater/current/encode-nan-yaw",
+    "protocol.client.CollectWater/current/encode-valid",
+    "protocol.client.OpenContainer/current/decode-infinite-pitch",
+    "protocol.client.OpenContainer/current/decode-nan-yaw",
+    "protocol.client.OpenContainer/current/decode-valid",
+    "protocol.client.OpenContainer/current/encode-nan-yaw",
+    "protocol.client.OpenContainer/current/encode-valid",
+    "protocol.client.PlaceWater/current/decode-infinite-pitch",
+    "protocol.client.PlaceWater/current/decode-nan-yaw",
+    "protocol.client.PlaceWater/current/decode-valid",
+    "protocol.client.PlaceWater/current/encode-nan-yaw",
+    "protocol.client.PlaceWater/current/encode-valid",
+    "protocol.client.TillSoil/current/decode-infinite-pitch",
+    "protocol.client.TillSoil/current/decode-nan-yaw",
+    "protocol.client.TillSoil/current/decode-valid",
+    "protocol.client.TillSoil/current/encode-nan-yaw",
+    "protocol.client.TillSoil/current/encode-valid",
 ];
 
 /// Reports whether one family belongs to the client ray producer group.
@@ -4585,34 +4469,34 @@ fn protocol_corpus_packet_client_rays_cases_are_executed() {
 /// one side names is a mismatch rather than a shared name. The merged manifest
 /// sorts case IDs, so the comparison sorts this list too.
 const CLIENT_INVENTORY_CASE_IDS: [&str; 28] = [
-    "protocol.client.CloseContainer/46/decode-trailing-byte",
-    "protocol.client.CloseContainer/46/decode-truncated-byte",
-    "protocol.client.CloseContainer/46/decode-valid",
-    "protocol.client.CloseContainer/46/encode-valid",
-    "protocol.client.DropSelectedItem/46/decode-trailing-byte",
-    "protocol.client.DropSelectedItem/46/decode-truncated-byte",
-    "protocol.client.DropSelectedItem/46/decode-valid",
-    "protocol.client.DropSelectedItem/46/encode-valid",
-    "protocol.client.EquipArmor/46/decode-trailing-byte",
-    "protocol.client.EquipArmor/46/decode-truncated-byte",
-    "protocol.client.EquipArmor/46/decode-valid",
-    "protocol.client.EquipArmor/46/encode-valid",
-    "protocol.client.MoveCraftingStack/46/decode-above-view",
-    "protocol.client.MoveCraftingStack/46/decode-inventory-to-inventory",
-    "protocol.client.MoveCraftingStack/46/decode-same-slot",
-    "protocol.client.MoveCraftingStack/46/decode-valid",
-    "protocol.client.MoveCraftingStack/46/encode-inventory-to-inventory",
-    "protocol.client.MoveCraftingStack/46/encode-valid",
-    "protocol.client.MoveInventoryStack/46/decode-from-above-range",
-    "protocol.client.MoveInventoryStack/46/decode-same-slot",
-    "protocol.client.MoveInventoryStack/46/decode-to-above-range",
-    "protocol.client.MoveInventoryStack/46/decode-valid",
-    "protocol.client.MoveInventoryStack/46/encode-same-slot",
-    "protocol.client.MoveInventoryStack/46/encode-valid",
-    "protocol.client.TakeCraftingOutput/46/decode-valid",
-    "protocol.client.TakeCraftingOutput/46/decode-zero-sequence",
-    "protocol.client.TakeCraftingOutput/46/encode-valid",
-    "protocol.client.TakeCraftingOutput/46/encode-zero-sequence",
+    "protocol.client.CloseContainer/current/decode-trailing-byte",
+    "protocol.client.CloseContainer/current/decode-truncated-byte",
+    "protocol.client.CloseContainer/current/decode-valid",
+    "protocol.client.CloseContainer/current/encode-valid",
+    "protocol.client.DropSelectedItem/current/decode-trailing-byte",
+    "protocol.client.DropSelectedItem/current/decode-truncated-byte",
+    "protocol.client.DropSelectedItem/current/decode-valid",
+    "protocol.client.DropSelectedItem/current/encode-valid",
+    "protocol.client.EquipArmor/current/decode-trailing-byte",
+    "protocol.client.EquipArmor/current/decode-truncated-byte",
+    "protocol.client.EquipArmor/current/decode-valid",
+    "protocol.client.EquipArmor/current/encode-valid",
+    "protocol.client.MoveCraftingStack/current/decode-above-view",
+    "protocol.client.MoveCraftingStack/current/decode-inventory-to-inventory",
+    "protocol.client.MoveCraftingStack/current/decode-same-slot",
+    "protocol.client.MoveCraftingStack/current/decode-valid",
+    "protocol.client.MoveCraftingStack/current/encode-inventory-to-inventory",
+    "protocol.client.MoveCraftingStack/current/encode-valid",
+    "protocol.client.MoveInventoryStack/current/decode-from-above-range",
+    "protocol.client.MoveInventoryStack/current/decode-same-slot",
+    "protocol.client.MoveInventoryStack/current/decode-to-above-range",
+    "protocol.client.MoveInventoryStack/current/decode-valid",
+    "protocol.client.MoveInventoryStack/current/encode-same-slot",
+    "protocol.client.MoveInventoryStack/current/encode-valid",
+    "protocol.client.TakeCraftingOutput/current/decode-valid",
+    "protocol.client.TakeCraftingOutput/current/decode-zero-sequence",
+    "protocol.client.TakeCraftingOutput/current/encode-valid",
+    "protocol.client.TakeCraftingOutput/current/encode-zero-sequence",
 ];
 
 /// Reports whether one family belongs to the simple inventory and crafting
@@ -4676,35 +4560,35 @@ fn protocol_corpus_packet_client_inventory_cases_are_executed() {
 /// one side names is a mismatch rather than a shared name. The merged manifest
 /// sorts case IDs, so the comparison sorts this list too.
 const CLIENT_STACK_VIEWS_CASE_IDS: [&str; 29] = [
-    "protocol.client.DropStack/46/decode-inventory-index-above",
-    "protocol.client.DropStack/46/decode-nonzero-ref-inventory-view",
-    "protocol.client.DropStack/46/decode-unknown-view",
-    "protocol.client.DropStack/46/decode-valid",
-    "protocol.client.DropStack/46/encode-valid",
-    "protocol.client.MoveContainerStack/46/decode-chest-index-above",
-    "protocol.client.MoveContainerStack/46/decode-foreign-dimension",
-    "protocol.client.MoveContainerStack/46/decode-output-target",
-    "protocol.client.MoveContainerStack/46/decode-ref-slot-above-range",
-    "protocol.client.MoveContainerStack/46/decode-same-slot",
-    "protocol.client.MoveContainerStack/46/decode-unknown-kind",
-    "protocol.client.MoveContainerStack/46/decode-valid",
-    "protocol.client.MoveContainerStack/46/decode-zero-generation",
-    "protocol.client.MoveContainerStack/46/encode-output-target",
-    "protocol.client.MoveContainerStack/46/encode-valid",
-    "protocol.client.MoveStackPartial/46/decode-furnace-index-above",
-    "protocol.client.MoveStackPartial/46/decode-nonzero-ref-inventory-view",
-    "protocol.client.MoveStackPartial/46/decode-same-slot",
-    "protocol.client.MoveStackPartial/46/decode-single-tag-two",
-    "protocol.client.MoveStackPartial/46/decode-unknown-view",
-    "protocol.client.MoveStackPartial/46/decode-valid",
-    "protocol.client.MoveStackPartial/46/decode-zero-generation-container-view",
-    "protocol.client.MoveStackPartial/46/encode-nonzero-ref-inventory-view",
-    "protocol.client.MoveStackPartial/46/encode-valid",
-    "protocol.client.QuickMoveStack/46/decode-crafting-index-above",
-    "protocol.client.QuickMoveStack/46/decode-nonzero-ref-crafting-view",
-    "protocol.client.QuickMoveStack/46/decode-unknown-view",
-    "protocol.client.QuickMoveStack/46/decode-valid",
-    "protocol.client.QuickMoveStack/46/encode-valid",
+    "protocol.client.DropStack/current/decode-inventory-index-above",
+    "protocol.client.DropStack/current/decode-nonzero-ref-inventory-view",
+    "protocol.client.DropStack/current/decode-unknown-view",
+    "protocol.client.DropStack/current/decode-valid",
+    "protocol.client.DropStack/current/encode-valid",
+    "protocol.client.MoveContainerStack/current/decode-chest-index-above",
+    "protocol.client.MoveContainerStack/current/decode-foreign-dimension",
+    "protocol.client.MoveContainerStack/current/decode-output-target",
+    "protocol.client.MoveContainerStack/current/decode-ref-slot-above-range",
+    "protocol.client.MoveContainerStack/current/decode-same-slot",
+    "protocol.client.MoveContainerStack/current/decode-unknown-kind",
+    "protocol.client.MoveContainerStack/current/decode-valid",
+    "protocol.client.MoveContainerStack/current/decode-zero-generation",
+    "protocol.client.MoveContainerStack/current/encode-output-target",
+    "protocol.client.MoveContainerStack/current/encode-valid",
+    "protocol.client.MoveStackPartial/current/decode-furnace-index-above",
+    "protocol.client.MoveStackPartial/current/decode-nonzero-ref-inventory-view",
+    "protocol.client.MoveStackPartial/current/decode-same-slot",
+    "protocol.client.MoveStackPartial/current/decode-single-tag-two",
+    "protocol.client.MoveStackPartial/current/decode-unknown-view",
+    "protocol.client.MoveStackPartial/current/decode-valid",
+    "protocol.client.MoveStackPartial/current/decode-zero-generation-container-view",
+    "protocol.client.MoveStackPartial/current/encode-nonzero-ref-inventory-view",
+    "protocol.client.MoveStackPartial/current/encode-valid",
+    "protocol.client.QuickMoveStack/current/decode-crafting-index-above",
+    "protocol.client.QuickMoveStack/current/decode-nonzero-ref-crafting-view",
+    "protocol.client.QuickMoveStack/current/decode-unknown-view",
+    "protocol.client.QuickMoveStack/current/decode-valid",
+    "protocol.client.QuickMoveStack/current/encode-valid",
 ];
 
 /// Reports whether one family belongs to the container and view-addressed
@@ -4766,19 +4650,19 @@ fn protocol_corpus_packet_client_stack_views_cases_are_executed() {
 /// a mismatch rather than a shared name. The merged manifest sorts case IDs,
 /// so the comparison sorts this list too.
 const CLIENT_CHAT_CASE_IDS: [&str; 13] = [
-    "protocol.client.ChatCommand/46/decode-control-text",
-    "protocol.client.ChatCommand/46/decode-empty-text",
-    "protocol.client.ChatCommand/46/decode-invalid-utf8",
-    "protocol.client.ChatCommand/46/decode-max-text",
-    "protocol.client.ChatCommand/46/decode-noncanonical-length",
-    "protocol.client.ChatCommand/46/decode-payload-above-wire-ceiling",
-    "protocol.client.ChatCommand/46/decode-trailing-byte",
-    "protocol.client.ChatCommand/46/decode-truncated",
-    "protocol.client.ChatCommand/46/decode-untrimmed-leading-nbsp",
-    "protocol.client.ChatCommand/46/decode-valid",
-    "protocol.client.ChatCommand/46/encode-empty-text",
-    "protocol.client.ChatCommand/46/encode-text-above-bound",
-    "protocol.client.ChatCommand/46/encode-valid",
+    "protocol.client.ChatCommand/current/decode-control-text",
+    "protocol.client.ChatCommand/current/decode-empty-text",
+    "protocol.client.ChatCommand/current/decode-invalid-utf8",
+    "protocol.client.ChatCommand/current/decode-max-text",
+    "protocol.client.ChatCommand/current/decode-noncanonical-length",
+    "protocol.client.ChatCommand/current/decode-payload-above-wire-ceiling",
+    "protocol.client.ChatCommand/current/decode-trailing-byte",
+    "protocol.client.ChatCommand/current/decode-truncated",
+    "protocol.client.ChatCommand/current/decode-untrimmed-leading-nbsp",
+    "protocol.client.ChatCommand/current/decode-valid",
+    "protocol.client.ChatCommand/current/encode-empty-text",
+    "protocol.client.ChatCommand/current/encode-text-above-bound",
+    "protocol.client.ChatCommand/current/encode-valid",
 ];
 
 /// Reports whether one family belongs to the unsequenced chat command
@@ -4833,28 +4717,28 @@ fn protocol_corpus_packet_client_chat_cases_are_executed() {
 /// The count is the reviewed table's enumerated labels: fourteen block-change
 /// cases beside the eight forget-chunk cases.
 const WORLD_DELTA_CASE_IDS: [&str; 22] = [
-    "protocol.server.BlockChanges/46/decode-base-zero",
-    "protocol.server.BlockChanges/46/decode-count-above-max",
-    "protocol.server.BlockChanges/46/decode-empty-barrier",
-    "protocol.server.BlockChanges/46/decode-revision-gap",
-    "protocol.server.BlockChanges/46/decode-trailing-byte",
-    "protocol.server.BlockChanges/46/decode-truncated",
-    "protocol.server.BlockChanges/46/decode-unregistered-block",
-    "protocol.server.BlockChanges/46/decode-unsorted-index",
-    "protocol.server.BlockChanges/46/decode-valid",
-    "protocol.server.BlockChanges/46/decode-wrong-chunk",
-    "protocol.server.BlockChanges/46/decode-y-above-world",
-    "protocol.server.BlockChanges/46/encode-empty-barrier",
-    "protocol.server.BlockChanges/46/encode-valid",
-    "protocol.server.BlockChanges/46/encode-y-above-world",
-    "protocol.server.ForgetChunks/46/decode-dimension-two",
-    "protocol.server.ForgetChunks/46/decode-duplicate-chunk",
-    "protocol.server.ForgetChunks/46/decode-trailing-byte",
-    "protocol.server.ForgetChunks/46/decode-truncated",
-    "protocol.server.ForgetChunks/46/decode-valid",
-    "protocol.server.ForgetChunks/46/decode-zero-count",
-    "protocol.server.ForgetChunks/46/encode-duplicate-chunk",
-    "protocol.server.ForgetChunks/46/encode-valid",
+    "protocol.server.BlockChanges/current/decode-base-zero",
+    "protocol.server.BlockChanges/current/decode-count-above-max",
+    "protocol.server.BlockChanges/current/decode-empty-barrier",
+    "protocol.server.BlockChanges/current/decode-revision-gap",
+    "protocol.server.BlockChanges/current/decode-trailing-byte",
+    "protocol.server.BlockChanges/current/decode-truncated",
+    "protocol.server.BlockChanges/current/decode-unregistered-block",
+    "protocol.server.BlockChanges/current/decode-unsorted-index",
+    "protocol.server.BlockChanges/current/decode-valid",
+    "protocol.server.BlockChanges/current/decode-wrong-chunk",
+    "protocol.server.BlockChanges/current/decode-y-above-world",
+    "protocol.server.BlockChanges/current/encode-empty-barrier",
+    "protocol.server.BlockChanges/current/encode-valid",
+    "protocol.server.BlockChanges/current/encode-y-above-world",
+    "protocol.server.ForgetChunks/current/decode-dimension-two",
+    "protocol.server.ForgetChunks/current/decode-duplicate-chunk",
+    "protocol.server.ForgetChunks/current/decode-trailing-byte",
+    "protocol.server.ForgetChunks/current/decode-truncated",
+    "protocol.server.ForgetChunks/current/decode-valid",
+    "protocol.server.ForgetChunks/current/decode-zero-count",
+    "protocol.server.ForgetChunks/current/encode-duplicate-chunk",
+    "protocol.server.ForgetChunks/current/encode-valid",
 ];
 
 /// Reports whether one family belongs to the world delta producer group.
@@ -4902,7 +4786,7 @@ fn protocol_corpus_packet_world_delta_cases_are_executed() {
 
 #[test]
 fn protocol_corpus_frame_encode_matches_the_reviewed_wire() {
-    let case = load_case("protocol.frame/46/encode-id-128");
+    let case = load_case("protocol.frame/current/encode-id-128");
     assert_eq!(case.family, "protocol.frame");
     assert_eq!(case.operation, "encode");
 
@@ -4964,19 +4848,19 @@ fn protocol_corpus_frame_encode_matches_the_reviewed_wire() {
 /// encode cases, the five logical-layer encode negatives, and the four
 /// compressed-layer decode negatives.
 const SNAPSHOT_CASE_IDS: [&str; 13] = [
-    "protocol.server.ChunkSnapshot/46/decode-checksum-failure",
-    "protocol.server.ChunkSnapshot/46/decode-compressed-length-above-cap",
-    "protocol.server.ChunkSnapshot/46/decode-decoded-length-above-cap",
-    "protocol.server.ChunkSnapshot/46/decode-fixture",
-    "protocol.server.ChunkSnapshot/46/decode-truncated-zstd-frame",
-    "protocol.server.ChunkSnapshot/46/decode-valid-mixed",
-    "protocol.server.ChunkSnapshot/46/encode-23-sections",
-    "protocol.server.ChunkSnapshot/46/encode-direct-high-bits",
-    "protocol.server.ChunkSnapshot/46/encode-palette-index-out-of-range",
-    "protocol.server.ChunkSnapshot/46/encode-revision-zero",
-    "protocol.server.ChunkSnapshot/46/encode-valid-all-single",
-    "protocol.server.ChunkSnapshot/46/encode-valid-mixed",
-    "protocol.server.ChunkSnapshot/46/encode-y-order-swap",
+    "protocol.server.ChunkSnapshot/current/decode-checksum-failure",
+    "protocol.server.ChunkSnapshot/current/decode-compressed-length-above-cap",
+    "protocol.server.ChunkSnapshot/current/decode-decoded-length-above-cap",
+    "protocol.server.ChunkSnapshot/current/decode-fixture",
+    "protocol.server.ChunkSnapshot/current/decode-truncated-zstd-frame",
+    "protocol.server.ChunkSnapshot/current/decode-valid-mixed",
+    "protocol.server.ChunkSnapshot/current/encode-23-sections",
+    "protocol.server.ChunkSnapshot/current/encode-direct-high-bits",
+    "protocol.server.ChunkSnapshot/current/encode-palette-index-out-of-range",
+    "protocol.server.ChunkSnapshot/current/encode-revision-zero",
+    "protocol.server.ChunkSnapshot/current/encode-valid-all-single",
+    "protocol.server.ChunkSnapshot/current/encode-valid-mixed",
+    "protocol.server.ChunkSnapshot/current/encode-y-order-swap",
 ];
 
 /// Reports whether one family belongs to the chunk-snapshot producer group.
@@ -5034,38 +4918,38 @@ fn protocol_corpus_packet_chunk_snapshot_cases_are_executed() {
 /// interval boundaries, the acknowledgement's structural pair and the combat
 /// hit's range and kind boundaries.
 const PLAYER_OUTCOMES_CASE_IDS: [&str; 32] = [
-    "protocol.server.PlayerState/46/decode-valid",
-    "protocol.server.PlayerState/46/encode-valid",
-    "protocol.server.PlayerState/46/decode-active-mining",
-    "protocol.server.PlayerState/46/decode-mining-combination-invalid",
-    "protocol.server.PlayerState/46/decode-nan-position",
-    "protocol.server.PlayerState/46/decode-health-above",
-    "protocol.server.PlayerState/46/encode-health-above",
-    "protocol.server.PlayerState/46/decode-oxygen-above",
-    "protocol.server.PlayerState/46/decode-hunger-above",
-    "protocol.server.PlayerState/46/decode-day-offset-above",
-    "protocol.server.PlayerState/46/decode-weather-three",
-    "protocol.server.PlayerState/46/decode-season-four",
-    "protocol.server.PlayerState/46/decode-armor-above",
-    "protocol.server.PlayerState/46/decode-trailing-byte",
-    "protocol.server.CommandRejected/46/decode-valid",
-    "protocol.server.CommandRejected/46/encode-valid",
-    "protocol.server.CommandRejected/46/decode-reason-fifteen",
-    "protocol.server.CommandRejected/46/decode-reason-zero",
-    "protocol.server.CommandRejected/46/encode-reason-zero",
-    "protocol.server.CommandRejected/46/decode-reason-sixteen",
-    "protocol.server.PlaceBlockSucceeded/46/decode-valid",
-    "protocol.server.PlaceBlockSucceeded/46/encode-valid",
-    "protocol.server.PlaceBlockSucceeded/46/decode-truncated",
-    "protocol.server.PlaceBlockSucceeded/46/decode-trailing-byte",
-    "protocol.server.CombatHit/46/decode-valid",
-    "protocol.server.CombatHit/46/encode-valid",
-    "protocol.server.CombatHit/46/decode-kind-three",
-    "protocol.server.CombatHit/46/decode-tick-zero",
-    "protocol.server.CombatHit/46/decode-damage-zero",
-    "protocol.server.CombatHit/46/decode-damage-above",
-    "protocol.server.CombatHit/46/decode-kind-zero",
-    "protocol.server.CombatHit/46/decode-kind-four",
+    "protocol.server.PlayerState/current/decode-valid",
+    "protocol.server.PlayerState/current/encode-valid",
+    "protocol.server.PlayerState/current/decode-active-mining",
+    "protocol.server.PlayerState/current/decode-mining-combination-invalid",
+    "protocol.server.PlayerState/current/decode-nan-position",
+    "protocol.server.PlayerState/current/decode-health-above",
+    "protocol.server.PlayerState/current/encode-health-above",
+    "protocol.server.PlayerState/current/decode-oxygen-above",
+    "protocol.server.PlayerState/current/decode-hunger-above",
+    "protocol.server.PlayerState/current/decode-day-offset-above",
+    "protocol.server.PlayerState/current/decode-weather-three",
+    "protocol.server.PlayerState/current/decode-season-four",
+    "protocol.server.PlayerState/current/decode-armor-above",
+    "protocol.server.PlayerState/current/decode-trailing-byte",
+    "protocol.server.CommandRejected/current/decode-valid",
+    "protocol.server.CommandRejected/current/encode-valid",
+    "protocol.server.CommandRejected/current/decode-reason-fifteen",
+    "protocol.server.CommandRejected/current/decode-reason-zero",
+    "protocol.server.CommandRejected/current/encode-reason-zero",
+    "protocol.server.CommandRejected/current/decode-reason-sixteen",
+    "protocol.server.PlaceBlockSucceeded/current/decode-valid",
+    "protocol.server.PlaceBlockSucceeded/current/encode-valid",
+    "protocol.server.PlaceBlockSucceeded/current/decode-truncated",
+    "protocol.server.PlaceBlockSucceeded/current/decode-trailing-byte",
+    "protocol.server.CombatHit/current/decode-valid",
+    "protocol.server.CombatHit/current/encode-valid",
+    "protocol.server.CombatHit/current/decode-kind-three",
+    "protocol.server.CombatHit/current/decode-tick-zero",
+    "protocol.server.CombatHit/current/decode-damage-zero",
+    "protocol.server.CombatHit/current/decode-damage-above",
+    "protocol.server.CombatHit/current/decode-kind-zero",
+    "protocol.server.CombatHit/current/decode-kind-four",
 ];
 
 /// Reports whether one family belongs to the player and private outcome
@@ -5121,43 +5005,43 @@ fn protocol_corpus_packet_player_outcomes_cases_are_executed() {
 /// one side names is a mismatch rather than a shared name. The merged manifest
 /// sorts case IDs, so the comparison sorts this list too.
 const INVENTORY_PUBLICATION_CASE_IDS: [&str; 37] = [
-    "protocol.server.InventoryState/46/decode-valid",
-    "protocol.server.InventoryState/46/encode-valid",
-    "protocol.server.InventoryState/46/decode-selected-nine",
-    "protocol.server.InventoryState/46/encode-selected-nine",
-    "protocol.server.InventoryState/46/decode-tool-at-durability-zero",
-    "protocol.server.InventoryState/46/decode-trailing-byte",
-    "protocol.server.InventoryState/46/decode-truncated",
-    "protocol.server.CraftingState/46/decode-valid",
-    "protocol.server.CraftingState/46/encode-valid",
-    "protocol.server.CraftingState/46/decode-size-three",
-    "protocol.server.CraftingState/46/decode-size-zero",
-    "protocol.server.CraftingState/46/decode-size-four",
-    "protocol.server.CraftingState/46/decode-personal-residue-slot-four",
-    "protocol.server.CraftingState/46/encode-personal-residue-slot-four",
-    "protocol.server.CraftingState/46/decode-trailing-byte",
-    "protocol.server.FurnaceState/46/decode-valid",
-    "protocol.server.FurnaceState/46/encode-valid",
-    "protocol.server.FurnaceState/46/decode-progress-at-limit",
-    "protocol.server.FurnaceState/46/decode-burn-above",
-    "protocol.server.FurnaceState/46/decode-wrong-kind",
-    "protocol.server.FurnaceState/46/decode-zero-generation",
-    "protocol.server.FurnaceState/46/decode-invalid-fuel",
-    "protocol.server.FurnaceState/46/decode-invalid-output",
-    "protocol.server.FurnaceState/46/encode-invalid-fuel",
-    "protocol.server.FurnaceState/46/decode-trailing-byte",
-    "protocol.server.ChestState/46/decode-valid",
-    "protocol.server.ChestState/46/encode-valid",
-    "protocol.server.ChestState/46/decode-wrong-kind",
-    "protocol.server.ChestState/46/decode-ref-slot-above",
-    "protocol.server.ChestState/46/decode-invalid-stack",
-    "protocol.server.ChestState/46/decode-truncated",
-    "protocol.server.ChestState/46/decode-trailing-byte",
-    "protocol.server.ContainerClosed/46/decode-valid",
-    "protocol.server.ContainerClosed/46/encode-valid",
-    "protocol.server.ContainerClosed/46/decode-exact-none",
-    "protocol.server.ContainerClosed/46/decode-foreign-dimension",
-    "protocol.server.ContainerClosed/46/decode-kind-two",
+    "protocol.server.InventoryState/current/decode-valid",
+    "protocol.server.InventoryState/current/encode-valid",
+    "protocol.server.InventoryState/current/decode-selected-nine",
+    "protocol.server.InventoryState/current/encode-selected-nine",
+    "protocol.server.InventoryState/current/decode-tool-at-durability-zero",
+    "protocol.server.InventoryState/current/decode-trailing-byte",
+    "protocol.server.InventoryState/current/decode-truncated",
+    "protocol.server.CraftingState/current/decode-valid",
+    "protocol.server.CraftingState/current/encode-valid",
+    "protocol.server.CraftingState/current/decode-size-three",
+    "protocol.server.CraftingState/current/decode-size-zero",
+    "protocol.server.CraftingState/current/decode-size-four",
+    "protocol.server.CraftingState/current/decode-personal-residue-slot-four",
+    "protocol.server.CraftingState/current/encode-personal-residue-slot-four",
+    "protocol.server.CraftingState/current/decode-trailing-byte",
+    "protocol.server.FurnaceState/current/decode-valid",
+    "protocol.server.FurnaceState/current/encode-valid",
+    "protocol.server.FurnaceState/current/decode-progress-at-limit",
+    "protocol.server.FurnaceState/current/decode-burn-above",
+    "protocol.server.FurnaceState/current/decode-wrong-kind",
+    "protocol.server.FurnaceState/current/decode-zero-generation",
+    "protocol.server.FurnaceState/current/decode-invalid-fuel",
+    "protocol.server.FurnaceState/current/decode-invalid-output",
+    "protocol.server.FurnaceState/current/encode-invalid-fuel",
+    "protocol.server.FurnaceState/current/decode-trailing-byte",
+    "protocol.server.ChestState/current/decode-valid",
+    "protocol.server.ChestState/current/encode-valid",
+    "protocol.server.ChestState/current/decode-wrong-kind",
+    "protocol.server.ChestState/current/decode-ref-slot-above",
+    "protocol.server.ChestState/current/decode-invalid-stack",
+    "protocol.server.ChestState/current/decode-truncated",
+    "protocol.server.ChestState/current/decode-trailing-byte",
+    "protocol.server.ContainerClosed/current/decode-valid",
+    "protocol.server.ContainerClosed/current/encode-valid",
+    "protocol.server.ContainerClosed/current/decode-exact-none",
+    "protocol.server.ContainerClosed/current/decode-foreign-dimension",
+    "protocol.server.ContainerClosed/current/decode-kind-two",
 ];
 
 /// Reports whether one family belongs to the inventory and container
@@ -5227,26 +5111,26 @@ fn protocol_corpus_packet_inventory_publication_cases_are_executed() {
 /// deliberately absent: the Go validator folds them into one message, so they
 /// are pinned as Rust group-test boundaries instead of corpus cases.
 const REMOTE_PLAYERS_CASE_IDS: [&str; 20] = [
-    "protocol.server.RemotePlayerSpawn/46/decode-valid",
-    "protocol.server.RemotePlayerSpawn/46/encode-valid",
-    "protocol.server.RemotePlayerSpawn/46/decode-padded-name",
-    "protocol.server.RemotePlayerSpawn/46/encode-padded-name",
-    "protocol.server.RemotePlayerSpawn/46/decode-nan-pitch",
-    "protocol.server.RemotePlayerDespawn/46/decode-valid",
-    "protocol.server.RemotePlayerDespawn/46/encode-valid",
-    "protocol.server.RemotePlayerDespawn/46/decode-zero-uuid",
-    "protocol.server.RemotePlayerDespawn/46/decode-trailing-byte",
-    "protocol.server.RemotePlayerStates/46/decode-valid",
-    "protocol.server.RemotePlayerStates/46/encode-valid",
-    "protocol.server.RemotePlayerStates/46/decode-count-one",
-    "protocol.server.RemotePlayerStates/46/decode-count-seven",
-    "protocol.server.RemotePlayerStates/46/decode-count-zero",
-    "protocol.server.RemotePlayerStates/46/decode-count-eight",
-    "protocol.server.RemotePlayerStates/46/decode-duplicate-uuids",
-    "protocol.server.RemotePlayerStates/46/decode-reversed-uuids",
-    "protocol.server.RemotePlayerStates/46/decode-dimension-two",
-    "protocol.server.RemotePlayerStates/46/decode-infinite-coordinate",
-    "protocol.server.RemotePlayerStates/46/decode-trailing-byte",
+    "protocol.server.RemotePlayerSpawn/current/decode-valid",
+    "protocol.server.RemotePlayerSpawn/current/encode-valid",
+    "protocol.server.RemotePlayerSpawn/current/decode-padded-name",
+    "protocol.server.RemotePlayerSpawn/current/encode-padded-name",
+    "protocol.server.RemotePlayerSpawn/current/decode-nan-pitch",
+    "protocol.server.RemotePlayerDespawn/current/decode-valid",
+    "protocol.server.RemotePlayerDespawn/current/encode-valid",
+    "protocol.server.RemotePlayerDespawn/current/decode-zero-uuid",
+    "protocol.server.RemotePlayerDespawn/current/decode-trailing-byte",
+    "protocol.server.RemotePlayerStates/current/decode-valid",
+    "protocol.server.RemotePlayerStates/current/encode-valid",
+    "protocol.server.RemotePlayerStates/current/decode-count-one",
+    "protocol.server.RemotePlayerStates/current/decode-count-seven",
+    "protocol.server.RemotePlayerStates/current/decode-count-zero",
+    "protocol.server.RemotePlayerStates/current/decode-count-eight",
+    "protocol.server.RemotePlayerStates/current/decode-duplicate-uuids",
+    "protocol.server.RemotePlayerStates/current/decode-reversed-uuids",
+    "protocol.server.RemotePlayerStates/current/decode-dimension-two",
+    "protocol.server.RemotePlayerStates/current/decode-infinite-coordinate",
+    "protocol.server.RemotePlayerStates/current/decode-trailing-byte",
 ];
 
 /// Reports whether one family belongs to the remote player producer group.
@@ -5311,25 +5195,25 @@ fn protocol_corpus_packet_remote_players_cases_are_executed() {
 /// one message, so they are pinned as Rust group-test boundaries instead of
 /// corpus cases.
 const COMPANIONS_CASE_IDS: [&str; 19] = [
-    "protocol.server.CompanionSpawn/46/decode-valid",
-    "protocol.server.CompanionSpawn/46/encode-valid",
-    "protocol.server.CompanionSpawn/46/decode-embedded-space-name",
-    "protocol.server.CompanionSpawn/46/encode-embedded-space-name",
-    "protocol.server.CompanionSpawn/46/decode-pitch-above-limit",
-    "protocol.server.CompanionSpawn/46/decode-nan-yaw",
-    "protocol.server.CompanionDespawn/46/decode-valid",
-    "protocol.server.CompanionDespawn/46/encode-valid",
-    "protocol.server.CompanionDespawn/46/decode-zero-id",
-    "protocol.server.CompanionDespawn/46/decode-trailing-byte",
-    "protocol.server.CompanionStates/46/decode-valid",
-    "protocol.server.CompanionStates/46/encode-valid",
-    "protocol.server.CompanionStates/46/decode-count-four",
-    "protocol.server.CompanionStates/46/decode-count-zero",
-    "protocol.server.CompanionStates/46/decode-count-five",
-    "protocol.server.CompanionStates/46/decode-duplicate-ids",
-    "protocol.server.CompanionStates/46/decode-reversed-ids",
-    "protocol.server.CompanionStates/46/decode-pitch-above-limit",
-    "protocol.server.CompanionStates/46/decode-trailing-byte",
+    "protocol.server.CompanionSpawn/current/decode-valid",
+    "protocol.server.CompanionSpawn/current/encode-valid",
+    "protocol.server.CompanionSpawn/current/decode-embedded-space-name",
+    "protocol.server.CompanionSpawn/current/encode-embedded-space-name",
+    "protocol.server.CompanionSpawn/current/decode-pitch-above-limit",
+    "protocol.server.CompanionSpawn/current/decode-nan-yaw",
+    "protocol.server.CompanionDespawn/current/decode-valid",
+    "protocol.server.CompanionDespawn/current/encode-valid",
+    "protocol.server.CompanionDespawn/current/decode-zero-id",
+    "protocol.server.CompanionDespawn/current/decode-trailing-byte",
+    "protocol.server.CompanionStates/current/decode-valid",
+    "protocol.server.CompanionStates/current/encode-valid",
+    "protocol.server.CompanionStates/current/decode-count-four",
+    "protocol.server.CompanionStates/current/decode-count-zero",
+    "protocol.server.CompanionStates/current/decode-count-five",
+    "protocol.server.CompanionStates/current/decode-duplicate-ids",
+    "protocol.server.CompanionStates/current/decode-reversed-ids",
+    "protocol.server.CompanionStates/current/decode-pitch-above-limit",
+    "protocol.server.CompanionStates/current/decode-trailing-byte",
 ];
 
 /// Reports whether one family belongs to the companion producer group.
@@ -5393,25 +5277,25 @@ fn protocol_corpus_packet_companions_cases_are_executed() {
 /// boundary, so a corpus case could not distinguish them and the Rust group
 /// test pins it at its own variant instead.
 const ITEM_DROPS_CASE_IDS: [&str; 19] = [
-    "protocol.server.ItemDropUpserts/46/decode-valid",
-    "protocol.server.ItemDropUpserts/46/encode-valid",
-    "protocol.server.ItemDropUpserts/46/decode-block-index-above",
-    "protocol.server.ItemDropUpserts/46/decode-generation-zero",
-    "protocol.server.ItemDropUpserts/46/decode-slot-above",
-    "protocol.server.ItemDropUpserts/46/decode-count-above-stack-limit",
-    "protocol.server.ItemDropUpserts/46/decode-duplicate-ids",
-    "protocol.server.ItemDropUpserts/46/decode-reversed-ids",
-    "protocol.server.ItemDropUpserts/46/encode-block-index-above",
-    "protocol.server.ItemDropUpserts/46/decode-trailing-byte",
-    "protocol.server.ItemDropRemoves/46/decode-valid",
-    "protocol.server.ItemDropRemoves/46/encode-valid",
-    "protocol.server.ItemDropRemoves/46/decode-count-one",
-    "protocol.server.ItemDropRemoves/46/decode-count-thirty-two",
-    "protocol.server.ItemDropRemoves/46/decode-count-zero",
-    "protocol.server.ItemDropRemoves/46/decode-count-thirty-three",
-    "protocol.server.ItemDropRemoves/46/decode-duplicate-ids",
-    "protocol.server.ItemDropRemoves/46/decode-reversed-ids",
-    "protocol.server.ItemDropRemoves/46/decode-bad-generation",
+    "protocol.server.ItemDropUpserts/current/decode-valid",
+    "protocol.server.ItemDropUpserts/current/encode-valid",
+    "protocol.server.ItemDropUpserts/current/decode-block-index-above",
+    "protocol.server.ItemDropUpserts/current/decode-generation-zero",
+    "protocol.server.ItemDropUpserts/current/decode-slot-above",
+    "protocol.server.ItemDropUpserts/current/decode-count-above-stack-limit",
+    "protocol.server.ItemDropUpserts/current/decode-duplicate-ids",
+    "protocol.server.ItemDropUpserts/current/decode-reversed-ids",
+    "protocol.server.ItemDropUpserts/current/encode-block-index-above",
+    "protocol.server.ItemDropUpserts/current/decode-trailing-byte",
+    "protocol.server.ItemDropRemoves/current/decode-valid",
+    "protocol.server.ItemDropRemoves/current/encode-valid",
+    "protocol.server.ItemDropRemoves/current/decode-count-one",
+    "protocol.server.ItemDropRemoves/current/decode-count-thirty-two",
+    "protocol.server.ItemDropRemoves/current/decode-count-zero",
+    "protocol.server.ItemDropRemoves/current/decode-count-thirty-three",
+    "protocol.server.ItemDropRemoves/current/decode-duplicate-ids",
+    "protocol.server.ItemDropRemoves/current/decode-reversed-ids",
+    "protocol.server.ItemDropRemoves/current/decode-bad-generation",
 ];
 
 /// Reports whether one family belongs to the item drop producer group.
@@ -5470,36 +5354,36 @@ fn protocol_corpus_packet_item_drops_cases_are_executed() {
 /// count refusals, the despawn's identity and order refusals, and one
 /// full-record admit and one trailing-byte refusal per family.
 const HOSTILES_CASE_IDS: [&str; 30] = [
-    "protocol.server.HostileDespawn/46/decode-valid",
-    "protocol.server.HostileDespawn/46/encode-valid",
-    "protocol.server.HostileDespawn/46/decode-id-zero",
-    "protocol.server.HostileDespawn/46/decode-duplicate-ids",
-    "protocol.server.HostileDespawn/46/decode-reversed-ids",
-    "protocol.server.HostileDespawn/46/decode-count-above",
-    "protocol.server.HostileDespawn/46/decode-count-sixty-four",
-    "protocol.server.HostileDespawn/46/decode-trailing-byte",
-    "protocol.server.HostileSpawn/46/decode-valid",
-    "protocol.server.HostileSpawn/46/encode-valid",
-    "protocol.server.HostileSpawn/46/decode-count-sixty-four",
-    "protocol.server.HostileSpawn/46/decode-id-zero",
-    "protocol.server.HostileSpawn/46/decode-dimension-depths",
-    "protocol.server.HostileSpawn/46/decode-health-zero",
-    "protocol.server.HostileSpawn/46/decode-health-above",
-    "protocol.server.HostileSpawn/46/decode-kind-two",
-    "protocol.server.HostileSpawn/46/encode-kind-two",
-    "protocol.server.HostileSpawn/46/decode-nan-position",
-    "protocol.server.HostileSpawn/46/decode-reversed-ids",
-    "protocol.server.HostileSpawn/46/decode-trailing-byte",
-    "protocol.server.HostileState/46/decode-valid",
-    "protocol.server.HostileState/46/encode-valid",
-    "protocol.server.HostileState/46/decode-id-zero",
-    "protocol.server.HostileState/46/decode-nan-velocity",
-    "protocol.server.HostileState/46/decode-health-above",
-    "protocol.server.HostileState/46/decode-kind-two",
-    "protocol.server.HostileState/46/decode-duplicate-ids",
-    "protocol.server.HostileState/46/decode-count-above",
-    "protocol.server.HostileState/46/decode-count-sixty-four",
-    "protocol.server.HostileState/46/decode-trailing-byte",
+    "protocol.server.HostileDespawn/current/decode-valid",
+    "protocol.server.HostileDespawn/current/encode-valid",
+    "protocol.server.HostileDespawn/current/decode-id-zero",
+    "protocol.server.HostileDespawn/current/decode-duplicate-ids",
+    "protocol.server.HostileDespawn/current/decode-reversed-ids",
+    "protocol.server.HostileDespawn/current/decode-count-above",
+    "protocol.server.HostileDespawn/current/decode-count-sixty-four",
+    "protocol.server.HostileDespawn/current/decode-trailing-byte",
+    "protocol.server.HostileSpawn/current/decode-valid",
+    "protocol.server.HostileSpawn/current/encode-valid",
+    "protocol.server.HostileSpawn/current/decode-count-sixty-four",
+    "protocol.server.HostileSpawn/current/decode-id-zero",
+    "protocol.server.HostileSpawn/current/decode-dimension-depths",
+    "protocol.server.HostileSpawn/current/decode-health-zero",
+    "protocol.server.HostileSpawn/current/decode-health-above",
+    "protocol.server.HostileSpawn/current/decode-kind-two",
+    "protocol.server.HostileSpawn/current/encode-kind-two",
+    "protocol.server.HostileSpawn/current/decode-nan-position",
+    "protocol.server.HostileSpawn/current/decode-reversed-ids",
+    "protocol.server.HostileSpawn/current/decode-trailing-byte",
+    "protocol.server.HostileState/current/decode-valid",
+    "protocol.server.HostileState/current/encode-valid",
+    "protocol.server.HostileState/current/decode-id-zero",
+    "protocol.server.HostileState/current/decode-nan-velocity",
+    "protocol.server.HostileState/current/decode-health-above",
+    "protocol.server.HostileState/current/decode-kind-two",
+    "protocol.server.HostileState/current/decode-duplicate-ids",
+    "protocol.server.HostileState/current/decode-count-above",
+    "protocol.server.HostileState/current/decode-count-sixty-four",
+    "protocol.server.HostileState/current/decode-trailing-byte",
 ];
 
 /// Reports whether one family belongs to the hostile mob producer group.
@@ -5564,36 +5448,36 @@ fn protocol_corpus_packet_hostiles_cases_are_executed() {
 /// trailing-byte refusal per family. Neither family carries a kind-byte case,
 /// because a passive mob has no category to publish.
 const PASSIVES_CASE_IDS: [&str; 30] = [
-    "protocol.server.PassiveDespawn/46/decode-valid",
-    "protocol.server.PassiveDespawn/46/encode-valid",
-    "protocol.server.PassiveDespawn/46/decode-reason-two",
-    "protocol.server.PassiveDespawn/46/encode-reason-two",
-    "protocol.server.PassiveDespawn/46/decode-id-zero",
-    "protocol.server.PassiveDespawn/46/decode-duplicate-ids",
-    "protocol.server.PassiveDespawn/46/decode-reversed-ids",
-    "protocol.server.PassiveDespawn/46/decode-count-above",
-    "protocol.server.PassiveDespawn/46/decode-trailing-byte",
-    "protocol.server.PassiveSpawn/46/decode-valid",
-    "protocol.server.PassiveSpawn/46/encode-valid",
-    "protocol.server.PassiveSpawn/46/decode-count-sixty-four",
-    "protocol.server.PassiveSpawn/46/decode-id-zero",
-    "protocol.server.PassiveSpawn/46/decode-dimension-depths",
-    "protocol.server.PassiveSpawn/46/decode-health-zero",
-    "protocol.server.PassiveSpawn/46/decode-health-above",
-    "protocol.server.PassiveSpawn/46/encode-health-above",
-    "protocol.server.PassiveSpawn/46/decode-nan-position",
-    "protocol.server.PassiveSpawn/46/decode-reversed-ids",
-    "protocol.server.PassiveSpawn/46/decode-trailing-byte",
-    "protocol.server.PassiveState/46/decode-valid",
-    "protocol.server.PassiveState/46/encode-valid",
-    "protocol.server.PassiveState/46/decode-grazing-two",
-    "protocol.server.PassiveState/46/encode-grazing-two",
-    "protocol.server.PassiveState/46/decode-nan-velocity",
-    "protocol.server.PassiveState/46/decode-id-zero",
-    "protocol.server.PassiveState/46/decode-duplicate-ids",
-    "protocol.server.PassiveState/46/decode-count-above",
-    "protocol.server.PassiveState/46/decode-count-sixty-four",
-    "protocol.server.PassiveState/46/decode-trailing-byte",
+    "protocol.server.PassiveDespawn/current/decode-valid",
+    "protocol.server.PassiveDespawn/current/encode-valid",
+    "protocol.server.PassiveDespawn/current/decode-reason-two",
+    "protocol.server.PassiveDespawn/current/encode-reason-two",
+    "protocol.server.PassiveDespawn/current/decode-id-zero",
+    "protocol.server.PassiveDespawn/current/decode-duplicate-ids",
+    "protocol.server.PassiveDespawn/current/decode-reversed-ids",
+    "protocol.server.PassiveDespawn/current/decode-count-above",
+    "protocol.server.PassiveDespawn/current/decode-trailing-byte",
+    "protocol.server.PassiveSpawn/current/decode-valid",
+    "protocol.server.PassiveSpawn/current/encode-valid",
+    "protocol.server.PassiveSpawn/current/decode-count-sixty-four",
+    "protocol.server.PassiveSpawn/current/decode-id-zero",
+    "protocol.server.PassiveSpawn/current/decode-dimension-depths",
+    "protocol.server.PassiveSpawn/current/decode-health-zero",
+    "protocol.server.PassiveSpawn/current/decode-health-above",
+    "protocol.server.PassiveSpawn/current/encode-health-above",
+    "protocol.server.PassiveSpawn/current/decode-nan-position",
+    "protocol.server.PassiveSpawn/current/decode-reversed-ids",
+    "protocol.server.PassiveSpawn/current/decode-trailing-byte",
+    "protocol.server.PassiveState/current/decode-valid",
+    "protocol.server.PassiveState/current/encode-valid",
+    "protocol.server.PassiveState/current/decode-grazing-two",
+    "protocol.server.PassiveState/current/encode-grazing-two",
+    "protocol.server.PassiveState/current/decode-nan-velocity",
+    "protocol.server.PassiveState/current/decode-id-zero",
+    "protocol.server.PassiveState/current/decode-duplicate-ids",
+    "protocol.server.PassiveState/current/decode-count-above",
+    "protocol.server.PassiveState/current/decode-count-sixty-four",
+    "protocol.server.PassiveState/current/decode-trailing-byte",
 ];
 
 /// Reports whether one family belongs to the passive mob producer group.
@@ -5658,35 +5542,35 @@ fn protocol_corpus_packet_passives_cases_are_executed() {
 /// despawn's over-ceiling refusal the pre-parse wire ceiling answers at the
 /// capacity category.
 const PROJECTILES_CASE_IDS: [&str; 29] = [
-    "protocol.server.ProjectileDespawn/46/decode-valid",
-    "protocol.server.ProjectileDespawn/46/encode-valid",
-    "protocol.server.ProjectileDespawn/46/decode-id-zero",
-    "protocol.server.ProjectileDespawn/46/decode-duplicate-ids",
-    "protocol.server.ProjectileDespawn/46/decode-reversed-ids",
-    "protocol.server.ProjectileDespawn/46/decode-count-above",
-    "protocol.server.ProjectileDespawn/46/decode-count-one-hundred-twenty-eight",
-    "protocol.server.ProjectileDespawn/46/decode-trailing-byte",
-    "protocol.server.ProjectileDespawn/46/decode-over-ceiling",
-    "protocol.server.ProjectileSpawn/46/decode-valid",
-    "protocol.server.ProjectileSpawn/46/encode-valid",
-    "protocol.server.ProjectileSpawn/46/decode-count-one-hundred-twenty-eight",
-    "protocol.server.ProjectileSpawn/46/decode-id-zero",
-    "protocol.server.ProjectileSpawn/46/decode-kind-two",
-    "protocol.server.ProjectileSpawn/46/encode-kind-two",
-    "protocol.server.ProjectileSpawn/46/decode-dimension-two",
-    "protocol.server.ProjectileSpawn/46/decode-nan-position",
-    "protocol.server.ProjectileSpawn/46/decode-reversed-ids",
-    "protocol.server.ProjectileSpawn/46/decode-count-above",
-    "protocol.server.ProjectileSpawn/46/decode-trailing-byte",
-    "protocol.server.ProjectileState/46/decode-valid",
-    "protocol.server.ProjectileState/46/encode-valid",
-    "protocol.server.ProjectileState/46/decode-id-zero",
-    "protocol.server.ProjectileState/46/decode-nan-position",
-    "protocol.server.ProjectileState/46/encode-nan-position",
-    "protocol.server.ProjectileState/46/decode-duplicate-ids",
-    "protocol.server.ProjectileState/46/decode-count-above",
-    "protocol.server.ProjectileState/46/decode-count-one-hundred-twenty-eight",
-    "protocol.server.ProjectileState/46/decode-trailing-byte",
+    "protocol.server.ProjectileDespawn/current/decode-valid",
+    "protocol.server.ProjectileDespawn/current/encode-valid",
+    "protocol.server.ProjectileDespawn/current/decode-id-zero",
+    "protocol.server.ProjectileDespawn/current/decode-duplicate-ids",
+    "protocol.server.ProjectileDespawn/current/decode-reversed-ids",
+    "protocol.server.ProjectileDespawn/current/decode-count-above",
+    "protocol.server.ProjectileDespawn/current/decode-count-one-hundred-twenty-eight",
+    "protocol.server.ProjectileDespawn/current/decode-trailing-byte",
+    "protocol.server.ProjectileDespawn/current/decode-over-ceiling",
+    "protocol.server.ProjectileSpawn/current/decode-valid",
+    "protocol.server.ProjectileSpawn/current/encode-valid",
+    "protocol.server.ProjectileSpawn/current/decode-count-one-hundred-twenty-eight",
+    "protocol.server.ProjectileSpawn/current/decode-id-zero",
+    "protocol.server.ProjectileSpawn/current/decode-kind-two",
+    "protocol.server.ProjectileSpawn/current/encode-kind-two",
+    "protocol.server.ProjectileSpawn/current/decode-dimension-two",
+    "protocol.server.ProjectileSpawn/current/decode-nan-position",
+    "protocol.server.ProjectileSpawn/current/decode-reversed-ids",
+    "protocol.server.ProjectileSpawn/current/decode-count-above",
+    "protocol.server.ProjectileSpawn/current/decode-trailing-byte",
+    "protocol.server.ProjectileState/current/decode-valid",
+    "protocol.server.ProjectileState/current/encode-valid",
+    "protocol.server.ProjectileState/current/decode-id-zero",
+    "protocol.server.ProjectileState/current/decode-nan-position",
+    "protocol.server.ProjectileState/current/encode-nan-position",
+    "protocol.server.ProjectileState/current/decode-duplicate-ids",
+    "protocol.server.ProjectileState/current/decode-count-above",
+    "protocol.server.ProjectileState/current/decode-count-one-hundred-twenty-eight",
+    "protocol.server.ProjectileState/current/decode-trailing-byte",
 ];
 
 /// Renders the semantic fields one chat event publishes, shared by the decode
@@ -5813,30 +5697,30 @@ fn protocol_corpus_packet_projectiles_cases_are_executed() {
 /// Go producer's registration, so a case that only one side names is a mismatch
 /// rather than a shared name.
 const CHAT_EVENT_CASE_IDS: [&str; 24] = [
-    "protocol.server.ChatEvent/46/decode-accepted",
-    "protocol.server.ChatEvent/46/decode-invalid-format",
-    "protocol.server.ChatEvent/46/decode-unknown-companion",
-    "protocol.server.ChatEvent/46/decode-queue-full",
-    "protocol.server.ChatEvent/46/decode-not-following",
-    "protocol.server.ChatEvent/46/decode-task-started",
-    "protocol.server.ChatEvent/46/decode-task-progress",
-    "protocol.server.ChatEvent/46/decode-task-completed",
-    "protocol.server.ChatEvent/46/decode-task-failed",
-    "protocol.server.ChatEvent/46/decode-task-timed-out",
-    "protocol.server.ChatEvent/46/decode-task-stopped",
-    "protocol.server.ChatEvent/46/decode-speech",
-    "protocol.server.ChatEvent/46/encode-accepted",
-    "protocol.server.ChatEvent/46/encode-speech",
-    "protocol.server.ChatEvent/46/decode-reserved-reason-three",
-    "protocol.server.ChatEvent/46/decode-failed-reason-zero",
-    "protocol.server.ChatEvent/46/decode-non-speech-with-speech",
-    "protocol.server.ChatEvent/46/decode-speech-with-command",
-    "protocol.server.ChatEvent/46/decode-zero-player-uuid",
-    "protocol.server.ChatEvent/46/decode-noncanonical-player-name",
-    "protocol.server.ChatEvent/46/encode-command-above-bound",
-    "protocol.server.ChatEvent/46/decode-speech-above-bound",
-    "protocol.server.ChatEvent/46/decode-zero-event-id",
-    "protocol.server.ChatEvent/46/decode-trailing-byte",
+    "protocol.server.ChatEvent/current/decode-accepted",
+    "protocol.server.ChatEvent/current/decode-invalid-format",
+    "protocol.server.ChatEvent/current/decode-unknown-companion",
+    "protocol.server.ChatEvent/current/decode-queue-full",
+    "protocol.server.ChatEvent/current/decode-not-following",
+    "protocol.server.ChatEvent/current/decode-task-started",
+    "protocol.server.ChatEvent/current/decode-task-progress",
+    "protocol.server.ChatEvent/current/decode-task-completed",
+    "protocol.server.ChatEvent/current/decode-task-failed",
+    "protocol.server.ChatEvent/current/decode-task-timed-out",
+    "protocol.server.ChatEvent/current/decode-task-stopped",
+    "protocol.server.ChatEvent/current/decode-speech",
+    "protocol.server.ChatEvent/current/encode-accepted",
+    "protocol.server.ChatEvent/current/encode-speech",
+    "protocol.server.ChatEvent/current/decode-reserved-reason-three",
+    "protocol.server.ChatEvent/current/decode-failed-reason-zero",
+    "protocol.server.ChatEvent/current/decode-non-speech-with-speech",
+    "protocol.server.ChatEvent/current/decode-speech-with-command",
+    "protocol.server.ChatEvent/current/decode-zero-player-uuid",
+    "protocol.server.ChatEvent/current/decode-noncanonical-player-name",
+    "protocol.server.ChatEvent/current/encode-command-above-bound",
+    "protocol.server.ChatEvent/current/decode-speech-above-bound",
+    "protocol.server.ChatEvent/current/decode-zero-event-id",
+    "protocol.server.ChatEvent/current/decode-trailing-byte",
 ];
 
 /// Reports whether one family belongs to the chat event producer group.
@@ -5887,10 +5771,9 @@ fn protocol_corpus_packet_chat_event_cases_are_executed() {
 /// beside the one framing family. The suite pins the identities rather than a
 /// count, so a renamed, added or dropped family fails here instead of being
 /// absorbed into a number.
-const PROTOCOL_CORPUS_FAMILY_IDS: [&str; 60] = [
+const PROTOCOL_CORPUS_FAMILY_IDS: [&str; 57] = [
     "protocol.client.BoneMeal",
     "protocol.client.ChatCommand",
-    "protocol.client.ClientHello",
     "protocol.client.CloseContainer",
     "protocol.client.CollectWater",
     "protocol.client.DropSelectedItem",
@@ -5926,7 +5809,6 @@ const PROTOCOL_CORPUS_FAMILY_IDS: [&str; 60] = [
     "protocol.server.Disconnect",
     "protocol.server.ForgetChunks",
     "protocol.server.FurnaceState",
-    "protocol.server.HandshakeReject",
     "protocol.server.HostileDespawn",
     "protocol.server.HostileSpawn",
     "protocol.server.HostileState",
@@ -5947,7 +5829,6 @@ const PROTOCOL_CORPUS_FAMILY_IDS: [&str; 60] = [
     "protocol.server.RemotePlayerDespawn",
     "protocol.server.RemotePlayerSpawn",
     "protocol.server.RemotePlayerStates",
-    "protocol.server.ServerHello",
 ];
 
 /// Loads the complete protocol selection: the packet consumer's cases beside
@@ -6038,11 +5919,11 @@ fn protocol_corpus_protocol_family_set_is_closed() {
         .filter(|case| case.consumer == CorpusConsumer::Protocol && case.packet_key.is_some())
         .count();
     assert_eq!(
-        packet_cases, 433,
+        packet_cases, 421,
         "packet selection changed from the reviewed corpus"
     );
     assert_eq!(
-        key_bearing_packet_cases, 433,
+        key_bearing_packet_cases, 421,
         "a packet case lost its frozen key"
     );
     assert!(
@@ -6055,11 +5936,11 @@ fn protocol_corpus_protocol_family_set_is_closed() {
     let key_evidence = packet_key_evidence();
     assert_eq!(
         key_evidence.families.len(),
-        59,
+        56,
         "packet family keys are incomplete"
     );
     assert!(
-        key_evidence.decode_probes >= 59,
+        key_evidence.decode_probes >= 56,
         "too few typed valid decode probes"
     );
     assert!(
@@ -6179,109 +6060,109 @@ fn expectation_leaf<'a>(
 const PROTOCOL_GROUP_MUTATIONS: &[ProtocolGroupMutation] = &[
     ProtocolGroupMutation {
         group: "negotiation",
-        case_id: "protocol.client.ClientHello/46/decode-current-version",
-        field: &["fields", "protocol_version"],
+        case_id: "protocol.client.LoginStart/current/decode-valid",
+        field: &["fields", "view_distance"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {
         group: "control",
-        case_id: "protocol.client.KeepAliveReply/46/decode-valid",
+        case_id: "protocol.client.KeepAliveReply/current/decode-valid",
         field: &["fields", "token"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "client-control",
-        case_id: "protocol.client.PlaceBlock/46/decode-valid",
+        case_id: "protocol.client.PlaceBlock/current/decode-valid",
         field: &["fields", "slot"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {
         group: "client-rays",
-        case_id: "protocol.client.BoneMeal/46/decode-valid",
+        case_id: "protocol.client.BoneMeal/current/decode-valid",
         field: &["fields", "sequence"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "client-inventory",
-        case_id: "protocol.client.CloseContainer/46/decode-valid",
+        case_id: "protocol.client.CloseContainer/current/decode-valid",
         field: &["fields", "sequence"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "client-stack-views",
-        case_id: "protocol.client.DropStack/46/decode-valid",
+        case_id: "protocol.client.DropStack/current/decode-valid",
         field: &["fields", "view"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {
         group: "client-chat",
-        case_id: "protocol.client.ChatCommand/46/decode-max-text",
+        case_id: "protocol.client.ChatCommand/current/decode-max-text",
         field: &["fields", "text"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "world-delta",
-        case_id: "protocol.server.BlockChanges/46/decode-empty-barrier",
+        case_id: "protocol.server.BlockChanges/current/decode-empty-barrier",
         field: &["fields", "dimension"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {
         group: "snapshot",
-        case_id: "protocol.server.ChunkSnapshot/46/decode-fixture",
+        case_id: "protocol.server.ChunkSnapshot/current/decode-fixture",
         field: &["fields", "dimension"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {
         group: "player-outcomes",
-        case_id: "protocol.server.CombatHit/46/decode-kind-three",
+        case_id: "protocol.server.CombatHit/current/decode-kind-three",
         field: &["fields", "damage"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {
         group: "inventory-publication",
-        case_id: "protocol.server.CraftingState/46/decode-valid",
+        case_id: "protocol.server.CraftingState/current/decode-valid",
         field: &["fields", "size"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {
         group: "remote-players",
-        case_id: "protocol.server.RemotePlayerDespawn/46/decode-valid",
+        case_id: "protocol.server.RemotePlayerDespawn/current/decode-valid",
         field: &["fields", "player_id"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "companions",
-        case_id: "protocol.server.CompanionDespawn/46/decode-valid",
+        case_id: "protocol.server.CompanionDespawn/current/decode-valid",
         field: &["fields", "companion_id"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "drops",
-        case_id: "protocol.server.ItemDropRemoves/46/decode-count-one",
+        case_id: "protocol.server.ItemDropRemoves/current/decode-count-one",
         field: &["fields", "server_tick"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "hostiles",
-        case_id: "protocol.server.HostileDespawn/46/decode-count-sixty-four",
+        case_id: "protocol.server.HostileDespawn/current/decode-count-sixty-four",
         field: &["fields", "server_tick"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "passives",
-        case_id: "protocol.server.PassiveDespawn/46/decode-valid",
+        case_id: "protocol.server.PassiveDespawn/current/decode-valid",
         field: &["fields", "server_tick"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "projectiles",
-        case_id: "protocol.server.ProjectileDespawn/46/decode-count-one-hundred-twenty-eight",
+        case_id: "protocol.server.ProjectileDespawn/current/decode-count-one-hundred-twenty-eight",
         field: &["fields", "server_tick"],
         drift: ExpectationDrift::ExtendText,
     },
     ProtocolGroupMutation {
         group: "chat-event",
-        case_id: "protocol.server.ChatEvent/46/decode-accepted",
+        case_id: "protocol.server.ChatEvent/current/decode-accepted",
         field: &["fields", "event_id"],
         drift: ExpectationDrift::ExtendText,
     },

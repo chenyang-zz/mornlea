@@ -15,15 +15,10 @@
 //! it.
 
 use protocol::{
-    AdmittedLogin, ClientHello, HandshakeRejection, InboundLoginStart, LoginAdmissionError,
-    LoginStart, MAX_SMALL_PAYLOAD_BYTES, ProtocolError, admit_login, validate_hello,
+    AdmittedLogin, InboundLoginStart, LoginAdmissionError, LoginStart, MAX_SMALL_PAYLOAD_BYTES,
+    ProtocolError, admit_login,
 };
 
-/// `hello-version-44`: a structurally valid hello naming the previous protocol
-/// version, which admission answers with the negotiated version pair.
-const CASE_HELLO_VERSION_44: &str = "hello-version-44";
-/// `hello-trailing-byte`: a hello followed by one excess byte.
-const CASE_HELLO_TRAILING_BYTE: &str = "hello-trailing-byte";
 /// `login-zero-id-distance-one`: an all-zero identity together with an
 /// out-of-domain distance, which must report the identity rule.
 const CASE_LOGIN_ZERO_ID_DISTANCE_ONE: &str = "login-zero-id-distance-one";
@@ -73,63 +68,11 @@ fn login_payload(player_id: [u8; 16], name: &[u8], view_distance: u8) -> Vec<u8>
     payload
 }
 
-/// The hello payload one protocol version encodes to.
-fn hello_payload(version: u32) -> Vec<u8> {
-    protocol::encode_uvarint(version)
-}
-
 /// Decodes one login start structurally and admits it, so a case exercises the
-/// same two halves the Go driver exercises.
+/// same two halves the login driver exercises.
 fn admit(payload: &[u8]) -> Result<AdmittedLogin, LoginAdmissionError> {
     let inbound = LoginStart::decode_inbound(payload).expect("structurally valid login start");
     admit_login(inbound)
-}
-
-/// A version-44 hello survives structural decoding so admission can answer
-/// with the negotiated version pair. The strict outbound decoder already
-/// applies the version policy itself, so it could never carry this record.
-#[test]
-fn hello_version_44_is_a_version_mismatch_not_a_decode_failure() {
-    let inbound = ClientHello::decode_inbound(&hello_payload(44))
-        .expect("a version-44 hello decodes structurally");
-    assert_eq!(inbound.protocol_version(), 44);
-
-    let rejection = validate_hello(inbound).expect_err("version 44 is not negotiable");
-    assert_eq!(
-        rejection,
-        HandshakeRejection::VersionMismatch { server_version: 46 },
-        "{CASE_HELLO_VERSION_44} must report the negotiated version pair"
-    );
-
-    let previous = ClientHello::decode_inbound(&hello_payload(45))
-        .expect("a version-45 hello decodes structurally");
-    assert_eq!(previous.protocol_version(), 45);
-    assert_eq!(
-        validate_hello(previous),
-        Err(HandshakeRejection::VersionMismatch { server_version: 46 })
-    );
-    assert_eq!(
-        ClientHello::decode(&hello_payload(45)),
-        Err(ProtocolError::UnsupportedVersion)
-    );
-}
-
-#[test]
-fn hello_current_version_is_negotiated() {
-    let inbound = ClientHello::decode_inbound(&hello_payload(46))
-        .expect("the current hello decodes structurally");
-    validate_hello(inbound).expect("the current version negotiates");
-}
-
-#[test]
-fn hello_trailing_byte_is_a_structural_rejection() {
-    let mut payload = hello_payload(46);
-    payload.push(0);
-    assert_eq!(
-        ClientHello::decode_inbound(&payload),
-        Err(ProtocolError::TrailingBytes),
-        "{CASE_HELLO_TRAILING_BYTE} rejects at the owning structural boundary"
-    );
 }
 
 /// The identity rule is decided before the view-distance rule, which is what
@@ -290,34 +233,15 @@ fn inbound_login_start_keeps_the_raw_fields_admission_reads() {
 }
 
 /// The strict decode stays the outbound record's convenience path and is never
-/// the inbound path: it keeps applying the version and canonical-name rules
-/// that admission now owns for inbound records.
+/// the inbound path: it keeps applying the canonical-name rule that admission
+/// now owns for inbound records.
 #[test]
 fn strict_outbound_records_still_apply_their_own_policy() {
-    assert_eq!(
-        ClientHello::decode(&hello_payload(44)),
-        Err(ProtocolError::UnsupportedVersion)
-    );
     let raw = format!("{}Alice", " ".repeat(128));
     assert_eq!(
         LoginStart::decode(&login_payload(valid_uuidv4(), raw.as_bytes(), 2)),
         Err(ProtocolError::InvalidString)
     );
-}
-
-#[test]
-fn mutated_outbound_hello_refuses_publication_without_touching_destination() {
-    let mut hello = ClientHello::new(46).expect("current protocol");
-    hello.protocol_version = 45;
-    let mut destination = [0xa5; 4];
-    assert_eq!(hello.validate(), Err(ProtocolError::UnsupportedVersion));
-    assert_eq!(hello.encoded_len(), Err(ProtocolError::UnsupportedVersion));
-    assert_eq!(
-        hello.encode_into(&mut destination),
-        Err(ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(destination, [0xa5; 4]);
-    assert_eq!(hello.encode(), Err(ProtocolError::UnsupportedVersion));
 }
 
 #[test]

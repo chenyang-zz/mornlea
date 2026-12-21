@@ -4,10 +4,10 @@ use crate::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicatio
 use crate::state::AuthorityState;
 use crate::transport::common::TransportSessionPort;
 use crate::transport::live::{LiveEndpoint, LoginDriver};
-use domain::{Dimension, Identities, PlayerId};
+use domain::{Dimension, PlayerId};
 use protocol::{
-    AdmittedLogin, BlockChange, BlockChanges, ClientHello, ClientPacket, CommandRejected,
-    LoginStart, PlayIntent, ProtocolCodec, ServerPacket, encode_uvarint,
+    AdmittedLogin, BlockChange, BlockChanges, ClientPacket, CommandRejected, LoginStart,
+    PlayIntent, ProtocolCodec, ServerPacket,
 };
 use std::time::{Duration, Instant};
 
@@ -286,12 +286,9 @@ fn prepared_private_full_queue_and_zero_count_never_drain_authority() {
     player_bytes[8] = 0x80;
     let player = PlayerId::try_from_bytes(player_bytes).unwrap();
     let start = LoginStart::new(player, "Ada", 8).unwrap();
-    for packet in [
-        ClientPacket::ClientHello(
-            ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-        ),
-        ClientPacket::LoginStart(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()),
-    ] {
+    for packet in [ClientPacket::LoginStart(
+        LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
+    )] {
         peer.write_all(&crate::transport::memory::MemoryTransport::encode_frame(&packet).unwrap())
             .unwrap();
         let until = Instant::now() + Duration::from_secs(5);

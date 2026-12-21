@@ -7,10 +7,10 @@ use client::{
     ConnectorRegistry, Endpoint, SessionEpoch, StdMonotonicClock,
     session::io::{MemoryConnector, MemoryPeer},
 };
-use domain::{Dimension, Identities, PlayerId};
+use domain::{Dimension, PlayerId};
 use protocol::{
-    ClientPacket, ForgetChunks, KeepAlive, LoginStart, LoginSuccess, ServerHello, ServerPacket,
-    State, read_frame_ref,
+    ClientPacket, ForgetChunks, KeepAlive, LoginStart, LoginSuccess, ServerPacket, State,
+    read_frame_ref,
 };
 
 struct Connection {
@@ -48,11 +48,6 @@ impl Connection {
             .unwrap();
         peer.drain_sent();
         let mut connection = Self { core, peer, epoch };
-        connection.feed(ServerPacket::ServerHello(
-            ServerHello::new(Identities::current().protocol).unwrap(),
-        ));
-        connection.step();
-        connection.peer.drain_sent();
         connection.feed(ServerPacket::LoginSuccess(LoginSuccess::new(player, 42)));
         connection.step();
         connection
@@ -739,25 +734,12 @@ fn numeric_tcp_endpoint_uses_the_same_real_login_path() {
     let login = LoginStart::new(player, "tcp", 2).unwrap();
     let expected_login =
         protocol::write_frame(LoginStart::PACKET_ID, &login.encode().unwrap()).unwrap();
-    let hello = protocol::ClientHello::new(Identities::current().protocol).unwrap();
-    let expected_hello =
-        protocol::write_frame(protocol::ClientHello::PACKET_ID, &hello.encode().unwrap()).unwrap();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        let mut bytes = vec![0; expected_hello.len()];
-        stream.read_exact(&mut bytes).unwrap();
-        assert_eq!(bytes, expected_hello);
-        stream
-            .write_all(&crate::support::frame_server_packet(
-                &ServerPacket::ServerHello(
-                    ServerHello::new(Identities::current().protocol).unwrap(),
-                ),
-            ))
-            .unwrap();
-        bytes.resize(expected_login.len(), 0);
+        let mut bytes = vec![0; expected_login.len()];
         stream.read_exact(&mut bytes).unwrap();
         assert_eq!(bytes, expected_login);
         stream

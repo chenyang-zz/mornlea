@@ -1,6 +1,6 @@
 use crate::bytes::ByteDecoder;
+use crate::bytes::publish_packet;
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Fixed wire stride for sequence plus two slot indices.
 pub(crate) const MOVE_SLOT_PAIR_WIRE_BYTES: usize = 10;

@@ -13,10 +13,10 @@
 //! end-of-payload check as the upsert half.
 
 use crate::batch::{UvarintCountBatch, strictly_increasing};
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::drop_id::{self, DROP_ID_WIRE_BYTES, DropId, MAX_ITEM_DROP_BATCH};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
 
 /// Fixed header stride before the records: the eight-byte server tick.

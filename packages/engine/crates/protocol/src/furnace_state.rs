@@ -1,4 +1,5 @@
 use crate::batch::read_fixed;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::container_ref::ContainerRef;
 use crate::error::ProtocolError;
@@ -6,7 +7,6 @@ use crate::item_stack::{
     self, ITEM_COAL, ITEM_NONE, ItemStack, smelting_output, valid_furnace_input,
     valid_furnace_output,
 };
-use crate::server_hello::publish_packet;
 
 /// Smelt progress ceiling, copied from the Go `core.FurnaceSmeltTicks` pin.
 pub const FURNACE_SMELT_TICKS: u8 = 200;

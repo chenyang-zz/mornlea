@@ -53,7 +53,7 @@ fn current_identities_match_frozen_inventory() {
     let live = domain::Identities::current();
     live.validate()
         .expect("current identities must be complete");
-    assert!(json.contains(&format!("\"protocol\": {}", live.protocol)));
+    assert!(json.contains(&format!("\"protocol\": \"{}\"", live.protocol)));
     assert!(json.contains(&format!("\"engine_abi\": {}", live.engine_abi)));
     assert!(json.contains(&format!("\"agent_http\": \"{}\"", live.agent_http)));
     assert!(json.contains(&format!("\"agent_mcp\": \"{}\"", live.agent_mcp)));
@@ -62,7 +62,7 @@ fn current_identities_match_frozen_inventory() {
 #[test]
 fn incomplete_identity_is_rejected() {
     let mut identities = domain::Identities::current();
-    identities.protocol = 0;
+    identities.protocol.clear();
     identities.agent_http.clear();
     let err = identities
         .validate()

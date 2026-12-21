@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 use domain::LookAngles;
 
 /// Fixed wire stride of one player input payload: the 8-byte sequence, the two

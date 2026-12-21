@@ -9,8 +9,7 @@ mod frames;
 mod live;
 mod step;
 use frames::{
-    handle_frame, hello_frame_bytes, install_frame, login_frame_bytes, prepare_frame,
-    transport_close_reason,
+    handle_frame, install_frame, login_frame_bytes, prepare_frame, transport_close_reason,
 };
 
 #[path = "publication.rs"]
@@ -18,10 +17,10 @@ mod publication;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use domain::{BlockPos, ChunkPos, Dimension, Event, Identities, PlayerId};
+use domain::{BlockPos, ChunkPos, Dimension, Event, PlayerId};
 use protocol::{
-    ClientHello, ClientPacket, KeepAliveReply, LoginStart, ProtocolCodec, ProtocolError,
-    ServerPacket, State, encode_client_into, read_frame_ref, write_frame,
+    ClientPacket, KeepAliveReply, LoginStart, ProtocolCodec, ProtocolError, ServerPacket, State,
+    encode_client_into, read_frame_ref, write_frame,
 };
 
 use crate::contracts::{
@@ -60,7 +59,6 @@ use engine::native::contracts::{MeshRegistry, WorldgenParams};
 pub struct LoginSession {
     pub(crate) parallel_near: bool,
     limits: ClientLimits,
-    hello_timeout: Duration,
     login_timeout: Duration,
     clock: Arc<dyn MonotonicClock>,
     connectors: Arc<ConnectorRegistry>,
@@ -77,11 +75,7 @@ struct LiveSession {
     identity: ClientIdentity,
     connector: Arc<dyn Connector>,
     ticket: TransportTicket,
-    hello_deadline: Instant,
-    login_deadline: Option<Instant>,
-    /// The complete login start frame, encoded once at connect and sent only
-    /// after a validated server hello admits the handshake.
-    login_frame: Vec<u8>,
+    login_deadline: Instant,
     /// Complete outbound frames retained after a `Capacity` or `Io` send
     /// refusal; the head is retried before any new poll.
     outbound: VecDeque<Vec<u8>>,

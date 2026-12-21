@@ -29,11 +29,11 @@
 
 use crate::batch::UvarintCountBatch;
 use crate::block::MAX_CHUNK_BLOCK_INDEX;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::drop_id::{self, DROP_ID_WIRE_BYTES, DropId, MAX_ITEM_DROP_BATCH};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
-use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
 
 /// Fixed encoded length of one drop record: the drop identity, a `u32` block

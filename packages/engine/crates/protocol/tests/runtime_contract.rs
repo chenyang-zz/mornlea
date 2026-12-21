@@ -32,7 +32,7 @@ fn inventory_assigns_protocol_families_to_this_crate() {
     let owner = format!("\"eventual_owner\": \"mornlea_{}\"", env!("CARGO_PKG_NAME"));
     let count = json.matches(&owner).count();
     assert_eq!(
-        count, 60,
+        count, 57,
         "protocol inventory rows drifted; update intended family ports before implementing them"
     );
     assert!(json.contains("\"id\": \"protocol.frame\""));
@@ -128,134 +128,6 @@ fn canonical_uvarint_round_trips_and_rejects_malformed() {
             "accepted malformed uvarint {bad:?}"
         );
     }
-}
-
-#[test]
-fn client_hello_round_trip_preserves_current_version_bytes() {
-    let hello = protocol::ClientHello::new(46).expect("current hello");
-    let payload = hello.encode().expect("encode current hello");
-    assert_eq!(payload, [0x2e]);
-    assert_eq!(protocol::ClientHello::PACKET_ID, 0);
-    let decoded = protocol::ClientHello::decode(&payload).expect("decode hello");
-    assert_eq!(decoded, hello);
-    assert_eq!(decoded.protocol_version, 46);
-}
-
-#[test]
-fn client_hello_rejects_unknown_version_and_malformed_payload() {
-    assert_eq!(
-        protocol::ClientHello::new(0),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ClientHello::new(45),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ClientHello::new(47),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ClientHello::decode(&[0x2d]),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ClientHello::decode(&[0x2f]),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert!(protocol::ClientHello::decode(&[]).is_err());
-    assert!(protocol::ClientHello::decode(&[0x80]).is_err());
-    assert!(protocol::ClientHello::decode(&[0x81, 0x00]).is_err());
-    assert_eq!(
-        protocol::ClientHello::decode(&[0x2e, 0x00]),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn server_hello_round_trip_preserves_current_version_bytes() {
-    let hello = protocol::ServerHello::new(46).expect("current hello");
-    let payload = hello.encode().expect("encode hello");
-    assert_eq!(payload, [0x2e]);
-    assert_eq!(protocol::ServerHello::PACKET_ID, 0);
-    let decoded = protocol::ServerHello::decode(&payload).expect("decode hello");
-    assert_eq!(decoded, hello);
-    assert_eq!(decoded.protocol_version, 46);
-}
-
-#[test]
-fn server_hello_rejects_unknown_version_and_malformed_payload() {
-    assert_eq!(
-        protocol::ServerHello::new(0),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ServerHello::decode(&[0x2d]),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ServerHello::decode(&[0x2f]),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert!(protocol::ServerHello::decode(&[]).is_err());
-    assert_eq!(
-        protocol::ServerHello::decode(&[0x2e, 0x00]),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn handshake_reject_round_trip_preserves_golden_bytes() {
-    let reject = protocol::HandshakeReject::new(42, 1, "no").expect("reject");
-    let payload = reject.encode().expect("encode reject");
-    assert_eq!(payload, [0x2a, 0x01, 0x02, b'n', b'o']);
-    assert_eq!(protocol::HandshakeReject::PACKET_ID, 1);
-    let decoded = protocol::HandshakeReject::decode(&payload).expect("decode");
-    assert_eq!(decoded, reject);
-    assert_eq!(decoded.server_protocol_version, 42);
-    assert_eq!(decoded.code, 1);
-    assert_eq!(decoded.message, "no");
-}
-
-#[test]
-fn handshake_reject_round_trip_preserves_empty_message() {
-    let reject = protocol::HandshakeReject::new(8, 1, "").expect("empty message");
-    let payload = reject.encode().expect("encode reject");
-    assert_eq!(payload, [0x08, 0x01, 0x00]);
-    let decoded = protocol::HandshakeReject::decode(&payload).expect("decode");
-    assert_eq!(decoded, reject);
-}
-
-#[test]
-fn handshake_reject_rejects_unknown_code_and_malformed_payload() {
-    assert_eq!(
-        protocol::HandshakeReject::new(45, 0, ""),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        protocol::HandshakeReject::new(45, 2, ""),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        protocol::HandshakeReject::decode(&[0x2a, 0x00, 0x00]),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert!(protocol::HandshakeReject::decode(&[]).is_err());
-    assert_eq!(
-        protocol::HandshakeReject::decode(&[0x2a, 0x01, 0x02, b'n', b'o', 0x00]),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-    assert_eq!(
-        protocol::HandshakeReject::decode(&[0x2a, 0x01, 0x01, 0xff]),
-        Err(protocol::ProtocolError::InvalidString)
-    );
-    let mut oversized = vec![0x2a, 0x01];
-    oversized.extend(protocol::encode_uvarint(257));
-    oversized.extend(std::iter::repeat_n(b'a', 257));
-    assert_eq!(
-        protocol::HandshakeReject::decode(&oversized),
-        Err(protocol::ProtocolError::InvalidString)
-    );
 }
 
 const GOLDEN_PLAYER_ID: [u8; 16] = [
@@ -5074,7 +4946,7 @@ fn dispatch_frame(case: &runtime_corpus::FrozenCase) -> serde_json::Value {
 
 #[test]
 fn corpus_frame() {
-    let valid = runtime_corpus::load_case("protocol.frame/46/valid");
+    let valid = runtime_corpus::load_case("protocol.frame/current/valid");
     assert_eq!(valid.family, "protocol.frame");
     assert_eq!(valid.operation, "decode");
     runtime_corpus::assert_normalized(&valid, dispatch_frame(&valid));
@@ -5098,7 +4970,7 @@ fn corpus_frame() {
     // one the independent Go producer recorded; the Rust consumer has to
     // reproduce it from the same bytes rather than agreeing with a
     // Rust-generated value.
-    let noncanonical = runtime_corpus::load_case("protocol.frame/46/noncanonical-length");
+    let noncanonical = runtime_corpus::load_case("protocol.frame/current/noncanonical-length");
     assert_eq!(noncanonical.operation, "decode");
     let rejected = dispatch_frame(&noncanonical);
     assert_eq!(

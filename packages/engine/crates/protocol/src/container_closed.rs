@@ -1,7 +1,7 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::container_ref::ContainerRef;
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Fixed payload stride: the 18-byte container reference alone.
 const CONTAINER_CLOSED_WIRE_BYTES: usize = 18;

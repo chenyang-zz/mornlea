@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Fixed wire stride of one place block payload: the 8-byte sequence, the two
 /// look angles and the hotbar slot byte.

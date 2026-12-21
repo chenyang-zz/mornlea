@@ -13,10 +13,10 @@
 //! bytes present, matching the Go decoder's order.
 
 use crate::batch::{UvarintCountBatch, strictly_increasing_ids};
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::entity_id::{self, CompanionId};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
 use domain::Dimension;
 

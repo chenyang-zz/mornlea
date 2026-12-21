@@ -30,12 +30,6 @@ INLINE_CODE_PATTERN = re.compile(r"`([^`\n]+)`")
 
 BASELINE_VERSION_MAPPINGS = [
     {
-        "name": "协议版本",
-        "doc_pattern": r"protocol v(\d+)",
-        "source_path": "packages/engine/crates/domain/src/identity.rs",
-        "code_pattern": r"pub const PROTOCOL_VERSION: u32 = (\d+);",
-    },
-    {
         "name": "client ABI",
         "doc_pattern": r"client ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_client.h",
@@ -597,9 +591,7 @@ def current_documentation_version_patterns(mapping: dict[str, Any]) -> list[str]
     """Return version matching regex patterns for a given baseline mapping."""
     patterns = [mapping["doc_pattern"]]
     name = mapping["name"]
-    if name == "协议版本":
-        patterns.append(r"协议 v(\d+)")
-    elif name == "client ABI":
+    if name == "client ABI":
         patterns.append(r"client C ABI (?:is currently |currently |当前为 )?v(\d+)")
     elif name == "benchmark scenario":
         patterns.append(r"benchmark scenario 为 v(\d+)")

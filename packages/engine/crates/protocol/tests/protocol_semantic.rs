@@ -73,11 +73,10 @@ use domain::{
 };
 use protocol::{
     CHAT_EVENT_ACCEPTED, CHAT_EVENT_REJECTED, CHAT_REJECT_INVALID_FORMAT, CHAT_REJECT_NONE,
-    CONTAINER_KIND_FURNACE, ChatEvent, ClientHello, ClientPacket, ContainerRef,
-    DISCONNECT_SLOW_CLIENT, Direction, Disconnect, FurnaceState, HANDSHAKE_VERSION_MISMATCH,
-    HandshakeReject, InboundHello, InboundLoginStart, LOGIN_SERVER_FULL, LoginReject, LoginStart,
-    LoginSuccess, MoveContainerStack, MoveStackPartial, PacketKey, PlayIntent, ProtocolCodec,
-    ProtocolError, STACK_VIEW_CONTAINER, SectionData, ServerHello, ServerPacket, State,
+    CONTAINER_KIND_FURNACE, ChatEvent, ClientPacket, ContainerRef, DISCONNECT_SLOW_CLIENT,
+    Direction, Disconnect, FurnaceState, InboundLoginStart, LOGIN_SERVER_FULL, LoginReject,
+    LoginStart, LoginSuccess, MoveContainerStack, MoveStackPartial, PacketKey, PlayIntent,
+    ProtocolCodec, ProtocolError, STACK_VIEW_CONTAINER, SectionData, ServerPacket, State,
     decode_client, encode_client_into,
 };
 
@@ -422,21 +421,10 @@ fn server_play_key(id: u32) -> PacketKey {
 }
 
 /// Every registered client packet with the key it publishes under and the
-/// intent label the adapter must answer with. `"Refused"` marks the two
-/// negotiation packets, which have no play intent.
+/// intent label the adapter must answer with. `"Refused"` marks `LoginStart`,
+/// which has no play intent.
 fn client_table() -> Vec<(ClientPacket, PacketKey, &'static str)> {
     let mut table = Vec::new();
-    let hello = ClientHello::new(46).expect("a current client hello");
-    let payload = hello.encode().expect("encode current hello");
-    table.push((
-        ClientPacket::ClientHello(ClientHello::decode_inbound(&payload).expect("an inbound hello")),
-        PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Handshake,
-            id: 0,
-        },
-        "Refused",
-    ));
     let login = LoginStart::new(player_id(), "Player", 8).expect("a login start");
     let payload = login.encode().expect("encode current login");
     table.push((
@@ -891,31 +879,10 @@ fn domain_events() -> Vec<Event> {
 }
 
 /// Every registered server packet with the key it publishes under and the
-/// event label the adapter must answer with. `"Refused"` marks the six
+/// event label the adapter must answer with. `"Refused"` marks the four
 /// control families, which are not semantic publications.
 fn server_table() -> Vec<(ServerPacket, PacketKey, &'static str)> {
     let mut table = vec![
-        (
-            ServerPacket::ServerHello(ServerHello::new(46).expect("a server hello")),
-            PacketKey {
-                direction: Direction::ServerToClient,
-                state: State::Handshake,
-                id: 0,
-            },
-            "Refused",
-        ),
-        (
-            ServerPacket::HandshakeReject(
-                HandshakeReject::new(46, HANDSHAKE_VERSION_MISMATCH, "version")
-                    .expect("a handshake reject"),
-            ),
-            PacketKey {
-                direction: Direction::ServerToClient,
-                state: State::Handshake,
-                id: 1,
-            },
-            "Refused",
-        ),
         (
             ServerPacket::LoginSuccess(LoginSuccess::new(player_id(), 7)),
             PacketKey {
@@ -1086,10 +1053,10 @@ fn semantic_every_client_packet_maps_to_exactly_one_intent() {
     }
     assert_eq!(
         (sequenced, chat, keep_alive, refused),
-        (19, 1, 1, 2),
-        "19 sequenced commands, one chat intent, one keep alive reply, two refusals"
+        (19, 1, 1, 1),
+        "19 sequenced commands, one chat intent, one keep alive reply, one refusal"
     );
-    assert_eq!(table.len(), 23, "every registered client key is enumerated");
+    assert_eq!(table.len(), 22, "every registered client key is enumerated");
 }
 
 #[test]
@@ -1117,10 +1084,10 @@ fn semantic_every_server_packet_maps_to_exactly_one_event() {
     }
     assert_eq!(
         (events, refused),
-        (30, 6),
-        "30 publications and six control refusals"
+        (30, 4),
+        "30 publications and four control refusals"
     );
-    assert_eq!(table.len(), 36, "every registered server key is enumerated");
+    assert_eq!(table.len(), 34, "every registered server key is enumerated");
 }
 
 #[test]

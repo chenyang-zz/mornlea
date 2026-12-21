@@ -13,11 +13,11 @@
 //! the domain `HostileId`, so no identity rule is restated here.
 
 use crate::batch::ByteCountBatch;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::hostile_id::{self, HOSTILE_ID_WIRE_BYTES, HostileId};
 use crate::hostile_spawn::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER};
-use crate::server_hello::publish_packet;
 
 /// Maximum hostile state records one payload may carry.
 pub const HOSTILE_STATE_MAX_RECORDS: u8 = 64;

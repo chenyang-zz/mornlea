@@ -71,12 +71,6 @@ CLAUDE_AGENT_IMPORT = "@AGENTS.md\n"
 
 BASELINE_VERSION_MAPPINGS = [
     {
-        "name": "protocol",
-        "doc_pattern": r"protocol v(\d+)",
-        "source_path": "packages/engine/crates/domain/src/identity.rs",
-        "code_pattern": r"pub const PROTOCOL_VERSION: u32 = (\d+);",
-    },
-    {
         "name": "client_abi",
         "doc_pattern": r"client ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_client.h",

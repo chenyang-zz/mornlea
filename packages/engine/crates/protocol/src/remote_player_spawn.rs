@@ -7,11 +7,11 @@
 //! The pitch stays unrestricted for the same reason: a mirrored peer pose is
 //! published as observed, so the companion vertical-look rule is not imported.
 
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::entity_id::valid_display_name;
 use crate::error::ProtocolError;
 use crate::player_id::{self, PlayerId};
-use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
 use domain::Dimension;
 

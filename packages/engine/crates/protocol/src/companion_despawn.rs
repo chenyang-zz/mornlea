@@ -6,10 +6,10 @@
 //! domain's checked `CompanionId`, so the absent zero form the chat event
 //! carries as raw wire bytes never becomes a packet value here.
 
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::entity_id::{self, CompanionId};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Fixed wire upper bound of the whole payload, copied from the Go decoder's
 /// pre-parse guard for this packet ID. The stride equals the bound because the

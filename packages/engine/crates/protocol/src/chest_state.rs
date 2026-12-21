@@ -1,9 +1,9 @@
 use crate::batch::read_fixed;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::container_ref::ContainerRef;
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
-use crate::server_hello::publish_packet;
 
 /// Fixed chest slot count carried by one payload, copied from the Go
 /// `core.ChestSlots` pin.

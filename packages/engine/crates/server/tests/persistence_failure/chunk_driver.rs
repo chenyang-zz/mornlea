@@ -1684,7 +1684,7 @@ fn source_acquisition_receive(
     }
 }
 
-/// Actual Memory login over the given real store: ClientHello/LoginStart
+/// Actual Memory login over the given real store: LoginStart
 /// protocol decode, transport polls, ACK and the bounded login drive through
 /// `LoginDriver`, the readonly source restore recipe adapted to the existing
 /// chunk_driver owners. A missing player save is fine: the login settles with
@@ -1700,8 +1700,7 @@ fn source_acquisition_memory_login(
     SessionKey,
     SourceAcquisitionClock,
 ) {
-    use domain::Identities;
-    use protocol::{ClientHello, ClientPacket, LoginStart, encode_uvarint};
+    use protocol::{ClientPacket, LoginStart};
     use server::transport::common::TransportAuthority;
     use server::transport::live::LoginDriver;
     use server::transport::memory::MemoryTransport;
@@ -1714,26 +1713,6 @@ fn source_acquisition_memory_login(
     bytes[6] = 0x40;
     bytes[8] = 0x80;
     let player = domain::PlayerId::try_from_bytes(bytes).unwrap();
-    let hello = ClientPacket::ClientHello(
-        ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-    );
-    transport.send(
-        connection,
-        MemoryTransport::encode_frame(&hello).unwrap(),
-        &mut login.bind(state, store),
-        &clock,
-    );
-    let hello = source_acquisition_decode(
-        &source_acquisition_receive(&mut transport, connection),
-        protocol::State::Handshake,
-    );
-    assert_eq!(
-        hello,
-        protocol::ServerPacket::ServerHello(
-            protocol::ServerHello::new(Identities::current().protocol).unwrap()
-        )
-    );
-    transport.acknowledge(connection, 1, &mut login.bind(state, store));
     let start = LoginStart::new(player, "Ada", 8).unwrap();
     let start =
         ClientPacket::LoginStart(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap());

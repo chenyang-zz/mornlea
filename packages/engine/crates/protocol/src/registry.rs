@@ -1,5 +1,5 @@
-//! The v46 packet registry. Direction and connection state scope each numeric ID.
-//! Negotiation records stay raw until admission. Only snapshots use the session codec.
+//! The packet registry. Direction and connection state scope each numeric ID.
+//! LoginStart stays raw until admission. Only snapshots use the session codec.
 
 use crate::block_changes::BlockChanges;
 use crate::bone_meal::BoneMeal;
@@ -7,7 +7,6 @@ use crate::chat_command::ChatCommand;
 use crate::chat_event::ChatEvent;
 use crate::chest_state::ChestState;
 use crate::chunk_snapshot::ChunkSnapshot;
-use crate::client_hello::{ClientHello, InboundHello};
 use crate::close_container::CloseContainer;
 use crate::codec::ProtocolCodec;
 use crate::collect_water::CollectWater;
@@ -24,7 +23,6 @@ use crate::equip_armor::EquipArmor;
 use crate::error::ProtocolError;
 use crate::forget_chunks::ForgetChunks;
 use crate::furnace_state::FurnaceState;
-use crate::handshake_reject::HandshakeReject;
 use crate::hostile_despawn::HostileDespawn;
 use crate::hostile_spawn::HostileSpawn;
 use crate::hostile_state::HostileState;
@@ -57,7 +55,6 @@ use crate::remote_player_spawn::RemotePlayerSpawn;
 use crate::remote_player_states::RemotePlayerStates;
 use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
-use crate::server_hello::ServerHello;
 use crate::take_crafting_output::TakeCraftingOutput;
 use crate::till_soil::TillSoil;
 
@@ -74,14 +71,8 @@ pub enum Direction {
 }
 
 /// The connection phase a packet belongs to.
-///
-/// The three states are the closed Go set. A peer cannot name a fourth phase,
-/// so an unknown state byte is a Go-side refusal this crate makes
-/// unrepresentable rather than a variant it has to reject.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum State {
-    /// Version negotiation, before any identity is known.
-    Handshake,
     /// Identity and view-distance admission.
     Login,
     /// Steady-state play traffic.
@@ -196,7 +187,6 @@ macro_rules! server_packets {
 
 client_packets! {
     inbound {
-        Handshake => ClientHello(InboundHello),
         Login => LoginStart(InboundLoginStart),
     }
     Play => PlayerInput,
@@ -224,8 +214,6 @@ client_packets! {
 
 server_packets! {
     snapshot { Play => ChunkSnapshot }
-    Handshake => ServerHello,
-    Handshake => HandshakeReject,
     Login => LoginSuccess,
     Login => LoginReject,
     Play => BlockChanges,

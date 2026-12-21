@@ -326,7 +326,7 @@ impl Default for TransportLaunch {
 }
 
 /// One transport poll result. `Frame` is exactly one complete prefix-inclusive
-/// v45 frame, already bounded by the accepted 2 MiB body cap; the core still
+/// frame, already bounded by the accepted 2 MiB body cap; the core still
 /// runs the normal decoder and admission path on it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TransportPoll {

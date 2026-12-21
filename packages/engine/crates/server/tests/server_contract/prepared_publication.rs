@@ -8,7 +8,7 @@ use domain::{
 };
 use protocol::{
     CommandRejected, Direction, Disconnect, LoginStart, LoginSuccess, MAX_FRAME_BYTES,
-    ProtocolCodec, ServerHello, ServerPacket, State, admit_login, read_frame_ref, write_frame,
+    ProtocolCodec, ServerPacket, State, admit_login, read_frame_ref, write_frame,
 };
 use server::contracts::{
     CloseReason, ServerError, ServerLimits, SessionKey, SessionPhase, TransportKind,
@@ -171,14 +171,14 @@ fn actual_factory_matches_canonical_control_frames_and_decodes_values() {
             _ => unreachable!(),
         }
     }
-    let hello = ServerPacket::ServerHello(ServerHello::new(46).unwrap());
-    let frame = prepared(&hello);
-    assert_eq!(frame.packet_key(), hello.key());
+    let success = ServerPacket::LoginSuccess(LoginSuccess::new(player(4), 7));
+    let frame = prepared(&success);
+    assert_eq!(frame.packet_key(), success.key());
     let wire = read_frame_ref(frame.as_bytes()).unwrap();
     assert_eq!(wire.consumed, frame.byte_len());
     assert_eq!(
-        ServerHello::decode(wire.payload).unwrap(),
-        ServerHello::new(46).unwrap()
+        LoginSuccess::decode(wire.payload).unwrap(),
+        LoginSuccess::new(player(4), 7)
     );
 }
 
@@ -292,7 +292,9 @@ fn consumer_double_nonplay_refusal_precedes_queue_mutation() {
     let mut port = PublicationDouble::new([first, peer]);
     for packet in [
         ServerPacket::LoginSuccess(LoginSuccess::new(player(4), 7)),
-        ServerPacket::ServerHello(ServerHello::new(46).unwrap()),
+        ServerPacket::LoginReject(
+            protocol::LoginReject::new(protocol::LOGIN_SERVER_FULL, "full").unwrap(),
+        ),
     ] {
         assert_eq!(
             port.enqueue_prepared(first, prepared(&packet)),

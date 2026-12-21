@@ -7,8 +7,8 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use domain::{Identities, PlayerId};
-use protocol::{ClientHello, ClientPacket, LoginStart, encode_uvarint};
+use domain::PlayerId;
+use protocol::{ClientPacket, LoginStart};
 use server::contracts::*;
 use server::state::AuthorityState;
 use server::store::disk::{DiskOptions, DiskStore};
@@ -125,12 +125,6 @@ impl Clock for StepClock {
         1000
     }
 }
-fn hello() -> Vec<u8> {
-    MemoryTransport::encode_frame(&ClientPacket::ClientHello(
-        ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-    ))
-    .unwrap()
-}
 fn login(tag: u8) -> Vec<u8> {
     let start = LoginStart::new(player(tag), "Ada", 8).unwrap();
     MemoryTransport::encode_frame(&ClientPacket::LoginStart(
@@ -221,11 +215,6 @@ fn held_read(kind: TransportKind, defer_login_input: bool) {
         let clock = StepClock(Instant::now());
         let mut transport = Wire::open(kind, &mut driver.bind(&mut state, &mut scheduler), &clock);
         if defer_login_input {
-            begin_hello(
-                &mut transport,
-                &mut driver.bind(&mut state, &mut scheduler),
-                &clock,
-            );
             let Wire::Tcp { peer, .. } = &mut transport else {
                 unreachable!()
             };
@@ -499,7 +488,7 @@ fn wait_frames(
     frames
 }
 #[test]
-fn actual_receive_advances_unread_tcp_hello() {
+fn actual_receive_advances_unread_tcp_login_reject() {
     let root = Root::new();
     let disk = DiskStore::open(&root.0, options()).unwrap();
     let mut state =
@@ -516,7 +505,12 @@ fn actual_receive_advances_unread_tcp_hello() {
         unreachable!()
     };
     peer.set_nonblocking(false).unwrap();
-    peer.write_all(&hello()).unwrap();
+    let mut raw_identity = vec![0u8; 16];
+    raw_identity.extend_from_slice(&protocol::encode_uvarint(3));
+    raw_identity.extend_from_slice(b"Ada");
+    raw_identity.push(8);
+    peer.write_all(&protocol::write_frame(0, &raw_identity).unwrap())
+        .unwrap();
     peer.set_nonblocking(true).unwrap();
     wire.flush(&mut driver.bind(&mut state, &mut scheduler));
     assert!(wire.receive().is_empty());
@@ -528,8 +522,9 @@ fn actual_receive_advances_unread_tcp_hello() {
     );
     assert_eq!(
         frames,
-        vec![server_frame(&ServerPacket::ServerHello(
-            protocol::ServerHello::new(Identities::current().protocol).unwrap()
+        vec![server_frame(&ServerPacket::LoginReject(
+            protocol::LoginReject::new(protocol::LOGIN_INVALID_IDENTITY, "玩家 ID 或昵称非法")
+                .unwrap()
         ))]
     );
     wire.acknowledge(1, &mut driver.bind(&mut state, &mut scheduler));
@@ -539,19 +534,7 @@ fn actual_receive_advances_unread_tcp_hello() {
     let mut reopened = DiskStore::open(&root.0, options()).unwrap();
     reopened.close().unwrap();
 }
-fn begin_hello(wire: &mut Wire, endpoint: &mut dyn TransportAuthority, clock: &StepClock) {
-    wire.send(hello(), endpoint, clock);
-    let frames = wait_frames(wire, 1, endpoint, clock);
-    assert_eq!(
-        frames,
-        vec![server_frame(&ServerPacket::ServerHello(
-            protocol::ServerHello::new(Identities::current().protocol).unwrap()
-        ))]
-    );
-    wire.acknowledge(1, endpoint);
-}
 fn begin_wire(wire: &mut Wire, endpoint: &mut dyn TransportAuthority, clock: &StepClock, tag: u8) {
-    begin_hello(wire, endpoint, clock);
     wire.send(login(tag), endpoint, clock);
 }
 fn wait_ready<B: DiskBackend>(

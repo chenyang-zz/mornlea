@@ -339,3 +339,36 @@ impl<'a> SliceWriter<'a> {
         }
     }
 }
+
+/// Publishes one validated control record into a caller-owned buffer.
+///
+/// This is the control group's shared publication half of the packet pattern:
+/// `validate` -> checked `encoded_len` -> capacity check -> publish. The
+/// record's length is validated by the caller, so this function tests the
+/// destination before it touches a byte and then hands `write` a window that is
+/// exactly `length` bytes wide. A capacity refusal therefore reports
+/// `OutputTooSmall` and leaves every destination byte unchanged, and the
+/// closure only lays out bytes the caller already admitted, which is why it
+/// cannot fail and why a partial publication is not reachable from this path.
+/// The framing module keeps its own private copy because its record is the
+/// frame envelope rather than a packet payload.
+pub(crate) fn publish_packet(
+    length: usize,
+    dst: &mut [u8],
+    write: impl FnOnce(&mut SliceWriter<'_>),
+) -> Result<usize, ProtocolError> {
+    let Some(window) = dst.get_mut(..length) else {
+        return Err(ProtocolError::OutputTooSmall {
+            needed: length,
+            available: dst.len(),
+        });
+    };
+    let mut writer = SliceWriter::new(window);
+    write(&mut writer);
+    let written = writer.finish()?;
+    debug_assert_eq!(
+        written, length,
+        "published record length disagrees with the validated size"
+    );
+    Ok(written)
+}

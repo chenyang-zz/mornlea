@@ -14,11 +14,11 @@
 //! by the domain `PassiveId`, so no identity rule is restated here.
 
 use crate::batch::ByteCountBatch;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::passive_despawn::MAX_PASSIVE_RECORDS;
 use crate::passive_id::{self, PASSIVE_ID_WIRE_BYTES, PassiveId};
-use crate::server_hello::publish_packet;
 
 /// Maximum passive state records one payload may carry, the same protocol
 /// budget the spawn and despawn batches publish.

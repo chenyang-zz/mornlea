@@ -18,12 +18,11 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 use domain::{
-    CommandRejection, CompanionId, Event, EventRecipient, Identities, PlayerId, RejectReason,
-    RoutedEvent,
+    CommandRejection, CompanionId, Event, EventRecipient, PlayerId, RejectReason, RoutedEvent,
 };
 use protocol::{
-    CloseContainer, LoginStart, LoginSuccess, ProtocolCodec, ProtocolError, ServerHello,
-    ServerPacket, encode_uvarint, read_frame_ref, write_frame,
+    CloseContainer, LOGIN_INVALID_IDENTITY, LoginReject, LoginStart, LoginSuccess, ProtocolCodec,
+    ProtocolError, ServerPacket, encode_uvarint, read_frame_ref, write_frame,
 };
 use server::contracts::{
     ActorPersistence, AgentHandle, AgentPoll, AgentRequest, AgentRequestId, Clock, CloseReason,
@@ -41,9 +40,6 @@ use server::transport::common::TransportAuthority;
 use server::transport::tcp::TcpTransport;
 use storage::PlayerSave;
 
-fn protocol() -> u32 {
-    Identities::current().protocol
-}
 const WORLD_SEED: i64 = 7;
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -549,11 +545,6 @@ fn player(tag: u8) -> PlayerId {
     PlayerId::try_from_bytes(bytes).unwrap()
 }
 
-/// One hello frame carrying the given protocol version.
-fn hello_frame(version: u32) -> Vec<u8> {
-    write_frame(0, &encode_uvarint(version)).unwrap()
-}
-
 /// One login-start frame for a canonical player.
 fn login_start_frame(tag: u8, name: &str) -> Vec<u8> {
     let start = LoginStart::new(player(tag), name, 8).unwrap();
@@ -783,21 +774,6 @@ fn login(
 ) -> (ConnectionId, LoginTicket, ClientConn, SessionKey) {
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(harness);
-    client.send(&hello_frame(protocol()));
-    assert_eq!(
-        spin_frames(&mut *harness, id, 1),
-        1,
-        "hello processes exactly one frame"
-    );
-    let (sent, _) = harness.server.flush_out(id, &mut harness.endpoint);
-    assert_eq!(sent, 1, "hello answer flushes exactly one frame");
-    let expected_hello = ServerPacket::ServerHello(ServerHello::new(protocol()).unwrap());
-    assert_eq!(client.next_frame(), control_frame(&expected_hello));
-    assert!(
-        client.buf.is_empty(),
-        "no second frame hides behind the hello answer"
-    );
-
     client.send(&login_start_frame(tag, name));
     assert_eq!(
         spin_frames(&mut *harness, id, 1),
@@ -846,7 +822,7 @@ fn terminal_eof_releases_socket() {
     let mut harness = Harness::new();
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
-    let mut partial = hello_frame(protocol());
+    let mut partial = login_start_frame(1, "Ada");
     partial.pop();
     client.send(&partial);
     spin_retained(&mut harness, id, partial.len());
@@ -868,18 +844,17 @@ fn terminal_rejection_flushes_then_releases_socket() {
     let mut harness = Harness::new();
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
-    client.send(&hello_frame(protocol() - 1));
+    let mut raw_identity = vec![0u8; 16];
+    raw_identity.extend_from_slice(&encode_uvarint(3));
+    raw_identity.extend_from_slice(b"Ada");
+    raw_identity.push(8);
+    client.send(&write_frame(0, &raw_identity).unwrap());
     let progress = spin_closed(&mut harness, id);
     assert_eq!(harness.server.retained_sockets(), 0);
-    let expected = protocol::HandshakeReject::new(
-        protocol(),
-        protocol::HANDSHAKE_VERSION_MISMATCH,
-        "协议版本不匹配",
-    )
-    .unwrap();
+    let expected = LoginReject::new(LOGIN_INVALID_IDENTITY, "玩家 ID 或昵称非法").unwrap();
     assert_eq!(
         client.next_frame(),
-        control_frame(&ServerPacket::HandshakeReject(expected))
+        control_frame(&ServerPacket::LoginReject(expected))
     );
     assert!(client.next_frame_opt().is_none());
     assert_eq!(
@@ -897,7 +872,7 @@ fn terminal_poll_expiry_releases_socket() {
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
     assert_eq!(harness.server.retained_sockets(), 1);
-    harness.clock.advance(Duration::from_secs(5));
+    harness.clock.advance(Duration::from_secs(10));
     let progress = harness
         .server
         .poll(id, &mut harness.endpoint, &harness.clock);
@@ -918,30 +893,19 @@ fn fragmented_frame_reassembled() {
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
 
-    // One hello frame split across two socket writes assembles exactly once.
-    // The first half arrives and is retained without completing; only the
-    // second half completes the single frame, and the peer observes a
-    // single byte-exact hello answer.
-    let hello = hello_frame(protocol());
-    let split = hello.len() / 2;
-    client.send(&hello[..split]);
+    // One login-start frame split across two socket writes assembles exactly
+    // once. The first half arrives and is retained without completing; only
+    // the second half completes the single frame, and login succeeds.
+    let login_bytes = login_start_frame(1, "Ada");
+    let split = login_bytes.len() / 2;
+    client.send(&login_bytes[..split]);
     spin_retained(&mut harness, id, split);
-    client.send(&hello[split..]);
+    client.send(&login_bytes[split..]);
     assert_eq!(
         spin_frames(&mut harness, id, 1),
         1,
         "split frame assembles exactly once"
     );
-
-    let (sent, _) = harness.server.flush_out(id, &mut harness.endpoint);
-    assert_eq!(sent, 1, "one hello answer flushes");
-    let expected = ServerPacket::ServerHello(ServerHello::new(protocol()).unwrap());
-    assert_eq!(client.next_frame(), control_frame(&expected));
-    assert!(client.buf.is_empty());
-
-    // The reassembled connection stays fully usable: login completes on it.
-    client.send(&login_start_frame(1, "Ada"));
-    assert_eq!(spin_frames(&mut harness, id, 1), 1);
     assert_eq!(
         advanced_frames(
             harness
@@ -954,16 +918,17 @@ fn fragmented_frame_reassembled() {
     assert_eq!(sent, 1);
     let success = ServerPacket::LoginSuccess(LoginSuccess::new(player(1), WORLD_SEED as u64));
     assert_eq!(client.next_frame(), control_frame(&success));
+    assert!(client.buf.is_empty());
 }
 
 #[test]
 fn hello_login_timeouts() {
-    // Hello expiry: five seconds without a hello closes the reservation
+    // Idle login expiry: ten seconds without LoginStart closes the reservation
     // silently, replays the same close, and frees the slot for the next peer.
     let mut harness = Harness::new();
     let waiting = ClientConn::connect(harness.addr());
     let idle = accept_next(&mut harness);
-    harness.clock.advance(Duration::from_secs(5));
+    harness.clock.advance(Duration::from_secs(10));
     let (reason, class) = expect_closed(harness.server.poll(
         idle,
         &mut harness.endpoint,
@@ -983,7 +948,7 @@ fn hello_login_timeouts() {
     );
     assert_eq!(
         harness.endpoint.prepares, 0,
-        "no session work precedes hello"
+        "no session work precedes login start"
     );
     drop(waiting);
 
@@ -1004,16 +969,6 @@ fn hello_login_timeouts() {
     let mut harness = Harness::new();
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
-    client.send(&hello_frame(protocol()));
-    assert_eq!(spin_frames(&mut harness, id, 1), 1);
-    let (sent, _) = harness.server.flush_out(id, &mut harness.endpoint);
-    assert_eq!(sent, 1);
-    assert_eq!(
-        client.next_frame(),
-        control_frame(&ServerPacket::ServerHello(
-            ServerHello::new(protocol()).unwrap()
-        ))
-    );
     harness.endpoint.loads.push(LoadOutcome::Pending);
     client.send(&login_start_frame(2, "Bea"));
     assert_eq!(spin_frames(&mut harness, id, 1), 1);
@@ -1039,13 +994,7 @@ fn peer_reset_recovers() {
     let id = accept_next(&mut harness);
 
     // Drive to the queued-but-unacknowledged success handoff, then drop the
-    // peer without reading: the unread hello answer makes the close abrupt,
-    // and the server must observe it on read. The success frame is never
-    // flushed, so no acknowledgment can commit the handoff first.
-    client.send(&hello_frame(protocol()));
-    assert_eq!(spin_frames(&mut harness, id, 1), 1);
-    let (sent, _) = harness.server.flush_out(id, &mut harness.endpoint);
-    assert_eq!(sent, 1);
+    // peer before flushing so no acknowledgment can commit the handoff first.
     client.send(&login_start_frame(1, "Ada"));
     assert_eq!(spin_frames(&mut harness, id, 1), 1);
     let ticket = harness.endpoint.last_ticket();

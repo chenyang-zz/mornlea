@@ -23,10 +23,10 @@
 //! spelled out here instead of being delegated.
 
 use crate::batch::ByteCountBatch;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::hostile_id::{self, HOSTILE_ID_WIRE_BYTES, HostileId};
-use crate::server_hello::publish_packet;
 use domain::Dimension;
 
 /// Maximum hostile spawn records one payload may carry.

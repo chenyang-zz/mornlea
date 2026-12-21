@@ -1,10 +1,10 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::container_ref::ContainerRef;
 use crate::error::ProtocolError;
 use crate::move_container_stack::{CHEST_VIEW_SLOTS, FURNACE_VIEW_SLOTS};
 use crate::move_crafting_stack::GRID_CRAFTING_VIEW_SLOTS;
 use crate::move_inventory_stack::INVENTORY_SLOTS;
-use crate::server_hello::publish_packet;
 use domain::{ContainerKind, ContainerRef as DomainContainerRef};
 
 /// Stack view domains. The three views share one pair of split commands and

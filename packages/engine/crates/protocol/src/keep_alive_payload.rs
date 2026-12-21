@@ -1,6 +1,6 @@
 use crate::bytes::ByteDecoder;
+use crate::bytes::publish_packet;
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Fixed wire stride shared by the two directional keep-alive packets.
 pub(crate) const KEEP_ALIVE_WIRE_BYTES: usize = 8;

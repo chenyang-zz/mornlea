@@ -12,10 +12,10 @@
 //! applies, so a duplicate and a descending pair are both refused.
 
 use crate::batch::{ByteCountBatch, strictly_increasing};
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::hostile_id::{self, HOSTILE_ID_WIRE_BYTES, HostileId};
-use crate::server_hello::publish_packet;
 
 /// Maximum hostile records one payload may carry, copied from the Go
 /// `MaxHostileRecords` pin.

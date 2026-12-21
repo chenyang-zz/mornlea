@@ -27,9 +27,9 @@
 //! dropping a row, duplicating a complete key, and swapping two server IDs.
 
 use protocol::{
-    ClientPacket, Direction, HandshakeRejection, MAX_COMPRESSED_SNAPSHOT, MAX_SMALL_PAYLOAD_BYTES,
-    PacketKey, ProtocolCodec, ProtocolError, SNAPSHOT_ENVELOPE_LENGTH, ServerPacket, State,
-    decode_client, encode_client_into, validate_hello,
+    ClientPacket, Direction, MAX_COMPRESSED_SNAPSHOT, MAX_SMALL_PAYLOAD_BYTES, PacketKey,
+    ProtocolCodec, ProtocolError, SNAPSHOT_ENVELOPE_LENGTH, ServerPacket, State, decode_client,
+    encode_client_into,
 };
 
 /// The sentinel a destination buffer is filled with, so an assertion that the
@@ -81,7 +81,7 @@ fn is_registered(key: &PacketKey) -> bool {
 fn mutated_keys(key: PacketKey) -> Vec<PacketKey> {
     let mut keys = Vec::new();
     for direction in [Direction::ClientToServer, Direction::ServerToClient] {
-        for state in [State::Handshake, State::Login, State::Play] {
+        for state in [State::Login, State::Play] {
             let mutated = PacketKey {
                 direction,
                 state,
@@ -101,7 +101,6 @@ fn mutated_keys(key: PacketKey) -> Vec<PacketKey> {
 /// enum without a dispatch row fails here rather than being silently unnamed.
 fn client_variant(packet: &ClientPacket) -> &'static str {
     match packet {
-        ClientPacket::ClientHello(_) => "ClientHello",
         ClientPacket::LoginStart(_) => "LoginStart",
         ClientPacket::PlayerInput(_) => "PlayerInput",
         ClientPacket::PlaceBlock(_) => "PlaceBlock",
@@ -130,8 +129,6 @@ fn client_variant(packet: &ClientPacket) -> &'static str {
 /// The variant name of one dispatched server packet.
 fn server_variant(packet: &ServerPacket) -> &'static str {
     match packet {
-        ServerPacket::ServerHello(_) => "ServerHello",
-        ServerPacket::HandshakeReject(_) => "HandshakeReject",
         ServerPacket::LoginSuccess(_) => "LoginSuccess",
         ServerPacket::LoginReject(_) => "LoginReject",
         ServerPacket::ChunkSnapshot(_) => "ChunkSnapshot",
@@ -377,10 +374,6 @@ fn dispatch_case(row: &RegistryCase) {
     }
 }
 
-/// The reviewed 1-byte ClientHello payload: the Go encoder's output for the
-/// `decode-current-version` corpus case.
-const CLIENT_HELLO_WIRE: [u8; 1] = [0x2e];
-
 /// The reviewed 23-byte LoginStart payload: the Go encoder's output for the
 /// `decode-valid` corpus case.
 const LOGIN_START_WIRE: [u8; 23] = [
@@ -506,14 +499,6 @@ const DROP_STACK_WIRE: [u8; 28] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23,
 ];
-
-/// The reviewed 1-byte ServerHello payload: the Go encoder's output for the
-/// `decode-current-version` corpus case.
-const SERVER_HELLO_WIRE: [u8; 1] = [0x2e];
-
-/// The reviewed 3-byte HandshakeReject payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const HANDSHAKE_REJECT_WIRE: [u8; 3] = [0x2a, 0x01, 0x00];
 
 /// The reviewed 24-byte LoginSuccess payload: the Go encoder's output for the
 /// `decode-zero-seed` corpus case.
@@ -861,16 +846,6 @@ macro_rules! registry_cases {
 }
 
 registry_cases! {
-    dispatch_client_handshake_zero_client_hello => {
-        key: PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Handshake,
-            id: 0,
-        },
-        payload: &CLIENT_HELLO_WIRE,
-        variant: "ClientHello",
-        reencode: Reencode::Bytes,
-    }
     dispatch_client_login_zero_login_start => {
         key: PacketKey {
             direction: Direction::ClientToServer,
@@ -1089,26 +1064,6 @@ registry_cases! {
         },
         payload: &DROP_STACK_WIRE,
         variant: "DropStack",
-        reencode: Reencode::Bytes,
-    }
-    dispatch_server_handshake_zero_server_hello => {
-        key: PacketKey {
-            direction: Direction::ServerToClient,
-            state: State::Handshake,
-            id: 0,
-        },
-        payload: &SERVER_HELLO_WIRE,
-        variant: "ServerHello",
-        reencode: Reencode::Bytes,
-    }
-    dispatch_server_handshake_one_handshake_reject => {
-        key: PacketKey {
-            direction: Direction::ServerToClient,
-            state: State::Handshake,
-            id: 1,
-        },
-        payload: &HANDSHAKE_REJECT_WIRE,
-        variant: "HandshakeReject",
         reencode: Reencode::Bytes,
     }
     dispatch_server_login_zero_login_success => {
@@ -1472,15 +1427,6 @@ struct ExpectedKey {
 fn expected_registry() -> Vec<ExpectedKey> {
     vec![
         ExpectedKey {
-            name: "dispatch_client_handshake_zero_client_hello",
-            key: PacketKey {
-                direction: Direction::ClientToServer,
-                state: State::Handshake,
-                id: 0,
-            },
-            variant: "ClientHello",
-        },
-        ExpectedKey {
             name: "dispatch_client_login_zero_login_start",
             key: PacketKey {
                 direction: Direction::ClientToServer,
@@ -1677,24 +1623,6 @@ fn expected_registry() -> Vec<ExpectedKey> {
                 id: 21,
             },
             variant: "DropStack",
-        },
-        ExpectedKey {
-            name: "dispatch_server_handshake_zero_server_hello",
-            key: PacketKey {
-                direction: Direction::ServerToClient,
-                state: State::Handshake,
-                id: 0,
-            },
-            variant: "ServerHello",
-        },
-        ExpectedKey {
-            name: "dispatch_server_handshake_one_handshake_reject",
-            key: PacketKey {
-                direction: Direction::ServerToClient,
-                state: State::Handshake,
-                id: 1,
-            },
-            variant: "HandshakeReject",
         },
         ExpectedKey {
             name: "dispatch_server_login_zero_login_success",
@@ -2075,12 +2003,12 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     let expected = expected_registry();
     assert_eq!(
         CASES.len(),
-        59,
+        56,
         "the dispatch table must carry one row per registered key"
     );
     assert_eq!(
         expected.len(),
-        59,
+        56,
         "the expected key table must carry one row per registered key"
     );
     let client = CASES
@@ -2091,8 +2019,8 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
         .iter()
         .filter(|row| row.key.direction == Direction::ServerToClient)
         .count();
-    assert_eq!(client, 23, "the Go registry publishes 23 client keys");
-    assert_eq!(server, 36, "the Go registry publishes 36 server keys");
+    assert_eq!(client, 22, "the registry publishes 22 client keys");
+    assert_eq!(server, 34, "the registry publishes 34 server keys");
     verify_registry(&expected);
 }
 
@@ -2177,12 +2105,8 @@ fn registry_expected_table_swapping_two_server_ids_fails_by_key() {
 /// states is either registered or `UnknownPacket`.
 #[test]
 fn registry_every_unregistered_key_is_unknown_packet() {
-    let states = [State::Handshake, State::Login, State::Play];
-    assert_eq!(
-        states.len(),
-        3,
-        "the closed state set is exactly the three Go states"
-    );
+    let states = [State::Login, State::Play];
+    assert_eq!(states.len(), 2, "the closed state set is Login and Play");
     let mut codec = ProtocolCodec::new().expect("one owned snapshot context");
     for direction in [Direction::ClientToServer, Direction::ServerToClient] {
         for state in states {
@@ -2209,7 +2133,7 @@ fn registry_every_unregistered_key_is_unknown_packet() {
                         );
                         assert!(
                             is_registered(&key),
-                            "{key:?} dispatched but is not one of the 59 registered keys"
+                            "{key:?} dispatched but is not one of the 56 registered keys"
                         );
                     }
                     Err(error) => {
@@ -2283,77 +2207,37 @@ fn registry_a_login_payload_under_a_play_id_is_refused() {
     );
 }
 
-/// An old-version hello decodes structurally and is refused by admission.
-///
-/// The structural path is what lets a peer running another version receive the
-/// negotiated mismatch answer instead of a bare decode failure, so the
-/// dispatcher must publish the raw record and `validate_hello` must be the
-/// function that refuses it.
-#[test]
-fn registry_an_old_version_hello_reaches_validate_hello() {
-    const PREVIOUS_PROTOCOL_VERSION_WIRE: [u8; 1] = [0x2d];
-    let packet = decode_client(State::Handshake, 0, &PREVIOUS_PROTOCOL_VERSION_WIRE)
-        .expect("the structural inbound path keeps a peer's own version");
-    let ClientPacket::ClientHello(hello) = &packet else {
-        panic!("C/Handshake/0 dispatches the raw inbound hello");
-    };
-    assert_eq!(hello.protocol_version(), 45);
-    assert_eq!(
-        validate_hello(*hello),
-        Err(HandshakeRejection::VersionMismatch { server_version: 46 }),
-        "admission owns the version decision, not the dispatcher"
-    );
-}
-
 /// The complete three-part key resolves the direction collision.
 ///
-/// C/Handshake/0 and S/Handshake/0 carry the same payload shape under the same
-/// numeric ID, so the same reviewed bytes are a valid record in both
-/// directions. What tells them apart is the direction in the requested key,
-/// which is why a per-struct packet ID cannot serve as the registry key.
+/// C/Login/0 (`LoginStart`) and S/Login/0 (`LoginSuccess`) share the same
+/// numeric ID and state, so direction is required to dispatch the right codec.
 #[test]
 fn registry_the_complete_key_resolves_a_direction_collision() {
-    let client = decode_client(State::Handshake, 0, &CLIENT_HELLO_WIRE)
-        .expect("the reviewed client hello decodes");
+    let client = decode_client(State::Login, 0, &LOGIN_START_WIRE)
+        .expect("the reviewed login start decodes");
     assert_eq!(
         client.key(),
         PacketKey {
             direction: Direction::ClientToServer,
-            state: State::Handshake,
+            state: State::Login,
             id: 0,
         }
     );
-    assert_eq!(client_variant(&client), "ClientHello");
+    assert_eq!(client_variant(&client), "LoginStart");
 
     let mut codec = ProtocolCodec::new().expect("one owned snapshot context");
     let server = codec
-        .decode_server(State::Handshake, 0, &SERVER_HELLO_WIRE)
-        .expect("the reviewed server hello decodes");
+        .decode_server(State::Login, 0, &LOGIN_SUCCESS_WIRE)
+        .expect("the reviewed login success decodes");
     assert_eq!(
         server.key(),
         PacketKey {
             direction: Direction::ServerToClient,
-            state: State::Handshake,
+            state: State::Login,
             id: 0,
         }
     );
-    assert_eq!(server_variant(&server), "ServerHello");
-
-    let echoed = codec
-        .decode_server(State::Handshake, 0, &CLIENT_HELLO_WIRE)
-        .expect("the same bytes are a structurally valid server hello");
-    assert_eq!(
-        server_variant(&echoed),
-        "ServerHello",
-        "the server dispatcher answers the server key, not the client one"
-    );
-    let mirrored = decode_client(State::Handshake, 0, &SERVER_HELLO_WIRE)
-        .expect("the same bytes are a structurally valid client hello");
-    assert_eq!(
-        client_variant(&mirrored),
-        "ClientHello",
-        "the client dispatcher answers the client key, not the server one"
-    );
+    assert_eq!(server_variant(&server), "LoginSuccess");
 }
 
 /// The per-packet payload ceiling is applied before any field is read.

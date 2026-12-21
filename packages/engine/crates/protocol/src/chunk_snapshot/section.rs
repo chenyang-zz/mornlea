@@ -141,7 +141,7 @@ impl SectionData {
                 if !matches!(self.bits, 4 | 8) {
                     return Err(ProtocolError::InvalidEnum);
                 }
-                // v45 reports bad lengths before inspecting palette entries.
+                // Bad lengths are reported before inspecting palette entries.
                 if self.single != 0
                     || self.palette.is_empty()
                     || self.palette.len() > 1 << self.bits

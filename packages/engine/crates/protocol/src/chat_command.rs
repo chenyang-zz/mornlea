@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
 use domain::CommandText;
 
@@ -154,7 +154,7 @@ fn command_text_prefix(text: &str) -> u32 {
 /// payload cannot complete is an incomplete payload and reports `Truncated`
 /// rather than the `InvalidString` the shared string primitive reports for the
 /// same bytes, mirroring the control message reader in
-/// [`crate::handshake_reject::read_control_message`]: the Go
+/// [`crate::control_message::read_control_message`]: the Go
 /// `byteDecoder.string` answers that condition with the same sentinel as a
 /// malformed UTF-8 text, while the frozen corpus category for an incomplete
 /// payload is `truncated`. Applying the same boundary here keeps the Go

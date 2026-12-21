@@ -49,8 +49,8 @@ use support::{
 /// alone cannot produce admitted/discarded world effects. Independent
 /// `command_order` tests prove the pure domain ordering contract.
 const EXTERNAL_AUTHORITY_CASE_IDS: [&str; 2] = [
-    "domain.input/46/session-sequence-arrival",
-    "domain.input/46/stale-sequence-no-effect",
+    "domain.input/current/session-sequence-arrival",
+    "domain.input/current/stale-sequence-no-effect",
 ];
 
 /// Exact integrated total across the eleven closed topics.

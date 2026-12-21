@@ -20,10 +20,10 @@ impl ClientEndpoint for LoginSession {
                 .ok_or(ClientError::InvalidInput)?,
             Endpoint::Tcp(_) => Arc::clone(&self.tcp),
         };
-        // The hello frame is encoded before the transport is acquired, so an
-        // encoding refusal can never leak a ticket.
+        // The login start frame is encoded before the transport is acquired, so
+        // an encoding refusal can never leak a ticket.
         let epoch = self.owner.next_epoch()?;
-        let hello = hello_frame_bytes()?;
+        let login = login_frame_bytes(&identity)?;
         let ticket = connector.try_connect(&endpoint, &identity)?;
         // Everything fallible after the ticket acquisition is guarded: a
         // refused construction releases the freshly acquired transport, so an
@@ -41,13 +41,13 @@ impl ClientEndpoint for LoginSession {
                 return Err(error);
             }
         };
-        // The current-version hello goes out immediately. A `Capacity` or
-        // `Io` refusal retains the complete frame for the next step's retry;
-        // nothing partial is ever sent.
-        match session.connector.try_send(session.ticket, &hello) {
+        // LoginStart goes out immediately. A `Capacity` or `Io` refusal retains
+        // the complete frame for the next step's retry; nothing partial is ever
+        // sent.
+        match session.connector.try_send(session.ticket, &login) {
             Ok(()) => {}
             Err(ClientError::Capacity) | Err(ClientError::Io) => {
-                if let Err(error) = queue_control(&mut session, hello) {
+                if let Err(error) = queue_control(&mut session, login) {
                     let _ = connector.close(ticket);
                     return Err(error);
                 }
@@ -147,13 +147,8 @@ impl ClientEndpoint for LoginSession {
                 .pending_terminal
                 .clone()
                 .or_else(|| match session.phase {
-                    SessionPhase::Connecting if now >= session.hello_deadline => {
-                        Some(CloseReason::Timeout)
-                    }
-                    SessionPhase::Handshaking
-                        if session
-                            .login_deadline
-                            .is_some_and(|deadline| now >= deadline) =>
+                    SessionPhase::Connecting | SessionPhase::Handshaking
+                        if now >= session.login_deadline =>
                     {
                         Some(CloseReason::Timeout)
                     }
@@ -202,8 +197,7 @@ impl ClientEndpoint for LoginSession {
                         }
                         TransportPoll::Frame(bytes) => {
                             processed += 1;
-                            let now = self.clock.now();
-                            handle_frame(session, &bytes, now, self.login_timeout, &mut terminal)?;
+                            handle_frame(session, &bytes, &mut terminal)?;
                             if terminal.is_some() {
                                 break;
                             }

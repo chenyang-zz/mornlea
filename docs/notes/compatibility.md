@@ -14,14 +14,13 @@ counterpart: compatibility.zh.md
 
 | Contract | Current version | Authoritative source constant |
 |---|---|---|
-| protocol | v46 | `packages/engine/crates/domain/src/identity.rs` `PROTOCOL_VERSION` |
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 ## Wire protocol
 
-- The current protocol version is in the matrix above (defined by `PROTOCOL_VERSION` in `packages/engine/crates/domain/src/identity.rs` and surfaced through `Identities::current()`). Every mismatched version is rejected deterministically during the handshake, before Play; there is no version negotiation or downgrade decoding.
-- v46 replaces the 97-byte `PlayerState` integer mining counters with the 98-byte Horizon float progress and cooldown fields (`mining_state`, `target`, `mining_progress`, `mining_harvestable`, `mining_destroy_delay`). Earlier per-version semantics remain in `packages/shared/network/protocol/packet.go`.
+- The wire protocol uses a single unversioned current layout during development, with no protocol version number or version-negotiation handshake (`packages/engine/crates/protocol/src/registry.rs`). Connections start directly with `LoginStart` and receive `LoginSuccess` or `LoginReject`. Build and replace server and client binaries together, with no downgrade decoding.
+- `PlayerState` uses the 98-byte Horizon float progress and cooldown fields (`mining_state`, `target`, `mining_progress`, `mining_harvestable`, `mining_destroy_delay`). Earlier historical per-version semantics remain in `packages/shared/network/protocol/packet.go`.
 - Clients only declare input intent and the server performs all authoritative resolution. `SaturationZero` is a transient hint bit that is never saved; saturation and exhaustion values are server-only quantities with no wire field. `DayPhaseOffset` is persisted only through world metadata, never in player saves.
 
 ### Historical: protocol v26–v34 per-version notes (text as of protocol v34)

@@ -165,7 +165,7 @@ scripts/godot/terrain-smoke.sh
 
 ## Architecture boundary
 
-Godot owns desktop windowing, keyboard/mouse collection, presentation, pilot UI, and Godot resource lifecycles. Rust `client` owns the Godot main scene’s protocol v46 session, mirrors, prediction, semantic frame state and bounded network processing. Numerical mesh, lighting, collision, raycast, and physics remain in engine ABI v11. The server remains authoritative for world and player state.
+Godot owns desktop windowing, keyboard/mouse collection, presentation, pilot UI, and Godot resource lifecycles. Rust `client` owns the Godot main scene’s wire protocol session, mirrors, prediction, semantic frame state and bounded network processing. Numerical mesh, lighting, collision, raycast, and physics remain in engine ABI v11. The server remains authoritative for world and player state.
 
 Future functionality extends the same root through coarse `features/`, `platform/desktop/`, `config/`, and the single `addons/mornlea_bridge/` boundary. Bootstrap must remain feature-agnostic. Mobile, Web, console, touch, sensors, and mobile lifecycle support are outside this project.
 

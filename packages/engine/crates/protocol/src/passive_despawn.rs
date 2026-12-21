@@ -12,10 +12,10 @@
 //! duplicate and a descending pair are both refused.
 
 use crate::batch::ByteCountBatch;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::passive_id::{self, PASSIVE_ID_WIRE_BYTES, PassiveId};
-use crate::server_hello::publish_packet;
 
 /// Maximum passive mob records one payload may carry, copied from the Go
 /// `MaxPassiveRecords` pin.

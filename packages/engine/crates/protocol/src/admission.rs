@@ -1,41 +1,26 @@
-//! Pure negotiation and login admission decisions.
+//! Pure login admission decisions.
 //!
-//! These functions are the policy half of the inbound handshake and login
-//! path. The wire half lives in [`crate::client_hello`] and
-//! [`crate::login_start`], which decode a structurally valid record and keep
-//! the raw fields; this module turns those raw fields into the two rejections
-//! the Go login driver publishes and into the checked values an accepted login
-//! carries.
+//! These functions are the policy half of the inbound login path. The wire
+//! half lives in [`crate::login_start`], which decodes a structurally valid
+//! record and keeps the raw fields; this module turns those raw fields into
+//! the two rejections the login driver publishes and into the checked values
+//! an accepted login carries.
 //!
 //! Nothing here owns a session, a deadline, a socket or a subscription: the
 //! later server decides when to call these functions and what to send. Keeping
 //! transport and authority metadata out of this crate is what lets the same
 //! decisions run in a test, in a server and in a client without a network.
 
-use crate::client_hello::InboundHello;
 use crate::login_start::{InboundLoginStart, LOGIN_VIEW_DISTANCE_MAX, LOGIN_VIEW_DISTANCE_MIN};
-use domain::{DisplayName, Identities, PlayerId, trim_pinned_whitespace};
+use domain::{DisplayName, PlayerId, trim_pinned_whitespace};
 
-/// The one handshake rejection this crate publishes.
-///
-/// A version mismatch is an admission outcome, not a decode failure: the peer
-/// that sent the record has to learn which version this side runs, so the
-/// mismatch carries the server version the record is measured against.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum HandshakeRejection {
-    /// The hello names a protocol version this side does not run.
-    VersionMismatch {
-        /// The protocol version this side answers with.
-        server_version: u32,
-    },
-}
-
-/// The two login admission rejections, in the order the Go driver decides them.
+/// The two login admission rejections, in the order the login driver decides
+/// them.
 ///
 /// Identity covers both the UUIDv4 rule and the canonical display-name rule,
-/// because the Go driver answers both with `LoginInvalidIdentity`; a view
-/// distance outside the published interval is a protocol violation of the
-/// declared payload and is answered separately.
+/// because both answer with `LoginInvalidIdentity`; a view distance outside
+/// the published interval is a protocol violation of the declared payload and
+/// is answered separately.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LoginAdmissionError {
     /// The identity bytes are not UUIDv4, or the trimmed name is not a
@@ -72,21 +57,6 @@ impl AdmittedLogin {
     pub fn view_distance(&self) -> u8 {
         self.view_distance
     }
-}
-
-/// Decides whether one structurally decoded hello can be negotiated.
-///
-/// Every version other than the current one is the same answer: the peer
-/// learns the version this side runs and the connection ends there. A decode
-/// failure never reaches this function, so a structurally valid record cannot
-/// be reported as a version mismatch.
-pub fn validate_hello(hello: InboundHello) -> Result<(), HandshakeRejection> {
-    if hello.protocol_version() != Identities::current().protocol {
-        return Err(HandshakeRejection::VersionMismatch {
-            server_version: Identities::current().protocol,
-        });
-    }
-    Ok(())
 }
 
 /// Admits one structurally decoded login start.

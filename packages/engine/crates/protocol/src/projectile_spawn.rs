@@ -22,11 +22,11 @@
 //! count and length rules would report.
 
 use crate::batch::ByteCountBatch;
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::projectile_despawn::MAX_PROJECTILE_RECORDS;
 use crate::projectile_id::{self, PROJECTILE_ID_WIRE_BYTES, ProjectileId};
-use crate::server_hello::publish_packet;
 use domain::Dimension;
 
 /// Fixed stride of one projectile spawn record: `u64` ID, `u8` kind, `i32`

@@ -6,7 +6,6 @@ pub enum ProtocolError {
     Truncated,
     NonCanonicalUvarint,
     InvalidUvarint,
-    UnsupportedVersion,
     TrailingBytes,
     InvalidEnum,
     InvalidString,

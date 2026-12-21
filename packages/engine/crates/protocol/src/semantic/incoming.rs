@@ -8,17 +8,14 @@ impl TryFrom<ServerPacket> for Event {
     /// Every arm runs the record's own gate first, which is what applies the
     /// wire record caps and the family field rules on the way in; the checked
     /// domain constructors behind this match then restate no rule and cannot
-    /// fail on a record that passed. The six control families are refused with
-    /// [`ProtocolError::UnknownPacket`], because a hello, a rejection, a login
-    /// answer, a keep alive and a disconnect are transport facts the domain
-    /// publication set deliberately excludes — there is no `Event` variant
-    /// that could carry one without turning a transport fact into a semantic
-    /// observation.
+    /// fail on a record that passed. The four control families are refused with
+    /// [`ProtocolError::UnknownPacket`], because a login answer, a keep alive
+    /// and a disconnect are transport facts the domain publication set
+    /// deliberately excludes — there is no `Event` variant that could carry one
+    /// without turning a transport fact into a semantic observation.
     fn try_from(packet: ServerPacket) -> Result<Self, Self::Error> {
         match packet {
-            ServerPacket::ServerHello(_)
-            | ServerPacket::HandshakeReject(_)
-            | ServerPacket::LoginSuccess(_)
+            ServerPacket::LoginSuccess(_)
             | ServerPacket::LoginReject(_)
             | ServerPacket::KeepAlive(_)
             | ServerPacket::Disconnect(_) => Err(ProtocolError::UnknownPacket),

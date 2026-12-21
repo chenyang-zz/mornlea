@@ -10,7 +10,7 @@ impl ConnectionCore {
             pending: 0,
         }
     }
-    /// Reserves one prelogin slot and opens a connection in the hello phase.
+    /// Reserves one prelogin slot and opens a connection in the login phase.
     /// The sixteenth simultaneous reservation succeeds; the seventeenth is
     /// refused with `Capacity` before any state is stored. A reservation is
     /// not an active S1 session.
@@ -22,7 +22,7 @@ impl ConnectionCore {
                 observed: self.pending + 1,
             });
         }
-        let deadline = Deadline::after(now, self.limits.hello_timeout)?;
+        let deadline = Deadline::after(now, self.limits.login_timeout)?;
         let codec =
             ProtocolCodec::new().map_err(|_| ServerError::InvalidInput { field: "packet" })?;
         self.next_id += 1;
@@ -118,7 +118,7 @@ impl ConnectionCore {
                     let _ = endpoint.close_session(session, reason);
                     None
                 }
-                Phase::Hello { .. } | Phase::Login { .. } | Phase::Closed => None,
+                Phase::Login { .. } | Phase::Closed => None,
             }
         };
         if let Some(ticket) = cancel {

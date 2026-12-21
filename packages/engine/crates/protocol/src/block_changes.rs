@@ -1,7 +1,7 @@
 use crate::block::{chunk_block_index, chunk_of, inside_world, registered_block};
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 use crate::varint::canonical_uvarint_length;
 use domain::Dimension;
 

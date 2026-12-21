@@ -1,9 +1,9 @@
 //! Real Memory login and native tick feed one background disk save recipe.
 //! This does not accept live actor targets or authoritative save ACK policy.
-use domain::{ChunkPos, Dimension, Identities, PlayerId};
+use domain::{ChunkPos, Dimension, PlayerId};
 use protocol::{
-    ClientHello, ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket,
-    State, encode_uvarint, read_frame_ref,
+    ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket, State,
+    read_frame_ref,
 };
 use server::core::{
     acquisition::LiveChunkPhase, actor_projection::project_player, chunk_driver::ChunkDriver,
@@ -256,27 +256,6 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
     let clock = StepClock(Instant::now());
     let mut transport = MemoryTransport::new();
     let connection = transport.connect(clock.monotonic()).unwrap();
-    let hello = ClientPacket::ClientHello(
-        ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-    );
-    transport.send(
-        connection,
-        MemoryTransport::encode_frame(&hello).unwrap(),
-        &mut login.bind(&mut state, &mut fixture.store),
-        &clock,
-    );
-    let hello = decode(&receive(&mut transport, connection), State::Handshake);
-    assert_eq!(
-        hello,
-        ServerPacket::ServerHello(
-            protocol::ServerHello::new(Identities::current().protocol).unwrap()
-        )
-    );
-    transport.acknowledge(
-        connection,
-        1,
-        &mut login.bind(&mut state, &mut fixture.store),
-    );
     let start = LoginStart::new(player(), "Ada", 8).unwrap();
     let start =
         ClientPacket::LoginStart(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap());

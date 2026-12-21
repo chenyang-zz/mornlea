@@ -6,13 +6,12 @@
 //!
 //! * [`TryFrom<ClientPacket> for PlayIntent`] turns one decoded client record
 //!   into the intent the authority admits: a sequenced command, a chat intent
-//!   or a keep alive reply. The two negotiation records have no play intent
-//!   and are refused.
+//!   or a keep alive reply. The login start record has no play intent and is
+//!   refused.
 //! * [`TryFrom<ServerPacket> for Event`] turns one decoded server record into
-//!   the semantic publication it names. The six control families are refused,
-//!   because a hello, a rejection, a login answer, a keep alive and a
-//!   disconnect are transport facts the domain publication set deliberately
-//!   excludes.
+//!   the semantic publication it names. The four control families are refused,
+//!   because a login answer, a keep alive and a disconnect are transport facts
+//!   the domain publication set deliberately excludes.
 //! * [`TryFrom<Event> for ServerPacket`] and [`TryFrom<PlayIntent> for
 //!   ClientPacket`] are the outbound halves, so a runtime that holds checked
 //!   values can publish them without naming a packet byte.

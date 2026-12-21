@@ -14,10 +14,10 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use domain::{Identities, PlayerId};
+use domain::PlayerId;
 use protocol::{
-    AdmittedLogin, ClientHello, ClientPacket, CloseContainer, LoginStart, LoginSuccess, PlayIntent,
-    ProtocolCodec, ServerHello, ServerPacket, State, encode_uvarint, read_frame_ref, write_frame,
+    AdmittedLogin, ClientPacket, CloseContainer, LoginStart, LoginSuccess, PlayIntent,
+    ProtocolCodec, ServerPacket, State, read_frame_ref, write_frame,
 };
 use server::contracts::{
     Clock, CloseReason, CompanionActionEnvelope, CompanionReceipt, ConnectionId,
@@ -259,21 +259,12 @@ impl TransportAuthority for MemoryDouble {
     }
 }
 
-fn protocol() -> u32 {
-    Identities::current().protocol
-}
-
 fn player(tag: u8) -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
     PlayerId::try_from_bytes(bytes).unwrap()
-}
-
-fn hello_packet() -> ClientPacket {
-    let payload = encode_uvarint(protocol());
-    ClientPacket::ClientHello(ClientHello::decode_inbound(&payload).unwrap())
 }
 
 fn login_packet(tag: u8, name: &str) -> ClientPacket {
@@ -341,16 +332,6 @@ fn drive_to_play(
     name: &str,
 ) -> (ConnectionId, SessionKey, Vec<u8>) {
     let id = link.connect(clock.monotonic()).unwrap();
-    expect_advanced(link.send(id, frame(&hello_packet()), endpoint, clock), 1);
-    let hello_out = link.receive(id, 8, 1 << 20);
-    assert_eq!(hello_out.len(), 1);
-    assert_eq!(
-        hello_out[0],
-        control_frame(&ServerPacket::ServerHello(
-            ServerHello::new(protocol()).unwrap()
-        ))
-    );
-    expect_advanced(link.acknowledge(id, 1, endpoint), 1);
     expect_advanced(
         link.send(id, frame(&login_packet(tag, name)), endpoint, clock),
         1,

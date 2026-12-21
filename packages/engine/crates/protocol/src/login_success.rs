@@ -1,7 +1,7 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::player_id::{self, PlayerId};
-use crate::server_hello::publish_packet;
 
 /// Fixed wire stride of one login success payload: the 16 identity bytes
 /// followed by the little-endian `u64` world seed.

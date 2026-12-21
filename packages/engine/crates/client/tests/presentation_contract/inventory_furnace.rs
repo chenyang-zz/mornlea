@@ -48,10 +48,10 @@ use client::session::ConfirmedMirror;
 use client::session::mirror::MirrorProvider;
 use domain::{
     ChunkPos, CombatHit, CombatTarget, ContainerClosed, ContainerKind, ContainerRef, DomainError,
-    Event, FurnaceState, FurnaceStateParts, HotbarSlot, Identities, InventoryState,
-    InventoryStateParts, ItemStack,
+    Event, FurnaceState, FurnaceStateParts, HotbarSlot, InventoryState, InventoryStateParts,
+    ItemStack,
 };
-use protocol::{ServerHello, ServerPacket};
+use protocol::{KeepAlive, ServerPacket};
 
 /// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
@@ -159,10 +159,8 @@ fn timer_mutated_packet(progress_ticks: u8, burn_ticks: u16) -> ServerPacket {
 /// A transport control packet: the semantic publication set deliberately
 /// excludes the control families, so this packet is never a checked
 /// publication a UI provider could project.
-fn hello_packet() -> ServerPacket {
-    ServerPacket::ServerHello(
-        ServerHello::new(Identities::current().protocol).expect("checked server hello"),
-    )
+fn control_packet() -> ServerPacket {
+    ServerPacket::KeepAlive(KeepAlive::new(1).expect("checked keep alive"))
 }
 
 /// An admitted real mirror provider with no observations yet.
@@ -912,7 +910,7 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
     // prefix beside the valid committed observations.
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut queue: Vec<AcceptedObservation> = provider.observations().to_vec();
-    queue.push(staged(EPOCH, hello_packet(), 5));
+    queue.push(staged(EPOCH, control_packet(), 5));
     assert_eq!(
         project_furnace(
             &fixture.view(provider.mirror(), &queue, epoch, ConfirmedRevision::new(5),)
