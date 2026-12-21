@@ -251,6 +251,7 @@ const DISPATCH_CHAIN: &[&str] = &[
     "source_player_restore::settle_action_costs",
     "crafting::run",
     "supports::run",
+    "feed_fluid_schedule",
     "environment::run",
 ];
 
@@ -599,7 +600,7 @@ fn support_call() -> RuleCall<'static> {
 }
 
 #[test]
-fn place_reaches_fluid_and_support_same_tick() {
+fn place_and_till_skip_dry_fluid_and_reach_farmland_and_support() {
     let placed = BlockPos::new(0, 65, 1);
     let tilled = BlockPos::new(2, 65, 0);
     let mut state = authority();
@@ -679,8 +680,7 @@ fn place_reaches_fluid_and_support_same_tick() {
     assert_eq!(update.applied, 0, "no fluid is present to flow");
     assert_eq!(
         context.read().block(Dimension::OVERWORLD, placed),
-        Some(DIRT),
-        "fluid evaluation leaves the solid placement untouched"
+        Some(DIRT)
     );
     let moisture = farmland::advance(&mut farm, &mut context, &scope, 0).expect("moisture check");
     assert_eq!(moisture.examined, 1, "the fresh farmland is rechecked");

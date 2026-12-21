@@ -547,7 +547,7 @@ fn rescan_section_overshoot() {
 }
 
 #[test]
-fn strongest_snapshot_merge() {
+fn deterministic_due_order_stale_skip_and_budget_carry() {
     let layout = |schedule: &mut FluidSchedule, ctx: &mut TickContext<'_>, order: &[BlockPos]| {
         for pos in order {
             schedule.enqueue_fluid(chunk_key(Dimension::OVERWORLD, *pos), *pos, 0);
