@@ -191,11 +191,13 @@ impl AuthorityState {
             runtime.path = None;
             if let ActorAux::Companion {
                 mining_target,
+                completed_mine,
                 task,
                 ..
             } = &mut runtime.aux
             {
                 *mining_target = None;
+                *completed_mine = None;
                 task.state = COMPANION_TASK_STOPPED;
             }
         }

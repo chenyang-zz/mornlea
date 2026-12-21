@@ -522,7 +522,13 @@ fn verify_player_state_rejection(
                     raw.mining_target[1],
                     raw.mining_target[2],
                 ),
-                progress: if raw.mining_required > 0 {
+                progress: if !raw.mining_active {
+                    if raw.mining_progress != 0 || raw.mining_required != 0 {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                } else if raw.mining_required > 0 {
                     f32::from(raw.mining_progress) / f32::from(raw.mining_required)
                 } else {
                     f32::from(raw.mining_progress)

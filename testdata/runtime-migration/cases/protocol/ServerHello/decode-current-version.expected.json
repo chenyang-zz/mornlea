@@ -1,8 +1,7 @@
 {
   "category": "packet",
   "fields": {
-    "protocol_version": 45
+    "protocol_version": 46
   },
   "kind": "ok"
 }
-

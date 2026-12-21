@@ -225,6 +225,7 @@ fn companion_runtime(id: CompanionId) -> ActorRuntime {
             attempt: 1,
             task: StoredCompanionTask::default(),
             mining_target: None,
+            completed_mine: None,
         },
     }
 }
@@ -1001,6 +1002,41 @@ fn pickaxe_mines_coal_with_one_durability_of_wear() {
         ItemStack {
             durability: 130,
             ..pickaxe
+        }
+    );
+    assert_eq!(
+        h.task_facts(id),
+        vec![TaskState::Started, TaskState::Completed]
+    );
+}
+
+#[test]
+fn one_tick_leaves_mine_with_iron_hoe_completes_without_world_changed() {
+    const LEAVES: u16 = 19;
+    const ITEM_LEAVES: u16 = 22;
+    let (id, name) = amu();
+    let hoe = ItemStack {
+        item: domain::items::ITEM_IRON_HOE,
+        count: 1,
+        durability: 250,
+    };
+    let mut h = Harness::new(
+        &[(10, 0, 8, LEAVES)],
+        &[((id, name), [9.5, 0.0, 8.5], inventory_with(&[(0, hoe)]))],
+    );
+    h.run_plan("阿木", id, vec![mine(10, 0, 8)], 5);
+    h.run_to_end(id, 60);
+    assert_eq!(h.stored(id).state, COMPANION_TASK_COMPLETED);
+    assert_eq!(h.stored(id).fail_reason, COMPANION_TASK_FAIL_NONE);
+    assert_eq!(h.block(pos(10, 0, 8)), Some(AIR));
+    assert_eq!(h.drops(), 0);
+    let inventory = h.inventory(id);
+    assert_eq!(total(&inventory, ITEM_LEAVES), 0);
+    assert_eq!(
+        inventory.slots[0],
+        ItemStack {
+            durability: 249,
+            ..hoe
         }
     );
     assert_eq!(

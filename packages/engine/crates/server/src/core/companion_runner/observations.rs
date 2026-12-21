@@ -100,7 +100,6 @@ pub struct MiningObservation {
     pub target: BlockPos,
     pub observed_block: u16,
     pub progress: f32,
-    pub last_delta: f32,
 }
 
 /// Settled observations a mine or place step reads at this boundary. The
@@ -114,6 +113,8 @@ pub struct InteractionObservation {
     pub target_block: Option<u16>,
     /// The companion's settled mining progress.
     pub mining: Option<MiningObservation>,
+    /// Whether the authority settled this companion's mine on `target` in the previous tick.
+    pub mining_completed: bool,
     /// Whether the saturated product would not fit the companion inventory,
     /// judged by the same resolver the mining provider settles with.
     pub capacity_exceeded: bool,
@@ -132,6 +133,7 @@ impl Default for InteractionObservation {
             approach_goal: BlockPos::new(0, 0, 0),
             target_block: None,
             mining: None,
+            mining_completed: false,
             capacity_exceeded: false,
             holds_item: false,
             eye_height: 0.0,

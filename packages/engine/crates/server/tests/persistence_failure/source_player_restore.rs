@@ -905,6 +905,7 @@ fn height_actor(
                 attempt: 1,
                 task: StoredCompanionTask::default(),
                 mining_target: None,
+                completed_mine: None,
             },
         ),
         HeightKind::Passive => (

@@ -109,8 +109,8 @@ fn control_vectors() -> Vec<ControlVector> {
     vec![
         ControlVector {
             label: "server hello",
-            payload: vec![0x2d],
-            build: || ControlRecord::ServerHello(ServerHello::new(45).expect("current hello")),
+            payload: vec![0x2e],
+            build: || ControlRecord::ServerHello(ServerHello::new(46).expect("current hello")),
         },
         ControlVector {
             label: "handshake reject",
@@ -322,10 +322,10 @@ fn control_mutations() -> Vec<ControlMutation> {
     vec![
         ControlMutation {
             label: "server hello",
-            build: || ControlRecord::ServerHello(ServerHello::new(45).expect("current hello")),
+            build: || ControlRecord::ServerHello(ServerHello::new(46).expect("current hello")),
             mutate: |record| {
                 if let ControlRecord::ServerHello(hello) = record {
-                    hello.protocol_version = 44;
+                    hello.protocol_version = 45;
                 }
             },
             error: ProtocolError::UnsupportedVersion,
@@ -574,7 +574,7 @@ fn control_decode_rejects_one_trailing_byte() {
 #[test]
 fn control_decode_rejects_the_pinned_invalid_values() {
     assert_eq!(
-        ServerHello::decode(&[0x2c]),
+        ServerHello::decode(&[0x2d]),
         Err(ProtocolError::UnsupportedVersion)
     );
 
@@ -708,11 +708,11 @@ fn control_wide_values_keep_their_wire_shapes() {
     // The version varint grows past one byte, the token and seed stay
     // little-endian, and the version a reject answers with is informational,
     // so it does not have to be the current protocol version.
-    let hello_payload = ServerHello::new(45)
+    let hello_payload = ServerHello::new(46)
         .expect("hello")
         .encode()
         .expect("encode");
-    assert_eq!(hello_payload, vec![45]);
+    assert_eq!(hello_payload, vec![46]);
 
     let reject = HandshakeReject::new(128, 1, "").expect("reject");
     let payload = reject.encode().expect("encode");

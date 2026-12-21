@@ -171,14 +171,14 @@ fn actual_factory_matches_canonical_control_frames_and_decodes_values() {
             _ => unreachable!(),
         }
     }
-    let hello = ServerPacket::ServerHello(ServerHello::new(45).unwrap());
+    let hello = ServerPacket::ServerHello(ServerHello::new(46).unwrap());
     let frame = prepared(&hello);
     assert_eq!(frame.packet_key(), hello.key());
     let wire = read_frame_ref(frame.as_bytes()).unwrap();
     assert_eq!(wire.consumed, frame.byte_len());
     assert_eq!(
         ServerHello::decode(wire.payload).unwrap(),
-        ServerHello::new(45).unwrap()
+        ServerHello::new(46).unwrap()
     );
 }
 
@@ -292,7 +292,7 @@ fn consumer_double_nonplay_refusal_precedes_queue_mutation() {
     let mut port = PublicationDouble::new([first, peer]);
     for packet in [
         ServerPacket::LoginSuccess(LoginSuccess::new(player(4), 7)),
-        ServerPacket::ServerHello(ServerHello::new(45).unwrap()),
+        ServerPacket::ServerHello(ServerHello::new(46).unwrap()),
     ] {
         assert_eq!(
             port.enqueue_prepared(first, prepared(&packet)),

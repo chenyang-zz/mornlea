@@ -269,6 +269,8 @@ impl ProjectileId {
     }
 }
 
+pub const PROTOCOL_VERSION: u32 = 46;
+
 /// Current supported contract versions shared by replay and inventory identity.
 ///
 /// Values must stay aligned with `testdata/runtime-migration/contracts.json`.
@@ -284,7 +286,7 @@ pub struct Identities {
 impl Identities {
     pub fn current() -> Self {
         Self {
-            protocol: 45,
+            protocol: PROTOCOL_VERSION,
             engine_abi: 11,
             agent_http: "v1".into(),
             agent_mcp: "v1".into(),

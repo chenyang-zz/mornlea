@@ -167,80 +167,6 @@ const ITEM_NAMES: [&str; 66] = [
     "broken_bow",
 ];
 
-/// Single-product mining drops by block number, from the Go `BlockDrop` table.
-const BLOCK_DROPS: [(u16, u16); 52] = [
-    (2, 1),
-    (3, 2),
-    (4, 3),
-    (6, 4),
-    (7, 5),
-    (8, 6),
-    (9, 8),
-    (10, 9),
-    (11, 14),
-    (12, 15),
-    (13, 16),
-    (14, 17),
-    (15, 18),
-    (16, 19),
-    (17, 20),
-    (18, 21),
-    (19, 22),
-    (20, 23),
-    (21, 24),
-    (22, 25),
-    (23, 26),
-    (24, 27),
-    (25, 28),
-    (26, 29),
-    (35, 2),
-    (36, 2),
-    (37, 34),
-    (38, 34),
-    (39, 34),
-    (40, 34),
-    (41, 34),
-    (42, 34),
-    (43, 34),
-    (44, 35),
-    (45, 38),
-    (46, 40),
-    (47, 40),
-    (48, 40),
-    (49, 40),
-    (50, 40),
-    (51, 40),
-    (52, 40),
-    (53, 40),
-    (62, 43),
-    (63, 43),
-    (64, 43),
-    (65, 43),
-    (66, 43),
-    (67, 43),
-    (68, 43),
-    (69, 43),
-    (70, 43),
-];
-
-/// Torch, bed, sapling drops share one item per family.
-const FAMILY_DROPS: [(u16, u16); 14] = [
-    (71, 44),
-    (72, 44),
-    (73, 44),
-    (74, 44),
-    (75, 44),
-    (76, 46),
-    (77, 46),
-    (78, 46),
-    (79, 46),
-    (80, 46),
-    (81, 46),
-    (82, 46),
-    (83, 46),
-    (89, 57),
-];
-
 /// Place delivery set in manifest order: name, block, and item numbers.
 pub(super) const PLACE_TABLE: [(&str, u16, u16); 23] = [
     ("brick", 21, 24),
@@ -290,19 +216,13 @@ pub(super) fn item_name(item: u16) -> Option<&'static str> {
 }
 
 fn block_drop(block: u16) -> Option<u16> {
-    BLOCK_DROPS
-        .iter()
-        .find(|(id, _)| *id == block)
-        .map(|(_, item)| *item)
-        .or_else(|| {
-            FAMILY_DROPS
-                .iter()
-                .find(|(id, _)| *id == block)
-                .map(|(_, item)| *item)
-        })
+    if !block_mining_spec(block).drops_without_silk_touch {
+        return None;
+    }
+    crate::core::mutation::block_drop(block)
 }
 
-use domain::mining::{is_crop, is_farmland, is_torch, is_wild_grass};
+use domain::mining::{block_mining_spec, is_crop, is_farmland, is_torch, is_wild_grass};
 
 /// Mine semantics and drop name of one exposed block, from the planner rule:
 /// containers batch, mature multi-drop crops stay undelivered, crops,

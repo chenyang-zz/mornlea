@@ -1,4 +1,4 @@
-//! The v45 packet registry. Direction and connection state scope each numeric ID.
+//! The v46 packet registry. Direction and connection state scope each numeric ID.
 //! Negotiation records stay raw until admission. Only snapshots use the session codec.
 
 use crate::block_changes::BlockChanges;

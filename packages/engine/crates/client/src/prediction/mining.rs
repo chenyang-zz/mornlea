@@ -150,10 +150,10 @@ impl PredictedMining {
     }
 
     pub(super) fn retain_if_matching(self, expected: Option<(BlockPos, u16)>) -> Self {
-        if self.identity() == expected {
-            self
-        } else {
-            Self::Idle
+        match self {
+            Self::Cooldown(_) => self,
+            _ if self.identity() == expected => self,
+            _ => Self::Idle,
         }
     }
 

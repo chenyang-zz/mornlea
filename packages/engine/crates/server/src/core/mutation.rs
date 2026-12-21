@@ -134,8 +134,6 @@ pub(crate) fn block_drop(block: u16) -> Option<u16> {
         16 => Some(19),      // GravelID -> ItemGravel
         17 => Some(20),      // OakLogID -> ItemOakLog
         18 => Some(21),      // OakPlanksID -> ItemOakPlanks
-        19 => Some(22),      // LeavesID -> ItemLeaves
-        20 => Some(23),      // GlassID -> ItemGlass
         21 => Some(24),      // BrickID -> ItemBrick
         22 => Some(25),      // WhiteWoolID -> ItemWhiteWool
         23 => Some(26),      // RoofTileID -> ItemRoofTile

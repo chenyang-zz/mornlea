@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-20.1
+doc_revision: 2026-12-21.1
 language: en
 counterpart: compatibility.zh.md
 ---
@@ -14,14 +14,14 @@ counterpart: compatibility.zh.md
 
 | Contract | Current version | Authoritative source constant |
 |---|---|---|
-| protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
+| protocol | v46 | `packages/engine/crates/domain/src/identity.rs` `PROTOCOL_VERSION` |
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 ## Wire protocol
 
-- The current protocol version is in the matrix above (defined by `ProtocolVersion` in `packages/shared/network/protocol` and re-exported as an alias by the root package `packages/shared/network`). Every mismatched version is rejected deterministically during the handshake, before Play; there is no version negotiation or downgrade decoding.
-- Per-version semantics are owned by the header comment in `packages/shared/network/protocol/packet.go`; this document no longer restates each version.
+- The current protocol version is in the matrix above (defined by `PROTOCOL_VERSION` in `packages/engine/crates/domain/src/identity.rs` and surfaced through `Identities::current()`). Every mismatched version is rejected deterministically during the handshake, before Play; there is no version negotiation or downgrade decoding.
+- v46 replaces the 97-byte `PlayerState` integer mining counters with the 98-byte Horizon float progress and cooldown fields (`mining_state`, `target`, `mining_progress`, `mining_harvestable`, `mining_destroy_delay`). Earlier per-version semantics remain in `packages/shared/network/protocol/packet.go`.
 - Clients only declare input intent and the server performs all authoritative resolution. `SaturationZero` is a transient hint bit that is never saved; saturation and exhaustion values are server-only quantities with no wire field. `DayPhaseOffset` is persisted only through world metadata, never in player saves.
 
 ### Historical: protocol v26–v34 per-version notes (text as of protocol v34)

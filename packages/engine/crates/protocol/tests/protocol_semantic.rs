@@ -426,7 +426,7 @@ fn server_play_key(id: u32) -> PacketKey {
 /// negotiation packets, which have no play intent.
 fn client_table() -> Vec<(ClientPacket, PacketKey, &'static str)> {
     let mut table = Vec::new();
-    let hello = ClientHello::new(45).expect("a current client hello");
+    let hello = ClientHello::new(46).expect("a current client hello");
     let payload = hello.encode().expect("encode current hello");
     table.push((
         ClientPacket::ClientHello(ClientHello::decode_inbound(&payload).expect("an inbound hello")),
@@ -896,7 +896,7 @@ fn domain_events() -> Vec<Event> {
 fn server_table() -> Vec<(ServerPacket, PacketKey, &'static str)> {
     let mut table = vec![
         (
-            ServerPacket::ServerHello(ServerHello::new(45).expect("a server hello")),
+            ServerPacket::ServerHello(ServerHello::new(46).expect("a server hello")),
             PacketKey {
                 direction: Direction::ServerToClient,
                 state: State::Handshake,
@@ -906,7 +906,7 @@ fn server_table() -> Vec<(ServerPacket, PacketKey, &'static str)> {
         ),
         (
             ServerPacket::HandshakeReject(
-                HandshakeReject::new(45, HANDSHAKE_VERSION_MISMATCH, "version")
+                HandshakeReject::new(46, HANDSHAKE_VERSION_MISMATCH, "version")
                     .expect("a handshake reject"),
             ),
             PacketKey {

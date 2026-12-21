@@ -32,8 +32,8 @@ BASELINE_VERSION_MAPPINGS = [
     {
         "name": "协议版本",
         "doc_pattern": r"protocol v(\d+)",
-        "source_path": "packages/shared/network/protocol/packet.go",
-        "code_pattern": r"const\s+ProtocolVersion\s+uint32\s*=\s*(\w+)",
+        "source_path": "packages/engine/crates/domain/src/identity.rs",
+        "code_pattern": r"pub const PROTOCOL_VERSION: u32 = (\d+);",
     },
     {
         "name": "client ABI",

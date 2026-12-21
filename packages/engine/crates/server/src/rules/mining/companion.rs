@@ -91,6 +91,7 @@ pub(super) fn run_companion(
             };
             match ctx.transaction().try_mine(resolved) {
                 Ok(_) => {
+                    record_completed_mine(ctx, actor, basis.dimension, target, tick)?;
                     clear_mining(ctx, actor, prior);
                     Ok(idle_report(1))
                 }
@@ -164,6 +165,7 @@ pub(super) fn companion_mining_target(
                 attempt: 0,
                 task: Default::default(),
                 mining_target: None,
+                completed_mine: None,
             },
         });
     if let crate::core::contracts::ActorAux::Companion { mining_target, .. } = &mut runtime.aux {
@@ -174,4 +176,35 @@ pub(super) fn companion_mining_target(
             invariant: "companion mining runtime staging",
         })?;
     Ok(target)
+}
+
+fn record_completed_mine(
+    ctx: &mut TickContext<'_>,
+    actor: ActorKey,
+    dimension: Dimension,
+    target: BlockPos,
+    tick: u64,
+) -> Result<(), ServerError> {
+    let mut runtime = ctx
+        .read()
+        .runtime(actor)
+        .cloned()
+        .ok_or(ServerError::Internal {
+            invariant: "companion completed mine runtime",
+        })?;
+    let crate::core::contracts::ActorAux::Companion { completed_mine, .. } = &mut runtime.aux
+    else {
+        return Err(ServerError::Internal {
+            invariant: "companion completed mine runtime",
+        });
+    };
+    *completed_mine = Some(crate::core::contracts::CompletedCompanionMine {
+        dimension,
+        target,
+        tick,
+    });
+    ctx.stage(RuleEffect::Runtime(runtime))
+        .map_err(|_| ServerError::Internal {
+            invariant: "companion completed mine runtime staging",
+        })
 }

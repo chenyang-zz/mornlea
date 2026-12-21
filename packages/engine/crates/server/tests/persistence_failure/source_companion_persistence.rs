@@ -114,6 +114,7 @@ fn complete_startup_installs_only_configured_pending_bodies_and_keeps_all_metada
             attempt,
             task,
             mining_target,
+            completed_mine,
         } = &runtime.aux
         else {
             panic!("companion")
@@ -121,6 +122,7 @@ fn complete_startup_installs_only_configured_pending_bodies_and_keeps_all_metada
         assert_eq!((*generation, *attempt), (0, 0));
         assert_eq!(task, &storage::StoredCompanionTask::default());
         assert!(mining_target.is_none());
+        assert!(completed_mine.is_none());
     }
     let save = current(&state);
     assert_eq!(save.records.len(), 64);
@@ -830,6 +832,7 @@ mod actual_disk {
             attempt,
             task,
             mining_target,
+            completed_mine,
         } = &runtime.aux
         else {
             panic!("companion")
@@ -837,6 +840,7 @@ mod actual_disk {
         assert_eq!((*generation, *attempt), (1, 0));
         assert_eq!(task, &original.queues[0].current);
         assert!(mining_target.is_none());
+        assert!(completed_mine.is_none());
         assert_eq!(runtime.path, None);
         assert_eq!(current(&state).queues, original.queues);
         assert_eq!(current(&state).records[1], original.records[0]);

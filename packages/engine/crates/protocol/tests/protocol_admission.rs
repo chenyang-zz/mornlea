@@ -97,21 +97,33 @@ fn hello_version_44_is_a_version_mismatch_not_a_decode_failure() {
     let rejection = validate_hello(inbound).expect_err("version 44 is not negotiable");
     assert_eq!(
         rejection,
-        HandshakeRejection::VersionMismatch { server_version: 45 },
+        HandshakeRejection::VersionMismatch { server_version: 46 },
         "{CASE_HELLO_VERSION_44} must report the negotiated version pair"
+    );
+
+    let previous = ClientHello::decode_inbound(&hello_payload(45))
+        .expect("a version-45 hello decodes structurally");
+    assert_eq!(previous.protocol_version(), 45);
+    assert_eq!(
+        validate_hello(previous),
+        Err(HandshakeRejection::VersionMismatch { server_version: 46 })
+    );
+    assert_eq!(
+        ClientHello::decode(&hello_payload(45)),
+        Err(ProtocolError::UnsupportedVersion)
     );
 }
 
 #[test]
 fn hello_current_version_is_negotiated() {
-    let inbound = ClientHello::decode_inbound(&hello_payload(45))
+    let inbound = ClientHello::decode_inbound(&hello_payload(46))
         .expect("the current hello decodes structurally");
     validate_hello(inbound).expect("the current version negotiates");
 }
 
 #[test]
 fn hello_trailing_byte_is_a_structural_rejection() {
-    let mut payload = hello_payload(45);
+    let mut payload = hello_payload(46);
     payload.push(0);
     assert_eq!(
         ClientHello::decode_inbound(&payload),
@@ -295,8 +307,8 @@ fn strict_outbound_records_still_apply_their_own_policy() {
 
 #[test]
 fn mutated_outbound_hello_refuses_publication_without_touching_destination() {
-    let mut hello = ClientHello::new(45).expect("current protocol");
-    hello.protocol_version = 44;
+    let mut hello = ClientHello::new(46).expect("current protocol");
+    hello.protocol_version = 45;
     let mut destination = [0xa5; 4];
     assert_eq!(hello.validate(), Err(ProtocolError::UnsupportedVersion));
     assert_eq!(hello.encoded_len(), Err(ProtocolError::UnsupportedVersion));

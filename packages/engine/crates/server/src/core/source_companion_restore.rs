@@ -166,6 +166,7 @@ pub(crate) fn prepare(
             attempt: 0,
             task: StoredCompanionTask::default(),
             mining_target: None,
+            completed_mine: None,
         },
     };
     // A saved body contributes exactly one restore candidate at its captured

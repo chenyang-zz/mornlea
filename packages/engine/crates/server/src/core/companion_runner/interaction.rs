@@ -65,8 +65,8 @@ impl TaskRunner {
     ///   settlement refused for capacity; when the product cannot fit, the
     ///   task fails as inventory full with the block unchanged.
     /// - Progress gone with the target emptied completes the step only when
-    ///   the last observation was one tick short of the requirement (the
-    ///   settlement tick); otherwise another actor removed the block.
+    ///   the authority recorded a completion receipt for this companion on
+    ///   the preceding tick; otherwise another actor removed the block.
     fn hold_mining(
         &mut self,
         steps: &[PlanStep],
@@ -82,7 +82,7 @@ impl TaskRunner {
             .filter(|progress| progress.target == target);
         let Some(progress) = progress else {
             if block == AIR_BLOCK {
-                if self.mine_block != 0 && self.mine_progress + self.mine_last_delta >= 1.0 {
+                if observation.mining_completed {
                     return self.advance_step(steps);
                 }
                 return self.fail(TaskFailure::WorldChanged);
@@ -99,7 +99,6 @@ impl TaskRunner {
             return self.fail(TaskFailure::InventoryFull);
         }
         self.mine_progress = progress.progress;
-        self.mine_last_delta = progress.last_delta;
         self.mine_block = progress.observed_block;
         self.hold(target)
     }

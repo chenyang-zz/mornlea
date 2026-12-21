@@ -690,6 +690,7 @@ fn resolved_place_allows_unrelated_terrain_actor_and_runtime_change() {
                     attempt: 3,
                     task: storage::StoredCompanionTask::default(),
                     mining_target: None,
+                    completed_mine: None,
                 },
             };
             ctx.stage(RuleEffect::Runtime(runtime.clone())).unwrap();

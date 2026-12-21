@@ -379,7 +379,7 @@ fn dispatch_case(row: &RegistryCase) {
 
 /// The reviewed 1-byte ClientHello payload: the Go encoder's output for the
 /// `decode-current-version` corpus case.
-const CLIENT_HELLO_WIRE: [u8; 1] = [0x2d];
+const CLIENT_HELLO_WIRE: [u8; 1] = [0x2e];
 
 /// The reviewed 23-byte LoginStart payload: the Go encoder's output for the
 /// `decode-valid` corpus case.
@@ -509,7 +509,7 @@ const DROP_STACK_WIRE: [u8; 28] = [
 
 /// The reviewed 1-byte ServerHello payload: the Go encoder's output for the
 /// `decode-current-version` corpus case.
-const SERVER_HELLO_WIRE: [u8; 1] = [0x2d];
+const SERVER_HELLO_WIRE: [u8; 1] = [0x2e];
 
 /// The reviewed 3-byte HandshakeReject payload: the Go encoder's output for the
 /// `decode-valid` corpus case.
@@ -574,15 +574,15 @@ const FORGET_CHUNKS_WIRE: [u8; 21] = [
     0xff, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 93-byte PlayerState payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const PLAYER_STATE_WIRE: [u8; 93] = [
+/// The reviewed 98-byte PlayerState payload matching `decode-valid.input.bin`.
+const PLAYER_STATE_WIRE: [u8; 98] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x2c, 0x01, 0x14, 0x00, 0xbf, 0x5d,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x03, 0xff, 0x80, 0x14,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x03, 0xff, 0x80, 0x14, 0x00, 0x00, 0x00,
+    0x00, 0x00,
 ];
 
 /// The reviewed 9-byte CommandRejected payload: the Go encoder's output for the
@@ -2291,16 +2291,16 @@ fn registry_a_login_payload_under_a_play_id_is_refused() {
 /// function that refuses it.
 #[test]
 fn registry_an_old_version_hello_reaches_validate_hello() {
-    const PREVIOUS_PROTOCOL_VERSION_WIRE: [u8; 1] = [0x2c];
+    const PREVIOUS_PROTOCOL_VERSION_WIRE: [u8; 1] = [0x2d];
     let packet = decode_client(State::Handshake, 0, &PREVIOUS_PROTOCOL_VERSION_WIRE)
         .expect("the structural inbound path keeps a peer's own version");
     let ClientPacket::ClientHello(hello) = &packet else {
         panic!("C/Handshake/0 dispatches the raw inbound hello");
     };
-    assert_eq!(hello.protocol_version(), 44);
+    assert_eq!(hello.protocol_version(), 45);
     assert_eq!(
         validate_hello(*hello),
-        Err(HandshakeRejection::VersionMismatch { server_version: 45 }),
+        Err(HandshakeRejection::VersionMismatch { server_version: 46 }),
         "admission owns the version decision, not the dispatcher"
     );
 }

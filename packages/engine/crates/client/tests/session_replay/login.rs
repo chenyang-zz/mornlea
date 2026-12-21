@@ -378,8 +378,8 @@ fn bad_login_exchange_frames_reject() {
     // Every bad frame at the Connecting phase: still Connecting afterwards.
     let bad_frames: [(&str, Vec<u8>); 4] = [
         (
-            "wrong v45",
-            write_frame(0, &[44]).expect("wrong-version frame"),
+            "wrong v46",
+            write_frame(0, &[45]).expect("wrong-version frame"),
         ),
         (
             "login packet before the hello",

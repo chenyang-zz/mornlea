@@ -337,16 +337,25 @@ impl AuthorityState {
                     target,
                     observed_block,
                     progress,
-                    last_delta,
                     ..
                 } => Some(MiningObservation {
                     target,
                     observed_block,
                     progress,
-                    last_delta,
                 }),
                 super::super::super::contracts::MiningEntry::Cooldown { .. } => None,
             });
+        let mining_completed = view.runtime(key).is_some_and(|runtime| {
+            matches!(
+                &runtime.aux,
+                super::super::super::contracts::ActorAux::Companion {
+                    completed_mine: Some(completed),
+                    ..
+                } if completed.dimension == dimension
+                    && completed.target == target
+                    && completed.tick.checked_add(1) == Some(view.tick())
+            )
+        });
         let capacity_exceeded = mining.is_some_and(|progress| {
             progress.target == target
                 && progress.progress >= 1.0
@@ -369,6 +378,7 @@ impl AuthorityState {
             approach_goal,
             target_block,
             mining,
+            mining_completed,
             capacity_exceeded,
             holds_item,
             eye_height: tunables.map_or(0.0, |tunables| tunables.eye_height()),

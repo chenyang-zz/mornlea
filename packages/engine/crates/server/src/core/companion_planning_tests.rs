@@ -789,6 +789,7 @@ pub(crate) fn companion_runtime_record(id: CompanionId) -> ActorRuntime {
             attempt: 1,
             task: StoredCompanionTask::default(),
             mining_target: None,
+            completed_mine: None,
         },
     }
 }

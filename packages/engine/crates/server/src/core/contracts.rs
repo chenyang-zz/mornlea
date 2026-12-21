@@ -53,7 +53,8 @@ pub use mutation::{
 };
 mod simulation;
 pub use simulation::{
-    ActorAux, ActorRuntime, BowProgress, EatingProgress, EnvironmentState, PathState, RuleTunables,
+    ActorAux, ActorRuntime, BowProgress, CompletedCompanionMine, EatingProgress, EnvironmentState,
+    PathState, RuleTunables,
 };
 mod phases;
 pub use phases::{
