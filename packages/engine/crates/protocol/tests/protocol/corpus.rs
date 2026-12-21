@@ -127,10 +127,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-#[path = "../../../tests/runtime_corpus.rs"]
-mod runtime_corpus;
-
-use runtime_corpus::{
+use crate::runtime_corpus::{
     CorpusConsumer, FrozenCase, assert_normalized, load_case, load_cases_for_consumer,
 };
 

@@ -6,7 +6,7 @@
 //! a caller-owned slice, leaving a short destination byte-for-byte unchanged.
 //! The allocating `read_frame` / `write_frame` wrappers stay the compatibility
 //! surface and must keep delegating to these paths, so the frame behaviour in
-//! `tests/runtime_contract.rs` and `tests/protocol_corpus.rs` remains the same
+//! `tests/runtime_contract.rs` and `tests/protocol/corpus.rs` remains the same
 //! contract seen from a different entry point.
 //!
 //! The boundary rules mirror the Go compatibility sources

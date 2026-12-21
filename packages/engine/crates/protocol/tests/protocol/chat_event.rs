@@ -29,7 +29,7 @@
 //! the protocol contract.
 //!
 //! The corpus evidence this family publishes is executed by
-//! `tests/protocol_corpus.rs` once the controller integrates the exported
+//! `tests/protocol/corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
 use domain::{ChatBody, CompanionSpeaker, TaskFailure, TaskState};

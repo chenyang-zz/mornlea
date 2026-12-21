@@ -9,7 +9,7 @@
 //! a canonical payload rejects. The wire literals are the Go encoder's output
 //! for these fields, so the round-trip tests pin byte-level parity rather than
 //! self-agreement. The corpus evidence these families publish is executed by
-//! `tests/protocol_corpus.rs` once the controller integrates the exported
+//! `tests/protocol/corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 //!
 //! All five families share one wire shape: a sequence and the two look angles.

@@ -29,7 +29,7 @@
 //! representation makes the absent zero form unconstructible on this surface:
 //! `decode` refuses it at `InvalidIdentity`, and no public constructor accepts
 //! raw bytes. The corpus evidence these families publish is executed by
-//! `tests/protocol_corpus.rs` once the controller integrates the exported
+//! `tests/protocol/corpus.rs` once the controller integrates the exported
 //! assets, so this suite stays self-contained and needs no corpus files.
 
 use protocol::{

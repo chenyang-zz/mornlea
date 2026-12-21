@@ -32,7 +32,7 @@
 //! the selected index, size, residue, timer, generation, slot, dimension,
 //! durability and whitelist violations report `InvalidRange`. Both sides
 //! publish one category for the same bytes. The corpus evidence these families
-//! publish is executed by `tests/protocol_corpus.rs` once the controller
+//! publish is executed by `tests/protocol/corpus.rs` once the controller
 //! integrates the exported assets, so this suite stays self-contained and
 //! needs no corpus files.
 

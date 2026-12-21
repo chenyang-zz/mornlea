@@ -1363,7 +1363,7 @@ fn semantic_no_conversion_constructs_a_command_envelope() {
     // The pin is by absence: the adapter may explain in prose why it does not
     // build the ordering envelope, but it may never import, name or construct
     // one, because intake metadata is the ordering layer's to assign.
-    let source = include_str!("../src/semantic.rs");
+    let source = include_str!("../../src/semantic.rs");
     for needle in [
         "CommandEnvelope::",
         "CommandEnvelope {",
