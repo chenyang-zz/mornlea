@@ -218,8 +218,6 @@ fn encode_server_payload(packet: &ServerPacket) -> Vec<u8> {
     use protocol::MAX_SMALL_PAYLOAD_BYTES;
     let mut buffer = vec![0u8; MAX_SMALL_PAYLOAD_BYTES + 16];
     let written = match packet {
-        ServerPacket::ServerHello(record) => record.encode_into(&mut buffer),
-        ServerPacket::HandshakeReject(record) => record.encode_into(&mut buffer),
         ServerPacket::LoginSuccess(record) => record.encode_into(&mut buffer),
         ServerPacket::LoginReject(record) => record.encode_into(&mut buffer),
         ServerPacket::BlockChanges(record) => record.encode_into(&mut buffer),
@@ -392,7 +390,7 @@ impl ContractDouble {
         let mut consumed = 0usize;
         let epoch = self.epoch.expect("connected");
         let state = match self.phase {
-            SessionPhase::Connecting => State::Handshake,
+            SessionPhase::Connecting => State::Login,
             _ => State::Play,
         };
         while let Ok(frame) = read_frame_ref(&self.receive_buffer) {

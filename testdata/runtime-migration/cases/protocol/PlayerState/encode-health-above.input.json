@@ -23,8 +23,7 @@
     "y": 0,
     "z": 0
   },
-  "mining_progress_ticks": 0,
-  "mining_required_ticks": 0,
+  "mining_progress": "00000000",
   "mining_harvestable": false,
   "health": 21,
   "oxygen": 300,

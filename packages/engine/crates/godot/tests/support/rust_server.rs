@@ -544,23 +544,15 @@ impl Server {
             activations: Vec::new(),
         };
         // The remote actor is an independently admitted peer, never a fabricated player.
-        let packets = [
-            ClientPacket::ClientHello(
-                protocol::ClientHello::decode_inbound(&protocol::encode_uvarint(
-                    Identities::current().protocol,
-                ))
-                .unwrap(),
-            ),
-            ClientPacket::LoginStart(
-                LoginStart::decode_inbound(
-                    &LoginStart::new(player(2), "Bea", 8)
-                        .unwrap()
-                        .encode()
-                        .unwrap(),
-                )
-                .unwrap(),
-            ),
-        ];
+        let packets = [ClientPacket::LoginStart(
+            LoginStart::decode_inbound(
+                &LoginStart::new(player(2), "Bea", 8)
+                    .unwrap()
+                    .encode()
+                    .unwrap(),
+            )
+            .unwrap(),
+        )];
         for packet in packets {
             let mut endpoint = EndpointTap {
                 inner: server.driver.bind(&mut server.authority, &mut server.loads),
@@ -866,6 +858,7 @@ fn contract_runtime(id: CompanionId) -> ActorRuntime {
             attempt: 3,
             task: StoredCompanionTask::default(),
             mining_target: None,
+            completed_mine: None,
         },
     }
 }
@@ -1087,7 +1080,7 @@ mod client {
                         connector,
                         conn,
                         ticket: None,
-                        ingress: State::Handshake,
+                        ingress: State::Login,
                         pending: VecDeque::new(),
                     },
                     Endpoint::Memory {
@@ -1176,10 +1169,7 @@ mod client {
                             protocol::decode_client(*ingress, parsed.packet_id, parsed.payload)
                                 .unwrap(),
                         );
-                        *ingress = match *ingress {
-                            State::Handshake => State::Login,
-                            _ => State::Play,
-                        };
+                        *ingress = State::Play;
                         transport.send(*conn, frame, &mut endpoint, &RealClock);
                     }
                     let progress = transport.poll(*conn, &mut endpoint, &RealClock);
@@ -1442,7 +1432,7 @@ mod client {
                 }
                 *conn = transport.connect(Instant::now()).unwrap();
                 *ticket = None;
-                *ingress = State::Handshake;
+                *ingress = State::Login;
                 pending.clear();
             }
         }

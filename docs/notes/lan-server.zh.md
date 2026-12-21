@@ -1,6 +1,6 @@
 ---
 doc_id: lan-server-guide
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-21.1
 language: zh-CN
 counterpart: lan-server.md
 ---
@@ -8,7 +8,7 @@ counterpart: lan-server.md
 
 [English](lan-server.md)
 
-`mornlea-server` 通过 TCP 在可信局域网内运行。连接没有认证或加密，请勿向公网开放端口。服务端和客户端应使用配套版本。[协议版本](compatibility.zh.md)不一致时，握手会失败。
+`mornlea-server` 通过 TCP 在可信局域网内运行。连接没有认证或加密，请勿向公网开放端口。请使用配套构建的服务端和客户端；[线上协议](compatibility.zh.md)只保留单一无版本号布局，不提供版本协商握手。
 
 ## 启动与连接
 

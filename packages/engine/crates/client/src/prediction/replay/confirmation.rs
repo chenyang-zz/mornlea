@@ -53,7 +53,12 @@ impl PredictionReplay {
                     })
             };
         let base = ConfirmedBase {
-            swing: Swing::confirmed(state.mining(), self.held, environment),
+            mining_base: PredictedMining::from_confirmed(
+                state.mining(),
+                self.selected_slot,
+                self.held,
+                environment,
+            ),
             revision: key.confirmed_revision(),
             dimension: state.dimension(),
             state: confirmed_state,
@@ -66,11 +71,11 @@ impl PredictionReplay {
             ready: state.ready(),
         };
         if !state.ready() {
-            let (next_swing, confirmed_target, predicted_target) =
-                Self::compute_targets(&base, None, None, None, environment, None)?;
+            let (next_mining, confirmed_target, predicted_target) =
+                Self::compute_targets(&base, None, None, PredictedMining::Idle, environment, None)?;
             self.last_server_tick = state.server_tick();
             self.confirmed = Some(base);
-            self.swing = next_swing;
+            self.mining = next_mining;
             self.pending.clear();
             self.predicted = None;
             self.predicted_locomotion = None;
@@ -124,7 +129,7 @@ impl PredictionReplay {
         self.predicted = outcome.predicted;
         self.predicted_locomotion = outcome.predicted_locomotion;
         self.predicted_peak_y = outcome.predicted_peak_y;
-        self.swing = outcome.swing;
+        self.mining = outcome.mining;
         self.confirmed_target = outcome.confirmed_target;
         self.predicted_target = outcome.predicted_target;
         self.correction = Some(correction);
@@ -148,15 +153,15 @@ impl PredictionReplay {
             return Err(ClientError::InvalidInput);
         }
         let environment = BorrowedEnvironment::new(world, dimension);
-        let (next_swing, confirmed_target, predicted_target) = Self::compute_targets(
+        let (next_mining, confirmed_target, predicted_target) = Self::compute_targets(
             base,
             self.predicted,
             self.pending.last(),
-            self.swing,
+            self.mining,
             environment,
             Some(revision),
         )?;
-        self.swing = next_swing;
+        self.mining = next_mining;
         self.confirmed_target = confirmed_target;
         self.predicted_target = predicted_target;
         Ok(())
@@ -184,7 +189,7 @@ impl PredictionReplay {
         let mut state = base.state;
         let mut locomotion = base.locomotion;
         let mut peak_y = base.peak_y;
-        let mut swing = base.swing.filter(|s| s.applies(environment));
+        let mut mining = base.mining_base.reconcile_world(environment);
         let mut last_kept = None;
         for (idx, step) in self.pending.iter().enumerate() {
             if idx == remove_at {
@@ -203,17 +208,21 @@ impl PredictionReplay {
             state = stepped.state;
             locomotion = next_locomotion;
             peak_y = next_peak_y;
-            let eye_height = locomotion.pose.eye_height(DEFAULT_EYE_HEIGHT);
-            swing = Swing::advance(
-                swing,
-                &step.control,
-                step.held,
-                state.position,
-                eye_height,
-                environment,
-                base.revision,
-            )?
-            .filter(|s| Some(s.identity()) == step.mined);
+            mining = mining
+                .advance(
+                    AdvanceInput {
+                        active: step.mining_active && base.health > 0,
+                        look: step.control.look(),
+                        tool_slot: step.tool_slot,
+                        held: step.held,
+                        position: state.position,
+                        pose: locomotion.pose,
+                        on_ground: state.on_ground,
+                        revision: base.revision,
+                    },
+                    environment,
+                )?
+                .retain_if_matching(step.mined);
             last_kept = Some(step);
         }
         let has_remaining = last_kept.is_some();
@@ -234,7 +243,7 @@ impl PredictionReplay {
         self.predicted = predicted;
         self.predicted_locomotion = predicted_locomotion;
         self.predicted_peak_y = predicted_peak_y;
-        self.swing = swing;
+        self.mining = mining;
         self.confirmed_target = confirmed_target;
         self.predicted_target = predicted_target;
         self.correction = Some(correction);
@@ -245,7 +254,8 @@ impl PredictionReplay {
     pub fn reset_epoch(&mut self, epoch: SessionEpoch) -> Result<(), ClientError> {
         self.epoch = epoch;
         self.confirmed = None;
-        self.swing = None;
+        self.mining = PredictedMining::Idle;
+        self.selected_slot = domain::HotbarSlot::new(0).expect("slot 0");
         self.held = 0;
         self.has_arrows = false;
         self.container_open = false;

@@ -11,15 +11,12 @@ impl TryFrom<ClientPacket> for PlayIntent {
     /// before any domain value is assembled, and the checked constructors
     /// behind this match cannot fail on a record that passed it.
     ///
-    /// The two negotiation records are refused with
-    /// [`ProtocolError::UnknownPacket`]: a hello and a login start name no play
-    /// intent, and this is the same variant the registry answers an
+    /// Login start is refused with [`ProtocolError::UnknownPacket`]: it names
+    /// no play intent, and this is the same variant the registry answers an
     /// unregistered key with, so one condition has one answer.
     fn try_from(packet: ClientPacket) -> Result<Self, Self::Error> {
         match packet {
-            ClientPacket::ClientHello(_) | ClientPacket::LoginStart(_) => {
-                Err(ProtocolError::UnknownPacket)
-            }
+            ClientPacket::LoginStart(_) => Err(ProtocolError::UnknownPacket),
             ClientPacket::PlayerInput(input) => {
                 input.validate()?;
                 Ok(PlayIntent::Sequenced {

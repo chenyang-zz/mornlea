@@ -19,7 +19,6 @@ impl LoginSession {
         Ok(Self {
             parallel_near: false,
             limits: *config.limits(),
-            hello_timeout: config.hello_timeout(),
             login_timeout: config.login_timeout(),
             clock: Arc::clone(config.clock()),
             connectors: Arc::clone(config.connectors()),
@@ -45,7 +44,6 @@ impl LoginSession {
         ticket: TransportTicket,
         epoch: SessionEpoch,
     ) -> Result<LiveSession, ClientError> {
-        let login_frame = login_frame_bytes(&identity)?;
         let codec = ProtocolCodec::new().map_err(|_| ClientError::Internal)?;
         let mirror = MirrorProvider::new(epoch, self.limits)?;
         let admission = InputAdmissionState::try_new(epoch, self.limits)?;
@@ -58,9 +56,7 @@ impl LoginSession {
             identity,
             connector,
             ticket,
-            hello_deadline: now + self.hello_timeout,
-            login_deadline: None,
-            login_frame,
+            login_deadline: now + self.login_timeout,
             outbound: VecDeque::new(),
             codec,
             mirror,

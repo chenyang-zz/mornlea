@@ -46,6 +46,7 @@ fn sight(block: Option<u16>) -> InteractionObservation {
         approach_goal: goal_pos(),
         target_block: block,
         mining: None,
+        mining_completed: false,
         capacity_exceeded: false,
         holds_item: true,
         eye_height: 1.62,
@@ -53,11 +54,11 @@ fn sight(block: Option<u16>) -> InteractionObservation {
     }
 }
 
-fn mining(elapsed: u32, required: u32) -> Option<MiningObservation> {
+fn mining(observed_block: u16, progress: f32) -> Option<MiningObservation> {
     Some(MiningObservation {
         target: target_pos(),
-        elapsed,
-        required,
+        observed_block,
+        progress,
     })
 }
 
@@ -105,7 +106,7 @@ fn mine_step_paths_to_the_adjacent_cell_before_holding() {
     );
     // The interaction phase never asks for another path.
     let mut progressing = sight(Some(3));
-    progressing.mining = mining(1, 5);
+    progressing.mining = mining(3, 0.2);
     let again = runner.on_tick(&steps, &observed(4, AT_GOAL, progressing));
     assert_eq!(
         again,
@@ -120,19 +121,25 @@ fn mine_completion_needs_progress_evidence_else_world_changed() {
     let steps = vec![mine()];
     let mut runner = TaskRunner::installed(1, 0);
     approached(&steps, &mut runner);
-    for elapsed in 1..=4 {
+    for step in 1..=4u64 {
         let mut progressing = sight(Some(3));
-        progressing.mining = mining(elapsed, 5);
-        let _ = runner.on_tick(
-            &steps,
-            &observed(2 + u64::from(elapsed), AT_GOAL, progressing),
-        );
+        progressing.mining = mining(3, step as f32 * 0.2);
+        let _ = runner.on_tick(&steps, &observed(2 + step, AT_GOAL, progressing));
     }
-    // The settlement tick cleared progress and emptied the cell.
-    let done = runner.on_tick(&steps, &observed(9, AT_GOAL, sight(Some(0))));
+    let mut completed = sight(Some(0));
+    completed.mining_completed = true;
+    let done = runner.on_tick(&steps, &observed(9, AT_GOAL, completed));
     assert_eq!(done, vec![RunnerEffect::Finish(TaskState::Completed)]);
 
-    // Without progress evidence an emptied target is a world change.
+    let mut one_tick = TaskRunner::installed(1, 0);
+    approached(&steps, &mut one_tick);
+    let mut instant = sight(Some(0));
+    instant.mining_completed = true;
+    assert_eq!(
+        one_tick.on_tick(&steps, &observed(3, AT_GOAL, instant)),
+        vec![RunnerEffect::Finish(TaskState::Completed)]
+    );
+
     let mut other = TaskRunner::installed(1, 0);
     approached(&steps, &mut other);
     let removed = other.on_tick(&steps, &observed(3, AT_GOAL, sight(Some(0))));
@@ -150,12 +157,10 @@ fn mine_progress_regression_fails_world_changed() {
     let mut runner = TaskRunner::installed(1, 0);
     approached(&steps, &mut runner);
     let mut progressing = sight(Some(2));
-    progressing.mining = mining(3, 30);
+    progressing.mining = mining(2, 0.1);
     let _ = runner.on_tick(&steps, &observed(3, AT_GOAL, progressing));
-    // The target was replaced: progress restarts and the timing rule
-    // changes, so the task fails rather than mining the new block.
     let mut replaced = sight(Some(3));
-    replaced.mining = mining(1, 5);
+    replaced.mining = mining(3, 0.2);
     assert_eq!(
         runner.on_tick(&steps, &observed(4, AT_GOAL, replaced)),
         vec![RunnerEffect::Finish(TaskState::Failed(
@@ -170,7 +175,7 @@ fn saturated_mine_without_capacity_fails_inventory_full() {
     let mut runner = TaskRunner::installed(1, 0);
     approached(&steps, &mut runner);
     let mut saturated = sight(Some(3));
-    saturated.mining = mining(5, 5);
+    saturated.mining = mining(3, 1.0);
     // Capacity still available: keep holding (the settlement retries).
     assert_eq!(
         runner.on_tick(&steps, &observed(3, AT_GOAL, saturated)),
@@ -193,9 +198,11 @@ fn advancing_past_a_mine_step_releases_the_hold() {
     let mut runner = TaskRunner::installed(1, 0);
     approached(&steps, &mut runner);
     let mut last = sight(Some(3));
-    last.mining = mining(4, 5);
+    last.mining = mining(3, 0.8);
     let _ = runner.on_tick(&steps, &observed(3, AT_GOAL, last));
-    let advanced = runner.on_tick(&steps, &observed(4, AT_GOAL, sight(Some(0))));
+    let mut completed = sight(Some(0));
+    completed.mining_completed = true;
+    let advanced = runner.on_tick(&steps, &observed(4, AT_GOAL, completed));
     assert_eq!(
         advanced,
         vec![
@@ -295,7 +302,7 @@ fn restored_interaction_restarts_from_the_approach() {
     assert!(!runner.interaction_ready());
     // Even with sim progress visible, a restored step re-approaches.
     let mut visible = sight(Some(3));
-    visible.mining = mining(3, 5);
+    visible.mining = mining(3, 0.6);
     assert_eq!(
         runner.on_tick(&steps, &observed(1, AT_GOAL, visible)),
         vec![RunnerEffect::RequestPath {
@@ -435,8 +442,7 @@ fn interaction_goal_skips_non_solid_support_and_falls_back_to_wadeable_water() {
     ));
 }
 
-/// Observes `first`, then `second`, as consecutive mining ticks.
-fn mine_twice(first: (u32, u32), second: (u32, u32)) -> Vec<RunnerEffect> {
+fn mine_twice(first: (u16, f32), second: (u16, f32)) -> Vec<RunnerEffect> {
     let steps = vec![mine()];
     let mut runner = TaskRunner::installed(1, 0);
     approached(&steps, &mut runner);
@@ -453,40 +459,37 @@ fn changed_required_ticks_fail_world_changed_without_regression() {
     let world_changed = vec![RunnerEffect::Finish(TaskState::Failed(
         TaskFailure::WorldChanged,
     ))];
-    // Elapsed holds or grows, but the timing rule changed: another
-    // block/tool key now accumulates on the target.
-    assert_eq!(mine_twice((1, 30), (1, 5)), world_changed);
-    assert_eq!(mine_twice((1, 30), (2, 5)), world_changed);
-    // Same rule, growing progress: keep holding.
+    assert_eq!(mine_twice((2, 0.1), (3, 0.2)), world_changed);
+    assert_eq!(mine_twice((2, 0.1), (3, 0.4)), world_changed);
     assert_eq!(
-        mine_twice((1, 30), (2, 30)),
+        mine_twice((2, 0.1), (2, 0.2)),
         vec![RunnerEffect::Interact(CompanionAction::MineHold {
             target: target_pos()
         })]
     );
 }
 
-/// Observes progress `(elapsed, 5)`, then the target emptied with the
-/// progress gone.
-fn emptied_after(elapsed: u32) -> Vec<RunnerEffect> {
+fn emptied_after(elapsed: u32, completed: bool) -> Vec<RunnerEffect> {
     let steps = vec![mine()];
     let mut runner = TaskRunner::installed(1, 0);
     approached(&steps, &mut runner);
     let mut seen = sight(Some(3));
-    seen.mining = mining(elapsed, 5);
+    seen.mining = mining(3, elapsed as f32 * 0.2);
     let _ = runner.on_tick(&steps, &observed(3, AT_GOAL, seen));
-    runner.on_tick(&steps, &observed(4, AT_GOAL, sight(Some(0))))
+    let mut emptied = sight(Some(0));
+    emptied.mining_completed = completed;
+    runner.on_tick(&steps, &observed(4, AT_GOAL, emptied))
 }
 
 #[test]
-fn emptied_target_completes_only_one_tick_short_of_required() {
+fn emptied_target_completes_only_with_completion_receipt() {
     let world_changed = vec![RunnerEffect::Finish(TaskState::Failed(
         TaskFailure::WorldChanged,
     ))];
-    assert_eq!(emptied_after(2), world_changed);
-    assert_eq!(emptied_after(3), world_changed);
+    assert_eq!(emptied_after(2, false), world_changed);
+    assert_eq!(emptied_after(4, false), world_changed);
     assert_eq!(
-        emptied_after(4),
+        emptied_after(4, true),
         vec![RunnerEffect::Finish(TaskState::Completed)]
     );
 }

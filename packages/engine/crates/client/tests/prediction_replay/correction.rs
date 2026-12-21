@@ -443,9 +443,9 @@ fn active_mining_at(target: BlockPos) -> MiningState {
     MiningState::try_new(MiningStateParts {
         active: true,
         target,
-        progress: 4,
-        required: 10,
+        progress: 0.4,
         harvestable: false,
+        destroy_delay: 0,
     })
     .expect("checked active mining fixture")
 }

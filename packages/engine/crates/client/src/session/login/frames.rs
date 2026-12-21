@@ -11,8 +11,6 @@ use super::*;
 pub(super) fn handle_frame(
     session: &mut LiveSession,
     bytes: &[u8],
-    now: Instant,
-    login_timeout: Duration,
     terminal: &mut Option<CloseReason>,
 ) -> Result<(), ClientError> {
     let frame = match read_frame_ref(bytes) {
@@ -34,38 +32,11 @@ pub(super) fn handle_frame(
         }
     };
     match (session.phase, packet) {
-        // The decoder already refused any version but the current one, so a
-        // decoded hello is the accepted one by construction.
-        (SessionPhase::Connecting, ServerPacket::ServerHello(_)) => {
-            session.phase = SessionPhase::Handshaking;
-            session.login_deadline = Some(now + login_timeout);
-            match session
-                .connector
-                .try_send(session.ticket, &session.login_frame)
-            {
-                Ok(()) => {}
-                Err(ClientError::Capacity) | Err(ClientError::Io) => {
-                    if let Err(error) = queue_control(session, session.login_frame.clone()) {
-                        if error == ClientError::Capacity {
-                            *terminal = Some(CloseReason::Capacity);
-                        } else {
-                            return Err(error);
-                        }
-                    }
-                }
-                Err(error) => {
-                    *terminal = Some(transport_close_reason(error)?);
-                }
-            }
-        }
-        (SessionPhase::Connecting, ServerPacket::HandshakeReject(reject)) => {
-            *terminal = Some(CloseReason::LoginRejected(control_text(&reject.message)?));
-        }
-        (SessionPhase::Handshaking, ServerPacket::LoginSuccess(success)) => {
+        (
+            SessionPhase::Connecting | SessionPhase::Handshaking,
+            ServerPacket::LoginSuccess(success),
+        ) => {
             if success.player_id != session.identity.login().player_id {
-                // A confirmed identity that is not the requested one never
-                // admits the session; the rejection leaves the handshake
-                // waiting for the real answer.
                 session.rejected_inbound = session.rejected_inbound.saturating_add(1);
                 return Ok(());
             }
@@ -74,7 +45,10 @@ pub(super) fn handle_frame(
             session.mirror.admit()?;
             session.world_seed = Some(success.world_seed);
         }
-        (SessionPhase::Handshaking, ServerPacket::LoginReject(reject)) => {
+        (
+            SessionPhase::Connecting | SessionPhase::Handshaking,
+            ServerPacket::LoginReject(reject),
+        ) => {
             *terminal = Some(CloseReason::LoginRejected(control_text(&reject.message)?));
         }
         (SessionPhase::Admitted, ServerPacket::Disconnect(disconnect)) => {
@@ -155,12 +129,9 @@ fn stage_observation(session: &mut LiveSession, packet: ServerPacket) -> Result<
     Ok(())
 }
 
-/// The protocol state the current session phase decodes under: handshake
-/// negotiation, login admission, then steady-state play.
 fn decode_state(phase: SessionPhase) -> State {
     match phase {
-        SessionPhase::Connecting => State::Handshake,
-        SessionPhase::Handshaking => State::Login,
+        SessionPhase::Connecting | SessionPhase::Handshaking => State::Login,
         SessionPhase::Admitted | SessionPhase::Closing | SessionPhase::Disconnected => State::Play,
     }
 }
@@ -224,13 +195,6 @@ pub(super) fn install_frame(session: &mut LiveSession, frame: Arc<PresentationFr
     session.visible = Some(frame);
     session.lifecycle =
         LifecycleProjectionState::try_new(session.epoch.get()).expect("checked generation");
-}
-
-/// The client's current-version hello frame through the landed encoder.
-pub(super) fn hello_frame_bytes() -> Result<Vec<u8>, ClientError> {
-    let hello = ClientHello::new(Identities::current().protocol).map_err(encode_failed)?;
-    let payload = hello.encode().map_err(encode_failed)?;
-    write_frame(ClientHello::PACKET_ID, &payload).map_err(encode_failed)
 }
 
 /// The client's login start frame for one checked identity.

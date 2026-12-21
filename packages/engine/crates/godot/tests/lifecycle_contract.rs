@@ -42,8 +42,8 @@ mod lifecycle_contract {
     use ::client::presentation::frame::PresentationFrame;
     use ::client::session::io::{MemoryConnector, MemoryPeer};
     use ::client::session::login::LoginSession;
-    use domain::{Identities, PlayerId};
-    use protocol::{LoginSuccess, ServerHello, write_frame};
+    use domain::PlayerId;
+    use protocol::{LoginSuccess, write_frame};
 
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
     use super::client_core::rust_core::CoreArena;
@@ -489,11 +489,6 @@ mod lifecycle_contract {
         (peer, config)
     }
 
-    fn server_hello_frame() -> Vec<u8> {
-        let hello = ServerHello::new(Identities::current().protocol).expect("current hello");
-        write_frame(ServerHello::PACKET_ID, &hello.encode().expect("payload")).expect("hello frame")
-    }
-
     fn login_success_frame(for_player: PlayerId) -> Vec<u8> {
         let payload = LoginSuccess::new(for_player, 7).encode().expect("payload");
         write_frame(LoginSuccess::PACKET_ID, &payload).expect("login frame")
@@ -569,8 +564,6 @@ mod lifecycle_contract {
     fn connect_and_admit(ownership: &mut CoreOwnership, peer: &MemoryPeer, seed: u8) {
         let connected = ownership.connect(&memory_endpoint_value(), &identity_value(seed));
         assert_success(&connected);
-        peer.feed(&server_hello_frame()).expect("hello fed");
-        assert!(ownership.tick(&work_value(4, 0)));
         peer.feed(&login_success_frame(player(seed)))
             .expect("login fed");
         assert!(ownership.tick(&work_value(4, 0)));

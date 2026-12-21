@@ -48,10 +48,10 @@ use client::session::login::LoginSession;
 use client::session::{ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed};
 use domain::{
     ChatBody, ChatEvent, ChatEventParts, ChunkPos, ContainerKind, ContainerRef, Dimension,
-    DisplayName, HotbarSlot, Identities, LookAngles, PlayerId,
+    DisplayName, HotbarSlot, LookAngles, PlayerId,
 };
 use engine::native::contracts::world::{Materials, WorldgenParams};
-use protocol::{ClientHello, LoginStart, ServerPacket, write_frame};
+use protocol::{LoginStart, ServerPacket, write_frame};
 
 /// The core-owned resource release order every lifecycle record's
 /// `Invalidate` half carries: consumers before providers.
@@ -225,15 +225,12 @@ fn far_job(value: u64, job_id: u64, tile: [i32; 2]) -> PreparationJob {
     PreparationJob::try_new(key, PreparationPayload::Far(request)).expect("far job")
 }
 
-/// The client's current-version hello frame, the exact bytes a pending
-/// epoch sends.
-fn hello_frame_bytes() -> Vec<u8> {
-    let hello = ClientHello::new(Identities::current().protocol).expect("current hello");
+fn login_frame_bytes(identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
-        ClientHello::PACKET_ID,
-        &hello.encode().expect("hello payload"),
+        LoginStart::PACKET_ID,
+        &identity.login().encode().expect("login payload"),
     )
-    .expect("hello frame")
+    .expect("login frame")
 }
 
 /// The bootstrap visible frame of one epoch: the checked pending-connection
@@ -683,7 +680,9 @@ fn old_work_cannot_cross_reset() {
         TransportPoll::Closed(_)
     ));
     assert_eq!(
-        stack.connector.try_send(old_ticket, &hello_frame_bytes()),
+        stack
+            .connector
+            .try_send(old_ticket, &login_frame_bytes(&identity("old", 1))),
         Err(ClientError::InvalidState)
     );
 
@@ -753,17 +752,11 @@ fn pending_login_reset() {
     )
     .expect("checked config");
     let mut session = LoginSession::new(config).expect("login provider");
+    let first_id = identity("pending", 5);
     let first = session
-        .connect(memory_endpoint(), identity("pending", 5))
+        .connect(memory_endpoint(), first_id.clone())
         .expect("pending epoch");
-    assert_eq!(peer.drain_sent(), vec![hello_frame_bytes()]);
-
-    // The server hello admits the handshake and the login start goes out;
-    // no login answer ever arrives, so the epoch stays pending.
-    peer.feed(&hello_frame_bytes()).expect("server hello fed");
-    let report = session.step(first, budget()).expect("handshake step");
-    assert!(report.terminal().is_none());
-    assert_eq!(peer.drain_sent().len(), 1, "the login start went out");
+    assert_eq!(peer.drain_sent(), vec![login_frame_bytes(&first_id)]);
 
     // The pending epoch refuses input: nothing is admitted before the login
     // exchange completes.
@@ -797,8 +790,6 @@ fn pending_login_reset() {
         "the released pending transport cannot release twice"
     );
 
-    // The old epoch is dead to the provider and the new epoch steps under
-    // its own hello deadline, which began at the reset.
     assert_eq!(
         session.step(first, budget()).err(),
         Some(ClientError::StaleEpoch)
@@ -807,20 +798,17 @@ fn pending_login_reset() {
     assert!(report.terminal().is_none());
     assert_eq!(
         peer.drain_sent(),
-        vec![hello_frame_bytes()],
-        "exactly the fresh epoch's hello"
+        vec![login_frame_bytes(&first_id)],
+        "exactly the fresh epoch's login start"
     );
 
-    // The old epoch's boundaries (hello t=5s, login t=10s) must not reach
-    // the fresh epoch, whose own hello deadline began at the reset (t=8s).
-    clock.advance(Duration::from_millis(4_500));
+    clock.advance(Duration::from_millis(9_500));
     let report = session.step(second, budget()).expect("still connecting");
     assert!(
         report.terminal().is_none(),
         "the old epoch's deadlines cannot terminate the fresh epoch"
     );
 
-    // The fresh epoch's own hello deadline does terminate it, once.
     clock.advance(Duration::from_millis(500));
     let report = session.step(second, budget()).expect("terminal step");
     assert_eq!(report.terminal(), Some(&CloseReason::Timeout));
@@ -851,8 +839,6 @@ fn reconnect_after_terminal() {
     let first = session
         .connect(memory_endpoint(), identity("reconnect", 6))
         .expect("pending epoch");
-    connector.feed_frame(hello_frame_bytes());
-    session.step(first, budget()).expect("handshake step");
     connector.feed_frame(frame_server_packet(&ServerPacket::LoginReject(
         protocol::LoginReject::new(protocol::LOGIN_SERVER_FULL, "server full".to_string())
             .expect("login reject"),
@@ -1067,7 +1053,7 @@ fn reset_during_retained_send_drops_old_frames() {
     let receipt = stack.submit(vec![drop_item(), select_hotbar()]);
     assert!(matches!(receipt, InputReceipt::Queued { .. }));
     connector
-        .try_send(ticket, &hello_frame_bytes())
+        .try_send(ticket, &login_frame_bytes(&identity("a", 2)))
         .expect("one queued outbound frame");
     assert_eq!(peer.sent_depth(), 1, "the frame waits for the peer");
     assert_eq!(stack.admission.outbound_records(), 2);
@@ -1091,7 +1077,7 @@ fn reset_during_retained_send_drops_old_frames() {
     );
     assert_eq!(peer.sent_depth(), 0);
     assert_eq!(
-        connector.try_send(ticket, &hello_frame_bytes()),
+        connector.try_send(ticket, &login_frame_bytes(&identity("b", 3))),
         Err(ClientError::InvalidState)
     );
     assert_eq!(
@@ -1366,7 +1352,7 @@ fn ticket_generations_advance_and_old_tickets_reject_typed() {
         TransportPoll::Closed(ClientError::InvalidState)
     ));
     assert_eq!(
-        connector.try_send(dead, &hello_frame_bytes()),
+        connector.try_send(dead, &login_frame_bytes(&identity)),
         Err(ClientError::InvalidState)
     );
     assert_eq!(

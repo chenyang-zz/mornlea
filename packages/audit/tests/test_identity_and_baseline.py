@@ -71,12 +71,6 @@ CLAUDE_AGENT_IMPORT = "@AGENTS.md\n"
 
 BASELINE_VERSION_MAPPINGS = [
     {
-        "name": "protocol",
-        "doc_pattern": r"protocol v(\d+)",
-        "source_path": "packages/shared/network/protocol/packet.go",
-        "code_pattern": r"const\s+ProtocolVersion\s+uint32\s*=\s*(\w+)",
-    },
-    {
         "name": "client_abi",
         "doc_pattern": r"client ABI v(\d+)",
         "source_path": "packages/engine/include/mornlea_client.h",

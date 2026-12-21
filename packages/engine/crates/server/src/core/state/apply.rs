@@ -246,6 +246,21 @@ impl<'a> TickContext<'a> {
         Ok(())
     }
 
+    pub(crate) fn set_mining_in_place(
+        &mut self,
+        actor: ActorKey,
+        progress: Option<MiningProgress>,
+    ) {
+        match progress {
+            Some(record) => {
+                self.mining.insert(actor, record);
+            }
+            None => {
+                self.mining.remove(&actor);
+            }
+        }
+    }
+
     pub(crate) fn update_player_runtime_in_place(
         &mut self,
         session: SessionKey,
@@ -263,39 +278,6 @@ impl<'a> TickContext<'a> {
         }
         Ok(())
     }
-}
-
-pub fn resolve_place(
-    _actor: ActorKey,
-    _intent: &domain::PlacementIntent,
-    _view: &AuthorityReadView<'_>,
-) -> Result<ResolvedPlacement, RuleReject> {
-    Err(RuleReject::StaleObservation)
-}
-
-pub fn resolve_mine(
-    _actor: ActorKey,
-    _control: &domain::PlayerControl,
-    _view: &AuthorityReadView<'_>,
-) -> Result<Option<ResolvedMining>, RuleReject> {
-    Err(RuleReject::StaleObservation)
-}
-
-pub fn resolve_companion_place(
-    _actor: domain::CompanionId,
-    _target: domain::BlockPos,
-    _block: u16,
-    _view: &AuthorityReadView<'_>,
-) -> Result<ResolvedPlacement, RuleReject> {
-    Err(RuleReject::StaleObservation)
-}
-
-pub fn resolve_companion_mine(
-    _actor: domain::CompanionId,
-    _target: domain::BlockPos,
-    _view: &AuthorityReadView<'_>,
-) -> Result<ResolvedMining, RuleReject> {
-    Err(RuleReject::StaleObservation)
 }
 
 /// Applies one checked identity-preserving edit to either a preview or the overlay.

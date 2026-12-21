@@ -88,11 +88,12 @@ fn resolve_mine_inner(
         .inventory(actor)
         .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?;
     let held = inventory.slots[usize::from(inventory.selected.get())];
-    let (required, harvestable) = mining_rule(observed.block, held.item);
-    if required == 0 {
+    let spec = block_mining_spec(observed.block);
+    if spec.hardness < 0.0 {
         return Err(MiningResolveFailure::Refused(RejectReason::ProtectedBlock));
     }
-    let (writes, anchor) = mining_writes_checked(view, basis.dimension, observed, false)?;
+    let harvestable = has_correct_tool_for_drops(observed.block, held.item);
+    let (writes, anchor) = mining_writes_checked(view, basis.dimension, observed)?;
     let mut stacks = Vec::new();
     let mut containers = Vec::new();
     if observed.block == CHEST_BLOCK || observed.block == FURNACE_BLOCK {
@@ -132,8 +133,15 @@ fn resolve_mine_inner(
             stacks.push(output_stack(34, 1));
         }
     } else if is_snow_layer(observed.block) {
-        // Snow has no item representation, but a durable selected tool still wears.
-    } else if harvestable {
+    } else if observed.block == LEAVES {
+        let seed = view
+            .environment()
+            .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+            .seed;
+        if harvest::leaf_sapling(seed, u32::from(basis.dimension.get()), observed.pos) {
+            stacks.push(output_stack(57, 1));
+        }
+    } else if harvestable && spec.drops_without_silk_touch {
         let item = block_drop(observed.block)
             .ok_or(MiningResolveFailure::Refused(RejectReason::ProtectedBlock))?;
         let seed = view
@@ -160,12 +168,6 @@ fn resolve_mine_inner(
                 item,
                 harvest::carrot(seed, view.tick(), dimension, observed.pos),
             )),
-            19 => {
-                stacks.push(output_stack(item, 1));
-                if harvest::leaf_sapling(seed, dimension, observed.pos) {
-                    stacks.push(output_stack(57, 1));
-                }
-            }
             _ => stacks.push(output_stack(item, 1)),
         }
     }
@@ -174,8 +176,6 @@ fn resolve_mine_inner(
             InventoryPatch::try_new(actor, inventory, after).map_err(MiningResolveFailure::Trusted)
         })
         .transpose()?;
-    // An empty result never reserves a drop slot. For nonempty output the
-    // checked batch and captured world cells revalidate together at commit.
     let drops = if stacks.is_empty() {
         None
     } else {

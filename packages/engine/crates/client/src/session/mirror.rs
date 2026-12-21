@@ -299,11 +299,9 @@ pub(crate) fn observation_queue_bytes(
                     add(&mut total, text.capacity())?;
                 }
             }
-            HandshakeReject(packet) => add(&mut total, packet.message.capacity())?,
             LoginReject(packet) => add(&mut total, packet.message.capacity())?,
             Disconnect(packet) => add(&mut total, packet.message.capacity())?,
-            ServerHello(_)
-            | LoginSuccess(_)
+            LoginSuccess(_)
             | PlayerState(_)
             | CommandRejected(_)
             | KeepAlive(_)

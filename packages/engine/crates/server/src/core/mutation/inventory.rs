@@ -128,37 +128,22 @@ pub(super) fn credit_batch(
     Some(after)
 }
 
-/// Wears the selected hotbar tool by one on a completed mine, the
-/// single Go predicate `consumeMiningToolDurability` ->
-/// `consumeToolDurability` -> `consumeToolDurabilityAt`
-/// (`packages/server/sim/entity/mining.go`). The exemptions come first and
-/// live here, not in a downstream provider, because a provider cannot remove
-/// wear from an already-resolved transaction: a crop mined with an intact
-/// hoe (`hoeHarvestDurabilityExempt`, `core.IsCrop` plus `core.TillingTool`,
-/// `packages/shared/core/farming.go`), wild grass or a sapling of any held
-/// item, and an intact sword on any block (`IsIntactSword`,
-/// `packages/shared/core/item.go`). After the exemptions, only a single-copy
-/// durable item wears: durability above one decrements, and durability one
-/// becomes the registered broken form.
 pub(super) fn wear_selected_tool(
     inventory: &InventoryRecord,
     mined_block: u16,
 ) -> Option<InventoryRecord> {
     let index = usize::from(inventory.selected.get());
     let stack = inventory.slots[index];
-    let exempt = (is_crop(mined_block) && tilling_tool(stack.item))
-        || is_wild_grass(mined_block)
-        || is_sapling(mined_block)
-        || is_intact_sword(stack.item);
-    if exempt || stack.count != 1 || domain::durability_max(stack.item).is_none() {
+    let wear = domain::mining::mining_tool_wear(mined_block, stack.item);
+    if wear == 0 || stack.count != 1 || domain::durability_max(stack.item).is_none() {
         return None;
     }
     let mut after = *inventory;
-    if stack.durability > 1 {
+    if stack.durability > wear {
         after.slots[index] = ItemStack {
             item: stack.item,
             count: 1,
-            durability: stack.durability - 1,
+            durability: stack.durability - wear,
         };
         return Some(after);
     }
@@ -169,16 +154,4 @@ pub(super) fn wear_selected_tool(
         durability: 0,
     };
     Some(after)
-}
-
-/// Reports whether an item is one of the two intact hoes (`core.TillingTool`,
-/// `packages/shared/core/farming.go`); the broken forms are excluded there.
-fn tilling_tool(item: u16) -> bool {
-    matches!(item, 30 | 31)
-}
-
-/// Reports whether an item is an intact sword (`core.IsIntactSword`,
-/// `packages/shared/core/item.go`).
-fn is_intact_sword(item: u16) -> bool {
-    matches!(item, 47..=49)
 }

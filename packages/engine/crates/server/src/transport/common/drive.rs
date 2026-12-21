@@ -84,6 +84,7 @@ impl ConnectionCore {
         endpoint: &mut dyn TransportAuthority,
         now: Instant,
     ) -> Result<(), Close> {
+        let _ = now;
         let (kind, phase) = {
             let Some(conn) = self.connections.get(&id.get()) else {
                 return Err((CloseReason::InvalidPlay, None));
@@ -91,42 +92,6 @@ impl ConnectionCore {
             (conn.kind, conn.phase)
         };
         match phase {
-            Phase::Hello { .. } => {
-                let packet = decode_client(State::Handshake, packet_id, &payload)
-                    .map_err(|_| frame_refused())?;
-                let ClientPacket::ClientHello(hello) = packet else {
-                    return Err(frame_refused());
-                };
-                match validate_hello(hello) {
-                    Ok(()) => {
-                        let server = ServerPacket::ServerHello(
-                            ServerHello::new(Identities::current().protocol)
-                                .map_err(|_| packet_refused())?,
-                        );
-                        self.queue_control(id, &server)?;
-                        let deadline = Deadline::after(now, self.limits.login_timeout)
-                            .map_err(|error| (CloseReason::PeerGone, Some(error)))?;
-                        let conn = self
-                            .connections
-                            .get_mut(&id.get())
-                            .expect("connection exists");
-                        conn.phase = Phase::Login { deadline };
-                        Ok(())
-                    }
-                    Err(protocol::HandshakeRejection::VersionMismatch { server_version }) => {
-                        // The negotiated mismatch answer is delivered before
-                        // the connection ends; no session work happens.
-                        let reject = HandshakeReject::new(
-                            server_version,
-                            protocol::HANDSHAKE_VERSION_MISMATCH,
-                            "协议版本不匹配",
-                        )
-                        .map_err(|_| packet_refused())?;
-                        self.queue_control(id, &ServerPacket::HandshakeReject(reject))?;
-                        Err((CloseReason::PeerGone, None))
-                    }
-                }
-            }
             Phase::Login { deadline } => {
                 let packet = decode_client(State::Login, packet_id, &payload)
                     .map_err(|_| frame_refused())?;

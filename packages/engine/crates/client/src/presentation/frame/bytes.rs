@@ -115,7 +115,8 @@ pub(super) fn player_view_record_bytes(record: &PlayerViewRecord) -> usize {
         + record.correction().map_or(0, |_| 1 + 8 + 1)
         + match record.mining() {
             MiningState::Idle => 1,
-            MiningState::Active(_) => 1 + 1 + 12 + 2 + 2 + 1,
+            MiningState::Cooldown(_) => 2,
+            MiningState::Active(_) => 1 + 1 + 12 + 4 + 1,
         }
         + match record.mining_feedback() {
             MiningFeedback::Idle => 1,

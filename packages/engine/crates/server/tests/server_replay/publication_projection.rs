@@ -395,6 +395,7 @@ fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
             attempt: 7,
             task: StoredCompanionTask::default(),
             mining_target: None,
+            completed_mine: None,
         },
     }
 }
@@ -2323,6 +2324,7 @@ fn projection_chat_contract_install_stop_runtime_fence() {
             attempt,
             task,
             mining_target,
+            completed_mine,
         } => {
             assert_eq!(*generation, 1);
             assert_eq!(*attempt, 7);
@@ -2330,6 +2332,7 @@ fn projection_chat_contract_install_stop_runtime_fence() {
             assert_eq!(task.state, COMPANION_TASK_RUNNING);
             assert_eq!(task.plan_steps.len(), 1);
             assert!(mining_target.is_none());
+            assert!(completed_mine.is_none());
         }
         _ => panic!("companion aux"),
     }

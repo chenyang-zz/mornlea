@@ -1,23 +1,12 @@
-//! Common transport admission cases shared by the Memory and TCP adapters.
-//!
-//! These cases drive the shared connection core over the frozen ports: a real
-//! `AuthorityState` behind the session and publication seams, an executing
-//! scripted `PlayerLoadPort` double, and an injected monotonic clock. The
-//! expected values (prelogin ceiling 16, hello 5 s, login 10 s, the reject
-//! vocabulary, and the control-packet payloads) mirror the Go sources
-//! `packages/shared/network/login.go`, `packages/server/server/host.go`, and
-//! `packages/server/server/host_login.go`, plus the Go login tests in
-//! `packages/shared/network` and `packages/server/server`.
-
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use domain::{CompanionId, Identities, PlayerId};
+use domain::{CompanionId, PlayerId};
 use protocol::{
-    CloseContainer, HANDSHAKE_VERSION_MISMATCH, LOGIN_PLAYER_DATA_CORRUPT, LOGIN_STORE_UNAVAILABLE,
-    LoginStart, LoginSuccess, MAX_FRAME_BYTES, ProtocolCodec, ServerHello, ServerPacket, State,
-    encode_uvarint, read_frame_ref, write_frame,
+    CloseContainer, LOGIN_PLAYER_DATA_CORRUPT, LOGIN_STORE_UNAVAILABLE, LoginStart, LoginSuccess,
+    MAX_FRAME_BYTES, ProtocolCodec, ServerPacket, State, encode_uvarint, read_frame_ref,
+    write_frame,
 };
 use server::contracts::{
     ActorPersistence, AgentHandle, AgentPoll, AgentRequest, AgentRequestId, Clock, CloseReason,
@@ -36,9 +25,6 @@ use server::transport::common::{
 };
 use storage::PlayerSave;
 
-fn protocol() -> u32 {
-    Identities::current().protocol
-}
 const WORLD_SEED: i64 = 7;
 
 /// Injected monotonic clock. No case sleeps; time advances only explicitly.
@@ -566,11 +552,6 @@ fn player(tag: u8) -> PlayerId {
     PlayerId::try_from_bytes(bytes).unwrap()
 }
 
-/// One hello frame carrying the given protocol version.
-fn hello_frame(version: u32) -> Vec<u8> {
-    write_frame(0, &encode_uvarint(version)).unwrap()
-}
-
 /// One login-start frame for a canonical player.
 fn login_start_frame(tag: u8, name: &str) -> Vec<u8> {
     let start = LoginStart::new(player(tag), name, 8).unwrap();
@@ -651,13 +632,6 @@ fn drive_to_handoff(
 ) -> (ConnectionId, LoginTicket) {
     let id = core.open(kind, clock.monotonic()).unwrap();
     expect_advanced(
-        core.ingest(id, hello_frame(protocol()), false, endpoint, clock),
-        1,
-    );
-    let frames = core.take_frames(id, 8, 1 << 20);
-    assert_eq!(frames.len(), 1);
-    core.ack_sent(id, 1, endpoint);
-    expect_advanced(
         core.ingest(id, login_start_frame(tag, name), false, endpoint, clock),
         1,
     );
@@ -691,10 +665,6 @@ fn valid_handshake_round_trip() {
         let clock = new_clock();
         let (id, ticket) = drive_to_play(&mut core, &mut endpoint, &clock, kind, 1, "Ada");
 
-        // The negotiated ServerHello answered with this side's version and
-        // was byte-equal to an independently encoded control frame (asserted
-        // inside the login handoff case below for the success record; here
-        // the state pins the whole admission).
         assert!(core.take_frames(id, 8, 1 << 20).is_empty());
 
         let record = &endpoint.tickets[&ticket.get()];
@@ -722,17 +692,11 @@ fn valid_handshake_round_trip() {
             }]
         );
 
-        // The independently encoded ServerHello is byte-equal to the frame
-        // the connection queued during negotiation.
-        let expected = ServerPacket::ServerHello(ServerHello::new(protocol()).unwrap());
+        let expected = ServerPacket::LoginSuccess(LoginSuccess::new(player(1), WORLD_SEED as u64));
         let mut second = new_core();
         let mut endpoint = new_endpoint();
         let clock = new_clock();
-        let id = second.open(kind, clock.monotonic()).unwrap();
-        expect_advanced(
-            second.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock),
-            1,
-        );
+        let (id, _) = drive_to_handoff(&mut second, &mut endpoint, &clock, kind, 1, "Ada");
         let frames = second.take_frames(id, 8, 1 << 20);
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0], control_frame(&expected));
@@ -744,7 +708,6 @@ fn sixteenth_seventeenth_reservation() {
     assert_eq!(MAX_PENDING_LOGINS, 16);
     let limits = HandshakeLimits::source();
     assert_eq!(limits.pending(), 16);
-    assert_eq!(limits.hello_timeout(), Duration::from_secs(5));
     assert_eq!(limits.login_timeout(), Duration::from_secs(10));
 
     let mut core = new_core();
@@ -776,10 +739,7 @@ fn sixteenth_seventeenth_reservation() {
         "a closed reservation frees its pending slot"
     );
 
-    // Timeout expiry also releases exactly once: the hello deadline passes,
-    // the reservation expires with the connection, and a new reservation is
-    // admitted.
-    clock.advance(Duration::from_secs(5));
+    clock.advance(Duration::from_secs(10));
     expect_closed(core.poll(ids[1], &mut endpoint, &clock));
     assert!(
         core.open(TransportKind::Memory, clock.monotonic()).is_ok(),
@@ -821,7 +781,7 @@ fn terminal_connection_churn_is_bounded() {
         let id = core.open(TransportKind::Tcp, clock.monotonic()).unwrap();
         oldest.get_or_insert(id);
         let progress = if index % 2 == 0 {
-            let mut incomplete = hello_frame(protocol());
+            let mut incomplete = login_start_frame(1, "Ada");
             incomplete.pop();
             expect_await(core.ingest(id, incomplete, false, &mut endpoint, &clock));
             core.ingest(id, Vec::new(), true, &mut endpoint, &clock)
@@ -861,7 +821,7 @@ fn terminal_connection_churn_is_bounded() {
     let newest = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     let progress = core.ingest(
         newest,
-        hello_frame(protocol() - 1),
+        raw_identity_login_frame(),
         false,
         &mut endpoint,
         &clock,
@@ -873,8 +833,8 @@ fn terminal_connection_churn_is_bounded() {
     assert_eq!(frames.len(), 1);
     let (packet_id, payload) = split_frame(&frames[0]);
     assert!(matches!(
-        decode_server_payload(State::Handshake, packet_id, &payload),
-        ServerPacket::HandshakeReject(_)
+        decode_server_payload(State::Login, packet_id, &payload),
+        ServerPacket::LoginReject(_)
     ));
     assert_eq!(core.ack_sent(newest, 1, &mut endpoint), progress);
     assert!(core.take_frames(newest, 8, 1 << 20).is_empty());
@@ -909,37 +869,14 @@ fn terminal_retention_uses_closure_order_once() {
 
 #[test]
 fn wrong_version_truncated_expired_refused() {
-    // Wrong version: the negotiated mismatch answer is delivered, then the
-    // connection closes before any session work.
     let mut core = new_core();
     let mut endpoint = new_endpoint();
     let clock = new_clock();
-    let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    expect_closed(core.ingest(
-        id,
-        hello_frame(protocol() - 1),
-        false,
-        &mut endpoint,
-        &clock,
-    ));
-    let reject_frames = core.take_frames(id, 8, 1 << 20);
-    assert_eq!(reject_frames.len(), 1);
-    let (packet_id, payload) = split_frame(&reject_frames[0]);
-    assert_eq!(packet_id, 1);
-    let ServerPacket::HandshakeReject(record) =
-        decode_server_payload(State::Handshake, 1, &payload)
-    else {
-        panic!("expected a handshake reject");
-    };
-    assert_eq!(record.server_protocol_version, protocol());
-    assert_eq!(record.code, HANDSHAKE_VERSION_MISMATCH);
-    assert_eq!(record.message, "协议版本不匹配");
-    assert_eq!(endpoint.prepares, 0);
 
     // Truncated frame without terminal evidence waits; terminal evidence
     // closes silently.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    let mut truncated = hello_frame(protocol());
+    let mut truncated = login_start_frame(1, "Ada");
     truncated.truncate(truncated.len() - 1);
     let retained = truncated.len();
     expect_await(core.ingest(id, truncated, false, &mut endpoint, &clock));
@@ -948,10 +885,8 @@ fn wrong_version_truncated_expired_refused() {
     assert_eq!(reason, CloseReason::PeerGone);
     assert_eq!(class, None);
 
-    // Expired hello: the five-second deadline fails the reservation before
-    // any session work, and a later call replays the same close.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    clock.advance(Duration::from_secs(5));
+    clock.advance(Duration::from_secs(10));
     let (reason, class) = expect_closed(core.poll(id, &mut endpoint, &clock));
     assert_eq!(
         class,
@@ -969,12 +904,6 @@ fn wrong_version_truncated_expired_refused() {
     let mut endpoint = new_endpoint();
     let clock = new_clock();
     let id = core.open(TransportKind::Tcp, clock.monotonic()).unwrap();
-    expect_advanced(
-        core.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock),
-        1,
-    );
-    let _ = core.take_frames(id, 8, 1 << 20);
-    core.ack_sent(id, 1, &mut endpoint);
     endpoint.loads.push(LoadOutcome::Pending);
     expect_advanced(
         core.ingest(
@@ -1008,11 +937,6 @@ fn wrong_version_truncated_expired_refused() {
     // with the invalid-identity reject code and never reaches admission.
     let prepares_before = endpoint.prepares;
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    expect_advanced(
-        core.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock),
-        1,
-    );
-    let _ = core.take_frames(id, 8, 1 << 20);
     expect_closed(core.ingest(id, raw_identity_login_frame(), false, &mut endpoint, &clock));
     let reject_frames = core.take_frames(id, 8, 1 << 20);
     assert_eq!(reject_frames.len(), 1);
@@ -1030,12 +954,6 @@ fn wrong_version_truncated_expired_refused() {
     // core-side cancel would double-retire it.
     let cancels_before = endpoint.cancels.len();
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    expect_advanced(
-        core.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock),
-        1,
-    );
-    let _ = core.take_frames(id, 8, 1 << 20);
-    core.ack_sent(id, 1, &mut endpoint);
     endpoint.loads.push(LoadOutcome::Failed(ServerError::Io {
         operation: Operation::Load,
         kind: std::io::ErrorKind::TimedOut,
@@ -1079,27 +997,10 @@ fn unauthenticated_play_wrong_phase() {
     assert_eq!(endpoint.prepares, 0);
     assert_eq!(endpoint.submits.len(), 0);
 
-    // Wrong phase: a play frame between hello and login start is equally
-    // unauthenticated.
-    let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    expect_advanced(
-        core.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock),
-        1,
-    );
-    let _ = core.take_frames(id, 8, 1 << 20);
-    expect_closed(core.ingest(id, play_frame(1), false, &mut endpoint, &clock));
-    assert_eq!(endpoint.submits.len(), 0);
-
     // Wrong phase after the login started: the ticket exists but the session
     // is not active, so play is still refused and the prepared slot is
     // retired by the cancel path.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    expect_advanced(
-        core.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock),
-        1,
-    );
-    let _ = core.take_frames(id, 8, 1 << 20);
-    core.ack_sent(id, 1, &mut endpoint);
     expect_advanced(
         core.ingest(
             id,
@@ -1115,44 +1016,31 @@ fn unauthenticated_play_wrong_phase() {
     assert_eq!(endpoint.submits.len(), 0);
     assert_eq!(endpoint.cancels, vec![ticket.get()]);
     assert_eq!(endpoint.session_phase(ticket), SessionPhase::Retired);
-
-    // A second hello after negotiation is a wrong-phase record and closes
-    // silently without further session work.
-    let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    expect_advanced(
-        core.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock),
-        1,
-    );
-    let _ = core.take_frames(id, 8, 1 << 20);
-    expect_closed(core.ingest(id, hello_frame(protocol()), false, &mut endpoint, &clock));
-    assert_eq!(endpoint.prepares, 1);
-    assert_eq!(endpoint.installs, 0);
 }
 
 #[test]
 fn coalesced_then_ingest_cap() {
     assert_eq!(RECEIVE_BUFFER_CAP, 4_194_314);
 
-    // Coalesced ingress: hello and login start arrive in one chunk and both
-    // frames process in one bounded poll; the outbound queue keeps order.
     let mut core = new_core();
     let mut endpoint = new_endpoint();
     let clock = new_clock();
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
-    let mut coalesced = hello_frame(protocol());
-    coalesced.extend_from_slice(&login_start_frame(1, "Ada"));
-    expect_advanced(core.ingest(id, coalesced, false, &mut endpoint, &clock), 2);
+    expect_advanced(
+        core.ingest(
+            id,
+            login_start_frame(1, "Ada"),
+            false,
+            &mut endpoint,
+            &clock,
+        ),
+        1,
+    );
     assert_eq!(core.retained_len(id), Some(0));
     expect_advanced(core.poll(id, &mut endpoint, &clock), 1);
     let frames = core.take_frames(id, 8, 1 << 20);
-    assert_eq!(frames.len(), 2);
-    let (hello_id, hello_payload) = split_frame(&frames[0]);
-    assert_eq!(hello_id, 0);
-    assert_eq!(
-        decode_server_payload(State::Handshake, 0, &hello_payload),
-        ServerPacket::ServerHello(ServerHello::new(protocol()).unwrap())
-    );
-    let (success_id, success_payload) = split_frame(&frames[1]);
+    assert_eq!(frames.len(), 1);
+    let (success_id, success_payload) = split_frame(&frames[0]);
     assert_eq!(success_id, 0);
     assert!(matches!(
         decode_server_payload(State::Login, 0, &success_payload),

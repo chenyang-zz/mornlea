@@ -24,10 +24,8 @@ use client::presentation::frame::PresentationFrame;
 use client::presentation::{BoundedText, FamilyRecords, ResourceKey, TextKind};
 use client::session::login::LoginSession;
 use client::{ClientEndpoint, Connector};
-use domain::{
-    HeldActions, Identities, LookAngles, Movement, PlayerControl, PlayerControlParts, PlayerId,
-};
-use protocol::{ClientHello, LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame};
+use domain::{HeldActions, LookAngles, Movement, PlayerControl, PlayerControlParts, PlayerId};
+use protocol::{LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame};
 
 /// Which session implementation the table drives.
 enum Driver {
@@ -266,17 +264,6 @@ fn control_text(text: &str) -> BoundedText {
     BoundedText::try_new(text.to_string(), TextKind::Control).expect("control text")
 }
 
-/// The client's own current-version hello frame, built through the landed
-/// encoder so the expected bytes are never a second encoder.
-fn hello_frame() -> Vec<u8> {
-    let hello = ClientHello::new(Identities::current().protocol).expect("current hello");
-    write_frame(
-        ClientHello::PACKET_ID,
-        &hello.encode().expect("hello payload"),
-    )
-    .expect("hello frame")
-}
-
 /// The client's login start frame for one checked identity.
 fn login_frame(for_identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
@@ -328,23 +315,15 @@ fn memory_success_admits_after_complete_login() {
     assert_ne!(epoch.get(), 0, "the pending epoch is nonzero");
     assert_eq!(test.session_phase(), SessionPhase::Connecting);
 
-    // Input before the complete exchange rejects: nothing is admitted while
-    // the session is still working through hello/login.
     let error = test
         .submit(batch(epoch))
         .expect_err("input before complete login rejects");
     assert_eq!(error, ClientError::InvalidState);
 
-    // The server hello moves the session to Handshaking and sends the login
-    // start; the exact frames are the landed encoder's bytes.
-    test.feed(hello_frame());
-    let report = test.step().expect("hello step");
-    assert!(report.terminal().is_none());
-    assert_eq!(test.session_phase(), SessionPhase::Handshaking);
     assert_eq!(
         test.sent(),
-        vec![hello_frame(), login_frame(&test.identity)],
-        "hello then login start, byte for byte"
+        vec![login_frame(&test.identity)],
+        "login start goes out immediately, byte for byte"
     );
     assert_eq!(test.releases(), 0, "no release while logging in");
 
@@ -368,25 +347,12 @@ fn memory_success_admits_after_complete_login() {
     assert!(matches!(receipt, InputReceipt::Queued { .. }));
 }
 
-/// `login::bad_login_exchange_frames_reject`: a wrong-version hello, a login
-/// packet before the hello, a truncated hello, a frame one byte over the
-/// accepted 2 MiB body cap, a duplicate login success and a login success for
-/// another identity each reject — no phase transition, no terminal, no extra
-/// frame sent, no release — and none of them terminates the session.
 #[test]
 fn bad_login_exchange_frames_reject() {
     // Every bad frame at the Connecting phase: still Connecting afterwards.
-    let bad_frames: [(&str, Vec<u8>); 4] = [
+    let bad_frames: [(&str, Vec<u8>); 2] = [
         (
-            "wrong v45",
-            write_frame(0, &[44]).expect("wrong-version frame"),
-        ),
-        (
-            "login packet before the hello",
-            login_success_frame(player(3)),
-        ),
-        (
-            "truncated hello",
+            "truncated login success",
             write_frame(0, &[]).expect("truncated frame"),
         ),
         ("2 MiB body plus one", oversized_frame()),
@@ -404,8 +370,8 @@ fn bad_login_exchange_frames_reject() {
         );
         assert_eq!(
             test.sent(),
-            vec![hello_frame()],
-            "{name}: the login start is not sent"
+            vec![login_frame(&test.identity)],
+            "{name}: no extra frame is sent"
         );
         assert_eq!(test.releases(), 0, "{name}: no release");
     }
@@ -413,8 +379,6 @@ fn bad_login_exchange_frames_reject() {
     // A duplicate login success after admission rejects the same way.
     let mut test = UnderTest::new();
     let epoch = test.connect("duplicate", 5);
-    test.feed(hello_frame());
-    test.step().expect("hello step");
     test.feed(login_success_frame(player(5)));
     test.step().expect("login step");
     assert_eq!(test.session_phase(), SessionPhase::Admitted);
@@ -435,14 +399,12 @@ fn bad_login_exchange_frames_reject() {
     // correct one afterwards still completes the exchange.
     let mut test = UnderTest::new();
     test.connect("mismatch", 6);
-    test.feed(hello_frame());
-    test.step().expect("hello step");
     test.feed(login_success_frame(player(60)));
     let report = test.step().expect("identity mismatch rejects");
     assert!(report.terminal().is_none());
     assert_eq!(
         test.session_phase(),
-        SessionPhase::Handshaking,
+        SessionPhase::Connecting,
         "not admitted"
     );
     test.feed(login_success_frame(player(6)));
@@ -454,9 +416,7 @@ fn bad_login_exchange_frames_reject() {
 fn disconnect_during_login_terminates_once() {
     let mut test = UnderTest::new();
     test.connect("disconnect", 7);
-    test.feed(hello_frame());
-    test.step().expect("hello step");
-    assert_eq!(test.session_phase(), SessionPhase::Handshaking);
+    assert_eq!(test.session_phase(), SessionPhase::Connecting);
     let before = test.releases();
 
     test.peer_closes_transport();
@@ -483,46 +443,14 @@ fn disconnect_during_login_terminates_once() {
     );
 }
 
-/// `login::hello_and_login_deadlines_time_out_late_login_cannot_revive`: the
-/// accepted 5 s hello and 10 s login policy (the landed S2 handshake and login
-/// timeouts mirrored by the harness configuration) leaves the session pending
-/// just before each deadline, times out at the deadline, and a late hello or
-/// login cannot revive the timed-out session.
 #[test]
-fn hello_and_login_deadlines_time_out_late_login_cannot_revive() {
-    // Hello deadline: 5 s from the pending epoch.
-    let mut test = UnderTest::new();
-    test.connect("hello-deadline", 1);
-    test.advance(Duration::from_secs(5) - Duration::from_millis(1));
-    let report = test.step().expect("just before the hello deadline");
-    assert!(report.terminal().is_none(), "just before remains pending");
-    assert_eq!(test.session_phase(), SessionPhase::Connecting);
-    // The late hello is already queued when the deadline step runs: the
-    // deadline is checked before any frame is processed, so a queued answer
-    // cannot extend the phase.
-    test.feed(hello_frame());
-    test.advance(Duration::from_millis(2));
-    let report = test.step().expect("the deadline step");
-    assert_eq!(report.terminal(), Some(&CloseReason::Timeout));
-    assert_eq!(test.releases(), 1, "one release at the timeout");
-    assert_eq!(test.session_phase(), SessionPhase::Closing);
-    // A late login cannot revive the session either.
-    test.feed(login_success_frame(player(1)));
-    assert_eq!(test.step(), Err(ClientError::Disconnected));
-    assert_eq!(test.releases(), 1, "no second release");
-    assert_eq!(test.session_phase(), SessionPhase::Closing);
-
-    // Login deadline: 10 s from the accepted hello.
+fn login_deadline_times_out_late_login_cannot_revive() {
     let mut test = UnderTest::new();
     test.connect("login-deadline", 2);
-    test.feed(hello_frame());
-    test.step().expect("hello step");
     test.advance(Duration::from_secs(10) - Duration::from_millis(1));
     let report = test.step().expect("just before the login deadline");
     assert!(report.terminal().is_none(), "just before remains pending");
-    assert_eq!(test.session_phase(), SessionPhase::Handshaking);
-    // The late login success is queued before the deadline step for the same
-    // reason: arriving late cannot admit the session.
+    assert_eq!(test.session_phase(), SessionPhase::Connecting);
     test.feed(login_success_frame(player(2)));
     test.advance(Duration::from_millis(2));
     let report = test.step().expect("the deadline step");
@@ -555,8 +483,6 @@ fn lifecycle_open_terminal() {
 
     // A login rejection terminates with the server text preserved
     // byte-for-byte and publishes the ordered terminal pair.
-    test.feed(hello_frame());
-    test.step().expect("hello step");
     test.feed(login_reject_frame(
         protocol::LOGIN_SERVER_FULL,
         "server full",
@@ -590,60 +516,11 @@ fn lifecycle_open_terminal() {
 }
 
 #[test]
-fn valid_handshake_reject_publishes_terminal_once() {
-    let mut test = UnderTest::new();
-    let epoch = test.connect("rejected-handshake", 8);
-    test.feed(frame_server_packet(&ServerPacket::HandshakeReject(
-        protocol::HandshakeReject::new(
-            46,
-            protocol::HANDSHAKE_VERSION_MISMATCH,
-            "upgrade required",
-        )
-        .unwrap(),
-    )));
-    let report = test.step().unwrap();
-    assert_eq!(
-        report.terminal(),
-        Some(&CloseReason::LoginRejected(control_text(
-            "upgrade required"
-        )))
-    );
-    assert_eq!(test.session_phase(), SessionPhase::Closing);
-    assert_eq!(test.releases(), 1);
-    let terminal = test.lifecycle_records();
-    assert_eq!(terminal.len(), 2);
-    assert_eq!(terminal[0].0, LifecycleTransition::Close);
-    assert_eq!(
-        terminal[1],
-        (
-            LifecycleTransition::Invalidate,
-            epoch.get(),
-            core_resources(),
-            0
-        )
-    );
-    let retained = test.visible();
-    test.feed(login_success_frame(player(8)));
-    assert_eq!(test.step(), Err(ClientError::Disconnected));
-    assert_eq!(test.releases(), 1);
-    assert_eq!(test.visible(), retained);
-}
-
-/// The wrong-behavior artifact: the contract double's login path — the
-/// behavior the real provider replaces — cannot process the hello/login
-/// exchange at all, sends nothing, never transitions past Connecting, enforces
-/// no deadline, and republishes its terminal on every step after a close.
-#[test]
 fn wrong_double_login_rejected() {
-    // Missing transition: the double's step cannot even apply the server
-    // hello, and no hello/login frame is ever sent.
     let mut test = UnderTest::double();
     test.connect("wrong-double", 9);
-    test.feed(hello_frame());
     test.feed(login_success_frame(player(9)));
-    let error = test
-        .step()
-        .expect_err("the double has no hello/login transition");
+    let error = test.step().expect_err("the double has no login transition");
     assert_eq!(error, ClientError::InvalidInput);
     assert_eq!(
         test.sent(),
@@ -742,10 +619,6 @@ fn repair_session_with_transport(
     let mut session = LoginSession::new(config).unwrap();
     let id = identity("repair", 17);
     let epoch = session.connect(memory_endpoint(), id.clone()).unwrap();
-    peer.feed(&hello_frame()).unwrap();
-    session
-        .step(epoch, ClientWorkBudget::try_new(1, 0).unwrap())
-        .unwrap();
     peer.drain_sent();
     peer.feed(&login_success_frame(id.login().player_id))
         .unwrap();

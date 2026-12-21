@@ -21,15 +21,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use domain::{Identities, PlayerId};
+use domain::PlayerId;
 use protocol::{
-    AdmittedLogin, BoneMeal, CONTAINER_KIND_FURNACE, ChatCommand, ClientHello, ClientPacket,
-    CloseContainer, CollectWater, ContainerRef, DropSelectedItem, DropStack, EquipArmor,
-    KeepAliveReply, LoginStart, LoginSuccess, MoveContainerStack, MoveCraftingStack,
-    MoveInventoryStack, MoveStackPartial, OpenContainer, PlaceBlock, PlaceWater, PlayIntent,
-    PlayerInput, ProtocolCodec, QuickMoveStack, RequestChunkResync, SelectHotbar, ServerHello,
-    ServerPacket, State, TakeCraftingOutput, TillSoil, admit_login, encode_uvarint, read_frame_ref,
-    write_frame,
+    AdmittedLogin, BoneMeal, CONTAINER_KIND_FURNACE, ChatCommand, ClientPacket, CloseContainer,
+    CollectWater, ContainerRef, DropSelectedItem, DropStack, EquipArmor, KeepAliveReply,
+    LoginStart, LoginSuccess, MoveContainerStack, MoveCraftingStack, MoveInventoryStack,
+    MoveStackPartial, OpenContainer, PlaceBlock, PlaceWater, PlayIntent, PlayerInput,
+    ProtocolCodec, QuickMoveStack, RequestChunkResync, SelectHotbar, ServerPacket, State,
+    TakeCraftingOutput, TillSoil, admit_login, read_frame_ref, write_frame,
 };
 use server::contracts::{
     Clock, CloseReason, CompanionActionEnvelope, CompanionReceipt, ConnectionId,
@@ -279,21 +278,12 @@ impl TransportAuthority for RealEndpoint {
     }
 }
 
-fn protocol() -> u32 {
-    Identities::current().protocol
-}
-
 fn player(tag: u8) -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
     bytes[6] = 0x40;
     bytes[8] = 0x80;
     PlayerId::try_from_bytes(bytes).unwrap()
-}
-
-fn hello_packet() -> ClientPacket {
-    let payload = encode_uvarint(protocol());
-    ClientPacket::ClientHello(ClientHello::decode_inbound(&payload).unwrap())
 }
 
 fn login_packet_with_view(tag: u8, name: &str, view: u8) -> ClientPacket {
@@ -381,22 +371,6 @@ fn run_memory_transcript() -> Transcript {
     let mut actives = Vec::new();
     for (tag, name) in [(1u8, "Ada"), (2u8, "Bea")] {
         let id = link.connect(clock.monotonic()).unwrap();
-        assert_eq!(
-            link.send(id, frame(&hello_packet()), &mut endpoint, &clock),
-            ConnectionProgress::Advanced { frames: 1 }
-        );
-        let hello_out = link.receive(id, 8, 1 << 20);
-        assert_eq!(hello_out.len(), 1);
-        assert_eq!(
-            hello_out[0],
-            control_frame(&ServerPacket::ServerHello(
-                ServerHello::new(protocol()).unwrap()
-            ))
-        );
-        assert_eq!(
-            link.acknowledge(id, 1, &mut endpoint),
-            ConnectionProgress::Advanced { frames: 1 }
-        );
         assert_eq!(
             link.send(id, frame(&login_packet(tag, name)), &mut endpoint, &clock),
             ConnectionProgress::Advanced { frames: 1 }
@@ -626,10 +600,6 @@ fn spin_frames(harness: &mut TcpHarness, id: ConnectionId, want: usize) {
     panic!("ingress spin exhausted waiting for {want} frames, got {total}");
 }
 
-fn hello_frame() -> Vec<u8> {
-    write_frame(0, &encode_uvarint(protocol())).unwrap()
-}
-
 fn login_start_frame_with_view(tag: u8, name: &str, view: u8) -> Vec<u8> {
     let start = LoginStart::new(player(tag), name, view).unwrap();
     write_frame(0, &start.encode().unwrap()).unwrap()
@@ -653,13 +623,6 @@ fn tcp_login(
 ) -> (ConnectionId, ClientConn, SessionKey) {
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(harness);
-    client.send(&hello_frame());
-    spin_frames(&mut *harness, id, 1);
-    let (sent, _) = harness.server.flush_out(id, &mut harness.endpoint);
-    assert_eq!(sent, 1, "hello answer flushes exactly one frame");
-    let expected_hello = ServerPacket::ServerHello(ServerHello::new(protocol()).unwrap());
-    assert_eq!(client.next_frame(), control_frame(&expected_hello));
-
     client.send(&login_start_frame(tag, name));
     spin_frames(&mut *harness, id, 1);
     let ticket = harness.endpoint.loads.last.expect("login started");
@@ -1055,22 +1018,6 @@ fn run_inventory_memory() -> (Transcript, Vec<SessionFacts>) {
     let mut actives = Vec::new();
     for (tag, name) in [(1u8, "Ada"), (2u8, "Bea")] {
         let id = link.connect(clock.monotonic()).unwrap();
-        assert_eq!(
-            link.send(id, frame(&hello_packet()), &mut endpoint, &clock),
-            ConnectionProgress::Advanced { frames: 1 }
-        );
-        let hello_out = link.receive(id, 8, 1 << 20);
-        assert_eq!(hello_out.len(), 1);
-        assert_eq!(
-            hello_out[0],
-            control_frame(&ServerPacket::ServerHello(
-                ServerHello::new(protocol()).unwrap()
-            ))
-        );
-        assert_eq!(
-            link.acknowledge(id, 1, &mut endpoint),
-            ConnectionProgress::Advanced { frames: 1 }
-        );
         assert_eq!(
             link.send(id, frame(&login_packet(tag, name)), &mut endpoint, &clock),
             ConnectionProgress::Advanced { frames: 1 }
@@ -2144,17 +2091,6 @@ impl ParityAdapter for MemoryParity {
     fn login_with_view(&mut self, tag: u8, name: &str, view: u8) -> Peer {
         let id = self.link.connect(self.clock.monotonic()).unwrap();
         assert_eq!(
-            self.link
-                .send(id, frame(&hello_packet()), &mut self.endpoint, &self.clock),
-            ConnectionProgress::Advanced { frames: 1 }
-        );
-        let hello_out = self.link.receive(id, 8, 1 << 20);
-        assert_eq!(hello_out.len(), 1);
-        assert_eq!(
-            self.link.acknowledge(id, 1, &mut self.endpoint),
-            ConnectionProgress::Advanced { frames: 1 }
-        );
-        assert_eq!(
             self.link.send(
                 id,
                 frame(&login_packet_with_view(tag, name, view)),
@@ -2241,19 +2177,6 @@ impl ParityAdapter for TcpParity {
     fn login_with_view(&mut self, tag: u8, name: &str, view: u8) -> Peer {
         let mut client = ClientConn::connect(self.harness.addr());
         let id = accept_next(&mut self.harness);
-        client.send(&hello_frame());
-        spin_frames(&mut self.harness, id, 1);
-        let (sent, _) = self
-            .harness
-            .server
-            .flush_out(id, &mut self.harness.endpoint);
-        assert_eq!(sent, 1, "hello answer flushes exactly one frame");
-        assert_eq!(
-            client.next_frame(),
-            control_frame(&ServerPacket::ServerHello(
-                ServerHello::new(protocol()).unwrap()
-            ))
-        );
         client.send(&login_start_frame_with_view(tag, name, view));
         spin_frames(&mut self.harness, id, 1);
         let ticket = self.harness.endpoint.loads.last.expect("login started");
@@ -2317,8 +2240,6 @@ fn seed_day_world(adapter: &mut dyn ParityAdapter) {
 /// assertions over the frozen family order.
 fn family(packet: &ServerPacket) -> &'static str {
     match packet {
-        ServerPacket::ServerHello(_) => "server-hello",
-        ServerPacket::HandshakeReject(_) => "handshake-reject",
         ServerPacket::LoginSuccess(_) => "login-success",
         ServerPacket::LoginReject(_) => "login-reject",
         ServerPacket::ChunkSnapshot(_) => "chunk-snapshot",
@@ -2597,6 +2518,7 @@ fn contract_runtime(id: CompanionId) -> ActorRuntime {
             attempt: 3,
             task: StoredCompanionTask::default(),
             mining_target: None,
+            completed_mine: None,
         },
     }
 }

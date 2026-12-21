@@ -88,7 +88,6 @@ mod setup;
 mod survival;
 mod validation;
 use apply::apply_projectile;
-pub use apply::{resolve_companion_mine, resolve_companion_place, resolve_mine, resolve_place};
 mod helpers;
 use helpers::{
     block_key, charge_ceiling, dimension_index, pending_drop_state, season_offset_from_seed,

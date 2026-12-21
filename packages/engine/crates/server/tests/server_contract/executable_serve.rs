@@ -7,10 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use domain::{CompanionId, Identities};
+use domain::CompanionId;
 use protocol::{
-    ClientHello, ClientPacket, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
-    encode_uvarint, read_frame_ref,
+    ClientPacket, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State, read_frame_ref,
 };
 use server::contracts::{
     DiskBackend, OwnedSnapshot, SaveKey, SaveRequest, SaveTicket, SaveUrgency, SaveValue,
@@ -489,19 +488,6 @@ fn handshake_login(stream: &mut TcpStream) {
 }
 
 fn handshake_login_as(stream: &mut TcpStream, tag: u8, name: &str) {
-    let version = Identities::current().protocol;
-    let hello =
-        ClientPacket::ClientHello(ClientHello::decode_inbound(&encode_uvarint(version)).unwrap());
-    stream
-        .write_all(&MemoryTransport::encode_frame(&hello).unwrap())
-        .unwrap();
-    let frame = read_one_frame(stream, Duration::from_secs(5));
-    let packet = decode_server(State::Handshake, &frame);
-    assert!(
-        matches!(packet, ServerPacket::ServerHello(_)),
-        "expected ServerHello, got {packet:?}"
-    );
-
     let player = domain::PlayerId::try_from_bytes(raw_id(tag)).unwrap();
     let start = ClientPacket::LoginStart(
         LoginStart::decode_inbound(&LoginStart::new(player, name, 8).unwrap().encode().unwrap())

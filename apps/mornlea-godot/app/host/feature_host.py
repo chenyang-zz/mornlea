@@ -479,8 +479,8 @@ def _chest(value: object) -> bool:
 
 def _mining_active(value: object) -> bool:
     return (
-        _struct(target=_block, progress=_u16, required=_u16, harvestable=_bool)(value)
-        and 0 < cast(dict[str, int], value)["progress"] < cast(dict[str, int], value)["required"]
+        _struct(target=_block, progress=_f32, harvestable=_bool)(value)
+        and 0.0 < cast(float, cast(dict[str, Any], value)["progress"]) < 1.0
     )
 
 
@@ -640,7 +640,7 @@ _RECORD_SCHEMAS = {
                 reason=_enum("AuthoritativeReset", "AcknowledgedReplay", "RejectedInput"),
             )
         ),
-        mining=_union(Idle=_null, Active=_mining_active),
+        mining=_union(Idle=_null, Cooldown=_word(1, 5), Active=_mining_active),
         mining_feedback=_union(
             Idle=_null, Crack=_struct(target=_block, stage=_word(0, 9)), Broken=_block
         ),
@@ -771,7 +771,7 @@ def _rust_record_size(record: dict[str, Any], numeric_id: int) -> int:
             + (37 if record["look_ray"] is not None else 0)
             + (19 if record["movement"]["control"] is not None else 0)
             + (10 if record["correction"] is not None else 0)
-            + (18 if record["mining"]["tag"] == "Active" else 0)
+            + {"Idle": 0, "Cooldown": 1, "Active": 18}[record["mining"]["tag"]]
             + {"Idle": 1, "Crack": 14, "Broken": 13}[record["mining_feedback"]["tag"]]
         )
     if numeric_id == 6:

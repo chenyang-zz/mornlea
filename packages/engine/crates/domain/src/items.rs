@@ -60,6 +60,9 @@ pub const ITEM_BED: u16 = 46;
 pub const ITEM_WOODEN_SWORD: u16 = 47;
 pub const ITEM_STONE_SWORD: u16 = 48;
 pub const ITEM_IRON_SWORD: u16 = 49;
+pub const ITEM_BROKEN_WOODEN_SWORD: u16 = 50;
+pub const ITEM_BROKEN_STONE_SWORD: u16 = 51;
+pub const ITEM_BROKEN_IRON_SWORD: u16 = 52;
 pub const ITEM_RAW_BEEF: u16 = 53;
 pub const ITEM_COOKED_BEEF: u16 = 54;
 pub const ITEM_EMPTY_BUCKET: u16 = 55;
@@ -72,6 +75,7 @@ pub const ITEM_IRON_BOOTS: u16 = 61;
 pub const ITEM_BOW: u16 = 62;
 pub const ITEM_ARROW: u16 = 63;
 pub const ITEM_BONE: u16 = 64;
+pub const ITEM_BROKEN_BOW: u16 = 65;
 pub const ITEM_ID_MAX: u16 = 66;
 
 /// Item numbers that hold at most one per slot, from the Go

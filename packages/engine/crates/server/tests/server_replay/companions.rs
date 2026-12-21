@@ -1263,24 +1263,22 @@ fn neutral_hold_release_and_container_atomic() {
         internal: None,
     };
     mine_provider::run(&mut context, mine_call).expect("first hold tick");
-    assert_eq!(
-        context.read().mining(miner_key).expect("progress").elapsed,
-        1
-    );
+    assert!(matches!(
+        context.read().mining(miner_key).expect("progress").state,
+        server::contracts::MiningEntry::Active { ticks: 1, .. }
+    ));
     provider::run(&mut context, intent_call()).expect("intent");
     provider::run(&mut context, motion_call()).expect("motion");
     provider::run(&mut context, placement_call()).expect("placement");
-    assert_eq!(
-        context.read().mining(miner_key).expect("progress").elapsed,
-        1,
-        "the action provider retains progress through the view"
-    );
+    assert!(matches!(
+        context.read().mining(miner_key).expect("progress").state,
+        server::contracts::MiningEntry::Active { ticks: 1, .. }
+    ));
     mine_provider::run(&mut context, mine_call).expect("second hold tick");
-    assert_eq!(
-        context.read().mining(miner_key).expect("progress").elapsed,
-        2,
-        "the hold persists without a new envelope"
-    );
+    assert!(matches!(
+        context.read().mining(miner_key).expect("progress").state,
+        server::contracts::MiningEntry::Active { ticks: 2, .. }
+    ));
     // Release is the first action of a new tick, rather than a duplicate of
     // the earlier hold in the same frozen action batch.
     let carried = context.resident_snapshot();
@@ -1358,7 +1356,7 @@ fn neutral_hold_release_and_container_atomic() {
         command: None,
         internal: None,
     };
-    for _ in 1..15u32 {
+    for _ in 1..76u32 {
         mine_provider::run(&mut context, haul_call).expect("progress");
     }
     assert!(
@@ -1368,9 +1366,12 @@ fn neutral_hold_release_and_container_atomic() {
     let saturated = context
         .read()
         .mining(hauler_key)
-        .expect("saturated progress")
-        .clone();
-    assert_eq!(saturated.elapsed, saturated.required);
+        .copied()
+        .expect("saturated progress");
+    assert!(matches!(
+        saturated.state,
+        server::contracts::MiningEntry::Active { progress, .. } if progress >= 1.0
+    ));
     assert_eq!(
         context
             .read()

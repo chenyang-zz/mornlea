@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-20.1
+doc_revision: 2026-12-21.1
 language: zh-CN
 counterpart: compatibility.md
 ---
@@ -14,14 +14,13 @@ counterpart: compatibility.md
 
 | 契约 | 当前版本 | 权威源码常量 |
 |---|---|---|
-| protocol | v45 | `packages/shared/network/protocol/packet.go` `ProtocolVersion` |
 | client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`；Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 ## 线上协议
 
-- 当前协议版本见上方矩阵（定义在 `packages/shared/network/protocol` 的 `ProtocolVersion`，根包 `packages/shared/network` 别名再导出）；所有不匹配版本都会在握手阶段、进入 Play 前被稳定拒绝，不提供版本协商或降级解码；
-- 逐版语义以 `packages/shared/network/protocol/packet.go` 顶部注释为准，本文不再逐版重写；
+- 线上协议在开发阶段只保留单一当前布局，不带版本号或版本协商握手（`packages/engine/crates/protocol/src/registry.rs`）；连接建立后直接发送 `LoginStart`，接收 `LoginSuccess` 或 `LoginReject`；服务端与客户端必须同构建替换，不提供降级解码；
+- `PlayerState` 使用 98 字节的 Horizon 浮点进度与冷却字段（`mining_state`、`target`、`mining_progress`、`mining_harvestable`、`mining_destroy_delay`）；更早的历史逐版语义仍见 `packages/shared/network/protocol/packet.go` 顶部注释；
 - 客户端只声明按键意图，权威结算全在服务端；`SaturationZero` 是瞬态提示位、不入任何存档，饱和度与疲劳数值是纯服务端量、不占 wire 字段；`DayPhaseOffset` 只经世界 metadata 持久化，不进玩家存档。
 
 ### 历史：协议 v26–v34 逐版说明（截至协议 v34 的原文）

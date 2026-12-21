@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Target kinds confirmed by an authoritative melee hit. The values are
 /// appended in order, so existing kinds keep their wire numbers.

@@ -1065,12 +1065,16 @@ fn native_input_refusal_clears_prepared_bow_and_mining_without_release() {
                 progress: Some(server::contracts::MiningProgress {
                     actor,
                     dimension: Dimension::OVERWORLD,
-                    target: BlockPos::new(0, 64, 0),
-                    observed_block: 1,
-                    tool_slot: HotbarSlot::new(0).unwrap(),
-                    tool: StorageStack::default(),
-                    elapsed: 3,
-                    required: 10,
+                    state: server::contracts::MiningEntry::Active {
+                        target: BlockPos::new(0, 64, 0),
+                        observed_block: 2,
+                        tool_slot: HotbarSlot::new(0).unwrap(),
+                        tool: StorageStack::default(),
+                        progress: 0.3,
+                        last_delta: 0.1,
+                        harvestable: false,
+                        ticks: 3,
+                    },
                     last_tick: 0,
                 }),
             })
@@ -3741,10 +3745,10 @@ fn native_held_mining_outcome_capacity_order_repeat() {
     for elapsed in 1..=4 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         held_outcome_active(&state, owner);
-        assert_eq!(
-            state.settled_read().unwrap().mining(actor).unwrap().elapsed,
-            elapsed
-        );
+        assert!(matches!(
+            state.settled_read().unwrap().mining(actor).unwrap().state,
+            server::contracts::MiningEntry::Active { ticks, .. } if ticks == elapsed
+        ));
         assert!(held_outcome_rejections(&tick, owner).is_empty());
         assert_eq!(record(&state, owner), inventory);
     }
@@ -3796,13 +3800,13 @@ fn native_held_mining_outcome_capacity_order_repeat() {
             held_outcome_rejection(17, domain::RejectReason::DropCapacity),
         ]
     );
-    for elapsed in 1..=4 {
+    for elapsed in 1..=14 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         assert!(held_outcome_rejections(&tick, owner).is_empty());
-        assert_eq!(
-            state.settled_read().unwrap().mining(actor).unwrap().elapsed,
-            elapsed
-        );
+        assert!(matches!(
+            state.settled_read().unwrap().mining(actor).unwrap().state,
+            server::contracts::MiningEntry::Active { ticks, .. } if ticks == elapsed
+        ));
     }
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -3854,17 +3858,18 @@ fn native_held_mining_outcome_footprint_unready() {
             },
         })),
     );
-    for elapsed in 1..=14 {
+    for elapsed in 1..=5 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         held_outcome_active(&state, owner);
         let view = state.settled_read().unwrap();
-        assert_eq!(
-            (
-                view.mining(actor).unwrap().target,
-                view.mining(actor).unwrap().elapsed
-            ),
-            (target, elapsed)
-        );
+        assert!(matches!(
+            view.mining(actor).unwrap().state,
+            server::contracts::MiningEntry::Active {
+                target: current,
+                ticks,
+                ..
+            } if current == target && ticks == elapsed
+        ));
         assert_eq!(
             view.observation(Dimension::OVERWORLD, target)
                 .unwrap()
@@ -3927,15 +3932,19 @@ fn native_held_mining_outcome_trusted_revision() {
         29,
         held_outcome_control(true, std::f32::consts::PI),
     );
-    for elapsed in 1..=4 {
+    for elapsed in 1..=14 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         held_outcome_active(&state, owner);
         let view = state.settled_read().unwrap();
         let progress = view.mining(actor).unwrap();
-        assert_eq!(
-            (progress.target, progress.elapsed, progress.required),
-            (target, elapsed, 5)
-        );
+        assert!(matches!(
+            progress.state,
+            server::contracts::MiningEntry::Active {
+                target: current,
+                ticks,
+                ..
+            } if current == target && ticks == elapsed
+        ));
         assert_eq!(
             view.observation(Dimension::OVERWORLD, target)
                 .unwrap()
@@ -4002,18 +4011,18 @@ fn native_held_mining_outcome_canonical_look() {
         0.728_576_54_f32.to_bits()
     );
     assert_eq!(native_input_ack(&tick, owner), 31);
-    assert_eq!(
-        (
-            view.mining(actor)
-                .expect("canonical ray has actual progress")
-                .target,
-            view.mining(actor).unwrap().elapsed,
-            view.mining(actor).unwrap().required
-        ),
-        (target, 1, 5)
-    );
+    assert!(matches!(
+        view.mining(actor)
+            .expect("canonical ray has actual progress")
+            .state,
+        server::contracts::MiningEntry::Active {
+            target: current,
+            ticks: 1,
+            ..
+        } if current == target
+    ));
     assert_eq!(view.runtime(actor).unwrap().exhaustion_milli, exhaustion);
-    for _ in 1..5 {
+    for _ in 1..15 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         assert!(held_outcome_rejections(&tick, owner).is_empty());
         assert!(held_outcome_rejections(&tick, other).is_empty());
@@ -4025,7 +4034,10 @@ fn native_held_mining_outcome_canonical_look() {
             .block,
         0
     );
-    assert_eq!(view.mining(actor), None);
+    assert!(matches!(
+        view.mining(actor).map(|p| p.state),
+        Some(server::contracts::MiningEntry::Cooldown { remaining: 5 })
+    ));
     assert_eq!(
         view.runtime(actor).unwrap().exhaustion_milli,
         exhaustion + 5
@@ -4061,10 +4073,10 @@ fn native_held_mining_outcome_quiet_controls() {
         let mut tick = state.advance_tick(TickBudget::full()).unwrap();
         if cause == 3 {
             for elapsed in 1..=4 {
-                assert_eq!(
-                    state.settled_read().unwrap().mining(actor).unwrap().elapsed,
-                    elapsed
-                );
+                assert!(matches!(
+                    state.settled_read().unwrap().mining(actor).unwrap().state,
+                    server::contracts::MiningEntry::Active { ticks, .. } if ticks == elapsed
+                ));
                 if elapsed < 4 {
                     state.advance_tick(TickBudget::full()).unwrap();
                 }

@@ -7,10 +7,10 @@ use client::{
     ConnectorRegistry, Endpoint, SessionEpoch, StdMonotonicClock,
     session::io::{MemoryConnector, MemoryPeer},
 };
-use domain::{Dimension, Identities, PlayerId};
+use domain::{Dimension, PlayerId};
 use protocol::{
-    ClientPacket, ForgetChunks, KeepAlive, LoginStart, LoginSuccess, ServerHello, ServerPacket,
-    State, read_frame_ref,
+    ClientPacket, ForgetChunks, KeepAlive, LoginStart, LoginSuccess, ServerPacket, State,
+    read_frame_ref,
 };
 
 struct Connection {
@@ -48,11 +48,6 @@ impl Connection {
             .unwrap();
         peer.drain_sent();
         let mut connection = Self { core, peer, epoch };
-        connection.feed(ServerPacket::ServerHello(
-            ServerHello::new(Identities::current().protocol).unwrap(),
-        ));
-        connection.step();
-        connection.peer.drain_sent();
         connection.feed(ServerPacket::LoginSuccess(LoginSuccess::new(player, 42)));
         connection.step();
         connection
@@ -182,13 +177,17 @@ fn authority(tick: u64, ack: u64, dimension: Dimension) -> ServerPacket {
             false,
             false,
             protocol::BlockPos::ZERO,
-            0,
-            0,
+            0.0,
             false,
             20,
             300,
             20,
             false,
+            0,
+            0,
+            0,
+            0,
+            0,
             0,
             0,
             0,
@@ -460,9 +459,9 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
     state.yaw = yaw;
     state.mining_active = true;
     state.mining_target = protocol::BlockPos { x: 8, y: 8, z: 8 };
-    state.mining_progress_ticks = 2;
-    state.mining_required_ticks = 5;
+    state.mining_progress = 0.97;
     state.mining_harvestable = true;
+    state.mining_destroy_delay = 0;
     c.feed(block_snapshot(Dimension::OVERWORLD, 3));
     c.feed(ServerPacket::PlayerState(state));
     let crack = |stage| MiningFeedback::Crack { target, stage };
@@ -505,7 +504,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
             .unwrap();
         assert_eq!(player.mining_feedback(), feedback);
         assert!(matches!(player.mining(), MiningState::Active(a)
-            if a.target() == target && a.progress() == 2 && a.required() == 5));
+            if a.target() == target && a.progress().to_bits() == 0.97_f32.to_bits()));
         assert_eq!(inventory_and_drops(&frame), (vec![], vec![]));
         if let Some(faces) = faces {
             let key = resource_keys(c).into_iter().find(|key|
@@ -515,10 +514,10 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
             assert_eq!(c.core.prepared_resource(&key).unwrap().quads(), faces);
         }
     };
-    step(&mut c, 5, crack(4), Some(6));
+    step(&mut c, 5, crack(9), Some(6));
     for (sequence, feedback, faces) in [
-        (1, crack(6), None),
-        (2, crack(8), None),
+        (1, crack(9), None),
+        (2, crack(9), None),
         (3, MiningFeedback::Broken { target }, Some(0)),
     ] {
         c.core
@@ -536,7 +535,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
     c.feed(ServerPacket::CommandRejected(
         protocol::CommandRejected::new(3, 7).unwrap(),
     ));
-    step(&mut c, 1, crack(8), Some(6));
+    step(&mut c, 1, crack(9), Some(6));
 
     let dirt = ItemStack::try_new(ITEM_DIRT, 1, 0).unwrap();
     let mut backpack = [ItemStack::EMPTY; domain::items::BACKPACK_SLOTS];
@@ -735,25 +734,12 @@ fn numeric_tcp_endpoint_uses_the_same_real_login_path() {
     let login = LoginStart::new(player, "tcp", 2).unwrap();
     let expected_login =
         protocol::write_frame(LoginStart::PACKET_ID, &login.encode().unwrap()).unwrap();
-    let hello = protocol::ClientHello::new(Identities::current().protocol).unwrap();
-    let expected_hello =
-        protocol::write_frame(protocol::ClientHello::PACKET_ID, &hello.encode().unwrap()).unwrap();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        let mut bytes = vec![0; expected_hello.len()];
-        stream.read_exact(&mut bytes).unwrap();
-        assert_eq!(bytes, expected_hello);
-        stream
-            .write_all(&crate::support::frame_server_packet(
-                &ServerPacket::ServerHello(
-                    ServerHello::new(Identities::current().protocol).unwrap(),
-                ),
-            ))
-            .unwrap();
-        bytes.resize(expected_login.len(), 0);
+        let mut bytes = vec![0; expected_login.len()];
         stream.read_exact(&mut bytes).unwrap();
         assert_eq!(bytes, expected_login);
         stream

@@ -14,9 +14,12 @@
 //! each cited at its table below. Where this module deliberately narrows a Go
 //! behavior, the boundary comment names the provider that owns the rest.
 
-use domain::items::{HOTBAR_SLOTS, INVENTORY_SLOTS, ITEM_NONE, ITEM_TORCH};
+use domain::items::{HOTBAR_SLOTS, INVENTORY_SLOTS, ITEM_DIRT, ITEM_NONE, ITEM_TORCH};
 use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, is_bed, is_door, is_sapling};
-pub(crate) use domain::mining::{is_crop, is_farmland, is_snow_layer, is_wild_grass, mining_rule};
+pub(crate) use domain::mining::{
+    block_mining_spec, has_correct_tool_for_drops, is_crop, is_farmland, is_fluid, is_plant,
+    is_snow_layer, is_torch, is_wild_grass,
+};
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
     PlayerControl, RejectReason, registered_block,
@@ -53,6 +56,7 @@ mod mining;
 pub use mining::resolve_mine;
 pub(crate) use mining::{MiningResolveFailure, resolve_mine_checked};
 mod companions;
+pub(crate) use companions::companion_placeable_block;
 pub use companions::{resolve_companion_mine, resolve_companion_place};
 
 // Stable block numbers, mirrored from the frozen const block in
@@ -68,23 +72,6 @@ const TORCH_WALL_POS_X: u16 = 72; // `core.TorchWallPosXID`
 const TORCH_WALL_NEG_X: u16 = 73; // `core.TorchWallNegXID`
 const TORCH_WALL_POS_Z: u16 = 74; // `core.TorchWallPosZID`
 const TORCH_WALL_NEG_Z: u16 = 75; // `core.TorchWallNegZID`
-
-/// Reports whether a block number is one of the eight fluid forms
-/// (`core.IsFluid`, `packages/shared/core/fluid.go`).
-pub(crate) fn is_fluid(block: u16) -> bool {
-    (27..=34).contains(&block)
-}
-
-/// Reports whether a block number uses plant semantics (`core.IsPlant`).
-fn is_plant(block: u16) -> bool {
-    is_crop(block) || is_wild_grass(block) || is_sapling(block)
-}
-
-/// Reports whether a block number is a torch form (`core.IsTorch`,
-/// `packages/shared/core/block_properties.go`).
-pub(crate) fn is_torch(block: u16) -> bool {
-    (TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&block)
-}
 
 /// Item-to-block placement mapping, the exact `core.ItemPlacement` table
 /// (`packages/shared/core/item.go`): the block one placeable item writes.
@@ -131,9 +118,9 @@ fn item_placement(item: u16) -> Option<u16> {
 /// blocks have no progression (`packages/server/sim/entity/mining.go`).
 pub(crate) fn block_drop(block: u16) -> Option<u16> {
     match block {
-        2 => Some(1),        // StoneID -> ItemStone
-        3 => Some(2),        // DirtID -> ItemDirt
-        4 => Some(3),        // GrassID -> ItemGrass
+        2 => Some(1), // StoneID -> ItemStone
+        3 => Some(2), // DirtID -> ItemDirt
+        4 => Some(ITEM_DIRT),
         6 => Some(4),        // StoneBrickID -> ItemStoneBrick
         7 => Some(5),        // CoalOreID -> ItemCoal
         8 => Some(6),        // IronOreID -> ItemRawIron
@@ -147,8 +134,6 @@ pub(crate) fn block_drop(block: u16) -> Option<u16> {
         16 => Some(19),      // GravelID -> ItemGravel
         17 => Some(20),      // OakLogID -> ItemOakLog
         18 => Some(21),      // OakPlanksID -> ItemOakPlanks
-        19 => Some(22),      // LeavesID -> ItemLeaves
-        20 => Some(23),      // GlassID -> ItemGlass
         21 => Some(24),      // BrickID -> ItemBrick
         22 => Some(25),      // WhiteWoolID -> ItemWhiteWool
         23 => Some(26),      // RoofTileID -> ItemRoofTile

@@ -858,12 +858,16 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
     ctx.preload_mining(MiningProgress {
         actor: mining_key,
         dimension: Dimension::OVERWORLD,
-        target: BlockPos::new(1, 64, 1),
-        observed_block: 3,
-        tool_slot: HotbarSlot::new(0).unwrap(),
-        tool: ItemStack::default(),
-        elapsed: 4,
-        required: 40,
+        state: server::contracts::MiningEntry::Active {
+            target: BlockPos::new(1, 64, 1),
+            observed_block: 3,
+            tool_slot: HotbarSlot::new(0).unwrap(),
+            tool: ItemStack::default(),
+            progress: 0.1,
+            last_delta: 0.025,
+            harvestable: true,
+            ticks: 4,
+        },
         last_tick: 0,
     });
     ctx.preload_inventory(runtime_key, InventoryRecord::empty());
@@ -935,7 +939,10 @@ fn committed_overlay_round_trips_every_map() {
         Some(&InventoryRecord::empty())
     );
     assert_eq!(residents.mining.len(), 1);
-    assert_eq!(residents.mining.get(&mining_key).unwrap().elapsed, 4);
+    assert!(matches!(
+        residents.mining.get(&mining_key).unwrap().state,
+        server::contracts::MiningEntry::Active { ticks: 4, .. }
+    ));
     assert_eq!(residents.projectiles.len(), 1);
     assert_eq!(residents.projectiles[0].damage, 4);
     assert_eq!(residents.projectiles[0].age, 6);

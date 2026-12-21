@@ -275,7 +275,7 @@ impl ProjectileId {
 /// `current_identities_match_frozen_inventory` fails if either side drifts.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Identities {
-    pub protocol: u32,
+    pub protocol: String,
     pub engine_abi: u32,
     pub agent_http: String,
     pub agent_mcp: String,
@@ -284,17 +284,17 @@ pub struct Identities {
 impl Identities {
     pub fn current() -> Self {
         Self {
-            protocol: 45,
+            protocol: "current".into(),
             engine_abi: 11,
             agent_http: "v1".into(),
             agent_mcp: "v1".into(),
         }
     }
 
-    /// Rejects a zero version or empty agent contract label so incomplete
-    /// evidence cannot be counted as agreement.
+    /// Rejects a zero version or empty contract label so incomplete evidence
+    /// cannot be counted as agreement.
     pub fn validate(&self) -> Result<(), DomainError> {
-        if self.protocol == 0
+        if self.protocol.trim().is_empty()
             || self.engine_abi == 0
             || self.agent_http.trim().is_empty()
             || self.agent_mcp.trim().is_empty()

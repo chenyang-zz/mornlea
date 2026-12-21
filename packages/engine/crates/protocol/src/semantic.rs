@@ -6,13 +6,12 @@
 //!
 //! * [`TryFrom<ClientPacket> for PlayIntent`] turns one decoded client record
 //!   into the intent the authority admits: a sequenced command, a chat intent
-//!   or a keep alive reply. The two negotiation records have no play intent
-//!   and are refused.
+//!   or a keep alive reply. The login start record has no play intent and is
+//!   refused.
 //! * [`TryFrom<ServerPacket> for Event`] turns one decoded server record into
-//!   the semantic publication it names. The six control families are refused,
-//!   because a hello, a rejection, a login answer, a keep alive and a
-//!   disconnect are transport facts the domain publication set deliberately
-//!   excludes.
+//!   the semantic publication it names. The four control families are refused,
+//!   because a login answer, a keep alive and a disconnect are transport facts
+//!   the domain publication set deliberately excludes.
 //! * [`TryFrom<Event> for ServerPacket`] and [`TryFrom<PlayIntent> for
 //!   ClientPacket`] are the outbound halves, so a runtime that holds checked
 //!   values can publish them without naming a packet byte.
@@ -47,71 +46,56 @@
 //! [`reject_reason_from_wire`] / [`reject_reason_to_wire`], and a chat event
 //! through the bidirectional pair in [`crate::chat_event`].
 
+use crate::block::{BlockChange, BlockChanges, MAX_BLOCK_CHANGES};
 use crate::block::{MAX_CHUNK_BLOCK_INDEX, SECTIONS_PER_CHUNK};
-use crate::block_changes::{BlockChange, BlockChanges, MAX_BLOCK_CHANGES};
 use crate::bone_meal::BoneMeal;
-use crate::chat_command::ChatCommand;
-use crate::chat_event::ChatEvent;
-use crate::chest_state::{CHEST_SLOTS, ChestState};
+use crate::chat::{ChatCommand, ChatEvent};
 use crate::chunk_snapshot::{ChunkSnapshot, SectionData};
-use crate::close_container::CloseContainer;
 use crate::collect_water::CollectWater;
 use crate::combat_hit::CombatHit;
 use crate::command_rejected::{CommandRejected, reject_reason_from_wire, reject_reason_to_wire};
-use crate::companion_despawn::CompanionDespawn;
-use crate::companion_spawn::CompanionSpawn;
-use crate::companion_states::{CompanionState, CompanionStates, MAX_COMPANION_STATES};
-use crate::container_closed::ContainerClosed;
-use crate::container_ref::{CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE, ContainerRef};
+use crate::companion::{
+    CompanionDespawn, CompanionSpawn, CompanionState, CompanionStates, MAX_COMPANION_STATES,
+};
+use crate::container::{
+    CHEST_SLOTS, CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE, ChestState, CloseContainer,
+    ContainerClosed, ContainerRef, FurnaceState, OpenContainer,
+};
 use crate::crafting_state::{
     CRAFTING_GRID_SIZE_PERSONAL, CRAFTING_GRID_SIZE_WORKBENCH, CraftingState,
 };
-use crate::drop_id::MAX_ITEM_DROP_BATCH;
 use crate::drop_selected_item::DropSelectedItem;
 use crate::equip_armor::EquipArmor;
 use crate::error::ProtocolError;
 use crate::forget_chunks::{ForgetChunks, MAX_FORGET_CHUNKS};
-use crate::furnace_state::FurnaceState;
-use crate::hostile_despawn::{HostileDespawn, MAX_HOSTILE_RECORDS};
-use crate::hostile_spawn::{
-    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, HostileSpawn, HostileSpawnRecord,
+use crate::hostile::{
+    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, HostileDespawn, HostileSpawn,
+    HostileSpawnRecord, HostileState, HostileStateRecord, MAX_HOSTILE_RECORDS,
 };
-use crate::hostile_state::{HostileState, HostileStateRecord};
 use crate::inventory_state::InventoryState;
-use crate::item_drop_removes::ItemDropRemoves;
-use crate::item_drop_upserts::{ItemDrop, ItemDropUpserts};
-use crate::keep_alive_reply::KeepAliveReply;
-use crate::move_container_stack::MoveContainerStack;
-use crate::move_crafting_stack::MoveCraftingStack;
-use crate::move_inventory_stack::MoveInventoryStack;
-use crate::move_stack_partial::{
-    DropStack, MoveStackPartial, QuickMoveStack, STACK_VIEW_CONTAINER, STACK_VIEW_CRAFTING,
-    STACK_VIEW_INVENTORY,
-};
-use crate::open_container::OpenContainer;
-use crate::passive_despawn::{
+use crate::item_drop::{ItemDrop, ItemDropRemoves, ItemDropUpserts, MAX_ITEM_DROP_BATCH};
+use crate::keep_alive::KeepAliveReply;
+use crate::passive::{
     PASSIVE_DESPAWN_DIED, PASSIVE_DESPAWN_VANISHED, PassiveDespawn, PassiveDespawnRecord,
+    PassiveSpawn, PassiveState,
 };
-use crate::passive_spawn::PassiveSpawn;
-use crate::passive_state::PassiveState;
-use crate::place_block::PlaceBlock;
-use crate::place_block_succeeded::PlaceBlockSucceeded;
-use crate::place_water::PlaceWater;
-use crate::player_input::PlayerInput;
-use crate::player_state::{BlockPos, PlayerState};
-use crate::projectile_despawn::{MAX_PROJECTILE_RECORDS, ProjectileDespawn};
-use crate::projectile_spawn::{
-    PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD, ProjectileSpawn, ProjectileSpawnRecord,
+use crate::place::{PlaceBlock, PlaceBlockSucceeded, PlaceWater};
+use crate::player::{BlockPos, PlayerInput, PlayerState};
+use crate::projectile::{
+    MAX_PROJECTILE_RECORDS, PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD, ProjectileDespawn,
+    ProjectileSpawn, ProjectileSpawnRecord, ProjectileState,
 };
-use crate::projectile_state::ProjectileState;
 use crate::registry::{ClientPacket, ServerPacket};
-use crate::remote_player_despawn::RemotePlayerDespawn;
-use crate::remote_player_spawn::RemotePlayerSpawn;
-use crate::remote_player_states::{
-    MAX_REMOTE_PLAYER_STATES, RemotePlayerState, RemotePlayerStates,
+use crate::remote_player::{
+    MAX_REMOTE_PLAYER_STATES, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerState,
+    RemotePlayerStates,
 };
 use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
+use crate::stack_move::{
+    DropStack, MoveContainerStack, MoveCraftingStack, MoveInventoryStack, MoveStackPartial,
+    QuickMoveStack, STACK_VIEW_CONTAINER, STACK_VIEW_CRAFTING, STACK_VIEW_INVENTORY,
+};
 use crate::take_crafting_output::TakeCraftingOutput;
 use crate::till_soil::TillSoil;
 use domain::{
@@ -382,28 +366,27 @@ fn combat_target(kind: u8) -> Result<CombatTarget, ProtocolError> {
     CombatTarget::try_new(kind).map_err(wire_error)
 }
 
-/// Converts the wire mining block into the checked domain union.
 fn mining_state(
     active: bool,
     target: BlockPos,
-    progress: u16,
-    required: u16,
+    progress: f32,
     harvestable: bool,
+    destroy_delay: u8,
 ) -> Result<MiningState, ProtocolError> {
     MiningState::try_new(MiningStateParts {
         active,
         target: DomainBlockPos::new(target.x, target.y, target.z),
         progress,
-        required,
         harvestable,
+        destroy_delay,
     })
     .map_err(wire_error)
 }
 
-/// Publishes one checked domain mining union back into its wire block.
-fn wire_mining_state(state: MiningState) -> (bool, BlockPos, u16, u16, bool) {
+fn wire_mining_state(state: MiningState) -> (bool, BlockPos, f32, bool, u8) {
     match state {
-        MiningState::Idle => (false, BlockPos { x: 0, y: 0, z: 0 }, 0, 0, false),
+        MiningState::Idle => (false, BlockPos { x: 0, y: 0, z: 0 }, 0.0, false, 0),
+        MiningState::Cooldown(ticks) => (false, BlockPos { x: 0, y: 0, z: 0 }, 0.0, false, ticks),
         MiningState::Active(active) => {
             let target = active.target();
             (
@@ -414,8 +397,8 @@ fn wire_mining_state(state: MiningState) -> (bool, BlockPos, u16, u16, bool) {
                     z: target.z(),
                 },
                 active.progress(),
-                active.required(),
                 active.harvestable(),
+                0,
             )
         }
     }

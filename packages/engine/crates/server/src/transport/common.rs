@@ -1,13 +1,13 @@
 //! Shared transport admission for the Memory and TCP adapters.
 //!
 //! This module owns the one connection path both adapters call: frame
-//! decoding, hello validation, the shared prelogin reservation bounded by
+//! decoding, the shared prelogin reservation bounded by
 //! [`HandshakeLimits`], login admission through [`TransportAuthority`],
 //! semantic conversion into `PlayIntent`, S1 submit, and the outbound
 //! control-packet encoder. The adapters duplicate none of it; they move bytes
 //! in and out of this core.
 //!
-//! The connection state machine is `Hello -> Login -> Loading -> Handoff ->
+//! The connection state machine is `Login -> Loading -> Handoff ->
 //! Play -> Closed`. The transition into Play happens only when the adapter
 //! acknowledges the actual send of the queued `LoginSuccess` frame through
 //! [`ConnectionCore::ack_sent`]; a queued success alone is never play. A
@@ -22,23 +22,17 @@
 //! as the single owner of the shared transport path, declares both here with
 //! the plan's exact signatures so the later adapters consume one seam.
 //!
-//! The mirrored values come from the Go sources: the prelogin ceiling from
-//! `hostPreLoginCapacity` in `packages/server/server/host.go`, the two
-//! deadlines from `HandshakeTimeout`/`LoginTimeout` in
-//! `packages/shared/network/login.go`, the reject codes and messages from
-//! the Go login driver, and the receive cap from the seam plan's
-//! two-maximal-frame budget.
+//! The prelogin ceiling, login deadline, reject codes, and receive cap come
+//! from the shared transport contract.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
 
-use domain::Identities;
 use protocol::{
-    AdmittedLogin, ClientPacket, HandshakeReject, LOGIN_ALREADY_ONLINE, LOGIN_INTERNAL_ERROR,
+    AdmittedLogin, ClientPacket, LOGIN_ALREADY_ONLINE, LOGIN_INTERNAL_ERROR,
     LOGIN_INVALID_IDENTITY, LOGIN_PLAYER_DATA_CORRUPT, LOGIN_PROTOCOL_VIOLATION, LOGIN_SERVER_FULL,
     LOGIN_STORE_UNAVAILABLE, LoginReject, MAX_FRAME_BYTES, PlayIntent, ProtocolCodec,
-    ProtocolError, ServerHello, ServerPacket, State, admit_login, decode_client, read_frame_ref,
-    validate_hello, write_frame,
+    ProtocolError, ServerPacket, State, admit_login, decode_client, read_frame_ref, write_frame,
 };
 
 use crate::contracts::{
@@ -51,10 +45,8 @@ use crate::contracts::{
 /// `hostPreLoginCapacity` pin. The sixteenth reservation succeeds and the
 /// seventeenth is refused with `Capacity`.
 pub const MAX_PENDING_LOGINS: usize = 16;
-/// Hello negotiation deadline, mirroring the Go `HandshakeTimeout`.
-pub const HELLO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-/// Login deadline including the player load and the success handoff,
-/// mirroring the Go `LoginTimeout`.
+/// Login deadline including `LoginStart`, player load, and the success
+/// handoff.
 pub const LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Total admitted receive storage per connection: one retained maximal frame
 /// plus one bounded incoming chunk of the same size. A frame carries at most
@@ -77,14 +69,12 @@ const TERMINAL_CONNECTION_CAP: usize = 64;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HandshakeLimits {
     pending: usize,
-    hello_timeout: std::time::Duration,
     login_timeout: std::time::Duration,
 }
 
 impl HandshakeLimits {
     pub fn try_new(
         pending: usize,
-        hello_timeout: std::time::Duration,
         login_timeout: std::time::Duration,
     ) -> Result<Self, ServerError> {
         if pending == 0 || pending > MAX_PENDING_LOGINS {
@@ -94,11 +84,6 @@ impl HandshakeLimits {
                 observed: pending,
             });
         }
-        if hello_timeout.is_zero() || hello_timeout > HELLO_TIMEOUT {
-            return Err(ServerError::InvalidInput {
-                field: "hello_timeout",
-            });
-        }
         if login_timeout.is_zero() || login_timeout > LOGIN_TIMEOUT {
             return Err(ServerError::InvalidInput {
                 field: "login_timeout",
@@ -106,27 +91,21 @@ impl HandshakeLimits {
         }
         Ok(Self {
             pending,
-            hello_timeout,
             login_timeout,
         })
     }
 
-    /// The frozen source configuration: 16 pending reservations, a 5 s hello
-    /// deadline, and a 10 s login deadline.
+    /// The default configuration: 16 pending reservations and a 10 s login
+    /// deadline.
     pub fn source() -> Self {
         Self {
             pending: MAX_PENDING_LOGINS,
-            hello_timeout: HELLO_TIMEOUT,
             login_timeout: LOGIN_TIMEOUT,
         }
     }
 
     pub fn pending(self) -> usize {
         self.pending
-    }
-
-    pub fn hello_timeout(self) -> std::time::Duration {
-        self.hello_timeout
     }
 
     pub fn login_timeout(self) -> std::time::Duration {
@@ -197,10 +176,9 @@ type Close = (CloseReason, Option<ServerError>);
 /// budget, and its expiry cancels whichever stage is in flight.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
-    /// Awaiting the peer's `ClientHello` under the hello deadline.
-    Hello { deadline: Deadline },
-    /// Hello negotiated; awaiting `LoginStart` under the login deadline.
-    Login { deadline: Deadline },
+    Login {
+        deadline: Deadline,
+    },
     /// Login admitted; the player load is in flight.
     Loading {
         ticket: LoginTicket,
@@ -212,7 +190,9 @@ enum Phase {
         deadline: Deadline,
     },
     /// Acknowledged handoff committed; play traffic is admissible.
-    Play { session: SessionKey },
+    Play {
+        session: SessionKey,
+    },
     /// Terminal. The final view replays while its diagnostic remains retained.
     Closed,
 }
@@ -245,7 +225,7 @@ impl Connection {
     fn new(kind: TransportKind, deadline: Deadline, codec: ProtocolCodec) -> Self {
         Self {
             kind,
-            phase: Phase::Hello { deadline },
+            phase: Phase::Login { deadline },
             codec: Some(codec),
             inbound: Vec::new(),
             outbound: VecDeque::new(),
@@ -260,8 +240,7 @@ impl Connection {
 
     fn deadline(&self) -> Option<Deadline> {
         match self.phase {
-            Phase::Hello { deadline }
-            | Phase::Login { deadline }
+            Phase::Login { deadline }
             | Phase::Loading { deadline, .. }
             | Phase::Handoff { deadline, .. } => Some(deadline),
             Phase::Play { .. } | Phase::Closed => None,

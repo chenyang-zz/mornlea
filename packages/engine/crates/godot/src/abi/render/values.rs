@@ -422,17 +422,20 @@ pub(super) fn task_state(state: &TaskState) -> BoundaryValue {
     }
 }
 
-/// Renders the mining union: `Idle` carries nothing and `Active` carries
-/// the checked swing fields.
 pub(super) fn mining(state: &MiningState) -> BoundaryValue {
     match state {
         MiningState::Idle => BoundaryValue::tagged("Idle", BoundaryValue::Null),
+        MiningState::Cooldown(remaining) => {
+            BoundaryValue::tagged("Cooldown", BoundaryValue::Int(i64::from(*remaining)))
+        }
         MiningState::Active(active) => BoundaryValue::tagged(
             "Active",
             BoundaryValue::fields([
                 ("target", block_pos(active.target())),
-                ("progress", BoundaryValue::Int(i64::from(active.progress()))),
-                ("required", BoundaryValue::Int(i64::from(active.required()))),
+                (
+                    "progress",
+                    BoundaryValue::Float(f64::from(active.progress())),
+                ),
                 ("harvestable", BoundaryValue::Bool(active.harvestable())),
             ]),
         ),

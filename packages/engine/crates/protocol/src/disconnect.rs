@@ -1,9 +1,9 @@
 use crate::bytes::ByteDecoder;
+use crate::bytes::publish_packet;
 use crate::control_message::{
     control_message_len, read_control_message, valid_control_message, write_control_message,
 };
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Disconnect codes copied from the Go `DisconnectCode` pin.
 pub const DISCONNECT_PROTOCOL_VIOLATION: u8 = 1;

@@ -1,10 +1,5 @@
 use super::*;
 
-/// Settles one companion actor tick: the first valid selected `MineHold`
-/// holds until a selected `MineRelease`, the authority ray must hit exactly the
-/// proposed cell, and the companion target registry gates accumulation.
-/// Saturation completes exactly once through the accepted companion resolver;
-/// only a full inventory keeps the saturated record for retry.
 pub(super) fn run_companion(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
@@ -12,25 +7,21 @@ pub(super) fn run_companion(
 ) -> Result<PhaseReport, ServerError> {
     const REFUSAL: ServerError = ServerError::InvalidInput { field: "mining" };
     let Some(target) = companion_mining_target(ctx, actor, id)? else {
-        let prior = ctx.read().mining(actor).cloned();
-        return stage_clear(ctx, actor, prior);
+        let prior = ctx.read().mining(actor).copied();
+        return Ok(clear_mining(ctx, actor, prior));
     };
     let view = ctx.read();
-    let basis = match actor_basis(&view, actor) {
-        Some(basis) => basis,
-        None => {
-            let prior = view.mining(actor).cloned();
-            return stage_clear(ctx, actor, prior);
-        }
+    let prior = view.mining(actor).copied();
+    let Some(basis) = actor_basis(&view, actor) else {
+        return Ok(clear_mining(ctx, actor, prior));
     };
-    let prior = view.mining(actor).cloned();
     let tick = view.tick();
     let center = [
         target.x() as f32 + 0.5,
         target.y() as f32 + 0.5,
         target.z() as f32 + 0.5,
     ];
-    let outcome = walk_target(
+    let observed = match walk_target(
         &view,
         basis.dimension,
         basis.eye,
@@ -40,85 +31,79 @@ pub(super) fn run_companion(
             center[2] - basis.eye[2],
         ],
         basis.reach,
-    );
-    let observed = match outcome {
-        // A blocked, out-of-reach or superseded ray clears: only the exact
-        // proposed cell may accumulate.
+    ) {
         TargetOutcome::Hit(observed) if observed.pos == target => observed,
         TargetOutcome::Hit(_) | TargetOutcome::Empty | TargetOutcome::Unready => {
-            return stage_clear(ctx, actor, prior);
+            return Ok(clear_mining(ctx, actor, prior));
         }
     };
-    // The companion target registry (`companionMineableBlock`): crops,
-    // farmland, torches, wild grass, snow layers and fluids are explicitly
-    // refused before any progress accumulates. The drop-table half of that
-    // registry is subsumed here because every block with required ticks above
-    // zero outside this list carries a registered drop.
     if is_crop(observed.block)
         || is_farmland(observed.block)
         || is_torch(observed.block)
         || is_wild_grass(observed.block)
         || is_snow_layer(observed.block)
         || is_fluid(observed.block)
+        || block_mining_spec(observed.block).hardness < 0.0
     {
-        return stage_clear(ctx, actor, prior);
+        return Ok(clear_mining(ctx, actor, prior));
     }
+    let eye_in_water = submersion_state(
+        &view,
+        basis.dimension,
+        basis.position,
+        basis.body_height,
+        basis.eye_height,
+    )?
+    .eye_in_water;
     let slot = basis.inventory.selected;
     let stack = basis.inventory.slots[usize::from(slot.get())];
-    let (required, _harvestable) = mining_rule(observed.block, stack.item);
-    if required == 0 {
-        return stage_clear(ctx, actor, prior);
-    }
-    let (record, completable) = advance_progress(
-        actor,
-        basis.dimension,
-        KeyTick {
-            target: observed.pos,
-            block: observed.block,
-            slot,
-            stack,
-            required,
+    let (prior_swing, _) = swing_from_prior(prior, basis.dimension);
+    match step_mining(
+        prior_swing,
+        0,
+        MiningStepInput {
+            active: true,
+            target: Some((observed.pos, observed.block)),
+            tool_slot: slot,
+            tool_item: stack.item,
+            on_ground: basis.on_ground,
+            eye_in_water,
         },
-        prior.clone(),
-        tick,
-    );
-    if !completable {
-        return stage_progress(ctx, record, prior);
-    }
-    let outcome = resolve_companion_mine(id, target, &ctx.read());
-    let resolved = match outcome {
-        Ok(resolved) => resolved,
-        Err(RuleReject::Wire(RejectReason::HotbarFull)) => {
-            // A full companion inventory keeps saturated progress for retry:
-            // the block, the wear and the backpack are all untouched. The
-            // output preflight lives in the resolver, so its refusal surfaces
-            // here rather than at commit.
-            stage_progress(ctx, record, prior)?;
-            return Err(REFUSAL);
-        }
-        Err(_) => {
-            stage_clear(ctx, actor, prior)?;
-            return Err(REFUSAL);
-        }
-    };
-    match ctx.transaction().try_mine(resolved) {
-        Ok(_) => {
-            stage_clear(ctx, actor, prior)?;
-            Ok(PhaseReport {
-                examined: 1,
-                applied: 1,
-                carried: 0,
-                rejected: 0,
-            })
-        }
-        Err(_) => {
-            stage_clear(ctx, actor, prior)?;
-            Err(REFUSAL)
+    ) {
+        MiningStepOutcome::Idle { .. } => Ok(clear_mining(ctx, actor, prior)),
+        MiningStepOutcome::InProgress(swing) => Ok(write_mining(
+            ctx,
+            active_record(actor, basis.dimension, tick, stack, swing),
+            prior,
+        )),
+        MiningStepOutcome::Completed { swing, .. } => {
+            let record = active_record(actor, basis.dimension, tick, stack, swing);
+            let resolved = match resolve_companion_mine(id, target, &ctx.read()) {
+                Ok(resolved) => resolved,
+                Err(RuleReject::Wire(RejectReason::HotbarFull)) => {
+                    write_mining(ctx, record, prior);
+                    return Err(REFUSAL);
+                }
+                Err(_) => {
+                    clear_mining(ctx, actor, prior);
+                    return Err(REFUSAL);
+                }
+            };
+            match ctx.transaction().try_mine(resolved) {
+                Ok(_) => {
+                    record_completed_mine(ctx, actor, basis.dimension, target, tick)?;
+                    clear_mining(ctx, actor, prior);
+                    Ok(idle_report(1))
+                }
+                Err(_) => {
+                    clear_mining(ctx, actor, prior);
+                    Err(REFUSAL)
+                }
+            }
         }
     }
 }
-/// Shares arrival-order selection with motion and placement while retaining
-/// mining intent separately from the fallible progress/settlement lane.
+
 pub(super) fn companion_mining_target(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
@@ -180,6 +165,7 @@ pub(super) fn companion_mining_target(
                 attempt: 0,
                 task: Default::default(),
                 mining_target: None,
+                completed_mine: None,
             },
         });
     if let crate::core::contracts::ActorAux::Companion { mining_target, .. } = &mut runtime.aux {
@@ -190,4 +176,35 @@ pub(super) fn companion_mining_target(
             invariant: "companion mining runtime staging",
         })?;
     Ok(target)
+}
+
+fn record_completed_mine(
+    ctx: &mut TickContext<'_>,
+    actor: ActorKey,
+    dimension: Dimension,
+    target: BlockPos,
+    tick: u64,
+) -> Result<(), ServerError> {
+    let mut runtime = ctx
+        .read()
+        .runtime(actor)
+        .cloned()
+        .ok_or(ServerError::Internal {
+            invariant: "companion completed mine runtime",
+        })?;
+    let crate::core::contracts::ActorAux::Companion { completed_mine, .. } = &mut runtime.aux
+    else {
+        return Err(ServerError::Internal {
+            invariant: "companion completed mine runtime",
+        });
+    };
+    *completed_mine = Some(crate::core::contracts::CompletedCompanionMine {
+        dimension,
+        target,
+        tick,
+    });
+    ctx.stage(RuleEffect::Runtime(runtime))
+        .map_err(|_| ServerError::Internal {
+            invariant: "companion completed mine runtime staging",
+        })
 }

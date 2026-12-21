@@ -67,7 +67,7 @@ impl TryFrom<Event> for ServerPacket {
                 )?))
             }
             Event::PlayerState(state) => {
-                let (mining_active, mining_target, progress, required, harvestable) =
+                let (mining_active, mining_target, progress, harvestable, destroy_delay) =
                     wire_mining_state(state.mining());
                 let record = PlayerState {
                     server_tick: state.server_tick(),
@@ -82,8 +82,7 @@ impl TryFrom<Event> for ServerPacket {
                     reset: state.reset(),
                     mining_active,
                     mining_target,
-                    mining_progress_ticks: progress,
-                    mining_required_ticks: required,
+                    mining_progress: progress,
                     mining_harvestable: harvestable,
                     health: state.survival().health(),
                     oxygen: state.survival().oxygen(),
@@ -100,6 +99,7 @@ impl TryFrom<Event> for ServerPacket {
                     locomotion_flags: state.locomotion().flags_byte(),
                     no_jump_delay: state.locomotion().no_jump_delay,
                     sprint_trigger: state.locomotion().sprint_trigger,
+                    mining_destroy_delay: destroy_delay,
                 };
                 record.validate()?;
                 Ok(ServerPacket::PlayerState(record))
@@ -248,7 +248,7 @@ impl TryFrom<Event> for ServerPacket {
             Event::HostileSpawn(batch) => {
                 check_record_cap(
                     batch.spawns().len(),
-                    crate::hostile_spawn::HOSTILE_SPAWN_MAX_RECORDS,
+                    crate::hostile::HOSTILE_SPAWN_MAX_RECORDS,
                 )?;
                 let spawns: Vec<HostileSpawnRecord> = batch
                     .spawns()
@@ -270,7 +270,7 @@ impl TryFrom<Event> for ServerPacket {
             Event::HostileState(batch) => {
                 check_record_cap(
                     batch.states().len(),
-                    crate::hostile_state::HOSTILE_STATE_MAX_RECORDS,
+                    crate::hostile::HOSTILE_STATE_MAX_RECORDS,
                 )?;
                 let states: Vec<HostileStateRecord> = batch
                     .states()
@@ -304,12 +304,12 @@ impl TryFrom<Event> for ServerPacket {
             Event::PassiveSpawn(batch) => {
                 check_record_cap(
                     batch.spawns().len(),
-                    crate::passive_spawn::MAX_PASSIVE_SPAWN_RECORDS,
+                    crate::passive::MAX_PASSIVE_SPAWN_RECORDS,
                 )?;
-                let spawns: Vec<crate::passive_spawn::PassiveSpawnRecord> = batch
+                let spawns: Vec<crate::passive::PassiveSpawnRecord> = batch
                     .spawns()
                     .iter()
-                    .map(|record| crate::passive_spawn::PassiveSpawnRecord {
+                    .map(|record| crate::passive::PassiveSpawnRecord {
                         id: record.id(),
                         dimension: record.dimension(),
                         position: record.position().get(),
@@ -325,12 +325,12 @@ impl TryFrom<Event> for ServerPacket {
             Event::PassiveState(batch) => {
                 check_record_cap(
                     batch.states().len(),
-                    crate::passive_state::MAX_PASSIVE_STATE_RECORDS,
+                    crate::passive::MAX_PASSIVE_STATE_RECORDS,
                 )?;
-                let states: Vec<crate::passive_state::PassiveStateRecord> = batch
+                let states: Vec<crate::passive::PassiveStateRecord> = batch
                     .states()
                     .iter()
-                    .map(|record| crate::passive_state::PassiveStateRecord {
+                    .map(|record| crate::passive::PassiveStateRecord {
                         id: record.id(),
                         position: record.position().get(),
                         velocity: record.velocity().get(),
@@ -345,10 +345,7 @@ impl TryFrom<Event> for ServerPacket {
                 )?))
             }
             Event::PassiveDespawn(batch) => {
-                check_record_cap(
-                    batch.despawns().len(),
-                    crate::passive_despawn::MAX_PASSIVE_RECORDS,
-                )?;
+                check_record_cap(batch.despawns().len(), crate::passive::MAX_PASSIVE_RECORDS)?;
                 let despawns: Vec<PassiveDespawnRecord> = batch
                     .despawns()
                     .iter()
@@ -382,10 +379,10 @@ impl TryFrom<Event> for ServerPacket {
             }
             Event::ProjectileState(batch) => {
                 check_record_cap(batch.states().len(), MAX_PROJECTILE_RECORDS)?;
-                let states: Vec<crate::projectile_state::ProjectileStateRecord> = batch
+                let states: Vec<crate::projectile::ProjectileStateRecord> = batch
                     .states()
                     .iter()
-                    .map(|record| crate::projectile_state::ProjectileStateRecord {
+                    .map(|record| crate::projectile::ProjectileStateRecord {
                         id: record.id(),
                         position: record.position().get(),
                     })

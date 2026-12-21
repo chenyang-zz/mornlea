@@ -1,0 +1,407 @@
+use domain::items::*;
+use domain::{
+    BlockPos, ChunkPos, CompanionId, Dimension, FiniteVec3, HeldActions, HotbarSlot, LookAngles,
+    MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerId,
+    SurvivalState, SurvivalStateParts,
+};
+use protocol::{LoginStart, admit_login};
+use server::contracts::{
+    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
+    ChunkKey, EnvironmentState, InventoryRecord, MiningEntry, RuleCall, RuleEffect, RulePhase,
+    RuleTunables, ServerLimits, SessionKey, TickBudget, TransportKind,
+};
+use server::core::mutation::resolve_companion_place;
+use server::rules::mining as provider;
+use server::state::{AuthorityState, TickContext};
+use storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
+
+fn authority() -> AuthorityState {
+    AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        7,
+    )
+    .unwrap()
+}
+
+fn env() -> EnvironmentState {
+    EnvironmentState {
+        seed: 7,
+        next_tick: 1,
+        world_time: 0,
+        day_phase_offset: 0,
+        season_offset: 0,
+        weather: domain::Weather::Clear,
+        weather_remaining: 1000,
+        difficulty: 0,
+        tunables: RuleTunables::source_defaults(),
+    }
+}
+
+fn obs(pos: BlockPos, block: u16) -> BlockObservation {
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
+    };
+    BlockObservation::try_new(key, 1, 1, pos, block).unwrap()
+}
+
+fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
+    ItemStack {
+        item,
+        count,
+        durability,
+    }
+}
+
+fn control(primary: bool) -> PlayerControl {
+    PlayerControl::new(PlayerControlParts {
+        movement: Movement {
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+        },
+        look: LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap(),
+        actions: HeldActions {
+            primary,
+            eating: false,
+            sprinting: false,
+            sneaking: false,
+        },
+    })
+}
+
+fn setup_player<'a>(
+    ctx: &mut TickContext<'a>,
+    session: SessionKey,
+    on_ground: bool,
+    inventory: InventoryRecord,
+    cells: &[(BlockPos, u16)],
+) -> ActorKey {
+    let actor = ActorKey::Player(session);
+    ctx.stage(RuleEffect::Environment(env())).unwrap();
+    ctx.stage(RuleEffect::Actor(
+        ActorRecord::try_new(
+            actor,
+            ActorLifecycle::Active,
+            Dimension::OVERWORLD,
+            MotionState::new(MotionStateParts {
+                position: FiniteVec3::try_new([0.5, 64.0, 0.5]).unwrap(),
+                velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
+                on_ground,
+            }),
+            LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap(),
+            SurvivalState::try_new(SurvivalStateParts {
+                health: 20,
+                oxygen: 300,
+                hunger: 20,
+                saturation_zero: false,
+                armor_points: 0,
+            })
+            .unwrap(),
+            ActorBody::Player(PlayerSave {
+                player_id: storage::PlayerId::from_bytes([session.get() as u8; 16]),
+                revision: 1,
+                display_name: "Miner".into(),
+                current: PlayerLocation {
+                    dimension: 0,
+                    position: [0.5, 64.0, 0.5],
+                },
+                yaw: 0.0,
+                pitch: 0.0,
+                safe: None,
+                inventory: storage::Inventory::default(),
+                health: 20,
+                hunger: 20,
+                saturation_milli: 5_000,
+                exhaustion_milli: 0,
+                respawn_present: false,
+                respawn_position: [0.0, 0.0, 0.0],
+                respawn_dimension: 0,
+                armor: [ItemStack::default(); 4],
+            }),
+        )
+        .unwrap(),
+    ))
+    .unwrap();
+    ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        key: actor,
+        controls: Some(control(true)),
+        locomotion: domain::LocomotionState::default(),
+        has_view: true,
+        reset: false,
+        attack_cooldown: 0,
+        hurt_cooldown: 0,
+        burn_cooldown: 0,
+        oxygen: 300,
+        peak_y: 64.0,
+        exhaustion_milli: 0,
+        saturation_milli: 0,
+        since_damage_ticks: 0,
+        drown_ticks: 0,
+        starvation_ticks: 0,
+        eating: None,
+        bow: None,
+        path: None,
+        aux: ActorAux::Player {
+            respawn: None,
+            workbench: None,
+        },
+    }))
+    .unwrap();
+    ctx.preload_inventory(actor, inventory);
+    ctx.preload_block(obs(BlockPos::new(0, 65, 0), 0));
+    for &(pos, block) in cells {
+        ctx.preload_block(obs(pos, block));
+    }
+    actor
+}
+
+fn call(actor: ActorKey) -> RuleCall<'static> {
+    RuleCall {
+        phase: RulePhase::MiningStep,
+        actor: Some(actor),
+        command: None,
+        internal: None,
+    }
+}
+
+fn uuid(seed: u8) -> [u8; 16] {
+    [seed, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]
+}
+
+fn admit(state: &mut AuthorityState, seed: u8) -> SessionKey {
+    let start = LoginStart::new(PlayerId::try_from_bytes(uuid(seed)).unwrap(), "Miner", 8).unwrap();
+    state
+        .admit(
+            admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap(),
+            TransportKind::Memory,
+        )
+        .unwrap()
+}
+
+#[test]
+fn drops_wear_and_broken_tool_parity() {
+    let target = BlockPos::new(0, 65, 1);
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    for (block, held, ticks, expected_drop, expected_held, expected_delay) in [
+        (
+            4,
+            ItemStack::default(),
+            18,
+            Some(ITEM_DIRT),
+            ItemStack::default(),
+            Some(5),
+        ),
+        (
+            20,
+            ItemStack::default(),
+            9,
+            None,
+            ItemStack::default(),
+            Some(5),
+        ),
+        (
+            25,
+            stack(ITEM_STONE_PICKAXE, 1, 20),
+            20,
+            None,
+            stack(ITEM_STONE_PICKAXE, 1, 19),
+            Some(5),
+        ),
+        (
+            71,
+            stack(ITEM_STONE_PICKAXE, 1, 20),
+            1,
+            Some(ITEM_TORCH),
+            stack(ITEM_STONE_PICKAXE, 1, 20),
+            None,
+        ),
+        (
+            71,
+            stack(ITEM_WOODEN_SWORD, 1, 2),
+            1,
+            Some(ITEM_TORCH),
+            stack(ITEM_WOODEN_SWORD, 1, 2),
+            None,
+        ),
+        (
+            3,
+            stack(ITEM_WOODEN_SWORD, 1, 2),
+            15,
+            Some(ITEM_DIRT),
+            stack(ITEM_BROKEN_WOODEN_SWORD, 1, 0),
+            Some(5),
+        ),
+        (
+            2,
+            stack(ITEM_BROKEN_STONE_PICKAXE, 1, 0),
+            151,
+            None,
+            stack(ITEM_BROKEN_STONE_PICKAXE, 1, 0),
+            Some(5),
+        ),
+    ] {
+        let mut state = authority();
+        let session = admit(&mut state, block as u8 + 1);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = held;
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
+        for _ in 0..ticks {
+            provider::run(&mut ctx, call(actor)).unwrap();
+        }
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, target),
+            Some(0),
+            "block {block}"
+        );
+        let read = ctx.read();
+        let drops = read.drops(key);
+        assert_eq!(
+            drops.first().map(|d| d.stack.item),
+            expected_drop,
+            "drop for {block}"
+        );
+        assert_eq!(
+            ctx.read().inventory(actor).unwrap().slots[0],
+            expected_held,
+            "held for {block}"
+        );
+        assert_eq!(
+            ctx.read().mining(actor).map(|p| p.state),
+            expected_delay.map(|remaining| MiningEntry::Cooldown { remaining }),
+            "delay for {block}"
+        );
+    }
+}
+
+#[test]
+fn airborne_and_eye_water_slow_without_reset_and_slot_switch_resets() {
+    let target = BlockPos::new(0, 65, 1);
+    let mut state = authority();
+    let session = admit(&mut state, 40);
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = stack(ITEM_STONE_PICKAXE, 1, 100);
+    inv.slots[1] = stack(ITEM_STONE_PICKAXE, 1, 100);
+    let actor = setup_player(
+        &mut ctx,
+        session,
+        true,
+        inv,
+        &[(target, 2), (BlockPos::new(0, 66, 0), 2)],
+    );
+    provider::run(&mut ctx, call(actor)).unwrap();
+    let p1 = match ctx.read().mining(actor).unwrap().state {
+        MiningEntry::Active { progress, .. } => progress,
+        other => panic!("unexpected {other:?}"),
+    };
+    let mut a = ctx.read().actor(actor).unwrap().clone();
+    a.motion = MotionState::new(MotionStateParts {
+        position: a.motion.position(),
+        velocity: a.motion.velocity(),
+        on_ground: false,
+    });
+    ctx.stage(RuleEffect::Actor(a)).unwrap();
+    ctx.preload_block(obs(BlockPos::new(0, 65, 0), 27));
+    provider::run(&mut ctx, call(actor)).unwrap();
+    let (p2, ticks2) = match ctx.read().mining(actor).unwrap().state {
+        MiningEntry::Active {
+            progress, ticks, ..
+        } => (progress, ticks),
+        other => panic!("unexpected {other:?}"),
+    };
+    assert_eq!(ticks2, 2);
+    let both = ((4.0_f32 * 0.2) / 5.0) / 1.5 / 30.0;
+    assert_eq!(p2.to_bits(), (p1 + both).to_bits());
+
+    let mut switched = inv;
+    switched.selected = HotbarSlot::new(1).unwrap();
+    ctx.preload_inventory(actor, switched);
+    provider::run(&mut ctx, call(actor)).unwrap();
+    assert!(matches!(
+        ctx.read().mining(actor).unwrap().state,
+        MiningEntry::Active { ticks: 1, .. }
+    ));
+}
+
+#[test]
+fn cooldown_counts_down_and_resets_on_release() {
+    let target = BlockPos::new(0, 65, 1);
+    let mut state = authority();
+    let session = admit(&mut state, 41);
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = stack(ITEM_STONE_PICKAXE, 1, 100);
+    let actor = setup_player(&mut ctx, session, true, inv, &[(target, 2)]);
+    for _ in 0..12 {
+        provider::run(&mut ctx, call(actor)).unwrap();
+    }
+    assert!(matches!(
+        ctx.read().mining(actor).map(|p| p.state),
+        Some(MiningEntry::Cooldown { remaining: 5 })
+    ));
+    provider::run(&mut ctx, call(actor)).unwrap();
+    assert!(matches!(
+        ctx.read().mining(actor).map(|p| p.state),
+        Some(MiningEntry::Cooldown { remaining: 4 })
+    ));
+    let mut rt = ctx.read().runtime(actor).unwrap().clone();
+    rt.controls = Some(control(false));
+    ctx.stage(RuleEffect::Runtime(rt)).unwrap();
+    provider::run(&mut ctx, call(actor)).unwrap();
+    assert_eq!(ctx.read().mining(actor), None);
+}
+
+#[test]
+fn companion_still_places_grass_leaves_and_glass() {
+    let target = BlockPos::new(1, 64, 0);
+    for (block, item) in [(4, 3), (19, 22), (20, 23)] {
+        let mut state = authority();
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let id = CompanionId::try_from_bytes(uuid(9)).unwrap();
+        let actor = ActorKey::Companion(id);
+        ctx.stage(RuleEffect::Environment(env())).unwrap();
+        ctx.stage(RuleEffect::Actor(
+            ActorRecord::try_new(
+                actor,
+                ActorLifecycle::Active,
+                Dimension::OVERWORLD,
+                MotionState::new(MotionStateParts {
+                    position: FiniteVec3::try_new([0.5, 64.0, 0.5]).unwrap(),
+                    velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
+                    on_ground: true,
+                }),
+                LookAngles::try_new(0.0, 0.0).unwrap(),
+                SurvivalState::try_new(SurvivalStateParts {
+                    health: 20,
+                    oxygen: 300,
+                    hunger: 20,
+                    saturation_zero: false,
+                    armor_points: 0,
+                })
+                .unwrap(),
+                ActorBody::Companion(CompanionBody {
+                    id: storage::PlayerId::from_bytes(uuid(9)),
+                    dimension: 0,
+                    position: [0.5, 64.0, 0.5],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    inventory: storage::Inventory::default(),
+                }),
+            )
+            .unwrap(),
+        ))
+        .unwrap();
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = stack(item, 1, 0);
+        ctx.preload_inventory(actor, inv);
+        ctx.preload_block(obs(target, 0));
+        let resolved = resolve_companion_place(id, target, block, &ctx.read()).unwrap();
+        ctx.transaction().try_place(resolved).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(block));
+    }
+}

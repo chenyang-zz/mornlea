@@ -216,16 +216,7 @@ pub(super) fn emit_pose(
             .ok_or(ServerError::Internal {
                 invariant: "player survival pose",
             })?;
-    let mining = MiningState::try_new(MiningStateParts {
-        active: false,
-        target: BlockPos::ORIGIN,
-        progress: 0,
-        required: 0,
-        harvestable: false,
-    })
-    .map_err(|_| ServerError::Internal {
-        invariant: "player survival pose",
-    })?;
+    let mining = MiningState::Idle;
     let locomotion = ctx
         .read()
         .runtime(record.key)

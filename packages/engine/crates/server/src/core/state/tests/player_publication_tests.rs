@@ -134,12 +134,7 @@ fn invalid_private_projection_retires_only_its_recipient() {
         MiningProgress {
             actor: ActorKey::Player(broken),
             dimension: Dimension::OVERWORLD,
-            target: BlockPos::new(1, 65, 0),
-            observed_block: 17,
-            tool_slot: HotbarSlot::new(0).unwrap(),
-            tool: ItemStack::default(),
-            elapsed: 4,
-            required: u32::MAX,
+            state: MiningEntry::Cooldown { remaining: 9 },
             last_tick: 5,
         },
     );
@@ -212,12 +207,16 @@ fn final_mining_and_armor_observe_latest_resident_values() {
     let mut progress = MiningProgress {
         actor: seeded.actor.key,
         dimension: seeded.actor.dimension,
-        target: BlockPos::new(1, 65, 0),
-        observed_block: 17,
-        tool_slot: HotbarSlot::new(0).unwrap(),
-        tool: ItemStack::default(),
-        elapsed: 4,
-        required: 15,
+        state: MiningEntry::Active {
+            target: BlockPos::new(1, 65, 0),
+            observed_block: 17,
+            tool_slot: HotbarSlot::new(0).unwrap(),
+            tool: ItemStack::default(),
+            progress: 0.25,
+            last_delta: 0.0625,
+            harvestable: true,
+            ticks: 4,
+        },
         last_tick: 9,
     };
     let state = super::super::player_publication::project(
@@ -235,11 +234,10 @@ fn final_mining_and_armor_observe_latest_resident_values() {
     let MiningState::Active(mining) = state.mining() else {
         panic!("unfinished mining must publish")
     };
-    assert_eq!(mining.target(), progress.target);
-    assert_eq!(mining.progress(), 4);
-    assert_eq!(mining.required(), 15);
+    assert_eq!(mining.target(), BlockPos::new(1, 65, 0));
+    assert_eq!(mining.progress().to_bits(), 0.25_f32.to_bits());
     assert!(mining.harvestable());
-    progress.required = u32::MAX;
+    progress.state = MiningEntry::Cooldown { remaining: 9 };
     assert_eq!(
         super::super::player_publication::project(
             9,

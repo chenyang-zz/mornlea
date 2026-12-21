@@ -1,9 +1,9 @@
 //! Actual background store, borrowed authority and loopback prepared delivery.
 
-use domain::{Identities, PlayerId};
+use domain::PlayerId;
 use protocol::{
-    ClientHello, ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec,
-    ServerPacket, State, admit_login, encode_uvarint, read_frame_ref,
+    ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
+    admit_login, read_frame_ref,
 };
 use server::contracts::*;
 use server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
@@ -210,13 +210,6 @@ impl Fixture {
         frames
     }
     fn handoff(&mut self) -> SessionKey {
-        self.send(ClientPacket::ClientHello(
-            ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-        ));
-        assert!(matches!(
-            decode(&self.receive(1)[0], State::Handshake),
-            ServerPacket::ServerHello(_)
-        ));
         let start = LoginStart::new(player(1), "Ada", 8).unwrap();
         self.send(ClientPacket::LoginStart(
             LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),
@@ -317,13 +310,6 @@ fn with_fixture(test: impl FnOnce(&mut Fixture)) {
 #[test]
 fn actual_receive_advances_ready_login_before_core_handoff() {
     with_fixture(|f| {
-        f.send(ClientPacket::ClientHello(
-            ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-        ));
-        assert!(matches!(
-            decode(&f.receive(1)[0], State::Handshake),
-            ServerPacket::ServerHello(_)
-        ));
         let start = LoginStart::new(player(1), "Ada", 8).unwrap();
         f.send(ClientPacket::LoginStart(
             LoginStart::decode_inbound(&start.encode().unwrap()).unwrap(),

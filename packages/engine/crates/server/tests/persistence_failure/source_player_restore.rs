@@ -7,8 +7,8 @@ use domain::{
     MotionState, MotionStateParts, PassiveId, PlayerId, SurvivalState, SurvivalStateParts,
 };
 use protocol::{
-    ClientHello, ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket,
-    State, encode_uvarint, read_frame_ref,
+    ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket, State,
+    read_frame_ref,
 };
 use server::core::{
     acquisition::LiveChunkPhase, chunk_driver::ChunkDriver, generation_worker::GenerationPool,
@@ -324,23 +324,6 @@ fn handshake(
     let clock = StepClock(Instant::now());
     let mut transport = MemoryTransport::new();
     let connection = transport.connect(clock.monotonic()).unwrap();
-    let hello = ClientPacket::ClientHello(
-        ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-    );
-    transport.send(
-        connection,
-        MemoryTransport::encode_frame(&hello).unwrap(),
-        &mut login.bind(state, &mut fixture.store),
-        &clock,
-    );
-    let hello = decode(&receive(&mut transport, connection), State::Handshake);
-    assert_eq!(
-        hello,
-        ServerPacket::ServerHello(
-            protocol::ServerHello::new(Identities::current().protocol).unwrap()
-        )
-    );
-    transport.acknowledge(connection, 1, &mut login.bind(state, &mut fixture.store));
     let start = LoginStart::new(player(), "Ada", 8).unwrap();
     let start =
         ClientPacket::LoginStart(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap());
@@ -905,6 +888,7 @@ fn height_actor(
                 attempt: 1,
                 task: StoredCompanionTask::default(),
                 mining_target: None,
+                completed_mine: None,
             },
         ),
         HeightKind::Passive => (
@@ -2999,7 +2983,10 @@ fn action_costs_actual_refused_and_incomplete() {
     f.no_drops();
     let view = f.state.settled_read().unwrap();
     let progress = view.mining(ActorKey::Player(f.session)).unwrap();
-    assert_eq!((progress.elapsed, progress.required), (1, 30));
+    assert!(matches!(
+        progress.state,
+        server::contracts::MiningEntry::Active { ticks: 1, .. }
+    ));
     f.assert_cost(&p, (20, 500, 3999), 3);
     f.release_and_idle((20, 500, 3999), 5);
 }
@@ -5070,23 +5057,6 @@ fn source_acquisition_handshake_ticket(
     let clock = StepClock(Instant::now());
     let mut transport = MemoryTransport::new();
     let connection = transport.connect(clock.monotonic()).unwrap();
-    let hello = ClientPacket::ClientHello(
-        ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-    );
-    transport.send(
-        connection,
-        MemoryTransport::encode_frame(&hello).unwrap(),
-        &mut login.bind(state, &mut fixture.store),
-        &clock,
-    );
-    let hello = decode(&receive(&mut transport, connection), State::Handshake);
-    assert_eq!(
-        hello,
-        ServerPacket::ServerHello(
-            protocol::ServerHello::new(Identities::current().protocol).unwrap()
-        )
-    );
-    transport.acknowledge(connection, 1, &mut login.bind(state, &mut fixture.store));
     let start = LoginStart::new(player(), "Ada", 8).unwrap();
     let start =
         ClientPacket::LoginStart(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap());

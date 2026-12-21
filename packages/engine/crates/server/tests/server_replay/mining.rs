@@ -388,7 +388,10 @@ fn companion_first_valid_hold_ignores_duplicate_release() {
     );
     context.preload_companion_action(companion_envelope(id, 40, CompanionAction::MineRelease));
     provider::run(&mut context, mine_call(actor)).unwrap();
-    assert_eq!(context.read().mining(actor).unwrap().elapsed, 1);
+    assert!(matches!(
+        context.read().mining(actor).unwrap().state,
+        MiningEntry::Active { ticks: 1, .. }
+    ));
 }
 
 #[test]
@@ -498,7 +501,10 @@ fn companion_hold_survives_blocked_progress_and_runtime_carry() {
             context.preload_block(observation(pos, block));
         }
         provider::run(&mut context, mine_call(actor)).unwrap();
-        assert_eq!(context.read().mining(actor).unwrap().elapsed, 1);
+        assert!(matches!(
+            context.read().mining(actor).unwrap().state,
+            MiningEntry::Active { ticks: 1, .. }
+        ));
     }
 }
 #[test]
@@ -517,7 +523,7 @@ fn companion_hold_survives_completion_and_nonmining_selection() {
                 InventoryRecord::empty(),
                 &[(target, DIRT)],
             );
-            for _ in 0..5 {
+            for _ in 0..15 {
                 provider::run(&mut context, mine_call(actor)).unwrap();
             }
             assert_eq!(context.read().mining(actor), None);
@@ -569,7 +575,10 @@ fn companion_hold_survives_completion_and_nonmining_selection() {
             ));
         }
         provider::run(&mut context, mine_call(actor)).unwrap();
-        assert_eq!(context.read().mining(actor).unwrap().elapsed, 1);
+        assert!(matches!(
+            context.read().mining(actor).unwrap().state,
+            MiningEntry::Active { ticks: 1, .. }
+        ));
         let runtime = context.read().runtime(actor).unwrap().clone();
         assert_eq!(runtime.hurt_cooldown, 17);
         assert_eq!(runtime.exhaustion_milli, 37);
@@ -737,10 +746,13 @@ fn workbench_uses_wood_ticks_and_companion_can_mine_it() {
     let mut context = harness_context(&mut state);
     let actor = south_scene(&mut context, session, ItemStack::default(), &[(target, 45)]);
     let call = mine_call(actor);
-    for elapsed in 1..15 {
+    for elapsed in 1..76 {
         provider::run(&mut context, call).unwrap();
         let progress = context.read().mining(actor).unwrap();
-        assert_eq!((progress.elapsed, progress.required), (elapsed, 15));
+        assert!(matches!(
+            progress.state,
+            MiningEntry::Active { ticks, .. } if ticks == elapsed
+        ));
     }
     provider::run(&mut context, call).unwrap();
     assert_eq!(
@@ -751,7 +763,10 @@ fn workbench_uses_wood_ticks_and_companion_can_mine_it() {
             .block,
         AIR
     );
-    assert_eq!(context.read().mining(actor), None);
+    assert!(matches!(
+        context.read().mining(actor).map(|p| p.state),
+        Some(MiningEntry::Cooldown { remaining: 5 })
+    ));
 
     let mut state = authority();
     let mut context = harness_context(&mut state);
@@ -765,7 +780,7 @@ fn workbench_uses_wood_ticks_and_companion_can_mine_it() {
         &[(target, 45)],
     );
     let call = mine_call(actor);
-    for _ in 0..15 {
+    for _ in 0..76 {
         provider::run(&mut context, call).unwrap();
     }
     assert_eq!(
@@ -827,7 +842,7 @@ fn companion_rejects_plants_and_keeps_leaves_body_only() {
     let mut env = environment();
     env.seed = 11;
     context.stage(RuleEffect::Environment(env)).unwrap();
-    for _ in 0..5 {
+    for _ in 0..6 {
         provider::run(&mut context, mine_call(actor)).unwrap();
     }
     assert_eq!(
@@ -839,8 +854,7 @@ fn companion_rejects_plants_and_keeps_leaves_body_only() {
         AIR
     );
     let slots = context.read().inventory(actor).unwrap().slots;
-    assert_eq!(slots.iter().filter(|stack| stack.item == 22).count(), 1);
-    assert!(slots.iter().all(|stack| stack.item != 57));
+    assert!(slots.iter().all(|stack| stack.item == 0));
     assert!(context.read().drops(overworld_key(target)).is_empty());
 }
 
@@ -855,9 +869,9 @@ fn companion_wrong_tool_body_is_suppressed_and_sapling_spares_tool() {
         id,
         target,
         InventoryRecord::empty(),
-        &[(target, 12)],
+        &[(target, STONE)],
     );
-    for _ in 0..30 {
+    for _ in 0..151 {
         provider::run(&mut context, mine_call(actor)).unwrap();
     }
     assert_eq!(
@@ -925,16 +939,10 @@ fn key_switch_restarts_at_one() {
                 rejected: 0
             }
         );
-        assert_eq!(
-            context.read().mining(actor).expect("progress").elapsed,
-            tick,
-            "unchanged key increments once per tick"
-        );
-        assert_eq!(
-            context.read().mining(actor).expect("progress").required,
-            15,
-            "stone pick on stone needs 15 ticks"
-        );
+        assert!(matches!(
+            context.read().mining(actor).expect("progress").state,
+            MiningEntry::Active { ticks, .. } if ticks == tick
+        ));
     }
     // Switching the held tool changes the progress key: the counter restarts
     // at 1 against the new tool's required value.
@@ -943,11 +951,17 @@ fn key_switch_restarts_at_one() {
     context.preload_inventory(actor, switched);
     provider::run(&mut context, call).expect("restarted progress");
     let progress = context.read().mining(actor).expect("progress");
-    assert_eq!(progress.elapsed, 1, "changed key restarts at one");
-    assert_eq!(progress.required, 8, "iron pick on stone needs 8 ticks");
-    assert_eq!(progress.target, target);
-    assert_eq!(progress.observed_block, STONE);
-    assert_eq!(progress.tool.item, ITEM_IRON_PICKAXE);
+    assert!(matches!(
+        progress.state,
+        MiningEntry::Active {
+            target: current,
+            observed_block,
+            tool: held,
+            ticks: 1,
+            harvestable: true,
+            ..
+        } if current == target && observed_block == STONE && held.item == ITEM_IRON_PICKAXE
+    ));
     assert_eq!(
         context
             .read()
@@ -1005,14 +1019,14 @@ fn stone_pick_15_iron_8() {
         &[(target, STONE)],
     );
     let call = mine_call(actor);
-    for tick in 1..15u32 {
+    for tick in 1..12u32 {
         provider::run(&mut context, call).expect("progress");
-        assert_eq!(
-            context.read().mining(actor).expect("progress").elapsed,
-            tick
-        );
+        assert!(matches!(
+            context.read().mining(actor).expect("progress").state,
+            MiningEntry::Active { ticks, .. } if ticks == tick
+        ));
     }
-    let report = provider::run(&mut context, call).expect("completion on the 15th tick");
+    let report = provider::run(&mut context, call).expect("completion on the 12th tick");
     assert_eq!(
         report,
         PhaseReport {
@@ -1033,11 +1047,10 @@ fn stone_pick_15_iron_8() {
         tool(ITEM_STONE_PICKAXE, 130),
         "successful tool use wears exactly one point"
     );
-    assert_eq!(
-        context.read().mining(actor),
-        None,
-        "completion clears progress"
-    );
+    assert!(matches!(
+        context.read().mining(actor).map(|p| p.state),
+        Some(MiningEntry::Cooldown { remaining: 5 })
+    ));
     assert_eq!(context.events().len(), 0);
 
     // Iron pick on stone completes exactly on the 8th tick.
@@ -1056,7 +1069,10 @@ fn stone_pick_15_iron_8() {
     for _ in 1..8u32 {
         provider::run(&mut context, call).expect("progress");
     }
-    assert_eq!(context.read().mining(actor).expect("progress").elapsed, 7);
+    assert!(matches!(
+        context.read().mining(actor).expect("progress").state,
+        MiningEntry::Active { ticks: 7, .. }
+    ));
     provider::run(&mut context, call).expect("completion on the 8th tick");
     assert_eq!(
         context
@@ -1070,7 +1086,10 @@ fn stone_pick_15_iron_8() {
         context.read().inventory(actor).expect("inventory").slots[0],
         tool(ITEM_IRON_PICKAXE, 199)
     );
-    assert_eq!(context.read().mining(actor), None);
+    assert!(matches!(
+        context.read().mining(actor).map(|p| p.state),
+        Some(MiningEntry::Cooldown { remaining: 5 })
+    ));
 
     // A refused container-body output preserves the body, the contents and the
     // tool: the chest, its staged record and the pick are unchanged, while the
@@ -1103,7 +1122,7 @@ fn stone_pick_15_iron_8() {
     ));
     fill_drop_table(&mut context, target);
     let call = mine_call(actor);
-    for _ in 1..15u32 {
+    for _ in 1..76u32 {
         provider::run(&mut context, call).expect("progress");
     }
     let before = probe(&context, &[target], &[actor]);
@@ -1158,10 +1177,13 @@ fn human_failure_reset_companion_saturate() {
     );
     fill_drop_table(&mut context, target);
     let call = mine_call(actor);
-    for _ in 1..5u32 {
+    for _ in 1..15u32 {
         provider::run(&mut context, call).expect("progress");
     }
-    assert_eq!(context.read().mining(actor).expect("progress").elapsed, 4);
+    assert!(matches!(
+        context.read().mining(actor).expect("progress").state,
+        MiningEntry::Active { ticks: 14, .. }
+    ));
     assert!(
         provider::run(&mut context, call).is_err(),
         "full output refuses"
@@ -1195,7 +1217,7 @@ fn human_failure_reset_companion_saturate() {
     let mut context = harness_context(&mut state);
     let actor = companion_scene(&mut context, id, target, full, &[(target, DIRT)]);
     let call = mine_call(actor);
-    for _ in 1..5u32 {
+    for _ in 1..15u32 {
         provider::run(&mut context, call).expect("progress");
     }
     assert!(
@@ -1206,7 +1228,14 @@ fn human_failure_reset_companion_saturate() {
         .read()
         .mining(actor)
         .expect("saturated progress is kept");
-    assert_eq!((kept.elapsed, kept.required), (5, 5));
+    assert!(matches!(
+        kept.state,
+        MiningEntry::Active {
+            progress,
+            ticks: 15,
+            ..
+        } if progress >= 1.0
+    ));
     assert_eq!(
         context
             .read()
@@ -1275,7 +1304,7 @@ fn containers_and_paired_blocks_atomic() {
         ],
     ));
     let call = mine_call(actor);
-    for _ in 1..15u32 {
+    for _ in 1..76u32 {
         provider::run(&mut context, call).expect("progress");
     }
     provider::run(&mut context, call).expect("container completion");
@@ -1336,7 +1365,7 @@ fn containers_and_paired_blocks_atomic() {
         &[(target, DOOR_LOWER_SOUTH_CLOSED), (upper, DOOR_UPPER)],
     );
     let call = mine_call(actor);
-    for _ in 1..15u32 {
+    for _ in 1..90u32 {
         provider::run(&mut context, call).expect("progress");
     }
     provider::run(&mut context, call).expect("paired completion");
@@ -1361,7 +1390,10 @@ fn containers_and_paired_blocks_atomic() {
         context.read().inventory(actor).expect("inventory").slots[0],
         tool(ITEM_STONE_PICKAXE, 76)
     );
-    assert_eq!(context.read().mining(actor), None);
+    assert!(matches!(
+        context.read().mining(actor).map(|p| p.state),
+        Some(MiningEntry::Cooldown { remaining: 5 })
+    ));
 
     // Human furnace mining against a full drop table refuses atomically: the
     // furnace, its staged record and the tool are all unchanged.
@@ -1401,7 +1433,7 @@ fn containers_and_paired_blocks_atomic() {
     });
     fill_drop_table(&mut context, target);
     let call = mine_call(actor);
-    for _ in 1..15u32 {
+    for _ in 1..27u32 {
         provider::run(&mut context, call).expect("progress");
     }
     assert!(
@@ -1446,7 +1478,7 @@ fn last_durability_and_exemptions() {
         &[(target, STONE)],
     );
     let call = mine_call(actor);
-    for _ in 1..15u32 {
+    for _ in 1..12u32 {
         provider::run(&mut context, call).expect("progress");
     }
     provider::run(&mut context, call).expect("last-point completion");
@@ -1544,7 +1576,7 @@ fn last_durability_and_exemptions() {
         &[(target, DIRT)],
     );
     let call = mine_call(actor);
-    for _ in 1..5u32 {
+    for _ in 1..15u32 {
         provider::run(&mut context, call).expect("progress");
     }
     provider::run(&mut context, call).expect("sword completion");
@@ -1558,12 +1590,10 @@ fn last_durability_and_exemptions() {
     );
     assert_eq!(
         context.read().inventory(actor).expect("inventory").slots[0],
-        tool(ITEM_WOODEN_SWORD, 60),
-        "intact sword mining never wears"
+        tool(ITEM_WOODEN_SWORD, 58),
+        "intact sword mining wears two points on hardness > 0"
     );
 
-    // Snow clears with no drops and no capacity gate, even against a full
-    // drop table, through the human-only clear-only settlement.
     let mut state = authority();
     let session = state
         .admit(admitted(5, "Eli"), TransportKind::Memory)
@@ -1588,7 +1618,9 @@ fn last_durability_and_exemptions() {
         .expect("aim runtime at snow outline");
     fill_drop_table(&mut context, target);
     let call = mine_call(actor);
-    provider::run(&mut context, call).expect("one-tick snow clear");
+    for _ in 0..10 {
+        provider::run(&mut context, call).expect("snow clear");
+    }
     assert_eq!(
         context
             .read()
@@ -1602,7 +1634,10 @@ fn last_durability_and_exemptions() {
         32,
         "snow stages no drops"
     );
-    assert_eq!(context.read().mining(actor), None);
+    assert!(matches!(
+        context.read().mining(actor).map(|p| p.state),
+        Some(MiningEntry::Cooldown { remaining: 5 })
+    ));
 
     // Short grass completes in one tick and never wears the selected tool.
     let mut state = authority();
@@ -1693,12 +1728,16 @@ fn last_durability_and_exemptions() {
     context.preload_mining(MiningProgress {
         actor,
         dimension: Dimension::OVERWORLD,
-        target,
-        observed_block: STONE,
-        tool_slot: HotbarSlot::new(0).expect("slot"),
-        tool: tool(ITEM_STONE_PICKAXE, 90),
-        elapsed: 6,
-        required: 15,
+        state: MiningEntry::Active {
+            target,
+            observed_block: STONE,
+            tool_slot: HotbarSlot::new(0).expect("slot"),
+            tool: tool(ITEM_STONE_PICKAXE, 90),
+            progress: 0.5,
+            last_delta: 0.088,
+            harvestable: true,
+            ticks: 6,
+        },
         last_tick: 0,
     });
     provider::run(&mut context, mine_call(actor)).expect("bow suppresses");
@@ -1733,7 +1772,10 @@ fn bucket_suppression_is_tick_local() {
             &[(target, STONE)],
         );
         provider::run(&mut context, mine_call(actor)).unwrap();
-        assert_eq!(context.read().mining(actor).unwrap().elapsed, 1);
+        assert!(matches!(
+            context.read().mining(actor).unwrap().state,
+            MiningEntry::Active { ticks: 1, .. }
+        ));
         let inventory = *context.read().inventory(actor).unwrap();
         context.check_mining_suppression(actor).unwrap();
         context.suppress_mining(actor).unwrap();
@@ -1754,7 +1796,10 @@ fn bucket_suppression_is_tick_local() {
     );
     assert!(!context.mining_suppressed(actor));
     provider::run(&mut context, mine_call(actor)).unwrap();
-    assert_eq!(context.read().mining(actor).unwrap().elapsed, 1);
+    assert!(matches!(
+        context.read().mining(actor).unwrap().state,
+        MiningEntry::Active { ticks: 1, .. }
+    ));
 }
 
 /// Progress pins the solid behind transparent cells: the tracker and the
@@ -1781,17 +1826,24 @@ fn progress_pins_target_behind_transparent_cells() {
             &[(front, corridor), (target, STONE)],
         );
         let call = mine_call(actor);
-        for tick in 1..15u32 {
+        for tick in 1..12u32 {
             provider::run(&mut context, call).expect("progress");
             let progress = context.read().mining(actor).expect("pinned progress");
-            assert_eq!(
-                progress.target, target,
-                "tick {tick} still tracks the solid behind corridor {corridor}"
-            );
-            assert_eq!(progress.observed_block, STONE);
+            assert!(matches!(
+                progress.state,
+                MiningEntry::Active {
+                    target: current,
+                    observed_block: STONE,
+                    ticks,
+                    ..
+                } if current == target && ticks == tick
+            ));
         }
         provider::run(&mut context, call).expect("completion");
-        assert_eq!(context.read().mining(actor), None);
+        assert!(matches!(
+            context.read().mining(actor).map(|p| p.state),
+            Some(MiningEntry::Cooldown { remaining: 5 })
+        ));
         let view = context.read();
         assert_eq!(
             view.observation(Dimension::OVERWORLD, target)
@@ -1864,15 +1916,28 @@ fn action_costs_human_scene<'a>(
 }
 #[test]
 fn action_costs_human_completion_receipt() {
-    for (block, held, ticks, wear) in [
+    for (block, held, ticks, wear, expected_delay) in [
         (
             STONE,
             tool(ITEM_STONE_PICKAXE, 1),
-            15,
+            12,
             ITEM_BROKEN_STONE_PICKAXE,
+            Some(5),
         ),
-        (SNOW_LAYER1, tool(ITEM_STONE_HOE, 2), 1, ITEM_STONE_HOE),
-        (SHORT_GRASS, tool(ITEM_STONE_HOE, 2), 1, ITEM_STONE_HOE),
+        (
+            SNOW_LAYER1,
+            tool(ITEM_STONE_HOE, 2),
+            10,
+            ITEM_STONE_HOE,
+            Some(5),
+        ),
+        (
+            SHORT_GRASS,
+            tool(ITEM_STONE_HOE, 2),
+            1,
+            ITEM_STONE_HOE,
+            None,
+        ),
     ] {
         let mut a = authority();
         let (mut c, key, target) = action_costs_human_scene(&mut a, block, held);
@@ -1882,7 +1947,10 @@ fn action_costs_human_completion_receipt() {
             provider::run(&mut c, mine_call(key)).unwrap();
         }
         assert_eq!(c.read().block(Dimension::OVERWORLD, target), Some(AIR));
-        assert!(c.read().mining(key).is_none());
+        assert_eq!(
+            c.read().mining(key).map(|p| p.state),
+            expected_delay.map(|remaining| MiningEntry::Cooldown { remaining })
+        );
         assert_eq!(c.read().inventory(key).unwrap().slots[0].item, wear);
         assert_eq!(c.read().actor(key).unwrap().survival, old);
         assert_eq!(c.read().actor(key).unwrap().body, body);
@@ -1901,7 +1969,7 @@ fn action_costs_human_completion_receipt() {
         InventoryRecord::empty(),
         &[(target, DIRT)],
     );
-    for _ in 0..5 {
+    for _ in 0..15 {
         provider::run(&mut c, mine_call(key)).unwrap();
     }
     assert_eq!(c.read().block(Dimension::OVERWORLD, target), Some(AIR));
@@ -1945,17 +2013,21 @@ fn action_costs_refusals_do_not_earn_receipts() {
             c.preload_mining(MiningProgress {
                 actor: key,
                 dimension: Dimension::OVERWORLD,
-                target,
-                observed_block: SNOW_LAYER1,
-                tool_slot: HotbarSlot::new(0).unwrap(),
-                tool: tool(ITEM_STONE_HOE, 2),
-                elapsed: 1,
-                required: 5,
+                state: MiningEntry::Active {
+                    target,
+                    observed_block: SNOW_LAYER1,
+                    tool_slot: HotbarSlot::new(0).unwrap(),
+                    tool: tool(ITEM_STONE_HOE, 2),
+                    progress: 0.1,
+                    last_delta: 0.1,
+                    harvestable: false,
+                    ticks: 1,
+                },
                 last_tick: c.read().tick(),
             });
         }
         let before = probe(&c, &[target], &[key]);
-        let ticks = if row == 5 { 5 } else { 1 };
+        let ticks = if row == 5 { 15 } else { 1 };
         for _ in 0..ticks {
             let r = provider::run(&mut c, mine_call(key));
             if row == 5 && c.read().mining(key).is_none() {
@@ -1969,8 +2041,11 @@ fn action_costs_refusals_do_not_earn_receipts() {
             want.progress = vec![(key, None)];
         }
         if row == 0 {
-            want.progress = vec![(key, c.read().mining(key).cloned())];
-            assert_eq!(want.progress[0].1.as_ref().unwrap().elapsed, 1);
+            want.progress = vec![(key, c.read().mining(key).copied())];
+            assert!(matches!(
+                want.progress[0].1.unwrap().state,
+                MiningEntry::Active { ticks: 1, .. }
+            ));
         }
         assert_eq!(probe(&c, &[target], &[key]), want);
         assert_eq!(c.take_charges(), vec![(key, ActionKind::Till)]);
@@ -1990,11 +2065,19 @@ fn action_costs_capacity_precedes_completion() {
                 tool(ITEM_STONE_HOE, 2)
             },
         );
-        if row == 2 {
-            for _ in 0..14 {
+        if row == 0 {
+            for _ in 0..9 {
                 provider::run(&mut c, mine_call(key)).unwrap();
             }
-            assert_eq!(c.read().mining(key).unwrap().elapsed, 14);
+        }
+        if row == 2 {
+            for _ in 0..11 {
+                provider::run(&mut c, mine_call(key)).unwrap();
+            }
+            assert!(matches!(
+                c.read().mining(key).unwrap().state,
+                MiningEntry::Active { ticks: 11, .. }
+            ));
         }
         let prefix = vec![(key, ActionKind::Till); 4096];
         for (actor, kind) in &prefix {
@@ -2005,8 +2088,11 @@ fn action_costs_capacity_precedes_completion() {
         if incomplete {
             result.unwrap();
             let mut want = before;
-            want.progress = vec![(key, c.read().mining(key).cloned())];
-            assert_eq!(want.progress[0].1.as_ref().unwrap().elapsed, 1);
+            want.progress = vec![(key, c.read().mining(key).copied())];
+            assert!(matches!(
+                want.progress[0].1.unwrap().state,
+                MiningEntry::Active { ticks: 1, .. }
+            ));
             assert_eq!(probe(&c, &[target], &[key]), want);
         } else {
             assert_eq!(
@@ -2034,7 +2120,10 @@ fn human_suspension_guard(cause: u8) {
     let call = mine_call(actor);
     for elapsed in 1..=2 {
         provider::run(&mut context, call).unwrap();
-        assert_eq!(context.read().mining(actor).unwrap().elapsed, elapsed);
+        assert!(matches!(
+            context.read().mining(actor).unwrap().state,
+            MiningEntry::Active { ticks, .. } if ticks == elapsed
+        ));
     }
     let original_runtime = context.read().runtime(actor).unwrap().clone();
     let original_inventory = *context.read().inventory(actor).unwrap();
@@ -2086,7 +2175,10 @@ fn human_suspension_guard(cause: u8) {
         .unwrap();
     context.preload_inventory(actor, original_inventory);
     provider::run(&mut context, call).unwrap();
-    assert_eq!(context.read().mining(actor).unwrap().elapsed, 1);
+    assert!(matches!(
+        context.read().mining(actor).unwrap().state,
+        MiningEntry::Active { ticks: 1, .. }
+    ));
 }
 
 #[test]

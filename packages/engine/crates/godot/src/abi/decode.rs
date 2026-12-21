@@ -78,7 +78,7 @@ pub fn decode_endpoint(value: &BoundaryValue) -> Result<Endpoint, ClientError> {
 
 /// Decodes the checked login identity: the exact protocol `LoginStart`
 /// parts — UUID identity, canonical display name, view distance — with
-/// the v45 identity rules enforced by the protocol constructor itself.
+/// the identity rules enforced by the protocol constructor itself.
 pub fn decode_identity(value: &BoundaryValue) -> Result<ClientIdentity, ClientError> {
     value.exact_fields(&["login"])?;
     let login = required(value, "login")?;

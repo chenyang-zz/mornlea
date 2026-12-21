@@ -32,7 +32,7 @@ fn inventory_assigns_protocol_families_to_this_crate() {
     let owner = format!("\"eventual_owner\": \"mornlea_{}\"", env!("CARGO_PKG_NAME"));
     let count = json.matches(&owner).count();
     assert_eq!(
-        count, 60,
+        count, 57,
         "protocol inventory rows drifted; update intended family ports before implementing them"
     );
     assert!(json.contains("\"id\": \"protocol.frame\""));
@@ -128,122 +128,6 @@ fn canonical_uvarint_round_trips_and_rejects_malformed() {
             "accepted malformed uvarint {bad:?}"
         );
     }
-}
-
-#[test]
-fn client_hello_round_trip_preserves_current_version_bytes() {
-    let hello = protocol::ClientHello::new(45).expect("current hello");
-    let payload = hello.encode().expect("encode current hello");
-    assert_eq!(payload, [0x2d]);
-    assert_eq!(protocol::ClientHello::PACKET_ID, 0);
-    let decoded = protocol::ClientHello::decode(&payload).expect("decode hello");
-    assert_eq!(decoded, hello);
-    assert_eq!(decoded.protocol_version, 45);
-}
-
-#[test]
-fn client_hello_rejects_unknown_version_and_malformed_payload() {
-    assert_eq!(
-        protocol::ClientHello::new(0),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ClientHello::new(46),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ClientHello::decode(&[0x2e]),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert!(protocol::ClientHello::decode(&[]).is_err());
-    assert!(protocol::ClientHello::decode(&[0x80]).is_err());
-    assert!(protocol::ClientHello::decode(&[0x81, 0x00]).is_err());
-    assert_eq!(
-        protocol::ClientHello::decode(&[0x2d, 0x00]),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn server_hello_round_trip_preserves_current_version_bytes() {
-    let hello = protocol::ServerHello::new(45).expect("current hello");
-    let payload = hello.encode().expect("encode hello");
-    assert_eq!(payload, [0x2d]);
-    assert_eq!(protocol::ServerHello::PACKET_ID, 0);
-    let decoded = protocol::ServerHello::decode(&payload).expect("decode hello");
-    assert_eq!(decoded, hello);
-    assert_eq!(decoded.protocol_version, 45);
-}
-
-#[test]
-fn server_hello_rejects_unknown_version_and_malformed_payload() {
-    assert_eq!(
-        protocol::ServerHello::new(0),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert_eq!(
-        protocol::ServerHello::decode(&[0x2e]),
-        Err(protocol::ProtocolError::UnsupportedVersion)
-    );
-    assert!(protocol::ServerHello::decode(&[]).is_err());
-    assert_eq!(
-        protocol::ServerHello::decode(&[0x2d, 0x00]),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn handshake_reject_round_trip_preserves_golden_bytes() {
-    let reject = protocol::HandshakeReject::new(42, 1, "no").expect("reject");
-    let payload = reject.encode().expect("encode reject");
-    assert_eq!(payload, [0x2a, 0x01, 0x02, b'n', b'o']);
-    assert_eq!(protocol::HandshakeReject::PACKET_ID, 1);
-    let decoded = protocol::HandshakeReject::decode(&payload).expect("decode");
-    assert_eq!(decoded, reject);
-    assert_eq!(decoded.server_protocol_version, 42);
-    assert_eq!(decoded.code, 1);
-    assert_eq!(decoded.message, "no");
-}
-
-#[test]
-fn handshake_reject_round_trip_preserves_empty_message() {
-    let reject = protocol::HandshakeReject::new(8, 1, "").expect("empty message");
-    let payload = reject.encode().expect("encode reject");
-    assert_eq!(payload, [0x08, 0x01, 0x00]);
-    let decoded = protocol::HandshakeReject::decode(&payload).expect("decode");
-    assert_eq!(decoded, reject);
-}
-
-#[test]
-fn handshake_reject_rejects_unknown_code_and_malformed_payload() {
-    assert_eq!(
-        protocol::HandshakeReject::new(45, 0, ""),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        protocol::HandshakeReject::new(45, 2, ""),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        protocol::HandshakeReject::decode(&[0x2a, 0x00, 0x00]),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert!(protocol::HandshakeReject::decode(&[]).is_err());
-    assert_eq!(
-        protocol::HandshakeReject::decode(&[0x2a, 0x01, 0x02, b'n', b'o', 0x00]),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-    assert_eq!(
-        protocol::HandshakeReject::decode(&[0x2a, 0x01, 0x01, 0xff]),
-        Err(protocol::ProtocolError::InvalidString)
-    );
-    let mut oversized = vec![0x2a, 0x01];
-    oversized.extend(protocol::encode_uvarint(257));
-    oversized.extend(std::iter::repeat_n(b'a', 257));
-    assert_eq!(
-        protocol::HandshakeReject::decode(&oversized),
-        Err(protocol::ProtocolError::InvalidString)
-    );
 }
 
 const GOLDEN_PLAYER_ID: [u8; 16] = [
@@ -2927,8 +2811,7 @@ fn player_state_round_trip_preserves_golden_bytes() {
         false,
         true,
         protocol::BlockPos { x: 1, y: 2, z: 3 },
-        6,
-        15,
+        0.4,
         true,
         15,
         300,
@@ -2945,18 +2828,17 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
     )
     .expect("active player state");
     let payload = active.encode().expect("encode active");
     assert_eq!(protocol::PlayerState::PACKET_ID, 3);
-    assert_eq!(payload.len(), 97);
-    // Mining state sits after the four boolean phase bits.
+    assert_eq!(payload.len(), 98);
     assert_eq!(&payload[52..56], &[0x00, 0x00, 0x00, 0x01]);
     assert_eq!(&payload[56..60], &[0x01, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[60..64], &[0x02, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[64..68], &[0x03, 0x00, 0x00, 0x00]);
-    assert_eq!(&payload[68..70], &[0x06, 0x00]);
-    assert_eq!(&payload[70..72], &[0x0f, 0x00]);
+    assert_eq!(&payload[68..72], &0.4f32.to_le_bytes());
     assert_eq!(payload[72], 0x01);
     // Health, then the u16 oxygen, lock the survival field order.
     assert_eq!(payload[73], 0x0f);
@@ -2982,8 +2864,7 @@ fn player_state_round_trip_preserves_golden_bytes() {
         false,
         false,
         protocol::BlockPos { x: 0, y: 0, z: 0 },
-        0,
-        0,
+        0.0,
         false,
         15,
         0x0101,
@@ -3000,10 +2881,11 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
     )
     .expect("drowned player state");
     let payload = drowned.encode().expect("encode drowned");
-    assert_eq!(payload.len(), 97);
+    assert_eq!(payload.len(), 98);
     assert_eq!(&payload[74..76], &[0x01, 0x01]);
     assert_eq!(&payload[78..80], &[0x01, 0x01]);
     assert_eq!(
@@ -3026,8 +2908,7 @@ fn player_state_round_trip_preserves_golden_bytes() {
         false,
         false,
         protocol::BlockPos { x: 0, y: 0, z: 0 },
-        0,
-        0,
+        0.0,
         false,
         15,
         300,
@@ -3044,10 +2925,12 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        5,
     )
     .expect("seasonal player state");
     let payload = seasonal.encode().expect("encode seasonal");
-    assert_eq!(payload.len(), 97);
+    assert_eq!(payload.len(), 98);
+    assert_eq!(payload[97], 5);
     assert_eq!(payload[76], 12);
     assert_eq!(payload[88], protocol::WEATHER_RAIN);
     assert_eq!(payload[89], protocol::SEASON_AUTUMN);
@@ -3075,8 +2958,7 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         false,
         true,
         protocol::BlockPos { x: 4, y: 5, z: 6 },
-        6,
-        15,
+        0.4,
         true,
         20,
         300,
@@ -3089,6 +2971,7 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         255,
         45,
         20,
+        0,
         0,
         0,
         0,
@@ -3138,10 +3021,10 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
     dirty_inactive.mining_target = protocol::BlockPos { x: 1, y: 0, z: 0 };
     assert!(dirty_inactive.validate().is_err());
     let mut dirty_progress = active.clone();
-    dirty_progress.mining_progress_ticks = 0;
+    dirty_progress.mining_progress = 0.0;
     assert!(dirty_progress.validate().is_err());
     let mut finished_progress = active.clone();
-    finished_progress.mining_progress_ticks = 15;
+    finished_progress.mining_progress = 1.0;
     assert!(finished_progress.validate().is_err());
 
     let payload = active.encode().expect("encode active");
@@ -5063,7 +4946,7 @@ fn dispatch_frame(case: &runtime_corpus::FrozenCase) -> serde_json::Value {
 
 #[test]
 fn corpus_frame() {
-    let valid = runtime_corpus::load_case("protocol.frame/45/valid");
+    let valid = runtime_corpus::load_case("protocol.frame/current/valid");
     assert_eq!(valid.family, "protocol.frame");
     assert_eq!(valid.operation, "decode");
     runtime_corpus::assert_normalized(&valid, dispatch_frame(&valid));
@@ -5087,7 +4970,7 @@ fn corpus_frame() {
     // one the independent Go producer recorded; the Rust consumer has to
     // reproduce it from the same bytes rather than agreeing with a
     // Rust-generated value.
-    let noncanonical = runtime_corpus::load_case("protocol.frame/45/noncanonical-length");
+    let noncanonical = runtime_corpus::load_case("protocol.frame/current/noncanonical-length");
     assert_eq!(noncanonical.operation, "decode");
     let rejected = dispatch_frame(&noncanonical);
     assert_eq!(

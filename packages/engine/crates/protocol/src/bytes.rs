@@ -213,6 +213,26 @@ impl<'a> ByteDecoder<'a> {
         Ok(text.to_owned())
     }
 
+    pub(crate) fn bounded_string(
+        &mut self,
+        max_bytes: usize,
+        max_runes: usize,
+    ) -> Result<String, ProtocolError> {
+        let length = usize::try_from(self.uvarint()?).map_err(|_| ProtocolError::InvalidString)?;
+        if length > max_bytes {
+            return Err(ProtocolError::InvalidString);
+        }
+        if length > self.remaining() {
+            return Err(ProtocolError::Truncated);
+        }
+        let bytes = self.take(length)?;
+        let text = std::str::from_utf8(bytes).map_err(|_| ProtocolError::InvalidString)?;
+        if text.chars().count() > max_runes {
+            return Err(ProtocolError::InvalidString);
+        }
+        Ok(text.to_owned())
+    }
+
     pub(crate) fn done(self) -> Result<(), ProtocolError> {
         if self.offset != self.data.len() {
             Err(ProtocolError::TrailingBytes)
@@ -276,7 +296,7 @@ impl<'a> SliceWriter<'a> {
         let Some(window) = self.dst.get_mut(self.offset..end) else {
             // Only reachable when a caller-sized window disagrees with the
             // bytes the record actually writes, which is a crate bug the
-            // `publish_packet` debug assertion catches.
+            // `publish_packet` assertion catches.
             self.fail(ProtocolError::OutputTooSmall {
                 needed: end,
                 available: self.dst.len(),
@@ -338,4 +358,25 @@ impl<'a> SliceWriter<'a> {
             None => Ok(self.offset),
         }
     }
+}
+
+pub(crate) fn publish_packet(
+    length: usize,
+    dst: &mut [u8],
+    write: impl FnOnce(&mut SliceWriter<'_>),
+) -> Result<usize, ProtocolError> {
+    let Some(window) = dst.get_mut(..length) else {
+        return Err(ProtocolError::OutputTooSmall {
+            needed: length,
+            available: dst.len(),
+        });
+    };
+    let mut writer = SliceWriter::new(window);
+    write(&mut writer);
+    let written = writer.finish()?;
+    assert_eq!(
+        written, length,
+        "published record length disagrees with the validated size"
+    );
+    Ok(written)
 }

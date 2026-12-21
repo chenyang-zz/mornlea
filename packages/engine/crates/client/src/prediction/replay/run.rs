@@ -9,7 +9,7 @@ impl PredictionReplay {
         let mut state = base.state;
         let mut locomotion = base.locomotion;
         let mut peak_y = base.peak_y;
-        let mut swing = base.swing.filter(|s| s.applies(environment));
+        let mut mining = base.mining_base.reconcile_world(environment);
         for step in pending {
             let (stepped, next_locomotion, next_peak_y) = environment.step(
                 StepInput {
@@ -24,17 +24,21 @@ impl PredictionReplay {
             state = stepped.state;
             locomotion = next_locomotion;
             peak_y = next_peak_y;
-            let eye_height = locomotion.pose.eye_height(DEFAULT_EYE_HEIGHT);
-            swing = Swing::advance(
-                swing,
-                &step.control,
-                step.held,
-                state.position,
-                eye_height,
-                environment,
-                base.revision,
-            )?
-            .filter(|s| Some(s.identity()) == step.mined);
+            mining = mining
+                .advance(
+                    AdvanceInput {
+                        active: step.mining_active && base.health > 0,
+                        look: step.control.look(),
+                        tool_slot: step.tool_slot,
+                        held: step.held,
+                        position: state.position,
+                        pose: locomotion.pose,
+                        on_ground: state.on_ground,
+                        revision: base.revision,
+                    },
+                    environment,
+                )?
+                .retain_if_matching(step.mined);
         }
         let has_pending = !pending.is_empty();
         let predicted = has_pending.then_some(state);
@@ -51,7 +55,7 @@ impl PredictionReplay {
             predicted,
             predicted_locomotion,
             predicted_peak_y,
-            swing,
+            mining,
             confirmed_target,
             predicted_target,
         })
@@ -61,11 +65,11 @@ impl PredictionReplay {
         base: &ConfirmedBase,
         predicted: Option<PhysicsState>,
         last_step: Option<&PendingStep>,
-        swing: Option<Swing>,
+        mining: PredictedMining,
         environment: BorrowedEnvironment<'_>,
         revision: Option<ConfirmedRevision>,
-    ) -> Result<(Option<Swing>, Option<RayTarget>, Option<RayTarget>), ClientError> {
-        let next_swing = swing.filter(|s| s.applies(environment));
+    ) -> Result<(PredictedMining, Option<RayTarget>, Option<RayTarget>), ClientError> {
+        let next_mining = mining.reconcile_world(environment);
         let rev = revision.unwrap_or(base.revision);
         let confirmed_target = environment.target(base.state.position, base.look, rev)?;
         let predicted_target = match (predicted, last_step) {
@@ -74,7 +78,7 @@ impl PredictionReplay {
             }
             _ => None,
         };
-        Ok((next_swing, confirmed_target, predicted_target))
+        Ok((next_mining, confirmed_target, predicted_target))
     }
 }
 
@@ -82,7 +86,7 @@ pub(super) struct ReplayOutcome {
     pub(super) predicted: Option<PhysicsState>,
     pub(super) predicted_locomotion: Option<LocomotionState>,
     pub(super) predicted_peak_y: Option<f32>,
-    pub(super) swing: Option<Swing>,
+    pub(super) mining: PredictedMining,
     pub(super) confirmed_target: Option<RayTarget>,
     pub(super) predicted_target: Option<RayTarget>,
 }

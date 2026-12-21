@@ -96,8 +96,7 @@ use domain::{
 use engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry};
 use engine::native::contracts::world::WorldgenParams;
 use protocol::{
-    ClientHello, LOGIN_SERVER_FULL, LoginReject, LoginStart, LoginSuccess, ServerPacket,
-    write_frame,
+    LOGIN_SERVER_FULL, LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame,
 };
 
 /// The epoch every fixture mirror, admission owner and observation key
@@ -837,13 +836,12 @@ fn publish_near_terrain(
 
 // --- the real login lifecycle fixture ---
 
-fn hello_frame() -> Vec<u8> {
-    let hello = ClientHello::new(domain::Identities::current().protocol).expect("current hello");
+fn login_frame(identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
-        ClientHello::PACKET_ID,
-        &hello.encode().expect("hello payload"),
+        LoginStart::PACKET_ID,
+        &identity.login().encode().expect("login payload"),
     )
-    .expect("hello frame")
+    .expect("login frame")
 }
 
 fn login_reject_frame() -> Vec<u8> {
@@ -894,8 +892,6 @@ fn login_lifecycle() -> Result<
 
     // A login rejection terminates once and publishes the ordered terminal
     // pair beside the terminal session record.
-    connector.feed_frame(hello_frame());
-    session.step(epoch, ClientWorkBudget::try_new(16, 0).expect("budget"))?;
     connector.feed_frame(login_reject_frame());
     session.step(epoch, ClientWorkBudget::try_new(16, 0).expect("budget"))?;
     let terminal_frame = session.snapshot(epoch)?;
@@ -2223,7 +2219,7 @@ fn complete_lifecycle_family() {
     let first = session
         .connect(endpoint, identity.clone())
         .expect("first epoch");
-    assert_eq!(peer.drain_sent(), vec![hello_frame()]);
+    assert_eq!(peer.drain_sent(), vec![login_frame(&identity)]);
     let open_frame = session.snapshot(first).expect("open frame");
     let open = lifecycle_family(&open_frame);
     assert_eq!(open.len(), 1, "exactly one Open record");
@@ -2238,9 +2234,6 @@ fn complete_lifecycle_family() {
 
     // A complete login admits the epoch: the generation's records attest a
     // real confirmed session, not a stub connection.
-    peer.feed(&hello_frame()).expect("server hello fed");
-    session.step(first, budget).expect("handshake step");
-    assert_eq!(peer.drain_sent().len(), 1, "the login start went out");
     peer.feed(&frame_server_packet(&ServerPacket::LoginSuccess(
         LoginSuccess::new(player(3), 7),
     )))

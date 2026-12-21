@@ -2,11 +2,7 @@ use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::varint::canonical_uvarint_length;
 
-/// Byte ceiling one control message carries, matching the Go codec's string
-/// bound for the handshake reject, login reject and disconnect families.
 pub(crate) const MESSAGE_MAX_BYTES: usize = 256;
-/// Rune ceiling one control message carries, matching the Go codec's string
-/// bound for the same three families.
 pub(crate) const MESSAGE_MAX_RUNES: usize = 256;
 
 /// Reports whether one control message is publishable.
@@ -40,17 +36,5 @@ pub(crate) fn write_control_message(writer: &mut SliceWriter<'_>, message: &str)
 /// Reads one length-prefixed control message in field order. An incomplete
 /// message is `Truncated`, matching the frozen corpus category.
 pub(crate) fn read_control_message(decoder: &mut ByteDecoder<'_>) -> Result<String, ProtocolError> {
-    let length = usize::try_from(decoder.uvarint()?).map_err(|_| ProtocolError::InvalidString)?;
-    if length > MESSAGE_MAX_BYTES {
-        return Err(ProtocolError::InvalidString);
-    }
-    if length > decoder.remaining() {
-        return Err(ProtocolError::Truncated);
-    }
-    let bytes = decoder.take(length)?;
-    let text = std::str::from_utf8(bytes).map_err(|_| ProtocolError::InvalidString)?;
-    if text.chars().count() > MESSAGE_MAX_RUNES {
-        return Err(ProtocolError::InvalidString);
-    }
-    Ok(text.to_owned())
+    decoder.bounded_string(MESSAGE_MAX_BYTES, MESSAGE_MAX_RUNES)
 }

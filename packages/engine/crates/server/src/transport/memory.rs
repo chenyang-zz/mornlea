@@ -4,12 +4,12 @@
 //! moves owned frames into [`ConnectionCore`](super::common::ConnectionCore),
 //! hands queued control frames back to the peer, and drains session frames
 //! out of the S1 outbox. It owns no session, world, or publication state and
-//! duplicates none of the admission logic; every decode, hello check, login
+//! duplicates none of the admission logic; every decode, login
 //! lifecycle step, and submit runs inside the common core.
 //!
 //! Wire split: the core encodes and queues its own control frames
-//! (`ServerHello`, `LoginSuccess`, rejects), so the adapter never re-encodes
-//! them. The adapter frames the peer's own envelopes — hello, login, and play
+//! (`LoginSuccess`, rejects), so the adapter never re-encodes
+//! them. The adapter frames the peer's own envelopes — login and play
 //! records — with the protocol codec in [`MemoryTransport::encode_frame`].
 //!
 //! Lifecycle: `connect` reserves one prelogin slot, `send`/`poll` advance the

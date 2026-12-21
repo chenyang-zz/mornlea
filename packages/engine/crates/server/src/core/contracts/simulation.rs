@@ -24,6 +24,13 @@ pub struct PathState {
     pub reached: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CompletedCompanionMine {
+    pub dimension: Dimension,
+    pub target: BlockPos,
+    pub tick: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ActorAux {
     Player {
@@ -42,6 +49,9 @@ pub enum ActorAux {
         /// Held target survives progress interruption until an explicit release.
         /// This is transient authority state and never enters companion saves.
         mining_target: Option<BlockPos>,
+        /// Authoritative receipt for a companion mine settled on the recorded tick.
+        /// Transient authority state, never enters companion saves.
+        completed_mine: Option<CompletedCompanionMine>,
     },
     Hostile {
         distant_ticks: u16,

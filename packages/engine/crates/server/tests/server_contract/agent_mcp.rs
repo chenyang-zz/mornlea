@@ -1678,5 +1678,97 @@ fn closed_listener() -> TcpListener {
     unsafe { TcpListener::from_raw_socket(u64::MAX as usize) }
 }
 
+#[test]
+fn mcp_mining_affordances_match_horizon_drop_rules() {
+    let tools = FrozenTools;
+    let h = harness(base_snapshot(
+        "检查草方块树叶和玻璃",
+        vec![
+            block_at(8, 63, -2, 4),
+            block_at(9, 63, -2, 19),
+            block_at(10, 63, -2, 20),
+        ],
+        &[
+            (BlockPos::new(8, 63, -2), 4),
+            (BlockPos::new(9, 63, -2), 19),
+            (BlockPos::new(10, 63, -2), 20),
+        ],
+    ));
+
+    let affordances: serde_json::Value = serde_json::from_slice(
+        &tools
+            .execute(&h.lease, "list_affordances", b"{}")
+            .expect("affordances")
+            .canonical,
+    )
+    .unwrap();
+    let visible = affordances["visible_blocks"].as_array().unwrap();
+    let by_name = |name: &str| {
+        visible
+            .iter()
+            .find(|entry| entry["block_name"] == name)
+            .unwrap()
+    };
+    assert_eq!(by_name("grass")["drop_item"], serde_json::json!("dirt"));
+    assert_eq!(
+        by_name("grass")["mine_semantics"],
+        serde_json::json!("single_drop")
+    );
+    assert_eq!(by_name("leaves")["drop_item"], serde_json::Value::Null);
+    assert_eq!(
+        by_name("leaves")["mine_semantics"],
+        serde_json::json!("no_drop")
+    );
+    assert_eq!(by_name("glass")["drop_item"], serde_json::Value::Null);
+    assert_eq!(
+        by_name("glass")["mine_semantics"],
+        serde_json::json!("no_drop")
+    );
+
+    let found: serde_json::Value = serde_json::from_slice(
+        &tools
+            .execute(
+                &h.lease,
+                "find_visible_blocks",
+                br#"{"block_names":["grass","leaves","glass"],"limit":64}"#,
+            )
+            .expect("find")
+            .canonical,
+    )
+    .unwrap();
+    let matches = found["matches"].as_array().unwrap();
+    let find_drop = |name: &str| {
+        &matches
+            .iter()
+            .find(|entry| entry["block_name"] == name)
+            .unwrap()["drop_item"]
+    };
+    assert_eq!(find_drop("grass"), &serde_json::json!("dirt"));
+    assert_eq!(find_drop("leaves"), &serde_json::Value::Null);
+    assert_eq!(find_drop("glass"), &serde_json::Value::Null);
+
+    let grass_plan = tools
+        .execute(
+            &h.lease,
+            "validate_plan",
+            r#"{"plan":{"summary":"采草方块","steps":[{"kind":"mine","x":8,"y":63,"z":-2}]}}"#
+                .as_bytes(),
+        )
+        .expect("grass plan");
+    assert!(!grass_plan.domain_failure);
+
+    for (name, x) in [("leaves", 9), ("glass", 10)] {
+        let input = format!(
+            r#"{{"plan":{{"summary":"采{name}","steps":[{{"kind":"mine","x":{x},"y":63,"z":-2}}]}}}}"#
+        );
+        let outcome = tools
+            .execute(&h.lease, "validate_plan", input.as_bytes())
+            .expect("rejected plan");
+        assert!(outcome.domain_failure, "{name} should be rejected");
+        let body: serde_json::Value = serde_json::from_slice(&outcome.canonical).unwrap();
+        assert_eq!(body["code"], serde_json::json!("unmineable_target"));
+    }
+}
+
 #[path = "mcp_lifecycle.rs"]
 mod lifecycle;

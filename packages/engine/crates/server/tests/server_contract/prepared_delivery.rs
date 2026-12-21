@@ -1,11 +1,9 @@
 //! Real authority FIFO ownership and actual borrowed Memory delivery.
 
-use domain::{
-    CommandRejection, Event, EventRecipient, Identities, PlayerId, RejectReason, RoutedEvent,
-};
+use domain::{CommandRejection, Event, EventRecipient, PlayerId, RejectReason, RoutedEvent};
 use protocol::{
-    ClientHello, ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec,
-    ServerPacket, State, admit_login, encode_uvarint, read_frame_ref,
+    ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
+    admit_login, read_frame_ref,
 };
 use server::contracts::*;
 use server::core::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
@@ -401,22 +399,6 @@ fn actual_disk_login_acknowledgment_live_port_memory_transfer_and_lease_release(
     let id = transport.connect(clock.monotonic()).unwrap();
     // Catch assertions until after explicit cancellation and bounded owner close.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let hello = ClientPacket::ClientHello(
-            ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-        );
-        transport.send(
-            id,
-            MemoryTransport::encode_frame(&hello).unwrap(),
-            &mut driver.bind(&mut authority, &mut scheduler),
-            &clock,
-        );
-        let hello_frames = transport.receive(id, 1, usize::MAX);
-        assert_eq!(hello_frames.len(), 1);
-        assert!(matches!(
-            decode(&hello_frames[0], State::Handshake),
-            ServerPacket::ServerHello(_)
-        ));
-        transport.acknowledge(id, 1, &mut driver.bind(&mut authority, &mut scheduler));
         let start = LoginStart::new(player(1), "Ada", 8).unwrap();
         let request =
             ClientPacket::LoginStart(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap());

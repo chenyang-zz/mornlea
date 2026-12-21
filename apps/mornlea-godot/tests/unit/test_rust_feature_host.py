@@ -552,9 +552,7 @@ def representative_records() -> list[list[dict[str, Any]]]:
                     "on_ground": True,
                 },
                 correction={"last_input_sequence": "0", "reason": "AcknowledgedReplay"},
-                mining=tagged(
-                    "Active", {"target": block, "progress": 1, "required": 2, "harvestable": True}
-                ),
+                mining=tagged("Active", {"target": block, "progress": 0.5, "harvestable": True}),
                 mining_feedback=tagged("Crack", {"target": block, "stage": 9}),
                 pose="Standing",
                 eye_height=1.62,
@@ -1734,7 +1732,10 @@ class RustFeatureHostTest(unittest.TestCase):
             (3, 0, ("dimension",), {"tag": "DropRaw", "value": 0}),
             (3, 1, ("id", "value", "slot"), 32),
             (3, 1, ("detail", "value", "stack", "durability"), 132),
-            (4, 0, ("mining", "value", "progress"), 2),
+            (4, 0, ("mining", "value", "progress"), 1.0),
+            (4, 0, ("mining", "value", "progress"), 0.0),
+            (4, 0, ("mining",), {"tag": "Cooldown", "value": 0}),
+            (4, 0, ("mining",), {"tag": "Cooldown", "value": 6}),
             (4, 0, ("mining_feedback", "value", "stage"), 10),
             (4, 0, ("mining_feedback", "value", "stage"), -1),
             (4, 0, ("mining_feedback",), {"tag": "Broken", "value": None}),
@@ -1914,6 +1915,18 @@ class RustFeatureHostTest(unittest.TestCase):
                 self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
             with self.subTest(tag=tag), patch.object(HOST, "_RUST_FRAME_BYTES", base + size - 1):
                 self.assertIsNone(HOST._rust_frame_from(candidate, "7", table, ()))
+
+    def test_mining_cooldown_charges_exact_payload_size(self) -> None:
+        table = HOST.FamilyTable({"player-view": (1, 0)}, {"player-view": (5, 1, 0, 4096, 0)})
+        candidate = frame_value(families=("player-view",))
+        record = representative_records()[4][1]
+        cast(list[dict[str, Any]], candidate["families"])[0]["records"] = [record]
+        base = 36 + len("player-view") + 13 + 18 + 48 + 1
+        record["mining"] = {"tag": "Cooldown", "value": 5}
+        with patch.object(HOST, "_RUST_FRAME_BYTES", base + 1):
+            self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
+        with patch.object(HOST, "_RUST_FRAME_BYTES", base):
+            self.assertIsNone(HOST._rust_frame_from(candidate, "7", table, ()))
 
     def test_player_view_rejects_invalid_pose_and_eye_height(self) -> None:
         table = HOST.FamilyTable({"player-view": (1, 0)}, {"player-view": (5, 1, 0, 4096, 0)})

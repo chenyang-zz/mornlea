@@ -277,6 +277,7 @@ fn companion_runtime(id: CompanionId) -> ActorRuntime {
             attempt: 1,
             task: StoredCompanionTask::default(),
             mining_target: None,
+            completed_mine: None,
         },
     }
 }

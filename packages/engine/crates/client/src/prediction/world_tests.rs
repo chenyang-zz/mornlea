@@ -171,7 +171,7 @@ fn mining_ray_sees_through_the_upper_half_of_an_open_door() {
         mine(&mut owner, &world, 1, true),
         MiningFeedback::Crack {
             target: BlockPos::new(5, 2, 0),
-            stage: 2,
+            stage: 0,
         }
     );
 }
@@ -187,8 +187,7 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
     let confirmed = MiningState::Active(
         ActiveMining::try_new(ActiveMiningParts {
             target,
-            progress: 2,
-            required: 5,
+            progress: 0.8,
             harvestable: true,
         })
         .unwrap(),
@@ -208,9 +207,9 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
     });
     let mut owner = owner(&active, &world);
     let crack = |stage| MiningFeedback::Crack { target, stage };
-    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(4));
-    assert_eq!(mine(&mut owner, &world, 1, true), crack(6));
-    assert_eq!(mine(&mut owner, &world, 2, true), crack(8));
+    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(8));
+    assert_eq!(mine(&mut owner, &world, 1, true), crack(8));
+    assert_eq!(mine(&mut owner, &world, 2, true), crack(9));
     assert_eq!(
         mine(&mut owner, &world, 3, true),
         MiningFeedback::Broken { target }
@@ -218,7 +217,7 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
     assert_eq!(owner.source_mining(), Some(confirmed));
     assert_eq!(world.block_at(dimension, target), Some(3));
     owner.reject_world(3, &world, dimension).unwrap();
-    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(8));
+    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(9));
     assert_eq!(
         mine(&mut owner, &world, 4, true),
         MiningFeedback::Broken { target }
@@ -294,6 +293,84 @@ fn rejection_never_replays_an_old_swing_against_a_replacement_block() {
             target: BlockPos::new(5, 2, 0),
         }
     );
+}
+
+#[test]
+fn confirmation_and_rejection_replay_preserve_confirmed_cooldown() {
+    let dimension = Dimension::OVERWORLD;
+    let first = BlockPos::new(5, 2, 0);
+    let second = BlockPos::new(6, 2, 0);
+    let before = world(dimension, |p| {
+        if p == first {
+            19
+        } else if p == second {
+            3
+        } else {
+            u16::from(p.y() == 0)
+        }
+    });
+    let after = world(dimension, |p| {
+        if p == second {
+            3
+        } else {
+            u16::from(p.y() == 0)
+        }
+    });
+    let mut owner = owner(
+        &authority(1, 0, dimension, [0.5, 1., 0.5], [0.; 3], true),
+        &before,
+    );
+    owner.select_item(domain::items::ITEM_IRON_HOE);
+    assert_eq!(
+        mine(&mut owner, &before, 1, true),
+        MiningFeedback::Broken { target: first }
+    );
+    mine(&mut owner, &before, 2, true);
+    mine(&mut owner, &before, 3, true);
+
+    let ack = authority(2, 1, dimension, [0.5, 1., 0.5], [0.; 3], true);
+    let ack = PlayerState::new(PlayerStateParts {
+        server_tick: ack.server_tick(),
+        last_input_sequence: ack.last_input_sequence(),
+        dimension: ack.dimension(),
+        motion: ack.motion(),
+        look: ack.look(),
+        locomotion: ack.locomotion(),
+        ready: ack.ready(),
+        reset: ack.reset(),
+        mining: MiningState::Cooldown(5),
+        survival: ack.survival(),
+        world: ack.world(),
+    });
+    owner.apply_world(&key(2), &ack, &after).unwrap();
+    assert_eq!(owner.mining, PredictedMining::Cooldown(3));
+    assert_eq!(
+        owner.projection().unwrap().mining_feedback(),
+        MiningFeedback::Idle
+    );
+
+    owner.reject_world(3, &after, dimension).unwrap();
+    assert_eq!(owner.mining, PredictedMining::Cooldown(4));
+    assert_eq!(
+        owner.projection().unwrap().mining_feedback(),
+        MiningFeedback::Idle
+    );
+
+    for (seq, expected) in [
+        (4, PredictedMining::Cooldown(3)),
+        (5, PredictedMining::Cooldown(2)),
+        (6, PredictedMining::Cooldown(1)),
+        (7, PredictedMining::Idle),
+    ] {
+        owner.begin_frame();
+        assert_eq!(mine(&mut owner, &after, seq, true), MiningFeedback::Idle);
+        assert_eq!(owner.mining, expected);
+    }
+    owner.begin_frame();
+    assert!(matches!(
+        mine(&mut owner, &after, 8, true),
+        MiningFeedback::Crack { target, .. } if target == second
+    ));
 }
 
 #[test]

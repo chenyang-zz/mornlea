@@ -332,27 +332,40 @@ impl AuthorityState {
         let mining = view
             .mining(key)
             .filter(|progress| progress.dimension == dimension)
-            .map(|progress| MiningObservation {
-                target: progress.target,
-                elapsed: progress.elapsed,
-                required: progress.required,
+            .and_then(|progress| match progress.state {
+                super::super::super::contracts::MiningEntry::Active {
+                    target,
+                    observed_block,
+                    progress,
+                    ..
+                } => Some(MiningObservation {
+                    target,
+                    observed_block,
+                    progress,
+                }),
+                super::super::super::contracts::MiningEntry::Cooldown { .. } => None,
             });
-        // Capacity is judged only on saturated progress on this target, by
-        // the same resolver the mining provider settles with: its capacity
-        // refusal is the exact condition that keeps the block in place. The
-        // saturation check also keeps the resolver off every other tick; an
-        // unbreakable block resolves to a protected-block refusal, never to
-        // a capacity one.
+        let mining_completed = view.runtime(key).is_some_and(|runtime| {
+            matches!(
+                &runtime.aux,
+                super::super::super::contracts::ActorAux::Companion {
+                    completed_mine: Some(completed),
+                    ..
+                } if completed.dimension == dimension
+                    && completed.target == target
+                    && completed.tick.checked_add(1) == Some(view.tick())
+            )
+        });
         let capacity_exceeded = mining.is_some_and(|progress| {
             progress.target == target
-                && progress.elapsed == progress.required
+                && progress.progress >= 1.0
                 && matches!(
                     super::super::super::mutation::resolve_companion_mine(id, target, view),
                     Err(RuleReject::Wire(RejectReason::HotbarFull))
                 )
         });
         let holds_item = place_block
-            .and_then(super::super::super::mutation::block_drop)
+            .and_then(super::super::super::mutation::companion_placeable_block)
             .zip(view.inventory(key))
             .is_some_and(|(item, inventory)| {
                 inventory
@@ -365,6 +378,7 @@ impl AuthorityState {
             approach_goal,
             target_block,
             mining,
+            mining_completed,
             capacity_exceeded,
             holds_item,
             eye_height: tunables.map_or(0.0, |tunables| tunables.eye_height()),

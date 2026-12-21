@@ -124,6 +124,7 @@ fn runtime(generation: u64, task: StoredCompanionTask) -> ActorRuntime {
             attempt: 0,
             task,
             mining_target: None,
+            completed_mine: None,
         },
     }
 }

@@ -39,9 +39,9 @@ fn seed_parts() -> PlayerStateParts {
         mining: MiningState::try_new(MiningStateParts {
             active: false,
             target: BlockPos::ORIGIN,
-            progress: 0,
-            required: 0,
+            progress: 0.0,
             harvestable: false,
+            destroy_delay: 0,
         })
         .expect("an all-zero inactive block is the idle union member"),
         survival: SurvivalState::try_new(SurvivalStateParts {
@@ -363,30 +363,34 @@ fn event_player_inactive_mining_block_with_residue_fails_conversion() {
     let idle = MiningStateParts {
         active: false,
         target: BlockPos::ORIGIN,
-        progress: 0,
-        required: 0,
+        progress: 0.0,
         harvestable: false,
+        destroy_delay: 0,
     };
     assert_eq!(MiningState::try_new(idle), Ok(MiningState::Idle));
+    assert_eq!(
+        MiningState::try_new(MiningStateParts {
+            destroy_delay: 5,
+            ..idle
+        }),
+        Ok(MiningState::Cooldown(5))
+    );
 
-    // An inactive block that still carries any part of a swing describes no
-    // legal union member: the client would have to guess whether a stale
-    // target still applies, so the conversion fails instead of inferring.
     for parts in [
         MiningStateParts {
             target: BlockPos::new(1, 2, 3),
             ..idle
         },
         MiningStateParts {
-            progress: 1,
-            ..idle
-        },
-        MiningStateParts {
-            required: 2,
+            progress: 0.5,
             ..idle
         },
         MiningStateParts {
             harvestable: true,
+            ..idle
+        },
+        MiningStateParts {
+            destroy_delay: 6,
             ..idle
         },
     ] {
@@ -396,6 +400,13 @@ fn event_player_inactive_mining_block_with_residue_fails_conversion() {
             "an inactive mining block with residue must fail the conversion"
         );
     }
+    assert_eq!(
+        MiningState::try_new(MiningStateParts {
+            progress: f32::NAN,
+            ..idle
+        }),
+        Err(DomainError::NonFiniteValue)
+    );
 }
 
 #[test]
@@ -403,51 +414,52 @@ fn event_player_active_mining_requires_progress_inside_the_open_range() {
     let active = MiningState::try_new(MiningStateParts {
         active: true,
         target: BlockPos::new(-4, 64, 7),
-        progress: 1,
-        required: 2,
+        progress: 0.5,
         harvestable: true,
+        destroy_delay: 0,
     })
-    .expect("one of two ticks is a swing in progress");
+    .expect("half progress is a swing in progress");
     let MiningState::Active(mining) = active else {
         panic!("an active block converts into the active union member");
     };
     assert_eq!(mining.target(), BlockPos::new(-4, 64, 7));
-    assert_eq!(mining.progress(), 1);
-    assert_eq!(mining.required(), 2);
+    assert_eq!(mining.progress(), 0.5);
     assert!(mining.harvestable());
 
-    // A completed swing is published as inactive, so a progress at or above
-    // the requirement is not a legal active block, and neither is a zero one.
     for parts in [
         MiningStateParts {
             active: true,
             target: BlockPos::ORIGIN,
-            progress: 0,
-            required: 2,
+            progress: 0.0,
             harvestable: false,
+            destroy_delay: 0,
         },
         MiningStateParts {
             active: true,
             target: BlockPos::ORIGIN,
-            progress: 2,
-            required: 2,
+            progress: 1.0,
             harvestable: false,
+            destroy_delay: 0,
+        },
+        MiningStateParts {
+            active: true,
+            target: BlockPos::ORIGIN,
+            progress: 0.5,
+            harvestable: false,
+            destroy_delay: 1,
         },
     ] {
         assert_eq!(
             MiningState::try_new(parts),
             Err(DomainError::InvalidMiningState),
-            "an active block outside 0<progress<required must fail the conversion"
+            "invalid active mining state must fail the conversion"
         );
     }
 
-    // The checked parts constructor carries the same rule on its own, so a
-    // caller that already knows the block is active cannot bypass it.
     assert_eq!(
         ActiveMining::try_new(ActiveMiningParts {
             target: BlockPos::ORIGIN,
-            progress: 0,
-            required: 2,
+            progress: 0.0,
             harvestable: false,
         }),
         Err(DomainError::InvalidMiningState)
@@ -455,22 +467,28 @@ fn event_player_active_mining_requires_progress_inside_the_open_range() {
     assert_eq!(
         ActiveMining::try_new(ActiveMiningParts {
             target: BlockPos::ORIGIN,
-            progress: 2,
-            required: 2,
+            progress: 1.0,
             harvestable: false,
         }),
         Err(DomainError::InvalidMiningState)
+    );
+    assert_eq!(
+        ActiveMining::try_new(ActiveMiningParts {
+            target: BlockPos::ORIGIN,
+            progress: f32::INFINITY,
+            harvestable: false,
+        }),
+        Err(DomainError::NonFiniteValue)
     );
     assert_eq!(
         ActiveMining::try_new(ActiveMiningParts {
             target: BlockPos::new(0, 319, 0),
-            progress: 1,
-            required: 2,
+            progress: 0.25,
             harvestable: false,
         })
-        .expect("one of two ticks is inside the open range")
+        .expect("quarter progress is inside the open range")
         .progress(),
-        1
+        0.25
     );
 }
 

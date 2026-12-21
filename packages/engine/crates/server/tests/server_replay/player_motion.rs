@@ -359,18 +359,22 @@ fn motion_preserves_sibling_runtime() {
         let mining = MiningProgress {
             actor,
             dimension: Dimension::OVERWORLD,
-            target: BlockPos::new(2, 1, 0),
-            observed_block: STONE,
-            tool_slot: HotbarSlot::new(0).unwrap(),
-            tool: ItemStack::default(),
-            elapsed: 3,
-            required: 10,
+            state: server::contracts::MiningEntry::Active {
+                target: BlockPos::new(2, 1, 0),
+                observed_block: STONE,
+                tool_slot: HotbarSlot::new(0).unwrap(),
+                tool: ItemStack::default(),
+                progress: 0.3,
+                last_delta: 0.1,
+                harvestable: false,
+                ticks: 3,
+            },
             last_tick: 0,
         };
         context
             .stage(RuleEffect::Mining {
                 actor,
-                progress: Some(mining.clone()),
+                progress: Some(mining),
             })
             .unwrap();
         let mut expected_actor = context.read().actor(actor).unwrap().clone();

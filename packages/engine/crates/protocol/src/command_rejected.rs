@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 use domain::RejectReason;
 
 /// Command reject reason IDs copied from the Go `CommandRejectReasonID` pin.

@@ -14,6 +14,7 @@
 use crate::event::locomotion::{LocomotionState, PlayerPose};
 use crate::identity::DomainError;
 use crate::locations::BlockPos;
+use crate::mining::MINING_DESTROY_DELAY;
 use crate::values::{Dimension, FiniteVec3, LookAngles};
 
 /// Authoritative health maximum, from the Go `core.MaxHealth`.
@@ -148,43 +149,31 @@ impl MotionState {
     }
 }
 
-/// One swing in progress against one block.
-///
-/// The fields are private because the record carries a rule of its own: a
-/// progress that is zero or at or above the requirement describes no swing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActiveMining {
     target: BlockPos,
-    progress: u16,
-    required: u16,
+    progress: f32,
     harvestable: bool,
 }
 
-/// Parts of one active mining block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActiveMiningParts {
     pub target: BlockPos,
-    pub progress: u16,
-    pub required: u16,
+    pub progress: f32,
     pub harvestable: bool,
 }
 
 impl ActiveMining {
-    /// Wraps one active mining block, requiring `0 < progress < required`.
-    ///
-    /// The upper bound is strict because the Go validator rejects a progress
-    /// at or above the requirement: a completed swing is published as an
-    /// inactive block instead of an active one that already finished. The
-    /// target coordinates carry no rule of their own, matching the Go
-    /// player-state validator.
     pub fn try_new(parts: ActiveMiningParts) -> Result<Self, DomainError> {
-        if parts.progress == 0 || parts.progress >= parts.required {
+        if !parts.progress.is_finite() {
+            return Err(DomainError::NonFiniteValue);
+        }
+        if parts.progress <= 0.0 || parts.progress >= 1.0 {
             return Err(DomainError::InvalidMiningState);
         }
         Ok(Self {
             target: parts.target,
             progress: parts.progress,
-            required: parts.required,
             harvestable: parts.harvestable,
         })
     }
@@ -193,12 +182,8 @@ impl ActiveMining {
         self.target
     }
 
-    pub fn progress(self) -> u16 {
+    pub fn progress(self) -> f32 {
         self.progress
-    }
-
-    pub fn required(self) -> u16 {
-        self.required
     }
 
     pub fn harvestable(self) -> bool {
@@ -206,51 +191,63 @@ impl ActiveMining {
     }
 }
 
-/// The mining union of one player state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MiningState {
     Idle,
+    Cooldown(u8),
     Active(ActiveMining),
 }
 
-/// Parts of one wire mining block: the active bit and the four fields the
-/// inactive and active members interpret differently.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MiningStateParts {
     pub active: bool,
     pub target: BlockPos,
-    pub progress: u16,
-    pub required: u16,
+    pub progress: f32,
     pub harvestable: bool,
+    pub destroy_delay: u8,
 }
 
 impl MiningState {
-    /// Converts one wire mining block into the semantic union.
-    ///
-    /// The conversion is checked rather than inferred. An inactive block has
-    /// to be entirely empty — an exact zero target, zero progress and
-    /// requirement and a false harvestable flag — because the Go validator
-    /// rejects an inactive block that still carries any part of a swing, and a
-    /// client that had to guess whether a stale target still applies could
-    /// disagree with the authority. An active block goes through the checked
-    /// `ActiveMining` constructor.
     pub fn try_new(parts: MiningStateParts) -> Result<Self, DomainError> {
+        if !parts.progress.is_finite() {
+            return Err(DomainError::NonFiniteValue);
+        }
         if !parts.active {
             if parts.target != BlockPos::ORIGIN
-                || parts.progress != 0
-                || parts.required != 0
+                || parts.progress.to_bits() != 0
                 || parts.harvestable
+                || parts.destroy_delay > MINING_DESTROY_DELAY
             {
                 return Err(DomainError::InvalidMiningState);
             }
-            return Ok(Self::Idle);
+            return Ok(if parts.destroy_delay == 0 {
+                Self::Idle
+            } else {
+                Self::Cooldown(parts.destroy_delay)
+            });
+        }
+        if parts.destroy_delay != 0 {
+            return Err(DomainError::InvalidMiningState);
         }
         Ok(Self::Active(ActiveMining::try_new(ActiveMiningParts {
             target: parts.target,
             progress: parts.progress,
-            required: parts.required,
             harvestable: parts.harvestable,
         })?))
+    }
+
+    pub fn cooldown(ticks: u8) -> Result<Self, DomainError> {
+        if ticks == 0 || ticks > MINING_DESTROY_DELAY {
+            return Err(DomainError::InvalidMiningState);
+        }
+        Ok(Self::Cooldown(ticks))
+    }
+
+    pub fn destroy_delay(self) -> u8 {
+        match self {
+            Self::Cooldown(ticks) => ticks,
+            Self::Idle | Self::Active(_) => 0,
+        }
     }
 }
 

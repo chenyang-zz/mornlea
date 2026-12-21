@@ -27,8 +27,8 @@ use client::contracts::{
 use client::presentation::FamilyRecords;
 use client::session::io::{MemoryConnector, MemoryPeer, TcpConnector, drain_frames};
 use client::session::login::LoginSession;
-use domain::{Identities, PlayerId};
-use protocol::{ClientHello, LoginStart, LoginSuccess, ServerHello, ServerPacket, write_frame};
+use domain::PlayerId;
+use protocol::{LoginStart, LoginSuccess, ServerPacket, write_frame};
 
 /// Which transport implementation the table drives. The red run of this table
 /// drove `Double` — the only transport behavior that existed at the contract
@@ -1095,17 +1095,6 @@ fn tcp_peer_close_and_connect_refusal_report_typed_close() {
     tcp.close(ticket).expect("release the failed transport");
 }
 
-/// The client's current-version hello frame through the landed encoder, the
-/// exact bytes the login owner queues on the transport.
-fn hello_frame() -> Vec<u8> {
-    let hello = ClientHello::new(Identities::current().protocol).expect("current hello");
-    write_frame(
-        ClientHello::PACKET_ID,
-        &hello.encode().expect("hello payload"),
-    )
-    .expect("hello frame")
-}
-
 /// The client's login start frame for one checked identity.
 fn login_frame(for_identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
@@ -1113,13 +1102,6 @@ fn login_frame(for_identity: &ClientIdentity) -> Vec<u8> {
         &for_identity.login().encode().expect("login payload"),
     )
     .expect("login frame")
-}
-
-/// The server's current-version hello frame.
-fn server_hello_frame() -> Vec<u8> {
-    frame_server_packet(&ServerPacket::ServerHello(
-        ServerHello::new(Identities::current().protocol).expect("current server hello"),
-    ))
 }
 
 /// The server's login success frame for one player.
@@ -1156,31 +1138,18 @@ fn login_session_over_memory_connector_capability() {
         .expect("pending epoch over the real capability");
     assert_eq!(
         peer.drain_sent(),
-        vec![hello_frame()],
-        "the hello frame is queued on the real outbound path"
+        vec![login_frame(&driver)],
+        "the login start is queued on the real outbound path"
     );
 
-    // The server hello arrives fragmented: the real assembler admits it only
-    // once complete, and the login start follows byte for byte.
-    let server_hello = server_hello_frame();
-    let split = server_hello.len() - 1;
-    peer.feed(&server_hello[..split]).expect("fragment staged");
+    let player = driver.login().player_id;
+    let success = login_success_frame(player);
+    let split = success.len() - 1;
+    peer.feed(&success[..split]).expect("fragment staged");
     let budget = ClientWorkBudget::try_new(4, 0).expect("step budget");
     let report = session.step(epoch, budget).expect("fragment-only step");
     assert_eq!(report.processed_messages(), 0, "no partial observation");
-    peer.feed(&server_hello[split..])
-        .expect("completion staged");
-    session.step(epoch, budget).expect("hello step");
-    assert_eq!(
-        peer.drain_sent(),
-        vec![login_frame(&driver)],
-        "the login start follows the accepted hello"
-    );
-
-    // The login success admits the session over the real transport.
-    let player = driver.login().player_id;
-    peer.feed(&login_success_frame(player))
-        .expect("success staged");
+    peer.feed(&success[split..]).expect("completion staged");
     session.step(epoch, budget).expect("login step");
     let visible = session.snapshot(epoch).expect("visible frame");
     let family = visible

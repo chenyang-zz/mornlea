@@ -55,18 +55,6 @@ impl TaskRunner {
         }
     }
 
-    /// One mining tick: keep holding, and use the settled progress as the
-    /// only completion and failure signal.
-    ///
-    /// - Progress regressing or its required ticks changing means another
-    ///   actor replaced the target: the task fails as world changed and the
-    ///   new block is never mined.
-    /// - Saturated progress with the block still present means the
-    ///   settlement refused for capacity; when the product cannot fit, the
-    ///   task fails as inventory full with the block unchanged.
-    /// - Progress gone with the target emptied completes the step only when
-    ///   the last observation was one tick short of the requirement (the
-    ///   settlement tick); otherwise another actor removed the block.
     fn hold_mining(
         &mut self,
         steps: &[PlanStep],
@@ -82,27 +70,24 @@ impl TaskRunner {
             .filter(|progress| progress.target == target);
         let Some(progress) = progress else {
             if block == AIR_BLOCK {
-                if self.mine_required != 0
-                    && self.mine_progress.saturating_add(1) >= self.mine_required
-                {
+                if observation.mining_completed {
                     return self.advance_step(steps);
                 }
                 return self.fail(TaskFailure::WorldChanged);
             }
-            // The block is present and no progress accumulated yet: keep
-            // holding; zero progress is the authority's out-of-reach signal.
             return self.hold(target);
         };
-        if self.mine_required != 0
-            && (progress.elapsed < self.mine_progress || progress.required != self.mine_required)
+        if self.mine_block != 0
+            && (progress.progress < self.mine_progress
+                || progress.observed_block != self.mine_block)
         {
             return self.fail(TaskFailure::WorldChanged);
         }
-        if progress.elapsed == progress.required && observation.capacity_exceeded {
+        if progress.progress >= 1.0 && observation.capacity_exceeded {
             return self.fail(TaskFailure::InventoryFull);
         }
-        self.mine_progress = progress.elapsed;
-        self.mine_required = progress.required;
+        self.mine_progress = progress.progress;
+        self.mine_block = progress.observed_block;
         self.hold(target)
     }
 

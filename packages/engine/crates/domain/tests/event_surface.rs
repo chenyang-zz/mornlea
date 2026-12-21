@@ -169,9 +169,9 @@ fn player_state() -> PlayerState {
         mining: MiningState::try_new(MiningStateParts {
             active: false,
             target: BlockPos::ORIGIN,
-            progress: 0,
-            required: 0,
+            progress: 0.0,
             harvestable: false,
+            destroy_delay: 0,
         })
         .expect("the idle block is exactly empty"),
         survival: SurvivalState::try_new(SurvivalStateParts {

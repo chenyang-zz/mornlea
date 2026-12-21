@@ -412,8 +412,8 @@ fn stale_retirement_does_not_poison_an_enabled_healthy_authority() {
 mod physical {
     use domain::{ChunkPos, Dimension, Identities, PlayerId};
     use protocol::{
-        ClientHello, ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar,
-        ServerPacket, State, encode_uvarint, read_frame_ref,
+        ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket, State,
+        read_frame_ref,
     };
     use server::core::{
         acquisition::LiveChunkPhase, chunk_driver::ChunkDriver, generation_worker::GenerationPool,
@@ -771,24 +771,6 @@ mod physical {
         clock: &StepClock,
     ) -> (Wire, SessionKey) {
         let mut wire = Wire::open(kind, &mut d.bind(s, &mut f.store), clock);
-        let hello = ClientPacket::ClientHello(
-            ClientHello::decode_inbound(&encode_uvarint(Identities::current().protocol)).unwrap(),
-        );
-        wire.send(
-            MemoryTransport::encode_frame(&hello).unwrap(),
-            &mut d.bind(s, &mut f.store),
-            clock,
-        );
-        assert!(matches!(
-            frame(
-                &mut wire,
-                &mut d.bind(s, &mut f.store),
-                clock,
-                State::Handshake
-            ),
-            ServerPacket::ServerHello(_)
-        ));
-        wire.acknowledge(1, &mut d.bind(s, &mut f.store));
         let start = LoginStart::new(player(), "Ada", 8).unwrap();
         wire.send(
             MemoryTransport::encode_frame(&ClientPacket::LoginStart(

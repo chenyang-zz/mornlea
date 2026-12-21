@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 use domain::Dimension;
 
 /// Fixed wire stride of one chunk resync request: the 8-byte sequence, the

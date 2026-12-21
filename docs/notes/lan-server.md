@@ -1,6 +1,6 @@
 ---
 doc_id: lan-server-guide
-doc_revision: 2026-12-12.3
+doc_revision: 2026-12-21.1
 language: en
 counterpart: lan-server.zh.md
 ---
@@ -8,7 +8,7 @@ counterpart: lan-server.zh.md
 
 [简体中文](lan-server.zh.md)
 
-`mornlea-server` hosts a world over TCP on a trusted LAN. It has no authentication or encryption. Keep the port off the public internet. Use matching server and client builds. The handshake rejects incompatible [protocol versions](compatibility.md).
+`mornlea-server` hosts a world over TCP on a trusted LAN. It has no authentication or encryption. Keep the port off the public internet. Build and run matching server and client builds; the [wire protocol](compatibility.md) uses a single unversioned layout with no version-negotiation handshake.
 
 ## Start and connect
 

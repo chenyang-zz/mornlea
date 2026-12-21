@@ -1,6 +1,6 @@
+use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
-use crate::server_hello::publish_packet;
 
 /// Fixed wire stride of one take-crafting-output payload: the 8-byte sequence
 /// alone, with no output recipe, count or destination field.
