@@ -20,7 +20,7 @@ fn configured_budget(rescans: usize) -> TickBudget {
 }
 
 #[test]
-fn configured_limits_match_go_fluid_tunables() {
+fn configured_budget_enforces_fluid_update_and_rescan_ceilings() {
     let max = configured_budget(1_048_576);
     assert_eq!(max.fluid_updates_per_dimension(), 65_536);
     assert_eq!(max.fluid_rescan_target_per_dimension(), 1_048_576);
@@ -41,7 +41,7 @@ fn reducer_accepts_the_checked_configured_budget() {
 }
 
 #[test]
-fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
+fn configured_tick_settles_large_budget_and_spreads_updated_level() {
     use domain::PlayerId;
     use protocol::{LoginStart, admit_login};
     use server::contracts::TransportKind;
@@ -58,8 +58,6 @@ fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
     authority.activate(session).unwrap();
 
     let dimension = Dimension::OVERWORLD;
-    // A layer of sources keeps the 4,095 flowing cells below it stable.
-    // In Y, Z, X order the source at (1, 16, 1) ends the first batch.
     let mut cells = Vec::new();
     for i in 0..4095 {
         cells.push((BlockPos::new(i % 16, i / 256 - 64, i / 16 % 16), LEVEL_1));
@@ -90,15 +88,15 @@ fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
         assert!(tick.counters.fluid_by_dimension.is_empty());
     }
     assert_eq!(authority.fluid_schedule().pending_fluid(dimension), 4099);
-    let tick = authority.advance_tick(budget).expect("both batches settle");
+    let tick = authority
+        .advance_tick(budget)
+        .expect("configured tick settles");
     assert_eq!(tick.counters.fluid_by_dimension, [(dimension, 4099)]);
-    // The source beats the second batch's level-2 write. The target must
-    // still spread from its original level 3 during this same tick.
     let ctx = TickContext::restage_full(&mut authority);
     assert_eq!(ctx.read().block(dimension, target), Some(LEVEL_1));
     assert_eq!(
         ctx.read().block(dimension, BlockPos::new(2, 16, 2)),
-        Some(SOURCE + 4)
+        Some(LEVEL_2)
     );
 }
 
@@ -321,7 +319,7 @@ fn edge_plane_carries_and_resumes_with_a_fresh_tick_budget() {
         pos: ChunkPos::new(0, 0),
     };
     let scope = BTreeSet::from([center]);
-    let mut first_ctx = TickContext::harness(&mut authority, configured_budget(4119));
+    let mut first_ctx = TickContext::harness(&mut authority, configured_budget(24));
     stage_environment(&mut first_ctx);
     ready_edge_chunks(&mut first_ctx, dimension);
 
@@ -333,7 +331,7 @@ fn edge_plane_carries_and_resumes_with_a_fresh_tick_budget() {
     assert_eq!(schedule.pending_fluid(dimension), 0);
     drop(first_ctx);
 
-    let mut next_ctx = TickContext::harness(&mut authority, configured_budget(4119));
+    let mut next_ctx = TickContext::harness(&mut authority, configured_budget(1_048_576));
     stage_environment(&mut next_ctx);
     ready_edge_chunks(&mut next_ctx, dimension);
     let next = provider::rescan_active_chunks(&mut schedule, &mut next_ctx, &scope, 1, 5)

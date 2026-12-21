@@ -1,28 +1,3 @@
-//! Fluid rescan and update scheduling replay.
-//!
-//! Every gate below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - Due order `(due, chunkX, chunkZ, y, z, x)` with earliest-due dedup, the
-//!   tick-start snapshot, strongest-level merge of overlapping outputs, sorted
-//!   commit, and requeue of each changed cell plus its six neighbors at
-//!   `now + delay` from `packages/server/fluid/queue.go` (`Queue.Advance`,
-//!   `lessPos`, `strongerWrite`, `sixNeighbors`, `Enqueue`).
-//! - The per-dimension update budget and the rescan target gating whole
-//!   sections from `packages/server/sim/realm/environment.go`
-//!   (`AdvanceFluids`, `runFluidRescans`, `rescanChunkFluids`): rescan phases
-//!   run before update phases, out-of-scope pending rescans drop their cursor
-//!   while carried work resumes next tick, and a section scan charges whole.
-//! - Single-cell rule evaluation through the accepted engine kernel, whose
-//!   table mirrors `packages/server/fluid/rules.go` (`evalCell`,
-//!   `flowingSurvives`, `Replaceable`).
-//! - The conflicting-writers terrain (two strengths racing for one cell with
-//!   the stronger winning regardless of enqueue order) mirrors
-//!   `TestAdvance_ConflictingWritesResolveToStrongest` in
-//!   `packages/server/fluid/advance_test.go`.
-//!
-//! No case chooses a value the oracles do not pin. Refusals and carries compare
-//! queue leftovers and world cells, not a bare `is_err`.
-
 use std::collections::BTreeSet;
 
 use domain::{
@@ -41,14 +16,14 @@ use storage::{Chunk, ContainerSnapshot, ItemStack, StorageKind};
 mod automatic;
 #[path = "fluids_global_budget.rs"]
 mod global_budget;
+#[path = "fluids_horizon.rs"]
+mod horizon;
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`.
-const AIR: u16 = 0; // `core.AirID`
-const STONE: u16 = 2; // `core.StoneID`
-const SOURCE: u16 = 27; // `core.WaterSourceID`
-const LEVEL_1: u16 = 28; // `core.WaterLevel1ID`
-const LEVEL_2: u16 = 29; // `core.WaterLevel2ID`
+const AIR: u16 = 0;
+const STONE: u16 = 2;
+const SOURCE: u16 = 27;
+const LEVEL_1: u16 = 28;
+const LEVEL_2: u16 = 29;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -179,6 +154,9 @@ fn flood_wheat_outputs_and_requires_environment_before_pop() {
         &[
             (source, SOURCE),
             (crop, 37),
+            (BlockPos::new(-1, 10, 0), STONE),
+            (BlockPos::new(0, 10, -1), STONE),
+            (BlockPos::new(0, 10, 1), STONE),
             (floor_a, STONE),
             (floor_b, STONE),
         ],
@@ -195,7 +173,7 @@ fn flood_wheat_outputs_and_requires_environment_before_pop() {
     assert_eq!(ctx.read().block(dimension, crop), Some(37));
     stage_environment(&mut ctx);
     let report = provider::update(&mut schedule, &mut ctx, 0, 5).expect("flood");
-    assert_eq!(report.applied, 2);
+    assert_eq!(report.applied, 1);
     assert_eq!(ctx.read().block(dimension, crop), Some(LEVEL_1));
     let view = ctx.read();
     let drops = view.drops(chunk_key(dimension, crop));
@@ -225,10 +203,16 @@ fn plant_capacity_retry_preserves_independent_water() {
         &[
             (source, SOURCE),
             (crop, 44),
+            (BlockPos::new(-1, 10, 0), STONE),
+            (BlockPos::new(0, 10, -1), STONE),
+            (BlockPos::new(0, 10, 1), STONE),
             (BlockPos::new(0, 9, 0), STONE),
             (BlockPos::new(1, 9, 0), STONE),
             (independent, SOURCE),
             (independent_air, AIR),
+            (BlockPos::new(9, 10, 0), STONE),
+            (BlockPos::new(10, 10, -1), STONE),
+            (BlockPos::new(10, 10, 1), STONE),
             (BlockPos::new(10, 9, 0), STONE),
             (BlockPos::new(11, 9, 0), STONE),
         ],
@@ -243,7 +227,7 @@ fn plant_capacity_retry_preserves_independent_water() {
     assert!(report.applied >= 1);
     assert_eq!(ctx.read().block(dimension, crop), Some(44));
     assert_eq!(ctx.read().block(dimension, independent_air), Some(LEVEL_1));
-    assert_eq!(schedule.fluid_due(dimension, crop), Some(5));
+    assert_eq!(schedule.fluid_due(dimension, source), Some(5));
     assert_eq!(ctx.read().drops(chunk_key(dimension, crop)).len(), 31);
 
     for slot in [0, 1] {
@@ -258,7 +242,6 @@ fn plant_capacity_retry_preserves_independent_water() {
     assert_eq!(ctx.read().block(dimension, crop), Some(LEVEL_1));
     let view = ctx.read();
     let drops = view.drops(chunk_key(dimension, crop));
-    // Go CropYieldRolls(7,5,Overworld,(1,10,0)) returns (2,1).
     assert!(
         drops
             .iter()
@@ -286,8 +269,14 @@ fn full_slots_merge_seed_and_wild_grass_has_no_output() {
         &[
             (source, SOURCE),
             (wheat, 37),
+            (BlockPos::new(-1, 10, 0), STONE),
+            (BlockPos::new(0, 10, -1), STONE),
+            (BlockPos::new(0, 10, 1), STONE),
             (grass_source, SOURCE),
             (grass, 84),
+            (BlockPos::new(4, 10, 0), STONE),
+            (BlockPos::new(5, 10, -1), STONE),
+            (BlockPos::new(5, 10, 1), STONE),
             (BlockPos::new(0, 9, 0), STONE),
             (BlockPos::new(1, 9, 0), STONE),
             (BlockPos::new(5, 9, 0), STONE),
@@ -343,7 +332,13 @@ fn boundary_flood_plant_policy_in_both_dimensions() {
             stage_environment(&mut ctx);
             ctx.preload_ready_chunk(ready_chunk(
                 dimension,
-                &[(source, SOURCE), (BlockPos::new(15, 9, 0), STONE)],
+                &[
+                    (source, SOURCE),
+                    (BlockPos::new(14, 10, 0), STONE),
+                    (BlockPos::new(15, 10, -1), STONE),
+                    (BlockPos::new(15, 10, 1), STONE),
+                    (BlockPos::new(15, 9, 0), STONE),
+                ],
             ));
             ctx.preload_ready_chunk(ready_chunk(
                 dimension,
@@ -391,17 +386,11 @@ fn boundary_flood_plant_policy_in_both_dimensions() {
     }
 }
 
-/// Budget and carry across two sorted dimensions: 513 due items per dimension
-/// against the frozen 512-updates-per-dimension ceiling leaves exactly one
-/// carry per dimension, and every changed cell requeues with its six neighbors
-/// at `now + delay` without overlap loss.
 #[test]
 fn two_dimensions_513() {
     let mut authority = authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     stage_environment(&mut ctx);
-    // The batch entry owns no queue port, so even a well-shaped fluid call
-    // reports zero without effect; a foreign phase refuses the same way.
     for phase in [RulePhase::FluidRescan, RulePhase::FluidUpdate] {
         let report = provider::run(
             &mut ctx,
@@ -430,12 +419,8 @@ fn two_dimensions_513() {
     let mut schedule = FluidSchedule::new();
     for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
         for index in 0..513 {
-            // Eight cells apart so no two requeue neighborhoods overlap; due
-            // order then follows the index and the last item carries.
             let pos = BlockPos::new(index * 8, 10, 0);
             schedule.enqueue_fluid(chunk_key(dimension, pos), pos, 0);
-            // A lone source over air with sealed sides spreads straight down,
-            // mirroring the vertical-priority oracle row.
             observe(&mut ctx, dimension, pos, SOURCE);
             observe(&mut ctx, dimension, BlockPos::new(pos.x(), 9, 0), AIR);
         }
@@ -452,11 +437,7 @@ fn two_dimensions_513() {
         }
     );
     for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
-        // One due-zero carry plus seven requeues (changed cell plus six
-        // neighbors) for each of the 512 processed items.
-        assert_eq!(schedule.pending_fluid(dimension), 1 + 512 * 7);
-        // Due order is `(due, chunkX, chunkZ, y, z, x)`, so the item with the
-        // greatest x is the one left behind in each dimension.
+        assert_eq!(schedule.pending_fluid(dimension), 1 + 512 * 2);
         let carried = BlockPos::new(512 * 8, 10, 0);
         assert_eq!(schedule.fluid_due(dimension, carried), Some(0));
         assert_eq!(
@@ -475,10 +456,6 @@ fn two_dimensions_513() {
     }
 }
 
-/// Section-aware rescan accounting: a mixed section scans whole at a cost of
-/// 4096 cells, a small target overshoots by at most one section, rescans run
-/// before updates, and a scope exit drops the cursor while carried sections
-/// resume next tick.
 #[test]
 fn rescan_section_overshoot() {
     let mut authority = authority();
@@ -486,8 +463,6 @@ fn rescan_section_overshoot() {
     let mut ctx = TickContext::harness(&mut authority, budget);
     stage_environment(&mut ctx);
     let mut schedule = FluidSchedule::new();
-    // Three in-scope sections with one observed source each, plus a pending
-    // section whose chunk leaves the active scope before the scan.
     let chunks = [
         ChunkPos::new(0, 0),
         ChunkPos::new(1, 0),
@@ -533,20 +508,16 @@ fn rescan_section_overshoot() {
         })
         .collect();
 
-    // Target 4097 authorizes two whole 4096-cell sections (spent reaches
-    // target + 4095) and refuses the third, which carries with its cursor.
     let report = provider::rescan(&mut schedule, &mut ctx, &scope, 0, 5).expect("rescan");
     assert_eq!(
         report,
         PhaseReport {
             examined: 2,
-            applied: 4,
+            applied: 2,
             carried: 1,
             rejected: 0,
         }
     );
-    // The out-of-scope section dropped its cursor; the refused section stays
-    // queued from its unmoved cursor, never lost and never double-processed.
     assert_eq!(schedule.pending_rescans(), 1);
     assert_eq!(
         schedule.rescan_queue(),
@@ -559,45 +530,35 @@ fn rescan_section_overshoot() {
             next_cell: 0,
         }]
     );
-    // Each mixed section enqueued its source plus the observed air below at
-    // `now + delay`; nothing is due yet, so the update phase that follows the
-    // rescan phase finds no work and resamples nothing.
-    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 4);
+    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 2);
     for source in sources.iter().take(2) {
+        assert_eq!(schedule.fluid_due(Dimension::OVERWORLD, *source), Some(5));
         assert_eq!(
             schedule.fluid_due(
                 Dimension::OVERWORLD,
                 BlockPos::new(source.x(), source.y() - 1, source.z())
             ),
-            Some(5)
+            None
         );
     }
     let update = provider::update(&mut schedule, &mut ctx, 0, 5).expect("update");
     assert_eq!(update, zero_report());
-    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 4);
+    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 2);
 }
 
-/// Snapshot merge: stale items skip at a uniform cost of one update unit each,
-/// overlapping outputs merge to the strongest level, and the commit lands in
-/// sorted order regardless of enqueue order.
 #[test]
-fn strongest_snapshot_merge() {
+fn deterministic_due_order_stale_skip_and_budget_carry() {
     let layout = |schedule: &mut FluidSchedule, ctx: &mut TickContext<'_>, order: &[BlockPos]| {
         for pos in order {
             schedule.enqueue_fluid(chunk_key(Dimension::OVERWORLD, *pos), *pos, 0);
         }
-        // The conflicting-writers terrain: a source and a level-2 flow race
-        // for the air between them over a stone floor.
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(0, 10, 0), SOURCE);
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(1, 10, 0), AIR);
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(2, 10, 0), LEVEL_2);
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(3, 10, 0), LEVEL_1);
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(4, 10, 0), SOURCE);
-        // A second independent source spreading into open air pins the sorted
-        // commit across more than one write.
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(10, 10, 0), SOURCE);
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(11, 10, 0), AIR);
-        // Stale queue items: already air, skipped at unit cost.
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(100, 10, 0), AIR);
         observe(ctx, Dimension::OVERWORLD, BlockPos::new(101, 10, 0), AIR);
         for x in [0, 1, 2, 3, 4, 10, 11] {
@@ -620,8 +581,6 @@ fn strongest_snapshot_merge() {
     let mut schedule = FluidSchedule::new();
     layout(&mut schedule, &mut ctx, &queued);
     let report = provider::update(&mut schedule, &mut ctx, 0, 5).expect("update");
-    // Seven selected items (five fluid, two uniform stale skips) cost one unit
-    // each; two cells actually change.
     assert_eq!(
         report,
         PhaseReport {
@@ -631,9 +590,6 @@ fn strongest_snapshot_merge() {
             rejected: 0,
         }
     );
-    // The level-1 spread from the source beats the level-3 spread from the
-    // level-2 flow; the level-2 flow itself survives on the tick-start
-    // snapshot where its stronger level-1 neighbor is still present.
     assert_eq!(
         ctx.read()
             .block(Dimension::OVERWORLD, BlockPos::new(1, 10, 0)),
@@ -655,8 +611,6 @@ fn strongest_snapshot_merge() {
         Some(SOURCE)
     );
 
-    // Reversed enqueue order reaches the identical state: the merge does not
-    // depend on processing order.
     let mut authority_reversed = authority();
     let mut ctx_reversed = TickContext::harness(&mut authority_reversed, TickBudget::full());
     stage_environment(&mut ctx_reversed);
@@ -679,8 +633,6 @@ fn strongest_snapshot_merge() {
         Some(LEVEL_1)
     );
 
-    // A budget of five against seven unit-cost items processes exactly five in
-    // due order and carries two, pinning the uniform per-item cost.
     let mut authority_tight = authority();
     let budget = TickBudget::try_new(4096, 5, 65536, 65536, 65536).expect("budget");
     let mut ctx_tight = TickContext::harness(&mut authority_tight, budget);

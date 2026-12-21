@@ -18,12 +18,6 @@
 //! Snow markers pin its retained player capture and bounded copied-cell settlement. These
 //! source guards separately qualify call order; other provider integration
 //! coverage retains its existing owners.
-//!
-//! The closing case is different: a placement and a tilling stage real dirt
-//! through providers the test drives directly on a seeded context, and the
-//! reducer's own dirty-driven derivation plus the fluid and support bodies
-//! prove the same-tick cascade genuinely. No endpoint seeding is involved;
-//! the row order around it stays with the source guard above.
 
 use std::collections::BTreeSet;
 
@@ -257,6 +251,7 @@ const DISPATCH_CHAIN: &[&str] = &[
     "source_player_restore::settle_action_costs",
     "crafting::run",
     "supports::run",
+    "feed_fluid_schedule",
     "environment::run",
 ];
 
@@ -604,16 +599,8 @@ fn support_call() -> RuleCall<'static> {
     }
 }
 
-/// A placed block reaches fluid evaluation and support sweeping in the same
-/// tick: the placement stages dirt, the reducer's dirty-driven derivation
-/// queues the cell plus its six neighbors for fluid update while firing no
-/// moisture arm for plain dirt, the update examines every queued cell
-/// without touching the solid, and the support sweep removes the wild grass
-/// the fresh dirt no longer holds. A tilled cell in the same scene proves
-/// the moisture arm genuinely: new farmland queues one candidate the
-/// moisture pass examines.
 #[test]
-fn place_reaches_fluid_and_support_same_tick() {
+fn place_and_till_skip_dry_fluid_and_reach_farmland_and_support() {
     let placed = BlockPos::new(0, 65, 1);
     let tilled = BlockPos::new(2, 65, 0);
     let mut state = authority();
@@ -645,15 +632,12 @@ fn place_reaches_fluid_and_support_same_tick() {
         durability: 0,
     };
     context.preload_inventory(actor, inventory);
-    // Placement ray south: air, air, dirt face with stone below; the grass
-    // above the target waits for the support sweep.
     for (pos, block) in [
         (BlockPos::new(0, 65, 0), AIR),
         (placed, AIR),
         (BlockPos::new(0, 66, 1), SHORT_GRASS),
         (BlockPos::new(0, 64, 1), STONE),
         (BlockPos::new(0, 65, 2), DIRT),
-        // Tilling ray east, clear of the placement lane.
         (BlockPos::new(1, 65, 0), AIR),
         (tilled, DIRT),
         (BlockPos::new(2, 66, 0), AIR),
@@ -680,28 +664,23 @@ fn place_reaches_fluid_and_support_same_tick() {
             .iter()
             .any(|cell| cell.pos == tilled && cell.block == FARMLAND_DRY)
     );
-    // Dirty-driven fluid queue: each changed cell plus its six neighbors,
-    // sharing no cell here, all due now.
     let mut fluid = fluids::FluidSchedule::new();
-    step::feed_fluid_schedule(&mut fluid, &context, 0);
+    step::feed_fluid_schedule(&mut fluid, &context, 5);
     assert_eq!(
         fluid.pending_fluid(Dimension::OVERWORLD),
-        14,
-        "both dirt cells reach fluid evaluation with their neighborhoods"
+        0,
+        "dry dirt placements do not wake fluid updates"
     );
-    // Only the fresh farmland fires a moisture arm; plain dirt queues
-    // nothing, matching the source facade's two arms.
     let mut farm = farmland::FarmlandSchedule::new();
     step::feed_farmland_schedule(&mut farm, &context, 0);
     assert_eq!(farm.pending_candidates(Dimension::OVERWORLD), 1);
     let scope: BTreeSet<ChunkKey> = changed.iter().map(|cell| cell.key).collect();
-    let update = fluids::update(&mut fluid, &mut context, 0, 5).expect("fluid update");
-    assert_eq!(update.examined, 14);
+    let update = fluids::update(&mut fluid, &mut context, 5, 5).expect("fluid update");
+    assert_eq!(update.examined, 0);
     assert_eq!(update.applied, 0, "no fluid is present to flow");
     assert_eq!(
         context.read().block(Dimension::OVERWORLD, placed),
-        Some(DIRT),
-        "fluid evaluation leaves the solid placement untouched"
+        Some(DIRT)
     );
     let moisture = farmland::advance(&mut farm, &mut context, &scope, 0).expect("moisture check");
     assert_eq!(moisture.examined, 1, "the fresh farmland is rechecked");

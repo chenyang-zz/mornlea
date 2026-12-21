@@ -1,97 +1,152 @@
-use super::KernelError;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-pub enum NeighborSlot {
-    SelfCell = 0,
-    Above = 1,
-    Below = 2,
-    PosX = 3,
-    NegX = 4,
-    PosZ = 5,
-    NegZ = 6,
+pub enum FluidDirection {
+    Down = 0,
+    Up = 1,
+    North = 2,
+    South = 3,
+    West = 4,
+    East = 5,
+}
+
+impl FluidDirection {
+    pub const HORIZONTAL: [Self; 4] = [Self::North, Self::South, Self::West, Self::East];
+
+    pub const fn offset(self) -> [i32; 3] {
+        match self {
+            Self::Down => [0, -1, 0],
+            Self::Up => [0, 1, 0],
+            Self::North => [0, 0, -1],
+            Self::South => [0, 0, 1],
+            Self::West => [-1, 0, 0],
+            Self::East => [1, 0, 0],
+        }
+    }
+
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::Down => Self::Up,
+            Self::Up => Self::Down,
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::West => Self::East,
+            Self::East => Self::West,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FluidChange {
-    pub slot: NeighborSlot,
-    pub block: u16,
+pub enum RawWater {
+    None,
+    Source,
+    Flowing(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FluidWrites {
-    pub(crate) changes: [FluidChange; 4],
-    pub(crate) len: usize,
+pub enum WaterState {
+    Empty,
+    Source,
+    Flowing { amount: u8 },
+    Falling,
 }
 
-impl Default for FluidWrites {
+impl WaterState {
+    pub const fn amount(self) -> u8 {
+        match self {
+            Self::Empty => 0,
+            Self::Source | Self::Falling => 8,
+            Self::Flowing { amount } => amount,
+        }
+    }
+
+    pub const fn is_source(self) -> bool {
+        matches!(self, Self::Source)
+    }
+
+    pub const fn is_falling(self) -> bool {
+        matches!(self, Self::Falling)
+    }
+
+    pub const fn is_empty(self) -> bool {
+        matches!(self, Self::Empty)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallOcclusion {
+    Empty,
+    FullCube,
+    Partial,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FluidBlockInfo {
+    pub can_hold_water: bool,
+    pub solid_support: bool,
+    pub raw_water: RawWater,
+    pub occludes_wall: WallOcclusion,
+}
+
+impl FluidBlockInfo {
+    pub const SEALED: Self = Self {
+        can_hold_water: false,
+        solid_support: true,
+        raw_water: RawWater::None,
+        occludes_wall: WallOcclusion::FullCube,
+    };
+
+    pub const fn is_water(self) -> bool {
+        !matches!(self.raw_water, RawWater::None)
+    }
+
+    pub const fn is_source(self) -> bool {
+        matches!(self.raw_water, RawWater::Source)
+    }
+
+    pub const fn is_spread_target(self) -> bool {
+        self.can_hold_water && matches!(self.raw_water, RawWater::None)
+    }
+
+    pub const fn supports_infinite_water(self) -> bool {
+        self.solid_support || self.is_source()
+    }
+}
+
+pub trait FluidWorld {
+    fn block_info(&mut self, pos: [i32; 3]) -> FluidBlockInfo;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FluidTargetWrite {
+    pub pos: [i32; 3],
+    pub state: WaterState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FluidStepOutput {
+    pub self_write: Option<WaterState>,
+    pub requeue_self: bool,
+    pub(crate) spread_writes: [FluidTargetWrite; 5],
+    pub(crate) spread_len: u8,
+}
+
+impl Default for FluidStepOutput {
     fn default() -> Self {
         Self {
-            changes: [FluidChange {
-                slot: NeighborSlot::SelfCell,
-                block: 0,
-            }; 4],
-            len: 0,
+            self_write: None,
+            requeue_self: false,
+            spread_writes: [FluidTargetWrite {
+                pos: [0; 3],
+                state: WaterState::Empty,
+            }; 5],
+            spread_len: 0,
         }
     }
 }
 
-impl FluidWrites {
-    pub fn changes(&self) -> &[FluidChange] {
-        &self.changes[..self.len]
-    }
-}
-
-pub trait FluidEvalOp {
-    fn evaluate(&self, items: &[[u16; 7]], dst: &mut [FluidWrites]) -> Result<usize, KernelError>;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RescanSection<'a> {
-    Uniform(u16),
-    Dense(&'a [u16; 4096]),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RescanView<'a> {
-    pub(crate) sections: [RescanSection<'a>; 24],
-    pub(crate) skirt: &'a [[u16; 384]; 68],
-    pub(crate) metadata: &'a [Option<u16>; 216],
-    pub(crate) center: [i32; 2],
-}
-
-impl<'a> RescanView<'a> {
-    pub fn try_new(
-        sections: [RescanSection<'a>; 24],
-        skirt: &'a [[u16; 384]; 68],
-        metadata: &'a [Option<u16>; 216],
-        center: [i32; 2],
-    ) -> Result<Self, KernelError> {
-        for &c in &center {
-            let base = (c as i64)
-                .checked_mul(16)
-                .ok_or(KernelError::InvalidInput)?;
-            if base.checked_sub(1).is_none() || base.checked_add(16).is_none() {
-                return Err(KernelError::InvalidInput);
-            }
-            if base - 1 < i32::MIN as i64 || base + 16 > i32::MAX as i64 {
-                return Err(KernelError::InvalidInput);
-            }
-        }
-        Ok(Self {
-            sections,
-            skirt,
-            metadata,
-            center,
-        })
-    }
-
-    pub fn sections(&self) -> &[RescanSection<'a>; 24] {
-        &self.sections
-    }
-
-    pub fn center(&self) -> [i32; 2] {
-        self.center
+impl FluidStepOutput {
+    pub fn spread_writes(&self) -> &[FluidTargetWrite] {
+        &self.spread_writes[..usize::from(self.spread_len)]
     }
 }
 
@@ -104,49 +159,15 @@ pub struct RescanRange {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RescanRequest<'a> {
-    pub view: RescanView<'a>,
-    pub range: RescanRange,
-    pub start_section: u8,
-    pub budget: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RescanSummary {
-    pub written: usize,
+pub struct RescanSectionOutcome {
     pub spent: u32,
-    pub done: bool,
-    pub next_section: u8,
+    pub emitted: usize,
 }
 
-pub struct RescanScratch {
-    #[allow(dead_code)]
-    pub(crate) positions: Vec<[i32; 3]>,
-    #[allow(dead_code)]
-    pub(crate) capacity: usize,
-}
-
-impl RescanScratch {
-    pub fn try_with_capacity(max_positions: usize) -> Result<Self, KernelError> {
-        if max_positions > 124416 {
-            return Err(KernelError::InvalidInput);
-        }
-        let mut positions = Vec::new();
-        positions
-            .try_reserve_exact(max_positions)
-            .map_err(|_| KernelError::Allocation)?;
-        Ok(Self {
-            positions,
-            capacity: max_positions,
-        })
-    }
-}
-
-pub trait FluidRescanOp {
-    fn rescan(
-        &self,
-        request: &RescanRequest<'_>,
-        scratch: &mut RescanScratch,
-        dst: &mut [[i32; 3]],
-    ) -> Result<RescanSummary, KernelError>;
+pub trait FluidRescanWorld {
+    fn section_uniform(&self, section: usize) -> Option<FluidBlockInfo>;
+    fn section_has_fluid(&self, section: usize) -> Option<bool>;
+    fn neighbor_section_uniform(&self, dx: i32, dz: i32, section: usize) -> Option<FluidBlockInfo>;
+    fn cell_info(&self, lx: i32, y: i32, lz: i32) -> FluidBlockInfo;
+    fn world_pos(&self, lx: i32, y: i32, lz: i32) -> [i32; 3];
 }

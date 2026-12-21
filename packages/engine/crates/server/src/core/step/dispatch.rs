@@ -171,8 +171,6 @@ pub(super) fn dispatch_rows(
     let furnace_interest = furnace_interest(context, &active_keys);
     furnaces::advance(context, &furnace_interest)?;
     fluids::run(context, batch_call(RulePhase::FluidRescan))?;
-    // Rescan reads the carried cursors: sections the scope dropped leave,
-    // unstarted ones carry with their cursors for the next tick.
     let mut scope: BTreeSet<ChunkKey> = active_keys.iter().copied().collect();
     let fluid_delay = context
         .read()
@@ -183,15 +181,12 @@ pub(super) fn dispatch_rows(
         .tunables
         .fluid_delay();
     fluids::rescan_active_chunks(fluid_schedule, context, &scope, tick, fluid_delay)?;
-    // Changed blocks extend farmland interest only. Fluid simulation stays
-    // inside the active Ready chunks captured by the rescan.
+    fluids::run(context, batch_call(RulePhase::FluidUpdate))?;
+    fluids::update(fluid_schedule, context, tick, fluid_delay)?;
+    farmland::run(context, batch_call(RulePhase::Farmland))?;
     for observed in context.changed_blocks() {
         scope.insert(observed.key);
     }
-    fluids::run(context, batch_call(RulePhase::FluidUpdate))?;
-    feed_fluid_schedule(fluid_schedule, context, tick);
-    fluids::update(fluid_schedule, context, tick, fluid_delay)?;
-    farmland::run(context, batch_call(RulePhase::Farmland))?;
     feed_farmland_schedule(farmland_schedule, context, tick);
     farmland::advance(farmland_schedule, context, &scope, tick)?;
     crops::run(context, batch_call(RulePhase::Trample))?;
@@ -217,6 +212,7 @@ pub(super) fn dispatch_rows(
     source_player_restore::settle_action_costs(source_players, context)?;
     crafting::run(context, batch_call(RulePhase::WorkbenchLifecycle))?;
     supports::run(context, batch_call(RulePhase::Support))?;
+    feed_fluid_schedule(fluid_schedule, context, tick.saturating_add(fluid_delay));
     environment::run(context, batch_call(RulePhase::EnvironmentEnd))?;
     Ok(())
 }

@@ -1134,221 +1134,6 @@
       ]
     },
     {
-      "id": "kernel.mornlea_fluid_eval_batch",
-      "kind": "kernel",
-      "role": "event",
-      "current_version": "current",
-      "supported_versions": [
-        "current"
-      ],
-      "source": "packages/engine/include/mornlea_engine.h",
-      "eventual_owner": "mornlea_engine",
-      "numeric_semantics": "deterministic integer fluid ranks; little-endian packed records; fail closed on overflow",
-      "sources": [
-        {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
-          "sha256": "sha256:97d690cae1a2f57f6ed25dca33421c0ce80693f669275869c722cdf88842e991"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/fluid_eval.rs",
-          "sha256": "sha256:2f38cfe2b0935d3dee4db31f1e8b15f94627120641f93a404681528bc7c45872"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:ce0f1964638008f13261b85a6e0a9ed4460d35a34c7b16c6ce8b579d634545f1"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/fluid.rs",
-          "sha256": "sha256:86ec179e4b136807f7a40342d3b7c1e44765546a0563a6b4712ef018df381b3c"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/fluid_eval.rs",
-          "sha256": "sha256:47388034bccf3e27f397a9c784c1634a6c8290d7d58bc71c84f576e75cac1a67"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:edfd120f29e3e1541c5e5209b1159b6850350b749ecfdcf0ba96cb34c4e8b83d"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:d92754667854fd530b9053ed5febc2e13365d919712d163aa349e69b92c42b9a"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
-          "sha256": "sha256:186280212a1095e6c44396e8e3e0c68edba4d421dc4dc29515caf60d080323ad"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_eval.rs",
-          "sha256": "sha256:d035b53d6c24476635199a99ac04e8adb392f8696b4559896c622a274d9682ba"
-        },
-        {
-          "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
-        },
-        {
-          "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
-        }
-      ],
-      "cases": [
-        "kernel.mornlea_fluid_eval_batch/current/count-4097",
-        "kernel.mornlea_fluid_eval_batch/current/malformed-length",
-        "kernel.mornlea_fluid_eval_batch/current/vertical-priority"
-      ]
-    },
-    {
-      "id": "kernel.mornlea_fluid_rescan",
-      "kind": "kernel",
-      "role": "event",
-      "current_version": "current",
-      "supported_versions": [
-        "current"
-      ],
-      "source": "packages/engine/include/mornlea_engine.h",
-      "eventual_owner": "mornlea_engine",
-      "numeric_semantics": "deterministic integer fluid ranks; little-endian packed records; fail closed on overflow",
-      "sources": [
-        {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
-          "sha256": "sha256:cba27a20864be43122e1cdbc576f4e3c5105f97dbf469361255c890d29bceab9"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/ffi/fluid.rs",
-          "sha256": "sha256:97d690cae1a2f57f6ed25dca33421c0ce80693f669275869c722cdf88842e991"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/fluid_eval.rs",
-          "sha256": "sha256:2f38cfe2b0935d3dee4db31f1e8b15f94627120641f93a404681528bc7c45872"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/fluid_rescan.rs",
-          "sha256": "sha256:e7e0d8763190e53bd5db7151319314e08e244d2ea2770c92e08281f0a6e353ad"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/fluid_rescan/byte_view.rs",
-          "sha256": "sha256:dd68020508e7a4103ad005d5a672f1dd44f77f7cf6b3ba9bc488bc1397d24add"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:ce0f1964638008f13261b85a6e0a9ed4460d35a34c7b16c6ce8b579d634545f1"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/fluid.rs",
-          "sha256": "sha256:86ec179e4b136807f7a40342d3b7c1e44765546a0563a6b4712ef018df381b3c"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/fluid_rescan.rs",
-          "sha256": "sha256:b614e6555e5ce0737c88a152f057edcf5ccd0bc52cbc7c74270a85f41d24b019"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:edfd120f29e3e1541c5e5209b1159b6850350b749ecfdcf0ba96cb34c4e8b83d"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/worldgen.rs",
-          "sha256": "sha256:d92754667854fd530b9053ed5febc2e13365d919712d163aa349e69b92c42b9a"
-        },
-        {
-          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
-          "sha256": "sha256:186280212a1095e6c44396e8e3e0c68edba4d421dc4dc29515caf60d080323ad"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
-        },
-        {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/fluid_rescan.rs",
-          "sha256": "sha256:d88deed21840e4b74c58fde6d79653e128e471e05311f1e3cfe51c5bad2834e4"
-        },
-        {
-          "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
-        },
-        {
-          "path": "packages/engine/tests/runtime_corpus.rs",
-          "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
-        }
-      ],
-      "cases": [
-        "kernel.mornlea_fluid_rescan/current/budget-one-retry",
-        "kernel.mornlea_fluid_rescan/current/budget-one-short",
-        "kernel.mornlea_fluid_rescan/current/interior-source",
-        "kernel.mornlea_fluid_rescan/current/outer-missing-halo"
-      ]
-    },
-    {
       "id": "kernel.mornlea_lod_shell",
       "kind": "kernel",
       "role": "event",
@@ -1362,7 +1147,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
+          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1414,7 +1199,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
+          "sha256": "sha256:a525067511dd76a3277b10ef5467a83c7f2ef10f42fcdede2349777e600c4303"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/lod.rs",
@@ -1422,7 +1207,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
+          "sha256": "sha256:bae96918c99161e9597471c2ac6343b42cabe3d1594b3093af6d1d23bdb1c090"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1474,7 +1259,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
+          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1538,7 +1323,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
+          "sha256": "sha256:a525067511dd76a3277b10ef5467a83c7f2ef10f42fcdede2349777e600c4303"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/mesh.rs",
@@ -1546,7 +1331,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
+          "sha256": "sha256:bae96918c99161e9597471c2ac6343b42cabe3d1594b3093af6d1d23bdb1c090"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1597,7 +1382,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
+          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1645,7 +1430,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
+          "sha256": "sha256:a525067511dd76a3277b10ef5467a83c7f2ef10f42fcdede2349777e600c4303"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/tree_blocks.rs",
@@ -1653,7 +1438,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
+          "sha256": "sha256:bae96918c99161e9597471c2ac6343b42cabe3d1594b3093af6d1d23bdb1c090"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1704,7 +1489,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
+          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1756,7 +1541,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
+          "sha256": "sha256:a525067511dd76a3277b10ef5467a83c7f2ef10f42fcdede2349777e600c4303"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_chunk.rs",
@@ -1764,7 +1549,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
+          "sha256": "sha256:bae96918c99161e9597471c2ac6343b42cabe3d1594b3093af6d1d23bdb1c090"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1815,7 +1600,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:d3c3e8ff75c81ce191de2ce984080615f40a8ba5dc456914335b47ca83d20cce"
+          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1867,7 +1652,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
+          "sha256": "sha256:a525067511dd76a3277b10ef5467a83c7f2ef10f42fcdede2349777e600c4303"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_probe.rs",
@@ -1875,7 +1660,7 @@
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
-          "sha256": "sha256:25caf82998d0cf4948394c02bee2ef68b6a3d9146eadd3e84c4a3f8713d469fa"
+          "sha256": "sha256:bae96918c99161e9597471c2ac6343b42cabe3d1594b3093af6d1d23bdb1c090"
         },
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
@@ -1967,7 +1752,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:eca598ca39c2b3f1c9ef759d7b66cd3a04c02054cd09dd8cb4bbb4e14d047f47"
+          "sha256": "sha256:a525067511dd76a3277b10ef5467a83c7f2ef10f42fcdede2349777e600c4303"
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/path_grid.rs",
@@ -17535,167 +17320,6 @@
         "0"
       ],
       "rust_consumer": "mornlea_domain"
-    },
-    {
-      "id": "kernel.mornlea_fluid_eval_batch/current/count-4097",
-      "family": "kernel.mornlea_fluid_eval_batch",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 49164
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-eval/count-4097.input.bin",
-        "sha256": "sha256:5edd86d596cba25e2ab6ac858ba3946af301b5bf6c3b1ce7af652ffdb3a8b3ec"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-eval/count-4097.expected.json",
-        "sha256": "sha256:96355175fb6e00a5f12e25e910bb675f6cf7c8a73abe35eb6f682cbcd352638f"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_fluid_eval_batch/current/malformed-length",
-      "family": "kernel.mornlea_fluid_eval_batch",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 12
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-eval/malformed-length.input.bin",
-        "sha256": "sha256:2a5443d10c69438398fc0ed5e3efc99eb02ae33d1b7828659cae6899ea74b9a6"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-eval/malformed-length.expected.json",
-        "sha256": "sha256:d8b5f581ab6c7d31d88ee55fb7f9537f7f8a4ca05cd3a8a9b53f44a16a073933"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_fluid_eval_batch/current/vertical-priority",
-      "family": "kernel.mornlea_fluid_eval_batch",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 24
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-eval/vertical-priority.input.bin",
-        "sha256": "sha256:34462802ef2a45f1352e7c6be998509c6099692b5cb0cfc8ee5530fc9a3a9e72"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-eval/vertical-priority.expected.json",
-        "sha256": "sha256:c0ab9f96518110d8c6bae0a395576be0baad0e0617530dac9422dbc8b34eb27a"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_fluid_rescan/current/budget-one-retry",
-      "family": "kernel.mornlea_fluid_rescan",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 8
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/budget-one-retry.input.bin",
-        "sha256": "sha256:0262794cfa1a343804b4ffc07d50e84782349400b1aa8b8ee5979e3212b803d0"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/budget-one-retry.expected.json",
-        "sha256": "sha256:cc6550788db87e94b97c20e2010c4c21ad5893310b1df1139422260dad509f63"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_fluid_rescan/current/budget-one-short",
-      "family": "kernel.mornlea_fluid_rescan",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "short",
-        "output_capacity": 7
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/budget-one-short.input.bin",
-        "sha256": "sha256:0262794cfa1a343804b4ffc07d50e84782349400b1aa8b8ee5979e3212b803d0"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/budget-one-short.expected.json",
-        "sha256": "sha256:486a79f5af6cec08af53b9a596221f876968e2bdb3266e4374223ab2460e338f"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_fluid_rescan/current/interior-source",
-      "family": "kernel.mornlea_fluid_rescan",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 20
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/interior-source.input.bin",
-        "sha256": "sha256:39484851df3eb4c71e9144a60ecaa6ee51b07249254bf62d79904a12db6e1da9"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/interior-source.expected.json",
-        "sha256": "sha256:7561a7349a2cd68e13f6fd5dc8afbfcc059fb4713d8e6e4ccaa686889ec66c96"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
-    },
-    {
-      "id": "kernel.mornlea_fluid_rescan/current/outer-missing-halo",
-      "family": "kernel.mornlea_fluid_rescan",
-      "version": "current",
-      "operation": "kernel",
-      "arguments": {
-        "buffer_variant": "normal",
-        "output_capacity": 64
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/outer-missing-halo.input.bin",
-        "sha256": "sha256:111383ba4187b33291432fe55f2c463fdd988ec236386f0be367366cb7002675"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/kernel/fluid-rescan/outer-missing-halo.expected.json",
-        "sha256": "sha256:7a9e33ed122016322786bb593a8bf6fcf8b14b90dce67acdde3f0583f039c5a5"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_engine"
     },
     {
       "id": "kernel.mornlea_lod_shell/current/exact-needed-retry",

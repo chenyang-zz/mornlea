@@ -15,14 +15,6 @@ mod tree_blocks;
 mod lod;
 
 #[allow(dead_code)]
-#[path = "numerical_migration/fluid_eval.rs"]
-mod fluid_eval;
-
-#[allow(dead_code)]
-#[path = "numerical_migration/fluid_rescan.rs"]
-mod fluid_rescan;
-
-#[allow(dead_code)]
 #[path = "numerical_migration/mesh.rs"]
 mod mesh;
 
@@ -73,20 +65,6 @@ unsafe extern "C" {
         output_capacity: usize,
         output_len: *mut usize,
     ) -> u32;
-    fn mornlea_fluid_eval_batch(
-        input: *const u8,
-        input_len: usize,
-        output: *mut u8,
-        output_capacity: usize,
-        output_len: *mut usize,
-    ) -> u32;
-    fn mornlea_fluid_rescan(
-        input: *const u8,
-        input_len: usize,
-        output: *mut u8,
-        output_capacity: usize,
-        output_len: *mut usize,
-    ) -> u32;
     fn mornlea_mesh_section(
         input: *const u8,
         input_len: usize,
@@ -107,8 +85,6 @@ const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
     ("kernel.mornlea_worldgen_probe", "current"),
     ("kernel.mornlea_tree_blocks", "current"),
     ("kernel.mornlea_lod_shell", "current"),
-    ("kernel.mornlea_fluid_eval_batch", "current"),
-    ("kernel.mornlea_fluid_rescan", "current"),
     ("kernel.mornlea_mesh_section", "current"),
     ("kernel.pathfind", "1"),
 ];
@@ -118,8 +94,6 @@ const ENGINE_BOUNDARY_LABELS: &[&str] = &[
     "kernel.mornlea_worldgen_probe/current/query-65",
     "kernel.mornlea_tree_blocks/current/short-by-one",
     "kernel.mornlea_lod_shell/current/exact-needed-short",
-    "kernel.mornlea_fluid_eval_batch/current/count-4097",
-    "kernel.mornlea_fluid_rescan/current/budget-one-short",
     "kernel.mornlea_mesh_section/current/model-plant-late-overflow",
     "kernel.pathfind/1/goal-pop-4097",
 ];
@@ -290,79 +264,6 @@ fn execute_engine_lod(case: &FrozenCase) -> serde_json::Value {
         fields.insert(
             "used_payload_sha256".to_string(),
             serde_json::Value::String(engine_digest_hex(&output)),
-        );
-    } else if status == 7 {
-        fields.insert(
-            "needed_bytes".to_string(),
-            serde_json::Value::from(written as u64),
-        );
-    }
-    serde_json::json!({"kind": kind, "category": category, "fields": fields})
-}
-
-fn execute_engine_fluid_eval(case: &FrozenCase) -> serde_json::Value {
-    let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    let (status, written, output) = invoke_sized(
-        &case.input,
-        args.output_capacity,
-        |ip, il, op, ol, out| unsafe { mornlea_fluid_eval_batch(ip, il, op, ol, out) },
-    );
-    let category = engine_status_category(status)
-        .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
-    let mut fields = engine_ok_fields(status, output.len(), engine_digest_hex(&output));
-    let kind = if status == 0 { "ok" } else { "error" };
-    if status == 0 {
-        assert_eq!(
-            written,
-            output.len(),
-            "case {} exact-capacity write",
-            case.id
-        );
-        if output.len() <= 64 {
-            fields.insert(
-                "output_hex".to_string(),
-                serde_json::Value::String(output.iter().map(|b| format!("{b:02x}")).collect()),
-            );
-        }
-        fields.insert(
-            "used_payload_sha256".to_string(),
-            serde_json::Value::String(engine_digest_hex(&output)),
-        );
-    }
-    serde_json::json!({"kind": kind, "category": category, "fields": fields})
-}
-
-fn execute_engine_fluid_rescan(case: &FrozenCase) -> serde_json::Value {
-    let args = validate_engine_binary_arguments(&case.arguments, &case.id, &case.family).unwrap();
-    let (status, written, output) = invoke_sized(
-        &case.input,
-        args.output_capacity,
-        |ip, il, op, ol, out| unsafe { mornlea_fluid_rescan(ip, il, op, ol, out) },
-    );
-    let category = engine_status_category(status)
-        .unwrap_or_else(|| panic!("case {} unknown status {status}", case.id));
-    let mut fields = engine_ok_fields(status, output.len(), engine_digest_hex(&output));
-    let kind = if status == 0 { "ok" } else { "error" };
-    if status == 0 {
-        let tail = &output[written - 8..written];
-        let spent = u32::from_le_bytes(tail[..4].try_into().expect("spent slice"));
-        let done = if tail[4] == 1 { 1 } else { 0 };
-        let positions = output[..written - 8]
-            .chunks_exact(12)
-            .map(|entry| {
-                serde_json::json!([
-                    i32::from_le_bytes(entry[..4].try_into().expect("x slice")),
-                    i32::from_le_bytes(entry[4..8].try_into().expect("y slice")),
-                    i32::from_le_bytes(entry[8..12].try_into().expect("z slice")),
-                ])
-            })
-            .collect::<Vec<_>>();
-        fields.insert("spent".to_string(), serde_json::Value::from(spent as u64));
-        fields.insert("done".to_string(), serde_json::Value::from(done));
-        fields.insert("positions".to_string(), serde_json::Value::Array(positions));
-        fields.insert(
-            "used_payload_sha256".to_string(),
-            serde_json::Value::String(engine_digest_hex(&output[..written])),
         );
     } else if status == 7 {
         fields.insert(
@@ -630,8 +531,6 @@ fn execute_engine_case(case: &FrozenCase) -> serde_json::Value {
         "kernel.mornlea_worldgen_probe" => execute_engine_probe(case),
         "kernel.mornlea_tree_blocks" => execute_engine_tree(case),
         "kernel.mornlea_lod_shell" => execute_engine_lod(case),
-        "kernel.mornlea_fluid_eval_batch" => execute_engine_fluid_eval(case),
-        "kernel.mornlea_fluid_rescan" => execute_engine_fluid_rescan(case),
         "kernel.mornlea_mesh_section" => execute_engine_mesh(case),
         "kernel.pathfind" => execute_engine_pathfind(case),
         _ => panic!("case {} rides an unregistered engine route", case.id),
@@ -853,8 +752,6 @@ fn engine_kernel_provenance_binds_live_sources() {
             "kernel.mornlea_worldgen_probe" => "world_probe",
             "kernel.mornlea_tree_blocks" => "tree",
             "kernel.mornlea_lod_shell" => "lod",
-            "kernel.mornlea_fluid_eval_batch" => "fluid_eval",
-            "kernel.mornlea_fluid_rescan" => "fluid_rescan",
             "kernel.mornlea_mesh_section" => "mesh",
             "kernel.pathfind" => "pathfind",
             _ => panic!("unknown numerical source policy {id}"),

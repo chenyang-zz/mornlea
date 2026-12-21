@@ -1,5 +1,3 @@
-//! A mixed-dimension rescan FIFO owns one quota with attributed consumption.
-
 use super::*;
 use server::contracts::{Resource, ServerError, WorkKind};
 
@@ -7,7 +5,6 @@ fn budget(target: usize) -> TickBudget {
     TickBudget::try_new(4096, 512, target, 65536, 65536).unwrap()
 }
 
-// Sparse observations supply the cause; the actual scanner owns every queue output.
 fn queue_sections(
     ctx: &mut TickContext<'_>,
     schedule: &mut FluidSchedule,
@@ -62,13 +59,13 @@ fn mixed_dimensions_share_section_overshoot() {
     let (scope, work, sources) = queue_sections(&mut ctx, &mut schedule, &rows);
     assert_eq!(
         provider::rescan(&mut schedule, &mut ctx, &scope, 0, 5).unwrap(),
-        report(2, 4, 1)
+        report(2, 2, 1)
     );
     assert_eq!(schedule.rescan_queue(), &work[2..]);
     assert_eq!(ctx.spent_rescan(Dimension::OVERWORLD), 4096);
     assert_eq!(ctx.spent_rescan(Dimension::DEPTHS), 4096);
     for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
-        assert_eq!(schedule.pending_fluid(dimension), 2);
+        assert_eq!(schedule.pending_fluid(dimension), 1);
     }
     for (i, &(dimension, _)) in rows.iter().take(2).enumerate() {
         let source = sources[i];
@@ -78,7 +75,7 @@ fn mixed_dimensions_share_section_overshoot() {
                 dimension,
                 BlockPos::new(source.x(), source.y() - 1, source.z())
             ),
-            Some(5)
+            None
         );
     }
     assert_eq!(schedule.fluid_due(Dimension::OVERWORLD, sources[2]), None);
@@ -93,12 +90,12 @@ fn assert_first_dimension_owns_target(first: Dimension, second: Dimension) {
     let (scope, work, sources) = queue_sections(&mut ctx, &mut schedule, &rows);
     assert_eq!(
         provider::rescan(&mut schedule, &mut ctx, &scope, 0, 5).unwrap(),
-        report(1, 2, 1)
+        report(1, 1, 1)
     );
     assert_eq!(schedule.rescan_queue(), &work[1..]);
     assert_eq!(ctx.spent_rescan(first), 4096);
     assert_eq!(ctx.spent_rescan(second), 0);
-    assert_eq!(schedule.pending_fluid(first), 2);
+    assert_eq!(schedule.pending_fluid(first), 1);
     assert_eq!(schedule.pending_fluid(second), 0);
     assert_eq!(schedule.fluid_due(first, sources[0]), Some(5));
     assert_eq!(schedule.fluid_due(second, sources[1]), None);

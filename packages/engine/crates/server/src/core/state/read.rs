@@ -115,12 +115,6 @@ impl<'a> AuthorityReadView<'a> {
     pub fn ready_chunk(&self, key: ChunkKey) -> bool {
         self.available(key) && self.ready.contains_key(&key)
     }
-    pub(crate) fn ready_blocks(&self, key: ChunkKey) -> Option<&ReadyChunk> {
-        if !self.available(key) {
-            return None;
-        }
-        self.ready.get(&key)
-    }
 
     /// Exact Ready identity including accepted work in this tick. Sparse
     /// observations cannot supply a revision for an unavailable chunk.

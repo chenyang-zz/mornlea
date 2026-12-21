@@ -103,36 +103,34 @@ impl LodOp for DoubleLod {
     }
 }
 
-struct DoubleFluidEval;
-impl FluidEvalOp for DoubleFluidEval {
-    fn evaluate(&self, items: &[[u16; 7]], dst: &mut [FluidWrites]) -> Result<usize, KernelError> {
-        if items.is_empty() {
-            return Err(KernelError::InvalidInput);
-        }
-        if dst.len() < items.len() {
-            return Err(KernelError::OutputTooSmall {
-                needed: items.len(),
-                available: dst.len(),
-            });
-        }
-        Ok(items.len())
+struct DoubleFluidWorld;
+impl FluidWorld for DoubleFluidWorld {
+    fn block_info(&mut self, _pos: [i32; 3]) -> FluidBlockInfo {
+        FluidBlockInfo::SEALED
     }
 }
 
-struct DoubleFluidRescan;
-impl FluidRescanOp for DoubleFluidRescan {
-    fn rescan(
+struct DoubleFluidRescanWorld;
+impl FluidRescanWorld for DoubleFluidRescanWorld {
+    fn section_uniform(&self, _section: usize) -> Option<FluidBlockInfo> {
+        Some(FluidBlockInfo::SEALED)
+    }
+    fn section_has_fluid(&self, _section: usize) -> Option<bool> {
+        Some(false)
+    }
+    fn neighbor_section_uniform(
         &self,
-        _request: &RescanRequest<'_>,
-        _scratch: &mut RescanScratch,
-        _dst: &mut [[i32; 3]],
-    ) -> Result<RescanSummary, KernelError> {
-        Ok(RescanSummary {
-            written: 0,
-            spent: 0,
-            done: true,
-            next_section: 24,
-        })
+        _dx: i32,
+        _dz: i32,
+        _section: usize,
+    ) -> Option<FluidBlockInfo> {
+        Some(FluidBlockInfo::SEALED)
+    }
+    fn cell_info(&self, _lx: i32, _y: i32, _lz: i32) -> FluidBlockInfo {
+        FluidBlockInfo::SEALED
+    }
+    fn world_pos(&self, lx: i32, y: i32, lz: i32) -> [i32; 3] {
+        [lx, y - 64, lz]
     }
 }
 
@@ -165,12 +163,8 @@ impl PathfindOp for DoublePathfind {
     }
 }
 
-fn generic_eval_caller(
-    op: &dyn FluidEvalOp,
-    items: &[[u16; 7]],
-    dst: &mut [FluidWrites],
-) -> Result<usize, KernelError> {
-    op.evaluate(items, dst)
+fn generic_eval_caller(world: &mut dyn FluidWorld, pos: [i32; 3]) -> FluidStepOutput {
+    engine::native::fluid_eval::tick_fluid_cell(world, pos)
 }
 
 #[test]
@@ -267,31 +261,16 @@ fn contract_doubles_compile_and_dispatch() {
         &mut l_scratch,
         &mut [],
     );
-    let mut r_scratch = RescanScratch::try_with_capacity(100).unwrap();
-    let skirt = Box::new([[0u16; 384]; 68]);
-    let skirt_ref = Box::leak(skirt);
-    let metadata = Box::new([None; 216]);
-    let metadata_ref = Box::leak(metadata);
-    let _ = DoubleFluidRescan.rescan(
-        &RescanRequest {
-            view: RescanView::try_new(
-                [RescanSection::Uniform(0); 24],
-                skirt_ref,
-                metadata_ref,
-                [0, 0],
-            )
-            .unwrap(),
-            range: RescanRange {
-                x0: 0,
-                x1: 0,
-                z0: 0,
-                z1: 0,
-            },
-            start_section: 0,
-            budget: 0,
+    let _ = engine::native::fluid_rescan::scan_rescan_section(
+        &DoubleFluidRescanWorld,
+        0,
+        RescanRange {
+            x0: 0,
+            x1: 0,
+            z0: 0,
+            z1: 0,
         },
-        &mut r_scratch,
-        &mut [],
+        |_| {},
     );
     let mut m_scratch = MeshScratch::try_new().unwrap();
     let blocks = Box::new([0u16; 110592]);
@@ -339,13 +318,10 @@ fn contract_doubles_compile_and_dispatch() {
         &mut p_scratch,
     );
 
-    let double = DoubleFluidEval;
-    let mut dst = [FluidWrites::default(); 2];
-    let ok_res = generic_eval_caller(&double, &[[1, 0, 0, 0, 0, 0, 0]], &mut dst);
-    assert_eq!(ok_res, Ok(1));
-
-    let err_res = generic_eval_caller(&double, &[], &mut dst);
-    assert_eq!(err_res, Err(KernelError::InvalidInput));
+    let mut fluid_world = DoubleFluidWorld;
+    let out = generic_eval_caller(&mut fluid_world, [0, 0, 0]);
+    assert!(out.spread_writes().is_empty());
+    assert_eq!(out.self_write, None);
 }
 
 #[test]
