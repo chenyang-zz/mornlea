@@ -273,56 +273,6 @@ pub(super) fn stacks_valid(inventory: &InventoryRecord, slots: &ContainerSlots) 
         ContainerSlots::Furnace { slots, .. } => slots.iter().all(ItemStack::is_valid),
     }
 }
-/// Whole-stack move inside the pack half of a container view, the exact
-/// `core.Inventory.MoveStack` row the Go container rows reuse for
-/// pack-internal ends: an empty target receives the whole stack, a same-item
-/// target merges up to the cap with the remainder kept at the source, an
-/// unlike target swaps, and an empty source or a full same-item target
-/// refuses with zero change.
-pub(super) fn move_whole(slots: &mut [ItemStack; INVENTORY_SLOTS], from: usize, to: usize) -> bool {
-    stack_transfer::move_whole(slots, from, to)
-}
-/// Partial move inside the pack half of a container view, the exact
-/// `core.Inventory.MoveStackAmount` row: an empty target inherits the source
-/// item and durability before the capacity-truncated move, a same-item target
-/// merges with the remainder kept at the source, and an unlike non-empty
-/// target refuses because a partial move never swaps.
-pub(super) fn move_amount(
-    slots: &mut [ItemStack; INVENTORY_SLOTS],
-    from: usize,
-    to: usize,
-    amount: u8,
-) -> bool {
-    stack_transfer::move_amount(slots, from, to, amount)
-}
-/// Derives the partial amount from the settlement-time source stack, the
-/// exact `stackSplitAmount` row (`packages/server/sim/entity/container.go`):
-/// a single move takes one, a half move takes the ceiling half, and an empty
-/// source refuses. The amount is authority derived; no client count exists on
-/// the wire.
-pub(super) fn split_amount(source: ItemStack, single: bool) -> Option<u8> {
-    stack_transfer::split_amount(source, single)
-}
-/// Merges one source stack into one target cell for whole moves, the exact
-/// `mergeStacks` row (`packages/server/sim/entity/container.go`): an empty
-/// target receives the whole stack, a same-item target merges up to the
-/// target item's cap with the remainder kept at the source, an unlike target
-/// swaps, and a full same-item target refuses.
-pub(super) fn merge_stacks(source: ItemStack, target: ItemStack) -> Option<(ItemStack, ItemStack)> {
-    stack_transfer::whole(source, target)
-}
-/// Merges at most `amount` items into one target cell for partial moves, the
-/// exact `mergeStacksAmount` row: an empty target inherits the source item
-/// and durability before the truncated move, a same-item target merges with
-/// the remainder kept at the source, and an unlike non-empty target refuses
-/// because a partial move never swaps.
-pub(super) fn merge_stacks_amount(
-    source: ItemStack,
-    target: ItemStack,
-    amount: u8,
-) -> Option<(ItemStack, ItemStack)> {
-    stack_transfer::partial(source, target, amount)
-}
 /// Reports whether one target cell can take a quick-move source and, when it
 /// can, the landed cell plus the remainder, the exact `quickMoveMergeInto`
 /// row (`packages/server/sim/entity/quick_move.go`): an empty cell migrates

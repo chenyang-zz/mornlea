@@ -47,7 +47,7 @@ pub(super) fn move_chest_whole(
     }
     let mut next_inventory = *inventory;
     if from < INVENTORY_SLOTS && to < INVENTORY_SLOTS {
-        if !move_whole(&mut next_inventory.slots, from, to) {
+        if !stack_transfer::move_whole(&mut next_inventory.slots, from, to) {
             return None;
         }
         return Some((next_inventory, *cells));
@@ -57,7 +57,7 @@ pub(super) fn move_chest_whole(
         return None;
     }
     let target = chest_slot(&next_inventory.slots, cells, to)?;
-    let (next_source, next_target) = merge_stacks(source, target)?;
+    let (next_source, next_target) = stack_transfer::whole(source, target)?;
     let mut next_cells = *cells;
     if !set_chest_slot(
         &mut next_inventory.slots,
@@ -88,16 +88,16 @@ pub(super) fn move_chest_amount(
     }
     let mut next_inventory = *inventory;
     if from < INVENTORY_SLOTS && to < INVENTORY_SLOTS {
-        let amount = split_amount(next_inventory.slots[from], single)?;
-        if !move_amount(&mut next_inventory.slots, from, to, amount) {
+        let amount = stack_transfer::split_amount(next_inventory.slots[from], single)?;
+        if !stack_transfer::move_amount(&mut next_inventory.slots, from, to, amount) {
             return None;
         }
         return Some((next_inventory, *cells));
     }
     let source = chest_slot(&next_inventory.slots, cells, from)?;
-    let amount = split_amount(source, single)?;
+    let amount = stack_transfer::split_amount(source, single)?;
     let target = chest_slot(&next_inventory.slots, cells, to)?;
-    let (next_source, next_target) = merge_stacks_amount(source, target, amount)?;
+    let (next_source, next_target) = stack_transfer::partial(source, target, amount)?;
     let mut next_cells = *cells;
     if !set_chest_slot(
         &mut next_inventory.slots,

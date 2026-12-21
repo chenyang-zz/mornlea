@@ -91,10 +91,7 @@ mod lifecycle;
 pub(crate) use self::lifecycle::admit_lifecycle;
 use self::lifecycle::{ViewerBasis, move_basis, settle_close, settle_open};
 mod moves;
-use self::moves::{
-    merge_into, merge_stacks, merge_stacks_amount, move_amount, move_whole, settle_drop,
-    settle_partial, settle_quick, settle_whole, split_amount,
-};
+use self::moves::{merge_into, settle_drop, settle_partial, settle_quick, settle_whole};
 mod chest;
 use self::chest::{chest_slot, move_chest_amount, move_chest_whole, quick_chest, set_chest_slot};
 mod furnace;

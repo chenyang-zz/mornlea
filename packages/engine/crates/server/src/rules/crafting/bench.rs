@@ -64,7 +64,12 @@ pub(crate) fn admit_bench_open(
         let position = record.motion.position().get();
         let eye = [
             position[0],
-            position[1] + environment.tunables.eye_height(),
+            position[1]
+                + crate::core::actor_motion::actor_eye_height(
+                    &view,
+                    actor,
+                    environment.tunables.eye_height(),
+                ),
             position[2],
         ];
         let direction = look_direction(look.yaw(), look.pitch());

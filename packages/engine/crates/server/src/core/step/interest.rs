@@ -98,10 +98,13 @@ pub(super) fn furnace_interest(
     let mut refs = BTreeSet::new();
     for key in active {
         for reference in view.container_refs(*key) {
-            let is_furnace = view
+            if reference.kind() != domain::ContainerKind::Furnace {
+                continue;
+            }
+            if view
                 .container(reference)
-                .is_some_and(|record| matches!(record.slots, ContainerSlots::Furnace { .. }));
-            if is_furnace {
+                .is_some_and(|record| matches!(record.slots, ContainerSlots::Furnace { .. }))
+            {
                 refs.insert(reference);
             }
         }

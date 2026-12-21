@@ -94,7 +94,7 @@ pub(super) fn move_furnace_whole(
     }
     let mut next_inventory = *inventory;
     if from < INVENTORY_SLOTS && to < INVENTORY_SLOTS {
-        if !move_whole(&mut next_inventory.slots, from, to) {
+        if !stack_transfer::move_whole(&mut next_inventory.slots, from, to) {
             return None;
         }
         return Some((next_inventory, *view));
@@ -104,7 +104,7 @@ pub(super) fn move_furnace_whole(
         return None;
     }
     let target = furnace_slot(&next_inventory.slots, view, to)?;
-    let (next_source, next_target) = merge_stacks(source, target)?;
+    let (next_source, next_target) = stack_transfer::whole(source, target)?;
     let mut next_view = *view;
     if !set_furnace_slot(&mut next_inventory.slots, &mut next_view, from, next_source) {
         return None;
@@ -134,16 +134,16 @@ pub(super) fn move_furnace_amount(
     }
     let mut next_inventory = *inventory;
     if from < INVENTORY_SLOTS && to < INVENTORY_SLOTS {
-        let amount = split_amount(next_inventory.slots[from], single)?;
-        if !move_amount(&mut next_inventory.slots, from, to, amount) {
+        let amount = stack_transfer::split_amount(next_inventory.slots[from], single)?;
+        if !stack_transfer::move_amount(&mut next_inventory.slots, from, to, amount) {
             return None;
         }
         return Some((next_inventory, *view));
     }
     let source = furnace_slot(&next_inventory.slots, view, from)?;
-    let amount = split_amount(source, single)?;
+    let amount = stack_transfer::split_amount(source, single)?;
     let target = furnace_slot(&next_inventory.slots, view, to)?;
-    let (next_source, next_target) = merge_stacks_amount(source, target, amount)?;
+    let (next_source, next_target) = stack_transfer::partial(source, target, amount)?;
     let mut next_view = *view;
     if !set_furnace_slot(&mut next_inventory.slots, &mut next_view, from, next_source) {
         return None;
