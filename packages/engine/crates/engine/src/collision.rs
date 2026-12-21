@@ -3,7 +3,9 @@ mod scan;
 use crate::native::contracts::collision::{
     COLLISION_EPSILON, CollisionBox, CollisionError, CollisionWorld, PLAYER_HEIGHT, PLAYER_WIDTH,
 };
-use scan::{InlineColliders, TaggedBox, collect_colliders, collect_step_heights};
+use scan::{
+    InlineColliders, TaggedBox, collect_colliders, collect_step_heights, slab_hits_collider,
+};
 
 const STEP_DOWN_PAD: f64 = 1.0e-5_f32 as f64;
 
@@ -157,6 +159,9 @@ fn resolve_axes(start: CollisionBox, movement: [f64; 3], colliders: &[TaggedBox]
 #[inline]
 fn round_up_f32(target: f64) -> f32 {
     let narrowed = target as f32;
+    if !narrowed.is_finite() {
+        return narrowed;
+    }
     if f64::from(narrowed) < target {
         narrowed.next_up()
     } else {
@@ -167,6 +172,9 @@ fn round_up_f32(target: f64) -> f32 {
 #[inline]
 fn round_down_f32(target: f64) -> f32 {
     let narrowed = target as f32;
+    if !narrowed.is_finite() {
+        return narrowed;
+    }
     if f64::from(narrowed) > target {
         narrowed.next_down()
     } else {
@@ -174,47 +182,99 @@ fn round_down_f32(target: f64) -> f32 {
     }
 }
 
-fn narrow_position(
+#[allow(clippy::too_many_arguments)]
+fn narrow_position<W: CollisionWorld>(
+    world: &mut W,
+    scanned: CollisionBox,
+    colliders: &[TaggedBox],
     origin: [f32; 3],
     resolved: [f64; 3],
     requested: [f64; 3],
     clipped: [bool; 3],
     on_ground: bool,
     used_step: bool,
+    step_hit_ceiling: bool,
 ) -> Result<[f32; 3], ()> {
-    let mut out = [0.0f32; 3];
+    let mut cur_pos = [0.0f64; 3];
     for axis in 0..3 {
         let target = f64::from(origin[axis]) + resolved[axis];
         if !target.is_finite() {
             return Err(());
         }
+        cur_pos[axis] = target;
+    }
+    let mut out = [0.0f32; 3];
+    for axis in axis_order(requested) {
+        let target = cur_pos[axis];
         if resolved[axis] == 0.0 && !(axis == 1 && (on_ground || used_step)) {
             out[axis] = origin[axis];
+            cur_pos[axis] = f64::from(origin[axis]);
             continue;
         }
-        let value = if axis == 1 && (on_ground || used_step) {
+        let safe = if axis == 1 && used_step {
+            if step_hit_ceiling {
+                round_down_f32(target)
+            } else {
+                round_up_f32(target)
+            }
+        } else if axis == 1 && on_ground {
             round_up_f32(target)
-        } else if clipped[axis] && requested[axis] > 0.0 {
-            let rounded = round_down_f32(target);
-            if resolved[axis] >= 0.0 {
-                rounded.max(origin[axis])
-            } else {
-                rounded
-            }
-        } else if clipped[axis] && requested[axis] < 0.0 {
-            let rounded = round_up_f32(target);
-            if resolved[axis] <= 0.0 {
-                rounded.min(origin[axis])
-            } else {
-                rounded
-            }
+        } else if requested[axis] > 0.0 {
+            round_down_f32(target)
+        } else if requested[axis] < 0.0 {
+            round_up_f32(target)
         } else {
             target as f32
         };
-        if !value.is_finite() {
+        if !safe.is_finite() {
             return Err(());
         }
-        out[axis] = value;
+        let chosen =
+            if clipped[axis] || (axis == 1 && (on_ground || used_step)) || requested[axis] == 0.0 {
+                safe
+            } else {
+                let nearest = target as f32;
+                if !nearest.is_finite() {
+                    return Err(());
+                }
+                let positive = requested[axis] > 0.0;
+                let overshot = if positive {
+                    f64::from(nearest) > target
+                } else {
+                    f64::from(nearest) < target
+                };
+                if !overshot {
+                    nearest
+                } else {
+                    let cur_box = player_box(cur_pos);
+                    let mut next_pos = cur_pos;
+                    next_pos[axis] = f64::from(nearest);
+                    let next_box = player_box(next_pos);
+                    let p = (axis + 1) % 3;
+                    let q = (axis + 2) % 3;
+                    let mut min = [0.0f64; 3];
+                    let mut max = [0.0f64; 3];
+                    min[p] = cur_box.minimum[p] + COLLISION_EPSILON;
+                    max[p] = cur_box.maximum[p] - COLLISION_EPSILON;
+                    min[q] = cur_box.minimum[q] + COLLISION_EPSILON;
+                    max[q] = cur_box.maximum[q] - COLLISION_EPSILON;
+                    if positive {
+                        min[axis] = cur_box.maximum[axis];
+                        max[axis] = next_box.maximum[axis];
+                    } else {
+                        min[axis] = next_box.minimum[axis];
+                        max[axis] = cur_box.minimum[axis];
+                    }
+                    let slab = CollisionBox::new(min, max);
+                    if slab_hits_collider(world, slab, axis, positive, scanned, colliders) {
+                        safe
+                    } else {
+                        nearest
+                    }
+                }
+            };
+        out[axis] = chosen;
+        cur_pos[axis] = f64::from(chosen);
     }
     Ok(out)
 }
@@ -243,7 +303,8 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
     let movement = displacement.map(f64::from);
     let entity_box = player_box(pos_f64);
     let mut colliders = InlineColliders::new();
-    collect_colliders(world, entity_box.expand_towards(movement), &mut colliders)?;
+    let mut scanned =
+        collect_colliders(world, entity_box.expand_towards(movement), &mut colliders)?;
     let ordinary = resolve_axes(entity_box, movement, colliders.as_slice());
     let landed = ordinary.clipped[1] && movement[1] < 0.0;
 
@@ -251,6 +312,7 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
     let mut final_clipped = ordinary.clipped;
     let mut final_unknown = ordinary.hit_unknown;
     let mut used_step = false;
+    let mut step_hit_ceiling = false;
 
     if step_height > 0.0
         && (landed || began_grounded)
@@ -265,7 +327,7 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
         if !landed {
             query = query.expand_towards([0.0, -STEP_DOWN_PAD, 0.0]);
         }
-        collect_colliders(world, query, &mut colliders)?;
+        scanned = collect_colliders(world, query, &mut colliders)?;
         let heights = collect_step_heights(
             step_box,
             colliders.as_slice(),
@@ -288,6 +350,7 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
                 ];
                 final_unknown = false;
                 used_step = true;
+                step_hit_ceiling = candidate.clipped[1];
                 break;
             }
         }
@@ -295,12 +358,16 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
 
     let on_ground = movement[1] < 0.0 && final_clipped[1];
     let final_position = narrow_position(
+        world,
+        scanned,
+        colliders.as_slice(),
         position,
         final_resolved,
         movement,
         final_clipped,
         on_ground,
         used_step,
+        step_hit_ceiling,
     )
     .map_err(|()| CollisionError::InvalidInput)?;
 

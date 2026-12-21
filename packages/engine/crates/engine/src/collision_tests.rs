@@ -223,3 +223,81 @@ fn section_is_empty_skips_reads_without_changing_result() {
         plain.cell_reads.get()
     );
 }
+
+#[test]
+fn unclipped_quantization_never_rounds_into_colliders() {
+    let cases = [
+        (
+            vec![[18, 1, 0], [18, 2, 0]],
+            [17.699_999_f32, 1.0, 0.5],
+            [0.000_001_f32, 0.0, 0.0],
+            [0.25_f32, 0.0, 0.0],
+            0usize,
+            0.3_f64,
+            18.0_f64,
+        ),
+        (
+            vec![[-19, 1, 0], [-19, 2, 0]],
+            [-17.699_999_f32, 1.0, 0.5],
+            [-0.000_001_f32, 0.0, 0.0],
+            [-0.25_f32, 0.0, 0.0],
+            0usize,
+            -0.3_f64,
+            -18.0_f64,
+        ),
+        (
+            vec![[0, 20, 0]],
+            [0.5_f32, 18.199_999_f32, 0.5],
+            [0.0_f32, 0.000_001_f32, 0.0],
+            [0.0_f32, 0.25_f32, 0.0],
+            1usize,
+            1.8_f64,
+            20.0_f64,
+        ),
+    ];
+    for (solids, start, nudge, push, axis, extent, wall) in cases {
+        let mut world = MapWorld::new();
+        for pos in solids {
+            world.set_solid(pos);
+        }
+        let first = world.resolve(start, nudge, false, 0.0).unwrap();
+        assert!(!first.clipped[axis]);
+        let edge_first = f64::from(first.position[axis]) + extent;
+        if extent > 0.0 {
+            assert!(edge_first <= wall, "first edge {edge_first} > {wall}");
+        } else {
+            assert!(edge_first >= wall, "first edge {edge_first} < {wall}");
+        }
+        let second = world.resolve(first.position, push, false, 0.0).unwrap();
+        assert!(second.clipped[axis]);
+        let edge_second = f64::from(second.position[axis]) + extent;
+        if extent > 0.0 {
+            assert!(edge_second <= wall, "second edge {edge_second} > {wall}");
+        } else {
+            assert!(edge_second >= wall, "second edge {edge_second} < {wall}");
+        }
+    }
+
+    let mut corner = MapWorld::new();
+    corner.set_solid([18, 1, 18]);
+    corner.set_solid([18, 2, 18]);
+    let first = corner
+        .resolve(
+            [17.699_999_f32, 1.0, 17.699_999_f32],
+            [0.000_001_f32, 0.0, 0.000_001_f32],
+            false,
+            0.0,
+        )
+        .unwrap();
+    assert!(!first.clipped[0] && !first.clipped[2]);
+    assert!(
+        f64::from(first.position[0]) + 0.3 <= 18.0 || f64::from(first.position[2]) + 0.3 <= 18.0
+    );
+    let second = corner
+        .resolve(first.position, [0.25_f32, 0.0, 0.25_f32], false, 0.0)
+        .unwrap();
+    assert!(second.clipped[0] || second.clipped[2]);
+    assert!(
+        f64::from(second.position[0]) + 0.3 <= 18.0 || f64::from(second.position[2]) + 0.3 <= 18.0
+    );
+}
