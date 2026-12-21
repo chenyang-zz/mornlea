@@ -10,10 +10,11 @@ use domain::{
 };
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
-    ActorBody, ActorKey, ActorLifecycle, ActorRecord, BlockObservation, ChunkKey, EnvironmentState,
-    RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits, SessionKey, TransportKind,
+    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
+    ChunkKey, EnvironmentState, InventoryRecord, RuleCall, RuleEffect, RulePhase, RuleTunables,
+    ServerLimits, SessionKey, TransportKind,
 };
-use server::rules::player_motion;
+use server::rules::{player_motion, player_survival, projectiles};
 use server::state::{AuthorityState, TickContext};
 use storage::{ItemStack, PlayerLocation, PlayerSave};
 
@@ -505,4 +506,375 @@ fn underwater_tunnel_swim_pose_and_eye_height_match_bit_for_bit() {
     );
     assert_eq!(loc.pose, PlayerPose::Swimming);
     assert_eq!(eye, 0.4);
+}
+
+fn bow_control(move_z: i8, primary: bool) -> PlayerControl {
+    PlayerControl::new(PlayerControlParts {
+        movement: Movement {
+            move_x: 0,
+            move_z,
+            jump: false,
+        },
+        look: LookAngles::try_new(0.0, 0.0).expect("look"),
+        actions: HeldActions {
+            primary,
+            eating: false,
+            sprinting: false,
+            sneaking: false,
+        },
+    })
+}
+
+#[test]
+fn bow_draw_walk_and_release_matches_server_bit_exact() {
+    let blocks = |_, y: i32, _| if y == 0 { GRASS } else { AIR };
+    let client_world = build_client_world(&blocks);
+    let epoch = SessionEpoch::try_new(1).expect("epoch");
+    let mut replay =
+        PredictionReplay::try_new(epoch, ClientLimits::try_new().expect("limits")).expect("replay");
+    let key = ObservationKey::try_new(epoch, ConfirmedRevision::new(1), 0).expect("key");
+    let start_pos = [0.5, 1.0, 0.5];
+    replay
+        .apply_world(
+            &key,
+            &initial_player_state(start_pos, [0.0; 3], true),
+            &client_world,
+        )
+        .expect("apply initial");
+
+    let mut hotbar = [domain::ItemStack::EMPTY; domain::items::HOTBAR_SLOTS];
+    hotbar[0] = domain::ItemStack::try_new(domain::items::ITEM_BOW, 1, 120).expect("bow");
+    hotbar[1] = domain::ItemStack::try_new(domain::items::ITEM_ARROW, 5, 0).expect("arrow");
+    replay.observe_inventory(&domain::InventoryState::new(domain::InventoryStateParts {
+        selected: domain::HotbarSlot::new(0).expect("slot"),
+        hotbar,
+        backpack: [domain::ItemStack::EMPTY; domain::items::BACKPACK_SLOTS],
+    }));
+
+    let mut auth = AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).expect("limits"),
+        7,
+    )
+    .expect("auth");
+    let session = auth
+        .admit(admitted(1), TransportKind::Memory)
+        .expect("session");
+    let actor_key = ActorKey::Player(session);
+    let mut ctx = TickContext::restage_full(&mut auth);
+    ctx.stage(RuleEffect::Environment(environment()))
+        .expect("env");
+    ctx.stage(RuleEffect::Actor(player_record(
+        session, start_pos, [0.0; 3], true,
+    )))
+    .expect("actor");
+    ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        key: actor_key,
+        controls: None,
+        locomotion: LocomotionState::default(),
+        has_view: true,
+        reset: false,
+        attack_cooldown: 0,
+        hurt_cooldown: 0,
+        burn_cooldown: 0,
+        oxygen: 300,
+        peak_y: start_pos[1],
+        exhaustion_milli: 0,
+        saturation_milli: 5_000,
+        since_damage_ticks: 0,
+        drown_ticks: 0,
+        starvation_ticks: 0,
+        eating: None,
+        bow: None,
+        path: None,
+        aux: ActorAux::Player {
+            respawn: None,
+            workbench: None,
+        },
+    }))
+    .expect("runtime");
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = ItemStack {
+        item: domain::items::ITEM_BOW,
+        count: 1,
+        durability: 120,
+    };
+    inv.slots[1] = ItemStack {
+        item: domain::items::ITEM_ARROW,
+        count: 5,
+        durability: 0,
+    };
+    ctx.preload_inventory(actor_key, inv);
+    for x in -16..=16 {
+        for z in -16..=16 {
+            for y in -1..=6 {
+                let id = blocks(x, y, z);
+                let chunk_key = ChunkKey {
+                    dimension: Dimension::OVERWORLD,
+                    pos: ChunkPos::new(x >> 4, z >> 4),
+                };
+                ctx.preload_block(
+                    BlockObservation::try_new(chunk_key, 1, 1, BlockPos::new(x, y, z), id)
+                        .expect("obs"),
+                );
+            }
+        }
+    }
+
+    let inputs = [
+        bow_control(1, true),
+        bow_control(1, true),
+        bow_control(1, true),
+        bow_control(1, true),
+        bow_control(1, true),
+        bow_control(1, false),
+        bow_control(1, false),
+        bow_control(1, false),
+    ];
+    for (idx, &input) in inputs.iter().enumerate() {
+        let seq = (idx + 1) as u64;
+        let env = CommandEnvelope::try_new(CommandEnvelopeParts {
+            tick: idx as u64,
+            session: session.get(),
+            sequence: seq,
+            arrival_index: 0,
+            command: Command::PlayerInput(input),
+        })
+        .expect("env");
+        player_motion::run(
+            &mut ctx,
+            RuleCall {
+                phase: RulePhase::PlayerCommand,
+                actor: None,
+                command: Some(&env),
+                internal: None,
+            },
+        )
+        .expect("intake");
+        projectiles::run(
+            &mut ctx,
+            RuleCall {
+                phase: RulePhase::BowDraw,
+                actor: Some(actor_key),
+                command: None,
+                internal: None,
+            },
+        )
+        .expect("bow draw");
+        if idx < 5 {
+            assert!(
+                ctx.read().runtime(actor_key).expect("rt").bow.is_some(),
+                "tick {seq} should have active bow draw"
+            );
+        } else {
+            assert!(
+                ctx.read().runtime(actor_key).expect("rt").bow.is_none(),
+                "tick {seq} should have released bow"
+            );
+        }
+        player_motion::run(
+            &mut ctx,
+            RuleCall {
+                phase: RulePhase::PlayerMotion,
+                actor: Some(actor_key),
+                command: None,
+                internal: None,
+            },
+        )
+        .expect("motion");
+
+        replay.begin_frame();
+        replay.admit_through(seq).expect("admit");
+        let witness = replay
+            .predict_world(seq, input, &client_world, Dimension::OVERWORLD)
+            .expect("client step");
+
+        let server_motion = ctx.read().actor(actor_key).expect("actor").motion;
+        let server_loc = ctx.read().runtime(actor_key).expect("runtime").locomotion;
+        let client_pos = witness.pose().position().map(|v| v as f32);
+        let client_vel = witness.velocity();
+        let client_loc = replay.predicted_locomotion().expect("predicted loc");
+        assert_eq!(
+            server_motion.position().get().map(f32::to_bits),
+            client_pos.map(f32::to_bits),
+            "bow tick {seq}: position drift server={:?} client={:?}",
+            server_motion.position().get(),
+            client_pos
+        );
+        assert_eq!(
+            server_motion.velocity().get().map(f32::to_bits),
+            client_vel.map(f32::to_bits),
+            "bow tick {seq}: velocity drift server={:?} client={:?}",
+            server_motion.velocity().get(),
+            client_vel
+        );
+        assert_eq!(server_motion.on_ground(), witness.on_ground());
+        assert_eq!(server_loc, client_loc);
+    }
+}
+
+#[test]
+fn airborne_sneak_fall_past_ledge_matches_server_bit_exact() {
+    let blocks = |x: i32, y: i32, z: i32| {
+        if x == 0 && y == 0 && z == 0 {
+            GRASS
+        } else {
+            AIR
+        }
+    };
+    let client_world = build_client_world(&blocks);
+    let epoch = SessionEpoch::try_new(1).expect("epoch");
+    let mut replay =
+        PredictionReplay::try_new(epoch, ClientLimits::try_new().expect("limits")).expect("replay");
+    let start_pos = [1.2, 3.3, 0.5];
+    let start_vel = [0.2, 0.0, 0.0];
+    replay
+        .apply_world(
+            &ObservationKey::try_new(epoch, ConfirmedRevision::new(1), 0).expect("key"),
+            &initial_player_state(start_pos, start_vel, false),
+            &client_world,
+        )
+        .expect("apply initial");
+
+    let mut auth = AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).expect("limits"),
+        7,
+    )
+    .expect("auth");
+    let session = auth
+        .admit(admitted(1), TransportKind::Memory)
+        .expect("session");
+    let actor_key = ActorKey::Player(session);
+    let mut ctx = TickContext::restage_full(&mut auth);
+    ctx.stage(RuleEffect::Environment(environment()))
+        .expect("env");
+    ctx.stage(RuleEffect::Actor(player_record(
+        session, start_pos, start_vel, false,
+    )))
+    .expect("actor");
+    for x in -16..=16 {
+        for z in -16..=16 {
+            for y in -1..=6 {
+                let id = blocks(x, y, z);
+                let chunk_key = ChunkKey {
+                    dimension: Dimension::OVERWORLD,
+                    pos: ChunkPos::new(x >> 4, z >> 4),
+                };
+                ctx.preload_block(
+                    BlockObservation::try_new(chunk_key, 1, 1, BlockPos::new(x, y, z), id)
+                        .expect("obs"),
+                );
+            }
+        }
+    }
+
+    let sneak = control(0, 0, false, false, true, 0.0);
+    let mut crossed_ledge_height = false;
+    for idx in 0..10 {
+        let seq = (idx + 1) as u64;
+        let server_tick = (idx + 2) as u64;
+        let env = CommandEnvelope::try_new(CommandEnvelopeParts {
+            tick: idx as u64,
+            session: session.get(),
+            sequence: seq,
+            arrival_index: 0,
+            command: Command::PlayerInput(sneak),
+        })
+        .expect("env");
+        player_motion::run(
+            &mut ctx,
+            RuleCall {
+                phase: RulePhase::PlayerCommand,
+                actor: None,
+                command: Some(&env),
+                internal: None,
+            },
+        )
+        .expect("intake");
+        player_motion::run(
+            &mut ctx,
+            RuleCall {
+                phase: RulePhase::PlayerMotion,
+                actor: Some(actor_key),
+                command: None,
+                internal: None,
+            },
+        )
+        .expect("motion");
+        player_survival::run(
+            &mut ctx,
+            RuleCall {
+                phase: RulePhase::PlayerPostPhysics,
+                actor: Some(actor_key),
+                command: None,
+                internal: None,
+            },
+        )
+        .expect("post physics");
+
+        replay.begin_frame();
+        replay.admit_through(seq).expect("admit");
+        let witness = replay
+            .predict_world(seq, sneak, &client_world, Dimension::OVERWORLD)
+            .expect("client step");
+
+        let server_actor = ctx.read().actor(actor_key).expect("actor");
+        let server_motion = server_actor.motion;
+        let server_loc = ctx.read().runtime(actor_key).expect("runtime").locomotion;
+        let client_pos = witness.pose().position().map(|v| v as f32);
+        let client_vel = witness.velocity();
+        let client_loc = replay.predicted_locomotion().expect("predicted loc");
+        if server_motion.position().get()[1] < 1.3 {
+            crossed_ledge_height = true;
+        }
+        assert_eq!(
+            server_motion.position().get().map(f32::to_bits),
+            client_pos.map(f32::to_bits),
+            "fall tick {seq}: position drift server={:?} client={:?}",
+            server_motion.position().get(),
+            client_pos
+        );
+        assert_eq!(
+            server_motion.velocity().get().map(f32::to_bits),
+            client_vel.map(f32::to_bits),
+            "fall tick {seq}: velocity drift server={:?} client={:?}",
+            server_motion.velocity().get(),
+            client_vel
+        );
+        assert_eq!(server_motion.on_ground(), witness.on_ground());
+        assert_eq!(server_loc, client_loc);
+
+        let confirmed = PlayerState::new(PlayerStateParts {
+            server_tick,
+            last_input_sequence: seq,
+            dimension: Dimension::OVERWORLD,
+            motion: server_motion,
+            look: server_actor.look,
+            locomotion: server_loc,
+            ready: true,
+            reset: false,
+            mining: MiningState::Idle,
+            survival: server_actor.survival,
+            world: WorldState::try_new(WorldStateParts {
+                day_phase_offset: 0,
+                world_time_ticks: 0,
+                weather: Weather::Clear,
+                season: Season::Spring,
+                season_progress: 0,
+                temperature: 0,
+            })
+            .expect("world"),
+        });
+        replay
+            .apply_world(
+                &ObservationKey::try_new(epoch, ConfirmedRevision::new(server_tick), 0)
+                    .expect("key"),
+                &confirmed,
+                &client_world,
+            )
+            .expect("apply server confirmation");
+    }
+    assert!(
+        crossed_ledge_height,
+        "test should fall below y=1.3 over the ledge"
+    );
 }

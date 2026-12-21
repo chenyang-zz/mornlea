@@ -1,4 +1,4 @@
-use crate::native::contracts::collision::CollisionError;
+use crate::native::contracts::collision::{CollisionBox, CollisionError};
 use crate::native::contracts::physics::{FluidCellInfo, MovementWorld};
 
 const BOX_DEFLATE: f64 = 0.001;
@@ -318,6 +318,66 @@ pub(crate) fn apply_water_current(
         velocity[1] += push[1];
         velocity[2] += push[2];
     }
+}
+
+fn sections_have_fluid<W: MovementWorld>(world: &mut W, low: [i32; 3], high: [i32; 3]) -> bool {
+    let min_cx = low[0] >> 4;
+    let max_cx = high[0] >> 4;
+    let min_cz = low[2] >> 4;
+    let max_cz = high[2] >> 4;
+    let min_sy = low[1] >> 4;
+    let max_sy = high[1] >> 4;
+    for cz in min_cz..=max_cz {
+        for cx in min_cx..=max_cx {
+            for sy in min_sy..=max_sy {
+                if world.section_has_fluid([cx, cz], sy) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub(crate) fn box_contains_fluid<W: MovementWorld>(
+    world: &mut W,
+    bounds: CollisionBox,
+) -> Result<bool, CollisionError<W::Error>> {
+    let low = [
+        checked_floor(bounds.minimum[0]).ok_or(CollisionError::InvalidInput)?,
+        checked_floor(bounds.minimum[1]).ok_or(CollisionError::InvalidInput)?,
+        checked_floor(bounds.minimum[2]).ok_or(CollisionError::InvalidInput)?,
+    ];
+    let high = [
+        checked_ceil(bounds.maximum[0])
+            .ok_or(CollisionError::InvalidInput)?
+            .checked_sub(1)
+            .ok_or(CollisionError::InvalidInput)?
+            .max(low[0]),
+        checked_ceil(bounds.maximum[1])
+            .ok_or(CollisionError::InvalidInput)?
+            .checked_sub(1)
+            .ok_or(CollisionError::InvalidInput)?
+            .max(low[1]),
+        checked_ceil(bounds.maximum[2])
+            .ok_or(CollisionError::InvalidInput)?
+            .checked_sub(1)
+            .ok_or(CollisionError::InvalidInput)?
+            .max(low[2]),
+    ];
+    if !sections_have_fluid(world, low, high) {
+        return Ok(false);
+    }
+    for x in low[0]..=high[0] {
+        for y in low[1]..=high[1] {
+            for z in low[2]..=high[2] {
+                if read_fluid(world, [x, y, z])?.is_some_and(|cell| cell.is_water) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
 }
 
 pub fn feet_in_water<W: MovementWorld>(

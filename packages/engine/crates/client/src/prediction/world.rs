@@ -50,6 +50,14 @@ pub(super) fn locomotion_from_engine(state: MoveLocomotion) -> LocomotionState {
     }
 }
 
+pub(super) struct StepInput {
+    pub(super) state: PhysicsState,
+    pub(super) locomotion: LocomotionState,
+    pub(super) peak_y: f32,
+    pub(super) hunger: u8,
+    pub(super) bow_drawing: bool,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct BorrowedEnvironment<'a> {
     world: &'a WorldConfirmed,
@@ -63,32 +71,29 @@ impl<'a> BorrowedEnvironment<'a> {
 
     pub(super) fn step(
         self,
-        state: PhysicsState,
-        locomotion: LocomotionState,
-        peak_y: f32,
-        hunger: u8,
+        step: StepInput,
         control: &PlayerControl,
     ) -> Result<(PlayerMoveResult, LocomotionState, f32), ClientError> {
         let mut movement_world = ClientMovementWorld {
             cursor: self.world.block_cursor(self.dimension),
         };
-        let fall_distance = if state.on_ground {
+        let fall_distance = if step.state.on_ground {
             0.0
         } else {
-            (peak_y - state.position[1]).max(0.0)
+            (step.peak_y - step.state.position[1]).max(0.0)
         };
         let input = PlayerMoveInput {
-            state,
-            locomotion: locomotion_to_engine(locomotion),
+            state: step.state,
+            locomotion: locomotion_to_engine(step.locomotion),
             move_x: control.movement().move_x,
             move_z: control.movement().move_z,
             jump: control.movement().jump,
             sprint_key: control.actions().sprinting,
             sneak_key: control.actions().sneaking,
-            slow_item: control.actions().eating,
+            slow_item: control.actions().eating || step.bow_drawing,
             yaw: control.look().yaw(),
             pitch: control.look().pitch(),
-            hunger,
+            hunger: step.hunger,
             standing_eye_height: DEFAULT_EYE_HEIGHT,
             fall_distance,
             tuning: PhysicsTuning::HORIZON_DEFAULT,
@@ -102,9 +107,33 @@ impl<'a> BorrowedEnvironment<'a> {
         let next_peak_y = if result.state.on_ground || result.body_in_fluid {
             result.state.position[1]
         } else {
-            peak_y.max(result.state.position[1])
+            step.peak_y.max(result.state.position[1])
         };
         Ok((result, next_locomotion, next_peak_y))
+    }
+
+    pub(super) fn body_in_fluid(
+        self,
+        position: [f32; 3],
+        pose: PlayerPose,
+    ) -> Result<bool, ClientError> {
+        let mut movement_world = ClientMovementWorld {
+            cursor: self.world.block_cursor(self.dimension),
+        };
+        let move_pose = pose_to_engine(pose);
+        let immersion = engine::native::physics::sample_fluid_immersion(
+            &mut movement_world,
+            position,
+            f64::from(move_pose.width()),
+            f64::from(move_pose.height()),
+            f64::from(move_pose.eye_height(DEFAULT_EYE_HEIGHT)),
+            false,
+        )
+        .map_err(|error| match error {
+            CollisionError::InvalidInput => ClientError::InvalidInput,
+            CollisionError::World(client_error) => client_error,
+        })?;
+        Ok(immersion.in_water)
     }
 
     pub(super) fn target(

@@ -52,7 +52,7 @@ use engine::native::raycast::{clip_world, look_direction, ray_segment};
 pub use mining::MiningFeedback;
 use mining::Swing;
 use replay::run::ray_target_world;
-use world::BorrowedEnvironment;
+use world::{BorrowedEnvironment, StepInput};
 
 /// One accepted prediction journal observation, keyed by epoch and local
 /// sequence. A rejected input removes its pending entry; an acknowledged one
@@ -214,6 +214,9 @@ struct PendingStep {
     held: u16,
     sequence: u64,
     control: PlayerControl,
+    bow_drawing: bool,
+    post_position: [f32; 3],
+    post_peak_y: f32,
 }
 
 /// The latest confirmed authoritative base a replay starts from: the kernel
@@ -230,6 +233,7 @@ struct ConfirmedBase {
     look: LookAngles,
     mining: MiningState,
     hunger: u8,
+    health: u8,
     ready: bool,
 }
 
@@ -315,6 +319,8 @@ pub struct PredictionReplay {
     predicted_peak_y: Option<f32>,
     pending: Vec<PendingStep>,
     held: u16,
+    has_arrows: bool,
+    container_open: bool,
     swing: Option<Swing>,
     issued_high_water: u64,
     admitted_high_water: u64,

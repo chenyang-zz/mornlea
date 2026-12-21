@@ -14,6 +14,8 @@ impl PredictionReplay {
             predicted_peak_y: None,
             pending: Vec::new(),
             held: 0,
+            has_arrows: false,
+            container_open: false,
             swing: None,
             issued_high_water: 0,
             admitted_high_water: 0,
@@ -63,6 +65,28 @@ impl PredictionReplay {
     /// The latest predicted locomotion state, if at least one step is pending.
     pub fn predicted_locomotion(&self) -> Option<domain::LocomotionState> {
         self.predicted_locomotion
+    }
+
+    pub fn observe_inventory(&mut self, inventory: &domain::InventoryState) {
+        let slot = usize::from(inventory.selected().get());
+        self.held = inventory.hotbar()[slot].item();
+        self.has_arrows = inventory
+            .hotbar()
+            .iter()
+            .chain(inventory.backpack())
+            .any(|stack| stack.item() == domain::items::ITEM_ARROW && stack.count() > 0);
+    }
+
+    pub fn set_container_open(&mut self, open: bool) {
+        self.container_open = open;
+    }
+
+    fn is_bow_drawing(&self, health: u8, control: &PlayerControl) -> bool {
+        self.held == domain::items::ITEM_BOW
+            && self.has_arrows
+            && !self.container_open
+            && health > 0
+            && control.actions().primary
     }
 
     pub(crate) fn select_item(&mut self, held: u16) {
@@ -227,11 +251,15 @@ impl PredictionReplay {
         let current_state = self.predicted.unwrap_or(base.state);
         let current_locomotion = self.predicted_locomotion.unwrap_or(base.locomotion);
         let current_peak_y = self.predicted_peak_y.unwrap_or(base.peak_y);
+        let bow_drawing = self.is_bow_drawing(base.health, &control);
         let (stepped, next_locomotion, next_peak_y) = environment.step(
-            current_state,
-            current_locomotion,
-            current_peak_y,
-            base.hunger,
+            StepInput {
+                state: current_state,
+                locomotion: current_locomotion,
+                peak_y: current_peak_y,
+                hunger: base.hunger,
+                bow_drawing,
+            },
             &control,
         )?;
         let state = stepped.state;
@@ -267,6 +295,9 @@ impl PredictionReplay {
             control,
             held: self.held,
             mined: next_swing.map(Swing::identity),
+            bow_drawing,
+            post_position: state.position,
+            post_peak_y: next_peak_y,
         });
         self.swing = next_swing.filter(|s| s.applies(environment));
         self.issued_high_water = sequence;

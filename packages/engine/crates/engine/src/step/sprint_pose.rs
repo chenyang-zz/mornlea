@@ -140,7 +140,12 @@ pub(crate) fn tick_sprint(locomotion: &mut MoveLocomotion, input: SprintTickInpu
         let should_stop = if locomotion.swimming {
             !enough_food || !in_water || (!forward && !on_ground && !sneak_key)
         } else {
-            !enough_food || shallow_water || !forward || locomotion.horizontal_collision
+            !enough_food
+                || shallow_water
+                || !forward
+                || locomotion.horizontal_collision
+                || (moving_slowly && !under_water)
+                || slow_item
         };
         if should_stop {
             sprinting = false;

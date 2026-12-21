@@ -11,8 +11,16 @@ impl PredictionReplay {
         let mut peak_y = base.peak_y;
         let mut swing = base.swing.filter(|s| s.applies(environment));
         for step in pending {
-            let (stepped, next_locomotion, next_peak_y) =
-                environment.step(state, locomotion, peak_y, base.hunger, &step.control)?;
+            let (stepped, next_locomotion, next_peak_y) = environment.step(
+                StepInput {
+                    state,
+                    locomotion,
+                    peak_y,
+                    hunger: base.hunger,
+                    bow_drawing: step.bow_drawing && base.health > 0,
+                },
+                &step.control,
+            )?;
             state = stepped.state;
             locomotion = next_locomotion;
             peak_y = next_peak_y;

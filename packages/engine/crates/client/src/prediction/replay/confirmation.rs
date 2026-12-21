@@ -26,16 +26,43 @@ impl PredictionReplay {
             velocity: motion.velocity().get(),
             on_ground: motion.on_ground(),
         };
+        let reset = self
+            .confirmed
+            .as_ref()
+            .is_none_or(|previous| !previous.ready || previous.dimension != state.dimension())
+            || state.reset();
+        let confirmed_in_fluid = if !state.ready() || reset || confirmed_state.on_ground {
+            false
+        } else {
+            environment.body_in_fluid(confirmed_state.position, state.locomotion().pose)?
+        };
+        let confirmed_peak_y =
+            if !state.ready() || reset || confirmed_state.on_ground || confirmed_in_fluid {
+                confirmed_state.position[1]
+            } else if let Some(ack_step) = self.pending.iter().find(|step| step.sequence == last)
+                && (ack_step.post_position[0] - confirmed_state.position[0]).abs() < 1.0e-3
+                && (ack_step.post_position[1] - confirmed_state.position[1]).abs() < 1.0e-3
+                && (ack_step.post_position[2] - confirmed_state.position[2]).abs() < 1.0e-3
+            {
+                ack_step.post_peak_y.max(confirmed_state.position[1])
+            } else {
+                self.confirmed
+                    .as_ref()
+                    .map_or(confirmed_state.position[1], |previous| {
+                        previous.peak_y.max(confirmed_state.position[1])
+                    })
+            };
         let base = ConfirmedBase {
             swing: Swing::confirmed(state.mining(), self.held, environment),
             revision: key.confirmed_revision(),
             dimension: state.dimension(),
             state: confirmed_state,
             locomotion: state.locomotion(),
-            peak_y: confirmed_state.position[1],
+            peak_y: confirmed_peak_y,
             look: state.look(),
             mining: state.mining(),
             hunger: state.survival().hunger(),
+            health: state.survival().health(),
             ready: state.ready(),
         };
         if !state.ready() {
@@ -56,11 +83,6 @@ impl PredictionReplay {
             self.last_acknowledged = self.last_acknowledged.max(last);
             return CorrectionWitness::try_new(0, 0, false);
         }
-        let reset = self
-            .confirmed
-            .as_ref()
-            .is_none_or(|previous| !previous.ready || previous.dimension != state.dimension())
-            || state.reset();
         let acknowledged = if reset {
             0
         } else {
@@ -168,8 +190,16 @@ impl PredictionReplay {
             if idx == remove_at {
                 continue;
             }
-            let (stepped, next_locomotion, next_peak_y) =
-                environment.step(state, locomotion, peak_y, base.hunger, &step.control)?;
+            let (stepped, next_locomotion, next_peak_y) = environment.step(
+                StepInput {
+                    state,
+                    locomotion,
+                    peak_y,
+                    hunger: base.hunger,
+                    bow_drawing: step.bow_drawing && base.health > 0,
+                },
+                &step.control,
+            )?;
             state = stepped.state;
             locomotion = next_locomotion;
             peak_y = next_peak_y;
@@ -217,6 +247,8 @@ impl PredictionReplay {
         self.confirmed = None;
         self.swing = None;
         self.held = 0;
+        self.has_arrows = false;
+        self.container_open = false;
         self.predicted = None;
         self.predicted_locomotion = None;
         self.predicted_peak_y = None;

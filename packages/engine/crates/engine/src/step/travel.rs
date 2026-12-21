@@ -5,7 +5,7 @@ use crate::native::contracts::physics::{
 };
 use crate::step::edge_backoff::{EDGE_BACKOFF_QUERY_BUDGET, EdgeBackoffInput, back_off_from_edge};
 use crate::step::fluid::{
-    apply_water_current, checked_floor, feet_in_water, sample_fluid_immersion,
+    apply_water_current, box_contains_fluid, checked_floor, feet_in_water, sample_fluid_immersion,
 };
 use crate::step::input::{drop_tiny_velocity, modify_input, move_relative};
 use crate::step::sprint_pose::{
@@ -93,7 +93,7 @@ fn fluid_jump_out<W: MovementWorld>(
         [px - half + vel[0], py + dy, pz - half + vel[2]],
         [px + half + vel[0], py + height + dy, pz + half + vel[2]],
     );
-    if !box_collides_world(world, probe)? {
+    if !box_collides_world(world, probe)? && !box_contains_fluid(world, probe)? {
         vel[1] = WATER_EXIT_VY;
     }
     Ok(())

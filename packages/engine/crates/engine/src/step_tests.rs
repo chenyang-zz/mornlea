@@ -422,6 +422,64 @@ fn crouch_pose_stays_crouched_under_low_ceiling() {
 }
 
 #[test]
+fn crouching_and_slow_item_stop_active_land_sprint() {
+    let mut world = TestWorld::default();
+    world.flat_floor(-5, 5, -50, 5, 0);
+
+    let start = PhysicsState {
+        position: [0.5, 1.0, 0.5],
+        velocity: [0.0; 3],
+        on_ground: true,
+    };
+    let mut sprinting_in = player_input(start, MoveLocomotion::default(), 1);
+    sprinting_in.sprint_key = true;
+    let sprinting = step_player_world(&mut world, &sprinting_in).unwrap();
+    assert!(sprinting.locomotion.sprinting);
+
+    for hold_sprint_key in [false, true] {
+        let mut state = sprinting.state;
+        let mut loc = sprinting.locomotion;
+        let mut last_disp = 0.0f32;
+        for _ in 0..20 {
+            let mut input = player_input(state, loc, 1);
+            input.sneak_key = true;
+            input.sprint_key = hold_sprint_key;
+            let prev_z = state.position[2];
+            let res = step_player_world(&mut world, &input).unwrap();
+            assert!(
+                !res.locomotion.sprinting,
+                "crouch must clear active sprint (sprint_key={hold_sprint_key})"
+            );
+            last_disp = (prev_z - res.state.position[2]).abs();
+            state = res.state;
+            loc = res.locomotion;
+        }
+
+        let mut walk_state = start;
+        let mut walk_loc = MoveLocomotion::default();
+        let mut walk_crouch_disp = 0.0f32;
+        for _ in 0..20 {
+            let mut input = player_input(walk_state, walk_loc, 1);
+            input.sneak_key = true;
+            let prev_z = walk_state.position[2];
+            let res = step_player_world(&mut world, &input).unwrap();
+            walk_crouch_disp = (prev_z - res.state.position[2]).abs();
+            walk_state = res.state;
+            walk_loc = res.locomotion;
+        }
+        assert!(
+            (last_disp - walk_crouch_disp).abs() < 1.0e-5,
+            "crouch from sprint disp {last_disp} != crouch from walk disp {walk_crouch_disp} (sprint_key={hold_sprint_key})"
+        );
+    }
+
+    let mut slow_in = player_input(sprinting.state, sprinting.locomotion, 1);
+    slow_in.slow_item = true;
+    let slow_res = step_player_world(&mut world, &slow_in).unwrap();
+    assert!(!slow_res.locomotion.sprinting);
+}
+
+#[test]
 fn water_jump_out_sets_exit_velocity_at_ledge() {
     let mut world = TestWorld::default();
     world.flat_floor(-3, 3, -3, 3, 0);
@@ -429,9 +487,9 @@ fn water_jump_out_sets_exit_velocity_at_ledge() {
     let (p, info) = TestWorld::water_source(0, 1, 0);
     world.fluids.insert(p, info);
     let state = PhysicsState {
-        position: [0.5, 1.0, 0.35],
+        position: [0.5, 1.45, 0.35],
         velocity: [0.0, 0.0, -0.2],
-        on_ground: true,
+        on_ground: false,
     };
     let res = step_player_world(
         &mut world,
@@ -454,9 +512,9 @@ fn water_jump_out_blocked_by_low_ceiling() {
     let (p, info) = TestWorld::water_source(0, 1, 0);
     world.fluids.insert(p, info);
     let state = PhysicsState {
-        position: [0.5, 1.0, 0.35],
+        position: [0.5, 1.45, 0.35],
         velocity: [0.0, 0.0, -0.2],
-        on_ground: true,
+        on_ground: false,
     };
     let res = step_player_world(
         &mut world,
@@ -467,5 +525,62 @@ fn water_jump_out_blocked_by_low_ceiling() {
         res.state.velocity[1] < 0.0,
         "ceiling above water ledge must suppress vy=0.3 jump-out, got {:?}",
         res.state.velocity
+    );
+}
+
+#[test]
+fn water_jump_out_blocked_when_probe_is_underwater() {
+    let mut world = TestWorld::default();
+    world.flat_floor(-3, 3, -3, 3, 0);
+    for x in -1..=1 {
+        for y in 1..=5 {
+            for z in -1..=1 {
+                let (p, info) = TestWorld::water_source(x, y, z);
+                world.fluids.insert(p, info);
+            }
+        }
+    }
+    world.solids.insert([0, 1, -1]);
+    world.fluids.remove(&[0, 1, -1]);
+
+    let mut state = PhysicsState {
+        position: [0.5, 1.0, 0.35],
+        velocity: [0.0, 0.0, -0.2],
+        on_ground: true,
+    };
+    let mut loc = MoveLocomotion::default();
+    for tick in 0..3 {
+        let res = step_player_world(&mut world, &player_input(state, loc, 1)).unwrap();
+        assert!(
+            res.state.velocity[1] < 0.0,
+            "underwater obstacle must not apply jump-out on tick {tick}, got {:?}",
+            res.state.velocity
+        );
+        state = res.state;
+        loc = res.locomotion;
+    }
+
+    let mob_res = step_mob_world(
+        &mut world,
+        &MobMoveInput {
+            state: PhysicsState {
+                position: [0.5, 1.0, 0.35],
+                velocity: [0.0, 0.0, -0.2],
+                on_ground: true,
+            },
+            move_x: 0,
+            move_z: 1,
+            jump: false,
+            yaw: 0.0,
+            tuning: PhysicsTuning::HORIZON_DEFAULT,
+            eye_height: 1.62,
+            height: 1.8,
+        },
+    )
+    .unwrap();
+    assert!(
+        mob_res.state.velocity[1] < 0.0,
+        "mob underwater obstacle must not apply jump-out, got {:?}",
+        mob_res.state.velocity
     );
 }

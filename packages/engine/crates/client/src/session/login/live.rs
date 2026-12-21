@@ -103,8 +103,7 @@ impl LiveSession {
                         Some((state.server_tick(), state.dimension(), state.ready()));
                 }
                 Event::InventoryState(inventory) => {
-                    let slot = usize::from(inventory.selected().get());
-                    self.prediction.select_item(inventory.hotbar()[slot].item());
+                    self.prediction.observe_inventory(&inventory);
                 }
                 Event::CommandRejected(rejection)
                     if self.admission.holds_sequence(rejection.sequence()) =>
@@ -141,6 +140,13 @@ impl LiveSession {
             self.effects_cursor += 1;
         }
         if let Some((_, dimension, true)) = self.player_source {
+            let inventory = self.mirror.mirror().inventory();
+            self.prediction.set_container_open(
+                inventory.container_count() > 0
+                    || inventory
+                        .crafting_revision(domain::CraftingSize::Workbench)
+                        .is_some(),
+            );
             let mut last = None;
             for _ in 0..5 {
                 let Some((sequence, control)) = self.admission.pending_control() else {
