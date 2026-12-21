@@ -68,8 +68,6 @@ fn login_payload(player_id: [u8; 16], name: &[u8], view_distance: u8) -> Vec<u8>
     payload
 }
 
-/// Decodes one login start structurally and admits it, so a case exercises the
-/// same two halves the login driver exercises.
 fn admit(payload: &[u8]) -> Result<AdmittedLogin, LoginAdmissionError> {
     let inbound = LoginStart::decode_inbound(payload).expect("structurally valid login start");
     admit_login(inbound)
@@ -232,9 +230,6 @@ fn inbound_login_start_keeps_the_raw_fields_admission_reads() {
     );
 }
 
-/// The strict decode stays the outbound record's convenience path and is never
-/// the inbound path: it keeps applying the canonical-name rule that admission
-/// now owns for inbound records.
 #[test]
 fn strict_outbound_records_still_apply_their_own_policy() {
     let raw = format!("{}Alice", " ".repeat(128));

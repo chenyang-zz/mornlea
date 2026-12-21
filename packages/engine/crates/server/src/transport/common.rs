@@ -176,8 +176,9 @@ type Close = (CloseReason, Option<ServerError>);
 /// budget, and its expiry cancels whichever stage is in flight.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
-    /// Awaiting `LoginStart` under the login deadline.
-    Login { deadline: Deadline },
+    Login {
+        deadline: Deadline,
+    },
     /// Login admitted; the player load is in flight.
     Loading {
         ticket: LoginTicket,
@@ -189,7 +190,9 @@ enum Phase {
         deadline: Deadline,
     },
     /// Acknowledged handoff committed; play traffic is admissible.
-    Play { session: SessionKey },
+    Play {
+        session: SessionKey,
+    },
     /// Terminal. The final view replays while its diagnostic remains retained.
     Closed,
 }

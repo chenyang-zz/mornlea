@@ -420,9 +420,6 @@ fn server_play_key(id: u32) -> PacketKey {
     }
 }
 
-/// Every registered client packet with the key it publishes under and the
-/// intent label the adapter must answer with. `"Refused"` marks `LoginStart`,
-/// which has no play intent.
 fn client_table() -> Vec<(ClientPacket, PacketKey, &'static str)> {
     let mut table = Vec::new();
     let login = LoginStart::new(player_id(), "Player", 8).expect("a login start");
@@ -878,9 +875,6 @@ fn domain_events() -> Vec<Event> {
     ]
 }
 
-/// Every registered server packet with the key it publishes under and the
-/// event label the adapter must answer with. `"Refused"` marks the four
-/// control families, which are not semantic publications.
 fn server_table() -> Vec<(ServerPacket, PacketKey, &'static str)> {
     let mut table = vec![
         (

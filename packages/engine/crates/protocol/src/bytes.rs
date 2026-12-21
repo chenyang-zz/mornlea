@@ -213,6 +213,26 @@ impl<'a> ByteDecoder<'a> {
         Ok(text.to_owned())
     }
 
+    pub(crate) fn bounded_string(
+        &mut self,
+        max_bytes: usize,
+        max_runes: usize,
+    ) -> Result<String, ProtocolError> {
+        let length = usize::try_from(self.uvarint()?).map_err(|_| ProtocolError::InvalidString)?;
+        if length > max_bytes {
+            return Err(ProtocolError::InvalidString);
+        }
+        if length > self.remaining() {
+            return Err(ProtocolError::Truncated);
+        }
+        let bytes = self.take(length)?;
+        let text = std::str::from_utf8(bytes).map_err(|_| ProtocolError::InvalidString)?;
+        if text.chars().count() > max_runes {
+            return Err(ProtocolError::InvalidString);
+        }
+        Ok(text.to_owned())
+    }
+
     pub(crate) fn done(self) -> Result<(), ProtocolError> {
         if self.offset != self.data.len() {
             Err(ProtocolError::TrailingBytes)
@@ -276,7 +296,7 @@ impl<'a> SliceWriter<'a> {
         let Some(window) = self.dst.get_mut(self.offset..end) else {
             // Only reachable when a caller-sized window disagrees with the
             // bytes the record actually writes, which is a crate bug the
-            // `publish_packet` debug assertion catches.
+            // `publish_packet` assertion catches.
             self.fail(ProtocolError::OutputTooSmall {
                 needed: end,
                 available: self.dst.len(),
@@ -340,18 +360,6 @@ impl<'a> SliceWriter<'a> {
     }
 }
 
-/// Publishes one validated control record into a caller-owned buffer.
-///
-/// This is the control group's shared publication half of the packet pattern:
-/// `validate` -> checked `encoded_len` -> capacity check -> publish. The
-/// record's length is validated by the caller, so this function tests the
-/// destination before it touches a byte and then hands `write` a window that is
-/// exactly `length` bytes wide. A capacity refusal therefore reports
-/// `OutputTooSmall` and leaves every destination byte unchanged, and the
-/// closure only lays out bytes the caller already admitted, which is why it
-/// cannot fail and why a partial publication is not reachable from this path.
-/// The framing module keeps its own private copy because its record is the
-/// frame envelope rather than a packet payload.
 pub(crate) fn publish_packet(
     length: usize,
     dst: &mut [u8],
@@ -366,7 +374,7 @@ pub(crate) fn publish_packet(
     let mut writer = SliceWriter::new(window);
     write(&mut writer);
     let written = writer.finish()?;
-    debug_assert_eq!(
+    assert_eq!(
         written, length,
         "published record length disagrees with the validated size"
     );

@@ -315,8 +315,6 @@ fn memory_success_admits_after_complete_login() {
     assert_ne!(epoch.get(), 0, "the pending epoch is nonzero");
     assert_eq!(test.session_phase(), SessionPhase::Connecting);
 
-    // Input before the complete login rejects: nothing is admitted while the
-    // session is still waiting for the login answer.
     let error = test
         .submit(batch(epoch))
         .expect_err("input before complete login rejects");
@@ -349,11 +347,6 @@ fn memory_success_admits_after_complete_login() {
     assert!(matches!(receipt, InputReceipt::Queued { .. }));
 }
 
-/// `login::bad_login_exchange_frames_reject`: malformed frames, a frame one
-/// byte over the accepted 2 MiB body cap, a duplicate login success and a
-/// login success for another identity each reject — no phase transition, no
-/// terminal, no extra frame sent, no release — and none of them terminates
-/// the session.
 #[test]
 fn bad_login_exchange_frames_reject() {
     // Every bad frame at the Connecting phase: still Connecting afterwards.
@@ -450,9 +443,6 @@ fn disconnect_during_login_terminates_once() {
     );
 }
 
-/// `login::login_deadline_times_out_late_login_cannot_revive`: the 10 s login
-/// deadline leaves the session pending just before the deadline, times out at
-/// the deadline, and a late login answer cannot revive the timed-out session.
 #[test]
 fn login_deadline_times_out_late_login_cannot_revive() {
     let mut test = UnderTest::new();
@@ -461,8 +451,6 @@ fn login_deadline_times_out_late_login_cannot_revive() {
     let report = test.step().expect("just before the login deadline");
     assert!(report.terminal().is_none(), "just before remains pending");
     assert_eq!(test.session_phase(), SessionPhase::Connecting);
-    // The late login success is queued before the deadline step: arriving late
-    // cannot admit the session.
     test.feed(login_success_frame(player(2)));
     test.advance(Duration::from_millis(2));
     let report = test.step().expect("the deadline step");
@@ -527,10 +515,6 @@ fn lifecycle_open_terminal() {
     );
 }
 
-/// The wrong-behavior artifact: the contract double's login path — the
-/// behavior the real provider replaces — cannot process login at all, sends
-/// nothing, never transitions past Connecting, enforces no deadline, and
-/// republishes its terminal on every step after a close.
 #[test]
 fn wrong_double_login_rejected() {
     let mut test = UnderTest::double();

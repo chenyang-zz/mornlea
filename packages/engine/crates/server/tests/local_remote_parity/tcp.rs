@@ -893,9 +893,6 @@ fn fragmented_frame_reassembled() {
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
 
-    // One login-start frame split across two socket writes assembles exactly
-    // once. The first half arrives and is retained without completing; only
-    // the second half completes the single frame, and login succeeds.
     let login_bytes = login_start_frame(1, "Ada");
     let split = login_bytes.len() / 2;
     client.send(&login_bytes[..split]);
@@ -923,8 +920,6 @@ fn fragmented_frame_reassembled() {
 
 #[test]
 fn hello_login_timeouts() {
-    // Idle login expiry: ten seconds without LoginStart closes the reservation
-    // silently, replays the same close, and frees the slot for the next peer.
     let mut harness = Harness::new();
     let waiting = ClientConn::connect(harness.addr());
     let idle = accept_next(&mut harness);
@@ -993,8 +988,6 @@ fn peer_reset_recovers() {
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
 
-    // Drive to the queued-but-unacknowledged success handoff, then drop the
-    // peer before flushing so no acknowledgment can commit the handoff first.
     client.send(&login_start_frame(1, "Ada"));
     assert_eq!(spin_frames(&mut harness, id, 1), 1);
     let ticket = harness.endpoint.last_ticket();

@@ -1,16 +1,3 @@
-//! Pure login admission decisions.
-//!
-//! These functions are the policy half of the inbound login path. The wire
-//! half lives in [`super::start`], which decodes a structurally valid
-//! record and keeps the raw fields; this module turns those raw fields into
-//! the two rejections the login driver publishes and into the checked values
-//! an accepted login carries.
-//!
-//! Nothing here owns a session, a deadline, a socket or a subscription: the
-//! later server decides when to call these functions and what to send. Keeping
-//! transport and authority metadata out of this crate is what lets the same
-//! decisions run in a test, in a server and in a client without a network.
-
 use super::start::{InboundLoginStart, LOGIN_VIEW_DISTANCE_MAX, LOGIN_VIEW_DISTANCE_MIN};
 use domain::{DisplayName, PlayerId, trim_pinned_whitespace};
 

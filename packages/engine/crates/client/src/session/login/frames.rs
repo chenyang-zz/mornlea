@@ -37,9 +37,6 @@ pub(super) fn handle_frame(
             ServerPacket::LoginSuccess(success),
         ) => {
             if success.player_id != session.identity.login().player_id {
-                // A confirmed identity that is not the requested one never
-                // admits the session; the rejection leaves the login waiting
-                // for the real answer.
                 session.rejected_inbound = session.rejected_inbound.saturating_add(1);
                 return Ok(());
             }
@@ -132,8 +129,6 @@ fn stage_observation(session: &mut LiveSession, packet: ServerPacket) -> Result<
     Ok(())
 }
 
-/// The protocol state the current session phase decodes under: login
-/// admission, then steady-state play.
 fn decode_state(phase: SessionPhase) -> State {
     match phase {
         SessionPhase::Connecting | SessionPhase::Handshaking => State::Login,

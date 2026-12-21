@@ -225,7 +225,6 @@ fn far_job(value: u64, job_id: u64, tile: [i32; 2]) -> PreparationJob {
     PreparationJob::try_new(key, PreparationPayload::Far(request)).expect("far job")
 }
 
-/// The client's login start frame for one checked identity.
 fn login_frame_bytes(identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
         LoginStart::PACKET_ID,
@@ -759,8 +758,6 @@ fn pending_login_reset() {
         .expect("pending epoch");
     assert_eq!(peer.drain_sent(), vec![login_frame_bytes(&first_id)]);
 
-    // No login answer arrives, so the epoch stays pending.
-
     // The pending epoch refuses input: nothing is admitted before the login
     // exchange completes.
     assert_eq!(
@@ -793,8 +790,6 @@ fn pending_login_reset() {
         "the released pending transport cannot release twice"
     );
 
-    // The old epoch is dead to the provider and the new epoch steps under
-    // its own login deadline, which began at the reset.
     assert_eq!(
         session.step(first, budget()).err(),
         Some(ClientError::StaleEpoch)
@@ -807,8 +802,6 @@ fn pending_login_reset() {
         "exactly the fresh epoch's login start"
     );
 
-    // The old epoch's login deadline (t=10s) must not reach the fresh epoch,
-    // whose own login deadline began at the reset (t=13s).
     clock.advance(Duration::from_millis(9_500));
     let report = session.step(second, budget()).expect("still connecting");
     assert!(
@@ -816,7 +809,6 @@ fn pending_login_reset() {
         "the old epoch's deadlines cannot terminate the fresh epoch"
     );
 
-    // The fresh epoch's own login deadline does terminate it, once.
     clock.advance(Duration::from_millis(500));
     let report = session.step(second, budget()).expect("terminal step");
     assert_eq!(report.terminal(), Some(&CloseReason::Timeout));

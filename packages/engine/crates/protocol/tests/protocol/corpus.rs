@@ -228,9 +228,7 @@ fn assert_family_packet_key(case: &FrozenCase) {
 /// the two-byte canonical uvarint packet ID 128, and the three-byte payload.
 const FRAME_ENCODE_WIRE: [u8; 6] = [5, 0x80, 0x01, 1, 2, 3];
 
-/// The two packet families the negotiation producer group registers.
 const LOGIN_START_FAMILY: &str = "protocol.client.LoginStart";
-/// The five packet families the control producer group registers.
 const LOGIN_SUCCESS_FAMILY: &str = "protocol.server.LoginSuccess";
 const LOGIN_REJECT_FAMILY: &str = "protocol.server.LoginReject";
 const KEEP_ALIVE_FAMILY: &str = "protocol.server.KeepAlive";

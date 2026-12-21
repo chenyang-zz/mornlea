@@ -559,7 +559,6 @@ const FORGET_CHUNKS_WIRE: [u8; 21] = [
     0xff, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 98-byte PlayerState payload matching `decode-valid.input.bin`.
 const PLAYER_STATE_WIRE: [u8; 98] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -2207,10 +2206,6 @@ fn registry_a_login_payload_under_a_play_id_is_refused() {
     );
 }
 
-/// The complete three-part key resolves the direction collision.
-///
-/// C/Login/0 (`LoginStart`) and S/Login/0 (`LoginSuccess`) share the same
-/// numeric ID and state, so direction is required to dispatch the right codec.
 #[test]
 fn registry_the_complete_key_resolves_a_direction_collision() {
     let client = decode_client(State::Login, 0, &LOGIN_START_WIRE)

@@ -1142,8 +1142,6 @@ fn login_session_over_memory_connector_capability() {
         "the login start is queued on the real outbound path"
     );
 
-    // The login success arrives fragmented: the real assembler admits it only
-    // once complete.
     let player = driver.login().player_id;
     let success = login_success_frame(player);
     let split = success.len() - 1;

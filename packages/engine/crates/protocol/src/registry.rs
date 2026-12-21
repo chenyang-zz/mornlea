@@ -1,6 +1,3 @@
-//! The packet registry. Direction and connection state scope each numeric ID.
-//! LoginStart stays raw until admission. Only snapshots use the session codec.
-
 use crate::block::BlockChanges;
 use crate::bone_meal::BoneMeal;
 use crate::chat::{ChatCommand, ChatEvent};

@@ -78,8 +78,7 @@ const PLAYER_STATE_WIRE: [u8; PLAYER_STATE_WIRE_BYTES] = [
     0x00, 0x00, 0x00, 0x00, // mining target X
     0x00, 0x00, 0x00, 0x00, // mining target Y
     0x00, 0x00, 0x00, 0x00, // mining target Z
-    0x00, 0x00, 0x00, 0x00, // mining progress (f32)
-    0x00, // mining harvestable
+    0x00, 0x00, 0x00, 0x00, 0x00, // mining harvestable
     0x14, // health 20
     0x2c, 0x01, // oxygen 300
     0x14, // hunger 20
@@ -91,8 +90,7 @@ const PLAYER_STATE_WIRE: [u8; PLAYER_STATE_WIRE_BYTES] = [
     0xff, // season progress 255
     0x80, // temperature -128
     0x14, // armor points 20
-    0x00, 0x00, 0x00, 0x00, // locomotion
-    0x00, // mining destroy delay
+    0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
 /// The reviewed 9-byte CommandRejected literal: sequence 0 and reject reason

@@ -28,9 +28,7 @@
 //! domain expresses that absence by the variant shape, and no other branch
 //! admits it.
 
-use super::command::{
-    CHAT_COMMAND_TEXT_MAX_BYTES, read_bounded_text, valid_bounded_text, valid_command_text,
-};
+use super::command::{CHAT_COMMAND_TEXT_MAX_BYTES, valid_bounded_text, valid_command_text};
 use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::entity_id::{CompanionId, valid_companion_name, valid_display_name};
@@ -329,37 +327,25 @@ impl ChatEvent {
         let mut decoder = ByteDecoder::new(payload);
         let event_id = decoder.u64()?;
         let player_id = id::read(&mut decoder)?;
-        let player_name =
-            read_bounded_text(&mut decoder, PLAYER_NAME_MAX_BYTES, PLAYER_NAME_MAX_RUNES)?;
+        let player_name = decoder.bounded_string(PLAYER_NAME_MAX_BYTES, PLAYER_NAME_MAX_RUNES)?;
         // The companion identity is read as raw wire bytes: a rejection that
         // never addressed a companion carries the absent zero form, and the
         // kind-specific validation decides whether that form is acceptable.
         // The domain companion identity has no zero member, so the raw form
         // never becomes a domain identity here.
         let companion_id = decoder.bytes::<16>()?;
-        let companion_name = read_bounded_text(
-            &mut decoder,
-            COMPANION_NAME_MAX_BYTES,
-            COMPANION_NAME_MAX_RUNES,
-        )?;
+        let companion_name =
+            decoder.bounded_string(COMPANION_NAME_MAX_BYTES, COMPANION_NAME_MAX_RUNES)?;
         let kind = decoder.u8()?;
         let reject_reason = decoder.u8()?;
         let (command, speech) = if kind == CHAT_EVENT_COMPANION_SPEECH {
             (
                 String::new(),
-                read_bounded_text(
-                    &mut decoder,
-                    CHAT_SPEECH_TEXT_MAX_BYTES,
-                    CHAT_SPEECH_TEXT_MAX_BYTES,
-                )?,
+                decoder.bounded_string(CHAT_SPEECH_TEXT_MAX_BYTES, CHAT_SPEECH_TEXT_MAX_BYTES)?,
             )
         } else {
             (
-                read_bounded_text(
-                    &mut decoder,
-                    CHAT_COMMAND_TEXT_MAX_BYTES,
-                    CHAT_COMMAND_TEXT_MAX_BYTES,
-                )?,
+                decoder.bounded_string(CHAT_COMMAND_TEXT_MAX_BYTES, CHAT_COMMAND_TEXT_MAX_BYTES)?,
                 String::new(),
             )
         };

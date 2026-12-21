@@ -1684,12 +1684,6 @@ fn source_acquisition_receive(
     }
 }
 
-/// Actual Memory login over the given real store: LoginStart
-/// protocol decode, transport polls, ACK and the bounded login drive through
-/// `LoginDriver`, the readonly source restore recipe adapted to the existing
-/// chunk_driver owners. A missing player save is fine: the login settles with
-/// the default body. The returned owners stay alive with the caller so the
-/// session keeps its transport endpoints.
 fn source_acquisition_memory_login(
     store: &mut AutosaveScheduler<DiskStore>,
     state: &mut AuthorityState,

@@ -55,18 +55,6 @@ impl TaskRunner {
         }
     }
 
-    /// One mining tick: keep holding, and use the settled progress as the
-    /// only completion and failure signal.
-    ///
-    /// - Progress regressing or its required ticks changing means another
-    ///   actor replaced the target: the task fails as world changed and the
-    ///   new block is never mined.
-    /// - Saturated progress with the block still present means the
-    ///   settlement refused for capacity; when the product cannot fit, the
-    ///   task fails as inventory full with the block unchanged.
-    /// - Progress gone with the target emptied completes the step only when
-    ///   the authority recorded a completion receipt for this companion on
-    ///   the preceding tick; otherwise another actor removed the block.
     fn hold_mining(
         &mut self,
         steps: &[PlanStep],

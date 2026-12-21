@@ -1,11 +1,3 @@
-//! Common transport admission cases shared by the Memory and TCP adapters.
-//!
-//! These cases drive the shared connection core over the frozen ports: a real
-//! `AuthorityState` behind the session and publication seams, an executing
-//! scripted `PlayerLoadPort` double, and an injected monotonic clock. The
-//! expected values (prelogin ceiling 16, login 10 s, the reject vocabulary,
-//! and the control-packet payloads) follow the shared transport contract.
-
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -700,8 +692,6 @@ fn valid_handshake_round_trip() {
             }]
         );
 
-        // The independently encoded LoginSuccess is byte-equal to the frame
-        // the connection queued before acknowledgment.
         let expected = ServerPacket::LoginSuccess(LoginSuccess::new(player(1), WORLD_SEED as u64));
         let mut second = new_core();
         let mut endpoint = new_endpoint();
@@ -749,9 +739,6 @@ fn sixteenth_seventeenth_reservation() {
         "a closed reservation frees its pending slot"
     );
 
-    // Timeout expiry also releases exactly once: the login deadline passes,
-    // the reservation expires with the connection, and a new reservation is
-    // admitted.
     clock.advance(Duration::from_secs(10));
     expect_closed(core.poll(ids[1], &mut endpoint, &clock));
     assert!(
@@ -898,8 +885,6 @@ fn wrong_version_truncated_expired_refused() {
     assert_eq!(reason, CloseReason::PeerGone);
     assert_eq!(class, None);
 
-    // Expired idle login: the ten-second deadline fails the reservation before
-    // any session work, and a later call replays the same close.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     clock.advance(Duration::from_secs(10));
     let (reason, class) = expect_closed(core.poll(id, &mut endpoint, &clock));
@@ -1037,8 +1022,6 @@ fn unauthenticated_play_wrong_phase() {
 fn coalesced_then_ingest_cap() {
     assert_eq!(RECEIVE_BUFFER_CAP, 4_194_314);
 
-    // Coalesced ingress: a login start followed by play before handoff is
-    // bounded to the single login frame before close.
     let mut core = new_core();
     let mut endpoint = new_endpoint();
     let clock = new_clock();

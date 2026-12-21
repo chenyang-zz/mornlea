@@ -1,6 +1,3 @@
-//! Unified integration test target for protocol framing, codecs, registry,
-//! semantic conversion, and frozen corpus parity.
-
 #[path = "../../../tests/runtime_corpus.rs"]
 pub(crate) mod runtime_corpus;
 

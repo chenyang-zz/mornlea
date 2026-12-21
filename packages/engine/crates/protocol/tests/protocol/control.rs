@@ -595,7 +595,6 @@ fn control_packet_ids_and_reject_code_tables_are_pinned() {
 
 #[test]
 fn control_wide_values_keep_their_wire_shapes() {
-    // The token and seed stay little-endian.
     let keep_alive = KeepAlive::new(0x0102).expect("keep alive");
     let payload = keep_alive.encode().expect("encode");
     assert_eq!(

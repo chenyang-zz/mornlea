@@ -1,5 +1,31 @@
 use super::*;
 
+struct PendingTicket {
+    connector: Arc<dyn Connector>,
+    ticket: Option<TransportTicket>,
+}
+
+impl PendingTicket {
+    fn new(connector: Arc<dyn Connector>, ticket: TransportTicket) -> Self {
+        Self {
+            connector,
+            ticket: Some(ticket),
+        }
+    }
+
+    fn disarm(mut self) {
+        self.ticket = None;
+    }
+}
+
+impl Drop for PendingTicket {
+    fn drop(&mut self) {
+        if let Some(ticket) = self.ticket.take() {
+            let _ = self.connector.close(ticket);
+        }
+    }
+}
+
 impl ClientEndpoint for LoginSession {
     fn connect(
         &mut self,
@@ -20,64 +46,29 @@ impl ClientEndpoint for LoginSession {
                 .ok_or(ClientError::InvalidInput)?,
             Endpoint::Tcp(_) => Arc::clone(&self.tcp),
         };
-        // The login start frame is encoded before the transport is acquired, so
-        // an encoding refusal can never leak a ticket.
         let epoch = self.owner.next_epoch()?;
         let login = login_frame_bytes(&identity)?;
         let ticket = connector.try_connect(&endpoint, &identity)?;
-        // Everything fallible after the ticket acquisition is guarded: a
-        // refused construction releases the freshly acquired transport, so an
-        // error leaves no leaked ticket behind.
-        let mut session = match self.build_live_session(
-            endpoint,
-            identity,
-            Arc::clone(&connector),
-            ticket,
-            epoch,
-        ) {
-            Ok(session) => session,
-            Err(error) => {
-                let _ = connector.close(ticket);
-                return Err(error);
-            }
-        };
-        // LoginStart goes out immediately. A `Capacity` or `Io` refusal retains
-        // the complete frame for the next step's retry; nothing partial is ever
-        // sent.
+        let pending = PendingTicket::new(Arc::clone(&connector), ticket);
+        let mut session = self.build_live_session(endpoint, identity, connector, ticket, epoch)?;
         match session.connector.try_send(session.ticket, &login) {
             Ok(()) => {}
             Err(ClientError::Capacity) | Err(ClientError::Io) => {
-                if let Err(error) = queue_control(&mut session, login) {
-                    let _ = connector.close(ticket);
-                    return Err(error);
-                }
+                queue_control(&mut session, login)?;
             }
-            Err(error) => {
-                let _ = session.connector.close(session.ticket);
-                return Err(error);
-            }
+            Err(error) => return Err(error),
         }
-        let frame = match prepare_frame(
+        let frame = prepare_frame(
             &session,
             session.phase,
             None,
             vec![open_projection(epoch)?],
             0,
             &self.limits,
-        ) {
-            Ok(frame) => frame,
-            Err(error) => {
-                let _ = connector.close(ticket);
-                return Err(error);
-            }
-        };
-        if let Err(error) = self
-            .owner
-            .open(ticket, &mut session.admission, &mut session.lifecycle)
-        {
-            let _ = connector.close(ticket);
-            return Err(error);
-        }
+        )?;
+        self.owner
+            .open(ticket, &mut session.admission, &mut session.lifecycle)?;
+        pending.disarm();
         install_frame(&mut session, frame);
         self.session = Some(session);
         Ok(epoch)
