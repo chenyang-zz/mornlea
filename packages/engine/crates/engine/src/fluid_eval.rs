@@ -1,18 +1,6 @@
 //! Evaluate a seven-cell snapshot without changing the world or scheduling work.
 
 use crate::native::contracts::fluid::{FluidChange, FluidWrites, NeighborSlot};
-use crate::worldgen::read_u32;
-
-/// 输入布局版本:输入头部 `layout_version` 字段的唯一合法值。
-pub(crate) const EVAL_LAYOUT_VERSION: u32 = 1;
-/// 输入头部长度:layout_version + item_count 两个 u32。
-pub(crate) const EVAL_HEADER_BYTES: usize = 8;
-/// 单项输入字节数:7 个 u16 槽位。
-pub(crate) const EVAL_ITEM_BYTES: usize = 14;
-/// 单项输出字节数:4 条候选写入 × 3B。
-pub(crate) const EVAL_ITEM_OUTPUT_BYTES: usize = 12;
-/// 每项槽位数:自格 + 上/下 + 四个水平方向。
-pub(crate) const EVAL_SLOTS_PER_ITEM: usize = 7;
 
 const HORIZONTAL_SLOTS: [NeighborSlot; 4] = [
     NeighborSlot::PosX,
@@ -21,7 +9,7 @@ const HORIZONTAL_SLOTS: [NeighborSlot; 4] = [
     NeighborSlot::NegZ,
 ];
 
-pub(crate) const SLOT_NO_WRITE: u8 = 0xFF;
+pub(crate) const EVAL_SLOTS_PER_ITEM: usize = 7;
 
 /// 水平传播下界:等级 7 之外不再产生更弱流动水。
 const MAX_FLUID_LEVEL: u8 = 7;
@@ -193,51 +181,6 @@ pub(crate) fn eval_one(cells: &[u16; EVAL_SLOTS_PER_ITEM]) -> FluidWrites {
         }
     }
     writes
-}
-
-/// 解析输入头部并校验长度契约:返回 item_count。
-///
-/// 违约(长度不足 8 字节、`layout_version != 1`、长度 != 8 + item_count×14、
-/// 乘法/加法回绕)一律返回 `None`,由 FFI 层转为 `MORNLEA_STATUS_INPUT`。
-pub(crate) fn parse_eval_input(bytes: &[u8]) -> Option<usize> {
-    if bytes.len() < EVAL_HEADER_BYTES {
-        return None;
-    }
-    if read_u32(bytes, 0) != EVAL_LAYOUT_VERSION {
-        return None;
-    }
-    let item_count = read_u32(bytes, 4) as usize;
-    let expected = EVAL_HEADER_BYTES.checked_add(item_count.checked_mul(EVAL_ITEM_BYTES)?)?;
-    if expected != bytes.len() {
-        return None;
-    }
-    Some(item_count)
-}
-
-/// 读取第 index 项的 7 格槽位(输入已通过 `parse_eval_input` 校验)。
-pub(crate) fn read_eval_item(bytes: &[u8], index: usize) -> [u16; EVAL_SLOTS_PER_ITEM] {
-    let base = EVAL_HEADER_BYTES + index * EVAL_ITEM_BYTES;
-    let mut cells = [0_u16; EVAL_SLOTS_PER_ITEM];
-    for (slot, cell) in cells.iter_mut().enumerate() {
-        let offset = base + slot * 2;
-        *cell = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
-    }
-    cells
-}
-
-/// 测试助手:按布局 v1 编码一项集合为完整输入字节流,供本模块与
-/// `ffi.rs` 的 FFI 测试共用(ffi 侧金标准须与逐字节布局一致)。
-#[cfg(test)]
-pub(crate) fn encode_eval_input(items: &[[u16; EVAL_SLOTS_PER_ITEM]]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(EVAL_HEADER_BYTES + items.len() * EVAL_ITEM_BYTES);
-    bytes.extend_from_slice(&EVAL_LAYOUT_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(items.len() as u32).to_le_bytes());
-    for item in items {
-        for cell in item {
-            bytes.extend_from_slice(&cell.to_le_bytes());
-        }
-    }
-    bytes
 }
 
 #[cfg(test)]

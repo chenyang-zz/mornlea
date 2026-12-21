@@ -1,14 +1,9 @@
 use std::mem::{align_of, size_of};
 
-use crate::fluid_eval::{
-    EVAL_ITEM_OUTPUT_BYTES, EVAL_SLOTS_PER_ITEM, SLOT_NO_WRITE, parse_eval_input, read_eval_item,
-};
-use crate::fluid_rescan::{fluid_rescan, parse_rescan_input};
 use crate::greedy::{MeshStage, TypedMeshAccess, center_is_air, mesh_geometry};
 use crate::input::{InputError, MeshInput};
 use crate::light::{LIGHT_VOLUME, LightScratch, MeshError as LightError, build_light};
 use crate::lod::{LOD_SHELL_QUAD_BYTES, LodFace, LodQuad, encode_shell, parse_lod_input};
-use crate::native::contracts::fluid::{FluidEvalOp, FluidWrites};
 use crate::native::contracts::world::{
     LodOp, LodQuad as NativeQuad, LodRequest, LodScratch, LodStep,
 };
@@ -16,7 +11,6 @@ use crate::native::contracts::{
     KernelError, Materials as NativeMaterials, MeshScratch, MeshView,
     WorldgenParams as NativeParams,
 };
-use crate::native::fluid_eval::NativeFluidEval;
 use crate::native::lod::NativeLod;
 use crate::native::mesh::try_new_registry;
 use crate::worldgen::{
@@ -33,11 +27,6 @@ use worldgen::*;
 mod lod;
 #[cfg(test)]
 use lod::*;
-mod fluid;
-#[cfg(test)]
-pub(crate) use fluid::encode_eval_writes;
-#[cfg(test)]
-use fluid::*;
 
 mod common;
 use common::*;

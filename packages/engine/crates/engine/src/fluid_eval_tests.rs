@@ -6,6 +6,9 @@ const STONE: u16 = 2;
 const GRASS: u16 = 4;
 const WORKBENCH: u16 = 45;
 
+const EVAL_ITEM_OUTPUT_BYTES: usize = 12;
+const SLOT_NO_WRITE: u8 = 0xFF;
+
 /// 把一条输出项的 12 字节解码回 (槽位, BlockID) 列表(过滤哨兵)。
 fn decode_entries(bytes: &[u8; EVAL_ITEM_OUTPUT_BYTES]) -> Vec<(u8, u16)> {
     bytes
@@ -24,8 +27,15 @@ fn assert_writes(bytes: &[u8; EVAL_ITEM_OUTPUT_BYTES], want: &[(u8, u16)]) {
 }
 
 fn eval(cells: &[u16; EVAL_SLOTS_PER_ITEM]) -> [u8; EVAL_ITEM_OUTPUT_BYTES] {
-    let mut out = [0xFF_u8; EVAL_ITEM_OUTPUT_BYTES];
-    crate::ffi::encode_eval_writes(&eval_one(cells), &mut out);
+    let mut out = [0_u8; EVAL_ITEM_OUTPUT_BYTES];
+    for entry in out.chunks_exact_mut(3) {
+        entry[0] = SLOT_NO_WRITE;
+    }
+    for (index, change) in eval_one(cells).changes().iter().enumerate() {
+        let base = index * 3;
+        out[base] = change.slot as u8;
+        out[base + 1..base + 3].copy_from_slice(&change.block.to_le_bytes());
+    }
     out
 }
 
@@ -461,38 +471,4 @@ fn infinite_water_vertical_priority_preserved() {
         STONE,
     ));
     assert_writes(&out, &[(2, WATER_SOURCE + 1)]);
-}
-
-#[test]
-fn parse_eval_input_validates_layout_and_length() {
-    let items = [cells(WATER_SOURCE, STONE, AIR, STONE, STONE, STONE, STONE)];
-    let bytes = encode_eval_input(&items);
-    assert_eq!(parse_eval_input(&bytes), Some(1));
-    assert_eq!(parse_eval_input(&[]), None);
-    assert_eq!(parse_eval_input(&bytes[..7]), None);
-    // layout_version 违约。
-    let mut wrong_version = bytes.clone();
-    wrong_version[0..4].copy_from_slice(&2_u32.to_le_bytes());
-    assert_eq!(parse_eval_input(&wrong_version), None);
-    // 长度与 item_count 不一致(短/长)。
-    assert_eq!(parse_eval_input(&bytes[..bytes.len() - 1]), None);
-    let mut long = bytes.clone();
-    long.push(0);
-    assert_eq!(parse_eval_input(&long), None);
-    // item_count 巨大到乘法回绕,必须拒绝而不是 panic。
-    let mut huge = Vec::new();
-    huge.extend_from_slice(&1_u32.to_le_bytes());
-    huge.extend_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(parse_eval_input(&huge), None);
-}
-
-#[test]
-fn read_eval_item_decodes_slots_in_order() {
-    let items = [
-        cells(WATER_SOURCE, 1, 2, 3, 4, 5, 6),
-        cells(WATER_LEVEL_7, 7, 8, 9, 10, 11, 12),
-    ];
-    let bytes = encode_eval_input(&items);
-    assert_eq!(read_eval_item(&bytes, 0), [27, 1, 2, 3, 4, 5, 6]);
-    assert_eq!(read_eval_item(&bytes, 1), [34, 7, 8, 9, 10, 11, 12]);
 }
