@@ -1,4 +1,4 @@
-use super::support::placement_shape;
+use super::support::{placement_overlaps_player, placement_shape};
 use super::*;
 
 // The human registry produces only the default south door form; every

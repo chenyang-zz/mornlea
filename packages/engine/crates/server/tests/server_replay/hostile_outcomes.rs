@@ -166,6 +166,7 @@ fn runtime(key: ActorKey, primary: bool) -> ActorRuntime {
                 sneaking: false,
             },
         })),
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
         attack_cooldown: 0,

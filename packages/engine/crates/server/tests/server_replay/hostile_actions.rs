@@ -207,6 +207,7 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
         .stage(RuleEffect::Runtime(ActorRuntime {
             key,
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,
@@ -285,6 +286,7 @@ fn stage_target_runtime(context: &mut TickContext<'_>, key: ActorKey) -> ActorRu
     let runtime = ActorRuntime {
         key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
         attack_cooldown: 13,

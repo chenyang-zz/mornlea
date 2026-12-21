@@ -497,6 +497,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
     let runtime = ActorRuntime {
         key: actor,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

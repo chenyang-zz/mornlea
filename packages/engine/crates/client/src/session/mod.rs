@@ -380,6 +380,19 @@ impl<'a> WorldBlockCursor<'a> {
         self.column(i64::from(chunk[0]), i64::from(chunk[1]))
             .is_some_and(|content| content.section_is_empty(sy))
     }
+
+    /// Returns `true` when the loaded section contains any water block.
+    pub fn section_has_fluid(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
+        let Some(sy) = section_y
+            .checked_add(4)
+            .and_then(|s| usize::try_from(s).ok())
+            .filter(|&s| s < 24)
+        else {
+            return false;
+        };
+        self.column(i64::from(chunk[0]), i64::from(chunk[1]))
+            .is_some_and(|content| content.section_has_fluid(sy))
+    }
 }
 
 #[cfg(test)]

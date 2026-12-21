@@ -10,8 +10,12 @@ impl PredictionReplay {
             limits,
             confirmed: None,
             predicted: None,
+            predicted_locomotion: None,
+            predicted_peak_y: None,
             pending: Vec::new(),
             held: 0,
+            has_arrows: false,
+            container_open: false,
             swing: None,
             issued_high_water: 0,
             admitted_high_water: 0,
@@ -56,6 +60,33 @@ impl PredictionReplay {
     /// latest step-time derivation, readable the same way.
     pub fn predicted_target(&self) -> Option<RayTarget> {
         self.predicted_target
+    }
+
+    /// The latest predicted locomotion state, if at least one step is pending.
+    pub fn predicted_locomotion(&self) -> Option<domain::LocomotionState> {
+        self.predicted_locomotion
+    }
+
+    pub fn observe_inventory(&mut self, inventory: &domain::InventoryState) {
+        let slot = usize::from(inventory.selected().get());
+        self.held = inventory.hotbar()[slot].item();
+        self.has_arrows = inventory
+            .hotbar()
+            .iter()
+            .chain(inventory.backpack())
+            .any(|stack| stack.item() == domain::items::ITEM_ARROW && stack.count() > 0);
+    }
+
+    pub fn set_container_open(&mut self, open: bool) {
+        self.container_open = open;
+    }
+
+    fn is_bow_drawing(&self, health: u8, control: &PlayerControl) -> bool {
+        self.held == domain::items::ITEM_BOW
+            && self.has_arrows
+            && !self.container_open
+            && health > 0
+            && control.actions().primary
     }
 
     pub(crate) fn select_item(&mut self, held: u16) {
@@ -125,7 +156,8 @@ impl PredictionReplay {
         // grid; reporting here is pure, so a repeated projection is equal.
         .with_confirmed_target(self.confirmed_target)
         .with_predicted_target(self.predicted_target)
-        .with_predicted_snow_cues(self.snow_cues.clone())?;
+        .with_predicted_snow_cues(self.snow_cues.clone())?
+        .with_pose(self.predicted_locomotion.unwrap_or(base.locomotion).pose);
         projection.mining_feedback = self.swing.map_or(MiningFeedback::Idle, Swing::feedback);
         Ok(projection)
     }
@@ -174,37 +206,9 @@ impl PredictionReplay {
         Ok(())
     }
 
-    /// Journals and steps one predicted fixed step under the sequence the
-    /// admission owner issued for it.
-    ///
-    /// Every bound and range rejects before any mutation: the movement axes
-    /// must be the frozen kernel's `-1..=1` domain, the sequence must be
-    /// nonzero and strictly newer than anything issued this epoch, the frame
-    /// budget and the frozen journal ceiling must admit one more step, and a
-    /// ready confirmed authority must exist to step from. The step itself is
-    /// the frozen F1 kernel's; the sprint bit is gated by the confirmed
-    /// hunger before journaling so the replayed input is exactly the input
-    /// that was stepped.
-    pub fn predict_step(
-        &mut self,
-        sequence: u64,
-        control: PlayerControl,
-        environment: &StepEnvironment<'_>,
-    ) -> Result<StepWitness, ClientError> {
-        let mut candidate = self.clone();
-        candidate.admit_through(candidate.admitted_high_water.max(sequence))?;
-        let witness = candidate.predict_candidate(
-            sequence,
-            control,
-            BorrowedEnvironment::Grid(*environment),
-        )?;
-        *self = candidate;
-        Ok(witness)
-    }
-
     /// Tracks real input admission independently of movement; zero and equal
     /// marks are valid, while a decrease leaves admission unchanged.
-    pub(crate) fn admit_through(&mut self, sequence: u64) -> Result<(), ClientError> {
+    pub fn admit_through(&mut self, sequence: u64) -> Result<(), ClientError> {
         if sequence < self.admitted_high_water {
             return Err(ClientError::InvalidInput);
         }
@@ -212,29 +216,14 @@ impl PredictionReplay {
         Ok(())
     }
 
-    /// Stages world reads and numerical results before advancing prediction ownership.
-    pub(crate) fn predict_world(
+    /// Predicts one fixed step against the confirmed world with zero steady-state
+    /// allocations. All validation and ray checks complete before mutating `self`.
+    pub fn predict_world(
         &mut self,
         sequence: u64,
         control: PlayerControl,
         world: &WorldConfirmed,
         dimension: Dimension,
-    ) -> Result<StepWitness, ClientError> {
-        let mut candidate = self.clone();
-        let witness = candidate.predict_candidate(
-            sequence,
-            control,
-            BorrowedEnvironment::World(world, dimension),
-        )?;
-        *self = candidate;
-        Ok(witness)
-    }
-
-    fn predict_candidate(
-        &mut self,
-        sequence: u64,
-        control: PlayerControl,
-        environment: BorrowedEnvironment<'_>,
     ) -> Result<StepWitness, ClientError> {
         let base = self
             .confirmed
@@ -258,10 +247,23 @@ impl PredictionReplay {
         if self.pending.len() + 1 > self.limits.prediction_journal() {
             return Err(ClientError::Capacity);
         }
-        let effective = effective_control(control, base.hunger);
-        let current = self.predicted.unwrap_or(base.state);
-        let (state, clipped, used_step, hit_unknown) = environment.step(current, &effective)?;
-        let look = effective.look();
+        let environment = BorrowedEnvironment::new(world, dimension);
+        let current_state = self.predicted.unwrap_or(base.state);
+        let current_locomotion = self.predicted_locomotion.unwrap_or(base.locomotion);
+        let current_peak_y = self.predicted_peak_y.unwrap_or(base.peak_y);
+        let bow_drawing = self.is_bow_drawing(base.health, &control);
+        let (stepped, next_locomotion, next_peak_y) = environment.step(
+            StepInput {
+                state: current_state,
+                locomotion: current_locomotion,
+                peak_y: current_peak_y,
+                hunger: base.hunger,
+                bow_drawing,
+            },
+            &control,
+        )?;
+        let state = stepped.state;
+        let look = control.look();
         let pose = Pose::try_new(
             state.position.map(f64::from),
             f64::from(look.yaw()),
@@ -272,29 +274,39 @@ impl PredictionReplay {
             pose,
             velocity: state.velocity,
             on_ground: state.on_ground,
-            clipped,
-            used_step,
-            hit_unknown,
+            clipped: stepped.clipped,
+            used_step: stepped.used_step,
+            hit_unknown: stepped.hit_unknown,
         };
-        self.swing = Swing::advance(
+        let eye_height = next_locomotion.pose.eye_height(DEFAULT_EYE_HEIGHT);
+        let next_swing = Swing::advance(
             self.swing,
-            &effective,
+            &control,
             self.held,
             state.position,
+            eye_height,
             environment,
             base.revision,
         )?;
+        let confirmed_target = environment.target(base.state.position, base.look, base.revision)?;
+        let predicted_target = environment.target(state.position, look, base.revision)?;
         self.pending.push(PendingStep {
             sequence,
-            control: effective,
+            control,
             held: self.held,
-            mined: self.swing.map(Swing::identity),
+            mined: next_swing.map(Swing::identity),
+            bow_drawing,
+            post_position: state.position,
+            post_peak_y: next_peak_y,
         });
+        self.swing = next_swing.filter(|s| s.applies(environment));
         self.issued_high_water = sequence;
         self.frame_steps += 1;
         self.predicted = Some(state);
-        // Both targets must validate before this staged owner replaces live state.
-        self.refresh_ray_targets(environment, None)?;
+        self.predicted_locomotion = Some(next_locomotion);
+        self.predicted_peak_y = Some(next_peak_y);
+        self.confirmed_target = confirmed_target;
+        self.predicted_target = predicted_target;
         Ok(witness)
     }
 }

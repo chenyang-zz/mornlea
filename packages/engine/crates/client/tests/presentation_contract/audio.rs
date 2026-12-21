@@ -27,7 +27,7 @@ use std::num::NonZeroU64;
 
 use super::support::{ContractDouble, DoubleMode};
 use client::input::InputProjectionState;
-use client::prediction::{PredictionReplay, StepEnvironment};
+use client::prediction::PredictionReplay;
 use client::presentation::family_audio::project_audio;
 use client::presentation::{Pose, ProducerIdentity};
 use client::session::mirror::MirrorProvider;
@@ -45,7 +45,6 @@ use domain::{
     PlacementSuccess, PlayerControl, PlayerControlParts, PlayerId, PlayerState, PlayerStateParts,
     Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
-use engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
 use protocol::{LoginStart, ServerPacket};
 
 /// The epoch every fixture mirror, replay owner and observation key carries.
@@ -55,39 +54,51 @@ const EPOCH: u64 = 7;
 // cases use: one full-cube floor layer at the grid's lowest y (one block
 // below the walking plane) and air above it. Cells are laid out in the
 // native physics wrapper's order: y-major, then x, then z.
-const WALK_ORIGIN: [i32; 3] = [-4, -1, -8];
-const WALK_DIMS: [u32; 3] = [9, 6, 17];
-
-fn fixture_cells(dims: [u32; 3]) -> Vec<CollisionCell> {
-    let cube = Aabb {
-        minimum: [0.0; 3],
-        maximum: [1.0, 1.0, 1.0],
-    };
-    let empty = Aabb {
-        minimum: [0.0; 3],
-        maximum: [0.0; 3],
-    };
-    let mut cells = Vec::new();
-    for y in 0..dims[1] {
-        for _x in 0..dims[0] {
-            for _z in 0..dims[2] {
-                let floor = y == 0;
-                let mut boxes = [empty; 8];
-                let used = if floor {
-                    boxes[0] = cube;
-                    1u8
-                } else {
-                    0u8
-                };
-                cells.push(CollisionCell::try_new(true, boxes, used).expect("checked cell"));
+fn walking_world() -> client::session::WorldConfirmed {
+    let mut world = client::session::WorldConfirmed::default();
+    for cx in -1..=1 {
+        for cz in -1..=1 {
+            let mut sections = Box::new(std::array::from_fn(|_| {
+                domain::PalettedSection::single(0).unwrap()
+            }));
+            let mut words = vec![0u64; 1024];
+            for y in 0..16 {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let pos = domain::BlockPos::new(cx * 16 + x, 3 * 16 - 64 + y, cz * 16 + z);
+                        if pos.y() == -1 {
+                            let index = domain::chunk_block_index(pos) as usize % 4096;
+                            words[index / 4] |= 2u64 << ((index % 4) * 15);
+                        }
+                    }
+                }
             }
+            sections[3] = domain::PalettedSection::direct(words.into_boxed_slice()).unwrap();
+            world
+                .apply_snapshot(
+                    &domain::ChunkSnapshot::try_new(domain::ChunkSnapshotParts {
+                        dimension: domain::Dimension::OVERWORLD,
+                        chunk: domain::ChunkPos::new(cx, cz),
+                        revision: 1,
+                        sections,
+                    })
+                    .unwrap(),
+                    &limits(),
+                )
+                .unwrap();
         }
     }
-    cells
+    world
 }
 
-fn walking_grid(cells: &[CollisionCell]) -> CollisionGrid<'_> {
-    CollisionGrid::try_new(WALK_ORIGIN, WALK_DIMS, cells).expect("walking fixture grid")
+fn step_world(
+    replay: &mut PredictionReplay,
+    sequence: u64,
+    control: PlayerControl,
+    world: &client::session::WorldConfirmed,
+) -> Result<client::prediction::StepWitness, ClientError> {
+    replay.admit_through(sequence)?;
+    replay.predict_world(sequence, control, world, domain::Dimension::OVERWORLD)
 }
 
 fn epoch(value: u64) -> SessionEpoch {
@@ -210,6 +221,7 @@ fn authority(tick: u64, last_sequence: u64, position: [f32; 3], ready: bool) -> 
             on_ground: true,
         }),
         look: look(0.2, -0.1),
+        locomotion: domain::LocomotionState::default(),
         ready,
         reset: false,
         mining: MiningState::Idle,
@@ -528,14 +540,13 @@ fn combat_and_place_without_id_dedup_by_observation_key() {
 
 #[test]
 fn predicted_journal_without_snow_facts_is_silent() {
-    let cells = fixture_cells(WALK_DIMS);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).unwrap();
     let begin = authority(1, 0, [0.5, 0.0, 0.5], true);
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin), 0);
-    replay.apply_confirmed(&key, &begin, &environment).unwrap();
-    replay.predict_step(1, forward(0.4), &environment).unwrap();
+    replay.apply_world(&key, &begin, &world).unwrap();
+    step_world(&mut replay, 1, forward(0.4), &world).unwrap();
     let player = replay.projection().unwrap();
     let fixture = ViewFixture::new();
     let projection = project_audio(&fixture.view_of(&player, &provider, EPOCH)).unwrap();
@@ -548,23 +559,19 @@ fn predicted_journal_without_snow_facts_is_silent() {
 /// and another stride with a fresh pending sequence sounds again.
 #[test]
 fn predicted_snow_step_emits_once_across_correction_replay() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
     let begin = authority(1, 0, [0.5, 0.0, 0.5], true);
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin), 0);
     replay
-        .apply_confirmed(&key, &begin, &environment)
+        .apply_world(&key, &begin, &world)
         .expect("the first authority begins prediction");
     replay.observe_snow_step(Some(85)).expect("silent baseline");
     for sequence in 1..=5 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, forward(0.4), &environment)
-            .expect("native prediction");
+        step_world(&mut replay, sequence, forward(0.4), &world).expect("native prediction");
         replay.observe_snow_step(Some(85)).expect("snow sample");
     }
 
@@ -600,7 +607,7 @@ fn predicted_snow_step_emits_once_across_correction_replay() {
     let corrected = authority(2, 0, [0.5, 0.0, 0.5], true);
     let (_, second) = commit(&mut provider, EPOCH, Event::PlayerState(corrected), 1);
     let witness = replay
-        .apply_confirmed(&second, &corrected, &environment)
+        .apply_world(&second, &corrected, &world)
         .expect("the correction replays the journal");
     assert_eq!(witness.acknowledged(), 0);
     assert_eq!(witness.replayed(), 5);
@@ -620,9 +627,7 @@ fn predicted_snow_step_emits_once_across_correction_replay() {
     // Only another observed snow stride sounds again.
     for sequence in 6..=9 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, forward(0.4), &environment)
-            .expect("native prediction");
+        step_world(&mut replay, sequence, forward(0.4), &world).expect("native prediction");
         replay.observe_snow_step(Some(85)).expect("snow sample");
     }
     let player = replay.projection().expect("attributable state");
@@ -641,23 +646,17 @@ fn predicted_snow_step_emits_once_across_correction_replay() {
 /// never a new record for the refused step.
 #[test]
 fn rejected_input_cancels_its_pending_predicted_cue() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
     let begin = authority(1, 0, [0.5, 0.0, 0.5], true);
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin), 0);
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     replay.observe_snow_step(Some(85)).expect("silent baseline");
     for sequence in 1..=5 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, forward(0.4), &environment)
-            .expect("native prediction");
+        step_world(&mut replay, sequence, forward(0.4), &world).expect("native prediction");
         replay.observe_snow_step(Some(85)).expect("snow sample");
     }
 
@@ -676,7 +675,7 @@ fn rejected_input_cancels_its_pending_predicted_cue() {
     // the input: the replay owner removes the pending prediction and the
     // input projection state records the refused sequence.
     let rejected = replay
-        .reject(5, &environment)
+        .reject_world(5, &world, domain::Dimension::OVERWORLD)
         .expect("the rejection removes the pending prediction");
     assert_eq!(
         rejected,

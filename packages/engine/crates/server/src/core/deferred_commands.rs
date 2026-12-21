@@ -81,6 +81,36 @@ impl DeferredCommands {
             .map(|ordinal| self.records[*ordinal])
             .collect()
     }
+
+    pub(super) fn latest_for_session(
+        &self,
+        phase: RulePhase,
+        session: u64,
+    ) -> Option<CommandEnvelope> {
+        let mut latest: Option<CommandEnvelope> = None;
+        for &ordinal in &self.phases[phase as usize] {
+            let envelope = self.records[ordinal];
+            if envelope.session() != session {
+                continue;
+            }
+            match latest {
+                Some(current) if current.sequence() >= envelope.sequence() => {}
+                _ => latest = Some(envelope),
+            }
+        }
+        latest
+    }
+
+    pub(super) fn latest_sequence_for_session(&self, phase: RulePhase, session: u64) -> u64 {
+        let mut sequence = 0;
+        for &ordinal in &self.phases[phase as usize] {
+            let envelope = self.records[ordinal];
+            if envelope.session() == session {
+                sequence = sequence.max(envelope.sequence());
+            }
+        }
+        sequence
+    }
 }
 
 #[cfg(test)]

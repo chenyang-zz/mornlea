@@ -26724,7 +26724,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-active-mining.input.bin",
-        "sha256": "sha256:c8ee1d8b2c8967f105cdbd0c8132802e7818730ed9bef0511142797f3a244d90"
+        "sha256": "sha256:135d6574d925638163797f2afa92f7730eddce27ffa3cf10afdfc79973a12c21"
       },
       "input_format": "binary",
       "expected": {
@@ -26748,7 +26748,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-armor-above.input.bin",
-        "sha256": "sha256:37f2511a4b49dfd4eeefc25eb642d67c238e16a6a90c22ea598af7a093342930"
+        "sha256": "sha256:a35157213bd9eece90e668811520abcb05d9d9088684d9c6b9066b010b85999d"
       },
       "input_format": "binary",
       "expected": {
@@ -26772,7 +26772,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-day-offset-above.input.bin",
-        "sha256": "sha256:b6951d6c06f913be96726b93d1247c5731bb0fb82200c937eeba57eaf3c219ed"
+        "sha256": "sha256:393e905e8c173c0c946e9304c117f56631e250ec2f8ed1a8cee66904beef521f"
       },
       "input_format": "binary",
       "expected": {
@@ -26796,7 +26796,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-health-above.input.bin",
-        "sha256": "sha256:ba2ddec329c4deeaceb259d71397dbea698812637ef88c9476eb6b341fcd7097"
+        "sha256": "sha256:ae0d2fe676bf2c4a2c1b59ae350e563cb30523f69698b17db36fad8f04048419"
       },
       "input_format": "binary",
       "expected": {
@@ -26820,7 +26820,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-hunger-above.input.bin",
-        "sha256": "sha256:2e5836a48cc4ce1116b586c5521ef4bed31b28b42da02106abd8df4901de528f"
+        "sha256": "sha256:b1ee35a092602ddb9ad77599d4a2893934b0c60a73e991207ceca4bd539db3e4"
       },
       "input_format": "binary",
       "expected": {
@@ -26844,7 +26844,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-mining-combination-invalid.input.bin",
-        "sha256": "sha256:9848bb0db2f6c5dad60ba0751b9d777b32f64adacab789c394e44d50e9fab24f"
+        "sha256": "sha256:dee2cae40b10cd68227174ffb1eec5e1c3dc249bcf9dfb5b01bd37e0d81ad441"
       },
       "input_format": "binary",
       "expected": {
@@ -26868,7 +26868,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-nan-position.input.bin",
-        "sha256": "sha256:0c5fa3f7bdf802ec63f314cd1691e217ac9d87958439fa31f9c4bba9f80862cd"
+        "sha256": "sha256:044b6b1ebb3cb15b25222f287274fdb5feb6a38955d5ee421e5bbafb9af4b8a3"
       },
       "input_format": "binary",
       "expected": {
@@ -26892,7 +26892,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-oxygen-above.input.bin",
-        "sha256": "sha256:b212e49be0df3968a356390e09d5653abdf0f0895114673e38df5652fd9b91db"
+        "sha256": "sha256:8ee19336c0f2729c04798c0b67239d01668393bf88bbef8bb7b1491582bcff0c"
       },
       "input_format": "binary",
       "expected": {
@@ -26916,7 +26916,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-season-four.input.bin",
-        "sha256": "sha256:eab705e3123322715226f0a11da807cb0a41c6e32c16cb76c75e8b23ff2bdae4"
+        "sha256": "sha256:2b3677f864cb0ebfd4d2427674dcd0eeff2af6bf828d02ebf3908dc773723a45"
       },
       "input_format": "binary",
       "expected": {
@@ -26940,7 +26940,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-trailing-byte.input.bin",
-        "sha256": "sha256:ebae1ab4bf7564d868ef4cb021e37d0cbc3a224c362c9f2c61a0a592292673b8"
+        "sha256": "sha256:1097ae8e19056782e91eaf191dcee4e74cd6441fb8d47246465343210653017b"
       },
       "input_format": "binary",
       "expected": {
@@ -26964,7 +26964,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-valid.input.bin",
-        "sha256": "sha256:3391c4a4c541ed5674b0a7902545cd18d8d270a20d3eab0b982f552ef472a430"
+        "sha256": "sha256:1342d3097cf164cc0d345ef16b8e4631b606ea92aa596fcd4541f9c786b49697"
       },
       "input_format": "binary",
       "expected": {
@@ -26988,7 +26988,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-weather-three.input.bin",
-        "sha256": "sha256:f8359d394df4ab9eab8f3da6e6d294145894c6548f8a7989f6c778b863efe862"
+        "sha256": "sha256:c2bf1e086d5ab2763dc483ea8400bbba0fcbc429015518513ee6d50e4757637e"
       },
       "input_format": "binary",
       "expected": {
@@ -27041,7 +27041,7 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/encode-valid.expected.json",
-        "sha256": "sha256:2d18ea2ba23de1e5b11d7b023d4d749ea72ee4c6b3b8ac7b8e493c7f03836d5b"
+        "sha256": "sha256:0c10d16b1ebbbcc0863b6aaa6405e3ebd68051ebfb769088b3114ac9429dcb7e"
       },
       "checkpoints": [
         "0"

@@ -76,6 +76,10 @@ impl<'a> TickContext<'a> {
             context.preload_drop(record.clone());
         }
         context.actors = initial.actors.clone();
+        for index in 0..context.actors.len() {
+            let key = context.actors[index].key;
+            context.index_player_actor(key, index);
+        }
         context.projectiles = initial.projectiles.clone();
         context.runtimes.extend(
             initial

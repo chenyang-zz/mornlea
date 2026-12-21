@@ -56,6 +56,7 @@ pub(crate) fn begin_reset(
     actor.motion = motion;
     actor.survival = survival;
     runtime.controls = None;
+    runtime.locomotion = domain::LocomotionState::default();
     runtime.reset = false;
     runtime.attack_cooldown = 0;
     runtime.hurt_cooldown = 0;
@@ -181,6 +182,7 @@ mod tests {
                     sneaking: true,
                 },
             })),
+            locomotion: domain::LocomotionState::default(),
             has_view: true,
             reset: true,
             attack_cooldown: 11,

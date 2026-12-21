@@ -669,6 +669,7 @@ fn resolved_place_allows_unrelated_terrain_actor_and_runtime_change() {
             let runtime = ActorRuntime {
                 key: sibling.key,
                 controls: None,
+                locomotion: domain::LocomotionState::default(),
                 has_view: false,
                 reset: false,
                 attack_cooldown: 7,

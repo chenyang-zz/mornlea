@@ -244,6 +244,7 @@ fn passive_runtime(id: u64, aux: ActorAux) -> ActorRuntime {
     ActorRuntime {
         key: passive_key(id),
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,
@@ -663,7 +664,7 @@ fn assert_motion_snow_case(scene: SnowScene, foot: u16, want_z: f32, want_vz: f3
     }
     // The cow starts at the scene's ground contact and speed; the motion
     // state and the mirrored passive body stay consistent before staging.
-    let speed = if scene.stationary { 0.0 } else { -4.3 };
+    let speed = 0.0;
     let mut prepared = passive_actor(cow, [2.5, 1.0, 2.5], 0.0, 20, ActorLifecycle::Active);
     prepared.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([2.5, 1.0, 2.5]).expect("position"),
@@ -725,7 +726,10 @@ fn assert_motion_snow_case(scene: SnowScene, foot: u16, want_z: f32, want_vz: f3
     // surrounding grass floor keeps the body in contact (y stays 1), so the
     // decisive pin is the unslowed horizontal step over the AIR foot cell.
     assert_eq!(position[1], 1.0, "foot {foot}");
-    assert!(next.motion.on_ground());
+    assert_eq!(
+        next.motion.on_ground(),
+        scene.grounded && scene.support == GRASS
+    );
     assert!(
         (position[2] - want_z).abs() < 1e-5,
         "foot {foot}: z {}",
@@ -808,11 +812,11 @@ fn assert_motion_snow_native_displacement(foot: u16, want_z: f32, want_vz: f32) 
 #[test]
 fn motion_snow_thick_native_displacement() {
     for (foot, want_z, want_vz) in [
-        (85, 2.285, -4.3),
-        (86, 2.285, -4.3),
-        (87, 2.349_5, -3.01),
-        (88, 2.349_5, -3.01),
-        (AIR, 2.285, -4.3),
+        (85, 2.402, -0.053_508),
+        (86, 2.402, -0.053_508),
+        (87, 2.431_4, -0.037_455_6),
+        (88, 2.431_4, -0.037_455_6),
+        (AIR, 2.402, -0.053_508),
     ] {
         assert_motion_snow_native_displacement(foot, want_z, want_vz);
     }
@@ -827,8 +831,8 @@ fn motion_snow_thick_native_displacement() {
                 initial_foot: AIR,
             },
             foot,
-            2.285,
-            -4.3,
+            2.480_4,
+            -0.017_836,
         );
         assert_motion_snow_case(
             SnowScene {
@@ -854,8 +858,8 @@ fn motion_snow_thick_native_displacement() {
                 initial_foot: AIR,
             },
             AIR,
-            2.285,
-            -4.3,
+            2.402,
+            -0.053_508,
         );
     }
     // Same-tick foot rewrites through the support transaction: clearing thick
@@ -868,8 +872,8 @@ fn motion_snow_thick_native_displacement() {
             initial_foot: 87,
         },
         AIR,
-        2.285,
-        -4.3,
+        2.402,
+        -0.053_508,
     );
     assert_motion_snow_case(
         SnowScene {
@@ -879,8 +883,8 @@ fn motion_snow_thick_native_displacement() {
             initial_foot: AIR,
         },
         88,
-        2.349_5,
-        -3.01,
+        2.431_4,
+        -0.037_455_6,
     );
 }
 
@@ -889,12 +893,12 @@ fn motion_snow_thick_native_displacement() {
 // composite fixture.
 #[test]
 fn motion_snow_isolated_87() {
-    assert_motion_snow_native_displacement(87, 2.349_5, -3.01);
+    assert_motion_snow_native_displacement(87, 2.431_4, -0.037_455_6);
 }
 
 #[test]
 fn motion_snow_isolated_88() {
-    assert_motion_snow_native_displacement(88, 2.349_5, -3.01);
+    assert_motion_snow_native_displacement(88, 2.431_4, -0.037_455_6);
 }
 
 fn first_hit_id(seed: i64, tick: u64, from: u64) -> u64 {

@@ -39,7 +39,7 @@ pub const SEASON_WINTER: u8 = 3;
 
 /// Fixed encoded length of the whole payload. Every field is fixed width, so
 /// the length is a frozen contract: any layout change moves it.
-pub const PLAYER_STATE_WIRE_BYTES: usize = 93;
+pub const PLAYER_STATE_WIRE_BYTES: usize = 97;
 
 /// Absolute block position of the block the player is currently mining.
 ///
@@ -92,6 +92,10 @@ pub struct PlayerState {
     pub season_progress: u8,
     pub temperature: i8,
     pub armor_points: u8,
+    pub pose: u8,
+    pub locomotion_flags: u8,
+    pub no_jump_delay: u8,
+    pub sprint_trigger: u8,
 }
 
 impl PlayerState {
@@ -133,6 +137,10 @@ impl PlayerState {
         season_progress: u8,
         temperature: i8,
         armor_points: u8,
+        pose: u8,
+        locomotion_flags: u8,
+        no_jump_delay: u8,
+        sprint_trigger: u8,
     ) -> Result<Self, ProtocolError> {
         let state = Self {
             server_tick,
@@ -161,6 +169,10 @@ impl PlayerState {
             season_progress,
             temperature,
             armor_points,
+            pose,
+            locomotion_flags,
+            no_jump_delay,
+            sprint_trigger,
         };
         state.validate()?;
         Ok(state)
@@ -206,6 +218,13 @@ impl PlayerState {
         if self.armor_points > MAX_ARMOR_POINTS {
             return Err(ProtocolError::InvalidRange);
         }
+        domain::LocomotionState::from_wire(
+            self.pose,
+            self.locomotion_flags,
+            self.no_jump_delay,
+            self.sprint_trigger,
+        )
+        .map_err(|_| ProtocolError::InvalidRange)?;
         if !self.mining_active {
             if !self.mining_target.is_zero()
                 || self.mining_progress_ticks != 0
@@ -274,6 +293,10 @@ impl PlayerState {
             writer.u8(self.season_progress);
             writer.i8(self.temperature);
             writer.u8(self.armor_points);
+            writer.u8(self.pose);
+            writer.u8(self.locomotion_flags);
+            writer.u8(self.no_jump_delay);
+            writer.u8(self.sprint_trigger);
         })
     }
 
@@ -328,6 +351,10 @@ impl PlayerState {
         let season_progress = decoder.u8()?;
         let temperature = decoder.i8()?;
         let armor_points = decoder.u8()?;
+        let pose = decoder.u8()?;
+        let locomotion_flags = decoder.u8()?;
+        let no_jump_delay = decoder.u8()?;
+        let sprint_trigger = decoder.u8()?;
         decoder.done()?;
         Self::new(
             server_tick,
@@ -356,6 +383,10 @@ impl PlayerState {
             season_progress,
             temperature,
             armor_points,
+            pose,
+            locomotion_flags,
+            no_jump_delay,
+            sprint_trigger,
         )
     }
 }

@@ -168,6 +168,7 @@ fn hold_runtime(actor: ActorKey, saturation_milli: u32, held: bool) -> ActorRunt
     ActorRuntime {
         key: actor,
         controls: Some(hold_control(held)),
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
         attack_cooldown: 0,

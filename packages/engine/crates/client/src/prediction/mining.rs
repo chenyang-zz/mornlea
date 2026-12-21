@@ -1,5 +1,5 @@
 use super::{BorrowedEnvironment, ClientError, ConfirmedRevision, PlayerControl};
-use domain::mining::{DEFAULT_EYE_HEIGHT, mining_rule};
+use domain::mining::mining_rule;
 use domain::{BlockPos, MiningState};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,6 +83,7 @@ impl Swing {
         control: &PlayerControl,
         held: u16,
         mut position: [f32; 3],
+        eye_height: f32,
         environment: BorrowedEnvironment<'_>,
         revision: ConfirmedRevision,
     ) -> Result<Option<Self>, ClientError> {
@@ -92,10 +93,10 @@ impl Swing {
         {
             return Ok(previous);
         }
-        if !control.actions().primary || !matches!(environment, BorrowedEnvironment::World(..)) {
+        if !control.actions().primary {
             return Ok(None);
         }
-        position[1] += DEFAULT_EYE_HEIGHT;
+        position[1] += eye_height;
         let Some(hit) = environment.target(position, control.look(), revision)? else {
             return Ok(None);
         };

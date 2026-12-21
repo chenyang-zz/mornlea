@@ -197,11 +197,16 @@ pub(super) fn bow_draw(
         invariant: "bow debit",
     })?;
 
-    let Some(environment) = ctx.read().environment() else {
+    let view = ctx.read();
+    let Some(environment) = view.environment() else {
         return Ok(report(1, 1));
     };
     let mut eye = player.motion.position().get();
-    eye[1] += environment.tunables.eye_height();
+    eye[1] += crate::core::actor_motion::actor_eye_height(
+        &view,
+        actor,
+        environment.tunables.eye_height(),
+    );
     let Ok(position) = FiniteVec3::try_new(eye) else {
         return Ok(report(1, 1));
     };

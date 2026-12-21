@@ -95,6 +95,7 @@ pub(crate) fn project(
         dimension: actor.dimension,
         motion: actor.motion,
         look: actor.look,
+        locomotion: runtime.map_or_else(domain::LocomotionState::default, |r| r.locomotion),
         ready: actor.lifecycle == ActorLifecycle::Active,
         reset: runtime.is_some_and(|runtime| runtime.reset),
         mining,

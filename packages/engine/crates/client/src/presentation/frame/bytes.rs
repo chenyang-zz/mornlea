@@ -122,6 +122,8 @@ pub(super) fn player_view_record_bytes(record: &PlayerViewRecord) -> usize {
             MiningFeedback::Crack { .. } => 1 + 12 + 1,
             MiningFeedback::Broken { .. } => 1 + 12,
         }
+        + 1
+        + 4
 }
 
 fn stack_bytes() -> usize {

@@ -131,7 +131,10 @@ class camera_feature(Node):
             if not hasattr(look, "get"):
                 look = view.get("confirmed_pose")
             origin = look.get("position")
-        eye = Vector3.new3(origin.get(0), origin.get(1) + EYE_HEIGHT, origin.get(2))
+        eye_height = _number(view.get("eye_height"))
+        if eye_height is None:
+            eye_height = EYE_HEIGHT
+        eye = Vector3.new3(origin.get(0), origin.get(1) + eye_height, origin.get(2))
         # Rust's look_direction and Camera3D both face -Z at zero yaw and
         # rotate upwards for positive pitch. Keep the scene's lens settings.
         rotation = Vector3.new3(look.get("pitch"), look.get("yaw"), 0.0)

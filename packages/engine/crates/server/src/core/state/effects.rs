@@ -122,6 +122,19 @@ impl<'a> TickContext<'a> {
         self.deferred.for_phase(phase)
     }
 
+    pub fn latest_deferred(
+        &self,
+        phase: RulePhase,
+        session: SessionKey,
+    ) -> Option<CommandEnvelope> {
+        self.deferred.latest_for_session(phase, session.get())
+    }
+
+    pub fn latest_deferred_sequence(&self, phase: RulePhase, session: SessionKey) -> u64 {
+        self.deferred
+            .latest_sequence_for_session(phase, session.get())
+    }
+
     /// Preflight receipt capacity before a transaction under the same exclusive context.
     pub fn check_charge_capacity(&self) -> Result<(), ServerError> {
         if self.charges.len() >= EFFECT_BUDGET {

@@ -374,6 +374,7 @@ fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
         key: ActorKey::Companion(id),
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,
@@ -616,6 +617,7 @@ fn passive_runtime(id: PassiveId) -> ActorRuntime {
     ActorRuntime {
         key: ActorKey::Passive(id),
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

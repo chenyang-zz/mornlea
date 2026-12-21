@@ -173,6 +173,7 @@ pub(super) fn anchor_base(view: &AuthorityReadView<'_>, actor: ActorKey) -> Opti
     Some(ActorRuntime {
         key: record.key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

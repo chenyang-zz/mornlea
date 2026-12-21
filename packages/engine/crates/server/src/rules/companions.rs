@@ -50,9 +50,9 @@
 use domain::{
     BlockPos, CompanionId, FiniteVec3, LookAngles, MotionState, MotionStateParts, registered_block,
 };
-use engine::native::contracts::physics::{PhysicsControls, PhysicsState, PhysicsTuning};
+use engine::native::contracts::physics::{MobMoveInput, PhysicsState, PhysicsTuning};
 
-use crate::core::actor_motion::{Body, submersion_flags};
+use crate::core::actor_motion::{DEFAULT_BODY_HEIGHT, step_mob};
 use crate::core::contracts::{
     ActorKey, ActorLifecycle, ActorRecord, CompanionAction, PhaseReport, RuleCall, RuleEffect,
     RulePhase, ServerError,
@@ -253,27 +253,23 @@ fn step_companion(
     }
     let dimension = record.dimension;
     let view = ctx.read();
-    let (body_in_fluid, _) = submersion_flags(&view, dimension, position, eye_height)?;
-    let step = PhysicsControls {
-        move_x,
-        move_z,
-        jump,
-        sprinting: false,
-        sneaking: false,
-        yaw_sin: f64::from(yaw).sin() as f32,
-        yaw_cos: f64::from(yaw).cos() as f32,
-        body_in_fluid,
-    };
-    let stepped = Body::Companion.advance(
+    let stepped = step_mob(
         &view,
         dimension,
-        PhysicsState {
-            position,
-            velocity,
-            on_ground,
+        MobMoveInput {
+            state: PhysicsState {
+                position,
+                velocity,
+                on_ground,
+            },
+            move_x,
+            move_z,
+            jump,
+            yaw,
+            tuning,
+            eye_height,
+            height: DEFAULT_BODY_HEIGHT,
         },
-        step,
-        tuning,
     )?;
     let motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new(stepped.state.position).map_err(|_| {

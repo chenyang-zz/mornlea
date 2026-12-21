@@ -522,6 +522,7 @@ fn domain_player_state() -> DomainPlayerState {
             on_ground: true,
         }),
         look: look(),
+        locomotion: domain::LocomotionState::default(),
         ready: true,
         reset: false,
         mining: MiningState::try_new(MiningStateParts {

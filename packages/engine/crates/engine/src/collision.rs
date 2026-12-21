@@ -4,7 +4,8 @@ use crate::native::contracts::collision::{
     COLLISION_EPSILON, CollisionBox, CollisionError, CollisionWorld, PLAYER_HEIGHT, PLAYER_WIDTH,
 };
 use scan::{
-    InlineColliders, TaggedBox, collect_colliders, collect_step_heights, slab_hits_collider,
+    InlineColliders, TaggedBox, box_collides, collect_colliders, collect_step_heights,
+    slab_hits_collider,
 };
 
 const STEP_DOWN_PAD: f64 = 1.0e-5_f32 as f64;
@@ -27,7 +28,7 @@ pub(crate) struct FinalResult {
 }
 
 #[inline]
-fn player_box(position: [f64; 3]) -> CollisionBox {
+fn player_box(position: [f64; 3], height: f64) -> CollisionBox {
     let half_width = PLAYER_WIDTH / 2.0;
     CollisionBox::new(
         [
@@ -37,7 +38,7 @@ fn player_box(position: [f64; 3]) -> CollisionBox {
         ],
         [
             position[0] + half_width,
-            position[1] + PLAYER_HEIGHT,
+            position[1] + height,
             position[2] + half_width,
         ],
     )
@@ -194,6 +195,7 @@ fn narrow_position<W: CollisionWorld>(
     on_ground: bool,
     used_step: bool,
     step_hit_ceiling: bool,
+    height: f64,
 ) -> Result<[f32; 3], ()> {
     let mut cur_pos = [0.0f64; 3];
     for axis in 0..3 {
@@ -246,10 +248,10 @@ fn narrow_position<W: CollisionWorld>(
                 if !overshot {
                     nearest
                 } else {
-                    let cur_box = player_box(cur_pos);
+                    let cur_box = player_box(cur_pos, height);
                     let mut next_pos = cur_pos;
                     next_pos[axis] = f64::from(nearest);
-                    let next_box = player_box(next_pos);
+                    let next_box = player_box(next_pos, height);
                     let p = (axis + 1) % 3;
                     let q = (axis + 2) % 3;
                     let mut min = [0.0f64; 3];
@@ -279,6 +281,13 @@ fn narrow_position<W: CollisionWorld>(
     Ok(out)
 }
 
+pub(crate) fn box_collides_world<W: CollisionWorld>(
+    world: &mut W,
+    bounds: CollisionBox,
+) -> Result<bool, CollisionError<W::Error>> {
+    box_collides(world, bounds)
+}
+
 pub(crate) fn resolve_move_world<W: CollisionWorld>(
     world: &mut W,
     position: [f32; 3],
@@ -286,7 +295,29 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
     began_grounded: bool,
     step_height: f32,
 ) -> Result<FinalResult, CollisionError<W::Error>> {
-    if !step_height.is_finite() || !position.into_iter().chain(displacement).all(f32::is_finite) {
+    resolve_move_world_with_height(
+        world,
+        position,
+        displacement,
+        began_grounded,
+        step_height,
+        PLAYER_HEIGHT,
+    )
+}
+
+pub(crate) fn resolve_move_world_with_height<W: CollisionWorld>(
+    world: &mut W,
+    position: [f32; 3],
+    displacement: [f32; 3],
+    began_grounded: bool,
+    step_height: f32,
+    height: f64,
+) -> Result<FinalResult, CollisionError<W::Error>> {
+    if !step_height.is_finite()
+        || !height.is_finite()
+        || height <= 0.0
+        || !position.into_iter().chain(displacement).all(f32::is_finite)
+    {
         return Err(CollisionError::InvalidInput);
     }
     if displacement == [0.0, 0.0, 0.0] {
@@ -301,7 +332,7 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
 
     let pos_f64 = position.map(f64::from);
     let movement = displacement.map(f64::from);
-    let entity_box = player_box(pos_f64);
+    let entity_box = player_box(pos_f64, height);
     let mut colliders = InlineColliders::new();
     let mut scanned =
         collect_colliders(world, entity_box.expand_towards(movement), &mut colliders)?;
@@ -368,6 +399,7 @@ pub(crate) fn resolve_move_world<W: CollisionWorld>(
         on_ground,
         used_step,
         step_hit_ceiling,
+        height,
     )
     .map_err(|()| CollisionError::InvalidInput)?;
 

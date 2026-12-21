@@ -13,19 +13,19 @@ impl CollisionOp for DoubleCollision {
     }
 }
 
-struct DoublePhysics;
-impl PhysicsOp for DoublePhysics {
-    fn step(&self, _request: &PhysicsRequest<'_>) -> Result<PhysicsResult, KernelError> {
-        Ok(PhysicsResult {
-            state: PhysicsState {
-                position: [0.0; 3],
-                velocity: [0.0; 3],
-                on_ground: true,
-            },
-            clipped: [false; 3],
-            used_step: false,
-            hit_unknown: false,
-        })
+struct DoubleMovementWorld;
+impl CollisionWorld for DoubleMovementWorld {
+    type Error = ();
+    fn cell(&mut self, _cell: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
+        Ok(CellBoxes::Empty)
+    }
+}
+impl MovementWorld for DoubleMovementWorld {
+    fn fluid_cell(&mut self, _pos: [i32; 3]) -> Result<Option<FluidCellInfo>, Self::Error> {
+        Ok(Some(FluidCellInfo::AIR))
+    }
+    fn is_thick_snow(&mut self, _pos: [i32; 3]) -> Result<bool, Self::Error> {
+        Ok(false)
     }
 }
 
@@ -179,45 +179,29 @@ fn contract_doubles_compile_and_dispatch() {
         step_height: 0.0,
         grid,
     });
-    let _ = DoublePhysics.step(&PhysicsRequest {
-        controls: PhysicsControls {
+    let _ = engine::native::physics::step_player_world(
+        &mut DoubleMovementWorld,
+        &PlayerMoveInput {
+            state: PhysicsState {
+                position: [0.0; 3],
+                velocity: [0.0; 3],
+                on_ground: true,
+            },
+            locomotion: MoveLocomotion::default(),
             move_x: 0,
             move_z: 0,
             jump: false,
-            yaw_sin: 0.0,
-            yaw_cos: 1.0,
-            body_in_fluid: false,
-            sprinting: false,
-            sneaking: false,
+            sprint_key: false,
+            sneak_key: false,
+            slow_item: false,
+            yaw: 0.0,
+            pitch: 0.0,
+            hunger: 20,
+            standing_eye_height: 1.62,
+            fall_distance: 0.0,
+            tuning: PhysicsTuning::HORIZON_DEFAULT,
         },
-        tuning: PhysicsTuning {
-            fixed_delta_seconds: 0.05,
-            step_height: 0.0,
-            walk_speed: 0.0,
-            ground_acceleration: 0.0,
-            ground_deceleration: 0.0,
-            air_acceleration: 0.0,
-            jump_speed: 0.0,
-            gravity: 0.0,
-            terminal_fall_speed: 0.0,
-            fluid_gravity: 0.0,
-            fluid_sink_speed: 0.0,
-            fluid_ascend_speed: 0.0,
-            fluid_horizontal_drag: 0.0,
-            sprint_speed_multiplier: 1.0,
-            sneak_speed_multiplier: 1.0,
-        },
-        state: PhysicsState {
-            position: [0.0; 3],
-            velocity: [0.0; 3],
-            on_ground: true,
-        },
-        sweep: SweepBounds {
-            minimum: [0.0; 3],
-            maximum: [1.0; 3],
-        },
-        grid,
-    });
+    );
     let _ = engine::native::raycast::clip_world(
         &mut DoubleRayWorld,
         [0.0; 3],

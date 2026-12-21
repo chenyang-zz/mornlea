@@ -63,11 +63,11 @@ use domain::{
 use engine::native::contracts::pathfind::{
     PathCell, PathGrid, PathRevision, PathScratch, PathfindOp,
 };
-use engine::native::contracts::physics::{PhysicsControls, PhysicsState, PhysicsTuning};
+use engine::native::contracts::physics::{MobMoveInput, PhysicsState, PhysicsTuning};
 use engine::native::pathfind::{NativePathfind, is_standing};
 use storage::{HostileMob, PlayerId};
 
-use crate::core::actor_motion::{Body, checked_floor, submersion_body};
+use crate::core::actor_motion::{DEFAULT_BODY_HEIGHT, checked_floor, step_mob};
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ChunkKey,
     EnvironmentState, PathState, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
@@ -375,6 +375,7 @@ impl HostileEntry {
         ActorRuntime {
             key: self.key,
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,

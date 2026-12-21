@@ -27,9 +27,9 @@ use super::support::{
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
 use domain::{
     BlockPos, CombatHit, CombatTarget, CommandRejection, Dimension, DomainError, FiniteVec3,
-    LookAngles, MiningState, MiningStateParts, MotionState, MotionStateParts, PlacementSuccess,
-    PlayerState, PlayerStateParts, RejectReason, Season, SurvivalState, SurvivalStateParts,
-    Weather, WorldState, WorldStateParts,
+    LocomotionState, LookAngles, MiningState, MiningStateParts, MotionState, MotionStateParts,
+    PlacementSuccess, PlayerState, PlayerStateParts, RejectReason, Season, SurvivalState,
+    SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
 use serde_json::Value;
 
@@ -591,6 +591,7 @@ fn construct_player_state(
         dimension,
         motion,
         look,
+        locomotion: LocomotionState::default(),
         ready: raw.ready,
         reset: raw.reset,
         mining,

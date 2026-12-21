@@ -1,9 +1,10 @@
 use super::*;
 use crate::session::WorldConfirmed;
 use domain::{
-    ChunkPos, ChunkSnapshot, ChunkSnapshotParts, FiniteVec3, HeldActions, MotionState,
-    MotionStateParts, Movement, PalettedSection, PlayerStateParts, Season, SurvivalState,
-    SurvivalStateParts, Weather, WorldState, WorldStateParts, chunk_block_index,
+    ChunkPos, ChunkSnapshot, ChunkSnapshotParts, FiniteVec3, HeldActions, LocomotionState,
+    MotionState, MotionStateParts, Movement, PalettedSection, PlayerControlParts, PlayerStateParts,
+    Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    chunk_block_index,
 };
 
 fn world(dimension: Dimension, blocks: impl Fn(BlockPos) -> u16) -> WorldConfirmed {
@@ -61,6 +62,7 @@ fn authority(
             on_ground,
         }),
         look: LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap(),
+        locomotion: LocomotionState::default(),
         ready: true,
         reset: false,
         mining: MiningState::Idle,
@@ -197,6 +199,7 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
         dimension,
         motion: initial.motion(),
         look: initial.look(),
+        locomotion: LocomotionState::default(),
         ready: true,
         reset: false,
         mining: confirmed,
@@ -370,7 +373,7 @@ fn compact_world_steps_land_on_asymmetric_registered_shapes() {
             0,
             Dimension::OVERWORLD,
             [3.5, 1.2, 5.5],
-            [5.0, -10.0, 0.0],
+            [0.0, -0.5, 0.0],
             false,
         );
         let mut owner = owner(&state, &world);
@@ -391,7 +394,12 @@ fn water_boundary_is_dry_but_positive_body_volume_uses_fluid_physics() {
     let world = world(Dimension::OVERWORLD, |p| {
         if p.x() == 1 && p.y() == 0 { 27 } else { 0 }
     });
-    for (x, expected) in [(0.7, -1.6), (0.7001, -0.32)] {
+    const WATER_FACE_X: f32 = 1.0;
+    const PLAYER_HALF_WIDTH: f32 = 0.3;
+    const FLUID_BOX_DEFLATE: f32 = 0.001;
+    let dry_x = WATER_FACE_X - PLAYER_HALF_WIDTH + FLUID_BOX_DEFLATE;
+    let wet_x = dry_x + 0.0001;
+    for (x, expected) in [(dry_x, -0.0784), (wet_x, -0.005)] {
         let mut owner = owner(
             &authority(1, 0, Dimension::OVERWORLD, [x, 0.0, 0.5], [0.0; 3], false),
             &world,
@@ -476,7 +484,7 @@ fn replay_target_grid_follows_predicted_pose_far_from_confirmed_origin() {
             &world,
         )
         .unwrap();
-    assert!((owner.predicted.unwrap().position[0] - 39.5).abs() < 1e-5);
+    assert!((owner.predicted.unwrap().position[0] - 43.7).abs() < 1e-5);
     assert!(owner.confirmed_target().is_none());
     assert_eq!(
         owner.predicted_target().unwrap().position(),
@@ -531,7 +539,14 @@ fn nonmovement_admission_acknowledges_without_allowing_future_input() {
 fn missing_world_content_remains_unknown_while_loaded_air_is_empty() {
     let loaded = world(Dimension::OVERWORLD, |_| 0);
     let missing = WorldConfirmed::default();
-    let state = authority(1, 0, Dimension::OVERWORLD, [0.5, 1.0, 0.5], [0.0; 3], false);
+    let state = authority(
+        1,
+        0,
+        Dimension::OVERWORLD,
+        [0.5, 1.0, 0.5],
+        [0.0, -0.1, 0.0],
+        false,
+    );
     for (world, unknown) in [(&missing, true), (&loaded, false)] {
         let mut owner = owner(&state, world);
         owner.admit_through(1).unwrap();
@@ -657,7 +672,7 @@ fn oversized_sweep_preserves_owner_and_sequence_for_retry() {
             0,
             Dimension::OVERWORLD,
             [0.5, 0.0, 0.5],
-            [100000.0, 0.0, 0.0],
+            [2_000_000.0, 0.0, 0.0],
             true,
         ),
         &world,
@@ -665,7 +680,7 @@ fn oversized_sweep_preserves_owner_and_sequence_for_retry() {
     owner.admit_through(1).unwrap();
     assert_eq!(
         owner.predict_world(1, control(), &world, Dimension::OVERWORLD),
-        Err(ClientError::Capacity)
+        Err(ClientError::InvalidInput)
     );
     assert!(owner.pending.is_empty());
     assert!(owner.predicted.is_none());
@@ -683,6 +698,313 @@ fn oversized_sweep_preserves_owner_and_sequence_for_retry() {
         .predict_world(1, control(), &world, Dimension::OVERWORLD)
         .unwrap();
     assert_eq!(owner.pending.len(), 1);
+}
+
+#[test]
+fn airborne_peak_preserved_across_confirmations_and_resets_on_ground_water_or_reset() {
+    let dimension = Dimension::OVERWORLD;
+    let test_world = world(dimension, |pos| {
+        if pos == BlockPos::new(0, 0, 0) {
+            2
+        } else if pos == BlockPos::new(5, 0, 5) {
+            27
+        } else {
+            0
+        }
+    });
+    let sneak_hold = PlayerControl::new(PlayerControlParts {
+        movement: Movement {
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+        },
+        look: LookAngles::try_new(0.0, 0.0).unwrap(),
+        actions: HeldActions {
+            primary: false,
+            eating: false,
+            sprinting: false,
+            sneaking: true,
+        },
+    });
+    let mut replay = owner(
+        &authority(1, 0, dimension, [1.2, 3.3, 0.5], [0.0; 3], false),
+        &test_world,
+    );
+    replay
+        .apply_world(
+            &key(2),
+            &authority(2, 0, dimension, [1.2, 1.3, 0.5], [0.2, -0.3, 0.0], false),
+            &test_world,
+        )
+        .unwrap();
+    replay.admit_through(1).unwrap();
+    let step = replay
+        .predict_world(1, sneak_hold, &test_world, dimension)
+        .unwrap();
+    assert!(
+        step.pose().position()[0] > 1.35,
+        "preserved peak_y=3.3 (fall_distance=2.0) must skip airborne edge backoff, got {:?}",
+        step.pose().position()
+    );
+
+    replay
+        .apply_world(
+            &key(3),
+            &authority(3, 1, dimension, [1.2, 1.0, 0.5], [0.0; 3], true),
+            &test_world,
+        )
+        .unwrap();
+    replay
+        .apply_world(
+            &key(4),
+            &authority(4, 1, dimension, [1.2, 1.3, 0.5], [0.2, -0.3, 0.0], false),
+            &test_world,
+        )
+        .unwrap();
+    replay.admit_through(2).unwrap();
+    let after_land = replay
+        .predict_world(2, sneak_hold, &test_world, dimension)
+        .unwrap();
+    assert!(
+        after_land.pose().position()[0] <= 1.26,
+        "landing must reset peak_y so airborne edge backoff clamps, got {:?}",
+        after_land.pose().position()
+    );
+
+    replay
+        .apply_world(
+            &key(5),
+            &authority(5, 2, dimension, [1.2, 3.3, 0.5], [0.0; 3], false),
+            &test_world,
+        )
+        .unwrap();
+    replay
+        .apply_world(
+            &key(6),
+            &authority(6, 2, dimension, [5.5, 0.1, 5.5], [0.0; 3], false),
+            &test_world,
+        )
+        .unwrap();
+    replay
+        .apply_world(
+            &key(7),
+            &authority(7, 2, dimension, [1.2, 1.3, 0.5], [0.2, -0.3, 0.0], false),
+            &test_world,
+        )
+        .unwrap();
+    replay.admit_through(3).unwrap();
+    let after_water = replay
+        .predict_world(3, sneak_hold, &test_world, dimension)
+        .unwrap();
+    assert!(
+        after_water.pose().position()[0] <= 1.26,
+        "water immersion must reset peak_y so airborne edge backoff clamps, got {:?}",
+        after_water.pose().position()
+    );
+
+    replay
+        .apply_world(
+            &key(8),
+            &authority(8, 3, dimension, [1.2, 3.3, 0.5], [0.0; 3], false),
+            &test_world,
+        )
+        .unwrap();
+    let reset_state = PlayerState::new(PlayerStateParts {
+        server_tick: 9,
+        last_input_sequence: 3,
+        dimension,
+        motion: MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new([1.2, 1.3, 0.5]).unwrap(),
+            velocity: FiniteVec3::try_new([0.2, -0.3, 0.0]).unwrap(),
+            on_ground: false,
+        }),
+        look: LookAngles::try_new(0.0, 0.0).unwrap(),
+        locomotion: LocomotionState::default(),
+        ready: true,
+        reset: true,
+        mining: MiningState::Idle,
+        survival: SurvivalState::try_new(SurvivalStateParts {
+            health: 20,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+        })
+        .unwrap(),
+        world: WorldState::try_new(WorldStateParts {
+            day_phase_offset: 0,
+            world_time_ticks: 0,
+            weather: Weather::Clear,
+            season: Season::Spring,
+            season_progress: 0,
+            temperature: 0,
+        })
+        .unwrap(),
+    });
+    replay
+        .apply_world(&key(9), &reset_state, &test_world)
+        .unwrap();
+    replay.admit_through(4).unwrap();
+    let after_reset = replay
+        .predict_world(4, sneak_hold, &test_world, dimension)
+        .unwrap();
+    assert!(
+        after_reset.pose().position()[0] < 1.3,
+        "authoritative reset must reset peak_y so airborne edge backoff clamps, got {:?}",
+        after_reset.pose().position()
+    );
+}
+
+fn inv_state(
+    held_item: u16,
+    held_durability: u16,
+    arrows_in_backpack: u8,
+) -> domain::InventoryState {
+    let mut hotbar = [domain::ItemStack::EMPTY; domain::items::HOTBAR_SLOTS];
+    if held_item != 0 {
+        hotbar[0] = domain::ItemStack::try_new(held_item, 1, held_durability).unwrap();
+    }
+    let mut backpack = [domain::ItemStack::EMPTY; domain::items::BACKPACK_SLOTS];
+    if arrows_in_backpack > 0 {
+        backpack[0] =
+            domain::ItemStack::try_new(domain::items::ITEM_ARROW, arrows_in_backpack, 0).unwrap();
+    }
+    domain::InventoryState::new(domain::InventoryStateParts {
+        selected: domain::HotbarSlot::new(0).unwrap(),
+        hotbar,
+        backpack,
+    })
+}
+
+fn forward_control(primary: bool) -> PlayerControl {
+    PlayerControl::new(PlayerControlParts {
+        movement: Movement {
+            move_x: 0,
+            move_z: 1,
+            jump: false,
+        },
+        look: LookAngles::try_new(0.0, 0.0).unwrap(),
+        actions: HeldActions {
+            primary,
+            eating: false,
+            sprinting: false,
+            sneaking: false,
+        },
+    })
+}
+
+#[test]
+fn bow_draw_slowdown_applies_in_prediction_and_journal_replay() {
+    let dimension = Dimension::OVERWORLD;
+    let floor = world(dimension, |pos| if pos.y() == 0 { 2 } else { 0 });
+    let start = authority(1, 0, dimension, [0.5, 1.0, 0.5], [0.0; 3], true);
+
+    let mut normal = owner(&start, &floor);
+    normal.admit_through(2).unwrap();
+    let n1 = normal
+        .predict_world(1, forward_control(false), &floor, dimension)
+        .unwrap();
+    let normal_disp = 0.5 - n1.pose().position()[2];
+    assert!(normal_disp > 0.05);
+
+    let mut replay = owner(&start, &floor);
+    replay.observe_inventory(&inv_state(domain::items::ITEM_BOW, 120, 3));
+    replay.admit_through(3).unwrap();
+    let b1 = replay
+        .predict_world(1, forward_control(true), &floor, dimension)
+        .unwrap();
+    let b1_loc = replay.predicted_locomotion().unwrap();
+    let bow_disp = 0.5 - b1.pose().position()[2];
+    assert!(
+        bow_disp < normal_disp * 0.35,
+        "bow draw step disp {bow_disp} should be ~0.2x normal disp {normal_disp}"
+    );
+    let b2 = replay
+        .predict_world(2, forward_control(true), &floor, dimension)
+        .unwrap();
+    let predicted_pos_2 = b2.pose().position();
+
+    let ack1 = PlayerState::new(PlayerStateParts {
+        server_tick: 2,
+        last_input_sequence: 1,
+        dimension,
+        motion: MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new(b1.pose().position().map(|v| v as f32)).unwrap(),
+            velocity: FiniteVec3::try_new(b1.velocity()).unwrap(),
+            on_ground: b1.on_ground(),
+        }),
+        look: LookAngles::try_new(0.0, 0.0).unwrap(),
+        locomotion: b1_loc,
+        ready: true,
+        reset: false,
+        mining: MiningState::Idle,
+        survival: SurvivalState::try_new(SurvivalStateParts {
+            health: 20,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+        })
+        .unwrap(),
+        world: WorldState::try_new(WorldStateParts {
+            day_phase_offset: 0,
+            world_time_ticks: 0,
+            weather: Weather::Clear,
+            season: Season::Spring,
+            season_progress: 0,
+            temperature: 0,
+        })
+        .unwrap(),
+    });
+    replay.apply_world(&key(2), &ack1, &floor).unwrap();
+    let replayed_pos_2 = replay
+        .projection()
+        .unwrap()
+        .predicted_pose()
+        .unwrap()
+        .position();
+    for axis in 0..3 {
+        assert!(
+            (replayed_pos_2[axis] - predicted_pos_2[axis]).abs() < 1.0e-6,
+            "axis {axis}: replayed {replayed_pos_2:?} != initial {predicted_pos_2:?}"
+        );
+    }
+
+    replay
+        .predict_world(3, forward_control(true), &floor, dimension)
+        .unwrap();
+    replay.reject_world(2, &floor, dimension).unwrap();
+    let after_reject = replay
+        .projection()
+        .unwrap()
+        .predicted_pose()
+        .unwrap()
+        .position();
+    for axis in 0..3 {
+        assert!(
+            (after_reject[axis] - predicted_pos_2[axis]).abs() < 1.0e-6,
+            "axis {axis}: reject replay {after_reject:?} != single bow step {predicted_pos_2:?}"
+        );
+    }
+
+    for (label, item, durability, arrows, container_open) in [
+        ("no_arrows", domain::items::ITEM_BOW, 120, 0, false),
+        ("broken_bow", 65, 0, 3, false),
+        ("container_open", domain::items::ITEM_BOW, 120, 3, true),
+    ] {
+        let mut case = owner(&start, &floor);
+        case.observe_inventory(&inv_state(item, durability, arrows));
+        case.set_container_open(container_open);
+        case.admit_through(1).unwrap();
+        let step = case
+            .predict_world(1, forward_control(true), &floor, dimension)
+            .unwrap();
+        let disp = 0.5 - step.pose().position()[2];
+        assert!(
+            (disp - normal_disp).abs() < 1.0e-6,
+            "{label}: expected full walk disp {normal_disp}, got {disp}"
+        );
+    }
 }
 
 #[test]

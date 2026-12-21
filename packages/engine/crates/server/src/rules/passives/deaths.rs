@@ -190,6 +190,7 @@ pub(super) fn stage_runtime(
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
         key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

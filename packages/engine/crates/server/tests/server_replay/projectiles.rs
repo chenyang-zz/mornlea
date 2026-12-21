@@ -262,6 +262,7 @@ fn passive_runtime(key: ActorKey) -> ActorRuntime {
     ActorRuntime {
         key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 7,
@@ -336,6 +337,7 @@ fn bow_runtime(actor: ActorKey, primary: bool, ticks: Option<u16>) -> ActorRunti
     ActorRuntime {
         key: actor,
         controls: Some(control(primary)),
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
         attack_cooldown: 0,

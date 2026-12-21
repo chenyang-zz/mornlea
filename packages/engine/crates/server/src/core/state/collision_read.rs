@@ -1,6 +1,7 @@
 use std::convert::Infallible;
 
 use engine::native::contracts::collision::{CellBoxes, CollisionWorld};
+use engine::native::contracts::physics::{FluidCellInfo, MovementWorld};
 
 use super::*;
 
@@ -134,5 +135,42 @@ impl CollisionWorld for AuthorityCollisionReader<'_> {
                     .uniform_section(sy as usize)
                     .is_some_and(world::is_empty_collision_block)
             })
+    }
+}
+
+impl MovementWorld for AuthorityCollisionReader<'_> {
+    fn fluid_cell(&mut self, pos: [i32; 3]) -> Result<Option<FluidCellInfo>, Self::Error> {
+        let Some(block) = self.live_block(pos) else {
+            return Ok(None);
+        };
+        let above_is_water = block == world::WATER_FALLING_BLOCK
+            && pos[1]
+                .checked_add(1)
+                .and_then(|y| self.live_block([pos[0], y, pos[2]]))
+                .is_some_and(world::is_water);
+        Ok(Some(world::fluid_cell_info(block, above_is_water)))
+    }
+
+    fn section_has_fluid(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
+        if self.view.observation_trace.is_some() {
+            return true;
+        }
+        let Some(sy) = section_y.checked_add(4).filter(|s| (0..24).contains(s)) else {
+            return false;
+        };
+        let cached = self.chunk(ChunkPos::new(chunk[0], chunk[1]));
+        if !cached.available {
+            return false;
+        }
+        if cached.staged.is_some() {
+            return true;
+        }
+        cached
+            .ready
+            .is_some_and(|ready| ready.section_has_fluid(sy as usize))
+    }
+
+    fn is_thick_snow(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
+        Ok(self.live_block(pos).is_some_and(world::is_thick_snow))
     }
 }

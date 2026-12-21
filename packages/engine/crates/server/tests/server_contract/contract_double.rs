@@ -1167,6 +1167,7 @@ fn projectile_fixture_initialization() {
     let runtime = ActorRuntime {
         key: actor,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
         attack_cooldown: 0,

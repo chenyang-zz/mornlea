@@ -70,14 +70,16 @@ pub(super) fn advance_movement(
         on_ground: record.motion.on_ground(),
         yaw: record.look.yaw(),
     };
-    let (body_in_fluid, _eye_in_fluid) = {
+    let body_in_fluid = {
         let view = ctx.read();
-        submersion_flags(
+        submersion_state(
             &view,
             record.dimension,
             pose.position,
+            DEFAULT_BODY_HEIGHT,
             environment.tunables.eye_height(),
         )?
+        .in_water
     };
     let mut graze_ticks = runtime_graze_ticks;
     let mut graze_at = runtime_graze_at;
@@ -108,26 +110,23 @@ pub(super) fn advance_movement(
         body_in_fluid,
         environment,
     )?;
-    let step = PhysicsControls {
-        move_x: 0,
-        move_z,
-        jump,
-        yaw_sin: f64::from(lane.yaw).sin() as f32,
-        yaw_cos: f64::from(lane.yaw).cos() as f32,
-        body_in_fluid,
-        sprinting: false,
-        sneaking: false,
-    };
-    let stepped = Body::Passive.advance(
+    let stepped = step_mob(
         &ctx.read(),
         record.dimension,
-        PhysicsState {
-            position: pose.position,
-            velocity: pose.velocity,
-            on_ground: pose.on_ground,
+        MobMoveInput {
+            state: PhysicsState {
+                position: pose.position,
+                velocity: pose.velocity,
+                on_ground: pose.on_ground,
+            },
+            move_x: 0,
+            move_z,
+            jump,
+            yaw: lane.yaw,
+            tuning,
+            eye_height: environment.tunables.eye_height(),
+            height: DEFAULT_BODY_HEIGHT,
         },
-        step,
-        tuning,
     )?;
     let next = stepped.state;
     let finite = next

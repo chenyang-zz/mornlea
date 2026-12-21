@@ -5,7 +5,6 @@ pub(crate) mod actor_motion;
 pub mod actor_placement;
 pub mod actor_projection;
 pub mod actor_save;
-pub mod actor_snow;
 pub mod block_observations;
 pub mod chunk_driver;
 pub mod chunk_encoding;

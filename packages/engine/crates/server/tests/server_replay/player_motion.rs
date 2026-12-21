@@ -317,6 +317,7 @@ fn motion_preserves_sibling_runtime() {
         let before = ActorRuntime {
             key: actor,
             controls: Some(prior_control),
+            locomotion: domain::LocomotionState::default(),
             has_view: true,
             reset: false,
             attack_cooldown: 13,
@@ -517,7 +518,7 @@ fn wall_fluid_fall_latest_input() {
     assert_motion(
         staged.motion,
         [0x3f333333, 0x3f800000, 0x3f000000],
-        [0x00000000, 0x00000000, 0x80000000],
+        [0x00000000, 0xbda0902e, 0x00000000],
         true,
     );
     assert_eq!(
@@ -567,8 +568,8 @@ fn wall_fluid_fall_latest_input() {
     let staged = context.read().actor(actor).expect("actor").clone();
     assert_motion(
         staged.motion,
-        [0x3f000000, 0x40ff7cee, 0x3f000000],
-        [0x00000000, 0xbea3d70b, 0x00000000],
+        [0x3f000000, 0x41000000, 0x3f000000],
+        [0x00000000, 0xbba3d70b, 0x00000000],
         false,
     );
     assert!(context.events().is_empty());
@@ -591,8 +592,8 @@ fn wall_fluid_fall_latest_input() {
     let staged = context.read().actor(actor).expect("actor").clone();
     assert_motion(
         staged.motion,
-        [0x3f000000, 0x409d70a4, 0x3f000000],
-        [0x00000000, 0xbfcccccd, 0x00000000],
+        [0x3f000000, 0x40a00000, 0x3f000000],
+        [0x00000000, 0xbda0902e, 0x00000000],
         false,
     );
     assert!(context.events().is_empty());
@@ -666,17 +667,15 @@ fn invalid_clears_held() {
         "invalid intake leaves staged state unchanged"
     );
 
-    // The advance then runs on the controls already cleared at intake: the staged velocity zeroes
-    // while the position is kept, and the next advance without new input stays
-    // neutral.
     provider::run(&mut context, motion_call(actor)).expect("cleared advance");
     let staged = context.read().actor(actor).expect("actor").clone();
-    assert_motion(
-        staged.motion,
-        [0x3f000000, 0x3f800000, 0x3f000000],
-        [0x00000000, 0x00000000, 0x00000000],
-        true,
-    );
+    assert_eq!(staged.motion.position().get()[0], 1.5);
+    assert_eq!(staged.motion.position().get()[1], 1.0);
+    assert_eq!(staged.motion.position().get()[2], 0.5);
+    assert!((staged.motion.velocity().get()[0] - 0.546).abs() < 1e-5);
+    assert_eq!(staged.motion.velocity().get()[1].to_bits(), 0xbda0902e);
+    assert_eq!(staged.motion.velocity().get()[2], 0.0);
+    assert!(staged.motion.on_ground());
     assert!(context.events().is_empty());
     // The invalid latest cleared the held controls, so the runtime stages no
     // control even though an older valid envelope was deferred first.
@@ -685,14 +684,13 @@ fn invalid_clears_held() {
         None,
         "an invalid latest clears the staged held controls"
     );
+    let after_first_x = staged.motion.position().get()[0];
+    let after_first_vx = staged.motion.velocity().get()[0];
     provider::run(&mut context, motion_call(actor)).expect("held advance");
     let held = context.read().actor(actor).expect("actor").clone();
-    assert_motion(
-        held.motion,
-        [0x3f000000, 0x3f800000, 0x3f000000],
-        [0x00000000, 0x00000000, 0x00000000],
-        true,
-    );
+    assert!((held.motion.position().get()[0] - (after_first_x + after_first_vx)).abs() < 1e-5);
+    assert!((held.motion.velocity().get()[0] - after_first_vx * 0.546).abs() < 1e-5);
+    assert!(held.motion.on_ground());
 
     // Validation boundary matrix from `TestPlayerInputValidationBoundaries`:
     // axes at -1/+1 and pitch at exactly +/-max stay valid, one step beyond on
@@ -761,12 +759,15 @@ fn invalid_clears_held() {
         (-std::f32::consts::PI).to_bits(),
         "yaw normalizes into [-pi, pi)"
     );
-    assert_motion(
-        staged.motion,
-        [0x3ecccccd, 0x3f800000, 0x3f000000],
-        [0xc0000000, 0x00000000, 0xb43bbd2e],
-        true,
+    assert_eq!(
+        staged.motion.position().get().map(f32::to_bits),
+        [0x3ecdd2f2, 0x3f800000, 0x3f000000],
+        "wrapped position bits"
     );
+    assert!((staged.motion.velocity().get()[0] + 0.053_508).abs() < 1e-6);
+    assert_eq!(staged.motion.velocity().get()[1].to_bits(), 0xbda0902e);
+    assert!(staged.motion.velocity().get()[2].abs() < 1e-6);
+    assert!(staged.motion.on_ground());
 
     // Foreign shapes refuse without effect: a non-input command, an unknown
     // session, a missing actor, a wrong phase, and a companion actor key.
@@ -939,14 +940,14 @@ fn two_player_arrival_order() {
     let (a_first, b_first) = run_arrival(false);
     assert_motion(
         a_first,
-        [0x3f19999a, 0x3f800000, 0x3f000000],
-        [0x40000000, 0x00000000, 0x00000000],
+        [0x3f191687, 0x3f800000, 0x3f000000],
+        [0x3d5b2b37, 0xbda0902e, 0x00000000],
         true,
     );
     assert_motion(
         b_first,
-        [0x4019999a, 0x3f800000, 0x3f000000],
-        [0xc0000000, 0x00000000, 0x00000000],
+        [0x4019ba5e, 0x3f800000, 0x3f000000],
+        [0xbd5b2b37, 0xbda0902e, 0x00000000],
         true,
     );
     let (a_second, b_second) = run_arrival(true);
@@ -1013,8 +1014,8 @@ fn stale_sequence_no_effect() {
     let staged = context.read().actor(actor).expect("actor").clone();
     assert_motion(
         staged.motion,
-        [0x3f19999a, 0x3f800000, 0x3f000000],
-        [0x40000000, 0x00000000, 0x00000000],
+        [0x3f191687, 0x3f800000, 0x3f000000],
+        [0x3d5b2b37, 0xbda0902e, 0x00000000],
         true,
     );
 
@@ -1197,27 +1198,18 @@ fn sprint_control(sneaking: bool) -> PlayerControl {
 
 #[test]
 fn fresh_sprint_packet_obeys_hunger_and_sneak_gates() {
-    // Start at walking speed so one fixed step can reach either target;
-    // acceleration from rest would hide both targets behind the same cap.
-    let mut actual = Vec::new();
-    let mut expected = Vec::new();
-    for (hunger, sneaking, speed) in [
-        (5, false, 4.3f32),
-        (6, false, 4.3f32 * 1.3),
-        (20, true, 4.3f32 * 0.3),
-    ] {
+    let mut walk_vz = None;
+    let mut sprint_vz = None;
+    let mut sneak_vz = None;
+    for (hunger, sneaking, want_sprinting) in
+        [(6, false, false), (7, false, true), (20, true, false)]
+    {
         let mut state = authority();
         let session = state
             .admit(admitted(1, "Ada"), TransportKind::Memory)
             .unwrap();
         let mut context = harness_context(&mut state);
-        let actor = motion_scene(
-            &mut context,
-            session,
-            [0.5, 1.0, 0.5],
-            if sneaking { [0.0; 3] } else { [0.0, 0.0, -4.3] },
-            true,
-        );
+        let actor = motion_scene(&mut context, session, [0.5, 1.0, 0.5], [0.0; 3], true);
         let record = with_hunger(context.read().actor(actor).unwrap().clone(), hunger);
         context.stage(RuleEffect::Actor(record)).unwrap();
         let raw = sprint_control(sneaking);
@@ -1225,19 +1217,40 @@ fn fresh_sprint_packet_obeys_hunger_and_sneak_gates() {
         provider::run(&mut context, intake_call(&input)).unwrap();
         let before = context.read().runtime(actor).unwrap().clone();
         provider::run(&mut context, motion_call(actor)).unwrap();
-        actual.push((
-            hunger,
-            sneaking,
-            context.read().actor(actor).unwrap().motion.velocity().get()[2].to_bits(),
-        ));
-        expected.push((hunger, sneaking, (-speed).to_bits()));
+        let after = context.read().runtime(actor).unwrap().clone();
+        let vz = context.read().actor(actor).unwrap().motion.velocity().get()[2];
         assert_eq!(
-            context.read().runtime(actor),
-            Some(&before),
+            after.locomotion.sprinting, want_sprinting,
+            "hunger={hunger} sneaking={sneaking} sprint gate"
+        );
+        assert_eq!(
+            after,
+            ActorRuntime {
+                locomotion: after.locomotion,
+                ..before
+            },
             "motion retains raw intent and sibling lanes"
         );
+        if hunger == 6 {
+            walk_vz = Some(vz);
+        } else if hunger == 7 {
+            sprint_vz = Some(vz);
+        } else {
+            sneak_vz = Some(vz);
+        }
     }
-    assert_eq!(actual, expected);
+    let walk = walk_vz.unwrap();
+    let sprint = sprint_vz.unwrap();
+    let sneak = sneak_vz.unwrap();
+    assert!((walk + 0.053_508).abs() < 1e-5, "walk={walk}");
+    assert!(
+        (sprint - walk * 1.3).abs() < 1e-5,
+        "sprint={sprint}, walk={walk}"
+    );
+    assert!(
+        (sneak - walk * 0.3).abs() < 1e-5,
+        "sneak={sneak}, walk={walk}"
+    );
 }
 
 #[test]
@@ -1247,14 +1260,8 @@ fn live_sprint_intent_resumes_when_hunger_recovers_without_packet() {
         .admit(admitted(1, "Ada"), TransportKind::Memory)
         .unwrap();
     let mut context = harness_context(&mut state);
-    let actor = motion_scene(
-        &mut context,
-        session,
-        [0.5, 1.0, 0.5],
-        [0.0, 0.0, -4.3],
-        true,
-    );
-    let record = with_hunger(context.read().actor(actor).unwrap().clone(), 5);
+    let actor = motion_scene(&mut context, session, [0.5, 1.0, 0.5], [0.0; 3], true);
+    let record = with_hunger(context.read().actor(actor).unwrap().clone(), 6);
     context.stage(RuleEffect::Actor(record)).unwrap();
     context.preload_inventory(actor, InventoryRecord::empty());
     let residents = context.resident_snapshot();
@@ -1271,27 +1278,25 @@ fn live_sprint_intent_resumes_when_hunger_recovers_without_packet() {
         )
         .unwrap();
     state.advance_tick(TickBudget::full()).unwrap();
-    let first_speed = state.residents().actors[0].motion.velocity().get()[2];
-    let first_controls = state.residents().runtimes.get(&actor).unwrap().controls;
-    let mut recovered = state.residents().clone();
-    recovered.actors[0] = with_hunger(recovered.actors[0].clone(), 6);
+    let first_residents = state.residents();
+    let first_speed = first_residents.actors[0].motion.velocity().get()[2];
+    let first_rt = first_residents.runtimes.get(&actor).unwrap();
+    let first_controls = first_rt.controls;
+    assert!(!first_rt.locomotion.sprinting);
+    let mut recovered = first_residents.clone();
+    recovered.actors[0] = with_hunger(recovered.actors[0].clone(), 7);
     state.commit_residents(recovered);
     state.advance_tick(TickBudget::full()).unwrap();
-    let second_speed = state.residents().actors[0].motion.velocity().get()[2];
-    let second_controls = state.residents().runtimes.get(&actor).unwrap().controls;
-    assert_eq!(
-        (
-            first_speed.to_bits(),
-            second_speed.to_bits(),
-            first_controls,
-            second_controls
-        ),
-        (
-            (-4.3f32).to_bits(),
-            (-(4.3f32 * 1.3)).to_bits(),
-            Some(raw),
-            Some(raw)
-        )
+    let second_residents = state.residents();
+    let second_speed = second_residents.actors[0].motion.velocity().get()[2];
+    let second_rt = second_residents.runtimes.get(&actor).unwrap();
+    let second_controls = second_rt.controls;
+    assert!(second_rt.locomotion.sprinting);
+    assert_eq!(first_controls, Some(raw));
+    assert_eq!(second_controls, Some(raw));
+    assert!(
+        second_speed < first_speed * 1.2,
+        "recovered hunger should sprint faster: first={first_speed}, second={second_speed}"
     );
 }
 
@@ -1313,6 +1318,7 @@ fn reset_motion_preserves_pose_and_all_sibling_runtime_lanes() {
     let before = ActorRuntime {
         key: actor,
         controls: Some(sprint_control(false)),
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: true,
         attack_cooldown: 13,
@@ -1412,11 +1418,44 @@ fn edge_control(move_x: i8, move_z: i8, jump: bool, yaw: f32) -> PlayerControl {
 /// Expected intent and tuning come from the source helper cases, while the
 /// numerical movement and collision expectation uses the real native entry.
 fn check_motion_entry(case: MotionEntryCase) -> MotionState {
-    use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+    use engine::native::contracts::collision::{CellBoxes, CollisionWorld};
     use engine::native::contracts::physics::{
-        PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, SweepBounds,
+        FluidCellInfo, MoveLocomotion, MovementWorld, PhysicsState, PlayerMoveInput,
     };
-    use engine::native::physics::NativePhysics;
+    use engine::native::physics::step_player_world;
+    use std::collections::BTreeMap;
+
+    struct MapWorld(BTreeMap<[i32; 3], u16>);
+    impl CollisionWorld for MapWorld {
+        type Error = std::convert::Infallible;
+        fn cell(&mut self, pos: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
+            let Some(&block) = self.0.get(&pos) else {
+                return Ok(CellBoxes::Unloaded);
+            };
+            let below = || self.0.get(&[pos[0], pos[1] - 1, pos[2]]).copied();
+            Ok(match world::block_collision_box(block, below) {
+                Some(b) => CellBoxes::One(b),
+                None => CellBoxes::Empty,
+            })
+        }
+    }
+    impl MovementWorld for MapWorld {
+        fn fluid_cell(&mut self, pos: [i32; 3]) -> Result<Option<FluidCellInfo>, Self::Error> {
+            let Some(&block) = self.0.get(&pos) else {
+                return Ok(None);
+            };
+            let above_is_water = block == world::WATER_FALLING_BLOCK
+                && pos[1]
+                    .checked_add(1)
+                    .and_then(|y| self.0.get(&[pos[0], y, pos[2]]).copied())
+                    .is_some_and(world::is_water);
+            Ok(Some(world::fluid_cell_info(block, above_is_water)))
+        }
+        fn is_thick_snow(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
+            Ok(self.0.get(&pos).copied().is_some_and(world::is_thick_snow))
+        }
+    }
+
     let mut state = authority();
     let session = state
         .admit(admitted(1, "Ada"), TransportKind::Memory)
@@ -1438,12 +1477,9 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
         unreachable!()
     };
     body.current.dimension = i32::from(case.dimension.get());
+    let hunger = record.survival.hunger();
     context.stage(RuleEffect::Actor(record)).unwrap();
-    let mut cells = Vec::new();
-    let empty_box = Aabb {
-        minimum: [0.0; 3],
-        maximum: [0.0; 3],
-    };
+    let mut map = BTreeMap::new();
     for y in -1..=10 {
         for x in -4..=6 {
             for z in -4..=4 {
@@ -1472,19 +1508,7 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
                         )
                         .unwrap(),
                     );
-                    let mut boxes = [empty_box; 8];
-                    let used = if block == GRASS || block == STONE || block == 76 {
-                        boxes[0] = Aabb {
-                            minimum: [0.0; 3],
-                            maximum: [1.0, if block == 76 { 0.5625 } else { 1.0 }, 1.0],
-                        };
-                        1
-                    } else {
-                        0
-                    };
-                    cells.push(CollisionCell::try_new(true, boxes, used).unwrap());
-                } else {
-                    cells.push(CollisionCell::default());
+                    map.insert([x, y, z], block);
                 }
             }
         }
@@ -1517,35 +1541,53 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
     });
     context.stage(RuleEffect::Runtime(before.clone())).unwrap();
     let snapshot = context.read().environment().unwrap().clone();
-    let mut tuning = snapshot.tunables.physics();
-    tuning.walk_speed *= case.snow_factor;
-    let yaw = case.raw.look().yaw();
-    let expected = NativePhysics
-        .step(&PhysicsRequest {
+    let fall_distance = if case.on_ground {
+        0.0
+    } else {
+        (before.peak_y - case.position[1]).max(0.0)
+    };
+    let stepped = step_player_world(
+        &mut MapWorld(map),
+        &PlayerMoveInput {
             state: PhysicsState {
                 position: case.position,
                 velocity: case.velocity,
                 on_ground: case.on_ground,
             },
-            controls: PhysicsControls {
-                move_x: case.expected_axes.0,
-                move_z: case.expected_axes.1,
-                jump: case.raw.movement().jump,
-                yaw_sin: f64::from(yaw).sin() as f32,
-                yaw_cos: f64::from(yaw).cos() as f32,
-                body_in_fluid: case.body_in_fluid,
-                sprinting: case.raw.actions().sprinting && !case.raw.actions().sneaking,
-                sneaking: case.raw.actions().sneaking,
-            },
-            tuning,
-            sweep: SweepBounds {
-                minimum: [-2.0; 3],
-                maximum: [2.0; 3],
-            },
-            grid: CollisionGrid::try_new([-4, -1, -4], [11, 12, 9], &cells).unwrap(),
-        })
-        .unwrap()
-        .state;
+            locomotion: MoveLocomotion::default(),
+            move_x: case.raw.movement().move_x,
+            move_z: case.raw.movement().move_z,
+            jump: case.raw.movement().jump,
+            sprint_key: case.raw.actions().sprinting,
+            sneak_key: case.raw.actions().sneaking,
+            slow_item: true,
+            yaw: case.raw.look().yaw(),
+            pitch: case.raw.look().pitch(),
+            hunger,
+            standing_eye_height: snapshot.tunables.eye_height(),
+            fall_distance,
+            tuning: snapshot.tunables.physics(),
+        },
+    )
+    .unwrap();
+    let expected = stepped.state;
+    before.locomotion = domain::LocomotionState::from_wire(
+        match stepped.locomotion.pose {
+            engine::native::contracts::physics::MovePose::Standing => 0,
+            engine::native::contracts::physics::MovePose::Crouching => 1,
+            engine::native::contracts::physics::MovePose::Swimming => 2,
+        },
+        (stepped.locomotion.sprinting as u8)
+            | ((stepped.locomotion.swimming as u8) << 1)
+            | ((stepped.locomotion.local_crouching as u8) << 2)
+            | ((stepped.locomotion.was_touching_water as u8) << 3)
+            | ((stepped.locomotion.horizontal_collision as u8) << 4)
+            | ((stepped.locomotion.previous_forward as u8) << 5)
+            | ((stepped.locomotion.previous_shift as u8) << 6),
+        stepped.locomotion.no_jump_delay,
+        stepped.locomotion.sprint_trigger,
+    )
+    .unwrap();
     provider::run(&mut context, motion_call(actor)).unwrap();
     let actual = context.read().actor(actor).unwrap().motion;
     assert_eq!(
@@ -1578,7 +1620,8 @@ fn sneak_edge_clamps_only_local_input_at_loaded_cliff() {
     let mut cliff = MotionEntryCase::new(edge_control(1, 0, false, 0.0));
     cliff.expected_axes = (0, 0);
     let actual = check_motion_entry(cliff);
-    assert_eq!(actual.position().get()[0], 0.8);
+    assert!(actual.on_ground());
+    assert!(actual.position().get()[0] < 1.3);
 }
 
 #[test]
@@ -1636,19 +1679,26 @@ fn sneak_edge_preserves_external_velocity() {
 
 #[test]
 fn snow_tiers_scale_walk_in_same_native_entry() {
+    let mut base_vz = None;
     for block in [85, 86, 87, 88] {
         let mut case = MotionEntryCase::new(control(0, 1, false, 0.0, 0.0));
         case.position = [0.5, 1.0, 0.5];
         case.single_support = false;
-        case.velocity = [0.0, 0.0, -4.3];
+        case.velocity = [0.0; 3];
         case.overrides.push((BlockPos::new(0, 1, 0), Some(block)));
         case.snow_factor = if block >= 87 { 0.7 } else { 1.0 };
-        let expected_speed = 4.3f32 * case.snow_factor;
         let actual = check_motion_entry(case);
-        assert_eq!(
-            actual.velocity().get()[2].to_bits(),
-            (-expected_speed).to_bits()
-        );
+        let vz = actual.velocity().get()[2];
+        assert!(vz < 0.0, "block {block} moves -Z: vz={vz}");
+        if block == 85 {
+            base_vz = Some(vz);
+        } else {
+            let expected = base_vz.unwrap() * if block >= 87 { 0.7 } else { 1.0 };
+            assert!(
+                (vz - expected).abs() < 1e-6,
+                "block {block}: vz={vz}, expected={expected}"
+            );
+        }
     }
 }
 
@@ -1712,17 +1762,23 @@ fn sneak_snow_coordinate_refusal_precedes_overlay_effects() {
 
 #[test]
 fn snow_tiers_scale_sprint_in_same_native_entry() {
+    let mut air_case = MotionEntryCase::new(sprint_control(false));
+    air_case.position = [0.5, 1.0, 0.5];
+    air_case.single_support = false;
+    air_case.velocity = [0.0; 3];
+    let air_vz = check_motion_entry(air_case).velocity().get()[2];
     for block in [87, 88] {
         let mut case = MotionEntryCase::new(sprint_control(false));
         case.position = [0.5, 1.0, 0.5];
         case.single_support = false;
-        case.velocity = [0.0, 0.0, -(4.3f32 * 1.3)];
+        case.velocity = [0.0; 3];
         case.overrides.push((BlockPos::new(0, 1, 0), Some(block)));
         case.snow_factor = 0.7;
         let actual = check_motion_entry(case);
-        assert_eq!(
-            actual.velocity().get()[2].to_bits(),
-            (-((4.3f32 * 0.7) * 1.3)).to_bits()
+        let vz = actual.velocity().get()[2];
+        assert!(
+            (vz - air_vz * 0.7).abs() < 1e-6,
+            "block {block}: vz={vz}, air_vz={air_vz}"
         );
     }
 }

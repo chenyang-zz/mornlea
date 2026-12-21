@@ -5457,6 +5457,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                     .stage(RuleEffect::Runtime(ActorRuntime {
                         key: ActorKey::Passive(PassiveId::try_new(1).unwrap()),
                         controls: None,
+                        locomotion: domain::LocomotionState::default(),
                         has_view: false,
                         reset: false,
                         attack_cooldown: 0,

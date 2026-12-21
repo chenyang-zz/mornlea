@@ -105,6 +105,8 @@ impl AiConfig {
 pub struct RuntimeConfig {
     version: i64,
     rule_tunables: RuleTunables,
+    #[cfg(test)]
+    physics_parts: PhysicsParts,
     fluid_updates_per_tick: u32,
     fluid_rescan_cells_per_tick: u32,
     spawn_radius: i32,
@@ -252,15 +254,8 @@ impl RuntimeConfig {
             fixed_delta_seconds: physics.fixed_delta_seconds,
             step_height: physics.step_height,
             walk_speed: physics.walk_speed,
-            ground_acceleration: physics.ground_acceleration,
-            ground_deceleration: physics.ground_deceleration,
-            air_acceleration: physics.air_acceleration,
             jump_speed: physics.jump_speed,
             gravity: physics.gravity,
-            terminal_fall_speed: physics.terminal_fall_speed,
-            fluid_gravity: physics.fluid_gravity,
-            fluid_sink_speed: physics.fluid_sink_speed,
-            fluid_ascend_speed: physics.fluid_ascend_speed,
             fluid_horizontal_drag: physics.fluid_horizontal_drag,
             sprint_speed_multiplier: physics.sprint_speed_multiplier,
             sneak_speed_multiplier: physics.sneak_speed_multiplier,
@@ -290,6 +285,8 @@ impl RuntimeConfig {
         Ok(Self {
             version,
             rule_tunables,
+            #[cfg(test)]
+            physics_parts: physics,
             fluid_updates_per_tick: sim.fluid_updates_per_tick,
             fluid_rescan_cells_per_tick: sim.fluid_rescan_cells_per_tick,
             spawn_radius: sim.spawn_radius,
@@ -307,6 +304,11 @@ impl RuntimeConfig {
     /// Plain rule snapshot for `core`; `core` never sees [`RuntimeConfig`].
     pub fn rule_tunables(&self) -> RuleTunables {
         self.rule_tunables
+    }
+
+    #[cfg(test)]
+    fn physics_parts(&self) -> PhysicsParts {
+        self.physics_parts
     }
 
     pub fn fluid_updates_per_tick(&self) -> u32 {

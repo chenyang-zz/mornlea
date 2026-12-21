@@ -36,8 +36,8 @@ use std::cell::RefCell;
 
 mod support;
 use support::{
-    placement_overlaps_player, placement_support_block, require_air, require_single_cell_support,
-    require_support, shape_overlaps_player,
+    placement_overlaps_body, placement_support_block, require_air, require_single_cell_support,
+    require_support, shape_overlaps_body,
 };
 mod inventory;
 use inventory::{consume_first_item, consume_hotbar_one, credit_batch, wear_selected_tool};
@@ -352,6 +352,7 @@ fn adjacent(cell: BlockPos, face: RayFace) -> BlockPos {
 struct ActorBasis {
     dimension: Dimension,
     position: [f32; 3],
+    body_height: f32,
     eye: [f32; 3],
     reach: f32,
     drop_pickup_delay: u8,
@@ -368,9 +369,11 @@ fn actor_basis(view: &AuthorityReadView<'_>, actor: ActorKey) -> Result<ActorBas
     Ok(ActorBasis {
         dimension: record.dimension,
         position,
+        body_height: crate::core::actor_motion::actor_body_height(view, actor),
         eye: [
             position[0],
-            position[1] + tunables.eye_height(),
+            position[1]
+                + crate::core::actor_motion::actor_eye_height(view, actor, tunables.eye_height()),
             position[2],
         ],
         reach: tunables.interaction_reach(),
