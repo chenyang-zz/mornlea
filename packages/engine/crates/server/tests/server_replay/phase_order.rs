@@ -18,12 +18,6 @@
 //! Snow markers pin its retained player capture and bounded copied-cell settlement. These
 //! source guards separately qualify call order; other provider integration
 //! coverage retains its existing owners.
-//!
-//! The closing case is different: a placement and a tilling stage real dirt
-//! through providers the test drives directly on a seeded context, and the
-//! reducer's own dirty-driven derivation plus the fluid and support bodies
-//! prove the same-tick cascade genuinely. No endpoint seeding is involved;
-//! the row order around it stays with the source guard above.
 
 use std::collections::BTreeSet;
 
@@ -604,14 +598,6 @@ fn support_call() -> RuleCall<'static> {
     }
 }
 
-/// A placed block reaches fluid evaluation and support sweeping in the same
-/// tick: the placement stages dirt, the reducer's dirty-driven derivation
-/// queues the cell plus its six neighbors for fluid update while firing no
-/// moisture arm for plain dirt, the update examines every queued cell
-/// without touching the solid, and the support sweep removes the wild grass
-/// the fresh dirt no longer holds. A tilled cell in the same scene proves
-/// the moisture arm genuinely: new farmland queues one candidate the
-/// moisture pass examines.
 #[test]
 fn place_reaches_fluid_and_support_same_tick() {
     let placed = BlockPos::new(0, 65, 1);
@@ -645,15 +631,12 @@ fn place_reaches_fluid_and_support_same_tick() {
         durability: 0,
     };
     context.preload_inventory(actor, inventory);
-    // Placement ray south: air, air, dirt face with stone below; the grass
-    // above the target waits for the support sweep.
     for (pos, block) in [
         (BlockPos::new(0, 65, 0), AIR),
         (placed, AIR),
         (BlockPos::new(0, 66, 1), SHORT_GRASS),
         (BlockPos::new(0, 64, 1), STONE),
         (BlockPos::new(0, 65, 2), DIRT),
-        // Tilling ray east, clear of the placement lane.
         (BlockPos::new(1, 65, 0), AIR),
         (tilled, DIRT),
         (BlockPos::new(2, 66, 0), AIR),

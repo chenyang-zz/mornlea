@@ -58,8 +58,6 @@ fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
     authority.activate(session).unwrap();
 
     let dimension = Dimension::OVERWORLD;
-    // A layer of sources keeps the 4,095 flowing cells below it stable.
-    // In Y, Z, X order the source at (1, 16, 1) ends the first batch.
     let mut cells = Vec::new();
     for i in 0..4095 {
         cells.push((BlockPos::new(i % 16, i / 256 - 64, i / 16 % 16), LEVEL_1));
@@ -92,8 +90,6 @@ fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
     assert_eq!(authority.fluid_schedule().pending_fluid(dimension), 4099);
     let tick = authority.advance_tick(budget).expect("both batches settle");
     assert_eq!(tick.counters.fluid_by_dimension, [(dimension, 4099)]);
-    // The source beats the second batch's level-2 write. The target must
-    // still spread from its original level 3 during this same tick.
     let ctx = TickContext::restage_full(&mut authority);
     assert_eq!(ctx.read().block(dimension, target), Some(LEVEL_1));
     assert_eq!(

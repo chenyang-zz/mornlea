@@ -1,5 +1,3 @@
-//! A mixed-dimension rescan FIFO owns one quota with attributed consumption.
-
 use super::*;
 use server::contracts::{Resource, ServerError, WorkKind};
 
@@ -7,7 +5,6 @@ fn budget(target: usize) -> TickBudget {
     TickBudget::try_new(4096, 512, target, 65536, 65536).unwrap()
 }
 
-// Sparse observations supply the cause; the actual scanner owns every queue output.
 fn queue_sections(
     ctx: &mut TickContext<'_>,
     schedule: &mut FluidSchedule,

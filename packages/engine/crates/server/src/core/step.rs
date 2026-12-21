@@ -75,8 +75,6 @@ const PROJECTILE_SCOPE_RADIUS: u64 = 2;
 /// One flight scope per online player.
 const MAX_SCOPES: usize = MAX_PLAYERS as usize;
 
-/// Six face neighbors in kernel slot order, mirroring the source fluid
-/// neighbor table (`fluidNeighbors` in `packages/server/fluid/queue.go`).
 const SIX_NEIGHBORS: [(i32, i32, i32); 6] = [
     (1, 0, 0),
     (-1, 0, 0),
