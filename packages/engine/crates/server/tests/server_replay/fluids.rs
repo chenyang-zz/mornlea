@@ -41,6 +41,8 @@ use storage::{Chunk, ContainerSnapshot, ItemStack, StorageKind};
 mod automatic;
 #[path = "fluids_global_budget.rs"]
 mod global_budget;
+#[path = "fluids_horizon.rs"]
+mod horizon;
 
 // Stable block numbers, mirrored from the frozen const block in
 // `packages/shared/core/block.go`.
@@ -179,6 +181,9 @@ fn flood_wheat_outputs_and_requires_environment_before_pop() {
         &[
             (source, SOURCE),
             (crop, 37),
+            (BlockPos::new(-1, 10, 0), STONE),
+            (BlockPos::new(0, 10, -1), STONE),
+            (BlockPos::new(0, 10, 1), STONE),
             (floor_a, STONE),
             (floor_b, STONE),
         ],
@@ -195,7 +200,7 @@ fn flood_wheat_outputs_and_requires_environment_before_pop() {
     assert_eq!(ctx.read().block(dimension, crop), Some(37));
     stage_environment(&mut ctx);
     let report = provider::update(&mut schedule, &mut ctx, 0, 5).expect("flood");
-    assert_eq!(report.applied, 2);
+    assert_eq!(report.applied, 1);
     assert_eq!(ctx.read().block(dimension, crop), Some(LEVEL_1));
     let view = ctx.read();
     let drops = view.drops(chunk_key(dimension, crop));
@@ -225,10 +230,16 @@ fn plant_capacity_retry_preserves_independent_water() {
         &[
             (source, SOURCE),
             (crop, 44),
+            (BlockPos::new(-1, 10, 0), STONE),
+            (BlockPos::new(0, 10, -1), STONE),
+            (BlockPos::new(0, 10, 1), STONE),
             (BlockPos::new(0, 9, 0), STONE),
             (BlockPos::new(1, 9, 0), STONE),
             (independent, SOURCE),
             (independent_air, AIR),
+            (BlockPos::new(9, 10, 0), STONE),
+            (BlockPos::new(10, 10, -1), STONE),
+            (BlockPos::new(10, 10, 1), STONE),
             (BlockPos::new(10, 9, 0), STONE),
             (BlockPos::new(11, 9, 0), STONE),
         ],
@@ -243,7 +254,7 @@ fn plant_capacity_retry_preserves_independent_water() {
     assert!(report.applied >= 1);
     assert_eq!(ctx.read().block(dimension, crop), Some(44));
     assert_eq!(ctx.read().block(dimension, independent_air), Some(LEVEL_1));
-    assert_eq!(schedule.fluid_due(dimension, crop), Some(5));
+    assert_eq!(schedule.fluid_due(dimension, source), Some(5));
     assert_eq!(ctx.read().drops(chunk_key(dimension, crop)).len(), 31);
 
     for slot in [0, 1] {
@@ -286,8 +297,14 @@ fn full_slots_merge_seed_and_wild_grass_has_no_output() {
         &[
             (source, SOURCE),
             (wheat, 37),
+            (BlockPos::new(-1, 10, 0), STONE),
+            (BlockPos::new(0, 10, -1), STONE),
+            (BlockPos::new(0, 10, 1), STONE),
             (grass_source, SOURCE),
             (grass, 84),
+            (BlockPos::new(4, 10, 0), STONE),
+            (BlockPos::new(5, 10, -1), STONE),
+            (BlockPos::new(5, 10, 1), STONE),
             (BlockPos::new(0, 9, 0), STONE),
             (BlockPos::new(1, 9, 0), STONE),
             (BlockPos::new(5, 9, 0), STONE),
@@ -343,7 +360,13 @@ fn boundary_flood_plant_policy_in_both_dimensions() {
             stage_environment(&mut ctx);
             ctx.preload_ready_chunk(ready_chunk(
                 dimension,
-                &[(source, SOURCE), (BlockPos::new(15, 9, 0), STONE)],
+                &[
+                    (source, SOURCE),
+                    (BlockPos::new(14, 10, 0), STONE),
+                    (BlockPos::new(15, 10, -1), STONE),
+                    (BlockPos::new(15, 10, 1), STONE),
+                    (BlockPos::new(15, 9, 0), STONE),
+                ],
             ));
             ctx.preload_ready_chunk(ready_chunk(
                 dimension,
@@ -452,9 +475,7 @@ fn two_dimensions_513() {
         }
     );
     for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
-        // One due-zero carry plus seven requeues (changed cell plus six
-        // neighbors) for each of the 512 processed items.
-        assert_eq!(schedule.pending_fluid(dimension), 1 + 512 * 7);
+        assert_eq!(schedule.pending_fluid(dimension), 1 + 512 * 2);
         // Due order is `(due, chunkX, chunkZ, y, z, x)`, so the item with the
         // greatest x is the one left behind in each dimension.
         let carried = BlockPos::new(512 * 8, 10, 0);
@@ -540,13 +561,11 @@ fn rescan_section_overshoot() {
         report,
         PhaseReport {
             examined: 2,
-            applied: 4,
+            applied: 2,
             carried: 1,
             rejected: 0,
         }
     );
-    // The out-of-scope section dropped its cursor; the refused section stays
-    // queued from its unmoved cursor, never lost and never double-processed.
     assert_eq!(schedule.pending_rescans(), 1);
     assert_eq!(
         schedule.rescan_queue(),
@@ -559,22 +578,20 @@ fn rescan_section_overshoot() {
             next_cell: 0,
         }]
     );
-    // Each mixed section enqueued its source plus the observed air below at
-    // `now + delay`; nothing is due yet, so the update phase that follows the
-    // rescan phase finds no work and resamples nothing.
-    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 4);
+    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 2);
     for source in sources.iter().take(2) {
+        assert_eq!(schedule.fluid_due(Dimension::OVERWORLD, *source), Some(5));
         assert_eq!(
             schedule.fluid_due(
                 Dimension::OVERWORLD,
                 BlockPos::new(source.x(), source.y() - 1, source.z())
             ),
-            Some(5)
+            None
         );
     }
     let update = provider::update(&mut schedule, &mut ctx, 0, 5).expect("update");
     assert_eq!(update, zero_report());
-    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 4);
+    assert_eq!(schedule.pending_fluid(Dimension::OVERWORLD), 2);
 }
 
 /// Snapshot merge: stale items skip at a uniform cost of one update unit each,

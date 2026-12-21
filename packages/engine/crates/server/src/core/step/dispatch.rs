@@ -189,7 +189,6 @@ pub(super) fn dispatch_rows(
         scope.insert(observed.key);
     }
     fluids::run(context, batch_call(RulePhase::FluidUpdate))?;
-    feed_fluid_schedule(fluid_schedule, context, tick);
     fluids::update(fluid_schedule, context, tick, fluid_delay)?;
     farmland::run(context, batch_call(RulePhase::Farmland))?;
     feed_farmland_schedule(farmland_schedule, context, tick);
@@ -217,6 +216,7 @@ pub(super) fn dispatch_rows(
     source_player_restore::settle_action_costs(source_players, context)?;
     crafting::run(context, batch_call(RulePhase::WorkbenchLifecycle))?;
     supports::run(context, batch_call(RulePhase::Support))?;
+    feed_fluid_schedule(fluid_schedule, context, tick.saturating_add(fluid_delay));
     environment::run(context, batch_call(RulePhase::EnvironmentEnd))?;
     Ok(())
 }

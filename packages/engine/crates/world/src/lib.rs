@@ -5,7 +5,12 @@ use domain::Dimension;
 use engine::native::contracts::{CollisionBox, KernelError, Materials, WorldgenParams};
 use engine::native::worldgen::seeded_params;
 
+pub mod fluid_rules;
 pub mod ray_shapes;
+pub use fluid_rules::{
+    WATER_FALLING_BLOCK, WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info,
+    is_fluid_washable_non_water, water_state_to_block,
+};
 pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_water, is_water_source};
 
 pub fn worldgen_params(

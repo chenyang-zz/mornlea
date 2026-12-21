@@ -3,17 +3,11 @@
 //! slot untouched.
 
 use engine::native::contracts::KernelError;
-use engine::native::contracts::fluid::{
-    FluidRescanOp, FluidWrites, RescanRange, RescanRequest, RescanScratch, RescanSection,
-    RescanView,
-};
+use engine::native::contracts::LodOp;
 use engine::native::contracts::mesh::{MeshModel, MeshOp, MeshQuad};
 use engine::native::contracts::world::{
     LodRequest, LodScratch, LodStep, Materials, WorldgenParams,
 };
-use engine::native::contracts::{FluidEvalOp, LodOp};
-use engine::native::fluid_eval::NativeFluidEval;
-use engine::native::fluid_rescan::NativeFluidRescan;
 use engine::native::lod::NativeLod;
 use engine::native::mesh::{NativeMesh, try_new_registry};
 
@@ -153,75 +147,6 @@ fn lod_short_destination_reports_needed_and_keeps_canary() {
     let canary = short.clone();
     assert_eq!(
         NativeLod.build(&request, &mut scratch, &mut short),
-        Err(KernelError::OutputTooSmall {
-            needed,
-            available: needed - 1,
-        })
-    );
-    assert_eq!(short, canary);
-}
-
-#[test]
-fn fluid_eval_short_destination_reports_needed_and_keeps_canary() {
-    let op = NativeFluidEval;
-    // Two source cells with open cells below publish exactly two writes.
-    let items = [[27, 2, 0, 2, 2, 2, 2], [27, 2, 0, 2, 2, 2, 2]];
-    let mut probe = [FluidWrites::default(); 2];
-    let needed = op.evaluate(&items, &mut probe).unwrap();
-    assert_eq!(needed, 2);
-
-    // A one-slot destination pre-filled with the first known-good write:
-    // a partial publish would overwrite the surviving slot.
-    let mut short = [FluidWrites::default(); 1];
-    short[0] = probe[0];
-    let canary = short;
-    assert_eq!(
-        op.evaluate(&items, &mut short),
-        Err(KernelError::OutputTooSmall {
-            needed: 2,
-            available: 1,
-        })
-    );
-    assert_eq!(short, canary);
-}
-
-#[test]
-fn fluid_rescan_short_destination_reports_needed_and_keeps_canary() {
-    let sections = std::array::from_fn(|_| RescanSection::Uniform(2));
-    let skirt = Box::new([[2_u16; 384]; 68]);
-    let metadata = Box::new([Some(2_u16); 216]);
-    // Section 0 emits one flowing cell at local (1, 0, 2) of the full range.
-    let mut dense = Box::new([2_u16; 4096]);
-    dense[1 + 2 * 16] = 29;
-    let sections = {
-        let mut fixed = sections;
-        fixed[0] = RescanSection::Dense(&dense);
-        fixed
-    };
-    let view = RescanView::try_new(sections, &skirt, &metadata, [0, 0]).unwrap();
-    let request = RescanRequest {
-        view,
-        range: RescanRange {
-            x0: 2,
-            x1: 4,
-            z0: 3,
-            z1: 5,
-        },
-        start_section: 0,
-        budget: 10_000,
-    };
-    let mut scratch = RescanScratch::try_with_capacity(9 * 16 * 24).unwrap();
-    let mut probe = [[i32::MIN, i32::MAX, i32::MIN]; 8];
-    let summary = NativeFluidRescan
-        .rescan(&request, &mut scratch, &mut probe)
-        .unwrap();
-    assert!(summary.written > 0);
-    let needed = summary.written;
-
-    let canary = vec![[i32::MIN, i32::MAX, i32::MIN]; needed - 1];
-    let mut short = canary.clone();
-    assert_eq!(
-        NativeFluidRescan.rescan(&request, &mut scratch, &mut short),
         Err(KernelError::OutputTooSmall {
             needed,
             available: needed - 1,

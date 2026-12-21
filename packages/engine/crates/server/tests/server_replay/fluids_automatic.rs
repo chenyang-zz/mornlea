@@ -98,7 +98,7 @@ fn configured_tick_merges_writes_across_native_batches_from_one_snapshot() {
     assert_eq!(ctx.read().block(dimension, target), Some(LEVEL_1));
     assert_eq!(
         ctx.read().block(dimension, BlockPos::new(2, 16, 2)),
-        Some(SOURCE + 4)
+        Some(LEVEL_2)
     );
 }
 
@@ -321,7 +321,7 @@ fn edge_plane_carries_and_resumes_with_a_fresh_tick_budget() {
         pos: ChunkPos::new(0, 0),
     };
     let scope = BTreeSet::from([center]);
-    let mut first_ctx = TickContext::harness(&mut authority, configured_budget(4119));
+    let mut first_ctx = TickContext::harness(&mut authority, configured_budget(24));
     stage_environment(&mut first_ctx);
     ready_edge_chunks(&mut first_ctx, dimension);
 
@@ -333,7 +333,7 @@ fn edge_plane_carries_and_resumes_with_a_fresh_tick_budget() {
     assert_eq!(schedule.pending_fluid(dimension), 0);
     drop(first_ctx);
 
-    let mut next_ctx = TickContext::harness(&mut authority, configured_budget(4119));
+    let mut next_ctx = TickContext::harness(&mut authority, configured_budget(1_048_576));
     stage_environment(&mut next_ctx);
     ready_edge_chunks(&mut next_ctx, dimension);
     let next = provider::rescan_active_chunks(&mut schedule, &mut next_ctx, &scope, 1, 5)

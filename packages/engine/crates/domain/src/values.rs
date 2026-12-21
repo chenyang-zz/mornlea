@@ -2,7 +2,7 @@ use crate::identity::DomainError;
 
 /// Authoritative world dimension. Only overworld (`0`) and depths (`1`) are
 /// in the current supported range; any other ID is unknown.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Dimension(u8);
 
 impl Dimension {

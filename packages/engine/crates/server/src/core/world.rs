@@ -247,6 +247,18 @@ impl ReadyChunk {
             .map(|id| id as u16)
     }
 
+    pub(crate) fn section_has_fluid(&self, section: usize) -> bool {
+        if !self.estimate_valid {
+            return true;
+        }
+        self.frequencies.get(section).is_some_and(|freq| {
+            freq.counts
+                [usize::from(world::WATER_SOURCE_BLOCK)..=usize::from(world::WATER_LEVEL_7_BLOCK)]
+                .iter()
+                .any(|&count| count > 0)
+        })
+    }
+
     pub(crate) fn block(&self, position: BlockPos) -> Option<u16> {
         if !(-64..320).contains(&position.y())
             || position.x() >> 4 != self.key.pos.x()
@@ -255,12 +267,6 @@ impl ReadyChunk {
             return None;
         }
         Some(self.block_index(chunk_block_index(position) as usize))
-    }
-
-    pub(crate) fn copy_section(&self, section: usize, dst: &mut [u16; 4096]) {
-        for (offset, block) in dst.iter_mut().enumerate() {
-            *block = self.block_index(section * 4096 + offset);
-        }
     }
 
     fn block_index(&self, index: usize) -> u16 {

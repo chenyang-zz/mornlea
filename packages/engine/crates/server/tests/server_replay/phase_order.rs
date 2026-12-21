@@ -680,23 +680,19 @@ fn place_reaches_fluid_and_support_same_tick() {
             .iter()
             .any(|cell| cell.pos == tilled && cell.block == FARMLAND_DRY)
     );
-    // Dirty-driven fluid queue: each changed cell plus its six neighbors,
-    // sharing no cell here, all due now.
     let mut fluid = fluids::FluidSchedule::new();
-    step::feed_fluid_schedule(&mut fluid, &context, 0);
+    step::feed_fluid_schedule(&mut fluid, &context, 5);
     assert_eq!(
         fluid.pending_fluid(Dimension::OVERWORLD),
-        14,
-        "both dirt cells reach fluid evaluation with their neighborhoods"
+        0,
+        "dry dirt placements do not wake fluid updates"
     );
-    // Only the fresh farmland fires a moisture arm; plain dirt queues
-    // nothing, matching the source facade's two arms.
     let mut farm = farmland::FarmlandSchedule::new();
     step::feed_farmland_schedule(&mut farm, &context, 0);
     assert_eq!(farm.pending_candidates(Dimension::OVERWORLD), 1);
     let scope: BTreeSet<ChunkKey> = changed.iter().map(|cell| cell.key).collect();
-    let update = fluids::update(&mut fluid, &mut context, 0, 5).expect("fluid update");
-    assert_eq!(update.examined, 14);
+    let update = fluids::update(&mut fluid, &mut context, 5, 5).expect("fluid update");
+    assert_eq!(update.examined, 0);
     assert_eq!(update.applied, 0, "no fluid is present to flow");
     assert_eq!(
         context.read().block(Dimension::OVERWORLD, placed),

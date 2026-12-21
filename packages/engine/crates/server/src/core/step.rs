@@ -254,8 +254,7 @@ fn reduce_tick_to_commit(
     let drained = drain_mailbox(state, tick, budget.commands())?;
     let companions = state.drain_companions(COMPANION_FEED);
     let logins = state.login_seeds();
-    let mut fluid_schedule =
-        std::mem::replace(state.fluid_schedule_mut(), fluids::FluidSchedule::new());
+    let mut fluid_schedule = std::mem::take(state.fluid_schedule_mut());
     let mut farmland_schedule = std::mem::replace(
         state.farmland_schedule_mut(),
         farmland::FarmlandSchedule::new(),

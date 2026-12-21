@@ -1,16 +1,31 @@
+use super::super::crops::environment_plant_outputs;
 use super::*;
+use storage::ItemStack;
 
-/// Bounded update: selects the due items of each sorted dimension, evaluates
-/// their tick-start snapshots through the engine kernel, merges overlapping
-/// outputs strongest-first, settles each target in sorted order, and requeues.
-///
-/// Selection pops at most the frozen per-dimension ceiling can charge: each
-/// popped item charges one [`WorkKind::FluidUpdates`] unit, stale skips
-/// included, and the first refusal restores that item and carries every still-
-/// due remainder with unchanged due ticks. `examined` counts evaluated items,
-/// `applied` counts cells whose value actually changed, `carried` counts
-/// due-but-unevaluated leftovers, and `rejected` stays zero — fluid has no
-/// refusal class, only skips and carries.
+fn fluid_wash_outputs(
+    seed: i64,
+    now: u64,
+    dimension: Dimension,
+    pos: BlockPos,
+    block: u16,
+) -> Option<Vec<ItemStack>> {
+    if (71..=75).contains(&block) {
+        return Some(vec![ItemStack {
+            item: domain::items::ITEM_TORCH,
+            count: 1,
+            durability: 0,
+        }]);
+    }
+    environment_plant_outputs(seed, now, dimension, pos, block)
+}
+
+fn chunk_key(dimension: Dimension, pos: BlockPos) -> ChunkKey {
+    ChunkKey {
+        dimension,
+        pos: chunk_of(pos),
+    }
+}
+
 pub fn update(
     schedule: &mut FluidSchedule,
     ctx: &mut TickContext<'_>,
@@ -18,8 +33,6 @@ pub fn update(
     delay: u64,
 ) -> Result<PhaseReport, ServerError> {
     const REFUSAL: ServerError = ServerError::InvalidInput { field: "fluid" };
-    // The environment is a tick-wide authority input. Refusing before the
-    // first pop preserves the caller-owned schedule for a later valid tick.
     let Some(environment) = ctx.read().environment().cloned() else {
         return Err(ServerError::InvalidInput {
             field: "environment",
@@ -31,189 +44,140 @@ pub fn update(
         carried: 0,
         rejected: 0,
     };
-    for dimension in SORTED_DIMENSIONS {
-        let queue = &mut schedule.fluid[dimension_slot(dimension)];
-        let mut batch: Vec<(ChunkKey, BlockPos)> = Vec::new();
-        while let Some((key, pos, due)) = queue.pop_due(now) {
-            if ctx.charge(WorkKind::FluidUpdates(dimension), 1).is_err() {
-                // Exhaustion is deterministic carry, never a fatal tick error:
-                // the unstarted item returns to its exact due slot, and the
-                // carried count covers it with every still-due remainder.
-                queue.insert(key, pos, due);
-                report.carried += queue.count_due(now);
-                break;
+    let due = now.saturating_add(delay);
+    let mut batch = std::mem::take(&mut schedule.due_batch);
+    let result = (|| -> Result<(), ServerError> {
+        for dimension in SORTED_DIMENSIONS {
+            batch.clear();
+            let slot = dimension_slot(dimension);
+            while let Some((pos, item_due)) = schedule.fluid[slot].pop_due(now) {
+                if ctx.charge(WorkKind::FluidUpdates(dimension), 1).is_err() {
+                    schedule.fluid[slot].insert(pos, item_due);
+                    report.carried += schedule.fluid[slot].count_due(now);
+                    break;
+                }
+                batch.push(pos);
             }
-            batch.push((key, pos));
-        }
-        if batch.is_empty() {
-            continue;
-        }
-        report.examined += batch.len();
-        // Snapshot every selected neighborhood before writing anything, so no
-        // evaluation can observe another item's output of this same tick.
-        // Unobserved cells read as the sealed stand-in, mirroring the Go
-        // rescan side's `Barrier` for reads outside ready data.
-        let mut items: Vec<[u16; 7]> = Vec::with_capacity(batch.len());
-        {
-            let view = ctx.read();
-            for (_, pos) in &batch {
-                items.push(snapshot_neighborhood(schedule, &view, dimension, *pos));
+            if batch.is_empty() {
+                continue;
             }
-        }
-        let mut dst: Vec<FluidWrites> = vec![FluidWrites::default(); items.len()];
-        // The native limit bounds one call. All calls share the same
-        // snapshot and compete in one merge before the first world write.
-        for (input, output) in items
-            .chunks(MAX_BATCH_ITEMS)
-            .zip(dst.chunks_mut(MAX_BATCH_ITEMS))
-        {
-            NativeFluidEval
-                .evaluate(input, output)
-                .map_err(|_| REFUSAL)?;
-        }
-        // Merge overlapping outputs strongest-first over the sorted target
-        // order, so the commit order never depends on evaluation order.
-        let mut merged: BTreeMap<SortedTargetKey, (BlockObservation, u16)> = BTreeMap::new();
-        {
-            let view = ctx.read();
-            for ((_, pos), writes) in batch.iter().zip(dst.iter()) {
-                for change in writes.changes() {
-                    let Some(target) = slot_pos(*pos, change.slot) else {
-                        continue;
-                    };
+            report.examined += batch.len();
+            for &pos in &batch {
+                let step = {
+                    let view = ctx.read();
+                    let mut reader =
+                        AuthorityFluidReader::new(&view, dimension, schedule.active_scope.as_ref());
+                    tick_fluid_cell(&mut reader, [pos.x(), pos.y(), pos.z()])
+                };
+                let mut changed = [pos; 6];
+                let mut changed_len = 0_usize;
+                let mut retry_self = false;
+                if let Some(next_state) = step.self_write {
+                    let next_block = world::water_state_to_block(next_state);
+                    let observed = ctx.read().observation(dimension, pos);
+                    if let Some(obs) = observed
+                        && obs.block != next_block
+                    {
+                        let write = BlockWrite::try_new(obs, next_block).map_err(|_| REFUSAL)?;
+                        ctx.transaction()
+                            .try_system(SystemRule::Fluid, vec![write])
+                            .map_err(|_| REFUSAL)?;
+                        changed[changed_len] = pos;
+                        changed_len += 1;
+                        report.applied += 1;
+                    }
+                }
+                for spread in step.spread_writes() {
+                    let target = BlockPos::new(spread.pos[0], spread.pos[1], spread.pos[2]);
                     if !schedule.in_scope(dimension, target) {
                         continue;
                     }
-                    let Some(observed) = view.observation(dimension, target) else {
-                        // Unreachable: the kernel only targets cells the snapshot
-                        // read as replaceable, and replaceable cells are observed.
-                        // Skipping keeps a basis gap from failing the tick.
+                    let next_block = world::water_state_to_block(spread.state);
+                    let Some(observed) = ctx.read().observation(dimension, target) else {
                         continue;
                     };
-                    let key = (
-                        observed.key.pos.x(),
-                        observed.key.pos.z(),
-                        observed.pos.y(),
-                        observed.pos.z(),
-                        observed.pos.x(),
-                    );
-                    merged
-                        .entry(key)
-                        .and_modify(|(_, held)| *held = stronger_write(*held, change.block))
-                        .or_insert((observed, change.block));
-                }
-            }
-        }
-        // Each target is one source SetBlock decision. A plant capacity retry
-        // cannot discard an independent water write from the same evaluation.
-        let mut changed: Vec<(ChunkKey, BlockPos)> = Vec::new();
-        let mut retries: Vec<(ChunkKey, BlockPos)> = Vec::new();
-        for (observed, block) in merged.values() {
-            if observed.block == *block {
-                continue;
-            }
-            let write = BlockWrite::try_new(*observed, *block).map_err(|_| REFUSAL)?;
-            if let Some(stacks) = environment_plant_outputs(
-                environment.seed,
-                now,
-                dimension,
-                observed.pos,
-                observed.block,
-            ) {
-                let pos = observed.pos;
-                let drops = DropBatch::try_new(
-                    DropSource::System {
-                        rule: SystemRule::Fluid,
-                        tick: ctx.read().tick(),
-                        target: pos,
-                    },
-                    dimension,
-                    FiniteVec3::try_new([
-                        pos.x() as f32 + 0.5,
-                        pos.y() as f32 + 0.5,
-                        pos.z() as f32 + 0.5,
-                    ])
-                    .map_err(|_| REFUSAL)?,
-                    stacks,
-                    environment.tunables.drop_pickup_delay_ticks(),
-                )
-                .map_err(|_| REFUSAL)?;
-                match ctx.read().check_drop_batch(&drops) {
-                    Ok(()) => {}
-                    Err(RuleReject::Wire(RejectReason::DropCapacity)) => {
-                        retries.push((observed.key, pos));
+                    if observed.block == next_block {
                         continue;
                     }
-                    Err(_) => return Err(REFUSAL),
-                }
-                match ctx
-                    .transaction()
-                    .try_system_with_drops(SystemRule::Fluid, vec![write], drops)
-                {
-                    Ok(_) => {}
-                    Err(RuleReject::Wire(RejectReason::DropCapacity)) => {
-                        retries.push((observed.key, pos));
-                        continue;
+                    let write = BlockWrite::try_new(observed, next_block).map_err(|_| REFUSAL)?;
+                    if let Some(stacks) =
+                        fluid_wash_outputs(environment.seed, now, dimension, target, observed.block)
+                    {
+                        let drops = DropBatch::try_new(
+                            DropSource::System {
+                                rule: SystemRule::Fluid,
+                                tick: ctx.read().tick(),
+                                target,
+                            },
+                            dimension,
+                            FiniteVec3::try_new([
+                                target.x() as f32 + 0.5,
+                                target.y() as f32 + 0.5,
+                                target.z() as f32 + 0.5,
+                            ])
+                            .map_err(|_| REFUSAL)?,
+                            stacks,
+                            environment.tunables.drop_pickup_delay_ticks(),
+                        )
+                        .map_err(|_| REFUSAL)?;
+                        match ctx.read().check_drop_batch(&drops) {
+                            Ok(()) => {}
+                            Err(RuleReject::Wire(RejectReason::DropCapacity)) => {
+                                retry_self = true;
+                                continue;
+                            }
+                            Err(_) => return Err(REFUSAL),
+                        }
+                        match ctx.transaction().try_system_with_drops(
+                            SystemRule::Fluid,
+                            vec![write],
+                            drops,
+                        ) {
+                            Ok(_) => {}
+                            Err(RuleReject::Wire(RejectReason::DropCapacity)) => {
+                                retry_self = true;
+                                continue;
+                            }
+                            Err(_) => return Err(REFUSAL),
+                        }
+                    } else {
+                        ctx.transaction()
+                            .try_system(SystemRule::Fluid, vec![write])
+                            .map_err(|_| REFUSAL)?;
                     }
-                    Err(_) => return Err(REFUSAL),
+                    changed[changed_len] = target;
+                    changed_len += 1;
+                    report.applied += 1;
                 }
-            } else {
-                ctx.transaction()
-                    .try_system(SystemRule::Fluid, vec![write])
-                    .map_err(|_| REFUSAL)?;
-            }
-            changed.push((observed.key, observed.pos));
-        }
-        report.applied += changed.len();
-        // Each changed cell plus its six neighbors requeues at `now + delay`,
-        // with earliest-due dedup folding overlaps, mirroring Go's requeue of
-        // the changed set after commit.
-        let due = now.saturating_add(delay);
-        for (key, pos) in changed.into_iter().chain(retries) {
-            schedule.enqueue_fluid(key, pos, due);
-            for (dx, dy, dz) in SIX_NEIGHBORS {
-                let Some(neighbor) = checked_add_pos(pos, dx, dy, dz) else {
-                    continue;
-                };
-                schedule.enqueue_fluid(
-                    ChunkKey {
-                        dimension,
-                        pos: chunk_of(neighbor),
-                    },
-                    neighbor,
-                    due,
-                );
+                if step.requeue_self || retry_self {
+                    schedule.enqueue_fluid(chunk_key(dimension, pos), pos, due);
+                }
+                if changed_len > 0 {
+                    let view = ctx.read();
+                    for &cell in &changed[..changed_len] {
+                        if view.block(dimension, cell).is_some_and(world::is_water) {
+                            schedule.enqueue_fluid(chunk_key(dimension, cell), cell, due);
+                        }
+                        for (dx, dy, dz) in SIX_NEIGHBORS {
+                            let Some(neighbor) = checked_add_pos(cell, dx, dy, dz) else {
+                                continue;
+                            };
+                            if view.block(dimension, neighbor).is_some_and(world::is_water) {
+                                schedule.enqueue_fluid(
+                                    chunk_key(dimension, neighbor),
+                                    neighbor,
+                                    due,
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
-    }
+        Ok(())
+    })();
+    batch.clear();
+    schedule.due_batch = batch;
+    result?;
     Ok(report)
-}
-/// Reads the seven-cell evaluation neighborhood of one queued cell in kernel
-/// slot order (self, above, below, +x, -x, +z, -z). Adjacent faces may
-/// seed the queue, but cells outside the active scope stay sealed.
-pub(super) fn snapshot_neighborhood(
-    schedule: &FluidSchedule,
-    view: &crate::core::state::AuthorityReadView<'_>,
-    dimension: Dimension,
-    pos: BlockPos,
-) -> [u16; 7] {
-    const OFFSETS: [(i32, i32, i32); 7] = [
-        (0, 0, 0),
-        (0, 1, 0),
-        (0, -1, 0),
-        (1, 0, 0),
-        (-1, 0, 0),
-        (0, 0, 1),
-        (0, 0, -1),
-    ];
-    let mut cells = [BARRIER; 7];
-    for (slot, (dx, dy, dz)) in OFFSETS.iter().enumerate() {
-        let Some(cell) = checked_add_pos(pos, *dx, *dy, *dz) else {
-            continue;
-        };
-        if schedule.in_scope(dimension, cell) {
-            cells[slot] = view.block(dimension, cell).unwrap_or(BARRIER);
-        }
-    }
-    cells
 }

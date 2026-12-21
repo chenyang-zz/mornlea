@@ -13,8 +13,13 @@ WEBVIEW = f"{ENGINE}/crates/client_legacy/frontend"
 FRONTENDS = (WEBVIEW, "packages/tools/agent-board/web")
 FLUID_REPLAY_INPUTS = {
     f"{ENGINE}/crates/server/src/rules/fluids.rs",
+    f"{ENGINE}/crates/server/src/rules/fluids/rescan.rs",
+    f"{ENGINE}/crates/server/src/rules/fluids/scan.rs",
+    f"{ENGINE}/crates/server/src/rules/fluids/update.rs",
+    f"{ENGINE}/crates/server/src/core/state/fluid_read.rs",
     f"{ENGINE}/crates/server/src/core/step.rs",
     f"{ENGINE}/crates/server/src/core/step/dispatch.rs",
+    f"{ENGINE}/crates/world/src/fluid_rules.rs",
     f"{ENGINE}/crates/engine/src/fluid_eval.rs",
     f"{ENGINE}/crates/engine/src/fluid_rescan.rs",
     f"{ENGINE}/crates/engine/src/native/fluid_eval.rs",

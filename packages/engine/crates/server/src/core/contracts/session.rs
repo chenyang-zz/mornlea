@@ -96,7 +96,7 @@ pub struct SessionFacts {
 }
 
 /// Server-local chunk key. The storage region key is a different codec type.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ChunkKey {
     pub dimension: Dimension,
     pub pos: ChunkPos,
