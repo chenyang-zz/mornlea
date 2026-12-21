@@ -3,7 +3,7 @@ use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
-use crate::move_crafting_stack::CRAFTING_GRID_SLOTS;
+use crate::stack_move::CRAFTING_GRID_SLOTS;
 
 /// Array length form of the shared grid slot count.
 const CRAFTING_GRID_SLOTS_USIZE: usize = CRAFTING_GRID_SLOTS as usize;

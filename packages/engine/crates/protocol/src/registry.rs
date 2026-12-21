@@ -1,60 +1,40 @@
 //! The packet registry. Direction and connection state scope each numeric ID.
 //! LoginStart stays raw until admission. Only snapshots use the session codec.
 
-use crate::block_changes::BlockChanges;
+use crate::block::BlockChanges;
 use crate::bone_meal::BoneMeal;
-use crate::chat_command::ChatCommand;
-use crate::chat_event::ChatEvent;
-use crate::chest_state::ChestState;
+use crate::chat::{ChatCommand, ChatEvent};
 use crate::chunk_snapshot::ChunkSnapshot;
-use crate::close_container::CloseContainer;
 use crate::codec::ProtocolCodec;
 use crate::collect_water::CollectWater;
 use crate::combat_hit::CombatHit;
 use crate::command_rejected::CommandRejected;
-use crate::companion_despawn::CompanionDespawn;
-use crate::companion_spawn::CompanionSpawn;
-use crate::companion_states::CompanionStates;
-use crate::container_closed::ContainerClosed;
+use crate::companion::{CompanionDespawn, CompanionSpawn, CompanionStates};
+use crate::container::{ChestState, CloseContainer, ContainerClosed, FurnaceState, OpenContainer};
 use crate::crafting_state::CraftingState;
 use crate::disconnect::Disconnect;
 use crate::drop_selected_item::DropSelectedItem;
 use crate::equip_armor::EquipArmor;
 use crate::error::ProtocolError;
 use crate::forget_chunks::ForgetChunks;
-use crate::furnace_state::FurnaceState;
-use crate::hostile_despawn::HostileDespawn;
-use crate::hostile_spawn::HostileSpawn;
-use crate::hostile_state::HostileState;
+use crate::hostile::{HostileDespawn, HostileSpawn, HostileState};
 use crate::inventory_state::InventoryState;
-use crate::item_drop_removes::ItemDropRemoves;
-use crate::item_drop_upserts::ItemDropUpserts;
-use crate::keep_alive::KeepAlive;
-use crate::keep_alive_reply::KeepAliveReply;
-use crate::login_reject::LoginReject;
-use crate::login_start::{InboundLoginStart, LoginStart, MAX_SMALL_PAYLOAD_BYTES};
-use crate::login_success::LoginSuccess;
-use crate::move_container_stack::MoveContainerStack;
-use crate::move_crafting_stack::MoveCraftingStack;
-use crate::move_inventory_stack::MoveInventoryStack;
-use crate::move_stack_partial::{DropStack, MoveStackPartial, QuickMoveStack};
-use crate::open_container::OpenContainer;
-use crate::passive_despawn::PassiveDespawn;
-use crate::passive_spawn::PassiveSpawn;
-use crate::passive_state::PassiveState;
-use crate::place_block::PlaceBlock;
-use crate::place_block_succeeded::PlaceBlockSucceeded;
-use crate::place_water::PlaceWater;
-use crate::player_input::PlayerInput;
-use crate::player_state::PlayerState;
-use crate::projectile_despawn::ProjectileDespawn;
-use crate::projectile_spawn::ProjectileSpawn;
-use crate::projectile_state::ProjectileState;
-use crate::remote_player_despawn::RemotePlayerDespawn;
-use crate::remote_player_spawn::RemotePlayerSpawn;
-use crate::remote_player_states::RemotePlayerStates;
+use crate::item_drop::{ItemDropRemoves, ItemDropUpserts};
+use crate::keep_alive::{KeepAlive, KeepAliveReply};
+use crate::login::{
+    InboundLoginStart, LoginReject, LoginStart, LoginSuccess, MAX_SMALL_PAYLOAD_BYTES,
+};
+use crate::passive::{PassiveDespawn, PassiveSpawn, PassiveState};
+use crate::place::{PlaceBlock, PlaceBlockSucceeded, PlaceWater};
+use crate::player::{PlayerInput, PlayerState};
+use crate::projectile::{ProjectileDespawn, ProjectileSpawn, ProjectileState};
+use crate::remote_player::{RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerStates};
 use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
+use crate::stack_move::{
+    DropStack, MoveContainerStack, MoveCraftingStack, MoveInventoryStack, MoveStackPartial,
+    QuickMoveStack,
+};
 use crate::take_crafting_output::TakeCraftingOutput;
 use crate::till_soil::TillSoil;
 

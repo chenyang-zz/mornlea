@@ -1,7 +1,10 @@
 use crate::error::ProtocolError;
-use crate::keep_alive_payload::{
-    KEEP_ALIVE_WIRE_BYTES, decode_token, encode_token, validate_token,
-};
+mod payload;
+mod reply;
+
+pub use reply::KeepAliveReply;
+
+use payload::{KEEP_ALIVE_WIRE_BYTES, decode_token, encode_token, validate_token};
 
 /// Play KeepAlive payload. A zero token is rejected before publication.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
