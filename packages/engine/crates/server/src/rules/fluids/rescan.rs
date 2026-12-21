@@ -7,7 +7,20 @@ pub fn rescan(
     now: u64,
     delay: u64,
 ) -> Result<PhaseReport, ServerError> {
-    schedule.rescans.retain(|work| scope.contains(&work.key));
+    rescan_filtered(schedule, ctx, |key| scope.contains(&key), now, delay)
+}
+
+fn rescan_filtered<F>(
+    schedule: &mut FluidSchedule,
+    ctx: &mut TickContext<'_>,
+    in_scope: F,
+    now: u64,
+    delay: u64,
+) -> Result<PhaseReport, ServerError>
+where
+    F: Fn(ChunkKey) -> bool,
+{
+    schedule.rescans.retain(|work| in_scope(work.key));
     let mut examined = 0usize;
     let mut applied = 0usize;
     while !schedule.rescans.is_empty() {
@@ -56,32 +69,45 @@ pub fn rescan_active_chunks(
     now: u64,
     delay: u64,
 ) -> Result<PhaseReport, ServerError> {
-    let mut report = rescan(schedule, ctx, scope, now, delay)?;
     let mut ready_scope = std::mem::take(&mut schedule.scope_scratch);
     ready_scope.clear();
     {
         let view = ctx.read();
         for &key in scope {
             if view.ready_chunk(key) {
-                ready_scope.insert(key);
+                ready_scope.push(key);
             }
         }
     }
-    let previous = schedule.active_scope.take();
-    for &key in scope {
-        if ready_scope.contains(&key) && !previous.as_ref().is_some_and(|prev| prev.contains(&key))
-        {
-            schedule.enqueue_chunk_rescan(key);
+    let mut report = rescan_filtered(
+        schedule,
+        ctx,
+        |key| ready_scope.binary_search(&key).is_ok(),
+        now,
+        delay,
+    )?;
+    if schedule.active_scope.as_deref() == Some(ready_scope.as_slice()) {
+        ready_scope.clear();
+        schedule.scope_scratch = ready_scope;
+    } else {
+        let previous = schedule.active_scope.take();
+        for &key in &ready_scope {
+            if !previous
+                .as_deref()
+                .is_some_and(|prev| prev.binary_search(&key).is_ok())
+            {
+                schedule.enqueue_chunk_rescan(key);
+            }
         }
+        schedule
+            .auto_rescans
+            .retain(|work| ready_scope.binary_search(&work.key).is_ok());
+        if let Some(mut old) = previous {
+            old.clear();
+            schedule.scope_scratch = old;
+        }
+        schedule.active_scope = Some(ready_scope);
     }
-    schedule
-        .auto_rescans
-        .retain(|work| ready_scope.contains(&work.key));
-    if let Some(mut old) = previous {
-        old.clear();
-        schedule.scope_scratch = old;
-    }
-    schedule.active_scope = Some(ready_scope);
     let automatic = advance_auto_rescans(schedule, ctx, now, delay)?;
     report.examined += automatic.examined;
     report.applied += automatic.applied;

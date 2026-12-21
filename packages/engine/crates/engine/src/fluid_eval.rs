@@ -8,7 +8,8 @@ const SLOPE_FIND_DISTANCE: i32 = 4;
 const SPREAD_REACH: i32 = 5;
 const SPREAD_SIDE: i32 = 2 * SPREAD_REACH + 1;
 const SPREAD_CELLS: usize = (SPREAD_SIDE * SPREAD_SIDE) as usize;
-const SLOPE_NONE: i32 = 1000;
+const BLOCKED_MARK: u8 = 0x80;
+const BFS_QUEUE_CAP: usize = 64;
 
 #[derive(Clone, Copy)]
 struct OriginOverride {
@@ -17,33 +18,20 @@ struct OriginOverride {
     water: WaterState,
 }
 
-struct SpreadContext {
-    origin: [i32; 3],
-    states: [Option<FluidBlockInfo>; SPREAD_CELLS],
-    holes: [Option<bool>; SPREAD_CELLS],
+#[derive(Clone, Copy)]
+struct SideCandidate {
+    pos: [i32; 3],
+    info: FluidBlockInfo,
+    replaceable: bool,
 }
 
-impl SpreadContext {
-    fn new(origin: [i32; 3]) -> Self {
-        Self {
-            origin,
-            states: [None; SPREAD_CELLS],
-            holes: [None; SPREAD_CELLS],
-        }
-    }
-
-    fn index(&self, pos: [i32; 3]) -> Option<usize> {
-        let x = pos[0]
-            .wrapping_sub(self.origin[0])
-            .checked_add(SPREAD_REACH)?;
-        let z = pos[2]
-            .wrapping_sub(self.origin[2])
-            .checked_add(SPREAD_REACH)?;
-        if (0..SPREAD_SIDE).contains(&x) && (0..SPREAD_SIDE).contains(&z) {
-            Some((x * SPREAD_SIDE + z) as usize)
-        } else {
-            None
-        }
+fn spread_index(origin: [i32; 3], pos: [i32; 3]) -> Option<usize> {
+    let x = pos[0].wrapping_sub(origin[0]).checked_add(SPREAD_REACH)?;
+    let z = pos[2].wrapping_sub(origin[2]).checked_add(SPREAD_REACH)?;
+    if (0..SPREAD_SIDE).contains(&x) && (0..SPREAD_SIDE).contains(&z) {
+        Some((x * SPREAD_SIDE + z) as usize)
+    } else {
+        None
     }
 }
 
@@ -186,90 +174,23 @@ fn can_maybe_pass_through(
     source: FluidBlockInfo,
     dir: FluidDirection,
     target: FluidBlockInfo,
-    target_water: WaterState,
 ) -> bool {
-    !target_water.is_source() && target.can_hold_water && can_pass_through_wall(dir, source, target)
+    !target.is_source() && target.can_hold_water && can_pass_through_wall(dir, source, target)
 }
 
-fn can_be_replaced_with(target_water: WaterState) -> bool {
-    target_water.is_empty()
+fn can_be_replaced_with(target: FluidBlockInfo) -> bool {
+    !target.is_water()
 }
 
-fn context_state<W: FluidWorld + ?Sized>(
+fn is_hole_at<W: FluidWorld + ?Sized>(
     world: &mut W,
-    ctx: &mut SpreadContext,
     pos: [i32; 3],
-    ov: Option<OriginOverride>,
-) -> FluidBlockInfo {
-    let Some(i) = ctx.index(pos) else {
-        return info_at(world, pos, ov);
-    };
-    if let Some(info) = ctx.states[i] {
-        return info;
-    }
-    let info = info_at(world, pos, ov);
-    ctx.states[i] = Some(info);
-    info
-}
-
-fn context_is_hole<W: FluidWorld + ?Sized>(
-    world: &mut W,
-    ctx: &mut SpreadContext,
-    pos: [i32; 3],
+    state: FluidBlockInfo,
     ov: Option<OriginOverride>,
 ) -> bool {
-    let index = ctx.index(pos);
-    if let Some(hole) = index.and_then(|i| ctx.holes[i]) {
-        return hole;
-    }
-    let state = context_state(world, ctx, pos, ov);
     let below = rel(pos, FluidDirection::Down)
         .map_or(FluidBlockInfo::SEALED, |bpos| info_at(world, bpos, ov));
-    let hole = is_water_hole(state, below);
-    if let Some(i) = index {
-        ctx.holes[i] = Some(hole);
-    }
-    hole
-}
-
-fn slope_distance<W: FluidWorld + ?Sized>(
-    world: &mut W,
-    pos: [i32; 3],
-    pass: i32,
-    from: FluidDirection,
-    state: FluidBlockInfo,
-    ctx: &mut SpreadContext,
-    ov: Option<OriginOverride>,
-) -> i32 {
-    let mut lowest = SLOPE_NONE;
-    for dir in FluidDirection::HORIZONTAL {
-        if dir == from {
-            continue;
-        }
-        let Some(test_pos) = rel(pos, dir) else {
-            continue;
-        };
-        let test_state = context_state(world, ctx, test_pos, ov);
-        let test_water = effective_water(world, test_pos, test_state, ov);
-        if can_maybe_pass_through(state, dir, test_state, test_water) {
-            if context_is_hole(world, ctx, test_pos, ov) {
-                return pass;
-            }
-            if pass < SLOPE_FIND_DISTANCE {
-                let distance = slope_distance(
-                    world,
-                    test_pos,
-                    pass + 1,
-                    dir.opposite(),
-                    test_state,
-                    ctx,
-                    ov,
-                );
-                lowest = lowest.min(distance);
-            }
-        }
-    }
-    lowest
+    is_water_hole(state, below)
 }
 
 fn source_neighbour_count<W: FluidWorld + ?Sized>(
@@ -279,11 +200,10 @@ fn source_neighbour_count<W: FluidWorld + ?Sized>(
 ) -> i32 {
     let mut count = 0_i32;
     for dir in FluidDirection::HORIZONTAL {
-        if let Some(npos) = rel(pos, dir) {
-            let ninfo = info_at(world, npos, ov);
-            if effective_water(world, npos, ninfo, ov).is_source() {
-                count += 1;
-            }
+        if let Some(npos) = rel(pos, dir)
+            && info_at(world, npos, ov).is_source()
+        {
+            count += 1;
         }
     }
     count
@@ -293,6 +213,95 @@ fn push_write(out: &mut FluidStepOutput, pos: [i32; 3], state: WaterState) {
     let idx = usize::from(out.spread_len);
     out.spread_writes[idx] = FluidTargetWrite { pos, state };
     out.spread_len += 1;
+}
+
+fn find_slope_winners<W: FluidWorld + ?Sized>(
+    world: &mut W,
+    origin: [i32; 3],
+    candidates: &[SideCandidate],
+    ov: Option<OriginOverride>,
+) -> u8 {
+    let mut winning_mask = 0_u8;
+    for (i, cand) in candidates.iter().enumerate() {
+        if is_hole_at(world, cand.pos, cand.info, ov) {
+            winning_mask |= 1_u8 << i;
+        }
+    }
+    if winning_mask != 0 {
+        return winning_mask;
+    }
+
+    let mut reach_mask = [0_u8; SPREAD_CELLS];
+    let mut reach_depth = [u8::MAX; SPREAD_CELLS];
+    let mut hole_cache = [false; SPREAD_CELLS];
+    let center = (SPREAD_REACH * SPREAD_SIDE + SPREAD_REACH) as usize;
+    reach_mask[center] = BLOCKED_MARK;
+
+    let mut curr = [([0_i32; 3], 0_usize); BFS_QUEUE_CAP];
+    let mut next = [([0_i32; 3], 0_usize); BFS_QUEUE_CAP];
+    let mut curr_len = 0_usize;
+    for (i, cand) in candidates.iter().enumerate() {
+        if let Some(idx) = spread_index(origin, cand.pos) {
+            reach_mask[idx] = 1_u8 << i;
+            reach_depth[idx] = 0;
+            curr[curr_len] = (cand.pos, idx);
+            curr_len += 1;
+        }
+    }
+
+    let max_depth = SLOPE_FIND_DISTANCE as u8;
+    for depth in 1..=max_depth {
+        let mut found_mask = 0_u8;
+        let mut next_len = 0_usize;
+        for &(u_pos, u_idx) in &curr[..curr_len] {
+            let u_mask = reach_mask[u_idx];
+            for dir in FluidDirection::HORIZONTAL {
+                let Some(v_pos) = rel(u_pos, dir) else {
+                    continue;
+                };
+                let Some(v_idx) = spread_index(origin, v_pos) else {
+                    continue;
+                };
+                if reach_mask[v_idx] != 0 {
+                    if reach_depth[v_idx] == depth {
+                        reach_mask[v_idx] |= u_mask;
+                        if hole_cache[v_idx] {
+                            found_mask |= u_mask;
+                        }
+                    }
+                    continue;
+                }
+                let v_state = info_at(world, v_pos, ov);
+                let passable = !v_state.is_source()
+                    && v_state.can_hold_water
+                    && matches!(v_state.occludes_wall, WallOcclusion::Empty);
+                if !passable {
+                    reach_mask[v_idx] = BLOCKED_MARK;
+                    continue;
+                }
+                reach_mask[v_idx] = u_mask;
+                reach_depth[v_idx] = depth;
+                let hole = is_hole_at(world, v_pos, v_state, ov);
+                hole_cache[v_idx] = hole;
+                if hole {
+                    found_mask |= u_mask;
+                } else if found_mask == 0 && depth < max_depth {
+                    next[next_len] = (v_pos, v_idx);
+                    next_len += 1;
+                }
+            }
+        }
+        if found_mask != 0 {
+            return found_mask;
+        }
+        if next_len == 0 {
+            break;
+        }
+        std::mem::swap(&mut curr, &mut next);
+        curr_len = next_len;
+    }
+
+    (1_u8 << candidates.len()) - 1
 }
 
 fn spread_to_sides<W: FluidWorld + ?Sized>(
@@ -311,53 +320,45 @@ fn spread_to_sides<W: FluidWorld + ?Sized>(
     if neighbour <= 0 {
         return;
     }
-    let mut lowest = SLOPE_NONE;
-    let mut chosen = [FluidTargetWrite {
+    let mut candidates = [SideCandidate {
         pos: [0; 3],
-        state: WaterState::Empty,
+        info: FluidBlockInfo::SEALED,
+        replaceable: false,
     }; 4];
-    let mut chosen_len = 0_usize;
-    let mut ctx: Option<SpreadContext> = None;
+    let mut cand_len = 0_usize;
+    let mut any_replaceable = false;
     for dir in FluidDirection::HORIZONTAL {
         let Some(test_pos) = rel(pos, dir) else {
             continue;
         };
         let test_state = info_at(world, test_pos, ov);
-        let test_water = effective_water(world, test_pos, test_state, ov);
-        if !can_maybe_pass_through(state, dir, test_state, test_water) {
+        if !can_maybe_pass_through(state, dir, test_state) {
             continue;
         }
-        let new_fluid = new_liquid(world, test_pos, test_state, ov);
-        let spread_ctx = ctx.get_or_insert_with(|| SpreadContext::new(pos));
-        let distance = if context_is_hole(world, spread_ctx, test_pos, ov) {
-            0
-        } else {
-            slope_distance(
-                world,
-                test_pos,
-                1,
-                dir.opposite(),
-                test_state,
-                spread_ctx,
-                ov,
-            )
+        let replaceable = can_be_replaced_with(test_state);
+        any_replaceable |= replaceable;
+        candidates[cand_len] = SideCandidate {
+            pos: test_pos,
+            info: test_state,
+            replaceable,
         };
-        if distance < lowest {
-            chosen_len = 0;
-        }
-        if distance <= lowest {
-            if can_be_replaced_with(test_water) {
-                chosen[chosen_len] = FluidTargetWrite {
-                    pos: test_pos,
-                    state: new_fluid,
-                };
-                chosen_len += 1;
-            }
-            lowest = distance;
-        }
+        cand_len += 1;
     }
-    for &write in &chosen[..chosen_len] {
-        push_write(out, write.pos, write.state);
+    if !any_replaceable {
+        return;
+    }
+    if cand_len == 1 {
+        let cand = candidates[0];
+        let new_fluid = new_liquid(world, cand.pos, cand.info, ov);
+        push_write(out, cand.pos, new_fluid);
+        return;
+    }
+    let winning_mask = find_slope_winners(world, pos, &candidates[..cand_len], ov);
+    for (i, &cand) in candidates[..cand_len].iter().enumerate() {
+        if (winning_mask & (1_u8 << i)) != 0 && cand.replaceable {
+            let new_fluid = new_liquid(world, cand.pos, cand.info, ov);
+            push_write(out, cand.pos, new_fluid);
+        }
     }
 }
 
@@ -391,10 +392,9 @@ pub(crate) fn tick_fluid_cell<W: FluidWorld + ?Sized>(
     });
     if let Some(bpos) = rel(pos, FluidDirection::Down) {
         let binfo = info_at(world, bpos, ov);
-        let bwater = effective_water(world, bpos, binfo, ov);
-        if can_maybe_pass_through(origin_info, FluidDirection::Down, binfo, bwater) {
+        if can_maybe_pass_through(origin_info, FluidDirection::Down, binfo) {
             let new_below = new_liquid(world, bpos, binfo, ov);
-            if can_be_replaced_with(bwater) {
+            if can_be_replaced_with(binfo) {
                 push_write(&mut out, bpos, new_below);
                 if source_neighbour_count(world, pos, ov) >= 3 {
                     spread_to_sides(world, pos, fluid, origin_info, ov, &mut out);

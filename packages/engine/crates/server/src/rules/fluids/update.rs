@@ -65,13 +65,17 @@ pub fn update(
             for &pos in &batch {
                 let step = {
                     let view = ctx.read();
-                    let mut reader =
-                        AuthorityFluidReader::new(&view, dimension, schedule.active_scope.as_ref());
+                    let mut reader = AuthorityFluidReader::new(
+                        &view,
+                        dimension,
+                        schedule.active_scope.as_deref(),
+                    );
                     tick_fluid_cell(&mut reader, [pos.x(), pos.y(), pos.z()])
                 };
                 let mut changed = [pos; 6];
                 let mut changed_len = 0_usize;
                 let mut retry_self = false;
+                let mut non_drop_writes: Vec<BlockWrite> = Vec::new();
                 if let Some(next_state) = step.self_write {
                     let next_block = world::water_state_to_block(next_state);
                     let observed = ctx.read().observation(dimension, pos);
@@ -79,12 +83,9 @@ pub fn update(
                         && obs.block != next_block
                     {
                         let write = BlockWrite::try_new(obs, next_block).map_err(|_| REFUSAL)?;
-                        ctx.transaction()
-                            .try_system(SystemRule::Fluid, vec![write])
-                            .map_err(|_| REFUSAL)?;
+                        non_drop_writes.push(write);
                         changed[changed_len] = pos;
                         changed_len += 1;
-                        report.applied += 1;
                     }
                 }
                 for spread in step.spread_writes() {
@@ -140,14 +141,21 @@ pub fn update(
                             }
                             Err(_) => return Err(REFUSAL),
                         }
+                        changed[changed_len] = target;
+                        changed_len += 1;
+                        report.applied += 1;
                     } else {
-                        ctx.transaction()
-                            .try_system(SystemRule::Fluid, vec![write])
-                            .map_err(|_| REFUSAL)?;
+                        non_drop_writes.push(write);
+                        changed[changed_len] = target;
+                        changed_len += 1;
                     }
-                    changed[changed_len] = target;
-                    changed_len += 1;
-                    report.applied += 1;
+                }
+                if !non_drop_writes.is_empty() {
+                    let count = non_drop_writes.len();
+                    ctx.transaction()
+                        .try_system(SystemRule::Fluid, non_drop_writes)
+                        .map_err(|_| REFUSAL)?;
+                    report.applied += count;
                 }
                 if step.requeue_self || retry_self {
                     schedule.enqueue_fluid(chunk_key(dimension, pos), pos, due);

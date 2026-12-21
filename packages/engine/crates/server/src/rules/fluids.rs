@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, RejectReason};
 use engine::native::contracts::KernelError;
@@ -188,8 +188,8 @@ pub struct FluidSchedule {
     fluid: [FluidQueue; 2],
     rescans: Vec<RescanWork>,
     auto_rescans: Vec<ChunkScanCursor>,
-    active_scope: Option<HashSet<ChunkKey>>,
-    scope_scratch: HashSet<ChunkKey>,
+    active_scope: Option<Vec<ChunkKey>>,
+    scope_scratch: Vec<ChunkKey>,
     due_batch: Vec<BlockPos>,
     rescan_emitted: Vec<[i32; 3]>,
 }
@@ -200,11 +200,13 @@ impl FluidSchedule {
     }
 
     fn in_scope(&self, dimension: Dimension, pos: BlockPos) -> bool {
-        self.active_scope.as_ref().is_none_or(|scope| {
-            scope.contains(&ChunkKey {
-                dimension,
-                pos: chunk_of(pos),
-            })
+        self.active_scope.as_deref().is_none_or(|scope| {
+            scope
+                .binary_search(&ChunkKey {
+                    dimension,
+                    pos: chunk_of(pos),
+                })
+                .is_ok()
         })
     }
 

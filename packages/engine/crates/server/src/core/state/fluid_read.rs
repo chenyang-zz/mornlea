@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use engine::native::contracts::fluid::{FluidBlockInfo, FluidRescanWorld, FluidWorld};
 
 use super::*;
@@ -53,7 +51,7 @@ impl<'a> CachedChunk<'a> {
 pub(crate) struct AuthorityFluidReader<'a> {
     view: &'a AuthorityReadView<'a>,
     dimension: Dimension,
-    scope: Option<&'a HashSet<ChunkKey>>,
+    scope: Option<&'a [ChunkKey]>,
     cached: Option<CachedChunk<'a>>,
 }
 
@@ -61,7 +59,7 @@ impl<'a> AuthorityFluidReader<'a> {
     pub(crate) fn new(
         view: &'a AuthorityReadView<'a>,
         dimension: Dimension,
-        scope: Option<&'a HashSet<ChunkKey>>,
+        scope: Option<&'a [ChunkKey]>,
     ) -> Self {
         Self {
             view,
@@ -81,7 +79,16 @@ impl<'a> AuthorityFluidReader<'a> {
             dimension: self.dimension,
             pos,
         };
-        let cached = CachedChunk::load(self.view, key);
+        let cached = if self.scope.is_some_and(|s| s.binary_search(&key).is_err()) {
+            CachedChunk {
+                key,
+                available: false,
+                ready: None,
+                staged: None,
+            }
+        } else {
+            CachedChunk::load(self.view, key)
+        };
         self.cached = Some(cached);
         cached
     }
@@ -93,15 +100,6 @@ impl FluidWorld for AuthorityFluidReader<'_> {
             return FluidBlockInfo::SEALED;
         }
         let chunk_pos = ChunkPos::new(pos[0] >> 4, pos[2] >> 4);
-        let key = ChunkKey {
-            dimension: self.dimension,
-            pos: chunk_pos,
-        };
-        if let Some(scope) = self.scope
-            && !scope.contains(&key)
-        {
-            return FluidBlockInfo::SEALED;
-        }
         let cached = self.chunk(chunk_pos);
         cached
             .block(BlockPos::new(pos[0], pos[1], pos[2]))
