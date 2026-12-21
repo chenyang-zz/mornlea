@@ -54,8 +54,6 @@ pub(super) fn prepare_inventory(
     Ok(PreparedDeathInventory { after, drops })
 }
 
-/// Preserve unavailable live beds, clear proven invalid pairs, and defer geometry.
-/// The placement boundary supplies outside-height AIR before horizontal readiness.
 pub(super) fn prepare_bed(
     view: &super::state::AuthorityReadView<'_>,
     dimension: domain::Dimension,

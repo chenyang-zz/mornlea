@@ -113,8 +113,6 @@ const ENGINE_CLOSED_ROUTES: &[(&str, &str)] = &[
     ("kernel.pathfind", "1"),
 ];
 
-/// Boundary labels with one executed observation each. The table mirrors the
-/// Go closure's boundary flags so both consumers pin the same rows.
 const ENGINE_BOUNDARY_LABELS: &[&str] = &[
     "kernel.mornlea_worldgen_chunk/current/signed-extreme",
     "kernel.mornlea_worldgen_probe/current/query-65",

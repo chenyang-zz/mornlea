@@ -1,5 +1,3 @@
-//! Authority advances actors directly against chunk-cached world collision reads.
-
 use domain::{BlockPos, Dimension};
 use engine::native::contracts::{
     CollisionError, PhysicsControls, PhysicsResult, PhysicsState, PhysicsTuning,

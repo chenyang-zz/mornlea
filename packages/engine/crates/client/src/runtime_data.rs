@@ -1,5 +1,3 @@
-//! Session-owned native inputs derived from the compatibility registry.
-
 use std::sync::Arc;
 
 use domain::Dimension;
@@ -11,14 +9,12 @@ use crate::ClientError;
 #[path = "generated/runtime_data_generated.rs"]
 mod generated;
 
-/// The caller caches this owned registry once per session, outside numerical work.
 pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     try_new_registry(&generated::MESH_ENTRIES, &generated::MESH_VISIBILITY, 0, 1)
         .map(Arc::new)
         .map_err(|_| ClientError::Internal)
 }
 
-/// Rejects unregistered block IDs; `below` is queried lazily only for `DOOR_UPPER` (70).
 pub(crate) fn block_collision_box(
     block: u16,
     below: impl FnOnce() -> Option<u16>,
@@ -153,7 +149,6 @@ mod tests {
         };
         for (id, height) in [(2, 1.0), (35, 15.0 / 16.0), (76, 9.0 / 16.0)] {
             let mut cells = vec![to_cell(0); 6 * 6 * 6];
-            // The native grid indexes YXZ, independently of chunk YZX storage.
             cells[(2 * 6 + 2) * 6 + 2] = to_cell(id);
             let grid = CollisionGrid::try_new([-2, -2, -2], [6, 6, 6], &cells).unwrap();
             let result = NativeCollision

@@ -1,8 +1,5 @@
-//! Fixed-step player velocity integration and movement target helpers.
-
 type Vector = [f32; 3];
 
-// Match `stepVectorLength`: round fused sums to f32, sqrt in f64, narrow back.
 fn vec3_len(v: Vector) -> f32 {
     let sum = v[2].mul_add(v[2], v[0].mul_add(v[0], v[1] * v[1]));
     ((sum as f64).sqrt()) as f32

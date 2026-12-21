@@ -40,7 +40,6 @@ fn boundary_chunk(block: u16) -> Chunk {
     chunk
 }
 
-// Manual prepared offers qualify the read owner, not disk or driver integration.
 fn queue(a: &mut AuthorityState, dimension: Dimension, block: u16, request: u64) {
     let key = key(dimension);
     let reservation = a.reserve_chunk_load(key).unwrap();
@@ -397,7 +396,6 @@ fn trace_delegation_preserves_entries_and_overflow_outside_bypasses_it() {
     }
     assert_eq!(full.borrow().cells.len(), 512);
     assert!(!full.borrow().overflow);
-    // This new known cell would be stone absent the existing trace refusal.
     assert_eq!(
         traced.live_collision_block(Dimension::OVERWORLD, known),
         None
@@ -508,7 +506,6 @@ fn collision_reader_resolves_door_upper_from_lower_block() {
     assert!(matches!(reader.cell([4, 65, 2]).unwrap(), CellBoxes::Empty));
 }
 
-// Contract double: accepted geometry consumes the read adapter, not a motion provider.
 struct GeometryConsumerDouble<'a, 'b>(&'a AuthorityReadView<'b>);
 impl actor_placement::PlacementWorld for GeometryConsumerDouble<'_, '_> {
     fn ready_revision(&self, key: ChunkKey) -> Option<u64> {

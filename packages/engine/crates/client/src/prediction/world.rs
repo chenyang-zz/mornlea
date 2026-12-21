@@ -1,5 +1,3 @@
-//! Bounded numerical views borrow the confirmed owner anew at each actual position.
-
 use super::*;
 use crate::runtime_data;
 use crate::session::WorldBlockCursor;
@@ -153,7 +151,6 @@ fn body_in_fluid(
     cursor: &mut WorldBlockCursor<'_>,
     position: [f32; 3],
 ) -> Result<bool, ClientError> {
-    // Match float32 body bounds, excluding cells touched with zero volume.
     let lower = [position[0] - 0.3, position[1], position[2] - 0.3];
     let upper = [position[0] + 0.3, position[1] + 1.8, position[2] + 0.3];
     let mut minimum = [0; 3];
