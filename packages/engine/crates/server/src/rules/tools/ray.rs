@@ -85,7 +85,8 @@ pub(super) fn cast_ray(
     let position = record.motion.position().get();
     let origin = [
         position[0],
-        position[1] + tunables.eye_height(),
+        position[1]
+            + crate::core::actor_motion::actor_eye_height(view, actor, tunables.eye_height()),
         position[2],
     ];
     let (start, end) = ray_segment(

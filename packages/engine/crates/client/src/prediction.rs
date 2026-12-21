@@ -36,20 +36,22 @@ mod player_state;
 mod world;
 pub use player_state::PlayerProjectionState;
 mod replay;
+use domain::mining::DEFAULT_EYE_HEIGHT;
 use domain::{
-    BlockPos, Dimension, LookAngles, MiningState, PlayerControl, PlayerControlParts, PlayerState,
+    BlockPos, Dimension, LocomotionState, LookAngles, MiningState, PlayerControl, PlayerPose,
+    PlayerState,
+};
+use engine::native::contracts::physics::{
+    MoveLocomotion, MovePose, PhysicsState, PhysicsTuning, PlayerMoveInput,
 };
 use engine::native::contracts::raycast::{
-    RayBlockMode, RayBox, RayError, RayFluidMode, RayShape, RayWorld,
+    RayBlockMode, RayError, RayFluidMode, RayShape, RayWorld,
 };
-use engine::native::contracts::{
-    CollisionGrid, KernelError, PhysicsControls, PhysicsState, PhysicsTuning,
-};
-use engine::native::physics::PreparedMotion;
+use engine::native::physics::step_player_world;
 use engine::native::raycast::{clip_world, look_direction, ray_segment};
 pub use mining::MiningFeedback;
 use mining::Swing;
-use replay::run::{effective_control, physics_controls, ray_target_grid, ray_target_world};
+use replay::run::ray_target_world;
 use world::BorrowedEnvironment;
 
 /// One accepted prediction journal observation, keyed by epoch and local
@@ -96,61 +98,6 @@ impl JournalEntry {
 /// `maxPredictionSteps`. The ceiling-plus-one step rejects with a typed
 /// `Capacity` before any journal or state mutation.
 pub const MAX_STEPS_PER_FRAME: u16 = 5;
-
-/// The frozen F1 default tuning snapshot, transcribed from the accepted Go
-/// `DefaultTunables` values the authoritative server and the accepted
-/// predictor step with. No second tuning surface exists on this owner: every
-/// prediction and replay step runs with exactly these values.
-pub const F1_DEFAULT_TUNING: PhysicsTuning = PhysicsTuning {
-    fixed_delta_seconds: 0.05,
-    step_height: 0.6,
-    walk_speed: 4.3,
-    ground_acceleration: 40.0,
-    ground_deceleration: 50.0,
-    air_acceleration: 8.0,
-    jump_speed: 8.4,
-    gravity: 32.0,
-    terminal_fall_speed: 78.4,
-    fluid_gravity: 6.4,
-    fluid_sink_speed: 3.0,
-    fluid_ascend_speed: 4.0,
-    fluid_horizontal_drag: 0.8,
-    sprint_speed_multiplier: 1.3,
-    sneak_speed_multiplier: 0.3,
-};
-
-/// The confirmed-hunger floor below which sprinting never boosts the target
-/// speed. The accepted predictor gates its sprint bit by the mirrored hunger
-/// with the same threshold as the authority, so a hungry client predicting a
-/// sprint and the authority walking it can never diverge step after step.
-const HUNGER_SPRINT_FLOOR: u8 = 6;
-
-/// The per-call world facts the frozen F1 step ABI requires beside the
-/// control: the borrowed collision grid around the body and the body-in-fluid
-/// bit. Legacy grid callers supply these facts directly; the private world
-/// adapter derives them from the confirmed mirror at each actual position.
-#[derive(Clone, Copy)]
-pub struct StepEnvironment<'a> {
-    grid: CollisionGrid<'a>,
-    body_in_fluid: bool,
-}
-
-impl<'a> StepEnvironment<'a> {
-    pub fn new(grid: CollisionGrid<'a>, body_in_fluid: bool) -> Self {
-        Self {
-            grid,
-            body_in_fluid,
-        }
-    }
-
-    pub fn grid(&self) -> &CollisionGrid<'a> {
-        &self.grid
-    }
-
-    pub fn body_in_fluid(&self) -> bool {
-        self.body_in_fluid
-    }
-}
 
 /// The outcome of one predicted fixed step: the sequence it attests, the
 /// attributed predicted pose, the kernel state's velocity and ground bit, and
@@ -278,6 +225,8 @@ struct ConfirmedBase {
     revision: ConfirmedRevision,
     dimension: Dimension,
     state: PhysicsState,
+    locomotion: LocomotionState,
+    peak_y: f32,
     look: LookAngles,
     mining: MiningState,
     hunger: u8,
@@ -362,6 +311,8 @@ pub struct PredictionReplay {
     limits: ClientLimits,
     confirmed: Option<ConfirmedBase>,
     predicted: Option<PhysicsState>,
+    predicted_locomotion: Option<LocomotionState>,
+    predicted_peak_y: Option<f32>,
     pending: Vec<PendingStep>,
     held: u16,
     swing: Option<Swing>,

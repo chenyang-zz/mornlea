@@ -232,6 +232,7 @@ fn human_runtime(key: ActorKey, held: PlayerControl, bow: bool) -> ActorRuntime 
     ActorRuntime {
         key,
         controls: Some(held),
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
         attack_cooldown: 0,

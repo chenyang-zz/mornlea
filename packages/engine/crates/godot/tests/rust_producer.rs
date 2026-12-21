@@ -1016,6 +1016,14 @@ mod rust_producer {
         for (record, feedback) in records.iter().zip(expected) {
             assert_eq!(record.field("mining"), Some(&confirmed));
             assert_eq!(record.field("mining_feedback"), Some(&feedback));
+            assert_eq!(
+                record.field("pose"),
+                Some(&BoundaryValue::Text("Standing".to_owned()))
+            );
+            assert_eq!(
+                record.field("eye_height"),
+                Some(&BoundaryValue::Float(f64::from(1.62f32)))
+            );
         }
     }
 

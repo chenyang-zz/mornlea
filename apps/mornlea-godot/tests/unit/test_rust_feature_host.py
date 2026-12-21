@@ -556,6 +556,8 @@ def representative_records() -> list[list[dict[str, Any]]]:
                     "Active", {"target": block, "progress": 1, "required": 2, "harvestable": True}
                 ),
                 mining_feedback=tagged("Crack", {"target": block, "stage": 9}),
+                pose="Standing",
+                eye_height=1.62,
             ),
             record(
                 confirmed_pose=pose,
@@ -565,6 +567,8 @@ def representative_records() -> list[list[dict[str, Any]]]:
                 correction=None,
                 mining=tagged("Idle"),
                 mining_feedback=tagged("Idle"),
+                pose="Standing",
+                eye_height=1.62,
             ),
         ],
         inventory,
@@ -1899,7 +1903,7 @@ class RustFeatureHostTest(unittest.TestCase):
         record = representative_records()[4][1]
         cast(list[dict[str, Any]], candidate["families"])[0]["records"] = [record]
         target = {"x": -7, "y": 8, "z": 9}
-        base = 36 + len("player-view") + 13 + 18 + 43
+        base = 36 + len("player-view") + 13 + 18 + 48
         for tag, value, size in (
             ("Idle", None, 1),
             ("Crack", {"target": target, "stage": 0}, 14),
@@ -1910,6 +1914,75 @@ class RustFeatureHostTest(unittest.TestCase):
                 self.assertIs(HOST._rust_frame_from(candidate, "7", table, ()), candidate)
             with self.subTest(tag=tag), patch.object(HOST, "_RUST_FRAME_BYTES", base + size - 1):
                 self.assertIsNone(HOST._rust_frame_from(candidate, "7", table, ()))
+
+    def test_player_view_rejects_invalid_pose_and_eye_height(self) -> None:
+        table = HOST.FamilyTable({"player-view": (1, 0)}, {"player-view": (5, 1, 0, 4096, 0)})
+        for field, bad_value in (
+            ("pose", "Flying"),
+            ("pose", 0),
+            ("eye_height", 0.0),
+            ("eye_height", -1.0),
+            ("eye_height", float("nan")),
+            ("eye_height", float("inf")),
+        ):
+            candidate = frame_value(families=("player-view",))
+            record = representative_records()[4][1]
+            record[field] = bad_value
+            cast(list[dict[str, Any]], candidate["families"])[0]["records"] = [record]
+            with self.subTest(field=field, value=bad_value):
+                self.assertIsNone(HOST._rust_frame_from(candidate, "7", table, ()))
+
+    def test_camera_feature_applies_dynamic_eye_height_and_falls_back(self) -> None:
+        camera_path = PROJECT_ROOT / "features" / "player_view" / "camera" / "camera_feature.py"
+        spec = importlib.util.spec_from_file_location("mornlea_camera_feature", camera_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeCamera:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, Any]] = []
+
+            def call(self, name: str, arg: Any) -> None:
+                self.calls.append((name, arg))
+
+        class FakeArray:
+            def __init__(self, items: list[Any]) -> None:
+                self._items = items
+
+            def size(self) -> int:
+                return len(self._items)
+
+            def get(self, index: int) -> Any:
+                return self._items[index]
+
+        for label, record, expected_y in (
+            ("crouch", {"pose": "Crouching", "eye_height": 1.27}, 11.27),
+            ("swim", {"pose": "Swimming", "eye_height": 0.4}, 10.4),
+            ("fallback", {}, 11.62),
+        ):
+            feature = module.camera_feature()
+            cam = FakeCamera()
+            feature._camera = cam
+            feature._ui_blocked = False
+            feature._ready_state = False
+            feature._last_error = ""
+            feature._apply_count = 0
+            view = {
+                **record,
+                "confirmed_pose": {
+                    "position": FakeArray([1.0, 10.0, 2.0]),
+                    "yaw": 0.0,
+                    "pitch": 0.0,
+                },
+                "predicted_pose": None,
+                "look_ray": None,
+            }
+            frame = {"admitted": True, "player-view": FakeArray([view])}
+            with self.subTest(label=label):
+                self.assertEqual(feature.apply_rust_frame(frame), "")
+                pos = next(arg for name, arg in cam.calls if name == "set_position")
+                self.assertAlmostEqual(pos[1], expected_y, places=6)
 
     def test_semantic_frame_bytes_use_actual_nullary_and_feature_charges(self) -> None:
         table = HOST.FamilyTable(

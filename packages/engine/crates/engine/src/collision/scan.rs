@@ -266,6 +266,85 @@ pub(super) fn collect_colliders<W: CollisionWorld>(
     Ok(padded)
 }
 
+pub(super) fn box_collides<W: CollisionWorld>(
+    world: &mut W,
+    bounds: CollisionBox,
+) -> Result<bool, CollisionError<W::Error>> {
+    let mut min_cell = [0i32; 3];
+    let mut max_cell = [0i32; 3];
+    let mut total_cells = 1u64;
+    for axis in 0..3 {
+        let low = checked_cell_bound(bounds.minimum[axis]).ok_or(CollisionError::InvalidInput)?;
+        let high = checked_cell_bound(bounds.maximum[axis]).ok_or(CollisionError::InvalidInput)?;
+        if low > high {
+            return Err(CollisionError::InvalidInput);
+        }
+        let span = (i64::from(high) - i64::from(low) + 1) as u64;
+        total_cells = total_cells
+            .checked_mul(span)
+            .filter(|&count| count <= MAX_SCAN_CELLS)
+            .ok_or(CollisionError::InvalidInput)?;
+        min_cell[axis] = low;
+        max_cell[axis] = high;
+    }
+
+    let mut cached_section: Option<(i32, i32, i32, bool)> = None;
+    let max_x_end = i64::from(max_cell[0]) + 1;
+    for y in i64::from(min_cell[1])..=i64::from(max_cell[1]) {
+        let yi = y as i32;
+        let sy = yi >> 4;
+        for z in i64::from(min_cell[2])..=i64::from(max_cell[2]) {
+            let zi = z as i32;
+            let cz = zi >> 4;
+            let mut x = i64::from(min_cell[0]);
+            while x < max_x_end {
+                let xi = x as i32;
+                let cx = xi >> 4;
+                let empty = match cached_section {
+                    Some((scx, scz, ssy, empty)) if scx == cx && scz == cz && ssy == sy => empty,
+                    _ => {
+                        let empty = world.section_is_empty([cx, cz], sy);
+                        cached_section = Some((cx, cz, sy, empty));
+                        empty
+                    }
+                };
+                if empty {
+                    x = ((i64::from(cx) + 1) << 4).min(max_x_end);
+                    continue;
+                }
+                let pos = [xi, yi, zi];
+                match world.cell(pos).map_err(CollisionError::World)? {
+                    CellBoxes::Empty => {}
+                    CellBoxes::Unloaded => {
+                        if CollisionBox::UNIT.offset(pos).intersects(bounds) {
+                            return Ok(true);
+                        }
+                    }
+                    CellBoxes::One(local) => {
+                        if local.offset(pos).intersects(bounds) {
+                            return Ok(true);
+                        }
+                    }
+                    CellBoxes::Slice(boxes) => {
+                        for local in boxes {
+                            let world_box = CollisionBox::new(
+                                local.minimum.map(f64::from),
+                                local.maximum.map(f64::from),
+                            )
+                            .offset(pos);
+                            if world_box.intersects(bounds) {
+                                return Ok(true);
+                            }
+                        }
+                    }
+                }
+                x += 1;
+            }
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn slab_hits_collider<W: CollisionWorld>(
     world: &mut W,
     slab: CollisionBox,

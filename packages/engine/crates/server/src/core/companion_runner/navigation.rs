@@ -1,10 +1,10 @@
 use super::*;
 
-const WAYPOINT_FALLING_VY_THRESHOLD: f32 = -0.5;
-const LEDGE_BRAKE_SPEED: f32 = 1.8;
+const WAYPOINT_FALLING_VY_THRESHOLD: f32 = -0.025;
+const LEDGE_BRAKE_SPEED: f32 = 0.09;
 const LEDGE_BRAKE_DISTANCE: f32 = 0.90;
-const FALL_LOOKAHEAD_GRAVITY: f32 = 32.0;
-const FALL_LOOKAHEAD_MAX_SECONDS: f32 = 0.40;
+const FALL_LOOKAHEAD_GRAVITY_PER_TICK: f32 = 0.08;
+const FALL_LOOKAHEAD_MAX_TICKS: f32 = 8.0;
 const AIR_HOLD_DEADBAND: f32 = 0.08;
 
 pub(crate) fn waypoint_arrived(
@@ -63,9 +63,9 @@ pub(crate) fn descent_steer(
             DescentSteer::Toward { dx, dz }
         }
     } else {
-        let t_look = (2.0 * dy.max(0.0) / FALL_LOOKAHEAD_GRAVITY)
+        let t_look = (2.0 * dy.max(0.0) / FALL_LOOKAHEAD_GRAVITY_PER_TICK)
             .sqrt()
-            .min(FALL_LOOKAHEAD_MAX_SECONDS);
+            .min(FALL_LOOKAHEAD_MAX_TICKS);
         let ex = tx - (position[0] + velocity[0] * t_look);
         let ez = tz - (position[2] + velocity[2] * t_look);
         if ex.hypot(ez) <= AIR_HOLD_DEADBAND {

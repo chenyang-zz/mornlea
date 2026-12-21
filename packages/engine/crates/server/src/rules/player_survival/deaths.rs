@@ -65,6 +65,7 @@ pub(super) fn settle_death(
             invariant: "player survival staging",
         })?;
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        locomotion: domain::LocomotionState::default(),
         oxygen: MAX_OXYGEN,
         peak_y: position[1],
         exhaustion_milli: 0,
@@ -165,12 +166,15 @@ pub(super) fn oxygen(
     tunables: RuleTunables,
 ) -> Result<PhaseReport, ServerError> {
     let position = record.motion.position().get();
-    let eye = BlockPos::new(
-        checked_floor(position[0])?,
-        checked_floor(position[1] + tunables.eye_height())?,
-        checked_floor(position[2])?,
-    );
-    let eye_in_fluid = is_fluid_at(&ctx.read(), record.dimension, eye);
+    let pose = runtime.locomotion.pose;
+    let eye_in_fluid = crate::core::actor_motion::submersion_state(
+        &ctx.read(),
+        record.dimension,
+        position,
+        pose.height(),
+        pose.eye_height(tunables.eye_height()),
+    )?
+    .eye_in_water;
     let mut work = load_work(record, runtime);
     if !eye_in_fluid {
         work.oxygen = MAX_OXYGEN;

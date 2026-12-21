@@ -197,6 +197,7 @@ fn stage_runtime(
         .stage(RuleEffect::Runtime(ActorRuntime {
             key: actor,
             controls,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,
@@ -975,11 +976,11 @@ fn fall_curve_3_4() {
     // Sprint actual: held sprint with forward intent on dry pre-step ground
     // charges 80; hunger below 6 suppresses effective sprint and charges
     // nothing; sneaking and mid-air sprints charge nothing either.
-    for (name, hunger, sneaking, pre_ground, want) in [
-        ("sprint", 20, false, true, 80),
-        ("hunger gate", 5, false, true, 0),
-        ("sneak gate", 20, true, true, 0),
-        ("air sprint", 20, false, false, 0),
+    for (name, hunger, sneaking, pre_ground, sprinting, want) in [
+        ("sprint", 20, false, true, true, 80),
+        ("hunger gate", 6, false, true, false, 0),
+        ("sneak gate", 20, true, true, false, 0),
+        ("air sprint", 20, false, false, false, 0),
     ] {
         let mut state = authority();
         let session = state
@@ -1022,10 +1023,31 @@ fn fall_curve_3_4() {
                 hunger,
             )))
             .expect("post-step actor");
+        if sprinting {
+            stage_runtime(
+                &mut context,
+                actor,
+                300,
+                pre_y,
+                0,
+                5_000,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+            );
+            let mut rt = context.read().runtime(actor).unwrap().clone();
+            rt.locomotion.sprinting = true;
+            context
+                .stage(RuleEffect::Runtime(rt))
+                .expect("sprint runtime");
+        }
         provider::run(&mut context, post_call(actor)).expect("post physics");
         let runtime = context.read().runtime(actor).expect("runtime").clone();
         assert_eq!(runtime.exhaustion_milli, want, "{name} charges exactly");
-        if want == 0 && (hunger < 6 || sneaking) {
+        if want == 0 && (hunger < 7 || sneaking) {
             assert_eq!(
                 runtime.controls.map(|held| held.actions().sprinting),
                 Some(true),
@@ -2030,7 +2052,9 @@ fn jump_debit_does_not_revoke_already_effective_sprint() {
         Some(raw),
         None,
     );
-    let before = context.read().runtime(actor).unwrap().clone();
+    let mut before = context.read().runtime(actor).unwrap().clone();
+    before.locomotion.sprinting = true;
+    context.stage(RuleEffect::Runtime(before.clone())).unwrap();
     provider::run(&mut context, post_call(actor)).unwrap();
     assert_eq!(context.read().actor(actor).unwrap().survival.hunger(), 5);
     assert_eq!(

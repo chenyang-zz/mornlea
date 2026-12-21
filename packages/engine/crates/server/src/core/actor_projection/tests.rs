@@ -97,6 +97,7 @@ fn runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
     ActorRuntime {
         key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
         attack_cooldown: 0,

@@ -1,9 +1,10 @@
 use super::*;
 use crate::session::WorldConfirmed;
 use domain::{
-    ChunkPos, ChunkSnapshot, ChunkSnapshotParts, FiniteVec3, HeldActions, MotionState,
-    MotionStateParts, Movement, PalettedSection, PlayerStateParts, Season, SurvivalState,
-    SurvivalStateParts, Weather, WorldState, WorldStateParts, chunk_block_index,
+    ChunkPos, ChunkSnapshot, ChunkSnapshotParts, FiniteVec3, HeldActions, LocomotionState,
+    MotionState, MotionStateParts, Movement, PalettedSection, PlayerControlParts, PlayerStateParts,
+    Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    chunk_block_index,
 };
 
 fn world(dimension: Dimension, blocks: impl Fn(BlockPos) -> u16) -> WorldConfirmed {
@@ -61,6 +62,7 @@ fn authority(
             on_ground,
         }),
         look: LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap(),
+        locomotion: LocomotionState::default(),
         ready: true,
         reset: false,
         mining: MiningState::Idle,
@@ -197,6 +199,7 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
         dimension,
         motion: initial.motion(),
         look: initial.look(),
+        locomotion: LocomotionState::default(),
         ready: true,
         reset: false,
         mining: confirmed,
@@ -370,7 +373,7 @@ fn compact_world_steps_land_on_asymmetric_registered_shapes() {
             0,
             Dimension::OVERWORLD,
             [3.5, 1.2, 5.5],
-            [5.0, -10.0, 0.0],
+            [0.0, -0.5, 0.0],
             false,
         );
         let mut owner = owner(&state, &world);
@@ -391,7 +394,12 @@ fn water_boundary_is_dry_but_positive_body_volume_uses_fluid_physics() {
     let world = world(Dimension::OVERWORLD, |p| {
         if p.x() == 1 && p.y() == 0 { 27 } else { 0 }
     });
-    for (x, expected) in [(0.7, -1.6), (0.7001, -0.32)] {
+    const WATER_FACE_X: f32 = 1.0;
+    const PLAYER_HALF_WIDTH: f32 = 0.3;
+    const FLUID_BOX_DEFLATE: f32 = 0.001;
+    let dry_x = WATER_FACE_X - PLAYER_HALF_WIDTH + FLUID_BOX_DEFLATE;
+    let wet_x = dry_x + 0.0001;
+    for (x, expected) in [(dry_x, -0.0784), (wet_x, -0.005)] {
         let mut owner = owner(
             &authority(1, 0, Dimension::OVERWORLD, [x, 0.0, 0.5], [0.0; 3], false),
             &world,
@@ -476,7 +484,7 @@ fn replay_target_grid_follows_predicted_pose_far_from_confirmed_origin() {
             &world,
         )
         .unwrap();
-    assert!((owner.predicted.unwrap().position[0] - 39.5).abs() < 1e-5);
+    assert!((owner.predicted.unwrap().position[0] - 43.7).abs() < 1e-5);
     assert!(owner.confirmed_target().is_none());
     assert_eq!(
         owner.predicted_target().unwrap().position(),
@@ -531,7 +539,14 @@ fn nonmovement_admission_acknowledges_without_allowing_future_input() {
 fn missing_world_content_remains_unknown_while_loaded_air_is_empty() {
     let loaded = world(Dimension::OVERWORLD, |_| 0);
     let missing = WorldConfirmed::default();
-    let state = authority(1, 0, Dimension::OVERWORLD, [0.5, 1.0, 0.5], [0.0; 3], false);
+    let state = authority(
+        1,
+        0,
+        Dimension::OVERWORLD,
+        [0.5, 1.0, 0.5],
+        [0.0, -0.1, 0.0],
+        false,
+    );
     for (world, unknown) in [(&missing, true), (&loaded, false)] {
         let mut owner = owner(&state, world);
         owner.admit_through(1).unwrap();
@@ -657,7 +672,7 @@ fn oversized_sweep_preserves_owner_and_sequence_for_retry() {
             0,
             Dimension::OVERWORLD,
             [0.5, 0.0, 0.5],
-            [100000.0, 0.0, 0.0],
+            [2_000_000.0, 0.0, 0.0],
             true,
         ),
         &world,
@@ -665,7 +680,7 @@ fn oversized_sweep_preserves_owner_and_sequence_for_retry() {
     owner.admit_through(1).unwrap();
     assert_eq!(
         owner.predict_world(1, control(), &world, Dimension::OVERWORLD),
-        Err(ClientError::Capacity)
+        Err(ClientError::InvalidInput)
     );
     assert!(owner.pending.is_empty());
     assert!(owner.predicted.is_none());

@@ -169,27 +169,23 @@ pub(super) fn advance_movement(
         return Ok(());
     }
     let view = ctx.read();
-    let body_in_fluid = submersion_body(&view, entry.dimension, position)?;
-    let step = PhysicsControls {
-        move_x: move_input.move_x,
-        move_z: move_input.move_z,
-        jump: move_input.jump,
-        yaw_sin: f64::from(move_input.yaw).sin() as f32,
-        yaw_cos: f64::from(move_input.yaw).cos() as f32,
-        body_in_fluid,
-        sprinting: false,
-        sneaking: false,
-    };
-    let stepped = Body::Hostile.advance(
+    let stepped = step_mob(
         &view,
         entry.dimension,
-        PhysicsState {
-            position,
-            velocity,
-            on_ground,
+        MobMoveInput {
+            state: PhysicsState {
+                position,
+                velocity,
+                on_ground,
+            },
+            move_x: move_input.move_x,
+            move_z: move_input.move_z,
+            jump: move_input.jump,
+            yaw: move_input.yaw,
+            tuning,
+            eye_height: tunables.eye_height(),
+            height: DEFAULT_BODY_HEIGHT,
         },
-        step,
-        tuning,
     )?;
 
     // Invalid or fallen-out-of-world bodies are removed (`Y < MinY`); they

@@ -22,17 +22,26 @@ impl<'a> TickContext<'a> {
             RuleEffect::Actor(record) => {
                 self.admit_mob_actor(&record)?;
                 let key = record.key;
-                let slot = match self.actors.iter().position(|actor| actor.key == key) {
-                    Some(index) => {
-                        self.actors[index] = record;
-                        index
-                    }
-                    None => {
-                        let index = self.actors.len();
-                        self.actors.push(record);
-                        index
-                    }
+                let cached_slot = match key {
+                    ActorKey::Player(session) => self
+                        .player_slots
+                        .get(&session)
+                        .copied()
+                        .filter(|&slot| self.actors.get(slot).is_some_and(|a| a.key == key)),
+                    _ => None,
                 };
+                let slot =
+                    match cached_slot.or_else(|| self.actors.iter().position(|a| a.key == key)) {
+                        Some(index) => {
+                            self.actors[index] = record;
+                            index
+                        }
+                        None => {
+                            let index = self.actors.len();
+                            self.actors.push(record);
+                            index
+                        }
+                    };
                 self.index_player_actor(key, slot);
                 Ok(())
             }
@@ -173,6 +182,86 @@ impl<'a> TickContext<'a> {
             chunk.mark_blocks_dirty();
             chunk.set_height(pos.x(), pos.z(), next);
         }
+    }
+    fn resolve_active_player_slot(&mut self, session: SessionKey) -> Result<usize, ServerError> {
+        let key = ActorKey::Player(session);
+        let slot = self
+            .player_slots
+            .get(&session)
+            .copied()
+            .filter(|&idx| self.actors.get(idx).is_some_and(|a| a.key == key))
+            .or_else(|| self.actors.iter().position(|a| a.key == key))
+            .ok_or(ServerError::InvalidInput { field: "actor" })?;
+        self.index_player_actor(key, slot);
+        let actor = &self.actors[slot];
+        if actor.lifecycle != ActorLifecycle::Active || !matches!(actor.body, ActorBody::Player(_))
+        {
+            return Err(ServerError::InvalidInput { field: "actor" });
+        }
+        Ok(slot)
+    }
+
+    pub(crate) fn update_player_look_and_runtime(
+        &mut self,
+        session: SessionKey,
+        look: LookAngles,
+        update_runtime: impl FnOnce(&mut ActorRuntime),
+        fallback_runtime: impl FnOnce(&ActorRecord) -> Result<ActorRuntime, ServerError>,
+    ) -> Result<(), ServerError> {
+        let slot = self.resolve_active_player_slot(session)?;
+        let key = ActorKey::Player(session);
+        if !self.runtimes.contains_key(&key) {
+            let initial = fallback_runtime(&self.actors[slot])?;
+            self.runtimes.insert(key, initial);
+        }
+        self.actors[slot].look = look;
+        if let Some(runtime) = self.runtimes.get_mut(&key) {
+            update_runtime(runtime);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn update_player_motion_and_runtime(
+        &mut self,
+        session: SessionKey,
+        motion: MotionState,
+        look: Option<LookAngles>,
+        update_runtime: impl FnOnce(&mut ActorRuntime),
+        fallback_runtime: impl FnOnce(&ActorRecord) -> Result<ActorRuntime, ServerError>,
+    ) -> Result<(), ServerError> {
+        let slot = self.resolve_active_player_slot(session)?;
+        let key = ActorKey::Player(session);
+        if !self.runtimes.contains_key(&key) {
+            let initial = fallback_runtime(&self.actors[slot])?;
+            self.runtimes.insert(key, initial);
+        }
+        let actor = &mut self.actors[slot];
+        actor.motion = motion;
+        if let Some(look) = look {
+            actor.look = look;
+        }
+        if let Some(runtime) = self.runtimes.get_mut(&key) {
+            update_runtime(runtime);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn update_player_runtime_in_place(
+        &mut self,
+        session: SessionKey,
+        update_runtime: impl FnOnce(&mut ActorRuntime),
+        fallback_runtime: impl FnOnce(&ActorRecord) -> Result<ActorRuntime, ServerError>,
+    ) -> Result<(), ServerError> {
+        let slot = self.resolve_active_player_slot(session)?;
+        let key = ActorKey::Player(session);
+        if !self.runtimes.contains_key(&key) {
+            let initial = fallback_runtime(&self.actors[slot])?;
+            self.runtimes.insert(key, initial);
+        }
+        if let Some(runtime) = self.runtimes.get_mut(&key) {
+            update_runtime(runtime);
+        }
+        Ok(())
     }
 }
 

@@ -11,6 +11,7 @@
 //! Every value rule below is the Go `protocol.PlayerState.Validate` rule, so a
 //! record this crate admits is a record the protocol layer admits.
 
+use crate::event::locomotion::{LocomotionState, PlayerPose};
 use crate::identity::DomainError;
 use crate::locations::BlockPos;
 use crate::values::{Dimension, FiniteVec3, LookAngles};
@@ -400,11 +401,6 @@ impl WorldState {
 }
 
 /// Parts of one player publication.
-///
-/// Every checked value is already a checked domain value by the time the parts
-/// exist: the dimension, the two motion vectors, the look angles, the mining
-/// union and the survival and world records each enforce their own rule, so
-/// the aggregate has nothing left to reject.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerStateParts {
     pub server_tick: u64,
@@ -417,15 +413,9 @@ pub struct PlayerStateParts {
     pub mining: MiningState,
     pub survival: SurvivalState,
     pub world: WorldState,
+    pub locomotion: LocomotionState,
 }
 
-/// The private per-session player publication.
-///
-/// Construction is total and named `new` rather than `try_new` for the same
-/// reason `PlayerControl::new` is: every field is an already-validated domain
-/// value, so there is no rule left for this constructor to enforce. A zero
-/// server tick and a zero last input sequence are both legal, because the Go
-/// packet accepts them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerState {
     server_tick: u64,
@@ -438,6 +428,7 @@ pub struct PlayerState {
     mining: MiningState,
     survival: SurvivalState,
     world: WorldState,
+    locomotion: LocomotionState,
 }
 
 impl PlayerState {
@@ -453,6 +444,7 @@ impl PlayerState {
             mining: parts.mining,
             survival: parts.survival,
             world: parts.world,
+            locomotion: parts.locomotion,
         }
     }
 
@@ -494,5 +486,13 @@ impl PlayerState {
 
     pub fn world(self) -> WorldState {
         self.world
+    }
+
+    pub fn locomotion(self) -> LocomotionState {
+        self.locomotion
+    }
+
+    pub fn pose(self) -> PlayerPose {
+        self.locomotion.pose
     }
 }

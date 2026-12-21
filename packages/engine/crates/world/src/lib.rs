@@ -9,9 +9,16 @@ pub mod fluid_rules;
 pub mod ray_shapes;
 pub use fluid_rules::{
     WATER_FALLING_BLOCK, WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info,
-    is_fluid_washable_non_water, water_state_to_block,
+    blocks_fluid_flow, fluid_camera_height_at, fluid_cell_info, fluid_height_at, fluid_own_height,
+    is_fluid_solid_wall_face, is_fluid_washable_non_water, water_state_to_block,
 };
 pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_water, is_water_source};
+
+pub const THICK_SNOW_SPEED_MULTIPLIER: f32 = 0.7;
+
+pub const fn is_thick_snow(block: u16) -> bool {
+    matches!(block, 87 | 88)
+}
 
 pub fn worldgen_params(
     seed: i64,
@@ -343,7 +350,10 @@ mod tests {
         for snow in 85..=88u16 {
             assert_eq!(block_collision_box(snow, || None), None);
             assert!(is_empty_collision_block(snow));
+            assert_eq!(is_thick_snow(snow), snow >= 87);
         }
+        assert!(!is_thick_snow(0));
+        assert!(!is_thick_snow(89));
         assert_eq!(block_collision_box(90, || None), Some(CollisionBox::UNIT));
     }
 }

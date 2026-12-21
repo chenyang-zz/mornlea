@@ -103,6 +103,7 @@ fn runtime(generation: u64, task: StoredCompanionTask) -> ActorRuntime {
     ActorRuntime {
         key: ActorKey::Companion(id(1)),
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

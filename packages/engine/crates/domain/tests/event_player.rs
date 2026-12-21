@@ -11,8 +11,9 @@
 
 use domain::{
     ActiveMining, ActiveMiningParts, BlockPos, CombatHit, CombatTarget, CommandRejection,
-    Dimension, DomainError, FiniteVec3, LookAngles, MiningState, MiningStateParts, MotionState,
-    MotionStateParts, PlacementSuccess, PlayerState, PlayerStateParts, RejectReason, Season,
+    Dimension, DomainError, FiniteVec3, LocomotionState, LookAngles, MAX_NO_JUMP_DELAY,
+    MAX_SPRINT_TRIGGER, MiningState, MiningStateParts, MotionState, MotionStateParts,
+    PlacementSuccess, PlayerPose, PlayerState, PlayerStateParts, RejectReason, Season,
     SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
 
@@ -32,6 +33,7 @@ fn seed_parts() -> PlayerStateParts {
             on_ground: true,
         }),
         look: LookAngles::try_new(0.0, 0.0).expect("finite seed angles"),
+        locomotion: LocomotionState::default(),
         ready: true,
         reset: false,
         mining: MiningState::try_new(MiningStateParts {
@@ -554,4 +556,30 @@ fn event_player_combat_target_pins_its_wire_ids() {
     assert_eq!(CombatTarget::Player.wire_id(), 1);
     assert_eq!(CombatTarget::Hostile.wire_id(), 2);
     assert_eq!(CombatTarget::Passive.wire_id(), 3);
+}
+
+#[test]
+fn event_player_locomotion_from_wire_checks_bounds_and_flags() {
+    let default = LocomotionState::from_wire(0, 0, 0, 0).expect("default locomotion");
+    assert_eq!(default, LocomotionState::default());
+    assert_eq!(default.flags_byte(), 0);
+
+    let full = LocomotionState::from_wire(2, 0x7f, MAX_NO_JUMP_DELAY, MAX_SPRINT_TRIGGER)
+        .expect("max valid locomotion");
+    assert_eq!(full.pose, PlayerPose::Swimming);
+    assert_eq!(full.flags_byte(), 0x7f);
+    assert_eq!(full.no_jump_delay, MAX_NO_JUMP_DELAY);
+    assert_eq!(full.sprint_trigger, MAX_SPRINT_TRIGGER);
+
+    for (pose, flags, no_jump, sprint) in [
+        (3, 0, 0, 0),
+        (0, 0x80, 0, 0),
+        (0, 0, MAX_NO_JUMP_DELAY + 1, 0),
+        (0, 0, 0, MAX_SPRINT_TRIGGER + 1),
+    ] {
+        assert_eq!(
+            LocomotionState::from_wire(pose, flags, no_jump, sprint),
+            Err(DomainError::InvalidLocomotionState)
+        );
+    }
 }

@@ -644,6 +644,8 @@ _RECORD_SCHEMAS = {
         mining_feedback=_union(
             Idle=_null, Crack=_struct(target=_block, stage=_word(0, 9)), Broken=_block
         ),
+        pose=_enum("Standing", "Crouching", "Swimming"),
+        eye_height=lambda value: _float(value) and 0 < cast(float, value) <= 2.0,
     ),
     6: _struct(
         view=_inventory_view,
@@ -764,7 +766,7 @@ def _rust_record_size(record: dict[str, Any], numeric_id: int) -> int:
     if numeric_id == 5:
         return (
             header
-            + 43
+            + 48
             + (40 if record["predicted_pose"] is not None else 0)
             + (37 if record["look_ray"] is not None else 0)
             + (19 if record["movement"]["control"] is not None else 0)

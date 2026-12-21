@@ -18,6 +18,7 @@
 
 mod chat;
 mod inventory;
+mod locomotion;
 mod mobs;
 mod objects;
 mod outcome;
@@ -29,6 +30,9 @@ pub use chat::{ChatBody, ChatEvent, ChatEventParts, CompanionSpeaker, TaskFailur
 pub use inventory::{
     ChestState, ChestStateParts, ContainerClosed, CraftingSize, CraftingState, CraftingStateParts,
     FurnaceState, FurnaceStateParts, InventoryState, InventoryStateParts,
+};
+pub use locomotion::{
+    LocomotionState, LocomotionStateParts, MAX_NO_JUMP_DELAY, MAX_SPRINT_TRIGGER, PlayerPose,
 };
 pub use mobs::{
     HostileDespawn, HostileDespawnParts, HostileKind, HostileSpawn, HostileSpawnParts,

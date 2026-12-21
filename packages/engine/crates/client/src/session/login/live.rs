@@ -113,15 +113,13 @@ impl LiveSession {
                     let dimension = self
                         .player_source
                         .map_or(Dimension::OVERWORLD, |source| source.1);
-                    let mut prediction = self.prediction.clone();
-                    prediction.reject_world(
+                    self.prediction.reject_world(
                         rejection.sequence(),
                         self.mirror.mirror().world(),
                         dimension,
                     )?;
                     self.admission
                         .reject(rejection.sequence(), ClientError::InvalidInput)?;
-                    self.prediction = prediction;
                 }
                 Event::PlaceBlockSucceeded(success) => {
                     let sequence = success.sequence();

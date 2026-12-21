@@ -110,7 +110,7 @@ fn resolve_place_inner(
         .ok_or(Refused(RejectReason::ChunkNotReady))?;
     // Admission uses the source item form before yaw expands door/bed writes.
     if (target_observed.block != AIR && !is_fluid(target_observed.block))
-        || placement_overlaps_player(form, target, basis.position)
+        || placement_overlaps_body(form, target, basis.position, basis.body_height)
     {
         return Err(Refused(RejectReason::Occupied));
     }
@@ -170,7 +170,14 @@ fn resolve_place_inner(
     } else {
         // Torches have no generic collision boxes but reserve their full cell
         // before support admission (`torchCellOverlapsPlayer` in Go).
-        if is_torch(form) && shape_overlaps_player([[0.0; 3], [1.0; 3]], target, basis.position) {
+        if is_torch(form)
+            && shape_overlaps_body(
+                [[0.0; 3], [1.0; 3]],
+                target,
+                basis.position,
+                basis.body_height,
+            )
+        {
             return Err(Refused(RejectReason::Occupied));
         }
         require_single_cell_support(view, basis.dimension, target, form)

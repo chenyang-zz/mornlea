@@ -19,7 +19,23 @@ impl PlayerViewRecord {
             correction,
             mining,
             mining_feedback: mining.into(),
+            pose: domain::PlayerPose::Standing,
+            eye_height: domain::mining::DEFAULT_EYE_HEIGHT,
         })
+    }
+
+    pub fn with_pose(mut self, pose: domain::PlayerPose) -> Self {
+        self.pose = pose;
+        self.eye_height = pose.eye_height(domain::mining::DEFAULT_EYE_HEIGHT);
+        self
+    }
+
+    pub fn pose(&self) -> domain::PlayerPose {
+        self.pose
+    }
+
+    pub fn eye_height(&self) -> f32 {
+        self.eye_height
     }
 
     pub fn header(&self) -> &RecordHeader {

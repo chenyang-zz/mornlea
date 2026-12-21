@@ -1,110 +1,130 @@
-use domain::{BlockPos, Dimension};
-use engine::native::contracts::{
-    CollisionError, PhysicsControls, PhysicsResult, PhysicsState, PhysicsTuning,
+use domain::{Dimension, LocomotionState, PlayerPose};
+use engine::native::contracts::CollisionError;
+use engine::native::contracts::collision::PLAYER_WIDTH;
+use engine::native::contracts::physics::{
+    MobMoveInput, MobMoveResult, MoveLocomotion, MovePose, PlayerMoveInput, PlayerMoveResult,
 };
-use engine::native::physics::PreparedMotion;
+use engine::native::physics::{
+    FluidImmersion, sample_fluid_immersion, step_mob_world, step_player_world,
+};
 
-use super::contracts::ServerError;
+use super::contracts::{ActorKey, ServerError};
 use super::state::{AuthorityCollisionReader, AuthorityReadView};
 
-const HALF_WIDTH: f32 = 0.3;
-const PLAYER_HEIGHT: f32 = 1.8;
+pub(crate) const DEFAULT_BODY_HEIGHT: f32 = 1.8;
 
-pub(crate) enum Body {
-    Player,
-    Passive,
-    Hostile,
-    Companion,
-}
-
-impl Body {
-    pub(crate) fn advance(
-        self,
-        view: &AuthorityReadView<'_>,
-        dimension: Dimension,
-        state: PhysicsState,
-        controls: PhysicsControls,
-        tuning: PhysicsTuning,
-    ) -> Result<PhysicsResult, ServerError> {
-        let tuning = super::actor_snow::apply_snow_slowdown(
-            view,
-            dimension,
-            state.position,
-            state.on_ground,
-            [controls.move_x, controls.move_z],
-            tuning,
-        )?;
-        let invariant = match self {
-            Self::Player => "player motion step",
-            Self::Passive => "passive motion step",
-            Self::Hostile => "hostile motion step",
-            Self::Companion => "companion motion step",
-        };
-        let failure = |_| ServerError::Internal { invariant };
-        let motion = PreparedMotion::try_new(state, controls, tuning).map_err(failure)?;
-        let mut reader = AuthorityCollisionReader::new(view, dimension);
-        motion.resolve_world(&mut reader).map_err(|err| match err {
-            CollisionError::InvalidInput => ServerError::InvalidInput { field: "actor" },
-            CollisionError::World(never) => match never {},
-        })
+pub(crate) fn pose_to_engine(pose: PlayerPose) -> MovePose {
+    match pose {
+        PlayerPose::Standing => MovePose::Standing,
+        PlayerPose::Crouching => MovePose::Crouching,
+        PlayerPose::Swimming => MovePose::Swimming,
     }
 }
 
-pub(crate) fn submersion_flags(
+pub(crate) fn pose_from_engine(pose: MovePose) -> PlayerPose {
+    match pose {
+        MovePose::Standing => PlayerPose::Standing,
+        MovePose::Crouching => PlayerPose::Crouching,
+        MovePose::Swimming => PlayerPose::Swimming,
+    }
+}
+
+pub(crate) fn locomotion_to_engine(state: LocomotionState) -> MoveLocomotion {
+    MoveLocomotion {
+        pose: pose_to_engine(state.pose),
+        sprinting: state.sprinting,
+        swimming: state.swimming,
+        local_crouching: state.local_crouching,
+        was_touching_water: state.was_touching_water,
+        horizontal_collision: state.horizontal_collision,
+        previous_forward: state.previous_forward,
+        previous_shift: state.previous_shift,
+        no_jump_delay: state.no_jump_delay,
+        sprint_trigger: state.sprint_trigger,
+    }
+}
+
+pub(crate) fn locomotion_from_engine(state: MoveLocomotion) -> LocomotionState {
+    LocomotionState {
+        pose: pose_from_engine(state.pose),
+        sprinting: state.sprinting,
+        swimming: state.swimming,
+        local_crouching: state.local_crouching,
+        was_touching_water: state.was_touching_water,
+        horizontal_collision: state.horizontal_collision,
+        previous_forward: state.previous_forward,
+        previous_shift: state.previous_shift,
+        no_jump_delay: state.no_jump_delay,
+        sprint_trigger: state.sprint_trigger,
+    }
+}
+
+pub(crate) fn step_player(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    input: PlayerMoveInput,
+) -> Result<PlayerMoveResult, ServerError> {
+    let mut reader = AuthorityCollisionReader::new(view, dimension);
+    step_player_world(&mut reader, &input).map_err(|err| match err {
+        CollisionError::InvalidInput => ServerError::InvalidInput { field: "actor" },
+        CollisionError::World(never) => match never {},
+    })
+}
+
+pub(crate) fn step_mob(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    input: MobMoveInput,
+) -> Result<MobMoveResult, ServerError> {
+    let mut reader = AuthorityCollisionReader::new(view, dimension);
+    step_mob_world(&mut reader, &input).map_err(|err| match err {
+        CollisionError::InvalidInput => ServerError::InvalidInput { field: "actor" },
+        CollisionError::World(never) => match never {},
+    })
+}
+
+pub(crate) fn submersion_state(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     position: [f32; 3],
+    height: f32,
     eye_height: f32,
-) -> Result<(bool, bool), ServerError> {
-    let eye_in_fluid = is_fluid_at(
-        view,
-        dimension,
-        BlockPos::new(
-            checked_floor(position[0])?,
-            checked_floor(position[1] + eye_height)?,
-            checked_floor(position[2])?,
-        ),
-    );
-    Ok((submersion_body(view, dimension, position)?, eye_in_fluid))
+) -> Result<FluidImmersion, ServerError> {
+    let mut reader = AuthorityCollisionReader::new(view, dimension);
+    sample_fluid_immersion(
+        &mut reader,
+        position,
+        PLAYER_WIDTH,
+        f64::from(height),
+        f64::from(eye_height),
+        false,
+    )
+    .map_err(|err| match err {
+        CollisionError::InvalidInput => ServerError::InvalidInput { field: "actor" },
+        CollisionError::World(never) => match never {},
+    })
 }
 
-pub(crate) fn submersion_body(
+pub(crate) fn actor_eye_height(
     view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    position: [f32; 3],
-) -> Result<bool, ServerError> {
-    let minimum = [
-        checked_floor(position[0] - HALF_WIDTH)?,
-        checked_floor(position[1])?,
-        checked_floor(position[2] - HALF_WIDTH)?,
-    ];
-    let maximum = [
-        fluid_upper(position[0] + HALF_WIDTH, minimum[0])?,
-        fluid_upper(position[1] + PLAYER_HEIGHT, minimum[1])?,
-        fluid_upper(position[2] + HALF_WIDTH, minimum[2])?,
-    ];
-    for y in minimum[1]..=maximum[1] {
-        for x in minimum[0]..=maximum[0] {
-            for z in minimum[2]..=maximum[2] {
-                if is_fluid_at(view, dimension, BlockPos::new(x, y, z)) {
-                    return Ok(true);
-                }
-            }
-        }
+    actor: ActorKey,
+    standing_eye: f32,
+) -> f32 {
+    if matches!(actor, ActorKey::Player(_))
+        && let Some(runtime) = view.runtime(actor)
+    {
+        return runtime.locomotion.pose.eye_height(standing_eye);
     }
-    Ok(false)
+    standing_eye
 }
 
-fn is_fluid_at(view: &AuthorityReadView<'_>, dimension: Dimension, pos: BlockPos) -> bool {
-    view.observation(dimension, pos)
-        .is_some_and(|observed| (27..=34).contains(&observed.block))
-}
-
-fn fluid_upper(maximum: f32, lower: i32) -> Result<i32, ServerError> {
-    Ok(checked_ceil(maximum)?
-        .checked_sub(1)
-        .ok_or(ServerError::InvalidInput { field: "actor" })?
-        .max(lower))
+pub(crate) fn actor_body_height(view: &AuthorityReadView<'_>, actor: ActorKey) -> f32 {
+    if matches!(actor, ActorKey::Player(_))
+        && let Some(runtime) = view.runtime(actor)
+    {
+        return runtime.locomotion.pose.height();
+    }
+    DEFAULT_BODY_HEIGHT
 }
 
 pub(crate) fn checked_floor(value: f32) -> Result<i32, ServerError> {
@@ -113,12 +133,4 @@ pub(crate) fn checked_floor(value: f32) -> Result<i32, ServerError> {
         return Err(ServerError::InvalidInput { field: "actor" });
     }
     Ok(floored as i32)
-}
-
-fn checked_ceil(value: f32) -> Result<i32, ServerError> {
-    let ceiling = f64::from(value).ceil();
-    if !ceiling.is_finite() || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&ceiling) {
-        return Err(ServerError::InvalidInput { field: "actor" });
-    }
-    Ok(ceiling as i32)
 }

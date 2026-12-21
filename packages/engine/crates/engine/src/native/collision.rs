@@ -1,8 +1,10 @@
-use crate::collision::resolve_move_world;
+use crate::collision::{
+    box_collides_world as scan_box_collides, resolve_move_world, resolve_move_world_with_height,
+};
 use crate::native::contracts::KernelError;
 use crate::native::contracts::collision::{
-    COLLISION_EPSILON, CellBoxes, CollisionError, CollisionGrid, CollisionOp, CollisionRequest,
-    CollisionResult, CollisionWorld, PLAYER_HEIGHT, PLAYER_WIDTH,
+    COLLISION_EPSILON, CellBoxes, CollisionBox, CollisionError, CollisionGrid, CollisionOp,
+    CollisionRequest, CollisionResult, CollisionWorld, PLAYER_HEIGHT, PLAYER_WIDTH,
 };
 
 pub struct NativeCollision;
@@ -13,6 +15,13 @@ impl CollisionOp for NativeCollision {
     }
 }
 
+pub fn box_collides_world<W: CollisionWorld>(
+    world: &mut W,
+    bounds: CollisionBox,
+) -> Result<bool, CollisionError<W::Error>> {
+    scan_box_collides(world, bounds)
+}
+
 pub fn resolve_collision_world<W: CollisionWorld>(
     world: &mut W,
     position: [f32; 3],
@@ -21,6 +30,31 @@ pub fn resolve_collision_world<W: CollisionWorld>(
     step_height: f32,
 ) -> Result<CollisionResult, CollisionError<W::Error>> {
     let result = resolve_move_world(world, position, displacement, began_grounded, step_height)?;
+    Ok(CollisionResult {
+        position: result.position,
+        clipped: result.clipped,
+        on_ground: result.on_ground,
+        used_step: result.used_step,
+        hit_unknown: result.hit_unknown,
+    })
+}
+
+pub fn resolve_collision_world_with_height<W: CollisionWorld>(
+    world: &mut W,
+    position: [f32; 3],
+    displacement: [f32; 3],
+    began_grounded: bool,
+    step_height: f32,
+    height: f64,
+) -> Result<CollisionResult, CollisionError<W::Error>> {
+    let result = resolve_move_world_with_height(
+        world,
+        position,
+        displacement,
+        began_grounded,
+        step_height,
+        height,
+    )?;
     Ok(CollisionResult {
         position: result.position,
         clipped: result.clipped,

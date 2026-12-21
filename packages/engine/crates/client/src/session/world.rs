@@ -1,6 +1,9 @@
 //! Immutable compact block ownership shared by prediction, preparation and prompts.
 //! Only mirror admission replaces a column; readers never maintain a second world.
 
+mod section;
+
+use self::section::{ConfirmedSection, section_bytes, unpack_section};
 use super::WorldConfirmed;
 use crate::preparation::near::SectionSummary;
 use crate::preparation::{OwnedMeshView, SectionKey};
@@ -11,49 +14,7 @@ use domain::{
 };
 use engine::native::contracts::MeshRegistry;
 use protocol::{MAX_Y, MIN_Y};
-use std::fmt;
-use std::sync::{Arc, OnceLock, Weak};
-
-struct ConfirmedSection {
-    blocks: PalettedSection,
-    cached_summary: OnceLock<(Weak<MeshRegistry>, SectionSummary)>,
-}
-
-impl ConfirmedSection {
-    fn new(blocks: PalettedSection) -> Self {
-        Self {
-            blocks,
-            cached_summary: OnceLock::new(),
-        }
-    }
-
-    fn summary(&self, cells: &[u16], registry: &Arc<MeshRegistry>) -> SectionSummary {
-        let classify = || match self.blocks.as_single() {
-            Some(id) => SectionSummary::from_block(id, registry),
-            None => SectionSummary::from_sections(cells, registry),
-        };
-        let (owner, summary) = self
-            .cached_summary
-            .get_or_init(|| (Arc::downgrade(registry), classify()));
-        if owner.as_ptr() == Arc::as_ptr(registry) {
-            *summary
-        } else {
-            classify()
-        }
-    }
-}
-
-impl PartialEq for ConfirmedSection {
-    fn eq(&self, other: &Self) -> bool {
-        self.blocks == other.blocks
-    }
-}
-
-impl fmt::Debug for ConfirmedSection {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.blocks.fmt(f)
-    }
-}
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ChunkContent {
@@ -79,17 +40,6 @@ impl MeshNeighborhood<'_> {
             })
         })
     }
-}
-
-fn section_bytes(section: &PalettedSection) -> usize {
-    let dynamic = if let Some((_, palette, words)) = section.as_indexed() {
-        std::mem::size_of_val(palette) + std::mem::size_of_val(words)
-    } else if let Some(words) = section.as_direct() {
-        std::mem::size_of_val(words)
-    } else {
-        0
-    };
-    std::mem::size_of::<ConfirmedSection>() + 2 * std::mem::size_of::<usize>() + dynamic
 }
 
 impl ChunkContent {
@@ -120,6 +70,10 @@ impl ChunkContent {
             .is_some_and(world::is_empty_collision_block)
     }
 
+    pub(super) fn section_has_fluid(&self, section: usize) -> bool {
+        self.sections[section].has_fluid
+    }
+
     fn charge<'a>(
         sections: impl Iterator<Item = &'a PalettedSection>,
     ) -> Result<usize, ClientError> {
@@ -132,29 +86,6 @@ impl ChunkContent {
                 .ok_or(ClientError::Capacity)?;
         }
         Ok(bytes)
-    }
-}
-
-// Decode validated slots one packed word at a time.
-fn unpack_section(source: &PalettedSection, cells: &mut [u16]) {
-    debug_assert_eq!(cells.len(), BLOCKS_PER_SECTION);
-    if let Some(id) = source.as_single() {
-        cells.fill(id);
-    } else if let Some((bits, palette, words)) = source.as_indexed() {
-        let mask = (1 << bits) - 1;
-        for (out, &word) in cells.chunks_mut(64 / usize::from(bits)).zip(words) {
-            let mut word = word;
-            for cell in out {
-                *cell = palette[(word & mask) as usize];
-                word >>= bits;
-            }
-        }
-    } else if let Some(words) = source.as_direct() {
-        for (out, &word) in cells.chunks_exact_mut(4).zip(words) {
-            for (lane, cell) in out.iter_mut().enumerate() {
-                *cell = ((word >> (lane * 15)) & 0x7fff) as u16;
-            }
-        }
     }
 }
 

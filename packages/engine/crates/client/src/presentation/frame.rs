@@ -183,6 +183,8 @@ pub struct PlayerViewRecord {
     correction: Option<Correction>,
     mining: MiningState,
     mining_feedback: MiningFeedback,
+    pose: domain::PlayerPose,
+    eye_height: f32,
 }
 
 /// The `inventory-ui@1` record: the closed checked view payloads replace any

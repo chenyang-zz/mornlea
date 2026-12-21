@@ -2,63 +2,109 @@ use super::*;
 use crate::runtime_data;
 use crate::session::WorldBlockCursor;
 use engine::native::contracts::collision::{CellBoxes, CollisionError, CollisionWorld};
+use engine::native::contracts::physics::{FluidCellInfo, MovementWorld, PlayerMoveResult};
 
-#[derive(Clone, Copy)]
-pub(super) enum BorrowedEnvironment<'a> {
-    Grid(StepEnvironment<'a>),
-    World(&'a WorldConfirmed, Dimension),
+fn pose_to_engine(pose: PlayerPose) -> MovePose {
+    match pose {
+        PlayerPose::Standing => MovePose::Standing,
+        PlayerPose::Crouching => MovePose::Crouching,
+        PlayerPose::Swimming => MovePose::Swimming,
+    }
 }
 
-impl BorrowedEnvironment<'_> {
+fn pose_from_engine(pose: MovePose) -> PlayerPose {
+    match pose {
+        MovePose::Standing => PlayerPose::Standing,
+        MovePose::Crouching => PlayerPose::Crouching,
+        MovePose::Swimming => PlayerPose::Swimming,
+    }
+}
+
+pub(super) fn locomotion_to_engine(state: LocomotionState) -> MoveLocomotion {
+    MoveLocomotion {
+        pose: pose_to_engine(state.pose),
+        sprinting: state.sprinting,
+        swimming: state.swimming,
+        local_crouching: state.local_crouching,
+        was_touching_water: state.was_touching_water,
+        horizontal_collision: state.horizontal_collision,
+        previous_forward: state.previous_forward,
+        previous_shift: state.previous_shift,
+        no_jump_delay: state.no_jump_delay,
+        sprint_trigger: state.sprint_trigger,
+    }
+}
+
+pub(super) fn locomotion_from_engine(state: MoveLocomotion) -> LocomotionState {
+    LocomotionState {
+        pose: pose_from_engine(state.pose),
+        sprinting: state.sprinting,
+        swimming: state.swimming,
+        local_crouching: state.local_crouching,
+        was_touching_water: state.was_touching_water,
+        horizontal_collision: state.horizontal_collision,
+        previous_forward: state.previous_forward,
+        previous_shift: state.previous_shift,
+        no_jump_delay: state.no_jump_delay,
+        sprint_trigger: state.sprint_trigger,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BorrowedEnvironment<'a> {
+    world: &'a WorldConfirmed,
+    dimension: Dimension,
+}
+
+impl<'a> BorrowedEnvironment<'a> {
+    pub(super) fn new(world: &'a WorldConfirmed, dimension: Dimension) -> Self {
+        Self { world, dimension }
+    }
+
     pub(super) fn step(
         self,
         state: PhysicsState,
+        locomotion: LocomotionState,
+        peak_y: f32,
+        hunger: u8,
         control: &PlayerControl,
-    ) -> Result<(PhysicsState, [bool; 3], bool, bool), ClientError> {
-        let map_error = |error| match error {
-            KernelError::InvalidInput => ClientError::InvalidInput,
-            _ => ClientError::Internal,
+    ) -> Result<(PlayerMoveResult, LocomotionState, f32), ClientError> {
+        let mut movement_world = ClientMovementWorld {
+            cursor: self.world.block_cursor(self.dimension),
         };
-        let result = match self {
-            Self::Grid(environment) => {
-                let fluid = environment.body_in_fluid();
-                let motion = PreparedMotion::try_new(
-                    state,
-                    physics_controls(control, fluid),
-                    F1_DEFAULT_TUNING,
-                )
-                .map_err(map_error)?;
-                motion.resolve(*environment.grid()).map_err(map_error)?
-            }
-            Self::World(world, dimension) => {
-                let mut cursor = world.block_cursor(dimension);
-                let fluid = body_in_fluid(&mut cursor, state.position)?;
-                let motion = PreparedMotion::try_new(
-                    state,
-                    physics_controls(control, fluid),
-                    F1_DEFAULT_TUNING,
-                )
-                .map_err(map_error)?;
-                let sweep = motion.sweep();
-                validate_sweep_bounds(
-                    state.position,
-                    [sweep.minimum, sweep.maximum],
-                    F1_DEFAULT_TUNING.step_height,
-                )?;
-                motion
-                    .resolve_world(&mut ClientCollisionWorld { cursor })
-                    .map_err(|error| match error {
-                        CollisionError::InvalidInput => ClientError::InvalidInput,
-                        CollisionError::World(client_error) => client_error,
-                    })?
-            }
+        let fall_distance = if state.on_ground {
+            0.0
+        } else {
+            (peak_y - state.position[1]).max(0.0)
         };
-        Ok((
-            result.state,
-            result.clipped,
-            result.used_step,
-            result.hit_unknown,
-        ))
+        let input = PlayerMoveInput {
+            state,
+            locomotion: locomotion_to_engine(locomotion),
+            move_x: control.movement().move_x,
+            move_z: control.movement().move_z,
+            jump: control.movement().jump,
+            sprint_key: control.actions().sprinting,
+            sneak_key: control.actions().sneaking,
+            slow_item: control.actions().eating,
+            yaw: control.look().yaw(),
+            pitch: control.look().pitch(),
+            hunger,
+            standing_eye_height: DEFAULT_EYE_HEIGHT,
+            fall_distance,
+            tuning: PhysicsTuning::HORIZON_DEFAULT,
+        };
+        let result =
+            step_player_world(&mut movement_world, &input).map_err(|error| match error {
+                CollisionError::InvalidInput => ClientError::InvalidInput,
+                CollisionError::World(client_error) => client_error,
+            })?;
+        let next_locomotion = locomotion_from_engine(result.locomotion);
+        let next_peak_y = if result.state.on_ground || result.body_in_fluid {
+            result.state.position[1]
+        } else {
+            peak_y.max(result.state.position[1])
+        };
+        Ok((result, next_locomotion, next_peak_y))
     }
 
     pub(super) fn target(
@@ -67,65 +113,24 @@ impl BorrowedEnvironment<'_> {
         look: LookAngles,
         revision: ConfirmedRevision,
     ) -> Result<Option<RayTarget>, ClientError> {
-        match self {
-            Self::Grid(environment) => ray_target_grid(origin, look, revision, environment.grid()),
-            Self::World(world, dimension) => {
-                ray_target_world(origin, look, revision, world.block_cursor(dimension))
-            }
-        }
+        ray_target_world(
+            origin,
+            look,
+            revision,
+            self.world.block_cursor(self.dimension),
+        )
     }
 
     pub(super) fn block(self, position: BlockPos) -> Option<u16> {
-        match self {
-            Self::World(world, dimension) => world.block_at(dimension, position),
-            Self::Grid(_) => None,
-        }
+        self.world.block_at(self.dimension, position)
     }
 }
 
-fn checked_integer(value: f64) -> Result<i32, ClientError> {
-    if !value.is_finite() || value < f64::from(i32::MIN) || value > f64::from(i32::MAX) {
-        return Err(ClientError::InvalidInput);
-    }
-    Ok(value as i32)
-}
-
-fn validate_sweep_bounds(
-    position: [f32; 3],
-    sweep: [[f32; 3]; 2],
-    step_height: f32,
-) -> Result<(), ClientError> {
-    let lower = [
-        f64::from(position[0]) + f64::from(sweep[0][0]) - 0.3,
-        f64::from(position[1]) + f64::from(sweep[0][1]),
-        f64::from(position[2]) + f64::from(sweep[0][2]) - 0.3,
-    ];
-    let upper = [
-        f64::from(position[0]) + f64::from(sweep[1][0]) + 0.3,
-        f64::from(position[1]) + f64::from(sweep[1][1]) + 1.8 + f64::from(step_height),
-        f64::from(position[2]) + f64::from(sweep[1][2]) + 0.3,
-    ];
-    let mut count = 1u64;
-    for axis in 0..3 {
-        let min = checked_integer(lower[axis].floor() - 1.0)?;
-        let max = checked_integer(upper[axis].floor() + 1.0)?;
-        let length = i64::from(max) - i64::from(min) + 1;
-        let dim = u32::try_from(length).map_err(|_| ClientError::Capacity)?;
-        count = count
-            .checked_mul(u64::from(dim))
-            .ok_or(ClientError::Capacity)?;
-    }
-    if count == 0 || count > 4096 {
-        return Err(ClientError::Capacity);
-    }
-    Ok(())
-}
-
-struct ClientCollisionWorld<'a> {
+struct ClientMovementWorld<'a> {
     cursor: WorldBlockCursor<'a>,
 }
 
-impl CollisionWorld for ClientCollisionWorld<'_> {
+impl CollisionWorld for ClientMovementWorld<'_> {
     type Error = ClientError;
 
     fn cell(&mut self, pos: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
@@ -147,30 +152,27 @@ impl CollisionWorld for ClientCollisionWorld<'_> {
     }
 }
 
-fn body_in_fluid(
-    cursor: &mut WorldBlockCursor<'_>,
-    position: [f32; 3],
-) -> Result<bool, ClientError> {
-    let lower = [position[0] - 0.3, position[1], position[2] - 0.3];
-    let upper = [position[0] + 0.3, position[1] + 1.8, position[2] + 0.3];
-    let mut minimum = [0; 3];
-    let mut maximum = [0; 3];
-    for axis in 0..3 {
-        minimum[axis] = checked_integer(f64::from(lower[axis]).floor())?;
-        let ceiling = checked_integer(f64::from(upper[axis]).ceil())?;
-        maximum[axis] = (i64::from(ceiling) - 1).max(i64::from(minimum[axis])) as i32;
+impl MovementWorld for ClientMovementWorld<'_> {
+    fn fluid_cell(&mut self, pos: [i32; 3]) -> Result<Option<FluidCellInfo>, Self::Error> {
+        let Some(block) = self.cursor.block_at(BlockPos::new(pos[0], pos[1], pos[2])) else {
+            return Ok(None);
+        };
+        let above_is_water = block == ::world::WATER_FALLING_BLOCK
+            && pos[1]
+                .checked_add(1)
+                .and_then(|y| self.cursor.block_at(BlockPos::new(pos[0], y, pos[2])))
+                .is_some_and(::world::is_water);
+        Ok(Some(::world::fluid_cell_info(block, above_is_water)))
     }
-    for y in minimum[1]..=maximum[1] {
-        for x in minimum[0]..=maximum[0] {
-            for z in minimum[2]..=maximum[2] {
-                if cursor
-                    .block_at(BlockPos::new(x, y, z))
-                    .is_some_and(runtime_data::is_water)
-                {
-                    return Ok(true);
-                }
-            }
-        }
+
+    fn section_has_fluid(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
+        self.cursor.section_has_fluid(chunk, section_y)
     }
-    Ok(false)
+
+    fn is_thick_snow(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
+        Ok(self
+            .cursor
+            .block_at(BlockPos::new(pos[0], pos[1], pos[2]))
+            .is_some_and(::world::is_thick_snow))
+    }
 }

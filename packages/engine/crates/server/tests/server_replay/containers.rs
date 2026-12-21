@@ -2142,6 +2142,7 @@ fn sneaking_open_preserves_previous_exact_lease() {
                 sneaking: true,
             },
         })),
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

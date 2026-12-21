@@ -68,6 +68,7 @@ fn player_event(tick: u64) -> Event {
             on_ground: true,
         }),
         look: LookAngles::try_new(0.0, 0.0).expect("finite fixture look"),
+        locomotion: domain::LocomotionState::default(),
         ready: true,
         reset: false,
         mining: MiningState::Idle,

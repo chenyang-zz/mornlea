@@ -7,7 +7,7 @@ use std::path::PathBuf;
 fn defaults_pin_every_go_server_field() {
     let cfg = RuntimeConfig::defaults();
     let t = cfg.rule_tunables();
-    let p = t.physics();
+    let p = cfg.physics_parts();
 
     // version — packages/shared/config/config.go:33 CurrentVersion
     assert_eq!(cfg.version(), 1, "config.go:33 CurrentVersion");

@@ -290,7 +290,8 @@ pub(super) fn entity_hit(
             ActorKey::Passive(id) if projectile.kind == ProjectileKind::Arrow => (3, id.get()),
             _ => continue,
         };
-        let Some(t) = segment_aabb(origin, delta, actor.motion.position().get()) else {
+        let height = crate::core::actor_motion::actor_body_height(view, actor.key);
+        let Some(t) = segment_aabb(origin, delta, actor.motion.position().get(), height) else {
             continue;
         };
         if best.as_ref().is_none_or(|(_, old_t, old_rank, old_id)| {
@@ -301,9 +302,14 @@ pub(super) fn entity_hit(
     }
     best.map(|(key, t, _, _)| (key, t))
 }
-pub(super) fn segment_aabb(origin: [f32; 3], delta: [f32; 3], feet: [f32; 3]) -> Option<f32> {
+pub(super) fn segment_aabb(
+    origin: [f32; 3],
+    delta: [f32; 3],
+    feet: [f32; 3],
+    height: f32,
+) -> Option<f32> {
     let minimum = [feet[0] - 0.3, feet[1], feet[2] - 0.3];
-    let maximum = [feet[0] + 0.3, feet[1] + 1.8, feet[2] + 0.3];
+    let maximum = [feet[0] + 0.3, feet[1] + height, feet[2] + 0.3];
     let mut near: f32 = 0.0;
     let mut far: f32 = 1.0;
     for axis in 0..3 {

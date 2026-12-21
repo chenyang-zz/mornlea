@@ -228,6 +228,7 @@ fn stage_controls(
                     sneaking,
                 },
             })),
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,
@@ -860,6 +861,7 @@ fn night_entry_preserves_staged_workbench_anchor() {
         .stage(RuleEffect::Runtime(ActorRuntime {
             key: server::contracts::ActorKey::Player(one),
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,

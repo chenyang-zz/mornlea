@@ -2176,6 +2176,7 @@ fn bench_repack_impossible_is_hard_and_preserves_sibling() {
         .stage(RuleEffect::Runtime(ActorRuntime {
             key: stuck,
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,
@@ -2703,6 +2704,7 @@ fn raw_automatic_repack_failure(lifecycle: ActorLifecycle, missing_environment: 
         .stage(RuleEffect::Runtime(ActorRuntime {
             key: actor,
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,

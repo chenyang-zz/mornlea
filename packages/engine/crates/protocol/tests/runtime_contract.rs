@@ -2941,11 +2941,15 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
+        0,
+        0,
+        0,
     )
     .expect("active player state");
     let payload = active.encode().expect("encode active");
     assert_eq!(protocol::PlayerState::PACKET_ID, 3);
-    assert_eq!(payload.len(), 93);
+    assert_eq!(payload.len(), 97);
     // Mining state sits after the four boolean phase bits.
     assert_eq!(&payload[52..56], &[0x00, 0x00, 0x00, 0x01]);
     assert_eq!(&payload[56..60], &[0x01, 0x00, 0x00, 0x00]);
@@ -2992,10 +2996,14 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
+        0,
+        0,
+        0,
     )
     .expect("drowned player state");
     let payload = drowned.encode().expect("encode drowned");
-    assert_eq!(payload.len(), 93);
+    assert_eq!(payload.len(), 97);
     assert_eq!(&payload[74..76], &[0x01, 0x01]);
     assert_eq!(&payload[78..80], &[0x01, 0x01]);
     assert_eq!(
@@ -3032,10 +3040,14 @@ fn player_state_round_trip_preserves_golden_bytes() {
         128,
         -8,
         15,
+        0,
+        0,
+        0,
+        0,
     )
     .expect("seasonal player state");
     let payload = seasonal.encode().expect("encode seasonal");
-    assert_eq!(payload.len(), 93);
+    assert_eq!(payload.len(), 97);
     assert_eq!(payload[76], 12);
     assert_eq!(payload[88], protocol::WEATHER_RAIN);
     assert_eq!(payload[89], protocol::SEASON_AUTUMN);
@@ -3077,6 +3089,10 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         255,
         45,
         20,
+        0,
+        0,
+        0,
+        0,
     )
     .expect("active player state");
 

@@ -26,63 +26,71 @@ use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
 use client::input::InputProjectionState;
-use client::prediction::{PlayerProjectionState, PredictionReplay, StepEnvironment};
+use client::prediction::{PlayerProjectionState, PredictionReplay};
 use client::presentation::family_player_view::project_player_view;
 use client::presentation::{
     AcceptedObservation, AudioProjectionState, CorrectionReason, DiagnosticProjectionState,
     ErrorClassCounters, FiniteRay, LifecycleProjectionState, MovementIntent, Pose,
     ProducerIdentity, ProjectionView, PublicationConsumption, QueueCounters,
 };
+use client::session::WorldConfirmed;
 use client::session::mirror::MirrorProvider;
 use domain::{
-    BlockPos, ChunkPos, ContainerClosed, ContainerKind, ContainerRef, Dimension, Event, FiniteVec3,
-    HeldActions, LookAngles, MiningState, MiningStateParts, MotionState, MotionStateParts,
-    Movement, PlayerControl, PlayerControlParts, PlayerState, PlayerStateParts, Season,
-    SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    BlockPos, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, ContainerClosed, ContainerKind,
+    ContainerRef, Dimension, Event, FiniteVec3, HeldActions, LocomotionState, LookAngles,
+    MiningState, MiningStateParts, MotionState, MotionStateParts, Movement, PalettedSection,
+    PlayerControl, PlayerControlParts, PlayerState, PlayerStateParts, Season, SurvivalState,
+    SurvivalStateParts, Weather, WorldState, WorldStateParts, chunk_block_index,
 };
-use engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
 use protocol::ServerPacket;
 
 /// The epoch every fixture mirror, replay owner and observation key carries.
 const EPOCH: u64 = 7;
 
-// The walking fixture grid, the same shape the accepted prediction replay
-// cases use: one full-cube floor layer at the grid's lowest y (one block
-// below the walking plane) and air above it. Cells are laid out in the
-// native physics wrapper's order: y-major, then x, then z.
-const WALK_ORIGIN: [i32; 3] = [-4, -1, -8];
-const WALK_DIMS: [u32; 3] = [9, 6, 17];
-
-fn fixture_cells(dims: [u32; 3]) -> Vec<CollisionCell> {
-    let cube = Aabb {
-        minimum: [0.0; 3],
-        maximum: [1.0, 1.0, 1.0],
-    };
-    let empty = Aabb {
-        minimum: [0.0; 3],
-        maximum: [0.0; 3],
-    };
-    let mut cells = Vec::new();
-    for y in 0..dims[1] {
-        for _x in 0..dims[0] {
-            for _z in 0..dims[2] {
-                let floor = y == 0;
-                let mut boxes = [empty; 8];
-                let used = if floor {
-                    boxes[0] = cube;
-                    1u8
-                } else {
-                    0u8
-                };
-                cells.push(CollisionCell::try_new(true, boxes, used).expect("checked cell"));
+fn walking_world() -> WorldConfirmed {
+    let mut world = WorldConfirmed::default();
+    for cx in -1..=1 {
+        for cz in -1..=1 {
+            let mut sections =
+                Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
+            let mut words = vec![0u64; 1024];
+            for y in 0..16 {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let pos = BlockPos::new(cx * 16 + x, 3 * 16 - 64 + y, cz * 16 + z);
+                        if pos.y() == -1 {
+                            let index = chunk_block_index(pos) as usize % 4096;
+                            words[index / 4] |= 2u64 << ((index % 4) * 15);
+                        }
+                    }
+                }
             }
+            sections[3] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
+            world
+                .apply_snapshot(
+                    &ChunkSnapshot::try_new(ChunkSnapshotParts {
+                        dimension: Dimension::OVERWORLD,
+                        chunk: ChunkPos::new(cx, cz),
+                        revision: 1,
+                        sections,
+                    })
+                    .unwrap(),
+                    &limits(),
+                )
+                .unwrap();
         }
     }
-    cells
+    world
 }
 
-fn walking_grid(cells: &[CollisionCell]) -> CollisionGrid<'_> {
-    CollisionGrid::try_new(WALK_ORIGIN, WALK_DIMS, cells).expect("walking fixture grid")
+fn step_world(
+    replay: &mut PredictionReplay,
+    sequence: u64,
+    control: PlayerControl,
+    world: &WorldConfirmed,
+) -> Result<client::prediction::StepWitness, ClientError> {
+    replay.admit_through(sequence)?;
+    replay.predict_world(sequence, control, world, Dimension::OVERWORLD)
 }
 
 fn epoch(value: u64) -> SessionEpoch {
@@ -161,6 +169,7 @@ fn authority(
             on_ground: true,
         }),
         look,
+        locomotion: LocomotionState::default(),
         ready,
         reset: false,
         mining,
@@ -298,9 +307,7 @@ impl ViewFixture {
 /// header.
 #[test]
 fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
@@ -314,7 +321,7 @@ fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
     let adopted = replay
-        .apply_confirmed(&key, &begin, &environment)
+        .apply_world(&key, &begin, &world)
         .expect("the first authority begins prediction");
     assert!(
         adopted.reset(),
@@ -323,9 +330,7 @@ fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
 
     replay.begin_frame();
     let control = forward(0.4);
-    let witness = replay
-        .predict_step(1, control, &environment)
-        .expect("journaled prediction step");
+    let witness = step_world(&mut replay, 1, control, &world).expect("journaled prediction step");
     let player = replay.projection().expect("attributable projection state");
 
     let fixture = ViewFixture::new();
@@ -389,9 +394,7 @@ fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
 /// one, and keeps the replayed remaining step explicitly attributed.
 #[test]
 fn acknowledged_correction_publishes_reason_and_sequence() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
@@ -404,17 +407,11 @@ fn acknowledged_correction_publishes_reason_and_sequence() {
         MiningState::Idle,
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     replay.begin_frame();
     let control = forward(0.4);
-    replay
-        .predict_step(1, control, &environment)
-        .expect("first journaled step");
-    replay
-        .predict_step(2, control, &environment)
-        .expect("second journaled step");
+    step_world(&mut replay, 1, control, &world).expect("first journaled step");
+    step_world(&mut replay, 2, control, &world).expect("second journaled step");
 
     let corrected = authority(
         2,
@@ -426,7 +423,7 @@ fn acknowledged_correction_publishes_reason_and_sequence() {
     );
     let (_, corrected_key) = commit(&mut provider, EPOCH, Event::PlayerState(corrected));
     let outcome = replay
-        .apply_confirmed(&corrected_key, &corrected, &environment)
+        .apply_world(&corrected_key, &corrected, &world)
         .expect("the correction admits");
     assert_eq!(outcome.acknowledged(), 1);
     assert_eq!(outcome.replayed(), 1);
@@ -469,9 +466,7 @@ fn acknowledged_correction_publishes_reason_and_sequence() {
 /// replayed remainder stays explicitly attributed.
 #[test]
 fn rejected_input_publishes_rejected_reason_and_sequence() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
@@ -484,20 +479,14 @@ fn rejected_input_publishes_rejected_reason_and_sequence() {
         MiningState::Idle,
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     replay.begin_frame();
     let control = forward(0.0);
-    replay
-        .predict_step(1, control, &environment)
-        .expect("first journaled step");
-    replay
-        .predict_step(2, control, &environment)
-        .expect("second journaled step");
+    step_world(&mut replay, 1, control, &world).expect("first journaled step");
+    step_world(&mut replay, 2, control, &world).expect("second journaled step");
 
     let removed = replay
-        .reject(1, &environment)
+        .reject_world(1, &world, Dimension::OVERWORLD)
         .expect("the rejection removes its prediction")
         .expect("the removed sequence is published");
     assert_eq!(removed.sequence(), 1);
@@ -526,9 +515,7 @@ fn rejected_input_publishes_rejected_reason_and_sequence() {
 /// confirmed authority's own pose, look and ground bit.
 #[test]
 fn exhausted_journal_publishes_no_prediction_and_never_relabels() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
@@ -541,17 +528,11 @@ fn exhausted_journal_publishes_no_prediction_and_never_relabels() {
         MiningState::Idle,
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     replay.begin_frame();
     let control = forward(0.4);
-    replay
-        .predict_step(1, control, &environment)
-        .expect("first journaled step");
-    replay
-        .predict_step(2, control, &environment)
-        .expect("second journaled step");
+    step_world(&mut replay, 1, control, &world).expect("first journaled step");
+    step_world(&mut replay, 2, control, &world).expect("second journaled step");
 
     let corrected = authority(
         2,
@@ -563,7 +544,7 @@ fn exhausted_journal_publishes_no_prediction_and_never_relabels() {
     );
     let (_, corrected_key) = commit(&mut provider, EPOCH, Event::PlayerState(corrected));
     let outcome = replay
-        .apply_confirmed(&corrected_key, &corrected, &environment)
+        .apply_world(&corrected_key, &corrected, &world)
         .expect("the acknowledgement admits");
     assert_eq!(outcome.acknowledged(), 2);
     assert_eq!(outcome.replayed(), 0);
@@ -636,9 +617,7 @@ fn look_ray_is_always_inside_the_checked_finite_domain() {
     );
     assert!(FiniteRay::try_new([0.0, 64.0, 0.0], look(0.0, 0.0), 6.0).is_ok());
 
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
     let begin = authority(
@@ -650,13 +629,9 @@ fn look_ray_is_always_inside_the_checked_finite_domain() {
         MiningState::Idle,
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     replay.begin_frame();
-    replay
-        .predict_step(1, forward(0.4), &environment)
-        .expect("journaled prediction step");
+    step_world(&mut replay, 1, forward(0.4), &world).expect("journaled prediction step");
 
     let player = replay.projection().expect("attributable projection state");
     let fixture = ViewFixture::new();
@@ -725,9 +700,7 @@ fn absent_ray_and_default_authority_publish_no_invented_values() {
 /// fabricated correction and no predicted pose.
 #[test]
 fn not_ready_authority_publishes_no_correction_and_no_prediction() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
@@ -741,7 +714,7 @@ fn not_ready_authority_publishes_no_correction_and_no_prediction() {
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(not_ready));
     replay
-        .apply_confirmed(&key, &not_ready, &environment)
+        .apply_world(&key, &not_ready, &world)
         .expect("the not-ready observation admits");
 
     let player = replay
@@ -770,9 +743,7 @@ fn not_ready_authority_publishes_no_correction_and_no_prediction() {
 /// and a foreign observation never enters this one.
 #[test]
 fn stale_epoch_inputs_reject_whole_projection_without_partial_output() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
     let begin = authority(
@@ -784,9 +755,7 @@ fn stale_epoch_inputs_reject_whole_projection_without_partial_output() {
         MiningState::Idle,
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     let player = replay.projection().expect("attributable projection state");
 
     let fixture = ViewFixture::new();
@@ -833,9 +802,7 @@ fn stale_epoch_inputs_reject_whole_projection_without_partial_output() {
 /// pose.
 #[test]
 fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
     let begin = authority(
@@ -847,13 +814,9 @@ fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
         MiningState::Idle,
     );
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     replay.begin_frame();
-    replay
-        .predict_step(1, forward(0.4), &environment)
-        .expect("journaled prediction step");
+    step_world(&mut replay, 1, forward(0.4), &world).expect("journaled prediction step");
     assert!(
         replay
             .projection()
@@ -886,7 +849,7 @@ fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
         Event::PlayerState(fresh_begin),
     );
     let adopted = replay
-        .apply_confirmed(&fresh_key, &fresh_begin, &environment)
+        .apply_world(&fresh_key, &fresh_begin, &world)
         .expect("the fresh authority begins prediction");
     assert!(adopted.reset());
 
@@ -922,22 +885,16 @@ fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
 /// authoritative confirmation carries the idle swing.
 #[test]
 fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
-    let cells = fixture_cells(WALK_DIMS);
-    let grid = walking_grid(&cells);
-    let environment = StepEnvironment::new(grid, false);
+    let world = walking_world();
     let mut provider = admitted_mirror(EPOCH);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
     let swing = active_mining();
     let begin = authority(1, 0, [0.5, 0.0, 0.5], look(0.2, -0.1), true, swing);
     let (_, key) = commit(&mut provider, EPOCH, Event::PlayerState(begin));
-    replay
-        .apply_confirmed(&key, &begin, &environment)
-        .expect("begins");
+    replay.apply_world(&key, &begin, &world).expect("begins");
     replay.begin_frame();
-    replay
-        .predict_step(1, forward(0.4), &environment)
-        .expect("journaled prediction step");
+    step_world(&mut replay, 1, forward(0.4), &world).expect("journaled prediction step");
     let player = replay.projection().expect("attributable projection state");
     assert_eq!(player.mining(), &swing);
 
@@ -1032,7 +989,7 @@ fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
         .expect("the newer player observation is retained")
         .key();
     replay
-        .apply_confirmed(&stopped_key, &stopped, &environment)
+        .apply_world(&stopped_key, &stopped, &world)
         .expect("the newer authority admits");
     let player = replay.projection().expect("attributable projection state");
     let records =

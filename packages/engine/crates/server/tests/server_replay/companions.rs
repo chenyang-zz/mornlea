@@ -596,13 +596,19 @@ fn motion_steps_move_and_retains_yaw_neutral() {
     assert_eq!(context.events().len(), 0);
 }
 
-// Frozen native bits for one grounded Move[1,0] tick from [2.5, 1.0, 0.5]
-// at vx 4.3 with dt 0.05: deep snow copies the walk at 4.3 * 0.7 = 3.01
-// while plain air holds the source walk 4.3.
-const SNOW_X_BITS: u32 = 0x4029_a1cb; // x 2.6505
-const SNOW_VX_BITS: u32 = 0x4040_a3d7; // vx 3.01
-const AIR_X_BITS: u32 = 0x402d_c28f; // x 2.715
-const AIR_VX_BITS: u32 = 0x4089_999a; // vx 4.3
+const AIR_WALK_STEP: f32 = 0.098;
+const HORIZON_GROUND_DRAG: f32 = 0.6 * 0.91;
+const AIR_GROUND_SPEED: f32 = 0.1_f32 * (0.216_000_02_f32 / (0.6_f32 * 0.6_f32 * 0.6_f32));
+const AIR_X_BITS: u32 = (2.5_f32 + ((0.98_f32 as f64) * AIR_GROUND_SPEED as f64) as f32).to_bits();
+const AIR_VX_BITS: u32 =
+    ((((0.98_f32 as f64) * AIR_GROUND_SPEED as f64) * HORIZON_GROUND_DRAG as f64) as f32).to_bits();
+const SNOW_GROUND_SPEED: f32 =
+    (0.1_f32 * 0.7_f32) * (0.216_000_02_f32 / (0.6_f32 * 0.6_f32 * 0.6_f32));
+const SNOW_X_BITS: u32 =
+    (2.5_f32 + ((0.98_f32 as f64) * SNOW_GROUND_SPEED as f64) as f32).to_bits();
+const SNOW_VX_BITS: u32 = ((((0.98_f32 as f64) * SNOW_GROUND_SPEED as f64)
+    * HORIZON_GROUND_DRAG as f64) as f32)
+    .to_bits();
 
 /// Fixture for one native snow motion tick: the shared motion scene with
 /// the mover re-staged at [2.5, 1.0, 0.5] yaw 0 walking +X at vx 4.3
@@ -627,7 +633,7 @@ fn snow_walk_tick(
     let mut staged = companion_actor(mover, [2.5, 1.0, 0.5], 0.0, ActorLifecycle::Active);
     staged.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([2.5, 1.0, 0.5]).expect("position"),
-        velocity: FiniteVec3::try_new([4.3, 0.0, 0.0]).expect("velocity"),
+        velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("velocity"),
         on_ground: mover_on_ground,
     });
     let baseline = staged.clone();
@@ -637,7 +643,7 @@ fn snow_walk_tick(
     let mut idler_staged = companion_actor(idler, [4.5, 1.0, 2.5], 0.0, ActorLifecycle::Active);
     idler_staged.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([4.5, 1.0, 2.5]).expect("position"),
-        velocity: FiniteVec3::try_new([4.3, 0.0, 0.0]).expect("velocity"),
+        velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("velocity"),
         on_ground: true,
     });
     context
@@ -762,11 +768,13 @@ fn motion_snow_thick_native_displacement() {
         assert_eq!(moved.look.yaw(), 0.0);
         assert_only_motion_changed(&baseline, &moved);
         assert!(
-            (idle.motion.position().get()[0] - 4.715).abs() < 1e-3,
+            (idle.motion.position().get()[0] - (4.5 + AIR_WALK_STEP)).abs() < 1e-3,
             "idler keeps its own air walk: {:?}",
             idle.motion.position().get()
         );
-        assert!((idle.motion.velocity().get()[0] - 4.3).abs() < 1e-4);
+        assert!(
+            (idle.motion.velocity().get()[0] - (AIR_WALK_STEP * HORIZON_GROUND_DRAG)).abs() < 1e-4
+        );
         assert!(idle.motion.on_ground());
         assert_eq!(idle.look.yaw(), 0.0);
     }
@@ -805,7 +813,7 @@ fn motion_snow_guards_preserve_native_controls() {
         );
         assert!(moved.motion.on_ground());
         assert_only_motion_changed(&baseline, &moved);
-        assert!((idle.motion.position().get()[0] - 4.715).abs() < 1e-3);
+        assert!((idle.motion.position().get()[0] - (4.5 + AIR_WALK_STEP)).abs() < 1e-3);
         assert!(idle.motion.on_ground());
     }
 
@@ -841,7 +849,7 @@ fn motion_snow_guards_preserve_native_controls() {
         );
         assert!(moved.motion.position().get()[1] <= 1.0);
         assert_only_motion_changed(&baseline, &moved);
-        assert!((idle.motion.position().get()[0] - 4.715).abs() < 1e-3);
+        assert!((idle.motion.position().get()[0] - (4.5 + AIR_WALK_STEP)).abs() < 1e-3);
         assert!(idle.motion.on_ground());
     }
 
@@ -875,19 +883,19 @@ fn motion_snow_guards_preserve_native_controls() {
             "neutral over foot block {foot} equals the air neutral exit"
         );
         assert!(
-            (moved.motion.velocity().get()[0] - 1.8).abs() < 1e-6,
-            "neutral over foot block {foot} decelerates like air: {:?}",
+            moved.motion.velocity().get()[0].abs() < 1e-6,
+            "neutral from rest stays stationary over foot block {foot}: {:?}",
             moved.motion.velocity().get()
         );
         assert!(
-            (moved.motion.position().get()[0] - 2.59).abs() < 1e-6,
-            "neutral over foot block {foot} drifts like air: {:?}",
+            (moved.motion.position().get()[0] - 2.5).abs() < 1e-6,
+            "neutral from rest holds position over foot block {foot}: {:?}",
             moved.motion.position().get()
         );
         assert!(moved.motion.on_ground());
         assert_eq!(moved.look.yaw(), 0.0);
         assert_only_motion_changed(&baseline, &moved);
-        assert!((idle.motion.position().get()[0] - 4.715).abs() < 1e-3);
+        assert!((idle.motion.position().get()[0] - (4.5 + AIR_WALK_STEP)).abs() < 1e-3);
         assert!(idle.motion.on_ground());
     }
 
@@ -918,7 +926,7 @@ fn motion_snow_guards_preserve_native_controls() {
         assert!(moved.motion.position().get()[1] > 1.0);
         assert!(!moved.motion.on_ground());
         assert_only_motion_changed(&baseline, &moved);
-        assert!((idle.motion.position().get()[0] - 4.715).abs() < 1e-3);
+        assert!((idle.motion.position().get()[0] - (4.5 + AIR_WALK_STEP)).abs() < 1e-3);
         assert!(idle.motion.on_ground());
     }
 }

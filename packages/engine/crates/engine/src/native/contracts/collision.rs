@@ -3,6 +3,8 @@ use super::KernelError;
 pub const COLLISION_EPSILON: f64 = 1.0e-7;
 pub const PLAYER_WIDTH: f64 = 0.6;
 pub const PLAYER_HEIGHT: f64 = 1.8;
+pub const CROUCH_HEIGHT: f64 = 1.5;
+pub const SWIM_HEIGHT: f64 = 0.6;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CollisionBox {

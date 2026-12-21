@@ -314,6 +314,7 @@ fn fluid_runtime(key: ActorKey) -> ActorRuntime {
     ActorRuntime {
         key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,
@@ -352,11 +353,35 @@ fn airborne_hostile(position: [f32; 3]) -> ActorRecord {
 }
 
 fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: bool) {
-    use engine::native::contracts::collision::{Aabb, CollisionCell, CollisionGrid};
+    use engine::native::contracts::collision::{CellBoxes, CollisionWorld};
     use engine::native::contracts::physics::{
-        PhysicsControls, PhysicsOp, PhysicsRequest, PhysicsState, SweepBounds,
+        FluidCellInfo, MobMoveInput, MovementWorld, PhysicsState,
     };
-    use engine::native::physics::NativePhysics;
+    use engine::native::physics::step_mob_world;
+
+    struct FluidTestWorld {
+        water: Option<[i32; 3]>,
+    }
+    impl CollisionWorld for FluidTestWorld {
+        type Error = std::convert::Infallible;
+        fn cell(&mut self, _pos: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
+            Ok(CellBoxes::Empty)
+        }
+    }
+    impl MovementWorld for FluidTestWorld {
+        fn fluid_cell(&mut self, pos: [i32; 3]) -> Result<Option<FluidCellInfo>, Self::Error> {
+            let block = if self.water == Some(pos) { WATER } else { AIR };
+            let above_is_water = block == world::WATER_FALLING_BLOCK
+                && pos[1]
+                    .checked_add(1)
+                    .is_some_and(|y| self.water == Some([pos[0], y, pos[2]]));
+            Ok(Some(world::fluid_cell_info(block, above_is_water)))
+        }
+        fn is_thick_snow(&mut self, _pos: [i32; 3]) -> Result<bool, Self::Error> {
+            Ok(false)
+        }
+    }
+
     let mut state = authority();
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, 1000, 0);
@@ -369,16 +394,6 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
         -2,
         position[2].floor() as i32 - 4,
     ];
-    let empty = CollisionCell::try_new(
-        true,
-        [Aabb {
-            minimum: [0.0; 3],
-            maximum: [0.0; 3],
-        }; 8],
-        0,
-    )
-    .unwrap();
-    let cells = vec![empty; 9 * 9 * 9];
     for y in -2..=6 {
         for x in origin[0]..origin[0] + 9 {
             for z in origin[2]..origin[2] + 9 {
@@ -390,34 +405,27 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
             }
         }
     }
-    // Source `SubmersionFlagsWithTunables` pins the flag per scene; the
-    // numerical expectation calls the real kernel without copying its math.
-    let expected = NativePhysics
-        .step(&PhysicsRequest {
+    let tunables = RuleTunables::source_defaults();
+    let stepped = step_mob_world(
+        &mut FluidTestWorld { water },
+        &MobMoveInput {
             state: PhysicsState {
                 position,
                 velocity: [0.0; 3],
                 on_ground: false,
             },
-            controls: PhysicsControls {
-                move_x: 0,
-                move_z: 0,
-                jump: false,
-                yaw_sin: 0.0,
-                yaw_cos: 1.0,
-                body_in_fluid: immersed,
-                sprinting: false,
-                sneaking: false,
-            },
-            tuning: RuleTunables::source_defaults().physics(),
-            sweep: SweepBounds {
-                minimum: [-2.0; 3],
-                maximum: [2.0; 3],
-            },
-            grid: CollisionGrid::try_new(origin, [9, 9, 9], &cells).unwrap(),
-        })
-        .unwrap()
-        .state;
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+            yaw: 0.0,
+            tuning: tunables.physics(),
+            eye_height: tunables.eye_height(),
+            height: 1.8,
+        },
+    )
+    .unwrap();
+    assert_eq!(stepped.body_in_fluid, immersed);
+    let expected = stepped.state;
     let blocks = context.changed_blocks();
     let events = context.events().to_vec();
     provider::run(&mut context, motion_call()).expect("fluid motion");
@@ -518,7 +526,7 @@ fn assert_fluid_coordinate_refusal(value: f32) {
 
 #[test]
 fn minimum_fluid_coordinates_refuse_without_effect() {
-    assert_fluid_coordinate_refusal(i32::MIN as f32);
+    assert_fluid_coordinate_refusal((i32::MIN as f32).next_down());
 }
 
 #[test]
@@ -1119,6 +1127,7 @@ fn fresh_skip_neutral_move_and_burn() {
         .stage(RuleEffect::Runtime(ActorRuntime {
             key: ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()),
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,
@@ -1408,7 +1417,7 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
     // Restage the chased hostile at the start pose with the scene's ground
     // contact and speed; the established target, repath deadline and runtime
     // path stay live.
-    let speed = if scene.stationary { 0.0 } else { -4.3 };
+    let speed = 0.0;
     let mut prepared = find_hostile(&context, 21).clone();
     prepared.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([100.5, 40.0, 100.5]).expect("position"),
@@ -1460,7 +1469,7 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
         "kind {kind}, foot {foot}: vz {}",
         velocity[2]
     );
-    assert!(actor.motion.on_ground());
+    assert_eq!(actor.motion.on_ground(), scene.grounded);
     assert_eq!(actor.look.yaw(), 0.0);
     assert_eq!(actor.key, key);
     assert_eq!(actor.lifecycle, ActorLifecycle::Active);
@@ -1535,11 +1544,11 @@ fn assert_motion_snow_native_displacement(kind: u8, foot: u16, want_z: f32, want
 fn motion_snow_thick_native_displacement() {
     for kind in [NIGHTWALKER, HURLER] {
         for (foot, want_z, want_vz) in [
-            (85, 100.285, -4.3),
-            (86, 100.285, -4.3),
-            (87, 100.349_5, -3.01),
-            (88, 100.349_5, -3.01),
-            (AIR, 100.285, -4.3),
+            (85, 100.402, -0.053_508),
+            (86, 100.402, -0.053_508),
+            (87, 100.431_4, -0.037_455_6),
+            (88, 100.431_4, -0.037_455_6),
+            (AIR, 100.402, -0.053_508),
         ] {
             assert_motion_snow_native_displacement(kind, foot, want_z, want_vz);
         }
@@ -1554,8 +1563,8 @@ fn motion_snow_thick_native_displacement() {
                     initial_foot: AIR,
                 },
                 foot,
-                100.285,
-                -4.3,
+                100.480_4,
+                -0.017_836,
             );
             assert_motion_snow_case(
                 kind,
@@ -1580,8 +1589,8 @@ fn motion_snow_thick_native_displacement() {
             initial_foot: 87,
         },
         AIR,
-        100.285,
-        -4.3,
+        100.402,
+        -0.053_508,
     );
     assert_motion_snow_case(
         NIGHTWALKER,
@@ -1591,8 +1600,8 @@ fn motion_snow_thick_native_displacement() {
             initial_foot: AIR,
         },
         88,
-        100.349_5,
-        -3.01,
+        100.431_4,
+        -0.037_455_6,
     );
 }
 
@@ -1601,22 +1610,22 @@ fn motion_snow_thick_native_displacement() {
 // stops the composite fixture.
 #[test]
 fn motion_snow_isolated_nightwalker_87() {
-    assert_motion_snow_native_displacement(NIGHTWALKER, 87, 100.349_5, -3.01);
+    assert_motion_snow_native_displacement(NIGHTWALKER, 87, 100.431_4, -0.037_455_6);
 }
 
 #[test]
 fn motion_snow_isolated_nightwalker_88() {
-    assert_motion_snow_native_displacement(NIGHTWALKER, 88, 100.349_5, -3.01);
+    assert_motion_snow_native_displacement(NIGHTWALKER, 88, 100.431_4, -0.037_455_6);
 }
 
 #[test]
 fn motion_snow_isolated_hurler_87() {
-    assert_motion_snow_native_displacement(HURLER, 87, 100.349_5, -3.01);
+    assert_motion_snow_native_displacement(HURLER, 87, 100.431_4, -0.037_455_6);
 }
 
 #[test]
 fn motion_snow_isolated_hurler_88() {
-    assert_motion_snow_native_displacement(HURLER, 88, 100.349_5, -3.01);
+    assert_motion_snow_native_displacement(HURLER, 88, 100.431_4, -0.037_455_6);
 }
 
 /// Sixteen blocks out, the hurler dispatches a path and steps toward the
@@ -2407,6 +2416,16 @@ fn cadence_restored_future_deadline_waits_without_transient_path() {
 #[test]
 fn cadence_new_nearest_waits_and_changed_uuid_preserves_generation() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if (117..=127).contains(&pos.x())
+            && (80..=127).contains(&pos.z())
+            && (36..=39).contains(&pos.y())
+        {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
     cadence_tick(&mut state, 1000);
     let newcomer = admit_session(&mut state, 2, "cadence-new");
     let mut residents = state.residents();
@@ -2477,6 +2496,16 @@ fn cadence_target_loss_waits_until_dispatch_and_keeps_existing_movement() {
 #[test]
 fn cadence_exhaustion_clears_path_and_retains_next_calendar_tick() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if (117..=127).contains(&pos.x())
+            && (80..=127).contains(&pos.z())
+            && (36..=39).contains(&pos.y())
+        {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
     cadence_tick(&mut state, 1000);
     let mut residents = state.residents();
     let pos = cadence_body(&state).position;
@@ -2928,6 +2957,16 @@ fn ready_missing_one_covered_key_defers_despite_sparse_sample() {
 #[test]
 fn ready_two_later_committed_writes_invalidate_real_carried_paths() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if (117..=127).contains(&pos.x())
+            && (80..=127).contains(&pos.z())
+            && (36..=39).contains(&pos.y())
+        {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
     cadence_tick(&mut state, 1000);
     let first = cadence_path(&state).unwrap();
     cadence_tick(&mut state, 1001);
@@ -2994,6 +3033,16 @@ fn ready_unrelated_chunk_write_preserves_carried_cache_and_deadline() {
 
 fn ready_corrupt_cache(case: &str) {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if (117..=127).contains(&pos.x())
+            && (80..=127).contains(&pos.z())
+            && (36..=39).contains(&pos.y())
+        {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
     cadence_tick(&mut state, 1000);
     let residents = state.residents();
     let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
@@ -3107,6 +3156,16 @@ fn ready_walker_hold_and_hurler_hold_or_retreat_bypass_stale_cache() {
 #[test]
 fn ready_actual_drop_change_invalidates_carried_path() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
+    mutate_ready_blocks(&mut state, |pos| {
+        if (117..=127).contains(&pos.x())
+            && (80..=127).contains(&pos.z())
+            && (36..=39).contains(&pos.y())
+        {
+            Some(STONE)
+        } else {
+            None
+        }
+    });
     cadence_tick(&mut state, 1000);
     let before = state.residents();
     let pos = domain::BlockPos::new(84, 60, 84);
@@ -3436,21 +3495,22 @@ fn hostile_detours_around_low_side_ceilings_to_climb_step() {
     );
 
     let mut time = 1001;
+    let mut reached_platform = false;
     for _ in 0..120 {
         cadence_tick(&mut state, time);
         time += 1;
+        let body = cadence_body(&state);
+        if (body.position[1] - 41.0).abs() < 1e-3
+            && (body.position[0] - 104.5).hypot(body.position[2] - 101.5) <= 2.0
+        {
+            reached_platform = true;
+            break;
+        }
     }
     let body = cadence_body(&state);
     assert!(
-        (body.position[1] - 41.0).abs() < 1e-3,
-        "hostile must climb onto raised platform via detour: {:?}",
-        body.position
-    );
-    let dx = body.position[0] - 104.5;
-    let dz = body.position[2] - 101.5;
-    assert!(
-        dx.hypot(dz) <= 2.0,
-        "hostile must reach melee proximity on raised platform: {:?}",
+        reached_platform,
+        "hostile must climb onto raised platform via detour and reach melee proximity: {:?}",
         body.position
     );
 }

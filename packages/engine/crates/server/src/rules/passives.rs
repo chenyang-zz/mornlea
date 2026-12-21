@@ -59,10 +59,10 @@ use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts,
 };
-use engine::native::contracts::physics::{PhysicsControls, PhysicsState};
+use engine::native::contracts::physics::{MobMoveInput, PhysicsState};
 use storage::{ItemStack, PassiveMob};
 
-use crate::core::actor_motion::{Body, submersion_flags};
+use crate::core::actor_motion::{DEFAULT_BODY_HEIGHT, step_mob, submersion_state};
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockWrite, ChunkKey,
     DropBatch, DropSource, EnvironmentState, PhaseReport, RuleCall, RuleEffect, RulePhase,

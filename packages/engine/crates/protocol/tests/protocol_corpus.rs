@@ -2831,6 +2831,10 @@ fn player_state_request(
         byte_field(case, "season_progress"),
         i8_field(case, "temperature"),
         byte_field(case, "armor_points"),
+        0,
+        0,
+        0,
+        0,
     )
 }
 

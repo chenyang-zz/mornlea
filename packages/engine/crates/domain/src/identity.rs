@@ -152,6 +152,7 @@ pub enum DomainError {
     /// it names no cell inside the chunk the record announces and the value
     /// is rejected rather than clamped to the last cell.
     InvalidBlockIndex,
+    InvalidLocomotionState,
 }
 
 /// Reports whether the 16 bytes are a non-zero UUIDv4 in wire order.

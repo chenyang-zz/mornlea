@@ -1,6 +1,6 @@
 {
   "category": "packet",
-  "encoded_payload_digest": "sha256:3391c4a4c541ed5674b0a7902545cd18d8d270a20d3eab0b982f552ef472a430",
+  "encoded_payload_digest": "sha256:1342d3097cf164cc0d345ef16b8e4631b606ea92aa596fcd4541f9c786b49697",
   "fields": {
     "armor_points": 20,
     "day_phase_offset": 23999,
@@ -43,4 +43,3 @@
   },
   "kind": "ok"
 }
-

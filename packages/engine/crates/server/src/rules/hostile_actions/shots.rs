@@ -86,6 +86,7 @@ pub(super) fn settle_shot(
         None => ActorRuntime {
             key: shot.key,
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,

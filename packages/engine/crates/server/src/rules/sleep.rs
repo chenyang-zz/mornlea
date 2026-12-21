@@ -379,6 +379,7 @@ fn entry_runtime(
     Ok(ActorRuntime {
         key: record.key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

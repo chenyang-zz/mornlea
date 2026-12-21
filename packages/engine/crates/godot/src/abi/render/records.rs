@@ -252,6 +252,21 @@ pub(super) fn render_records(records: &FamilyRecords) -> BoundaryValue {
                         ),
                         ("mining", mining(record.mining())),
                         ("mining_feedback", mining_feedback(record.mining_feedback())),
+                        (
+                            "pose",
+                            BoundaryValue::Text(
+                                match record.pose() {
+                                    domain::PlayerPose::Standing => "Standing",
+                                    domain::PlayerPose::Crouching => "Crouching",
+                                    domain::PlayerPose::Swimming => "Swimming",
+                                }
+                                .to_owned(),
+                            ),
+                        ),
+                        (
+                            "eye_height",
+                            BoundaryValue::Float(f64::from(record.eye_height())),
+                        ),
                     ])
                 })
                 .collect(),

@@ -62,6 +62,7 @@ pub enum ActorAux {
 pub struct ActorRuntime {
     pub key: ActorKey,
     pub controls: Option<PlayerControl>,
+    pub locomotion: domain::LocomotionState,
     pub has_view: bool,
     pub reset: bool,
     pub attack_cooldown: u32,
@@ -256,45 +257,11 @@ impl RuleTunables {
 }
 
 fn source_physics() -> PhysicsTuning {
-    PhysicsTuning {
-        fixed_delta_seconds: 0.05,
-        step_height: 0.6,
-        walk_speed: 4.3,
-        ground_acceleration: 40.0,
-        ground_deceleration: 50.0,
-        air_acceleration: 8.0,
-        jump_speed: 8.4,
-        gravity: 32.0,
-        terminal_fall_speed: 78.4,
-        fluid_gravity: 6.4,
-        fluid_sink_speed: 3.0,
-        fluid_ascend_speed: 4.0,
-        fluid_horizontal_drag: 0.8,
-        sprint_speed_multiplier: 1.3,
-        sneak_speed_multiplier: 0.3,
-    }
+    PhysicsTuning::HORIZON_DEFAULT
 }
 
 fn physics_finite(tuning: PhysicsTuning) -> bool {
-    [
-        tuning.fixed_delta_seconds,
-        tuning.step_height,
-        tuning.walk_speed,
-        tuning.ground_acceleration,
-        tuning.ground_deceleration,
-        tuning.air_acceleration,
-        tuning.jump_speed,
-        tuning.gravity,
-        tuning.terminal_fall_speed,
-        tuning.fluid_gravity,
-        tuning.fluid_sink_speed,
-        tuning.fluid_ascend_speed,
-        tuning.fluid_horizontal_drag,
-        tuning.sprint_speed_multiplier,
-        tuning.sneak_speed_multiplier,
-    ]
-    .into_iter()
-    .all(|value| value.is_finite())
+    tuning.is_finite()
 }
 
 #[derive(Clone, Debug, PartialEq)]

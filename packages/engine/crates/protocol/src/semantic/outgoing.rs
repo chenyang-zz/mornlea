@@ -96,6 +96,10 @@ impl TryFrom<Event> for ServerPacket {
                     season_progress: state.world().season_progress(),
                     temperature: state.world().temperature(),
                     armor_points: state.survival().armor_points(),
+                    pose: state.locomotion().pose.wire_id(),
+                    locomotion_flags: state.locomotion().flags_byte(),
+                    no_jump_delay: state.locomotion().no_jump_delay,
+                    sprint_trigger: state.locomotion().sprint_trigger,
                 };
                 record.validate()?;
                 Ok(ServerPacket::PlayerState(record))

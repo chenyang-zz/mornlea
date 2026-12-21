@@ -273,7 +273,7 @@ fn negative_zero_bad_fixtures_fail_for_go_reasons() {
 /// field name.
 fn effective_values(config: &RuntimeConfig) -> Value {
     let t = config.rule_tunables();
-    let p = t.physics();
+    let p = config.physics_parts();
     let mut map = serde_json::Map::new();
     let mut put = |key: &str, value: f64| {
         map.insert(key.to_owned(), Value::from(value));

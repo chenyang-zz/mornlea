@@ -99,6 +99,13 @@ impl TryFrom<ServerPacket> for Event {
                             temperature: state.temperature,
                         })
                         .map_err(wire_error)?,
+                        locomotion: domain::LocomotionState::from_wire(
+                            state.pose,
+                            state.locomotion_flags,
+                            state.no_jump_delay,
+                            state.sprint_trigger,
+                        )
+                        .map_err(wire_error)?,
                     },
                 )))
             }

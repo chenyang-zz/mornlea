@@ -26,6 +26,7 @@ pub(super) fn post_physics(
     record: &ActorRecord,
     runtime: &ActorRuntime,
     exhaustion_threshold: u16,
+    standing_eye_height: f32,
 ) -> Result<PhaseReport, ServerError> {
     let position = record.motion.position().get();
     if !runtime.peak_y.is_finite() {
@@ -33,7 +34,17 @@ pub(super) fn post_physics(
             invariant: "player survival peak",
         });
     }
-    let body_in_fluid = body_submerged(&ctx.read(), record.dimension, position)?;
+    let pose = runtime.locomotion.pose;
+    let height = pose.height();
+    let eye_height = pose.eye_height(standing_eye_height);
+    let body_in_fluid = crate::core::actor_motion::submersion_state(
+        &ctx.read(),
+        record.dimension,
+        position,
+        height,
+        eye_height,
+    )?
+    .in_water;
     // Validate both prisms before draining receipts or staging effects: an
     // unrepresentable pre-step body must refuse with the same pending work.
     let pre_step = ctx
@@ -41,8 +52,14 @@ pub(super) fn post_physics(
         .pre_step_motion(record.key)
         .map(|pre| {
             let pre_position = pre.position().get();
-            body_submerged(&ctx.read(), record.dimension, pre_position)
-                .map(|pre_fluid| (pre, pre_position, pre_fluid))
+            crate::core::actor_motion::submersion_state(
+                &ctx.read(),
+                record.dimension,
+                pre_position,
+                height,
+                eye_height,
+            )
+            .map(|imm| (pre, pre_position, imm.in_water))
         })
         .transpose()?;
     let mut peak_baseline = runtime.peak_y;
@@ -56,13 +73,7 @@ pub(super) fn post_physics(
     }
     let mut work = load_work(record, runtime);
     let held = held_control(ctx, session, runtime.controls);
-    // Sprint eligibility belongs to the motion input, before any exhaustion
-    // debit can consume the hunger point that admitted this step's sprint.
-    let sprinting = held.is_some_and(|control| {
-        control.actions().sprinting
-            && work.hunger >= SPRINT_HUNGER_GATE
-            && !control.actions().sneaking
-    });
+    let sprinting = runtime.locomotion.sprinting;
     // Noted mining/till/melee charges settle before this tick's fall, closest
     // to the reference earn-time settlement a phased tick allows. Charge order
     // is immaterial: the loop result depends only on the summed charges, never
@@ -146,17 +157,7 @@ pub(super) fn held_control(
     session: SessionKey,
     staged: Option<PlayerControl>,
 ) -> Option<PlayerControl> {
-    let mut latest: Option<domain::CommandEnvelope> = None;
-    for envelope in ctx.deferred(RulePhase::PlayerMotion) {
-        if envelope.session() != session.get() {
-            continue;
-        }
-        match latest {
-            Some(current) if current.sequence() >= envelope.sequence() => {}
-            _ => latest = Some(envelope),
-        }
-    }
-    match latest {
+    match ctx.latest_deferred(RulePhase::PlayerMotion, session) {
         Some(envelope) => match envelope.command() {
             Command::PlayerInput(control) if valid_control(control) => {
                 if ctx.owns_command_prefix() {
@@ -195,13 +196,7 @@ pub(super) fn swim_exhaustion_milli(before: [f32; 3], after: [f32; 3]) -> u16 {
 /// `lastInputSequence` in `ApplyPlayerCommands`
 /// (`packages/server/sim/entity/tick.go`).
 pub(super) fn latest_sequence(ctx: &TickContext<'_>, session: SessionKey) -> u64 {
-    let mut sequence = 0;
-    for envelope in ctx.deferred(RulePhase::PlayerMotion) {
-        if envelope.session() == session.get() {
-            sequence = sequence.max(envelope.sequence());
-        }
-    }
-    sequence
+    ctx.latest_deferred_sequence(RulePhase::PlayerMotion, session)
 }
 /// Confirmed-pose emission: one `PlayerState` routed to the session, carrying
 /// the existing tick and input sequence over the just-staged actor. Mining
@@ -231,12 +226,18 @@ pub(super) fn emit_pose(
     .map_err(|_| ServerError::Internal {
         invariant: "player survival pose",
     })?;
+    let locomotion = ctx
+        .read()
+        .runtime(record.key)
+        .map(|runtime| runtime.locomotion)
+        .unwrap_or_default();
     let pose = PlayerState::new(PlayerStateParts {
         server_tick: tick,
         last_input_sequence: sequence,
         dimension: record.dimension,
         motion: record.motion,
         look: record.look,
+        locomotion,
         ready: true,
         reset: ctx
             .read()
@@ -268,70 +269,4 @@ pub(super) fn valid_control(control: PlayerControl) -> bool {
         && control.look().pitch().is_finite()
         && control.look().pitch() >= -MAX_PITCH
         && control.look().pitch() <= MAX_PITCH
-}
-/// Fluid view mirror (`IsFluidAt` on the authority dimension): staged and
-/// fluid, never invented from an unobserved cell.
-pub(super) fn is_fluid_at(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    pos: BlockPos,
-) -> bool {
-    view.observation(dimension, pos)
-        .is_some_and(|observed| (FLUID_FIRST..=FLUID_LAST).contains(&observed.block))
-}
-/// Body immersion mirror (`SubmersionFlagsWithTunables` in
-/// `packages/shared/physics/submersion.go`): the feet-centered box over staged
-/// blocks. Unobserved cells read as non-fluid, matching the motion provider.
-pub(super) fn body_submerged(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    position: [f32; 3],
-) -> Result<bool, ServerError> {
-    let minimum = [
-        checked_floor(position[0] - HALF_WIDTH)?,
-        checked_floor(position[1])?,
-        checked_floor(position[2] - HALF_WIDTH)?,
-    ];
-    let maximum = [
-        fluid_upper(position[0] + HALF_WIDTH, minimum[0])?,
-        fluid_upper(position[1] + PLAYER_HEIGHT, minimum[1])?,
-        fluid_upper(position[2] + HALF_WIDTH, minimum[2])?,
-    ];
-    for y in minimum[1]..=maximum[1] {
-        for x in minimum[0]..=maximum[0] {
-            for z in minimum[2]..=maximum[2] {
-                if is_fluid_at(view, dimension, BlockPos::new(x, y, z)) {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(false)
-}
-/// AABB upper-cell mirror (`fluidCellUpperBound`): `ceil - 1` so a box merely
-/// touching a cell boundary does not claim the neighbor, clamped to scan at
-/// least one cell.
-pub(super) fn fluid_upper(maximum: f32, lower: i32) -> Result<i32, ServerError> {
-    Ok(checked_ceil(maximum)?
-        .checked_sub(1)
-        .ok_or(ServerError::InvalidInput { field: "actor" })?
-        .max(lower))
-}
-/// Checked floor mirror (`collisionCheckedFloor` in
-/// `packages/shared/physics/collision.go`): outside int32 the cell is
-/// unrepresentable and the call refuses without effect.
-pub(super) fn checked_floor(value: f32) -> Result<i32, ServerError> {
-    let floored = f64::from(value).floor();
-    if !floored.is_finite() || !(COORD_MIN..=COORD_MAX).contains(&floored) {
-        return Err(ServerError::InvalidInput { field: "actor" });
-    }
-    Ok(floored as i32)
-}
-/// Checked ceil mirror (`collisionCheckedCeil`), same refusal policy.
-pub(super) fn checked_ceil(value: f32) -> Result<i32, ServerError> {
-    let ceiling = f64::from(value).ceil();
-    if !ceiling.is_finite() || !(COORD_MIN..=COORD_MAX).contains(&ceiling) {
-        return Err(ServerError::InvalidInput { field: "actor" });
-    }
-    Ok(ceiling as i32)
 }

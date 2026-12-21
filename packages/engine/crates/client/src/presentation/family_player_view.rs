@@ -61,6 +61,7 @@ pub fn project_player_view(
         player.correction().copied(),
         *player.mining(),
     )?
-    .with_mining_feedback(player.mining_feedback())?;
+    .with_mining_feedback(player.mining_feedback())?
+    .with_pose(player.pose());
     Ok(vec![record])
 }

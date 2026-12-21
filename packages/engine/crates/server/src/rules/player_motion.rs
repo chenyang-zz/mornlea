@@ -59,28 +59,22 @@
 //! qualification at their motion and lifecycle boundaries.
 
 use domain::{
-    BlockPos, Command, CommandEnvelope, Dimension, FiniteVec3, LookAngles, MotionState,
-    MotionStateParts, PlayerControl, PlayerControlParts, RejectReason,
+    Command, CommandEnvelope, LookAngles, MotionState, MotionStateParts, PlayerControl,
+    PlayerControlParts, RejectReason,
 };
-use engine::native::contracts::physics::{PhysicsControls, PhysicsState, PhysicsTuning};
+use engine::native::contracts::physics::{PhysicsState, PhysicsTuning, PlayerMoveInput};
 
-use crate::core::actor_motion::{Body, checked_floor, submersion_flags};
+use crate::core::actor_motion::{locomotion_from_engine, locomotion_to_engine, step_player};
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::{
-    ActorKey, ActorLifecycle, ActorRecord, PhaseReport, RuleCall, RuleEffect, RulePhase,
-    ServerError, SessionKey,
+    ActorKey, ActorLifecycle, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
-use crate::core::state::{AuthorityReadView, TickContext};
-use crate::rules::player_survival::merged_runtime;
+use crate::core::state::TickContext;
+use crate::rules::player_survival::{initial_runtime, merged_runtime};
 
 /// Pitch bound mirror of `validPlayerLook` in
 /// `packages/server/sim/entity/placement.go`: `float32(math.Pi/2 - 0.01)`.
 const MAX_PITCH: f32 = (std::f64::consts::PI / 2.0 - 0.01) as f32;
-
-/// Player half width (`PlayerWidth / 2`, `packages/shared/physics/types.go`).
-const HALF_WIDTH: f32 = 0.3;
-/// Ground support probe (`GroundProbe`).
-const GROUND_PROBE: f32 = 1e-4;
 
 /// Settles one `PlayerInput` envelope or advances one active player, exactly
 /// one of which the call shape names.
@@ -151,36 +145,39 @@ pub(crate) fn admit_placement_look(
         invariant: "placement admission session",
     })?;
     let actor = ActorKey::Player(session);
-    let mut record = match ctx.read().actor(actor) {
-        Some(record) if record.lifecycle == ActorLifecycle::Active => record.clone(),
-        _ => return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady)),
-    };
+    if !ctx
+        .read()
+        .actor(actor)
+        .is_some_and(|record| record.lifecycle == ActorLifecycle::Active)
+    {
+        return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
+    }
     let look = intent.look();
     if !(-MAX_PITCH..=MAX_PITCH).contains(&look.pitch()) {
         return Ok(CommandDisposition::Refused(RejectReason::InvalidInput));
     }
-    record.look = LookAngles::try_new(normalize_yaw(look.yaw()), look.pitch()).map_err(|_| {
-        ServerError::Internal {
-            invariant: "placement admission look",
-        }
-    })?;
-    let mut runtime = merged_runtime(&ctx.read(), &record)?;
-    runtime.controls = runtime.controls.map(|control| {
-        PlayerControl::new(PlayerControlParts {
-            movement: control.movement(),
-            look: record.look,
-            actions: control.actions(),
-        })
-    });
+    let normalized =
+        LookAngles::try_new(normalize_yaw(look.yaw()), look.pitch()).map_err(|_| {
+            ServerError::Internal {
+                invariant: "placement admission look",
+            }
+        })?;
     // Reserve the bounded interaction before committing the control basis.
     ctx.defer(*envelope, RulePhase::Interaction)?;
-    ctx.stage(RuleEffect::Compound(vec![
-        RuleEffect::Actor(record),
-        RuleEffect::Runtime(runtime),
-    ]))
-    .map_err(|_| ServerError::Internal {
-        invariant: "placement admission staging",
-    })?;
+    ctx.update_player_look_and_runtime(
+        session,
+        normalized,
+        |runtime| {
+            runtime.controls = runtime.controls.map(|control| {
+                PlayerControl::new(PlayerControlParts {
+                    movement: control.movement(),
+                    look: normalized,
+                    actions: control.actions(),
+                })
+            });
+        },
+        initial_runtime,
+    )?;
     Ok(CommandDisposition::Settled(PhaseReport {
         examined: 1,
         applied: 1,
@@ -206,11 +203,14 @@ fn run_intake(ctx: &mut TickContext<'_>, call: &RuleCall<'_>) -> Result<PhaseRep
     let session = SessionKey::from_raw(envelope.session())
         .ok_or(ServerError::InvalidInput { field: "session" })?;
     let actor = ActorKey::Player(session);
-    let mut record = match ctx.read().actor(actor) {
-        Some(record) if record.lifecycle == ActorLifecycle::Active => record.clone(),
-        _ => return Err(ServerError::InvalidInput { field: "session" }),
-    };
-    if let Some(latest) = latest_deferred(ctx, session)
+    if !ctx
+        .read()
+        .actor(actor)
+        .is_some_and(|record| record.lifecycle == ActorLifecycle::Active)
+    {
+        return Err(ServerError::InvalidInput { field: "session" });
+    }
+    if let Some(latest) = ctx.latest_deferred(RulePhase::PlayerMotion, session)
         && latest.sequence() >= envelope.sequence()
     {
         return Ok(PhaseReport {
@@ -224,8 +224,13 @@ fn run_intake(ctx: &mut TickContext<'_>, call: &RuleCall<'_>) -> Result<PhaseRep
     // is a tombstone, not a release: clear draw progress before BowDraw can
     // interpret the cleared primary bit as firing an arrow.
     ctx.defer(*envelope, RulePhase::PlayerMotion)?;
-    let mut runtime = merged_runtime(&ctx.read(), &record)?;
     if !valid_control(control) {
+        let record = ctx
+            .read()
+            .actor(actor)
+            .cloned()
+            .ok_or(ServerError::InvalidInput { field: "session" })?;
+        let mut runtime = merged_runtime(&ctx.read(), &record)?;
         runtime.controls = None;
         runtime.eating = None;
         runtime.bow = None;
@@ -241,18 +246,20 @@ fn run_intake(ctx: &mut TickContext<'_>, call: &RuleCall<'_>) -> Result<PhaseRep
         })?;
         return Err(ServerError::InvalidInput { field: "control" });
     }
-    runtime.controls = Some(control);
-    record.look = LookAngles::try_new(normalize_yaw(control.look().yaw()), control.look().pitch())
-        .map_err(|_| ServerError::Internal {
-            invariant: "player intake look",
-        })?;
-    ctx.stage(RuleEffect::Compound(vec![
-        RuleEffect::Actor(record),
-        RuleEffect::Runtime(runtime),
-    ]))
-    .map_err(|_| ServerError::Internal {
-        invariant: "player intake staging",
-    })?;
+    let normalized =
+        LookAngles::try_new(normalize_yaw(control.look().yaw()), control.look().pitch()).map_err(
+            |_| ServerError::Internal {
+                invariant: "player intake look",
+            },
+        )?;
+    ctx.update_player_look_and_runtime(
+        session,
+        normalized,
+        |runtime| {
+            runtime.controls = Some(control);
+        },
+        initial_runtime,
+    )?;
     Ok(PhaseReport {
         examined: 1,
         applied: 1,
@@ -262,4 +269,4 @@ fn run_intake(ctx: &mut TickContext<'_>, call: &RuleCall<'_>) -> Result<PhaseRep
 }
 
 mod motion;
-use self::motion::{latest_deferred, normalize_yaw, run_motion, valid_control};
+use self::motion::{normalize_yaw, run_motion, valid_control};

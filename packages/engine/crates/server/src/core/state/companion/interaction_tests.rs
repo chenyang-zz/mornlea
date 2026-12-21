@@ -204,6 +204,7 @@ fn companion_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
         key: ActorKey::Companion(id),
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,

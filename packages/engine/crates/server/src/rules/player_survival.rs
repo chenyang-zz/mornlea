@@ -107,10 +107,6 @@ const SPRINT_EXHAUSTION_MILLI: u16 = 80;
 /// Exhaustion per swum block (`exhaustionSwimMilliPerBlock`): the only float
 /// in the hunger domain, confined to the displacement conversion below.
 const SWIM_MILLI_PER_BLOCK: f64 = 10.0;
-/// Hunger below which sprint never triggers, matching the reference behavior
-/// (`advanceActivePlayers` in `packages/server/sim/entity/player.go`).
-const SPRINT_HUNGER_GATE: u8 = 6;
-
 /// Difficulty wire values (`core.Difficulty` in
 /// `packages/shared/core/difficulty.go`): normal is the zero value, peaceful
 /// skips starvation and lifts the regen gate, hard removes the one-health
@@ -119,22 +115,10 @@ const DIFFICULTY_NORMAL: u8 = 0;
 const DIFFICULTY_PEACEFUL: u8 = 1;
 const DIFFICULTY_HARD: u8 = 2;
 
-/// Fluid range, zero collision (`WaterSourceID..=WaterLevel7ID`, `core.IsFluid`
-/// in `packages/shared/core/fluid.go`).
-const FLUID_FIRST: u16 = 27;
-const FLUID_LAST: u16 = 34;
-/// Player half width (`PlayerWidth / 2`, `packages/shared/physics/types.go`).
-const HALF_WIDTH: f32 = 0.3;
-/// Player height (`PlayerHeight`).
-const PLAYER_HEIGHT: f32 = 1.8;
-
 /// Pitch bound mirror of `validPlayerLook` in
 /// `packages/server/sim/entity/placement.go`: `float32(math.Pi/2 - 0.01)`.
 const MAX_PITCH: f32 = (std::f64::consts::PI / 2.0 - 0.01) as f32;
 
-/// int32 span of the checked floor/ceil domain, mirroring the Go row
-/// (`floored < -1<<31 || floored > 1<<31-1` in
-/// `packages/shared/physics/collision.go`).
 const COORD_MIN: f64 = i32::MIN as f64;
 const COORD_MAX: f64 = i32::MAX as f64;
 
@@ -249,6 +233,7 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
             &record,
             &runtime,
             environment.tunables.exhaustion_threshold_milli(),
+            environment.tunables.eye_height(),
         ),
         _ => Err(ServerError::InvalidInput { field: "phase" }),
     }
@@ -264,6 +249,10 @@ pub(crate) fn merged_runtime(
     if let Some(staged) = view.runtime(record.key) {
         return Ok(staged.clone());
     }
+    initial_runtime(record)
+}
+
+pub(crate) fn initial_runtime(record: &ActorRecord) -> Result<ActorRuntime, ServerError> {
     let ActorBody::Player(save) = &record.body else {
         return Err(ServerError::Internal {
             invariant: "player survival body",
@@ -272,6 +261,7 @@ pub(crate) fn merged_runtime(
     Ok(ActorRuntime {
         key: record.key,
         controls: None,
+        locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
         attack_cooldown: 0,
@@ -345,4 +335,4 @@ pub(crate) use self::damage::{charge_milli, exhausted_state};
 mod deaths;
 use self::deaths::{oxygen, regen_starvation, settle_death};
 mod post_physics;
-use self::post_physics::{checked_floor, held_control, is_fluid_at, post_physics};
+use self::post_physics::{held_control, post_physics};

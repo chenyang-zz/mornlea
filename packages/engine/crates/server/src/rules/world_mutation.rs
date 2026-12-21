@@ -86,7 +86,12 @@ fn actor_basis(view: &AuthorityReadView<'_>, actor: ActorKey) -> Result<ActorBas
         dimension: record.dimension,
         eye: [
             position[0],
-            position[1] + environment.tunables.eye_height(),
+            position[1]
+                + crate::core::actor_motion::actor_eye_height(
+                    view,
+                    actor,
+                    environment.tunables.eye_height(),
+                ),
             position[2],
         ],
         reach: environment.tunables.interaction_reach(),

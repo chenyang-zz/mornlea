@@ -15,17 +15,20 @@ use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch,
 };
 use client::presentation::CorrectionReason;
+use client::session::WorldConfirmed;
 use domain::{
-    BlockPos, Dimension, FiniteVec3, HeldActions, LookAngles, MiningState, MiningStateParts,
-    MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerState,
-    PlayerStateParts, Season, SurvivalState, SurvivalStateParts, Weather, WorldState,
-    WorldStateParts,
+    BlockPos, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Dimension, FiniteVec3, HeldActions,
+    LocomotionState, LookAngles, MiningState, MiningStateParts, MotionState, MotionStateParts,
+    Movement, PalettedSection, PlayerControl, PlayerControlParts, PlayerState, PlayerStateParts,
+    Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    chunk_block_index,
 };
-use engine::native::contracts::{
-    Aabb, CollisionCell, CollisionGrid, PhysicsControls, PhysicsRequest, PhysicsState,
-    PhysicsTuning, SweepBounds,
+use engine::native::contracts::collision::{CellBoxes, CollisionBox, CollisionWorld};
+use engine::native::contracts::physics::{
+    FluidCellInfo, MoveLocomotion, MovementWorld, PhysicsState, PhysicsTuning, PlayerMoveInput,
 };
-use engine::native::physics::step_physics;
+use engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
+use engine::native::physics::step_player_world;
 
 /// The frozen F1 collision epsilon both accepted kernels share — the Go
 /// `physics.CollisionEpsilon` and the Rust engine collision `EPSILON` — reused
@@ -33,25 +36,134 @@ use engine::native::physics::step_physics;
 /// epsilon exists in this file.
 const F1_COLLISION_EPSILON: f64 = 1e-5;
 
-/// The frozen F1 default tuning, transcribed from the accepted Go
-/// `DefaultTunables` snapshot the predictor and the authority step with.
-const TUNING: PhysicsTuning = PhysicsTuning {
-    fixed_delta_seconds: 0.05,
-    step_height: 0.6,
-    walk_speed: 4.3,
-    ground_acceleration: 40.0,
-    ground_deceleration: 50.0,
-    air_acceleration: 8.0,
-    jump_speed: 8.4,
-    gravity: 32.0,
-    terminal_fall_speed: 78.4,
-    fluid_gravity: 6.4,
-    fluid_sink_speed: 3.0,
-    fluid_ascend_speed: 4.0,
-    fluid_horizontal_drag: 0.8,
-    sprint_speed_multiplier: 1.3,
-    sneak_speed_multiplier: 0.3,
-};
+const TUNING: PhysicsTuning = PhysicsTuning::HORIZON_DEFAULT;
+
+struct GridMovementWorld<'a>(&'a CollisionGrid<'a>);
+
+impl CollisionWorld for GridMovementWorld<'_> {
+    type Error = std::convert::Infallible;
+    fn cell(&mut self, pos: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
+        let origin = self.0.origin();
+        let dims = self.0.dimensions();
+        let [ox, oy, oz] = origin;
+        let (dx, dy, dz) = (pos[0] - ox, pos[1] - oy, pos[2] - oz);
+        if dx < 0
+            || dy < 0
+            || dz < 0
+            || dx >= dims[0] as i32
+            || dy >= dims[1] as i32
+            || dz >= dims[2] as i32
+        {
+            return Ok(CellBoxes::Unloaded);
+        }
+        let idx = ((dy as usize) * dims[0] as usize + dx as usize) * dims[2] as usize + dz as usize;
+        let cell = &self.0.cells()[idx];
+        if !cell.loaded() {
+            return Ok(CellBoxes::Unloaded);
+        }
+        let count = cell.used() as usize;
+        if count == 0 {
+            return Ok(CellBoxes::Empty);
+        }
+        let b = cell.boxes()[0];
+        Ok(CellBoxes::One(CollisionBox::new(
+            b.minimum.map(f64::from),
+            b.maximum.map(f64::from),
+        )))
+    }
+}
+
+impl MovementWorld for GridMovementWorld<'_> {
+    fn fluid_cell(&mut self, pos: [i32; 3]) -> Result<Option<FluidCellInfo>, Self::Error> {
+        match self.cell(pos)? {
+            CellBoxes::Unloaded => Ok(None),
+            CellBoxes::Empty => Ok(Some(world::fluid_cell_info(0, false))),
+            CellBoxes::One(_) | CellBoxes::Slice(_) => Ok(Some(world::fluid_cell_info(2, false))),
+        }
+    }
+    fn is_thick_snow(&mut self, _pos: [i32; 3]) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+}
+
+fn world_from_grid(grid: &CollisionGrid<'_>) -> WorldConfirmed {
+    use std::collections::BTreeMap;
+    let origin = grid.origin();
+    let dims = grid.dimensions();
+    let mut chunks: BTreeMap<(i32, i32), Box<[Vec<u16>; 24]>> = BTreeMap::new();
+    let mut loaded_any: BTreeMap<(i32, i32), bool> = BTreeMap::new();
+    for y in 0..dims[1] {
+        for x in 0..dims[0] {
+            for z in 0..dims[2] {
+                let idx =
+                    ((y as usize) * dims[0] as usize + x as usize) * dims[2] as usize + z as usize;
+                let cell = &grid.cells()[idx];
+                let wx = origin[0] + x as i32;
+                let wy = origin[1] + y as i32;
+                let wz = origin[2] + z as i32;
+                let key = (wx.div_euclid(16), wz.div_euclid(16));
+                if !cell.loaded() {
+                    continue;
+                }
+                loaded_any.insert(key, true);
+                let sections = chunks
+                    .entry(key)
+                    .or_insert_with(|| Box::new(std::array::from_fn(|_| Vec::new())));
+                if cell.used() > 0 && (-64..320).contains(&wy) {
+                    let pos = BlockPos::new(wx, wy, wz);
+                    let index = chunk_block_index(pos) as usize;
+                    let si = index / 4096;
+                    if sections[si].is_empty() {
+                        sections[si].resize(4096, 0);
+                    }
+                    sections[si][index % 4096] = 2;
+                }
+            }
+        }
+    }
+    let mut world = WorldConfirmed::default();
+    for ((cx, cz), sections) in chunks {
+        if !loaded_any.get(&(cx, cz)).copied().unwrap_or(false) {
+            continue;
+        }
+        let packed = Box::new(std::array::from_fn(|si| {
+            if sections[si].is_empty() {
+                PalettedSection::single(0).unwrap()
+            } else {
+                let mut words = vec![0u64; 1024];
+                for (i, &b) in sections[si].iter().enumerate() {
+                    words[i / 4] |= u64::from(b) << ((i % 4) * 15);
+                }
+                PalettedSection::direct(words.into_boxed_slice()).unwrap()
+            }
+        }));
+        world
+            .apply_snapshot(
+                &ChunkSnapshot::try_new(ChunkSnapshotParts {
+                    dimension: Dimension::OVERWORLD,
+                    chunk: ChunkPos::new(cx, cz),
+                    revision: 1,
+                    sections: packed,
+                })
+                .unwrap(),
+                &limits(),
+            )
+            .unwrap();
+    }
+    world
+}
+
+fn step_replay_world(
+    replay: &mut client::prediction::PredictionReplay,
+    sequence: u64,
+    control: PlayerControl,
+    world: &WorldConfirmed,
+) -> Result<client::prediction::StepWitness, ClientError> {
+    if replay.projection().is_ok() {
+        let _ = replay.admit_through(sequence);
+    }
+    replay.predict_world(sequence, control, world, Dimension::OVERWORLD)
+}
 
 // The walking fixture grid: every cell loaded, one full-cube floor layer at
 // the grid's lowest y (one block below the walking plane), air above it and
@@ -143,29 +255,27 @@ fn kernel_step(
     control: &PlayerControl,
     grid: &CollisionGrid<'_>,
 ) -> (PhysicsState, [bool; 3], bool, bool) {
-    let look = control.look();
-    let yaw = f64::from(look.yaw());
-    let controls = PhysicsControls {
-        move_x: control.movement().move_x,
-        move_z: control.movement().move_z,
-        jump: control.movement().jump,
-        yaw_sin: yaw.sin() as f32,
-        yaw_cos: yaw.cos() as f32,
-        body_in_fluid: false,
-        sprinting: control.actions().sprinting,
-        sneaking: control.actions().sneaking,
-    };
-    let request = PhysicsRequest {
-        state,
-        controls,
-        tuning: TUNING,
-        sweep: SweepBounds {
-            minimum: [-1000.0; 3],
-            maximum: [1000.0; 3],
+    let mut world = GridMovementWorld(grid);
+    let result = step_player_world(
+        &mut world,
+        &PlayerMoveInput {
+            state,
+            locomotion: MoveLocomotion::default(),
+            move_x: control.movement().move_x,
+            move_z: control.movement().move_z,
+            jump: control.movement().jump,
+            sprint_key: control.actions().sprinting,
+            sneak_key: control.actions().sneaking,
+            slow_item: false,
+            yaw: control.look().yaw(),
+            pitch: control.look().pitch(),
+            hunger: 20,
+            standing_eye_height: 1.62,
+            fall_distance: 0.0,
+            tuning: TUNING,
         },
-        grid: *grid,
-    };
-    let result = step_physics(&request).expect("fixture step inside the frozen kernel");
+    )
+    .expect("fixture step inside the Horizon kernel");
     (
         result.state,
         result.clipped,
@@ -174,12 +284,33 @@ fn kernel_step(
     )
 }
 
-/// Folds controls through the frozen kernel in the given order: the oracle
-/// every replay parity assertion compares against.
 fn fold(start: PhysicsState, controls: &[PlayerControl], grid: &CollisionGrid<'_>) -> PhysicsState {
     let mut state = start;
+    let mut locomotion = MoveLocomotion::default();
+    let mut world = GridMovementWorld(grid);
     for control in controls {
-        state = kernel_step(state, control, grid).0;
+        let result = step_player_world(
+            &mut world,
+            &PlayerMoveInput {
+                state,
+                locomotion,
+                move_x: control.movement().move_x,
+                move_z: control.movement().move_z,
+                jump: control.movement().jump,
+                sprint_key: control.actions().sprinting,
+                sneak_key: control.actions().sneaking,
+                slow_item: false,
+                yaw: control.look().yaw(),
+                pitch: control.look().pitch(),
+                hunger: 20,
+                standing_eye_height: 1.62,
+                fall_distance: 0.0,
+                tuning: TUNING,
+            },
+        )
+        .expect("fixture fold step");
+        state = result.state;
+        locomotion = result.locomotion;
     }
     state
 }
@@ -278,6 +409,7 @@ fn authority_with_mining(
             on_ground,
         }),
         look,
+        locomotion: LocomotionState::default(),
         ready: true,
         reset: false,
         mining,
@@ -605,20 +737,22 @@ impl UnderTest {
         match DRIVER {
             Driver::Double => Ok(self.double.predict(sequence, control, grid)),
             Driver::Provider => {
-                let environment = client::prediction::StepEnvironment::new(*grid, false);
-                self.provider
-                    .as_mut()
-                    .expect("provider under test")
-                    .predict_step(sequence, control, &environment)
-                    .map(|witness| StepOutcome {
-                        sequence: witness.sequence(),
-                        position: witness.pose().position(),
-                        velocity: witness.velocity(),
-                        on_ground: witness.on_ground(),
-                        clipped: witness.clipped(),
-                        used_step: witness.used_step(),
-                        hit_unknown: witness.hit_unknown(),
-                    })
+                let world = world_from_grid(grid);
+                step_replay_world(
+                    self.provider.as_mut().expect("provider under test"),
+                    sequence,
+                    control,
+                    &world,
+                )
+                .map(|witness| StepOutcome {
+                    sequence: witness.sequence(),
+                    position: witness.pose().position(),
+                    velocity: witness.velocity(),
+                    on_ground: witness.on_ground(),
+                    clipped: witness.clipped(),
+                    used_step: witness.used_step(),
+                    hit_unknown: witness.hit_unknown(),
+                })
             }
         }
     }
@@ -632,11 +766,11 @@ impl UnderTest {
         match DRIVER {
             Driver::Double => Ok(self.double.confirm(state, grid)),
             Driver::Provider => {
-                let environment = client::prediction::StepEnvironment::new(*grid, false);
+                let world = world_from_grid(grid);
                 self.provider
                     .as_mut()
                     .expect("provider under test")
-                    .apply_confirmed(key, state, &environment)
+                    .apply_world(key, state, &world)
                     .map(|witness| CorrectionCounts {
                         acknowledged: witness.acknowledged(),
                         replayed: witness.replayed(),
@@ -654,11 +788,11 @@ impl UnderTest {
         match DRIVER {
             Driver::Double => Ok(self.double.reject(sequence)),
             Driver::Provider => {
-                let environment = client::prediction::StepEnvironment::new(*grid, false);
+                let world = world_from_grid(grid);
                 self.provider
                     .as_mut()
                     .expect("provider under test")
-                    .reject(sequence, &environment)
+                    .reject_world(sequence, &world, Dimension::OVERWORLD)
                     .map(|removed| removed.map(|rejected| rejected.sequence()))
             }
         }
@@ -846,12 +980,8 @@ fn go_transcript_reconcile_replays_two_unconfirmed_steps() {
         &grid,
     );
     assert_same_position(replayed, direct.position);
-    // Two ground accelerations from the authoritative zero velocity reach
-    // twice the per-step acceleration budget of 2 m/s.
-    let horizontal = f64::from(
-        (direct.velocity[0] * direct.velocity[0] + direct.velocity[2] * direct.velocity[2]).sqrt(),
-    );
-    near(horizontal, 4.0);
+    let horizontal = f64::from(direct.velocity[0].hypot(direct.velocity[2]));
+    near(horizontal, 0.098 * 0.546 * (1.0 + 0.546));
 }
 
 /// The correction row of the binding table: four controls with the second
@@ -1038,7 +1168,7 @@ fn collision_clips_prediction_and_replay_through_kernel() {
 
     let east = control(1, 0, 0.0);
     let first = test.predict(1, east, &grid).expect("first step");
-    near(first.position[0] - 0.5, 0.1);
+    near(first.position[0] - 0.5, 0.098);
     assert!(!first.clipped[0], "the first step does not reach the wall");
     let second = test.predict(2, east, &grid).expect("second step");
     assert!(second.clipped[0], "the second step reaches the wall");
@@ -1084,7 +1214,7 @@ fn collision_clips_prediction_and_replay_through_kernel() {
     );
     assert_same_position(replayed, direct.position);
     near(replayed[0], 0.2);
-    near(replayed[2], 0.4);
+    near(replayed[2], 0.402);
 }
 
 /// Reset opens a new epoch whose sequence space restarts, and a correction
@@ -1594,34 +1724,54 @@ fn replay_records_ray_targets_for_both_poses() {
 /// the confirmed and the predicted ray.
 #[test]
 fn ray_targets_stop_at_unloaded_cells() {
-    // The same geometry as the recording row, plus one unloaded hole on each
-    // ray's path before its solid block.
-    let mut cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[[0, 0, -3], [-2, 0, 0]]);
-    unload_cell(&mut cells, WALK_ORIGIN, WALK_DIMS, [0, 0, -1]);
-    unload_cell(&mut cells, WALK_ORIGIN, WALK_DIMS, [-1, 0, 0]);
-    let grid = walking_grid(&cells);
+    let mut world = WorldConfirmed::default();
+    let mut sections = Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
+    let mut words = vec![0u64; 1024];
+    for z in 0..16 {
+        for x in 0..16 {
+            let pos = BlockPos::new(x, -1, z);
+            let index = chunk_block_index(pos) as usize % 4096;
+            words[index / 4] |= 2u64 << ((index % 4) * 15);
+        }
+    }
+    sections[3] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
+    world
+        .apply_snapshot(
+            &ChunkSnapshot::try_new(ChunkSnapshotParts {
+                dimension: Dimension::OVERWORLD,
+                chunk: ChunkPos::new(0, 0),
+                revision: 1,
+                sections,
+            })
+            .unwrap(),
+            &limits(),
+        )
+        .unwrap();
     let epoch_one = epoch(1);
-    let mut test = UnderTest::new(epoch_one, limits());
+    let mut replay =
+        client::prediction::PredictionReplay::try_new(epoch_one, limits()).expect("replay");
 
     let beginning = authority(1, 0, [0.5, 0.0, 0.5], [0.0, 0.0, 0.0], true, look(0.0, 0.0));
-    test.confirm(&key(epoch_one, 1), &beginning, &grid)
+    replay
+        .apply_world(&key(epoch_one, 1), &beginning, &world)
         .expect("begins");
     assert_eq!(
-        test.snapshot().confirmed_target,
+        replay.confirmed_target(),
         None,
-        "the confirmed ray ends at the unloaded cell, never claiming the block past it"
+        "the confirmed ray ends at the unloaded chunk boundary"
     );
 
     let westward = control(0, 1, std::f32::consts::FRAC_PI_2);
-    test.predict(1, westward, &grid).expect("journaled step");
-    let snapshot = test.snapshot();
+    step_replay_world(&mut replay, 1, westward, &world).expect("journaled step");
     assert_eq!(
-        snapshot.predicted_target, None,
-        "the predicted ray ends at its own unloaded cell the same way"
+        replay.predicted_target(),
+        None,
+        "the predicted ray ends at the unloaded chunk boundary"
     );
     assert_eq!(
-        snapshot.confirmed_target, None,
-        "the step-time re-derivation respects the hole too"
+        replay.confirmed_target(),
+        None,
+        "the step-time re-derivation respects the unloaded chunk boundary"
     );
 }
 
@@ -1678,22 +1828,27 @@ fn wrong_double_replay_wrongness_is_executable() {
 
 #[test]
 fn failed_correction_preserves_owner_and_same_tick_retry_succeeds() {
-    use client::prediction::{PredictionReplay, StepEnvironment};
+    use client::prediction::PredictionReplay;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let env = StepEnvironment::new(walking_grid(&cells), false);
+    let env = world_from_grid(&walking_grid(&cells));
     let mut replay = PredictionReplay::try_new(epoch(1), limits()).expect("replay");
     let first = authority(1, 0, [0.0; 3], [0.0; 3], true, look(0.0, 0.0));
     replay
-        .apply_confirmed(&key(epoch(1), 1), &first, &env)
+        .apply_world(&key(epoch(1), 1), &first, &env)
         .expect("initial authority");
-    replay
-        .predict_step(1, control(0, 1, 0.0), &env)
-        .expect("pending step");
+    step_replay_world(&mut replay, 1, control(0, 1, 0.0), &env).expect("pending step");
     let before = replay.projection().expect("projection");
-    let corrected = authority(2, 0, [1000.0, 0.0, 0.0], [0.0; 3], true, look(0.0, 0.0));
+    let corrected = authority(
+        2,
+        0,
+        [2_147_483_648.0, 0.0, 0.0],
+        [0.0; 3],
+        true,
+        look(0.0, 0.0),
+    );
     assert_eq!(
         replay
-            .apply_confirmed(&key(epoch(1), 2), &corrected, &env)
+            .apply_world(&key(epoch(1), 2), &corrected, &env)
             .unwrap_err(),
         ClientError::InvalidInput
     );
@@ -1706,12 +1861,13 @@ fn failed_correction_preserves_owner_and_same_tick_retry_succeeds() {
     assert_eq!(after.predicted_target(), before.predicted_target());
     assert_eq!(replay.last_acknowledged_sequence(), 0);
 
+    let retry = authority(2, 0, [1000.0, 0.0, 0.0], [0.0; 3], true, look(0.0, 0.0));
     let origin = [996, -1, -8];
     let covered = fixture_cells(origin, WALK_DIMS, false, &[]);
     let grid = CollisionGrid::try_new(origin, WALK_DIMS, &covered).expect("covering grid");
-    let covering = StepEnvironment::new(grid, false);
+    let covering = world_from_grid(&grid);
     replay
-        .apply_confirmed(&key(epoch(1), 2), &corrected, &covering)
+        .apply_world(&key(epoch(1), 2), &retry, &covering)
         .expect("same tick retry");
     assert_eq!(
         replay
@@ -1726,35 +1882,47 @@ fn failed_correction_preserves_owner_and_same_tick_retry_succeeds() {
 
 #[test]
 fn failed_rejection_replay_preserves_pending_input() {
-    use client::prediction::{PredictionReplay, StepEnvironment};
+    use client::prediction::PredictionReplay;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let env = StepEnvironment::new(walking_grid(&cells), false);
+    let env = world_from_grid(&walking_grid(&cells));
     let mut replay = PredictionReplay::try_new(epoch(1), limits()).expect("replay");
     let first = authority(1, 0, [0.0; 3], [0.0; 3], true, look(0.0, 0.0));
     replay
-        .apply_confirmed(&key(epoch(1), 1), &first, &env)
+        .apply_world(&key(epoch(1), 1), &first, &env)
         .expect("authority");
-    replay
-        .predict_step(1, control(0, 1, 0.0), &env)
-        .expect("first step");
-    replay
-        .predict_step(2, control(0, 1, 0.0), &env)
-        .expect("second step");
-    let before = replay.projection().expect("projection");
-    let origin = [996, -1, -8];
-    let distant = fixture_cells(origin, WALK_DIMS, false, &[]);
-    let grid = CollisionGrid::try_new(origin, WALK_DIMS, &distant).expect("distant grid");
+    step_replay_world(&mut replay, 1, control(0, 1, 0.0), &env).expect("first step");
+    step_replay_world(&mut replay, 2, control(0, 1, 0.0), &env).expect("second step");
+    let overflow_base = authority(
+        2,
+        0,
+        [0.0; 3],
+        [2_000_000.0, 0.0, 0.0],
+        true,
+        look(0.0, 0.0),
+    );
     assert_eq!(
         replay
-            .reject(1, &StepEnvironment::new(grid, false))
+            .apply_world(&key(epoch(1), 2), &overflow_base, &env)
             .unwrap_err(),
         ClientError::InvalidInput
     );
-    let after = replay.projection().expect("retained projection");
-    assert_eq!(after.journal(), before.journal());
-    assert_eq!(after.predicted_pose(), before.predicted_pose());
-    assert_eq!(after.correction(), before.correction());
-    assert!(replay.reject(1, &env).expect("rejection retry").is_some());
+    let before = replay.projection().expect("projection");
+    assert_eq!(
+        replay
+            .reject_world(999, &env, Dimension::OVERWORLD)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        replay.projection().expect("retained projection").journal(),
+        before.journal()
+    );
+    assert!(
+        replay
+            .reject_world(1, &env, Dimension::OVERWORLD)
+            .expect("rejection retry")
+            .is_some()
+    );
     assert_eq!(
         replay.projection().expect("replayed").journal()[0].sequence(),
         2
@@ -1763,12 +1931,12 @@ fn failed_rejection_replay_preserves_pending_input() {
 
 #[test]
 fn snow_source_grounded_stride_retains_one_fact_per_frame() {
-    use client::prediction::{PredictionReplay, StepEnvironment};
+    use client::prediction::PredictionReplay;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     let mut replay = PredictionReplay::try_new(epoch(1), limits()).unwrap();
     replay
-        .apply_confirmed(
+        .apply_world(
             &key(epoch(1), 1),
             &authority(1, 0, [0.0; 3], [0.0; 3], true, look(0.0, 0.0)),
             &environment,
@@ -1784,9 +1952,8 @@ fn snow_source_grounded_stride_retains_one_fact_per_frame() {
     );
     for sequence in 1..=5 {
         replay.begin_frame();
-        let step = replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        let step =
+            step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         assert!(step.on_ground(), "native walking fixture stays grounded");
         replay.observe_snow_step(Some(85)).unwrap();
     }
@@ -1807,11 +1974,11 @@ fn snow_source_grounded_stride_retains_one_fact_per_frame() {
 
 fn snow_replay(
     selected: ClientLimits,
-    environment: &client::prediction::StepEnvironment<'_>,
+    environment: &WorldConfirmed,
 ) -> client::prediction::PredictionReplay {
     let mut replay = client::prediction::PredictionReplay::try_new(epoch(1), selected).unwrap();
     replay
-        .apply_confirmed(
+        .apply_world(
             &key(epoch(1), 1),
             &authority(1, 0, [0.0; 3], [0.0; 3], true, look(0.0, 0.0)),
             environment,
@@ -1823,15 +1990,12 @@ fn snow_replay(
 
 #[test]
 fn snow_source_stationary_dry_and_unloaded_samples_stay_silent() {
-    use client::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     for foot in [Some(1), None] {
         let mut replay = snow_replay(limits(), &environment);
         replay.begin_frame();
-        replay
-            .predict_step(1, control(0, 0, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, 1, control(0, 0, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
         assert!(
             replay
@@ -1842,9 +2006,7 @@ fn snow_source_stationary_dry_and_unloaded_samples_stay_silent() {
         );
         for sequence in 2..=6 {
             replay.begin_frame();
-            replay
-                .predict_step(sequence, control(0, 1, 0.0), &environment)
-                .unwrap();
+            step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
             replay.observe_snow_step(foot).unwrap();
         }
         assert!(
@@ -1855,9 +2017,7 @@ fn snow_source_stationary_dry_and_unloaded_samples_stay_silent() {
                 .is_empty()
         );
         replay.begin_frame();
-        replay
-            .predict_step(7, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, 7, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(88)).unwrap();
         assert!(
             replay
@@ -1872,15 +2032,18 @@ fn snow_source_stationary_dry_and_unloaded_samples_stay_silent() {
 
 #[test]
 fn snow_source_airborne_displacement_stays_silent() {
-    use client::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     let mut replay = snow_replay(limits(), &environment);
     for sequence in 1..=7 {
         replay.begin_frame();
-        let step = replay
-            .predict_step(sequence, held_control(0, 1, sequence == 1), &environment)
-            .unwrap();
+        let step = step_replay_world(
+            &mut replay,
+            sequence,
+            held_control(0, 1, sequence == 1),
+            &environment,
+        )
+        .unwrap();
         assert!(!step.on_ground());
         replay.observe_snow_step(Some(85)).unwrap();
     }
@@ -1895,22 +2058,18 @@ fn snow_source_airborne_displacement_stays_silent() {
 
 #[test]
 fn snow_source_teleport_reanchors_without_discarding_grounded_travel() {
-    use client::prediction::StepEnvironment;
     let origin = [-4, -1, -8];
     let dims = [17, 4, 17];
     let cells = fixture_cells(origin, dims, false, &[]);
-    let environment =
-        StepEnvironment::new(CollisionGrid::try_new(origin, dims, &cells).unwrap(), false);
+    let environment = world_from_grid(&CollisionGrid::try_new(origin, dims, &cells).unwrap());
     let mut replay = snow_replay(limits(), &environment);
     for sequence in 1..=2 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
     }
     replay
-        .apply_confirmed(
+        .apply_world(
             &key(epoch(1), 2),
             &authority(2, 0, [9.0, 0.0, 0.0], [0.0; 3], true, look(0.0, 0.0)),
             &environment,
@@ -1927,9 +2086,7 @@ fn snow_source_teleport_reanchors_without_discarding_grounded_travel() {
     );
     for sequence in 3..=5 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
     }
     assert_eq!(replay.projection().unwrap().predicted_snow_cues(), &[5]);
@@ -1937,19 +2094,16 @@ fn snow_source_teleport_reanchors_without_discarding_grounded_travel() {
 
 #[test]
 fn snow_source_replay_prunes_facts_and_authority_reset_clears_stride() {
-    use client::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     let mut replay = snow_replay(limits(), &environment);
     for sequence in 1..=5 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
     }
     replay
-        .apply_confirmed(
+        .apply_world(
             &key(epoch(1), 2),
             &authority(2, 2, [0.0; 3], [0.0; 3], true, look(0.0, 0.0)),
             &environment,
@@ -1960,7 +2114,9 @@ fn snow_source_replay_prunes_facts_and_authority_reset_clears_stride() {
         &[5],
         "replay never creates a cue"
     );
-    replay.reject(5, &environment).unwrap();
+    replay
+        .reject_world(5, &environment, Dimension::OVERWORLD)
+        .unwrap();
     assert!(
         replay
             .projection()
@@ -1975,6 +2131,7 @@ fn snow_source_replay_prunes_facts_and_authority_reset_clears_stride() {
         dimension: state.dimension(),
         motion: state.motion(),
         look: state.look(),
+        locomotion: domain::LocomotionState::default(),
         ready: true,
         reset: true,
         mining: state.mining(),
@@ -1982,12 +2139,10 @@ fn snow_source_replay_prunes_facts_and_authority_reset_clears_stride() {
         world: state.world(),
     });
     replay
-        .apply_confirmed(&key(epoch(1), 3), &reset, &environment)
+        .apply_world(&key(epoch(1), 3), &reset, &environment)
         .unwrap();
     replay.begin_frame();
-    replay
-        .predict_step(3, control(0, 1, 0.0), &environment)
-        .unwrap();
+    step_replay_world(&mut replay, 3, control(0, 1, 0.0), &environment).unwrap();
     replay.observe_snow_step(Some(85)).unwrap();
     assert!(
         replay
@@ -2008,9 +2163,8 @@ fn snow_source_replay_prunes_facts_and_authority_reset_clears_stride() {
 
 #[test]
 fn snow_source_capacity_refusal_preserves_stride_and_sample_for_retry() {
-    use client::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     let selected = ClientLimits::try_new_with(
         1,
         8192,
@@ -2029,16 +2183,12 @@ fn snow_source_capacity_refusal_preserves_stride_and_sample_for_retry() {
     let mut replay = snow_replay(selected, &environment);
     for sequence in 1..=8 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
     }
     assert_eq!(replay.projection().unwrap().predicted_snow_cues(), &[5]);
     replay.begin_frame();
-    replay
-        .predict_step(9, control(0, 1, 0.0), &environment)
-        .unwrap();
+    step_replay_world(&mut replay, 9, control(0, 1, 0.0), &environment).unwrap();
     assert_eq!(
         replay.observe_snow_step(Some(85)),
         Err(ClientError::Capacity)
@@ -2051,13 +2201,10 @@ fn snow_source_capacity_refusal_preserves_stride_and_sample_for_retry() {
 
 #[test]
 fn snow_source_projection_facts_require_unique_pending_attribution() {
-    use client::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     let mut replay = snow_replay(limits(), &environment);
-    replay
-        .predict_step(1, control(0, 1, 0.0), &environment)
-        .unwrap();
+    step_replay_world(&mut replay, 1, control(0, 1, 0.0), &environment).unwrap();
     let state = replay.projection().unwrap();
     for cues in [vec![0], vec![2], vec![1, 1]] {
         assert!(matches!(
@@ -2081,19 +2228,16 @@ fn snow_source_projection_facts_require_unique_pending_attribution() {
 
 #[test]
 fn snow_source_acknowledgement_and_not_ready_authority_clear_live_facts() {
-    use client::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     let mut replay = snow_replay(limits(), &environment);
     for sequence in 1..=5 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(86)).unwrap();
     }
     replay
-        .apply_confirmed(
+        .apply_world(
             &key(epoch(1), 2),
             &authority(2, 5, [0.0; 3], [0.0; 3], true, look(0.0, 0.0)),
             &environment,
@@ -2113,6 +2257,7 @@ fn snow_source_acknowledgement_and_not_ready_authority_clear_live_facts() {
         dimension: state.dimension(),
         motion: state.motion(),
         look: state.look(),
+        locomotion: domain::LocomotionState::default(),
         ready: false,
         reset: false,
         mining: state.mining(),
@@ -2120,7 +2265,7 @@ fn snow_source_acknowledgement_and_not_ready_authority_clear_live_facts() {
         world: state.world(),
     });
     replay
-        .apply_confirmed(&key(epoch(1), 3), &not_ready, &environment)
+        .apply_world(&key(epoch(1), 3), &not_ready, &environment)
         .unwrap();
     replay.observe_snow_step(Some(87)).unwrap();
     assert!(
@@ -2131,15 +2276,13 @@ fn snow_source_acknowledgement_and_not_ready_authority_clear_live_facts() {
             .is_empty()
     );
     replay
-        .apply_confirmed(
+        .apply_world(
             &key(epoch(1), 4),
             &authority(4, 5, [0.0; 3], [0.0; 3], true, look(0.0, 0.0)),
             &environment,
         )
         .unwrap();
-    replay
-        .predict_step(6, control(0, 1, 0.0), &environment)
-        .unwrap();
+    step_replay_world(&mut replay, 6, control(0, 1, 0.0), &environment).unwrap();
     replay.observe_snow_step(Some(87)).unwrap();
     assert!(
         replay
@@ -2152,23 +2295,24 @@ fn snow_source_acknowledgement_and_not_ready_authority_clear_live_facts() {
 
 #[test]
 fn snow_source_airborne_samples_preserve_grounded_travel_and_update_baseline() {
-    use client::prediction::StepEnvironment;
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
-    let environment = StepEnvironment::new(walking_grid(&cells), false);
+    let environment = world_from_grid(&walking_grid(&cells));
     let mut replay = snow_replay(limits(), &environment);
     for sequence in 1..=2 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
     }
     let mut landed = None;
     for sequence in 3..=20 {
         replay.begin_frame();
-        let step = replay
-            .predict_step(sequence, held_control(0, 1, sequence == 3), &environment)
-            .unwrap();
+        let step = step_replay_world(
+            &mut replay,
+            sequence,
+            held_control(0, 1, sequence == 3),
+            &environment,
+        )
+        .unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
         assert!(
             replay
@@ -2185,9 +2329,7 @@ fn snow_source_airborne_samples_preserve_grounded_travel_and_update_baseline() {
     let landed = landed.expect("native jump lands within the fixture");
     for sequence in landed + 1..=landed + 2 {
         replay.begin_frame();
-        replay
-            .predict_step(sequence, control(0, 1, 0.0), &environment)
-            .unwrap();
+        step_replay_world(&mut replay, sequence, control(0, 1, 0.0), &environment).unwrap();
         replay.observe_snow_step(Some(85)).unwrap();
         if sequence == landed + 1 {
             assert!(

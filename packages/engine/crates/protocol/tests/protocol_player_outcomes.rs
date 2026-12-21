@@ -62,12 +62,6 @@ fn mutate_combat_hit_wire(mutator: impl FnOnce(&mut [u8])) -> Vec<u8> {
     wire
 }
 
-/// The reviewed 93-byte PlayerState literal: zero server tick, input sequence
-/// and world time, dimension 1 (Depths), a negative-zero position X and
-/// pitch, an exact-zero inactive mining block, and every named boundary
-/// maximum — health 20, oxygen 300, hunger 20, day phase offset 23999,
-/// weather 2, season 3, in-season progress 255, temperature −128 and armor
-/// points 20.
 const PLAYER_STATE_WIRE: [u8; PLAYER_STATE_WIRE_BYTES] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // server tick
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // last input sequence
@@ -98,6 +92,7 @@ const PLAYER_STATE_WIRE: [u8; PLAYER_STATE_WIRE_BYTES] = [
     0xff, // season progress 255
     0x80, // temperature -128
     0x14, // armor points 20
+    0x00, 0x00, 0x00, 0x00,
 ];
 
 /// The reviewed 9-byte CommandRejected literal: sequence 0 and reject reason
@@ -141,6 +136,10 @@ fn canonical_player_state() -> protocol::PlayerState {
         255,
         -128,
         MAX_ARMOR_POINTS,
+        0,
+        0,
+        0,
+        0,
     )
     .expect("the canonical player state is valid")
 }
@@ -260,7 +259,7 @@ fn player_outcomes_player_state_round_trips_through_the_fallible_surface() {
         || decoded.encode(),
         || decoded == record,
     );
-    assert_eq!(PLAYER_STATE_WIRE.len(), 93);
+    assert_eq!(PLAYER_STATE_WIRE.len(), 97);
     // The negative-zero words keep their exact bits through the round trip.
     assert_eq!(decoded.position[0].to_bits(), 0x8000_0000);
     assert_eq!(decoded.pitch.to_bits(), 0x8000_0000);
@@ -937,4 +936,37 @@ fn player_outcomes_packet_ids_are_pinned() {
     assert_eq!(CommandRejected::PACKET_ID, 4);
     assert_eq!(PlaceBlockSucceeded::PACKET_ID, 20);
     assert_eq!(CombatHit::PACKET_ID, 25);
+}
+
+#[test]
+fn player_outcomes_locomotion_bytes_round_trip_and_reject_invalid_values() {
+    let mut valid = canonical_player_state();
+    valid.pose = 2;
+    valid.locomotion_flags = 0x7f;
+    valid.no_jump_delay = 10;
+    valid.sprint_trigger = 7;
+
+    let mut wire = [0u8; PLAYER_STATE_WIRE_BYTES];
+    assert_eq!(valid.encode_into(&mut wire), Ok(PLAYER_STATE_WIRE_BYTES));
+    assert_eq!(&wire[93..97], &[2, 0x7f, 10, 7]);
+    assert_eq!(protocol::PlayerState::decode(&wire), Ok(valid.clone()));
+
+    for (offset, bad_byte) in [(93usize, 3u8), (94, 0x80), (95, 11), (96, 8)] {
+        let mut bad_wire = wire;
+        bad_wire[offset] = bad_byte;
+        assert_eq!(
+            protocol::PlayerState::decode(&bad_wire),
+            Err(ProtocolError::InvalidRange),
+            "wire offset {offset} byte {bad_byte}"
+        );
+        let mut bad_state = valid.clone();
+        match offset {
+            93 => bad_state.pose = bad_byte,
+            94 => bad_state.locomotion_flags = bad_byte,
+            95 => bad_state.no_jump_delay = bad_byte,
+            96 => bad_state.sprint_trigger = bad_byte,
+            _ => unreachable!(),
+        }
+        assert_eq!(bad_state.validate(), Err(ProtocolError::InvalidRange));
+    }
 }

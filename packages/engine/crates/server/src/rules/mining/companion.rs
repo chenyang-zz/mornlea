@@ -159,6 +159,7 @@ pub(super) fn companion_mining_target(
         .unwrap_or_else(|| crate::core::contracts::ActorRuntime {
             key: actor,
             controls: None,
+            locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             attack_cooldown: 0,

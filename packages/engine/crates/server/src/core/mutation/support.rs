@@ -84,13 +84,14 @@ pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
 /// Strict volume overlap retains the source float32 order: player foot bounds
 /// use `physics.PlayerBounds`, and each local shape is added to the cast cell
 /// coordinates before `core.AABB.Overlaps`. Boundary contact remains legal.
-pub(super) fn shape_overlaps_player(
+pub(super) fn shape_overlaps_body(
     shape: [[f32; 3]; 2],
     target: BlockPos,
     position: [f32; 3],
+    height: f32,
 ) -> bool {
     let minimum = [position[0] - 0.3, position[1] - 0.0, position[2] - 0.3];
-    let maximum = [position[0] + 0.3, position[1] + 1.8, position[2] + 0.3];
+    let maximum = [position[0] + 0.3, position[1] + height, position[2] + 0.3];
     let offset = [target.x() as f32, target.y() as f32, target.z() as f32];
     (0..3).all(|axis| {
         minimum[axis] < shape[1][axis] + offset[axis]
@@ -98,8 +99,18 @@ pub(super) fn shape_overlaps_player(
     })
 }
 
+pub(super) fn placement_overlaps_body(
+    form: u16,
+    target: BlockPos,
+    position: [f32; 3],
+    height: f32,
+) -> bool {
+    placement_shape(form).is_some_and(|shape| shape_overlaps_body(shape, target, position, height))
+}
+
+#[cfg(test)]
 pub(super) fn placement_overlaps_player(form: u16, target: BlockPos, position: [f32; 3]) -> bool {
-    placement_shape(form).is_some_and(|shape| shape_overlaps_player(shape, target, position))
+    placement_overlaps_body(form, target, position, 1.8)
 }
 
 /// Torch support follows nonempty `physics.BlockCollisionBoxes` in

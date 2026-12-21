@@ -240,6 +240,7 @@ pub(super) fn settle_player_death(
     )
     .map_err(|_| REFUSAL)?;
     let mut settled_runtime = runtime;
+    settled_runtime.locomotion = domain::LocomotionState::default();
     settled_runtime.oxygen = MAX_OXYGEN;
     settled_runtime.peak_y = motion.position().get()[1];
     settled_runtime.exhaustion_milli = 0;
