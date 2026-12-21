@@ -97,12 +97,10 @@ pub enum FollowObservation {
 /// means no active progress (released, cleared, or just settled).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MiningObservation {
-    /// Block the progress accumulates on.
     pub target: BlockPos,
-    /// Ticks accumulated on the unchanged target/block/tool key.
-    pub elapsed: u32,
-    /// Ticks the block/tool pair requires.
-    pub required: u32,
+    pub observed_block: u16,
+    pub progress: f32,
+    pub last_delta: f32,
 }
 
 /// Settled observations a mine or place step reads at this boundary. The

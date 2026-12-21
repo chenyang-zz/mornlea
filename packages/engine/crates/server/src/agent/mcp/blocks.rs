@@ -302,21 +302,7 @@ fn block_drop(block: u16) -> Option<u16> {
         })
 }
 
-fn is_crop(block: u16) -> bool {
-    (37..=44).contains(&block) || (46..=53).contains(&block) || (54..=61).contains(&block)
-}
-
-fn is_farmland(block: u16) -> bool {
-    (35..=36).contains(&block)
-}
-
-fn is_torch(block: u16) -> bool {
-    (71..=75).contains(&block)
-}
-
-fn is_wild_grass(block: u16) -> bool {
-    block == 84
-}
+use domain::mining::{is_crop, is_farmland, is_torch, is_wild_grass};
 
 /// Mine semantics and drop name of one exposed block, from the planner rule:
 /// containers batch, mature multi-drop crops stay undelivered, crops,

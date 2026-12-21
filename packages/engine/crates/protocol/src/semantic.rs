@@ -382,28 +382,27 @@ fn combat_target(kind: u8) -> Result<CombatTarget, ProtocolError> {
     CombatTarget::try_new(kind).map_err(wire_error)
 }
 
-/// Converts the wire mining block into the checked domain union.
 fn mining_state(
     active: bool,
     target: BlockPos,
-    progress: u16,
-    required: u16,
+    progress: f32,
     harvestable: bool,
+    destroy_delay: u8,
 ) -> Result<MiningState, ProtocolError> {
     MiningState::try_new(MiningStateParts {
         active,
         target: DomainBlockPos::new(target.x, target.y, target.z),
         progress,
-        required,
         harvestable,
+        destroy_delay,
     })
     .map_err(wire_error)
 }
 
-/// Publishes one checked domain mining union back into its wire block.
-fn wire_mining_state(state: MiningState) -> (bool, BlockPos, u16, u16, bool) {
+fn wire_mining_state(state: MiningState) -> (bool, BlockPos, f32, bool, u8) {
     match state {
-        MiningState::Idle => (false, BlockPos { x: 0, y: 0, z: 0 }, 0, 0, false),
+        MiningState::Idle => (false, BlockPos { x: 0, y: 0, z: 0 }, 0.0, false, 0),
+        MiningState::Cooldown(ticks) => (false, BlockPos { x: 0, y: 0, z: 0 }, 0.0, false, ticks),
         MiningState::Active(active) => {
             let target = active.target();
             (
@@ -414,8 +413,8 @@ fn wire_mining_state(state: MiningState) -> (bool, BlockPos, u16, u16, bool) {
                     z: target.z(),
                 },
                 active.progress(),
-                active.required(),
                 active.harvestable(),
+                0,
             )
         }
     }

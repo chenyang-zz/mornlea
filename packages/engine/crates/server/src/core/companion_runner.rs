@@ -112,8 +112,9 @@ pub struct TaskRunner {
     finished: bool,
     interact_step: Option<usize>,
     interaction_ready: bool,
-    mine_progress: u32,
-    mine_required: u32,
+    mine_progress: f32,
+    mine_last_delta: f32,
+    mine_block: u16,
     mining_held: bool,
 }
 
@@ -132,8 +133,9 @@ impl TaskRunner {
             finished: false,
             interact_step: None,
             interaction_ready: false,
-            mine_progress: 0,
-            mine_required: 0,
+            mine_progress: 0.0,
+            mine_last_delta: 0.0,
+            mine_block: 0,
             mining_held: false,
         }
     }
@@ -275,8 +277,9 @@ impl TaskRunner {
                     // approach.
                     self.interact_step = Some(self.step_index);
                     self.interaction_ready = false;
-                    self.mine_progress = 0;
-                    self.mine_required = 0;
+                    self.mine_progress = 0.0;
+                    self.mine_last_delta = 0.0;
+                    self.mine_block = 0;
                 }
                 if self.interaction_ready {
                     return self.interact(steps, step, input);

@@ -171,7 +171,7 @@ fn mining_ray_sees_through_the_upper_half_of_an_open_door() {
         mine(&mut owner, &world, 1, true),
         MiningFeedback::Crack {
             target: BlockPos::new(5, 2, 0),
-            stage: 2,
+            stage: 0,
         }
     );
 }
@@ -187,8 +187,7 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
     let confirmed = MiningState::Active(
         ActiveMining::try_new(ActiveMiningParts {
             target,
-            progress: 2,
-            required: 5,
+            progress: 0.8,
             harvestable: true,
         })
         .unwrap(),
@@ -208,9 +207,9 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
     });
     let mut owner = owner(&active, &world);
     let crack = |stage| MiningFeedback::Crack { target, stage };
-    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(4));
-    assert_eq!(mine(&mut owner, &world, 1, true), crack(6));
-    assert_eq!(mine(&mut owner, &world, 2, true), crack(8));
+    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(8));
+    assert_eq!(mine(&mut owner, &world, 1, true), crack(8));
+    assert_eq!(mine(&mut owner, &world, 2, true), crack(9));
     assert_eq!(
         mine(&mut owner, &world, 3, true),
         MiningFeedback::Broken { target }
@@ -218,7 +217,7 @@ fn mining_advances_from_confirmed_progress_and_rolls_back_without_editing_the_wo
     assert_eq!(owner.source_mining(), Some(confirmed));
     assert_eq!(world.block_at(dimension, target), Some(3));
     owner.reject_world(3, &world, dimension).unwrap();
-    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(8));
+    assert_eq!(owner.projection().unwrap().mining_feedback(), crack(9));
     assert_eq!(
         mine(&mut owner, &world, 4, true),
         MiningFeedback::Broken { target }

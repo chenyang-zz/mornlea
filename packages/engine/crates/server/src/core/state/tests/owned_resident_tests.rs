@@ -526,17 +526,30 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
     let progress = MiningProgress {
         actor,
         dimension: Dimension::OVERWORLD,
+        state: MiningEntry::Active {
+            target: BlockPos::new(1, 64, 1),
+            observed_block: 4,
+            tool_slot: HotbarSlot::new(0).unwrap(),
+            tool: Default::default(),
+            progress: 0.25,
+            last_delta: 0.25,
+            harvestable: true,
+            ticks: 1,
+        },
+        last_tick: ctx.read().tick(),
+    };
+    ctx.mining.insert(actor, progress);
+    let mut later_progress = progress;
+    later_progress.state = MiningEntry::Active {
         target: BlockPos::new(1, 64, 1),
         observed_block: 4,
         tool_slot: HotbarSlot::new(0).unwrap(),
         tool: Default::default(),
-        elapsed: 1,
-        required: 3,
-        last_tick: ctx.read().tick(),
+        progress: 0.5,
+        last_delta: 0.25,
+        harvestable: true,
+        ticks: 2,
     };
-    ctx.mining.insert(actor, progress.clone());
-    let mut later_progress = progress.clone();
-    later_progress.elapsed = 2;
     let mut replacement = actors[0].clone();
     replacement.lifecycle = ActorLifecycle::Dead;
     let mut appended = actors[0].clone();

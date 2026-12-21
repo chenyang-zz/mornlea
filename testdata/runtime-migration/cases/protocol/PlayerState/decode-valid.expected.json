@@ -9,8 +9,7 @@
     "last_input_sequence": "0",
     "mining_active": false,
     "mining_harvestable": false,
-    "mining_progress_ticks": 0,
-    "mining_required_ticks": 0,
+    "mining_progress": "00000000",
     "mining_target": {
       "x": 0,
       "y": 0,
@@ -38,8 +37,8 @@
     ],
     "weather_kind": 2,
     "world_time_ticks": "0",
-    "yaw": "00000000"
+    "yaw": "00000000",
+    "mining_destroy_delay": 0
   },
   "kind": "ok"
 }
-

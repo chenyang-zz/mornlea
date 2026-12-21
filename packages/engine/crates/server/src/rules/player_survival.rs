@@ -61,8 +61,8 @@
 
 use domain::{
     BlockPos, CombatHit, CombatTarget, Command, Dimension, Event, EventRecipient, FiniteVec3,
-    MiningState, MiningStateParts, MotionState, MotionStateParts, PlayerControl, PlayerState,
-    PlayerStateParts, SurvivalState, SurvivalStateParts,
+    MiningState, MotionState, MotionStateParts, PlayerControl, PlayerState, PlayerStateParts,
+    SurvivalState, SurvivalStateParts,
 };
 
 use crate::core::contracts::{

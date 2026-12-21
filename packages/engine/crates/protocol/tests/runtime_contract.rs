@@ -2927,8 +2927,7 @@ fn player_state_round_trip_preserves_golden_bytes() {
         false,
         true,
         protocol::BlockPos { x: 1, y: 2, z: 3 },
-        6,
-        15,
+        0.4,
         true,
         15,
         300,
@@ -2945,18 +2944,17 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
     )
     .expect("active player state");
     let payload = active.encode().expect("encode active");
     assert_eq!(protocol::PlayerState::PACKET_ID, 3);
-    assert_eq!(payload.len(), 97);
-    // Mining state sits after the four boolean phase bits.
+    assert_eq!(payload.len(), 98);
     assert_eq!(&payload[52..56], &[0x00, 0x00, 0x00, 0x01]);
     assert_eq!(&payload[56..60], &[0x01, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[60..64], &[0x02, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[64..68], &[0x03, 0x00, 0x00, 0x00]);
-    assert_eq!(&payload[68..70], &[0x06, 0x00]);
-    assert_eq!(&payload[70..72], &[0x0f, 0x00]);
+    assert_eq!(&payload[68..72], &0.4f32.to_le_bytes());
     assert_eq!(payload[72], 0x01);
     // Health, then the u16 oxygen, lock the survival field order.
     assert_eq!(payload[73], 0x0f);
@@ -2982,8 +2980,7 @@ fn player_state_round_trip_preserves_golden_bytes() {
         false,
         false,
         protocol::BlockPos { x: 0, y: 0, z: 0 },
-        0,
-        0,
+        0.0,
         false,
         15,
         0x0101,
@@ -3000,10 +2997,11 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
     )
     .expect("drowned player state");
     let payload = drowned.encode().expect("encode drowned");
-    assert_eq!(payload.len(), 97);
+    assert_eq!(payload.len(), 98);
     assert_eq!(&payload[74..76], &[0x01, 0x01]);
     assert_eq!(&payload[78..80], &[0x01, 0x01]);
     assert_eq!(
@@ -3026,8 +3024,7 @@ fn player_state_round_trip_preserves_golden_bytes() {
         false,
         false,
         protocol::BlockPos { x: 0, y: 0, z: 0 },
-        0,
-        0,
+        0.0,
         false,
         15,
         300,
@@ -3044,10 +3041,12 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        5,
     )
     .expect("seasonal player state");
     let payload = seasonal.encode().expect("encode seasonal");
-    assert_eq!(payload.len(), 97);
+    assert_eq!(payload.len(), 98);
+    assert_eq!(payload[97], 5);
     assert_eq!(payload[76], 12);
     assert_eq!(payload[88], protocol::WEATHER_RAIN);
     assert_eq!(payload[89], protocol::SEASON_AUTUMN);
@@ -3075,8 +3074,7 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         false,
         true,
         protocol::BlockPos { x: 4, y: 5, z: 6 },
-        6,
-        15,
+        0.4,
         true,
         20,
         300,
@@ -3089,6 +3087,7 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         255,
         45,
         20,
+        0,
         0,
         0,
         0,
@@ -3138,10 +3137,10 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
     dirty_inactive.mining_target = protocol::BlockPos { x: 1, y: 0, z: 0 };
     assert!(dirty_inactive.validate().is_err());
     let mut dirty_progress = active.clone();
-    dirty_progress.mining_progress_ticks = 0;
+    dirty_progress.mining_progress = 0.0;
     assert!(dirty_progress.validate().is_err());
     let mut finished_progress = active.clone();
-    finished_progress.mining_progress_ticks = 15;
+    finished_progress.mining_progress = 1.0;
     assert!(finished_progress.validate().is_err());
 
     let payload = active.encode().expect("encode active");

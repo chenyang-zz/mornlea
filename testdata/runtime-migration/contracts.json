@@ -26724,12 +26724,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-active-mining.input.bin",
-        "sha256": "sha256:135d6574d925638163797f2afa92f7730eddce27ffa3cf10afdfc79973a12c21"
+        "sha256": "sha256:21d4a34b9e7d1287c0ea11b972d4f9de2754d3ff42df4307ffc053ceec538858"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-active-mining.expected.json",
-        "sha256": "sha256:7edf3bc2ba8cbf0eece4821e31527dc7c299774d62c00055012afa393bff8e7e"
+        "sha256": "sha256:353b9ae91c518a3702f3fe525e49673031013ac527776a0a23f83c39b48801f5"
       },
       "checkpoints": [
         "0"
@@ -26748,12 +26748,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-armor-above.input.bin",
-        "sha256": "sha256:a35157213bd9eece90e668811520abcb05d9d9088684d9c6b9066b010b85999d"
+        "sha256": "sha256:6ec8999504e2c288d2fc75093f1b01832863d6f3609fd8f706fb16d06eedd33d"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-armor-above.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -26772,12 +26772,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-day-offset-above.input.bin",
-        "sha256": "sha256:393e905e8c173c0c946e9304c117f56631e250ec2f8ed1a8cee66904beef521f"
+        "sha256": "sha256:645add10cc91ac6494c919936f0404a7e795a3a09dd19f64c403334a54c2170e"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-day-offset-above.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -26796,12 +26796,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-health-above.input.bin",
-        "sha256": "sha256:ae0d2fe676bf2c4a2c1b59ae350e563cb30523f69698b17db36fad8f04048419"
+        "sha256": "sha256:f06f455588c207ada24f4062cadf28e7b80b58042745e9bc8725234735dfcbc1"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-health-above.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -26820,12 +26820,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-hunger-above.input.bin",
-        "sha256": "sha256:b1ee35a092602ddb9ad77599d4a2893934b0c60a73e991207ceca4bd539db3e4"
+        "sha256": "sha256:c306d302fcb822195553c8df251b28b32542cc54644e4cdc4c06461d5139a21c"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-hunger-above.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -26844,12 +26844,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-mining-combination-invalid.input.bin",
-        "sha256": "sha256:dee2cae40b10cd68227174ffb1eec5e1c3dc249bcf9dfb5b01bd37e0d81ad441"
+        "sha256": "sha256:4736a245d54b925563f5fb5180b6433c3146bc3b3c7afafde8a6e5e10bb0d4aa"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-mining-combination-invalid.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -26868,12 +26868,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-nan-position.input.bin",
-        "sha256": "sha256:044b6b1ebb3cb15b25222f287274fdb5feb6a38955d5ee421e5bbafb9af4b8a3"
+        "sha256": "sha256:ac7f1e131f876730edea62d5b7deb56ba020f3a6e373876d11c460c50528d0f2"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-nan-position.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -26892,12 +26892,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-oxygen-above.input.bin",
-        "sha256": "sha256:8ee19336c0f2729c04798c0b67239d01668393bf88bbef8bb7b1491582bcff0c"
+        "sha256": "sha256:6569d1eefba7d3597f59cb7e4daeadd271bdc37b2966f8793eb05257e544999a"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-oxygen-above.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -26916,12 +26916,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-season-four.input.bin",
-        "sha256": "sha256:2b3677f864cb0ebfd4d2427674dcd0eeff2af6bf828d02ebf3908dc773723a45"
+        "sha256": "sha256:16a8130bd9134e2b9617b2fef62586a1410075401dab979ba4ed06a6c9fbcbf8"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-season-four.expected.json",
-        "sha256": "sha256:986d015321a2eb07422b25a336ae52c8c5cb2dc5199a6fc758e8b0e0bcd32b8a"
+        "sha256": "sha256:6669e677994ef92990a502ca3715af2a1a2cc78d9227b1fd0eb9ffd15e84d3d1"
       },
       "checkpoints": [
         "0"
@@ -26940,12 +26940,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-trailing-byte.input.bin",
-        "sha256": "sha256:1097ae8e19056782e91eaf191dcee4e74cd6441fb8d47246465343210653017b"
+        "sha256": "sha256:945c5700308fbf651c7404f38327b60ed97e8c4fb4982aa194df0c1ff3b15201"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-trailing-byte.expected.json",
-        "sha256": "sha256:e86ced1efbf7a5d21ad5044581d2db90ba5286a5cd992edbe27e12b051dd3f85"
+        "sha256": "sha256:b6706ab6c8b06cf61d53c748edf388d449d4ad0db5bb463b9abba50dd4539c6a"
       },
       "checkpoints": [
         "0"
@@ -26964,12 +26964,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-valid.input.bin",
-        "sha256": "sha256:1342d3097cf164cc0d345ef16b8e4631b606ea92aa596fcd4541f9c786b49697"
+        "sha256": "sha256:1097ae8e19056782e91eaf191dcee4e74cd6441fb8d47246465343210653017b"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-valid.expected.json",
-        "sha256": "sha256:ca08d3edd8e064e6ed593ad23a90c4635cf99f61e2e49d122de929500774a020"
+        "sha256": "sha256:895421825c17c73a3563d3767fa5eac50016e9ea5b43d5094aff66366497708e"
       },
       "checkpoints": [
         "0"
@@ -26988,12 +26988,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-weather-three.input.bin",
-        "sha256": "sha256:c2bf1e086d5ab2763dc483ea8400bbba0fcbc429015518513ee6d50e4757637e"
+        "sha256": "sha256:3433384d69cd47372f6ec7a75520cbd803200fcbef8e753c2ed484cd3437dc4e"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/decode-weather-three.expected.json",
-        "sha256": "sha256:986d015321a2eb07422b25a336ae52c8c5cb2dc5199a6fc758e8b0e0bcd32b8a"
+        "sha256": "sha256:6669e677994ef92990a502ca3715af2a1a2cc78d9227b1fd0eb9ffd15e84d3d1"
       },
       "checkpoints": [
         "0"
@@ -27012,12 +27012,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/encode-health-above.input.json",
-        "sha256": "sha256:c5d74a2b6e8397776fda94d559269099e9c6a8ad69f3fc0b197384889747f32a"
+        "sha256": "sha256:5e30833fc7a21911f60e8afd76bf7ee950f4d4816e548304baa4413caceffb9e"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/encode-health-above.expected.json",
-        "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
+        "sha256": "sha256:44cfc919faa4193333e86d08f0b8dd3169434aecbe82f0a2882f4eac2ff75b70"
       },
       "checkpoints": [
         "0"
@@ -27036,12 +27036,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/encode-valid.input.json",
-        "sha256": "sha256:e79053478310734a8e1c406ef5aeafc4896293aca25d3fdbe1bc0e6ff1295428"
+        "sha256": "sha256:5d5c5be29fcacde8732cc229b5d8879c58ccd45532e94200c9265422312e98d0"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PlayerState/encode-valid.expected.json",
-        "sha256": "sha256:0c10d16b1ebbbcc0863b6aaa6405e3ebd68051ebfb769088b3114ac9429dcb7e"
+        "sha256": "sha256:3ab605f792ffe4f70ac492c7b1cdbf1eb0b16a8d1798fbe435f936a5a6ff6134"
       },
       "checkpoints": [
         "0"

@@ -184,9 +184,9 @@ fn active_mining() -> MiningState {
     MiningState::try_new(MiningStateParts {
         active: true,
         target: BlockPos::new(2, 0, 3),
-        progress: 4,
-        required: 10,
+        progress: 0.4,
         harvestable: false,
+        destroy_delay: 0,
     })
     .expect("checked active mining fixture")
 }
@@ -908,8 +908,7 @@ fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
         other => panic!("the authoritative swing is active: {other:?}"),
     };
     assert_eq!(active.target(), BlockPos::new(2, 0, 3));
-    assert_eq!(active.progress(), 4);
-    assert_eq!(active.required(), 10);
+    assert_eq!(active.progress().to_bits(), 0.4_f32.to_bits());
     assert!(!active.harvestable());
 
     // Two frame revisions elapse after the player observation: the swing is

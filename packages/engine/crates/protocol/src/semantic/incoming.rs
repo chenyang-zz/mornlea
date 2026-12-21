@@ -78,9 +78,9 @@ impl TryFrom<ServerPacket> for Event {
                         mining: mining_state(
                             state.mining_active,
                             state.mining_target,
-                            state.mining_progress_ticks,
-                            state.mining_required_ticks,
+                            state.mining_progress,
                             state.mining_harvestable,
+                            state.mining_destroy_delay,
                         )?,
                         survival: SurvivalState::try_new(SurvivalStateParts {
                             health: state.health,

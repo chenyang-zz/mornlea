@@ -25,11 +25,21 @@ fn native_open_interrupts_mining(kind: ContainerKind) {
     submit(&mut state, owner, 1, held_mining());
     for elapsed in 1..=14 {
         state.advance_tick(TickBudget::full()).unwrap();
-        let progress = state.settled_read().unwrap().mining(actor).unwrap().clone();
-        assert_eq!(
-            (progress.elapsed, progress.required, progress.target),
-            (elapsed, 15, target)
-        );
+        let progress = state
+            .settled_read()
+            .unwrap()
+            .mining(actor)
+            .copied()
+            .unwrap();
+        let server::contracts::MiningEntry::Active {
+            target: current,
+            ticks,
+            ..
+        } = progress.state
+        else {
+            panic!("expected active mining");
+        };
+        assert_eq!((ticks, current), (elapsed, target));
     }
     let inventory = *state.settled_read().unwrap().inventory(actor).unwrap();
     let drops = state
@@ -71,7 +81,10 @@ fn native_open_interrupts_mining(kind: ContainerKind) {
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let read = state.settled_read().unwrap();
     assert!(read.viewer(owner).is_none());
-    assert_eq!(read.mining(actor).unwrap().elapsed, 1);
+    assert!(matches!(
+        read.mining(actor).unwrap().state,
+        server::contracts::MiningEntry::Active { ticks: 1, .. }
+    ));
     assert_eq!(
         read.observation(Dimension::OVERWORLD, target)
             .unwrap()

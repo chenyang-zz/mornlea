@@ -1,68 +1,18 @@
-//! Continuous mining progression, tool wear and atomic completion.
-//!
-//! This provider owns the mining-phase progression for one actor per call:
-//! held-primary resolution after combat precedence, the target/block/tool
-//! progress counters, and completion through the accepted atomic transaction.
-//! Human intent arrives as held controls on the motion-owned runtime lane;
-//! companion intent arrives as sessionless `MineHold` proposals on the view.
-//! Neither path accepts a client-supplied target or revision: the ray, the
-//! footprint, the wear and the output preflight are all authority derived.
-//!
-//! Mirrored Go rows, each cited at its site:
-//!
-//! - `packages/server/sim/entity/mining.go` (`miningRule`): the required-ticks
-//!   and harvestability table. Door and bed 15, crop, wild grass and sapling 1,
-//!   snow layers 1, the soil group, leaves, glass, wool, clay and snow block 5,
-//!   log, planks and workbench 15, the stone tool tiers 30/15/8, the stonebrick
-//!   tool tiers 30/15/8 with failure, and iron block 40/20/10 with failure.
-//!   Unlisted blocks carry the zero sentinel and never progress.
-//! - The same file (`stepMiningProgress`): the progress key rule — an
-//!   unchanged target/block/held key increments once per tick to saturation, a
-//!   changed key restarts at 1, and released, suspended, unready or
-//!   required-zero input clears. Saturation completes in the same tick.
-//! - The same file (`advanceMining`, `advanceCompanionMining`,
-//!   `completeCompanionMining`): humans clear their attempt even when the
-//!   output is rejected, while a companion with a full inventory keeps
-//!   saturated progress for retry; a companion hold persists until release; a
-//!   companion ray that does not hit exactly its target clears; crops,
-//!   farmland, torches, wild grass, snow layers and fluids are never companion
-//!   targets.
-//! - The same file (`consumeMiningToolDurability`): successful tool use wears
-//!   one point with the crop-plus-intact-hoe, wild grass, sapling and
-//!   intact-sword exemptions, and durability one becomes the registered broken
-//!   form.
-//!
-//! Deliberate boundaries. The per-tick ray walk below only tracks the progress
-//! key; every completion re-resolves through the accepted authority resolvers and
-//! commits exactly once through `MutationTxn::try_mine`, so the walk can never
-//! settle a block, mint a drop or wear a tool. Short grass completes through
-//! the resolver's position-stable seed roll in one tick. Snow layers settle through the human-only
-//! clear-only branch of the accepted resolver; companion snow mining stays
-//! refusing. Combat precedence is an active bow draw read through the landed
-//! runtime lane; the full suppression matrix belongs to the combat and reducer
-//! nodes. Container read-back and slot lifecycle stay with the container and
-//! drop providers: this node pins only the atomic commit-or-refusal of the
-//! resolver footprint.
-
-use domain::{
-    BlockPos, CompanionId, Dimension, HotbarSlot, PlayerControl, PlayerControlParts, RejectReason,
+use domain::mining::{
+    MiningKey, MiningStepInput, MiningStepOutcome, MiningSwing, block_mining_spec, is_crop,
+    is_farmland, is_fluid, is_snow_layer, is_torch, is_wild_grass, step_mining,
 };
-use storage::ItemStack;
+use domain::{BlockPos, CompanionId, Dimension, PlayerControl, PlayerControlParts, RejectReason};
 
+use crate::core::actor_motion::{actor_body_height, actor_eye_height, submersion_state};
 use crate::core::contracts::{
-    ActorKey, ActorLifecycle, BlockObservation, CompanionAction, MiningProgress, PhaseReport,
-    RuleCall, RuleEffect, RulePhase, RuleReject, ServerError,
+    ActorKey, ActorLifecycle, BlockObservation, CompanionAction, MiningEntry, MiningProgress,
+    PhaseReport, RuleCall, RuleEffect, RulePhase, RuleReject, ServerError,
 };
 use crate::core::interaction::{cast_target_ray, look_direction};
-use crate::core::mutation::{
-    MiningResolveFailure, is_crop, is_farmland, is_fluid, is_snow_layer, is_torch, is_wild_grass,
-    mining_rule, resolve_companion_mine, resolve_mine_checked,
-};
+use crate::core::mutation::{MiningResolveFailure, resolve_companion_mine, resolve_mine_checked};
 use crate::core::state::{AuthorityReadView, TickContext};
 
-/// Outcome of the lightweight progress-tracking ray walk: the first observed
-/// non-air cell, no hit within reach, or an unready basis the authority cannot
-/// certify. Every arm clears progress; none settles anything.
 enum TargetOutcome {
     Hit(BlockObservation),
     Empty,
@@ -83,169 +33,175 @@ fn walk_target(
     }
 }
 
-/// The frozen authority basis one mining tick needs: an active actor with its
-/// pose and dimension, the environment tunables, and the actor inventory the
-/// held tool reads from.
 struct ActorBasis {
     dimension: Dimension,
+    position: [f32; 3],
+    body_height: f32,
+    eye_height: f32,
     eye: [f32; 3],
+    on_ground: bool,
     reach: f32,
     inventory: crate::core::contracts::InventoryRecord,
 }
 
-/// Loads the authority basis or reports it unavailable. A missing actor,
-/// environment or inventory record is unready rather than a wire refusal
-/// because it is the authority's own basis that is unavailable.
 fn actor_basis(view: &AuthorityReadView<'_>, actor: ActorKey) -> Option<ActorBasis> {
     let record = view.actor(actor)?;
     if record.lifecycle != ActorLifecycle::Active {
         return None;
     }
-    let environment = view.environment()?;
-    let tunables = environment.tunables;
+    let tunables = view.environment()?.tunables;
     let position = record.motion.position().get();
+    let eye_height = actor_eye_height(view, actor, tunables.eye_height());
+    let body_height = actor_body_height(view, actor);
     let inventory = *view.inventory(actor)?;
     Some(ActorBasis {
         dimension: record.dimension,
-        eye: [
-            position[0],
-            position[1]
-                + crate::core::actor_motion::actor_eye_height(view, actor, tunables.eye_height()),
-            position[2],
-        ],
+        position,
+        body_height,
+        eye_height,
+        eye: [position[0], position[1] + eye_height, position[2]],
+        on_ground: record.motion.on_ground(),
         reach: tunables.interaction_reach(),
         inventory,
     })
 }
 
-/// Stages a cleared progress record and reports one examined actor. The
-/// applied count names whether a previous record was actually removed.
-fn stage_clear(
-    ctx: &mut TickContext<'_>,
-    actor: ActorKey,
-    prior: Option<MiningProgress>,
-) -> Result<PhaseReport, ServerError> {
-    const STAGE: ServerError = ServerError::Internal {
-        invariant: "mining clear",
-    };
-    let applied = usize::from(prior.is_some());
-    ctx.stage(RuleEffect::Mining {
-        actor,
-        progress: None,
-    })
-    .map_err(|_| STAGE)?;
-    Ok(PhaseReport {
+fn idle_report(applied: usize) -> PhaseReport {
+    PhaseReport {
         examined: 1,
         applied,
         carried: 0,
         rejected: 0,
-    })
+    }
 }
 
-/// Stages one progress record and reports one examined actor. The applied
-/// count names whether the staged record differs from the previous one, so a
-/// retained saturated record reports no new work.
-fn stage_progress(
+fn clear_mining(
+    ctx: &mut TickContext<'_>,
+    actor: ActorKey,
+    prior: Option<MiningProgress>,
+) -> PhaseReport {
+    if prior.is_none() {
+        return idle_report(0);
+    }
+    ctx.set_mining_in_place(actor, None);
+    idle_report(1)
+}
+
+fn write_mining(
     ctx: &mut TickContext<'_>,
     record: MiningProgress,
     prior: Option<MiningProgress>,
-) -> Result<PhaseReport, ServerError> {
-    const STAGE: ServerError = ServerError::Internal {
-        invariant: "mining progress",
+) -> PhaseReport {
+    let applied = usize::from(prior != Some(record));
+    if applied != 0 {
+        ctx.set_mining_in_place(record.actor, Some(record));
+    }
+    idle_report(applied)
+}
+
+fn swing_from_prior(
+    prior: Option<MiningProgress>,
+    dimension: Dimension,
+) -> (Option<MiningSwing>, u8) {
+    let Some(progress) = prior.filter(|entry| entry.dimension == dimension) else {
+        return (None, 0);
     };
-    let applied = usize::from(prior.as_ref() != Some(&record));
-    ctx.stage(RuleEffect::Mining {
-        actor: record.actor,
-        progress: Some(record),
-    })
-    .map_err(|_| STAGE)?;
-    Ok(PhaseReport {
-        examined: 1,
-        applied,
-        carried: 0,
-        rejected: 0,
-    })
+    match progress.state {
+        MiningEntry::Active {
+            target,
+            observed_block,
+            tool_slot,
+            tool,
+            progress,
+            last_delta,
+            harvestable,
+            ticks,
+        } => (
+            Some(MiningSwing {
+                key: MiningKey {
+                    target,
+                    block: observed_block,
+                    tool_slot,
+                    tool_item: tool.item,
+                },
+                progress,
+                last_delta,
+                harvestable,
+                ticks,
+            }),
+            0,
+        ),
+        MiningEntry::Cooldown { remaining } => (None, remaining),
+    }
 }
 
-/// The per-tick progress key and table output one advancement consumes: the
-/// ray target, its observed block, the selected slot and stack, and the
-/// required ticks the table assigns that block/tool pair.
-struct KeyTick {
-    target: BlockPos,
-    block: u16,
-    slot: HotbarSlot,
-    stack: ItemStack,
-    required: u16,
-}
-
-/// Next staged progress and whether this tick completes through the atomic
-/// transaction: the frozen key rule (`stepMiningProgress`) with saturation
-/// clamped at the required value, so an already-saturated record stays
-/// saturated instead of overflowing.
-fn advance_progress(
+fn active_record(
     actor: ActorKey,
     dimension: Dimension,
-    key: KeyTick,
-    prior: Option<MiningProgress>,
     tick: u64,
-) -> (MiningProgress, bool) {
-    let held = key.stack.item;
-    let elapsed = match &prior {
-        Some(previous)
-            if previous.target == key.target
-                && previous.observed_block == key.block
-                && previous.tool.item == held
-                && previous.required == u32::from(key.required)
-                && previous.required != 0 =>
-        {
-            if previous.elapsed < previous.required {
-                previous.elapsed + 1
-            } else {
-                previous.required
-            }
-        }
-        _ => 1,
-    };
-    let record = MiningProgress {
+    tool: storage::ItemStack,
+    swing: MiningSwing,
+) -> MiningProgress {
+    MiningProgress {
         actor,
         dimension,
-        target: key.target,
-        observed_block: key.block,
-        tool_slot: key.slot,
-        tool: key.stack,
-        elapsed,
-        required: u32::from(key.required),
+        state: MiningEntry::Active {
+            target: swing.key.target,
+            observed_block: swing.key.block,
+            tool_slot: swing.key.tool_slot,
+            tool,
+            progress: swing.progress,
+            last_delta: swing.last_delta,
+            harvestable: swing.harvestable,
+            ticks: swing.ticks,
+        },
         last_tick: tick,
-    };
-    (record, elapsed >= u32::from(key.required))
+    }
 }
 
-/// Settles one human actor tick: held primary after combat precedence drives
-/// the progress key, and saturation completes exactly once through the
-/// accepted resolver and transaction. Transaction refusal clears the human
-/// record before an ordinary completion refusal reaches its owner. Trusted
-/// resolution and commit faults stay hard; action capacity precedes commit.
+fn cooldown_record(
+    actor: ActorKey,
+    dimension: Dimension,
+    tick: u64,
+    remaining: u8,
+) -> MiningProgress {
+    MiningProgress {
+        actor,
+        dimension,
+        state: MiningEntry::Cooldown { remaining },
+        last_tick: tick,
+    }
+}
+
 fn run_human(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
     control: PlayerControl,
     bow_drawn: bool,
 ) -> Result<PhaseReport, ServerError> {
-    // Combat precedence: an active bow draw owns the held primary this tick,
-    // so mining neither progresses nor completes.
     if bow_drawn || !control.actions().primary {
-        let prior = ctx.read().mining(actor).cloned();
-        return stage_clear(ctx, actor, prior);
+        let prior = ctx.read().mining(actor).copied();
+        return Ok(clear_mining(ctx, actor, prior));
     }
     let view = ctx.read();
-    let basis = match actor_basis(&view, actor) {
-        Some(basis) => basis,
-        None => {
-            let prior = view.mining(actor).cloned();
-            return stage_clear(ctx, actor, prior);
-        }
+    let prior = view.mining(actor).copied();
+    let Some(basis) = actor_basis(&view, actor) else {
+        return Ok(clear_mining(ctx, actor, prior));
     };
-    // Live intake owns the once-normalized look; raw fixtures retain explicit control geometry.
+    let tick = view.tick();
+    let (prior_swing, delay) = swing_from_prior(prior, basis.dimension);
+    if delay > 0 {
+        let remaining = delay - 1;
+        return if remaining > 0 {
+            Ok(write_mining(
+                ctx,
+                cooldown_record(actor, basis.dimension, tick, remaining),
+                prior,
+            ))
+        } else {
+            Ok(clear_mining(ctx, actor, prior))
+        };
+    }
     let control = if ctx.owns_command_prefix() {
         let look = view
             .actor(actor)
@@ -262,87 +218,101 @@ fn run_human(
         control
     };
     let look = control.look();
-    let outcome = walk_target(
+    let observed = match walk_target(
         &view,
         basis.dimension,
         basis.eye,
         look_direction(look.yaw(), look.pitch()),
         basis.reach,
-    );
-    let observed = match outcome {
+    ) {
         TargetOutcome::Hit(observed) => observed,
         TargetOutcome::Empty | TargetOutcome::Unready => {
-            let prior = view.mining(actor).cloned();
-            return stage_clear(ctx, actor, prior);
+            return Ok(clear_mining(ctx, actor, prior));
         }
     };
+    if block_mining_spec(observed.block).hardness < 0.0 {
+        return Ok(clear_mining(ctx, actor, prior));
+    }
+    let eye_in_water = submersion_state(
+        &view,
+        basis.dimension,
+        basis.position,
+        basis.body_height,
+        basis.eye_height,
+    )?
+    .eye_in_water;
     let slot = basis.inventory.selected;
     let stack = basis.inventory.slots[usize::from(slot.get())];
-    let (required, _harvestable) = mining_rule(observed.block, stack.item);
-    let prior = view.mining(actor).cloned();
-    let tick = view.tick();
-    if required == 0 {
-        return stage_clear(ctx, actor, prior);
-    }
-    let (record, completable) = advance_progress(
-        actor,
-        basis.dimension,
-        KeyTick {
-            target: observed.pos,
-            block: observed.block,
-            slot,
-            stack,
-            required,
+    match step_mining(
+        prior_swing,
+        0,
+        MiningStepInput {
+            active: true,
+            target: Some((observed.pos, observed.block)),
+            tool_slot: slot,
+            tool_item: stack.item,
+            on_ground: basis.on_ground,
+            eye_in_water,
         },
-        prior.clone(),
-        tick,
-    );
-    if !completable {
-        return stage_progress(ctx, record, prior);
-    }
-    let outcome = resolve_mine_checked(actor, &control, &ctx.read());
-    let resolved = match outcome {
-        Ok(Some(resolved)) => resolved,
-        Ok(None) => return stage_clear(ctx, actor, prior),
-        Err(MiningResolveFailure::Refused(reason)) => {
-            return completion_refusal(ctx, actor, prior, reason);
+    ) {
+        MiningStepOutcome::Idle { .. } => Ok(clear_mining(ctx, actor, prior)),
+        MiningStepOutcome::InProgress(swing) => Ok(write_mining(
+            ctx,
+            active_record(actor, basis.dimension, tick, stack, swing),
+            prior,
+        )),
+        MiningStepOutcome::Completed {
+            next_destroy_delay, ..
+        } => {
+            let resolved = match resolve_mine_checked(actor, &control, &ctx.read()) {
+                Ok(Some(resolved)) => resolved,
+                Ok(None) => return Ok(clear_mining(ctx, actor, prior)),
+                Err(MiningResolveFailure::Refused(reason)) => {
+                    return completion_refusal(ctx, actor, prior, reason);
+                }
+                Err(MiningResolveFailure::Trusted(_)) => {
+                    return Err(ServerError::Internal {
+                        invariant: "mining resolution",
+                    });
+                }
+            };
+            ctx.check_charge_capacity()?;
+            match ctx.transaction().try_mine(resolved) {
+                Ok(_) => {
+                    if next_destroy_delay > 0 {
+                        ctx.set_mining_in_place(
+                            actor,
+                            Some(cooldown_record(
+                                actor,
+                                basis.dimension,
+                                tick,
+                                next_destroy_delay,
+                            )),
+                        );
+                    } else {
+                        ctx.set_mining_in_place(actor, None);
+                    }
+                    ctx.note_charge(actor, crate::core::state::ActionKind::Mining)?;
+                    Ok(idle_report(1))
+                }
+                Err(RuleReject::Wire(RejectReason::DropCapacity)) => {
+                    completion_refusal(ctx, actor, prior, RejectReason::DropCapacity)
+                }
+                Err(_) => Err(ServerError::Internal {
+                    invariant: "mining staging",
+                }),
+            }
         }
-        Err(MiningResolveFailure::Trusted(_)) => {
-            return Err(ServerError::Internal {
-                invariant: "mining resolution",
-            });
-        }
-    };
-    // Capacity refusal preserves the completed attempt before any transaction.
-    ctx.check_charge_capacity()?;
-    match ctx.transaction().try_mine(resolved) {
-        Ok(_) => {
-            stage_clear(ctx, actor, prior)?;
-            ctx.note_charge(actor, crate::core::state::ActionKind::Mining)?;
-            Ok(PhaseReport {
-                examined: 1,
-                applied: 1,
-                carried: 0,
-                rejected: 0,
-            })
-        }
-        Err(RuleReject::Wire(RejectReason::DropCapacity)) => {
-            completion_refusal(ctx, actor, prior, RejectReason::DropCapacity)
-        }
-        Err(_) => Err(ServerError::Internal {
-            invariant: "mining staging",
-        }),
     }
 }
 
-/// Clears a semantic completion attempt before the bounded owner publishes its source identity.
 fn completion_refusal(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
     prior: Option<MiningProgress>,
     reason: RejectReason,
 ) -> Result<PhaseReport, ServerError> {
-    let mut report = stage_clear(ctx, actor, prior)?;
+    let mut report = clear_mining(ctx, actor, prior);
     if !ctx.owns_command_prefix() {
         return Err(ServerError::InvalidInput { field: "mining" });
     }
@@ -356,8 +326,6 @@ fn completion_refusal(
     Ok(report)
 }
 
-/// The mining-phase entry: exactly one ordered human or companion actor
-/// settles per call; every other shape refuses without effect.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.phase != RulePhase::MiningStep {
         return Err(ServerError::InvalidInput { field: "phase" });
@@ -370,11 +338,9 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
         .ok_or(ServerError::InvalidInput { field: "actor" })?;
     match actor {
         ActorKey::Player(session) => {
-            // Successful bucket use owns this tick's interaction. The receipt
-            // lives only in the tick context, so held mining resumes next tick.
             if ctx.mining_suppressed(actor) {
-                let prior = ctx.read().mining(actor).cloned();
-                return stage_clear(ctx, actor, prior);
+                let prior = ctx.read().mining(actor).copied();
+                return Ok(clear_mining(ctx, actor, prior));
             }
             let view = ctx.read();
             if ctx.owns_command_prefix()
@@ -389,8 +355,6 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
                     invariant: "human mining basis",
                 });
             }
-            // Current source subscription and viewer state gate the action before
-            // ray resolution. Either bow form owns primary even without a draw.
             if view
                 .runtime(actor)
                 .is_none_or(|runtime| runtime.reset || !runtime.has_view)
@@ -398,23 +362,20 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
                 || view.inventory(actor).is_some_and(|inventory| {
                     matches!(
                         inventory.slots[usize::from(inventory.selected.get())].item,
-                        62 | 65
+                        domain::items::ITEM_BOW | domain::items::ITEM_BROKEN_BOW
                     )
                 })
             {
-                let prior = view.mining(actor).cloned();
-                return stage_clear(ctx, actor, prior);
+                let prior = view.mining(actor).copied();
+                return Ok(clear_mining(ctx, actor, prior));
             }
             let held = view.runtime(actor).and_then(|record| record.controls);
             let bow_drawn = view
                 .runtime(actor)
                 .is_some_and(|record| record.bow.is_some());
-            let control = match held {
-                Some(control) => control,
-                None => {
-                    let prior = ctx.read().mining(actor).cloned();
-                    return stage_clear(ctx, actor, prior);
-                }
+            let Some(control) = held else {
+                let prior = ctx.read().mining(actor).copied();
+                return Ok(clear_mining(ctx, actor, prior));
             };
             run_human(ctx, actor, control, bow_drawn)
         }

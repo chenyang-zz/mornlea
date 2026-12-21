@@ -729,8 +729,7 @@ mod rust_producer {
             MiningState::Active(
                 ActiveMining::try_new(ActiveMiningParts {
                     target: BlockPos::new(7, -8, 9),
-                    progress: 3,
-                    required: 9,
+                    progress: 0.3,
                     harvestable: true,
                 })
                 .expect("active mining"),
@@ -1604,16 +1603,8 @@ mod rust_producer {
             .expect("active mining tag");
         assert_eq!(active_tag, "Active");
         assert_eq!(
-            active_value
-                .field("progress")
-                .and_then(|v| v.as_int_in(0, 9).ok()),
-            Some(3)
-        );
-        assert_eq!(
-            active_value
-                .field("required")
-                .and_then(|v| v.as_int_in(0, 9).ok()),
-            Some(9)
+            active_value.field("progress"),
+            Some(&BoundaryValue::Float(f64::from(0.3_f32)))
         );
         assert_eq!(
             active_value

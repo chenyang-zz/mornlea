@@ -39,7 +39,7 @@ pub const SEASON_WINTER: u8 = 3;
 
 /// Fixed encoded length of the whole payload. Every field is fixed width, so
 /// the length is a frozen contract: any layout change moves it.
-pub const PLAYER_STATE_WIRE_BYTES: usize = 97;
+pub const PLAYER_STATE_WIRE_BYTES: usize = 98;
 
 /// Absolute block position of the block the player is currently mining.
 ///
@@ -78,8 +78,7 @@ pub struct PlayerState {
     pub reset: bool,
     pub mining_active: bool,
     pub mining_target: BlockPos,
-    pub mining_progress_ticks: u16,
-    pub mining_required_ticks: u16,
+    pub mining_progress: f32,
     pub mining_harvestable: bool,
     pub health: u8,
     pub oxygen: u16,
@@ -96,6 +95,7 @@ pub struct PlayerState {
     pub locomotion_flags: u8,
     pub no_jump_delay: u8,
     pub sprint_trigger: u8,
+    pub mining_destroy_delay: u8,
 }
 
 impl PlayerState {
@@ -123,8 +123,7 @@ impl PlayerState {
         reset: bool,
         mining_active: bool,
         mining_target: BlockPos,
-        mining_progress_ticks: u16,
-        mining_required_ticks: u16,
+        mining_progress: f32,
         mining_harvestable: bool,
         health: u8,
         oxygen: u16,
@@ -141,6 +140,7 @@ impl PlayerState {
         locomotion_flags: u8,
         no_jump_delay: u8,
         sprint_trigger: u8,
+        mining_destroy_delay: u8,
     ) -> Result<Self, ProtocolError> {
         let state = Self {
             server_tick,
@@ -155,8 +155,7 @@ impl PlayerState {
             reset,
             mining_active,
             mining_target,
-            mining_progress_ticks,
-            mining_required_ticks,
+            mining_progress,
             mining_harvestable,
             health,
             oxygen,
@@ -173,6 +172,7 @@ impl PlayerState {
             locomotion_flags,
             no_jump_delay,
             sprint_trigger,
+            mining_destroy_delay,
         };
         state.validate()?;
         Ok(state)
@@ -200,6 +200,7 @@ impl PlayerState {
             .all(|value| value.is_finite())
             || !self.yaw.is_finite()
             || !self.pitch.is_finite()
+            || !self.mining_progress.is_finite()
         {
             return Err(ProtocolError::InvalidFloat);
         }
@@ -225,16 +226,19 @@ impl PlayerState {
             self.sprint_trigger,
         )
         .map_err(|_| ProtocolError::InvalidRange)?;
+        if self.mining_destroy_delay > domain::mining::MINING_DESTROY_DELAY {
+            return Err(ProtocolError::InvalidRange);
+        }
         if !self.mining_active {
             if !self.mining_target.is_zero()
-                || self.mining_progress_ticks != 0
-                || self.mining_required_ticks != 0
+                || self.mining_progress.to_bits() != 0
                 || self.mining_harvestable
             {
                 return Err(ProtocolError::InvalidRange);
             }
-        } else if self.mining_progress_ticks == 0
-            || self.mining_progress_ticks >= self.mining_required_ticks
+        } else if self.mining_progress <= 0.0
+            || self.mining_progress >= 1.0
+            || self.mining_destroy_delay != 0
         {
             return Err(ProtocolError::InvalidRange);
         }
@@ -279,8 +283,7 @@ impl PlayerState {
             writer.i32(self.mining_target.x);
             writer.i32(self.mining_target.y);
             writer.i32(self.mining_target.z);
-            writer.u16(self.mining_progress_ticks);
-            writer.u16(self.mining_required_ticks);
+            writer.f32(self.mining_progress);
             writer.boolean(self.mining_harvestable);
             writer.u8(self.health);
             writer.u16(self.oxygen);
@@ -297,6 +300,7 @@ impl PlayerState {
             writer.u8(self.locomotion_flags);
             writer.u8(self.no_jump_delay);
             writer.u8(self.sprint_trigger);
+            writer.u8(self.mining_destroy_delay);
         })
     }
 
@@ -337,8 +341,7 @@ impl PlayerState {
             y: decoder.i32()?,
             z: decoder.i32()?,
         };
-        let mining_progress_ticks = decoder.u16()?;
-        let mining_required_ticks = decoder.u16()?;
+        let mining_progress = decoder.f32()?;
         let mining_harvestable = decoder.boolean()?;
         let health = decoder.u8()?;
         let oxygen = decoder.u16()?;
@@ -355,6 +358,7 @@ impl PlayerState {
         let locomotion_flags = decoder.u8()?;
         let no_jump_delay = decoder.u8()?;
         let sprint_trigger = decoder.u8()?;
+        let mining_destroy_delay = decoder.u8()?;
         decoder.done()?;
         Self::new(
             server_tick,
@@ -369,8 +373,7 @@ impl PlayerState {
             reset,
             mining_active,
             mining_target,
-            mining_progress_ticks,
-            mining_required_ticks,
+            mining_progress,
             mining_harvestable,
             health,
             oxygen,
@@ -387,6 +390,7 @@ impl PlayerState {
             locomotion_flags,
             no_jump_delay,
             sprint_trigger,
+            mining_destroy_delay,
         )
     }
 }

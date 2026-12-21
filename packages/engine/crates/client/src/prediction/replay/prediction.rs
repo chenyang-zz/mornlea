@@ -13,10 +13,11 @@ impl PredictionReplay {
             predicted_locomotion: None,
             predicted_peak_y: None,
             pending: Vec::new(),
+            selected_slot: domain::HotbarSlot::new(0).expect("slot 0"),
             held: 0,
             has_arrows: false,
             container_open: false,
-            swing: None,
+            mining: PredictedMining::Idle,
             issued_high_water: 0,
             admitted_high_water: 0,
             last_acknowledged: 0,
@@ -48,6 +49,10 @@ impl PredictionReplay {
         self.confirmed.as_ref().map(|base| base.mining)
     }
 
+    pub fn predicted_mining(&self) -> MiningState {
+        self.mining.as_mining_state()
+    }
+
     /// The recorded target of the confirmed pose's look ray at the latest
     /// step-time derivation. Unlike the projection field, this reads even
     /// while no confirmed base exists, so an emptied owner reports its
@@ -68,13 +73,19 @@ impl PredictionReplay {
     }
 
     pub fn observe_inventory(&mut self, inventory: &domain::InventoryState) {
-        let slot = usize::from(inventory.selected().get());
+        self.selected_slot = inventory.selected();
+        let slot = usize::from(self.selected_slot.get());
         self.held = inventory.hotbar()[slot].item();
         self.has_arrows = inventory
             .hotbar()
             .iter()
             .chain(inventory.backpack())
             .any(|stack| stack.item() == domain::items::ITEM_ARROW && stack.count() > 0);
+    }
+
+    pub fn select_slot(&mut self, slot: domain::HotbarSlot, held: u16) {
+        self.selected_slot = slot;
+        self.held = held;
     }
 
     pub fn set_container_open(&mut self, open: bool) {
@@ -158,7 +169,7 @@ impl PredictionReplay {
         .with_predicted_target(self.predicted_target)
         .with_predicted_snow_cues(self.snow_cues.clone())?
         .with_pose(self.predicted_locomotion.unwrap_or(base.locomotion).pose);
-        projection.mining_feedback = self.swing.map_or(MiningFeedback::Idle, Swing::feedback);
+        projection.mining_feedback = self.mining.feedback();
         Ok(projection)
     }
 
@@ -278,28 +289,41 @@ impl PredictionReplay {
             used_step: stepped.used_step,
             hit_unknown: stepped.hit_unknown,
         };
-        let eye_height = next_locomotion.pose.eye_height(DEFAULT_EYE_HEIGHT);
-        let next_swing = Swing::advance(
-            self.swing,
-            &control,
-            self.held,
-            state.position,
-            eye_height,
+        let mining_active = control.actions().primary
+            && !self.container_open
+            && base.health > 0
+            && !matches!(
+                self.held,
+                domain::items::ITEM_BOW | domain::items::ITEM_BROKEN_BOW
+            )
+            && !bow_drawing;
+        let next_mining = self.mining.advance(
+            AdvanceInput {
+                active: mining_active,
+                look,
+                tool_slot: self.selected_slot,
+                held: self.held,
+                position: state.position,
+                pose: next_locomotion.pose,
+                on_ground: state.on_ground,
+                revision: base.revision,
+            },
             environment,
-            base.revision,
         )?;
         let confirmed_target = environment.target(base.state.position, base.look, base.revision)?;
         let predicted_target = environment.target(state.position, look, base.revision)?;
         self.pending.push(PendingStep {
             sequence,
             control,
+            tool_slot: self.selected_slot,
             held: self.held,
-            mined: next_swing.map(Swing::identity),
+            mining_active,
+            mined: next_mining.identity(),
             bow_drawing,
             post_position: state.position,
             post_peak_y: next_peak_y,
         });
-        self.swing = next_swing.filter(|s| s.applies(environment));
+        self.mining = next_mining.reconcile_world(environment);
         self.issued_high_water = sequence;
         self.frame_steps += 1;
         self.predicted = Some(state);

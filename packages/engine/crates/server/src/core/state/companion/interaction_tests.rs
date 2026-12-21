@@ -764,7 +764,12 @@ fn target_replaced_mid_mine_fails_world_changed() {
             .residents
             .mining
             .get(&ActorKey::Companion(id))
-            .is_some_and(|progress| progress.elapsed >= 2)
+            .is_some_and(|progress| {
+                matches!(
+                    progress.state,
+                    MiningEntry::Active { ticks, .. } if ticks >= 2
+                )
+            })
         {
             break;
         }
@@ -886,16 +891,22 @@ fn target_emptied_two_ticks_short_fails_world_changed() {
         &[((id, name), [9.5, 0.0, 8.5], InventoryRecord::empty())],
     );
     h.run_plan("阿木", id, vec![mine(10, 0, 8)], 5);
-    let required = loop {
+    let target_ticks = loop {
         h.step();
         if let Some(progress) = h.a.residents.mining.get(&ActorKey::Companion(id))
-            && progress.elapsed + 2 == progress.required
+            && let MiningEntry::Active {
+                progress: done,
+                last_delta,
+                ticks,
+                ..
+            } = progress.state
+            && done + 2.0 * last_delta >= 1.0
         {
-            break progress.required;
+            break ticks;
         }
         assert!(h.running(id) && h.block(pos(10, 0, 8)) == Some(DIRT));
     };
-    assert!(required >= 3, "dirt needs several ticks by hand");
+    assert!(target_ticks >= 1, "dirt needs several ticks by hand");
     // The runner records this progress on its next pass, then the block
     // is gone before the settlement tick.
     set_block(&mut h.a, pos(10, 0, 8), AIR);
@@ -1207,8 +1218,10 @@ fn restart(h: &mut Harness) -> Harness {
 fn first_progress(h: &mut Harness, id: CompanionId) -> u32 {
     for _ in 0..30 {
         h.step();
-        if let Some(progress) = h.a.residents.mining.get(&ActorKey::Companion(id)) {
-            return progress.elapsed;
+        if let Some(progress) = h.a.residents.mining.get(&ActorKey::Companion(id))
+            && let MiningEntry::Active { ticks, .. } = progress.state
+        {
+            return ticks;
         }
     }
     panic!("mining never started");
@@ -1231,7 +1244,10 @@ fn restore_mid_mine_restarts_and_credits_exactly_once() {
     for _ in 0..2 {
         h.step();
     }
-    let saved_progress = h.a.residents.mining[&ActorKey::Companion(id)].elapsed;
+    let saved_progress = match h.a.residents.mining[&ActorKey::Companion(id)].state {
+        MiningEntry::Active { ticks, .. } => ticks,
+        MiningEntry::Cooldown { .. } => panic!("expected active companion mining"),
+    };
     assert!(saved_progress >= 2, "saved mid-mine at {saved_progress}");
     assert_eq!(
         h.block(pos(10, 0, 8)),
@@ -1468,9 +1484,17 @@ fn companion_failure_leaves_a_mining_player_untouched() {
         COMPANION_TASK_FAIL_INVENTORY_FULL
     );
     let (inventory, position, mining) = player_state(&failing);
-    let progress = mining.clone().expect("the player is mid-mining");
-    assert_eq!(progress.target, pos(3, 0, 5));
-    assert!(progress.elapsed > 0 && progress.elapsed < progress.required);
+    let progress = mining.expect("the player is mid-mining");
+    let MiningEntry::Active {
+        target,
+        progress: done,
+        ..
+    } = progress.state
+    else {
+        panic!("expected active player mining");
+    };
+    assert_eq!(target, pos(3, 0, 5));
+    assert!(done > 0.0 && done < 1.0);
     assert_eq!(failing.block(pos(3, 0, 5)), Some(STONE));
     assert_eq!(inventory.slots[4], stack(ITEM_DIRT, 9));
     assert_eq!(

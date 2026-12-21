@@ -42,7 +42,7 @@ pub use actors::{
 mod combat;
 pub use combat::{
     DamageCause, DamageIntent, DropBatch, DropRecord, DropSource, HostileMeleeAttack,
-    HostileMeleeBatch, MiningProgress, ProjectileRecord, SleepState,
+    HostileMeleeBatch, MiningEntry, MiningProgress, ProjectileRecord, SleepState,
 };
 mod mutation;
 pub(crate) use mutation::MutationReadBasis;

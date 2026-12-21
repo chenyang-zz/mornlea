@@ -87,12 +87,12 @@ fn native_mined_empty_bench_close_retains_owner_inventory_intent() {
             },
         })),
     );
-    for elapsed in 1..=14 {
+    for elapsed in 1..=75 {
         state.advance_tick(TickBudget::full()).unwrap();
-        assert_eq!(
-            state.settled_read().unwrap().mining(actor).unwrap().elapsed,
-            elapsed
-        );
+        assert!(matches!(
+            state.settled_read().unwrap().mining(actor).unwrap().state,
+            server::contracts::MiningEntry::Active { ticks, .. } if ticks == elapsed
+        ));
     }
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let read = state.settled_read().unwrap();

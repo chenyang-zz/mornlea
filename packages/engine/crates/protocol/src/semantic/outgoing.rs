@@ -67,7 +67,7 @@ impl TryFrom<Event> for ServerPacket {
                 )?))
             }
             Event::PlayerState(state) => {
-                let (mining_active, mining_target, progress, required, harvestable) =
+                let (mining_active, mining_target, progress, harvestable, destroy_delay) =
                     wire_mining_state(state.mining());
                 let record = PlayerState {
                     server_tick: state.server_tick(),
@@ -82,8 +82,7 @@ impl TryFrom<Event> for ServerPacket {
                     reset: state.reset(),
                     mining_active,
                     mining_target,
-                    mining_progress_ticks: progress,
-                    mining_required_ticks: required,
+                    mining_progress: progress,
                     mining_harvestable: harvestable,
                     health: state.survival().health(),
                     oxygen: state.survival().oxygen(),
@@ -100,6 +99,7 @@ impl TryFrom<Event> for ServerPacket {
                     locomotion_flags: state.locomotion().flags_byte(),
                     no_jump_delay: state.locomotion().no_jump_delay,
                     sprint_trigger: state.locomotion().sprint_trigger,
+                    mining_destroy_delay: destroy_delay,
                 };
                 record.validate()?;
                 Ok(ServerPacket::PlayerState(record))

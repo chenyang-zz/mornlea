@@ -95,8 +95,6 @@ fn resolve_companion_mine_inner(
     )?
     .ok_or(RuleReject::StaleObservation)?;
     if hit.observed.pos != target {
-        // Blocked, out of reach or superseded: the proposal no longer
-        // matches the authority's geometry.
         return Err(RuleReject::StaleObservation);
     }
     if !companion_mineable_block(hit.observed.block) {
@@ -105,14 +103,15 @@ fn resolve_companion_mine_inner(
     let observed = hit.observed;
     let inventory = *view.inventory(key).ok_or(RuleReject::StaleObservation)?;
     let held = inventory.slots[usize::from(inventory.selected.get())];
-    let (required, harvestable) = mining_rule(observed.block, held.item);
-    if required == 0 {
+    let spec = block_mining_spec(observed.block);
+    if spec.hardness < 0.0 {
         return Err(RuleReject::Wire(RejectReason::ProtectedBlock));
     }
-    let (writes, _) = mining_writes(view, basis.dimension, observed, true)?;
+    let harvestable = has_correct_tool_for_drops(observed.block, held.item);
+    let (writes, _) = mining_writes(view, basis.dimension, observed)?;
     let mut stacks = Vec::new();
     let mut containers = Vec::new();
-    if harvestable {
+    if harvestable && spec.drops_without_silk_touch {
         stacks.push(output_stack(
             block_drop(observed.block).ok_or(RuleReject::Wire(RejectReason::ProtectedBlock))?,
             1,
@@ -156,27 +155,13 @@ fn resolve_companion_mine_inner(
     Ok(ResolvedMining { txn })
 }
 
-/// The companion placeable registry (`companionPlaceableBlock`,
-/// `packages/server/sim/entity/companion_placement.go`): crops, farmland and
-/// fluids are explicitly refused; every other block must reverse-map
-/// through `BlockDrop` to an item that `ItemPlacement` maps back to the same
-/// block. Returns the item a placement consumes.
-fn companion_placeable_block(block: u16) -> Option<u16> {
+pub(crate) fn companion_placeable_block(block: u16) -> Option<u16> {
     if is_crop(block) || is_farmland(block) || is_fluid(block) {
         return None;
     }
-    let item = block_drop(block)?;
-    if item_placement(item) == Some(block) {
-        Some(item)
-    } else {
-        None
-    }
+    (1..domain::items::ITEM_ID_MAX).find(|&item| item_placement(item) == Some(block))
 }
 
-/// The companion mineable registry (`companionMineableBlock`,
-/// `packages/server/sim/entity/mining.go`): crops, farmland, torches, wild
-/// grass, snow layers and fluids are explicitly refused; every other block
-/// needs a single registered drop.
 fn companion_mineable_block(block: u16) -> bool {
     if is_crop(block)
         || is_farmland(block)
@@ -187,5 +172,5 @@ fn companion_mineable_block(block: u16) -> bool {
     {
         return false;
     }
-    block_drop(block).is_some()
+    block_mining_spec(block).hardness >= 0.0
 }

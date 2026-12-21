@@ -50,7 +50,7 @@ use engine::native::contracts::raycast::{
 use engine::native::physics::step_player_world;
 use engine::native::raycast::{clip_world, look_direction, ray_segment};
 pub use mining::MiningFeedback;
-use mining::Swing;
+use mining::{AdvanceInput, PredictedMining};
 use replay::run::ray_target_world;
 use world::{BorrowedEnvironment, StepInput};
 
@@ -211,7 +211,9 @@ impl RejectedPrediction {
 #[derive(Clone)]
 struct PendingStep {
     mined: Option<(BlockPos, u16)>,
+    tool_slot: domain::HotbarSlot,
     held: u16,
+    mining_active: bool,
     sequence: u64,
     control: PlayerControl,
     bow_drawing: bool,
@@ -224,7 +226,7 @@ struct PendingStep {
 /// the observation that carried it, and whether the authority was ready.
 #[derive(Clone)]
 struct ConfirmedBase {
-    swing: Option<Swing>,
+    mining_base: PredictedMining,
     revision: ConfirmedRevision,
     dimension: Dimension,
     state: PhysicsState,
@@ -318,10 +320,11 @@ pub struct PredictionReplay {
     predicted_locomotion: Option<LocomotionState>,
     predicted_peak_y: Option<f32>,
     pending: Vec<PendingStep>,
+    selected_slot: domain::HotbarSlot,
     held: u16,
     has_arrows: bool,
     container_open: bool,
-    swing: Option<Swing>,
+    mining: PredictedMining,
     issued_high_water: u64,
     admitted_high_water: u64,
     last_acknowledged: u64,

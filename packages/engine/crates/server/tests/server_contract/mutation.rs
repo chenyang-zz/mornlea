@@ -1107,9 +1107,12 @@ fn human_drop_companion_credit() {
         .inventory(companion_key)
         .expect("credited inventory");
     let mut expected = InventoryRecord::empty();
-    // An empty selected hand cannot harvest the chest body; its contents
-    // still transfer in fixed slot order.
-    for slot in 0..CHEST_SLOTS {
+    expected.slots[0] = ItemStack {
+        item: ITEM_CHEST,
+        count: 1,
+        durability: 0,
+    };
+    for slot in 1..=CHEST_SLOTS {
         expected.slots[slot] = ItemStack {
             item: ITEM_STONE,
             count: 64,
@@ -1160,13 +1163,13 @@ fn human_drop_companion_credit() {
     assert_eq!(outcome.changed.len(), 1);
     assert_eq!(outcome.changed[0].block, AIR);
     assert_eq!(outcome.drops_created, 1);
-    assert!(!outcome.inventory_changed);
+    assert!(outcome.inventory_changed);
     assert_eq!(
         context.read().inventory(player).expect("inventory").slots[0],
         ItemStack {
             item: ITEM_WOODEN_SWORD,
             count: 1,
-            durability: SWORD_DURABILITY,
+            durability: SWORD_DURABILITY - 2,
         }
     );
     assert_eq!(context.events().len(), 0);
@@ -1355,7 +1358,7 @@ fn fixture_case(
 
 #[test]
 fn wrong_tool_clears_without_body_or_drop_capacity() {
-    for block in [12, 10] {
+    for block in [2, 10] {
         fixture_case(AIR, AIR, block, ItemStack::default(), |context, session| {
             let actor = ActorKey::Player(session);
             let target = BlockPos::new(0, 65, 2);
@@ -1443,8 +1446,8 @@ fn source_harvest_outputs_settle_in_fixed_order() {
         (53, 7, vec![(40, 1)]),
         (53, 14, vec![(40, 1), (42, 1)]),
         (61, 7, vec![(41, 1)]),
-        (19, 7, vec![(22, 1)]),
-        (19, 11, vec![(22, 1), (57, 1)]),
+        (19, 7, vec![]),
+        (19, 11, vec![(57, 1)]),
         (84, 4, vec![(34, 1)]),
         (84, 7, vec![]),
     ] {
@@ -1524,7 +1527,7 @@ fn leaf_second_output_capacity_refuses_whole_mine() {
         let mut env = environment();
         env.seed = 11;
         context.stage(RuleEffect::Environment(env)).unwrap();
-        for slot in 0..31 {
+        for slot in 0..32 {
             context.preload_drop(occupied_drop(slot));
         }
         let actor = ActorKey::Player(session);
@@ -1580,12 +1583,19 @@ fn companion_credits_container_then_wears_newly_selected_tool() {
     assert_eq!(
         after[0],
         ItemStack {
-            item: ITEM_PICKAXE,
+            item: ITEM_CHEST,
             count: 1,
-            durability: 9
+            durability: 0
         }
     );
-    assert!(after.iter().all(|stack| stack.item != ITEM_CHEST));
+    assert_eq!(
+        after[1],
+        ItemStack {
+            item: ITEM_PICKAXE,
+            count: 1,
+            durability: 10
+        }
+    );
 }
 
 #[test]
@@ -1758,7 +1768,7 @@ fn companion_door_keeps_source_single_cell_branch() {
     context.preload_block(observation(upper, 70));
     let resolved = resolve_companion_mine(id, lower, &context.read()).unwrap();
     let outcome = context.transaction().try_mine(resolved).unwrap();
-    assert_eq!(outcome.changed.len(), 1);
+    assert_eq!(outcome.changed.len(), 2);
     let view = context.read();
     assert_eq!(
         view.observation(Dimension::OVERWORLD, lower).unwrap().block,
@@ -1766,7 +1776,7 @@ fn companion_door_keeps_source_single_cell_branch() {
     );
     assert_eq!(
         view.observation(Dimension::OVERWORLD, upper).unwrap().block,
-        70
+        AIR
     );
     assert_eq!(view.inventory(actor).unwrap().slots[0].item, 43);
 }
@@ -1871,14 +1881,14 @@ fn wrong_tool_chest_contents_are_atomic_without_body() {
                     .transaction()
                     .try_mine(resolved.unwrap().unwrap())
                     .unwrap();
-                assert_eq!(outcome.drops_created, 2);
+                assert_eq!(outcome.drops_created, 3);
                 let view = context.read();
                 let actual: Vec<_> = view
                     .drops(overworld_key(target))
                     .iter()
                     .map(|drop| drop.stack.item)
                     .collect();
-                assert_eq!(actual, vec![ITEM_DIRT, ITEM_STONE]);
+                assert_eq!(actual, vec![ITEM_CHEST, ITEM_DIRT, ITEM_STONE]);
                 assert!(view.container(chest_reference()).is_none());
             }
         });
@@ -2385,7 +2395,7 @@ fn companion_mines_loaded_container_once_and_rebirth_advances_retained_generatio
             .filter(|s| s.item == ITEM_CHEST)
             .map(|s| u32::from(s.count))
             .sum::<u32>(),
-        0
+        1
     );
     assert_eq!(
         inventory

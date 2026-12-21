@@ -112,16 +112,16 @@ impl<'a> BorrowedEnvironment<'a> {
         Ok((result, next_locomotion, next_peak_y))
     }
 
-    pub(super) fn body_in_fluid(
+    fn fluid_immersion(
         self,
         position: [f32; 3],
         pose: PlayerPose,
-    ) -> Result<bool, ClientError> {
+    ) -> Result<engine::native::physics::FluidImmersion, ClientError> {
         let mut movement_world = ClientMovementWorld {
             cursor: self.world.block_cursor(self.dimension),
         };
         let move_pose = pose_to_engine(pose);
-        let immersion = engine::native::physics::sample_fluid_immersion(
+        engine::native::physics::sample_fluid_immersion(
             &mut movement_world,
             position,
             f64::from(move_pose.width()),
@@ -132,8 +132,23 @@ impl<'a> BorrowedEnvironment<'a> {
         .map_err(|error| match error {
             CollisionError::InvalidInput => ClientError::InvalidInput,
             CollisionError::World(client_error) => client_error,
-        })?;
-        Ok(immersion.in_water)
+        })
+    }
+
+    pub(super) fn body_in_fluid(
+        self,
+        position: [f32; 3],
+        pose: PlayerPose,
+    ) -> Result<bool, ClientError> {
+        Ok(self.fluid_immersion(position, pose)?.in_water)
+    }
+
+    pub(super) fn eye_in_water(
+        self,
+        position: [f32; 3],
+        pose: PlayerPose,
+    ) -> Result<bool, ClientError> {
+        Ok(self.fluid_immersion(position, pose)?.eye_in_water)
     }
 
     pub(super) fn target(

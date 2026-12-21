@@ -2999,7 +2999,10 @@ fn action_costs_actual_refused_and_incomplete() {
     f.no_drops();
     let view = f.state.settled_read().unwrap();
     let progress = view.mining(ActorKey::Player(f.session)).unwrap();
-    assert_eq!((progress.elapsed, progress.required), (1, 30));
+    assert!(matches!(
+        progress.state,
+        server::contracts::MiningEntry::Active { ticks: 1, .. }
+    ));
     f.assert_cost(&p, (20, 500, 3999), 3);
     f.release_and_idle((20, 500, 3999), 5);
 }

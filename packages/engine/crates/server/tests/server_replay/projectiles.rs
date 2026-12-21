@@ -1477,12 +1477,16 @@ fn invalid_intake_interrupts_actions_and_never_releases_bow() {
             progress: Some(MiningProgress {
                 actor,
                 dimension: Dimension::OVERWORLD,
-                target: BlockPos::new(0, 63, 0),
-                observed_block: 2,
-                tool_slot: HotbarSlot::new(0).unwrap(),
-                tool: ItemStack::default(),
-                elapsed: 3,
-                required: 10,
+                state: server::contracts::MiningEntry::Active {
+                    target: BlockPos::new(0, 63, 0),
+                    observed_block: 2,
+                    tool_slot: HotbarSlot::new(0).unwrap(),
+                    tool: ItemStack::default(),
+                    progress: 0.3,
+                    last_delta: 0.1,
+                    harvestable: false,
+                    ticks: 3,
+                },
                 last_tick: 0,
             }),
         })
@@ -1542,17 +1546,21 @@ fn stale_and_tied_invalid_intake_preserve_winning_draw() {
         let mining = MiningProgress {
             actor,
             dimension: Dimension::OVERWORLD,
-            target: BlockPos::new(0, 63, 0),
-            observed_block: 2,
-            tool_slot: HotbarSlot::new(0).unwrap(),
-            tool: ItemStack::default(),
-            elapsed: 3,
-            required: 10,
+            state: server::contracts::MiningEntry::Active {
+                target: BlockPos::new(0, 63, 0),
+                observed_block: 2,
+                tool_slot: HotbarSlot::new(0).unwrap(),
+                tool: ItemStack::default(),
+                progress: 0.3,
+                last_delta: 0.1,
+                harvestable: false,
+                ticks: 3,
+            },
             last_tick: 0,
         };
         ctx.stage(RuleEffect::Mining {
             actor,
-            progress: Some(mining.clone()),
+            progress: Some(mining),
         })
         .unwrap();
         player_input(&mut ctx, session, 2, control(true)).unwrap();

@@ -182,13 +182,17 @@ fn authority(tick: u64, ack: u64, dimension: Dimension) -> ServerPacket {
             false,
             false,
             protocol::BlockPos::ZERO,
-            0,
-            0,
+            0.0,
             false,
             20,
             300,
             20,
             false,
+            0,
+            0,
+            0,
+            0,
+            0,
             0,
             0,
             0,
@@ -460,9 +464,9 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
     state.yaw = yaw;
     state.mining_active = true;
     state.mining_target = protocol::BlockPos { x: 8, y: 8, z: 8 };
-    state.mining_progress_ticks = 2;
-    state.mining_required_ticks = 5;
+    state.mining_progress = 0.97;
     state.mining_harvestable = true;
+    state.mining_destroy_delay = 0;
     c.feed(block_snapshot(Dimension::OVERWORLD, 3));
     c.feed(ServerPacket::PlayerState(state));
     let crack = |stage| MiningFeedback::Crack { target, stage };
@@ -505,7 +509,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
             .unwrap();
         assert_eq!(player.mining_feedback(), feedback);
         assert!(matches!(player.mining(), MiningState::Active(a)
-            if a.target() == target && a.progress() == 2 && a.required() == 5));
+            if a.target() == target && a.progress().to_bits() == 0.97_f32.to_bits()));
         assert_eq!(inventory_and_drops(&frame), (vec![], vec![]));
         if let Some(faces) = faces {
             let key = resource_keys(c).into_iter().find(|key|
@@ -515,10 +519,10 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
             assert_eq!(c.core.prepared_resource(&key).unwrap().quads(), faces);
         }
     };
-    step(&mut c, 5, crack(4), Some(6));
+    step(&mut c, 5, crack(9), Some(6));
     for (sequence, feedback, faces) in [
-        (1, crack(6), None),
-        (2, crack(8), None),
+        (1, crack(9), None),
+        (2, crack(9), None),
         (3, MiningFeedback::Broken { target }, Some(0)),
     ] {
         c.core
@@ -536,7 +540,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
     c.feed(ServerPacket::CommandRejected(
         protocol::CommandRejected::new(3, 7).unwrap(),
     ));
-    step(&mut c, 1, crack(8), Some(6));
+    step(&mut c, 1, crack(9), Some(6));
 
     let dirt = ItemStack::try_new(ITEM_DIRT, 1, 0).unwrap();
     let mut backpack = [ItemStack::EMPTY; domain::items::BACKPACK_SLOTS];

@@ -99,7 +99,7 @@ fn execute_player_state(
         }
         None => {
             let state = construct_player_state(case, &raw)?;
-            let fields = player_state_fields(&state);
+            let fields = player_state_fields(&state, &raw);
             Ok(normalized_ok("player-state", fields))
         }
     }
@@ -522,9 +522,13 @@ fn verify_player_state_rejection(
                     raw.mining_target[1],
                     raw.mining_target[2],
                 ),
-                progress: raw.mining_progress,
-                required: raw.mining_required,
+                progress: if raw.mining_required > 0 {
+                    f32::from(raw.mining_progress) / f32::from(raw.mining_required)
+                } else {
+                    f32::from(raw.mining_progress)
+                },
                 harvestable: raw.mining_harvestable,
+                destroy_delay: 0,
             })
             .map(|_| ())
         }
@@ -571,9 +575,13 @@ fn construct_player_state(
             raw.mining_target[1],
             raw.mining_target[2],
         ),
-        progress: raw.mining_progress,
-        required: raw.mining_required,
+        progress: if raw.mining_required > 0 {
+            f32::from(raw.mining_progress) / f32::from(raw.mining_required)
+        } else {
+            f32::from(raw.mining_progress)
+        },
         harvestable: raw.mining_harvestable,
+        destroy_delay: 0,
     })
     .map_err(conflict)?;
     let survival = SurvivalState::try_new(SurvivalStateParts {
@@ -683,7 +691,7 @@ fn player_state_projection(raw: &RawPlayerState) -> JsonMap {
 /// Builds the accepted player-state projection from the constructed record's
 /// getters. An idle mining block projects the canonical empty block the
 /// `MiningState` constructor pins; an active block reads its four fields.
-fn player_state_fields(state: &PlayerState) -> JsonMap {
+fn player_state_fields(state: &PlayerState, raw: &RawPlayerState) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert(
         "server_tick".to_string(),
@@ -707,7 +715,7 @@ fn player_state_fields(state: &PlayerState) -> JsonMap {
     fields.insert("ready".to_string(), Value::Bool(state.ready()));
     fields.insert("reset".to_string(), Value::Bool(state.reset()));
     match state.mining() {
-        MiningState::Idle => {
+        MiningState::Idle | MiningState::Cooldown(_) => {
             fields.insert("mining_active".to_string(), Value::Bool(false));
             let origin = BlockPos::ORIGIN;
             fields.insert(
@@ -735,11 +743,11 @@ fn player_state_fields(state: &PlayerState) -> JsonMap {
             );
             fields.insert(
                 "mining_progress".to_string(),
-                Value::from(active.progress()),
+                Value::from((active.progress() * f32::from(raw.mining_required)).round() as u16),
             );
             fields.insert(
                 "mining_required".to_string(),
-                Value::from(active.required()),
+                Value::from(raw.mining_required),
             );
             fields.insert(
                 "mining_harvestable".to_string(),

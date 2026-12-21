@@ -1,15 +1,27 @@
 use super::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MiningEntry {
+    Active {
+        target: BlockPos,
+        observed_block: u16,
+        tool_slot: HotbarSlot,
+        tool: ItemStack,
+        progress: f32,
+        last_delta: f32,
+        harvestable: bool,
+        ticks: u32,
+    },
+    Cooldown {
+        remaining: u8,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MiningProgress {
     pub actor: ActorKey,
     pub dimension: Dimension,
-    pub target: BlockPos,
-    pub observed_block: u16,
-    pub tool_slot: HotbarSlot,
-    pub tool: ItemStack,
-    pub elapsed: u32,
-    pub required: u32,
+    pub state: MiningEntry,
     pub last_tick: u64,
 }
 

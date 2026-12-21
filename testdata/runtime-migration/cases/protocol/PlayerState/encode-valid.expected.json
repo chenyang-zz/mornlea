@@ -1,6 +1,6 @@
 {
   "category": "packet",
-  "encoded_payload_digest": "sha256:1342d3097cf164cc0d345ef16b8e4631b606ea92aa596fcd4541f9c786b49697",
+  "encoded_payload_digest": "sha256:1097ae8e19056782e91eaf191dcee4e74cd6441fb8d47246465343210653017b",
   "fields": {
     "armor_points": 20,
     "day_phase_offset": 23999,
@@ -10,8 +10,7 @@
     "last_input_sequence": "0",
     "mining_active": false,
     "mining_harvestable": false,
-    "mining_progress_ticks": 0,
-    "mining_required_ticks": 0,
+    "mining_progress": "00000000",
     "mining_target": {
       "x": 0,
       "y": 0,
@@ -39,7 +38,8 @@
     ],
     "weather_kind": 2,
     "world_time_ticks": "0",
-    "yaw": "00000000"
+    "yaw": "00000000",
+    "mining_destroy_delay": 0
   },
   "kind": "ok"
 }

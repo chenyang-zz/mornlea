@@ -1224,8 +1224,7 @@ fn player_state_fields(state: &protocol::PlayerState) -> serde_json::Value {
             "y": state.mining_target.y,
             "z": state.mining_target.z
         },
-        "mining_progress_ticks": state.mining_progress_ticks,
-        "mining_required_ticks": state.mining_required_ticks,
+        "mining_progress": float_bits_text(state.mining_progress),
         "mining_harvestable": state.mining_harvestable,
         "health": state.health,
         "oxygen": state.oxygen,
@@ -1237,7 +1236,8 @@ fn player_state_fields(state: &protocol::PlayerState) -> serde_json::Value {
         "season": state.season,
         "season_progress": state.season_progress,
         "temperature": state.temperature,
-        "armor_points": state.armor_points
+        "armor_points": state.armor_points,
+        "mining_destroy_delay": state.mining_destroy_delay
     })
 }
 
@@ -2817,8 +2817,7 @@ fn player_state_request(
             y: mining_target[1],
             z: mining_target[2],
         },
-        u16_field(case, "mining_progress_ticks"),
-        u16_field(case, "mining_required_ticks"),
+        float_bits_field(case, "mining_progress"),
         bool_field(case, "mining_harvestable"),
         byte_field(case, "health"),
         u16_field(case, "oxygen"),
@@ -2831,6 +2830,7 @@ fn player_state_request(
         byte_field(case, "season_progress"),
         i8_field(case, "temperature"),
         byte_field(case, "armor_points"),
+        0,
         0,
         0,
         0,

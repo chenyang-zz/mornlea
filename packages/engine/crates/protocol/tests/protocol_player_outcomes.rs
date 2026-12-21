@@ -78,8 +78,7 @@ const PLAYER_STATE_WIRE: [u8; PLAYER_STATE_WIRE_BYTES] = [
     0x00, 0x00, 0x00, 0x00, // mining target X
     0x00, 0x00, 0x00, 0x00, // mining target Y
     0x00, 0x00, 0x00, 0x00, // mining target Z
-    0x00, 0x00, // mining progress
-    0x00, 0x00, // mining requirement
+    0x00, 0x00, 0x00, 0x00, // mining progress (f32)
     0x00, // mining harvestable
     0x14, // health 20
     0x2c, 0x01, // oxygen 300
@@ -92,7 +91,8 @@ const PLAYER_STATE_WIRE: [u8; PLAYER_STATE_WIRE_BYTES] = [
     0xff, // season progress 255
     0x80, // temperature -128
     0x14, // armor points 20
-    0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, // locomotion
+    0x00, // mining destroy delay
 ];
 
 /// The reviewed 9-byte CommandRejected literal: sequence 0 and reject reason
@@ -122,8 +122,7 @@ fn canonical_player_state() -> protocol::PlayerState {
         false,
         false,
         BlockPos::ZERO,
-        0,
-        0,
+        0.0,
         false,
         MAX_HEALTH,
         MAX_OXYGEN_TICKS,
@@ -136,6 +135,7 @@ fn canonical_player_state() -> protocol::PlayerState {
         255,
         -128,
         MAX_ARMOR_POINTS,
+        0,
         0,
         0,
         0,
@@ -165,8 +165,7 @@ fn active_mining_player_state() -> protocol::PlayerState {
     let mut state = canonical_player_state();
     state.mining_active = true;
     state.mining_target = BlockPos { x: 1, y: 2, z: 3 };
-    state.mining_progress_ticks = 1;
-    state.mining_required_ticks = 2;
+    state.mining_progress = 0.5;
     state.mining_harvestable = true;
     state
 }
@@ -259,7 +258,7 @@ fn player_outcomes_player_state_round_trips_through_the_fallible_surface() {
         || decoded.encode(),
         || decoded == record,
     );
-    assert_eq!(PLAYER_STATE_WIRE.len(), 97);
+    assert_eq!(PLAYER_STATE_WIRE.len(), 98);
     // The negative-zero words keep their exact bits through the round trip.
     assert_eq!(decoded.position[0].to_bits(), 0x8000_0000);
     assert_eq!(decoded.pitch.to_bits(), 0x8000_0000);
@@ -276,9 +275,9 @@ fn player_outcomes_player_state_active_mining_round_trips() {
         protocol::PlayerState::decode(&PLAYER_STATE_WIRE).expect("decode the canonical payload");
     assert!(record.validate().is_ok());
     assert_eq!(record.mining_target, BlockPos { x: 1, y: 2, z: 3 });
-    assert_eq!(record.mining_progress_ticks, 1);
-    assert_eq!(record.mining_required_ticks, 2);
+    assert_eq!(record.mining_progress, 0.5);
     assert!(record.mining_harvestable);
+    assert_eq!(record.mining_destroy_delay, 0);
     // The inactive canonical vector stays publishable beside the active one,
     // and the active record re-encodes to its own reviewed bytes.
     let active_wire = record.encode().expect("encode the active record");
@@ -476,19 +475,19 @@ fn player_outcomes_the_mining_union_is_validated_as_one_unit() {
         (
             "non-zero progress",
             Box::new(|state: &mut protocol::PlayerState| {
-                state.mining_progress_ticks = 1;
-            }),
-        ),
-        (
-            "non-zero requirement",
-            Box::new(|state: &mut protocol::PlayerState| {
-                state.mining_required_ticks = 1;
+                state.mining_progress = 0.5;
             }),
         ),
         (
             "true harvestable",
             Box::new(|state: &mut protocol::PlayerState| {
                 state.mining_harvestable = true;
+            }),
+        ),
+        (
+            "destroy delay above max",
+            Box::new(|state: &mut protocol::PlayerState| {
+                state.mining_destroy_delay = 6;
             }),
         ),
     ] {
@@ -511,34 +510,42 @@ fn player_outcomes_the_mining_union_is_validated_as_one_unit() {
         );
     }
 
-    // An active block reports progress strictly below the requirement, so a
-    // completed swing has to be published as inactive.
-    for (progress, required) in [(0u16, 2u16), (1, 1), (2, 1)] {
+    for progress in [0.0f32, 1.0, 1.5, -0.1] {
         let mut state = canonical_player_state();
         state.mining_active = true;
         state.mining_target = BlockPos { x: 1, y: 2, z: 3 };
-        state.mining_progress_ticks = progress;
-        state.mining_required_ticks = required;
+        state.mining_progress = progress;
         state.mining_harvestable = true;
         assert_eq!(
             state.validate(),
             Err(ProtocolError::InvalidRange),
-            "active progress {progress} of required {required} is not publishable"
+            "active progress {progress} is not publishable"
         );
     }
-    // The admitted active window is 0 < progress < required.
-    for (progress, required) in [(1u16, 2u16), (1, u16::MAX)] {
+    let mut nan_progress = canonical_player_state();
+    nan_progress.mining_active = true;
+    nan_progress.mining_progress = f32::NAN;
+    assert_eq!(nan_progress.validate(), Err(ProtocolError::InvalidFloat));
+    let mut active_with_delay = active_mining_player_state();
+    active_with_delay.mining_destroy_delay = 1;
+    assert_eq!(
+        active_with_delay.validate(),
+        Err(ProtocolError::InvalidRange)
+    );
+    for progress in [0.001f32, 0.5, 0.999] {
         let mut state = canonical_player_state();
         state.mining_active = true;
         state.mining_target = BlockPos { x: 1, y: 2, z: 3 };
-        state.mining_progress_ticks = progress;
-        state.mining_required_ticks = required;
+        state.mining_progress = progress;
         state.mining_harvestable = true;
         assert!(
             state.validate().is_ok(),
-            "active progress {progress} below required {required} is publishable"
+            "active progress {progress} in (0, 1) is publishable"
         );
     }
+    let mut cooldown = canonical_player_state();
+    cooldown.mining_destroy_delay = 5;
+    assert!(cooldown.validate().is_ok());
 }
 
 /// One mutate-after-construction case per family: the invalid value a public
@@ -817,7 +824,7 @@ fn player_outcomes_decode_rejects_the_pinned_invalid_values() {
     // An inactive block carrying nonzero progress is the union violation.
     assert_eq!(
         protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
-            wire[68..70].copy_from_slice(&1u16.to_le_bytes());
+            wire[68..72].copy_from_slice(&0.5_f32.to_le_bytes());
         })),
         Err(ProtocolError::InvalidRange),
         "inactive mining block with nonzero progress"
@@ -829,7 +836,7 @@ fn player_outcomes_decode_rejects_the_pinned_invalid_values() {
             .encode()
             .map(|wire| {
                 let mut wire = wire;
-                wire[70..72].copy_from_slice(&1u16.to_le_bytes());
+                wire[68..72].copy_from_slice(&1.0_f32.to_le_bytes());
                 wire
             })
             .map(|wire| protocol::PlayerState::decode(&wire)),

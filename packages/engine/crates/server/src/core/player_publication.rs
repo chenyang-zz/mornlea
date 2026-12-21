@@ -1,18 +1,13 @@
-//! Tick-end private observations, derived from the settled resident records.
-//!
-//! Providers may emit provisional fixture observations. The live reducer owns
-//! the final projection and consumes reset only after capturing this record.
-
+use domain::mining::MINING_DESTROY_DELAY;
 use domain::{
-    BlockPos, MiningState, MiningStateParts, PlayerState, PlayerStateParts, SurvivalState,
+    ActiveMining, ActiveMiningParts, MiningState, PlayerState, PlayerStateParts, SurvivalState,
     SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
 
 use super::contracts::{
     ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, EnvironmentState, InventoryRecord,
-    MiningProgress, ServerError,
+    MiningEntry, MiningProgress, ServerError,
 };
-use super::mutation::mining_rule;
 use crate::rules::environment::{
     effective_day_phase_at, season_at, season_progress_at, year_phase_at,
 };
@@ -33,39 +28,37 @@ pub(crate) fn project(
         });
     };
     let mining = match mining {
-        None => MiningState::try_new(MiningStateParts {
-            active: false,
-            target: BlockPos::ORIGIN,
-            progress: 0,
-            required: 0,
-            harvestable: false,
-        }),
+        None => Ok(MiningState::Idle),
         Some(progress) if progress.actor == actor.key && progress.dimension == actor.dimension => {
-            let narrowed = u16::try_from(progress.elapsed)
-                .ok()
-                .zip(u16::try_from(progress.required).ok());
-            let Some((elapsed, required)) = narrowed else {
-                return Err(ServerError::InvalidInput {
+            match progress.state {
+                MiningEntry::Cooldown { remaining }
+                    if (1..=MINING_DESTROY_DELAY).contains(&remaining) =>
+                {
+                    Ok(MiningState::Cooldown(remaining))
+                }
+                MiningEntry::Cooldown { .. } => Err(ServerError::InvalidInput {
                     field: "mining_publication",
-                });
-            };
-            MiningState::try_new(MiningStateParts {
-                active: true,
-                target: progress.target,
-                progress: elapsed,
-                required,
-                harvestable: mining_rule(progress.observed_block, progress.tool.item).1,
-            })
+                }),
+                MiningEntry::Active {
+                    target,
+                    progress,
+                    harvestable,
+                    ..
+                } => ActiveMining::try_new(ActiveMiningParts {
+                    target,
+                    progress,
+                    harvestable,
+                })
+                .map(MiningState::Active)
+                .map_err(|_| ServerError::InvalidInput {
+                    field: "mining_publication",
+                }),
+            }
         }
-        Some(_) => {
-            return Err(ServerError::InvalidInput {
-                field: "mining_publication",
-            });
-        }
-    }
-    .map_err(|_| ServerError::InvalidInput {
-        field: "mining_publication",
-    })?;
+        Some(_) => Err(ServerError::InvalidInput {
+            field: "mining_publication",
+        }),
+    }?;
     let survival = SurvivalState::try_new(SurvivalStateParts {
         health: actor.survival.health(),
         oxygen: actor.survival.oxygen(),

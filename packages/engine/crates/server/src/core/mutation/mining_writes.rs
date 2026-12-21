@@ -42,20 +42,14 @@ pub(super) fn output_stack(item: u16, count: u8) -> ItemStack {
     }
 }
 
-/// Prefetches both structural cells before output rehearsal. Coordinates are
-/// checked before arithmetic and against the source world height, so an
-/// unavailable partner can never turn a paired clear into a single clear.
 pub(super) fn mining_writes(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     struck: BlockObservation,
-    companion: bool,
 ) -> Result<(Vec<BlockWrite>, BlockPos), RuleReject> {
-    mining_writes_checked(view, dimension, struck, companion)
-        .map_err(MiningResolveFailure::into_raw)
+    mining_writes_checked(view, dimension, struck).map_err(MiningResolveFailure::into_raw)
 }
 
-// A derived clear is trusted independently of the constructor's raw error shape.
 pub(super) fn mining_write(
     observed: BlockObservation,
     replacement: u16,
@@ -67,7 +61,6 @@ pub(super) fn mining_writes_checked(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     struck: BlockObservation,
-    companion: bool,
 ) -> Result<(Vec<BlockWrite>, BlockPos), MiningResolveFailure> {
     let target = struck.pos;
     let mut positions = Vec::with_capacity(2);
@@ -89,7 +82,7 @@ pub(super) fn mining_writes_checked(
         );
         positions.push(if head { other } else { target });
         positions.push(if head { target } else { other });
-    } else if is_door(struck.block) && !companion {
+    } else if is_door(struck.block) {
         let upper = struck.block == DOOR_UPPER;
         let other_y = target
             .y()

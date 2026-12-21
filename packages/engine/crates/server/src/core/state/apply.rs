@@ -246,6 +246,21 @@ impl<'a> TickContext<'a> {
         Ok(())
     }
 
+    pub(crate) fn set_mining_in_place(
+        &mut self,
+        actor: ActorKey,
+        progress: Option<MiningProgress>,
+    ) {
+        match progress {
+            Some(record) => {
+                self.mining.insert(actor, record);
+            }
+            None => {
+                self.mining.remove(&actor);
+            }
+        }
+    }
+
     pub(crate) fn update_player_runtime_in_place(
         &mut self,
         session: SessionKey,
