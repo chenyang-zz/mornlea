@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::step::AuthoritativeFinalReducer;
+use crate::core::world::PreparedChunk;
 use protocol::{LoginStart, admit_login};
 
 fn fixture() -> AuthorityState {
@@ -209,4 +210,146 @@ fn retirement_repairs_moved_player_slot_and_ordinary_capture_reads_current_owner
     state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(body(&state, player).inventory.hotbar.selected, 6);
     assert_eq!(state.residents.actors[0].key, ActorKey::Player(second));
+}
+
+fn acquire_ready_chunk_for_player(state: &mut AuthorityState, session: SessionKey) -> ChunkKey {
+    let slot = state.residents.player_slots[&session];
+    let actor = &mut state.residents.actors[slot];
+    actor.motion = domain::MotionState::new(domain::MotionStateParts {
+        position: domain::FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
+        velocity: domain::FiniteVec3::try_new([0.0; 3]).unwrap(),
+        on_ground: true,
+    });
+    let chunk_key = ChunkKey {
+        dimension: actor.dimension,
+        pos: domain::ChunkPos::new(0, 0),
+    };
+    let chunk = Chunk {
+        sections: (0..24)
+            .map(|_| storage::ContainerSnapshot {
+                kind: storage::StorageKind::Single,
+                bits: 0,
+                single: 0,
+                palette: Vec::new(),
+                packed: Vec::new(),
+            })
+            .collect(),
+        drops: vec![storage::DropSlot::default(); 32],
+        furnaces: vec![storage::FurnaceSlot::default(); 32],
+        chests: vec![storage::ChestSlot::default(); 16],
+    };
+    state
+        .replace_chunk_wants(BTreeSet::from([chunk_key]))
+        .unwrap();
+    let res = state.reserve_chunk_load(chunk_key).unwrap();
+    let req = ChunkRequestId::try_new(1).unwrap();
+    state.bind_chunk_load(res, req).unwrap();
+    let prepared = PreparedChunk::try_new(
+        chunk_key,
+        res.generation(),
+        RecoveredChunk {
+            chunk,
+            revision: 5,
+            persisted_revision: 5,
+            needs_rewrite: false,
+            recovered: false,
+        },
+    )
+    .unwrap();
+    state
+        .offer_acquired(AcquiredChunkEvent::Load {
+            key: chunk_key,
+            generation: res.generation(),
+            request: req,
+            result: Ok(Some(prepared)),
+        })
+        .unwrap();
+    let mut ctx = TickContext::for_tick(state, TickBudget::full());
+    ctx.apply_live_acquisition();
+    ctx.commit_carried();
+    chunk_key
+}
+
+fn overflow_inventory() -> InventoryRecord {
+    let mut inv = InventoryRecord::empty();
+    inv.slots = [storage::ItemStack {
+        item: 1,
+        count: 64,
+        durability: 0,
+    }; 36];
+    inv.carried = storage::ItemStack {
+        item: 2,
+        count: 3,
+        durability: 0,
+    };
+    inv.crafting[0] = storage::ItemStack {
+        item: 16,
+        count: 2,
+        durability: 0,
+    };
+    inv
+}
+
+#[test]
+fn retire_settles_overflow_into_ready_chunk_drops_and_marks_dirty() {
+    let mut state = fixture();
+    let (player, session) = add(&mut state, 1);
+    let chunk_key = acquire_ready_chunk_for_player(&mut state, session);
+    state
+        .source_players
+        .entries
+        .get_mut(&session)
+        .unwrap()
+        .ever_spawned = true;
+    state
+        .residents
+        .inventories
+        .insert(ActorKey::Player(session), overflow_inventory());
+    let before_rev = state.residents.ready[&chunk_key].revision;
+    state.retire(session, CloseReason::PeerGone).unwrap();
+    assert_eq!(body(&state, player).inventory.hotbar.slots[0].count, 64);
+    let drops: Vec<(u16, u8)> = state
+        .residents
+        .drop_records()
+        .into_iter()
+        .map(|d| (d.stack.item, d.stack.count))
+        .collect();
+    assert_eq!(drops, vec![(2, 3), (16, 2)]);
+    assert!(state.residents.dirty_chunks.is_empty());
+    assert!(state.residents.ready[&chunk_key].revision > before_rev);
+    let mut saved = state.select(SaveMode::All, SaveBudget::default());
+    saved.extend(state.select(SaveMode::All, SaveBudget::default()));
+    assert!(saved.iter().any(|s| s.key == SaveKey::Player(player)));
+    assert!(saved.iter().any(|s| s.key == SaveKey::Chunk(chunk_key)));
+}
+
+#[test]
+fn retire_refuses_and_preserves_inventory_when_overflow_cannot_drop() {
+    let mut state = fixture();
+    let (_, session) = add(&mut state, 1);
+    let slot = state.residents.player_slots[&session];
+    state.residents.actors[slot].motion = domain::MotionState::new(domain::MotionStateParts {
+        position: domain::FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
+        velocity: domain::FiniteVec3::try_new([0.0; 3]).unwrap(),
+        on_ground: true,
+    });
+    state
+        .source_players
+        .entries
+        .get_mut(&session)
+        .unwrap()
+        .ever_spawned = true;
+    let inv = overflow_inventory();
+    state
+        .residents
+        .inventories
+        .insert(ActorKey::Player(session), inv);
+    let error = state.retire(session, CloseReason::PeerGone);
+    assert_eq!(
+        error,
+        Err(ServerError::Internal {
+            invariant: "source player exit overflow"
+        })
+    );
+    assert_eq!(state.residents.inventories[&ActorKey::Player(session)], inv);
 }

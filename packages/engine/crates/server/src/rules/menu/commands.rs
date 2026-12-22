@@ -125,10 +125,27 @@ fn settle_click(
                 .map_err(map_stage_err)?;
         }
     } else {
+        let drop_batches = match drops::prepare_player_drops_checked(
+            ctx,
+            session,
+            envelope.sequence(),
+            &menu.drops,
+            true,
+        ) {
+            Ok(batches) => batches,
+            Err(drops::PlayerDropFailure::Refused(reason)) => {
+                return Ok(CommandDisposition::Refused(reason));
+            }
+            Err(drops::PlayerDropFailure::Trusted(_)) => {
+                return Err(ServerError::Internal {
+                    invariant: "menu click drop preparation",
+                });
+            }
+        };
         let mut effects = Vec::with_capacity(
             usize::from(inventory_changed)
                 + usize::from(container_change.is_some())
-                + menu.drops.len()
+                + drop_batches.len()
                 + usize::from(drag_changed),
         );
         if inventory_changed {
@@ -151,21 +168,7 @@ fn settle_click(
                 after: after_record,
             });
         }
-        let mut drop_seq = envelope.sequence();
-        for drop_stack in &menu.drops {
-            let batch =
-                match drops::prepare_player_drop_checked(ctx, session, drop_seq, *drop_stack) {
-                    Ok(batch) => batch,
-                    Err(drops::PlayerDropFailure::Refused(reason)) => {
-                        return Ok(CommandDisposition::Refused(reason));
-                    }
-                    Err(drops::PlayerDropFailure::Trusted(_)) => {
-                        return Err(ServerError::Internal {
-                            invariant: "menu click drop preparation",
-                        });
-                    }
-                };
-            drop_seq = drop_seq.wrapping_add(1);
+        for batch in drop_batches {
             effects.push(RuleEffect::Drops(batch));
         }
         if drag_changed {

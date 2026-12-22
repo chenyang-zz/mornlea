@@ -373,20 +373,29 @@ impl AuthorityState {
             return Err(CACHE_IDENTITY);
         }
         let key = ActorKey::Player(session);
-        let repacked = if active {
+        let (repacked, overflow_drops) = if active {
             let inventory = self
                 .residents
                 .inventories
                 .get(&key)
                 .copied()
                 .ok_or(CACHE_IDENTITY)?;
-            let (repacked, _overflow) =
-                crate::rules::menu::clear_inventory_with_crafting(inventory);
-            Some(repacked)
+            let (repacked, overflow) = crate::rules::menu::clear_inventory_with_crafting(inventory);
+            let overflow_drops = if overflow.is_empty() {
+                None
+            } else {
+                Some(self.prepare_retire_overflow_drops(session, &overflow)?)
+            };
+            (Some(repacked), overflow_drops)
+        } else {
+            (None, None)
+        };
+        let observation = if active {
+            self.player_observation(session, repacked.as_ref())?
         } else {
             None
         };
-        if active && let Some(body) = self.player_observation(session, repacked.as_ref())? {
+        if let Some(body) = observation {
             self.actor_saves
                 .as_mut()
                 .unwrap()
@@ -398,6 +407,9 @@ impl AuthorityState {
                 .get_mut(&player)
                 .unwrap()
                 .observed = true;
+            if let Some((chunk_key, next_drops)) = overflow_drops {
+                self.commit_retire_overflow_drops(chunk_key, next_drops);
+            }
         }
         self.actor_saves
             .as_mut()
@@ -422,6 +434,8 @@ impl AuthorityState {
         Ok(())
     }
 }
+
+mod overflow;
 
 #[cfg(test)]
 mod tests;

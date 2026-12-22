@@ -187,17 +187,14 @@ pub(super) fn checked_close(
                 InventoryPatch::try_new(actor, before, after).map_err(LifecycleFailure::Trusted)?,
             ));
         }
-        for (index, stack) in overflow.into_iter().enumerate() {
-            let batch = drops::prepare_player_drop_checked(
-                ctx,
-                session,
-                base_seq.wrapping_add(index as u64),
-                stack,
-            )
-            .map_err(|failure| match failure {
-                drops::PlayerDropFailure::Refused(reason) => LifecycleFailure::Refused(reason),
-                drops::PlayerDropFailure::Trusted(reject) => LifecycleFailure::Trusted(reject),
-            })?;
+        let drop_batches = drops::prepare_player_drops_checked(
+            ctx, session, base_seq, &overflow, true,
+        )
+        .map_err(|failure| match failure {
+            drops::PlayerDropFailure::Refused(reason) => LifecycleFailure::Refused(reason),
+            drops::PlayerDropFailure::Trusted(reject) => LifecycleFailure::Trusted(reject),
+        })?;
+        for batch in drop_batches {
             effects.push(RuleEffect::Drops(batch));
         }
     }

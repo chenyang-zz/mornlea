@@ -71,8 +71,11 @@ pub(super) fn advance(
             continue;
         };
         if record.lifecycle != ActorLifecycle::Active || record.dimension != Dimension::OVERWORLD {
-            close_bench(ctx, actor)?;
-            applied += 1;
+            if close_bench(ctx, actor)? {
+                applied += 1;
+            } else {
+                carried += 1;
+            }
             continue;
         }
         let anchor = view.runtime(actor).and_then(|runtime| match &runtime.aux {
@@ -105,8 +108,11 @@ pub(super) fn advance(
             environment.tunables.interaction_reach(),
             anchor,
         ) {
-            close_bench(ctx, actor)?;
-            applied += 1;
+            if close_bench(ctx, actor)? {
+                applied += 1;
+            } else {
+                carried += 1;
+            }
         }
     }
     Ok(PhaseReport {

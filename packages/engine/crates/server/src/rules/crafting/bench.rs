@@ -242,14 +242,11 @@ pub(super) fn anchor_valid(
         (center[0] - eye[0]).powi(2) + (center[1] - eye[1]).powi(2) + (center[2] - eye[2]).powi(2);
     squared <= reach * reach
 }
-/// Closes one bench-size grid: the extended cells `4..8` reclaim into the
-/// pack through the pickup order and the grid returns to the personal size,
-/// the exact `closeWorkbench` row over `repackCraftingSlots`
-/// (`packages/server/sim/entity/crafting.go`). A cell that cannot fully
-/// credit preserves the whole view and propagates a hard invariant failure.
-/// The failed-tick owner fences publication and capture instead of allowing
-/// the automatic lifecycle to continue with a stranded grid.
-pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<(), ServerError> {
+/// Closes one bench-size grid and returns whether closure completed.
+/// Reclaims all crafting cells and cursor into the pack, and turns overflow
+/// into cumulative world drops. When drop preparation is refused, returns
+/// `Ok(false)` without debiting the grid or cursor so the lifecycle retries.
+pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<bool, ServerError> {
     let failure = ServerError::Internal {
         invariant: "automatic workbench repack",
     };
@@ -258,29 +255,41 @@ pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<
         return Err(failure);
     }
     let (after, drops) = crate::rules::menu::clear_inventory_on_close(before, true);
-    let mut effects = Vec::with_capacity(2 + drops.len());
+    let drop_batches = if let ActorKey::Player(session) = actor
+        && !drops.is_empty()
+    {
+        match crate::rules::drops::prepare_player_drops_checked(
+            ctx,
+            session,
+            ctx.read().tick(),
+            &drops,
+            false,
+        ) {
+            Ok(batches) => batches,
+            Err(crate::rules::drops::PlayerDropFailure::Refused(_)) => return Ok(false),
+            Err(crate::rules::drops::PlayerDropFailure::Trusted(_)) => return Err(failure),
+        }
+    } else {
+        Vec::new()
+    };
+    let mut effects = Vec::with_capacity(2 + drop_batches.len());
     if after != before {
         let patch = InventoryPatch::try_new(actor, before, after).map_err(|_| failure)?;
         effects.push(RuleEffect::Inventory(patch));
     }
-    if let ActorKey::Player(session) = actor {
-        for (index, stack) in drops.into_iter().enumerate() {
-            if let Ok(batch) = crate::rules::drops::prepare_player_drop_checked(
-                ctx,
-                session,
-                ctx.read().tick().wrapping_add(index as u64),
-                stack,
-            ) {
-                effects.push(RuleEffect::Drops(batch));
-            }
-        }
-        if let Some(mut runtime) = ctx.read().runtime(actor).cloned()
-            && runtime.drag.take().is_some()
-        {
-            effects.push(RuleEffect::Runtime(runtime));
-        }
+    for batch in drop_batches {
+        effects.push(RuleEffect::Drops(batch));
     }
-    if !effects.is_empty() {
+    if let ActorKey::Player(_) = actor
+        && let Some(mut runtime) = ctx.read().runtime(actor).cloned()
+        && runtime.drag.take().is_some()
+    {
+        effects.push(RuleEffect::Runtime(runtime));
+    }
+    if effects.len() == 1 {
+        ctx.stage(effects.pop().expect("len checked"))
+            .map_err(|_| failure)?;
+    } else if !effects.is_empty() {
         ctx.stage(RuleEffect::Compound(effects))
             .map_err(|_| failure)?;
     }
@@ -288,7 +297,7 @@ pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<
         ctx.record_crafting_command_publication_dirty(session);
         ctx.record_inventory_publication_dirty(session);
     }
-    Ok(())
+    Ok(true)
 }
 #[cfg(test)]
 use crate::contracts::InventoryRecord;

@@ -18,8 +18,9 @@ use server::contracts::{
     RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits, SessionKey, TickBudget,
     TransportKind, ViewLease,
 };
+use server::core::command_outcome::CommandDisposition;
 use server::core::world::ReadyChunk;
-use server::rules::{containers, furnaces, inventory, menu, mining};
+use server::rules::{containers, crafting, furnaces, inventory, menu, mining};
 use server::state::{AuthorityState, TickContext};
 use storage::{
     ChestSlot, Chunk, ChunkCodec, ChunkKey as SaveChunkKey, ChunkSave, ContainerSnapshot, DropSlot,
@@ -190,13 +191,13 @@ fn setup_player(
     actor
 }
 
-fn click(
+fn try_click(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
     seq: u64,
     target: MenuTarget,
     action: MenuAction,
-) {
+) -> Result<CommandDisposition, server::contracts::ServerError> {
     let envelope = CommandEnvelope::try_new(CommandEnvelopeParts {
         tick: 0,
         session: session.get(),
@@ -206,10 +207,20 @@ fn click(
     })
     .unwrap();
     if matches!(target, MenuTarget::Container(_)) {
-        menu::settle_container_click(ctx, &envelope).unwrap();
+        menu::settle_container_click(ctx, &envelope)
     } else {
-        menu::admit_click(ctx, &envelope).unwrap();
+        menu::admit_click(ctx, &envelope)
     }
+}
+
+fn click(
+    ctx: &mut TickContext<'_>,
+    session: SessionKey,
+    seq: u64,
+    target: MenuTarget,
+    action: MenuAction,
+) {
+    try_click(ctx, session, seq, target, action).unwrap();
 }
 
 fn furnace_record(
@@ -738,4 +749,161 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
         .map(|d| (d.stack.item, d.stack.count))
         .collect();
     assert_eq!(drop_items, vec![(ITEM_DIRT, 8), (ITEM_COBBLESTONE, 2)]);
+}
+
+fn chunk_with_filled_drops(filled: usize) -> Chunk {
+    let mut chunk = air_chunk();
+    for slot in chunk.drops.iter_mut().take(filled) {
+        *slot = DropSlot {
+            generation: 1,
+            active: true,
+            block_index: 0,
+            stack: stack(ITEM_STONE_SWORD, 1, 100),
+            age_ticks: 0,
+            pickup_delay_ticks: 0,
+        };
+    }
+    chunk
+}
+
+#[test]
+fn throw_slot_whole_craft_refuses_cumulatively_without_fencing() {
+    let mut auth = AuthorityState::try_new(limits(), 7).unwrap();
+    let session = admit(&mut auth, 10);
+    let mut ctx = TickContext::harness(&mut auth, TickBudget::full());
+    let mut inv = InventoryRecord::empty();
+    inv.crafting[0] = s(ITEM_OAK_LOG, 64);
+    let actor = setup_player(
+        &mut ctx,
+        session,
+        inv,
+        None,
+        Some(chunk_with_filled_drops(31)),
+    );
+    let result = try_click(
+        &mut ctx,
+        session,
+        1,
+        MenuTarget::Inventory,
+        MenuAction::ThrowSlot {
+            slot: 0,
+            whole: true,
+        },
+    );
+    assert_eq!(
+        result,
+        Ok(CommandDisposition::Refused(
+            domain::RejectReason::DropCapacity
+        ))
+    );
+    assert_eq!(
+        ctx.read().inventory(actor).unwrap().crafting[0],
+        s(ITEM_OAK_LOG, 64)
+    );
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    assert_eq!(ctx.read().drops(key).len(), 31);
+}
+
+#[test]
+fn close_container_refuses_cumulatively_when_overflow_exceeds_drop_capacity() {
+    let mut auth = AuthorityState::try_new(limits(), 7).unwrap();
+    let session = admit(&mut auth, 11);
+    let mut ctx = TickContext::harness(&mut auth, TickBudget::full());
+    let mut chunk = chunk_with_filled_drops(31);
+    chunk.sections[0].single = 11;
+    chunk.chests[0] = ChestSlot {
+        generation: 1,
+        active: true,
+        block_index: 0,
+        items: [ItemStack::default(); 27],
+    };
+    let mut full = InventoryRecord::empty();
+    full.slots = [s(ITEM_STONE, 64); 36];
+    full.carried = s(ITEM_DIRT, 3);
+    full.crafting[0] = s(ITEM_COBBLESTONE, 2);
+    let actor = setup_player(&mut ctx, session, full, None, Some(chunk));
+    ctx.stage(RuleEffect::Viewer {
+        session,
+        view: Some(ViewLease::new(session, chest_ref())),
+    })
+    .unwrap();
+    let close = CommandEnvelope::try_new(CommandEnvelopeParts {
+        tick: 0,
+        session: session.get(),
+        sequence: 1,
+        arrival_index: 1,
+        command: Command::CloseContainer,
+    })
+    .unwrap();
+    assert_eq!(
+        containers::settle_command(&mut ctx, &close),
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::DropCapacity
+        ))
+    );
+    let after = ctx.read().inventory(actor).unwrap();
+    assert_eq!(
+        (after.carried, after.crafting[0]),
+        (s(ITEM_DIRT, 3), s(ITEM_COBBLESTONE, 2))
+    );
+}
+
+#[test]
+fn automatic_workbench_close_retains_items_when_drops_full_then_closes_when_space_frees() {
+    let mut auth = AuthorityState::try_new(limits(), 7).unwrap();
+    let session = admit(&mut auth, 12);
+    let mut ctx = TickContext::harness(&mut auth, TickBudget::full());
+    let mut full = InventoryRecord::empty();
+    full.slots = [s(ITEM_STONE, 64); 36];
+    full.crafting_size = CraftingSize::Workbench;
+    full.crafting[0] = s(ITEM_DIRT, 3);
+    let actor = setup_player(
+        &mut ctx,
+        session,
+        full,
+        None,
+        Some(chunk_with_filled_drops(32)),
+    );
+    let mut rt = ctx.read().runtime(actor).unwrap().clone();
+    rt.aux = ActorAux::Player {
+        respawn: None,
+        workbench: Some(BlockPos::new(0, 64, 0)),
+    };
+    ctx.stage(RuleEffect::Runtime(rt)).unwrap();
+    let call = RuleCall {
+        phase: RulePhase::WorkbenchLifecycle,
+        actor: None,
+        command: None,
+        internal: None,
+    };
+    let deferred = crafting::run(&mut ctx, call).unwrap();
+    assert_eq!((deferred.applied, deferred.carried), (0, 1));
+    let retained = ctx.read().inventory(actor).unwrap();
+    assert_eq!(retained.crafting_size, CraftingSize::Workbench);
+    assert_eq!(retained.crafting[0], s(ITEM_DIRT, 3));
+
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let first_drop = ctx.read().drops(key)[0].clone();
+    ctx.stage(RuleEffect::DropPatch {
+        before: first_drop,
+        after: None,
+    })
+    .unwrap();
+    let closed = crafting::run(&mut ctx, call).unwrap();
+    assert_eq!((closed.applied, closed.carried), (1, 0));
+    let after = ctx.read().inventory(actor).unwrap();
+    assert_eq!(after.crafting_size, CraftingSize::Personal);
+    assert_eq!(after.crafting[0], ItemStack::default());
+    assert!(
+        ctx.read()
+            .drops(key)
+            .iter()
+            .any(|d| d.stack == s(ITEM_DIRT, 3))
+    );
 }

@@ -15,6 +15,7 @@ use domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason};
 use storage::ItemStack;
 
 const MAX_ACTIVE_KEYS: usize = 200;
+const MAX_DROP_BATCH_STACKS: usize = 36;
 /// Pickup candidates are the Active players, at most one per online player.
 const MAX_ACTIVE_PLAYERS: usize = MAX_PLAYERS as usize;
 
@@ -202,6 +203,7 @@ impl PlayerDropFailure {
 
 /// Prepare one foot-position output without debiting its source. Container
 /// settlement reuses this check, then atomically stages its own source debit.
+#[cfg(test)]
 pub(crate) fn prepare_player_drop_checked(
     ctx: &TickContext<'_>,
     session: SessionKey,
@@ -211,15 +213,50 @@ pub(crate) fn prepare_player_drop_checked(
     prepare_player_drop_inner(ctx, session, sequence, stack, true)
 }
 
-// Panel settlement uses current state after admission; recovery does not repeat its Active gate.
-fn prepare_player_drop_inner(
+/// Rehearse multiple player drops cumulatively against one preview so callers
+/// reject overflow before staging or fencing the authority.
+pub(crate) fn prepare_player_drops_checked(
     ctx: &TickContext<'_>,
     session: SessionKey,
-    sequence: u64,
-    stack: ItemStack,
+    base_sequence: u64,
+    stacks: &[ItemStack],
     require_active: bool,
-) -> Result<DropBatch, PlayerDropFailure> {
+) -> Result<Vec<DropBatch>, PlayerDropFailure> {
+    if stacks.is_empty() {
+        return Ok(Vec::new());
+    }
     let view = ctx.read();
+    let (actor_dim, origin, pickup_delay) = player_drop_context(&view, session, require_active)?;
+    let mut rehearsal = view.drop_rehearsal();
+    let mut batches = Vec::with_capacity(stacks.len().div_ceil(MAX_DROP_BATCH_STACKS));
+    for (index, chunk) in stacks.chunks(MAX_DROP_BATCH_STACKS).enumerate() {
+        let batch = DropBatch::try_new(
+            DropSource::Panel {
+                session,
+                sequence: base_sequence.wrapping_add(index as u64),
+            },
+            actor_dim,
+            origin,
+            chunk.to_vec(),
+            pickup_delay,
+        )
+        .map_err(PlayerDropFailure::Trusted)?;
+        rehearsal.try_insert(&batch).map_err(|error| match error {
+            RuleReject::Wire(RejectReason::DropCapacity) => {
+                PlayerDropFailure::Refused(RejectReason::DropCapacity)
+            }
+            other => PlayerDropFailure::Trusted(other),
+        })?;
+        batches.push(batch);
+    }
+    Ok(batches)
+}
+
+fn player_drop_context(
+    view: &crate::core::state::AuthorityReadView<'_>,
+    session: SessionKey,
+    require_active: bool,
+) -> Result<(Dimension, domain::FiniteVec3, u8), PlayerDropFailure> {
     let actor = view
         .actor(ActorKey::Player(session))
         .filter(|actor| !require_active || actor.lifecycle == ActorLifecycle::Active)
@@ -247,21 +284,24 @@ fn prepare_player_drop_inner(
         .ok_or(PlayerDropFailure::Trusted(RuleReject::Wire(
             RejectReason::InvalidInput,
         )))?;
-    let batch = DropBatch::try_new(
-        DropSource::Panel { session, sequence },
+    Ok((
         actor.dimension,
         origin,
-        vec![stack],
         environment.tunables.player_drop_pickup_delay_ticks(),
-    )
-    .map_err(PlayerDropFailure::Trusted)?;
-    view.check_drop_batch(&batch).map_err(|error| match error {
-        RuleReject::Wire(RejectReason::DropCapacity) => {
-            PlayerDropFailure::Refused(RejectReason::DropCapacity)
-        }
-        other => PlayerDropFailure::Trusted(other),
-    })?;
-    Ok(batch)
+    ))
+}
+
+// Panel settlement uses current state after admission; recovery does not repeat its Active gate.
+fn prepare_player_drop_inner(
+    ctx: &TickContext<'_>,
+    session: SessionKey,
+    sequence: u64,
+    stack: ItemStack,
+    require_active: bool,
+) -> Result<DropBatch, PlayerDropFailure> {
+    let mut batches =
+        prepare_player_drops_checked(ctx, session, sequence, &[stack], require_active)?;
+    Ok(batches.pop().expect("single stack yields one batch"))
 }
 
 /// Preserve the typed raw drop contract while the live adapter retains provenance.
