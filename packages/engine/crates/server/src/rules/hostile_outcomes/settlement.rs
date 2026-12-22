@@ -187,8 +187,11 @@ pub(super) fn settle_intent(
             health
         }
         ActorBody::Hostile(body) => {
-            let health = victim.survival.health().saturating_sub(intent.damage);
-            body.health = health;
+            let current = domain::survival::resolve_health(body.health, victim.survival.health());
+            let new_health =
+                (current - f32::from(intent.damage)).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
+            body.health = new_health;
             body.velocity = moved;
             body.hurt_cooldown = 10;
             health
@@ -213,8 +216,11 @@ pub(super) fn settle_intent(
                 }
             })?);
             *graze_ticks = 0;
-            let health = victim.survival.health().saturating_sub(intent.damage);
-            body.health = health;
+            let current = domain::survival::resolve_health(body.health, victim.survival.health());
+            let new_health =
+                (current - f32::from(intent.damage)).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
+            body.health = new_health;
             body.velocity = moved;
             target_runtime = Some(runtime);
             health

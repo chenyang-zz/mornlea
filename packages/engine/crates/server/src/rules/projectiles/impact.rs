@@ -64,10 +64,13 @@ pub(super) fn impact_effect(
             CombatTarget::Player
         }
         (ActorKey::Hostile(_), ActorBody::Hostile(body)) => {
-            let health = actor.survival.health().saturating_sub(before.damage);
+            let current = domain::survival::resolve_health(body.health, actor.survival.health());
+            let new_health =
+                (current - f32::from(before.damage)).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
             actor.survival =
                 survival_with_health(actor.survival, health, actor.survival.armor_points())?;
-            body.health = health;
+            body.health = new_health;
             body.velocity = moved;
             parts.push(RuleEffect::Actor(actor));
             CombatTarget::Hostile
@@ -89,10 +92,13 @@ pub(super) fn impact_effect(
             *flee_ticks = 60;
             *flee_from = Some(before.position);
             *graze_ticks = 0;
-            let health = actor.survival.health().saturating_sub(before.damage);
+            let current = domain::survival::resolve_health(body.health, actor.survival.health());
+            let new_health =
+                (current - f32::from(before.damage)).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
             actor.survival =
                 survival_with_health(actor.survival, health, actor.survival.armor_points())?;
-            body.health = health;
+            body.health = new_health;
             body.velocity = moved;
             parts.push(RuleEffect::Actor(actor));
             parts.push(RuleEffect::Runtime(runtime));

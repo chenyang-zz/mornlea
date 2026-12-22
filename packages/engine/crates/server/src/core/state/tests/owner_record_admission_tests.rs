@@ -1424,7 +1424,7 @@ fn observer_only_publication_reaches_late_families() {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
         }),
     )
     .unwrap();
@@ -1562,7 +1562,7 @@ fn observer_table_run(
                 velocity: [0.0; 3],
                 on_ground: true,
                 yaw: 0.0,
-                health: 20,
+                health: 20.0,
                 attack_cooldown: 0,
                 hurt_cooldown: 0,
                 burn_cooldown: 20,
@@ -1588,7 +1588,7 @@ fn observer_table_run(
                 velocity: [0.0; 3],
                 on_ground: true,
                 yaw: 0.0,
-                health: 20,
+                health: 20.0,
             }),
         )
         .unwrap(),
@@ -2210,7 +2210,7 @@ fn hostile_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey
                 velocity: [0.0; 3],
                 on_ground: true,
                 yaw: 0.0,
-                health: 20,
+                health: 20.0,
                 attack_cooldown: 0,
                 hurt_cooldown: 0,
                 burn_cooldown: 20,
@@ -2623,7 +2623,7 @@ fn passive_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey
                 velocity: [0.0; 3],
                 on_ground: true,
                 yaw: 0.0,
-                health: 20,
+                health: 20.0,
             }),
         )
         .unwrap();

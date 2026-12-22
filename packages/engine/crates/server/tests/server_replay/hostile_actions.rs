@@ -166,7 +166,7 @@ fn hostile_record(
         velocity: [0.0; 3],
         on_ground: true,
         yaw: 0.0,
-        health,
+        health: f32::from(health),
         attack_cooldown,
         hurt_cooldown: 0,
         burn_cooldown: 20,
@@ -621,7 +621,7 @@ fn walker_in_range_submits_melee_entry() {
         body.attack_cooldown, 0,
         "the producer never touches cooldowns"
     );
-    assert_eq!(body.health, 20, "the producer never damages");
+    assert_eq!(body.health, 20.0, "the producer never damages");
     assert!(
         context
             .read()
@@ -660,7 +660,7 @@ fn walker_submits_while_attack_cooldown_active() {
     );
     assert_eq!(body.hurt_cooldown, 0);
     assert_eq!(body.burn_cooldown, 20);
-    assert_eq!(body.health, 20);
+    assert_eq!(body.health, 20.0);
 }
 
 /// Ten blocks out, no entry and no candidates.

@@ -1770,7 +1770,7 @@ fn hostile_actor(id: u64, position: [f32; 3], kind: u8) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 20,
@@ -1803,7 +1803,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
         }),
     )
     .unwrap()

@@ -1,5 +1,6 @@
 //! Phase providers. Each module sees authority only through `TickContext`.
 
+pub mod combat;
 pub mod companions;
 pub mod containers;
 pub mod crafting;

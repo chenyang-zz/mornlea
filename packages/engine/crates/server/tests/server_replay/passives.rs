@@ -234,7 +234,7 @@ fn passive_actor(
             velocity: [0.0; 3],
             on_ground: true,
             yaw,
-            health,
+            health: f32::from(health),
         }),
     )
     .expect("passive actor")
@@ -456,7 +456,7 @@ fn wander_matches_go_heading_and_carried_shortest_arc() {
         assert_eq!(body.position, next_actor.motion.position().get());
         assert_eq!(body.velocity, next_actor.motion.velocity().get());
         assert_eq!(body.on_ground, next_actor.motion.on_ground());
-        assert_eq!(body.health, actor.survival.health());
+        assert_eq!(body.health, f32::from(actor.survival.health()));
         assert_eq!(next_actor.key, actor.key);
         assert_eq!(next_actor.lifecycle, actor.lifecycle);
         assert_eq!(next_actor.dimension, actor.dimension);
@@ -532,7 +532,7 @@ fn assert_home_step(
         assert_eq!(body.velocity, next.motion.velocity().get());
         assert_eq!(body.on_ground, next.motion.on_ground());
         assert_eq!(body.yaw, next.look.yaw());
-        assert_eq!(body.health, actor.survival.health());
+        assert_eq!(body.health, f32::from(actor.survival.health()));
     } else {
         assert_eq!(next, actor, "rollback from {position:?}, home {home:?}");
         assert_eq!(next.motion.velocity().get(), [0.0; 3]);
@@ -1455,7 +1455,7 @@ fn resident_32_33_and_restore_transient() {
     };
     assert_eq!(
         (body.id, body.health),
-        (restored, 20),
+        (restored, 20.0),
         "the save body keeps only persisted facts"
     );
 }

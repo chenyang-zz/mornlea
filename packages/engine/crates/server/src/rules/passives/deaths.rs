@@ -166,7 +166,7 @@ pub(super) fn dead_record(record: &ActorRecord) -> Result<ActorRecord, ServerErr
             });
         }
     };
-    body.health = 0;
+    body.health = 0.0;
     ActorRecord::try_new(
         record.key,
         ActorLifecycle::Dead,

@@ -27,7 +27,7 @@ pub(super) fn settle_shot(
             body.burn_cooldown,
         )
     };
-    if kind != HURLER || health == 0 {
+    if kind != HURLER || health <= 0.0 {
         return Ok(false);
     }
     if hostile_cooldown(&ctx.read(), shot.key) != 0 {

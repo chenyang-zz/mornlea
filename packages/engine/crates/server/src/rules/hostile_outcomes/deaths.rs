@@ -99,7 +99,7 @@ pub(super) fn settle_hostile_death(
     };
     let batch = hostile_loot_batch(body.kind, environment.seed, environment.world_time, body.id);
     let mut dead_body = body.clone();
-    dead_body.health = 0;
+    dead_body.health = 0.0;
     let dead = ActorRecord::try_new(
         key,
         ActorLifecycle::Dead,

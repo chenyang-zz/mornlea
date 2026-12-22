@@ -364,7 +364,7 @@ mod tests {
                         velocity: [0.0; 3],
                         on_ground: true,
                         yaw: 0.0,
-                        health: 7,
+                        health: 7.0,
                     })
                 }
                 2 => runtime.key = ActorKey::Player(SessionKey::from_raw(2).unwrap()),

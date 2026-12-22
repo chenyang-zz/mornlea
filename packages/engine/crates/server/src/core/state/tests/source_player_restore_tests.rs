@@ -2108,7 +2108,7 @@ fn ctx_reset_rejects_missing_or_mismatched_pair() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             6 => {
@@ -2632,7 +2632,7 @@ fn ctx_recover_refusals_preserve_owned_state() {
                 velocity: [0.; 3],
                 on_ground: true,
                 yaw: 0.,
-                health: 7,
+                health: 7.0,
             });
         }
         let expected = match case {
@@ -2837,7 +2837,7 @@ fn ctx_death_refusals_preserve_owners() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             8 => {
@@ -3984,7 +3984,7 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             4 => {
@@ -4308,7 +4308,7 @@ fn ctx_trample_refusal_and_prefix_drop() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             4 => {
@@ -4604,7 +4604,7 @@ fn ctx_snow_quiet_and_refusal_precedence() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             4 => {
@@ -5076,7 +5076,7 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                                 velocity: [0.; 3],
                                 on_ground: true,
                                 yaw: 0.,
-                                health: 7,
+                                health: 7.0,
                             });
                         }
                     }
@@ -5100,7 +5100,7 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 });
                 Err(invalid)
             }
@@ -5398,7 +5398,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         velocity: [0.; 3],
                         on_ground: true,
                         yaw: 0.,
-                        health: 20,
+                        health: 20.0,
                         attack_cooldown: 0,
                         hurt_cooldown: 0,
                         burn_cooldown: 20,
@@ -5419,7 +5419,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         velocity: [0.; 3],
                         on_ground: true,
                         yaw: 0.,
-                        health: 20,
+                        health: 20.0,
                     }),
                 )
             };

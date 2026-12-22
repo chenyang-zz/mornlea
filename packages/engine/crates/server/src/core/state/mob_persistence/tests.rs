@@ -22,7 +22,7 @@ fn fixture() -> AuthorityState {
                     velocity: [0.0; 3],
                     on_ground: true,
                     yaw: 0.0,
-                    health: 20,
+                    health: 20.0,
                     attack_cooldown: 0,
                     hurt_cooldown: 0,
                     burn_cooldown: 20,
@@ -42,7 +42,7 @@ fn fixture() -> AuthorityState {
                     velocity: [0.0; 3],
                     on_ground: true,
                     yaw: 0.0,
-                    health: 20,
+                    health: 20.0,
                 }],
             },
         )

@@ -152,7 +152,7 @@ pub fn plan(ctx: &TickContext<'_>) -> Result<HostileActionPlan, ServerError> {
         let ActorBody::Hostile(body) = &record.body else {
             continue;
         };
-        if body.health == 0 {
+        if body.health <= 0.0 {
             // Zero-health hostiles neither attack nor shoot.
             continue;
         }

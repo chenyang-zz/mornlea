@@ -231,7 +231,7 @@ fn hostile_actor_with(
         velocity: [0.0; 3],
         on_ground: true,
         yaw: 0.0,
-        health: 20,
+        health: 20.0,
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown,
@@ -627,7 +627,7 @@ fn night_tie_capacity_distance() {
         panic!("hostile body");
     };
     assert_eq!(body.position, [x as f32 + 0.5, 1.0, z as f32 + 0.5]);
-    assert_eq!(body.health, 20, "spawned at full health");
+    assert_eq!(body.health, 20.0, "spawned at full health");
     assert_eq!(
         body.kind,
         if body.id % 3 == 0 {
@@ -1095,7 +1095,7 @@ fn fresh_skip_neutral_move_and_burn() {
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
         panic!("hostile body");
     };
-    assert_eq!(body.health, 20, "19 exposed ticks do not burn yet");
+    assert_eq!(body.health, 20.0, "19 exposed ticks do not burn yet");
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
@@ -1105,7 +1105,7 @@ fn fresh_skip_neutral_move_and_burn() {
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
         panic!("hostile body");
     };
-    assert_eq!(body.health, 19, "the 20th exposed tick burns one health");
+    assert_eq!(body.health, 19.0, "the 20th exposed tick burns one health");
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
@@ -1159,7 +1159,7 @@ fn fresh_skip_neutral_move_and_burn() {
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
         panic!("hostile body");
     };
-    assert_eq!(body.health, 19, "night deals no burn damage");
+    assert_eq!(body.health, 19.0, "night deals no burn damage");
 }
 
 // -----------------------------------------------------------------------
@@ -1792,7 +1792,7 @@ fn burn_health_actor(health: u8) -> ActorRecord {
     let ActorBody::Hostile(body) = &mut record.body else {
         unreachable!();
     };
-    body.health = health;
+    body.health = f32::from(health);
     record
 }
 
@@ -1827,7 +1827,7 @@ fn daylight_burn_updates_authoritative_health_without_resetting_survival() {
     let ActorBody::Hostile(body) = &actor.body else {
         unreachable!();
     };
-    assert_eq!(body.health, 19);
+    assert_eq!(body.health, 19.0);
     assert_eq!(body.burn_cooldown, 20);
     assert_eq!(actor.lifecycle, ActorLifecycle::Active);
 }
@@ -1876,7 +1876,7 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
         let ActorBody::Hostile(body) = &burned.body else {
             unreachable!();
         };
-        assert_eq!(body.health, 0);
+        assert_eq!(body.health, 0.0);
         assert_eq!(body.distant_ticks, 17, "dying actors skip distant removal");
         assert_eq!(burned.lifecycle, ActorLifecycle::Active);
 
@@ -1934,7 +1934,7 @@ fn night_and_roof_preserve_authoritative_burn_health() {
         let ActorBody::Hostile(body) = &actor.body else {
             unreachable!();
         };
-        assert_eq!(body.health, 1);
+        assert_eq!(body.health, 1.0);
         assert_eq!(body.burn_cooldown, 20);
         assert_eq!(actor.lifecycle, ActorLifecycle::Active);
     }

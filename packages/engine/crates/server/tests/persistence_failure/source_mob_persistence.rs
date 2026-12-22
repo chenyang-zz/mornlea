@@ -18,7 +18,7 @@ fn hostile(id: u64) -> HostileMob {
         velocity: [0.1, 0.2, 0.3],
         on_ground: false,
         yaw: 0.25,
-        health: 15,
+        health: 15.0,
         attack_cooldown: 3,
         hurt_cooldown: 4,
         burn_cooldown: 5,
@@ -37,7 +37,7 @@ fn passive(id: u64) -> PassiveMob {
         velocity: [0.3, 0.2, 0.1],
         on_ground: true,
         yaw: 0.5,
-        health: 17,
+        health: 17.0,
     }
 }
 fn loaded(h: usize, p: usize) -> (HostileMobs, PassiveMobs) {
@@ -145,7 +145,7 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
 fn invalid_second_family_preserves_first_family_and_entire_startup_ownership() {
     let mut state = base();
     let (h, mut p) = loaded(1, 1);
-    p.records[0].health = 0;
+    p.records[0].health = 0.0;
     assert!(state.enable_mob_persistence(h, p).is_err());
     assert!(!state.mob_persistence_enabled());
     assert!(state.residents().actors.is_empty());
@@ -561,7 +561,7 @@ mod actual_disk {
         let mut disk = DiskStore::open(&root.0, options()).unwrap();
         let mut h = hostile(1);
         h.kind = 0;
-        h.health = 1;
+        h.health = 1.0;
         h.burn_cooldown = burn;
         h.position = [2.5, 80.0, 2.5];
         h.velocity = [0.0; 3];
@@ -752,7 +752,7 @@ mod actual_disk {
         let ActorBody::Passive(body) = &mut passive.body else {
             panic!("passive")
         };
-        body.health = 0;
+        body.health = 0.0;
         state.commit_residents(residents);
         let publication = state.advance_tick(TickBudget::full()).unwrap();
         assert!(publication.events.iter().any(|e|matches!(e.event(),Event::PassiveDespawn(batch)

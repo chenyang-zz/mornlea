@@ -108,7 +108,7 @@ pub(super) fn spawn_admission(
                 velocity: [0.0; 3],
                 on_ground: true,
                 yaw: 0.0,
-                health: MAX_HEALTH,
+                health: f32::from(MAX_HEALTH),
                 attack_cooldown: 0,
                 hurt_cooldown: 0,
                 burn_cooldown: COOLDOWN_PERIOD_TICKS as u8,

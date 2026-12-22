@@ -192,7 +192,7 @@ fn hostile(id: u64, x: f32, dimension: Dimension, lifecycle: ActorLifecycle) -> 
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 20,
@@ -249,7 +249,7 @@ fn passive(id: u64, x: f32) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
         }),
     )
     .expect("passive")
@@ -300,8 +300,8 @@ fn wounded(mut actor: ActorRecord, health: u8) -> ActorRecord {
     .expect("wounded survival");
     match &mut actor.body {
         ActorBody::Player(body) => body.health = f32::from(health),
-        ActorBody::Hostile(body) => body.health = health,
-        ActorBody::Passive(body) => body.health = health,
+        ActorBody::Hostile(body) => body.health = f32::from(health),
+        ActorBody::Passive(body) => body.health = f32::from(health),
         ActorBody::Companion(_) => unreachable!(),
     }
     actor
@@ -1160,7 +1160,7 @@ fn passive_flee_and_shard_silence() {
     let ActorBody::Passive(body) = &actor.body else {
         unreachable!()
     };
-    assert_eq!(body.health, 15);
+    assert_eq!(body.health, 15.0);
     assert_eq!(body.velocity, [0.35, 0.0, 0.0]);
     let ActorAux::Passive {
         flee_ticks,

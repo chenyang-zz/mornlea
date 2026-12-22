@@ -85,7 +85,7 @@ impl AuthorityState {
                 body.velocity,
                 body.on_ground,
                 body.yaw,
-                body.health,
+                domain::survival::health_to_wire(body.health),
                 ActorBody::Hostile(body.clone()),
             )?);
             let mut runtime = neutral_runtime(
@@ -107,7 +107,7 @@ impl AuthorityState {
                 body.velocity,
                 body.on_ground,
                 body.yaw,
-                body.health,
+                domain::survival::health_to_wire(body.health),
                 ActorBody::Passive(body.clone()),
             )?);
             // Keep the existing provider's saturating conversion for codec-valid finite extremes.

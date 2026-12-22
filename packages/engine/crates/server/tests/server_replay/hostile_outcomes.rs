@@ -114,7 +114,7 @@ fn hostile(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 0,
@@ -143,7 +143,7 @@ fn passive(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
         }),
     )
     .unwrap()
@@ -1287,7 +1287,7 @@ fn dead_combatants_are_excluded() {
     let ActorBody::Hostile(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(ActorKey::Hostile(
         attacker,
@@ -1637,7 +1637,7 @@ fn zero_health_actor_still_advances_cooldowns() {
     let ActorBody::Hostile(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     body.attack_cooldown = 2;
     body.hurt_cooldown = 5;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
@@ -2322,7 +2322,7 @@ fn dead_hostile(id: u64, kind: u8, position: [f32; 3]) -> ActorRecord {
     let ActorBody::Hostile(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     body.kind = kind;
     record
 }
@@ -3368,7 +3368,7 @@ fn lethal_player_hit_settles_hostile_death_once() {
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2;
+    body.health = 2.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(victim)))
         .unwrap();
@@ -3445,7 +3445,7 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2;
+    body.health = 2.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(hostile_key)))
         .unwrap();
@@ -3613,7 +3613,7 @@ fn stale_batches_refuse_without_effects() {
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2;
+    body.health = 2.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(removed)))
         .unwrap();
@@ -3704,7 +3704,7 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2;
+    body.health = 2.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(victim)))
         .unwrap();
@@ -3784,7 +3784,7 @@ fn combat_hit_events_precede_death_staging() {
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2;
+    body.health = 2.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(victim)))
         .unwrap();
