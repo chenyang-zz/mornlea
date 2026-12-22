@@ -39,14 +39,14 @@ use super::source_companion_restore::{self, SourceCompanionBook};
 use super::source_player_restore::{self, SourcePlayerBook};
 use super::state::{AuthorityState, TickContext};
 use crate::rules::{
-    companions, containers, crafting, crops, drops, eating, environment, farmland, fluids,
-    furnaces, hostile_actions, hostile_actors, hostile_outcomes, inventory, menu, mining, passives,
+    companions, containers, crafting, crops, drops, eating, environment, fluids, furnaces,
+    hostile_actions, hostile_actors, hostile_outcomes, inventory, menu, mining, passives,
     player_motion, player_survival, projectiles, random_blocks, sleep, supports, tools,
     world_acquisition, world_mutation,
 };
 
 mod schedules;
-pub use schedules::{feed_farmland_schedule, feed_fluid_schedule};
+pub use schedules::feed_fluid_schedule;
 mod mailbox;
 use mailbox::drain_mailbox;
 mod dispatch;
@@ -250,10 +250,6 @@ fn reduce_tick_to_commit(
     let companions = state.drain_companions(COMPANION_FEED);
     let logins = state.login_seeds();
     let mut fluid_schedule = std::mem::take(state.fluid_schedule_mut());
-    let mut farmland_schedule = std::mem::replace(
-        state.farmland_schedule_mut(),
-        farmland::FarmlandSchedule::new(),
-    );
     let mut source_players = std::mem::take(state.source_players_mut());
     let mut source_companions = std::mem::take(state.source_companions_mut());
     let mut passive_snow = std::mem::take(state.passive_snow_mut());
@@ -272,7 +268,6 @@ fn reduce_tick_to_commit(
             tick,
             &drained.dispatched,
             &mut fluid_schedule,
-            &mut farmland_schedule,
             &mut source_companions,
             &mut source_players,
             &mut passive_snow,
@@ -295,8 +290,6 @@ fn reduce_tick_to_commit(
             rescan_by_dimension: dimension_counters(&context, |context, dimension| {
                 context.spent_rescan(dimension)
             }),
-            farmland_checks: context.spent_farmland_checks(),
-            farmland_reads: context.spent_farmland_reads(),
             carried: drained.carried,
             stale: drained.stale,
         };
@@ -306,7 +299,6 @@ fn reduce_tick_to_commit(
     }));
     drop(context);
     *state.fluid_schedule_mut() = fluid_schedule;
-    *state.farmland_schedule_mut() = farmland_schedule;
     *state.source_players_mut() = source_players;
     *state.source_companions_mut() = source_companions;
     *state.passive_snow_mut() = passive_snow;

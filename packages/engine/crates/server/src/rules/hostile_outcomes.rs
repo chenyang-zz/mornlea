@@ -21,7 +21,7 @@ use crate::core::interaction::{
     look_direction, ray_distance_squared, ray_segment,
 };
 use crate::core::state::{AuthorityRayReader, AuthorityReadView, DropRehearsal, TickContext};
-use crate::rules::{inventory, player_survival};
+use crate::rules::inventory;
 
 const MAX_ACTORS: usize = 104;
 const MAX_INTENTS: usize = 72;

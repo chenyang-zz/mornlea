@@ -60,9 +60,8 @@ pub(crate) fn begin_reset(
     runtime.reset = false;
     runtime.attack_cooldown = 0;
     runtime.hurt_cooldown = 0;
-    runtime.oxygen = 300;
-    runtime.peak_y = 321.0;
-    runtime.drown_ticks = 0;
+    runtime.air_supply = domain::survival::MAX_AIR_SUPPLY;
+    runtime.fall_distance = 0.0;
     runtime.eating = None;
     runtime.bow = None;
     Ok(())
@@ -148,10 +147,10 @@ mod tests {
             yaw: 0.1,
             pitch: 0.2,
             inventory: saved_inventory,
-            health: 7,
+            health: 7.0,
             hunger: 9,
-            saturation_milli: 9000,
-            exhaustion_milli: 250,
+            saturation: 9.0,
+            exhaustion: 0.25,
             respawn_present: true,
             respawn_dimension: 0,
             respawn_position: [10.0, 64.0, 11.0],
@@ -189,13 +188,12 @@ mod tests {
             attack_cooldown: 11,
             hurt_cooldown: 12,
             burn_cooldown: 13,
-            oxygen: 3,
-            peak_y: 90.0,
-            exhaustion_milli: 250,
-            saturation_milli: 9000,
-            since_damage_ticks: 17,
-            drown_ticks: 18,
-            starvation_ticks: 19,
+            air_supply: 3,
+            fall_distance: 0.0,
+            exhaustion: 0.25,
+            saturation: 9.0,
+            food_timer: 0,
+            peaceful_tick: 0,
             eating: Some(EatingProgress {
                 slot: HotbarSlot::new(2).unwrap(),
                 item: 5,
@@ -245,9 +243,8 @@ mod tests {
         runtime.reset = false;
         runtime.attack_cooldown = 0;
         runtime.hurt_cooldown = 0;
-        runtime.oxygen = 300;
-        runtime.peak_y = 321.0;
-        runtime.drown_ticks = 0;
+        runtime.air_supply = 300;
+        runtime.fall_distance = 0.0;
         runtime.eating = None;
         runtime.bow = None;
         (actor, runtime)
@@ -271,10 +268,10 @@ mod tests {
         let (mut actor, mut runtime, _) = pair();
         // Caller preparation precedes the common map; no drop or bed validation runs here.
         actor.survival = survival(20, 20, 3);
-        runtime.saturation_milli = 5000;
-        runtime.exhaustion_milli = 0;
-        runtime.since_damage_ticks = 0;
-        runtime.starvation_ticks = 0;
+        runtime.saturation = 5.0;
+        runtime.exhaustion = 0.0;
+        runtime.food_timer = 0;
+        runtime.peaceful_tick = 0;
         let want = expected(actor.clone(), runtime.clone(), [-31.5, 321.0, 48.5]);
         let restore = scan(RestoreKind::Player, ChunkPos::new(-2, 3), 1, true);
         begin_reset(&mut actor, &mut runtime, &restore).unwrap();

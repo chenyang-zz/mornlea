@@ -121,10 +121,10 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         pitch: 0.0,
         safe: None,
         inventory: storage::Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
@@ -324,13 +324,12 @@ fn motion_preserves_sibling_runtime() {
             attack_cooldown: 13,
             hurt_cooldown: 17,
             burn_cooldown: 19,
-            oxygen: 211,
-            peak_y: 9.75,
-            exhaustion_milli: 1_250,
-            saturation_milli: 8_500,
-            since_damage_ticks: 71,
-            drown_ticks: 23,
-            starvation_ticks: 31,
+            air_supply: 211,
+            fall_distance: 0.0,
+            exhaustion: 1.25,
+            saturation: 8.5,
+            food_timer: 0,
+            peaceful_tick: 0,
             eating: Some(EatingProgress {
                 slot: HotbarSlot::new(2).expect("eating slot"),
                 item: 36,
@@ -1330,13 +1329,12 @@ fn reset_motion_preserves_pose_and_all_sibling_runtime_lanes() {
         attack_cooldown: 13,
         hurt_cooldown: 17,
         burn_cooldown: 19,
-        oxygen: 211,
-        peak_y: 77.0,
-        exhaustion_milli: 1_250,
-        saturation_milli: 8_500,
-        since_damage_ticks: 71,
-        drown_ticks: 23,
-        starvation_ticks: 31,
+        air_supply: 211,
+        fall_distance: 0.0,
+        exhaustion: 1.25,
+        saturation: 8.5,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: Some(EatingProgress {
             slot: HotbarSlot::new(2).unwrap(),
             item: 36,
@@ -1529,13 +1527,12 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
     before.attack_cooldown = 13;
     before.hurt_cooldown = 17;
     before.burn_cooldown = 19;
-    before.oxygen = 211;
-    before.peak_y = 77.0;
-    before.exhaustion_milli = 1_250;
-    before.saturation_milli = 8_500;
-    before.since_damage_ticks = 71;
-    before.drown_ticks = 23;
-    before.starvation_ticks = 31;
+    before.air_supply = 211;
+    before.fall_distance = 12.0;
+    before.exhaustion = 1.25;
+    before.saturation = 8.5;
+    before.food_timer = 71;
+    before.peaceful_tick = 11;
     before.eating = Some(EatingProgress {
         slot: HotbarSlot::new(2).unwrap(),
         item: 36,
@@ -1550,7 +1547,7 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
     let fall_distance = if case.on_ground {
         0.0
     } else {
-        (before.peak_y - case.position[1]).max(0.0)
+        before.fall_distance.max(0.0)
     };
     let stepped = step_player_world(
         &mut MapWorld(map),

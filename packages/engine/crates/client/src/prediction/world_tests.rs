@@ -820,7 +820,7 @@ fn airborne_peak_preserved_across_confirmations_and_resets_on_ground_water_or_re
         .unwrap();
     assert!(
         step.pose().position()[0] > 1.35,
-        "preserved peak_y=3.3 (fall_distance=2.0) must skip airborne edge backoff, got {:?}",
+        "preserved fall_distance=2.0 must skip airborne edge backoff, got {:?}",
         step.pose().position()
     );
 
@@ -844,7 +844,7 @@ fn airborne_peak_preserved_across_confirmations_and_resets_on_ground_water_or_re
         .unwrap();
     assert!(
         after_land.pose().position()[0] <= 1.26,
-        "landing must reset peak_y so airborne edge backoff clamps, got {:?}",
+        "landing must reset fall_distance so airborne edge backoff clamps, got {:?}",
         after_land.pose().position()
     );
 
@@ -875,7 +875,7 @@ fn airborne_peak_preserved_across_confirmations_and_resets_on_ground_water_or_re
         .unwrap();
     assert!(
         after_water.pose().position()[0] <= 1.26,
-        "water immersion must reset peak_y so airborne edge backoff clamps, got {:?}",
+        "water immersion must reset fall_distance so airborne edge backoff clamps, got {:?}",
         after_water.pose().position()
     );
 
@@ -927,7 +927,7 @@ fn airborne_peak_preserved_across_confirmations_and_resets_on_ground_water_or_re
         .unwrap();
     assert!(
         after_reset.pose().position()[0] < 1.3,
-        "authoritative reset must reset peak_y so airborne edge backoff clamps, got {:?}",
+        "authoritative reset must reset fall_distance so airborne edge backoff clamps, got {:?}",
         after_reset.pose().position()
     );
 }

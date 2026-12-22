@@ -40,15 +40,18 @@ pub(super) fn impact_effect(
                 points,
                 &mut updated.armor,
             );
-            let health = actor.survival.health().saturating_sub(effective as u8);
+            let current_health =
+                domain::survival::resolve_health(body.health, actor.survival.health());
+            let new_health =
+                (current_health - effective as f32).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
             actor.survival = survival_with_health(
                 actor.survival,
                 health,
                 inventory::armor_points(&updated.armor),
             )?;
-            body.health = health;
+            body.health = new_health;
             body.armor = updated.armor;
-            runtime.since_damage_ticks = 0;
             runtime.eating = None;
             runtime.bow = None;
             parts.push(RuleEffect::Actor(actor));

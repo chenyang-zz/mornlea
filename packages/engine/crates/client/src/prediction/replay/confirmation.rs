@@ -36,21 +36,25 @@ impl PredictionReplay {
         } else {
             environment.body_in_fluid(confirmed_state.position, state.locomotion().pose)?
         };
-        let confirmed_peak_y =
+        let confirmed_fall_distance =
             if !state.ready() || reset || confirmed_state.on_ground || confirmed_in_fluid {
-                confirmed_state.position[1]
+                0.0
             } else if let Some(ack_step) = self.pending.iter().find(|step| step.sequence == last)
                 && (ack_step.post_position[0] - confirmed_state.position[0]).abs() < 1.0e-3
                 && (ack_step.post_position[1] - confirmed_state.position[1]).abs() < 1.0e-3
                 && (ack_step.post_position[2] - confirmed_state.position[2]).abs() < 1.0e-3
             {
-                ack_step.post_peak_y.max(confirmed_state.position[1])
+                ack_step.post_fall_distance
             } else {
-                self.confirmed
-                    .as_ref()
-                    .map_or(confirmed_state.position[1], |previous| {
-                        previous.peak_y.max(confirmed_state.position[1])
-                    })
+                self.confirmed.as_ref().map_or(0.0, |previous| {
+                    domain::survival::advance_fall_distance(
+                        previous.fall_distance,
+                        confirmed_state.position[1] - previous.state.position[1],
+                        false,
+                        false,
+                    )
+                    .0
+                })
             };
         let base = ConfirmedBase {
             mining_base: PredictedMining::from_confirmed(
@@ -63,7 +67,7 @@ impl PredictionReplay {
             dimension: state.dimension(),
             state: confirmed_state,
             locomotion: state.locomotion(),
-            peak_y: confirmed_peak_y,
+            fall_distance: confirmed_fall_distance,
             look: state.look(),
             mining: state.mining(),
             hunger: state.survival().hunger(),
@@ -79,7 +83,7 @@ impl PredictionReplay {
             self.pending.clear();
             self.predicted = None;
             self.predicted_locomotion = None;
-            self.predicted_peak_y = None;
+            self.predicted_fall_distance = None;
             self.correction = None;
             self.confirmed_target = confirmed_target;
             self.predicted_target = predicted_target;
@@ -128,7 +132,7 @@ impl PredictionReplay {
         self.confirmed = Some(base);
         self.predicted = outcome.predicted;
         self.predicted_locomotion = outcome.predicted_locomotion;
-        self.predicted_peak_y = outcome.predicted_peak_y;
+        self.predicted_fall_distance = outcome.predicted_fall_distance;
         self.mining = outcome.mining;
         self.confirmed_target = outcome.confirmed_target;
         self.predicted_target = outcome.predicted_target;
@@ -188,18 +192,18 @@ impl PredictionReplay {
         let environment = BorrowedEnvironment::new(world, dimension);
         let mut state = base.state;
         let mut locomotion = base.locomotion;
-        let mut peak_y = base.peak_y;
+        let mut fall_distance = base.fall_distance;
         let mut mining = base.mining_base.reconcile_world(environment);
         let mut last_kept = None;
         for (idx, step) in self.pending.iter().enumerate() {
             if idx == remove_at {
                 continue;
             }
-            let (stepped, next_locomotion, next_peak_y) = environment.step(
+            let (stepped, next_locomotion, next_fall_distance) = environment.step(
                 StepInput {
                     state,
                     locomotion,
-                    peak_y,
+                    fall_distance,
                     hunger: base.hunger,
                     bow_drawing: step.bow_drawing && base.health > 0,
                 },
@@ -207,7 +211,7 @@ impl PredictionReplay {
             )?;
             state = stepped.state;
             locomotion = next_locomotion;
-            peak_y = next_peak_y;
+            fall_distance = next_fall_distance;
             mining = mining
                 .advance(
                     AdvanceInput {
@@ -228,7 +232,7 @@ impl PredictionReplay {
         let has_remaining = last_kept.is_some();
         let predicted = has_remaining.then_some(state);
         let predicted_locomotion = has_remaining.then_some(locomotion);
-        let predicted_peak_y = has_remaining.then_some(peak_y);
+        let predicted_fall_distance = has_remaining.then_some(fall_distance);
         let confirmed_target = environment.target(base.state.position, base.look, base.revision)?;
         let predicted_target = match (predicted, last_kept) {
             (Some(pstate), Some(step)) => {
@@ -242,7 +246,7 @@ impl PredictionReplay {
         self.retain_snow_sources();
         self.predicted = predicted;
         self.predicted_locomotion = predicted_locomotion;
-        self.predicted_peak_y = predicted_peak_y;
+        self.predicted_fall_distance = predicted_fall_distance;
         self.mining = mining;
         self.confirmed_target = confirmed_target;
         self.predicted_target = predicted_target;
@@ -261,7 +265,7 @@ impl PredictionReplay {
         self.container_open = false;
         self.predicted = None;
         self.predicted_locomotion = None;
-        self.predicted_peak_y = None;
+        self.predicted_fall_distance = None;
         self.pending.clear();
         self.issued_high_water = 0;
         self.admitted_high_water = 0;

@@ -1,14 +1,5 @@
 use super::*;
 
-/// Full health (`core.MaxHealth`, `packages/shared/core/health.go`).
-pub(super) const MAX_HEALTH: u8 = 20;
-/// Fixed respawn hunger (`core.MaxHunger`, `packages/shared/core/hunger.go`).
-pub(super) const MAX_HUNGER: u8 = 20;
-/// Full oxygen (`core.MaxOxygenTicks`, `packages/shared/core/health.go`).
-pub(super) const MAX_OXYGEN: u16 = 300;
-/// Fixed new/respawn saturation (`core.InitialSaturationMilli`,
-/// `packages/shared/core/hunger.go`).
-pub(super) const INITIAL_SATURATION_MILLI: u16 = 5_000;
 /// Anchor respawn height (`core.MaxY + 1`, `packages/shared/core/pos.go`):
 /// the anchor column stands above the buildable span, so the reset pose
 /// always falls back into the world instead of inside a block.
@@ -212,18 +203,18 @@ pub(super) fn settle_player_death(
         None => (record.dimension, record.motion),
     };
     let survival = SurvivalState::try_new(SurvivalStateParts {
-        health: MAX_HEALTH,
-        oxygen: MAX_OXYGEN,
-        hunger: MAX_HUNGER,
+        health: domain::survival::health_to_wire(domain::survival::MAX_HEALTH),
+        oxygen: domain::survival::MAX_AIR_SUPPLY as u16,
+        hunger: domain::survival::MAX_HUNGER,
         saturation_zero: false,
         armor_points: inventory::armor_points(&after.armor),
     })
     .map_err(|_| REFUSAL)?;
     let mut body = save;
-    body.health = MAX_HEALTH;
-    body.hunger = MAX_HUNGER;
-    body.saturation_milli = INITIAL_SATURATION_MILLI;
-    body.exhaustion_milli = 0;
+    body.health = domain::survival::MAX_HEALTH;
+    body.hunger = domain::survival::MAX_HUNGER;
+    body.saturation = domain::survival::INITIAL_SATURATION;
+    body.exhaustion = 0.0;
     body.armor = after.armor;
     body.current = PlayerLocation {
         dimension: i32::from(dimension.get()),
@@ -241,13 +232,12 @@ pub(super) fn settle_player_death(
     .map_err(|_| REFUSAL)?;
     let mut settled_runtime = runtime;
     settled_runtime.locomotion = domain::LocomotionState::default();
-    settled_runtime.oxygen = MAX_OXYGEN;
-    settled_runtime.peak_y = motion.position().get()[1];
-    settled_runtime.exhaustion_milli = 0;
-    settled_runtime.saturation_milli = u32::from(INITIAL_SATURATION_MILLI);
-    settled_runtime.since_damage_ticks = 0;
-    settled_runtime.drown_ticks = 0;
-    settled_runtime.starvation_ticks = 0;
+    settled_runtime.air_supply = domain::survival::MAX_AIR_SUPPLY;
+    settled_runtime.fall_distance = 0.0;
+    settled_runtime.exhaustion = 0.0;
+    settled_runtime.saturation = domain::survival::INITIAL_SATURATION;
+    settled_runtime.food_timer = 0;
+    settled_runtime.peaceful_tick = 0;
     settled_runtime.attack_cooldown = 0;
     settled_runtime.hurt_cooldown = 0;
     settled_runtime.eating = None;

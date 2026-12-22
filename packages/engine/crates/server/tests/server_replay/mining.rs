@@ -141,10 +141,10 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         pitch: 0.0,
         safe: None,
         inventory: storage::Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
@@ -239,13 +239,12 @@ fn human_runtime(key: ActorKey, held: PlayerControl, bow: bool) -> ActorRuntime 
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: 64.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: bow.then(|| BowProgress {
             slot: HotbarSlot::new(0).expect("slot"),
@@ -544,7 +543,7 @@ fn companion_hold_survives_completion_and_nonmining_selection() {
         }
         for mut runtime in retained.runtimes.into_values() {
             runtime.hurt_cooldown = 17;
-            runtime.exhaustion_milli = 37;
+            runtime.exhaustion = 0.037;
             context.stage(RuleEffect::Runtime(runtime)).unwrap();
         }
         context
@@ -582,7 +581,7 @@ fn companion_hold_survives_completion_and_nonmining_selection() {
         ));
         let runtime = context.read().runtime(actor).unwrap().clone();
         assert_eq!(runtime.hurt_cooldown, 17);
-        assert_eq!(runtime.exhaustion_milli, 37);
+        assert_eq!(runtime.exhaustion, 0.037);
     }
 }
 
@@ -608,11 +607,11 @@ fn companion_hold_update_preserves_runtime_siblings_and_refuses_wrong_aux() {
     runtime.attack_cooldown = 9;
     runtime.hurt_cooldown = 17;
     runtime.burn_cooldown = 23;
-    runtime.oxygen = 123;
-    runtime.peak_y = 71.5;
-    runtime.exhaustion_milli = 37;
-    runtime.saturation_milli = 200;
-    runtime.since_damage_ticks = 11;
+    runtime.air_supply = 123;
+    runtime.fall_distance = 7.5;
+    runtime.exhaustion = 0.037;
+    runtime.saturation = 0.2;
+    runtime.food_timer = 11;
     if let ActorAux::Companion {
         generation,
         attempt,

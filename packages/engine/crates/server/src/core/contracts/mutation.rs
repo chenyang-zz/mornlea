@@ -14,18 +14,10 @@ pub struct RescanWork {
     pub next_cell: u16,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FarmlandWork {
-    pub key: ChunkKey,
-    pub pos: BlockPos,
-    pub due_tick: u64,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorkState {
     pub fluid: Vec<FluidWork>,
     pub rescans: Vec<RescanWork>,
-    pub farmland: Vec<FarmlandWork>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,8 +25,6 @@ pub enum WorkKind {
     Commands,
     FluidUpdates(Dimension),
     RescanCells(Dimension),
-    FarmlandChecks,
-    FarmlandReads,
     Effects,
     SnapshotChunks,
     SnapshotBytes,
@@ -91,7 +81,6 @@ impl BlockWrite {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SystemRule {
     Fluid,
-    Farmland,
     RandomBlock,
     Support,
     Footprint,

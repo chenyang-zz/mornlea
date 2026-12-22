@@ -2125,7 +2125,7 @@ fn native_held_mining_outcome_capacity_order_repeat() {
         });
     });
     let inventory = record(&state, owner);
-    let exhaustion = state.residents().runtimes[&actor].exhaustion_milli;
+    let exhaustion = state.residents().runtimes[&actor].exhaustion;
     let quantities = container_drop_quantities(&state);
     assert_eq!(quantities.len(), 32);
     submit(
@@ -2173,10 +2173,7 @@ fn native_held_mining_outcome_capacity_order_repeat() {
         3
     );
     assert_eq!(state.settled_read().unwrap().mining(actor), None);
-    assert_eq!(
-        state.residents().runtimes[&actor].exhaustion_milli,
-        exhaustion
-    );
+    assert_eq!(state.residents().runtimes[&actor].exhaustion, exhaustion);
     assert_eq!(native_input_ack(&tick, owner), 17);
     assert!(projection_inventory_states(&events_for(&tick, owner)).is_empty());
     assert!(
@@ -2209,10 +2206,7 @@ fn native_held_mining_outcome_capacity_order_repeat() {
         )]
     );
     assert_eq!(state.settled_read().unwrap().mining(actor), None);
-    assert_eq!(
-        state.residents().runtimes[&actor].exhaustion_milli,
-        exhaustion
-    );
+    assert_eq!(state.residents().runtimes[&actor].exhaustion, exhaustion);
     assert_eq!(record(&state, owner), inventory);
     assert!(held_outcome_rejections(&tick, other).is_empty());
 }
@@ -2317,7 +2311,7 @@ fn native_held_mining_outcome_trusted_revision() {
         tool_outcome_set_cell(chunk, target, 3);
     });
     let inventory = record(&state, owner);
-    let exhaustion = state.residents().runtimes[&actor].exhaustion_milli;
+    let exhaustion = state.residents().runtimes[&actor].exhaustion;
     submit(
         &mut state,
         owner,
@@ -2343,7 +2337,7 @@ fn native_held_mining_outcome_trusted_revision() {
                 .block,
             3
         );
-        assert_eq!(view.runtime(actor).unwrap().exhaustion_milli, exhaustion);
+        assert_eq!(view.runtime(actor).unwrap().exhaustion, exhaustion);
         assert_eq!(record(&state, owner), inventory);
         assert!(held_outcome_rejections(&tick, owner).is_empty());
         assert!(state.residents().drop_records().is_empty());
@@ -2365,10 +2359,7 @@ fn native_held_mining_outcome_trusted_revision() {
     assert_eq!(state.advance_tick(TickBudget::full()), want);
     assert_eq!(record(&state, owner), inventory);
     assert_eq!(state.residents().ready_snapshot(), chunks);
-    assert_eq!(
-        state.residents().runtimes[&actor].exhaustion_milli,
-        exhaustion
-    );
+    assert_eq!(state.residents().runtimes[&actor].exhaustion, exhaustion);
     assert_eq!(state.next_tick(), next_tick);
     assert_eq!(state.advance_tick(TickBudget::full()), want);
 }
@@ -2382,7 +2373,7 @@ fn native_held_mining_outcome_canonical_look() {
         tool_outcome_set_cell(chunk, target, 3)
     });
     live_placement_pose(&mut state, owner, [8.5, 65.0, 8.5]);
-    let exhaustion = state.residents().runtimes[&actor].exhaustion_milli;
+    let exhaustion = state.residents().runtimes[&actor].exhaustion;
     let yaw = 1.0e16_f32;
     submit(&mut state, owner, 31, held_outcome_control(true, yaw));
     let tick = state.advance_tick(TickBudget::full()).unwrap();
@@ -2413,7 +2404,7 @@ fn native_held_mining_outcome_canonical_look() {
             ..
         } if current == target
     ));
-    assert_eq!(view.runtime(actor).unwrap().exhaustion_milli, exhaustion);
+    assert_eq!(view.runtime(actor).unwrap().exhaustion, exhaustion);
     for _ in 1..15 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         assert!(held_outcome_rejections(&tick, owner).is_empty());
@@ -2431,8 +2422,8 @@ fn native_held_mining_outcome_canonical_look() {
         Some(server::contracts::MiningEntry::Cooldown { remaining: 5 })
     ));
     assert_eq!(
-        view.runtime(actor).unwrap().exhaustion_milli,
-        exhaustion + 5
+        view.runtime(actor).unwrap().exhaustion,
+        exhaustion + server::rules::player_survival::MINING_EXHAUSTION
     );
     let drops = state.residents().drop_records();
     assert_eq!(drops.len(), 1);

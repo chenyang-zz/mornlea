@@ -112,10 +112,10 @@ fn stored_with(
         pitch,
         safe: None,
         inventory: Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -380,13 +380,12 @@ fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: 65.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -625,13 +624,12 @@ fn passive_runtime(id: PassiveId) -> ActorRuntime {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 0,
-        peak_y: 65.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 0,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -4509,7 +4507,7 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
         Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
     );
     let carried_tick = state
-        .advance_tick(TickBudget::try_new(1, 512, 65536, 65536, 65536).unwrap())
+        .advance_tick(TickBudget::try_new(1, 512, 65536).unwrap())
         .unwrap();
     // The counter counts the whole admitted batch before the budget split, so
     // all three sequenced selects appear here while only one executes.
@@ -4530,7 +4528,7 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     );
 
     let settled_tick = state
-        .advance_tick(TickBudget::try_new(2, 512, 65536, 65536, 65536).unwrap())
+        .advance_tick(TickBudget::try_new(2, 512, 65536).unwrap())
         .unwrap();
     assert_eq!(settled_tick.counters.commands, 2);
     assert_eq!(settled_tick.counters.carried, 0);

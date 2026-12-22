@@ -55,7 +55,7 @@ pub(crate) fn advance(
             });
             let mut runtime = runtime.clone();
             runtime.controls = None;
-            runtime.peak_y = chosen.position[1];
+            runtime.fall_distance = 0.0;
             runtime.reset = true;
             vec![RuleEffect::Actor(actor), RuleEffect::Runtime(runtime)]
         };

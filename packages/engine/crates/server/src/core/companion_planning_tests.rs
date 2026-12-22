@@ -775,13 +775,12 @@ pub(crate) fn companion_runtime_record(id: CompanionId) -> ActorRuntime {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: 0.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -801,10 +800,7 @@ pub(crate) fn planning_fixture_with_runtime(text: &str) -> PlanningFixture {
     let mut fixture = planning_fixture(text);
     let id = fixture.companion;
     let mut runtime = companion_runtime_record(id);
-    runtime.peak_y = companion_actor(&mut fixture.authority, id)
-        .motion
-        .position()
-        .get()[1];
+    runtime.fall_distance = 0.0;
     fixture
         .authority
         .residents

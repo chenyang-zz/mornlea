@@ -93,10 +93,10 @@ fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
         pitch: 0.3,
         safe: None,
         inventory: customized_inventory(),
-        health: 15,
+        health: 15.0,
         hunger: 17,
-        saturation_milli: 9_000,
-        exhaustion_milli: 250,
+        saturation: 9.0,
+        exhaustion: 0.25,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -114,10 +114,10 @@ fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
         pitch: 0.3,
         safe: None,
         inventory: customized_inventory(),
-        health: 15,
+        health: 15.0,
         hunger: 17,
-        saturation_milli: 9_000,
-        exhaustion_milli: 250,
+        saturation: 9.0,
+        exhaustion: 0.25,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -138,7 +138,7 @@ fn expected_actor(session: SessionKey, save: &PlayerSave) -> ActorRecord {
         }),
         LookAngles::try_new(save.yaw, save.pitch).unwrap(),
         SurvivalState::try_new(SurvivalStateParts {
-            health: save.health,
+            health: domain::survival::health_to_wire(save.health),
             oxygen: 300,
             hunger: save.hunger,
             saturation_zero: false,
@@ -221,8 +221,8 @@ fn login_session_becomes_actor_on_live_tick() {
         actor.survival.saturation_zero(),
         want.survival.saturation_zero()
     );
-    assert_eq!(residents.runtimes[&actor.key].saturation_milli, 9_000);
-    assert_eq!(residents.runtimes[&actor.key].exhaustion_milli, 250);
+    assert_eq!(residents.runtimes[&actor.key].saturation, 9.0);
+    assert_eq!(residents.runtimes[&actor.key].exhaustion, 0.25);
     assert_eq!(
         residents.inventories.get(&actor.key),
         Some(&expected_inventory(&save))
@@ -233,8 +233,8 @@ fn login_session_becomes_actor_on_live_tick() {
     assert_eq!(again.actors.len(), 1);
     assert_eq!(again.actors[0].key, want.key);
     assert!(!again.actors[0].survival.saturation_zero());
-    assert_eq!(again.runtimes[&actor.key].saturation_milli, 9_000);
-    assert_eq!(again.runtimes[&actor.key].exhaustion_milli, 250);
+    assert_eq!(again.runtimes[&actor.key].saturation, 9.0);
+    assert_eq!(again.runtimes[&actor.key].exhaustion, 0.25);
     assert_eq!(
         again.inventories.get(&actor.key),
         Some(&expected_inventory(&save))
@@ -666,8 +666,8 @@ fn login_zero_health_restores_full_health() {
     let mut authority = authority();
     let login = admitted(2, "Bo");
     let (mut stored, mut save) = customized_save(login.player_id());
-    stored.health = 0;
-    save.health = 0;
+    stored.health = 0.0;
+    save.health = 0.0;
     let session = login_session(&mut authority, login, stored);
     let seeded = seed_player(session, &save).unwrap();
     assert_eq!(seeded.actor.survival.health(), 20);
@@ -838,13 +838,12 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 0,
-        peak_y: 65.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 0,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -1033,10 +1032,10 @@ fn consecutive_live_ticks_carry_residents() {
         pitch: 0.0,
         safe: None,
         inventory,
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -1264,10 +1263,10 @@ fn full_residents_carry_within_caps() {
             pitch: 0.0,
             safe: None,
             inventory,
-            health: 20,
+            health: 20.0,
             hunger: 20,
-            saturation_milli: 5_000,
-            exhaustion_milli: 0,
+            saturation: 5.0,
+            exhaustion: 0.0,
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
@@ -1351,13 +1350,12 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 211,
-        peak_y: 77.0,
-        exhaustion_milli: 1_250,
-        saturation_milli: 8_500,
-        since_damage_ticks: 71,
-        drown_ticks: 23,
-        starvation_ticks: 31,
+        air_supply: 211,
+        fall_distance: 0.0,
+        exhaustion: 1.25,
+        saturation: 8.5,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: Some(EatingProgress {
             slot: HotbarSlot::new(0).unwrap(),
             item: 36,
@@ -1387,7 +1385,7 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
     let resident = authority.residents();
     let after = resident.runtimes.get(&key).unwrap();
     assert_eq!(
-        after.since_damage_ticks, 72,
+        after.food_timer, 0,
         "regen advances before reset short-circuit"
     );
     assert_eq!(after.eating, None, "Eating still interrupts reset actors");
@@ -1396,8 +1394,7 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         after,
         &ActorRuntime {
             reset: false,
-            since_damage_ticks: 72,
-            starvation_ticks: 0,
+            food_timer: 0,
             eating: None,
             bow: None,
             ..before
@@ -1412,8 +1409,8 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
     let ActorBody::Player(body) = &mut actor.body else {
         unreachable!()
     };
-    body.saturation_milli = 8_500;
-    body.exhaustion_milli = 1_250;
+    body.saturation = 8.5;
+    body.exhaustion = 1.25;
     assert_eq!(
         resident.actors[0], actor,
         "regen changes only its saved survival lanes"

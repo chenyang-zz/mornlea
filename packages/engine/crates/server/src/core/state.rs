@@ -48,7 +48,6 @@ use super::source_acquisition::{SourceGoals, SourceInputs, effective_radius};
 use super::source_companion_restore::SourceCompanionBook;
 use super::source_player_restore::SourcePlayerBook;
 use super::world::ReadyChunk;
-use crate::rules::farmland::FarmlandSchedule;
 use crate::rules::fluids::FluidSchedule;
 use crate::rules::passives::PassiveSnowBook;
 
@@ -226,8 +225,6 @@ pub struct AuthorityState {
     /// requeues and unstarted sections resume next tick with their original
     /// dues and cursors.
     fluid_schedule: FluidSchedule,
-    /// Carried farmland candidate and rescan schedule, owned the same way.
-    farmland_schedule: FarmlandSchedule,
     /// Resident tick state the reducer seeds and commits each tick.
     residents: ResidentTickState,
     source_player_radius: Option<u8>,
@@ -262,7 +259,7 @@ impl AuthorityState {
         &mut self,
         commands: usize,
     ) -> Result<TickPublication, ServerError> {
-        self.advance_tick(TickBudget::try_new(commands, 0, 0, 0, 0)?)
+        self.advance_tick(TickBudget::try_new(commands, 0, 0)?)
     }
 }
 
@@ -298,8 +295,6 @@ struct TickUsage {
     commands: usize,
     fluid: [usize; 2],
     rescan: [usize; 2],
-    farmland_checks: usize,
-    farmland_reads: usize,
     effects: usize,
     snapshot_chunks: usize,
     snapshot_bytes: usize,
@@ -357,6 +352,8 @@ pub struct TickContext<'a> {
     /// the book-less public batch path leaves the lane empty.
     passive_snow_owned: [Option<PassiveId>; PASSIVE_SNOW_OWNED_SLOTS],
     charges: Vec<(ActorKey, ActionKind)>,
+    landings: BTreeMap<ActorKey, f32>,
+    damaged_players: BTreeSet<SessionKey>,
     suppressed_mining: BTreeSet<ActorKey>,
     /// Pre-motion actor poses captured at construction. Only source recovery
     /// may rebase an existing pose after its positional lift, before motion.

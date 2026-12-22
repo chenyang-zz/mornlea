@@ -180,7 +180,7 @@ impl AuthorityState {
                         self.metadata.spawn_anchor.z as f32 * 16.0 + 0.5,
                     ],
                 };
-                body.health = 0;
+                body.health = 0.0;
                 (body, 0)
             }
         };

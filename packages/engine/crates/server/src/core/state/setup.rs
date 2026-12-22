@@ -135,6 +135,8 @@ impl<'a> TickContext<'a> {
             deferred: DeferredCommands::default(),
             passive_snow_owned: [None; PASSIVE_SNOW_OWNED_SLOTS],
             charges: Vec::new(),
+            landings: BTreeMap::new(),
+            damaged_players: BTreeSet::new(),
             suppressed_mining: BTreeSet::new(),
             pre_step: BTreeMap::new(),
             source_completion_wants: None,

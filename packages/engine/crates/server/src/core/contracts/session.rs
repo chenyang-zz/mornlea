@@ -122,8 +122,6 @@ pub struct TickCounters {
     pub commands: usize,
     pub fluid_by_dimension: Vec<(Dimension, usize)>,
     pub rescan_by_dimension: Vec<(Dimension, usize)>,
-    pub farmland_checks: usize,
-    pub farmland_reads: usize,
     pub carried: usize,
     pub stale: usize,
 }

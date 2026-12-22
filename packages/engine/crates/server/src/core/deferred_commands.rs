@@ -312,9 +312,9 @@ mod tests {
     #[test]
     fn phase_space_uses_real_ordinals_and_default_allocates_no_payload() {
         let mut owner = DeferredCommands::default();
-        assert_eq!(PHASE_COUNT, 34);
+        assert_eq!(PHASE_COUNT, 33);
         assert_eq!(RulePhase::PlayerCommand as usize, 0);
-        assert_eq!(RulePhase::EnvironmentEnd as usize, 33);
+        assert_eq!(RulePhase::EnvironmentEnd as usize, 32);
         assert_eq!(owner.records.capacity(), 0);
         assert!(owner.index.is_empty());
         assert!(owner.phases.iter().all(|phase| phase.capacity() == 0));

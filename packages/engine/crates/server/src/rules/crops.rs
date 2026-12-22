@@ -141,6 +141,14 @@ pub struct FootprintCell {
     pub pos: BlockPos,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrampleCandidate {
+    pub cell: FootprintCell,
+    pub fall_distance: f32,
+}
+
+const TRAMPLE_SALT: u64 = 0x7a4d_0e1b_5f2c_8a91;
+
 /// Settlement outcome of one trample candidate's [`commit_trample`], the
 /// three-way shape of the Go `commitTrample` bool plus its ground-first
 /// side effect:
@@ -208,8 +216,8 @@ pub fn settle_tramples(
     collect_trample_landings(schedule, ctx);
     let cells = std::mem::take(&mut schedule.trample_pending);
     let mut applied = 0usize;
-    for cell in &cells {
-        if settle_trample_cell(ctx, cell) {
+    for candidate in &cells {
+        if settle_trample_cell(ctx, candidate) {
             applied += 1;
         }
     }
@@ -247,10 +255,14 @@ fn collect_trample_landings(schedule: &mut FootprintSchedule, ctx: &TickContext<
         if pre.on_ground() {
             continue;
         }
+        let fall_distance = ctx.landed_fall_distance(actor.key).unwrap_or_else(|| {
+            (pre.position().get()[1] - actor.motion.position().get()[1]).max(0.0)
+        });
         append_covered_cells(
             &mut schedule.trample_pending,
             actor.dimension,
             actor.motion.position().get(),
+            fall_distance,
         );
     }
 }
@@ -259,7 +271,12 @@ fn collect_trample_landings(schedule: &mut FootprintSchedule, ctx: &TickContext<
 /// the `noteTrampleLanding` geometry: support Y at `floor(y - 1e-4)`, column
 /// overlap `floor(x - 0.3) ..= ceil(x + 0.3) - 1` (zero-measure edge contact
 /// excluded), X outer then Z inner.
-fn append_covered_cells(out: &mut Vec<FootprintCell>, dimension: Dimension, position: [f32; 3]) {
+fn append_covered_cells(
+    out: &mut Vec<TrampleCandidate>,
+    dimension: Dimension,
+    position: [f32; 3],
+    fall_distance: f32,
+) {
     let support_y = (position[1] - GROUND_PROBE).floor() as i32;
     let first_x = (position[0] - HALF_WIDTH).floor() as i32;
     let last_x = (position[0] + HALF_WIDTH).ceil() as i32 - 1;
@@ -267,9 +284,12 @@ fn append_covered_cells(out: &mut Vec<FootprintCell>, dimension: Dimension, posi
     let last_z = (position[2] + HALF_WIDTH).ceil() as i32 - 1;
     for x in first_x..=last_x {
         for z in first_z..=last_z {
-            out.push(FootprintCell {
-                dimension,
-                pos: BlockPos::new(x, support_y, z),
+            out.push(TrampleCandidate {
+                cell: FootprintCell {
+                    dimension,
+                    pos: BlockPos::new(x, support_y, z),
+                },
+                fall_distance,
             });
         }
     }
@@ -278,7 +298,7 @@ fn append_covered_cells(out: &mut Vec<FootprintCell>, dimension: Dimension, posi
 /// Settles copied source candidates in order through the existing fresh-cell transactions.
 /// Environment and capacity refusal precede all reads; actor eligibility belongs to capture.
 pub(crate) fn settle_captured_tramples(
-    cells: &[FootprintCell],
+    cells: &[TrampleCandidate],
     ctx: &mut TickContext<'_>,
 ) -> Result<PhaseReport, ServerError> {
     if ctx.read().environment().is_none() {
@@ -294,8 +314,8 @@ pub(crate) fn settle_captured_tramples(
         });
     }
     let mut applied = 0;
-    for cell in cells {
-        if settle_trample_cell(ctx, cell) {
+    for candidate in cells {
+        if settle_trample_cell(ctx, candidate) {
             applied += 1;
         }
     }
@@ -307,10 +327,29 @@ pub(crate) fn settle_captured_tramples(
     })
 }
 
+fn trample_passes(ctx: &TickContext<'_>, candidate: &TrampleCandidate) -> bool {
+    if candidate.fall_distance <= 0.5 {
+        return false;
+    }
+    let Some(environment) = ctx.read().environment() else {
+        return false;
+    };
+    let roll = crate::rules::random_blocks::roll(
+        environment.seed,
+        ctx.read().tick(),
+        candidate.cell.dimension,
+        candidate.cell.pos,
+        TRAMPLE_SALT,
+    );
+    let roll_float = ((roll >> 40) as f32) / ((1_u32 << 24) as f32);
+    roll_float < candidate.fall_distance - 0.5
+}
+
 /// Settles one trample candidate with fresh reads (`settleTrampleCell`).
 /// Returns whether the ground revert committed — the part of the settlement
 /// that stands even on the second-write fault row.
-fn settle_trample_cell(ctx: &mut TickContext<'_>, cell: &FootprintCell) -> bool {
+fn settle_trample_cell(ctx: &mut TickContext<'_>, candidate: &TrampleCandidate) -> bool {
+    let cell = &candidate.cell;
     let Some(ground) = ctx.read().observation(cell.dimension, cell.pos) else {
         // Unobserved (unloaded or unready) cell: silently skipped, the Go
         // `!ready` arm.
@@ -319,6 +358,9 @@ fn settle_trample_cell(ctx: &mut TickContext<'_>, cell: &FootprintCell) -> bool 
     if !is_farmland(ground.block) {
         // Already settled this tick, or never farmland: the idempotence that
         // makes same-cell duplicates settle exactly once.
+        return false;
+    }
+    if !trample_passes(ctx, candidate) {
         return false;
     }
     let Some(crop_pos) = cell

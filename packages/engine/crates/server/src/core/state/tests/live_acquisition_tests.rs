@@ -506,13 +506,12 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: 64.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -523,7 +522,6 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
     };
     a.residents.runtimes.insert(actor, runtime.clone());
     a.fluid_schedule.enqueue_fluid(key(), pos, 100);
-    a.farmland_schedule.enqueue_candidate(key(), pos, 100);
     a.replace_chunk_wants(BTreeSet::new()).unwrap();
     let mut port = RetirementDouble::accepting();
     assert_eq!(a.retire_unwanted_chunks(&mut port, 1).unwrap().retired, 1);
@@ -535,14 +533,6 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
         Some(100)
     );
     assert_eq!(a.fluid_schedule.pending_fluid(Dimension::OVERWORLD), 1);
-    assert_eq!(
-        a.farmland_schedule.candidate_due(Dimension::OVERWORLD, pos),
-        Some(100)
-    );
-    assert_eq!(
-        a.farmland_schedule.pending_candidates(Dimension::OVERWORLD),
-        1
-    );
     let ctx = TickContext::for_tick(&mut a, TickBudget::full());
     assert!(ctx.read().observation(Dimension::OVERWORLD, pos).is_none());
 }
@@ -1876,10 +1866,10 @@ fn ordinary_tick_selects_companion_before_acquire_and_moves_player_after_install
         pitch: 0.0,
         safe: None,
         inventory: Default::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,

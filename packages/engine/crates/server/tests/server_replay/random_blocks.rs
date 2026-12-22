@@ -187,14 +187,21 @@ fn sampler_kat_and_endpoints() {
 
 #[test]
 fn sampled_crop_grows_once_and_mature_stays() {
-    let pos = sampled_position(1, 8, 1);
+    let (tick, pos) = (0..512)
+        .find_map(|tick| {
+            let pos = sampled_position(tick, 8, 1);
+            let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
+            (run_at(&[(pos, 37), (below, 36)], environment(tick, 1, 100), pos).0 == Some(38))
+                .then_some((tick, pos))
+        })
+        .expect("crop growth roll must hit in bounded search");
     let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ctx.preload_ready_chunk(
         ReadyChunk::try_new(key(), 1, 1, chunk(&[(pos, 37), (below, 36)])).unwrap(),
     );
-    ctx.stage(RuleEffect::Environment(environment(1, 1, 100)))
+    ctx.stage(RuleEffect::Environment(environment(tick, 1, 100)))
         .unwrap();
     let report = random_blocks::advance(&mut ctx, &[key()]).unwrap();
     assert_eq!(report.examined, 24);
@@ -222,12 +229,19 @@ fn unavailable_and_extreme_keys_are_refused_without_writes() {
 }
 
 #[test]
-fn all_crop_families_require_wet_support_and_sky() {
-    let tick = 1;
-    let pos = sampled_position(tick, 8, 1);
-    let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-    let roof = BlockPos::new(pos.x(), pos.y() + 2, pos.z());
+fn all_crop_families_require_sky_and_follow_horizon_speed() {
     for (start, mature) in [(37, 44), (46, 53), (54, 61)] {
+        let (tick, pos) = (0..512)
+            .find_map(|tick| {
+                let pos = sampled_position(tick, 8, 1);
+                let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
+                (run_at(&[(pos, start), (below, 36)], environment(tick, 1, 100), pos).0
+                    == Some(start + 1))
+                .then_some((tick, pos))
+            })
+            .expect("crop growth roll must hit in bounded search");
+        let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
+        let roof = BlockPos::new(pos.x(), pos.y() + 2, pos.z());
         assert_eq!(
             run_at(&[(pos, start), (below, 36)], environment(tick, 1, 100), pos).0,
             Some(start + 1)
@@ -242,20 +256,12 @@ fn all_crop_families_require_wet_support_and_sky() {
             Some(mature)
         );
         assert_eq!(
-            run_at(&[(pos, start), (below, 35)], environment(tick, 1, 100), pos).0,
-            Some(start)
-        );
-        assert_eq!(
             run_at(
                 &[(pos, start), (below, 36), (roof, 2)],
                 environment(tick, 1, 100),
                 pos
             )
             .0,
-            Some(start)
-        );
-        assert_eq!(
-            run_at(&[(pos, start), (below, 36)], environment(tick, 1, 0), pos).0,
             Some(start)
         );
     }
@@ -359,14 +365,9 @@ fn repeated_sample_reads_new_layer_and_height() {
 }
 
 #[test]
-fn dry_farmland_reverts_only_on_its_roll_and_clear_overhead() {
-    let (tick, pos) = (0..128)
-        .find_map(|tick| {
-            let pos = sampled_position(tick, 8, 1);
-            (run_at(&[(pos, 35)], environment(tick, 1, 50), pos).0 == Some(3))
-                .then_some((tick, pos))
-        })
-        .expect("source dry roll must hit in bounded search");
+fn dry_farmland_reverts_when_dry_and_clear_overhead() {
+    let tick = 1;
+    let pos = sampled_position(tick, 8, 1);
     assert_eq!(
         run_at(&[(pos, 35)], environment(tick, 1, 50), pos).0,
         Some(3)
@@ -450,8 +451,14 @@ fn zero_attempts_leave_sampled_world_unchanged() {
 
 #[test]
 fn same_fixture_seed_tick_and_active_set_repeat_full_snapshot() {
-    let tick = 17;
-    let crop = sampled_position(tick, 8, 1);
+    let (tick, crop) = (0..512)
+        .find_map(|tick| {
+            let pos = sampled_position(tick, 8, 1);
+            let support = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
+            (run_at(&[(pos, 37), (support, 36)], environment(tick, 1, 100), pos).0 == Some(38))
+                .then_some((tick, pos))
+        })
+        .expect("crop roll must hit in bounded search");
     let support = BlockPos::new(crop.x(), crop.y() - 1, crop.z());
     let fixtures = vec![(key(), vec![(crop, 37), (support, 36)])];
     let env = environment(tick, 1, 100);
@@ -464,9 +471,24 @@ fn same_fixture_seed_tick_and_active_set_repeat_full_snapshot() {
 
 #[test]
 fn two_ready_keys_permutation_and_duplicates_repeat_full_snapshot() {
-    let tick = 31;
-    let first_crop = sampled_at_key(tick, key(), 8, 1);
-    let second_crop = sampled_at_key(tick, neighbor_key(), 8, 1);
+    let (tick, first_crop, second_crop) = (0..1024)
+        .find_map(|tick| {
+            let first = sampled_at_key(tick, key(), 8, 1);
+            let second = sampled_at_key(tick, neighbor_key(), 8, 1);
+            let first_support = BlockPos::new(first.x(), first.y() - 1, first.z());
+            let second_support = BlockPos::new(second.x(), second.y() - 1, second.z());
+            let fixtures = vec![
+                (key(), vec![(first, 37), (first_support, 36)]),
+                (neighbor_key(), vec![(second, 46), (second_support, 36)]),
+            ];
+            let (_, report) = snapshot_run(
+                &fixtures,
+                environment(tick, 1, 100),
+                &[key(), neighbor_key()],
+            );
+            (report.applied == 2).then_some((tick, first, second))
+        })
+        .expect("both crop rolls must hit in bounded search");
     let first_support = BlockPos::new(first_crop.x(), first_crop.y() - 1, first_crop.z());
     let second_support = BlockPos::new(second_crop.x(), second_crop.y() - 1, second_crop.z());
     let fixtures = vec![

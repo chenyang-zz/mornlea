@@ -63,9 +63,8 @@ pub(crate) fn project(
         health: actor.survival.health(),
         oxygen: actor.survival.oxygen(),
         hunger: actor.survival.hunger(),
-        saturation_zero: runtime.map_or(body.saturation_milli == 0, |runtime| {
-            runtime.saturation_milli == 0
-        }),
+        saturation_zero: runtime
+            .map_or(body.saturation == 0.0, |runtime| runtime.saturation == 0.0),
         armor_points: armor_points(inventory.map_or(&body.armor, |inventory| &inventory.armor)),
     })
     .map_err(|_| ServerError::InvalidInput {

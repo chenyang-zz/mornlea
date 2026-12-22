@@ -37,10 +37,10 @@ fn saved(tag: u8) -> PlayerSave {
     });
     save.yaw = 0.1;
     save.pitch = 0.2;
-    save.health = 15;
+    save.health = 15.0;
     save.hunger = 17;
-    save.saturation_milli = 9000;
-    save.exhaustion_milli = 250;
+    save.saturation = 9.0;
+    save.exhaustion = 0.25;
     save.inventory.hotbar.selected = 3;
     save.inventory.hotbar.slots[3] = storage::ItemStack {
         item: 1,
@@ -345,12 +345,12 @@ fn missing_registration_separates_canonical_body_and_explicit_runtime() {
     let runtime = &a.residents.runtimes[&p.key];
     assert_eq!(
         (
-            runtime.saturation_milli,
-            runtime.exhaustion_milli,
-            runtime.oxygen,
-            runtime.peak_y
+            runtime.saturation,
+            runtime.exhaustion,
+            runtime.air_supply,
+            runtime.fall_distance
         ),
-        (5000, 0, 300, 321.)
+        (5.0, 0.0, 300, 0.0)
     );
     assert_eq!(runtime.controls, None);
     // Registered source sessions already own a view while actor placement remains pending.
@@ -399,7 +399,7 @@ fn loaded_registration_preserves_source_fields_and_rounds_bed() {
         (0.1, 0.2, 15, 17)
     );
     let r = &a.residents.runtimes[&p.key];
-    assert_eq!((r.saturation_milli, r.exhaustion_milli), (9000, 250));
+    assert_eq!((r.saturation, r.exhaustion), (9.0, 0.25));
     assert_eq!(
         r.aux,
         ActorAux::Player {
@@ -1065,9 +1065,12 @@ fn eight_players_trample_and_snow_in_one_tick_settle_in_session_order() {
         let x = column(index) + 1;
         for cx in [x, x + 1] {
             for cz in [15, 16] {
-                want_trample.push(FootprintCell {
-                    dimension: Dimension::DEPTHS,
-                    pos: BlockPos::new(cx, 63, cz),
+                want_trample.push(crate::rules::crops::TrampleCandidate {
+                    cell: FootprintCell {
+                        dimension: Dimension::DEPTHS,
+                        pos: BlockPos::new(cx, 63, cz),
+                    },
+                    fall_distance: 0.0,
                 });
             }
         }
@@ -1153,6 +1156,7 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
             .unwrap();
         runtime.reset = false;
         runtime.controls = None;
+        runtime.fall_distance = 2.0;
         // Travel already at the source stride, so the landing cell is fresh.
         a.source_players
             .snow_test_set_state(*session, 0.6, BlockPos::ORIGIN, false);
@@ -1164,9 +1168,12 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
         let x = column(index);
         for cx in [x, x + 1] {
             for cz in [8, 9] {
-                want_trample.push(FootprintCell {
-                    dimension: Dimension::DEPTHS,
-                    pos: BlockPos::new(cx, 63, cz),
+                want_trample.push(crate::rules::crops::TrampleCandidate {
+                    cell: FootprintCell {
+                        dimension: Dimension::DEPTHS,
+                        pos: BlockPos::new(cx, 63, cz),
+                    },
+                    fall_distance: 0.0,
                 });
             }
         }
@@ -1197,7 +1204,10 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
         );
         let trample: Vec<_> = seen[..split].iter().map(|(_, cell)| *cell).collect();
         let snow: Vec<_> = seen[split..].iter().map(|(_, cell)| *cell).collect();
-        assert_eq!(trample, want_trample);
+        assert_eq!(
+            trample,
+            want_trample.iter().map(|c| c.cell).collect::<Vec<_>>()
+        );
         assert_eq!(snow, want_snow);
     });
     assert_eq!(want_trample.len(), SOURCE_TRAMPLE_CAPACITY);
@@ -1205,7 +1215,7 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
     // Settlement committed every support cell, not just examined it.
     for cell in &want_trample {
         assert_eq!(
-            a.residents.ready[&key(Dimension::DEPTHS, 0, 0)].block(cell.pos),
+            a.residents.ready[&key(Dimension::DEPTHS, 0, 0)].block(cell.cell.pos),
             Some(TRAMPLED_DIRT),
             "{cell:?}"
         );
@@ -1380,7 +1390,6 @@ fn moved_book_and_schedules(panic: bool) {
     let key = key(Dimension::DEPTHS, 3, 0);
     let pos = BlockPos::new(63, 200, 15);
     a.fluid_schedule.enqueue_fluid(key, pos, 100);
-    a.farmland_schedule.enqueue_candidate(key, pos, 100);
     let tick = a.next_tick();
     set_dispatch_hook(Some(if panic { unwind } else { fault }));
     let result = catch_unwind(AssertUnwindSafe(|| a.advance_tick(TickBudget::full())));
@@ -1413,13 +1422,8 @@ fn moved_book_and_schedules(panic: bool) {
         a.tick_failure.unwrap()
     );
     assert_eq!(a.fluid_schedule.pending_fluid(Dimension::DEPTHS), 1);
-    assert_eq!(a.farmland_schedule.pending_candidates(Dimension::DEPTHS), 1);
     assert_eq!(
         a.fluid_schedule.fluid_due(Dimension::DEPTHS, pos),
-        Some(100)
-    );
-    assert_eq!(
-        a.farmland_schedule.candidate_due(Dimension::DEPTHS, pos),
         Some(100)
     );
 }
@@ -1671,13 +1675,12 @@ fn ctx_fixture(two: bool) -> (AuthorityState, SessionKey, Option<SessionKey>) {
     r.attack_cooldown = 11;
     r.hurt_cooldown = 12;
     r.burn_cooldown = 13;
-    r.oxygen = 3;
-    r.peak_y = 90.;
-    r.exhaustion_milli = 250;
-    r.saturation_milli = 9000;
-    r.since_damage_ticks = 17;
-    r.drown_ticks = 18;
-    r.starvation_ticks = 19;
+    r.air_supply = 3;
+    r.fall_distance = 12.0;
+    r.exhaustion = 0.25;
+    r.saturation = 9.0;
+    r.food_timer = 17;
+    r.peaceful_tick = 18;
     r.eating = Some(EatingProgress {
         slot: HotbarSlot::new(2).unwrap(),
         item: 5,
@@ -1717,9 +1720,8 @@ fn ctx_expected(c: &TickContext<'_>, s: SessionKey) -> (ActorRecord, ActorRuntim
     runtime.reset = false;
     runtime.attack_cooldown = 0;
     runtime.hurt_cooldown = 0;
-    runtime.oxygen = 300;
-    runtime.peak_y = 321.;
-    runtime.drown_ticks = 0;
+    runtime.air_supply = 300;
+    runtime.fall_distance = 0.0;
     runtime.eating = None;
     runtime.bow = None;
     (actor, runtime)
@@ -1838,10 +1840,10 @@ fn ctx_reset_death_prepared_pair_reuses_mapping() {
     // Prepared death caller fills survival before the common context operation.
     a.residents.actors[a.residents.player_slots[&s]].survival = ctx_survival(20, 20, 3);
     let r = a.residents.runtimes.get_mut(&ActorKey::Player(s)).unwrap();
-    r.saturation_milli = 5000;
-    r.exhaustion_milli = 0;
-    r.since_damage_ticks = 0;
-    r.starvation_ticks = 0;
+    r.saturation = 5.0;
+    r.exhaustion = 0.0;
+    r.food_timer = 0;
+    r.peaceful_tick = 0;
     let book = std::mem::take(&mut a.source_players);
     let mut c = TickContext::for_tick(&mut a, TickBudget::full());
     let want = ctx_expected(&c, s);
@@ -2696,10 +2698,10 @@ fn ctx_death_expected(c: &TickContext<'_>, s: SessionKey) -> (ActorRecord, Actor
         ),
     })
     .unwrap();
-    want.1.saturation_milli = 5000;
-    want.1.exhaustion_milli = 0;
-    want.1.since_damage_ticks = 0;
-    want.1.starvation_ticks = 0;
+    want.1.saturation = 5.0;
+    want.1.exhaustion = 0.0;
+    want.1.food_timer = 0;
+    want.1.peaceful_tick = 0;
     want
 }
 fn ctx_death_result(
@@ -4166,9 +4168,12 @@ fn ctx_trample_borrowed_edge_and_legacy_exclusion() {
         for (cell, pos) in cells[..4].iter().zip(ctx_trample_positions()) {
             assert_eq!(
                 *cell,
-                crate::rules::crops::FootprintCell {
-                    dimension: Dimension::DEPTHS,
-                    pos
+                crate::rules::crops::TrampleCandidate {
+                    cell: crate::rules::crops::FootprintCell {
+                        dimension: Dimension::DEPTHS,
+                        pos
+                    },
+                    fall_distance: 0.0,
                 }
             );
         }
@@ -4785,61 +4790,32 @@ fn ctx_snow_reset_clears_tracker_keeps_candidates() {
         assert_eq!(ctx_book_snapshot(&book, other), other_scan);
     }
 }
-fn ctx_action_seed(c: &mut TickContext<'_>, session: SessionKey, saturation: u32, exhaustion: u32) {
+fn ctx_action_seed(c: &mut TickContext<'_>, session: SessionKey, saturation: f32, exhaustion: f32) {
     let slot = c.player_slots[&session];
     c.actors[slot].survival = ctx_survival(20, 20, 300);
     let ActorBody::Player(body) = &mut c.actors[slot].body else {
         unreachable!()
     };
     body.hunger = 20;
-    body.saturation_milli = saturation.min(65535) as u16;
-    body.exhaustion_milli = exhaustion.min(65535) as u16;
+    body.saturation = saturation;
+    body.exhaustion = exhaustion;
     let r = c.runtimes.get_mut(&ActorKey::Player(session)).unwrap();
-    r.saturation_milli = saturation;
-    r.exhaustion_milli = exhaustion;
+    r.saturation = saturation;
+    r.exhaustion = exhaustion;
     r.reset = false;
 }
-fn ctx_action_lanes(c: &TickContext<'_>, session: SessionKey) -> (u8, u32, u32) {
+fn ctx_action_lanes(c: &TickContext<'_>, session: SessionKey) -> (u8, f32, f32) {
     let a = &c.actors[c.player_slots[&session]];
     let r = &c.runtimes[&ActorKey::Player(session)];
     let ActorBody::Player(body) = &a.body else {
         unreachable!()
     };
     assert_eq!(
-        (
-            body.hunger,
-            u32::from(body.saturation_milli),
-            u32::from(body.exhaustion_milli)
-        ),
-        (a.survival.hunger(), r.saturation_milli, r.exhaustion_milli)
+        (body.hunger, body.saturation, body.exhaustion),
+        (a.survival.hunger(), r.saturation, r.exhaustion)
     );
-    assert_eq!(a.survival.saturation_zero(), r.saturation_milli == 0);
-    (a.survival.hunger(), r.saturation_milli, r.exhaustion_milli)
-}
-fn ctx_action_threshold(threshold: u16) -> RuleTunables {
-    let d = RuleTunables::source_defaults();
-    RuleTunables::try_new(
-        d.physics(),
-        d.regen_delay_ticks(),
-        d.regen_interval_ticks(),
-        d.drown_interval_ticks(),
-        d.starvation_interval_ticks(),
-        d.regen_hunger_threshold(),
-        threshold,
-        d.eating_ticks(),
-        d.furnace_burn_ticks(),
-        d.furnace_smelt_ticks(),
-        d.fluid_delay(),
-        d.random_attempts(),
-        d.crop_growth_percent(),
-        d.interaction_reach(),
-        d.eye_height(),
-        d.drop_pickup_delay_ticks(),
-        d.player_drop_pickup_delay_ticks(),
-        d.drop_lifetime_ticks(),
-        d.drop_pickup_range(),
-    )
-    .unwrap()
+    assert_eq!(a.survival.saturation_zero(), r.saturation == 0.0);
+    (a.survival.hunger(), r.saturation, r.exhaustion)
 }
 #[test]
 fn ctx_action_costs_scalar_borrow_and_order() {
@@ -4851,7 +4827,7 @@ fn ctx_action_costs_scalar_borrow_and_order() {
     let mut c = TickContext::for_tick(&mut a, TickBudget::full());
     c.freeze_environment(0);
     ctx_seed_transients(&mut c, &[s, other]);
-    ctx_action_seed(&mut c, s, 500, 3999);
+    ctx_action_seed(&mut c, s, 0.5, 3.999);
     c.charges = vec![
         (ActorKey::Player(s), ActionKind::Till),
         (ActorKey::Player(other), ActionKind::Melee),
@@ -4868,7 +4844,7 @@ fn ctx_action_costs_scalar_borrow_and_order() {
     let old_charges = c.charges.clone();
     let report = c.settle_source_player_action_costs(s).unwrap();
     assert_eq!((report.examined, report.applied), (2, 2));
-    assert_eq!(ctx_action_lanes(&c, s), (20, 0, 9));
+    assert_eq!(ctx_action_lanes(&c, s), (20, 0.5, 3.999 + 0.005 + 0.005));
     assert_eq!(
         c.charges,
         vec![
@@ -4905,11 +4881,11 @@ fn ctx_action_costs_scalar_borrow_and_order() {
         unreachable!()
     };
     body.hunger = old_body.hunger;
-    body.saturation_milli = old_body.saturation_milli;
-    body.exhaustion_milli = old_body.exhaustion_milli;
+    body.saturation = old_body.saturation;
+    body.exhaustion = old_body.exhaustion;
     let runtime = c.runtimes.get_mut(&ActorKey::Player(s)).unwrap();
-    runtime.saturation_milli = old_runtime.saturation_milli;
-    runtime.exhaustion_milli = old_runtime.exhaustion_milli;
+    runtime.saturation = old_runtime.saturation;
+    runtime.exhaustion = old_runtime.exhaustion;
     c.charges = old_charges;
     assert_eq!(ctx_death_snapshot(&c), before);
     c.actors[c.player_slots[&s]].survival = accepted_survival;
@@ -4917,11 +4893,11 @@ fn ctx_action_costs_scalar_borrow_and_order() {
         unreachable!()
     };
     body.hunger = 20;
-    body.saturation_milli = 0;
-    body.exhaustion_milli = 9;
+    body.saturation = 0.5;
+    body.exhaustion = 3.999 + 0.005 + 0.005;
     let runtime = c.runtimes.get_mut(&ActorKey::Player(s)).unwrap();
-    runtime.saturation_milli = 0;
-    runtime.exhaustion_milli = 9;
+    runtime.saturation = 0.5;
+    runtime.exhaustion = 3.999 + 0.005 + 0.005;
     c.charges = accepted_charges;
     let accepted = ctx_death_snapshot(&c);
     assert_eq!(
@@ -4940,31 +4916,22 @@ fn ctx_action_costs_scalar_borrow_and_order() {
     );
 }
 #[test]
-fn ctx_action_costs_source_threshold_table() {
+fn ctx_action_costs_accumulate_without_immediate_drain_and_cap_at_forty() {
     for kind in [ActionKind::Till, ActionKind::Mining] {
-        for (sat, exh, threshold, want) in [
-            (500, 3999, 4000, (20, 0, 4)),
-            (0, 3999, 4000, (19, 0, 4)),
-            (500, 3999, 8000, (20, 500, 4004)),
-            (500, 3999, 0, (0, 0, 0)),
-            (500, 3999, 1, (0, 0, 0)),
-            (500, 65535, 65535, (20, 0, 5)),
-            (u32::MAX, u32::MAX, 4000, (20, 49535, 1540)),
+        for (sat, exh, want) in [
+            (0.5, 3.999, (20, 0.5, 3.999 + 0.005)),
+            (0.0, 3.999, (20, 0.0, 3.999 + 0.005)),
+            (0.5, 39.998, (20, 0.5, 40.0)),
         ] {
             let (mut a, s, _) = ctx_safe_fixture(false);
             let mut c = TickContext::for_tick(&mut a, TickBudget::full());
             c.freeze_environment(0);
-            c.environment.as_mut().unwrap().tunables = ctx_action_threshold(threshold);
             ctx_action_seed(&mut c, s, sat, exh);
             c.charges = vec![(ActorKey::Player(s), kind)];
             let health = c.actors[c.player_slots[&s]].survival.health();
             let r = c.settle_source_player_action_costs(s).unwrap();
             assert_eq!((r.examined, r.applied), (1, 1));
-            assert_eq!(
-                ctx_action_lanes(&c, s),
-                want,
-                "{kind:?} threshold {threshold}"
-            );
+            assert_eq!(ctx_action_lanes(&c, s), want, "{kind:?}");
             assert_eq!(c.actors[c.player_slots[&s]].survival.health(), health);
             assert!(c.charges.is_empty());
         }
@@ -4972,13 +4939,13 @@ fn ctx_action_costs_source_threshold_table() {
 }
 #[test]
 fn ctx_action_costs_quiet_and_refusal_precedence() {
-    for row in 0..25 {
+    for row in 0..24 {
         let (mut a, s, other) = ctx_safe_fixture(true);
         let other = other.unwrap();
         let mut book = std::mem::take(&mut a.source_players);
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
         c.freeze_environment(0);
-        ctx_action_seed(&mut c, s, 500, 3999);
+        ctx_action_seed(&mut c, s, 0.5, 3.999);
         let slot = c.player_slots[&s];
         c.charges = vec![(ActorKey::Player(s), ActionKind::Till)];
         let invalid = ServerError::InvalidInput {
@@ -5145,19 +5112,13 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other);
                 Err(invalid)
             }
-            23 => {
+            _ => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
                     distant_ticks: 1,
                     shoot_cooldown: 2,
                     fresh: true,
                 };
                 Err(invalid)
-            }
-            _ => {
-                c.environment = None;
-                Err(ServerError::Internal {
-                    invariant: "tick environment snapshot",
-                })
             }
         };
         let book_before = book
@@ -5193,8 +5154,8 @@ fn ctx_action_costs_accepted_prefix_survives_drop() {
     {
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
         c.freeze_environment(0);
-        ctx_action_seed(&mut c, s, 500, 3999);
-        ctx_action_seed(&mut c, other, 500, 3999);
+        ctx_action_seed(&mut c, s, 0.5, 3.999);
+        ctx_action_seed(&mut c, other, 0.5, 3.999);
         let foreign = ActorKey::Player(SessionKey::from_raw(99).unwrap());
         c.charges = vec![
             (foreign, ActionKind::Melee),
@@ -5210,7 +5171,7 @@ fn ctx_action_costs_accepted_prefix_survives_drop() {
                 field: "source_player_action_costs"
             })
         );
-        assert_eq!(ctx_action_lanes(&c, s), (20, 0, 9));
+        assert_eq!(ctx_action_lanes(&c, s), (20, 0.5, 3.999 + 0.005 + 0.005));
         assert_eq!(
             c.charges,
             vec![
@@ -5223,12 +5184,8 @@ fn ctx_action_costs_accepted_prefix_survives_drop() {
     a.source_players = book;
     let r = &a.residents.runtimes[&ActorKey::Player(s)];
     assert_eq!(
-        (
-            player(&a, s).survival.hunger(),
-            r.saturation_milli,
-            r.exhaustion_milli
-        ),
-        (20, 0, 9)
+        (player(&a, s).survival.hunger(), r.saturation, r.exhaustion),
+        (20, 0.5, 3.999 + 0.005 + 0.005)
     );
     assert_eq!(ctx_allocations(player(&a, s), r), pointers);
     assert_eq!(
@@ -5503,13 +5460,12 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         attack_cooldown: 0,
                         hurt_cooldown: 0,
                         burn_cooldown: 0,
-                        oxygen: 0,
-                        peak_y: 0.,
-                        exhaustion_milli: 0,
-                        saturation_milli: 0,
-                        since_damage_ticks: 0,
-                        drown_ticks: 0,
-                        starvation_ticks: 0,
+                        air_supply: 0,
+                        fall_distance: 0.0,
+                        exhaustion: 0.0,
+                        saturation: 0.0,
+                        food_timer: 0,
+                        peaceful_tick: 0,
                         eating: None,
                         bow: None,
                         path: None,

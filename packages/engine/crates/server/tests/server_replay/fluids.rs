@@ -459,7 +459,7 @@ fn two_dimensions_513() {
 #[test]
 fn rescan_section_overshoot() {
     let mut authority = authority();
-    let budget = TickBudget::try_new(4096, 512, 4097, 65536, 65536).expect("budget");
+    let budget = TickBudget::try_new(4096, 512, 4097).expect("budget");
     let mut ctx = TickContext::harness(&mut authority, budget);
     stage_environment(&mut ctx);
     let mut schedule = FluidSchedule::new();
@@ -634,7 +634,7 @@ fn deterministic_due_order_stale_skip_and_budget_carry() {
     );
 
     let mut authority_tight = authority();
-    let budget = TickBudget::try_new(4096, 5, 65536, 65536, 65536).expect("budget");
+    let budget = TickBudget::try_new(4096, 5, 65536).expect("budget");
     let mut ctx_tight = TickContext::harness(&mut authority_tight, budget);
     stage_environment(&mut ctx_tight);
     let mut schedule_tight = FluidSchedule::new();

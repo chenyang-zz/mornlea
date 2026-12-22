@@ -37,11 +37,10 @@ pub fn project_player(
     output.current.position = actor.motion.position().get();
     output.yaw = actor.look.yaw();
     output.pitch = actor.look.pitch();
-    output.health = actor.survival.health();
+    output.health = domain::survival::resolve_health(body.health, actor.survival.health());
     output.hunger = actor.survival.hunger();
     if let Some(inventory) = inventory {
         project_inventory(&mut output.inventory, inventory);
-        // Armor is raw slot fidelity in the storage contract, not equipment policy.
         output.armor = inventory.armor;
     }
     if let Some(runtime) = runtime {
@@ -51,8 +50,8 @@ pub fn project_player(
         let ActorAux::Player { respawn, .. } = &runtime.aux else {
             return Err(INVALID);
         };
-        output.saturation_milli = u16::try_from(runtime.saturation_milli).map_err(|_| INVALID)?;
-        output.exhaustion_milli = u16::try_from(runtime.exhaustion_milli).map_err(|_| INVALID)?;
+        output.saturation = runtime.saturation;
+        output.exhaustion = runtime.exhaustion;
         if let Some((dimension, position)) = respawn {
             output.respawn_present = true;
             output.respawn_dimension = i32::from(dimension.get());

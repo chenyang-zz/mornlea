@@ -19,8 +19,6 @@
 //! source guards separately qualify call order; other provider integration
 //! coverage retains its existing owners.
 
-use std::collections::BTreeSet;
-
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3,
     LookAngles, MotionState, MotionStateParts, PlacementIntent, PlayerId, SurvivalState,
@@ -33,7 +31,7 @@ use server::contracts::{
     TickBudget, TransportKind,
 };
 use server::core::step;
-use server::rules::{farmland, fluids, supports, tools, world_mutation};
+use server::rules::{fluids, supports, tools, world_mutation};
 use server::state::{AuthorityState, TickContext};
 use storage::{ItemStack, PlayerLocation, PlayerSave};
 
@@ -64,7 +62,7 @@ fn sequenced(sequence: u64) -> PlayIntent {
 }
 
 fn tiny_commands() -> TickBudget {
-    TickBudget::try_new(1, 0, 0, 0, 0).unwrap()
+    TickBudget::try_new(1, 0, 0).unwrap()
 }
 
 /// Reducer source with line comments and import statements stripped. The
@@ -236,8 +234,6 @@ const DISPATCH_CHAIN: &[&str] = &[
     "fluids::rescan",
     "fluids::run",
     "fluids::update",
-    "farmland::run",
-    "farmland::advance",
     "crops::run",
     "source_player_restore::settle_tramples",
     "crops::settle_tramples",
@@ -310,8 +306,8 @@ fn dispatch_guard_rejects_a_swapped_row() {
     // bites instead of passing any source.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows").to_owned();
-    let swapped = swap_markers(&body, "farmland::advance", "random_blocks::advance");
-    let probe = ["farmland::advance", "random_blocks::advance"];
+    let swapped = swap_markers(&body, "fluids::update", "random_blocks::advance");
+    let probe = ["fluids::update", "random_blocks::advance"];
     let outcome = std::panic::catch_unwind(|| chain_positions(&swapped, &probe));
     assert!(
         outcome.is_err(),
@@ -516,10 +512,10 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         pitch: 0.0,
         safe: None,
         inventory: storage::Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
@@ -671,10 +667,6 @@ fn place_and_till_skip_dry_fluid_and_reach_farmland_and_support() {
         0,
         "dry dirt placements do not wake fluid updates"
     );
-    let mut farm = farmland::FarmlandSchedule::new();
-    step::feed_farmland_schedule(&mut farm, &context, 0);
-    assert_eq!(farm.pending_candidates(Dimension::OVERWORLD), 1);
-    let scope: BTreeSet<ChunkKey> = changed.iter().map(|cell| cell.key).collect();
     let update = fluids::update(&mut fluid, &mut context, 5, 5).expect("fluid update");
     assert_eq!(update.examined, 0);
     assert_eq!(update.applied, 0, "no fluid is present to flow");
@@ -682,8 +674,6 @@ fn place_and_till_skip_dry_fluid_and_reach_farmland_and_support() {
         context.read().block(Dimension::OVERWORLD, placed),
         Some(DIRT)
     );
-    let moisture = farmland::advance(&mut farm, &mut context, &scope, 0).expect("moisture check");
-    assert_eq!(moisture.examined, 1, "the fresh farmland is rechecked");
     let support = supports::run(&mut context, support_call()).expect("support sweep");
     assert_eq!(support.applied, 1, "the fresh dirt drops its grass");
     assert_eq!(

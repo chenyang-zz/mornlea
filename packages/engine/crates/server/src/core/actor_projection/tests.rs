@@ -32,10 +32,10 @@ fn player_body() -> PlayerSave {
             position: [3.0, 64.0, 4.0],
         }),
         inventory: Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5000,
-        exhaustion_milli: 250,
+        saturation: 5.0,
+        exhaustion: 0.25,
         respawn_present: true,
         respawn_dimension: 0,
         respawn_position: [2.0, 64.0, 3.0],
@@ -103,13 +103,12 @@ fn runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 17,
-        oxygen: 111,
-        peak_y: 77.0,
-        exhaustion_milli: 4321,
-        saturation_milli: 1234,
-        since_damage_ticks: 19,
-        drown_ticks: 20,
-        starvation_ticks: 21,
+        air_supply: 111,
+        fall_distance: 0.0,
+        exhaustion: 4.321,
+        saturation: 1.234,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -219,7 +218,7 @@ fn player_projects_every_current_field_and_retains_immutable_body_facts() {
     };
     expected.yaw = 1.2;
     expected.pitch = 0.3;
-    expected.health = 15;
+    expected.health = 15.0;
     expected.hunger = 12;
     expected
         .inventory
@@ -229,8 +228,8 @@ fn player_projects_every_current_field_and_retains_immutable_body_facts() {
     expected.inventory.backpack.copy_from_slice(&i.slots[9..]);
     expected.inventory.hotbar.selected = 5;
     expected.armor = i.armor;
-    expected.saturation_milli = 1234;
-    expected.exhaustion_milli = 4321;
+    expected.saturation = 1.234;
+    expected.exhaustion = 4.321;
     expected.respawn_present = true;
     expected.respawn_dimension = 1;
     expected.respawn_position = [-7.0, 64.0, 8.0];
@@ -244,7 +243,7 @@ fn player_optional_fallbacks_and_respawn_clear_are_exact() {
     let body = player_body();
     assert_eq!(out.inventory, body.inventory);
     assert_eq!(out.armor, body.armor);
-    assert_eq!((out.saturation_milli, out.exhaustion_milli), (5000, 250));
+    assert_eq!((out.saturation, out.exhaustion), (5.0, 0.25));
     assert_eq!(
         (
             out.respawn_present,
@@ -381,9 +380,9 @@ fn supplied_runtime_family_key_and_narrowing_refuse_without_mutation() {
     for saturation in [true, false] {
         r = player_runtime(p.key);
         if saturation {
-            r.saturation_milli = 65536
+            r.saturation = 20.1
         } else {
-            r.exhaustion_milli = 65536
+            r.exhaustion = 40.1
         };
         let before = r.clone();
         invalid(project_player(&p, None, Some(&r), 17));
@@ -420,7 +419,7 @@ fn codec_limits_refuse_actual_invalid_final_shapes() {
     invalid(project_player(&p, None, None, 17));
     let p = player();
     let mut r = player_runtime(p.key);
-    r.saturation_milli = 12001;
+    r.saturation = 12.01;
     invalid(project_player(&p, None, Some(&r), 17));
     let mut i = inventory();
     i.slots[0] = ItemStack {

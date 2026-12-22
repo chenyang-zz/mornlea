@@ -53,7 +53,7 @@ pub(super) fn locomotion_from_engine(state: MoveLocomotion) -> LocomotionState {
 pub(super) struct StepInput {
     pub(super) state: PhysicsState,
     pub(super) locomotion: LocomotionState,
-    pub(super) peak_y: f32,
+    pub(super) fall_distance: f32,
     pub(super) hunger: u8,
     pub(super) bow_drawing: bool,
 }
@@ -80,7 +80,7 @@ impl<'a> BorrowedEnvironment<'a> {
         let fall_distance = if step.state.on_ground {
             0.0
         } else {
-            (step.peak_y - step.state.position[1]).max(0.0)
+            step.fall_distance.max(0.0)
         };
         let input = PlayerMoveInput {
             state: step.state,
@@ -104,12 +104,14 @@ impl<'a> BorrowedEnvironment<'a> {
                 CollisionError::World(client_error) => client_error,
             })?;
         let next_locomotion = locomotion_from_engine(result.locomotion);
-        let next_peak_y = if result.state.on_ground || result.body_in_fluid {
-            result.state.position[1]
-        } else {
-            step.peak_y.max(result.state.position[1])
-        };
-        Ok((result, next_locomotion, next_peak_y))
+        let next_fall_distance = domain::survival::advance_fall_distance(
+            step.fall_distance,
+            result.state.position[1] - step.state.position[1],
+            result.state.on_ground,
+            result.body_in_fluid,
+        )
+        .0;
+        Ok((result, next_locomotion, next_fall_distance))
     }
 
     fn fluid_immersion(

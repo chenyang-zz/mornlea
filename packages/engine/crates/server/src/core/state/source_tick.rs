@@ -151,7 +151,7 @@ mod tests {
         }
     }
     fn budget() -> TickBudget {
-        TickBudget::try_new(0, 0, 0, 0, 0).unwrap()
+        TickBudget::try_new(0, 0, 0).unwrap()
     }
     fn key() -> ChunkKey {
         ChunkKey {
@@ -203,7 +203,6 @@ mod tests {
         ctx.commit_carried();
         drop(ctx);
         a.fluid_schedule.enqueue_fluid(key(), pos(), 100);
-        a.farmland_schedule.enqueue_candidate(key(), pos(), 100);
         (a, session, SourceGoals::default())
     }
     fn calls(n: usize) {
@@ -235,11 +234,6 @@ mod tests {
     fn owners(a: &AuthorityState) {
         assert_eq!(
             a.fluid_schedule.fluid_due(Dimension::OVERWORLD, pos()),
-            Some(100)
-        );
-        assert_eq!(
-            a.farmland_schedule
-                .candidate_due(Dimension::OVERWORLD, pos()),
             Some(100)
         );
     }

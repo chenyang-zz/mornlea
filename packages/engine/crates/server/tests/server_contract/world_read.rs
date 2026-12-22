@@ -37,7 +37,7 @@ fn authority() -> AuthorityState {
     .unwrap()
 }
 fn budget() -> TickBudget {
-    TickBudget::try_new(0, 0, 0, 0, 0).unwrap()
+    TickBudget::try_new(0, 0, 0).unwrap()
 }
 fn world() -> WorldState {
     WorldState::try_new(WorldStateParts {

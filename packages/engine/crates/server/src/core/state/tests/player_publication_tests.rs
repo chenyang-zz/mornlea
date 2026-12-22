@@ -203,7 +203,7 @@ fn final_mining_and_armor_observe_latest_resident_values() {
     let ActorBody::Player(body) = &mut seeded.actor.body else {
         unreachable!()
     };
-    body.saturation_milli = 0;
+    body.saturation = 0.0;
     let mut progress = MiningProgress {
         actor: seeded.actor.key,
         dimension: seeded.actor.dimension,

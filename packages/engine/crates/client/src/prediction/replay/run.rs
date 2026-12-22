@@ -8,14 +8,14 @@ impl PredictionReplay {
     ) -> Result<ReplayOutcome, ClientError> {
         let mut state = base.state;
         let mut locomotion = base.locomotion;
-        let mut peak_y = base.peak_y;
+        let mut fall_distance = base.fall_distance;
         let mut mining = base.mining_base.reconcile_world(environment);
         for step in pending {
-            let (stepped, next_locomotion, next_peak_y) = environment.step(
+            let (stepped, next_locomotion, next_fall_distance) = environment.step(
                 StepInput {
                     state,
                     locomotion,
-                    peak_y,
+                    fall_distance,
                     hunger: base.hunger,
                     bow_drawing: step.bow_drawing && base.health > 0,
                 },
@@ -23,7 +23,7 @@ impl PredictionReplay {
             )?;
             state = stepped.state;
             locomotion = next_locomotion;
-            peak_y = next_peak_y;
+            fall_distance = next_fall_distance;
             mining = mining
                 .advance(
                     AdvanceInput {
@@ -43,7 +43,7 @@ impl PredictionReplay {
         let has_pending = !pending.is_empty();
         let predicted = has_pending.then_some(state);
         let predicted_locomotion = has_pending.then_some(locomotion);
-        let predicted_peak_y = has_pending.then_some(peak_y);
+        let predicted_fall_distance = has_pending.then_some(fall_distance);
         let confirmed_target = environment.target(base.state.position, base.look, base.revision)?;
         let predicted_target = match (predicted, pending.last()) {
             (Some(pstate), Some(step)) => {
@@ -54,7 +54,7 @@ impl PredictionReplay {
         Ok(ReplayOutcome {
             predicted,
             predicted_locomotion,
-            predicted_peak_y,
+            predicted_fall_distance,
             mining,
             confirmed_target,
             predicted_target,
@@ -85,7 +85,7 @@ impl PredictionReplay {
 pub(super) struct ReplayOutcome {
     pub(super) predicted: Option<PhysicsState>,
     pub(super) predicted_locomotion: Option<LocomotionState>,
-    pub(super) predicted_peak_y: Option<f32>,
+    pub(super) predicted_fall_distance: Option<f32>,
     pub(super) mining: PredictedMining,
     pub(super) confirmed_target: Option<RayTarget>,
     pub(super) predicted_target: Option<RayTarget>,

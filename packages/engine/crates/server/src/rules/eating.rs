@@ -40,10 +40,7 @@
 //!   reads the container-view lease and the view-readiness flag from the
 //!   runtime lanes. Companions never eat — the phase accepts players only.
 
-use domain::items::{
-    ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_NONE, ITEM_POISONOUS_POTATO, ITEM_POTATO,
-    ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
-};
+use domain::items::ITEM_NONE;
 use domain::{HotbarSlot, SurvivalState, SurvivalStateParts};
 use storage::ItemStack;
 
@@ -52,30 +49,7 @@ use crate::core::contracts::{
     InventoryRecord, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::state::TickContext;
-
-/// Authoritative hunger maximum (`core.MaxHunger`,
-/// `packages/shared/core/hunger.go`).
-const MAX_HUNGER: u8 = 20;
-
-/// One saturation point in milli units (`core.SaturationMilliPerPoint`).
-const SATURATION_MILLI_PER_POINT: u32 = 1_000;
-
-/// Hunger gain and saturation recovery of one food, the exact `FoodValue`
-/// table (`packages/shared/core/hunger.go`); `None` is every non-food item.
-/// The poisonous potato carries no status effect yet, mirroring the deferred
-/// Go row.
-fn food_value(item: u16) -> Option<(u8, u16)> {
-    match item {
-        ITEM_BREAD => Some((5, 6_000)),
-        ITEM_POTATO => Some((1, 600)),
-        ITEM_CARROT => Some((3, 3_600)),
-        ITEM_POISONOUS_POTATO => Some((2, 1_200)),
-        ITEM_ROTTEN_FLESH => Some((4, 0)),
-        ITEM_RAW_BEEF => Some((3, 1_800)),
-        ITEM_COOKED_BEEF => Some((8, 12_800)),
-        _ => None,
-    }
-}
+use crate::rules::player_survival::{FoodData, food_properties};
 
 /// One reported phase step: exactly one actor is examined, and the applied
 /// count names whether the staged state moved.
@@ -143,11 +117,17 @@ fn settle_actor(
     };
     let slot = inventory.selected;
     let stack = inventory.slots[usize::from(slot.get())];
-    let Some((hunger_gain, saturation_gain)) = food_value(stack.item) else {
+    let Some(props) = food_properties(stack.item) else {
         return stage_progress(ctx, runtime, None);
     };
     let hunger = record.survival.hunger();
-    if hunger >= MAX_HUNGER {
+    let food = FoodData {
+        food: hunger,
+        saturation: runtime.saturation,
+        exhaustion: runtime.exhaustion,
+        timer: runtime.food_timer,
+    };
+    if !food.needs_food() && !props.can_always_eat {
         return stage_progress(ctx, runtime, None);
     }
     // Interrupts clear without advancing. An eligible hold requires the
@@ -190,8 +170,8 @@ fn settle_actor(
         slot,
         stack,
         hunger,
-        hunger_gain,
-        saturation_gain,
+        props.nutrition,
+        props.saturation,
     )
 }
 
@@ -226,7 +206,7 @@ fn settle_completion(
     stack: ItemStack,
     hunger: u8,
     hunger_gain: u8,
-    saturation_gain: u16,
+    saturation_gain: f32,
 ) -> Result<PhaseReport, ServerError> {
     const STAGE: ServerError = ServerError::InvalidInput { field: "eating" };
     let index = usize::from(slot.get());
@@ -243,21 +223,18 @@ fn settle_completion(
         consumed = ItemStack::default();
     }
     after.slots[index] = consumed;
-    // Wide intermediates: both sums fit the narrow types only because today's
-    // table is small, so the arithmetic widens before clamping, matching the
-    // Go comment about silent wraparound on future rows.
-    let new_hunger = (u32::from(hunger) + u32::from(hunger_gain)).min(u32::from(MAX_HUNGER));
-    let new_hunger = new_hunger as u8;
-    let old_saturation = runtime.saturation_milli.min(u32::from(u16::MAX)) as u16;
-    let new_saturation = (u32::from(old_saturation) + u32::from(saturation_gain))
-        .min(u32::from(new_hunger) * SATURATION_MILLI_PER_POINT) as u16;
-    // Hunger first, then the clamp against the updated hunger: clamping
-    // against the pre-bite hunger would silently withhold saturation.
+    let mut food = FoodData {
+        food: hunger,
+        saturation: runtime.saturation,
+        exhaustion: runtime.exhaustion,
+        timer: runtime.food_timer,
+    };
+    food.eat_properties(hunger_gain, saturation_gain);
     let survival = SurvivalState::try_new(SurvivalStateParts {
         health: record.survival.health(),
-        hunger: new_hunger,
+        hunger: food.food,
         oxygen: record.survival.oxygen(),
-        saturation_zero: new_saturation == 0,
+        saturation_zero: food.saturation == 0.0,
         armor_points: record.survival.armor_points(),
     })
     .map_err(|_| STAGE)?;
@@ -266,8 +243,8 @@ fn settle_completion(
             invariant: "eating settlement body",
         });
     };
-    save.hunger = new_hunger;
-    save.saturation_milli = new_saturation;
+    save.hunger = food.food;
+    save.saturation = food.saturation;
     let settled = ActorRecord::try_new(
         record.key,
         record.lifecycle,
@@ -283,7 +260,7 @@ fn settle_completion(
             invariant: "eating player identity",
         });
     };
-    runtime.saturation_milli = u32::from(new_saturation);
+    runtime.saturation = food.saturation;
     runtime.eating = None;
     let patch = InventoryPatch::try_new(record.key, inventory, after).map_err(|_| STAGE)?;
     ctx.stage(RuleEffect::Compound(vec![

@@ -30,22 +30,30 @@ pub(crate) struct SourcePlayerBook {
 /// Fixed copied coordinates survive actor reset and abandoned context loans.
 /// Each live source player contributes at most one landing; inactive tail stays retained.
 struct SourceTrampleBatch {
-    cells: [crate::rules::crops::FootprintCell; SOURCE_TRAMPLE_CAPACITY],
+    cells: [crate::rules::crops::TrampleCandidate; SOURCE_TRAMPLE_CAPACITY],
     len: usize,
 }
 impl Default for SourceTrampleBatch {
     fn default() -> Self {
         Self {
-            cells: [crate::rules::crops::FootprintCell {
-                dimension: Dimension::OVERWORLD,
-                pos: BlockPos::ORIGIN,
+            cells: [crate::rules::crops::TrampleCandidate {
+                cell: crate::rules::crops::FootprintCell {
+                    dimension: Dimension::OVERWORLD,
+                    pos: BlockPos::ORIGIN,
+                },
+                fall_distance: 0.0,
             }; SOURCE_TRAMPLE_CAPACITY],
             len: 0,
         }
     }
 }
 impl SourceTrampleBatch {
-    fn append(&mut self, dimension: Dimension, positions: &[BlockPos]) -> Result<(), ServerError> {
+    fn append(
+        &mut self,
+        dimension: Dimension,
+        positions: &[BlockPos],
+        fall_distance: f32,
+    ) -> Result<(), ServerError> {
         // One landing covering more than the box footprint is a geometry fault.
         if positions.len() > TRAMPLE_CELLS_PER_PLAYER {
             return Err(ServerError::Internal {
@@ -63,10 +71,13 @@ impl SourceTrampleBatch {
             });
         }
         let len = observed;
-        for (cell, pos) in self.cells[self.len..len].iter_mut().zip(positions) {
-            *cell = crate::rules::crops::FootprintCell {
-                dimension,
-                pos: *pos,
+        for (candidate, pos) in self.cells[self.len..len].iter_mut().zip(positions) {
+            *candidate = crate::rules::crops::TrampleCandidate {
+                cell: crate::rules::crops::FootprintCell {
+                    dimension,
+                    pos: *pos,
+                },
+                fall_distance,
             };
         }
         self.len = len;
@@ -78,7 +89,7 @@ impl SourcePlayerBook {
     pub(crate) fn trample_test_snapshot(
         &self,
     ) -> (
-        [crate::rules::crops::FootprintCell; SOURCE_TRAMPLE_CAPACITY],
+        [crate::rules::crops::TrampleCandidate; SOURCE_TRAMPLE_CAPACITY],
         usize,
     ) {
         (self.tramples.cells, self.tramples.len)
@@ -304,7 +315,11 @@ pub(crate) fn capture_trample(
         return Ok(());
     }
     if let Some((dimension, positions, len)) = context.capture_source_player_trample(session)? {
-        book.tramples.append(dimension, &positions[..len])?;
+        let fall_distance = context
+            .landed_fall_distance(ActorKey::Player(session))
+            .unwrap_or(0.0);
+        book.tramples
+            .append(dimension, &positions[..len], fall_distance)?;
     }
     Ok(())
 }
@@ -325,7 +340,7 @@ pub(crate) fn settle_tramples(
         seen.borrow_mut().extend(
             book.tramples.cells[..book.tramples.len]
                 .iter()
-                .map(|cell| (SettledFootprint::Trample, *cell)),
+                .map(|candidate| (SettledFootprint::Trample, candidate.cell)),
         )
     });
     let report = crate::rules::crops::settle_captured_tramples(

@@ -13,6 +13,7 @@ use crate::core::{
     state::TickContext,
 };
 use crate::rules::environment::{effective_day_phase_at, year_phase_at};
+use crate::rules::farmland;
 use crate::rules::supports::{SnowSupport, snow_support};
 use domain::mining::is_snow_layer;
 use domain::{BlockPos, Dimension, Weather};
@@ -24,12 +25,11 @@ use engine::native::{
 const AIR: u16 = 0;
 const DIRT: u16 = 3;
 const GRASS: u16 = 4;
-const DRY: u16 = 35;
-const WET: u16 = 36;
 const SHORT_GRASS: u16 = 84;
 const SNOW_FIRST: u16 = 85;
 const SNOW_LAST: u16 = 88;
 const SAPLING: u16 = 89;
+const CROP_GROWTH_SALT: u64 = 0xc0ffee5eedca11ed;
 
 fn mix(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e3779b97f4a7c15);
@@ -69,7 +69,7 @@ pub fn sample_cells(
         .collect())
 }
 
-fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u64) -> u64 {
+pub(crate) fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u64) -> u64 {
     let mut hash = mix(seed as u64 ^ salt);
     for part in [
         tick,
@@ -83,7 +83,7 @@ fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u64) -> u64 {
     hash
 }
 
-fn climate(env: &EnvironmentState, y: i32) -> f32 {
+pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
     let year = year_phase_at(env.world_time, env.season_offset);
     let phase = effective_day_phase_at(env.world_time, env.day_phase_offset, env.season_offset);
     let precip = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
@@ -119,6 +119,85 @@ fn sky(ctx: &TickContext<'_>, dim: Dimension, pos: BlockPos) -> bool {
         .is_some_and(|top| top <= pos.y())
 }
 
+fn crop_family(block: u16) -> Option<(u16, u16)> {
+    [(37, 44), (46, 53), (54, 61)]
+        .into_iter()
+        .find(|(start, mature)| (*start..=*mature).contains(&block))
+}
+
+fn crop_growth_speed(
+    view: &crate::core::state::AuthorityReadView<'_>,
+    dim: Dimension,
+    pos: BlockPos,
+    (start, mature): (u16, u16),
+) -> f32 {
+    let mut speed = 1.0f32;
+    let under_y = pos.y() - 1;
+    for xx in -1..=1 {
+        let Some(x) = pos.x().checked_add(xx) else {
+            continue;
+        };
+        for zz in -1..=1 {
+            let Some(z) = pos.z().checked_add(zz) else {
+                continue;
+            };
+            let mut block_speed = match view.block(dim, BlockPos::new(x, under_y, z)) {
+                Some(farmland::FARMLAND_WET) => 3.0f32,
+                Some(farmland::FARMLAND_DRY) => 1.0f32,
+                _ => 0.0f32,
+            };
+            if xx != 0 || zz != 0 {
+                block_speed /= 4.0;
+            }
+            speed += block_speed;
+        }
+    }
+    let same = |dx: i32, dz: i32| -> bool {
+        let (Some(x), Some(z)) = (pos.x().checked_add(dx), pos.z().checked_add(dz)) else {
+            return false;
+        };
+        view.block(dim, BlockPos::new(x, pos.y(), z))
+            .is_some_and(|b| (start..=mature).contains(&b))
+    };
+    let horizontal = same(-1, 0) || same(1, 0);
+    let vertical = same(0, -1) || same(0, 1);
+    let diagonal = same(-1, -1) || same(1, -1) || same(1, 1) || same(-1, 1);
+    if (horizontal && vertical) || diagonal {
+        speed /= 2.0;
+    }
+    speed
+}
+
+pub(crate) fn try_build_oak_tree_writes(
+    view: &crate::core::state::AuthorityReadView<'_>,
+    dim: Dimension,
+    pos: BlockPos,
+    seed: i64,
+) -> Option<Vec<BlockWrite>> {
+    let tree = NativeTree
+        .tree_blocks(&TreeRequest {
+            seed,
+            root: [pos.x(), pos.y(), pos.z()],
+        })
+        .ok()?;
+    let mut writes = Vec::with_capacity(tree.records().len());
+    for record in tree.records() {
+        let (Some(x), Some(z)) = (
+            pos.x().checked_add(i32::from(record.offset[0])),
+            pos.z().checked_add(i32::from(record.offset[2])),
+        ) else {
+            return None;
+        };
+        let target = BlockPos::new(x, pos.y() + i32::from(record.offset[1]), z);
+        let existing = view.observation(dim, target)?;
+        if target != pos && existing.block != AIR && existing.block != SHORT_GRASS {
+            return None;
+        }
+        writes.push(BlockWrite::try_new(existing, record.block).ok()?);
+    }
+    Some(writes)
+}
+
 fn settle(
     ctx: &mut TickContext<'_>,
     env: &EnvironmentState,
@@ -132,22 +211,33 @@ fn settle(
     let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
     let above = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
     let (seed, tick) = (env.seed, env.next_tick);
-    let crop = [(37, 44), (46, 53), (54, 61)]
-        .iter()
-        .find(|(start, end)| (*start..=*end).contains(&block));
-    if let Some((_, mature)) = crop {
-        return block != *mature
-            && ctx.read().block(dim, below) == Some(WET)
-            && sky(ctx, dim, pos)
-            && env.tunables.crop_growth_percent() > 0
-            && roll(seed, tick, dim, pos, 0xc0ffee5eedca11ed) % 100
-                < u64::from(env.tunables.crop_growth_percent())
+    if let Some(family @ (_, mature)) = crop_family(block) {
+        if block == mature || !sky(ctx, dim, pos) {
+            return false;
+        }
+        let speed = crop_growth_speed(&ctx.read(), dim, pos, family);
+        let bound = (25.0 / speed) as u64 + 1;
+        return roll(seed, tick, dim, pos, CROP_GROWTH_SALT).is_multiple_of(bound)
             && write(ctx, old, block + 1);
     }
-    if block == DRY {
-        return ctx.read().block(dim, above) == Some(AIR)
-            && roll(seed, tick, dim, pos, 0xfa1abb1edeadc0de) % 100 < 30
-            && write(ctx, old, DIRT);
+    if farmland::is_farmland(block) {
+        let (sky_exposed, temp_c) = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
+            (
+                pos.y() >= 319 || sky(ctx, dim, above),
+                climate(env, above.y().min(319)),
+            )
+        } else {
+            (false, 0.0)
+        };
+        return farmland::settle_farmland_random_tick(
+            ctx,
+            env,
+            dim,
+            old,
+            above,
+            sky_exposed,
+            temp_c,
+        );
     }
     if block == SAPLING {
         if pos.y() > 311
@@ -157,32 +247,9 @@ fn settle(
         {
             return false;
         }
-        let Ok(tree) = NativeTree.tree_blocks(&TreeRequest {
-            seed,
-            root: [pos.x(), pos.y(), pos.z()],
-        }) else {
+        let Some(writes) = try_build_oak_tree_writes(&ctx.read(), dim, pos, seed) else {
             return false;
         };
-        let mut writes = Vec::with_capacity(tree.records().len());
-        for record in tree.records() {
-            let (Some(x), Some(z)) = (
-                pos.x().checked_add(i32::from(record.offset[0])),
-                pos.z().checked_add(i32::from(record.offset[2])),
-            ) else {
-                return false;
-            };
-            let target = BlockPos::new(x, pos.y() + i32::from(record.offset[1]), z);
-            let Some(existing) = ctx.read().observation(dim, target) else {
-                return false;
-            };
-            if target != pos && existing.block != AIR && existing.block != SHORT_GRASS {
-                return false;
-            }
-            let Ok(write) = BlockWrite::try_new(existing, record.block) else {
-                return false;
-            };
-            writes.push(write);
-        }
         return ctx
             .transaction()
             .try_system(SystemRule::RandomBlock, writes)
