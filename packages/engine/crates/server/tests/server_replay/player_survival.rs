@@ -1,5 +1,3 @@
-//! Player survival replay aligned with Horizon `5c0aadc`.
-
 use domain::survival::{
     DROWN_DAMAGE, EXHAUSTION_THRESHOLD, INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER,
     MELEE_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, calculate_fall_damage,

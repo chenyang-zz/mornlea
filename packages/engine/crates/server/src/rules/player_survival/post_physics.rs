@@ -49,16 +49,17 @@ pub(super) fn post_physics(
             && pre.on_ground()
             && !pre_water
             && !record.motion.on_ground();
-        work.food.add_exhaustion(movement_exhaustion(
-            pre_position,
-            position,
-            runtime.locomotion.swimming,
-            pre_eye_water,
-            pre_water,
-            pre.on_ground(),
-            runtime.locomotion.sprinting,
-            jumped_dry,
-        ));
+        work.food
+            .add_exhaustion(movement_exhaustion(MovementExhaustionInput {
+                pre_pos: pre_position,
+                post_pos: position,
+                swimming: runtime.locomotion.swimming,
+                eye_in_water: pre_eye_water,
+                in_water: pre_water,
+                on_ground: pre.on_ground(),
+                sprinting: runtime.locomotion.sprinting,
+                jumped_dry,
+            }));
         (position[1] - pre_position[1], pre_water || body_in_fluid)
     } else {
         (0.0, body_in_fluid)

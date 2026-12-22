@@ -1,6 +1,3 @@
-//! Cross-cutting verification for Horizon `5c0aadc` farming/survival alignment
-//! and preserved Mornlea seasonal day-arc, sleep, and snow mechanics.
-
 use domain::items::{ITEM_BONE_MEAL, ITEM_ROTTEN_FLESH};
 use domain::survival::{
     FoodData, SurvivalDifficulty, advance_fall_distance, calculate_fall_damage, food_properties,

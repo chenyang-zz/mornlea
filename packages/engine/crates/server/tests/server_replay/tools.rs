@@ -279,7 +279,6 @@ fn bone_meal_grows_two_to_five_stages_and_handles_sapling() {
         assert!(!context.mining_suppressed(player));
         assert!(context.events().is_empty());
     }
-    // Mature wheat is still rejected with zero consumption.
     let mut state = authority();
     let session = state.admit(admitted(), TransportKind::Memory).unwrap();
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -294,7 +293,6 @@ fn bone_meal_grows_two_to_five_stages_and_handles_sapling() {
     assert!(provider::run(&mut context, call(&intent)).is_err());
     assert_eq!(probe(&context, player, &[target]), before);
 
-    // Sapling on dirt is a valid bonemeal target and always consumes 1 bone meal.
     let mut state = authority();
     let session = state.admit(admitted(), TransportKind::Memory).unwrap();
     let mut context = TickContext::harness(&mut state, TickBudget::full());

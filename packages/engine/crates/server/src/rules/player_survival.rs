@@ -1,9 +1,7 @@
-//! Player survival authority aligned with Horizon `5c0aadc`.
-
 use domain::survival::{
-    FoodData, INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER, SurvivalDifficulty,
-    advance_fall_distance, calculate_fall_damage, health_to_wire, movement_exhaustion,
-    step_air_supply,
+    FoodData, INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER, MovementExhaustionInput,
+    SurvivalDifficulty, advance_fall_distance, calculate_fall_damage, health_to_wire,
+    movement_exhaustion, step_air_supply,
 };
 use domain::{
     BlockPos, CombatHit, CombatTarget, Command, Dimension, Event, EventRecipient, FiniteVec3,

@@ -221,8 +221,14 @@ fn settle(
             && write(ctx, old, block + 1);
     }
     if farmland::is_farmland(block) {
-        let sky_exposed = pos.y() >= 319 || sky(ctx, dim, above);
-        let temp_c = climate(env, above.y().min(319));
+        let (sky_exposed, temp_c) = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
+            (
+                pos.y() >= 319 || sky(ctx, dim, above),
+                climate(env, above.y().min(319)),
+            )
+        } else {
+            (false, 0.0)
+        };
         return farmland::settle_farmland_random_tick(
             ctx,
             env,

@@ -95,7 +95,7 @@ pub(super) fn regen_starvation(
         if work.peaceful_tick == 0 && work.health < MAX_HEALTH {
             work.health = (work.health + 1.0).min(MAX_HEALTH);
         }
-        if work.peaceful_tick % 10 == 0 && work.food.food < MAX_HUNGER {
+        if work.peaceful_tick.is_multiple_of(10) && work.food.food < MAX_HUNGER {
             work.food.food += 1;
         }
     }

@@ -1,5 +1,3 @@
-//! Farmland random-tick hydration and drying aligned with Horizon `5c0aadc`.
-
 use domain::{BlockPos, Dimension, Weather};
 
 use crate::core::{
@@ -76,9 +74,7 @@ pub(crate) fn settle_farmland_random_tick(
     } else if old.block == FARMLAND_WET {
         FARMLAND_DRY
     } else if old.block == FARMLAND_DRY {
-        if above.y() >= 320 {
-            DIRT
-        } else if ctx.read().block(dim, above).is_some_and(|b| !is_crop(b)) {
+        if above.y() >= 320 || ctx.read().block(dim, above).is_some_and(|b| !is_crop(b)) {
             DIRT
         } else {
             return false;

@@ -1,5 +1,3 @@
-//! Horizon `5c0aadc` survival rules shared by authority and client prediction.
-
 use crate::items::{
     ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_BEEF,
     ITEM_ROTTEN_FLESH,
@@ -240,36 +238,38 @@ fn centimeters(squared: f64) -> i32 {
     (squared.sqrt() as f32 * 100.0).round() as i32
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn movement_exhaustion(
-    pre_pos: [f32; 3],
-    post_pos: [f32; 3],
-    swimming: bool,
-    eye_in_water: bool,
-    in_water: bool,
-    on_ground: bool,
-    sprinting: bool,
-    jumped_dry: bool,
-) -> f32 {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MovementExhaustionInput {
+    pub pre_pos: [f32; 3],
+    pub post_pos: [f32; 3],
+    pub swimming: bool,
+    pub eye_in_water: bool,
+    pub in_water: bool,
+    pub on_ground: bool,
+    pub sprinting: bool,
+    pub jumped_dry: bool,
+}
+
+pub fn movement_exhaustion(input: MovementExhaustionInput) -> f32 {
     let mut total = 0.0f32;
-    if jumped_dry {
-        total += if sprinting {
+    if input.jumped_dry {
+        total += if input.sprinting {
             SPRINT_JUMP_EXHAUSTION
         } else {
             JUMP_EXHAUSTION
         };
     }
-    let dx = f64::from(post_pos[0]) - f64::from(pre_pos[0]);
-    let dy = f64::from(post_pos[1]) - f64::from(pre_pos[1]);
-    let dz = f64::from(post_pos[2]) - f64::from(pre_pos[2]);
+    let dx = f64::from(input.post_pos[0]) - f64::from(input.pre_pos[0]);
+    let dy = f64::from(input.post_pos[1]) - f64::from(input.pre_pos[1]);
+    let dz = f64::from(input.post_pos[2]) - f64::from(input.pre_pos[2]);
     if dx == 0.0 && dy == 0.0 && dz == 0.0 {
         return total;
     }
-    let (cm, rate) = if swimming || eye_in_water {
+    let (cm, rate) = if input.swimming || input.eye_in_water {
         (centimeters(dx * dx + dy * dy + dz * dz), 0.01f32)
-    } else if in_water {
+    } else if input.in_water {
         (centimeters(dx * dx + dz * dz), 0.01f32)
-    } else if on_ground && sprinting {
+    } else if input.on_ground && input.sprinting {
         (centimeters(dx * dx + dz * dz), 0.1f32)
     } else {
         (0, 0.0f32)
@@ -392,33 +392,42 @@ mod tests {
     fn movement_exhaustion_and_rotten_flesh_match_horizon() {
         assert_eq!(food_properties(ITEM_ROTTEN_FLESH).unwrap().saturation, 0.8);
         assert_eq!(
-            movement_exhaustion(
-                [0.0; 3],
-                [1.0, 0.0, 0.0],
-                false,
-                false,
-                false,
-                true,
-                true,
-                false
-            ),
+            movement_exhaustion(MovementExhaustionInput {
+                pre_pos: [0.0; 3],
+                post_pos: [1.0, 0.0, 0.0],
+                swimming: false,
+                eye_in_water: false,
+                in_water: false,
+                on_ground: true,
+                sprinting: true,
+                jumped_dry: false,
+            }),
             0.1f32 * 100.0 * 0.01
         );
         assert_eq!(
-            movement_exhaustion([0.0; 3], [0.0; 3], false, false, false, true, true, true),
+            movement_exhaustion(MovementExhaustionInput {
+                pre_pos: [0.0; 3],
+                post_pos: [0.0; 3],
+                swimming: false,
+                eye_in_water: false,
+                in_water: false,
+                on_ground: true,
+                sprinting: true,
+                jumped_dry: true,
+            }),
             0.2
         );
         assert_eq!(
-            movement_exhaustion(
-                [0.0; 3],
-                [1.0, 0.0, 0.0],
-                false,
-                false,
-                true,
-                false,
-                false,
-                false
-            ),
+            movement_exhaustion(MovementExhaustionInput {
+                pre_pos: [0.0; 3],
+                post_pos: [1.0, 0.0, 0.0],
+                swimming: false,
+                eye_in_water: false,
+                in_water: true,
+                on_ground: false,
+                sprinting: false,
+                jumped_dry: false,
+            }),
             0.01f32 * 100.0 * 0.01
         );
     }

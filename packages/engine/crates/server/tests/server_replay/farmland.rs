@@ -1,5 +1,3 @@
-//! Farmland random-tick hydration and drying aligned with Horizon `5c0aadc`.
-
 use domain::{BlockPos, ChunkPos, Dimension, Weather};
 use server::contracts::{
     ChunkKey, EnvironmentState, RuleEffect, RuleTunables, ServerLimits, TickBudget,
@@ -126,13 +124,15 @@ fn farmland_hydrates_from_water_within_four_blocks_and_layer_above() {
 
 #[test]
 fn farmland_hydrates_in_warm_rain_only_when_sky_exposed() {
+    const WARM_SEASON_OFFSET: u32 = 66_000;
+    const WINTER_SEASON_OFFSET: u32 = 216_000;
     let tick = 1;
     let pos = sampled_pos(tick, 8);
     let roof = BlockPos::new(pos.x(), pos.y() + 2, pos.z());
     assert_eq!(
         run_one(
             &[(pos, FARMLAND_DRY)],
-            env(tick, Weather::Rain, 66_000),
+            env(tick, Weather::Rain, WARM_SEASON_OFFSET),
             pos
         ),
         FARMLAND_WET
@@ -140,16 +140,15 @@ fn farmland_hydrates_in_warm_rain_only_when_sky_exposed() {
     assert_eq!(
         run_one(
             &[(pos, FARMLAND_DRY), (roof, STONE)],
-            env(tick, Weather::Rain, 66_000),
+            env(tick, Weather::Rain, WARM_SEASON_OFFSET),
             pos
         ),
         DIRT
     );
-    // Freezing precipitation is snow in Mornlea's climate rule, not liquid rain.
     assert_eq!(
         run_one(
             &[(pos, FARMLAND_DRY)],
-            env(tick, Weather::Rain, 216_000),
+            env(tick, Weather::Rain, WINTER_SEASON_OFFSET),
             pos
         ),
         DIRT
