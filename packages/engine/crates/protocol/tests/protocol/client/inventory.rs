@@ -63,7 +63,7 @@ fn menu_click_round_trips_and_validates_bounds() {
         assert_eq!(encoded.len(), MENU_CLICK_WIRE_BYTES);
         let decoded = MenuClick::decode(&encoded).unwrap();
         assert_eq!(decoded, record);
-        assert_eq!(decoded.to_domain().is_ok(), true);
+        assert!(decoded.to_domain().is_ok());
 
         let mut short = vec![SENTINEL; MENU_CLICK_WIRE_BYTES - 1];
         assert!(matches!(

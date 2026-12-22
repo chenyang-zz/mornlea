@@ -44,22 +44,22 @@ fn settle_click(
         invariant: "menu click session",
     })?;
     let actor = ActorKey::Player(session);
-    let (_record, before_inventory, runtime, stored_container) = {
+    let (before_inventory, before_drag, stored_container) = {
         let view = ctx.read();
-        let Some(record) = view
+        let Some(dimension) = view
             .actor(actor)
             .filter(|record| record.lifecycle == ActorLifecycle::Active)
-            .cloned()
+            .map(|record| record.dimension)
         else {
             return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
         };
         let Some(before_inventory) = view.inventory(actor).copied() else {
             return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
         };
-        let runtime = view.runtime(actor).cloned();
+        let before_drag = view.runtime(actor).and_then(|r| r.drag);
         let stored_container = match click.target() {
             MenuTarget::Container(reference) => {
-                if record.dimension != Dimension::OVERWORLD {
+                if dimension != Dimension::OVERWORLD {
                     return Ok(CommandDisposition::Refused(RejectReason::InvalidInput));
                 }
                 if view.viewer(session).map(|lease| lease.reference()) != Some(reference)
@@ -83,9 +83,8 @@ fn settle_click(
             }
             MenuTarget::Inventory => None,
         };
-        (record, before_inventory, runtime, stored_container)
+        (before_inventory, before_drag, stored_container)
     };
-    let before_drag = runtime.as_ref().and_then(|r| r.drag);
     let before_slots = stored_container.as_ref().map(|c| c.slots.clone());
     let mut menu =
         match MenuSession::new(click.target(), before_inventory, before_slots, before_drag) {
@@ -98,70 +97,99 @@ fn settle_click(
     if !inventory_slots_valid(&menu.inventory) {
         return Ok(CommandDisposition::Refused(RejectReason::InvalidInput));
     }
-    let mut effects = Vec::with_capacity(3 + menu.drops.len());
-    if menu.inventory != before_inventory {
-        let patch =
-            InventoryPatch::try_new(actor, before_inventory, menu.inventory).map_err(|_| {
-                ServerError::Internal {
-                    invariant: "menu inventory patch",
-                }
-            })?;
-        effects.push(RuleEffect::Inventory(patch));
-    }
-    if let (Some(before_record), Some(after_slots)) = (stored_container, menu.container)
-        && after_slots != before_record.slots
-    {
-        let after_record = ContainerRecord {
-            reference: before_record.reference,
-            revision: before_record.revision,
-            slots: after_slots,
-        };
-        effects.push(RuleEffect::Container {
-            before: before_record,
-            after: after_record,
-        });
-    }
-    let mut drop_seq = envelope.sequence();
-    for drop_stack in &menu.drops {
-        let batch = match drops::prepare_player_drop_checked(ctx, session, drop_seq, *drop_stack) {
-            Ok(batch) => batch,
-            Err(drops::PlayerDropFailure::Refused(reason)) => {
-                return Ok(CommandDisposition::Refused(reason));
-            }
-            Err(drops::PlayerDropFailure::Trusted(_)) => {
-                return Err(ServerError::Internal {
-                    invariant: "menu click drop preparation",
-                });
-            }
-        };
-        drop_seq = drop_seq.wrapping_add(1);
-        effects.push(RuleEffect::Drops(batch));
-    }
+    let inventory_changed = menu.inventory != before_inventory;
+    let container_change = match (stored_container, menu.container) {
+        (Some(before_record), Some(after_slots)) if after_slots != before_record.slots => {
+            Some((before_record, after_slots))
+        }
+        _ => None,
+    };
     let drag_changed = before_drag != menu.drag;
-    if drag_changed {
-        let mut next_runtime = match runtime {
-            Some(existing) => existing,
-            None => crafting::anchor_base(&ctx.read(), actor).ok_or(ServerError::Internal {
-                invariant: "menu drag requires player actor",
-            })?,
-        };
-        if next_runtime.drag != menu.drag {
-            next_runtime.drag = menu.drag;
-            effects.push(RuleEffect::Runtime(next_runtime));
+    let map_stage_err = |reject: RuleReject| match reject {
+        RuleReject::StaleObservation => ServerError::Internal {
+            invariant: "menu click stale observation",
+        },
+        _ => ServerError::Internal {
+            invariant: "menu click staging",
+        },
+    };
+    if container_change.is_none() && menu.drops.is_empty() && !drag_changed {
+        if inventory_changed {
+            let patch =
+                InventoryPatch::try_new(actor, before_inventory, menu.inventory).map_err(|_| {
+                    ServerError::Internal {
+                        invariant: "menu inventory patch",
+                    }
+                })?;
+            ctx.stage(RuleEffect::Inventory(patch))
+                .map_err(map_stage_err)?;
+        }
+    } else {
+        let mut effects = Vec::with_capacity(
+            usize::from(inventory_changed)
+                + usize::from(container_change.is_some())
+                + menu.drops.len()
+                + usize::from(drag_changed),
+        );
+        if inventory_changed {
+            let patch =
+                InventoryPatch::try_new(actor, before_inventory, menu.inventory).map_err(|_| {
+                    ServerError::Internal {
+                        invariant: "menu inventory patch",
+                    }
+                })?;
+            effects.push(RuleEffect::Inventory(patch));
+        }
+        if let Some((before_record, after_slots)) = container_change {
+            let after_record = ContainerRecord {
+                reference: before_record.reference,
+                revision: before_record.revision,
+                slots: after_slots,
+            };
+            effects.push(RuleEffect::Container {
+                before: before_record,
+                after: after_record,
+            });
+        }
+        let mut drop_seq = envelope.sequence();
+        for drop_stack in &menu.drops {
+            let batch =
+                match drops::prepare_player_drop_checked(ctx, session, drop_seq, *drop_stack) {
+                    Ok(batch) => batch,
+                    Err(drops::PlayerDropFailure::Refused(reason)) => {
+                        return Ok(CommandDisposition::Refused(reason));
+                    }
+                    Err(drops::PlayerDropFailure::Trusted(_)) => {
+                        return Err(ServerError::Internal {
+                            invariant: "menu click drop preparation",
+                        });
+                    }
+                };
+            drop_seq = drop_seq.wrapping_add(1);
+            effects.push(RuleEffect::Drops(batch));
+        }
+        if drag_changed {
+            let runtime = ctx.read().runtime(actor).cloned();
+            let mut next_runtime = match runtime {
+                Some(existing) => existing,
+                None => crafting::anchor_base(&ctx.read(), actor).ok_or(ServerError::Internal {
+                    invariant: "menu drag requires player actor",
+                })?,
+            };
+            if next_runtime.drag != menu.drag {
+                next_runtime.drag = menu.drag;
+                effects.push(RuleEffect::Runtime(next_runtime));
+            }
+        }
+        if effects.len() == 1 {
+            ctx.stage(effects.pop().expect("len checked"))
+                .map_err(map_stage_err)?;
+        } else if !effects.is_empty() {
+            ctx.stage(RuleEffect::Compound(effects))
+                .map_err(map_stage_err)?;
         }
     }
-    if !effects.is_empty() {
-        ctx.stage(RuleEffect::Compound(effects))
-            .map_err(|reject| match reject {
-                RuleReject::StaleObservation => ServerError::Internal {
-                    invariant: "menu click stale observation",
-                },
-                _ => ServerError::Internal {
-                    invariant: "menu click staging",
-                },
-            })?;
-    }
-    if menu.inventory != before_inventory {
+    if inventory_changed {
         ctx.record_inventory_publication_dirty(session);
         if matches!(
             click.target(),

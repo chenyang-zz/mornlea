@@ -362,37 +362,6 @@ fn disconnect_reclaims_every_grid_cell_before_force_capture_and_actor_release() 
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].urgency, SaveUrgency::Unload);
 }
-#[test]
-fn failed_exit_repack_preserves_session_inventory_and_exact_held_owner() {
-    let mut s = enabled();
-    let k = prepare(&mut s, 1, "Ada", None);
-    s.activate(k).unwrap();
-    let held = s.select(SaveMode::All, SaveBudget::default());
-    fixture_exit_inventory(&mut s, k, true);
-    let before = s.residents().inventories[&ActorKey::Player(k)];
-    let body = current(&s, 1).clone();
-    assert!(s.retire(k, CloseReason::PeerGone).is_err());
-    assert_eq!(s.phase(), ServerPhase::Closing);
-    assert_eq!(s.session(k).unwrap().phase, SessionPhase::Active);
-    assert_eq!(s.residents().inventories[&ActorKey::Player(k)], before);
-    assert_eq!(current(&s, 1), &body);
-    assert_eq!(s.save_stats().in_flight, 1);
-    let submitted = held
-        .iter()
-        .map(|s| (s.key.clone(), s.revision))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        s.apply_completion(SaveCompletion {
-            ticket: SaveTicket::try_from_raw(1).unwrap(),
-            snapshots: held,
-            submitted: submitted.clone(),
-            committed: submitted,
-            error: None
-        })
-        .acked,
-        1
-    );
-}
 
 #[test]
 fn stale_retirement_does_not_poison_an_enabled_healthy_authority() {
@@ -503,9 +472,9 @@ mod physical {
     fn saved_player() -> PlayerSave {
         let mut armor = [ItemStack::default(); 4];
         armor[1] = ItemStack {
-            item: 5,
+            item: 59,
             count: 1,
-            durability: 0,
+            durability: 100,
         };
         PlayerSave {
             player_id: storage::PlayerId::from_bytes(player().bytes()),

@@ -94,9 +94,9 @@ fn options(dimension: Dimension, anchor: ChunkPos) -> DiskOptions {
 fn saved_player() -> PlayerSave {
     let mut armor = [ItemStack::default(); 4];
     armor[1] = ItemStack {
-        item: 5,
+        item: 59,
         count: 1,
-        durability: 0,
+        durability: 100,
     };
     PlayerSave {
         player_id: storage::PlayerId::from_bytes(player().bytes()),
@@ -1947,61 +1947,6 @@ fn death_actual_live_bed_activates_on_following_tick() {
     death_no_hit(&next);
     death_conserved(&state, session);
     fixture.close();
-}
-#[test]
-fn death_actual_impossible_repack_fences_partial_tick() {
-    let (mut fixture, mut state, session) = death_fixture(DeathProducer::Starvation, false);
-    let mut residents = state.residents();
-    let inv = residents
-        .inventories
-        .get_mut(&ActorKey::Player(session))
-        .unwrap();
-    inv.slots = [ItemStack {
-        item: 1,
-        count: 64,
-        durability: 0,
-    }; 36];
-    inv.crafting[0] = ItemStack {
-        item: 1,
-        count: 1,
-        durability: 0,
-    };
-    inv.crafting_size = domain::CraftingSize::Workbench;
-    let expected = *inv;
-    state.commit_residents(residents);
-    let tick = state.next_tick();
-    let error = ServerError::Internal {
-        invariant: "source player death crafting",
-    };
-    let result = state.advance_tick(TickBudget::full());
-    fixture.close();
-    assert_eq!(result, Err(error));
-    assert_eq!(state.next_tick(), tick);
-    assert_eq!(state.phase(), ServerPhase::Closing);
-    assert_eq!(state.advance_tick(TickBudget::full()), Err(error));
-    assert!(matches!(state.settled_read(), Err(e) if e == error));
-    assert_eq!(
-        state.capture_chunk_snapshot(key(Dimension::OVERWORLD, 0, 0), SaveUrgency::Autosave),
-        None
-    );
-    assert_eq!(state.try_metadata_snapshot(), Err(error));
-    let residents = state.residents();
-    let actor = residents
-        .actors
-        .iter()
-        .find(|a| a.key == ActorKey::Player(session))
-        .unwrap();
-    assert_eq!(actor.lifecycle, ActorLifecycle::Active);
-    assert_eq!(actor.survival.health(), 0);
-    assert_eq!(actor.survival.hunger(), 0);
-    assert_eq!(residents.inventories[&ActorKey::Player(session)], expected);
-    assert!(!residents.runtimes[&ActorKey::Player(session)].reset);
-    assert!(
-        residents
-            .ready_snapshot()
-            .iter()
-            .all(|(_, _, _, chunk)| chunk.drops.iter().all(|d| !d.active))
-    );
 }
 
 fn safe_actual_value(

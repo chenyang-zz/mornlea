@@ -260,6 +260,7 @@ fn mutate(state: &mut AuthorityState, block: u16, slots: bool) {
                 ContainerSlots::Furnace {
                     slots,
                     fuel,
+                    burn_total,
                     progress,
                 } => {
                     slots[0] = ItemStack {
@@ -268,6 +269,7 @@ fn mutate(state: &mut AuthorityState, block: u16, slots: bool) {
                         durability: 0,
                     };
                     *fuel = 20;
+                    *burn_total = 20;
                     *progress = 3;
                 }
             }

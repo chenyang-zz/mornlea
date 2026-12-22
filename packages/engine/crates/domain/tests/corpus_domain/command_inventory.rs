@@ -2,8 +2,8 @@
 
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, execute_topic, input_object,
-    invalid_case, normalize_u64, normalized_error, normalized_ok, required_bool, required_i32,
-    required_object, required_string, required_u8, required_u32, required_u64, value_i32,
+    invalid_case, normalize_u64, normalized_error, normalized_ok, required_bool, required_object,
+    required_string, required_u8, required_u32, required_u64, value_i32,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
 use domain::{

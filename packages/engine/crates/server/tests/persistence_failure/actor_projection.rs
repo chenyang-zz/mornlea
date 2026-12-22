@@ -86,9 +86,9 @@ fn options() -> DiskOptions {
 fn saved_player() -> PlayerSave {
     let mut armor = [ItemStack::default(); 4];
     armor[1] = ItemStack {
-        item: 5,
+        item: 59,
         count: 1,
-        durability: 0,
+        durability: 100,
     };
     PlayerSave {
         player_id: storage::PlayerId::from_bytes(player().bytes()),
