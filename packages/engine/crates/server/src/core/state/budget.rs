@@ -107,18 +107,6 @@ impl<'a> TickContext<'a> {
                 self.spent.rescan[index] = dimension_next;
                 Ok(())
             }
-            WorkKind::FarmlandChecks => charge_ceiling(
-                &mut self.spent.farmland_checks,
-                units,
-                self.budget.farmland_checks(),
-                Resource::Commands,
-            ),
-            WorkKind::FarmlandReads => charge_ceiling(
-                &mut self.spent.farmland_reads,
-                units,
-                self.budget.farmland_block_reads(),
-                Resource::Commands,
-            ),
             WorkKind::Effects => charge_ceiling(
                 &mut self.spent.effects,
                 units,
@@ -154,15 +142,5 @@ impl<'a> TickContext<'a> {
         dimension_index(dimension)
             .map(|index| self.spent.rescan[index])
             .unwrap_or(0)
-    }
-
-    /// Tick-charged farmland candidates.
-    pub fn spent_farmland_checks(&self) -> usize {
-        self.spent.farmland_checks
-    }
-
-    /// Tick-charged farmland block reads.
-    pub fn spent_farmland_reads(&self) -> usize {
-        self.spent.farmland_reads
     }
 }

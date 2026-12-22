@@ -1,234 +1,188 @@
-//! Farmland moisture replay.
-//!
-//! Every gate below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - The per-candidate settlement order — check-budget guard, active Ready
-//!   scope gate with zero reads, target read, whole-neighborhood reservation,
-//!   dy/z/x scan where any Ready fluid hydrates — from
-//!   `packages/server/sim/realm/environment.go` (`AdvanceFarmlandMoisture`,
-//!   `newFarmlandMoistureHandler`, `farmlandIsWet`).
-//! - The shared cross-dimension budgets and the original-due-tick carry from
-//!   `TestFarmlandMoistureBudgetIsGlobalAcrossDimensions` in
-//!   `packages/server/sim/realm/farmland_moisture_budget_test.go`: an
-//!   exhausted budget defers at the guard that refused, with zero reads and
-//!   no partial neighborhood state.
-//! - The dry worst case of exactly one target read plus 162 neighborhood
-//!   reads from `TestFarmlandMoistureDryCandidateUsesWorstCaseReads` in the
-//!   same file.
-//!
-//! No case chooses a value the oracles do not pin. Refusals and carries
-//! compare queue leftovers and world cells, not a bare `is_err`.
+//! Farmland random-tick hydration and drying aligned with Horizon `5c0aadc`.
 
-use std::collections::BTreeSet;
-
-use domain::{BlockPos, ChunkPos, Dimension};
+use domain::{BlockPos, ChunkPos, Dimension, Weather};
 use server::contracts::{
-    BlockObservation, ChunkKey, PhaseReport, RuleCall, RulePhase, ServerLimits, TickBudget,
+    ChunkKey, EnvironmentState, RuleEffect, RuleTunables, ServerLimits, TickBudget,
 };
-use server::rules::farmland::{self as provider, FarmlandSchedule};
+use server::core::world::ReadyChunk;
+use server::rules::random_blocks;
 use server::state::{AuthorityState, TickContext};
+use storage::{Chunk, ContainerSnapshot, StorageKind};
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go` and `packages/shared/core/fluid.go`.
-const AIR: u16 = 0; // `core.AirID`
-const FARMLAND_DRY: u16 = 35; // `core.FarmlandDryID`
+const DIRT: u16 = 3;
+const WATER_SOURCE: u16 = 27;
+const FARMLAND_DRY: u16 = 35;
+const FARMLAND_WET: u16 = 36;
+const WHEAT_STAGE_0: u16 = 37;
+const STONE: u16 = 2;
+
+fn key() -> ChunkKey {
+    ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    }
+}
+
+fn chunk(cells: &[(BlockPos, u16)]) -> Chunk {
+    let mut sections = vec![
+        ContainerSnapshot {
+            kind: StorageKind::Single,
+            bits: 0,
+            single: 0,
+            palette: vec![],
+            packed: vec![],
+        };
+        24
+    ];
+    for (pos, block) in cells {
+        let section = ((pos.y() + 64) / 16) as usize;
+        if sections[section].kind == StorageKind::Single {
+            sections[section] = ContainerSnapshot {
+                kind: StorageKind::Direct,
+                bits: 15,
+                single: 0,
+                palette: vec![],
+                packed: vec![0; 1024],
+            };
+        }
+        let index = (((pos.y() + 64) % 16) * 256 + (pos.z() & 15) * 16 + (pos.x() & 15)) as usize;
+        sections[section].packed[index / 4] |= u64::from(*block) << ((index % 4) * 15);
+    }
+    Chunk {
+        sections,
+        drops: vec![Default::default(); 32],
+        furnaces: vec![Default::default(); 32],
+        chests: vec![Default::default(); 16],
+    }
+}
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
-        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).expect("limits"),
-        7,
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        0,
     )
-    .expect("authority")
+    .unwrap()
 }
 
-fn chunk_key(dimension: Dimension, pos: BlockPos) -> ChunkKey {
-    ChunkKey {
-        dimension,
-        pos: ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
+fn env(tick: u64, weather: Weather, season_offset: u32) -> EnvironmentState {
+    EnvironmentState {
+        seed: 7,
+        next_tick: tick,
+        world_time: 6_000,
+        day_phase_offset: 0,
+        season_offset,
+        weather,
+        weather_remaining: 0,
+        difficulty: 0,
+        tunables: RuleTunables::source_defaults(),
     }
 }
 
-fn observe(ctx: &mut TickContext<'_>, dimension: Dimension, pos: BlockPos, block: u16) {
-    let observed = BlockObservation::try_new(chunk_key(dimension, pos), 1, 1, pos, block)
-        .expect("observation");
-    ctx.preload_block(observed);
+fn sampled_pos(tick: u64, section: u8) -> BlockPos {
+    let idx = random_blocks::sample_cells(7, tick, key(), section, 1).unwrap()[0];
+    BlockPos::new(
+        i32::from(idx & 15),
+        -64 + i32::from(section) * 16 + i32::from(idx >> 8),
+        i32::from((idx >> 4) & 15),
+    )
 }
 
-/// Preloads the 162-cell hydration neighborhood of one farmland cell in Go
-/// `farmlandIsWet` enumeration order (dy 0..=1, dz, dx), leaving the center
-/// cell untouched.
-fn observe_neighborhood(ctx: &mut TickContext<'_>, dimension: Dimension, center: BlockPos) {
-    for dy in 0..=1 {
-        for dz in -4..=4 {
-            for dx in -4..=4 {
-                if dx == 0 && dy == 0 && dz == 0 {
-                    continue;
-                }
-                observe(
-                    ctx,
-                    dimension,
-                    BlockPos::new(center.x() + dx, center.y() + dy, center.z() + dz),
-                    AIR,
-                );
-            }
-        }
-    }
+fn run_one(cells: &[(BlockPos, u16)], environment: EnvironmentState, target: BlockPos) -> u16 {
+    let mut state = authority();
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, chunk(cells)).unwrap());
+    ctx.stage(RuleEffect::Environment(environment)).unwrap();
+    random_blocks::advance(&mut ctx, &[key()]).unwrap();
+    ctx.read().block(Dimension::OVERWORLD, target).unwrap()
 }
 
-fn farmland_call() -> RuleCall<'static> {
-    RuleCall {
-        phase: RulePhase::Farmland,
-        actor: None,
-        command: None,
-        internal: None,
-    }
-}
-
-fn zero_report() -> PhaseReport {
-    PhaseReport {
-        examined: 0,
-        applied: 0,
-        carried: 0,
-        rejected: 0,
-    }
-}
-
-/// Read-budget reservation: a target read that leaves 161 reads cannot
-/// reserve the full 162-cell neighborhood, so the candidate defers at its
-/// original due tick with no partial neighbor state; one more read completes
-/// the dry worst case of 1 + 162 = 163.
 #[test]
-fn reads_162_163() {
-    let mut authority = authority();
-    // The batch entry owns no queue port, so even a well-shaped Farmland call
-    // reports zero without effect; a foreign shape refuses the same way.
-    {
-        let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-        let batch = provider::run(&mut ctx, farmland_call()).expect("batch entry");
-        assert_eq!(batch, zero_report());
-        let refused = provider::run(
-            &mut ctx,
-            RuleCall {
-                phase: RulePhase::Interaction,
-                actor: None,
-                command: None,
-                internal: None,
-            },
-        )
-        .expect("foreign shape refusal");
-        assert_eq!(refused, zero_report());
-    }
-
-    // First tick: the read budget covers the target read but not the whole
-    // reserved neighborhood (`farmlandMoistureReadsPerTick` boundary of the
-    // budget test, narrowed to the 162/163 edge).
-    let budget = TickBudget::try_new(4096, 512, 65536, 8, 162).expect("budget");
-    let mut ctx = TickContext::harness(&mut authority, budget);
-    let mut schedule = FarmlandSchedule::new();
-    let pos = BlockPos::new(8, 1, 8);
-    let key = chunk_key(Dimension::OVERWORLD, pos);
-    observe(&mut ctx, Dimension::OVERWORLD, pos, FARMLAND_DRY);
-    schedule.enqueue_candidate(key, pos, 0);
-    let scope: BTreeSet<ChunkKey> = [key].into_iter().collect();
-
-    let report = provider::advance(&mut schedule, &mut ctx, &scope, 0).expect("advance");
+fn farmland_hydrates_from_water_within_four_blocks_and_layer_above() {
+    let (tick, pos) = (0..256)
+        .find_map(|t| {
+            let p = sampled_pos(t, 8);
+            ((4..12).contains(&p.x()) && (4..12).contains(&p.z())).then_some((t, p))
+        })
+        .unwrap();
+    let edge_water = BlockPos::new(pos.x() + 4, pos.y() + 1, pos.z() - 4);
+    let far_water = BlockPos::new(pos.x() + 5, pos.y(), pos.z());
     assert_eq!(
-        report,
-        PhaseReport {
-            examined: 1,
-            applied: 0,
-            carried: 1,
-            rejected: 0,
-        }
+        run_one(
+            &[(pos, FARMLAND_DRY), (edge_water, WATER_SOURCE)],
+            env(tick, Weather::Clear, 66_000),
+            pos
+        ),
+        FARMLAND_WET
     );
-    // The deferral retains the original due tick and the dry farmland keeps
-    // every cell of its neighborhood: no partial hydration state survives.
-    assert_eq!(schedule.candidate_due(Dimension::OVERWORLD, pos), Some(0));
     assert_eq!(
-        ctx.read().block(Dimension::OVERWORLD, pos),
-        Some(FARMLAND_DRY)
-    );
-
-    drop(ctx);
-
-    // Second tick: the rebuilt budget settles the dry worst case. A waterless
-    // Ready neighborhood reads as dry and the cell stays dry — the 30%
-    // dry-revert roll of the random-rules node is out of scope here; moisture
-    // only reports dry.
-    let budget = TickBudget::try_new(4096, 512, 65536, 8, 163).expect("budget");
-    let mut ctx = TickContext::harness(&mut authority, budget);
-    observe(&mut ctx, Dimension::OVERWORLD, pos, FARMLAND_DRY);
-    observe_neighborhood(&mut ctx, Dimension::OVERWORLD, pos);
-    let report = provider::advance(&mut schedule, &mut ctx, &scope, 0).expect("advance");
-    assert_eq!(
-        report,
-        PhaseReport {
-            examined: 1,
-            applied: 0,
-            carried: 0,
-            rejected: 0,
-        }
-    );
-    assert_eq!(schedule.pending_candidates(Dimension::OVERWORLD), 0);
-    assert_eq!(
-        ctx.read().block(Dimension::OVERWORLD, pos),
-        Some(FARMLAND_DRY)
+        run_one(
+            &[(pos, FARMLAND_DRY), (far_water, WATER_SOURCE)],
+            env(tick, Weather::Clear, 66_000),
+            pos
+        ),
+        DIRT
     );
 }
 
-/// Global budget across dimensions with original-due carry: an exhausted
-/// budget pauses the domain at the guard that refused, the deferred candidate
-/// keeps its original due tick with zero reads and no partial hydration
-/// state, and the rebuilt budget settles it whole the next tick.
 #[test]
-fn global_budget_and_original_due() {
-    // First tick: a one-check, one-read global budget. The Overworld
-    // candidate (air, non-farmland) consumes both units; the Depths candidate
-    // then defers at the check guard without charging it.
-    let mut authority_a = authority();
-    let budget = TickBudget::try_new(4096, 512, 65536, 1, 1).expect("budget");
-    let mut ctx = TickContext::harness(&mut authority_a, budget);
-    let mut schedule = FarmlandSchedule::new();
-    let pos = BlockPos::new(8, 1, 8);
-    let overworld = chunk_key(Dimension::OVERWORLD, pos);
-    let depths = chunk_key(Dimension::DEPTHS, pos);
-    observe(&mut ctx, Dimension::OVERWORLD, pos, AIR);
-    schedule.enqueue_candidate(overworld, pos, 0);
-    observe(&mut ctx, Dimension::DEPTHS, pos, FARMLAND_DRY);
-    schedule.enqueue_candidate(depths, pos, 0);
-    let scope: BTreeSet<ChunkKey> = [overworld, depths].into_iter().collect();
-
-    let report = provider::advance(&mut schedule, &mut ctx, &scope, 0).expect("advance");
+fn farmland_hydrates_in_warm_rain_only_when_sky_exposed() {
+    let tick = 1;
+    let pos = sampled_pos(tick, 8);
+    let roof = BlockPos::new(pos.x(), pos.y() + 2, pos.z());
     assert_eq!(
-        report,
-        PhaseReport {
-            examined: 1,
-            applied: 0,
-            carried: 1,
-            rejected: 0,
-        }
+        run_one(
+            &[(pos, FARMLAND_DRY)],
+            env(tick, Weather::Rain, 66_000),
+            pos
+        ),
+        FARMLAND_WET
     );
-    assert_eq!(schedule.candidate_due(Dimension::DEPTHS, pos), Some(0));
-    assert_eq!(ctx.read().block(Dimension::DEPTHS, pos), Some(FARMLAND_DRY));
-
-    // Second tick: budgets rebuilt, the carried candidate settles whole with
-    // the dry worst case (1 + 162 reads) and the waterless neighborhood keeps
-    // the farmland dry, mirroring the Go dual-dimension budget oracle.
-    let mut authority_b = authority();
-    let mut ctx = TickContext::harness(&mut authority_b, TickBudget::full());
-    observe(&mut ctx, Dimension::DEPTHS, pos, FARMLAND_DRY);
-    observe_neighborhood(&mut ctx, Dimension::DEPTHS, pos);
-    let scope: BTreeSet<ChunkKey> = [depths].into_iter().collect();
-    let report = provider::advance(&mut schedule, &mut ctx, &scope, 0).expect("advance");
     assert_eq!(
-        report,
-        PhaseReport {
-            examined: 1,
-            applied: 0,
-            carried: 0,
-            rejected: 0,
-        }
+        run_one(
+            &[(pos, FARMLAND_DRY), (roof, STONE)],
+            env(tick, Weather::Rain, 66_000),
+            pos
+        ),
+        DIRT
     );
-    assert_eq!(schedule.pending_candidates(Dimension::DEPTHS), 0);
-    assert_eq!(ctx.read().block(Dimension::DEPTHS, pos), Some(FARMLAND_DRY));
+    // Freezing precipitation is snow in Mornlea's climate rule, not liquid rain.
+    assert_eq!(
+        run_one(
+            &[(pos, FARMLAND_DRY)],
+            env(tick, Weather::Rain, 216_000),
+            pos
+        ),
+        DIRT
+    );
+}
+
+#[test]
+fn wet_farmland_dries_first_then_bare_dry_reverts_while_crop_holds() {
+    let tick = 1;
+    let pos = sampled_pos(tick, 8);
+    let above = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
+    assert_eq!(
+        run_one(
+            &[(pos, FARMLAND_WET)],
+            env(tick, Weather::Clear, 66_000),
+            pos
+        ),
+        FARMLAND_DRY
+    );
+    assert_eq!(
+        run_one(
+            &[(pos, FARMLAND_DRY)],
+            env(tick, Weather::Clear, 66_000),
+            pos
+        ),
+        DIRT
+    );
+    assert_eq!(
+        run_one(
+            &[(pos, FARMLAND_DRY), (above, WHEAT_STAGE_0)],
+            env(tick, Weather::Clear, 66_000),
+            pos
+        ),
+        FARMLAND_DRY
+    );
 }

@@ -3,14 +3,7 @@ use server::core::companion_runner::TaskTimeoutMinutes;
 use server::runtime::tick_loop::TickStartup;
 
 fn startup(updates: usize, rescans: usize) -> Result<TickStartup, server::contracts::ServerError> {
-    TickStartup::try_with_budget(
-        TaskTimeoutMinutes::DEFAULT,
-        4096,
-        updates,
-        rescans,
-        65_536,
-        65_536,
-    )
+    TickStartup::try_with_budget(TaskTimeoutMinutes::DEFAULT, 4096, updates, rescans)
 }
 
 fn configured_budget(rescans: usize) -> TickBudget {
@@ -25,8 +18,8 @@ fn configured_budget_enforces_fluid_update_and_rescan_ceilings() {
     assert_eq!(max.fluid_updates_per_dimension(), 65_536);
     assert_eq!(max.fluid_rescan_target_per_dimension(), 1_048_576);
 
-    assert!(TickBudget::try_new(4096, 513, 1, 64, 64).is_err());
-    assert!(TickBudget::try_new(4096, 512, 65_537, 64, 64).is_err());
+    assert!(TickBudget::try_new(4096, 513, 1).is_err());
+    assert!(TickBudget::try_new(4096, 512, 65_537).is_err());
     assert!(startup(65_537, 1).is_err());
     assert!(startup(1, 1_048_577).is_err());
 }

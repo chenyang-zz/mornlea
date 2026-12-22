@@ -523,7 +523,6 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
     };
     a.residents.runtimes.insert(actor, runtime.clone());
     a.fluid_schedule.enqueue_fluid(key(), pos, 100);
-    a.farmland_schedule.enqueue_candidate(key(), pos, 100);
     a.replace_chunk_wants(BTreeSet::new()).unwrap();
     let mut port = RetirementDouble::accepting();
     assert_eq!(a.retire_unwanted_chunks(&mut port, 1).unwrap().retired, 1);
@@ -535,14 +534,6 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
         Some(100)
     );
     assert_eq!(a.fluid_schedule.pending_fluid(Dimension::OVERWORLD), 1);
-    assert_eq!(
-        a.farmland_schedule.candidate_due(Dimension::OVERWORLD, pos),
-        Some(100)
-    );
-    assert_eq!(
-        a.farmland_schedule.pending_candidates(Dimension::OVERWORLD),
-        1
-    );
     let ctx = TickContext::for_tick(&mut a, TickBudget::full());
     assert!(ctx.read().observation(Dimension::OVERWORLD, pos).is_none());
 }

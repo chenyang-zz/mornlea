@@ -9,7 +9,6 @@ pub(super) fn dispatch_rows(
     tick: u64,
     dispatched: &[CommandEnvelope],
     fluid_schedule: &mut fluids::FluidSchedule,
-    farmland_schedule: &mut farmland::FarmlandSchedule,
     source_companions: &mut SourceCompanionBook,
     source_players: &mut SourcePlayerBook,
     passive_snow: &mut passives::PassiveSnowBook,
@@ -170,7 +169,7 @@ pub(super) fn dispatch_rows(
     furnaces::run(context, batch_call(RulePhase::FurnaceStep))?;
     furnaces::advance_active(context, &active_keys)?;
     fluids::run(context, batch_call(RulePhase::FluidRescan))?;
-    let mut scope: BTreeSet<ChunkKey> = active_keys.iter().copied().collect();
+    let scope: BTreeSet<ChunkKey> = active_keys.iter().copied().collect();
     let fluid_delay = context
         .read()
         .environment()
@@ -182,12 +181,6 @@ pub(super) fn dispatch_rows(
     fluids::rescan_active_chunks(fluid_schedule, context, &scope, tick, fluid_delay)?;
     fluids::run(context, batch_call(RulePhase::FluidUpdate))?;
     fluids::update(fluid_schedule, context, tick, fluid_delay)?;
-    farmland::run(context, batch_call(RulePhase::Farmland))?;
-    for observed in context.changed_blocks() {
-        scope.insert(observed.key);
-    }
-    feed_farmland_schedule(farmland_schedule, context, tick);
-    farmland::advance(farmland_schedule, context, &scope, tick)?;
     crops::run(context, batch_call(RulePhase::Trample))?;
     source_player_restore::settle_tramples(source_players, context)?;
     // Source candidates settle from captured coordinates; legacy collection stays late.

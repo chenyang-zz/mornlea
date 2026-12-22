@@ -1,9 +1,5 @@
 use super::*;
 
-fn is_farmland(block: u16) -> bool {
-    (35..=36).contains(&block)
-}
-
 pub fn feed_fluid_schedule(
     schedule: &mut fluids::FluidSchedule,
     context: &TickContext<'_>,
@@ -36,21 +32,6 @@ pub fn feed_fluid_schedule(
                     due,
                 );
             }
-        }
-    }
-}
-
-pub fn feed_farmland_schedule(
-    schedule: &mut farmland::FarmlandSchedule,
-    context: &TickContext<'_>,
-    tick: u64,
-) {
-    for observed in context.changed_blocks() {
-        if is_farmland(observed.block) {
-            schedule.enqueue_candidate(observed.key, observed.pos, tick);
-        }
-        if world::is_water(observed.block) {
-            schedule.enqueue_candidate_window(observed.key, observed.pos, tick);
         }
     }
 }

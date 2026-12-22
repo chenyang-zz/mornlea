@@ -321,7 +321,7 @@ fn source_snapshot_refusal_actual_tick_endpoint() {
     refusal_bad_ready(&mut state, snapshot_key());
     assert_eq!(state.next_tick(), 0);
     let output = state
-        .advance_tick(TickBudget::try_new(0, 0, 0, 0, 0).unwrap())
+        .advance_tick(TickBudget::try_new(0, 0, 0).unwrap())
         .unwrap();
     assert_eq!(output.tick, 0);
     assert_eq!(state.next_tick(), 1);

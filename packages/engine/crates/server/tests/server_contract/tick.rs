@@ -79,8 +79,6 @@ fn empty_dispatch_runs_no_provider_with_empty_publication() {
     assert_eq!(publication.counters.stale, 0);
     assert!(publication.counters.fluid_by_dimension.is_empty());
     assert!(publication.counters.rescan_by_dimension.is_empty());
-    assert_eq!(publication.counters.farmland_checks, 0);
-    assert_eq!(publication.counters.farmland_reads, 0);
 }
 
 #[test]
@@ -188,26 +186,16 @@ fn future_dues_fire_next_tick() {
     state
         .fluid_schedule_mut()
         .enqueue_fluid(key, BlockPos::new(0, 64, 0), 1);
-    state
-        .farmland_schedule_mut()
-        .enqueue_candidate(key, BlockPos::new(0, 64, 0), 1);
     let first = state.advance_tick(full()).unwrap();
     assert_eq!(first.tick, 0);
     assert!(
         first.counters.fluid_by_dimension.is_empty(),
         "nothing is due on the first tick"
     );
-    assert_eq!(first.counters.farmland_checks, 0);
     assert_eq!(
         state.fluid_schedule().pending_fluid(Dimension::OVERWORLD),
         1,
         "the future item waits on the authority"
-    );
-    assert_eq!(
-        state
-            .farmland_schedule()
-            .pending_candidates(Dimension::OVERWORLD),
-        1
     );
     let second = state.advance_tick(full()).unwrap();
     assert_eq!(second.tick, 1);
@@ -216,18 +204,10 @@ fn future_dues_fire_next_tick() {
         vec![(Dimension::OVERWORLD, 1)],
         "the fluid item fires on its due tick"
     );
-    assert_eq!(second.counters.farmland_checks, 1);
-    assert_eq!(second.counters.farmland_reads, 0);
     assert_eq!(
         state.fluid_schedule().pending_fluid(Dimension::OVERWORLD),
         0,
         "a fired item never runs twice"
-    );
-    assert_eq!(
-        state
-            .farmland_schedule()
-            .pending_candidates(Dimension::OVERWORLD),
-        0
     );
 }
 
@@ -300,7 +280,7 @@ fn full_queue_partial_budget_carries_remainder_within_limit() {
     for sequence in 1..=CAP as u64 {
         state.submit(key, sequenced(sequence)).unwrap();
     }
-    let partial = TickBudget::try_new(2, 0, 0, 0, 0).unwrap();
+    let partial = TickBudget::try_new(2, 0, 0).unwrap();
 
     let first = state.advance_tick(partial).unwrap();
     assert_eq!(
@@ -368,7 +348,7 @@ fn intake_after_partial_carry_admits_freed_space_then_refuses() {
         state.submit(key, sequenced(sequence)).unwrap();
     }
     state
-        .advance_tick(TickBudget::try_new(2, 0, 0, 0, 0).unwrap())
+        .advance_tick(TickBudget::try_new(2, 0, 0).unwrap())
         .unwrap();
 
     for sequence in [7u64, 8] {

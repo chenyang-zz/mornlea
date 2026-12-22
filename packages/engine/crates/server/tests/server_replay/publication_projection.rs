@@ -4509,7 +4509,7 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
         Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
     );
     let carried_tick = state
-        .advance_tick(TickBudget::try_new(1, 512, 65536, 65536, 65536).unwrap())
+        .advance_tick(TickBudget::try_new(1, 512, 65536).unwrap())
         .unwrap();
     // The counter counts the whole admitted batch before the budget split, so
     // all three sequenced selects appear here while only one executes.
@@ -4530,7 +4530,7 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     );
 
     let settled_tick = state
-        .advance_tick(TickBudget::try_new(2, 512, 65536, 65536, 65536).unwrap())
+        .advance_tick(TickBudget::try_new(2, 512, 65536).unwrap())
         .unwrap();
     assert_eq!(settled_tick.counters.commands, 2);
     assert_eq!(settled_tick.counters.carried, 0);

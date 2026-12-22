@@ -115,8 +115,6 @@ fn fixture() -> (AuthorityState, SessionKey, OwnedSnapshot) {
         .capture_chunk_snapshot(key(), SaveUrgency::Autosave)
         .unwrap();
     a.fluid_schedule_mut().enqueue_fluid(key(), due_pos(), 100);
-    a.farmland_schedule_mut()
-        .enqueue_candidate(key(), due_pos(), 100);
     (a, session, old)
 }
 fn write_and_emit(
@@ -258,11 +256,6 @@ fn failed_facts(
     assert_eq!(
         a.fluid_schedule()
             .fluid_due(Dimension::OVERWORLD, due_pos()),
-        Some(100)
-    );
-    assert_eq!(
-        a.farmland_schedule()
-            .candidate_due(Dimension::OVERWORLD, due_pos()),
         Some(100)
     );
     assert!(
@@ -437,11 +430,6 @@ fn final_real_reducer_commits_same_write_once_without_frames() {
     assert_eq!(
         a.fluid_schedule()
             .fluid_due(Dimension::OVERWORLD, due_pos()),
-        Some(100)
-    );
-    assert_eq!(
-        a.farmland_schedule()
-            .candidate_due(Dimension::OVERWORLD, due_pos()),
         Some(100)
     );
     let selected = a.select(SaveMode::All, SaveBudget::default());

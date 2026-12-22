@@ -245,12 +245,12 @@ fn hoe_last_point() {
 }
 
 #[test]
-fn bone_meal_one_stage() {
+fn bone_meal_grows_two_to_five_stages_and_handles_sapling() {
     let target = BlockPos::new(0, 65, 2);
-    for (initial, next) in [
-        (WHEAT_STAGE_3, WHEAT_STAGE_3 + 1),
+    for (initial, mature) in [
+        (WHEAT_STAGE_3, WHEAT_STAGE_7),
         (POTATO_STAGE_6, POTATO_STAGE_6 + 1),
-        (CARROT_STAGE_0, CARROT_STAGE_0 + 1),
+        (CARROT_STAGE_0, CARROT_STAGE_0 + 7),
     ] {
         let mut state = authority();
         let session = state.admit(admitted(), TransportKind::Memory).unwrap();
@@ -270,26 +270,43 @@ fn bone_meal_one_stage() {
             provider::run(&mut context, call(&intent)).unwrap().applied,
             1
         );
-        assert_eq!(cell(&context, target).block, next);
+        let grown = cell(&context, target).block;
+        assert!(
+            grown >= (initial + 2).min(mature) && grown <= (initial + 5).min(mature),
+            "expected bonemeal growth in 2..=5 clamped to {mature}, got {grown} from {initial}"
+        );
         assert_eq!(held(&context, player), stack(BONE_MEAL, 1, 0));
         assert!(!context.mining_suppressed(player));
         assert!(context.events().is_empty());
     }
-    for initial in [WHEAT_STAGE_7, SAPLING] {
-        let mut state = authority();
-        let session = state.admit(admitted(), TransportKind::Memory).unwrap();
-        let mut context = TickContext::harness(&mut state, TickBudget::full());
-        let player = scene(
-            &mut context,
-            session,
-            stack(BONE_MEAL, 2, 0),
-            &ray_cells(initial, AIR),
-        );
-        let before = probe(&context, player, &[target]);
-        let intent = command(session, 3, Command::BoneMeal(look()));
-        assert!(provider::run(&mut context, call(&intent)).is_err());
-        assert_eq!(probe(&context, player, &[target]), before);
-    }
+    // Mature wheat is still rejected with zero consumption.
+    let mut state = authority();
+    let session = state.admit(admitted(), TransportKind::Memory).unwrap();
+    let mut context = TickContext::harness(&mut state, TickBudget::full());
+    let player = scene(
+        &mut context,
+        session,
+        stack(BONE_MEAL, 2, 0),
+        &ray_cells(WHEAT_STAGE_7, AIR),
+    );
+    let before = probe(&context, player, &[target]);
+    let intent = command(session, 3, Command::BoneMeal(look()));
+    assert!(provider::run(&mut context, call(&intent)).is_err());
+    assert_eq!(probe(&context, player, &[target]), before);
+
+    // Sapling on dirt is a valid bonemeal target and always consumes 1 bone meal.
+    let mut state = authority();
+    let session = state.admit(admitted(), TransportKind::Memory).unwrap();
+    let mut context = TickContext::harness(&mut state, TickBudget::full());
+    let mut cells = ray_cells(SAPLING, AIR).to_vec();
+    cells.push((BlockPos::new(0, 64, 2), DIRT));
+    let player = scene(&mut context, session, stack(BONE_MEAL, 2, 0), &cells);
+    let intent = command(session, 4, Command::BoneMeal(look()));
+    assert_eq!(
+        provider::run(&mut context, call(&intent)).unwrap().applied,
+        1
+    );
+    assert_eq!(held(&context, player), stack(BONE_MEAL, 1, 0));
 }
 
 #[test]
@@ -631,7 +648,8 @@ fn tool_rays_pass_transparent_cells_and_stop_at_closed_doors() {
         provider::run(&mut context, call(&intent)).unwrap().applied,
         1
     );
-    assert_eq!(cell(&context, target).block, WHEAT_STAGE_3 + 1);
+    let grown = cell(&context, target).block;
+    assert!((WHEAT_STAGE_3 + 2..=WHEAT_STAGE_7).contains(&grown));
 
     let mut state = authority();
     let session = state.admit(admitted(), TransportKind::Memory).unwrap();

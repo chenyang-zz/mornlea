@@ -26,7 +26,6 @@ pub enum RulePhase {
     FurnaceStep,
     FluidRescan,
     FluidUpdate,
-    Farmland,
     Trample,
     SnowFootprint,
     RandomBlock,

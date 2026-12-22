@@ -63,7 +63,7 @@ fn zero_and_prefix_carry() {
     let mut state = authority();
     for _ in 0..7 {
         state
-            .advance_tick(TickBudget::try_new(0, 0, 0, 0, 0).unwrap())
+            .advance_tick(TickBudget::try_new(0, 0, 0).unwrap())
             .unwrap();
     }
     let key = state
@@ -149,9 +149,9 @@ fn zero_and_prefix_carry() {
 
 #[test]
 fn budget_ceiling_accepts_cap_and_refuses_plus_one() {
-    assert!(TickBudget::try_new(4096, 0, 0, 0, 0).is_ok());
+    assert!(TickBudget::try_new(4096, 0, 0).is_ok());
     assert!(matches!(
-        TickBudget::try_new(4097, 0, 0, 0, 0),
+        TickBudget::try_new(4097, 0, 0),
         Err(ServerError::Capacity {
             resource: Resource::Commands,
             limit: 4096,

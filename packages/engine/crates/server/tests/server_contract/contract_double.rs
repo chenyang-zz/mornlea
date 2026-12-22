@@ -127,8 +127,8 @@ fn valid_receipt() {
     assert!(ServerLimits::try_new(9, 4096, 512, 64, 64, 1_048_576).is_err());
     assert!(ServerLimits::try_new(0, 4096, 512, 64, 64, 1_048_576).is_err());
     assert!(ServerLimits::try_new(8, 4097, 512, 64, 64, 1_048_576).is_err());
-    assert!(TickBudget::try_new(4097, 0, 0, 0, 0).is_err());
-    assert!(TickBudget::try_new(0, 0, 0, 0, 0).is_ok());
+    assert!(TickBudget::try_new(4097, 0, 0).is_err());
+    assert!(TickBudget::try_new(0, 0, 0).is_ok());
     assert!(StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).is_ok());
     assert!(StoreLimits::try_new(3, 16, 3, 3, 3, 1, 8, 4_194_304).is_err());
 
@@ -261,7 +261,7 @@ fn all_ports_type_flow() {
 
     let mut context = TickContext::harness(
         &mut endpoint.authority,
-        TickBudget::try_new(1, 0, 0, 0, 0).unwrap(),
+        TickBudget::try_new(1, 0, 0).unwrap(),
     );
     let actor = ActorKey::Player(session);
     context.preload_inventory(actor, InventoryRecord::empty());
@@ -352,7 +352,7 @@ fn compound_rejects_partial() {
         .unwrap();
     let mut context = TickContext::harness(
         &mut endpoint.authority,
-        TickBudget::try_new(1, 0, 0, 0, 0).unwrap(),
+        TickBudget::try_new(1, 0, 0).unwrap(),
     );
     let actor = ActorKey::Player(session);
     let original = InventoryRecord::empty();
@@ -380,7 +380,7 @@ fn compound_projectile_insert_is_atomic() {
         .unwrap();
     let mut context = TickContext::harness(
         &mut endpoint.authority,
-        TickBudget::try_new(1, 0, 0, 0, 0).unwrap(),
+        TickBudget::try_new(1, 0, 0).unwrap(),
     );
     let actor = ActorKey::Player(session);
     let original = InventoryRecord::empty();

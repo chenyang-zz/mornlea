@@ -256,19 +256,7 @@ fn assert_dues(state: &AuthorityState, pos: BlockPos) {
         1
     );
     assert_eq!(
-        state
-            .farmland_schedule()
-            .pending_candidates(Dimension::OVERWORLD),
-        1
-    );
-    assert_eq!(
         state.fluid_schedule().fluid_due(Dimension::OVERWORLD, pos),
-        Some(100)
-    );
-    assert_eq!(
-        state
-            .farmland_schedule()
-            .candidate_due(Dimension::OVERWORLD, pos),
         Some(100)
     );
 }
@@ -305,9 +293,6 @@ fn actual_loaded_clean_retire_rewant_and_disk_reload_preserve_body() {
     state.replace_chunk_wants(BTreeSet::new()).unwrap();
     let pos = BlockPos::new(0, -64, 0);
     state.fluid_schedule_mut().enqueue_fluid(key(0), pos, 100);
-    state
-        .farmland_schedule_mut()
-        .enqueue_candidate(key(0), pos, 100);
     assert_dues(&state, pos);
     let report = state
         .retire_unwanted_chunks(&mut fixture.retirement, 1)

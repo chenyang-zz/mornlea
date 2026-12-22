@@ -235,14 +235,4 @@ impl AuthorityState {
     pub fn fluid_schedule_mut(&mut self) -> &mut FluidSchedule {
         &mut self.fluid_schedule
     }
-
-    /// Carried farmland schedule for inspection and seeding.
-    pub fn farmland_schedule(&self) -> &FarmlandSchedule {
-        &self.farmland_schedule
-    }
-
-    /// Exclusive carried farmland schedule, owned like the fluid one.
-    pub fn farmland_schedule_mut(&mut self) -> &mut FarmlandSchedule {
-        &mut self.farmland_schedule
-    }
 }

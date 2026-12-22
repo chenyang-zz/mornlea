@@ -42,8 +42,11 @@ const POTATO_FIRST: u16 = 46;
 const POTATO_LAST: u16 = 53;
 const CARROT_FIRST: u16 = 54;
 const CARROT_LAST: u16 = 61;
+const SAPLING: u16 = 89;
 const WORLD_MIN_Y: i32 = -64;
 const WORLD_MAX_Y: i32 = 320;
+const BONEMEAL_CROP_SALT: u64 = 0x424f_4e45_4d45_414c;
+const BONEMEAL_SAPLING_SALT: u64 = 0x5341_504c_424f_4e45;
 
 const REFUSAL: ServerError = ServerError::InvalidInput {
     field: "interaction",
@@ -89,10 +92,16 @@ fn is_fluid(block: u16) -> bool {
     (WATER_SOURCE..=WATER_LEVEL_7).contains(&block)
 }
 
-fn is_immature_crop(block: u16) -> bool {
-    (WHEAT_FIRST..WHEAT_LAST).contains(&block)
-        || (POTATO_FIRST..POTATO_LAST).contains(&block)
-        || (CARROT_FIRST..CARROT_LAST).contains(&block)
+fn crop_mature_id(block: u16) -> Option<u16> {
+    if (WHEAT_FIRST..WHEAT_LAST).contains(&block) {
+        Some(WHEAT_LAST)
+    } else if (POTATO_FIRST..POTATO_LAST).contains(&block) {
+        Some(POTATO_LAST)
+    } else if (CARROT_FIRST..CARROT_LAST).contains(&block) {
+        Some(CARROT_LAST)
+    } else {
+        None
+    }
 }
 
 fn adjacent(pos: BlockPos, face: RayFace) -> Result<BlockPos, ToolFailure> {
@@ -138,7 +147,7 @@ fn prepare_tool(
         let (dimension, hit) = cast_ray(&view, actor, look, fluid_mode)?;
         let (inventory, index, stack) = selected(&view, actor)?;
         let invalid = || ToolFailure::Refused(RejectReason::InvalidBlock);
-        let (observed, replacement, next_stack, bucket, till) = match command {
+        let (writes, next_stack, bucket, till) = match command {
             Command::TillSoil(_) => {
                 if !matches!(hit.observed.block, DIRT | GRASS) {
                     return Err(invalid());
@@ -180,15 +189,62 @@ fn prepare_tool(
                         durability: stack.durability - 1,
                     }
                 };
-                (hit.observed, FARMLAND_DRY, next, false, true)
+                let write = BlockWrite::try_new(hit.observed, FARMLAND_DRY)
+                    .map_err(|_| trusted("tool preparation"))?;
+                (vec![write], next, false, true)
             }
             Command::BoneMeal(_) => {
-                if !is_immature_crop(hit.observed.block)
-                    || stack.item != ITEM_BONE_MEAL
-                    || stack.count == 0
-                {
+                if stack.item != ITEM_BONE_MEAL || stack.count == 0 {
                     return Err(invalid());
                 }
+                let env = view
+                    .environment()
+                    .ok_or_else(|| trusted("tool environment"))?;
+                let writes = if let Some(mature) = crop_mature_id(hit.observed.block) {
+                    let increase = 2
+                        + (crate::rules::random_blocks::roll(
+                            env.seed,
+                            view.tick(),
+                            dimension,
+                            hit.observed.pos,
+                            BONEMEAL_CROP_SALT,
+                        ) % 4) as u16;
+                    let replacement = hit.observed.block.saturating_add(increase).min(mature);
+                    let write = BlockWrite::try_new(hit.observed, replacement)
+                        .map_err(|_| trusted("tool preparation"))?;
+                    vec![write]
+                } else if hit.observed.block == SAPLING {
+                    let below = BlockPos::new(
+                        hit.observed.pos.x(),
+                        hit.observed.pos.y() - 1,
+                        hit.observed.pos.z(),
+                    );
+                    if hit.observed.pos.y() > 311
+                        || !matches!(view.block(dimension, below), Some(DIRT | GRASS))
+                    {
+                        return Err(invalid());
+                    }
+                    let roll = crate::rules::random_blocks::roll(
+                        env.seed,
+                        view.tick(),
+                        dimension,
+                        hit.observed.pos,
+                        BONEMEAL_SAPLING_SALT,
+                    );
+                    if roll % 100 < 45 {
+                        crate::rules::random_blocks::try_build_oak_tree_writes(
+                            &view,
+                            dimension,
+                            hit.observed.pos,
+                            env.seed,
+                        )
+                        .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    return Err(invalid());
+                };
                 let next = if stack.count == 1 {
                     ItemStack::default()
                 } else {
@@ -198,7 +254,7 @@ fn prepare_tool(
                         durability: 0,
                     }
                 };
-                (hit.observed, hit.observed.block + 1, next, false, false)
+                (writes, next, false, false)
             }
             Command::CollectWater(_) => {
                 if hit.observed.block != WATER_SOURCE {
@@ -207,9 +263,10 @@ fn prepare_tool(
                 if stack.item != ITEM_EMPTY_BUCKET || stack.count != 1 {
                     return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
                 }
+                let write = BlockWrite::try_new(hit.observed, AIR)
+                    .map_err(|_| trusted("tool preparation"))?;
                 (
-                    hit.observed,
-                    AIR,
+                    vec![write],
                     ItemStack {
                         item: ITEM_WATER_BUCKET,
                         count: 1,
@@ -235,9 +292,10 @@ fn prepare_tool(
                 if stack.item != ITEM_WATER_BUCKET || stack.count != 1 {
                     return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
                 }
+                let write = BlockWrite::try_new(observed, WATER_SOURCE)
+                    .map_err(|_| trusted("tool preparation"))?;
                 (
-                    observed,
-                    WATER_SOURCE,
+                    vec![write],
                     ItemStack {
                         item: ITEM_EMPTY_BUCKET,
                         count: 1,
@@ -253,8 +311,6 @@ fn prepare_tool(
         after.slots[index] = next_stack;
         let patch = InventoryPatch::try_new(actor, inventory, after)
             .map_err(|_| trusted("tool preparation"))?;
-        let write =
-            BlockWrite::try_new(observed, replacement).map_err(|_| trusted("tool preparation"))?;
         let read_basis = view
             .mutation_basis(actor, &trace.borrow())
             .map_err(|_| trusted("tool preparation"))?;
@@ -263,7 +319,7 @@ fn prepare_tool(
                 producer: MutationProducer::Actor(actor),
                 tick: ctx.read().tick(),
                 read_basis: Some(read_basis),
-                writes: vec![write],
+                writes,
                 inventory: Some(patch),
                 containers: Vec::new(),
                 drops: None,

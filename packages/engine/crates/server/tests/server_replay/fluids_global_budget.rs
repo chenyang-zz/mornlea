@@ -2,7 +2,7 @@ use super::*;
 use server::contracts::{Resource, ServerError, WorkKind};
 
 fn budget(target: usize) -> TickBudget {
-    TickBudget::try_new(4096, 512, target, 65536, 65536).unwrap()
+    TickBudget::try_new(4096, 512, target).unwrap()
 }
 
 fn queue_sections(
@@ -159,7 +159,7 @@ fn zero_global_target_refuses_both_dimensions() {
 #[test]
 fn update_quota_remains_per_dimension() {
     let mut owner = authority();
-    let configured = TickBudget::try_new(4096, 1, 4096, 65536, 65536).unwrap();
+    let configured = TickBudget::try_new(4096, 1, 4096).unwrap();
     let mut ctx = TickContext::harness(&mut owner, configured);
     for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
         ctx.charge(WorkKind::FluidUpdates(dimension), 1).unwrap();

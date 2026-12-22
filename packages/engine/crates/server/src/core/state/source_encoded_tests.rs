@@ -11,7 +11,7 @@ struct EncodedTickObservation {
 }
 
 fn encoded_tick_budget() -> TickBudget {
-    TickBudget::try_new(0, 0, 0, 0, 0).unwrap()
+    TickBudget::try_new(0, 0, 0).unwrap()
 }
 
 fn encoded_tick_deadline() -> Deadline {

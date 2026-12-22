@@ -816,10 +816,8 @@ fn empty_schedules(a: &AuthorityState) {
         (
             a.fluid_schedule().pending_fluid(D),
             a.fluid_schedule().pending_fluid(Dimension::DEPTHS),
-            a.farmland_schedule().pending_candidates(D),
-            a.farmland_schedule().pending_candidates(Dimension::DEPTHS)
         ),
-        (0, 0, 0, 0)
+        (0, 0)
     );
     assert_eq!(a.fluid_schedule().pending_rescans(), 0);
 }

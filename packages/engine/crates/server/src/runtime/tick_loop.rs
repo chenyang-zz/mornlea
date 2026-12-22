@@ -62,8 +62,6 @@ impl TickStartup {
             full.commands(),
             config.fluid_updates_per_tick() as usize,
             config.fluid_rescan_cells_per_tick() as usize,
-            full.farmland_checks(),
-            full.farmland_block_reads(),
         )
     }
 
@@ -73,8 +71,6 @@ impl TickStartup {
         commands: usize,
         fluid_updates_per_dimension: usize,
         fluid_rescan_target_per_dimension: usize,
-        farmland_checks: usize,
-        farmland_block_reads: usize,
     ) -> Result<Self, ServerError> {
         Ok(Self::new(
             task_timeout,
@@ -82,8 +78,6 @@ impl TickStartup {
                 commands,
                 fluid_updates_per_dimension,
                 fluid_rescan_target_per_dimension,
-                farmland_checks,
-                farmland_block_reads,
             )?,
         ))
     }

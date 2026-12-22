@@ -1380,7 +1380,6 @@ fn moved_book_and_schedules(panic: bool) {
     let key = key(Dimension::DEPTHS, 3, 0);
     let pos = BlockPos::new(63, 200, 15);
     a.fluid_schedule.enqueue_fluid(key, pos, 100);
-    a.farmland_schedule.enqueue_candidate(key, pos, 100);
     let tick = a.next_tick();
     set_dispatch_hook(Some(if panic { unwind } else { fault }));
     let result = catch_unwind(AssertUnwindSafe(|| a.advance_tick(TickBudget::full())));
@@ -1413,13 +1412,8 @@ fn moved_book_and_schedules(panic: bool) {
         a.tick_failure.unwrap()
     );
     assert_eq!(a.fluid_schedule.pending_fluid(Dimension::DEPTHS), 1);
-    assert_eq!(a.farmland_schedule.pending_candidates(Dimension::DEPTHS), 1);
     assert_eq!(
         a.fluid_schedule.fluid_due(Dimension::DEPTHS, pos),
-        Some(100)
-    );
-    assert_eq!(
-        a.farmland_schedule.candidate_due(Dimension::DEPTHS, pos),
         Some(100)
     );
 }

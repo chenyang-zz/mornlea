@@ -47,9 +47,8 @@ pub use combat::{
 mod mutation;
 pub(crate) use mutation::MutationReadBasis;
 pub use mutation::{
-    BlockObservation, BlockTxn, BlockWrite, FarmlandWork, FluidWork, MutationOutcome,
-    MutationProducer, RescanWork, ResolvedMining, ResolvedPlacement, RuleEffect, SystemRule,
-    WorkKind, WorkState,
+    BlockObservation, BlockTxn, BlockWrite, FluidWork, MutationOutcome, MutationProducer,
+    RescanWork, ResolvedMining, ResolvedPlacement, RuleEffect, SystemRule, WorkKind, WorkState,
 };
 mod simulation;
 pub use simulation::{
@@ -106,7 +105,6 @@ const MAX_FLUID_UPDATES: usize = 512;
 const MAX_FLUID_RESCAN_TARGET: usize = 65_536;
 const MAX_CONFIGURED_FLUID_UPDATES: usize = 65_536;
 const MAX_CONFIGURED_FLUID_RESCAN_TARGET: usize = 1_048_576;
-const MAX_FARMLAND: usize = 65_536;
 const MAX_EFFECTS: usize = 4096;
 const RESCAN_SECTION_CELLS: usize = 4096;
 const RESCAN_OVERSHOOT: usize = 4095;
@@ -278,8 +276,6 @@ pub struct TickBudget {
     commands: usize,
     fluid_updates_per_dimension: usize,
     fluid_rescan_target_per_dimension: usize,
-    farmland_checks: usize,
-    farmland_block_reads: usize,
 }
 
 impl TickBudget {
@@ -289,15 +285,11 @@ impl TickBudget {
         commands: usize,
         fluid_updates_per_dimension: usize,
         fluid_rescan_target_per_dimension: usize,
-        farmland_checks: usize,
-        farmland_block_reads: usize,
     ) -> Result<Self, ServerError> {
         Self::try_new_inner(
             commands,
             fluid_updates_per_dimension,
             fluid_rescan_target_per_dimension,
-            farmland_checks,
-            farmland_block_reads,
         )
     }
 
@@ -306,15 +298,11 @@ impl TickBudget {
         commands: usize,
         fluid_updates_per_dimension: usize,
         fluid_rescan_target_per_dimension: usize,
-        farmland_checks: usize,
-        farmland_block_reads: usize,
     ) -> Result<Self, ServerError> {
         Self::try_new_inner(
             commands,
             fluid_updates_per_dimension,
             fluid_rescan_target_per_dimension,
-            farmland_checks,
-            farmland_block_reads,
         )
     }
 
@@ -322,15 +310,11 @@ impl TickBudget {
         commands: usize,
         fluid_updates_per_dimension: usize,
         fluid_rescan_target_per_dimension: usize,
-        farmland_checks: usize,
-        farmland_block_reads: usize,
     ) -> Result<Self, ServerError> {
         Self::try_new_with_fluid_ceilings(
             commands,
             fluid_updates_per_dimension,
             fluid_rescan_target_per_dimension,
-            farmland_checks,
-            farmland_block_reads,
             MAX_CONFIGURED_FLUID_UPDATES,
             MAX_CONFIGURED_FLUID_RESCAN_TARGET,
         )
@@ -340,8 +324,6 @@ impl TickBudget {
         commands: usize,
         fluid_updates_per_dimension: usize,
         fluid_rescan_target_per_dimension: usize,
-        farmland_checks: usize,
-        farmland_block_reads: usize,
         max_fluid_updates: usize,
         max_fluid_rescan_target: usize,
     ) -> Result<Self, ServerError> {
@@ -356,14 +338,10 @@ impl TickBudget {
             fluid_rescan_target_per_dimension,
             max_fluid_rescan_target,
         )?;
-        check_ceiling(Resource::Commands, farmland_checks, MAX_FARMLAND)?;
-        check_ceiling(Resource::Commands, farmland_block_reads, MAX_FARMLAND)?;
         Ok(Self {
             commands,
             fluid_updates_per_dimension,
             fluid_rescan_target_per_dimension,
-            farmland_checks,
-            farmland_block_reads,
         })
     }
 
@@ -371,15 +349,11 @@ impl TickBudget {
         commands: usize,
         fluid_updates_per_dimension: usize,
         fluid_rescan_target_per_dimension: usize,
-        farmland_checks: usize,
-        farmland_block_reads: usize,
     ) -> Result<Self, ServerError> {
         Self::try_new_with_fluid_ceilings(
             commands,
             fluid_updates_per_dimension,
             fluid_rescan_target_per_dimension,
-            farmland_checks,
-            farmland_block_reads,
             MAX_FLUID_UPDATES,
             MAX_FLUID_RESCAN_TARGET,
         )
@@ -390,8 +364,6 @@ impl TickBudget {
             self.commands,
             self.fluid_updates_per_dimension,
             self.fluid_rescan_target_per_dimension,
-            self.farmland_checks,
-            self.farmland_block_reads,
         )?;
         Ok(())
     }
@@ -412,8 +384,6 @@ impl TickBudget {
             commands: MAX_QUEUED_COMMANDS,
             fluid_updates_per_dimension: MAX_FLUID_UPDATES,
             fluid_rescan_target_per_dimension: MAX_FLUID_RESCAN_TARGET,
-            farmland_checks: MAX_FARMLAND,
-            farmland_block_reads: MAX_FARMLAND,
         }
     }
 
@@ -427,12 +397,6 @@ impl TickBudget {
     /// existing getter spelling remains compatible with accepted callers.
     pub fn fluid_rescan_target_per_dimension(self) -> usize {
         self.fluid_rescan_target_per_dimension
-    }
-    pub fn farmland_checks(self) -> usize {
-        self.farmland_checks
-    }
-    pub fn farmland_block_reads(self) -> usize {
-        self.farmland_block_reads
     }
 }
 
