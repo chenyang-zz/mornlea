@@ -1,7 +1,4 @@
-use domain::survival::{
-    DROWN_DAMAGE, EXHAUSTION_THRESHOLD, INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER,
-    MELEE_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, calculate_fall_damage,
-};
+use domain::survival::{INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER};
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, HeldActions, HotbarSlot, LookAngles, MotionState,
     MotionStateParts, Movement, PlayerControl, PlayerControlParts, Season, SurvivalState,
@@ -14,7 +11,10 @@ use server::contracts::{
     PhaseReport, RuleCall, RuleEffect, RulePhase, RuleTunables, ServerError, ServerLimits,
     SessionKey, SleepState, TickBudget, TransportKind, WorkState,
 };
-use server::rules::player_survival as provider;
+use server::rules::player_survival::{
+    self as provider, DROWN_DAMAGE, EXHAUSTION_THRESHOLD, MELEE_EXHAUSTION, SPRINT_JUMP_EXHAUSTION,
+    calculate_fall_damage,
+};
 use server::state::{ActionKind, AuthorityState, TickContext};
 use storage::{ItemStack, PlayerLocation, PlayerSave};
 

@@ -251,13 +251,13 @@ pub(super) fn settle_intent(
             })?;
             let mut after = before;
             runtime.attack_cooldown = 10;
-            let mut food = domain::survival::FoodData {
+            let mut food = crate::rules::player_survival::FoodData {
                 food: attacker.survival.hunger(),
                 saturation: runtime.saturation,
                 exhaustion: runtime.exhaustion,
                 timer: runtime.food_timer,
             };
-            food.add_exhaustion(domain::survival::MELEE_EXHAUSTION);
+            food.add_exhaustion(crate::rules::player_survival::MELEE_EXHAUSTION);
             runtime.exhaustion = food.exhaustion;
             runtime.saturation = food.saturation;
             body.hunger = food.food;

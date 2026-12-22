@@ -2826,13 +2826,18 @@ fn action_costs_actual_late_till() {
             }
         );
         f.no_drops();
-        let want = (20, saturation, 3.999 + domain::survival::TILL_EXHAUSTION);
+        let want = (
+            20,
+            saturation,
+            3.999 + server::rules::player_survival::TILL_EXHAUSTION,
+        );
         f.assert_cost(&p, want, 3);
         let p = f.tick();
         let drained = (
             if saturation == 0.0 { 19 } else { 20 },
             0.0,
-            (3.999 + domain::survival::TILL_EXHAUSTION) - domain::survival::EXHAUSTION_THRESHOLD,
+            (3.999 + server::rules::player_survival::TILL_EXHAUSTION)
+                - server::rules::player_survival::EXHAUSTION_THRESHOLD,
         );
         f.assert_cost(&p, drained, 3);
     }
@@ -2861,9 +2866,16 @@ fn action_costs_actual_clear_only_mining() {
         }
     );
     f.no_drops();
-    let exh = 3.999 + domain::survival::MINING_EXHAUSTION;
+    let exh = 3.999 + server::rules::player_survival::MINING_EXHAUSTION;
     f.assert_cost(&p, (20, 0.5, exh), 3);
-    f.release_and_idle((20, 0.0, exh - domain::survival::EXHAUSTION_THRESHOLD), 4);
+    f.release_and_idle(
+        (
+            20,
+            0.0,
+            exh - server::rules::player_survival::EXHAUSTION_THRESHOLD,
+        ),
+        4,
+    );
 }
 #[test]
 fn action_costs_actual_till_then_mining() {
@@ -2891,9 +2903,18 @@ fn action_costs_actual_till_then_mining() {
         }
     );
     f.no_drops();
-    let exh = 3.994 + domain::survival::TILL_EXHAUSTION + domain::survival::MINING_EXHAUSTION;
+    let exh = 3.994
+        + server::rules::player_survival::TILL_EXHAUSTION
+        + server::rules::player_survival::MINING_EXHAUSTION;
     f.assert_cost(&p, (20, 0.0, exh), 3);
-    f.release_and_idle((19, 0.0, exh - domain::survival::EXHAUSTION_THRESHOLD), 5);
+    f.release_and_idle(
+        (
+            19,
+            0.0,
+            exh - server::rules::player_survival::EXHAUSTION_THRESHOLD,
+        ),
+        5,
+    );
 }
 #[test]
 fn action_costs_actual_refused_and_incomplete() {
@@ -3740,12 +3761,16 @@ fn configured_tick_tunables_exhaustion_threshold_till() {
     f.till();
     let p = f.tick();
     assert_eq!(f.cell(BlockPos::new(8, 63, 6)), 35, "native Till target");
-    let exh = 3.999 + domain::survival::TILL_EXHAUSTION;
+    let exh = 3.999 + server::rules::player_survival::TILL_EXHAUSTION;
     f.assert_cost(&p, (20, 0.5, exh), 3);
     let p = f.tick();
     f.assert_cost(
         &p,
-        (20, 0.0, exh - domain::survival::EXHAUSTION_THRESHOLD),
+        (
+            20,
+            0.0,
+            exh - server::rules::player_survival::EXHAUSTION_THRESHOLD,
+        ),
         3,
     );
     assert_eq!(

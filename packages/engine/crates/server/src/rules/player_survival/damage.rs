@@ -59,9 +59,9 @@ pub(super) fn take_own_charges(
 
 pub(crate) fn charge_amount(kind: ActionKind) -> f32 {
     match kind {
-        ActionKind::Mining => domain::survival::MINING_EXHAUSTION,
-        ActionKind::Till => domain::survival::TILL_EXHAUSTION,
-        ActionKind::Melee => domain::survival::MELEE_EXHAUSTION,
+        ActionKind::Mining => MINING_EXHAUSTION,
+        ActionKind::Till => TILL_EXHAUSTION,
+        ActionKind::Melee => MELEE_EXHAUSTION,
     }
 }
 

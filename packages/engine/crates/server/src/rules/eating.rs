@@ -41,7 +41,6 @@
 //!   runtime lanes. Companions never eat — the phase accepts players only.
 
 use domain::items::ITEM_NONE;
-use domain::survival::{FoodData, food_properties};
 use domain::{HotbarSlot, SurvivalState, SurvivalStateParts};
 use storage::ItemStack;
 
@@ -50,6 +49,7 @@ use crate::core::contracts::{
     InventoryRecord, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::state::TickContext;
+use crate::rules::player_survival::{FoodData, food_properties};
 
 /// One reported phase step: exactly one actor is examined, and the applied
 /// count names whether the staged state moved.

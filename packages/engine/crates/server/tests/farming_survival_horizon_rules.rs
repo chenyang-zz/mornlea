@@ -1,8 +1,5 @@
 use domain::items::{ITEM_BONE_MEAL, ITEM_ROTTEN_FLESH};
-use domain::survival::{
-    FoodData, SurvivalDifficulty, advance_fall_distance, calculate_fall_damage, food_properties,
-    step_air_supply,
-};
+use domain::survival::advance_fall_distance;
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3,
     HeldActions, LookAngles, MotionState, MotionStateParts, Movement, PlayerControl,
@@ -14,6 +11,9 @@ use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     ChunkKey, EnvironmentState, FixtureState, InventoryRecord, RuleCall, RuleEffect, RulePhase,
     RuleTunables, ServerLimits, SessionKey, SleepState, TickBudget, TransportKind, WorkState,
+};
+use server::rules::player_survival::{
+    FoodData, SurvivalDifficulty, calculate_fall_damage, food_properties, step_air_supply,
 };
 use server::rules::{crops, eating, environment, player_survival, sleep, tools};
 use server::state::{AuthorityState, TickContext};

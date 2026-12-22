@@ -2423,7 +2423,7 @@ fn native_held_mining_outcome_canonical_look() {
     ));
     assert_eq!(
         view.runtime(actor).unwrap().exhaustion,
-        exhaustion + domain::survival::MINING_EXHAUSTION
+        exhaustion + server::rules::player_survival::MINING_EXHAUSTION
     );
     let drops = state.residents().drop_records();
     assert_eq!(drops.len(), 1);

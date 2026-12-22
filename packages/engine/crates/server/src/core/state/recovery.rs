@@ -59,7 +59,7 @@ impl<'a> TickContext<'a> {
         if runtime.reset {
             return Ok(report);
         }
-        let mut food = domain::survival::FoodData {
+        let mut food = crate::rules::player_survival::FoodData {
             food: actor.survival.hunger(),
             saturation: runtime.saturation,
             exhaustion: runtime.exhaustion,

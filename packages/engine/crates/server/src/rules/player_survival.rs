@@ -1,7 +1,6 @@
 use domain::survival::{
-    FoodData, INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER, MovementExhaustionInput,
-    SurvivalDifficulty, advance_fall_distance, calculate_fall_damage, health_to_wire,
-    movement_exhaustion, step_air_supply,
+    INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER, advance_fall_distance,
+    health_to_wire,
 };
 use domain::{
     BlockPos, CombatHit, CombatTarget, Command, Dimension, Event, EventRecipient, FiniteVec3,
@@ -180,6 +179,13 @@ fn load_work(record: &ActorRecord, runtime: &ActorRuntime) -> SurvivalWork {
     }
 }
 
+mod policy;
+pub use self::policy::{
+    AIR_REFILL_PER_TICK, DROWN_AIR_THRESHOLD, DROWN_DAMAGE, EXHAUSTION_THRESHOLD, FoodData,
+    FoodProperties, FoodStepOutcome, JUMP_EXHAUSTION, MELEE_EXHAUSTION, MINING_EXHAUSTION,
+    MovementExhaustionInput, SAFE_FALL_DISTANCE, SPRINT_JUMP_EXHAUSTION, SurvivalDifficulty,
+    TILL_EXHAUSTION, calculate_fall_damage, food_properties, movement_exhaustion, step_air_supply,
+};
 mod damage;
 pub(crate) use self::damage::charge_amount;
 use self::damage::{apply_damage, emit_damage, take_own_charges, write_back};
