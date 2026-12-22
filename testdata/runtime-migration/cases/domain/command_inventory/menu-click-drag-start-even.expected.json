@@ -1,0 +1,10 @@
+{
+  "kind": "ok",
+  "category": "menu-click",
+  "fields": {
+    "sequence": "7",
+    "target": "inventory",
+    "action": "quick-craft-start",
+    "mode": "even-split"
+  }
+}

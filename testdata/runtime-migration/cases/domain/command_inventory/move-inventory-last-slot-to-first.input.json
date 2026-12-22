@@ -1,7 +1,0 @@
-{
-  "consumer": "mornlea_domain",
-  "rule": "move-inventory",
-  "sequence": 6,
-  "from": 35,
-  "to": 0
-}

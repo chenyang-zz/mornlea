@@ -33,9 +33,11 @@ pub(super) fn append_furnace_slot(dst: &mut ByteWriter, furnace: &FurnaceSlot) {
     for stack in [furnace.input, furnace.fuel, furnace.output] {
         dst.u16(stack.item);
         dst.u8(stack.count);
+        dst.u16(stack.durability);
     }
     dst.u8(furnace.progress_ticks);
     dst.u16(furnace.burn_ticks);
+    dst.u16(furnace.burn_total);
 }
 
 pub(super) fn append_chest_slot(dst: &mut ByteWriter, chest: &ChestSlot) {
@@ -106,9 +108,11 @@ pub(super) fn decode_furnace_slot(reader: &mut ByteReader<'_>) -> Result<Furnace
     for stack in [&mut furnace.input, &mut furnace.fuel, &mut furnace.output] {
         stack.item = reader.u16()?;
         stack.count = reader.u8()?;
+        stack.durability = reader.u16()?;
     }
     furnace.progress_ticks = reader.u8()?;
     furnace.burn_ticks = reader.u16()?;
+    furnace.burn_total = reader.u16()?;
     if !furnace.is_valid() {
         return Err("furnace slot is not a valid fixed slot".to_owned());
     }

@@ -30,9 +30,8 @@ use client::presentation::{
 };
 use domain::{
     ChunkPos, CommandText, CompanionId, CompanionName, CompanionSpeaker, ContainerKind,
-    ContainerRef, CraftingMove, CraftingSize, HotbarSlot, InventoryMove, LookAngles, PartialMove,
-    PlacementIntent, PlayerControl, PlayerControlParts, PlayerId, ResyncIntent, StackSource,
-    StackView,
+    ContainerRef, CraftingSize, HotbarSlot, LookAngles, MenuAction, MenuClick, MenuTarget,
+    PlacementIntent, PlayerControl, PlayerControlParts, PlayerId, ResyncIntent,
 };
 use protocol::{
     CONTAINER_KIND_CHEST, ChestState, ContainerRef as WireContainerRef, ForgetChunks, ItemStack,
@@ -267,16 +266,23 @@ fn whole_input_failure_atomic() {
             batch(
                 epoch,
                 vec![InputAction {
-                    intent: ClientIntent::MoveContainer(
-                        domain::ContainerMove::try_new(
-                            ChunkPos::new(0, 0),
-                            ContainerKind::Chest,
-                            0,
-                            1,
-                            0,
-                            1,
+                    intent: ClientIntent::MenuClick(
+                        MenuClick::try_new(
+                            MenuTarget::Container(
+                                ContainerRef::try_new(
+                                    ChunkPos::new(0, 0),
+                                    ContainerKind::Chest,
+                                    0,
+                                    1,
+                                )
+                                .expect("ref"),
+                            ),
+                            MenuAction::Pickup {
+                                slot: 0,
+                                primary: true,
+                            },
                         )
-                        .expect("move"),
+                        .expect("click"),
                     ),
                     container: Some(stale),
                     crafting: None,
@@ -774,9 +780,15 @@ fn local_close_overlay() {
     // Close + later external move in one batch: the whole batch rejects and
     // the overlay is not mutated.
     let move_action = || InputAction {
-        intent: ClientIntent::MoveContainer(
-            domain::ContainerMove::try_new(ChunkPos::new(2, 3), ContainerKind::Chest, 1, 4, 0, 2)
-                .expect("move"),
+        intent: ClientIntent::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Container(reference),
+                MenuAction::Pickup {
+                    slot: 0,
+                    primary: true,
+                },
+            )
+            .expect("click"),
         ),
         container: Some(token),
         crafting: None,
@@ -878,16 +890,23 @@ fn local_close_overlay() {
             batch(
                 epoch,
                 vec![InputAction {
-                    intent: ClientIntent::MoveContainer(
-                        domain::ContainerMove::try_new(
-                            ChunkPos::new(2, 3),
-                            ContainerKind::Chest,
-                            1,
-                            4,
-                            0,
-                            1,
+                    intent: ClientIntent::MenuClick(
+                        MenuClick::try_new(
+                            MenuTarget::Container(
+                                ContainerRef::try_new(
+                                    ChunkPos::new(2, 3),
+                                    ContainerKind::Chest,
+                                    1,
+                                    4,
+                                )
+                                .expect("ref"),
+                            ),
+                            MenuAction::Pickup {
+                                slot: 0,
+                                primary: true,
+                            },
                         )
-                        .expect("move"),
+                        .expect("click"),
                     ),
                     container: Some(fresh_token),
                     crafting: None,
@@ -907,7 +926,7 @@ fn exact_source_mapping() {
     // Every action maps to exactly one F1 client packet and round-trips.
     let reference =
         ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).expect("reference");
-    let expected_packets: [(ClientIntentKind, u32); 20] = [
+    let expected_packets: [(ClientIntentKind, u32); 14] = [
         (ClientIntentKind::PlayerInput, 0),
         (ClientIntentKind::PlaceBlock, 2),
         (ClientIntentKind::Resync, 3),
@@ -917,16 +936,10 @@ fn exact_source_mapping() {
         (ClientIntentKind::BoneMeal, 14),
         (ClientIntentKind::CollectWater, 16),
         (ClientIntentKind::PlaceWater, 17),
-        (ClientIntentKind::MoveInventory, 6),
-        (ClientIntentKind::MoveCrafting, 7),
-        (ClientIntentKind::MoveContainer, 9),
         (ClientIntentKind::CloseContainer, 10),
         (ClientIntentKind::DropSelectedItem, 11),
-        (ClientIntentKind::TakeCraftingOutput, 15),
         (ClientIntentKind::EquipArmor, 18),
-        (ClientIntentKind::MovePartial, 19),
-        (ClientIntentKind::QuickMove, 20),
-        (ClientIntentKind::DropStack, 21),
+        (ClientIntentKind::MenuClick, 6),
         (ClientIntentKind::Chat, 12),
     ];
     let intents = all_intents();
@@ -946,10 +959,15 @@ fn exact_source_mapping() {
         }
     }
 
-    // Every container region: inventory-only intents need no token and reject
-    // an irrelevant one; crafting and container regions need their own token.
-    let inventory_only = action(ClientIntent::MoveInventory(
-        InventoryMove::try_new(0, 1).expect("move"),
+    let inventory_only = action(ClientIntent::MenuClick(
+        MenuClick::try_new(
+            MenuTarget::Inventory,
+            MenuAction::Pickup {
+                slot: 36,
+                primary: true,
+            },
+        )
+        .expect("click"),
     ));
     assert!(
         harness
@@ -958,7 +976,16 @@ fn exact_source_mapping() {
         "inventory-only needs no token"
     );
     let with_irrelevant = InputAction {
-        intent: ClientIntent::MoveInventory(InventoryMove::try_new(0, 1).expect("move")),
+        intent: ClientIntent::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Inventory,
+                MenuAction::Pickup {
+                    slot: 36,
+                    primary: true,
+                },
+            )
+            .expect("click"),
+        ),
         container: Some(
             ContainerToken::try_new(epoch, reference, ConfirmedRevision::new(0)).expect("token"),
         ),
@@ -970,18 +997,21 @@ fn exact_source_mapping() {
             .expect_err("an irrelevant token rejects"),
         ClientError::InvalidInput
     );
-    let crafting_missing = action(ClientIntent::MoveCrafting(
-        CraftingMove::try_new(0, 9).expect("crafting move"),
-    ));
+    let workbench_click = || {
+        ClientIntent::MenuClick(
+            MenuClick::try_new(MenuTarget::Workbench, MenuAction::QuickMove { slot: 0 })
+                .expect("workbench click"),
+        )
+    };
+    let crafting_missing = action(workbench_click());
     assert_eq!(
         harness
             .submit_input(epoch, batch(epoch, vec![crafting_missing]))
-            .expect_err("a crafting move requires the crafting token"),
+            .expect_err("a workbench click requires the crafting token"),
         ClientError::InvalidInput
     );
-    // A confirmed crafting view exists at the current revision.
     let crafting_state = protocol::CraftingState::new(
-        protocol::CRAFTING_GRID_SIZE_PERSONAL,
+        protocol::CRAFTING_GRID_SIZE_WORKBENCH,
         [ItemStack::try_new(0, 0, 0).expect("empty"); 9],
         ItemStack::try_new(0, 0, 0).expect("empty"),
     )
@@ -995,27 +1025,25 @@ fn exact_source_mapping() {
         .double
         .mirror()
         .expect("mirror")
-        .crafting_revision(CraftingSize::Personal)
+        .crafting_revision(CraftingSize::Workbench)
         .expect("confirmed crafting view");
     let crafting_token =
-        CraftingViewToken::try_new(epoch, crafting_revision, CraftingSize::Personal)
+        CraftingViewToken::try_new(epoch, crafting_revision, CraftingSize::Workbench)
             .expect("token");
     let crafting_ok = InputAction {
-        intent: ClientIntent::MoveCrafting(CraftingMove::try_new(0, 9).expect("crafting move")),
+        intent: workbench_click(),
         container: None,
         crafting: Some(crafting_token),
     };
     harness
         .submit_input(epoch, batch(epoch, vec![crafting_ok]))
-        .expect("a crafting move with its token admits");
-    let container_partial = action(ClientIntent::MovePartial(
-        PartialMove::try_new(StackView::Inventory, 0, 1, true).expect("partial"),
-    ));
-    harness
-        .submit_input(epoch, batch(epoch, vec![container_partial]))
-        .expect("an inventory-region partial move needs no token");
-    let container_region_missing = action(ClientIntent::QuickMove(
-        StackSource::try_new(StackView::Container(reference), 0).expect("source"),
+        .expect("a workbench click with its token admits");
+    let container_region_missing = action(ClientIntent::MenuClick(
+        MenuClick::try_new(
+            MenuTarget::Container(reference),
+            MenuAction::QuickMove { slot: 0 },
+        )
+        .expect("click"),
     ));
     assert_eq!(
         harness
@@ -1166,21 +1194,19 @@ fn all_intents() -> Vec<ClientIntent> {
         ClientIntent::BoneMeal(look(0.0, 0.0)),
         ClientIntent::CollectWater(look(0.0, 0.0)),
         ClientIntent::PlaceWater(look(0.0, 0.0)),
-        ClientIntent::MoveInventory(InventoryMove::try_new(0, 1).expect("move")),
-        ClientIntent::MoveCrafting(CraftingMove::try_new(0, 9).expect("crafting move")),
-        ClientIntent::MoveContainer(
-            domain::ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1, 0, 1)
-                .expect("move"),
-        ),
         ClientIntent::CloseContainer,
         ClientIntent::DropSelectedItem,
-        ClientIntent::TakeCraftingOutput,
         ClientIntent::EquipArmor,
-        ClientIntent::MovePartial(
-            PartialMove::try_new(StackView::Inventory, 0, 1, true).expect("partial"),
+        ClientIntent::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Inventory,
+                MenuAction::Pickup {
+                    slot: 36,
+                    primary: true,
+                },
+            )
+            .expect("click"),
         ),
-        ClientIntent::QuickMove(StackSource::try_new(StackView::Inventory, 0).expect("source")),
-        ClientIntent::DropStack(StackSource::try_new(StackView::Inventory, 0).expect("source")),
         ClientIntent::Chat(
             domain::ChatIntent::try_new(
                 CommandText::try_from_canonical("mapping".to_string()).expect("text"),

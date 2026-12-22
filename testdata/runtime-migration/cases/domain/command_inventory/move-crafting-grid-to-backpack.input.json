@@ -1,7 +1,0 @@
-{
-  "consumer": "mornlea_domain",
-  "rule": "move-crafting",
-  "sequence": 7,
-  "from": 8,
-  "to": 44
-}

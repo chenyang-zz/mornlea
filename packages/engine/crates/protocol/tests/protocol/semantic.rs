@@ -39,19 +39,19 @@ use domain::{
     CompanionSpeaker, CompanionState as DomainCompanionState, CompanionStateParts,
     CompanionStates as DomainCompanionStates, CompanionStatesParts,
     ContainerClosed as DomainContainerClosed, ContainerKind, ContainerRef as DomainContainerRef,
-    CraftingMove, CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts,
-    Dimension, DisplayName, DomainError, DropId, Event, FiniteVec3,
-    ForgetChunks as DomainForgetChunks, ForgetChunksParts, FurnaceState as DomainFurnaceState,
-    FurnaceStateParts, HeldActions, HostileDespawn as DomainHostileDespawn, HostileDespawnParts,
-    HostileId, HostileKind, HostileSpawn as DomainHostileSpawn, HostileSpawnParts,
+    CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts, Dimension, DisplayName,
+    DomainError, DropId, Event, FiniteVec3, ForgetChunks as DomainForgetChunks, ForgetChunksParts,
+    FurnaceState as DomainFurnaceState, FurnaceStateParts, HeldActions,
+    HostileDespawn as DomainHostileDespawn, HostileDespawnParts, HostileId, HostileKind,
+    HostileSpawn as DomainHostileSpawn, HostileSpawnParts,
     HostileSpawnRecord as DomainHostileSpawnRecord, HostileSpawnRecordParts,
     HostileState as DomainHostileState, HostileStateParts,
     HostileStateRecord as DomainHostileStateRecord, HostileStateRecordParts, HotbarSlot,
-    InventoryMove, InventoryState as DomainInventoryState, InventoryStateParts,
-    ItemDrop as DomainItemDrop, ItemDropParts, ItemDropRemoves as DomainItemDropRemoves,
-    ItemDropRemovesParts, ItemDropUpserts as DomainItemDropUpserts, ItemDropUpsertsParts,
-    ItemStack, LookAngles, MAX_SEMANTIC_BATCH_RECORDS, MiningState, MiningStateParts, MotionState,
-    MotionStateParts, Movement, PalettedSection, PartialMove,
+    InventoryState as DomainInventoryState, InventoryStateParts, ItemDrop as DomainItemDrop,
+    ItemDropParts, ItemDropRemoves as DomainItemDropRemoves, ItemDropRemovesParts,
+    ItemDropUpserts as DomainItemDropUpserts, ItemDropUpsertsParts, ItemStack, LookAngles,
+    MAX_SEMANTIC_BATCH_RECORDS, MenuAction, MenuClick, MenuTarget, MiningState, MiningStateParts,
+    MotionState, MotionStateParts, Movement, PalettedSection,
     PassiveDespawn as DomainPassiveDespawn, PassiveDespawnParts, PassiveDespawnReason,
     PassiveDespawnRecord as DomainPassiveDespawnRecord, PassiveId,
     PassiveSpawn as DomainPassiveSpawn, PassiveSpawnParts,
@@ -68,16 +68,15 @@ use domain::{
     RemotePlayerDespawn as DomainRemotePlayerDespawn, RemotePlayerSpawn as DomainRemotePlayerSpawn,
     RemotePlayerSpawnParts, RemotePlayerState as DomainRemotePlayerState, RemotePlayerStateParts,
     RemotePlayerStates as DomainRemotePlayerStates, RemotePlayerStatesParts, ResyncIntent, Season,
-    StackSource, StackView, SurvivalState, SurvivalStateParts, TaskState, Weather, WorldState,
-    WorldStateParts,
+    SurvivalState, SurvivalStateParts, TaskState, Weather, WorldState, WorldStateParts,
 };
 use protocol::{
     CHAT_EVENT_ACCEPTED, CHAT_EVENT_REJECTED, CHAT_REJECT_INVALID_FORMAT, CHAT_REJECT_NONE,
     CONTAINER_KIND_FURNACE, ChatEvent, ClientPacket, ContainerRef, DISCONNECT_SLOW_CLIENT,
     Direction, Disconnect, FurnaceState, InboundLoginStart, LOGIN_SERVER_FULL, LoginReject,
-    LoginStart, LoginSuccess, MoveContainerStack, MoveStackPartial, PacketKey, PlayIntent,
-    ProtocolCodec, ProtocolError, STACK_VIEW_CONTAINER, SectionData, ServerPacket, State,
-    decode_client, encode_client_into,
+    LoginStart, LoginSuccess, MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER,
+    MenuClick as WireMenuClick, PacketKey, PlayIntent, ProtocolCodec, ProtocolError, SectionData,
+    ServerPacket, State, decode_client, encode_client_into,
 };
 
 /// Lowest block Y inside the world, so a full-section batch of block changes
@@ -218,8 +217,6 @@ fn player_input_command() -> Command {
     }))
 }
 
-/// The nineteen sequenced domain commands, one per registered client command
-/// that carries a sequence.
 fn sequenced_commands() -> Vec<Command> {
     vec![
         player_input_command(),
@@ -228,43 +225,24 @@ fn sequenced_commands() -> Vec<Command> {
             ResyncIntent::try_new(0, ChunkPos::new(-2, 5), 9).expect("a resync intent"),
         ),
         Command::SelectHotbar(HotbarSlot::new(8).expect("a hotbar slot")),
-        Command::MoveInventory(InventoryMove::try_new(0, 35).expect("an inventory move")),
-        Command::MoveCrafting(CraftingMove::try_new(0, 9).expect("a crafting move")),
-        Command::OpenContainer(look()),
-        Command::MoveContainer(
-            domain::ContainerMove::try_new(
-                ChunkPos::new(3, -4),
-                ContainerKind::Furnace,
-                2,
-                7,
-                0,
-                36,
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Container(domain_container_ref()),
+                MenuAction::QuickMove { slot: 0 },
             )
-            .expect("a container move"),
+            .expect("a menu click"),
         ),
+        Command::OpenContainer(look()),
         Command::CloseContainer,
         Command::DropSelectedItem,
-        Command::TakeCraftingOutput,
         Command::TillSoil(look()),
         Command::BoneMeal(look()),
         Command::CollectWater(look()),
         Command::PlaceWater(look()),
         Command::EquipArmor,
-        Command::MovePartial(
-            PartialMove::try_new(StackView::Inventory, 0, 5, true).expect("a partial move"),
-        ),
-        Command::QuickMove(
-            StackSource::try_new(StackView::Crafting, 2).expect("a quick-move source"),
-        ),
-        Command::DropStack(
-            StackSource::try_new(StackView::Container(domain_container_ref()), 4)
-                .expect("a drop-stack source"),
-        ),
     ]
 }
 
-/// The name of one domain command, pinned by an exhaustive match so a new
-/// command variant fails to compile here instead of silently passing.
 fn command_name(command: &Command) -> &'static str {
     match command {
         Command::PlayerInput(_) => "PlayerInput",
@@ -276,16 +254,10 @@ fn command_name(command: &Command) -> &'static str {
         Command::BoneMeal(_) => "BoneMeal",
         Command::CollectWater(_) => "CollectWater",
         Command::PlaceWater(_) => "PlaceWater",
-        Command::MoveInventory(_) => "MoveInventory",
-        Command::MoveCrafting(_) => "MoveCrafting",
-        Command::MoveContainer(_) => "MoveContainer",
+        Command::MenuClick(_) => "MenuClick",
         Command::CloseContainer => "CloseContainer",
         Command::DropSelectedItem => "DropSelectedItem",
-        Command::TakeCraftingOutput => "TakeCraftingOutput",
         Command::EquipArmor => "EquipArmor",
-        Command::MovePartial(_) => "MovePartial",
-        Command::QuickMove(_) => "QuickMove",
-        Command::DropStack(_) => "DropStack",
     }
 }
 
@@ -346,22 +318,16 @@ fn client_key(command: &str) -> u32 {
         "Resync" => 3,
         "KeepAliveReply" => 4,
         "SelectHotbar" => 5,
-        "MoveInventory" => 6,
-        "MoveCrafting" => 7,
+        "MenuClick" => 6,
         "OpenContainer" => 8,
-        "MoveContainer" => 9,
         "CloseContainer" => 10,
         "DropSelectedItem" => 11,
         "Chat" => 12,
         "TillSoil" => 13,
         "BoneMeal" => 14,
-        "TakeCraftingOutput" => 15,
         "CollectWater" => 16,
         "PlaceWater" => 17,
         "EquipArmor" => 18,
-        "MovePartial" => 19,
-        "QuickMove" => 20,
-        "DropStack" => 21,
         other => panic!("unexpected client command name {other}"),
     }
 }
@@ -459,11 +425,14 @@ fn domain_sections() -> Box<[PalettedSection; 24]> {
 }
 
 fn domain_inventory() -> DomainInventoryState {
-    DomainInventoryState::new(InventoryStateParts {
+    DomainInventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(2).expect("a hotbar slot"),
         hotbar: [ItemStack::EMPTY; 9],
         backpack: [ItemStack::EMPTY; 27],
+        armor: [ItemStack::EMPTY; 4],
+        carried: ItemStack::EMPTY,
     })
+    .expect("an inventory state")
 }
 
 fn domain_crafting() -> DomainCraftingState {
@@ -483,6 +452,7 @@ fn domain_furnace() -> DomainFurnaceState {
         output: ItemStack::EMPTY,
         progress_ticks: 12,
         burn_ticks: 900,
+        burn_total: 1600,
     })
     .expect("a furnace state")
 }
@@ -1047,10 +1017,10 @@ fn semantic_every_client_packet_maps_to_exactly_one_intent() {
     }
     assert_eq!(
         (sequenced, chat, keep_alive, refused),
-        (19, 1, 1, 1),
-        "19 sequenced commands, one chat intent, one keep alive reply, one refusal"
+        (13, 1, 1, 1),
+        "13 sequenced commands, one chat intent, one keep alive reply, one refusal"
     );
-    assert_eq!(table.len(), 22, "every registered client key is enumerated");
+    assert_eq!(table.len(), 16, "every registered client key is enumerated");
 }
 
 #[test]
@@ -1154,67 +1124,24 @@ fn semantic_a_zero_sequence_is_carried_verbatim_for_the_commands_that_admit_it()
 }
 
 #[test]
-fn semantic_the_take_crafting_output_sequence_rule_stays_with_the_packet_and_the_envelope() {
-    let intent = PlayIntent::Sequenced {
-        sequence: 0,
-        command: Command::TakeCraftingOutput,
-    };
-    assert_eq!(
-        ClientPacket::try_from(intent).unwrap_err(),
-        ProtocolError::InvalidRange,
-        "the packet gate refuses a zero acknowledgement sequence"
-    );
-    let parts = domain::CommandEnvelopeParts {
-        tick: 1,
-        session: 2,
-        sequence: 0,
-        arrival_index: 0,
-        command: Command::TakeCraftingOutput,
-    };
-    assert!(
-        domain::CommandEnvelope::try_new(parts).is_err(),
-        "the domain envelope refuses the same zero sequence"
-    );
-    let admitted = domain::CommandEnvelopeParts {
-        sequence: 1,
-        ..parts
-    };
-    assert!(
-        domain::CommandEnvelope::try_new(admitted).is_ok(),
-        "a nonzero sequence is admitted by the envelope"
-    );
-}
-
-#[test]
 fn semantic_a_foreign_container_dimension_fails_instead_of_aliasing_the_overworld() {
     for dimension in [256i32, -1, 1] {
         let reference = ContainerRef {
             dimension,
             ..wire_container_ref()
         };
-        let move_command = MoveContainerStack {
+        let click = WireMenuClick {
             sequence: 3,
+            target_kind: MENU_TARGET_CONTAINER,
             container: reference,
-            from: 0,
-            to: 36,
+            action: MENU_ACTION_QUICK_MOVE,
+            slot: 0,
+            param: 0,
         };
         assert_eq!(
-            PlayIntent::try_from(ClientPacket::MoveContainerStack(move_command)).unwrap_err(),
+            PlayIntent::try_from(ClientPacket::MenuClick(click)).unwrap_err(),
             ProtocolError::InvalidRange,
             "dimension {dimension} is not the overworld and must not alias into it"
-        );
-        let partial = MoveStackPartial {
-            sequence: 3,
-            container: reference,
-            view: STACK_VIEW_CONTAINER,
-            from: 0,
-            to: 4,
-            single: false,
-        };
-        assert_eq!(
-            PlayIntent::try_from(ClientPacket::MoveStackPartial(partial)).unwrap_err(),
-            ProtocolError::InvalidRange,
-            "the container view refuses dimension {dimension} as well"
         );
         let furnace = FurnaceState {
             furnace: reference,
@@ -1223,6 +1150,7 @@ fn semantic_a_foreign_container_dimension_fails_instead_of_aliasing_the_overworl
             output: ItemStack::EMPTY,
             progress_ticks: 1,
             burn_ticks: 2,
+            burn_total: 1600,
         };
         assert_eq!(
             Event::try_from(ServerPacket::FurnaceState(furnace)).unwrap_err(),
@@ -1234,14 +1162,16 @@ fn semantic_a_foreign_container_dimension_fails_instead_of_aliasing_the_overworl
         kind: 2,
         ..wire_container_ref()
     };
-    let move_command = MoveContainerStack {
+    let click = WireMenuClick {
         sequence: 3,
+        target_kind: MENU_TARGET_CONTAINER,
         container: unknown_kind,
-        from: 0,
-        to: 36,
+        action: MENU_ACTION_QUICK_MOVE,
+        slot: 0,
+        param: 0,
     };
     assert_eq!(
-        PlayIntent::try_from(ClientPacket::MoveContainerStack(move_command)).unwrap_err(),
+        PlayIntent::try_from(ClientPacket::MenuClick(click)).unwrap_err(),
         ProtocolError::InvalidEnum,
         "an unknown kind is an enum boundary, not a range one"
     );

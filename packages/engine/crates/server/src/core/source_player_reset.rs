@@ -167,6 +167,7 @@ mod tests {
         });
         actor.survival = survival(7, 9, 3);
         let runtime = ActorRuntime {
+            drag: None,
             key: actor.key,
             controls: Some(PlayerControl::new(PlayerControlParts {
                 movement: Movement {

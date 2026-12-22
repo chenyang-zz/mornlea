@@ -1,0 +1,20 @@
+{
+  "kind": "ok",
+  "category": "packet",
+  "encoded_payload_digest": "sha256:240059ac7b4e06ba439d61441944bf6d0527fc27d851bba61c9426c52e2de153",
+  "fields": {
+    "sequence": "7",
+    "target_kind": 0,
+    "container": {
+      "dimension": 0,
+      "chunk_x": 0,
+      "chunk_z": 0,
+      "kind": 0,
+      "slot": 0,
+      "generation": 0
+    },
+    "action": 0,
+    "slot": 44,
+    "param": 1
+  }
+}

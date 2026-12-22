@@ -258,66 +258,25 @@ impl InputTranslator {
     }
 }
 
-/// Token relevance rules: a token is required for `MoveContainer` and
-/// `CloseContainer` and for the partial/quick/drop intents whose accepted
-/// source region is the current external container; inventory-only and
-/// crafting operations require both token fields `None`. Supplying either
-/// irrelevant token rejects the batch.
 fn check_token_relevance(action: &InputAction) -> Result<(), ClientError> {
-    let container_required = matches!(
-        action.intent,
-        ClientIntent::MoveContainer(_) | ClientIntent::CloseContainer
-    );
-    let crafting_required = matches!(
-        action.intent,
-        ClientIntent::MoveCrafting(_) | ClientIntent::TakeCraftingOutput
-    );
-    let container_region =
-        matches!(
-            action.intent,
-            ClientIntent::MovePartial(_) | ClientIntent::QuickMove(_) | ClientIntent::DropStack(_)
-        ) && matches!(container_region_of(action), Some(StackView::Container(_)));
-    let crafting_region = matches!(
-        action.intent,
-        ClientIntent::MovePartial(_) | ClientIntent::QuickMove(_) | ClientIntent::DropStack(_)
-    ) && matches!(container_region_of(action), Some(StackView::Crafting));
-    if action.container.is_some() && !(container_required || container_region) {
+    let (container_required, crafting_required) = match action.intent {
+        ClientIntent::CloseContainer => (true, false),
+        ClientIntent::MenuClick(click) => match click.target() {
+            MenuTarget::Container(_) => (true, false),
+            MenuTarget::Workbench => (false, true),
+            MenuTarget::Inventory => (false, false),
+        },
+        _ => (false, false),
+    };
+    if action.container.is_some() != container_required {
         return Err(ClientError::InvalidInput);
     }
-    if action.crafting.is_some() && !(crafting_required || crafting_region) {
-        return Err(ClientError::InvalidInput);
-    }
-    if (container_required || container_region) && action.container.is_none() {
-        return Err(ClientError::InvalidInput);
-    }
-    if (crafting_required || crafting_region) && action.crafting.is_none() {
-        return Err(ClientError::InvalidInput);
-    }
-    // Crafting moves never name an external container reference, so a
-    // crafting intent with a container token would fabricate a workbench
-    // reference.
-    if matches!(action.intent, ClientIntent::MoveCrafting(_)) && action.container.is_some() {
+    if action.crafting.is_some() != crafting_required {
         return Err(ClientError::InvalidInput);
     }
     Ok(())
 }
 
-/// The stack view a partial/quick/drop intent addresses.
-fn container_region_of(action: &InputAction) -> Option<StackView> {
-    match &action.intent {
-        ClientIntent::MovePartial(partial) => Some(partial.view()),
-        ClientIntent::QuickMove(source) => Some(source.view()),
-        ClientIntent::DropStack(source) => Some(source.view()),
-        _ => None,
-    }
-}
-
-/// Current-token checks against the confirmed mirror: the token's epoch and
-/// reference must equal the F1 payload reference and the mirror's current
-/// attribution, and the crafting token must match the current confirmed
-/// crafting view. Wrong epoch is stale; a reference the mirror does not
-/// confirm or a stale revision is stale too; a mismatched payload reference
-/// is an invalid shape.
 fn check_token_current(action: &InputAction, mirror: &ConfirmedMirror) -> Result<(), ClientError> {
     if let Some(token) = &action.container {
         if token.epoch() != mirror.epoch() {
@@ -336,6 +295,13 @@ fn check_token_current(action: &InputAction, mirror: &ConfirmedMirror) -> Result
         if token.epoch() != mirror.epoch() {
             return Err(ClientError::StaleEpoch);
         }
+        if matches!(
+            action.intent,
+            ClientIntent::MenuClick(click) if matches!(click.target(), MenuTarget::Workbench)
+        ) && token.size() != CraftingSize::Workbench
+        {
+            return Err(ClientError::InvalidInput);
+        }
         if mirror.crafting_revision(token.size()) != Some(token.confirmed_revision()) {
             return Err(ClientError::StaleEpoch);
         }
@@ -343,23 +309,13 @@ fn check_token_current(action: &InputAction, mirror: &ConfirmedMirror) -> Result
     Ok(())
 }
 
-/// The container reference the F1 payload itself names, for the intents whose
-/// payload carries one. The token reference must equal it.
 fn payload_container_reference(intent: &ClientIntent) -> Option<ContainerRef> {
     match intent {
-        ClientIntent::MoveContainer(move_) => Some(move_.container()),
-        ClientIntent::MovePartial(partial) => partial.view().container(),
-        ClientIntent::QuickMove(source) => source.view().container(),
-        ClientIntent::DropStack(source) => source.view().container(),
+        ClientIntent::MenuClick(click) => click.target().container(),
         _ => None,
     }
 }
 
-/// One simulated action against the temporary overlay. `CloseContainer`
-/// marks the current external token closed; any later external-view action in
-/// the same simulated batch fails, and opening a view never revives an old
-/// token. Crafting validity changes only through its own confirmed-view
-/// lifecycle, so crafting intents never consult the container overlay.
 fn simulate_local_close(
     action: &InputAction,
     overlay: &mut LocalViewValidity,
@@ -370,27 +326,8 @@ fn simulate_local_close(
                 let token = action.container.as_ref().ok_or(ClientError::InvalidInput)?;
                 overlay.mark_closed(token.reference(), token.confirmed_revision());
             }
-            ContainerOperation::Move(move_) => {
-                if overlay.is_closed(&move_.container()) {
-                    return Err(ClientError::InvalidState);
-                }
-            }
-            ContainerOperation::Partial(partial) => {
-                if let Some(reference) = partial.view().container()
-                    && overlay.is_closed(&reference)
-                {
-                    return Err(ClientError::InvalidState);
-                }
-            }
-            ContainerOperation::QuickMove(source) => {
-                if let Some(reference) = source.view().container()
-                    && overlay.is_closed(&reference)
-                {
-                    return Err(ClientError::InvalidState);
-                }
-            }
-            ContainerOperation::DropStack(source) => {
-                if let Some(reference) = source.view().container()
+            ContainerOperation::MenuClick(click) => {
+                if let Some(reference) = click.target().container()
                     && overlay.is_closed(&reference)
                 {
                     return Err(ClientError::InvalidState);

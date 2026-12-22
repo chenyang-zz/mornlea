@@ -205,6 +205,7 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
     let key = ActorKey::Hostile(domain::HostileId::try_new(id).expect("hostile id"));
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
+            drag: None,
             key,
             controls: None,
             locomotion: domain::LocomotionState::default(),
@@ -284,6 +285,7 @@ fn hostile_body(context: &TickContext<'_>, id: u64) -> HostileMob {
 
 fn stage_target_runtime(context: &mut TickContext<'_>, key: ActorKey) -> ActorRuntime {
     let runtime = ActorRuntime {
+        drag: None,
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),

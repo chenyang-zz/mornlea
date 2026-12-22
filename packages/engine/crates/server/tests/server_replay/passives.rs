@@ -242,6 +242,7 @@ fn passive_actor(
 
 fn passive_runtime(id: u64, aux: ActorAux) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: passive_key(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),

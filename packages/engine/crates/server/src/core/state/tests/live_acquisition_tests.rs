@@ -497,6 +497,7 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
     inventory.crafting_size = domain::CraftingSize::Workbench;
     a.residents.inventories.insert(actor, inventory);
     let runtime = ActorRuntime {
+        drag: None,
         key: actor,
         controls: None,
         locomotion: domain::LocomotionState::default(),

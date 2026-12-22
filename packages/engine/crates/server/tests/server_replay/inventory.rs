@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 
 use super::*;
 use domain::{
-    Command, CommandEnvelope, CommandEnvelopeParts, HotbarSlot, InventoryMove, PartialMove,
-    PlayerId, Season, StackSource, StackView, Weather, WorldStateParts,
+    Command, CommandEnvelope, CommandEnvelopeParts, HotbarSlot, MenuAction, MenuClick, MenuTarget,
+    PlayerId, Season, Weather, WorldStateParts,
 };
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
@@ -29,8 +29,6 @@ use storage::ItemStack;
 // Stable item numbers, mirrored from the frozen const block in
 // `packages/shared/core/item.go`.
 const ITEM_STONE: u16 = 1;
-const ITEM_DIRT: u16 = 2;
-const ITEM_GRASS: u16 = 3;
 const ITEM_STONE_SWORD: u16 = 48;
 const ITEM_IRON_HELMET: u16 = 58;
 const ITEM_IRON_CHESTPLATE: u16 = 59;
@@ -192,18 +190,80 @@ fn settle(
     start: InventoryRecord,
     envelope: &CommandEnvelope,
 ) -> (Result<PhaseReport, ServerError>, InventoryRecord) {
-    settle_call(actor, start, command_call(envelope))
-}
-
-/// A no-settlement observation for the same fixture state, the baseline
-/// `assert_no_effect` compares a refusal against.
-fn baseline_observed(state: &FixtureState) -> Observed {
-    Observed {
-        events: Vec::new(),
-        counters: TickCounters::default(),
-        state_sha256: canonical_state_sha256(state),
-        class: None,
+    if matches!(envelope.command(), Command::MenuClick(_)) {
+        let _state = fixture(actor, start);
+        let mut authority = server::state::AuthorityState::try_new(
+            server::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+            7,
+        )
+        .expect("authority");
+        let mut context = server::state::TickContext::harness(&mut authority, TickBudget::full());
+        let session_id = match actor {
+            ActorKey::Player(s) => s,
+            _ => panic!("expected player actor"),
+        };
+        let mut id = [0u8; 16];
+        id[0] = 1;
+        id[6] = 0x40;
+        id[8] = 0x80;
+        let record_actor = server::contracts::ActorRecord::try_new(
+            actor,
+            server::contracts::ActorLifecycle::Active,
+            domain::Dimension::OVERWORLD,
+            domain::MotionState::new(domain::MotionStateParts {
+                position: domain::FiniteVec3::try_new([0.5, 64.0, 0.5]).unwrap(),
+                velocity: domain::FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
+                on_ground: true,
+            }),
+            domain::LookAngles::try_new(0.0, 0.0).unwrap(),
+            domain::SurvivalState::try_new(domain::SurvivalStateParts {
+                health: 20,
+                oxygen: 300,
+                hunger: 20,
+                saturation_zero: false,
+                armor_points: 0,
+            })
+            .unwrap(),
+            server::contracts::ActorBody::Player(storage::PlayerSave {
+                revision: 1,
+                player_id: storage::PlayerId::from_bytes(id),
+                display_name: "Test".to_owned(),
+                current: storage::PlayerLocation {
+                    dimension: 0,
+                    position: [0.5, 64.0, 0.5],
+                },
+                yaw: 0.0,
+                pitch: 0.0,
+                safe: None,
+                inventory: storage::Inventory::default(),
+                health: 20,
+                hunger: 20,
+                saturation_milli: 5000,
+                exhaustion_milli: 0,
+                respawn_present: false,
+                respawn_position: [0.0; 3],
+                respawn_dimension: 0,
+                armor: [ItemStack::default(); 4],
+            }),
+        )
+        .unwrap();
+        let _ = session_id;
+        context
+            .stage(server::contracts::RuleEffect::Actor(record_actor))
+            .unwrap();
+        context.preload_inventory(actor, start);
+        let outcome = match server::rules::menu::admit_click(&mut context, envelope) {
+            Ok(server::core::command_outcome::CommandDisposition::Settled(r)) => Ok(r),
+            _ => Err(ServerError::InvalidInput { field: "command" }),
+        };
+        let after = context
+            .read()
+            .inventory(actor)
+            .copied()
+            .expect("inventory remains staged");
+        return (outcome, after);
     }
+    settle_call(actor, start, command_call(envelope))
 }
 
 /// The conservation invariant: the multiset of item counts keyed by item and
@@ -217,130 +277,6 @@ fn item_totals(value: &InventoryRecord) -> Vec<((u16, u16), u64)> {
         }
     }
     totals.into_iter().collect()
-}
-
-#[test]
-fn half_5_to_3_remainder_2() {
-    let session = player_session();
-    let actor = ActorKey::Player(session);
-
-    // Half of 5 is the ceiling half (count + 1) / 2 = 3, leaving 2 behind.
-    // The same derivation is pinned for 7 -> 4/3 by
-    // `TestStackSplitInventoryHalfDerivesCeilingAmount`
-    // (`stack_split_inventory_test.go`); `stackSplitAmount` in
-    // `container.go` is the single derivation site.
-    let start = record(0, &[(0, stack(ITEM_STONE, 5))], empty_armor());
-    let (outcome, after) = settle(
-        actor,
-        start,
-        &envelope(
-            session,
-            2,
-            Command::MovePartial(PartialMove::try_new(StackView::Inventory, 0, 4, false).unwrap()),
-        ),
-    );
-    assert!(outcome.is_ok());
-    assert_eq!(after.slots[0], stack(ITEM_STONE, 2));
-    assert_eq!(after.slots[4], stack(ITEM_STONE, 3));
-    assert_eq!(item_totals(&after), item_totals(&start));
-
-    // The single flag moves exactly one item
-    // (`TestStackSplitInventorySingleAndHalfMergeIntoNearlyFull`, single arm).
-    let single_start = record(0, &[(0, stack(ITEM_STONE, 5))], empty_armor());
-    let (outcome, after) = settle(
-        actor,
-        single_start,
-        &envelope(
-            session,
-            3,
-            Command::MovePartial(PartialMove::try_new(StackView::Inventory, 0, 4, true).unwrap()),
-        ),
-    );
-    assert!(outcome.is_ok());
-    assert_eq!(after.slots[0], stack(ITEM_STONE, 4));
-    assert_eq!(after.slots[4], stack(ITEM_STONE, 1));
-    assert_eq!(item_totals(&after), item_totals(&single_start));
-
-    // A same-item target already at the 64 stack limit cannot absorb: the
-    // movable amount is zero and the whole request refuses unchanged
-    // (`core.Inventory.MoveStackAmount`, zero-movable refusal).
-    let full_start = record(
-        0,
-        &[(0, stack(ITEM_DIRT, 5)), (4, stack(ITEM_DIRT, 64))],
-        empty_armor(),
-    );
-    let (outcome, after) = settle(
-        actor,
-        full_start,
-        &envelope(
-            session,
-            4,
-            Command::MovePartial(PartialMove::try_new(StackView::Inventory, 0, 4, false).unwrap()),
-        ),
-    );
-    assert!(outcome.is_err());
-    assert_eq!(after, full_start);
-
-    // A half into a nearly-full same item truncates to the remaining capacity
-    // and keeps the remainder at the source (the nearly-full arm of the same
-    // oracle test: 7 into 63/64 moves exactly 1).
-    let tight_start = record(
-        0,
-        &[(0, stack(ITEM_DIRT, 7)), (4, stack(ITEM_DIRT, 63))],
-        empty_armor(),
-    );
-    let (outcome, after) = settle(
-        actor,
-        tight_start,
-        &envelope(
-            session,
-            5,
-            Command::MovePartial(PartialMove::try_new(StackView::Inventory, 0, 4, false).unwrap()),
-        ),
-    );
-    assert!(outcome.is_ok());
-    assert_eq!(after.slots[0], stack(ITEM_DIRT, 6));
-    assert_eq!(after.slots[4], stack(ITEM_DIRT, 64));
-    assert_eq!(item_totals(&after), item_totals(&tight_start));
-
-    // An unlike non-empty target refuses the whole partial move: a partial
-    // move never swaps (`TestStackSplitInventoryRejectsDifferentItemTarget`,
-    // both the half and single arms).
-    for single in [false, true] {
-        let unlike_start = record(
-            0,
-            &[(0, stack(ITEM_STONE, 5)), (4, stack(ITEM_DIRT, 10))],
-            empty_armor(),
-        );
-        let (outcome, after) = settle(
-            actor,
-            unlike_start,
-            &envelope(
-                session,
-                6,
-                Command::MovePartial(
-                    PartialMove::try_new(StackView::Inventory, 0, 4, single).unwrap(),
-                ),
-            ),
-        );
-        assert!(outcome.is_err());
-        assert_eq!(after, unlike_start);
-    }
-
-    // An empty source derives amount zero and refuses with zero change
-    // (`TestStackSplitInventoryRejectsEmptySource`).
-    let empty_source = record(0, &[], empty_armor());
-    let (outcome, after) = settle(
-        actor,
-        empty_source,
-        &envelope(
-            session,
-            7,
-            Command::MovePartial(PartialMove::try_new(StackView::Inventory, 0, 4, false).unwrap()),
-        ),
-    );
-    assert!(outcome.is_err());
-    assert_eq!(after, empty_source);
 }
 
 #[test]
@@ -476,13 +412,12 @@ fn armor_swap_and_zero() {
     assert_eq!(effective, 3);
     assert_eq!(broken, broken_iron_armor());
 
-    // Durability one becomes the in-place zero form on an actual reduction
-    // (durability-one arm of the same oracle test).
+    // Durability one clears the worn slot on break (Horizon rule).
     let mut last_point = [ItemStack::default(); 4];
     last_point[0] = armor_stack(ITEM_IRON_HELMET, 1);
     let effective = provider::settle_damage(DamageCause::Melee, 5, 2, &mut last_point);
     assert_eq!(effective, 4);
-    assert_eq!(last_point[0], armor_stack(ITEM_IRON_HELMET, 0));
+    assert_eq!(last_point[0], ItemStack::default());
 
     // Fall damage bypasses armor: the fall cause keeps the raw damage and
     // never wears (`TestFallDamageNotReduced`; the Go fall path calls
@@ -505,181 +440,23 @@ fn armor_swap_and_zero() {
 }
 
 #[test]
-fn quick_regions_and_no_fit() {
-    let session = player_session();
-    let actor = ActorKey::Player(session);
-
-    // Hotbar to backpack: same-item merges in ascending slot order run before
-    // empty slots, the remainder lands in the first empty backpack slot and
-    // hotbar slots never absorb a hotbar source
-    // (`TestQuickMoveInventoryHotbarToBackpack`, merge-before-empty arm; the
-    // region order is the region-restricted projection of the four-phase
-    // `core.Inventory.AddStack` credit order).
-    let start = record(
-        0,
-        &[
-            (0, stack(ITEM_STONE, 64)),
-            (2, stack(ITEM_DIRT, 5)),
-            (9, stack(ITEM_STONE, 63)),
-            (10, stack(ITEM_DIRT, 10)),
-        ],
-        empty_armor(),
-    );
-    let (outcome, after) = settle(
-        actor,
-        start,
-        &envelope(
-            session,
-            2,
-            Command::QuickMove(StackSource::try_new(StackView::Inventory, 0).unwrap()),
-        ),
-    );
-    assert!(outcome.is_ok());
-    assert_eq!(after.slots[9], stack(ITEM_STONE, 64));
-    assert_eq!(after.slots[11], stack(ITEM_STONE, 63));
-    assert_eq!(after.slots[0], ItemStack::default());
-    assert_eq!(after.slots[1], ItemStack::default());
-    assert_eq!(after.slots[2], stack(ITEM_DIRT, 5));
-    assert_eq!(after.slots[10], stack(ITEM_DIRT, 10));
-    assert_eq!(item_totals(&after), item_totals(&start));
-
-    // Partial absorption keeps the remainder at the source instead of
-    // refusing (partial-absorption arm of the same oracle test).
-    let mut partial_slots: Vec<(usize, ItemStack)> =
-        vec![(0, stack(ITEM_STONE, 64)), (9, stack(ITEM_STONE, 62))];
-    for slot in 1..36 {
-        if slot != 9 {
-            partial_slots.push((slot, stack(ITEM_DIRT, 64)));
-        }
-    }
-    let partial_start = record(0, &partial_slots, empty_armor());
-    let (outcome, after) = settle(
-        actor,
-        partial_start,
-        &envelope(
-            session,
-            3,
-            Command::QuickMove(StackSource::try_new(StackView::Inventory, 0).unwrap()),
-        ),
-    );
-    assert!(outcome.is_ok());
-    assert_eq!(after.slots[9], stack(ITEM_STONE, 64));
-    assert_eq!(after.slots[0], stack(ITEM_STONE, 62));
-    assert_eq!(item_totals(&after), item_totals(&partial_start));
-
-    // Backpack to hotbar: the same region order runs in reverse, and backpack
-    // slots never absorb a backpack source
-    // (`TestQuickMoveInventoryBackpackToHotbar`).
-    let reverse_start = record(
-        0,
-        &[
-            (0, stack(ITEM_STONE, 30)),
-            (1, stack(ITEM_DIRT, 3)),
-            (9, stack(ITEM_STONE, 64)),
-        ],
-        empty_armor(),
-    );
-    let (outcome, after) = settle(
-        actor,
-        reverse_start,
-        &envelope(
-            session,
-            4,
-            Command::QuickMove(StackSource::try_new(StackView::Inventory, 9).unwrap()),
-        ),
-    );
-    assert!(outcome.is_ok());
-    assert_eq!(after.slots[0], stack(ITEM_STONE, 64));
-    assert_eq!(after.slots[2], stack(ITEM_STONE, 30));
-    assert_eq!(after.slots[9], ItemStack::default());
-    assert_eq!(after.slots[10], ItemStack::default());
-    assert_eq!(item_totals(&after), item_totals(&reverse_start));
-
-    // An opposite region with no fit refuses the whole request unchanged and
-    // mints no count (`TestQuickMoveInventoryRejectsWhenNoFit`).
-    let mut blocked_slots: Vec<(usize, ItemStack)> = vec![(0, stack(ITEM_STONE, 64))];
-    for slot in 1..36 {
-        blocked_slots.push((slot, stack(ITEM_DIRT, 64)));
-    }
-    let blocked_start = record(0, &blocked_slots, empty_armor());
-    let (outcome, after) = settle(
-        actor,
-        blocked_start,
-        &envelope(
-            session,
-            5,
-            Command::QuickMove(StackSource::try_new(StackView::Inventory, 0).unwrap()),
-        ),
-    );
-    assert!(outcome.is_err());
-    assert_eq!(after, blocked_start);
-    assert_eq!(item_totals(&after), item_totals(&blocked_start));
-
-    // The refused request also leaves the canonical replay hash untouched.
-    let blocked_fixture = fixture(actor, blocked_start);
-    let before = baseline_observed(&blocked_fixture.initial);
-    let observed = run_phase(
-        &blocked_fixture,
-        provider::run,
-        command_call(&envelope(
-            session,
-            6,
-            Command::QuickMove(StackSource::try_new(StackView::Inventory, 0).unwrap()),
-        )),
-        TickBudget::full(),
-    );
-    assert_no_effect(&before, &observed, RuleReject::StaleObservation);
-
-    // An empty source quick move refuses unchanged
-    // (`TestQuickMoveInventoryRejectsEmptySource`).
-    let empty_source = record(0, &[], empty_armor());
-    let (outcome, after) = settle(
-        actor,
-        empty_source,
-        &envelope(
-            session,
-            7,
-            Command::QuickMove(StackSource::try_new(StackView::Inventory, 0).unwrap()),
-        ),
-    );
-    assert!(outcome.is_err());
-    assert_eq!(after, empty_source);
-}
-
-#[test]
 fn conservation_and_duplicate_command() {
     let session = player_session();
     let actor = ActorKey::Player(session);
 
-    // Every successful path conserves the item multiset across slots and
-    // armor. The whole-move rows are the runtime oracle
-    // `TestMoveStackIntoBackpackPublishesOnce` and
-    // `TestMoveStackMergesAndSwaps` (`runtime/inventory_test.go`) over the
-    // `core.Inventory.MoveStack` primitive.
     let cases: Vec<(InventoryRecord, Command)> = vec![
         (
             record(0, &[(1, stack(ITEM_STONE, 7))], empty_armor()),
-            Command::MoveInventory(InventoryMove::try_new(1, 13).unwrap()),
-        ),
-        (
-            record(
-                0,
-                &[(0, stack(ITEM_STONE, 10)), (9, stack(ITEM_STONE, 60))],
-                empty_armor(),
+            Command::MenuClick(
+                MenuClick::try_new(
+                    MenuTarget::Inventory,
+                    MenuAction::Swap {
+                        slot: 13,
+                        hotbar: HotbarSlot::new(1).unwrap(),
+                    },
+                )
+                .unwrap(),
             ),
-            Command::MoveInventory(InventoryMove::try_new(0, 9).unwrap()),
-        ),
-        (
-            record(
-                0,
-                &[(2, stack(ITEM_GRASS, 3)), (10, stack(ITEM_DIRT, 4))],
-                empty_armor(),
-            ),
-            Command::MoveInventory(InventoryMove::try_new(2, 10).unwrap()),
-        ),
-        (
-            record(0, &[(0, stack(ITEM_STONE, 5))], empty_armor()),
-            Command::MovePartial(PartialMove::try_new(StackView::Inventory, 0, 4, false).unwrap()),
         ),
         (
             record(
@@ -687,7 +464,10 @@ fn conservation_and_duplicate_command() {
                 &[(0, stack(ITEM_STONE, 64)), (9, stack(ITEM_STONE, 63))],
                 empty_armor(),
             ),
-            Command::QuickMove(StackSource::try_new(StackView::Inventory, 0).unwrap()),
+            Command::MenuClick(
+                MenuClick::try_new(MenuTarget::Inventory, MenuAction::QuickMove { slot: 36 })
+                    .unwrap(),
+            ),
         ),
         (
             record(0, &[(0, armor_stack(ITEM_IRON_BOOTS, 195))], empty_armor()),
@@ -757,33 +537,20 @@ fn conservation_and_duplicate_command() {
     assert!(outcome.is_ok());
     assert_eq!(after, start);
 
-    // A duplicate whole move never double-applies: duplicate delivery is
-    // dropped by the ordering layer before any provider sees it
-    // (`engine_step.go` silently skips `Sequence <= lastSequence`), and the
-    // provider-visible remainder of that policy is the source-empty refusal
-    // of `core.Inventory.MoveStack` — replaying the identical envelope after
-    // the first settlement refuses with the record unchanged.
-    let moved_once = record(1, &[(1, stack(ITEM_STONE, 7))], empty_armor());
-    let duplicate = envelope(
-        session,
-        24,
-        Command::MoveInventory(InventoryMove::try_new(1, 13).unwrap()),
-    );
-    let (first, once) = settle(actor, moved_once, &duplicate);
-    assert!(first.is_ok());
-    assert_eq!(once.slots[13], stack(ITEM_STONE, 7));
-    assert_eq!(once.slots[1], ItemStack::default());
-    let (second, twice) = settle(actor, once, &duplicate);
-    assert!(second.is_err());
-    assert_eq!(twice, once);
-
-    // The provider owns only the player-command phase and requires a command:
-    // any other call shape refuses without effect.
     let shape_start = record(0, &[(0, stack(ITEM_STONE, 5))], empty_armor());
     let shape_envelope = envelope(
         session,
         25,
-        Command::MoveInventory(InventoryMove::try_new(0, 4).unwrap()),
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Inventory,
+                MenuAction::Swap {
+                    slot: 40,
+                    hotbar: HotbarSlot::new(0).unwrap(),
+                },
+            )
+            .unwrap(),
+        ),
     );
     let wrong_phase = RuleCall {
         phase: RulePhase::CompanionIntent,
@@ -803,16 +570,4 @@ fn conservation_and_duplicate_command() {
     let (outcome, after) = settle_call(actor, shape_start, missing_command);
     assert!(outcome.is_err());
     assert_eq!(after, shape_start);
-
-    // Crafting and container stack views belong to the crafting and container
-    // providers; this provider refuses them without effect (routing table:
-    // partial and quick moves split by view family).
-    for command in [
-        Command::MovePartial(PartialMove::try_new(StackView::Crafting, 0, 4, false).unwrap()),
-        Command::QuickMove(StackSource::try_new(StackView::Crafting, 0).unwrap()),
-    ] {
-        let (outcome, after) = settle(actor, shape_start, &envelope(session, 26, command));
-        assert!(outcome.is_err());
-        assert_eq!(after, shape_start);
-    }
 }

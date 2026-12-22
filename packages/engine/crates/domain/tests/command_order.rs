@@ -290,19 +290,25 @@ fn command_order_scratch_is_reusable_after_a_failure() {
 }
 
 #[test]
-fn command_order_envelope_rejects_zero_sequence_only_for_take_crafting_output() {
-    // Taking the crafting output has to take part in command acknowledgement,
-    // so a zero sequence cannot name it. Every other command carries no such
-    // rule and accepts a zero sequence, which is wire-valid.
-    assert_eq!(
+fn command_order_envelope_admits_zero_sequence_for_commands() {
+    assert!(
         CommandEnvelope::try_new(CommandEnvelopeParts {
             tick: RED_TICK,
             session: 1,
             sequence: 0,
             arrival_index: 0,
-            command: Command::TakeCraftingOutput,
-        }),
-        Err(DomainError::InvalidSequence)
+            command: Command::MenuClick(
+                domain::MenuClick::try_new(
+                    domain::MenuTarget::Inventory,
+                    domain::MenuAction::Pickup {
+                        slot: 0,
+                        primary: true,
+                    },
+                )
+                .unwrap(),
+            ),
+        })
+        .is_ok()
     );
     assert!(
         CommandEnvelope::try_new(CommandEnvelopeParts {

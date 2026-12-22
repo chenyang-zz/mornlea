@@ -254,6 +254,7 @@ fn companion_actor(id: CompanionId, position: [f32; 3]) -> ActorRecord {
 
 fn companion_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Companion(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),

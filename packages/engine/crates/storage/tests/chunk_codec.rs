@@ -175,7 +175,7 @@ fn logical_preflight_rejects_wire_length_above_decoded_cap() {
 fn logical_air_length_matches_current_slot_layout() {
     let save = all_air_save();
     let section_bytes = 16 * 24;
-    let expected = 28 + section_bytes + 32 * 19 + 32 * 21 + 16 * 144;
+    let expected = 28 + section_bytes + 32 * 19 + 32 * 29 + 16 * 144;
     let len = chunk_logical_len(&save).expect("air chunk");
     assert_eq!(len, expected);
     assert_len_matches_encode(&save);

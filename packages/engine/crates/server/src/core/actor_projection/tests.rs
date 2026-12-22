@@ -84,17 +84,17 @@ fn inventory() -> InventoryRecord {
     v.slots[9] = coal(64);
     v.slots[35] = coal(1);
     v.selected = HotbarSlot::new(5).unwrap();
-    // Storage preserves raw armor even when simulation would refuse its item.
     v.armor[1] = ItemStack {
-        item: u16::MAX,
-        count: u8::MAX,
-        durability: u16::MAX,
+        item: 59,
+        count: 1,
+        durability: 200,
     };
     v.crafting[0] = coal(2);
     v
 }
 fn runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),

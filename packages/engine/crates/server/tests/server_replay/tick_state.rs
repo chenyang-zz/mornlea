@@ -829,6 +829,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
     ctx.stage(RuleEffect::Actor(hostile)).unwrap();
     let runtime_key = ActorKey::Hostile(HostileId::try_new(12).unwrap());
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        drag: None,
         key: runtime_key,
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -1341,6 +1342,7 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         },
     });
     let before = ActorRuntime {
+        drag: None,
         key,
         controls: Some(raw),
         locomotion: domain::LocomotionState::default(),

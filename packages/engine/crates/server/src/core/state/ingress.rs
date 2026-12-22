@@ -161,9 +161,11 @@ impl<'a> TickContext<'a> {
         }
         if matches!(
             envelope.command(),
-            domain::Command::CloseContainer
-                | domain::Command::Resync(_)
-                | domain::Command::MoveContainer(_)
+            domain::Command::CloseContainer | domain::Command::Resync(_)
+        ) || matches!(
+            envelope.command(),
+            domain::Command::MenuClick(click)
+                if matches!(click.target(), domain::MenuTarget::Container(_))
         ) {
             return Ok(true);
         }

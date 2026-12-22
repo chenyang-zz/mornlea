@@ -380,11 +380,9 @@ impl AuthorityState {
                 .get(&key)
                 .copied()
                 .ok_or(CACHE_IDENTITY)?;
-            Some(
-                crate::rules::crafting::repack_all(inventory).ok_or(ServerError::Internal {
-                    invariant: "source player exit repack",
-                })?,
-            )
+            let (repacked, _overflow) =
+                crate::rules::menu::clear_inventory_with_crafting(inventory);
+            Some(repacked)
         } else {
             None
         };

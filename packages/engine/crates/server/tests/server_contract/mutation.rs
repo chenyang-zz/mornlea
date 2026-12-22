@@ -667,6 +667,7 @@ fn resolved_place_allows_unrelated_terrain_actor_and_runtime_change() {
             let sibling = companion_actor(companion_id(), [8.5, 64.0, 8.5]);
             ctx.stage(RuleEffect::Actor(sibling.clone())).unwrap();
             let runtime = ActorRuntime {
+                drag: None,
                 key: sibling.key,
                 controls: None,
                 locomotion: domain::LocomotionState::default(),
@@ -2341,7 +2342,11 @@ fn full_drop_slots_allow_exact_same_cell_mining_merge() {
             active: true,
             block_index: domain::chunk_block_index(target),
             stack: ItemStack {
-                item: if index == 0 { ITEM_STONE } else { ITEM_COAL },
+                item: if index == 0 {
+                    domain::items::ITEM_COBBLESTONE
+                } else {
+                    ITEM_COAL
+                },
                 count: if index == 0 { 63 } else { 64 },
                 durability: 0,
             },

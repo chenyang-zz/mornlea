@@ -87,6 +87,94 @@ pub(super) fn covers(
 /// allows it. Rotations and vertical flips are never in the semantics.
 /// This is the frozen recipe matcher shared by the take provider and the
 /// crafting publication.
+pub(crate) enum CraftMatch {
+    Shaped { index: usize, output: ItemStack },
+    Repair { output: ItemStack },
+}
+
+impl CraftMatch {
+    pub(crate) fn output(self) -> ItemStack {
+        match self {
+            Self::Shaped { output, .. } | Self::Repair { output } => output,
+        }
+    }
+}
+
+pub(crate) fn match_repair(
+    size: u8,
+    slots: &[ItemStack; CRAFTING_GRID_SLOTS],
+) -> Option<([usize; 2], ItemStack)> {
+    if size != 2 && size != 3 {
+        return None;
+    }
+    let extent = usize::from(size) * usize::from(size);
+    let mut found = [0usize; 2];
+    let mut count = 0usize;
+    for (index, stack) in slots.iter().enumerate() {
+        if stack.item == ITEM_NONE || stack.count == 0 {
+            continue;
+        }
+        if index >= extent || count >= 2 {
+            return None;
+        }
+        found[count] = index;
+        count += 1;
+    }
+    if count != 2 {
+        return None;
+    }
+    let first = slots[found[0]];
+    let second = slots[found[1]];
+    if first.item != second.item || first.count != 1 || second.count != 1 {
+        return None;
+    }
+    let max = domain::durability_max(first.item)?;
+    let d1 = u32::from(first.durability).min(u32::from(max));
+    let d2 = u32::from(second.durability).min(u32::from(max));
+    let bonus = u32::from(max) * 5 / 100;
+    let durability = (d1 + d2 + bonus).min(u32::from(max)) as u16;
+    if durability == 0 {
+        return None;
+    }
+    Some((
+        found,
+        ItemStack {
+            item: first.item,
+            count: 1,
+            durability,
+        },
+    ))
+}
+
+pub(crate) fn match_grid_any(
+    size: u8,
+    slots: &[ItemStack; CRAFTING_GRID_SLOTS],
+) -> Option<CraftMatch> {
+    if let Some((index, output)) = match_grid(size, slots) {
+        return Some(CraftMatch::Shaped { index, output });
+    }
+    match_repair(size, slots).map(|(_, output)| CraftMatch::Repair { output })
+}
+
+pub(crate) fn consume_grid_any(
+    size: u8,
+    slots: &[ItemStack; CRAFTING_GRID_SLOTS],
+) -> Option<([ItemStack; CRAFTING_GRID_SLOTS], ItemStack)> {
+    match match_grid_any(size, slots)? {
+        CraftMatch::Shaped { index, output } => {
+            let next = consume_grid(size, slots, &RECIPES[index])?;
+            Some((next, output))
+        }
+        CraftMatch::Repair { output } => {
+            let ([a, b], _) = match_repair(size, slots)?;
+            let mut next = *slots;
+            next[a] = ItemStack::default();
+            next[b] = ItemStack::default();
+            Some((next, output))
+        }
+    }
+}
+
 pub(crate) fn match_grid(
     size: u8,
     slots: &[ItemStack; CRAFTING_GRID_SLOTS],

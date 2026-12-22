@@ -168,8 +168,7 @@ pub(super) fn dispatch_rows(
     let active_keys = active_keys(context);
     drops::advance(context, &active_keys)?;
     furnaces::run(context, batch_call(RulePhase::FurnaceStep))?;
-    let furnace_interest = furnace_interest(context, &active_keys);
-    furnaces::advance(context, &furnace_interest)?;
+    furnaces::advance_active(context, &active_keys)?;
     fluids::run(context, batch_call(RulePhase::FluidRescan))?;
     let mut scope: BTreeSet<ChunkKey> = active_keys.iter().copied().collect();
     let fluid_delay = context

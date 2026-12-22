@@ -24,15 +24,15 @@ use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use domain::{
-    BlockPos, ChunkPos, Command, CommandEnvelope, CommandOrderScratch, ContainerRef, Dimension,
-    RejectReason, order_commands,
+    BlockPos, ChunkPos, Command, CommandEnvelope, CommandOrderScratch, Dimension, RejectReason,
+    order_commands,
 };
 
 use super::command_outcome::{CommandDisposition, RejectionStage};
 use super::contracts::{
-    ActorKey, ActorLifecycle, AuthorityInteraction, ChunkKey, ContainerSlots, FinalReducer,
-    InteractionKind, MAX_PLAYERS, PhaseReport, Resource, RuleCall, RulePhase, ServerError,
-    ServerPhase, SessionKey, SessionPhase, TickBudget, TickCounters, TickPublication,
+    ActorKey, ActorLifecycle, AuthorityInteraction, ChunkKey, FinalReducer, InteractionKind,
+    MAX_PLAYERS, PhaseReport, Resource, RuleCall, RulePhase, ServerError, ServerPhase, SessionKey,
+    SessionPhase, TickBudget, TickCounters, TickPublication,
 };
 use super::source_acquisition::SourceGoals;
 use super::source_companion_restore::{self, SourceCompanionBook};
@@ -40,7 +40,7 @@ use super::source_player_restore::{self, SourcePlayerBook};
 use super::state::{AuthorityState, TickContext};
 use crate::rules::{
     companions, containers, crafting, crops, drops, eating, environment, farmland, fluids,
-    furnaces, hostile_actions, hostile_actors, hostile_outcomes, inventory, mining, passives,
+    furnaces, hostile_actions, hostile_actors, hostile_outcomes, inventory, menu, mining, passives,
     player_motion, player_survival, projectiles, random_blocks, sleep, supports, tools,
     world_acquisition, world_mutation,
 };
@@ -56,10 +56,7 @@ use commands::admit_command;
 mod interaction;
 use interaction::{per_actor, route_door, route_interaction};
 mod interest;
-use interest::{
-    active_keys, active_players, dimension_counters, furnace_interest, mining_actors,
-    projectile_scopes,
-};
+use interest::{active_keys, active_players, dimension_counters, mining_actors, projectile_scopes};
 
 /// Companion intake drained per tick. The ingress ceiling owns the bound;
 /// this names the reducer's share of it.

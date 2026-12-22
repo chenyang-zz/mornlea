@@ -101,6 +101,7 @@ fn aggregate(state: u8) -> CompanionSave {
 }
 fn runtime(generation: u64, task: StoredCompanionTask) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Companion(id(1)),
         controls: None,
         locomotion: domain::LocomotionState::default(),

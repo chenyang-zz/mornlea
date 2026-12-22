@@ -27,16 +27,17 @@ pub(super) fn prepare_inventory(
     pickup_delay: u8,
     before: super::contracts::InventoryRecord,
 ) -> Result<PreparedDeathInventory, super::contracts::ServerError> {
-    let mut after = crate::rules::crafting::repack_all(before).ok_or(
-        super::contracts::ServerError::Internal {
-            invariant: "source player death crafting",
-        },
-    )?;
+    let (mut after, mut overflow) = crate::rules::menu::clear_inventory_with_crafting(before);
     let mut drops = Vec::new();
     if let Some(block) = crate::rules::hostile_outcomes::death_block(position) {
         let mut rehearsal = view.drop_rehearsal();
         for candidate in crate::rules::hostile_outcomes::death_candidates(view, dimension, block) {
-            for stack in after.slots.iter_mut().chain(after.armor.iter_mut()) {
+            for stack in after
+                .slots
+                .iter_mut()
+                .chain(after.armor.iter_mut())
+                .chain(overflow.iter_mut())
+            {
                 crate::rules::hostile_outcomes::drop_player_stack(
                     &mut rehearsal,
                     actor,

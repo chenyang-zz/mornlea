@@ -1,0 +1,13 @@
+{
+  "consumer": "mornlea_domain",
+  "rule": "menu-click",
+  "sequence": 2,
+  "target": {
+    "kind": "inventory"
+  },
+  "action": {
+    "kind": "pickup",
+    "slot": 45,
+    "primary": true
+  }
+}

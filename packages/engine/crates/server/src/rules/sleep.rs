@@ -395,6 +395,7 @@ fn entry_runtime(
         eating: None,
         bow: None,
         path: None,
+        drag: None,
         aux: ActorAux::Player {
             respawn: None,
             workbench: None,

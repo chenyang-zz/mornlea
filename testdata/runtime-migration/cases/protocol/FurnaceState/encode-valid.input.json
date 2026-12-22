@@ -23,5 +23,6 @@
     "durability": 0
   },
   "progress_ticks": 199,
-  "burn_ticks": 1600
+  "burn_ticks": 1600,
+  "burn_total": 1600
 }

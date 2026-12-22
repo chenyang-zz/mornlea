@@ -10,10 +10,24 @@ pub(super) fn inventory_event(record: &InventoryRecord) -> domain::InventoryStat
     for (index, held) in record.slots.iter().skip(9).enumerate() {
         backpack[index] = domain_stack(*held);
     }
-    domain::InventoryState::new(domain::InventoryStateParts {
+    let armor = domain_stacks(&record.armor);
+    let carried = domain_stack(record.carried);
+    domain::InventoryState::try_new(domain::InventoryStateParts {
         selected: record.selected,
         hotbar,
         backpack,
+        armor,
+        carried,
+    })
+    .unwrap_or_else(|_| {
+        domain::InventoryState::try_new(domain::InventoryStateParts {
+            selected: record.selected,
+            hotbar,
+            backpack,
+            armor: [ItemStack::EMPTY; 4],
+            carried: ItemStack::EMPTY,
+        })
+        .expect("empty armor and carried are valid")
     })
 }
 
@@ -41,10 +55,12 @@ pub(super) fn container_event(
         ContainerSlots::Furnace {
             slots,
             fuel,
+            burn_total,
             progress,
         } => {
             let progress_ticks = u8::try_from(*progress).ok().filter(|value| *value < 200)?;
             let burn_ticks = u16::try_from(*fuel).ok()?;
+            let burn_total = u16::try_from(*burn_total).ok()?;
             domain::FurnaceState::try_new(domain::FurnaceStateParts {
                 container: reference,
                 input: domain_stack(slots[0]),
@@ -52,6 +68,7 @@ pub(super) fn container_event(
                 output: domain_stack(slots[2]),
                 progress_ticks,
                 burn_ticks,
+                burn_total,
             })
             .ok()
             .map(Event::FurnaceState)

@@ -946,11 +946,14 @@ fn inv_state(
         backpack[0] =
             domain::ItemStack::try_new(domain::items::ITEM_ARROW, arrows_in_backpack, 0).unwrap();
     }
-    domain::InventoryState::new(domain::InventoryStateParts {
+    domain::InventoryState::try_new(domain::InventoryStateParts {
         selected: domain::HotbarSlot::new(0).unwrap(),
         hotbar,
         backpack,
+        armor: [domain::ItemStack::EMPTY; domain::items::ARMOR_SLOTS],
+        carried: domain::ItemStack::EMPTY,
     })
+    .unwrap()
 }
 
 fn forward_control(primary: bool) -> PlayerControl {

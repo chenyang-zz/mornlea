@@ -164,17 +164,17 @@ pub(super) fn settle_player_death(
     let runtime = view.runtime(key).cloned().ok_or(REFUSAL)?;
     let tick = view.tick();
     let player_delay = environment.tunables.player_drop_pickup_delay_ticks();
-    let Some(repacked) = crafting::repack_all(before) else {
-        return Ok(Settlement::Skipped);
-    };
-    let mut after = repacked;
+    let (mut after, mut overflow) = crate::rules::menu::clear_inventory_with_crafting(before);
     let mut drops = Vec::new();
     if let Some(block) = death_block(record.motion.position().get()) {
         let mut rehearsal = view.drop_rehearsal();
-        // Source placement visits candidate chunks before inventory and armor
-        // slots; successful previews reserve capacity for the whole death.
         for candidate in death_candidates(&view, record.dimension, block) {
-            for stack in after.slots.iter_mut().chain(after.armor.iter_mut()) {
+            for stack in after
+                .slots
+                .iter_mut()
+                .chain(after.armor.iter_mut())
+                .chain(overflow.iter_mut())
+            {
                 drop_player_stack(
                     &mut rehearsal,
                     key,
@@ -252,6 +252,7 @@ pub(super) fn settle_player_death(
     settled_runtime.hurt_cooldown = 0;
     settled_runtime.eating = None;
     settled_runtime.bow = None;
+    settled_runtime.drag = None;
     let patch = InventoryPatch::try_new(key, before, after).map_err(|_| REFUSAL)?;
     let mut parts = vec![
         RuleEffect::Actor(settled),

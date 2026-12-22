@@ -87,31 +87,6 @@ pub(super) fn projectile_scopes(
     Ok(scopes)
 }
 
-/// Container references under the active keys whose staged record is a
-/// furnace, deduped. Chest references never enter the interest set: the
-/// furnace batch refuses a chest as a sequencing bug.
-pub(super) fn furnace_interest(
-    context: &TickContext<'_>,
-    active: &[ChunkKey],
-) -> Vec<ContainerRef> {
-    let view = context.read();
-    let mut refs = BTreeSet::new();
-    for key in active {
-        for reference in view.container_refs(*key) {
-            if reference.kind() != domain::ContainerKind::Furnace {
-                continue;
-            }
-            if view
-                .container(reference)
-                .is_some_and(|record| matches!(record.slots, ContainerSlots::Furnace { .. }))
-            {
-                refs.insert(reference);
-            }
-        }
-    }
-    refs.into_iter().collect()
-}
-
 /// Per-dimension attribution of one spent lane. Only dimensions with charged
 /// work appear; an idle tick reports neither.
 pub(super) fn dimension_counters(

@@ -212,25 +212,15 @@ fn native_move_settles_before_final_reach_invalidation() {
         ActorLifecycle::Active,
         Dimension::OVERWORLD,
     );
-    submit(
-        &mut state,
-        owner,
-        2,
-        Command::MoveContainer(
-            domain::ContainerMove::try_new(
-                reference.chunk(),
-                ContainerKind::Chest,
-                reference.slot(),
-                reference.generation(),
-                36,
-                0,
-            )
-            .unwrap(),
-        ),
-    );
+    let click = domain::MenuClick::try_new(
+        domain::MenuTarget::Container(reference),
+        domain::MenuAction::QuickMove { slot: 0 },
+    )
+    .unwrap();
+    submit(&mut state, owner, 2, Command::MenuClick(click));
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
-        state.residents().inventories[&ActorKey::Player(owner)].slots[0],
+        state.residents().inventories[&ActorKey::Player(owner)].slots[8],
         storage(ITEM_DIRT, 5)
     );
     let events = events_for(&tick, owner);
@@ -269,7 +259,16 @@ fn native_crafting_move_precedes_complete_chest_state() {
         &mut state,
         owner,
         2,
-        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Swap {
+                    slot: 1,
+                    hotbar: HotbarSlot::new(0).unwrap(),
+                },
+            )
+            .unwrap(),
+        ),
     );
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick, owner);

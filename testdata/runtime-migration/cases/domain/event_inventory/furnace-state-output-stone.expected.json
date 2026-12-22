@@ -1,6 +1,6 @@
 {
-  "kind": "error",
-  "category": "invalid-value",
+  "kind": "ok",
+  "category": "furnace-state",
   "fields": {
     "burn_ticks": 1600,
     "container": {
@@ -28,6 +28,6 @@
       "item": 1
     },
     "progress_ticks": 199,
-    "rule": "furnace_state.output"
+    "burn_total": 1600
   }
 }

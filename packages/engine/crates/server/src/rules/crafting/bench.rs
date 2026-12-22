@@ -124,6 +124,10 @@ pub(crate) fn admit_bench_open(
             })?;
         effects.push(RuleEffect::Inventory(patch));
     }
+    let drag_set = ctx
+        .read()
+        .runtime(actor)
+        .is_some_and(|staged| staged.drag.is_some());
     let anchor_settled = match ctx.read().runtime(actor) {
         Some(staged) => match &staged.aux {
             ActorAux::Player { workbench, .. } => *workbench == Some(hit.observed.pos),
@@ -131,7 +135,8 @@ pub(crate) fn admit_bench_open(
         },
         None => false,
     };
-    if !anchor_settled {
+    if !anchor_settled || drag_set {
+        runtime.drag = None;
         effects.push(RuleEffect::Runtime(runtime));
     }
     if ctx.read().viewer(session).is_some() {
@@ -167,7 +172,7 @@ pub(super) fn stage_bench_effects(
 /// missing record synthesizes neutral transients from the actor itself, the
 /// same fallback the sleep entry and the survival merge use instead of
 /// refusing a normal sequencing.
-pub(super) fn anchor_base(view: &AuthorityReadView<'_>, actor: ActorKey) -> Option<ActorRuntime> {
+pub(crate) fn anchor_base(view: &AuthorityReadView<'_>, actor: ActorKey) -> Option<ActorRuntime> {
     if let Some(staged) = view.runtime(actor) {
         return Some(staged.clone());
     }
@@ -194,6 +199,7 @@ pub(super) fn anchor_base(view: &AuthorityReadView<'_>, actor: ActorKey) -> Opti
         eating: None,
         bow: None,
         path: None,
+        drag: None,
         aux: ActorAux::Player {
             respawn: None,
             workbench: None,
@@ -251,71 +257,46 @@ pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<
     if before.crafting_size != CraftingSize::Workbench {
         return Err(failure);
     }
-    let after = closed_inventory(before).ok_or(failure)?;
-    stage_patch(ctx, actor, before, after).map_err(|_| failure)?;
-    // Source close marks both owner records even when the pack is unchanged.
+    let (after, drops) = crate::rules::menu::clear_inventory_on_close(before, true);
+    let mut effects = Vec::with_capacity(2 + drops.len());
+    if after != before {
+        let patch = InventoryPatch::try_new(actor, before, after).map_err(|_| failure)?;
+        effects.push(RuleEffect::Inventory(patch));
+    }
+    if let ActorKey::Player(session) = actor {
+        for (index, stack) in drops.into_iter().enumerate() {
+            if let Ok(batch) = crate::rules::drops::prepare_player_drop_checked(
+                ctx,
+                session,
+                ctx.read().tick().wrapping_add(index as u64),
+                stack,
+            ) {
+                effects.push(RuleEffect::Drops(batch));
+            }
+        }
+        if let Some(mut runtime) = ctx.read().runtime(actor).cloned()
+            && runtime.drag.take().is_some()
+        {
+            effects.push(RuleEffect::Runtime(runtime));
+        }
+    }
+    if !effects.is_empty() {
+        ctx.stage(RuleEffect::Compound(effects))
+            .map_err(|_| failure)?;
+    }
     if let ActorKey::Player(session) = actor {
         ctx.record_crafting_command_publication_dirty(session);
+        ctx.record_inventory_publication_dirty(session);
     }
     Ok(())
 }
-/// Previews only the extended bench cells before returning to a personal grid.
-/// A failed credit leaves the caller's record unchanged.
-pub(crate) fn closed_inventory(before: InventoryRecord) -> Option<InventoryRecord> {
-    if before.crafting_size != CraftingSize::Workbench {
-        return Some(before);
-    }
-    let mut slots = before.slots;
-    for cell in PERSONAL_GRID_EXTENT..CRAFTING_GRID_SLOTS {
-        let held = before.crafting[cell];
-        if held.item == ITEM_NONE {
-            continue;
-        }
-        let (next, leftover) = add_stack(&slots, held);
-        if leftover.count != 0 {
-            return None;
-        }
-        slots = next;
-    }
-    let mut after = before;
-    after.slots = slots;
-    for cell in PERSONAL_GRID_EXTENT..CRAFTING_GRID_SLOTS {
-        after.crafting[cell] = ItemStack::default();
-    }
-    after.crafting_size = CraftingSize::Personal;
-    Some(after)
-}
-/// Recovers all nine grid cells into the pack and returns the grid to the
-/// personal size (`repackCraftingAll` in
-/// `packages/server/sim/entity/crafting.go`). The rehearsal runs first
-/// through the shared repack invariant, then the credit loop replays the
-/// same cell order through the pickup order; any leftover refuses the whole
-/// recovery with no partial credit, so the caller keeps every cell. The
-/// death settlement consumes this helper before its per-slot drop walk. Not
-/// yet staged by any provider; the allow marks the landing until the death
-/// node stages its first compound.
-#[allow(dead_code)]
+#[cfg(test)]
+use crate::contracts::InventoryRecord;
+
+#[cfg(test)]
 pub(crate) fn repack_all(before: InventoryRecord) -> Option<InventoryRecord> {
-    if !can_repack(&before.slots, &before.crafting) {
-        return None;
-    }
-    let mut slots = before.slots;
-    for cell in 0..CRAFTING_GRID_SLOTS {
-        let held = before.crafting[cell];
-        if held.item == ITEM_NONE {
-            continue;
-        }
-        let (next, leftover) = add_stack(&slots, held);
-        if leftover.count != 0 {
-            return None;
-        }
-        slots = next;
-    }
-    let mut after = before;
-    after.slots = slots;
-    after.crafting = [ItemStack::default(); CRAFTING_GRID_SLOTS];
-    after.crafting_size = CraftingSize::Personal;
-    Some(after)
+    let (after, drops) = crate::rules::menu::clear_inventory_with_crafting(before);
+    drops.is_empty().then_some(after)
 }
 pub(super) struct RayHit {
     observed: BlockObservation,

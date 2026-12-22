@@ -2,7 +2,9 @@ use super::*;
 use crate::core::command_outcome::CommandDisposition;
 use crate::core::contracts::{ServerLimits, TickBudget};
 use crate::core::state::AuthorityState;
-use domain::{CommandEnvelopeParts, ContainerKind, ContainerRef, StackSource};
+use domain::{
+    CommandEnvelopeParts, ContainerKind, ContainerRef, MenuAction, MenuClick, MenuTarget,
+};
 
 #[test]
 fn inline_drop_adapter_ownership_and_readiness() {
@@ -22,31 +24,28 @@ fn inline_drop_adapter_ownership_and_readiness() {
         })
         .unwrap()
     };
-    for command in [
-        Command::DropSelectedItem,
-        Command::DropStack(StackSource::try_new(StackView::Inventory, 0).unwrap()),
-        Command::DropStack(StackSource::try_new(StackView::Crafting, 0).unwrap()),
-    ] {
-        assert_eq!(
-            admit_inline(&mut context, &make(command)),
-            Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady))
-        );
-        assert_eq!(
-            settle_inline_command(&mut context, &make(command)),
-            if matches!(command, Command::DropSelectedItem) {
-                Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady))
-            } else {
-                Err(ServerError::Internal {
-                    invariant: "inline drop owner",
-                })
-            }
-        );
-    }
+    assert_eq!(
+        admit_inline(&mut context, &make(Command::DropSelectedItem)),
+        Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady))
+    );
+    assert_eq!(
+        settle_inline_command(&mut context, &make(Command::DropSelectedItem)),
+        Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady))
+    );
     let reference =
         ContainerRef::try_new(ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1).unwrap();
     for command in [
         Command::CloseContainer,
-        Command::DropStack(StackSource::try_new(StackView::Container(reference), 36).unwrap()),
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Container(reference),
+                MenuAction::ThrowSlot {
+                    slot: 36,
+                    whole: true,
+                },
+            )
+            .unwrap(),
+        ),
     ] {
         assert_eq!(
             admit_inline(&mut context, &make(command)),

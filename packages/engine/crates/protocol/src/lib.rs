@@ -40,6 +40,7 @@ mod item_drop;
 mod item_stack;
 mod keep_alive;
 mod login;
+mod menu_click;
 mod passive;
 mod place;
 mod player;
@@ -49,8 +50,6 @@ mod remote_player;
 mod request_chunk_resync;
 mod select_hotbar;
 mod semantic;
-mod stack_move;
-mod take_crafting_output;
 mod till_soil;
 mod varint;
 
@@ -124,7 +123,7 @@ pub use hostile::{
     HostileSpawnRecord, HostileState, HostileStateRecord, MAX_HOSTILE_RECORDS,
 };
 pub use inventory_state::{
-    BACKPACK_SLOTS, HOTBAR_SLOTS, INVENTORY_STATE_WIRE_BYTES, InventoryState,
+    ARMOR_SLOTS, BACKPACK_SLOTS, HOTBAR_SLOTS, INVENTORY_STATE_WIRE_BYTES, InventoryState,
 };
 pub use item_drop::{
     DROP_ID_WIRE_BYTES, DropId, ITEM_DROP_WIRE_BYTES, ItemDrop, ItemDropRemoves, ItemDropUpserts,
@@ -140,6 +139,13 @@ pub use login::{
     LOGIN_INVALID_IDENTITY, LOGIN_PLAYER_DATA_CORRUPT, LOGIN_PROTOCOL_VIOLATION, LOGIN_SERVER_FULL,
     LOGIN_STORE_UNAVAILABLE, LOGIN_VIEW_DISTANCE_MAX, LOGIN_VIEW_DISTANCE_MIN, LoginAdmissionError,
     LoginReject, LoginStart, LoginSuccess, MAX_SMALL_PAYLOAD_BYTES, admit_login,
+};
+pub use menu_click::{
+    DRAG_MODE_EVEN_SPLIT, DRAG_MODE_SINGLE_EACH, MENU_ACTION_PICKUP, MENU_ACTION_PICKUP_ALL,
+    MENU_ACTION_QUICK_CRAFT_ADD, MENU_ACTION_QUICK_CRAFT_END, MENU_ACTION_QUICK_CRAFT_START,
+    MENU_ACTION_QUICK_MOVE, MENU_ACTION_SWAP, MENU_ACTION_THROW_CARRIED, MENU_ACTION_THROW_SLOT,
+    MENU_CLICK_WIRE_BYTES, MENU_TARGET_CONTAINER, MENU_TARGET_INVENTORY, MENU_TARGET_WORKBENCH,
+    MenuClick,
 };
 pub use passive::{
     MAX_PASSIVE_RECORDS, MAX_PASSIVE_SPAWN_RECORDS, MAX_PASSIVE_STATE_RECORDS,
@@ -172,13 +178,6 @@ pub use remote_player::{
 pub use request_chunk_resync::RequestChunkResync;
 pub use select_hotbar::SelectHotbar;
 pub use semantic::PlayIntent;
-pub use stack_move::{
-    CHEST_VIEW_SLOTS, CRAFTING_GRID_SLOTS, DropStack, FURNACE_OUTPUT_SLOT, FURNACE_VIEW_SLOTS,
-    GRID_CRAFTING_VIEW_SLOTS, INVENTORY_SLOTS, MoveContainerStack, MoveCraftingStack,
-    MoveInventoryStack, MoveStackPartial, QuickMoveStack, STACK_VIEW_CONTAINER,
-    STACK_VIEW_CRAFTING, STACK_VIEW_INVENTORY,
-};
-pub use take_crafting_output::TakeCraftingOutput;
 pub use till_soil::TillSoil;
 pub use varint::{decode_uvarint, encode_uvarint};
 

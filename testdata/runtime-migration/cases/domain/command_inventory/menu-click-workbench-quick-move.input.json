@@ -1,0 +1,12 @@
+{
+  "consumer": "mornlea_domain",
+  "rule": "menu-click",
+  "sequence": 3,
+  "target": {
+    "kind": "workbench"
+  },
+  "action": {
+    "kind": "quick-move",
+    "slot": 45
+  }
+}

@@ -963,6 +963,7 @@ fn height_actor(
     )
     .unwrap();
     let runtime = ActorRuntime {
+        drag: None,
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -1526,6 +1527,7 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
     )
     .unwrap();
     let runtime = ActorRuntime {
+        drag: None,
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -3070,6 +3072,7 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
     )
     .unwrap();
     let runtime = ActorRuntime {
+        drag: None,
         key: cow,
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -3410,6 +3413,7 @@ fn passive_snow_actual_custom_stage(
     )
     .unwrap();
     let runtime = ActorRuntime {
+        drag: None,
         key: cow,
         controls: None,
         locomotion: domain::LocomotionState::default(),

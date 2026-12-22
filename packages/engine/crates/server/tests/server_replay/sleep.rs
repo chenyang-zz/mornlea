@@ -213,6 +213,7 @@ fn stage_controls(
 ) {
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
+            drag: None,
             key: actor,
             controls: Some(PlayerControl::new(PlayerControlParts {
                 movement: Movement {
@@ -859,6 +860,7 @@ fn night_entry_preserves_staged_workbench_anchor() {
     );
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
+            drag: None,
             key: server::contracts::ActorKey::Player(one),
             controls: None,
             locomotion: domain::LocomotionState::default(),

@@ -51,73 +51,13 @@ pub(super) fn consume_first_item(
     None
 }
 
-/// Credits one stack into the unified inventory, the exact
-/// `core.Inventory.AddStack` phase order (`packages/shared/core/inventory.go`):
-/// hotbar merge, hotbar empty, backpack merge, backpack empty, each phase in
-/// ascending slot order with per-item stack-limit splitting. Returns the
-/// next slots and any remainder that did not fit.
-fn credit_stack(
-    mut slots: [ItemStack; INVENTORY_SLOTS],
-    source: ItemStack,
-) -> ([ItemStack; INVENTORY_SLOTS], ItemStack) {
-    if source.item == ITEM_NONE || !source.is_valid() {
-        return (slots, source);
-    }
-    let Some(limit) = domain::item_stack_limit(source.item) else {
-        return (slots, source);
-    };
-    let mut remaining = source.count;
-    for (first, last, merge) in [
-        (0usize, HOTBAR_SLOTS, true),
-        (0, HOTBAR_SLOTS, false),
-        (HOTBAR_SLOTS, INVENTORY_SLOTS, true),
-        (HOTBAR_SLOTS, INVENTORY_SLOTS, false),
-    ] {
-        for current in slots.iter_mut().take(last).skip(first) {
-            if remaining == 0 {
-                break;
-            }
-            if merge {
-                if current.item != source.item || current.count >= limit {
-                    continue;
-                }
-            } else if current.item != ITEM_NONE {
-                continue;
-            }
-            let base = if merge { current.count } else { 0 };
-            let moved = (limit - base).min(remaining);
-            *current = ItemStack {
-                item: source.item,
-                count: base + moved,
-                durability: source.durability,
-            };
-            remaining -= moved;
-        }
-        if remaining == 0 {
-            return (slots, ItemStack::default());
-        }
-    }
-    (
-        slots,
-        ItemStack {
-            item: source.item,
-            count: remaining,
-            durability: source.durability,
-        },
-    )
-}
-
-/// Credits a whole output batch into a copy of one inventory; any stack that
-/// does not fully fit refuses the whole batch with nothing applied, the
-/// all-or-nothing staging of `CompanionMineContainerStaging`
-/// (`packages/server/sim/entity/mining.go`).
 pub(super) fn credit_batch(
     inventory: &InventoryRecord,
     stacks: &[ItemStack],
 ) -> Option<InventoryRecord> {
     let mut slots = inventory.slots;
     for stack in stacks {
-        let (next, leftover) = credit_stack(slots, *stack);
+        let (next, leftover) = crate::rules::menu::transfer::insert_into_inventory(slots, *stack);
         if leftover.item != ITEM_NONE || leftover.count != 0 {
             return None;
         }

@@ -154,8 +154,8 @@ impl AuthorityState {
                 let crafting = (record.crafting, record.crafting_size);
                 if view.last_crafting.as_ref() != Some(&crafting) || crafting_dirty {
                     let extent = crate::rules::crafting::grid_extent(record.crafting_size);
-                    let matched = crate::rules::crafting::match_grid(extent, &record.crafting)
-                        .map(|(_, output)| domain_stack(output))
+                    let matched = crate::rules::crafting::match_grid_any(extent, &record.crafting)
+                        .map(|m| domain_stack(m.output()))
                         .unwrap_or(ItemStack::EMPTY);
                     if let Ok(state) = CraftingState::try_new(CraftingStateParts {
                         size: record.crafting_size,

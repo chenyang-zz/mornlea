@@ -451,6 +451,13 @@ def _crafting(value: object) -> bool:
     return parts["size"] != "Personal" or all(slot["item"] == 0 for slot in parts["slots"][4:])
 
 
+def _armor(value: object) -> bool:
+    if not _array(_stack, 4)(value):
+        return False
+    slots = cast(list[dict[str, int]], value)
+    return all(slots[i]["item"] in (0, 58 + i) for i in range(4))
+
+
 def _furnace(value: object) -> bool:
     if not _struct(
         container=_container,
@@ -459,14 +466,18 @@ def _furnace(value: object) -> bool:
         output=_stack,
         progress_ticks=_word(0, 199),
         burn_ticks=_word(0, 1600),
+        burn_total=_word(0, 1600),
     )(value):
         return False
     parts = cast(dict[str, Any], value)
+    burn_ticks = parts["burn_ticks"]
+    burn_total = parts["burn_total"]
+    valid_burn = (burn_ticks == 0 and burn_total == 0) or (1 <= burn_ticks <= burn_total <= 1600)
     return (
         parts["container"]["kind"] == "Furnace"
-        and parts["input"]["item"] in (0, 6, 18, 27, 53)
-        and parts["fuel"]["item"] in (0, 5)
-        and parts["output"]["item"] in (0, 7, 23, 24, 54)
+        and valid_burn
+        and parts["fuel"]["item"] in (0, 5, 14, 20, 21, 25, 37, 38, 43, 47, 57)
+        and parts["output"]["item"] in (0, 1, 7, 17, 23, 24, 54)
     )
 
 
@@ -485,7 +496,13 @@ def _mining_active(value: object) -> bool:
 
 
 _inventory_view = _union(
-    Inventory=_struct(selected=_word(0, 8), hotbar=_array(_stack, 9), backpack=_array(_stack, 27)),
+    Inventory=_struct(
+        selected=_word(0, 8),
+        hotbar=_array(_stack, 9),
+        backpack=_array(_stack, 27),
+        armor=_armor,
+        carried=_stack,
+    ),
     Crafting=_crafting,
     Furnace=_furnace,
     Chest=_chest,
@@ -587,16 +604,10 @@ _RECORD_SCHEMAS = {
             "BoneMeal",
             "CollectWater",
             "PlaceWater",
-            "MoveInventory",
-            "MoveCrafting",
-            "MoveContainer",
+            "MenuClick",
             "CloseContainer",
             "DropSelectedItem",
-            "TakeCraftingOutput",
             "EquipArmor",
-            "MovePartial",
-            "QuickMove",
-            "DropStack",
             "Chat",
         ),
         receipt=_union(

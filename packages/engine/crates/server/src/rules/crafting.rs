@@ -43,7 +43,7 @@
 //! input debit and the grid side of a settlement are one atomic staging: a
 //! refused rehearsal stages nothing and the whole view is unchanged.
 use domain::items::{
-    INVENTORY_SLOTS, ITEM_ARROW, ITEM_BED, ITEM_BREAD, ITEM_CHEST, ITEM_COAL, ITEM_DOOR,
+    ITEM_ARROW, ITEM_BED, ITEM_BREAD, ITEM_CHEST, ITEM_COAL, ITEM_COBBLESTONE, ITEM_DOOR,
     ITEM_EMPTY_BUCKET, ITEM_FURNACE, ITEM_GLASS, ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_BOOTS,
     ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_INGOT, ITEM_IRON_LEGGINGS,
     ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_LIGHT_BLOCK, ITEM_NONE, ITEM_OAK_LOG, ITEM_OAK_PLANKS,
@@ -51,34 +51,22 @@ use domain::items::{
     ITEM_TORCH, ITEM_WHEAT, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
 };
 use domain::{
-    BlockPos, ChunkPos, Command, CommandEnvelope, CraftingSize, Dimension, LookAngles,
-    RejectReason, StackView,
+    BlockPos, ChunkPos, Command, CommandEnvelope, CraftingSize, Dimension, LookAngles, RejectReason,
 };
 use storage::ItemStack;
 
 use crate::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, BlockObservation, ChunkKey,
-    InventoryPatch, InventoryRecord, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
-    SessionKey,
+    InventoryPatch, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
-use crate::rules::stack_transfer;
 use crate::state::{AuthorityReadView, TickContext};
 
 /// Crafting grid cells (`core.CraftingGridSlots`,
 /// `packages/shared/core/recipe.go`).
 const CRAFTING_GRID_SLOTS: usize = 9;
 
-/// Personal grid extent: the 2x2 cells a personal grid owns
-/// (`CraftingGridSizePersonal`, `packages/server/sim/entity/crafting.go`).
-const PERSONAL_GRID_EXTENT: usize = 4;
-
-/// First pack slot of the unified crafting view: grid `0..8`, backpack
-/// `9..44` (`craftingViewSlots`, `packages/server/sim/entity/crafting.go`).
-const CRAFT_VIEW_PACK_FIRST: usize = CRAFTING_GRID_SLOTS;
-
-/// Workbench block (`core.WorkbenchID`).
 const WORKBENCH_BLOCK: u16 = 45;
 
 /// One trimmed fixed-shape recipe (`core.RecipePattern`,
@@ -97,20 +85,20 @@ struct RecipePattern {
 mod recipes;
 use self::recipes::RECIPES;
 mod matching;
-use self::matching::consume_grid;
-pub(crate) use self::matching::{grid_extent, match_grid};
+pub(crate) use self::matching::{consume_grid_any, grid_extent, match_grid_any};
 mod views;
-pub(crate) use self::views::{add_stack, can_repack, set_view_slot, view_slot};
-use self::views::{applied_report, move_view_stack, quick_move_view, stage_patch};
+use self::views::applied_report;
+#[cfg(test)]
+use self::views::stage_patch;
+pub(crate) use self::views::{add_stack, can_repack};
 mod commands;
-pub(crate) use self::commands::admit_command;
 pub use self::commands::run;
 mod bench;
 #[cfg(test)]
+use self::bench::repack_all;
+#[cfg(test)]
 use self::bench::stage_bench_effects;
-pub(crate) use self::bench::{
-    OpenOutcome, admit_bench_open, closed_inventory, repack_all, settle_bench_open,
-};
+pub(crate) use self::bench::{OpenOutcome, admit_bench_open, anchor_base, settle_bench_open};
 use self::bench::{anchor_valid, close_bench};
 #[cfg(test)]
 mod tests;

@@ -101,6 +101,7 @@ fn live_commit_captures_all_slots_once_and_pins_old_blocks() {
             ContainerSlots::Furnace {
                 slots,
                 fuel,
+                burn_total,
                 progress,
             } => {
                 slots[0] = ItemStack {
@@ -109,6 +110,7 @@ fn live_commit_captures_all_slots_once_and_pins_old_blocks() {
                     durability: 0,
                 };
                 *fuel = 20;
+                *burn_total = 20;
                 *progress = 3;
             }
         }
@@ -495,6 +497,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
     let mut after_inventory = inventory;
     after_inventory.selected = HotbarSlot::new(1).unwrap();
     let runtime = ActorRuntime {
+        drag: None,
         key: actor,
         controls: None,
         locomotion: domain::LocomotionState::default(),

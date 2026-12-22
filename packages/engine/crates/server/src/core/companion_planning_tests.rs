@@ -766,6 +766,7 @@ fn current_world_closed_or_failed_authority_is_outer_error_unchanged() {
 /// seam requires of a live companion.
 pub(crate) fn companion_runtime_record(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Companion(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),

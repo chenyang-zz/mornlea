@@ -61,11 +61,14 @@ fn inventory_state(
     for (index, value) in backpack {
         backpack_slots[*index] = *value;
     }
-    InventoryState::new(InventoryStateParts {
+    InventoryState::try_new(InventoryStateParts {
         selected: hotbar_slot(selected),
         hotbar: hotbar_slots,
         backpack: backpack_slots,
+        armor: [ItemStack::EMPTY; 4],
+        carried: ItemStack::EMPTY,
     })
+    .expect("checked inventory state")
 }
 
 fn inventory_event(state: InventoryState) -> Event {
@@ -306,11 +309,14 @@ fn complete_nine_hotbar_and_twenty_seven_backpack_layout() {
     for (index, slot) in expected_backpack.iter_mut().enumerate() {
         *slot = stack(2, u8::try_from(index + 1).expect("backpack count"));
     }
-    let state = InventoryState::new(InventoryStateParts {
+    let state = InventoryState::try_new(InventoryStateParts {
         selected: hotbar_slot(8),
         hotbar: expected_hotbar,
         backpack: expected_backpack,
-    });
+        armor: [ItemStack::EMPTY; 4],
+        carried: ItemStack::EMPTY,
+    })
+    .expect("checked inventory state");
     commit(&mut provider, inventory_event(state));
 
     let fixture = view_fixture();

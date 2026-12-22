@@ -48,6 +48,8 @@ fn empty_inventory() -> InventoryStateParts {
         selected: HotbarSlot::new(8).expect("the last hotbar slot is selectable"),
         hotbar: [ItemStack::EMPTY; HOTBAR_SLOTS],
         backpack: [ItemStack::EMPTY; BACKPACK_SLOTS],
+        armor: [ItemStack::EMPTY; domain::items::ARMOR_SLOTS],
+        carried: ItemStack::EMPTY,
     }
 }
 
@@ -73,6 +75,7 @@ fn seed_furnace() -> FurnaceStateParts {
         output: ItemStack::try_new(7, 1, 0).expect("an iron ingot is a registered product"),
         progress_ticks: 199,
         burn_ticks: 1600,
+        burn_total: 1600,
     }
 }
 
@@ -87,7 +90,7 @@ fn empty_crafting(size: CraftingSize) -> CraftingStateParts {
 
 #[test]
 fn event_inventory_state_all_empty_with_selected_eight_is_admitted() {
-    let state = InventoryState::new(empty_inventory());
+    let state = InventoryState::try_new(empty_inventory()).unwrap();
 
     assert_eq!(state.selected().get(), 8);
     assert_eq!(state.hotbar().len(), HOTBAR_SLOTS);
@@ -117,7 +120,7 @@ fn event_inventory_state_keeps_the_selected_slot_and_every_stack() {
     parts.hotbar[8] = ItemStack::try_new(5, 1, 0).expect("coal is valid");
     parts.backpack[26] = ItemStack::try_new(7, 1, 0).expect("an iron ingot is valid");
 
-    let state = InventoryState::new(parts);
+    let state = InventoryState::try_new(parts).unwrap();
 
     assert_eq!(state.selected().get(), 0);
     assert_eq!(state.hotbar()[0], ItemStack::try_new(1, 64, 0).unwrap());
@@ -187,29 +190,25 @@ fn event_inventory_furnace_seed_is_admitted_and_keeps_every_field() {
     idle.output = ItemStack::EMPTY;
     idle.progress_ticks = 0;
     idle.burn_ticks = 0;
+    idle.burn_total = 0;
     assert!(FurnaceState::try_new(idle).is_ok());
 }
 
 #[test]
 fn event_inventory_furnace_accepts_every_smelting_input() {
-    // The input whitelist is exactly the Go `core.SmeltingOutput` key set, so
-    // each of the four inputs is admitted on its own seed row.
-    for input in [6u16, 18, 27, 53] {
+    for input in [6u16, 18, 27, 53, 16, 1] {
         let mut parts = seed_furnace();
-        parts.input = ItemStack::try_new(input, 1, 0).expect("a registered smelting input");
+        parts.input = ItemStack::try_new(input, 1, 0).expect("a registered item");
         assert!(
             FurnaceState::try_new(parts).is_ok(),
-            "smelting input {input} must be admitted"
+            "furnace input {input} must be admitted"
         );
     }
 }
 
 #[test]
 fn event_inventory_furnace_accepts_every_smelting_product() {
-    // The output whitelist is exactly the Go product set, so each product is
-    // admitted: the authority writes one of them into the output slot in the
-    // same tick it sends the state.
-    for output in [7u16, 23, 24, 54] {
+    for output in [1u16, 7, 17, 23, 24, 54] {
         let mut parts = seed_furnace();
         parts.output = ItemStack::try_new(output, 1, 0).expect("a registered smelting product");
         assert!(
@@ -217,15 +216,14 @@ fn event_inventory_furnace_accepts_every_smelting_product() {
             "smelting product {output} must be admitted"
         );
     }
-    // The whitelist is read from the shared smelting tables rather than listed
-    // again here, so the domain predicates and the record agree by
-    // construction.
     assert!(smelting_output(6) == Some(7));
+    assert!(smelting_output(16) == Some(1));
+    assert!(smelting_output(1) == Some(17));
     assert!(is_smelting_product(54));
 }
 
 #[test]
-fn event_inventory_furnace_rejects_a_fuel_that_is_not_coal() {
+fn event_inventory_furnace_rejects_a_fuel_that_is_not_in_fuel_table() {
     let mut parts = seed_furnace();
     parts.fuel = ItemStack::try_new(1, 1, 0).expect("a stone stack is valid");
     assert_eq!(
@@ -236,24 +234,20 @@ fn event_inventory_furnace_rejects_a_fuel_that_is_not_coal() {
 }
 
 #[test]
-fn event_inventory_furnace_rejects_an_input_that_is_not_smeltable() {
+fn event_inventory_furnace_accepts_any_valid_input_stack() {
     let mut parts = seed_furnace();
-    parts.input = ItemStack::try_new(1, 1, 0).expect("a stone stack is valid");
-    assert_eq!(
-        FurnaceState::try_new(parts),
-        Err(DomainError::InvalidFurnaceSlot),
-        "stone is a registered item but not a smelting input"
-    );
+    parts.input = ItemStack::try_new(2, 1, 0).expect("a dirt stack is valid");
+    assert!(FurnaceState::try_new(parts).is_ok());
 }
 
 #[test]
 fn event_inventory_furnace_rejects_an_output_that_is_not_a_product() {
     let mut parts = seed_furnace();
-    parts.output = ItemStack::try_new(1, 1, 0).expect("a stone stack is valid");
+    parts.output = ItemStack::try_new(2, 1, 0).expect("a dirt stack is valid");
     assert_eq!(
         FurnaceState::try_new(parts),
         Err(DomainError::InvalidFurnaceSlot),
-        "stone is a registered item but not a smelting product"
+        "dirt is a registered item but not a smelting product"
     );
 }
 
@@ -338,15 +332,9 @@ fn event_inventory_container_closed_accepts_both_kinds() {
 }
 
 #[test]
-fn event_inventory_records_carry_no_equipped_armor_slots() {
-    // Equipped armor stays outside these records, exactly as it stays outside
-    // the private player publication: the inventory mirror publishes the
-    // hotbar, the backpack, the crafting grid and the viewed container, and an
-    // armor array is a player-save concern no publication mirrors. The debug
-    // renderings below list every published field, so an added armor field
-    // fails here through the published shape.
-    let inventory = format!("{:?}", InventoryState::new(empty_inventory()));
-    for published in ["selected", "hotbar", "backpack"] {
+fn event_inventory_records_carry_expected_fields() {
+    let inventory = format!("{:?}", InventoryState::try_new(empty_inventory()).unwrap());
+    for published in ["selected", "hotbar", "backpack", "armor", "carried"] {
         assert!(
             inventory.contains(published),
             "inventory state must carry {published}"
@@ -370,6 +358,7 @@ fn event_inventory_records_carry_no_equipped_armor_slots() {
         "output",
         "progress_ticks",
         "burn_ticks",
+        "burn_total",
     ] {
         assert!(
             furnace.contains(published),
@@ -393,10 +382,10 @@ fn event_inventory_records_carry_no_equipped_armor_slots() {
     let closed = format!("{:?}", ContainerClosed::new(chest_ref()));
     assert!(closed.contains("container"), "closure must carry container");
 
-    for rendered in [&inventory, &crafting, &furnace, &chest, &closed] {
+    for rendered in [&crafting, &furnace, &chest, &closed] {
         assert!(
             !rendered.contains("armor"),
-            "no inventory or container publication carries an equipped armor slot"
+            "non-inventory records carry no armor field"
         );
     }
 }

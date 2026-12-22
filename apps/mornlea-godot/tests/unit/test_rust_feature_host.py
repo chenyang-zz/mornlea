@@ -421,7 +421,16 @@ def representative_records() -> list[list[dict[str, Any]]]:
     inventory = []
     value: Any
     for tag, value in (
-        ("Inventory", {"selected": 8, "hotbar": [empty] * 9, "backpack": [empty] * 27}),
+        (
+            "Inventory",
+            {
+                "selected": 8,
+                "hotbar": [empty] * 9,
+                "backpack": [empty] * 27,
+                "armor": [empty] * 4,
+                "carried": empty,
+            },
+        ),
         ("Crafting", {"size": "Personal", "slots": [empty] * 9, "output": empty}),
         ("Crafting", {"size": "Workbench", "slots": [empty] * 9, "output": empty}),
         (
@@ -433,6 +442,7 @@ def representative_records() -> list[list[dict[str, Any]]]:
                 "output": empty,
                 "progress_ticks": 199,
                 "burn_ticks": 1600,
+                "burn_total": 1600,
             },
         ),
         ("Chest", {"container": {**reference, "kind": "Chest", "slot": 15}, "items": [empty] * 27}),

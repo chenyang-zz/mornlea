@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use domain::{
     BlockPos, ChunkPos, CommandEnvelope, CommandText, CompanionId, ContainerRef, CraftingSize,
-    Dimension, DropId, FiniteVec3, HostileId, HotbarSlot, LookAngles, MotionState, PassiveId,
-    PlayerControl, PlayerId, ProjectileId, ProjectileKind, RejectReason, RoutedEvent,
-    SurvivalState, Weather, WorldState, registered_block,
+    Dimension, DragMode, DropId, FiniteVec3, HostileId, HotbarSlot, LookAngles, MenuTarget,
+    MotionState, PassiveId, PlayerControl, PlayerId, ProjectileId, ProjectileKind, RejectReason,
+    RoutedEvent, SurvivalState, Weather, WorldState, registered_block,
 };
 use engine::native::contracts::PhysicsTuning;
 use protocol::{AdmittedLogin, PlayIntent, ServerPacket};
@@ -54,7 +54,7 @@ pub use mutation::{
 mod simulation;
 pub use simulation::{
     ActorAux, ActorRuntime, BowProgress, CompletedCompanionMine, EatingProgress, EnvironmentState,
-    PathState, RuleTunables,
+    MenuDragState, PathState, RuleTunables,
 };
 mod phases;
 pub use phases::{

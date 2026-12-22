@@ -159,11 +159,14 @@ fn inv_state(slot: u8, held: ItemStack, arrows: bool) -> InventoryState {
     if arrows {
         backpack[0] = domain::ItemStack::try_new(ITEM_ARROW, 1, 0).unwrap();
     }
-    InventoryState::new(InventoryStateParts {
+    InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(slot).unwrap(),
         hotbar,
         backpack,
+        armor: [domain::ItemStack::EMPTY; domain::items::ARMOR_SLOTS],
+        carried: domain::ItemStack::EMPTY,
     })
+    .unwrap()
 }
 fn setup_server_player(
     ctx: &mut TickContext<'_>,
@@ -221,6 +224,7 @@ fn setup_server_player(
     ))
     .unwrap();
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        drag: None,
         key: actor,
         controls: Some(player_control(true, false, look.yaw(), look.pitch())),
         locomotion: LocomotionState::default(),

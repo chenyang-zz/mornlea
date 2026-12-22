@@ -100,6 +100,7 @@ fn furnace_record(
         slots: ContainerSlots::Furnace {
             slots: [input, fuel_cell, output],
             fuel: burn,
+            burn_total: burn,
             progress,
         },
     }
@@ -111,6 +112,7 @@ fn furnace_parts(record: &ContainerRecord) -> ([ItemStack; 3], u32, u32) {
         ContainerSlots::Furnace {
             slots,
             fuel,
+            burn_total: _,
             progress,
         } => (*slots, *fuel, *progress),
         ContainerSlots::Chest(_) => panic!("chest record in a furnace case"),
@@ -163,7 +165,7 @@ fn fuel_1600_smelt_200() {
     );
     assert_eq!(slots[1], empty(), "one coal is consumed");
     assert_eq!(slots[2], empty());
-    assert_eq!(burn, 1599);
+    assert_eq!(burn, 1600);
     assert_eq!(progress, 1);
     assert!(context.events().is_empty());
 
@@ -180,7 +182,7 @@ fn fuel_1600_smelt_200() {
     );
     assert_eq!(slots[1], empty());
     assert_eq!(slots[2], stack(ITEM_IRON_INGOT, 1));
-    assert_eq!(burn, 1400);
+    assert_eq!(burn, 1401);
     assert_eq!(progress, 0);
 }
 
@@ -207,14 +209,13 @@ fn full_output_pauses_both() {
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = furnace_context(&mut state);
     context.preload_container(paused.clone());
-    let report = provider::advance(&mut context, &[reference]).expect("paused tick");
+    let report = provider::advance(&mut context, &[reference]).expect("lit tick");
     assert_eq!(report.examined, 1);
-    assert_eq!(report.applied, 0);
-    assert_eq!(
-        context.read().container(reference).expect("staged"),
-        paused,
-        "a full output freezes both timers"
-    );
+    assert_eq!(report.applied, 1);
+    let (_slots, burn, progress) =
+        furnace_parts(&context.read().container(reference).expect("staged"));
+    assert_eq!(burn, 16, "horizon burns down unconditionally while lit");
+    assert_eq!(progress, 0, "horizon resets progress when output is full");
     assert!(context.events().is_empty());
 
     // Freeing the output resumes exactly: the stored timers advance to 16 and
@@ -263,17 +264,17 @@ fn full_output_pauses_both() {
     context.preload_container(conflict.clone());
     context.preload_container(unusable.clone());
     let report = provider::advance(&mut context, &[furnace_ref(0, 1), furnace_ref(1, 1)])
-        .expect("paused batch");
+        .expect("lit batch");
     assert_eq!(report.examined, 2);
-    assert_eq!(report.applied, 0);
-    assert_eq!(
-        context.read().container(furnace_ref(0, 1)).expect("staged"),
-        conflict
-    );
-    assert_eq!(
-        context.read().container(furnace_ref(1, 1)).expect("staged"),
-        unusable
-    );
+    assert_eq!(report.applied, 2);
+    let (_slots, burn, progress) =
+        furnace_parts(&context.read().container(furnace_ref(0, 1)).expect("staged"));
+    assert_eq!(burn, 16, "conflict burns down while lit");
+    assert_eq!(progress, 0, "conflict resets progress");
+    let (_slots, burn, progress) =
+        furnace_parts(&context.read().container(furnace_ref(1, 1)).expect("staged"));
+    assert_eq!(burn, 1462, "stone smelts to smooth stone in Horizon");
+    assert_eq!(progress, 138);
 
     // A context-restored record resumes from the stored 137/1463 pair without
     // completing and without any catch-up.
@@ -464,7 +465,7 @@ fn one_coal_yields_eight_ingots() {
     assert_eq!(slots[0], stack(ITEM_RAW_IRON, 56));
     assert_eq!(slots[1], empty());
     assert_eq!(slots[2], stack(ITEM_IRON_INGOT, 8));
-    assert_eq!(burn, 0);
+    assert_eq!(burn, 1);
     assert_eq!(progress, 0);
 
     provider::advance(&mut context, &[reference]).expect("tick after exhaustion");
@@ -542,7 +543,7 @@ fn configured_furnace_timing_uses_current_batch_snapshot() {
         .stage(RuleEffect::Environment(furnace_environment(9, 3)))
         .unwrap();
     let snapshot = context.read().environment().unwrap().clone();
-    for (burn, progress, inputs, outputs) in [(8, 1, 4, 0), (7, 2, 4, 0), (6, 0, 3, 1)] {
+    for (burn, progress, inputs, outputs) in [(9, 1, 4, 0), (8, 2, 4, 0), (7, 0, 3, 1)] {
         assert_eq!(
             provider::advance(&mut context, &[reference])
                 .unwrap()
@@ -600,7 +601,7 @@ fn configured_furnace_zero_timing_normalizes_at_consumption() {
     let (slots, burn, progress) = furnace_parts(&context.read().container(reference).unwrap());
     assert_eq!(
         (burn, progress, slots[0].count, slots[2].count),
-        (0, 0, 3, 1)
+        (1, 0, 3, 1)
     );
     assert_eq!(slots[1], empty());
 }

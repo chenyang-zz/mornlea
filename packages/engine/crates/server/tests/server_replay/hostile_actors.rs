@@ -312,6 +312,7 @@ fn burn_call() -> RuleCall<'static> {
 
 fn fluid_runtime(key: ActorKey) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -1125,6 +1126,7 @@ fn fresh_skip_neutral_move_and_burn() {
     context.stage(RuleEffect::Actor(partial)).expect("timer");
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
+            drag: None,
             key: ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()),
             controls: None,
             locomotion: domain::LocomotionState::default(),

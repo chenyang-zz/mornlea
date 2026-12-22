@@ -10,8 +10,8 @@ use crate::core::contracts::{
     PhaseReport, Resource, RuleCall, RuleEffect, RulePhase, RuleReject, ServerError, SessionKey,
 };
 use crate::core::state::TickContext;
-use crate::rules::crafting::{add_stack, can_repack, grid_extent, set_view_slot, view_slot};
-use domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason, StackView};
+use crate::rules::crafting::{add_stack, can_repack};
+use domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason};
 use storage::ItemStack;
 
 const MAX_ACTIVE_KEYS: usize = 200;
@@ -274,8 +274,6 @@ pub fn settle_command(
 
 fn owns_inline(command: Command) -> bool {
     matches!(command, Command::DropSelectedItem)
-        || matches!(command, Command::DropStack(source)
-            if matches!(source.view(), StackView::Inventory | StackView::Crafting))
 }
 
 /// Live owner absence is an invariant; lifecycle refusal remains ordinary.
@@ -316,21 +314,6 @@ pub(crate) fn admit_inline(ctx: &mut TickContext<'_>, envelope: &CommandEnvelope
     }
     if !check_inline_owner(ctx, envelope, true)? {
         return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
-    }
-    if let Command::DropStack(source) = envelope.command()
-        && source.view() == StackView::Crafting
-        && source.slot() < 9
-    {
-        let session = SessionKey::from_raw(envelope.session()).expect("checked session");
-        let extent = grid_extent(
-            ctx.read()
-                .inventory(ActorKey::Player(session))
-                .expect("checked owner")
-                .crafting_size,
-        );
-        if source.slot() >= extent * extent {
-            return Ok(CommandDisposition::Refused(RejectReason::InvalidSlot));
-        }
     }
     ctx.defer(*envelope, RulePhase::Interaction)?;
     Ok(CommandDisposition::Settled(PhaseReport {
@@ -400,42 +383,13 @@ fn settle_owned(
             source.count = 1;
             source
         }
-        Command::DropStack(source) => {
-            let slot = usize::from(source.slot());
-            match source.view() {
-                StackView::Inventory => {
-                    let stack = before.slots[slot];
-                    after.slots[slot] = ItemStack::default();
-                    stack
-                }
-                StackView::Crafting => {
-                    let extent = usize::from(grid_extent(before.crafting_size));
-                    if slot < 9 && slot >= extent * extent {
-                        return Err(PlayerDropFailure::Refused(RejectReason::InvalidSlot));
-                    }
-                    let stack = view_slot(&before, slot);
-                    set_view_slot(&mut after, slot, ItemStack::default());
-                    stack
-                }
-                StackView::Container(_) => {
-                    return Err(PlayerDropFailure::Refused(RejectReason::InvalidInput));
-                }
-            }
-        }
         _ => return Err(PlayerDropFailure::Refused(RejectReason::InvalidInput)),
     };
     if source.count == 0 {
         return Err(PlayerDropFailure::Refused(RejectReason::InvalidSlot));
     }
-    if matches!(envelope.command(), Command::DropStack(_))
-        && !after.slots.iter().all(ItemStack::is_valid)
-    {
-        return Err(PlayerDropFailure::Refused(RejectReason::InvalidInput));
-    }
     let batch =
         prepare_player_drop_inner(ctx, session, envelope.sequence(), source, require_active)?;
-    // A debit frees capacity; repacking crafting inputs would add a credit-only
-    // veto absent from the source command contract.
     ctx.stage(RuleEffect::Compound(vec![
         RuleEffect::Inventory(
             InventoryPatch::try_new(actor, before, after).map_err(PlayerDropFailure::Trusted)?,
@@ -443,13 +397,7 @@ fn settle_owned(
         RuleEffect::Drops(batch),
     ]))
     .map_err(PlayerDropFailure::Trusted)?;
-    // A grid debit still publishes inventory intent even when the pack is equal.
     ctx.record_inventory_publication_dirty(session);
-    if matches!(envelope.command(), Command::DropStack(source)
-        if source.view() == StackView::Crafting && source.slot() < 9)
-    {
-        ctx.record_crafting_publication_dirty(session);
-    }
     Ok(PhaseReport {
         examined: 1,
         applied: 1,

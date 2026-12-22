@@ -381,6 +381,7 @@ fn neutral_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         eating: None,
         bow: None,
         path: None,
+        drag: None,
         aux,
     }
 }

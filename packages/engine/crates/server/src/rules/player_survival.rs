@@ -277,6 +277,7 @@ pub(crate) fn initial_runtime(record: &ActorRecord) -> Result<ActorRuntime, Serv
         eating: None,
         bow: None,
         path: None,
+        drag: None,
         aux: ActorAux::Player {
             respawn: bed_record(save),
             workbench: None,

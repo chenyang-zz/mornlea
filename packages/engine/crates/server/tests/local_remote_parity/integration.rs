@@ -24,11 +24,11 @@ use std::time::{Duration, Instant};
 use domain::PlayerId;
 use protocol::{
     AdmittedLogin, BoneMeal, CONTAINER_KIND_FURNACE, ChatCommand, ClientPacket, CloseContainer,
-    CollectWater, ContainerRef, DropSelectedItem, DropStack, EquipArmor, KeepAliveReply,
-    LoginStart, LoginSuccess, MoveContainerStack, MoveCraftingStack, MoveInventoryStack,
-    MoveStackPartial, OpenContainer, PlaceBlock, PlaceWater, PlayIntent, PlayerInput,
-    ProtocolCodec, QuickMoveStack, RequestChunkResync, SelectHotbar, ServerPacket, State,
-    TakeCraftingOutput, TillSoil, admit_login, read_frame_ref, write_frame,
+    CollectWater, ContainerRef, DropSelectedItem, EquipArmor, KeepAliveReply, LoginStart,
+    LoginSuccess, MENU_ACTION_PICKUP, MENU_ACTION_QUICK_MOVE, MENU_ACTION_THROW_SLOT,
+    MENU_TARGET_CONTAINER, MENU_TARGET_INVENTORY, MENU_TARGET_WORKBENCH, MenuClick, OpenContainer,
+    PlaceBlock, PlaceWater, PlayIntent, PlayerInput, ProtocolCodec, RequestChunkResync,
+    SelectHotbar, ServerPacket, State, TillSoil, admit_login, read_frame_ref, write_frame,
 };
 use server::contracts::{
     Clock, CloseReason, CompanionActionEnvelope, CompanionReceipt, ConnectionId,
@@ -894,9 +894,19 @@ fn inventory_packets() -> Vec<(&'static str, u8, ClientPacket)> {
             ClientPacket::DropSelectedItem(DropSelectedItem::new(2)),
         ),
         (
-            "DropStack",
+            "MenuClickInventory",
             1,
-            ClientPacket::DropStack(DropStack::new(3, ContainerRef::NONE, 0, 35).unwrap()),
+            ClientPacket::MenuClick(
+                MenuClick::new(
+                    3,
+                    MENU_TARGET_INVENTORY,
+                    ContainerRef::NONE,
+                    MENU_ACTION_THROW_SLOT,
+                    36,
+                    1,
+                )
+                .unwrap(),
+            ),
         ),
         (
             "EquipArmor",
@@ -909,25 +919,26 @@ fn inventory_packets() -> Vec<(&'static str, u8, ClientPacket)> {
             ClientPacket::KeepAliveReply(KeepAliveReply::new(6).unwrap()),
         ),
         (
-            "MoveContainerStack",
+            "MenuClickContainer",
             1,
-            ClientPacket::MoveContainerStack(MoveContainerStack::new(4, furnace, 0, 37).unwrap()),
+            ClientPacket::MenuClick(
+                MenuClick::new(4, MENU_TARGET_CONTAINER, furnace, MENU_ACTION_PICKUP, 0, 1)
+                    .unwrap(),
+            ),
         ),
         (
-            "MoveCraftingStack",
+            "MenuClickWorkbench",
             2,
-            ClientPacket::MoveCraftingStack(MoveCraftingStack::new(4, 8, 44).unwrap()),
-        ),
-        (
-            "MoveInventoryStack",
-            1,
-            ClientPacket::MoveInventoryStack(MoveInventoryStack::new(5, 0, 35).unwrap()),
-        ),
-        (
-            "MoveStackPartial",
-            2,
-            ClientPacket::MoveStackPartial(
-                MoveStackPartial::new(5, ContainerRef::NONE, 1, 9, 44, false).unwrap(),
+            ClientPacket::MenuClick(
+                MenuClick::new(
+                    4,
+                    MENU_TARGET_WORKBENCH,
+                    ContainerRef::NONE,
+                    MENU_ACTION_QUICK_MOVE,
+                    0,
+                    0,
+                )
+                .unwrap(),
             ),
         ),
         (
@@ -953,13 +964,6 @@ fn inventory_packets() -> Vec<(&'static str, u8, ClientPacket)> {
             ),
         ),
         (
-            "QuickMoveStack",
-            1,
-            ClientPacket::QuickMoveStack(
-                QuickMoveStack::new(8, ContainerRef::NONE, 1, 44).unwrap(),
-            ),
-        ),
-        (
             "RequestChunkResync",
             2,
             ClientPacket::RequestChunkResync(RequestChunkResync::new(
@@ -974,11 +978,6 @@ fn inventory_packets() -> Vec<(&'static str, u8, ClientPacket)> {
             "SelectHotbar",
             1,
             ClientPacket::SelectHotbar(SelectHotbar::new(9, 8).unwrap()),
-        ),
-        (
-            "TakeCraftingOutput",
-            2,
-            ClientPacket::TakeCraftingOutput(TakeCraftingOutput::new(9).unwrap()),
         ),
         (
             "TillSoil",
@@ -1091,10 +1090,10 @@ fn run_inventory_memory() -> (Transcript, Vec<SessionFacts>) {
         ConnectionProgress::Advanced { frames: 1 },
         "the stale resubmit still enters the memory adapter"
     );
-    assert_eq!(endpoint.submits.len(), 22);
+    assert_eq!(endpoint.submits.len(), 18);
     let second = endpoint.authority.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(second.tick, 1);
-    assert_eq!(tick_counters(&second), (10, 0, 1));
+    assert_eq!(tick_counters(&second), (6, 0, 1));
     let second_events = event_order(&second);
     endpoint.authority.publish(second).unwrap();
 
@@ -1187,14 +1186,14 @@ fn run_inventory_tcp() -> (Transcript, Vec<SessionFacts>) {
     let (_, _, stale) = &packets[3];
     ada_client.send(&frame(stale));
     spin_frames(&mut harness, ada_id, 1);
-    assert_eq!(harness.endpoint.submits.len(), 22);
+    assert_eq!(harness.endpoint.submits.len(), 18);
     let second = harness
         .endpoint
         .authority
         .advance_tick(TickBudget::full())
         .unwrap();
     assert_eq!(second.tick, 1);
-    assert_eq!(tick_counters(&second), (10, 0, 1));
+    assert_eq!(tick_counters(&second), (6, 0, 1));
     let second_events = event_order(&second);
     harness.endpoint.authority.publish(second).unwrap();
 
@@ -1288,7 +1287,7 @@ fn run_inventory_direct() -> (Vec<Vec<String>>, Vec<SessionFacts>) {
     endpoint.submit(ada, intent).unwrap();
     let second = endpoint.authority.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(second.tick, 1);
-    assert_eq!(tick_counters(&second), (10, 0, 1));
+    assert_eq!(tick_counters(&second), (6, 0, 1));
     let second_events = event_order(&second);
     endpoint.authority.publish(second).unwrap();
 
@@ -1334,12 +1333,12 @@ fn inventory_command_transcripts_match_across_adapters() {
         "Ada applied her highest sequence"
     );
     assert_eq!(
-        memory_facts[0].next_arrival, 11,
+        memory_facts[0].next_arrival, 9,
         "the stale resubmit still consumed an arrival slot"
     );
     assert_eq!(memory_facts[1].phase, SessionPhase::Active);
-    assert_eq!(memory_facts[1].last_applied_sequence, 9);
-    assert_eq!(memory_facts[1].next_arrival, 9);
+    assert_eq!(memory_facts[1].last_applied_sequence, 8);
+    assert_eq!(memory_facts[1].next_arrival, 7);
     assert_eq!(
         memory
             .submits
@@ -1546,7 +1545,7 @@ use domain::{
     RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
     SurvivalState, SurvivalStateParts, TaskState, Weather,
 };
-use protocol::{CONTAINER_KIND_CHEST, STACK_VIEW_CONTAINER};
+use protocol::CONTAINER_KIND_CHEST;
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, AgentPlan,
     AgentRequestId, ChunkKey, CompanionAction, DropRecord, EnvironmentState, PlanStep,
@@ -1566,9 +1565,6 @@ const DIRT_BLOCK: u16 = 3;
 const CHEST_BLOCK: u16 = 11;
 const FURNACE_BLOCK: u16 = 9;
 const ITEM_DIRT: u16 = 2;
-const ITEM_STONE: u16 = 1;
-const ITEM_STONE_HOE: u16 = 30;
-const ITEM_STICK: u16 = 37;
 const ITEM_RAW_IRON: u16 = 6;
 const ITEM_COAL: u16 = 5;
 const DROP_LIFETIME_MARGIN: u32 = 5_997;
@@ -1690,6 +1686,7 @@ fn furnace_in_chunk(
         fuel,
         output,
         burn_ticks: 0,
+        burn_total: 0,
         progress_ticks: 0,
     };
     domain::ContainerRef::try_new(
@@ -1816,6 +1813,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
 /// inactive graze lane at home beside the spawn column.
 fn passive_runtime(id: PassiveId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Passive(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -2495,6 +2493,7 @@ fn amu_pair() -> (CompanionId, CompanionName) {
 /// A neutral companion runtime with a provider-owned attempt and no task.
 fn contract_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Companion(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -4767,8 +4766,16 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     );
     adapter.send_packet(
         bea.conn,
-        &ClientPacket::DropStack(
-            protocol::DropStack::new(1, chest_wire, STACK_VIEW_CONTAINER, 36).unwrap(),
+        &ClientPacket::MenuClick(
+            MenuClick::new(
+                1,
+                MENU_TARGET_CONTAINER,
+                chest_wire,
+                MENU_ACTION_THROW_SLOT,
+                0,
+                1,
+            )
+            .unwrap(),
         ),
     );
     let tick_one = adapter.tick();
@@ -4777,11 +4784,14 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
         (2, 0, 0),
         "the selection and the refused drop both consume their commands"
     );
-    let expected_inventory = InventoryState::new(InventoryStateParts {
+    let expected_inventory = InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(2).unwrap(),
         hotbar: item_array(&[]),
         backpack: item_array(&[(0, ITEM_DIRT, 5)]),
-    });
+        armor: item_array(&[]),
+        carried: ItemStack::EMPTY,
+    })
+    .unwrap();
     let ada_events = session_events(&tick_one, ada.session);
     assert_eq!(
         ada_events
@@ -4831,17 +4841,25 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // One partial move publishes the moved chest contents.
+    // One quick-move publishes the moved chest contents.
     adapter.send_packet(
         ada.conn,
-        &ClientPacket::MoveStackPartial(
-            MoveStackPartial::new(3, chest_wire, STACK_VIEW_CONTAINER, 9, 36, true).unwrap(),
+        &ClientPacket::MenuClick(
+            MenuClick::new(
+                3,
+                MENU_TARGET_CONTAINER,
+                chest_wire,
+                MENU_ACTION_QUICK_MOVE,
+                27,
+                0,
+            )
+            .unwrap(),
         ),
     );
     let tick_three = adapter.tick();
     let expected_chest = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest_domain,
-        items: item_array(&[(0, ITEM_DIRT, 1)]),
+        items: item_array(&[(0, ITEM_DIRT, 5)]),
     })
     .unwrap();
     assert!(
@@ -4870,16 +4888,16 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // The staged personal stone-hoe grid publishes with its exact matched
-    // output; the atomic output take empties it.
+    // The staged personal workbench grid publishes with its exact matched
+    // output; quick-moving the result slot empties it.
     adapter.stage(Box::new(move |context| {
         let actor = ActorKey::Player(ada.session);
         let mut record = context.read().inventory(actor).cloned().unwrap();
         record.crafting = storage_array(&[
-            (0, ITEM_STONE, 1),
-            (1, ITEM_STICK, 1),
-            (2, ITEM_STONE, 1),
-            (3, ITEM_STICK, 1),
+            (0, domain::items::ITEM_OAK_PLANKS, 1),
+            (1, domain::items::ITEM_OAK_PLANKS, 1),
+            (2, domain::items::ITEM_OAK_PLANKS, 1),
+            (3, domain::items::ITEM_OAK_PLANKS, 1),
         ]);
         context.preload_inventory(actor, record);
     }));
@@ -4887,26 +4905,36 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let expected_crafting = domain::CraftingState::try_new(domain::CraftingStateParts {
         size: domain::CraftingSize::Personal,
         slots: item_array(&[
-            (0, ITEM_STONE, 1),
-            (1, ITEM_STICK, 1),
-            (2, ITEM_STONE, 1),
-            (3, ITEM_STICK, 1),
+            (0, domain::items::ITEM_OAK_PLANKS, 1),
+            (1, domain::items::ITEM_OAK_PLANKS, 1),
+            (2, domain::items::ITEM_OAK_PLANKS, 1),
+            (3, domain::items::ITEM_OAK_PLANKS, 1),
         ]),
-        output: ItemStack::try_new(ITEM_STONE_HOE, 1, 131).unwrap(),
+        output: ItemStack::try_new(domain::items::ITEM_WORKBENCH, 1, 0).unwrap(),
     })
     .unwrap();
     assert!(
         session_events(&tick_five, ada.session).iter().any(
             |event| matches!(event, Event::CraftingState(state) if *state == expected_crafting)
         ),
-        "the staged grid publishes the exact stone-hoe output"
+        "the staged grid publishes the exact workbench output"
     );
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
     adapter.send_packet(
         ada.conn,
-        &ClientPacket::TakeCraftingOutput(protocol::TakeCraftingOutput::new(5).unwrap()),
+        &ClientPacket::MenuClick(
+            MenuClick::new(
+                5,
+                MENU_TARGET_INVENTORY,
+                ContainerRef::NONE,
+                MENU_ACTION_QUICK_MOVE,
+                0,
+                0,
+            )
+            .unwrap(),
+        ),
     );
     let tick_six = adapter.tick();
     let expected_crafting = domain::CraftingState::try_new(domain::CraftingStateParts {
@@ -4924,7 +4952,7 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // Opening the furnace publishes its burning body exactly: ignition ran
+    // Opening the furnace publishes its exact burning body: ignition ran
     // on tick zero and every later tick advanced both timers.
     adapter.send_packet(
         ada.conn,
@@ -4939,7 +4967,8 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
         fuel: stack(ITEM_COAL, 1),
         output: ItemStack::EMPTY,
         progress_ticks: 8,
-        burn_ticks: 1_600 - 8,
+        burn_ticks: 1_600 - 7,
+        burn_total: 1_600,
     })
     .unwrap();
     assert!(

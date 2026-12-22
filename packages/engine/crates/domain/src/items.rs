@@ -34,17 +34,25 @@ pub const ITEM_BROKEN_STONE_PICKAXE: u16 = 12;
 pub const ITEM_BROKEN_IRON_PICKAXE: u16 = 13;
 pub const ITEM_CHEST: u16 = 14;
 pub const ITEM_LIGHT_BLOCK: u16 = 15;
+pub const ITEM_COBBLESTONE: u16 = 16;
+pub const ITEM_SMOOTH_STONE: u16 = 17;
 pub const ITEM_SAND: u16 = 18;
 pub const ITEM_GRAVEL: u16 = 19;
 pub const ITEM_OAK_LOG: u16 = 20;
 pub const ITEM_OAK_PLANKS: u16 = 21;
+pub const ITEM_LEAVES: u16 = 22;
 pub const ITEM_GLASS: u16 = 23;
 pub const ITEM_BRICK: u16 = 24;
+pub const ITEM_WHITE_WOOL: u16 = 25;
+pub const ITEM_ROOF_TILE: u16 = 26;
 pub const ITEM_CLAY: u16 = 27;
+pub const ITEM_SNOW_BLOCK: u16 = 28;
+pub const ITEM_MOSSY_COBBLESTONE: u16 = 29;
 pub const ITEM_STONE_HOE: u16 = 30;
 pub const ITEM_IRON_HOE: u16 = 31;
 pub const ITEM_BROKEN_STONE_HOE: u16 = 32;
 pub const ITEM_BROKEN_IRON_HOE: u16 = 33;
+pub const ITEM_WHEAT_SEEDS: u16 = 34;
 pub const ITEM_WHEAT: u16 = 35;
 pub const ITEM_BREAD: u16 = 36;
 pub const ITEM_STICK: u16 = 37;
@@ -104,15 +112,57 @@ const DURABILITY_MAXIMA: [(u16, u16); 12] = [
     (ITEM_BOW, 120),
 ];
 
-/// Smelting inputs and their unique product, from the Go `core.SmeltingOutput`.
-/// This one table also defines the product set, so `is_smelting_product` reads
-/// the same rows instead of a second whitelist.
-const SMELTING_INPUTS: [(u16, u16); 4] = [
+pub const ARMOR_SLOTS: usize = 4;
+pub const MAX_ARMOR_POINTS: u8 = 20;
+pub const FURNACE_SMELT_TICKS: u8 = 200;
+pub const MAX_FURNACE_BURN_TICKS: u16 = 1600;
+
+const SMELTING_INPUTS: [(u16, u16); 6] = [
     (ITEM_RAW_IRON, ITEM_IRON_INGOT),
     (ITEM_SAND, ITEM_GLASS),
     (ITEM_CLAY, ITEM_BRICK),
     (ITEM_RAW_BEEF, ITEM_COOKED_BEEF),
+    (ITEM_COBBLESTONE, ITEM_STONE),
+    (ITEM_STONE, ITEM_SMOOTH_STONE),
 ];
+
+const FURNACE_FUELS: [(u16, u16); 10] = [
+    (ITEM_COAL, 1600),
+    (ITEM_OAK_LOG, 300),
+    (ITEM_OAK_PLANKS, 300),
+    (ITEM_WORKBENCH, 300),
+    (ITEM_CHEST, 300),
+    (ITEM_DOOR, 200),
+    (ITEM_WOODEN_SWORD, 200),
+    (ITEM_STICK, 100),
+    (ITEM_SAPLING, 100),
+    (ITEM_WHITE_WOOL, 100),
+];
+
+pub fn fuel_burn_ticks(item: u16) -> Option<u16> {
+    FURNACE_FUELS
+        .iter()
+        .find(|(id, _)| *id == item)
+        .map(|(_, ticks)| *ticks)
+}
+
+pub fn is_furnace_fuel(item: u16) -> bool {
+    fuel_burn_ticks(item).is_some()
+}
+
+pub fn armor_slot_for_item(item: u16) -> Option<(usize, u8)> {
+    match item {
+        ITEM_IRON_HELMET => Some((0, 2)),
+        ITEM_IRON_CHESTPLATE => Some((1, 6)),
+        ITEM_IRON_LEGGINGS => Some((2, 5)),
+        ITEM_IRON_BOOTS => Some((3, 2)),
+        _ => None,
+    }
+}
+
+pub fn is_repairable(item: u16) -> bool {
+    durability_max(item).is_some()
+}
 
 /// Reports the per-slot count limit of one item number.
 ///

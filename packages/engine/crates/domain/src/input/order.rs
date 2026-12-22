@@ -51,16 +51,7 @@ pub struct CommandEnvelope {
 }
 
 impl CommandEnvelope {
-    /// Wraps one command with its intake metadata.
-    ///
-    /// `TakeCraftingOutput` is the one sequenced intent whose sequence may not
-    /// be zero, because it has to take part in command acknowledgement. Every
-    /// other command accepts a zero sequence, which is wire-valid and normally
-    /// stale against the session's initial last admitted sequence.
     pub fn try_new(parts: CommandEnvelopeParts) -> Result<Self, DomainError> {
-        if parts.sequence == 0 && matches!(parts.command, Command::TakeCraftingOutput) {
-            return Err(DomainError::InvalidSequence);
-        }
         Ok(Self {
             tick: parts.tick,
             session: parts.session,

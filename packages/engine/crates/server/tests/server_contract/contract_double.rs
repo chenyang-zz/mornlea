@@ -1166,6 +1166,7 @@ fn projectile_fixture_initialization() {
             .unwrap(),
     );
     let runtime = ActorRuntime {
+        drag: None,
         key: actor,
         controls: None,
         locomotion: domain::LocomotionState::default(),

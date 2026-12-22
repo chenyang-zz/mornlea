@@ -151,6 +151,7 @@ fn passive(id: u64, position: [f32; 3]) -> ActorRecord {
 
 fn runtime(key: ActorKey, primary: bool) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key,
         controls: Some(PlayerControl::new(PlayerControlParts {
             movement: Movement {

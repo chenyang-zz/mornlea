@@ -230,6 +230,7 @@ fn control(primary: bool, yaw: f32, pitch: f32) -> PlayerControl {
 /// optional active bow draw for the combat-precedence suppression.
 fn human_runtime(key: ActorKey, held: PlayerControl, bow: bool) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key,
         controls: Some(held),
         locomotion: domain::LocomotionState::default(),
@@ -1428,6 +1429,7 @@ fn containers_and_paired_blocks_atomic() {
                 ItemStack::default(),
             ],
             fuel: 0,
+            burn_total: 0,
             progress: 0,
         },
     });
@@ -1864,7 +1866,7 @@ fn progress_pins_target_behind_transparent_cells() {
         );
         let drops = view.drops(overworld_key(target));
         assert_eq!(drops.len(), 1);
-        assert_eq!(drops[0].stack.item, ITEM_STONE);
+        assert_eq!(drops[0].stack.item, domain::items::ITEM_COBBLESTONE);
     }
 
     // A corridor the authority never observed clears progress instead of

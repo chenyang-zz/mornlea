@@ -47,12 +47,15 @@ pub use identity::{
     ReplayIdentity,
 };
 pub use input::{
-    ChatIntent, Command, CommandEnvelope, CommandEnvelopeParts, CommandOrderScratch, ContainerMove,
-    CraftingMove, HeldActions, InventoryMove, Movement, PartialMove, PlacementIntent,
-    PlayerControl, PlayerControlParts, ResyncIntent, StackSource, StackView, order_commands,
+    CHEST_MENU_SLOTS, ChatIntent, Command, CommandEnvelope, CommandEnvelopeParts,
+    CommandOrderScratch, DragMode, FURNACE_MENU_SLOTS, HeldActions, INVENTORY_MENU_SLOTS,
+    MenuAction, MenuClick, MenuTarget, Movement, PlacementIntent, PlayerControl,
+    PlayerControlParts, ResyncIntent, WORKBENCH_MENU_SLOTS, order_commands,
 };
 pub use items::{
-    ItemStack, durability_max, is_smelting_product, item_stack_limit, smelting_output,
+    ARMOR_SLOTS, FURNACE_SMELT_TICKS, ItemStack, MAX_ARMOR_POINTS, MAX_FURNACE_BURN_TICKS,
+    armor_slot_for_item, durability_max, fuel_burn_ticks, is_furnace_fuel, is_repairable,
+    is_smelting_product, item_stack_limit, smelting_output,
 };
 pub use locations::{BlockPos, ChunkPos, ContainerKind, ContainerRef, DropId};
 pub use sections::{

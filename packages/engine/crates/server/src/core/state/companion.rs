@@ -288,6 +288,19 @@ impl AuthorityState {
         }
         for session in invalid.keys() {
             self.views.remove(session);
+            let actor = ActorKey::Player(*session);
+            if let Some(runtime) = self.residents.runtimes.get_mut(&actor) {
+                runtime.drag = None;
+            }
+            if let Some(inv) = self.residents.inventories.get_mut(&actor)
+                && inv.carried.item != domain::items::ITEM_NONE
+                && inv.carried.count > 0
+            {
+                let (slots, leftover) =
+                    crate::rules::menu::transfer::insert_into_inventory(inv.slots, inv.carried);
+                inv.slots = slots;
+                inv.carried = leftover;
+            }
         }
         invalid
     }

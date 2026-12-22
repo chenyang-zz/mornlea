@@ -48,6 +48,7 @@ pub fn activate_furnace(save: &mut ChunkSave, slot: usize, block_index: u32) {
         output: ItemStack::default(),
         progress_ticks: 0,
         burn_ticks: 0,
+        burn_total: 0,
     };
 }
 

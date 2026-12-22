@@ -166,6 +166,7 @@ fn hold_control(held: bool) -> PlayerControl {
 /// the saturation lane under test; eating progress starts empty.
 fn hold_runtime(actor: ActorKey, saturation_milli: u32, held: bool) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: actor,
         controls: Some(hold_control(held)),
         locomotion: domain::LocomotionState::default(),

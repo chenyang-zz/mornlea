@@ -670,8 +670,11 @@ fn drop_context(
     ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, chunk()).unwrap());
     ctx
 }
-fn panel(view: domain::StackView, slot: u8) -> domain::Command {
-    domain::Command::DropStack(domain::StackSource::try_new(view, slot).unwrap())
+fn panel(target: domain::MenuTarget, slot: u8) -> domain::Command {
+    domain::Command::MenuClick(
+        domain::MenuClick::try_new(target, domain::MenuAction::ThrowSlot { slot, whole: true })
+            .unwrap(),
+    )
 }
 
 #[test]
@@ -754,41 +757,64 @@ fn durable_selected_drop_preserves_item_identity() {
 
 #[test]
 fn panel_views_remove_whole_authoritative_stack_with_dynamic_grid_bounds() {
-    use domain::{CraftingSize, StackView};
-    for (view, slot, size, valid) in [
-        (StackView::Inventory, 35, CraftingSize::Personal, true),
-        (StackView::Crafting, 3, CraftingSize::Personal, true),
-        (StackView::Crafting, 4, CraftingSize::Personal, false),
-        (StackView::Crafting, 8, CraftingSize::Workbench, true),
-        (StackView::Crafting, 44, CraftingSize::Personal, true),
+    use domain::{CraftingSize, MenuTarget};
+    for (target, slot, size, valid) in [
+        (MenuTarget::Inventory, 35, CraftingSize::Personal, true),
+        (MenuTarget::Inventory, 4, CraftingSize::Personal, true),
+        (MenuTarget::Workbench, 9, CraftingSize::Personal, false),
+        (MenuTarget::Workbench, 9, CraftingSize::Workbench, true),
+        (MenuTarget::Inventory, 44, CraftingSize::Personal, true),
     ] {
         let session = session(1);
         let mut inventory = InventoryRecord::empty();
         inventory.crafting_size = size;
-        match view {
-            StackView::Inventory => inventory.slots[slot as usize] = stack(1, 19),
-            _ => {
-                if slot < 9 {
-                    inventory.crafting[slot as usize] = stack(1, 19);
-                } else {
-                    inventory.slots[(slot - 9) as usize] = stack(1, 19);
-                }
+        match (target, slot) {
+            (MenuTarget::Inventory, 1..=4) => {
+                inventory.crafting[(slot - 1) as usize] = stack(1, 19)
             }
+            (MenuTarget::Inventory, 9..=35) => inventory.slots[slot as usize] = stack(1, 19),
+            (MenuTarget::Inventory, 36..=44) => {
+                inventory.slots[(slot - 36) as usize] = stack(1, 19)
+            }
+            (MenuTarget::Workbench, 1..=9) => {
+                inventory.crafting[(slot - 1) as usize] = stack(1, 19)
+            }
+            _ => {}
         }
         let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
         let mut ctx = drop_context(&mut authority, session, inventory);
         let before = ctx.snapshot_state(world());
-        let command = drop_command(session, 1, panel(view, slot));
-        let result = provider::settle_command(&mut ctx, &command);
+        let command = drop_command(session, 1, panel(target, slot));
+        let result = match command.command() {
+            domain::Command::MenuClick(_) => server::rules::menu::admit_click(&mut ctx, &command)
+                .map_err(|_| {
+                    server::contracts::RuleReject::Wire(domain::RejectReason::InvalidInput)
+                })
+                .and_then(|d| match d {
+                    server::core::command_outcome::CommandDisposition::Settled(r) => Ok(r),
+                    server::core::command_outcome::CommandDisposition::Refused(reason) => {
+                        Err(server::contracts::RuleReject::Wire(reason))
+                    }
+                    server::core::command_outcome::CommandDisposition::Unowned => Err(
+                        server::contracts::RuleReject::Wire(domain::RejectReason::InvalidInput),
+                    ),
+                }),
+            _ => provider::settle_command(&mut ctx, &command),
+        };
         if valid {
             result.unwrap();
             assert_eq!(ctx.read().drops(key())[0].stack, stack(1, 19));
-            assert!(provider::settle_command(&mut ctx, &command).is_err());
+            let second = server::rules::menu::admit_click(&mut ctx, &command).unwrap();
+            assert_eq!(ctx.read().drops(key()).len(), 1);
+            assert!(matches!(
+                second,
+                server::core::command_outcome::CommandDisposition::Settled(_)
+            ));
         } else {
             assert_eq!(
                 result,
                 Err(server::contracts::RuleReject::Wire(
-                    domain::RejectReason::InvalidSlot
+                    domain::RejectReason::InvalidInput
                 ))
             );
             assert_eq!(ctx.snapshot_state(world()), before);
@@ -890,21 +916,27 @@ fn panel_debit_needs_no_repack_capacity_and_full_slots_can_merge() {
     ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, data).unwrap());
     // A full incoming stack would need another slot; the complete source remains on refusal.
     let before = ctx.snapshot_state(world());
-    assert!(
-        provider::settle_command(
+    assert!(matches!(
+        server::rules::menu::admit_click(
             &mut ctx,
-            &drop_command(session, 1, panel(domain::StackView::Crafting, 0))
-        )
-        .is_err()
-    );
+            &drop_command(session, 1, panel(domain::MenuTarget::Inventory, 1))
+        ),
+        Ok(server::core::command_outcome::CommandDisposition::Refused(
+            _
+        ))
+    ));
     assert_eq!(ctx.snapshot_state(world()), before);
     inventory.crafting[0].count = 63;
     ctx.preload_inventory(ActorKey::Player(session), inventory);
-    provider::settle_command(
-        &mut ctx,
-        &drop_command(session, 2, panel(domain::StackView::Crafting, 0)),
-    )
-    .unwrap();
+    assert!(matches!(
+        server::rules::menu::admit_click(
+            &mut ctx,
+            &drop_command(session, 2, panel(domain::MenuTarget::Inventory, 1)),
+        ),
+        Ok(server::core::command_outcome::CommandDisposition::Settled(
+            _
+        ))
+    ));
     assert_eq!(ctx.read().drops(key()).len(), 32);
     assert_eq!(ctx.read().drops(key())[0].stack, stack(2, 64));
     assert_eq!(
@@ -948,7 +980,7 @@ fn negative_feet_and_depths_use_authoritative_floor() {
 
 #[test]
 fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
-    use domain::{Command, CraftingSize, InventoryMove, StackView};
+    use domain::{Command, CraftingSize, HotbarSlot, MenuAction, MenuClick, MenuTarget};
     let session = session(1);
     let actor = ActorKey::Player(session);
     let mut inventory = InventoryRecord::empty();
@@ -958,19 +990,23 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = drop_context(&mut authority, session, inventory);
     let queued_q = drop_command(session, 2, Command::DropSelectedItem);
-    let queued_grid = drop_command(session, 3, panel(StackView::Crafting, 8));
-    server::rules::inventory::run(
+    let queued_grid = drop_command(session, 3, panel(MenuTarget::Workbench, 9));
+    server::rules::menu::admit_click(
         &mut ctx,
-        RuleCall {
-            phase: RulePhase::PlayerCommand,
-            actor: None,
-            command: Some(&drop_command(
-                session,
-                1,
-                Command::MoveInventory(InventoryMove::try_new(0, 1).unwrap()),
-            )),
-            internal: None,
-        },
+        &drop_command(
+            session,
+            1,
+            Command::MenuClick(
+                MenuClick::try_new(
+                    MenuTarget::Inventory,
+                    MenuAction::Swap {
+                        slot: 37,
+                        hotbar: HotbarSlot::new(0).unwrap(),
+                    },
+                )
+                .unwrap(),
+            ),
+        ),
     )
     .unwrap();
     let before = ctx.snapshot_state(world());
@@ -989,12 +1025,12 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
     ))
     .unwrap();
     let before = ctx.snapshot_state(world());
-    assert_eq!(
-        provider::settle_command(&mut ctx, &queued_grid),
-        Err(server::contracts::RuleReject::Wire(
-            domain::RejectReason::InvalidSlot
+    assert!(matches!(
+        server::rules::menu::admit_click(&mut ctx, &queued_grid),
+        Ok(server::core::command_outcome::CommandDisposition::Refused(
+            domain::RejectReason::InvalidInput
         ))
-    );
+    ));
     assert_eq!(ctx.snapshot_state(world()), before);
     assert!(ctx.events().is_empty());
 }

@@ -466,8 +466,8 @@ fn envelope(s: SessionKey, command: domain::Command) -> CommandEnvelope {
 #[test]
 fn source_pending_commands_publish_original_owner_rejections() {
     use domain::{
-        Command, CommandRejection, ContainerKind, CraftingMove, Event, InventoryMove, PartialMove,
-        PlacementIntent, StackSource, StackView,
+        Command, CommandRejection, ContainerKind, Event, MenuAction, MenuClick, MenuTarget,
+        PlacementIntent,
     };
     let (mut a, s) = fixture();
     let foreign = register(&mut a, 2, Some(saved(2)));
@@ -490,7 +490,7 @@ fn source_pending_commands_publish_original_owner_rejections() {
         },
     });
     let reference = ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap();
-    let mut commands = vec![
+    let commands = vec![
         Command::PlayerInput(control),
         Command::PlaceBlock(PlacementIntent::try_new(look, 0).unwrap()),
         Command::SelectHotbar(HotbarSlot::new(5).unwrap()),
@@ -499,24 +499,33 @@ fn source_pending_commands_publish_original_owner_rejections() {
         Command::BoneMeal(look),
         Command::CollectWater(look),
         Command::PlaceWater(look),
-        Command::MoveInventory(InventoryMove::try_new(0, 1).unwrap()),
-        Command::MoveCrafting(CraftingMove::try_new(9, 0).unwrap()),
         Command::DropSelectedItem,
-        Command::TakeCraftingOutput,
         Command::EquipArmor,
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Inventory,
+                MenuAction::Pickup {
+                    slot: 0,
+                    primary: true,
+                },
+            )
+            .unwrap(),
+        ),
+        Command::MenuClick(
+            MenuClick::try_new(MenuTarget::Workbench, MenuAction::QuickMove { slot: 0 }).unwrap(),
+        ),
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Container(reference),
+                MenuAction::ThrowSlot {
+                    slot: 36,
+                    whole: false,
+                },
+            )
+            .unwrap(),
+        ),
     ];
-    for (view, from, to) in [
-        (StackView::Inventory, 0, 1),
-        (StackView::Crafting, 9, 5),
-        (StackView::Container(reference), 0, 36),
-    ] {
-        commands.push(Command::MovePartial(
-            PartialMove::try_new(view, from, to, false).unwrap(),
-        ));
-        commands.push(Command::QuickMove(StackSource::try_new(view, to).unwrap()));
-        commands.push(Command::DropStack(StackSource::try_new(view, to).unwrap()));
-    }
-    assert_eq!(commands.len(), 22);
+    assert_eq!(commands.len(), 13);
     for (index, command) in commands.into_iter().enumerate() {
         a.accept(
             s,
@@ -528,7 +537,7 @@ fn source_pending_commands_publish_original_owner_rejections() {
         .unwrap();
     }
     let tick = a.advance_tick(TickBudget::full()).unwrap();
-    let expected: Vec<_> = (1..=22)
+    let expected: Vec<_> = (1..=13)
         .map(|sequence| {
             RoutedEvent::new(
                 EventRecipient::Session(s.get()),
@@ -546,7 +555,7 @@ fn source_pending_commands_publish_original_owner_rejections() {
         .cloned()
         .collect();
     assert_eq!(actual, expected);
-    assert_eq!(&tick.events[..22], expected.as_slice());
+    assert_eq!(&tick.events[..13], expected.as_slice());
     assert!(!tick.events.iter().any(|event| event.recipient()
         == EventRecipient::Session(foreign.get())
         && matches!(event.event(), Event::CommandRejected(_))));
@@ -790,22 +799,27 @@ fn source_refusal_owner_requires_live_initialization_and_consumes_once() {
 
 #[test]
 fn source_pending_gate_keeps_only_close_resync_and_whole_move_exceptions() {
-    use domain::{
-        Command, ContainerKind, ContainerMove, PartialMove, ResyncIntent, StackSource, StackView,
-    };
+    use domain::{Command, ContainerKind, MenuAction, MenuClick, MenuTarget, ResyncIntent};
     let (mut a, s) = fixture();
     let reference = ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap();
     let mut context = TickContext::for_tick(&mut a, TickBudget::full());
     for command in [
         Command::SelectHotbar(HotbarSlot::new(5).unwrap()),
         Command::DropSelectedItem,
-        Command::TakeCraftingOutput,
         Command::EquipArmor,
-        Command::MovePartial(
-            PartialMove::try_new(StackView::Container(reference), 0, 1, false).unwrap(),
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Inventory,
+                MenuAction::Pickup {
+                    slot: 0,
+                    primary: true,
+                },
+            )
+            .unwrap(),
         ),
-        Command::QuickMove(StackSource::try_new(StackView::Container(reference), 0).unwrap()),
-        Command::DropStack(StackSource::try_new(StackView::Container(reference), 0).unwrap()),
+        Command::MenuClick(
+            MenuClick::try_new(MenuTarget::Workbench, MenuAction::QuickMove { slot: 0 }).unwrap(),
+        ),
     ] {
         assert_eq!(
             context.source_player_command_ready(&envelope(s, command)),
@@ -815,8 +829,15 @@ fn source_pending_gate_keeps_only_close_resync_and_whole_move_exceptions() {
     for command in [
         Command::CloseContainer,
         Command::Resync(ResyncIntent::try_new(0, ChunkPos::new(0, 0), 0).unwrap()),
-        Command::MoveContainer(
-            ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1, 0, 1).unwrap(),
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Container(reference),
+                MenuAction::Pickup {
+                    slot: 0,
+                    primary: true,
+                },
+            )
+            .unwrap(),
         ),
     ] {
         assert_eq!(
@@ -910,11 +931,18 @@ fn solid_current_uses_safe_and_missing_uses_only_anchor() {
 }
 #[test]
 fn pending_whole_container_move_defers_but_initial_viewer_is_absent() {
-    use domain::{Command, ContainerKind, ContainerMove, ResyncIntent};
+    use domain::{Command, ContainerKind, MenuAction, MenuClick, MenuTarget, ResyncIntent};
     let (mut a, s) = fixture();
-    let movement =
-        ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1, 0, 1).unwrap();
-    let command = envelope(s, Command::MoveContainer(movement));
+    let chest_ref = ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap();
+    let click = MenuClick::try_new(
+        MenuTarget::Container(chest_ref),
+        MenuAction::Pickup {
+            slot: 0,
+            primary: true,
+        },
+    )
+    .unwrap();
+    let command = envelope(s, Command::MenuClick(click));
     {
         let mut context = TickContext::for_tick(&mut a, TickBudget::full());
         assert_eq!(context.source_player_command_ready(&command), Ok(true));
@@ -935,7 +963,7 @@ fn pending_whole_container_move_defers_but_initial_viewer_is_absent() {
         s,
         PlayIntent::Sequenced {
             sequence: 1,
-            command: Command::MoveContainer(movement),
+            command: Command::MenuClick(click),
         },
     )
     .unwrap();
@@ -951,7 +979,7 @@ fn pending_whole_container_move_defers_but_initial_viewer_is_absent() {
     let p = a.advance_tick(TickBudget::full()).unwrap();
     assert!(local(&p).ready() && local(&p).reset());
     let view = a.settled_read().unwrap();
-    let chest = view.container(movement.container()).unwrap();
+    let chest = view.container(chest_ref).unwrap();
     let ContainerSlots::Chest(slots) = chest.slots else {
         panic!("chest")
     };
@@ -966,7 +994,7 @@ fn pending_whole_container_move_defers_but_initial_viewer_is_absent() {
     a.enable_source_player_restoration(1).unwrap();
     let s = register(&mut a, 1, None);
     // A private stale-view injection pins the existing unconditional close leg.
-    a.views.insert(s, ViewLease::new(s, movement.container()));
+    a.views.insert(s, ViewLease::new(s, chest_ref));
     a.accept(
         s,
         PlayIntent::Sequenced {
@@ -2978,14 +3006,13 @@ fn ctx_death_repack_is_lossless_or_hard_failure() {
         let body = c.actors[c.player_slots[&s]].body.clone();
         c.charges.push((ActorKey::Player(s), ActionKind::Mining));
         if impossible {
-            ctx_death_refuse(
-                &mut c,
-                s,
-                &book.entries[&s].restore,
-                ServerError::Internal {
-                    invariant: "source player death crafting",
-                },
+            assert_eq!(
+                c.settle_source_player_death(s, &book.entries[&s].restore),
+                Ok(ctx_death_result(Dimension::DEPTHS, None))
             );
+            let after = &c.inventories[&ActorKey::Player(s)];
+            assert_eq!(after.crafting, [Default::default(); 9]);
+            assert_eq!(after.crafting_size, domain::CraftingSize::Personal);
         } else {
             assert_eq!(
                 c.settle_source_player_death(s, &book.entries[&s].restore),
@@ -5467,6 +5494,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                 // Combat precedes passive admission, so a prepared resident owns both lanes.
                 context
                     .stage(RuleEffect::Runtime(ActorRuntime {
+                        drag: None,
                         key: ActorKey::Passive(PassiveId::try_new(1).unwrap()),
                         controls: None,
                         locomotion: domain::LocomotionState::default(),

@@ -1330,6 +1330,7 @@ fn furnace(position: (i32, i32, u8, u8), generation: u32) -> ServerPacket {
             ItemStack::EMPTY,
             0,
             0,
+            0,
         )
         .expect("furnace state"),
     )
@@ -1549,6 +1550,13 @@ fn repaired_crafting_replaces_the_sole_current_attribution() {
                 .commit(&charged_observation(packet, revision))
                 .unwrap();
         }
+        assert_eq!(
+            mirror.mirror().crafting_revision(new_size),
+            Some(ConfirmedRevision::new(2))
+        );
+        if old_size != new_size {
+            assert_eq!(mirror.mirror().crafting_revision(old_size), None);
+        }
         let epoch = SessionEpoch::try_new(1).unwrap();
         let mut admission =
             InputAdmissionState::try_new(epoch, ClientLimits::try_new().unwrap()).unwrap();
@@ -1558,53 +1566,109 @@ fn repaired_crafting_replaces_the_sole_current_attribution() {
             admission.journal_entries(),
             admission.projection().admitted().len(),
         );
-        let old_token =
-            CraftingViewToken::try_new(epoch, ConfirmedRevision::new(1), old_size).unwrap();
-        let stale = InputBatch::try_new(
-            epoch,
-            vec![
-                InputAction {
-                    intent: ClientIntent::DropSelectedItem,
-                    container: None,
-                    crafting: None,
-                },
-                InputAction {
-                    intent: ClientIntent::TakeCraftingOutput,
-                    container: None,
-                    crafting: Some(old_token),
-                },
-            ],
-        )
-        .unwrap();
-        assert_eq!(
-            InputTranslator::validate_batch(
-                &stale,
-                mirror.mirror(),
-                &ClientLimits::try_new().unwrap()
+        if old_size == CraftingSize::Workbench {
+            let old_token =
+                CraftingViewToken::try_new(epoch, ConfirmedRevision::new(1), old_size).unwrap();
+            let stale = InputBatch::try_new(
+                epoch,
+                vec![
+                    InputAction {
+                        intent: ClientIntent::DropSelectedItem,
+                        container: None,
+                        crafting: None,
+                    },
+                    InputAction {
+                        intent: ClientIntent::MenuClick(
+                            domain::MenuClick::try_new(
+                                domain::MenuTarget::Workbench,
+                                domain::MenuAction::QuickMove { slot: 0 },
+                            )
+                            .unwrap(),
+                        ),
+                        container: None,
+                        crafting: Some(old_token),
+                    },
+                ],
             )
-            .err(),
-            Some(ClientError::StaleEpoch)
-        );
-        assert_eq!(
-            (
-                admission.next_sequence(),
-                admission.outbound_records(),
-                admission.journal_entries(),
-                admission.projection().admitted().len()
-            ),
-            before
-        );
+            .unwrap();
+            assert_eq!(
+                InputTranslator::validate_batch(
+                    &stale,
+                    mirror.mirror(),
+                    &ClientLimits::try_new().unwrap()
+                )
+                .err(),
+                Some(ClientError::StaleEpoch)
+            );
+            assert_eq!(
+                (
+                    admission.next_sequence(),
+                    admission.outbound_records(),
+                    admission.journal_entries(),
+                    admission.projection().admitted().len()
+                ),
+                before
+            );
+        }
         let current =
             CraftingViewToken::try_new(epoch, ConfirmedRevision::new(2), new_size).unwrap();
-        let valid = InputBatch::try_new(
-            epoch,
-            vec![InputAction {
-                intent: ClientIntent::TakeCraftingOutput,
-                container: None,
-                crafting: Some(current),
-            }],
-        )
-        .unwrap();
+        let valid = if new_size == CraftingSize::Workbench {
+            InputBatch::try_new(
+                epoch,
+                vec![InputAction {
+                    intent: ClientIntent::MenuClick(
+                        domain::MenuClick::try_new(
+                            domain::MenuTarget::Workbench,
+                            domain::MenuAction::QuickMove { slot: 0 },
+                        )
+                        .unwrap(),
+                    ),
+                    container: None,
+                    crafting: Some(current),
+                }],
+            )
+            .unwrap()
+        } else {
+            let mismatched = InputBatch::try_new(
+                epoch,
+                vec![InputAction {
+                    intent: ClientIntent::MenuClick(
+                        domain::MenuClick::try_new(
+                            domain::MenuTarget::Workbench,
+                            domain::MenuAction::QuickMove { slot: 0 },
+                        )
+                        .unwrap(),
+                    ),
+                    container: None,
+                    crafting: Some(current),
+                }],
+            )
+            .unwrap();
+            assert_eq!(
+                InputTranslator::validate_batch(
+                    &mismatched,
+                    mirror.mirror(),
+                    &ClientLimits::try_new().unwrap()
+                )
+                .err(),
+                Some(ClientError::InvalidInput)
+            );
+            InputBatch::try_new(
+                epoch,
+                vec![InputAction {
+                    intent: ClientIntent::MenuClick(
+                        domain::MenuClick::try_new(
+                            domain::MenuTarget::Inventory,
+                            domain::MenuAction::QuickMove { slot: 0 },
+                        )
+                        .unwrap(),
+                    ),
+                    container: None,
+                    crafting: None,
+                }],
+            )
+            .unwrap()
+        };
         let validated = InputTranslator::validate_batch(
             &valid,
             mirror.mirror(),
