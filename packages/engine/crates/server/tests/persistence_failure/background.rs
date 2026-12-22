@@ -647,10 +647,10 @@ fn player_snapshot() -> OwnedSnapshot {
             pitch: 0.3,
             safe: None,
             inventory: Inventory::default(),
-            health: 15,
+            health: 15.0,
             hunger: 17,
-            saturation_milli: 9000,
-            exhaustion_milli: 250,
+            saturation: 9.0,
+            exhaustion: 0.25,
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
@@ -734,7 +734,7 @@ fn check_reopen(root: &Root) {
     match reopened.load(player_snapshot().key).unwrap() {
         LoadedValue::Player(player) => {
             assert_eq!(player.current.position, [10.5, 65.0, -3.25]);
-            assert_eq!(player.health, 15);
+            assert_eq!(player.health, 15.0);
             assert_eq!(player.revision, 9);
         }
         other => panic!("unexpected loaded family {other:?}"),

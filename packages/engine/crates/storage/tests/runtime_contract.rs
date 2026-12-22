@@ -1629,11 +1629,11 @@ fn player_envelope_layout_and_round_trip() {
     save.armor = armor_fixture_stacks();
     let encoded = encode_player(&save).expect("encode player");
     assert_eq!(PLAYER_ENVELOPE_LENGTH, 36);
-    assert_eq!(encoded.len(), PLAYER_ENVELOPE_LENGTH + 273);
+    assert_eq!(encoded.len(), PLAYER_ENVELOPE_LENGTH + 280);
     assert_eq!(&encoded[..4], b"MCPL");
     assert_eq!(&encoded[4..20], &player_id().to_bytes());
     assert_eq!(u64_at(&encoded, 20), 7);
-    assert_eq!(u32_at(&encoded, 28), 273);
+    assert_eq!(u32_at(&encoded, 28), 280);
     assert_eq!(
         u32_at(&encoded, 32),
         crc32c_join(&[&encoded[4..32], &encoded[PLAYER_ENVELOPE_LENGTH..]])
@@ -1796,9 +1796,9 @@ fn player_encode_rejects_invalid_saves() {
     zero_revision.display_name = "   ".to_owned();
     assert!(encode_player(&zero_revision).is_err());
     zero_revision.display_name = "Chen".to_owned();
-    zero_revision.health = 21;
+    zero_revision.health = 21.0;
     assert!(encode_player(&zero_revision).is_err());
-    zero_revision.health = 20;
+    zero_revision.health = 20.0;
     zero_revision.current.dimension = 2;
     assert!(encode_player(&zero_revision).is_err());
     zero_revision.current.dimension = 0;
@@ -2293,10 +2293,10 @@ fn fixture_player_save(revision: u64) -> PlayerSave {
             position: [1.5, 65.0, -2.5],
         }),
         inventory,
-        health: 13,
+        health: 13.0,
         hunger: 12,
-        saturation_milli: 2500,
-        exhaustion_milli: 1750,
+        saturation: 2.5,
+        exhaustion: 1.75,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,

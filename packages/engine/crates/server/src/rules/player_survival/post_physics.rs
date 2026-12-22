@@ -1,37 +1,16 @@
 use super::*;
 
-/// Post-step settlement: motion charges, peak tracking with the landing fall
-/// curve, then the confirmed-pose emission.
-///
-/// Jump, swim and sprint mirror the two motion charge sites in
-/// `advanceActivePlayers` against the pre-step snapshot: a real-ground jump
-/// (jump held, pre-step grounded and dry, post-step airborne) charges 50 once
-/// per takeoff; body-submerged steps charge the exact fixed-point displacement
-/// in thousandths, capped at 65535; held sprint with forward intent on dry
-/// pre-step ground charges 80. The peak resets on ground or body water and
-/// otherwise tracks the maximum, and the landing damage is
-/// `max(0, floor(peak - land) - 3)` through the shared damage entry, so armor
-/// never reduces it. The pre-step snapshot identifies the landing edge and
-/// resets the peak for ground or newly arrived fluid before movement. Direct
-/// provider harnesses without a snapshot retain the explicit landing fallback.
-///
-/// A call that kills stages the zero-health record silently: like
-/// `settleDeaths` running before publication, no half-dead pose is emitted;
-/// the later settling call stages the respawn. The damage observation still
-/// fires on the killing blow. Otherwise, with a staged world record, the call
-/// emits one confirmed pose carrying the existing tick and input sequence.
 pub(super) fn post_physics(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
     record: &ActorRecord,
     runtime: &ActorRuntime,
-    exhaustion_threshold: u16,
     standing_eye_height: f32,
 ) -> Result<PhaseReport, ServerError> {
     let position = record.motion.position().get();
-    if !runtime.peak_y.is_finite() {
+    if !runtime.fall_distance.is_finite() {
         return Err(ServerError::Internal {
-            invariant: "player survival peak",
+            invariant: "player survival fall distance",
         });
     }
     let pose = runtime.locomotion.pose;
@@ -45,8 +24,6 @@ pub(super) fn post_physics(
         eye_height,
     )?
     .in_water;
-    // Validate both prisms before draining receipts or staging effects: an
-    // unrepresentable pre-step body must refuse with the same pending work.
     let pre_step = ctx
         .read()
         .pre_step_motion(record.key)
@@ -59,78 +36,46 @@ pub(super) fn post_physics(
                 height,
                 eye_height,
             )
-            .map(|imm| (pre, pre_position, imm.in_water))
+            .map(|imm| (pre, pre_position, imm.in_water, imm.eye_in_water))
         })
         .transpose()?;
-    let mut peak_baseline = runtime.peak_y;
-    if let Some((pre, pre_position, pre_fluid)) = pre_step
-        && (pre.on_ground() || pre_fluid)
-    {
-        peak_baseline = pre_position[1];
-    }
-    if body_in_fluid {
-        peak_baseline = position[1];
-    }
     let mut work = load_work(record, runtime);
     let held = held_control(ctx, session, runtime.controls);
-    let sprinting = runtime.locomotion.sprinting;
-    // Noted mining/till/melee charges settle before this tick's fall, closest
-    // to the reference earn-time settlement a phased tick allows. Charge order
-    // is immaterial: the loop result depends only on the summed charges, never
-    // their sequence.
     for kind in take_own_charges(ctx, record.key)? {
-        settle_exhaustion(&mut work, charge_milli(kind), exhaustion_threshold);
+        work.food.add_exhaustion(charge_amount(kind));
     }
-    // Motion charges read the pre-step snapshot the context took at
-    // construction: without it (a context built empty) no charge fires, so a
-    // missing snapshot never invents exhaustion.
-    if let Some((pre, pre_position, pre_fluid)) = pre_step {
-        let movement = held.map(|control| control.movement());
-        // Source settlement order is jump, swim, then sprint. Jump uses the
-        // dry real-ground takeoff edge, not an airborne held jump.
-        if movement.is_some_and(|movement| movement.jump)
+    let (dy, in_water) = if let Some((pre, pre_position, pre_water, pre_eye_water)) = pre_step {
+        let jumped_dry = held.is_some_and(|control| control.movement().jump)
             && pre.on_ground()
-            && !pre_fluid
-            && !record.motion.on_ground()
-        {
-            settle_exhaustion(&mut work, JUMP_EXHAUSTION_MILLI, exhaustion_threshold);
-        }
-        // Swimming: body-submerged pre-step steps charge the exact
-        // fixed-point horizontal displacement, independent of held input;
-        // still water naturally converts to zero with no extra branch.
-        if pre_fluid {
-            let post_position = record.motion.position().get();
-            settle_exhaustion(
-                &mut work,
-                swim_exhaustion_milli(pre_position, post_position),
-                exhaustion_threshold,
-            );
-        }
-        if sprinting
-            && movement.is_some_and(|movement| movement.move_z > 0)
-            && pre.on_ground()
-            && !pre_fluid
-        {
-            settle_exhaustion(&mut work, SPRINT_EXHAUSTION_MILLI, exhaustion_threshold);
-        }
-    }
-    if record.motion.on_ground() && pre_step.is_none_or(|(pre, _, _)| !pre.on_ground()) {
-        // The source subtracts float32 positions before flooring. Bound the
-        // conversion and subtraction so extreme finite heights stay defined.
-        let height = f64::from(peak_baseline - position[1]).floor().max(0.0) as i32;
-        let fall = height.saturating_sub(3).max(0);
-        let dealt = apply_damage(&mut work, fall);
+            && !pre_water
+            && !record.motion.on_ground();
+        work.food.add_exhaustion(movement_exhaustion(
+            pre_position,
+            position,
+            runtime.locomotion.swimming,
+            pre_eye_water,
+            pre_water,
+            pre.on_ground(),
+            runtime.locomotion.sprinting,
+            jumped_dry,
+        ));
+        (position[1] - pre_position[1], pre_water || body_in_fluid)
+    } else {
+        (0.0, body_in_fluid)
+    };
+    let (next_fall, landed_distance) = advance_fall_distance(
+        runtime.fall_distance,
+        dy,
+        record.motion.on_ground(),
+        in_water,
+    );
+    if let Some(distance) = landed_distance {
+        ctx.note_landing(record.key, distance);
+        let dealt = apply_damage(&mut work, calculate_fall_damage(distance));
         emit_damage(ctx, session, dealt)?;
     }
-    let peak_y = if record.motion.on_ground() || body_in_fluid {
-        position[1]
-    } else {
-        peak_baseline.max(position[1])
-    };
-    write_back(ctx, record, runtime, &work, held, peak_y)?;
-    // A fresh kill stays silent for the later settling call, exactly like the
-    // reference death settlement running before publication.
-    if work.health == 0 {
+    write_back(ctx, record, runtime, &work, held, next_fall)?;
+    if work.health <= 0.0 {
         return Ok(PhaseReport {
             examined: 1,
             applied: 1,
@@ -148,10 +93,7 @@ pub(super) fn post_physics(
         rejected: 0,
     })
 }
-/// Initialized command dispatch retains its canonical controls, including a
-/// later placement look, across oxygen and post-physics writeback. Raw direct
-/// calls use the latest valid deferred input; an invalid latest clears to
-/// neutral, and no incoming input retains the staged basis.
+
 pub(super) fn held_control(
     ctx: &TickContext<'_>,
     session: SessionKey,
@@ -171,37 +113,11 @@ pub(super) fn held_control(
         None => staged,
     }
 }
-/// Swim displacement conversion mirror (`swimExhaustionMilli` in
-/// `packages/server/sim/entity/hunger.go`): the only float in the hunger
-/// domain. Horizontal distance only, truncated down to whole thousandths
-/// (never rounded, so resting jitter accrues nothing), capped at the `uint16`
-/// ceiling instead of wrapping. Zero and NaN both convert to zero: NaN needs
-/// its own arm because every NaN comparison is false, exactly like the
-/// reference guard the two arms spell out.
-pub(super) fn swim_exhaustion_milli(before: [f32; 3], after: [f32; 3]) -> u16 {
-    let dx = f64::from(after[0]) - f64::from(before[0]);
-    let dz = f64::from(after[2]) - f64::from(before[2]);
-    let distance = (dx * dx + dz * dz).sqrt();
-    if distance.is_nan() || distance <= 0.0 {
-        return 0;
-    }
-    let scaled = distance * 1000.0 * SWIM_MILLI_PER_BLOCK;
-    if scaled >= f64::from(u16::MAX) * 1000.0 {
-        return u16::MAX;
-    }
-    (scaled as i64 / 1000) as u16
-}
-/// Latest input sequence for pose attribution: the maximum deferred sequence
-/// for the session, recorded before validation exactly like
-/// `lastInputSequence` in `ApplyPlayerCommands`
-/// (`packages/server/sim/entity/tick.go`).
+
 pub(super) fn latest_sequence(ctx: &TickContext<'_>, session: SessionKey) -> u64 {
     ctx.latest_deferred_sequence(RulePhase::PlayerMotion, session)
 }
-/// Confirmed-pose emission: one `PlayerState` routed to the session, carrying
-/// the existing tick and input sequence over the just-staged actor. Mining
-/// stays idle because the mining lane has no read port yet; the serial
-/// reducer merges the real record.
+
 pub(super) fn emit_pose(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
@@ -216,7 +132,6 @@ pub(super) fn emit_pose(
             .ok_or(ServerError::Internal {
                 invariant: "player survival pose",
             })?;
-    let mining = MiningState::Idle;
     let locomotion = ctx
         .read()
         .runtime(record.key)
@@ -235,7 +150,7 @@ pub(super) fn emit_pose(
             .runtime(record.key)
             .map(|runtime| runtime.reset)
             .unwrap_or(false),
-        mining,
+        mining: MiningState::Idle,
         survival: record.survival,
         world,
     });
@@ -248,10 +163,7 @@ pub(super) fn emit_pose(
     })?;
     Ok(())
 }
-/// Authority input rule mirror (`validPlayerInput` and `validPlayerLook` in
-/// `packages/server/sim/entity/placement.go`): move axes in -1..=1 with a
-/// finite yaw and a pitch inside +/-(pi/2 - 0.01). Yaw needs no range gate:
-/// any finite rotation normalizes into [-pi, pi).
+
 pub(super) fn valid_control(control: PlayerControl) -> bool {
     let movement = control.movement();
     (-1..=1).contains(&movement.move_x)

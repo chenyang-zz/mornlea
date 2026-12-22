@@ -120,10 +120,10 @@ fn player_record(
         pitch: 0.0,
         safe: None,
         inventory: storage::Inventory::default(),
-        health,
+        health: f32::from(health),
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -214,13 +214,12 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 20,
-            oxygen: 0,
-            peak_y: 0.0,
-            exhaustion_milli: 0,
-            saturation_milli: 0,
-            since_damage_ticks: 0,
-            drown_ticks: 0,
-            starvation_ticks: 0,
+            air_supply: 0,
+            fall_distance: 0.0,
+            exhaustion: 0.0,
+            saturation: 0.0,
+            food_timer: 0,
+            peaceful_tick: 0,
             eating: None,
             bow: None,
             path: None,
@@ -294,13 +293,12 @@ fn stage_target_runtime(context: &mut TickContext<'_>, key: ActorKey) -> ActorRu
         attack_cooldown: 13,
         hurt_cooldown: 17,
         burn_cooldown: 19,
-        oxygen: 211,
-        peak_y: 77.0,
-        exhaustion_milli: 1250,
-        saturation_milli: 8500,
-        since_damage_ticks: 71,
-        drown_ticks: 23,
-        starvation_ticks: 31,
+        air_supply: 211,
+        fall_distance: 0.0,
+        exhaustion: 1.25,
+        saturation: 8.5,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -524,9 +522,9 @@ fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     let mut hostile_runtime = context.read().runtime(actors[1].key).unwrap().clone();
     hostile_runtime.attack_cooldown = 13;
     hostile_runtime.hurt_cooldown = 17;
-    hostile_runtime.oxygen = 211;
-    hostile_runtime.peak_y = 77.0;
-    hostile_runtime.exhaustion_milli = 1250;
+    hostile_runtime.air_supply = 211;
+    hostile_runtime.fall_distance = 12.0;
+    hostile_runtime.exhaustion = 1.25;
     context
         .stage(RuleEffect::Runtime(hostile_runtime.clone()))
         .unwrap();

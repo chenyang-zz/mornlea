@@ -59,33 +59,21 @@ impl<'a> TickContext<'a> {
         if runtime.reset {
             return Ok(report);
         }
-        let threshold = self
-            .environment
-            .as_ref()
-            .ok_or(ServerError::Internal {
-                invariant: "tick environment snapshot",
-            })?
-            .tunables
-            .exhaustion_threshold_milli();
-        // Match survival's compatibility narrowing before the shared wide loop.
-        let mut hunger = actor.survival.hunger();
-        let mut saturation = runtime.saturation_milli.min(u32::from(u16::MAX)) as u16;
-        let mut exhaustion = runtime.exhaustion_milli.min(u32::from(u16::MAX)) as u16;
+        let mut food = domain::survival::FoodData {
+            food: actor.survival.hunger(),
+            saturation: runtime.saturation,
+            exhaustion: runtime.exhaustion,
+            timer: runtime.food_timer,
+        };
         for (_, kind) in self.charges.iter().filter(|(owner, _)| *owner == key) {
-            (hunger, saturation, exhaustion) = crate::rules::player_survival::exhausted_state(
-                hunger,
-                saturation,
-                exhaustion,
-                crate::rules::player_survival::charge_milli(*kind),
-                threshold,
-            );
+            food.add_exhaustion(crate::rules::player_survival::charge_amount(*kind));
             report.examined += 1;
         }
         let survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {
             health: actor.survival.health(),
-            hunger,
+            hunger: food.food,
             oxygen: actor.survival.oxygen(),
-            saturation_zero: saturation == 0,
+            saturation_zero: food.saturation == 0.0,
             armor_points: actor.survival.armor_points(),
         })
         .map_err(|_| ServerError::Internal {
@@ -96,13 +84,13 @@ impl<'a> TickContext<'a> {
         let ActorBody::Player(body) = &mut actor.body else {
             unreachable!("checked player body")
         };
-        body.hunger = hunger;
-        body.saturation_milli = saturation;
-        body.exhaustion_milli = exhaustion;
+        body.hunger = food.food;
+        body.saturation = food.saturation;
+        body.exhaustion = food.exhaustion;
         actor.survival = survival;
         let runtime = self.runtimes.get_mut(&key).expect("checked player runtime");
-        runtime.saturation_milli = u32::from(saturation);
-        runtime.exhaustion_milli = u32::from(exhaustion);
+        runtime.saturation = food.saturation;
+        runtime.exhaustion = food.exhaustion;
         self.charges.retain(|(owner, _)| *owner != key);
         report.applied = report.examined;
         Ok(report)

@@ -86,10 +86,10 @@ fn player(key: SessionKey, tag: u8, position: [f32; 3]) -> ActorRecord {
             pitch: 0.0,
             safe: None,
             inventory: storage::Inventory::default(),
-            health: 20,
+            health: 20.0,
             hunger: 20,
-            saturation_milli: 5_000,
-            exhaustion_milli: 0,
+            saturation: 5.0,
+            exhaustion: 0.0,
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
@@ -173,13 +173,12 @@ fn runtime(key: ActorKey, primary: bool) -> ActorRuntime {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: 1.0,
-        exhaustion_milli: 0,
-        saturation_milli: 5_000,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 5.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -497,8 +496,8 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
         .runtime(ActorKey::Player(attacker))
         .unwrap()
         .clone();
-    charge.exhaustion_milli = 3_999;
-    charge.saturation_milli = 500;
+    charge.exhaustion = 3.999;
+    charge.saturation = 0.5;
     ctx.stage(RuleEffect::Runtime(charge)).unwrap();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
@@ -527,8 +526,8 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
         }
     );
     let runtime = ctx.read().runtime(ActorKey::Player(attacker)).unwrap();
-    assert_eq!(runtime.exhaustion_milli, 99);
-    assert_eq!(runtime.saturation_milli, 0);
+    assert!((runtime.exhaustion - 4.099).abs() < 1.0e-5);
+    assert_eq!(runtime.saturation, 0.5);
     assert_eq!(
         ctx.read()
             .actor(ActorKey::Player(attacker))
@@ -655,7 +654,7 @@ fn mutual_lethal_frozen_players_both_settle() {
         let ActorBody::Player(body) = &mut record.body else {
             unreachable!()
         };
-        body.health = 2;
+        body.health = 2.0;
         ctx.stage(RuleEffect::Actor(record)).unwrap();
     }
     air_ray(&mut ctx, None);
@@ -1329,7 +1328,7 @@ fn dead_combatants_are_excluded() {
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(
         ActorKey::Player(victim),
@@ -1606,8 +1605,8 @@ fn hostile_reservation_blocks_later_player_hit() {
         ctx.read()
             .runtime(ActorKey::Player(player_key))
             .unwrap()
-            .exhaustion_milli,
-        0
+            .exhaustion,
+        0.0
     );
     assert_eq!(
         ctx.read()
@@ -1748,8 +1747,8 @@ fn stale_selected_slot_refuses_hit() {
         ctx.read()
             .runtime(ActorKey::Player(attacker))
             .unwrap()
-            .exhaustion_milli,
-        0
+            .exhaustion,
+        0.0
     );
     assert!(ctx.events().is_empty());
     assert!(!ctx.mining_suppressed(ActorKey::Player(attacker)));
@@ -2031,7 +2030,7 @@ fn victim_eating_and_bow_reset_on_hit() {
         slot: HotbarSlot::new(0).unwrap(),
         ticks: 2,
     });
-    busy.since_damage_ticks = 41;
+    busy.food_timer = 41;
     ctx.stage(RuleEffect::Runtime(busy)).unwrap();
     let batch = HostileMeleeBatch::try_new(
         ctx.read().tick(),
@@ -2051,7 +2050,6 @@ fn victim_eating_and_bow_reset_on_hit() {
     let runtime = ctx.read().runtime(ActorKey::Player(victim)).unwrap();
     assert_eq!(runtime.eating, None);
     assert_eq!(runtime.bow, None);
-    assert_eq!(runtime.since_damage_ticks, 0);
     assert_eq!(runtime.hurt_cooldown, 20);
 }
 
@@ -2134,8 +2132,8 @@ fn two_attackers_single_victim_single_charge() {
         ctx.read()
             .runtime(ActorKey::Player(winner))
             .unwrap()
-            .exhaustion_milli,
-        100
+            .exhaustion,
+        0.1
     );
     assert_eq!(
         ctx.read().inventory(ActorKey::Player(loser)).unwrap().slots[0],
@@ -2149,8 +2147,8 @@ fn two_attackers_single_victim_single_charge() {
         ctx.read()
             .runtime(ActorKey::Player(loser))
             .unwrap()
-            .exhaustion_milli,
-        0
+            .exhaustion,
+        0.0
     );
     assert_eq!(ctx.events().len(), 1);
     assert_eq!(
@@ -2261,11 +2259,11 @@ fn zero_exhaustion_threshold_pins_to_one_in_combat() {
             unreachable!()
         };
         assert_eq!(
-            (body.hunger, body.saturation_milli, body.exhaustion_milli),
-            (0, 0, 0)
+            (body.hunger, body.saturation, body.exhaustion),
+            (20, 5.0, 0.1)
         );
-        assert_eq!((runtime.exhaustion_milli, runtime.saturation_milli), (0, 0));
-        assert_eq!(record.survival.hunger(), 0);
+        assert_eq!((runtime.exhaustion, runtime.saturation), (0.1, 5.0));
+        assert_eq!(record.survival.hunger(), 20);
         snapshots.push((record, runtime));
     }
     assert_eq!(snapshots[0], snapshots[1], "zero pins to one");
@@ -2719,7 +2717,7 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
     let mut before = InventoryRecord::empty();
@@ -2768,13 +2766,8 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
         unreachable!()
     };
     assert_eq!(
-        (
-            save.health,
-            save.hunger,
-            save.saturation_milli,
-            save.exhaustion_milli
-        ),
-        (20, 20, 5_000, 0)
+        (save.health, save.hunger, save.saturation, save.exhaustion),
+        (20.0, 20, 5.0, 0.0)
     );
     assert_eq!(
         save.current,
@@ -2787,20 +2780,19 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
     let settled_runtime = ctx.read().runtime(key).unwrap();
     assert_eq!(
         (
-            settled_runtime.oxygen,
-            settled_runtime.exhaustion_milli,
-            settled_runtime.saturation_milli,
-            settled_runtime.since_damage_ticks,
-            settled_runtime.drown_ticks,
-            settled_runtime.starvation_ticks,
+            settled_runtime.air_supply,
+            settled_runtime.exhaustion,
+            settled_runtime.saturation,
+            settled_runtime.food_timer,
+            settled_runtime.peaceful_tick,
             settled_runtime.attack_cooldown,
             settled_runtime.hurt_cooldown,
         ),
-        (300, 0, 5_000, 0, 0, 0, 0, 0)
+        (300, 0.0, 5.0, 0, 0, 0, 0)
     );
     assert_eq!(settled_runtime.eating, None);
     assert_eq!(settled_runtime.bow, None);
-    assert_eq!(settled_runtime.peak_y, 321.0);
+    assert_eq!(settled_runtime.fall_distance, 0.0);
     assert!(ctx.events().is_empty());
 }
 
@@ -2819,7 +2811,7 @@ fn player_repack_impossible_preserves_everything_for_retry() {
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
     let mut before = InventoryRecord::empty();
@@ -2869,7 +2861,7 @@ fn player_unplaceable_slots_stay_for_respawn() {
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
     let mut before = InventoryRecord::empty();
@@ -2935,7 +2927,7 @@ fn stage_capacity_death(ctx: &mut TickContext<'_>, victim: SessionKey, before: I
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     body.armor = before.armor;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
@@ -3242,7 +3234,7 @@ fn player_teleport_prefers_live_respawn_position() {
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     body.respawn_present = true;
     body.respawn_position = [100.5, 70.0, -200.5];
     body.respawn_dimension = 0;
@@ -3281,7 +3273,7 @@ fn player_double_settle_noop_across_survival_provider() {
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
     let mut inventory = InventoryRecord::empty();
@@ -3342,7 +3334,7 @@ fn respawning_player_is_not_a_death_candidate() {
     let ActorBody::Player(body) = &mut record.body else {
         unreachable!()
     };
-    body.health = 0;
+    body.health = 0.0;
     ctx.stage(RuleEffect::Actor(record.clone())).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
     ctx.preload_inventory(key, InventoryRecord::empty());
@@ -3467,7 +3459,7 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     let ActorBody::Player(body) = &mut frail.body else {
         unreachable!()
     };
-    body.health = 3;
+    body.health = 3.0;
     ctx.stage(RuleEffect::Actor(frail)).unwrap();
     air_ray(&mut ctx, None);
     preload_empty(&mut ctx, Dimension::OVERWORLD, 0, 0);

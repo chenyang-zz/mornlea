@@ -15,6 +15,7 @@ pub mod items;
 mod locations;
 pub mod mining;
 mod sections;
+pub mod survival;
 mod text;
 mod values;
 

@@ -102,10 +102,10 @@ fn saved_player() -> PlayerSave {
         pitch: 0.2,
         safe: None,
         inventory: Inventory::default(),
-        health: 15,
+        health: 15.0,
         hunger: 17,
-        saturation_milli: 9000,
-        exhaustion_milli: 250,
+        saturation: 9.0,
+        exhaustion: 0.25,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -413,16 +413,10 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
         assert_eq!(projected.inventory.hotbar.slots, inventory.slots[..9]);
         assert_eq!(projected.inventory.backpack, inventory.slots[9..]);
         assert_eq!(projected.armor, inventory.armor);
-        assert_eq!(projected.health, actor.survival.health());
+        assert_eq!(projected.health, f32::from(actor.survival.health()));
         assert_eq!(projected.hunger, actor.survival.hunger());
-        assert_eq!(
-            projected.saturation_milli,
-            u16::try_from(runtime.saturation_milli).unwrap()
-        );
-        assert_eq!(
-            projected.exhaustion_milli,
-            u16::try_from(runtime.exhaustion_milli).unwrap()
-        );
+        assert_eq!(projected.saturation, runtime.saturation);
+        assert_eq!(projected.exhaustion, runtime.exhaustion);
         assert_eq!(projected.player_id, original.player_id);
         assert_eq!(projected.display_name, original.display_name);
         assert_eq!(projected.safe, original.safe);
@@ -502,8 +496,8 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
             inventory: projected.inventory,
             health: projected.health,
             hunger: projected.hunger,
-            saturation_milli: projected.saturation_milli,
-            exhaustion_milli: projected.exhaustion_milli,
+            saturation: projected.saturation,
+            exhaustion: projected.exhaustion,
             respawn_present: projected.respawn_present,
             respawn_position: projected.respawn_position,
             respawn_dimension: projected.respawn_dimension,

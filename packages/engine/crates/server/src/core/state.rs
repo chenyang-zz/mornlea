@@ -352,6 +352,8 @@ pub struct TickContext<'a> {
     /// the book-less public batch path leaves the lane empty.
     passive_snow_owned: [Option<PassiveId>; PASSIVE_SNOW_OWNED_SLOTS],
     charges: Vec<(ActorKey, ActionKind)>,
+    landings: BTreeMap<ActorKey, f32>,
+    damaged_players: BTreeSet<SessionKey>,
     suppressed_mining: BTreeSet<ActorKey>,
     /// Pre-motion actor poses captured at construction. Only source recovery
     /// may rebase an existing pose after its positional lift, before motion.

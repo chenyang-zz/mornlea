@@ -23,10 +23,10 @@ fn valid_save_with_armor() -> PlayerSave {
         pitch: 0.25,
         safe: None,
         inventory: Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -134,7 +134,7 @@ fn corrupt_inputs_leave_canary_buffer_untouched() {
     assert!(buf.iter().all(|&b| b == 0xA5));
 
     let mut bad_health = base.clone();
-    bad_health.health = 21;
+    bad_health.health = 21.0;
     let mut buf = vec![0xA5; n - 1];
     assert!(matches!(
         encode_player_into(&bad_health, &mut buf),
@@ -144,7 +144,7 @@ fn corrupt_inputs_leave_canary_buffer_untouched() {
 
     let mut bad_saturation = base.clone();
     bad_saturation.hunger = 20;
-    bad_saturation.saturation_milli = 20_001;
+    bad_saturation.saturation = 20.1;
     let mut buf = vec![0xA5; n - 1];
     assert!(matches!(
         encode_player_into(&bad_saturation, &mut buf),
@@ -179,11 +179,16 @@ fn absent_respawn_zeroes_dirty_tail_fields() {
 }
 
 #[test]
-fn exhaustion_milli_max_encodes() {
+fn exhaustion_bounds_encode_and_reject_above_max() {
     let mut save = valid_save_with_armor();
-    save.exhaustion_milli = 65535;
+    save.exhaustion = 40.0;
     assert!(encode_player(&save).is_ok());
     assert!(encode_player_into(&save, &mut vec![0; player_encoded_len(&save).unwrap()]).is_ok());
+    save.exhaustion = 40.1;
+    assert!(matches!(
+        encode_player(&save),
+        Err(StorageError::Corrupt { .. })
+    ));
 }
 
 #[test]
@@ -220,10 +225,10 @@ fn maximal_constructed_save_stays_below_max_payload() {
             position: [1.0, 65.0, 1.0],
         }),
         inventory: Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,

@@ -71,10 +71,10 @@ pub(super) fn exact_value(left: &SaveValue, right: &SaveValue) -> bool {
                     _ => false,
                 }
                 && a.inventory == b.inventory
-                && a.health == b.health
+                && a.health.to_bits() == b.health.to_bits()
                 && a.hunger == b.hunger
-                && a.saturation_milli == b.saturation_milli
-                && a.exhaustion_milli == b.exhaustion_milli
+                && a.saturation.to_bits() == b.saturation.to_bits()
+                && a.exhaustion.to_bits() == b.exhaustion.to_bits()
                 && a.respawn_present == b.respawn_present
                 && exact_vector(&a.respawn_position, &b.respawn_position)
                 && a.respawn_dimension == b.respawn_dimension

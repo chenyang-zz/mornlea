@@ -110,6 +110,7 @@ pub(super) fn dispatch_rows(
         .iter()
         .chain(flight.damaged_players.iter())
         .copied()
+        .chain(context.damaged_players())
         .collect();
     victims.sort_unstable();
     victims.dedup();

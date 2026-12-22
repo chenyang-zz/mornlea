@@ -28,10 +28,10 @@ fn value(tag: u8, revision: u64) -> SaveValue {
         pitch: 0.2,
         safe: None,
         inventory: Inventory::default(),
-        health: 15,
+        health: 15.0,
         hunger: 17,
-        saturation_milli: 9000,
-        exhaustion_milli: 250,
+        saturation: 9.0,
+        exhaustion: 0.25,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -78,7 +78,7 @@ fn latest_during_flight_preserves_exact_target_and_forced_followup() {
         target.estimated_bytes,
         player_encoded_len(snapshot_player(&target)).unwrap()
     );
-    let newer = changed(current, |p| p.exhaustion_milli = 350);
+    let newer = changed(current, |p| p.exhaustion = 0.35);
     ledger.observe(newer, true, true).unwrap();
     assert!(ledger.matches(&target));
     assert_eq!(ledger.stats().in_flight, 1);
@@ -90,7 +90,7 @@ fn latest_during_flight_preserves_exact_target_and_forced_followup() {
     assert_eq!(followup.len(), 1);
     assert_eq!(followup[0].revision, 11);
     assert_eq!(followup[0].urgency, SaveUrgency::Unload);
-    assert_eq!(snapshot_player(&followup[0]).exhaustion_milli, 350);
+    assert_eq!(snapshot_player(&followup[0]).exhaustion, 0.35);
     assert!(ledger.saved(&followup[0]).unwrap());
     assert_eq!(ledger.stats(), SaveStats::default());
     assert!(ledger.save_keys().is_empty());
@@ -121,7 +121,7 @@ fn latest_return_to_selected_contents_clears_without_redundant_target() {
 fn missing_current_is_retained_but_only_confirmation_can_make_it_eligible() {
     let mut ledger = ActorSaveLedger::default();
     ledger.retain(value(1, 1), 0, false, false, true).unwrap();
-    let current = changed(value(1, 1), |p| p.health = 14);
+    let current = changed(value(1, 1), |p| p.health = 14.0);
     ledger.observe(current.clone(), false, true).unwrap();
     assert!(ledger.select(SaveMode::All, budget()).unwrap().is_empty());
     assert_eq!(ledger.stats(), SaveStats::default());
@@ -129,7 +129,7 @@ fn missing_current_is_retained_but_only_confirmation_can_make_it_eligible() {
     assert!(!ledger.observe(current, true, false).unwrap());
     let first = take(&mut ledger);
     assert_eq!(first.revision, 1);
-    assert_eq!(snapshot_player(&first).health, 14);
+    assert_eq!(snapshot_player(&first).health, 14.0);
     ledger.saved(&first).unwrap();
     assert_eq!(ledger.current(&first.key).unwrap().0, 1);
 }
@@ -138,7 +138,7 @@ fn missing_current_is_retained_but_only_confirmation_can_make_it_eligible() {
 fn refused_owner_restores_urgency_and_forged_preimages_do_not_release() {
     let mut ledger = loaded();
     ledger
-        .observe(changed(value(1, 9), |p| p.health = 14), true, true)
+        .observe(changed(value(1, 9), |p| p.health = 14.0), true, true)
         .unwrap();
     let target = ledger.select(SaveMode::Urgent, budget()).unwrap().remove(0);
     let mut bad = target.clone();
@@ -284,7 +284,7 @@ fn mailbox_capacity_refusal_returns_the_exact_selected_owner() {
     let mut ledger = loaded();
     let mut mailbox = mailbox(0);
     ledger
-        .observe(changed(value(1, 9), |p| p.health = 14), true, true)
+        .observe(changed(value(1, 9), |p| p.health = 14.0), true, true)
         .unwrap();
     let selected = take(&mut ledger);
     let refused = mailbox
@@ -331,14 +331,14 @@ fn player_capacity_evicts_only_clean_unpinned_entries_after_validation() {
         Err(refusal)
     );
     ledger.set_pinned(&SaveKey::Player(id(1)), false).unwrap();
-    let invalid = changed(value(17, 9), |p| p.health = 21);
+    let invalid = changed(value(17, 9), |p| p.health = 21.0);
     assert!(ledger.retain(invalid, 9, false, true, true).is_err());
     assert!(ledger.current(&SaveKey::Player(id(1))).is_some());
     ledger.retain(value(17, 9), 9, false, true, true).unwrap();
     assert!(ledger.current(&SaveKey::Player(id(1))).is_none());
     assert!(ledger.current(&SaveKey::Player(id(17))).is_some());
     ledger
-        .observe(changed(value(2, 9), |p| p.health = 14), true, false)
+        .observe(changed(value(2, 9), |p| p.health = 14.0), true, false)
         .unwrap();
     ledger.set_pinned(&SaveKey::Player(id(2)), false).unwrap();
     assert_eq!(
@@ -486,7 +486,7 @@ fn urgent_selection_skips_ordinary_dirty_records() {
     let mut ledger = loaded();
     ledger.retain(value(2, 9), 9, true, true, true).unwrap();
     ledger
-        .observe(changed(value(1, 9), |p| p.health = 14), true, true)
+        .observe(changed(value(1, 9), |p| p.health = 14.0), true, true)
         .unwrap();
     let urgent = ledger.select(SaveMode::Urgent, budget()).unwrap();
     assert_eq!(urgent.len(), 1);
@@ -545,7 +545,7 @@ fn invalid_values_and_revision_overflow_leave_selection_atomic() {
 fn freeze_preserves_old_ack_and_distinct_latest_unsaved_accounting() {
     let mut ledger = loaded();
     ledger
-        .observe(changed(value(1, 9), |p| p.health = 14), true, false)
+        .observe(changed(value(1, 9), |p| p.health = 14.0), true, false)
         .unwrap();
     let target = take(&mut ledger);
     assert_eq!(ledger.stats().dirty, 0);
@@ -554,7 +554,7 @@ fn freeze_preserves_old_ack_and_distinct_latest_unsaved_accounting() {
         target.estimated_bytes
     );
     let newer = changed(value(1, 9), |p| {
-        p.health = 14;
+        p.health = 14.0;
         p.respawn_present = true;
         p.respawn_position = [8.0, 65.0, 8.0];
     });

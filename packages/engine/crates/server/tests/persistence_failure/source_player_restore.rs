@@ -119,10 +119,10 @@ fn saved_player() -> PlayerSave {
             };
             inv
         },
-        health: 15,
+        health: 15.0,
         hunger: 17,
-        saturation_milli: 9000,
-        exhaustion_milli: 250,
+        saturation: 9.0,
+        exhaustion: 0.25,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -408,7 +408,7 @@ fn pending(state: &AuthorityState, session: SessionKey, dimension: Dimension, po
     let runtime = view.runtime(actor.key).unwrap();
     assert_eq!(runtime.controls, None);
     assert!(!runtime.reset);
-    assert_eq!(runtime.peak_y, 321.);
+    assert_eq!(runtime.fall_distance, 0.0);
 }
 fn activated(
     state: &AuthorityState,
@@ -429,7 +429,7 @@ fn activated(
     assert_eq!(actor.motion.on_ground(), ground);
     assert_eq!(view.runtime(key).unwrap().controls, None);
     assert!(!view.runtime(key).unwrap().reset);
-    assert_eq!(view.runtime(key).unwrap().peak_y, position[1]);
+    assert_eq!(view.runtime(key).unwrap().fall_distance, 0.0);
     let local = local(publication);
     assert!(local.ready());
     assert!(local.reset());
@@ -440,7 +440,10 @@ fn activated(
             (actor.look.yaw(), actor.look.pitch()),
             (original.yaw, original.pitch)
         );
-        assert_eq!(actor.survival.health(), original.health);
+        assert_eq!(
+            actor.survival.health(),
+            domain::survival::health_to_wire(original.health)
+        );
         assert_eq!(actor.survival.hunger(), original.hunger);
         assert_eq!(
             view.inventory(key).unwrap().selected.get(),
@@ -656,10 +659,10 @@ fn height_player_save(position: [f32; 3]) -> PlayerSave {
     save.current.position = position;
     save.yaw = 0.;
     save.pitch = 0.;
-    save.health = 20;
+    save.health = 20.0;
     save.hunger = 20;
-    save.saturation_milli = 5000;
-    save.exhaustion_milli = 0;
+    save.saturation = 5.0;
+    save.exhaustion = 0.0;
     save.armor = [ItemStack::default(); 4];
     save.inventory = Inventory::default();
     save
@@ -972,13 +975,12 @@ fn height_actor(
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 20,
-        oxygen: 300,
-        peak_y: position[1],
-        exhaustion_milli: 0,
-        saturation_milli: 5000,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 5.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -1202,8 +1204,8 @@ fn recovery_rich_preserved(
     assert_eq!(after.2, before.2);
     assert_eq!(after.0.survival.health(), before.0.survival.health());
     assert_eq!(after.0.survival.hunger(), before.0.survival.hunger());
-    assert_eq!(after.1.exhaustion_milli, before.1.exhaustion_milli);
-    assert_eq!(after.1.saturation_milli, before.1.saturation_milli);
+    assert_eq!(after.1.exhaustion, before.1.exhaustion);
+    assert_eq!(after.1.saturation, before.1.saturation);
 }
 // External resident preparation uses checked off-tick values, not an online command API.
 fn recovery_off_tick_pose(state: &mut AuthorityState, session: SessionKey, position: [f32; 3]) {
@@ -1224,7 +1226,7 @@ fn recovery_off_tick_pose(state: &mut AuthorityState, session: SessionKey, posit
 fn recovery_actual_native_fall_reactivates_captured_anchor() {
     let mut save = saved_player();
     save.current.position = [8.5, -63., 8.5];
-    save.health = 7;
+    save.health = 7.0;
     save.hunger = 9;
     let current = key(Dimension::OVERWORLD, 0, 0);
     let anchor = key(Dimension::OVERWORLD, -2, 3);
@@ -1292,7 +1294,7 @@ fn recovery_actual_native_fall_reactivates_captured_anchor() {
     assert_eq!(reset.0.motion.velocity().get(), [0.; 3]);
     assert!(!reset.0.motion.on_ground());
     assert_eq!(reset.0.survival.oxygen(), 300);
-    assert_eq!(reset.1.peak_y, 321.);
+    assert_eq!(reset.1.fall_distance, 0.0);
     assert!(!reset.1.reset && !reset_local.ready() && !reset_local.reset());
     assert_eq!(reset_local.last_input_sequence(), 3);
     recovery_rich_preserved(&before_recovery, &reset);
@@ -1536,13 +1538,12 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 20,
-        oxygen: 0,
-        peak_y: 0.,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 0,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -1558,7 +1559,7 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
 fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState, SessionKey) {
     let position = [if bed { 10.5 } else { 8.5 }, 65., 8.5];
     let mut save = height_player_save(position);
-    save.health = 1;
+    save.health = 1.0;
     save.inventory.hotbar.selected = 3;
     save.inventory.hotbar.slots[3] = ItemStack {
         item: 1,
@@ -1636,37 +1637,28 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
     runtime.attack_cooldown = 0;
     runtime.hurt_cooldown = 0;
     runtime.burn_cooldown = 0;
-    runtime.oxygen = if matches!(producer, DeathProducer::Drowning) {
-        0
+    runtime.air_supply = if matches!(producer, DeathProducer::Drowning) {
+        -19
     } else {
         300
     };
-    runtime.peak_y = match producer {
-        DeathProducer::Landing => 68.,
-        DeathProducer::LandingControl => 67.,
-        _ => 65.,
+    runtime.fall_distance = match producer {
+        DeathProducer::Landing => 4.0,
+        DeathProducer::LandingControl => 2.0,
+        _ => 0.0,
     };
-    runtime.saturation_milli = if matches!(producer, DeathProducer::Starvation) {
-        0
+    runtime.saturation = if matches!(producer, DeathProducer::Starvation) {
+        0.0
     } else {
-        5000
+        5.0
     };
-    runtime.exhaustion_milli = 0;
-    runtime.since_damage_ticks = if matches!(producer, DeathProducer::Starvation) {
-        10
-    } else {
-        0
-    };
-    runtime.starvation_ticks = if matches!(producer, DeathProducer::Starvation) {
+    runtime.exhaustion = 0.0;
+    runtime.food_timer = if matches!(producer, DeathProducer::Starvation) {
         79
     } else {
         0
     };
-    runtime.drown_ticks = if matches!(producer, DeathProducer::Drowning) {
-        19
-    } else {
-        0
-    };
+    runtime.peaceful_tick = 0;
     runtime.eating = None;
     runtime.bow = None;
     runtime.aux = ActorAux::Player {
@@ -1763,10 +1755,7 @@ fn death_pending(state: &AuthorityState, session: SessionKey, publication: &Tick
         ),
         (20, 20, 300)
     );
-    assert_eq!(
-        (runtime.saturation_milli, runtime.exhaustion_milli),
-        (5000, 0)
-    );
+    assert_eq!((runtime.saturation, runtime.exhaustion), (5.0, 0.0));
     assert_eq!(local(publication).last_input_sequence(), 3);
     let ActorBody::Player(body) = &actor.body else {
         unreachable!()
@@ -2103,7 +2092,7 @@ fn trample_actual_fixture(
 ) -> (Fixture, AuthorityState, SessionKey, TickPublication) {
     let position = [8.5, if activation { 63.9375 } else { 65. }, 8.5];
     let mut save = height_player_save(position);
-    save.health = 1;
+    save.health = 1.0;
     save.safe = None;
     save.inventory.hotbar.selected = 3;
     save.inventory.hotbar.slots[3] = ItemStack {
@@ -2162,16 +2151,15 @@ fn trample_actual_fixture(
         let runtime = residents.runtimes.get_mut(&player_key).unwrap();
         runtime.controls = None;
         runtime.reset = false;
-        runtime.peak_y = if crop { 68. } else { 67. };
+        runtime.fall_distance = if crop { 4.0 } else { 2.0 };
         runtime.attack_cooldown = 0;
         runtime.hurt_cooldown = 0;
         runtime.burn_cooldown = 0;
-        runtime.oxygen = 300;
-        runtime.saturation_milli = 5000;
-        runtime.exhaustion_milli = 0;
-        runtime.since_damage_ticks = 0;
-        runtime.starvation_ticks = 0;
-        runtime.drown_ticks = 0;
+        runtime.air_supply = 300;
+        runtime.saturation = 5.0;
+        runtime.exhaustion = 0.0;
+        runtime.food_timer = 0;
+        runtime.peaceful_tick = 0;
         runtime.eating = None;
         runtime.bow = None;
         runtime.aux = ActorAux::Player {
@@ -2241,10 +2229,7 @@ fn trample_actual_pending(
         ),
         (20, 20, 300)
     );
-    assert_eq!(
-        (runtime.saturation_milli, runtime.exhaustion_milli),
-        (5000, 0)
-    );
+    assert_eq!((runtime.saturation, runtime.exhaustion), (5.0, 0.0));
     assert!(!runtime.reset);
     assert_eq!(local(publication).last_input_sequence(), 3);
     assert!(!local(publication).ready() && !local(publication).reset());
@@ -2380,12 +2365,12 @@ fn snow_actual_fixture() -> (
     StepClock,
 ) {
     let mut save = height_player_save([8.1, 64., 8.5]);
-    save.health = 20;
+    save.health = 20.0;
     save.safe = None;
     save.armor = Default::default();
     save.hunger = 20;
-    save.saturation_milli = 5000;
-    save.exhaustion_milli = 0;
+    save.saturation = 5.0;
+    save.exhaustion = 0.0;
     save.respawn_present = false;
     save.inventory.hotbar.selected = 3;
     save.inventory.hotbar.slots[3] = ItemStack {
@@ -2554,7 +2539,7 @@ fn snow_actual_lethal_landing_settles_original_cell() {
     })
     .unwrap();
     let runtime = r.runtimes.get_mut(&k).unwrap();
-    runtime.peak_y = 68.;
+    runtime.fall_distance = 4.0;
     runtime.reset = false;
     runtime.controls = None;
     state.commit_residents(r);
@@ -2595,10 +2580,7 @@ fn snow_actual_lethal_landing_settles_original_cell() {
         ),
         (20, 20, 300)
     );
-    assert_eq!(
-        (runtime.saturation_milli, runtime.exhaustion_milli),
-        (5000, 0)
-    );
+    assert_eq!((runtime.saturation, runtime.exhaustion), (5.0, 0.0));
     assert!(!runtime.reset);
     assert!(inv.slots.iter().all(|i| i.count == 0));
     assert_eq!(local(&publication).last_input_sequence(), 11);
@@ -2675,12 +2657,12 @@ struct ActionCostFixture {
     clock: StepClock,
 }
 impl ActionCostFixture {
-    fn new(saturation: u16, exhaustion: u16, held: ItemStack, mining_block: u16) -> Self {
+    fn new(saturation: f32, exhaustion: f32, held: ItemStack, mining_block: u16) -> Self {
         let mut save = height_player_save([8.5, 64., 8.5]);
-        save.health = 20;
+        save.health = 20.0;
         save.hunger = 20;
-        save.saturation_milli = saturation;
-        save.exhaustion_milli = exhaustion;
+        save.saturation = saturation;
+        save.exhaustion = exhaustion;
         save.safe = None;
         save.armor = Default::default();
         save.respawn_present = false;
@@ -2755,30 +2737,23 @@ impl ActionCostFixture {
             .block(Dimension::OVERWORLD, pos)
             .unwrap()
     }
-    fn assert_cost(&mut self, p: &TickPublication, want: (u8, u32, u32), ack: u64) {
+    fn assert_cost(&mut self, p: &TickPublication, want: (u8, f32, f32), ack: u64) {
         let (a, r, _) = recovery_observed(&self.state, self.session);
         let ActorBody::Player(body) = &a.body else {
             panic!("player")
         };
         assert_eq!(
-            (a.survival.hunger(), r.saturation_milli, r.exhaustion_milli),
+            (a.survival.hunger(), r.saturation, r.exhaustion),
             want,
             "late action scalar settlement"
         );
-        assert_eq!(
-            (
-                body.hunger,
-                u32::from(body.saturation_milli),
-                u32::from(body.exhaustion_milli)
-            ),
-            want
-        );
-        assert_eq!(a.survival.saturation_zero(), want.1 == 0);
+        assert_eq!((body.hunger, body.saturation, body.exhaustion), want);
+        assert_eq!(a.survival.saturation_zero(), want.1 == 0.0);
         let local = local(p);
         assert!(local.ready());
         assert_eq!(local.last_input_sequence(), ack);
         assert_eq!(local.survival().hunger(), want.0);
-        assert_eq!(local.survival().saturation_zero(), want.1 == 0);
+        assert_eq!(local.survival().saturation_zero(), want.1 == 0.0);
         let frames = MemoryTransport::drain_session(
             &mut self.login.bind(&mut self.state, &mut self.fixture.store),
             self.session,
@@ -2795,7 +2770,7 @@ impl ActionCostFixture {
                 .unwrap();
             if let ServerPacket::PlayerState(wire) = packet {
                 assert_eq!(wire.hunger, want.0);
-                assert_eq!(wire.saturation_zero, want.1 == 0);
+                assert_eq!(wire.saturation_zero, want.1 == 0.0);
                 found = true;
             }
         }
@@ -2810,7 +2785,7 @@ impl ActionCostFixture {
                 .is_empty()
         );
     }
-    fn release_and_idle(&mut self, want: (u8, u32, u32), sequence: u64) {
+    fn release_and_idle(&mut self, want: (u8, f32, f32), sequence: u64) {
         self.input(sequence, false);
         let p = self.tick();
         self.assert_cost(&p, want, sequence);
@@ -2827,10 +2802,10 @@ impl ActionCostFixture {
 }
 #[test]
 fn action_costs_actual_late_till() {
-    for saturation in [500, 0] {
+    for saturation in [0.5_f32, 0.0_f32] {
         let mut f = ActionCostFixture::new(
             saturation,
-            3999,
+            3.999,
             ItemStack {
                 item: 30,
                 count: 1,
@@ -2851,17 +2826,22 @@ fn action_costs_actual_late_till() {
             }
         );
         f.no_drops();
-        let want = (if saturation == 0 { 19 } else { 20 }, 0, 4);
+        let want = (20, saturation, 3.999 + domain::survival::TILL_EXHAUSTION);
         f.assert_cost(&p, want, 3);
         let p = f.tick();
-        f.assert_cost(&p, want, 3);
+        let drained = (
+            if saturation == 0.0 { 19 } else { 20 },
+            0.0,
+            (3.999 + domain::survival::TILL_EXHAUSTION) - domain::survival::EXHAUSTION_THRESHOLD,
+        );
+        f.assert_cost(&p, drained, 3);
     }
 }
 #[test]
 fn action_costs_actual_clear_only_mining() {
     let mut f = ActionCostFixture::new(
-        500,
-        3999,
+        0.5,
+        3.999,
         ItemStack {
             item: 30,
             count: 1,
@@ -2881,14 +2861,15 @@ fn action_costs_actual_clear_only_mining() {
         }
     );
     f.no_drops();
-    f.assert_cost(&p, (20, 0, 4), 3);
-    f.release_and_idle((20, 0, 4), 4);
+    let exh = 3.999 + domain::survival::MINING_EXHAUSTION;
+    f.assert_cost(&p, (20, 0.5, exh), 3);
+    f.release_and_idle((20, 0.0, exh - domain::survival::EXHAUSTION_THRESHOLD), 4);
 }
 #[test]
 fn action_costs_actual_till_then_mining() {
     let mut f = ActionCostFixture::new(
-        0,
-        3994,
+        0.0,
+        3.994,
         ItemStack {
             item: 30,
             count: 1,
@@ -2910,8 +2891,9 @@ fn action_costs_actual_till_then_mining() {
         }
     );
     f.no_drops();
-    f.assert_cost(&p, (19, 0, 4), 3);
-    f.release_and_idle((19, 0, 4), 5);
+    let exh = 3.994 + domain::survival::TILL_EXHAUSTION + domain::survival::MINING_EXHAUSTION;
+    f.assert_cost(&p, (20, 0.0, exh), 3);
+    f.release_and_idle((19, 0.0, exh - domain::survival::EXHAUSTION_THRESHOLD), 5);
 }
 #[test]
 fn action_costs_actual_refused_and_incomplete() {
@@ -2920,7 +2902,7 @@ fn action_costs_actual_refused_and_incomplete() {
         count: 7,
         durability: 0,
     };
-    let mut f = ActionCostFixture::new(500, 3999, held, 2);
+    let mut f = ActionCostFixture::new(0.5, 3.999, held, 2);
     f.input(3, true);
     f.till();
     let p = f.tick();
@@ -2934,8 +2916,8 @@ fn action_costs_actual_refused_and_incomplete() {
         progress.state,
         server::contracts::MiningEntry::Active { ticks: 1, .. }
     ));
-    f.assert_cost(&p, (20, 500, 3999), 3);
-    f.release_and_idle((20, 500, 3999), 5);
+    f.assert_cost(&p, (20, 0.5, 3.999), 3);
+    f.release_and_idle((20, 0.5, 3.999), 5);
 }
 
 // Passive source Snow capture (plan 103): the appended actual cases drive one
@@ -3026,13 +3008,12 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 0,
-        peak_y: 0.,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 0,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -3297,12 +3278,12 @@ fn passive_snow_actual_custom_stage(
     home: BlockPos,
 ) -> (Fixture, AuthorityState, SessionKey, ActorKey) {
     let mut save = height_player_save([8.1, 64., 8.5]);
-    save.health = 20;
+    save.health = 20.0;
     save.safe = None;
     save.armor = Default::default();
     save.hunger = 20;
-    save.saturation_milli = 5000;
-    save.exhaustion_milli = 0;
+    save.saturation = 5.0;
+    save.exhaustion = 0.0;
     save.respawn_present = false;
     save.inventory.hotbar.selected = 3;
     save.inventory.hotbar.slots[3] = ItemStack {
@@ -3367,13 +3348,12 @@ fn passive_snow_actual_custom_stage(
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 0,
-        peak_y: 0.,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 0,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -3662,8 +3642,8 @@ fn configured_environment_stage(
 #[test]
 fn configured_tick_tunables_survive_actual_ticks() {
     let mut f = ActionCostFixture::new(
-        500,
-        0,
+        0.5,
+        0.0,
         ItemStack {
             item: 30,
             count: 1,
@@ -3744,8 +3724,8 @@ fn configured_tick_tunables_exhaustion_threshold_till() {
     .unwrap();
     assert_eq!(configured.exhaustion_threshold_milli(), 2000);
     let mut f = ActionCostFixture::new(
-        500,
-        3999,
+        0.5,
+        3.999,
         ItemStack {
             item: 30,
             count: 1,
@@ -3760,9 +3740,14 @@ fn configured_tick_tunables_exhaustion_threshold_till() {
     f.till();
     let p = f.tick();
     assert_eq!(f.cell(BlockPos::new(8, 63, 6)), 35, "native Till target");
-    f.assert_cost(&p, (19, 0, 4), 3);
+    let exh = 3.999 + domain::survival::TILL_EXHAUSTION;
+    f.assert_cost(&p, (20, 0.5, exh), 3);
     let p = f.tick();
-    f.assert_cost(&p, (19, 0, 4), 3);
+    f.assert_cost(
+        &p,
+        (20, 0.0, exh - domain::survival::EXHAUSTION_THRESHOLD),
+        3,
+    );
     assert_eq!(
         f.state.residents().environment.unwrap().tunables,
         configured,
@@ -3776,8 +3761,8 @@ fn configured_tick_tunables_exhaustion_threshold_till() {
 #[test]
 fn configured_tick_tunables_default_control_keeps_source_defaults() {
     let mut f = ActionCostFixture::new(
-        500,
-        3999,
+        0.5,
+        3.999,
         ItemStack {
             item: 30,
             count: 1,
@@ -3920,7 +3905,7 @@ fn source_companion_active(
     assert_eq!(runtime.key, key);
     assert_eq!(runtime.controls, None);
     assert!(!runtime.reset);
-    assert_eq!(runtime.peak_y, position[1]);
+    assert_eq!(runtime.fall_distance, 0.0);
     let ActorBody::Companion(body) = &actor.body else {
         panic!("companion body");
     };
@@ -4604,7 +4589,10 @@ fn source_acquisition_actual_saved_player_companion_union_priority() {
         (actor.look.yaw(), actor.look.pitch()),
         (save.yaw, save.pitch)
     );
-    assert_eq!(actor.survival.health(), save.health);
+    assert_eq!(
+        actor.survival.health(),
+        domain::survival::health_to_wire(save.health)
+    );
     assert_eq!(actor.survival.hunger(), save.hunger);
     let inventory = view.inventory(actor_key).unwrap();
     assert_eq!(inventory.selected.get(), save.inventory.hotbar.selected);

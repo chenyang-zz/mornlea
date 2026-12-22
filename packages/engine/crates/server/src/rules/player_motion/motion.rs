@@ -25,7 +25,7 @@ pub(super) fn run_motion(
         held,
         is_reset,
         locomotion,
-        peak_y,
+        fall_distance,
         eating_or_bow,
         tunables,
     ) = {
@@ -58,14 +58,14 @@ pub(super) fn run_motion(
             None => staged_controls,
         };
         let pos = record.motion.position().get();
-        let (is_reset, locomotion, peak_y, eating_or_bow) = match runtime {
+        let (is_reset, locomotion, fall_distance, eating_or_bow) = match runtime {
             Some(r) => (
                 r.reset,
                 r.locomotion,
-                r.peak_y,
+                r.fall_distance,
                 r.eating.is_some() || r.bow.is_some(),
             ),
-            None => (false, domain::LocomotionState::default(), pos[1], false),
+            None => (false, domain::LocomotionState::default(), 0.0, false),
         };
         (
             record.dimension,
@@ -77,7 +77,7 @@ pub(super) fn run_motion(
             held,
             is_reset,
             locomotion,
-            peak_y,
+            fall_distance,
             eating_or_bow,
             tunables,
         )
@@ -139,7 +139,7 @@ pub(super) fn run_motion(
     let fall_distance = if on_ground {
         0.0
     } else {
-        (peak_y - position[1]).max(0.0)
+        fall_distance.max(0.0)
     };
     let input = PlayerMoveInput {
         state: PhysicsState {

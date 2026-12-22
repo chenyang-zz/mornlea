@@ -151,13 +151,12 @@ pub(crate) fn prepare(
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: body.position[1],
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: domain::survival::MAX_AIR_SUPPLY,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -255,7 +254,7 @@ pub(crate) fn advance(
             });
             let mut runtime = runtime.clone();
             runtime.controls = None;
-            runtime.peak_y = chosen.position[1];
+            runtime.fall_distance = 0.0;
             runtime.reset = true;
             vec![RuleEffect::Actor(actor), RuleEffect::Runtime(runtime)]
         };

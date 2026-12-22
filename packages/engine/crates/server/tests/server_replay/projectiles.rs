@@ -152,10 +152,10 @@ fn player(session: SessionKey) -> ActorRecord {
             pitch: 0.0,
             safe: None,
             inventory: storage::Inventory::default(),
-            health: 20,
+            health: 20.0,
             hunger: 20,
-            saturation_milli: 5_000,
-            exhaustion_milli: 0,
+            saturation: 5.0,
+            exhaustion: 0.0,
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
@@ -269,13 +269,12 @@ fn passive_runtime(key: ActorKey) -> ActorRuntime {
         attack_cooldown: 7,
         hurt_cooldown: 8,
         burn_cooldown: 9,
-        oxygen: 300,
-        peak_y: 1.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -300,7 +299,7 @@ fn wounded(mut actor: ActorRecord, health: u8) -> ActorRecord {
     })
     .expect("wounded survival");
     match &mut actor.body {
-        ActorBody::Player(body) => body.health = health,
+        ActorBody::Player(body) => body.health = f32::from(health),
         ActorBody::Hostile(body) => body.health = health,
         ActorBody::Passive(body) => body.health = health,
         ActorBody::Companion(_) => unreachable!(),
@@ -345,13 +344,12 @@ fn bow_runtime(actor: ActorKey, primary: bool, ticks: Option<u16>) -> ActorRunti
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: 64.0,
-        exhaustion_milli: 0,
-        saturation_milli: 5_000,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 5.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: ticks.map(|ticks| BowProgress {
             slot: HotbarSlot::new(0).expect("slot"),
@@ -1085,7 +1083,7 @@ fn player_armor_runtime_and_owner_events_settle_serially() {
     };
     ctx.preload_inventory(target, inventory);
     let mut runtime = bow_runtime(target, false, Some(10));
-    runtime.since_damage_ticks = 17;
+    runtime.food_timer = 17;
     runtime.attack_cooldown = 9;
     runtime.eating = Some(EatingProgress {
         slot: HotbarSlot::new(0).expect("slot"),
@@ -1111,14 +1109,13 @@ fn player_armor_runtime_and_owner_events_settle_serially() {
     let ActorBody::Player(body) = actor.body else {
         unreachable!()
     };
-    assert_eq!(body.health, 11);
+    assert_eq!(body.health, 11.0);
     assert_eq!(body.armor[0].durability, 0);
     assert_eq!(
         ctx.read().inventory(target).expect("inventory").armor[0].durability,
         0
     );
     let runtime = ctx.read().runtime(target).expect("runtime");
-    assert_eq!(runtime.since_damage_ticks, 0);
     assert!(runtime.eating.is_none());
     assert!(runtime.bow.is_none());
     assert_eq!(runtime.attack_cooldown, 9);

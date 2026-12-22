@@ -11,7 +11,7 @@ impl PredictionReplay {
             confirmed: None,
             predicted: None,
             predicted_locomotion: None,
-            predicted_peak_y: None,
+            predicted_fall_distance: None,
             pending: Vec::new(),
             selected_slot: domain::HotbarSlot::new(0).expect("slot 0"),
             held: 0,
@@ -261,13 +261,13 @@ impl PredictionReplay {
         let environment = BorrowedEnvironment::new(world, dimension);
         let current_state = self.predicted.unwrap_or(base.state);
         let current_locomotion = self.predicted_locomotion.unwrap_or(base.locomotion);
-        let current_peak_y = self.predicted_peak_y.unwrap_or(base.peak_y);
+        let current_fall_distance = self.predicted_fall_distance.unwrap_or(base.fall_distance);
         let bow_drawing = self.is_bow_drawing(base.health, &control);
-        let (stepped, next_locomotion, next_peak_y) = environment.step(
+        let (stepped, next_locomotion, next_fall_distance) = environment.step(
             StepInput {
                 state: current_state,
                 locomotion: current_locomotion,
-                peak_y: current_peak_y,
+                fall_distance: current_fall_distance,
                 hunger: base.hunger,
                 bow_drawing,
             },
@@ -321,14 +321,14 @@ impl PredictionReplay {
             mined: next_mining.identity(),
             bow_drawing,
             post_position: state.position,
-            post_peak_y: next_peak_y,
+            post_fall_distance: next_fall_distance,
         });
         self.mining = next_mining.reconcile_world(environment);
         self.issued_high_water = sequence;
         self.frame_steps += 1;
         self.predicted = Some(state);
         self.predicted_locomotion = Some(next_locomotion);
-        self.predicted_peak_y = Some(next_peak_y);
+        self.predicted_fall_distance = Some(next_fall_distance);
         self.confirmed_target = confirmed_target;
         self.predicted_target = predicted_target;
         Ok(witness)

@@ -204,10 +204,10 @@ impl<'a> TickContext<'a> {
 
         self.actors[slot].survival = survival;
         let runtime = self.runtimes.get_mut(&key).ok_or(refusal)?;
-        runtime.saturation_milli = 5000;
-        runtime.exhaustion_milli = 0;
-        runtime.since_damage_ticks = 0;
-        runtime.starvation_ticks = 0;
+        runtime.saturation = domain::survival::INITIAL_SATURATION;
+        runtime.exhaustion = 0.0;
+        runtime.food_timer = 0;
+        runtime.peaceful_tick = 0;
         if let ActorAux::Player { respawn, .. } = &mut runtime.aux {
             *respawn = bed.respawn;
         }
@@ -267,5 +267,21 @@ impl<'a> TickContext<'a> {
             .sessions
             .get(&session)
             .is_some_and(|record| record.phase == SessionPhase::Active)
+    }
+
+    pub(crate) fn note_landing(&mut self, actor: ActorKey, fall_distance: f32) {
+        self.landings.insert(actor, fall_distance);
+    }
+
+    pub(crate) fn landed_fall_distance(&self, actor: ActorKey) -> Option<f32> {
+        self.landings.get(&actor).copied()
+    }
+
+    pub(crate) fn note_player_damaged(&mut self, session: SessionKey) {
+        self.damaged_players.insert(session);
+    }
+
+    pub(crate) fn damaged_players(&self) -> impl Iterator<Item = SessionKey> + '_ {
+        self.damaged_players.iter().copied()
     }
 }

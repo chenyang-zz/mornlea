@@ -138,10 +138,10 @@ fn player_snapshot() -> OwnedSnapshot {
             pitch: 0.3,
             safe: None,
             inventory: Inventory::default(),
-            health: 15,
+            health: 15.0,
             hunger: 17,
-            saturation_milli: 9_000,
-            exhaustion_milli: 250,
+            saturation: 9.0,
+            exhaustion: 0.25,
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
@@ -443,7 +443,7 @@ fn real_save_restart_round_trip_through_store() {
         LoadedValue::Player(stored) => {
             assert_eq!(stored.display_name, "Ada");
             assert_eq!(stored.current.position, [10.5, 65.0, -3.25]);
-            assert_eq!(stored.health, 15);
+            assert_eq!(stored.health, 15.0);
             assert_eq!(stored.hunger, 17);
             assert_eq!(stored.revision, 9);
         }

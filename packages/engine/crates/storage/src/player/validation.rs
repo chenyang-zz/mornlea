@@ -38,7 +38,7 @@ pub(super) fn validate_save(dto: &PlayerSave) -> StorageResult<()> {
             return Err(corrupt("player armor", format!("slot {slot} is invalid")));
         }
     }
-    if dto.health > MAX_HEALTH {
+    if !dto.health.is_finite() || dto.health < 0.0 || dto.health > MAX_HEALTH {
         return Err(corrupt(
             "player health",
             format!("{} out of range", dto.health),
@@ -50,12 +50,15 @@ pub(super) fn validate_save(dto: &PlayerSave) -> StorageResult<()> {
             format!("{} out of range", dto.hunger),
         ));
     }
-    // Saturation is a buffer above hunger, so its ceiling is hunger itself in
-    // milli units. The product fits far inside u16 and cannot overflow.
-    if u32::from(dto.saturation_milli)
-        > u32::from(dto.hunger) * u32::from(SATURATION_MILLI_PER_POINT)
+    if !dto.saturation.is_finite() || dto.saturation < 0.0 || dto.saturation > f32::from(dto.hunger)
     {
-        return Err(corrupt("player saturation", "exceeds hunger"));
+        return Err(corrupt("player saturation", "out of range for hunger"));
+    }
+    if !dto.exhaustion.is_finite() || dto.exhaustion < 0.0 || dto.exhaustion > MAX_EXHAUSTION {
+        return Err(corrupt(
+            "player exhaustion",
+            format!("{} out of range", dto.exhaustion),
+        ));
     }
     if dto.respawn_present {
         validate_location(&PlayerLocation {

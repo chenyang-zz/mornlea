@@ -18,8 +18,8 @@ const CRC_OFFSET: usize = ENVELOPE_LENGTH - 4;
 const STACK_BYTES: usize = 5;
 const HOTBAR_BYTES: usize = 1 + HOTBAR_SLOTS * STACK_BYTES;
 const BACKPACK_BYTES: usize = BACKPACK_SLOTS * STACK_BYTES;
-const HEALTH_BYTES: usize = 1;
-const HUNGER_BYTES: usize = 1 + 2 + 2;
+const HEALTH_BYTES: usize = 4;
+const HUNGER_BYTES: usize = 1 + 4 + 4;
 const RESPAWN_BYTES: usize = 1 + 12 + 4;
 const ARMOR_BYTES: usize = 4 * STACK_BYTES;
 
@@ -34,9 +34,9 @@ const FIXED_WITHOUT_NAME_AND_SAFE: usize = 4
     + HUNGER_BYTES
     + RESPAWN_BYTES
     + ARMOR_BYTES;
-const MAX_HEALTH: u8 = 20;
+const MAX_HEALTH: f32 = 20.0;
 const MAX_HUNGER: u8 = 20;
-const SATURATION_MILLI_PER_POINT: u16 = 1000;
+const MAX_EXHAUSTION: f32 = 40.0;
 const OVERWORLD: i32 = 0;
 const DEPTHS: i32 = 1;
 
@@ -58,10 +58,10 @@ pub struct PlayerSave {
     pub pitch: f32,
     pub safe: Option<PlayerLocation>,
     pub inventory: Inventory,
-    pub health: u8,
+    pub health: f32,
     pub hunger: u8,
-    pub saturation_milli: u16,
-    pub exhaustion_milli: u16,
+    pub saturation: f32,
+    pub exhaustion: f32,
     pub respawn_present: bool,
     pub respawn_position: [f32; 3],
     pub respawn_dimension: i32,
@@ -215,10 +215,10 @@ fn write_payload(writer: &mut SliceWriter<'_>, save: &PlayerSave) {
     for stack in &save.inventory.backpack {
         write_stack(writer, stack);
     }
-    writer.u8(save.health);
+    writer.f32(save.health);
     writer.u8(save.hunger);
-    writer.u16(save.saturation_milli);
-    writer.u16(save.exhaustion_milli);
+    writer.f32(save.saturation);
+    writer.f32(save.exhaustion);
     if !save.respawn_present {
         writer.zeroes(RESPAWN_BYTES);
     } else {
@@ -318,10 +318,10 @@ fn decode_payload(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageRes
         pitch,
         safe,
         inventory: Inventory::default(),
-        health: 0,
+        health: 0.0,
         hunger: 0,
-        saturation_milli: 0,
-        exhaustion_milli: 0,
+        saturation: 0.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.; 3],
         respawn_dimension: 0,
@@ -339,16 +339,16 @@ fn decode_payload(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageRes
             decode_stack(&mut reader).map_err(|detail| corrupt("player backpack slot", detail))?;
     }
     dto.health = reader
-        .u8()
+        .f32()
         .map_err(|detail| corrupt("player health", detail))?;
     dto.hunger = reader
         .u8()
         .map_err(|detail| corrupt("player hunger", detail))?;
-    dto.saturation_milli = reader
-        .u16()
+    dto.saturation = reader
+        .f32()
         .map_err(|detail| corrupt("player saturation", detail))?;
-    dto.exhaustion_milli = reader
-        .u16()
+    dto.exhaustion = reader
+        .f32()
         .map_err(|detail| corrupt("player exhaustion", detail))?;
     match reader
         .u8()

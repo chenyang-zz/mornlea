@@ -169,11 +169,12 @@ pub(super) fn settle_intent(
                 i32::from(intent.damage),
                 intent.victim.armor_points,
                 &mut after.armor,
-            ) as u8;
-            let health = victim.survival.health().saturating_sub(damage);
-            body.health = health;
+            ) as f32;
+            let current = domain::survival::resolve_health(body.health, victim.survival.health());
+            let new_health = (current - damage).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
+            body.health = new_health;
             body.armor = after.armor;
-            runtime.since_damage_ticks = 0;
             runtime.eating = None;
             runtime.bow = None;
             if intent.player_attack {
@@ -250,28 +251,23 @@ pub(super) fn settle_intent(
             })?;
             let mut after = before;
             runtime.attack_cooldown = 10;
-            let (hunger, saturation, exhaustion) = player_survival::exhausted_state(
-                attacker.survival.hunger(),
-                runtime.saturation_milli.min(u32::from(u16::MAX)) as u16,
-                runtime.exhaustion_milli.min(u32::from(u16::MAX)) as u16,
-                100,
-                view.environment()
-                    .ok_or(ServerError::Internal {
-                        invariant: "combat environment",
-                    })?
-                    .tunables
-                    .exhaustion_threshold_milli(),
-            );
-            runtime.exhaustion_milli = u32::from(exhaustion);
-            runtime.saturation_milli = u32::from(saturation);
-            body.hunger = hunger;
-            body.saturation_milli = saturation;
-            body.exhaustion_milli = exhaustion;
+            let mut food = domain::survival::FoodData {
+                food: attacker.survival.hunger(),
+                saturation: runtime.saturation,
+                exhaustion: runtime.exhaustion,
+                timer: runtime.food_timer,
+            };
+            food.add_exhaustion(domain::survival::MELEE_EXHAUSTION);
+            runtime.exhaustion = food.exhaustion;
+            runtime.saturation = food.saturation;
+            body.hunger = food.food;
+            body.saturation = food.saturation;
+            body.exhaustion = food.exhaustion;
             attacker.survival = SurvivalState::try_new(SurvivalStateParts {
                 health: attacker.survival.health(),
                 oxygen: attacker.survival.oxygen(),
-                hunger,
-                saturation_zero: saturation == 0,
+                hunger: food.food,
+                saturation_zero: food.saturation == 0.0,
                 armor_points: attacker.survival.armor_points(),
             })
             .map_err(|_| ServerError::Internal {

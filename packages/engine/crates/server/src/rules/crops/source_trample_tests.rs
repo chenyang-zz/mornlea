@@ -102,10 +102,13 @@ fn source_trample_context(a: &mut AuthorityState) -> TickContext<'_> {
     .unwrap();
     c
 }
-fn source_trample_cell(pos: BlockPos) -> FootprintCell {
-    FootprintCell {
-        dimension: Dimension::OVERWORLD,
-        pos,
+fn source_trample_cell(pos: BlockPos) -> TrampleCandidate {
+    TrampleCandidate {
+        cell: FootprintCell {
+            dimension: Dimension::OVERWORLD,
+            pos,
+        },
+        fall_distance: 2.0,
     }
 }
 fn source_trample_snapshot(c: &TickContext<'_>) -> String {

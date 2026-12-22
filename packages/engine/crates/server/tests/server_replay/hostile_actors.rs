@@ -166,10 +166,10 @@ fn player_actor(session: SessionKey, player_tag: u8, position: [f32; 3]) -> Acto
         pitch: 0.0,
         safe: None,
         inventory: storage::Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
@@ -321,13 +321,12 @@ fn fluid_runtime(key: ActorKey) -> ActorRuntime {
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 20,
-        oxygen: 0,
-        peak_y: 0.0,
-        exhaustion_milli: 0,
-        saturation_milli: 0,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 0,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -497,8 +496,8 @@ fn assert_fluid_coordinate_refusal(value: f32) {
         let mut runtime = fluid_runtime(actor.key);
         runtime.attack_cooldown = 13;
         runtime.hurt_cooldown = 17;
-        runtime.oxygen = 211;
-        runtime.peak_y = 77.0;
+        runtime.air_supply = 211;
+        runtime.fall_distance = 12.0;
         stage_actors(&mut context, std::slice::from_ref(&actor));
         context.stage(RuleEffect::Runtime(runtime.clone())).unwrap();
         let marker = domain::BlockPos::new(0, 0, 0);
@@ -1135,13 +1134,12 @@ fn fresh_skip_neutral_move_and_burn() {
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 10,
-            oxygen: 300,
-            peak_y: 1.0,
-            exhaustion_milli: 0,
-            saturation_milli: 0,
-            since_damage_ticks: 0,
-            drown_ticks: 0,
-            starvation_ticks: 0,
+            air_supply: 300,
+            fall_distance: 0.0,
+            exhaustion: 0.0,
+            saturation: 0.0,
+            food_timer: 0,
+            peaceful_tick: 0,
             eating: None,
             bow: None,
             path: None,
@@ -1287,7 +1285,7 @@ fn motion_selects_live_path_target_past_nearest_dead_player() {
     let ActorBody::Player(body) = &mut dead.body else {
         unreachable!();
     };
-    body.health = 0;
+    body.health = 0.0;
     let mut foreign = player_actor(foreign_session, 2, [100.5, 40.0, 100.5]);
     foreign.dimension = Dimension::DEPTHS;
     let ActorBody::Player(body) = &mut foreign.body else {
@@ -1309,7 +1307,7 @@ fn motion_selects_live_path_target_past_nearest_dead_player() {
         workbench: None,
     };
     dead_runtime.attack_cooldown = 13;
-    dead_runtime.oxygen = 211;
+    dead_runtime.air_supply = 211;
     context
         .stage(RuleEffect::Runtime(dead_runtime.clone()))
         .unwrap();

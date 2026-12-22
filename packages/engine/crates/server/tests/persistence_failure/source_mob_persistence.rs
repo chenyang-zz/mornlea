@@ -86,8 +86,8 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
             (
                 runtime.attack_cooldown,
                 runtime.hurt_cooldown,
-                runtime.oxygen,
-                runtime.peak_y
+                runtime.air_supply,
+                runtime.fall_distance
             ),
             (0, 0, 0, 0.0)
         );
@@ -539,10 +539,10 @@ mod actual_disk {
             pitch: 0.0,
             safe: None,
             inventory: Default::default(),
-            health: 20,
+            health: 20.0,
             hunger: 20,
-            saturation_milli: 5000,
-            exhaustion_milli: 0,
+            saturation: 5.0,
+            exhaustion: 0.0,
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,

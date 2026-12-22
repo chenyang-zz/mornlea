@@ -35,10 +35,10 @@ fn bed_rounding_checks_half_away_edges_and_drops_invalid_records() {
         pitch: 0.,
         safe: None,
         inventory: Default::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: true,
         respawn_position: [0.5, -0.5, 1.5],
         respawn_dimension: 1,
@@ -68,26 +68,30 @@ fn trample_batch_preserves_order_and_duplicates() {
         BlockPos::new(-1, 8, 9),
     ];
     let second = [BlockPos::new(5, 6, 7); 4];
-    batch.append(Dimension::OVERWORLD, &first).unwrap();
-    batch.append(Dimension::DEPTHS, &second).unwrap();
+    batch.append(Dimension::OVERWORLD, &first, 2.0).unwrap();
+    batch.append(Dimension::DEPTHS, &second, 3.0).unwrap();
     assert_eq!(batch.len, 8);
     for (i, pos) in first.iter().chain(second.iter()).enumerate() {
         assert_eq!(
             batch.cells[i],
-            crate::rules::crops::FootprintCell {
-                dimension: if i < 4 {
-                    Dimension::OVERWORLD
-                } else {
-                    Dimension::DEPTHS
+            crate::rules::crops::TrampleCandidate {
+                cell: crate::rules::crops::FootprintCell {
+                    dimension: if i < 4 {
+                        Dimension::OVERWORLD
+                    } else {
+                        Dimension::DEPTHS
+                    },
+                    pos: *pos
                 },
-                pos: *pos
+                fall_distance: if i < 4 { 2.0 } else { 3.0 },
             }
         );
     }
     assert_eq!(batch.cells[8..], SourceTrampleBatch::default().cells[8..]);
     assert!(
         std::mem::size_of::<SourceTrampleBatch>()
-            <= SOURCE_TRAMPLE_CAPACITY * std::mem::size_of::<crate::rules::crops::FootprintCell>()
+            <= SOURCE_TRAMPLE_CAPACITY
+                * std::mem::size_of::<crate::rules::crops::TrampleCandidate>()
                 + std::mem::size_of::<usize>()
     );
 }
@@ -99,6 +103,7 @@ fn trample_batch_capacity_is_atomic() {
             .append(
                 Dimension::DEPTHS,
                 &[BlockPos::new(i, 3, 4); TRAMPLE_CELLS_PER_PLAYER],
+                2.0,
             )
             .unwrap();
     }
@@ -107,7 +112,7 @@ fn trample_batch_capacity_is_atomic() {
     let before = (batch.cells, batch.len);
     // Overflow is a typed cell-count capacity refusal, never an internal fault.
     assert_eq!(
-        batch.append(Dimension::OVERWORLD, &[BlockPos::ORIGIN]),
+        batch.append(Dimension::OVERWORLD, &[BlockPos::ORIGIN], 2.0),
         Err(ServerError::Capacity {
             resource: Resource::TrampleCells,
             limit: SOURCE_TRAMPLE_CAPACITY,
@@ -116,7 +121,7 @@ fn trample_batch_capacity_is_atomic() {
     );
     assert_eq!((batch.cells, batch.len), before);
     assert_eq!(
-        batch.append(Dimension::OVERWORLD, &[BlockPos::ORIGIN; 3]),
+        batch.append(Dimension::OVERWORLD, &[BlockPos::ORIGIN; 3], 2.0),
         Err(ServerError::Capacity {
             resource: Resource::TrampleCells,
             limit: SOURCE_TRAMPLE_CAPACITY,
@@ -124,10 +129,10 @@ fn trample_batch_capacity_is_atomic() {
         })
     );
     assert_eq!((batch.cells, batch.len), before);
-    assert_eq!(batch.append(Dimension::OVERWORLD, &[]), Ok(()));
+    assert_eq!(batch.append(Dimension::OVERWORLD, &[], 2.0), Ok(()));
     assert_eq!((batch.cells, batch.len), before);
     assert_eq!(
-        batch.append(Dimension::OVERWORLD, &[BlockPos::ORIGIN; 5]),
+        batch.append(Dimension::OVERWORLD, &[BlockPos::ORIGIN; 5], 2.0),
         Err(ServerError::Internal {
             invariant: "source player trample cells"
         })

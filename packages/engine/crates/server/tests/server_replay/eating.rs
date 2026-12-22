@@ -124,10 +124,10 @@ fn player_body() -> PlayerSave {
         pitch: 0.0,
         safe: None,
         inventory: storage::Inventory::default(),
-        health: 20,
+        health: 20.0,
         hunger: 20,
-        saturation_milli: 5_000,
-        exhaustion_milli: 0,
+        saturation: 5.0,
+        exhaustion: 0.0,
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
@@ -164,7 +164,7 @@ fn hold_control(held: bool) -> PlayerControl {
 
 /// Motion-owned runtime record with a ready view, the held eating control and
 /// the saturation lane under test; eating progress starts empty.
-fn hold_runtime(actor: ActorKey, saturation_milli: u32, held: bool) -> ActorRuntime {
+fn hold_runtime(actor: ActorKey, saturation: f32, held: bool) -> ActorRuntime {
     ActorRuntime {
         drag: None,
         key: actor,
@@ -175,13 +175,12 @@ fn hold_runtime(actor: ActorKey, saturation_milli: u32, held: bool) -> ActorRunt
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
-        oxygen: 300,
-        peak_y: 64.0,
-        exhaustion_milli: 0,
-        saturation_milli,
-        since_damage_ticks: 0,
-        drown_ticks: 0,
-        starvation_ticks: 0,
+        air_supply: 300,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation,
+        food_timer: 0,
+        peaceful_tick: 0,
         eating: None,
         bow: None,
         path: None,
@@ -207,7 +206,7 @@ fn eating_scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
     hunger: u8,
-    saturation_milli: u32,
+    saturation: f32,
     slots: &[(u8, ItemStack)],
     selected: u8,
 ) -> ActorKey {
@@ -219,15 +218,11 @@ fn eating_scene(
         .stage(RuleEffect::Actor(player_actor(
             session,
             hunger,
-            saturation_milli == 0,
+            saturation == 0.0,
         )))
         .expect("actor");
     context
-        .stage(RuleEffect::Runtime(hold_runtime(
-            actor,
-            saturation_milli,
-            true,
-        )))
+        .stage(RuleEffect::Runtime(hold_runtime(actor, saturation, true)))
         .expect("runtime");
     context.preload_inventory(actor, inventory_with(slots, selected));
     actor
@@ -281,7 +276,7 @@ fn configured_eating_duration_settles_at_exact_tick() {
             &mut context,
             session,
             10,
-            0,
+            0.0,
             &[(0, stack(ITEM_BREAD, 2))],
             0,
         );
@@ -293,7 +288,7 @@ fn configured_eating_duration_settles_at_exact_tick() {
             assert_eq!(held_progress(&context, actor).unwrap().ticks, tick);
             assert_eq!(context.read().inventory(actor).unwrap().slots[0].count, 2);
             assert_eq!(context.read().actor(actor).unwrap().survival.hunger(), 10);
-            assert_eq!(context.read().runtime(actor).unwrap().saturation_milli, 0);
+            assert_eq!(context.read().runtime(actor).unwrap().saturation, 0.0);
         }
         provider::run(&mut context, eating_call(actor)).unwrap();
         assert_eq!(
@@ -302,10 +297,7 @@ fn configured_eating_duration_settles_at_exact_tick() {
             "duration {configured}"
         );
         assert_eq!(context.read().actor(actor).unwrap().survival.hunger(), 15);
-        assert_eq!(
-            context.read().runtime(actor).unwrap().saturation_milli,
-            6000
-        );
+        assert_eq!(context.read().runtime(actor).unwrap().saturation, 6.0);
         assert_eq!(held_progress(&context, actor), None);
     }
 }
@@ -322,7 +314,7 @@ fn eating_duration_changes_and_interrupts_use_current_snapshot() {
             &mut context,
             session,
             10,
-            0,
+            0.0,
             &[(0, stack(ITEM_BREAD, 2))],
             0,
         );
@@ -377,7 +369,7 @@ fn eligible_eating_without_environment_refuses_before_effects() {
         .stage(RuleEffect::Actor(player_actor(session, 10, true)))
         .unwrap();
     context
-        .stage(RuleEffect::Runtime(hold_runtime(actor, 0, true)))
+        .stage(RuleEffect::Runtime(hold_runtime(actor, 0.0, true)))
         .unwrap();
     context.preload_inventory(actor, inventory_with(&[(0, stack(ITEM_BREAD, 2))], 0));
     let before = context.resident_snapshot();
@@ -430,7 +422,7 @@ fn tick_31_32_atomic() {
         &mut context,
         session,
         10,
-        0,
+        0.0,
         &[(0, stack(ITEM_BREAD, 2))],
         0,
     );
@@ -458,8 +450,8 @@ fn tick_31_32_atomic() {
             "tick {tick} leaves hunger untouched"
         );
         assert_eq!(
-            view.runtime(actor).expect("runtime").saturation_milli,
-            0,
+            view.runtime(actor).expect("runtime").saturation,
+            0.0,
             "tick {tick} leaves saturation untouched"
         );
     }
@@ -476,7 +468,7 @@ fn tick_31_32_atomic() {
         "tick 32 settles the bread hunger gain"
     );
     let runtime = view.runtime(actor).expect("runtime");
-    assert_eq!(runtime.saturation_milli, 6000, "tick 32 settles saturation");
+    assert_eq!(runtime.saturation, 6.0, "tick 32 settles saturation");
     assert_eq!(runtime.eating, None, "tick 32 resets the progress");
 }
 
@@ -495,7 +487,7 @@ fn interrupt_on_completion() {
         &mut context,
         session,
         12,
-        0,
+        0.0,
         &[(0, stack(ITEM_BREAD, 2))],
         0,
     );
@@ -530,7 +522,7 @@ fn interrupt_on_completion() {
     let actor_record = view.actor(actor).expect("actor");
     assert_eq!(actor_record.survival.hunger(), 12, "no hunger gain");
     let runtime = view.runtime(actor).expect("runtime");
-    assert_eq!(runtime.saturation_milli, 0, "no saturation gain");
+    assert_eq!(runtime.saturation, 0.0, "no saturation gain");
     assert_eq!(runtime.eating, None, "the interrupt clears the progress");
 }
 
@@ -550,7 +542,7 @@ fn slot_change_and_restore() {
         &mut context,
         session,
         12,
-        0,
+        0.0,
         &[(0, stack(ITEM_BREAD, 2)), (1, stack(ITEM_BREAD, 3))],
         0,
     );
@@ -632,7 +624,7 @@ fn slot_change_and_restore() {
     );
     assert_eq!(view.actor(actor).expect("actor").survival.hunger(), 17);
     let runtime = view.runtime(actor).expect("runtime");
-    assert_eq!(runtime.saturation_milli, 6000);
+    assert_eq!(runtime.saturation, 6.0);
     assert_eq!(runtime.eating, None);
 }
 
@@ -642,27 +634,16 @@ fn slot_change_and_restore() {
 /// and `TestFoodValueCoversExactlySevenFoods`).
 #[test]
 fn all_food_and_clamp() {
-    let rows: [(&str, u16, u8, u32, u8, u32); 9] = [
-        ("bread", ITEM_BREAD, 10, 0, 15, 6000),
-        ("potato", ITEM_POTATO, 10, 0, 11, 600),
-        ("carrot", ITEM_CARROT, 10, 0, 13, 3600),
-        ("poisonous potato", ITEM_POISONOUS_POTATO, 10, 0, 12, 1200),
-        ("rotten flesh", ITEM_ROTTEN_FLESH, 10, 0, 14, 0),
-        ("raw beef", ITEM_RAW_BEEF, 10, 0, 13, 1800),
-        ("cooked beef", ITEM_COOKED_BEEF, 10, 0, 18, 12800),
-        // Hunger 17 plus 5 must clamp at the ceiling, carrying saturation 6000
-        // (`core.MaxHunger` clamp row of the Go table test).
-        ("bread clamps hunger", ITEM_BREAD, 17, 0, 20, 6000),
-        // The saturation bound is the updated hunger: 12000 plus 6000 clamps
-        // to 17000, not 18000 (the `min` against the new hunger row).
-        (
-            "bread clamps saturation",
-            ITEM_BREAD,
-            12,
-            12_000,
-            17,
-            17_000,
-        ),
+    let rows: [(&str, u16, u8, f32, u8, f32); 9] = [
+        ("bread", ITEM_BREAD, 10, 0.0, 15, 6.0),
+        ("potato", ITEM_POTATO, 10, 0.0, 11, 0.6),
+        ("carrot", ITEM_CARROT, 10, 0.0, 13, 3.6),
+        ("poisonous potato", ITEM_POISONOUS_POTATO, 10, 0.0, 12, 1.2),
+        ("rotten flesh", ITEM_ROTTEN_FLESH, 10, 0.0, 14, 0.8),
+        ("raw beef", ITEM_RAW_BEEF, 10, 0.0, 13, 1.8),
+        ("cooked beef", ITEM_COOKED_BEEF, 10, 0.0, 18, 12.8),
+        ("bread clamps hunger", ITEM_BREAD, 17, 0.0, 20, 6.0),
+        ("bread clamps saturation", ITEM_BREAD, 12, 12.0, 17, 17.0),
     ];
     for (name, item, hunger, saturation, want_hunger, want_saturation) in rows {
         let mut state = authority();
@@ -703,13 +684,13 @@ fn all_food_and_clamp() {
         );
         let runtime = view.runtime(actor).expect("runtime");
         assert_eq!(
-            runtime.saturation_milli, want_saturation,
+            runtime.saturation, want_saturation,
             "{name} settles saturation exactly"
         );
         assert_eq!(runtime.eating, None, "{name} resets the progress");
         assert_eq!(
             actor_record.survival.saturation_zero(),
-            want_saturation == 0,
+            want_saturation == 0.0,
             "{name} keeps the zero-saturation hint aligned"
         );
     }

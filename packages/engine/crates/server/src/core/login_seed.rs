@@ -57,16 +57,16 @@ pub fn seed_player(session: SessionKey, save: &PlayerSave) -> Result<SeededPlaye
         .map_err(|_| ServerError::InvalidInput { field: "velocity" })?;
     let look = LookAngles::try_new(save.yaw, save.pitch)
         .map_err(|_| ServerError::InvalidInput { field: "look" })?;
-    let health = if save.health == 0 {
-        FULL_HEALTH
+    let health = if save.health <= 0.0 {
+        f32::from(FULL_HEALTH)
     } else {
         save.health
     };
     let survival = SurvivalState::try_new(SurvivalStateParts {
-        health,
+        health: domain::survival::health_to_wire(health),
         oxygen: FULL_OXYGEN,
         hunger: save.hunger,
-        saturation_zero: save.saturation_milli == 0,
+        saturation_zero: save.saturation == 0.0,
         armor_points: 0,
     })
     .map_err(|_| ServerError::InvalidInput { field: "survival" })?;

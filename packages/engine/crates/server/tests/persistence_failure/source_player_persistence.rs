@@ -51,10 +51,10 @@ fn save(tag: u8) -> PlayerSave {
             position: [7.5, 65.0, 8.5],
         }),
         inventory: Inventory::default(),
-        health: 15,
+        health: 15.0,
         hunger: 17,
-        saturation_milli: 9000,
-        exhaustion_milli: 250,
+        saturation: 9.0,
+        exhaustion: 0.25,
         respawn_present: false,
         respawn_position: [0.; 3],
         respawn_dimension: 0,
@@ -132,11 +132,8 @@ fn missing_confirmation_saves_source_fallback_without_pending_pose_capture() {
         unreachable!()
     };
     assert_eq!(p.current.position, [0.5, 321.0, 0.5]);
-    assert_eq!(p.health, 0);
-    assert_eq!(
-        (p.hunger, p.saturation_milli, p.exhaustion_milli),
-        (20, 5000, 0)
-    );
+    assert_eq!(p.health, 0.0);
+    assert_eq!((p.hunger, p.saturation, p.exhaustion), (20, 5.0, 0.0));
     assert_eq!(p.inventory, Inventory::default());
     assert_eq!(p.armor, [Default::default(); 4]);
 }
@@ -167,7 +164,7 @@ fn never_spawned_loaded_pending_preserves_original_pose_and_safe() {
     let p = current(&s, 1);
     assert_eq!(p.current, save(1).current);
     assert_eq!(p.safe, save(1).safe);
-    assert_eq!(p.health, 15);
+    assert_eq!(p.health, 15.0);
     s.retire(session, CloseReason::PeerGone).unwrap();
     assert_eq!(s.residents().actors.len(), 0);
     assert_eq!(current(&s, 1).current, save(1).current);
@@ -497,10 +494,10 @@ mod physical {
                 };
                 inv
             },
-            health: 15,
+            health: 15.0,
             hunger: 17,
-            saturation_milli: 9000,
-            exhaustion_milli: 250,
+            saturation: 9.0,
+            exhaustion: 0.25,
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,

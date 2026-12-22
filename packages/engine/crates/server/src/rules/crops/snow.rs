@@ -25,7 +25,7 @@ pub(super) struct SnowTracker {
 /// Actual source-player trample coordinates travel in a separate private fixed batch.
 #[derive(Clone, Debug, Default)]
 pub struct FootprintSchedule {
-    pub(super) trample_pending: Vec<FootprintCell>,
+    pub(super) trample_pending: Vec<TrampleCandidate>,
     pub(super) snow_pending: Vec<FootprintCell>,
     trackers: BTreeMap<ActorKey, SnowTracker>,
 }

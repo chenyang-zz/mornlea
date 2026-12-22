@@ -218,7 +218,7 @@ struct PendingStep {
     control: PlayerControl,
     bow_drawing: bool,
     post_position: [f32; 3],
-    post_peak_y: f32,
+    post_fall_distance: f32,
 }
 
 /// The latest confirmed authoritative base a replay starts from: the kernel
@@ -231,7 +231,7 @@ struct ConfirmedBase {
     dimension: Dimension,
     state: PhysicsState,
     locomotion: LocomotionState,
-    peak_y: f32,
+    fall_distance: f32,
     look: LookAngles,
     mining: MiningState,
     hunger: u8,
@@ -318,7 +318,7 @@ pub struct PredictionReplay {
     confirmed: Option<ConfirmedBase>,
     predicted: Option<PhysicsState>,
     predicted_locomotion: Option<LocomotionState>,
-    predicted_peak_y: Option<f32>,
+    predicted_fall_distance: Option<f32>,
     pending: Vec<PendingStep>,
     selected_slot: domain::HotbarSlot,
     held: u16,
