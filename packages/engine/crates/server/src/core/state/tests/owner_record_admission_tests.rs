@@ -3070,7 +3070,11 @@ fn projectile_record(id: domain::ProjectileId, owner: SessionKey) -> ProjectileR
         position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
         velocity: FiniteVec3::try_new([0.25, 0.0, 0.0]).unwrap(),
         kind: domain::ProjectileKind::Arrow,
-        damage: 3,
+        base_damage: 3.0,
+        critical: false,
+        in_ground: false,
+        in_ground_ticks: 0,
+        stuck_block: None,
         age: 0,
     }
 }

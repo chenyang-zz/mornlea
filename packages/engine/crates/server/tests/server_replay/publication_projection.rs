@@ -1703,14 +1703,18 @@ fn projection_projectile_lifecycle_events() {
                         position: FiniteVec3::try_new([4.5, y, 4.5]).unwrap(),
                         velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
                         kind: ProjectileKind::Shard,
-                        damage: 3,
+                        base_damage: 3.0,
+                        critical: false,
+                        in_ground: false,
+                        in_ground_ticks: 0,
+                        stuck_block: None,
                         age,
                     }),
                 })
                 .unwrap();
         });
     };
-    stage_projectile(&mut state, 97, 100.0);
+    stage_projectile(&mut state, 1197, 100.0);
     let tick_a = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_a, session);
     let flight = state
@@ -3776,9 +3780,13 @@ fn projection_despawn_families_emit_once() {
                     position: FiniteVec3::try_new([4.5, 100.0, 4.5]).unwrap(),
                     velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
                     kind: ProjectileKind::Shard,
-                    damage: 3,
+                    base_damage: 3.0,
+                    critical: false,
+                    in_ground: false,
+                    in_ground_ticks: 0,
+                    stuck_block: None,
                     // The age ceiling removes the projectile on tick B.
-                    age: 99,
+                    age: 1199,
                 }),
             })
             .unwrap();
@@ -5613,7 +5621,11 @@ fn projection_entity_order_seed(
                     position: FiniteVec3::try_new([4.5, 100.0, 4.5]).unwrap(),
                     velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                     kind: ProjectileKind::Shard,
-                    damage: 3,
+                    base_damage: 3.0,
+                    critical: false,
+                    in_ground: false,
+                    in_ground_ticks: 0,
+                    stuck_block: None,
                     age,
                 }),
             })
@@ -5627,7 +5639,7 @@ fn projection_entity_order_mixed(family: u8) {
     seed_world(&mut state);
     let owner = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
     projection_entity_order_seed(&mut state, owner, family, 33, 0);
-    projection_entity_order_seed(&mut state, owner, family, 31, 99);
+    projection_entity_order_seed(&mut state, owner, family, 31, 1199);
     let initial = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
         projection_entity_order_trace(&events_for(&initial, owner), family),

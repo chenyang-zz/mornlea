@@ -1689,7 +1689,11 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
             position: FiniteVec3::try_new([8.5, 65.9, 8.5]).unwrap(),
             velocity: FiniteVec3::try_new([0.; 3]).unwrap(),
             kind: domain::ProjectileKind::Shard,
-            damage: 1,
+            base_damage: 1.0,
+            critical: false,
+            in_ground: false,
+            in_ground_ticks: 0,
+            stuck_block: None,
             age: 0,
         });
     }

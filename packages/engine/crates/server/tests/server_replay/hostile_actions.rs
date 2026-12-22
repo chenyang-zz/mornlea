@@ -471,9 +471,9 @@ fn shard_velocity_mirror(aim: [f32; 3], seed: i64, tick: u64, id: u64) -> [f32; 
         (pitch + pitch_offset).clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
     let cos_pitch = f64::from(pitch).cos() as f32;
     [
-        -(f64::from(yaw).sin() as f32) * cos_pitch * 22.0,
-        (f64::from(pitch).sin() as f32) * 22.0,
-        -(f64::from(yaw).cos() as f32) * cos_pitch * 22.0,
+        -(f64::from(yaw).sin() as f32) * cos_pitch * 1.1,
+        (f64::from(pitch).sin() as f32) * 1.1,
+        -(f64::from(yaw).cos() as f32) * cos_pitch * 1.1,
     ]
 }
 
@@ -544,7 +544,7 @@ fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     assert_eq!(shard.owner, actors[1].key);
     assert_eq!(shard.kind, ProjectileKind::Shard);
     assert_eq!(shard.dimension, Dimension::OVERWORLD);
-    assert_eq!(shard.damage, 3);
+    assert_eq!(shard.base_damage, 3.0);
     assert_eq!(shard.age, 0);
     assert_eq!(shard.position.get(), [0.5, 1.0 + EYE_HEIGHT, 0.5]);
     let velocity = shard.velocity.get();
@@ -880,7 +880,7 @@ fn clear_shot_stages_shard_and_cooldown() {
     assert_eq!(staged.len(), 1, "exactly one shard");
     let shard = &staged[0];
     assert_eq!(shard.kind, ProjectileKind::Shard);
-    assert_eq!(shard.damage, 3, "shard damage is the frozen 3");
+    assert_eq!(shard.base_damage, 3.0, "shard damage is 3.0");
     assert_eq!(shard.age, 0);
     assert_eq!(
         shard.owner,
@@ -901,7 +901,7 @@ fn clear_shot_stages_shard_and_cooldown() {
         let v = shard.velocity.get();
         (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
     };
-    assert!((speed - 22.0).abs() < 1e-3, "shard speed is the frozen 22");
+    assert!((speed - 1.1).abs() < 1e-3, "shard speed is 1.1 blocks/tick");
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
@@ -1017,9 +1017,13 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
                 owner,
                 dimension: Dimension::OVERWORLD,
                 position: eye,
-                velocity: FiniteVec3::try_new([22.0, 0.0, 0.0]).expect("velocity"),
+                velocity: FiniteVec3::try_new([1.1, 0.0, 0.0]).expect("velocity"),
                 kind: ProjectileKind::Shard,
-                damage: 3,
+                base_damage: 3.0,
+                critical: false,
+                in_ground: false,
+                in_ground_ticks: 0,
+                stuck_block: None,
                 age: 0,
             },
         )

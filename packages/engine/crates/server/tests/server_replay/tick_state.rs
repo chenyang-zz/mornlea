@@ -621,7 +621,11 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
                 position: FiniteVec3::try_new([10.5, 66.0, -3.25]).unwrap(),
                 velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                 kind: ProjectileKind::Arrow,
-                damage: 4,
+                base_damage: 4.0,
+                critical: false,
+                in_ground: false,
+                in_ground_ticks: 0,
+                stuck_block: None,
                 age: 0,
             }),
         })
@@ -883,7 +887,11 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
             position: FiniteVec3::try_new([40.5, 66.0, 0.5]).unwrap(),
             velocity: FiniteVec3::try_new([0.0, -1.0, 0.0]).unwrap(),
             kind: ProjectileKind::Arrow,
-            damage: 4,
+            base_damage: 4.0,
+            critical: false,
+            in_ground: false,
+            in_ground_ticks: 0,
+            stuck_block: None,
             age: 6,
         }),
     })
@@ -944,7 +952,7 @@ fn committed_overlay_round_trips_every_map() {
         server::contracts::MiningEntry::Active { ticks: 4, .. }
     ));
     assert_eq!(residents.projectiles.len(), 1);
-    assert_eq!(residents.projectiles[0].damage, 4);
+    assert_eq!(residents.projectiles[0].base_damage, 4.0);
     assert_eq!(residents.projectiles[0].age, 6);
     assert_eq!(
         residents.environment.as_ref().unwrap().weather_remaining,
@@ -1131,7 +1139,10 @@ fn consecutive_live_ticks_carry_residents() {
         before.projectiles[0].dimension
     );
     assert_eq!(after.projectiles[0].kind, before.projectiles[0].kind);
-    assert_eq!(after.projectiles[0].damage, before.projectiles[0].damage);
+    assert_eq!(
+        after.projectiles[0].base_damage,
+        before.projectiles[0].base_damage
+    );
 }
 
 /// The production tick-start freeze updates execution inputs while retaining

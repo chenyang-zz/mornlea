@@ -855,7 +855,11 @@ mod actual_disk {
             position: domain::FiniteVec3::try_new([8.5, 85.0, 8.5]).unwrap(),
             velocity: domain::FiniteVec3::try_new([1.0, 0.0, 0.0]).unwrap(),
             kind: domain::ProjectileKind::Shard,
-            damage: 3,
+            base_damage: 3.0,
+            critical: false,
+            in_ground: false,
+            in_ground_ticks: 0,
+            stuck_block: None,
             age: 0,
         };
         residents.projectiles.push(projectile.clone());

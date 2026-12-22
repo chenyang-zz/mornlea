@@ -4326,8 +4326,12 @@ fn projectile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPub
                     position: FiniteVec3::try_new([4.5, 100.0, 4.5]).unwrap(),
                     velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
                     kind: ProjectileKind::Shard,
-                    damage: 3,
-                    age: 97,
+                    base_damage: 3.0,
+                    critical: false,
+                    in_ground: false,
+                    in_ground_ticks: 0,
+                    stuck_block: None,
+                    age: 1197,
                 }),
             })
             .unwrap();

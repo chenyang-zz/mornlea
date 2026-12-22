@@ -5491,7 +5491,11 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                 position: FiniteVec3::try_new([34.5, 70., 12.5]).unwrap(),
                 velocity: FiniteVec3::try_new([0.25, 0., 0.]).unwrap(),
                 kind: domain::ProjectileKind::Arrow,
-                damage: 3,
+                base_damage: 3.0,
+                critical: false,
+                in_ground: false,
+                in_ground_ticks: 0,
+                stuck_block: None,
                 age: 0,
             };
             let mut context = TickContext::for_tick(&mut a, TickBudget::full());

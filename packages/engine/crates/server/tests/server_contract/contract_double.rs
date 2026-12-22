@@ -413,7 +413,11 @@ fn projectile(id: u64, owner: ActorKey) -> ProjectileRecord {
         position: FiniteVec3::try_new([0.0, 64.0, 0.0]).unwrap(),
         velocity: FiniteVec3::try_new([0.0, 0.0, 1.0]).unwrap(),
         kind: ProjectileKind::Arrow,
-        damage: 1,
+        base_damage: 1.0,
+        critical: false,
+        in_ground: false,
+        in_ground_ticks: 0,
+        stuck_block: None,
         age: 0,
     }
 }

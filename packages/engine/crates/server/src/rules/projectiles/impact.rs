@@ -1,23 +1,82 @@
 use super::*;
 
-/// Settle one hit against the latest overlay before the next projectile can
-/// choose a target. All required target lanes and the owner confirmation are
-/// constructed before the compound can remove the projectile.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BlockImpact {
+    pub t: f32,
+    pub pos: BlockPos,
+    pub block: u16,
+    pub point: [f32; 3],
+}
+
 pub(super) fn impact_effect(
     view: &AuthorityReadView<'_>,
     before: &ProjectileRecord,
     target: ActorKey,
     velocity: [f32; 3],
 ) -> Result<FlightStep, ServerError> {
+    if !before.base_damage.is_finite() || before.base_damage <= 0.0 || before.base_damage > 20.0 {
+        return Err(target_error());
+    }
     let mut actor = view.actor(target).cloned().ok_or_else(target_error)?;
-    let impulse = projectile_impulse(velocity);
+    let difficulty = view
+        .environment()
+        .and_then(|env| SurvivalDifficulty::from_wire(env.difficulty))
+        .unwrap_or(SurvivalDifficulty::Normal);
+    let raw_damage = match before.kind {
+        ProjectileKind::Arrow => {
+            let speed =
+                (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2])
+                    .sqrt();
+            let seed = view.environment().map_or(0, |env| env.seed as u64);
+            let roll = bow::splitmix64(seed ^ view.tick() ^ before.id.get());
+            combat::arrow_impact_damage(speed, before.base_damage, before.critical, roll)
+        }
+        ProjectileKind::Shard => {
+            if matches!(target, ActorKey::Player(_)) {
+                combat::scale_hostile_damage(before.base_damage, difficulty)
+            } else {
+                before.base_damage
+            }
+        }
+    };
+
+    let mut target_runtime = match target {
+        ActorKey::Player(_) | ActorKey::Passive(_) => {
+            let runtime = view.runtime(target).cloned().ok_or_else(target_error)?;
+            if runtime.key != target {
+                return Err(target_error());
+            }
+            Some(runtime)
+        }
+        ActorKey::Hostile(_) => match view.runtime(target).cloned() {
+            Some(runtime) if runtime.key != target => return Err(target_error()),
+            other => other,
+        },
+        ActorKey::Companion(_) => return Err(target_error()),
+    };
+    let live_hurt_cooldown = match &actor.body {
+        ActorBody::Hostile(body) => u32::from(body.hurt_cooldown),
+        _ => target_runtime.as_ref().map_or(0, |rt| rt.hurt_cooldown),
+    };
+    let live_last_hurt = target_runtime
+        .as_ref()
+        .map_or(0.0, |rt| rt.combat.last_hurt);
+
+    let Some(gate) = combat::evaluate_hurt(raw_damage, live_hurt_cooldown, live_last_hurt) else {
+        return Ok(deflect_or_remove(before, velocity)?);
+    };
+
     let old_motion = actor.motion;
-    let old_velocity = old_motion.velocity().get();
-    let moved = [
-        old_velocity[0] + impulse[0],
-        old_velocity[1],
-        old_velocity[2] + impulse[2],
-    ];
+    let moved = if gate.fresh {
+        combat::apply_projectile_knockback(
+            old_motion.velocity().get(),
+            old_motion.on_ground(),
+            combat::BASE_KNOCKBACK,
+            velocity,
+        )
+    } else {
+        old_motion.velocity().get()
+    };
     actor.motion = MotionState::new(MotionStateParts {
         position: old_motion.position(),
         velocity: FiniteVec3::try_new(moved).map_err(|_| target_error())?,
@@ -25,18 +84,15 @@ pub(super) fn impact_effect(
     });
 
     let mut parts = vec![remove(before)];
-    let target_kind = match (&target, &mut actor.body) {
+    let (target_kind, dealt) = match (&target, &mut actor.body) {
         (ActorKey::Player(_), ActorBody::Player(body)) => {
             let current = view.inventory(target).copied().ok_or_else(target_error)?;
-            let mut runtime = view.runtime(target).cloned().ok_or_else(target_error)?;
-            if runtime.key != target {
-                return Err(target_error());
-            }
+            let mut runtime = target_runtime.take().ok_or_else(target_error)?;
             let mut updated = current;
             let points = inventory::armor_points(&current.armor);
             let effective = inventory::settle_damage(
                 DamageCause::Projectile,
-                f32::from(before.damage),
+                gate.damage,
                 points,
                 &mut updated.armor,
             );
@@ -51,8 +107,12 @@ pub(super) fn impact_effect(
             )?;
             body.health = new_health;
             body.armor = updated.armor;
-            runtime.eating = None;
-            runtime.bow = None;
+            if gate.fresh {
+                runtime.eating = None;
+                runtime.bow = None;
+            }
+            runtime.hurt_cooldown = gate.next_cooldown;
+            runtime.combat.last_hurt = gate.next_last_hurt;
             parts.push(RuleEffect::Actor(actor));
             parts.push(RuleEffect::Inventory(InventoryPatch {
                 actor: target,
@@ -60,25 +120,26 @@ pub(super) fn impact_effect(
                 after: updated,
             }));
             parts.push(RuleEffect::Runtime(runtime));
-            CombatTarget::Player
+            (CombatTarget::Player, effective)
         }
         (ActorKey::Hostile(_), ActorBody::Hostile(body)) => {
             let current = domain::survival::resolve_health(body.health, actor.survival.health());
-            let new_health =
-                (current - f32::from(before.damage)).clamp(0.0, domain::survival::MAX_HEALTH);
+            let new_health = (current - gate.damage).clamp(0.0, domain::survival::MAX_HEALTH);
             let health = domain::survival::health_to_wire(new_health);
             actor.survival =
                 survival_with_health(actor.survival, health, actor.survival.armor_points())?;
             body.health = new_health;
             body.velocity = moved;
+            body.hurt_cooldown = gate.next_cooldown as u8;
             parts.push(RuleEffect::Actor(actor));
-            CombatTarget::Hostile
+            if let Some(mut runtime) = target_runtime.take() {
+                runtime.combat.last_hurt = gate.next_last_hurt;
+                parts.push(RuleEffect::Runtime(runtime));
+            }
+            (CombatTarget::Hostile, gate.damage)
         }
         (ActorKey::Passive(_), ActorBody::Passive(body)) => {
-            let mut runtime = view.runtime(target).cloned().ok_or_else(target_error)?;
-            if runtime.key != target {
-                return Err(target_error());
-            }
+            let mut runtime = target_runtime.take().ok_or_else(target_error)?;
             let ActorAux::Passive {
                 flee_ticks,
                 flee_from,
@@ -88,20 +149,23 @@ pub(super) fn impact_effect(
             else {
                 return Err(target_error());
             };
-            *flee_ticks = 60;
-            *flee_from = Some(before.position);
-            *graze_ticks = 0;
+            if gate.fresh {
+                *flee_ticks = 60;
+                *flee_from = Some(before.position);
+                *graze_ticks = 0;
+            }
             let current = domain::survival::resolve_health(body.health, actor.survival.health());
-            let new_health =
-                (current - f32::from(before.damage)).clamp(0.0, domain::survival::MAX_HEALTH);
+            let new_health = (current - gate.damage).clamp(0.0, domain::survival::MAX_HEALTH);
             let health = domain::survival::health_to_wire(new_health);
             actor.survival =
                 survival_with_health(actor.survival, health, actor.survival.armor_points())?;
             body.health = new_health;
             body.velocity = moved;
+            runtime.hurt_cooldown = gate.next_cooldown;
+            runtime.combat.last_hurt = gate.next_last_hurt;
             parts.push(RuleEffect::Actor(actor));
             parts.push(RuleEffect::Runtime(runtime));
-            CombatTarget::Passive
+            (CombatTarget::Passive, gate.damage)
         }
         _ => return Err(target_error()),
     };
@@ -110,20 +174,65 @@ pub(super) fn impact_effect(
         let ActorKey::Player(owner) = before.owner else {
             return Err(target_error());
         };
-        let hit = CombatHit::try_new(view.tick(), before.damage, target_kind)
-            .map_err(|_| target_error())?;
-        Some(RoutedEvent::new(
-            EventRecipient::Session(owner.get()),
-            Event::CombatHit(hit),
-        ))
+        if let Some(wire_damage) = combat::damage_to_wire(dealt) {
+            let hit = CombatHit::try_new(view.tick(), wire_damage, target_kind)
+                .map_err(|_| target_error())?;
+            Some(RoutedEvent::new(
+                EventRecipient::Session(owner.get()),
+                Event::CombatHit(hit),
+            ))
+        } else {
+            None
+        }
     } else {
         None
     };
     Ok(FlightStep {
         effect: RuleEffect::Compound(parts),
         event,
+        picked_up_by: None,
     })
 }
+
+fn deflect_or_remove(
+    before: &ProjectileRecord,
+    velocity: [f32; 3],
+) -> Result<FlightStep, ServerError> {
+    if before.kind != ProjectileKind::Arrow {
+        return Ok(FlightStep {
+            effect: remove(before),
+            event: None,
+            picked_up_by: None,
+        });
+    }
+    let deflected = [
+        velocity[0] * combat::ARROW_DEFLECT_FACTOR,
+        velocity[1] * combat::ARROW_DEFLECT_FACTOR,
+        velocity[2] * combat::ARROW_DEFLECT_FACTOR,
+    ];
+    let speed_sq =
+        deflected[0] * deflected[0] + deflected[1] * deflected[1] + deflected[2] * deflected[2];
+    if !speed_sq.is_finite() || speed_sq < combat::ARROW_MIN_SPEED_SQUARED {
+        return Ok(FlightStep {
+            effect: remove(before),
+            event: None,
+            picked_up_by: None,
+        });
+    }
+    let mut after = before.clone();
+    after.velocity = FiniteVec3::try_new(deflected).map_err(|_| target_error())?;
+    after.critical = false;
+    after.age = before.age.saturating_add(1);
+    Ok(FlightStep {
+        effect: RuleEffect::Projectile {
+            before: Some(before.clone()),
+            after: Some(after),
+        },
+        event: None,
+        picked_up_by: None,
+    })
+}
+
 pub(super) fn survival_with_health(
     previous: SurvivalState,
     health: u8,
@@ -138,22 +247,7 @@ pub(super) fn survival_with_health(
     })
     .map_err(|_| target_error())
 }
-pub(super) fn projectile_impulse(velocity: [f32; 3]) -> [f32; 3] {
-    let horizontal = [velocity[0], 0.0, velocity[2]];
-    let squared = horizontal[0] * horizontal[0] + horizontal[2] * horizontal[2];
-    if squared == 0.0 {
-        return [0.0; 3];
-    }
-    // mgl32.Normalize multiplies by the f32 inverse length before the
-    // shared f32 knockback speed, preserving source rounding order.
-    let length = f64::from(squared).sqrt() as f32;
-    let inverse = 1.0 / length;
-    [
-        horizontal[0] * inverse * 0.35,
-        0.0,
-        horizontal[2] * inverse * 0.35,
-    ]
-}
+
 pub(super) fn subscribed(
     dimension: Dimension,
     position: [f32; 3],
@@ -187,12 +281,12 @@ fn capped_walk_endpoint(start: [f64; 3], delta: [f64; 3], length: f64) -> [f64; 
     ]
 }
 
-pub(super) fn block_hit_t(
+pub(super) fn block_hit(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     origin: [f32; 3],
     delta: [f32; 3],
-) -> Result<Option<f32>, ServerError> {
+) -> Result<Option<BlockImpact>, ServerError> {
     if origin.iter().chain(&delta).any(|v| !v.is_finite()) {
         return Err(ServerError::InvalidInput {
             field: "projectile_ray",
@@ -254,7 +348,18 @@ pub(super) fn block_hit_t(
     ) {
         Ok(Some(hit)) => {
             let dist = ray_distance_squared(start, hit.hit.location).sqrt();
-            Ok(Some((dist / length64) as f32))
+            let pos = BlockPos::new(hit.hit.cell[0], hit.hit.cell[1], hit.hit.cell[2]);
+            let point = [
+                hit.hit.location[0] as f32,
+                hit.hit.location[1] as f32,
+                hit.hit.location[2] as f32,
+            ];
+            Ok(Some(BlockImpact {
+                t: (dist / length64) as f32,
+                pos,
+                block: hit.block,
+                point,
+            }))
         }
         Ok(None) | Err(RayError::World(())) => Ok(None),
         Err(RayError::Traversal(RayTraversalError::VisitLimit)) => Err(ray_capacity()),
@@ -263,6 +368,7 @@ pub(super) fn block_hit_t(
         }),
     }
 }
+
 pub(super) fn ray_capacity() -> ServerError {
     ServerError::Capacity {
         resource: Resource::RuleEffects,
@@ -270,14 +376,14 @@ pub(super) fn ray_capacity() -> ServerError {
         observed: MAX_RAY_CELLS + 1,
     }
 }
-/// The earliest current AABB along the segment wins; target-kind and stable
-/// ID break an exact-distance tie independently of actor iteration order.
+
 pub(super) fn entity_hit(
     view: &AuthorityReadView<'_>,
     projectile: &ProjectileRecord,
     origin: [f32; 3],
     delta: [f32; 3],
 ) -> Option<(ActorKey, f32)> {
+    let margin = combat::projectile_hit_margin(projectile.age);
     let mut best: Option<(ActorKey, f32, u8, u64)> = None;
     for actor in view.actors() {
         if actor.lifecycle != ActorLifecycle::Active
@@ -298,8 +404,9 @@ pub(super) fn entity_hit(
             ActorKey::Passive(id) if projectile.kind == ProjectileKind::Arrow => (3, id.get()),
             _ => continue,
         };
-        let height = crate::core::actor_motion::actor_body_height(view, actor.key);
-        let Some(t) = segment_aabb(origin, delta, actor.motion.position().get(), height) else {
+        let height = actor_body_height(view, actor.key);
+        let Some(t) = segment_aabb(origin, delta, actor.motion.position().get(), height, margin)
+        else {
             continue;
         };
         if best.as_ref().is_none_or(|(_, old_t, old_rank, old_id)| {
@@ -310,14 +417,21 @@ pub(super) fn entity_hit(
     }
     best.map(|(key, t, _, _)| (key, t))
 }
+
 pub(super) fn segment_aabb(
     origin: [f32; 3],
     delta: [f32; 3],
     feet: [f32; 3],
     height: f32,
+    margin: f32,
 ) -> Option<f32> {
-    let minimum = [feet[0] - 0.3, feet[1], feet[2] - 0.3];
-    let maximum = [feet[0] + 0.3, feet[1] + height, feet[2] + 0.3];
+    let half_w = combat::PLAYER_HALF_WIDTH + margin;
+    let minimum = [feet[0] - half_w, feet[1] - margin, feet[2] - half_w];
+    let maximum = [
+        feet[0] + half_w,
+        feet[1] + height + margin,
+        feet[2] + half_w,
+    ];
     let mut near: f32 = 0.0;
     let mut far: f32 = 1.0;
     for axis in 0..3 {

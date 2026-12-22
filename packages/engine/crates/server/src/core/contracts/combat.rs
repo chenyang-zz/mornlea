@@ -181,7 +181,11 @@ pub struct ProjectileRecord {
     pub position: FiniteVec3,
     pub velocity: FiniteVec3,
     pub kind: ProjectileKind,
-    pub damage: u8,
+    pub base_damage: f32,
+    pub critical: bool,
+    pub in_ground: bool,
+    pub in_ground_ticks: u16,
+    pub stuck_block: Option<(BlockPos, u16)>,
     pub age: u32,
 }
 

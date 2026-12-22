@@ -54,11 +54,8 @@ use crate::rules::projectiles;
 /// `packages/server/sim/contract/contract.go`); comparisons stay in the
 /// squared domain.
 const MELEE_RANGE: f32 = 1.8;
-/// Shard damage (`projectileShardDamage` in
-/// `packages/server/sim/entity/projectile.go`).
-const SHOT_DAMAGE: u8 = 3;
-/// Shard speed in blocks per second (`projectileShardSpeed`).
-const SHOT_SPEED: f32 = 22.0;
+const SHOT_DAMAGE: f32 = crate::rules::combat::HOSTILE_SHARD_DAMAGE;
+const SHOT_SPEED: f32 = crate::rules::combat::HOSTILE_SHARD_SPEED;
 /// Refire period after a shot (`hostileShootCooldownTicks` in
 /// `packages/server/sim/entity/hostile.go`).
 const SHOT_COOLDOWN: u32 = 40;
