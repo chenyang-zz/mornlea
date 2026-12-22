@@ -181,13 +181,15 @@ fn io_failure(context: &mut TickContext<'_>) -> Result<(), ServerError> {
 }
 fn fill(a: &mut AuthorityState, session: SessionKey) {
     // Physical transfers retain deferred admission and fill the fault budget.
-    let movement = domain::ContainerMove::try_new(
-        ChunkPos::new(0, 0),
-        domain::ContainerKind::Chest,
-        0,
-        1,
-        0,
-        1,
+    let click = domain::MenuClick::try_new(
+        domain::MenuTarget::Container(
+            domain::ContainerRef::try_new(ChunkPos::new(0, 0), domain::ContainerKind::Chest, 0, 1)
+                .unwrap(),
+        ),
+        domain::MenuAction::Pickup {
+            slot: 0,
+            primary: true,
+        },
     )
     .unwrap();
     for sequence in 1..=4096 {
@@ -195,7 +197,7 @@ fn fill(a: &mut AuthorityState, session: SessionKey) {
             session,
             PlayIntent::Sequenced {
                 sequence,
-                command: Command::MoveContainer(movement),
+                command: Command::MenuClick(click),
             },
         )
         .unwrap();

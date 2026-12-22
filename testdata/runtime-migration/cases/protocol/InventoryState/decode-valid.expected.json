@@ -185,8 +185,34 @@
         "item": 10
       }
     ],
-    "selected": 8
+    "selected": 8,
+    "armor": [
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      },
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      },
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      },
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      }
+    ],
+    "carried": {
+      "item": 0,
+      "count": 0,
+      "durability": 0
+    }
   },
   "kind": "ok"
 }
-

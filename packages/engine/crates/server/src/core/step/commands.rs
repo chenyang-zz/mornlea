@@ -39,11 +39,7 @@ pub(super) fn admit_command(
             }
             return Ok(());
         }
-        command
-            if matches!(command, Command::DropSelectedItem)
-                || matches!(command, Command::DropStack(source)
-                if matches!(source.view(), domain::StackView::Inventory | domain::StackView::Crafting)) =>
-        {
+        Command::DropSelectedItem => {
             match drops::admit_inline(context, envelope)? {
                 CommandDisposition::Settled(_) => {}
                 CommandDisposition::Refused(reason) => {
@@ -92,11 +88,7 @@ pub(super) fn admit_command(
             }
             return Ok(());
         }
-        command
-            if matches!(command, Command::MoveInventory(_) | Command::EquipArmor)
-                || matches!(command, Command::MovePartial(partial) if partial.view() == domain::StackView::Inventory)
-                || matches!(command, Command::QuickMove(source) if source.view() == domain::StackView::Inventory) =>
-        {
+        Command::EquipArmor => {
             match inventory::admit_command(context, envelope)? {
                 CommandDisposition::Settled(_) => {}
                 CommandDisposition::Refused(reason) => {
@@ -110,21 +102,15 @@ pub(super) fn admit_command(
             }
             return Ok(());
         }
-        command
-            if matches!(
-                command,
-                Command::MoveCrafting(_) | Command::TakeCraftingOutput
-            ) || matches!(command, Command::MovePartial(partial) if partial.view() == domain::StackView::Crafting)
-                || matches!(command, Command::QuickMove(source) if source.view() == domain::StackView::Crafting) =>
-        {
-            match crafting::admit_command(context, envelope)? {
+        Command::MenuClick(_) => {
+            match menu::admit_click(context, envelope)? {
                 CommandDisposition::Settled(_) => {}
                 CommandDisposition::Refused(reason) => {
                     context.record_command_rejection(envelope, reason, RejectionStage::Admission)?
                 }
                 CommandDisposition::Unowned => {
                     return Err(ServerError::Internal {
-                        invariant: "crafting command owner",
+                        invariant: "menu command owner",
                     });
                 }
             }

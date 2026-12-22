@@ -28,6 +28,7 @@
       "item": 7
     },
     "progress_ticks": 199,
-    "rule": "furnace_state.ref_generation"
+    "rule": "furnace_state.ref_generation",
+    "burn_total": 1600
   }
 }

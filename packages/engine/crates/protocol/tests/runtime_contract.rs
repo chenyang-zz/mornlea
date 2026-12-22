@@ -32,7 +32,7 @@ fn inventory_assigns_protocol_families_to_this_crate() {
     let owner = format!("\"eventual_owner\": \"mornlea_{}\"", env!("CARGO_PKG_NAME"));
     let count = json.matches(&owner).count();
     assert_eq!(
-        count, 57,
+        count, 51,
         "protocol inventory rows drifted; update intended family ports before implementing them"
     );
     assert!(json.contains("\"id\": \"protocol.frame\""));
@@ -595,145 +595,33 @@ fn equip_armor_rejects_malformed_payload_and_accepts_zero_sequence() {
 }
 
 #[test]
-fn take_crafting_output_round_trip_preserves_golden_bytes() {
-    let take = protocol::TakeCraftingOutput::new(0x1122_3344_5566_7788).expect("take");
-    let payload = take.encode().expect("encode take");
-    assert_eq!(payload, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]);
-    assert_eq!(protocol::TakeCraftingOutput::PACKET_ID, 15);
-    let decoded = protocol::TakeCraftingOutput::decode(&payload).expect("decode");
-    assert_eq!(decoded, take);
-    assert_eq!(decoded.sequence, 0x1122_3344_5566_7788);
-}
-
-#[test]
-fn take_crafting_output_rejects_zero_sequence_and_malformed_payload() {
+fn menu_click_round_trip_preserves_golden_bytes() {
+    let click = protocol::MenuClick::new(
+        7,
+        protocol::MENU_TARGET_INVENTORY,
+        protocol::ContainerRef::NONE,
+        protocol::MENU_ACTION_PICKUP,
+        44,
+        1,
+    )
+    .expect("menu click");
+    let payload = click.encode().expect("encode");
+    assert_eq!(protocol::MenuClick::PACKET_ID, 6);
+    assert_eq!(payload.len(), protocol::MENU_CLICK_WIRE_BYTES);
     assert_eq!(
-        protocol::TakeCraftingOutput::new(0),
+        protocol::MenuClick::decode(&payload).expect("decode"),
+        click
+    );
+    assert_eq!(
+        protocol::MenuClick::new(
+            1,
+            protocol::MENU_TARGET_INVENTORY,
+            protocol::ContainerRef::NONE,
+            protocol::MENU_ACTION_PICKUP,
+            45,
+            1,
+        ),
         Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::TakeCraftingOutput::decode(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert!(protocol::TakeCraftingOutput::decode(&[0x88]).is_err());
-    let mut trailing = vec![0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11];
-    trailing.push(0x00);
-    assert_eq!(
-        protocol::TakeCraftingOutput::decode(&trailing),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn move_inventory_stack_round_trip_preserves_golden_bytes() {
-    let mov = protocol::MoveInventoryStack::new(10, 3, 35).expect("move");
-    let payload = mov.encode().expect("encode move");
-    assert_eq!(
-        payload,
-        [0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x23]
-    );
-    assert_eq!(protocol::MoveInventoryStack::PACKET_ID, 6);
-    assert_eq!(protocol::INVENTORY_SLOTS, 36);
-    let decoded = protocol::MoveInventoryStack::decode(&payload).expect("decode");
-    assert_eq!(decoded, mov);
-    assert_eq!(decoded.sequence, 10);
-    assert_eq!(decoded.from, 3);
-    assert_eq!(decoded.to, 35);
-}
-
-#[test]
-fn move_inventory_stack_rejects_invalid_slots_and_malformed_payload() {
-    assert_eq!(
-        protocol::MoveInventoryStack::new(1, 36, 0),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveInventoryStack::new(1, 0, 36),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveInventoryStack::new(1, 2, 2),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveInventoryStack::decode(&[
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 36
-        ]),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert!(protocol::MoveInventoryStack::decode(&[0x0a]).is_err());
-    let mut trailing = vec![0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x23];
-    trailing.push(0x00);
-    assert_eq!(
-        protocol::MoveInventoryStack::decode(&trailing),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-    let first = protocol::MoveInventoryStack::new(0, 0, 35).expect("boundary");
-    assert_eq!(first.from, 0);
-    assert_eq!(first.to, 35);
-    assert_eq!(
-        protocol::MoveInventoryStack::decode(&first.encode().expect("encode boundary"))
-            .expect("decode boundary"),
-        first
-    );
-}
-
-#[test]
-fn move_crafting_stack_round_trip_preserves_golden_bytes() {
-    let mov = protocol::MoveCraftingStack::new(11, 9, 0).expect("move");
-    let payload = mov.encode().expect("encode move");
-    assert_eq!(
-        payload,
-        [0x0b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00]
-    );
-    assert_eq!(protocol::MoveCraftingStack::PACKET_ID, 7);
-    assert_eq!(protocol::CRAFTING_GRID_SLOTS, 9);
-    assert_eq!(protocol::GRID_CRAFTING_VIEW_SLOTS, 45);
-    let decoded = protocol::MoveCraftingStack::decode(&payload).expect("decode");
-    assert_eq!(decoded, mov);
-    assert_eq!(decoded.sequence, 11);
-    assert_eq!(decoded.from, 9);
-    assert_eq!(decoded.to, 0);
-}
-
-#[test]
-fn move_crafting_stack_rejects_invalid_slots_and_malformed_payload() {
-    assert_eq!(
-        protocol::MoveCraftingStack::new(1, 45, 0),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveCraftingStack::new(1, 0, 45),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveCraftingStack::new(1, 2, 2),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveCraftingStack::new(1, 9, 10),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveCraftingStack::decode(&[
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 9, 10
-        ]),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert!(protocol::MoveCraftingStack::decode(&[0x0b]).is_err());
-    let mut trailing = vec![0x0b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00];
-    trailing.push(0x00);
-    assert_eq!(
-        protocol::MoveCraftingStack::decode(&trailing),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-    let grid_to_inv = protocol::MoveCraftingStack::new(0, 0, 44).expect("grid to inv");
-    assert_eq!(grid_to_inv.from, 0);
-    assert_eq!(grid_to_inv.to, 44);
-    assert_eq!(
-        protocol::MoveCraftingStack::decode(&grid_to_inv.encode().expect("encode"))
-            .expect("decode"),
-        grid_to_inv
     );
 }
 
@@ -1145,427 +1033,6 @@ fn place_water_rejects_non_finite_and_malformed_payload() {
     assert_eq!(
         protocol::PlaceWater::decode(&zero.encode().expect("encode zero")).expect("decode zero"),
         zero
-    );
-}
-
-#[test]
-fn move_container_stack_round_trip_preserves_golden_bytes() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: -3,
-        chunk_z: 7,
-        kind: 0,
-        slot: 5,
-        generation: 9,
-    };
-    let move_stack = protocol::MoveContainerStack::new(4, container, 0, 36).expect("move");
-    let payload = move_stack
-        .encode()
-        .expect("validated container move is encodable");
-    assert_eq!(
-        payload,
-        [
-            0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xff,
-            0xff, 0xff, 0x07, 0x00, 0x00, 0x00, 0x00, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x24
-        ]
-    );
-    assert_eq!(protocol::MoveContainerStack::PACKET_ID, 9);
-    assert_eq!(payload.len(), 28);
-    let decoded = protocol::MoveContainerStack::decode(&payload).expect("decode");
-    assert_eq!(decoded, move_stack);
-    assert_eq!(decoded.container, container);
-    assert_eq!(decoded.from, 0);
-    assert_eq!(decoded.to, 36);
-    let chest = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: 1,
-        chunk_z: -2,
-        kind: 1,
-        slot: 3,
-        generation: 4,
-    };
-    let chest_move = protocol::MoveContainerStack::new(5, chest, 62, 3).expect("chest move");
-    assert_eq!(
-        protocol::MoveContainerStack::decode(
-            &chest_move
-                .encode()
-                .expect("validated chest move is encodable"),
-        )
-        .expect("decode chest"),
-        chest_move
-    );
-}
-
-#[test]
-fn move_container_stack_rejects_invalid_container_and_malformed_payload() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: -3,
-        chunk_z: 7,
-        kind: 0,
-        slot: 5,
-        generation: 9,
-    };
-    assert_eq!(
-        protocol::MoveContainerStack::new(1, container, 0, 0),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveContainerStack::new(1, container, 0, 38),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveContainerStack::new(1, container, 39, 0),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    let chest = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: 1,
-        chunk_z: -2,
-        kind: 1,
-        slot: 3,
-        generation: 4,
-    };
-    assert_eq!(
-        protocol::MoveContainerStack::new(1, chest, 0, 63),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::ContainerRef {
-            dimension: 0,
-            chunk_x: 1,
-            chunk_z: 2,
-            kind: 2,
-            slot: 0,
-            generation: 1,
-        }
-        .to_domain_present(),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        protocol::ContainerRef {
-            dimension: 0,
-            chunk_x: 1,
-            chunk_z: 2,
-            kind: 0,
-            slot: 32,
-            generation: 1,
-        }
-        .to_domain_present(),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::ContainerRef {
-            dimension: 0,
-            chunk_x: 1,
-            chunk_z: 2,
-            kind: 1,
-            slot: 16,
-            generation: 1,
-        }
-        .to_domain_present(),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::ContainerRef {
-            dimension: 0,
-            chunk_x: 1,
-            chunk_z: 2,
-            kind: 0,
-            slot: 0,
-            generation: 0,
-        }
-        .to_domain_present(),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::ContainerRef {
-            dimension: 1,
-            chunk_x: 1,
-            chunk_z: 2,
-            kind: 0,
-            slot: 0,
-            generation: 1,
-        }
-        .to_domain_present(),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert!(protocol::MoveContainerStack::decode(&[0x04]).is_err());
-    let mut trailing = vec![
-        0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xff, 0xff,
-        0xff, 0x07, 0x00, 0x00, 0x00, 0x00, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x24,
-    ];
-    trailing.push(0x00);
-    assert_eq!(
-        protocol::MoveContainerStack::decode(&trailing),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn move_stack_partial_round_trip_preserves_golden_bytes() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: -3,
-        chunk_z: 7,
-        kind: 1,
-        slot: 5,
-        generation: 9,
-    };
-    let partial = protocol::MoveStackPartial::new(19, container, 2, 10, 34, true).expect("partial");
-    let payload = partial
-        .encode()
-        .expect("validated stack split move is encodable");
-    assert_eq!(
-        payload,
-        [
-            0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xff,
-            0xff, 0xff, 0x07, 0x00, 0x00, 0x00, 0x01, 0x05, 0x09, 0x00, 0x00, 0x00, 0x02, 0x0a,
-            0x22, 0x01
-        ]
-    );
-    assert_eq!(protocol::MoveStackPartial::PACKET_ID, 19);
-    assert_eq!(payload.len(), 30);
-    let decoded = protocol::MoveStackPartial::decode(&payload).expect("decode");
-    assert_eq!(decoded, partial);
-    assert!(decoded.single);
-    assert_eq!(decoded.view, 2);
-    let inventory = protocol::MoveStackPartial::new(
-        7,
-        protocol::ContainerRef::NONE,
-        protocol::STACK_VIEW_INVENTORY,
-        0,
-        35,
-        false,
-    )
-    .expect("inventory split");
-    assert_eq!(
-        protocol::MoveStackPartial::decode(
-            &inventory
-                .encode()
-                .expect("validated inventory split is encodable"),
-        )
-        .expect("decode inventory"),
-        inventory
-    );
-}
-
-#[test]
-fn move_stack_partial_rejects_invalid_view_and_malformed_payload() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: -3,
-        chunk_z: 7,
-        kind: 1,
-        slot: 5,
-        generation: 9,
-    };
-    assert_eq!(
-        protocol::MoveStackPartial::new(1, container, 2, 0, 0, true),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveStackPartial::new(1, container, 2, 0, 63, true),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveStackPartial::new(1, protocol::ContainerRef::NONE, 0, 0, 36, true),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveStackPartial::new(1, container, 0, 0, 1, true),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveStackPartial::new(1, protocol::ContainerRef::NONE, 1, 0, 45, true),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::MoveStackPartial::new(1, protocol::ContainerRef::NONE, 3, 0, 1, true),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    let mut bad_single = vec![
-        0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xff, 0xff,
-        0xff, 0x07, 0x00, 0x00, 0x00, 0x01, 0x05, 0x09, 0x00, 0x00, 0x00, 0x02, 0x0a, 0x22, 0x02,
-    ];
-    assert_eq!(
-        protocol::MoveStackPartial::decode(&bad_single),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert!(protocol::MoveStackPartial::decode(&[0x13]).is_err());
-    bad_single.truncate(bad_single.len() - 1);
-    assert!(protocol::MoveStackPartial::decode(&bad_single).is_err());
-    let mut trailing = vec![
-        0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xff, 0xff,
-        0xff, 0x07, 0x00, 0x00, 0x00, 0x01, 0x05, 0x09, 0x00, 0x00, 0x00, 0x02, 0x0a, 0x22, 0x01,
-    ];
-    trailing.push(0x00);
-    assert_eq!(
-        protocol::MoveStackPartial::decode(&trailing),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn quick_move_stack_round_trip_preserves_golden_bytes() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: 4,
-        chunk_z: -2,
-        kind: 0,
-        slot: 3,
-        generation: 5,
-    };
-    let quick = protocol::QuickMoveStack::new(20, container, 2, 38).expect("quick");
-    let payload = quick.encode().expect("validated quick move is encodable");
-    assert_eq!(
-        payload,
-        [
-            0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00,
-            0x00, 0x00, 0xfe, 0xff, 0xff, 0xff, 0x00, 0x03, 0x05, 0x00, 0x00, 0x00, 0x02, 0x26
-        ]
-    );
-    assert_eq!(protocol::QuickMoveStack::PACKET_ID, 20);
-    assert_eq!(payload.len(), 28);
-    let decoded = protocol::QuickMoveStack::decode(&payload).expect("decode");
-    assert_eq!(decoded, quick);
-    assert_eq!(decoded.from, 38);
-    let crafting = protocol::QuickMoveStack::new(
-        8,
-        protocol::ContainerRef::NONE,
-        protocol::STACK_VIEW_CRAFTING,
-        44,
-    )
-    .expect("crafting quick");
-    assert_eq!(
-        protocol::QuickMoveStack::decode(
-            &crafting
-                .encode()
-                .expect("validated crafting quick move is encodable"),
-        )
-        .expect("decode crafting"),
-        crafting
-    );
-}
-
-#[test]
-fn quick_move_stack_rejects_invalid_view_and_malformed_payload() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: 4,
-        chunk_z: -2,
-        kind: 0,
-        slot: 3,
-        generation: 5,
-    };
-    assert_eq!(
-        protocol::QuickMoveStack::new(1, container, 2, 39),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::QuickMoveStack::new(1, protocol::ContainerRef::NONE, 0, 36),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::QuickMoveStack::new(1, protocol::ContainerRef::NONE, 1, 45),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::QuickMoveStack::new(1, protocol::ContainerRef::NONE, 9, 0),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        protocol::QuickMoveStack::new(1, container, 0, 0),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert!(protocol::QuickMoveStack::decode(&[0x14]).is_err());
-    let mut trailing = vec![
-        0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00,
-        0x00, 0xfe, 0xff, 0xff, 0xff, 0x00, 0x03, 0x05, 0x00, 0x00, 0x00, 0x02, 0x26,
-    ];
-    trailing.push(0x00);
-    assert_eq!(
-        protocol::QuickMoveStack::decode(&trailing),
-        Err(protocol::ProtocolError::TrailingBytes)
-    );
-}
-
-#[test]
-fn drop_stack_round_trip_preserves_golden_bytes() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: -3,
-        chunk_z: 7,
-        kind: 1,
-        slot: 5,
-        generation: 9,
-    };
-    let drop = protocol::DropStack::new(21, container, 2, 62).expect("drop");
-    let payload = drop.encode().expect("validated stack drop is encodable");
-    assert_eq!(
-        payload,
-        [
-            0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xff,
-            0xff, 0xff, 0x07, 0x00, 0x00, 0x00, 0x01, 0x05, 0x09, 0x00, 0x00, 0x00, 0x02, 0x3e
-        ]
-    );
-    assert_eq!(protocol::DropStack::PACKET_ID, 21);
-    assert_eq!(payload.len(), 28);
-    let decoded = protocol::DropStack::decode(&payload).expect("decode");
-    assert_eq!(decoded, drop);
-    assert_eq!(decoded.slot, 62);
-    assert_eq!(decoded.view, 2);
-    let inventory = protocol::DropStack::new(1, protocol::ContainerRef::NONE, 0, 35).expect("drop");
-    assert_eq!(
-        protocol::DropStack::decode(
-            &inventory
-                .encode()
-                .expect("validated inventory drop is encodable"),
-        )
-        .expect("decode inventory"),
-        inventory
-    );
-}
-
-#[test]
-fn drop_stack_rejects_invalid_view_and_malformed_payload() {
-    let container = protocol::ContainerRef {
-        dimension: 0,
-        chunk_x: -3,
-        chunk_z: 7,
-        kind: 1,
-        slot: 5,
-        generation: 9,
-    };
-    assert_eq!(
-        protocol::DropStack::new(1, container, 2, 63),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::DropStack::new(1, protocol::ContainerRef::NONE, 0, 36),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::DropStack::new(1, protocol::ContainerRef::NONE, 1, 45),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert_eq!(
-        protocol::DropStack::new(1, protocol::ContainerRef::NONE, 7, 0),
-        Err(protocol::ProtocolError::InvalidEnum)
-    );
-    assert_eq!(
-        protocol::DropStack::new(1, container, 1, 0),
-        Err(protocol::ProtocolError::InvalidRange)
-    );
-    assert!(protocol::DropStack::decode(&[0x15]).is_err());
-    let mut trailing = vec![
-        0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfd, 0xff, 0xff,
-        0xff, 0x07, 0x00, 0x00, 0x00, 0x01, 0x05, 0x09, 0x00, 0x00, 0x00, 0x02, 0x3e,
-    ];
-    trailing.push(0x00);
-    assert_eq!(
-        protocol::DropStack::decode(&trailing),
-        Err(protocol::ProtocolError::TrailingBytes)
     );
 }
 
@@ -2344,12 +1811,12 @@ fn furnace_state_round_trip_preserves_golden_bytes() {
         protocol::ItemStack::try_new(7, 1, 0).expect("iron ingot"),
         120,
         1600,
+        1600,
     )
     .expect("state");
     let payload = state.encode().expect("encode");
     assert_eq!(protocol::FurnaceState::PACKET_ID, 13);
-    assert_eq!(payload.len(), 18 + 3 * 5 + 3);
-    // The furnace reference stays the shared 18-byte layout.
+    assert_eq!(payload.len(), 18 + 3 * 5 + 5);
     assert_eq!(
         &payload[..18],
         &[
@@ -2357,15 +1824,12 @@ fn furnace_state_round_trip_preserves_golden_bytes() {
             0x07, 0x00, 0x00, 0x00,
         ]
     );
-    // Input, fuel, and output follow in that fixed order.
     assert_eq!(&payload[18..23], &[0x06, 0x00, 0x03, 0x00, 0x00]);
     assert_eq!(&payload[23..28], &[0x00, 0x00, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[28..33], &[0x07, 0x00, 0x01, 0x00, 0x00]);
-    // Progress is a single byte and burn time a little-endian u16.
     assert_eq!(payload[33], 120);
     assert_eq!(&payload[34..36], &[0x40, 0x06]);
-    assert_eq!(protocol::FurnaceState::PACKET_ID, 13);
-    assert_eq!(payload.len(), 18 + 3 * 5 + 3);
+    assert_eq!(&payload[36..38], &[0x40, 0x06]);
     assert_eq!(
         protocol::FurnaceState::decode(&payload).expect("decode"),
         state
@@ -2397,9 +1861,9 @@ fn furnace_state_rejects_invalid_slots_timers_and_malformed_payload() {
         protocol::ItemStack::try_new(7, 1, 0).expect("iron ingot"),
         120,
         1600,
+        1600,
     )
     .expect("state");
-    // A furnace state must name a furnace.
     assert!(
         protocol::FurnaceState::new(
             chest,
@@ -2408,10 +1872,10 @@ fn furnace_state_rejects_invalid_slots_timers_and_malformed_payload() {
             protocol::ItemStack::EMPTY,
             0,
             0,
+            0,
         )
         .is_err()
     );
-    // Timer bounds come from the authoritative furnace contract.
     assert_eq!(
         protocol::FurnaceState::new(
             furnace,
@@ -2419,6 +1883,7 @@ fn furnace_state_rejects_invalid_slots_timers_and_malformed_payload() {
             protocol::ItemStack::EMPTY,
             protocol::ItemStack::EMPTY,
             protocol::FURNACE_SMELT_TICKS,
+            0,
             0,
         ),
         Err(protocol::ProtocolError::InvalidRange)
@@ -2431,11 +1896,10 @@ fn furnace_state_rejects_invalid_slots_timers_and_malformed_payload() {
             protocol::ItemStack::EMPTY,
             0,
             protocol::FURNACE_BURN_TICKS + 1,
+            protocol::FURNACE_BURN_TICKS + 1,
         ),
         Err(protocol::ProtocolError::InvalidRange)
     );
-    // The input slot only accepts a registered smelting input, the fuel slot
-    // only empty or coal, and the output slot only a fixed smelting product.
     assert!(
         protocol::FurnaceState::new(
             furnace,
@@ -2444,8 +1908,9 @@ fn furnace_state_rejects_invalid_slots_timers_and_malformed_payload() {
             protocol::ItemStack::EMPTY,
             0,
             0,
+            0,
         )
-        .is_err()
+        .is_ok()
     );
     assert!(
         protocol::FurnaceState::new(
@@ -2455,6 +1920,7 @@ fn furnace_state_rejects_invalid_slots_timers_and_malformed_payload() {
             protocol::ItemStack::EMPTY,
             0,
             0,
+            0,
         )
         .is_err()
     );
@@ -2463,19 +1929,20 @@ fn furnace_state_rejects_invalid_slots_timers_and_malformed_payload() {
             furnace,
             protocol::ItemStack::EMPTY,
             protocol::ItemStack::EMPTY,
-            protocol::ItemStack::try_new(1, 1, 0).expect("stone"),
+            protocol::ItemStack::try_new(2, 1, 0).expect("dirt"),
+            0,
             0,
             0,
         )
         .is_err()
     );
-    // Coal is a legal fuel.
     assert!(
         protocol::FurnaceState::new(
             furnace,
             protocol::ItemStack::EMPTY,
             protocol::ItemStack::try_new(5, 1, 0).expect("coal"),
             protocol::ItemStack::EMPTY,
+            0,
             0,
             0,
         )
@@ -2573,7 +2040,14 @@ fn inventory_state_round_trip_preserves_golden_bytes() {
     let mut backpack = [protocol::ItemStack::EMPTY; protocol::BACKPACK_SLOTS];
     backpack[0] = protocol::ItemStack::try_new(2, 1, 0).expect("dirt");
     backpack[protocol::BACKPACK_SLOTS - 1] = protocol::ItemStack::try_new(1, 9, 0).expect("stone");
-    let state = protocol::InventoryState::new(2, hotbar, backpack).expect("state");
+    let state = protocol::InventoryState::new(
+        2,
+        hotbar,
+        backpack,
+        [protocol::ItemStack::EMPTY; 4],
+        protocol::ItemStack::EMPTY,
+    )
+    .expect("state");
     let payload = state.encode().expect("encode");
     assert_eq!(protocol::InventoryState::PACKET_ID, 10);
     assert_eq!(payload.len(), protocol::INVENTORY_STATE_WIRE_BYTES);
@@ -2585,8 +2059,11 @@ fn inventory_state_round_trip_preserves_golden_bytes() {
         &payload[backpack_start..backpack_start + 5],
         &[0x02, 0x00, 0x01, 0x00, 0x00]
     );
-    let tail = payload.len() - 5;
-    assert_eq!(&payload[tail..], &[0x01, 0x00, 0x09, 0x00, 0x00]);
+    let last_backpack = 1 + (protocol::HOTBAR_SLOTS + protocol::BACKPACK_SLOTS - 1) * 5;
+    assert_eq!(
+        &payload[last_backpack..last_backpack + 5],
+        &[0x01, 0x00, 0x09, 0x00, 0x00]
+    );
     assert_eq!(
         protocol::InventoryState::decode(&payload).expect("decode"),
         state
@@ -2597,12 +2074,19 @@ fn inventory_state_round_trip_preserves_golden_bytes() {
 fn inventory_state_rejects_unknown_selected_and_malformed_payload() {
     let empty_hotbar = [protocol::ItemStack::EMPTY; protocol::HOTBAR_SLOTS];
     let empty_backpack = [protocol::ItemStack::EMPTY; protocol::BACKPACK_SLOTS];
+    let empty_armor = [protocol::ItemStack::EMPTY; 4];
+    let empty_carried = protocol::ItemStack::EMPTY;
     assert_eq!(
-        protocol::InventoryState::new(9, empty_hotbar, empty_backpack),
+        protocol::InventoryState::new(9, empty_hotbar, empty_backpack, empty_armor, empty_carried),
         Err(protocol::ProtocolError::InvalidRange)
     );
-    assert!(protocol::InventoryState::new(8, empty_hotbar, empty_backpack).is_ok());
-    let state = protocol::InventoryState::new(0, empty_hotbar, empty_backpack).expect("state");
+    assert!(
+        protocol::InventoryState::new(8, empty_hotbar, empty_backpack, empty_armor, empty_carried)
+            .is_ok()
+    );
+    let state =
+        protocol::InventoryState::new(0, empty_hotbar, empty_backpack, empty_armor, empty_carried)
+            .expect("state");
     let payload = state.encode().expect("encode");
     assert!(protocol::InventoryState::decode(&payload[..payload.len() - 1]).is_err());
     let mut trailing = payload.clone();
@@ -2611,15 +2095,14 @@ fn inventory_state_rejects_unknown_selected_and_malformed_payload() {
         protocol::InventoryState::decode(&trailing),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    // An unregistered item number in any slot is rejected.
-    // Item 66 is the exclusive upper bound of registered item numbers.
     assert!(protocol::ItemStack::try_new(66, 1, 0).is_err());
     let mut hotbar = empty_hotbar;
     hotbar[3] = protocol::ItemStack::try_new(65, 1, 0).expect("item");
-    let encoded = protocol::InventoryState::new(0, hotbar, empty_backpack)
-        .expect("state")
-        .encode()
-        .expect("encode");
+    let encoded =
+        protocol::InventoryState::new(0, hotbar, empty_backpack, empty_armor, empty_carried)
+            .expect("state")
+            .encode()
+            .expect("encode");
     let slot = 1 + 3 * 5;
     let mut corrupt = encoded.clone();
     corrupt[slot] = 0xff;

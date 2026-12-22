@@ -1,6 +1,6 @@
 {
   "category": "packet",
-  "encoded_payload_digest": "sha256:3cd2b2d3cf7bfa8e14ef21cf67c164ae8f46019926744105aecdf447cb0eb30b",
+  "encoded_payload_digest": "sha256:06bf1b9fb20f1d826bdbc199560ee5a16209aa2e0e3f41de5ec626dfcbab6620",
   "fields": {
     "backpack": [
       {
@@ -186,8 +186,34 @@
         "item": 10
       }
     ],
-    "selected": 8
+    "selected": 8,
+    "armor": [
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      },
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      },
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      },
+      {
+        "item": 0,
+        "count": 0,
+        "durability": 0
+      }
+    ],
+    "carried": {
+      "item": 0,
+      "count": 0,
+      "durability": 0
+    }
   },
   "kind": "ok"
 }
-

@@ -14,9 +14,8 @@
 //! entries into another epoch's restarted sequences.
 
 use domain::{
-    ChatIntent, Command, ContainerMove, ContainerRef, CraftingMove, CraftingSize, DomainError,
-    HotbarSlot, InventoryMove, LookAngles, PartialMove, PlacementIntent, PlayerControl,
-    ResyncIntent, StackSource, StackView,
+    ChatIntent, Command, ContainerRef, CraftingSize, DomainError, HotbarSlot, LookAngles,
+    MenuClick, MenuTarget, PlacementIntent, PlayerControl, ResyncIntent,
 };
 use protocol::{ClientPacket, PlayIntent, ProtocolError};
 

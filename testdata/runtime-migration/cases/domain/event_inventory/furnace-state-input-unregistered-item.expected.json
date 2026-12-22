@@ -28,6 +28,7 @@
       "item": 7
     },
     "progress_ticks": 199,
-    "rule": "furnace_state.input"
+    "rule": "furnace_state.input",
+    "burn_total": 1600
   }
 }

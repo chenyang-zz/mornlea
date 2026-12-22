@@ -545,11 +545,16 @@ fn bow_draw_walk_and_release_matches_server_bit_exact() {
     let mut hotbar = [domain::ItemStack::EMPTY; domain::items::HOTBAR_SLOTS];
     hotbar[0] = domain::ItemStack::try_new(domain::items::ITEM_BOW, 1, 120).expect("bow");
     hotbar[1] = domain::ItemStack::try_new(domain::items::ITEM_ARROW, 5, 0).expect("arrow");
-    replay.observe_inventory(&domain::InventoryState::new(domain::InventoryStateParts {
-        selected: domain::HotbarSlot::new(0).expect("slot"),
-        hotbar,
-        backpack: [domain::ItemStack::EMPTY; domain::items::BACKPACK_SLOTS],
-    }));
+    replay.observe_inventory(
+        &domain::InventoryState::try_new(domain::InventoryStateParts {
+            selected: domain::HotbarSlot::new(0).expect("slot"),
+            hotbar,
+            backpack: [domain::ItemStack::EMPTY; domain::items::BACKPACK_SLOTS],
+            armor: [domain::ItemStack::EMPTY; domain::items::ARMOR_SLOTS],
+            carried: domain::ItemStack::EMPTY,
+        })
+        .expect("inventory"),
+    );
 
     let mut auth = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).expect("limits"),
@@ -568,6 +573,7 @@ fn bow_draw_walk_and_release_matches_server_bit_exact() {
     )))
     .expect("actor");
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        drag: None,
         key: actor_key,
         controls: None,
         locomotion: LocomotionState::default(),

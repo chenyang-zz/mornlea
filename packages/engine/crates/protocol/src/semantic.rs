@@ -75,6 +75,7 @@ use crate::hostile::{
 use crate::inventory_state::InventoryState;
 use crate::item_drop::{ItemDrop, ItemDropRemoves, ItemDropUpserts, MAX_ITEM_DROP_BATCH};
 use crate::keep_alive::KeepAliveReply;
+use crate::menu_click::MenuClick;
 use crate::passive::{
     PASSIVE_DESPAWN_DIED, PASSIVE_DESPAWN_VANISHED, PassiveDespawn, PassiveDespawnRecord,
     PassiveSpawn, PassiveState,
@@ -92,11 +93,6 @@ use crate::remote_player::{
 };
 use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
-use crate::stack_move::{
-    DropStack, MoveContainerStack, MoveCraftingStack, MoveInventoryStack, MoveStackPartial,
-    QuickMoveStack, STACK_VIEW_CONTAINER, STACK_VIEW_CRAFTING, STACK_VIEW_INVENTORY,
-};
-use crate::take_crafting_output::TakeCraftingOutput;
 use crate::till_soil::TillSoil;
 use domain::{
     BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
@@ -109,30 +105,28 @@ use domain::{
     CompanionState as DomainCompanionState, CompanionStateParts,
     CompanionStates as DomainCompanionStates, CompanionStatesParts,
     ContainerClosed as DomainContainerClosed, ContainerKind, ContainerRef as DomainContainerRef,
-    CraftingMove, CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts,
-    Dimension, DisplayName, DomainError, DropId, Event, FiniteVec3,
-    ForgetChunks as DomainForgetChunks, ForgetChunksParts, FurnaceState as DomainFurnaceState,
-    FurnaceStateParts, HeldActions, HostileDespawn as DomainHostileDespawn, HostileDespawnParts,
-    HostileKind, HostileSpawn as DomainHostileSpawn, HostileSpawnParts,
+    CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts, Dimension, DisplayName,
+    DomainError, DropId, Event, FiniteVec3, ForgetChunks as DomainForgetChunks, ForgetChunksParts,
+    FurnaceState as DomainFurnaceState, FurnaceStateParts, HeldActions,
+    HostileDespawn as DomainHostileDespawn, HostileDespawnParts, HostileKind,
+    HostileSpawn as DomainHostileSpawn, HostileSpawnParts,
     HostileSpawnRecord as DomainHostileSpawnRecord, HostileSpawnRecordParts,
     HostileState as DomainHostileState, HostileStateParts,
     HostileStateRecord as DomainHostileStateRecord, HostileStateRecordParts, HotbarSlot,
-    InventoryMove, InventoryState as DomainInventoryState, InventoryStateParts,
-    ItemDrop as DomainItemDrop, ItemDropParts, ItemDropRemoves as DomainItemDropRemoves,
-    ItemDropRemovesParts, ItemDropUpserts as DomainItemDropUpserts, ItemDropUpsertsParts,
-    ItemStack, LookAngles, MiningState, MiningStateParts, MotionState, MotionStateParts, Movement,
-    PalettedSection, PartialMove, PassiveDespawn as DomainPassiveDespawn, PassiveDespawnParts,
-    PassiveDespawnReason, PassiveSpawn as DomainPassiveSpawn, PassiveSpawnParts,
-    PassiveState as DomainPassiveState, PassiveStateParts, PlacementIntent, PlacementSuccess,
-    PlayerControl, PlayerControlParts, ProjectileDespawn as DomainProjectileDespawn,
-    ProjectileDespawnParts, ProjectileKind, ProjectileSpawn as DomainProjectileSpawn,
-    ProjectileSpawnParts, ProjectileState as DomainProjectileState, ProjectileStateParts,
-    RejectReason, RemotePlayerDespawn as DomainRemotePlayerDespawn,
-    RemotePlayerSpawn as DomainRemotePlayerSpawn, RemotePlayerSpawnParts,
-    RemotePlayerState as DomainRemotePlayerState, RemotePlayerStateParts,
+    InventoryState as DomainInventoryState, InventoryStateParts, ItemDrop as DomainItemDrop,
+    ItemDropParts, ItemDropRemoves as DomainItemDropRemoves, ItemDropRemovesParts,
+    ItemDropUpserts as DomainItemDropUpserts, ItemDropUpsertsParts, ItemStack, LookAngles,
+    MiningState, MiningStateParts, MotionState, MotionStateParts, Movement, PalettedSection,
+    PassiveDespawn as DomainPassiveDespawn, PassiveDespawnParts, PassiveDespawnReason,
+    PassiveSpawn as DomainPassiveSpawn, PassiveSpawnParts, PassiveState as DomainPassiveState,
+    PassiveStateParts, PlacementIntent, PlacementSuccess, PlayerControl, PlayerControlParts,
+    ProjectileDespawn as DomainProjectileDespawn, ProjectileDespawnParts, ProjectileKind,
+    ProjectileSpawn as DomainProjectileSpawn, ProjectileSpawnParts,
+    ProjectileState as DomainProjectileState, ProjectileStateParts, RejectReason,
+    RemotePlayerDespawn as DomainRemotePlayerDespawn, RemotePlayerSpawn as DomainRemotePlayerSpawn,
+    RemotePlayerSpawnParts, RemotePlayerState as DomainRemotePlayerState, RemotePlayerStateParts,
     RemotePlayerStates as DomainRemotePlayerStates, RemotePlayerStatesParts, ResyncIntent, Season,
-    StackSource, StackView, SurvivalState, SurvivalStateParts, Weather, WorldState,
-    WorldStateParts,
+    SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
 
 mod commands;
@@ -225,47 +219,6 @@ fn finite_vec3(components: [f32; 3]) -> Result<FiniteVec3, ProtocolError> {
 /// canonical-empty refusal is the range boundary.
 fn checked_stack(item: u16, count: u8, durability: u16) -> Result<ItemStack, ProtocolError> {
     ItemStack::try_new(item, count, durability).map_err(wire_error)
-}
-
-/// Maps one wire container kind onto the closed domain kind.
-fn container_kind(kind: u8) -> Result<ContainerKind, ProtocolError> {
-    match kind {
-        CONTAINER_KIND_FURNACE => Ok(ContainerKind::Furnace),
-        CONTAINER_KIND_CHEST => Ok(ContainerKind::Chest),
-        _ => Err(ProtocolError::InvalidEnum),
-    }
-}
-
-/// Maps one wire view number, with its container reference, onto the domain
-/// view.
-///
-/// The container view needs a checked real reference, so it goes through the
-/// 1.3 neutral gate and a foreign dimension, an unknown kind, a zero
-/// generation or an out-of-range slot is refused here rather than narrowed
-/// into a value the authority would reject. The two absent views carry no
-/// container at all; that they must also carry the exact zero reference is a
-/// rule the packet's own gate already applied before this function runs.
-fn stack_view(container: &ContainerRef, view: u8) -> Result<StackView, ProtocolError> {
-    match view {
-        STACK_VIEW_INVENTORY => Ok(StackView::Inventory),
-        STACK_VIEW_CRAFTING => Ok(StackView::Crafting),
-        STACK_VIEW_CONTAINER => Ok(StackView::Container(container.to_domain_present()?)),
-        _ => Err(ProtocolError::InvalidEnum),
-    }
-}
-
-/// Maps one domain view back onto its wire view number and reference.
-///
-/// The absent views publish the exact all-zero record, which is the one wire
-/// form that names "no container"; a real reference publishes the overworld
-/// dimension, because the domain value is inherently an overworld one and
-/// carries no dimension that could disagree.
-fn wire_stack_view(view: StackView) -> (u8, ContainerRef) {
-    match view {
-        StackView::Inventory => (STACK_VIEW_INVENTORY, ContainerRef::NONE),
-        StackView::Crafting => (STACK_VIEW_CRAFTING, ContainerRef::NONE),
-        StackView::Container(reference) => (STACK_VIEW_CONTAINER, wire_container(&reference)),
-    }
 }
 
 /// Publishes one checked domain container reference as its 18-byte wire form.

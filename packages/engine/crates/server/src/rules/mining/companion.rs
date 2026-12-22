@@ -160,6 +160,7 @@ pub(super) fn companion_mining_target(
             eating: None,
             bow: None,
             path: None,
+            drag: None,
             aux: crate::core::contracts::ActorAux::Companion {
                 generation: 0,
                 attempt: 0,

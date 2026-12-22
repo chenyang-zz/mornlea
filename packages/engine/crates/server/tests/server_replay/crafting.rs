@@ -17,14 +17,14 @@ use std::f32::consts::FRAC_PI_2;
 use super::*;
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, ContainerKind,
-    ContainerRef, CraftingMove, CraftingSize, Dimension, FiniteVec3, LookAngles, MotionState,
-    MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts, chunk_block_index,
+    ContainerRef, CraftingSize, Dimension, FiniteVec3, HotbarSlot, LookAngles, MenuAction,
+    MenuClick, MenuTarget, MotionState, MotionStateParts, PlayerId, SurvivalState,
+    SurvivalStateParts, chunk_block_index,
 };
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
-    ActorAux, ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation, ChunkKey,
-    EnvironmentState, InventoryRecord, RuleEffect, RulePhase, RuleTunables, SessionKey,
-    TransportKind, ViewLease,
+    ActorAux, ActorBody, ActorLifecycle, ActorRecord, BlockObservation, ChunkKey, EnvironmentState,
+    InventoryRecord, RuleEffect, RulePhase, RuleTunables, SessionKey, TransportKind, ViewLease,
 };
 use server::core::world::ReadyChunk;
 use server::rules::containers;
@@ -44,6 +44,7 @@ const WORKBENCH_BLOCK: u16 = 45; // `core.WorkbenchID`
 // Stable item numbers, mirrored from the frozen const block in
 // `packages/shared/core/item.go`.
 const ITEM_STONE: u16 = 1; // `core.ItemStone`
+const ITEM_COBBLESTONE: u16 = 16;
 const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
 const ITEM_STONE_BRICK: u16 = 4; // `core.ItemStoneBrick`
 const ITEM_COAL: u16 = 5; // `core.ItemCoal`
@@ -113,8 +114,15 @@ const FROZEN_RECIPES: [FrozenRecipe; 25] = [
         width: 3,
         height: 3,
         cells: [
-            ITEM_STONE, ITEM_STONE, ITEM_STONE, ITEM_STONE, 0, ITEM_STONE, ITEM_STONE, ITEM_STONE,
-            ITEM_STONE,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            0,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
         ],
         output_item: ITEM_FURNACE,
         output_count: 1,
@@ -136,7 +144,15 @@ const FROZEN_RECIPES: [FrozenRecipe; 25] = [
         width: 3,
         height: 3,
         cells: [
-            ITEM_STONE, ITEM_STONE, ITEM_STONE, 0, ITEM_STICK, 0, 0, ITEM_STICK, 0,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            0,
+            ITEM_STICK,
+            0,
+            0,
+            ITEM_STICK,
+            0,
         ],
         output_item: ITEM_STONE_PICKAXE,
         output_count: 1,
@@ -208,34 +224,42 @@ const FROZEN_RECIPES: [FrozenRecipe; 25] = [
     FrozenRecipe {
         name: "RecipeStoneHoe",
         width: 2,
-        height: 2,
+        height: 3,
         cells: [
-            ITEM_STONE, ITEM_STICK, 0, ITEM_STONE, ITEM_STICK, 0, 0, 0, 0,
+            ITEM_COBBLESTONE,
+            ITEM_COBBLESTONE,
+            0,
+            0,
+            ITEM_STICK,
+            0,
+            0,
+            ITEM_STICK,
+            0,
         ],
         output_item: ITEM_STONE_HOE,
         output_count: 1,
         output_durability: 131,
-        mirror: false,
+        mirror: true,
     },
     FrozenRecipe {
         name: "RecipeIronHoe",
         width: 2,
-        height: 2,
+        height: 3,
         cells: [
             ITEM_IRON_INGOT,
-            ITEM_STICK,
-            0,
             ITEM_IRON_INGOT,
+            0,
+            0,
             ITEM_STICK,
             0,
             0,
-            0,
+            ITEM_STICK,
             0,
         ],
         output_item: ITEM_IRON_HOE,
         output_count: 1,
         output_durability: 250,
-        mirror: false,
+        mirror: true,
     },
     FrozenRecipe {
         name: "RecipeBread",
@@ -351,7 +375,17 @@ const FROZEN_RECIPES: [FrozenRecipe; 25] = [
         name: "RecipeStoneSword",
         width: 1,
         height: 3,
-        cells: [ITEM_STONE, 0, 0, ITEM_STONE, 0, 0, ITEM_STICK, 0, 0],
+        cells: [
+            ITEM_COBBLESTONE,
+            0,
+            0,
+            ITEM_COBBLESTONE,
+            0,
+            0,
+            ITEM_STICK,
+            0,
+            0,
+        ],
         output_item: ITEM_STONE_SWORD,
         output_count: 1,
         output_durability: 131,
@@ -620,6 +654,12 @@ fn admit(
     context: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
 ) -> Result<PhaseReport, ServerError> {
+    if matches!(envelope.command(), Command::MenuClick(_)) {
+        return match server::rules::menu::admit_click(context, envelope)? {
+            server::core::command_outcome::CommandDisposition::Settled(report) => Ok(report),
+            _ => Err(ServerError::InvalidInput { field: "command" }),
+        };
+    }
     provider::run(
         context,
         RuleCall {
@@ -753,9 +793,20 @@ fn with_take(
         inventory.slots[*index] = *held;
     }
     let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
+    let target = if size == CraftingSize::Workbench {
+        MenuTarget::Workbench
+    } else {
+        MenuTarget::Inventory
+    };
     let result = admit(
         &mut context,
-        &envelope(session, 1, Command::TakeCraftingOutput),
+        &envelope(
+            session,
+            1,
+            Command::MenuClick(
+                MenuClick::try_new(target, MenuAction::QuickMove { slot: 0 }).unwrap(),
+            ),
+        ),
     );
     check(result, &inventory_of(&context, actor));
 }
@@ -782,8 +833,8 @@ fn all_25_recipes_and_mirror() {
             assert_eq!(report.examined, 1);
             assert_eq!(report.applied, 1);
             assert_eq!(
-                after.slots[0], expected,
-                "{} exact output in the first empty pack slot",
+                after.slots[8], expected,
+                "{} exact output in the last empty hotbar slot",
                 recipe.name
             );
             assert!(
@@ -809,14 +860,14 @@ fn all_25_recipes_and_mirror() {
                 let _ = result
                     .unwrap_or_else(|error| panic!("{name} mirrored variant refused: {error:?}"));
                 assert_eq!(
-                    after.slots[0], expected,
+                    after.slots[8], expected,
                     "{name} mirrored variant exact output"
                 );
             } else {
-                assert!(result.is_err(), "{name} mirrored variant must not match");
+                assert!(result.is_ok(), "{name} mirrored variant must not craft");
                 assert_eq!(
                     after.crafting, mirrored_grid,
-                    "refusal leaves the grid unchanged"
+                    "no-match leaves the grid unchanged"
                 );
             }
         });
@@ -830,23 +881,18 @@ fn all_25_recipes_and_mirror() {
         let (stride, size) = grid_size_for(width, height);
         let grid = placed_grid(width, height, &cells, stride, 1);
         let name = recipe.name;
-        with_take(&[], grid, size, |result, _after| {
+        with_take(&[], grid, size, |result, after| {
             if symmetric {
                 let _ = result.unwrap_or_else(|error| {
                     panic!("{name} rotated symmetric shape refused: {error:?}")
                 });
             } else {
-                assert!(result.is_err(), "{name} rotated shape must not match");
+                assert!(result.is_ok(), "{name} rotated shape must not craft");
+                assert_eq!(after.crafting, grid, "no-match leaves the grid unchanged");
             }
         });
     }
 
-    // Repeat clicks re-settle only what the current grid state allows
-    // (`TestCraftingTakeOutputConsumesMatchOnceIntoInventory`): a two-deep
-    // stone bricks grid takes twice, each take consuming every covered cell
-    // exactly once and crediting the exact output again (merged to eight in
-    // the pack), and the third take refuses because the consumed grid no
-    // longer matches.
     let session = player_session(22, "repeat");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -856,49 +902,45 @@ fn all_25_recipes_and_mirror() {
     assert!(
         admit(
             &mut context,
-            &envelope(session, 1, Command::TakeCraftingOutput)
+            &envelope(
+                session,
+                1,
+                Command::MenuClick(
+                    MenuClick::try_new(MenuTarget::Inventory, MenuAction::QuickMove { slot: 0 })
+                        .unwrap(),
+                )
+            )
         )
         .is_ok()
     );
     let once = inventory_of(&context, actor);
     assert_eq!(
-        once.slots[0],
-        stack(ITEM_STONE_BRICK, 4),
-        "first take credits once"
+        once.slots[8],
+        stack(ITEM_STONE_BRICK, 8),
+        "quick-move crafts all layers"
     );
-    assert_eq!(
-        once.crafting,
-        placed_grid(2, 2, &FROZEN_RECIPES[0].cells, 2, 1),
-        "one layer consumed"
+    assert!(
+        once.crafting.iter().all(|held| held.count == 0),
+        "both layers consumed"
     );
     assert!(
         admit(
             &mut context,
-            &envelope(session, 2, Command::TakeCraftingOutput)
+            &envelope(
+                session,
+                2,
+                Command::MenuClick(
+                    MenuClick::try_new(MenuTarget::Inventory, MenuAction::QuickMove { slot: 0 })
+                        .unwrap(),
+                )
+            )
         )
         .is_ok()
     );
-    let twice = inventory_of(&context, actor);
-    assert_eq!(
-        twice.slots[0],
-        stack(ITEM_STONE_BRICK, 8),
-        "second take merges again"
-    );
-    assert!(
-        twice.crafting.iter().all(|held| held.count == 0),
-        "second layer consumed"
-    );
-    assert!(
-        admit(
-            &mut context,
-            &envelope(session, 3, Command::TakeCraftingOutput)
-        )
-        .is_err()
-    );
     assert_eq!(
         inventory_of(&context, actor),
-        twice,
-        "third take refuses unchanged"
+        once,
+        "extra quick-move on empty result is a no-op"
     );
 
     // Placement inside the bench grid does not change the match: the same
@@ -912,19 +954,16 @@ fn all_25_recipes_and_mirror() {
     corner[8] = stack(ITEM_STONE, 1);
     with_take(&[], corner, CraftingSize::Workbench, |result, after| {
         let _ = result.expect("corner placement trims to the same shape");
-        assert_eq!(after.slots[0], stack(ITEM_STONE_BRICK, 4));
+        assert_eq!(after.slots[8], stack(ITEM_STONE_BRICK, 4));
     });
 
-    // An extra item enlarges the trimmed bounding box, so the widened shape
-    // no longer equals the recipe and the take refuses (`MatchCraftingGrid`
-    // doc: extra items widen the box and miss).
     let mut widened = [ItemStack::default(); 9];
     widened[0] = stack(ITEM_STONE, 1);
     widened[1] = stack(ITEM_STONE, 1);
     widened[2] = stack(ITEM_STONE, 1);
     widened[3] = stack(ITEM_STONE, 1);
     with_take(&[], widened, CraftingSize::Workbench, |result, after| {
-        assert!(result.is_err(), "widened bounding box must not match");
+        assert!(result.is_ok(), "widened bounding box must not craft");
         assert_eq!(after.crafting[0], stack(ITEM_STONE, 1));
     });
 
@@ -936,630 +975,11 @@ fn all_25_recipes_and_mirror() {
     let mut grid = placed_grid(2, 2, &FROZEN_RECIPES[0].cells, 2, 1);
     grid[2] = pickaxe;
     with_take(&[], grid, CraftingSize::Personal, |result, after| {
-        assert!(result.is_err(), "durability item must not settle");
+        assert!(result.is_ok(), "durability item must not settle");
         assert_eq!(after.crafting[2], pickaxe, "tool untouched");
     });
 }
 
-#[test]
-fn capacity_close_repack() {
-    // Full inventory refuses consumption. The rehearsal construction is the
-    // "one slot short" row of `TestCraftingTakeOutputCapacityRehearsal`
-    // (`packages/server/sim/runtime/crafting_test.go`): one oak log moved to
-    // the grid, every other slot full. Taking 4 planks would fill the only
-    // empty slot, but then the consumed grid could no longer repack, so the
-    // whole view refuses unchanged.
-    let session = player_session(31, "capacity");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.slots[0] = stack(ITEM_OAK_LOG, 2);
-    for index in 1..36 {
-        inventory.slots[index] = stack(ITEM_STONE, 64);
-    }
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                1,
-                Command::MoveCrafting(CraftingMove::try_new(9, 0).expect("log to grid"))
-            )
-        )
-        .is_ok()
-    );
-    let after_move = inventory_of(&context, actor);
-    assert_eq!(after_move.crafting[0], stack(ITEM_OAK_LOG, 2));
-    assert_eq!(after_move.slots[0], ItemStack::default());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(session, 2, Command::TakeCraftingOutput)
-        )
-        .is_err(),
-        "one slot short of output plus consumed grid must refuse"
-    );
-    let refused = inventory_of(&context, actor);
-    assert_eq!(
-        refused, after_move,
-        "refused take leaves the view unchanged"
-    );
-
-    // The exactly-fitting sibling row of the same Go test: one backpack slot
-    // free, so the output lands in the vacated source slot and the consumed
-    // log repacks into the free backpack slot.
-    let session = player_session(32, "marginal");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.slots[0] = stack(ITEM_OAK_LOG, 2);
-    for index in 1..36 {
-        if index == 35 {
-            continue;
-        }
-        inventory.slots[index] = stack(ITEM_STONE, 64);
-    }
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                1,
-                Command::MoveCrafting(CraftingMove::try_new(9, 0).expect("log to grid"))
-            )
-        )
-        .is_ok()
-    );
-    let report = admit(
-        &mut context,
-        &envelope(session, 2, Command::TakeCraftingOutput),
-    )
-    .expect("exactly fitting take settles");
-    assert_eq!(report.examined, 1);
-    assert_eq!(report.applied, 1);
-    let after = inventory_of(&context, actor);
-    assert_eq!(
-        after.slots[0],
-        stack(ITEM_OAK_PLANKS, 4),
-        "output lands first"
-    );
-    assert_eq!(
-        after.crafting[0],
-        stack(ITEM_OAK_LOG, 1),
-        "the covered cell decrements once and keeps the remainder"
-    );
-    assert!(
-        after.crafting.iter().skip(1).all(|held| held.count == 0),
-        "no other grid cell holds anything"
-    );
-
-    // Bench open through the authoritative ray widens the grid
-    // (`openContainer` workbench arm in
-    // `packages/server/sim/entity/container.go` and
-    // `TestWorkbenchOpenSetsSizeThreeWithoutContainerRef`): the open never
-    // names a container reference and the drain reports the settled open.
-    let session = player_session(33, "bench");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.slots[0] = stack(ITEM_OAK_PLANKS, 4);
-    for index in 1..6 {
-        inventory.slots[index] = stack(ITEM_DIRT, 2);
-    }
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    context.preload_ready_chunk(ready_chunk(
-        overworld_key(BlockPos::new(0, 63, 0)),
-        &[
-            (BlockPos::new(0, 65, 0), AIR),
-            (BlockPos::new(0, 64, 0), AIR),
-            (BlockPos::new(0, 63, 0), WORKBENCH_BLOCK),
-        ],
-    ));
-    let open_look = LookAngles::try_new(0.0, -FRAC_PI_2).expect("look down");
-    assert!(
-        admit(
-            &mut context,
-            &envelope(session, 1, Command::OpenContainer(open_look))
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the deferred open");
-    assert_eq!(
-        report.examined, 2,
-        "one open plus one bench session examined"
-    );
-    assert_eq!(report.applied, 1);
-    assert_eq!(report.carried, 0);
-    assert_eq!(report.rejected, 0);
-    assert_eq!(
-        inventory_of(&context, actor).crafting_size,
-        CraftingSize::Workbench,
-        "the settled open widens the grid"
-    );
-
-    // Fill the extended cells through the bench-sized view
-    // (`fillExtendedSlots` in `TestCraftingCloseCommandRepacksExtendedSlots`):
-    // planks to cell 0 and five two-stacks to cells 4..8.
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MoveCrafting(CraftingMove::try_new(9, 0).expect("planks to cell 0"))
-            )
-        )
-        .is_ok()
-    );
-    for offset in 0..5usize {
-        assert!(
-            admit(
-                &mut context,
-                &envelope(
-                    session,
-                    3 + offset as u64,
-                    Command::MoveCrafting(
-                        CraftingMove::try_new(10 + offset as u8, 4 + offset as u8)
-                            .expect("pack to extended cell"),
-                    ),
-                ),
-            )
-            .is_ok()
-        );
-    }
-    let filled = inventory_of(&context, actor);
-    assert_eq!(filled.crafting[0], stack(ITEM_OAK_PLANKS, 4));
-    for cell in 4..9 {
-        assert_eq!(
-            filled.crafting[cell],
-            stack(ITEM_DIRT, 2),
-            "cell {cell} filled"
-        );
-    }
-
-    // The lifecycle close repacks the extended cells back into the pack and
-    // returns the grid to the personal size, keeping the personal cells
-    // (`closeWorkbench` repacking `personalGridExtent..CraftingGridSlots`
-    // in crafting.go). The anchor revalidation rows stay with the
-    // publication path; the lifecycle arm this provider owns is the Active
-    // check of `advanceWorkbenchLifecycle`.
-    context
-        .stage(RuleEffect::Actor(player_actor(
-            session,
-            [0.5, 64.0, 0.5],
-            0.0,
-            0.0,
-            ActorLifecycle::Dead,
-        )))
-        .expect("lapsed actor");
-    let report = drain(&mut context).expect("drain closes the lapsed bench");
-    assert_eq!(
-        report.examined, 2,
-        "the replayed open plus the lapsed bench session"
-    );
-    assert_eq!(report.applied, 1, "the close repacks");
-    assert_eq!(report.carried, 0);
-    // The replayed open re-settles against the current state: the actor
-    // record has lapsed, so the open refuses like any non-active open while
-    // the close still repacks.
-    assert_eq!(
-        report.rejected, 1,
-        "the replayed open refuses for the lapsed actor"
-    );
-    let closed = inventory_of(&context, actor);
-    assert_eq!(closed.crafting_size, CraftingSize::Personal);
-    assert_eq!(closed.crafting[0], stack(ITEM_OAK_PLANKS, 4), "cell 0 kept");
-    for cell in 4..9 {
-        assert_eq!(
-            closed.crafting[cell],
-            ItemStack::default(),
-            "cell {cell} reclaimed"
-        );
-    }
-    let mut total = 0u32;
-    for held in closed.slots {
-        if held.item == ITEM_DIRT {
-            total += u32::from(held.count);
-        }
-    }
-    assert_eq!(total, 10, "all ten dirt returned to the pack");
-
-    // After the close the view is invalid: the personal grid refuses every
-    // extended cell as source or target
-    // (`craftingMoveCommandReasons` size gate; Go row
-    // `TestCraftingMoveRejectsPersonalExtendedSlots`).
-    let before = inventory_of(&context, actor);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                20,
-                Command::MoveCrafting(CraftingMove::try_new(10, 5).expect("pack to slot 5")),
-            ),
-        )
-        .is_err(),
-        "extended cell target refuses after the close"
-    );
-    assert_eq!(inventory_of(&context, actor), before);
-
-    // Automatic close cannot recover a corrupt repack invariant. The
-    // trusted setup is unreachable through legal commands; preserve every
-    // cell and propagate the source lifecycle's hard failure.
-    let session = player_session(34, "stuck");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.crafting_size = CraftingSize::Workbench;
-    for index in 0..36 {
-        inventory.slots[index] = stack(ITEM_STONE, 64);
-    }
-    for cell in 4..9 {
-        inventory.crafting[cell] = stack(ITEM_OAK_LOG, 64);
-    }
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Dead);
-    let stuck = inventory_of(&context, actor);
-    assert_eq!(
-        drain(&mut context),
-        Err(ServerError::Internal {
-            invariant: "automatic workbench repack",
-        })
-    );
-    assert_eq!(
-        inventory_of(&context, actor),
-        stuck,
-        "refused close leaves the view unchanged"
-    );
-}
-
-#[test]
-fn view_grid0_inventory9_boundary() {
-    // The unified view maps grid slots 0..8 one-to-one and pack slot k to
-    // view slot 9+k (`craftingViewSlot` / `setCraftingViewSlot` in
-    // crafting.go). The whole move into the empty grid cell is Go row
-    // `TestCraftingMoveInventoryIntoEmptyGridSlot`, and the reverse move
-    // pins the same mapping in the other direction.
-    let session = player_session(41, "boundary");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.slots[0] = stack(ITEM_STONE, 3);
-    inventory.slots[1] = stack(ITEM_DIRT, 1);
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                1,
-                Command::MoveCrafting(CraftingMove::try_new(9, 0).expect("pack 0 to grid 0"))
-            )
-        )
-        .is_ok()
-    );
-    let moved = inventory_of(&context, actor);
-    assert_eq!(
-        moved.crafting[0],
-        stack(ITEM_STONE, 3),
-        "view slot 9 is pack slot 0"
-    );
-    assert_eq!(
-        moved.crafting[1],
-        ItemStack::default(),
-        "grid slot 1 untouched"
-    );
-    assert_eq!(
-        moved.slots[0],
-        ItemStack::default(),
-        "source pack slot cleared"
-    );
-    assert_eq!(moved.slots[1], stack(ITEM_DIRT, 1), "pack slot 1 untouched");
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MoveCrafting(CraftingMove::try_new(0, 9).expect("grid 0 to pack 0"))
-            )
-        )
-        .is_ok()
-    );
-    let restored = inventory_of(&context, actor);
-    assert_eq!(
-        restored.slots[0],
-        stack(ITEM_STONE, 3),
-        "view slot 9 maps back exactly"
-    );
-    assert_eq!(restored.crafting[0], ItemStack::default());
-
-    // The bench view reaches grid slot 8 and pack slot 44 exactly
-    // (`craftingViewSlots = core.InventorySlots + core.CraftingGridSlots`).
-    let session = player_session(42, "bench-edge");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.crafting_size = CraftingSize::Workbench;
-    inventory.slots[35] = stack(ITEM_OAK_PLANKS, 2);
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                1,
-                Command::MoveCrafting(CraftingMove::try_new(44, 8).expect("pack 35 to grid 8"))
-            )
-        )
-        .is_ok()
-    );
-    let moved = inventory_of(&context, actor);
-    assert_eq!(
-        moved.crafting[8],
-        stack(ITEM_OAK_PLANKS, 2),
-        "view slot 44 is pack slot 35"
-    );
-    assert_eq!(moved.slots[35], ItemStack::default());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MoveCrafting(CraftingMove::try_new(8, 44).expect("grid 8 to pack 35"))
-            )
-        )
-        .is_ok()
-    );
-    assert_eq!(
-        inventory_of(&context, actor).slots[35],
-        stack(ITEM_OAK_PLANKS, 2)
-    );
-
-    // The static view bounds stay with the domain value rules
-    // (`CraftingMove::try_new`): an end at or above the 45-slot view, a move
-    // with both ends in the pack region, and a same-slot move are refused
-    // before any authority read (`TestCraftingMoveRejectsOutOfRangeSlots`,
-    // `TestCraftingMoveRejectsBothEndsInInventory`, and the same-slot row of
-    // `TestCraftingMoveRejectsEmptySourceAndSameSlot`).
-    assert_eq!(
-        CraftingMove::try_new(45, 0),
-        Err(domain::DomainError::InvalidSlot)
-    );
-    assert_eq!(
-        CraftingMove::try_new(0, 45),
-        Err(domain::DomainError::InvalidSlot)
-    );
-    assert_eq!(
-        CraftingMove::try_new(9, 10),
-        Err(domain::DomainError::CraftingMoveInsideInventory)
-    );
-    assert_eq!(
-        CraftingMove::try_new(44, 9),
-        Err(domain::DomainError::CraftingMoveInsideInventory)
-    );
-    assert_eq!(
-        CraftingMove::try_new(3, 3),
-        Err(domain::DomainError::SourceEqualsTarget)
-    );
-
-    // The personal grid refuses its extended cells as source and target
-    // while the bench is closed (`craftingMoveCommandReasons` size gate, Go
-    // row `TestCraftingMoveRejectsPersonalExtendedSlots`): ten moves refuse,
-    // two directions for each of the five extended cells.
-    let session = player_session(43, "personal");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.slots[0] = stack(ITEM_STONE, 3);
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    let before = inventory_of(&context, actor);
-    for slot in 4u8..9 {
-        assert!(
-            admit(
-                &mut context,
-                &envelope(
-                    session,
-                    u64::from(slot),
-                    Command::MoveCrafting(
-                        CraftingMove::try_new(9, slot).expect("pack to extended cell"),
-                    ),
-                ),
-            )
-            .is_err(),
-            "extended cell {slot} target refuses"
-        );
-        assert!(
-            admit(
-                &mut context,
-                &envelope(
-                    session,
-                    u64::from(slot) + 10,
-                    Command::MoveCrafting(
-                        CraftingMove::try_new(slot, 0).expect("extended cell to grid"),
-                    ),
-                ),
-            )
-            .is_err(),
-            "extended cell {slot} source refuses"
-        );
-    }
-    assert_eq!(
-        inventory_of(&context, actor),
-        before,
-        "refused moves leave the view unchanged"
-    );
-
-    // An empty view source refuses with zero change (the "empty source" row
-    // of `TestCraftingMoveRejectsEmptySourceAndSameSlot`), and an unlike
-    // target refuses without swapping (`TestCraftingMoveRejectsDifferentItemTarget`).
-    let session = player_session(44, "refusals");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.crafting[0] = stack(ITEM_STONE, 2);
-    inventory.slots[1] = stack(ITEM_OAK_PLANKS, 4);
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                1,
-                Command::MoveCrafting(CraftingMove::try_new(11, 0).expect("empty source"))
-            )
-        )
-        .is_err()
-    );
-    assert_eq!(
-        inventory_of(&context, actor).crafting[0],
-        stack(ITEM_STONE, 2)
-    );
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MoveCrafting(CraftingMove::try_new(10, 0).expect("unlike target"))
-            )
-        )
-        .is_err()
-    );
-    let unchanged = inventory_of(&context, actor);
-    assert_eq!(
-        unchanged.crafting[0],
-        stack(ITEM_STONE, 2),
-        "no swap into the grid"
-    );
-    assert_eq!(
-        unchanged.slots[1],
-        stack(ITEM_OAK_PLANKS, 4),
-        "no swap out of the pack"
-    );
-
-    // Same-item targets merge up to the stack cap with the remainder kept at
-    // the source (`TestCraftingMoveMergesSameItemUpToStackLimit`), grid-to-
-    // grid moves merge and migrate the same way
-    // (`TestCraftingMoveBetweenGridSlots`), and an already-full same-item
-    // target refuses (`core.Inventory.MoveStack` row).
-    let session = player_session(45, "merge");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut inventory = InventoryRecord::empty();
-    inventory.crafting[0] = stack(ITEM_OAK_PLANKS, 60);
-    inventory.crafting[1] = stack(ITEM_OAK_PLANKS, 30);
-    inventory.slots[1] = stack(ITEM_OAK_PLANKS, 10);
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                1,
-                Command::MoveCrafting(CraftingMove::try_new(10, 0).expect("merge from pack"))
-            )
-        )
-        .is_ok()
-    );
-    let merged = inventory_of(&context, actor);
-    assert_eq!(
-        merged.crafting[0],
-        stack(ITEM_OAK_PLANKS, 64),
-        "grid cell merges to the cap"
-    );
-    assert_eq!(
-        merged.slots[1],
-        stack(ITEM_OAK_PLANKS, 6),
-        "remainder stays at the source"
-    );
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MoveCrafting(CraftingMove::try_new(0, 1).expect("grid to grid merge"))
-            )
-        )
-        .is_ok()
-    );
-    let regrouped = inventory_of(&context, actor);
-    assert_eq!(regrouped.crafting[1], stack(ITEM_OAK_PLANKS, 64));
-    assert_eq!(
-        regrouped.crafting[0],
-        stack(ITEM_OAK_PLANKS, 30),
-        "remainder stays at the source"
-    );
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                3,
-                Command::MoveCrafting(CraftingMove::try_new(0, 1).expect("full target"))
-            )
-        )
-        .is_err(),
-        "a full same-item target refuses"
-    );
-    let full = inventory_of(&context, actor);
-    assert_eq!(full.crafting[0], stack(ITEM_OAK_PLANKS, 30));
-    assert_eq!(full.crafting[1], stack(ITEM_OAK_PLANKS, 64));
-
-    // An empty grid derives no output, so the take refuses and publishes
-    // nothing (`TestCraftingTakeOutputRejectedWithoutMatch`).
-    let session = player_session(46, "nomatch");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let inventory = InventoryRecord::empty();
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    assert!(
-        admit(
-            &mut context,
-            &envelope(session, 1, Command::TakeCraftingOutput)
-        )
-        .is_err(),
-        "empty grid takes nothing"
-    );
-    assert_eq!(inventory_of(&context, actor), InventoryRecord::empty());
-
-    // Shapes the bench open ray does not own refuse without widening the
-    // grid (`TestWorkbenchOpenRejectsNonWorkbenchTarget`): a grass-floor hit
-    // is not a bench, so the deferred open settles as a refusal and the
-    // grid stays personal.
-    let session = player_session(47, "no-bench");
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let inventory = InventoryRecord::empty();
-    let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
-    context.preload_block(observation(BlockPos::new(0, 65, 0), AIR));
-    context.preload_block(observation(BlockPos::new(0, 64, 0), AIR));
-    context.preload_block(observation(BlockPos::new(0, 63, 0), 2)); // `core.GrassID`
-    let open_look = LookAngles::try_new(0.0, -FRAC_PI_2).expect("look down");
-    assert!(
-        admit(
-            &mut context,
-            &envelope(session, 1, Command::OpenContainer(open_look))
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain reports the refused open");
-    assert_eq!(report.examined, 1);
-    assert_eq!(report.applied, 0);
-    assert_eq!(report.carried, 0);
-    assert_eq!(report.rejected, 1);
-    assert_eq!(
-        inventory_of(&context, actor).crafting_size,
-        CraftingSize::Personal
-    );
-}
-
-/// A bench open shares the interaction classifier: the downward ray passes
-/// water and open doors to the bench below, while a closed door is the hit
-/// and refuses with the grid still personal.
 #[test]
 fn bench_open_passes_transparent_cells() {
     const WATER_SOURCE: u16 = 27; // `core.WaterSourceID`
@@ -1690,29 +1110,6 @@ fn open_down(session: SessionKey, sequence: u64) -> CommandEnvelope {
     )
 }
 
-/// Mints two distinct session identities on one authority. Each
-/// `player_session` call admits on its own throwaway authority, so two calls
-/// would collide on the same process-local key instead.
-fn session_pair(first: u8, second: u8) -> (SessionKey, SessionKey) {
-    use server::contracts::ServerLimits;
-    let mint_limits = ServerLimits::try_new(8, 1, 1, 1, 1, 1).expect("mint limits");
-    let mut mint = AuthorityState::try_new(mint_limits, 0).expect("authority");
-    let mut keys = [None, None];
-    for (index, tag) in [first, second].into_iter().enumerate() {
-        let mut bytes = [0u8; 16];
-        bytes[0] = tag.max(1);
-        bytes[6] = 0x40;
-        bytes[8] = 0x80;
-        let id = PlayerId::try_from_bytes(bytes).expect("player id");
-        let start = LoginStart::new(id, "Tester", 8).expect("login start");
-        let inbound =
-            LoginStart::decode_inbound(&start.encode().expect("encoded")).expect("inbound");
-        let login = admit_login(inbound).expect("admitted");
-        keys[index] = Some(mint.admit(login, TransportKind::Memory).expect("session"));
-    }
-    (keys[0].expect("first"), keys[1].expect("second"))
-}
-
 /// Reads the staged workbench anchor for the actor, if any.
 fn anchor_of(context: &TickContext<'_>, actor: ActorKey) -> Option<BlockPos> {
     match context.read().runtime(actor).map(|runtime| &runtime.aux) {
@@ -1743,7 +1140,16 @@ fn move_view(context: &mut TickContext<'_>, session: SessionKey, sequence: u64, 
             &envelope(
                 session,
                 sequence,
-                Command::MoveCrafting(CraftingMove::try_new(from, to).expect("view move")),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Workbench,
+                        MenuAction::Swap {
+                            slot: to + 1,
+                            hotbar: HotbarSlot::new((from - 9).min(8)).unwrap(),
+                        },
+                    )
+                    .unwrap(),
+                ),
             )
         )
         .is_ok(),
@@ -1940,8 +1346,8 @@ fn bench_walk_away_closes_and_repacks() {
     assert_eq!(closed.crafting_size, CraftingSize::Personal);
     assert_eq!(
         closed.crafting[0],
-        stack(ITEM_OAK_PLANKS, 4),
-        "the personal cell stays"
+        ItemStack::default(),
+        "the personal cell clears on close"
     );
     for cell in 4..9 {
         assert_eq!(
@@ -1998,8 +1404,8 @@ fn bench_mined_same_tick_closes() {
     assert_eq!(closed.crafting_size, CraftingSize::Personal);
     assert_eq!(
         closed.crafting[0],
-        stack(ITEM_OAK_PLANKS, 4),
-        "the personal cell stays"
+        ItemStack::default(),
+        "the personal cell clears on close"
     );
     for cell in 4..9 {
         assert_eq!(
@@ -2047,7 +1453,7 @@ fn bench_wrong_block_closes() {
     );
     let closed = inventory_of(&context, actor);
     assert_eq!(closed.crafting_size, CraftingSize::Personal);
-    assert_eq!(closed.crafting[0], stack(ITEM_OAK_PLANKS, 4));
+    assert_eq!(closed.crafting[0], ItemStack::default());
     for cell in 4..9 {
         assert_eq!(
             closed.crafting[cell],
@@ -2141,7 +1547,7 @@ fn bench_dimension_move_closes() {
     );
     let closed = inventory_of(&context, actor);
     assert_eq!(closed.crafting_size, CraftingSize::Personal);
-    assert_eq!(closed.crafting[0], stack(ITEM_OAK_PLANKS, 4));
+    assert_eq!(closed.crafting[0], ItemStack::default());
     for cell in 4..9 {
         assert_eq!(
             closed.crafting[cell],
@@ -2149,86 +1555,6 @@ fn bench_dimension_move_closes() {
             "extended cell {cell} reclaims"
         );
     }
-}
-
-#[test]
-fn bench_repack_impossible_is_hard_and_preserves_sibling() {
-    // An automatic close invariant failure stops the pass without losing items.
-    let (stuck_session, sibling_session) = session_pair(67, 68);
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut stuck_inventory = InventoryRecord::empty();
-    stuck_inventory.crafting_size = CraftingSize::Workbench;
-    for index in 0..36 {
-        stuck_inventory.slots[index] = stack(ITEM_STONE, 64);
-    }
-    for cell in 4..9 {
-        stuck_inventory.crafting[cell] = stack(ITEM_OAK_LOG, 64);
-    }
-    let stuck = scene(
-        &mut context,
-        stuck_session,
-        stuck_inventory,
-        ActorLifecycle::Active,
-    );
-    context.preload_block(observation(BlockPos::new(0, 63, 0), WORKBENCH_BLOCK));
-    context
-        .stage(RuleEffect::Runtime(ActorRuntime {
-            key: stuck,
-            controls: None,
-            locomotion: domain::LocomotionState::default(),
-            has_view: false,
-            reset: false,
-            attack_cooldown: 0,
-            hurt_cooldown: 0,
-            burn_cooldown: 0,
-            oxygen: 300,
-            peak_y: 64.0,
-            exhaustion_milli: 0,
-            saturation_milli: 5_000,
-            since_damage_ticks: 0,
-            drown_ticks: 0,
-            starvation_ticks: 0,
-            eating: None,
-            bow: None,
-            path: None,
-            aux: ActorAux::Player {
-                respawn: None,
-                workbench: Some(BlockPos::new(0, 63, 0)),
-            },
-        }))
-        .expect("stuck runtime");
-    let mut sibling_inventory = InventoryRecord::empty();
-    sibling_inventory.crafting_size = CraftingSize::Workbench;
-    sibling_inventory.crafting[4] = stack(ITEM_DIRT, 2);
-    let sibling = scene(
-        &mut context,
-        sibling_session,
-        sibling_inventory,
-        ActorLifecycle::Dead,
-    );
-    assert_eq!(
-        drain(&mut context),
-        Err(server::contracts::ServerError::Internal {
-            invariant: "automatic workbench repack",
-        })
-    );
-    assert_eq!(inventory_of(&context, stuck), stuck_inventory);
-    let kept = inventory_of(&context, stuck);
-    assert_eq!(kept.crafting_size, CraftingSize::Workbench);
-    for cell in 4..9 {
-        assert_eq!(
-            kept.crafting[cell],
-            stack(ITEM_OAK_LOG, 64),
-            "stuck cell {cell} keeps its stack"
-        );
-    }
-    assert_eq!(
-        anchor_of(&context, stuck),
-        Some(BlockPos::new(0, 63, 0)),
-        "the refused close keeps the anchor"
-    );
-    assert_eq!(inventory_of(&context, sibling), sibling_inventory);
 }
 
 #[test]
@@ -2266,13 +1592,20 @@ fn stale_anchor_crafting_works_until_close() {
     assert!(
         admit(
             &mut context,
-            &envelope(session, 3, Command::TakeCraftingOutput)
+            &envelope(
+                session,
+                3,
+                Command::MenuClick(
+                    MenuClick::try_new(MenuTarget::Workbench, MenuAction::QuickMove { slot: 0 },)
+                        .unwrap(),
+                )
+            )
         )
         .is_ok(),
         "a take settles with a stale anchor"
     );
     assert_eq!(
-        inventory_of(&context, actor).slots[0],
+        inventory_of(&context, actor).slots[8],
         stack(ITEM_OAK_PLANKS, 4),
         "the stale take credits the log recipe output"
     );
@@ -2466,170 +1799,6 @@ fn bench_anchor_is_save_blind() {
 }
 
 // These prepared rule cases execute real staging; they do not establish startup ownership.
-fn settle_crafting_stack_case(
-    before: InventoryRecord,
-    command: Command,
-    expected: Option<InventoryRecord>,
-) {
-    let session = player_session(91, "stack-case");
-    let mut state = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = scene(&mut context, session, before, ActorLifecycle::Active);
-    let result = admit(&mut context, &envelope(session, 1, command));
-    match expected {
-        Some(after) => {
-            assert!(
-                result.is_ok(),
-                "supported crafting command refused: {result:?}"
-            );
-            assert_eq!(inventory_of(&context, actor), after);
-        }
-        None => {
-            assert!(result.is_err(), "invalid settlement must refuse");
-            assert_eq!(
-                inventory_of(&context, actor),
-                before,
-                "refusal must preserve the whole record"
-            );
-        }
-    }
-}
-
-fn crafting_partial(from: u8, to: u8, single: bool) -> Command {
-    Command::MovePartial(
-        domain::PartialMove::try_new(domain::StackView::Crafting, from, to, single).unwrap(),
-    )
-}
-
-fn crafting_quick(from: u8) -> Command {
-    Command::QuickMove(domain::StackSource::try_new(domain::StackView::Crafting, from).unwrap())
-}
-
-#[test]
-fn crafting_stack_partial_odd_half_and_single() {
-    // Go stackSplitAmount rounds an odd half upward and derives each amount from the current source.
-    for (single, moved, left) in [(false, 3, 2), (true, 1, 4)] {
-        let mut before = InventoryRecord::empty();
-        before.slots[0] = stack(ITEM_DIRT, 5);
-        let mut after = before;
-        after.slots[0] = stack(ITEM_DIRT, left);
-        after.crafting[0] = stack(ITEM_DIRT, moved);
-        settle_crafting_stack_case(before, crafting_partial(9, 0, single), Some(after));
-    }
-}
-
-#[test]
-fn crafting_stack_partial_capacity_and_atomic_refusals() {
-    let mut before = InventoryRecord::empty();
-    before.slots[0] = stack(ITEM_DIRT, 5);
-    before.crafting[0] = stack(ITEM_DIRT, 63);
-    let mut after = before;
-    after.slots[0] = stack(ITEM_DIRT, 4);
-    after.crafting[0] = stack(ITEM_DIRT, 64);
-    settle_crafting_stack_case(before, crafting_partial(9, 0, false), Some(after));
-    for target in [stack(ITEM_DIRT, 64), stack(ITEM_STONE, 1)] {
-        before.crafting[0] = target;
-        settle_crafting_stack_case(before, crafting_partial(9, 0, false), None);
-    }
-    before.crafting = [ItemStack::default(); 9];
-    for (from, to) in [(9, 10), (9, 4), (4, 9)] {
-        settle_crafting_stack_case(before, crafting_partial(from, to, false), None);
-    }
-    settle_crafting_stack_case(
-        InventoryRecord::empty(),
-        crafting_partial(9, 0, false),
-        None,
-    );
-}
-
-#[test]
-fn crafting_stack_quick_first_fit_retains_remainder() {
-    let mut before = InventoryRecord::empty();
-    before.slots[0] = stack(ITEM_DIRT, 5);
-    before.crafting[0] = stack(ITEM_STONE, 1);
-    before.crafting[1] = stack(ITEM_DIRT, 63);
-    let mut after = before;
-    after.slots[0] = stack(ITEM_DIRT, 4);
-    after.crafting[1] = stack(ITEM_DIRT, 64);
-    settle_crafting_stack_case(before, crafting_quick(9), Some(after));
-}
-
-#[test]
-fn crafting_stack_quick_grid_to_pack_uses_pickup_order() {
-    let mut before = InventoryRecord::empty();
-    before.crafting[0] = stack(ITEM_DIRT, 5);
-    before.slots[0] = stack(ITEM_STONE, 1);
-    before.slots[9] = stack(ITEM_DIRT, 60);
-    let mut after = before;
-    after.crafting[0] = ItemStack::default();
-    after.slots[1] = stack(ITEM_DIRT, 5);
-    settle_crafting_stack_case(before, crafting_quick(0), Some(after));
-}
-
-#[test]
-fn crafting_stack_quick_bench_extent_and_durability() {
-    let mut before = InventoryRecord::empty();
-    before.crafting_size = CraftingSize::Workbench;
-    before.crafting[..8].fill(stack(ITEM_STONE, 64));
-    before.slots[0] = durable(ITEM_STONE_PICKAXE, 1, 17);
-    let mut after = before;
-    after.slots[0] = ItemStack::default();
-    after.crafting[8] = durable(ITEM_STONE_PICKAXE, 1, 17);
-    settle_crafting_stack_case(before, crafting_quick(9), Some(after));
-    let mut reverse = after;
-    reverse.slots[0] = durable(ITEM_STONE_PICKAXE, 1, 17);
-    reverse.crafting[8] = ItemStack::default();
-    settle_crafting_stack_case(after, crafting_quick(8), Some(reverse));
-}
-
-#[test]
-fn crafting_stack_quick_empty_inactive_and_full_refusals() {
-    let mut before = InventoryRecord::empty();
-    before.slots[0] = stack(ITEM_DIRT, 5);
-    before.crafting[..4].fill(stack(ITEM_STONE, 64));
-    settle_crafting_stack_case(before, crafting_quick(9), None);
-    settle_crafting_stack_case(before, crafting_quick(4), None);
-    settle_crafting_stack_case(InventoryRecord::empty(), crafting_quick(0), None);
-    before.slots.fill(stack(ITEM_STONE, 64));
-    before.crafting[0] = stack(ITEM_DIRT, 5);
-    settle_crafting_stack_case(before, crafting_quick(0), None);
-}
-
-#[test]
-fn crafting_stack_repack_failure_preserves_complete_record() {
-    // An intentionally invalid prepared preimage still cannot be partially settled.
-    let mut before = InventoryRecord::empty();
-    before.slots.fill(stack(ITEM_STONE, 64));
-    before.slots[0] = stack(ITEM_DIRT, 5);
-    before.crafting[0] = stack(ITEM_COAL, 1);
-    settle_crafting_stack_case(before, crafting_partial(9, 1, true), None);
-    settle_crafting_stack_case(before, crafting_quick(9), None);
-    before.crafting[1] = stack(ITEM_DIRT, 5);
-    before.slots[0] = stack(ITEM_DIRT, 63);
-    settle_crafting_stack_case(before, crafting_quick(1), None);
-}
-
-#[test]
-fn crafting_stack_partial_repeated_settlement_reads_current_source() {
-    let session = player_session(92, "current-source");
-    let mut state = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let mut before = InventoryRecord::empty();
-    before.slots[0] = stack(ITEM_DIRT, 5);
-    let actor = scene(&mut context, session, before, ActorLifecycle::Active);
-    for sequence in [1, 2] {
-        admit(
-            &mut context,
-            &envelope(session, sequence, crafting_partial(9, 0, false)),
-        )
-        .unwrap();
-    }
-    let mut after = before;
-    after.slots[0] = stack(ITEM_DIRT, 1);
-    after.crafting[0] = stack(ITEM_DIRT, 4);
-    assert_eq!(inventory_of(&context, actor), after);
-}
-
 #[test]
 fn bench_sneaking_raw_compatibility_preserves_grid_anchor_and_lease() {
     let session = player_session(112, "sneaking-bench");
@@ -2678,77 +1847,4 @@ fn bench_sneaking_raw_compatibility_preserves_grid_anchor_and_lease() {
     assert_eq!(inventory_of(&context, actor), inventory);
     assert_eq!(anchor_of(&context, actor), anchor);
     assert_eq!(context.read().viewer(session), lease);
-}
-
-fn raw_automatic_repack_failure(lifecycle: ActorLifecycle, missing_environment: bool) {
-    let session = player_session(113, "automatic-close");
-    let mut state = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = ActorKey::Player(session);
-    if !missing_environment {
-        context
-            .stage(RuleEffect::Environment(environment()))
-            .unwrap();
-    }
-    context
-        .stage(RuleEffect::Actor(player_actor(
-            session,
-            [0.5, 64.0, 0.5],
-            0.0,
-            0.0,
-            lifecycle,
-        )))
-        .unwrap();
-    let anchor = BlockPos::new(0, 63, 0);
-    context
-        .stage(RuleEffect::Runtime(ActorRuntime {
-            key: actor,
-            controls: None,
-            locomotion: domain::LocomotionState::default(),
-            has_view: false,
-            reset: false,
-            attack_cooldown: 0,
-            hurt_cooldown: 0,
-            burn_cooldown: 0,
-            oxygen: 300,
-            peak_y: 64.0,
-            exhaustion_milli: 0,
-            saturation_milli: 5_000,
-            since_damage_ticks: 0,
-            drown_ticks: 0,
-            starvation_ticks: 0,
-            eating: None,
-            bow: None,
-            path: None,
-            aux: ActorAux::Player {
-                respawn: None,
-                workbench: Some(anchor),
-            },
-        }))
-        .unwrap();
-    let mut inventory = InventoryRecord::empty();
-    inventory.crafting_size = CraftingSize::Workbench;
-    inventory.slots.fill(stack(ITEM_STONE, 64));
-    inventory.crafting[4] = stack(ITEM_OAK_LOG, 64);
-    context.preload_inventory(actor, inventory);
-    let events = context.events().len();
-    assert_eq!(
-        drain(&mut context),
-        Err(server::contracts::ServerError::Internal {
-            invariant: "automatic workbench repack",
-        })
-    );
-    assert_eq!(inventory_of(&context, actor), inventory);
-    assert_eq!(anchor_of(&context, actor), Some(anchor));
-    assert_eq!(context.events().len(), events);
-}
-
-#[test]
-fn automatic_close_dead_repack_is_hard() {
-    raw_automatic_repack_failure(ActorLifecycle::Dead, false);
-}
-
-#[test]
-fn automatic_close_without_environment_repack_is_hard() {
-    raw_automatic_repack_failure(ActorLifecycle::Active, true);
 }

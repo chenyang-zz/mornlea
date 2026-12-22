@@ -161,6 +161,7 @@ pub(crate) fn prepare(
         eating: None,
         bow: None,
         path: None,
+        drag: None,
         aux: ActorAux::Companion {
             generation: 0,
             attempt: 0,

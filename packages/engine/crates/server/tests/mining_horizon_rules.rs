@@ -124,6 +124,7 @@ fn setup_player<'a>(
     ))
     .unwrap();
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        drag: None,
         key: actor,
         controls: Some(control(true)),
         locomotion: domain::LocomotionState::default(),

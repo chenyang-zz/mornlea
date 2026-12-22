@@ -201,7 +201,7 @@ fn packet_key_evidence() -> &'static PacketKeyEvidence {
         }
         assert_eq!(
             families.len(),
-            56,
+            50,
             "successful typed decode did not cover all packet families"
         );
         PacketKeyEvidence {
@@ -245,20 +245,10 @@ const TILL_SOIL_FAMILY: &str = "protocol.client.TillSoil";
 const BONE_MEAL_FAMILY: &str = "protocol.client.BoneMeal";
 const COLLECT_WATER_FAMILY: &str = "protocol.client.CollectWater";
 const PLACE_WATER_FAMILY: &str = "protocol.client.PlaceWater";
-/// The six packet families the simple inventory and crafting command producer
-/// group registers.
-const MOVE_INVENTORY_STACK_FAMILY: &str = "protocol.client.MoveInventoryStack";
-const MOVE_CRAFTING_STACK_FAMILY: &str = "protocol.client.MoveCraftingStack";
+const MENU_CLICK_FAMILY: &str = "protocol.client.MenuClick";
 const CLOSE_CONTAINER_FAMILY: &str = "protocol.client.CloseContainer";
 const DROP_SELECTED_ITEM_FAMILY: &str = "protocol.client.DropSelectedItem";
 const EQUIP_ARMOR_FAMILY: &str = "protocol.client.EquipArmor";
-const TAKE_CRAFTING_OUTPUT_FAMILY: &str = "protocol.client.TakeCraftingOutput";
-/// The four packet families the container and view-addressed stack command
-/// producer group registers.
-const MOVE_CONTAINER_STACK_FAMILY: &str = "protocol.client.MoveContainerStack";
-const MOVE_STACK_PARTIAL_FAMILY: &str = "protocol.client.MoveStackPartial";
-const QUICK_MOVE_STACK_FAMILY: &str = "protocol.client.QuickMoveStack";
-const DROP_STACK_FAMILY: &str = "protocol.client.DropStack";
 /// The packet family the unsequenced chat command producer group registers.
 const CHAT_COMMAND_FAMILY: &str = "protocol.client.ChatCommand";
 /// The packet family the chat event producer group registers.
@@ -670,48 +660,14 @@ fn client_container_request(case: &FrozenCase) -> protocol::ContainerRef {
     }
 }
 
-/// Renders the semantic fields the four stack-view command families publish,
-/// shared by the decode and encode arms so both publish the same canonical
-/// field encoding.
-fn client_stack_view_fields(record: &protocol::MoveContainerStack) -> serde_json::Value {
+fn client_menu_click_fields(record: &protocol::MenuClick) -> serde_json::Value {
     serde_json::json!({
         "sequence": record.sequence.to_string(),
+        "target_kind": record.target_kind,
         "container": client_container_fields(&record.container),
-        "from": record.from,
-        "to": record.to
-    })
-}
-
-/// Renders the partial move's semantic fields, which add the view byte and the
-/// single-item flag to the shared sequence, reference and index fields.
-fn client_stack_partial_fields(record: &protocol::MoveStackPartial) -> serde_json::Value {
-    serde_json::json!({
-        "sequence": record.sequence.to_string(),
-        "container": client_container_fields(&record.container),
-        "view": record.view,
-        "from": record.from,
-        "to": record.to,
-        "single": record.single
-    })
-}
-
-/// Renders the quick move's semantic fields, which carry one index.
-fn client_quick_move_fields(record: &protocol::QuickMoveStack) -> serde_json::Value {
-    serde_json::json!({
-        "sequence": record.sequence.to_string(),
-        "container": client_container_fields(&record.container),
-        "view": record.view,
-        "from": record.from
-    })
-}
-
-/// Renders the stack drop's semantic fields, which carry one slot.
-fn client_drop_stack_fields(record: &protocol::DropStack) -> serde_json::Value {
-    serde_json::json!({
-        "sequence": record.sequence.to_string(),
-        "container": client_container_fields(&record.container),
-        "view": record.view,
-        "slot": record.slot
+        "action": record.action,
+        "slot": record.slot,
+        "param": record.param
     })
 }
 
@@ -1357,7 +1313,9 @@ fn inventory_state_fields(state: &protocol::InventoryState) -> serde_json::Value
     serde_json::json!({
         "selected": state.selected,
         "hotbar": inventory_stack_array(&state.hotbar),
-        "backpack": inventory_stack_array(&state.backpack)
+        "backpack": inventory_stack_array(&state.backpack),
+        "armor": inventory_stack_array(&state.armor),
+        "carried": inventory_stack_fields(state.carried)
     })
 }
 
@@ -1378,7 +1336,8 @@ fn furnace_state_fields(state: &protocol::FurnaceState) -> serde_json::Value {
         "fuel": inventory_stack_fields(state.fuel),
         "output": inventory_stack_fields(state.output),
         "progress_ticks": state.progress_ticks,
-        "burn_ticks": state.burn_ticks
+        "burn_ticks": state.burn_ticks,
+        "burn_total": state.burn_total
     })
 }
 
@@ -2700,10 +2659,18 @@ fn inventory_state_request(
             .next()
             .expect("the request carries twenty-seven backpack slots");
     }
+    let mut armor = [protocol::ItemStack::EMPTY; 4];
+    let mut requested = inventory_stack_array_request(case, "armor", 4).into_iter();
+    for slot in &mut armor {
+        *slot = requested.next().expect("four armor slots");
+    }
+    let carried = inventory_stack_request(inventory_stack_object_field(case, "carried"), case);
     Ok(protocol::InventoryState {
         selected,
         hotbar,
         backpack,
+        armor,
+        carried,
     })
 }
 
@@ -2750,6 +2717,7 @@ fn furnace_state_request(
         output: stack("output"),
         progress_ticks: byte_field(case, "progress_ticks"),
         burn_ticks: u16_field(case, "burn_ticks"),
+        burn_total: u16_field(case, "burn_total"),
     })
 }
 
@@ -3249,48 +3217,25 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
             }
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
-        MOVE_INVENTORY_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::MoveInventoryStack::decode(&case.input) {
-                Ok(stack) => serde_json::json!({
+        MENU_CLICK_FAMILY => match case.operation.as_str() {
+            "decode" => match protocol::MenuClick::decode(&case.input) {
+                Ok(click) => serde_json::json!({
                     "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": client_move_fields(stack.sequence, stack.from, stack.to),
+                    "fields": client_menu_click_fields(&click),
                     "kind": "ok"
                 }),
                 Err(err) => packet_error(err),
             },
             "encode" => {
-                let (sequence, from, to) = client_move_request(case);
-                // The record is built through its public fields, so an
-                // out-of-range or same-slot pair is refused by the production
-                // validation rather than by a constructor guard.
-                let stack = protocol::MoveInventoryStack { sequence, from, to };
-                encode_ok_outcome(
-                    stack.encode(),
-                    client_move_fields(stack.sequence, stack.from, stack.to),
-                )
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        MOVE_CRAFTING_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::MoveCraftingStack::decode(&case.input) {
-                Ok(stack) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": client_move_fields(stack.sequence, stack.from, stack.to),
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                let (sequence, from, to) = client_move_request(case);
-                // The record is built through its public fields, so an
-                // out-of-range, same-slot or both-in-inventory pair is refused
-                // by the production validation rather than by a constructor
-                // guard.
-                let stack = protocol::MoveCraftingStack { sequence, from, to };
-                encode_ok_outcome(
-                    stack.encode(),
-                    client_move_fields(stack.sequence, stack.from, stack.to),
-                )
+                let click = protocol::MenuClick {
+                    sequence: unsigned_field(case, "sequence"),
+                    target_kind: byte_field(case, "target_kind"),
+                    container: client_container_request(case),
+                    action: byte_field(case, "action"),
+                    slot: byte_field(case, "slot"),
+                    param: byte_field(case, "param"),
+                };
+                encode_ok_outcome(click.encode(), client_menu_click_fields(&click))
             }
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
@@ -3345,116 +3290,6 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                     sequence: unsigned_field(case, "sequence"),
                 };
                 encode_ok_outcome(equip.encode(), client_sequence_fields(equip.sequence))
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        TAKE_CRAFTING_OUTPUT_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::TakeCraftingOutput::decode(&case.input) {
-                Ok(take) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": client_sequence_fields(take.sequence),
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                // The record is built through its public field, so a zero
-                // sequence is refused by the production validation rather than
-                // by a constructor guard.
-                let take = protocol::TakeCraftingOutput {
-                    sequence: unsigned_field(case, "sequence"),
-                };
-                encode_ok_outcome(take.encode(), client_sequence_fields(take.sequence))
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        MOVE_CONTAINER_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::MoveContainerStack::decode(&case.input) {
-                Ok(command) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": client_stack_view_fields(&command),
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                // The record is built through its public fields, so a malformed
-                // reference, a same-slot pair or the furnace output target is
-                // refused by the production validation rather than by a
-                // constructor guard.
-                let command = protocol::MoveContainerStack {
-                    sequence: unsigned_field(case, "sequence"),
-                    container: client_container_request(case),
-                    from: byte_field(case, "from"),
-                    to: byte_field(case, "to"),
-                };
-                encode_ok_outcome(command.encode(), client_stack_view_fields(&command))
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        MOVE_STACK_PARTIAL_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::MoveStackPartial::decode(&case.input) {
-                Ok(command) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": client_stack_partial_fields(&command),
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                // The record is built through its public fields, so an unknown
-                // view, a reference that does not match its view, an
-                // out-of-range index or a same-slot pair is refused by the
-                // production validation rather than by a constructor guard.
-                let command = protocol::MoveStackPartial {
-                    sequence: unsigned_field(case, "sequence"),
-                    container: client_container_request(case),
-                    view: byte_field(case, "view"),
-                    from: byte_field(case, "from"),
-                    to: byte_field(case, "to"),
-                    single: bool_field(case, "single"),
-                };
-                encode_ok_outcome(command.encode(), client_stack_partial_fields(&command))
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        QUICK_MOVE_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::QuickMoveStack::decode(&case.input) {
-                Ok(command) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": client_quick_move_fields(&command),
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                let command = protocol::QuickMoveStack {
-                    sequence: unsigned_field(case, "sequence"),
-                    container: client_container_request(case),
-                    view: byte_field(case, "view"),
-                    from: byte_field(case, "from"),
-                };
-                encode_ok_outcome(command.encode(), client_quick_move_fields(&command))
-            }
-            other => panic!("unsupported packet operation for {}: {other}", case.id),
-        },
-        DROP_STACK_FAMILY => match case.operation.as_str() {
-            "decode" => match protocol::DropStack::decode(&case.input) {
-                Ok(command) => serde_json::json!({
-                    "category": PACKET_OUTCOME_CATEGORY,
-                    "fields": client_drop_stack_fields(&command),
-                    "kind": "ok"
-                }),
-                Err(err) => packet_error(err),
-            },
-            "encode" => {
-                let command = protocol::DropStack {
-                    sequence: unsigned_field(case, "sequence"),
-                    container: client_container_request(case),
-                    view: byte_field(case, "view"),
-                    slot: byte_field(case, "slot"),
-                };
-                encode_ok_outcome(command.encode(), client_drop_stack_fields(&command))
             }
             other => panic!("unsupported packet operation for {}: {other}", case.id),
         },
@@ -4064,16 +3899,10 @@ fn dispatch_case(case: &FrozenCase) -> serde_json::Value {
         | BONE_MEAL_FAMILY
         | COLLECT_WATER_FAMILY
         | PLACE_WATER_FAMILY
-        | MOVE_INVENTORY_STACK_FAMILY
-        | MOVE_CRAFTING_STACK_FAMILY
+        | MENU_CLICK_FAMILY
         | CLOSE_CONTAINER_FAMILY
         | DROP_SELECTED_ITEM_FAMILY
         | EQUIP_ARMOR_FAMILY
-        | TAKE_CRAFTING_OUTPUT_FAMILY
-        | MOVE_CONTAINER_STACK_FAMILY
-        | MOVE_STACK_PARTIAL_FAMILY
-        | QUICK_MOVE_STACK_FAMILY
-        | DROP_STACK_FAMILY
         | CHAT_COMMAND_FAMILY
         | BLOCK_CHANGES_FAMILY
         | FORGET_CHUNKS_FAMILY
@@ -4463,7 +4292,7 @@ fn protocol_corpus_packet_client_rays_cases_are_executed() {
 /// registers. They mirror the Go producer's registration, so a case that only
 /// one side names is a mismatch rather than a shared name. The merged manifest
 /// sorts case IDs, so the comparison sorts this list too.
-const CLIENT_INVENTORY_CASE_IDS: [&str; 28] = [
+const CLIENT_INVENTORY_CASE_IDS: [&str; 18] = [
     "protocol.client.CloseContainer/current/decode-trailing-byte",
     "protocol.client.CloseContainer/current/decode-truncated-byte",
     "protocol.client.CloseContainer/current/decode-valid",
@@ -4476,22 +4305,12 @@ const CLIENT_INVENTORY_CASE_IDS: [&str; 28] = [
     "protocol.client.EquipArmor/current/decode-truncated-byte",
     "protocol.client.EquipArmor/current/decode-valid",
     "protocol.client.EquipArmor/current/encode-valid",
-    "protocol.client.MoveCraftingStack/current/decode-above-view",
-    "protocol.client.MoveCraftingStack/current/decode-inventory-to-inventory",
-    "protocol.client.MoveCraftingStack/current/decode-same-slot",
-    "protocol.client.MoveCraftingStack/current/decode-valid",
-    "protocol.client.MoveCraftingStack/current/encode-inventory-to-inventory",
-    "protocol.client.MoveCraftingStack/current/encode-valid",
-    "protocol.client.MoveInventoryStack/current/decode-from-above-range",
-    "protocol.client.MoveInventoryStack/current/decode-same-slot",
-    "protocol.client.MoveInventoryStack/current/decode-to-above-range",
-    "protocol.client.MoveInventoryStack/current/decode-valid",
-    "protocol.client.MoveInventoryStack/current/encode-same-slot",
-    "protocol.client.MoveInventoryStack/current/encode-valid",
-    "protocol.client.TakeCraftingOutput/current/decode-valid",
-    "protocol.client.TakeCraftingOutput/current/decode-zero-sequence",
-    "protocol.client.TakeCraftingOutput/current/encode-valid",
-    "protocol.client.TakeCraftingOutput/current/encode-zero-sequence",
+    "protocol.client.MenuClick/current/decode-invalid-action",
+    "protocol.client.MenuClick/current/decode-invalid-slot",
+    "protocol.client.MenuClick/current/decode-invalid-target",
+    "protocol.client.MenuClick/current/decode-trailing-byte",
+    "protocol.client.MenuClick/current/decode-valid",
+    "protocol.client.MenuClick/current/encode-valid",
 ];
 
 /// Reports whether one family belongs to the simple inventory and crafting
@@ -4499,12 +4318,7 @@ const CLIENT_INVENTORY_CASE_IDS: [&str; 28] = [
 fn is_client_inventory_family(family: &str) -> bool {
     matches!(
         family,
-        MOVE_INVENTORY_STACK_FAMILY
-            | MOVE_CRAFTING_STACK_FAMILY
-            | CLOSE_CONTAINER_FAMILY
-            | DROP_SELECTED_ITEM_FAMILY
-            | EQUIP_ARMOR_FAMILY
-            | TAKE_CRAFTING_OUTPUT_FAMILY
+        MENU_CLICK_FAMILY | CLOSE_CONTAINER_FAMILY | DROP_SELECTED_ITEM_FAMILY | EQUIP_ARMOR_FAMILY
     )
 }
 
@@ -4535,96 +4349,6 @@ fn protocol_corpus_packet_client_inventory_cases_are_executed() {
         "the client inventory selection executed zero cases"
     );
     for case in client_inventory {
-        assert_eq!(
-            case.consumer,
-            CorpusConsumer::Protocol,
-            "case {} carries the wrong consumer",
-            case.id
-        );
-        assert!(
-            !case.operation.is_empty(),
-            "case {} names no operation",
-            case.id
-        );
-        assert_normalized(case, dispatch_packet(case));
-    }
-}
-
-/// The case identities the container and view-addressed stack command group
-/// registers. They mirror the Go producer's registration, so a case that only
-/// one side names is a mismatch rather than a shared name. The merged manifest
-/// sorts case IDs, so the comparison sorts this list too.
-const CLIENT_STACK_VIEWS_CASE_IDS: [&str; 29] = [
-    "protocol.client.DropStack/current/decode-inventory-index-above",
-    "protocol.client.DropStack/current/decode-nonzero-ref-inventory-view",
-    "protocol.client.DropStack/current/decode-unknown-view",
-    "protocol.client.DropStack/current/decode-valid",
-    "protocol.client.DropStack/current/encode-valid",
-    "protocol.client.MoveContainerStack/current/decode-chest-index-above",
-    "protocol.client.MoveContainerStack/current/decode-foreign-dimension",
-    "protocol.client.MoveContainerStack/current/decode-output-target",
-    "protocol.client.MoveContainerStack/current/decode-ref-slot-above-range",
-    "protocol.client.MoveContainerStack/current/decode-same-slot",
-    "protocol.client.MoveContainerStack/current/decode-unknown-kind",
-    "protocol.client.MoveContainerStack/current/decode-valid",
-    "protocol.client.MoveContainerStack/current/decode-zero-generation",
-    "protocol.client.MoveContainerStack/current/encode-output-target",
-    "protocol.client.MoveContainerStack/current/encode-valid",
-    "protocol.client.MoveStackPartial/current/decode-furnace-index-above",
-    "protocol.client.MoveStackPartial/current/decode-nonzero-ref-inventory-view",
-    "protocol.client.MoveStackPartial/current/decode-same-slot",
-    "protocol.client.MoveStackPartial/current/decode-single-tag-two",
-    "protocol.client.MoveStackPartial/current/decode-unknown-view",
-    "protocol.client.MoveStackPartial/current/decode-valid",
-    "protocol.client.MoveStackPartial/current/decode-zero-generation-container-view",
-    "protocol.client.MoveStackPartial/current/encode-nonzero-ref-inventory-view",
-    "protocol.client.MoveStackPartial/current/encode-valid",
-    "protocol.client.QuickMoveStack/current/decode-crafting-index-above",
-    "protocol.client.QuickMoveStack/current/decode-nonzero-ref-crafting-view",
-    "protocol.client.QuickMoveStack/current/decode-unknown-view",
-    "protocol.client.QuickMoveStack/current/decode-valid",
-    "protocol.client.QuickMoveStack/current/encode-valid",
-];
-
-/// Reports whether one family belongs to the container and view-addressed
-/// stack command producer group.
-fn is_client_stack_views_family(family: &str) -> bool {
-    matches!(
-        family,
-        MOVE_CONTAINER_STACK_FAMILY
-            | MOVE_STACK_PARTIAL_FAMILY
-            | QUICK_MOVE_STACK_FAMILY
-            | DROP_STACK_FAMILY
-    )
-}
-
-#[test]
-fn protocol_corpus_packet_client_stack_views_cases_are_executed() {
-    // The case assets are exported by the Go producer and integrated by the
-    // controller, so before that merge this test reports the missing corpus
-    // cases instead of an empty selection that would look like a passing run.
-    let cases = load_cases_for_consumer(CorpusConsumer::Protocol);
-    let client_stack_views: Vec<&FrozenCase> = cases
-        .iter()
-        .filter(|case| is_client_stack_views_family(&case.family))
-        .collect();
-    let executed: Vec<&str> = client_stack_views
-        .iter()
-        .map(|case| case.id.as_str())
-        .collect();
-    let mut expected: Vec<&str> = CLIENT_STACK_VIEWS_CASE_IDS.to_vec();
-    // The merged manifest sorts case IDs; compare as the reviewed set, not in
-    // the authoring order of this suite's constant.
-    expected.sort_unstable();
-    assert_eq!(
-        executed, expected,
-        "the client stack view selection does not carry the reviewed case set"
-    );
-    assert!(
-        !client_stack_views.is_empty(),
-        "the client stack view selection executed zero cases"
-    );
-    for case in client_stack_views {
         assert_eq!(
             case.consumer,
             CorpusConsumer::Protocol,
@@ -5766,28 +5490,22 @@ fn protocol_corpus_packet_chat_event_cases_are_executed() {
 /// beside the one framing family. The suite pins the identities rather than a
 /// count, so a renamed, added or dropped family fails here instead of being
 /// absorbed into a number.
-const PROTOCOL_CORPUS_FAMILY_IDS: [&str; 57] = [
+const PROTOCOL_CORPUS_FAMILY_IDS: [&str; 51] = [
     "protocol.client.BoneMeal",
     "protocol.client.ChatCommand",
     "protocol.client.CloseContainer",
     "protocol.client.CollectWater",
     "protocol.client.DropSelectedItem",
-    "protocol.client.DropStack",
     "protocol.client.EquipArmor",
     "protocol.client.KeepAliveReply",
     "protocol.client.LoginStart",
-    "protocol.client.MoveContainerStack",
-    "protocol.client.MoveCraftingStack",
-    "protocol.client.MoveInventoryStack",
-    "protocol.client.MoveStackPartial",
+    "protocol.client.MenuClick",
     "protocol.client.OpenContainer",
     "protocol.client.PlaceBlock",
     "protocol.client.PlaceWater",
     "protocol.client.PlayerInput",
-    "protocol.client.QuickMoveStack",
     "protocol.client.RequestChunkResync",
     "protocol.client.SelectHotbar",
-    "protocol.client.TakeCraftingOutput",
     "protocol.client.TillSoil",
     "protocol.frame",
     "protocol.server.BlockChanges",
@@ -5914,11 +5632,11 @@ fn protocol_corpus_protocol_family_set_is_closed() {
         .filter(|case| case.consumer == CorpusConsumer::Protocol && case.packet_key.is_some())
         .count();
     assert_eq!(
-        packet_cases, 421,
+        packet_cases, 382,
         "packet selection changed from the reviewed corpus"
     );
     assert_eq!(
-        key_bearing_packet_cases, 421,
+        key_bearing_packet_cases, 382,
         "a packet case lost its frozen key"
     );
     assert!(
@@ -5931,11 +5649,11 @@ fn protocol_corpus_protocol_family_set_is_closed() {
     let key_evidence = packet_key_evidence();
     assert_eq!(
         key_evidence.families.len(),
-        56,
+        50,
         "packet family keys are incomplete"
     );
     assert!(
-        key_evidence.decode_probes >= 56,
+        key_evidence.decode_probes >= 50,
         "too few typed valid decode probes"
     );
     assert!(
@@ -6085,8 +5803,8 @@ const PROTOCOL_GROUP_MUTATIONS: &[ProtocolGroupMutation] = &[
     },
     ProtocolGroupMutation {
         group: "client-stack-views",
-        case_id: "protocol.client.DropStack/current/decode-valid",
-        field: &["fields", "view"],
+        case_id: "protocol.client.MenuClick/current/decode-valid",
+        field: &["fields", "slot"],
         drift: ExpectationDrift::BumpNumber,
     },
     ProtocolGroupMutation {

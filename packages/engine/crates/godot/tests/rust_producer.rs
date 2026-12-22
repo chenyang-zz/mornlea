@@ -1831,34 +1831,6 @@ mod rust_producer {
                 BoundaryValue::Null,
             ),
             action_value(
-                "MoveInventory",
-                BoundaryValue::fields([
-                    ("from", BoundaryValue::Int(0)),
-                    ("to", BoundaryValue::Int(35)),
-                ]),
-                BoundaryValue::Null,
-                BoundaryValue::Null,
-            ),
-            action_value(
-                "MoveCrafting",
-                BoundaryValue::fields([
-                    ("from", BoundaryValue::Int(0)),
-                    ("to", BoundaryValue::Int(40)),
-                ]),
-                BoundaryValue::Null,
-                crafting_token_value(1, 1),
-            ),
-            action_value(
-                "MoveContainer",
-                BoundaryValue::fields([
-                    ("container", container.clone()),
-                    ("from", BoundaryValue::Int(36)),
-                    ("to", BoundaryValue::Int(37)),
-                ]),
-                container_token_value(1, 1),
-                BoundaryValue::Null,
-            ),
-            action_value(
                 "CloseContainer",
                 BoundaryValue::Null,
                 container_token_value(1, 1),
@@ -1871,51 +1843,25 @@ mod rust_producer {
                 BoundaryValue::Null,
             ),
             action_value(
-                "TakeCraftingOutput",
-                BoundaryValue::Null,
-                BoundaryValue::Null,
-                crafting_token_value(1, 1),
-            ),
-            action_value(
                 "EquipArmor",
                 BoundaryValue::Null,
                 BoundaryValue::Null,
                 BoundaryValue::Null,
             ),
             action_value(
-                "MovePartial",
+                "MenuClick",
                 BoundaryValue::fields([
                     (
-                        "view",
-                        BoundaryValue::tagged("Inventory", BoundaryValue::Null),
-                    ),
-                    ("from", BoundaryValue::Int(1)),
-                    ("to", BoundaryValue::Int(2)),
-                    ("single", BoundaryValue::Bool(true)),
-                ]),
-                BoundaryValue::Null,
-                BoundaryValue::Null,
-            ),
-            action_value(
-                "QuickMove",
-                BoundaryValue::fields([
-                    (
-                        "view",
-                        BoundaryValue::tagged("Crafting", BoundaryValue::Null),
-                    ),
-                    ("slot", BoundaryValue::Int(10)),
-                ]),
-                BoundaryValue::Null,
-                BoundaryValue::Null,
-            ),
-            action_value(
-                "DropStack",
-                BoundaryValue::fields([
-                    (
-                        "view",
+                        "target",
                         BoundaryValue::tagged("Container", container.clone()),
                     ),
-                    ("slot", BoundaryValue::Int(40)),
+                    (
+                        "action",
+                        BoundaryValue::tagged(
+                            "QuickMove",
+                            BoundaryValue::fields([("slot", BoundaryValue::Int(0))]),
+                        ),
+                    ),
                 ]),
                 container_token_value(1, 1),
                 BoundaryValue::Null,
@@ -1927,12 +1873,12 @@ mod rust_producer {
                 BoundaryValue::Null,
             ),
         ];
-        assert_eq!(actions.len(), 20, "exactly the twenty closed actions");
+        assert_eq!(actions.len(), 14, "exactly the fourteen closed actions");
         let value = batch_value(1, actions);
         check_conversion(&value, 1, &mut boundary::InputConversionBudget::default()).unwrap();
         let decoded = boundary::decode_input_batch(&value).expect("the whole batch decodes");
         assert_eq!(decoded.epoch().get(), 1);
-        assert_eq!(decoded.actions().len(), 20);
+        assert_eq!(decoded.actions().len(), 14);
         let expected: Vec<ClientIntent> = vec![
             expected_player_input(),
             ClientIntent::PlaceBlock(
@@ -1948,43 +1894,18 @@ mod rust_producer {
             ClientIntent::BoneMeal(LookAngles::try_new(0.1, 0.2).expect("look")),
             ClientIntent::CollectWater(LookAngles::try_new(0.1, 0.2).expect("look")),
             ClientIntent::PlaceWater(LookAngles::try_new(0.1, 0.2).expect("look")),
-            ClientIntent::MoveInventory(
-                domain::InventoryMove::try_new(0, 35).expect("inventory move"),
-            ),
-            ClientIntent::MoveCrafting(
-                domain::CraftingMove::try_new(0, 40).expect("crafting move"),
-            ),
-            ClientIntent::MoveContainer(
-                domain::ContainerMove::try_new(
-                    ChunkPos::new(3, -4),
-                    ContainerKind::Chest,
-                    1,
-                    2,
-                    36,
-                    37,
-                )
-                .expect("container move"),
-            ),
             ClientIntent::CloseContainer,
             ClientIntent::DropSelectedItem,
-            ClientIntent::TakeCraftingOutput,
             ClientIntent::EquipArmor,
-            ClientIntent::MovePartial(
-                domain::PartialMove::try_new(domain::StackView::Inventory, 1, 2, true)
-                    .expect("partial move"),
-            ),
-            ClientIntent::QuickMove(
-                domain::StackSource::try_new(domain::StackView::Crafting, 10).expect("quick move"),
-            ),
-            ClientIntent::DropStack(
-                domain::StackSource::try_new(
-                    domain::StackView::Container(
+            ClientIntent::MenuClick(
+                domain::MenuClick::try_new(
+                    domain::MenuTarget::Container(
                         ContainerRef::try_new(ChunkPos::new(3, -4), ContainerKind::Chest, 1, 2)
                             .expect("reference"),
                     ),
-                    40,
+                    domain::MenuAction::QuickMove { slot: 0 },
                 )
-                .expect("drop stack"),
+                .expect("menu click"),
             ),
             ClientIntent::Chat(
                 domain::ChatIntent::try_new(
@@ -1999,15 +1920,11 @@ mod rust_producer {
         }
         // The tokens decode to the checked C1 values with the exact
         // reference attribution.
-        let moved = &decoded.actions()[11];
+        let moved = &decoded.actions()[12];
         let token = moved.container.as_ref().expect("container token");
         assert_eq!(token.epoch().get(), 1);
         assert_eq!(token.confirmed_revision().get(), 1);
         assert_eq!(token.reference().kind(), ContainerKind::Chest);
-        let crafted = &decoded.actions()[10];
-        let token = crafted.crafting.as_ref().expect("crafting token");
-        assert_eq!(token.size(), domain::CraftingSize::Workbench);
-        assert_eq!(token.confirmed_revision().get(), 1);
     }
 
     fn container_regions_and_token_shapes() {
@@ -2015,7 +1932,7 @@ mod rust_producer {
         let container = container_ref_value(3, 1, 2);
         let views = [
             BoundaryValue::tagged("Inventory", BoundaryValue::Null),
-            BoundaryValue::tagged("Crafting", BoundaryValue::Null),
+            BoundaryValue::tagged("Workbench", BoundaryValue::Null),
             BoundaryValue::tagged("Container", container.clone()),
         ];
         let tokens = [
@@ -2023,60 +1940,59 @@ mod rust_producer {
             (BoundaryValue::Null, crafting_token_value(1, 1)),
             (container_token_value(1, 1), BoundaryValue::Null),
         ];
-        for (view, (container_token, crafting_token)) in views.iter().zip(tokens) {
-            for (tag, payload) in [
-                (
-                    "MovePartial",
+        for (target, (container_token, crafting_token)) in views.iter().zip(tokens) {
+            for action in [
+                BoundaryValue::tagged(
+                    "Pickup",
                     BoundaryValue::fields([
-                        ("view", view.clone()),
-                        ("from", BoundaryValue::Int(1)),
-                        ("to", BoundaryValue::Int(2)),
-                        ("single", BoundaryValue::Bool(false)),
+                        ("slot", BoundaryValue::Int(1)),
+                        ("primary", BoundaryValue::Bool(true)),
                     ]),
                 ),
-                (
+                BoundaryValue::tagged(
                     "QuickMove",
-                    BoundaryValue::fields([
-                        ("view", view.clone()),
-                        ("slot", BoundaryValue::Int(3)),
-                    ]),
+                    BoundaryValue::fields([("slot", BoundaryValue::Int(3))]),
                 ),
-                (
-                    "DropStack",
+                BoundaryValue::tagged(
+                    "ThrowSlot",
                     BoundaryValue::fields([
-                        ("view", view.clone()),
                         ("slot", BoundaryValue::Int(3)),
+                        ("whole", BoundaryValue::Bool(true)),
                     ]),
                 ),
             ] {
                 let decoded = boundary::decode_input_batch(&batch_value(
                     1,
                     vec![action_value(
-                        tag,
-                        payload,
+                        "MenuClick",
+                        BoundaryValue::fields([("target", target.clone()), ("action", action)]),
                         container_token.clone(),
                         crafting_token.clone(),
                     )],
                 ))
-                .expect("region action decodes");
-                assert_eq!(decoded.actions().len(), 1, "{tag} over the region");
+                .expect("menu click action decodes");
+                assert_eq!(decoded.actions().len(), 1);
             }
         }
-        // An unknown view tag, an unknown intent tag, a nullary payload
-        // that is not null and an unknown token size all reject.
-        let unknown_view = action_value(
-            "QuickMove",
+        let unknown_target = action_value(
+            "MenuClick",
             BoundaryValue::fields([
                 (
-                    "view",
+                    "target",
                     BoundaryValue::tagged("Vending", BoundaryValue::Null),
                 ),
-                ("slot", BoundaryValue::Int(3)),
+                (
+                    "action",
+                    BoundaryValue::tagged(
+                        "QuickMove",
+                        BoundaryValue::fields([("slot", BoundaryValue::Int(3))]),
+                    ),
+                ),
             ]),
             BoundaryValue::Null,
             BoundaryValue::Null,
         );
-        assert!(boundary::decode_input_batch(&batch_value(1, vec![unknown_view])).is_err());
+        assert!(boundary::decode_input_batch(&batch_value(1, vec![unknown_target])).is_err());
         let unknown_tag = action_value(
             "EquipArmour",
             BoundaryValue::Null,
@@ -2372,10 +2288,22 @@ mod rust_producer {
         let irrelevant = batch_value(
             epoch,
             vec![action_value(
-                "MoveInventory",
+                "MenuClick",
                 BoundaryValue::fields([
-                    ("from", BoundaryValue::Int(0)),
-                    ("to", BoundaryValue::Int(1)),
+                    (
+                        "target",
+                        BoundaryValue::tagged("Inventory", BoundaryValue::Null),
+                    ),
+                    (
+                        "action",
+                        BoundaryValue::tagged(
+                            "Pickup",
+                            BoundaryValue::fields([
+                                ("slot", BoundaryValue::Int(0)),
+                                ("primary", BoundaryValue::Bool(true)),
+                            ]),
+                        ),
+                    ),
                 ]),
                 container_token_value(epoch, 1),
                 BoundaryValue::Null,
@@ -2388,11 +2316,19 @@ mod rust_producer {
         let altered = batch_value(
             epoch,
             vec![action_value(
-                "MoveContainer",
+                "MenuClick",
                 BoundaryValue::fields([
-                    ("container", container_ref_value(4, 1, 2)),
-                    ("from", BoundaryValue::Int(36)),
-                    ("to", BoundaryValue::Int(37)),
+                    (
+                        "target",
+                        BoundaryValue::tagged("Container", container_ref_value(4, 1, 2)),
+                    ),
+                    (
+                        "action",
+                        BoundaryValue::tagged(
+                            "QuickMove",
+                            BoundaryValue::fields([("slot", BoundaryValue::Int(0))]),
+                        ),
+                    ),
                 ]),
                 container_token_value(epoch, 1),
                 BoundaryValue::Null,

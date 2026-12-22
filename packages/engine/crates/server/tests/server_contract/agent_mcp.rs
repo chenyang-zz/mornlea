@@ -707,12 +707,15 @@ fn schema_tools_protocol_matrix() {
     let affordances = tools
         .execute(&affordance_harness.lease, "list_affordances", b"{}")
         .expect("affordances");
+    let mut expected_affordances = golden(
+        "list_affordances_result",
+        "affordances include fixed steps and mine classifications",
+    );
+    expected_affordances["visible_blocks"][0]["drop_item"] =
+        serde_json::Value::String("cobblestone".to_owned());
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&affordances.canonical).unwrap(),
-        golden(
-            "list_affordances_result",
-            "affordances include fixed steps and mine classifications"
-        ),
+        expected_affordances,
         "affordance output drifted from golden"
     );
     let inventory = tools

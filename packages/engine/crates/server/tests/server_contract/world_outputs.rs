@@ -107,6 +107,7 @@ fn ready_container_lookup_uses_actual_slot_and_generation() {
         output: Default::default(),
         progress_ticks: 10,
         burn_ticks: 1500,
+        burn_total: 1600,
     };
     let mut authority = state();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
@@ -293,8 +294,15 @@ fn furnace_counters_and_multiple_lanes_share_one_durable_revision() {
         .container(reference(ContainerKind::Furnace, 3, 9))
         .unwrap();
     let mut after = before.clone();
-    if let ContainerSlots::Furnace { fuel, progress, .. } = &mut after.slots {
+    if let ContainerSlots::Furnace {
+        fuel,
+        burn_total,
+        progress,
+        ..
+    } = &mut after.slots
+    {
         *fuel = 1599;
+        *burn_total = 1600;
         *progress = 199;
     }
     let next = after.clone();
@@ -568,6 +576,7 @@ fn sparse_container_patches_use_the_same_checked_payload_boundary() {
             ContainerKind::Furnace => ContainerSlots::Furnace {
                 slots: [Default::default(); 3],
                 fuel: 0,
+                burn_total: 0,
                 progress: 0,
             },
         };

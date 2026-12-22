@@ -175,6 +175,7 @@ fn furnace_in_chunk(
         fuel,
         output,
         burn_ticks: 0,
+        burn_total: 0,
         progress_ticks: 0,
     };
     domain::ContainerRef::try_new(
@@ -299,6 +300,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
 
 fn passive_runtime(id: PassiveId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Passive(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -835,6 +837,7 @@ pub use client::*;
 
 fn contract_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Companion(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),

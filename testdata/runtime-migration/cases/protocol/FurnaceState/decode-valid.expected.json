@@ -25,8 +25,8 @@
       "durability": 0,
       "item": 54
     },
-    "progress_ticks": 199
+    "progress_ticks": 199,
+    "burn_total": 1600
   },
   "kind": "ok"
 }
-

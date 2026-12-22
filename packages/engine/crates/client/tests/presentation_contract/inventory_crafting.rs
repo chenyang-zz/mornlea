@@ -42,8 +42,8 @@ use client::session::ConfirmedMirror;
 use client::session::mirror::MirrorProvider;
 use domain::{
     ChestState, ChestStateParts, ChunkPos, CommandRejection, ContainerClosed, ContainerKind,
-    ContainerRef, CraftingMove, CraftingSize, CraftingState, CraftingStateParts, DomainError,
-    Event, HotbarSlot, InventoryState, InventoryStateParts, ItemStack, RejectReason,
+    ContainerRef, CraftingSize, CraftingState, CraftingStateParts, DomainError, Event, HotbarSlot,
+    InventoryState, InventoryStateParts, ItemStack, RejectReason,
 };
 use protocol::{KeepAlive, ServerPacket};
 
@@ -539,7 +539,7 @@ fn rejection_projects_separate_and_never_advances_the_confirmed_view() {
 fn crafting_token_stays_separate_from_container_tokens() {
     let mut provider = admitted_mirror(EPOCH);
     let personal = crafting_state(
-        CraftingSize::Personal,
+        CraftingSize::Workbench,
         &[(0, stack(ITEM_STONE, 1))],
         ItemStack::EMPTY,
     );
@@ -547,15 +547,22 @@ fn crafting_token_stays_separate_from_container_tokens() {
     let epoch = provider.mirror().epoch();
     let limits = ClientLimits::try_new().expect("limits");
     let move_crafting = || InputAction {
-        intent: ClientIntent::MoveCrafting(
-            CraftingMove::try_new(9, 0).expect("checked crafting move"),
+        intent: ClientIntent::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Workbench,
+                domain::MenuAction::Swap {
+                    slot: 1,
+                    hotbar: HotbarSlot::new(0).expect("hotbar"),
+                },
+            )
+            .expect("checked menu click"),
         ),
         container: None,
         crafting: None,
     };
 
     let current =
-        CraftingViewToken::try_new(epoch, ConfirmedRevision::new(1), CraftingSize::Personal)
+        CraftingViewToken::try_new(epoch, ConfirmedRevision::new(1), CraftingSize::Workbench)
             .expect("checked crafting token");
     let mut action = move_crafting();
     action.crafting = Some(current);
@@ -567,7 +574,7 @@ fn crafting_token_stays_separate_from_container_tokens() {
 
     let mut stale = move_crafting();
     stale.crafting = Some(
-        CraftingViewToken::try_new(epoch, ConfirmedRevision::new(0), CraftingSize::Personal)
+        CraftingViewToken::try_new(epoch, ConfirmedRevision::new(0), CraftingSize::Workbench)
             .expect("checked crafting token"),
     );
     let batch = InputBatch::try_new(epoch, vec![stale]).expect("batch");
@@ -604,7 +611,7 @@ fn crafting_token_stays_separate_from_container_tokens() {
         Some(ConfirmedRevision::new(2))
     );
     assert_eq!(
-        provider.mirror().crafting_revision(CraftingSize::Personal),
+        provider.mirror().crafting_revision(CraftingSize::Workbench),
         Some(ConfirmedRevision::new(1)),
         "staging a container view changes no crafting attribution"
     );
@@ -622,7 +629,7 @@ fn crafting_token_stays_separate_from_container_tokens() {
         "the separate container token path keeps working beside the crafting path"
     );
     assert_eq!(
-        provider.mirror().crafting_revision(CraftingSize::Personal),
+        provider.mirror().crafting_revision(CraftingSize::Workbench),
         Some(ConfirmedRevision::new(1))
     );
 
@@ -667,8 +674,15 @@ fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
     let limits = ClientLimits::try_new().expect("limits");
     let action_with = |token: CraftingViewToken| {
         let mut action = InputAction {
-            intent: ClientIntent::MoveCrafting(
-                CraftingMove::try_new(9, 0).expect("checked crafting move"),
+            intent: ClientIntent::MenuClick(
+                domain::MenuClick::try_new(
+                    domain::MenuTarget::Workbench,
+                    domain::MenuAction::Swap {
+                        slot: 1,
+                        hotbar: HotbarSlot::new(0).expect("hotbar"),
+                    },
+                )
+                .expect("checked menu click"),
             ),
             container: None,
             crafting: None,
@@ -677,7 +691,7 @@ fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
         InputBatch::try_new(epoch, vec![action]).expect("batch")
     };
     let old_token =
-        CraftingViewToken::try_new(epoch, ConfirmedRevision::new(1), CraftingSize::Personal)
+        CraftingViewToken::try_new(epoch, ConfirmedRevision::new(1), CraftingSize::Workbench)
             .expect("checked crafting token");
     assert_eq!(
         InputTranslator::validate_batch(&action_with(old_token), provider.mirror(), &limits),
@@ -700,13 +714,28 @@ fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
         Err(ClientError::StaleEpoch),
         "the superseded crafting attribution is stale after the revision change"
     );
-    let new_token =
-        CraftingViewToken::try_new(epoch, ConfirmedRevision::new(3), CraftingSize::Personal)
-            .expect("checked crafting token");
+    let inv_action = InputAction {
+        intent: ClientIntent::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Swap {
+                    slot: 1,
+                    hotbar: HotbarSlot::new(0).expect("hotbar"),
+                },
+            )
+            .expect("checked menu click"),
+        ),
+        container: None,
+        crafting: None,
+    };
     assert!(
-        InputTranslator::validate_batch(&action_with(new_token), provider.mirror(), &limits)
-            .is_ok(),
-        "the current crafting attribution still admits the intent"
+        InputTranslator::validate_batch(
+            &InputBatch::try_new(epoch, vec![inv_action]).expect("batch"),
+            provider.mirror(),
+            &limits
+        )
+        .is_ok(),
+        "inventory menu click admits without a crafting token"
     );
 
     let fixture = view_fixture();
@@ -739,8 +768,8 @@ fn pending_local_crafting_actions_never_debit_the_projection() {
     commit(&mut provider, Event::CraftingState(confirmed));
 
     let mut fixture = view_fixture();
-    fixture.admit_pending(9, ClientIntentKind::MoveCrafting);
-    fixture.admit_pending(10, ClientIntentKind::TakeCraftingOutput);
+    fixture.admit_pending(9, ClientIntentKind::MenuClick);
+    fixture.admit_pending(10, ClientIntentKind::MenuClick);
     let baseline = project_crafting(&fixture.view_of(&provider)).expect("baseline projects");
     assert_eq!(baseline.len(), 1);
     assert_eq!(crafting_view(&baseline[0]), confirmed);
@@ -783,11 +812,16 @@ fn pending_local_crafting_actions_never_debit_the_projection() {
     hotbar[0] = stack(ITEM_STONE, 3);
     commit(
         &mut provider,
-        Event::InventoryState(InventoryState::new(InventoryStateParts {
-            selected: HotbarSlot::new(0).expect("checked hotbar slot"),
-            hotbar,
-            backpack: [ItemStack::EMPTY; 27],
-        })),
+        Event::InventoryState(
+            InventoryState::try_new(InventoryStateParts {
+                selected: HotbarSlot::new(0).expect("checked hotbar slot"),
+                hotbar,
+                backpack: [ItemStack::EMPTY; 27],
+                armor: [ItemStack::EMPTY; 4],
+                carried: ItemStack::EMPTY,
+            })
+            .expect("checked inventory state"),
+        ),
     );
     let after_inventory =
         project_crafting(&fixture.view_of(&provider)).expect("projection still succeeds");

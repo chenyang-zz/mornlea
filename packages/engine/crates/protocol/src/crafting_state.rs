@@ -3,10 +3,8 @@ use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
-use crate::stack_move::CRAFTING_GRID_SLOTS;
-
-/// Array length form of the shared grid slot count.
-const CRAFTING_GRID_SLOTS_USIZE: usize = CRAFTING_GRID_SLOTS as usize;
+const CRAFTING_GRID_SLOTS: usize = 9;
+const CRAFTING_GRID_SLOTS_USIZE: usize = CRAFTING_GRID_SLOTS;
 
 /// Fixed crafting grid slot count carried by one payload. The grid command
 /// family already pins this count, so this module reuses that constant instead

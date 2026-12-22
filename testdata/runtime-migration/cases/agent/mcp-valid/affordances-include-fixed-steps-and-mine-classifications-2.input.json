@@ -32,7 +32,7 @@
         },
         "block_id": 2,
         "block_name": "stone",
-        "drop_item": "stone",
+        "drop_item": "cobblestone",
         "mine_semantics": "single_drop"
       },
       {

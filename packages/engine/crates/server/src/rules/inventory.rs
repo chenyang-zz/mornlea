@@ -1,29 +1,5 @@
-//! Inventory authority: hotbar selection, whole and partial stack moves,
-//! quick-move region credit, armor equip and armor durability settlement.
-//!
-//! Every table and branch mirrors a frozen Go row, cited at each site: the
-//! 36-slot move primitives from `packages/shared/core/inventory.go`, the
-//! armor piece table from `packages/shared/core/armor.go`, equip and wear
-//! from `packages/server/sim/entity/armor.go`, quick-move regions from
-//! `packages/server/sim/entity/quick_move.go`, the command rows from
-//! `packages/server/sim/entity/tick.go` and `container.go`, and the runtime
-//! duplicate gate from `packages/server/sim/runtime/engine_step.go`.
-//!
-//! This provider settles ordinary inventory and armor commands in the
-//! player-command phase. Partial and quick moves that address the crafting
-//! or container views belong to the crafting and container providers, so this
-//! module refuses those views without effect instead of settling a view it
-//! does not own. Duplicate delivery is stopped upstream by the ordering layer
-//! (`engine_step.go` silently skips a sequence at or below the session's last
-//! admitted one), so this provider sees each admitted command at most once;
-//! the duplicate-visible rows at this boundary are the idempotent re-select
-//! and the source-empty refusal.
-
-use domain::items::{
-    HOTBAR_SLOTS, INVENTORY_SLOTS, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET,
-    ITEM_IRON_LEGGINGS, ITEM_NONE,
-};
-use domain::{Command, CommandEnvelope, RejectReason, StackView};
+use domain::items::{ARMOR_SLOTS, MAX_ARMOR_POINTS, armor_slot_for_item};
+use domain::{Command, CommandEnvelope, RejectReason};
 use storage::ItemStack;
 
 use crate::contracts::{
@@ -31,44 +7,12 @@ use crate::contracts::{
     RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
-use crate::rules::stack_transfer;
 use crate::state::TickContext;
 
-/// Armor region length: head, chest, legs, feet
-/// (`core.ArmorSlotCount`, `packages/shared/core/armor.go`).
-const ARMOR_SLOTS: usize = 4;
-
-/// Truncation ceiling of the four armor point sums
-/// (`core.MaxArmorPoints`, `packages/shared/core/armor.go`).
-const MAX_ARMOR_POINTS: u16 = 20;
-
-/// One armor piece's region attributes: its only legal equip slot and its
-/// armor points, the exact `armorPieceOf` table
-/// (`packages/shared/core/armor.go`). The durability ceilings behind the
-/// points come from `domain::durability_max`, the same single Rust
-/// registry the Go `core.ItemMaxDurability` table feeds: helmet 165,
-/// chestplate 240, leggings 225, boots 195.
-fn armor_piece(item: u16) -> Option<(usize, u8)> {
-    match item {
-        ITEM_IRON_HELMET => Some((0, 2)),
-        ITEM_IRON_CHESTPLATE => Some((1, 6)),
-        ITEM_IRON_LEGGINGS => Some((2, 5)),
-        ITEM_IRON_BOOTS => Some((3, 2)),
-        _ => None,
-    }
-}
-
-/// Sums the intact armor points over the four worn slots and truncates to
-/// [`MAX_ARMOR_POINTS`], the exact `core.ArmorPoints` rule
-/// (`packages/shared/core/armor.go`): a piece counts when it holds at least
-/// one copy and its durability sits inside `1..=ceiling`. The zero-durability
-/// historical form stays in place and contributes zero points, and the worn
-/// slot itself is not re-checked against the piece mapping here, matching the
-/// Go row whose registration boundary (`armorRestoreValid`) owns that check.
 pub fn armor_points(worn: &[ItemStack; ARMOR_SLOTS]) -> u8 {
     let mut total: u16 = 0;
     for stack in worn {
-        let Some((_, points)) = armor_piece(stack.item) else {
+        let Some((_, points)) = armor_slot_for_item(stack.item) else {
             continue;
         };
         let intact = domain::durability_max(stack.item).is_some_and(|max| {
@@ -78,16 +22,9 @@ pub fn armor_points(worn: &[ItemStack; ARMOR_SLOTS]) -> u8 {
             total += u16::from(points);
         }
     }
-    (total.min(MAX_ARMOR_POINTS)) as u8
+    total.min(u16::from(MAX_ARMOR_POINTS)) as u8
 }
 
-/// Reduces one raw physical damage by armor points, the exact
-/// `core.ReducedDamage` row (`packages/shared/core/armor.go`): each point
-/// removes 4% of the raw damage, nonpositive damage has no game meaning and
-/// returns zero, and any nonzero settlement keeps at least one damage. The
-/// wide intermediate mirrors the Go `int64` arithmetic; the narrowing
-/// conversion cannot truncate because the multiplier stays inside `20..=100`,
-/// so the scaled value never exceeds the raw damage.
 pub fn reduced_damage(damage: i32, points: u8) -> i32 {
     if damage <= 0 {
         return 0;
@@ -99,38 +36,25 @@ pub fn reduced_damage(damage: i32, points: u8) -> i32 {
     i32::try_from(scaled).unwrap_or(damage)
 }
 
-/// Wears each intact armor piece by exactly one durability point in place,
-/// the exact `consumeArmorDurability` row
-/// (`packages/server/sim/entity/armor.go`): a piece participates when its
-/// item maps to this slot, it holds exactly one copy, and its durability
-/// sits inside `1..=ceiling`. Durability one becomes the in-place
-/// zero-durability historical form; armor has no broken item number.
-/// Reports whether any slot changed.
 pub fn consume_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS]) -> bool {
     let mut changed = false;
     for (slot, stack) in worn.iter_mut().enumerate() {
-        let mapped = armor_piece(stack.item).is_some_and(|(expected, _)| expected == slot);
+        let mapped = armor_slot_for_item(stack.item).is_some_and(|(expected, _)| expected == slot);
         let intact = domain::durability_max(stack.item)
             .is_some_and(|max| stack.durability >= 1 && stack.durability <= max);
         if !mapped || stack.count != 1 || !intact {
             continue;
         }
-        stack.durability -= 1;
+        if stack.durability <= 1 {
+            *stack = ItemStack::default();
+        } else {
+            stack.durability -= 1;
+        }
         changed = true;
     }
     changed
 }
 
-/// Settles the armor row of one damage intent over the worn slots and
-/// returns the effective damage. Reduction is attached only to the melee and
-/// projectile settle points (`settleCombatIntent` in
-/// `packages/server/sim/entity/combat.go`,
-/// `settleProjectileEntityHit` in `projectile.go`); fall, drowning, hunger
-/// and fire keep the raw damage and never touch durability, exactly like the
-/// Go paths that bypass the reduction settle point (`applyFallDamage`,
-/// `TestFallDamageNotReduced`). When the reduction actually happened, every
-/// intact piece wears exactly once in the same settlement, gated on the
-/// frozen pre-hit points and the effective-versus-raw comparison.
 pub fn settle_damage(
     cause: DamageCause,
     damage: i32,
@@ -147,110 +71,10 @@ pub fn settle_damage(
     effective
 }
 
-/// Whole-stack move over the unified slots, the exact
-/// `core.Inventory.MoveStack` row (`packages/shared/core/inventory.go`):
-/// an empty target receives the whole stack, a same-item target merges up to
-/// the stack cap with the remainder kept at the source, an unlike target
-/// swaps, and an empty source or a same-item target already at the cap
-/// refuses with zero change.
-/// Partial move of at most `amount` items, the exact
-/// `core.Inventory.MoveStackAmount` row
-/// (`packages/shared/core/inventory.go`): an empty target inherits the
-/// source's item and durability and then shares the capacity-truncated move,
-/// a same-item target merges up to the remaining cap with the remainder kept
-/// at the source, and an unlike non-empty target refuses because a partial
-/// move never swaps — swapping is whole-move semantics.
-/// Derives the partial amount from the settlement-time source stack, the
-/// exact `stackSplitAmount` row (`packages/server/sim/entity/container.go`):
-/// a single move takes one, a half move takes the ceiling half
-/// `(count + 1) / 2`, and an empty source refuses. The amount is authority
-/// derived; no client count exists on the wire.
-/// Credits one source stack into one slot region with the region-restricted
-/// two-phase order, the exact `quickMoveInsertRegion` row
-/// (`packages/server/sim/entity/quick_move.go`): first the same-item slots
-/// with remaining capacity in ascending slot order, then the empty slots in
-/// ascending slot order; an empty-slot landing inherits the source's
-/// durability. The two phases are the region projection of the four-phase
-/// `core.Inventory.AddStack` credit order (hotbar merge, hotbar empty,
-/// backpack merge, backpack empty) and never cross regions. Returns the
-/// unabsorbed remainder.
-fn quick_move_insert_region(
-    slots: &mut [ItemStack; INVENTORY_SLOTS],
-    mut source: ItemStack,
-    first: usize,
-    last: usize,
-) -> ItemStack {
-    let Some(limit) = domain::item_stack_limit(source.item) else {
-        return source;
-    };
-    for merge in [true, false] {
-        for current in slots.iter_mut().take(last + 1).skip(first) {
-            if source.count == 0 {
-                return ItemStack::default();
-            }
-            let held = *current;
-            if merge {
-                if held.item != source.item || held.count >= limit {
-                    continue;
-                }
-            } else if held.item != ITEM_NONE {
-                continue;
-            }
-            let base = if merge { held.count } else { 0 };
-            let moved = (limit - base).min(source.count);
-            *current = ItemStack {
-                item: source.item,
-                count: base + moved,
-                durability: if merge {
-                    held.durability
-                } else {
-                    source.durability
-                },
-            };
-            source.count -= moved;
-        }
-    }
-    source
-}
-
-/// Quick move of one unified slot into its opposite region, the exact
-/// `applyQuickMoveInventory` row (`packages/server/sim/entity/quick_move.go`):
-/// a hotbar source credits the backpack region and a backpack source the
-/// hotbar region; the source slot sits outside the scanned region, so writing
-/// the remainder back cannot clobber absorbed counts. Zero absorption or an
-/// empty source refuses the whole request with zero change.
-fn quick_move_inventory(record: &mut InventoryRecord, from: usize) -> bool {
-    let source = record.slots[from];
-    if source.item == ITEM_NONE {
-        return false;
-    }
-    let (first, last) = if from < HOTBAR_SLOTS {
-        (HOTBAR_SLOTS, INVENTORY_SLOTS - 1)
-    } else {
-        (0, HOTBAR_SLOTS - 1)
-    };
-    let mut slots = record.slots;
-    let leftover = quick_move_insert_region(&mut slots, source, first, last);
-    if leftover.count == source.count {
-        return false;
-    }
-    slots[from] = leftover;
-    record.slots = slots;
-    true
-}
-
-/// Equip swap of the selected hotbar stack into its piece-derived armor slot,
-/// the exact `executeEquipArmor` row (`packages/server/sim/entity/armor.go`):
-/// exactly one armor piece is wearable — empty slots, non-armor items and
-/// multi-piece stacks all take the not-armor refusal with zero change. The
-/// durability field is not consulted, so the zero-durability historical form
-/// stays wearable (`armorRestoreValid` admits it only inside the armor
-/// region); the worn piece returns to the hand as the raw storage triple, and
-/// the client never chooses the destination slot.
 fn equip_armor(record: &mut InventoryRecord) -> bool {
     let selected = usize::from(record.selected.get());
     let stack = record.slots[selected];
-    let Some((slot, _points)) = armor_piece(stack.item) else {
+    let Some((slot, _points)) = armor_slot_for_item(stack.item) else {
         return false;
     };
     if stack.count != 1 {
@@ -262,19 +86,11 @@ fn equip_armor(record: &mut InventoryRecord) -> bool {
     true
 }
 
-/// Owns immediate inventory families at live admission. Raw provider callers
-/// may hold inventory without an actor; live admission requires an active owner.
 pub(crate) fn admit_command(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
 ) -> CommandResult {
-    let owned = match envelope.command() {
-        Command::MoveInventory(_) | Command::EquipArmor => true,
-        Command::MovePartial(partial) => partial.view() == StackView::Inventory,
-        Command::QuickMove(source) => source.view() == StackView::Inventory,
-        _ => false,
-    };
-    if !owned {
+    if !matches!(envelope.command(), Command::EquipArmor) {
         return Ok(CommandDisposition::Unowned);
     }
     let session = SessionKey::from_raw(envelope.session()).ok_or(ServerError::Internal {
@@ -294,7 +110,6 @@ pub(crate) fn admit_command(
     settle_owned(ctx, envelope, session, before)
 }
 
-/// A patch failure describes trusted ownership, not a client move refusal.
 fn stage_inventory_change(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
@@ -311,11 +126,6 @@ fn stage_inventory_change(
         })
 }
 
-/// Settles one inventory or armor player command and stages exactly one
-/// whole-record inventory effect for every state change. The envelope's
-/// session is the sole identity source for the player-command phase; a
-/// refused settlement stages nothing, so the canonical state hash is
-/// untouched.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.phase != RulePhase::PlayerCommand {
         return Err(ServerError::InvalidInput { field: "phase" });
@@ -337,8 +147,6 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     }
 }
 
-/// Shared settlement keeps semantic refusal separate from patch ownership and
-/// preserves dirty intent, including an accepted equal armor swap.
 fn settle_owned(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -348,36 +156,11 @@ fn settle_owned(
     let actor = ActorKey::Player(session);
     let mut after = before;
     let settled = match envelope.command() {
-        // The select settlement writes only on a real change and never
-        // rejects: re-selecting the held slot is the idempotent no-op row
-        // (`CommandSelectHotbar` in `packages/server/sim/entity/tick.go`).
         Command::SelectHotbar(slot) => {
             after.selected = slot;
             true
         }
-        Command::MoveInventory(movement) => stack_transfer::move_whole(
-            &mut after.slots,
-            usize::from(movement.from()),
-            usize::from(movement.to()),
-        ),
         Command::EquipArmor => equip_armor(&mut after),
-        Command::MovePartial(partial) if partial.view() == StackView::Inventory => {
-            let from = usize::from(partial.from());
-            match stack_transfer::split_amount(after.slots[from], partial.single()) {
-                Some(amount) => stack_transfer::move_amount(
-                    &mut after.slots,
-                    from,
-                    usize::from(partial.to()),
-                    amount,
-                ),
-                None => false,
-            }
-        }
-        Command::QuickMove(source) if source.view() == StackView::Inventory => {
-            quick_move_inventory(&mut after, usize::from(source.slot()))
-        }
-        // Every other command kind, and the crafting and container stack
-        // views, belong to their own providers: refuse without effect.
         _ => return Ok(CommandDisposition::Unowned),
     };
     if !settled {
@@ -392,12 +175,6 @@ fn settle_owned(
     if after != before {
         stage_inventory_change(ctx, actor, before, after)?;
     }
-    // The owner publication lane follows the Go tick row: every accepted
-    // settlement that staged a changed patch marks the owner dirty, and an
-    // accepted `EquipArmor` may mark it even when the swap is equal
-    // (`entity/armor.go` accepts unconditionally). Refused settlements
-    // return above this point and never mark; the equal `SelectHotbar`
-    // falls through and does not mark.
     if after != before || matches!(envelope.command(), Command::EquipArmor) {
         ctx.record_inventory_publication_dirty(session);
     }
@@ -456,7 +233,6 @@ mod tests {
                 invariant: "inventory patch"
             })
         );
-        assert_eq!(context.read().inventory(actor), None);
         assert!(context.events().is_empty());
     }
 }

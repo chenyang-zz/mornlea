@@ -144,19 +144,84 @@ fn decode_container_ref(value: &BoundaryValue) -> Result<ContainerRef, ClientErr
     ContainerRef::try_new(chunk, kind, slot, generation).map_err(|_| ClientError::InvalidInput)
 }
 
-/// Decodes the container-reference tag the stack views reuse.
-fn decode_stack_view(value: &BoundaryValue) -> Result<StackView, ClientError> {
+fn decode_menu_target(value: &BoundaryValue) -> Result<MenuTarget, ClientError> {
     let (tag, payload) = value.tag().ok_or(ClientError::InvalidInput)?;
     match tag {
         "Inventory" => {
             nullary(payload)?;
-            Ok(StackView::Inventory)
+            Ok(MenuTarget::Inventory)
         }
-        "Crafting" => {
+        "Workbench" => {
             nullary(payload)?;
-            Ok(StackView::Crafting)
+            Ok(MenuTarget::Workbench)
         }
-        "Container" => Ok(StackView::Container(decode_container_ref(payload)?)),
+        "Container" => Ok(MenuTarget::Container(decode_container_ref(payload)?)),
+        _ => Err(ClientError::InvalidInput),
+    }
+}
+
+fn decode_menu_action(value: &BoundaryValue) -> Result<MenuAction, ClientError> {
+    let (tag, payload) = value.tag().ok_or(ClientError::InvalidInput)?;
+    match tag {
+        "Pickup" => {
+            payload.exact_fields(&["slot", "primary"])?;
+            Ok(MenuAction::Pickup {
+                slot: u8_from(required(payload, "slot")?)?,
+                primary: required(payload, "primary")?.as_bool()?,
+            })
+        }
+        "ThrowCarried" => {
+            payload.exact_fields(&["primary"])?;
+            Ok(MenuAction::ThrowCarried {
+                primary: required(payload, "primary")?.as_bool()?,
+            })
+        }
+        "QuickMove" => {
+            payload.exact_fields(&["slot"])?;
+            Ok(MenuAction::QuickMove {
+                slot: u8_from(required(payload, "slot")?)?,
+            })
+        }
+        "Swap" => {
+            payload.exact_fields(&["slot", "hotbar"])?;
+            let hotbar = u8_from(required(payload, "hotbar")?)?;
+            Ok(MenuAction::Swap {
+                slot: u8_from(required(payload, "slot")?)?,
+                hotbar: HotbarSlot::new(hotbar).map_err(into_error)?,
+            })
+        }
+        "ThrowSlot" => {
+            payload.exact_fields(&["slot", "whole"])?;
+            Ok(MenuAction::ThrowSlot {
+                slot: u8_from(required(payload, "slot")?)?,
+                whole: required(payload, "whole")?.as_bool()?,
+            })
+        }
+        "QuickCraftStart" => {
+            payload.exact_fields(&["mode"])?;
+            let mode = match required(payload, "mode")?.as_text()? {
+                "EvenSplit" => DragMode::EvenSplit,
+                "SingleEach" => DragMode::SingleEach,
+                _ => return Err(ClientError::InvalidInput),
+            };
+            Ok(MenuAction::QuickCraftStart { mode })
+        }
+        "QuickCraftAdd" => {
+            payload.exact_fields(&["slot"])?;
+            Ok(MenuAction::QuickCraftAdd {
+                slot: u8_from(required(payload, "slot")?)?,
+            })
+        }
+        "QuickCraftEnd" => {
+            nullary(payload)?;
+            Ok(MenuAction::QuickCraftEnd)
+        }
+        "PickupAll" => {
+            payload.exact_fields(&["slot"])?;
+            Ok(MenuAction::PickupAll {
+                slot: u8_from(required(payload, "slot")?)?,
+            })
+        }
         _ => Err(ClientError::InvalidInput),
     }
 }
@@ -230,34 +295,11 @@ fn decode_intent_payload(tag: &str, payload: &BoundaryValue) -> Result<ClientInt
                 _ => ClientIntent::PlaceWater(look),
             }
         }
-        "MoveInventory" => {
-            payload.exact_fields(&["from", "to"])?;
-            let from = u8_from(required(payload, "from")?)?;
-            let to = u8_from(required(payload, "to")?)?;
-            ClientIntent::MoveInventory(InventoryMove::try_new(from, to).map_err(into_error)?)
-        }
-        "MoveCrafting" => {
-            payload.exact_fields(&["from", "to"])?;
-            let from = u8_from(required(payload, "from")?)?;
-            let to = u8_from(required(payload, "to")?)?;
-            ClientIntent::MoveCrafting(CraftingMove::try_new(from, to).map_err(into_error)?)
-        }
-        "MoveContainer" => {
-            payload.exact_fields(&["container", "from", "to"])?;
-            let container = decode_container_ref(required(payload, "container")?)?;
-            let from = u8_from(required(payload, "from")?)?;
-            let to = u8_from(required(payload, "to")?)?;
-            ClientIntent::MoveContainer(
-                ContainerMove::try_new(
-                    container.chunk(),
-                    container.kind(),
-                    container.slot(),
-                    container.generation(),
-                    from,
-                    to,
-                )
-                .map_err(into_error)?,
-            )
+        "MenuClick" => {
+            payload.exact_fields(&["target", "action"])?;
+            let target = decode_menu_target(required(payload, "target")?)?;
+            let action = decode_menu_action(required(payload, "action")?)?;
+            ClientIntent::MenuClick(MenuClick::try_new(target, action).map_err(into_error)?)
         }
         "CloseContainer" => {
             nullary(payload)?;
@@ -267,35 +309,9 @@ fn decode_intent_payload(tag: &str, payload: &BoundaryValue) -> Result<ClientInt
             nullary(payload)?;
             ClientIntent::DropSelectedItem
         }
-        "TakeCraftingOutput" => {
-            nullary(payload)?;
-            ClientIntent::TakeCraftingOutput
-        }
         "EquipArmor" => {
             nullary(payload)?;
             ClientIntent::EquipArmor
-        }
-        "MovePartial" => {
-            payload.exact_fields(&["view", "from", "to", "single"])?;
-            let view = decode_stack_view(required(payload, "view")?)?;
-            let from = u8_from(required(payload, "from")?)?;
-            let to = u8_from(required(payload, "to")?)?;
-            let single = required(payload, "single")?.as_bool()?;
-            ClientIntent::MovePartial(
-                PartialMove::try_new(view, from, to, single).map_err(into_error)?,
-            )
-        }
-        "QuickMove" => {
-            payload.exact_fields(&["view", "slot"])?;
-            let view = decode_stack_view(required(payload, "view")?)?;
-            let slot = u8_from(required(payload, "slot")?)?;
-            ClientIntent::QuickMove(StackSource::try_new(view, slot).map_err(into_error)?)
-        }
-        "DropStack" => {
-            payload.exact_fields(&["view", "slot"])?;
-            let view = decode_stack_view(required(payload, "view")?)?;
-            let slot = u8_from(required(payload, "slot")?)?;
-            ClientIntent::DropStack(StackSource::try_new(view, slot).map_err(into_error)?)
         }
         "Chat" => {
             payload.exact_fields(&["text"])?;

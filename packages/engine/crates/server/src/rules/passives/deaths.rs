@@ -206,6 +206,7 @@ pub(super) fn stage_runtime(
         eating: None,
         bow: None,
         path: None,
+        drag: None,
         aux,
     }))
     .map_err(|_| ServerError::Internal {

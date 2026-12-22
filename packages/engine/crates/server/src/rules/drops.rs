@@ -10,11 +10,12 @@ use crate::core::contracts::{
     PhaseReport, Resource, RuleCall, RuleEffect, RulePhase, RuleReject, ServerError, SessionKey,
 };
 use crate::core::state::TickContext;
-use crate::rules::crafting::{add_stack, can_repack, grid_extent, set_view_slot, view_slot};
-use domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason, StackView};
+use crate::rules::crafting::{add_stack, can_repack};
+use domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason};
 use storage::ItemStack;
 
 const MAX_ACTIVE_KEYS: usize = 200;
+const MAX_DROP_BATCH_STACKS: usize = 36;
 /// Pickup candidates are the Active players, at most one per online player.
 const MAX_ACTIVE_PLAYERS: usize = MAX_PLAYERS as usize;
 
@@ -200,29 +201,71 @@ impl PlayerDropFailure {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DropActorGate {
+    RequireActive,
+    AnyLifecycle,
+}
+
 /// Prepare one foot-position output without debiting its source. Container
 /// settlement reuses this check, then atomically stages its own source debit.
+#[cfg(test)]
 pub(crate) fn prepare_player_drop_checked(
     ctx: &TickContext<'_>,
     session: SessionKey,
     sequence: u64,
     stack: ItemStack,
 ) -> Result<DropBatch, PlayerDropFailure> {
-    prepare_player_drop_inner(ctx, session, sequence, stack, true)
+    prepare_player_drop_inner(ctx, session, sequence, stack, DropActorGate::RequireActive)
 }
 
-// Panel settlement uses current state after admission; recovery does not repeat its Active gate.
-fn prepare_player_drop_inner(
+pub(crate) fn prepare_player_drops_checked(
     ctx: &TickContext<'_>,
     session: SessionKey,
-    sequence: u64,
-    stack: ItemStack,
-    require_active: bool,
-) -> Result<DropBatch, PlayerDropFailure> {
+    base_sequence: u64,
+    stacks: &[ItemStack],
+    actor_gate: DropActorGate,
+) -> Result<Vec<DropBatch>, PlayerDropFailure> {
+    if stacks.is_empty() {
+        return Ok(Vec::new());
+    }
     let view = ctx.read();
+    let (actor_dim, origin, pickup_delay) = player_drop_context(&view, session, actor_gate)?;
+    let mut rehearsal = view.drop_rehearsal();
+    let mut batches = Vec::with_capacity(stacks.len().div_ceil(MAX_DROP_BATCH_STACKS));
+    for (index, chunk) in stacks.chunks(MAX_DROP_BATCH_STACKS).enumerate() {
+        let batch = DropBatch::try_new(
+            DropSource::Panel {
+                session,
+                sequence: base_sequence.wrapping_add(index as u64),
+            },
+            actor_dim,
+            origin,
+            chunk.to_vec(),
+            pickup_delay,
+        )
+        .map_err(PlayerDropFailure::Trusted)?;
+        rehearsal.try_insert(&batch).map_err(|error| match error {
+            RuleReject::Wire(RejectReason::DropCapacity) => {
+                PlayerDropFailure::Refused(RejectReason::DropCapacity)
+            }
+            other => PlayerDropFailure::Trusted(other),
+        })?;
+        batches.push(batch);
+    }
+    Ok(batches)
+}
+
+fn player_drop_context(
+    view: &crate::core::state::AuthorityReadView<'_>,
+    session: SessionKey,
+    actor_gate: DropActorGate,
+) -> Result<(Dimension, domain::FiniteVec3, u8), PlayerDropFailure> {
     let actor = view
         .actor(ActorKey::Player(session))
-        .filter(|actor| !require_active || actor.lifecycle == ActorLifecycle::Active)
+        .filter(|actor| {
+            actor_gate == DropActorGate::AnyLifecycle || actor.lifecycle == ActorLifecycle::Active
+        })
         .ok_or(PlayerDropFailure::Refused(RejectReason::PlayerNotReady))?;
     let origin = actor.motion.position();
     // Check in f64 before narrowing: the f32 representation of i32::MAX
@@ -247,21 +290,22 @@ fn prepare_player_drop_inner(
         .ok_or(PlayerDropFailure::Trusted(RuleReject::Wire(
             RejectReason::InvalidInput,
         )))?;
-    let batch = DropBatch::try_new(
-        DropSource::Panel { session, sequence },
+    Ok((
         actor.dimension,
         origin,
-        vec![stack],
         environment.tunables.player_drop_pickup_delay_ticks(),
-    )
-    .map_err(PlayerDropFailure::Trusted)?;
-    view.check_drop_batch(&batch).map_err(|error| match error {
-        RuleReject::Wire(RejectReason::DropCapacity) => {
-            PlayerDropFailure::Refused(RejectReason::DropCapacity)
-        }
-        other => PlayerDropFailure::Trusted(other),
-    })?;
-    Ok(batch)
+    ))
+}
+
+fn prepare_player_drop_inner(
+    ctx: &TickContext<'_>,
+    session: SessionKey,
+    sequence: u64,
+    stack: ItemStack,
+    actor_gate: DropActorGate,
+) -> Result<DropBatch, PlayerDropFailure> {
+    let mut batches = prepare_player_drops_checked(ctx, session, sequence, &[stack], actor_gate)?;
+    Ok(batches.pop().expect("single stack yields one batch"))
 }
 
 /// Preserve the typed raw drop contract while the live adapter retains provenance.
@@ -274,8 +318,6 @@ pub fn settle_command(
 
 fn owns_inline(command: Command) -> bool {
     matches!(command, Command::DropSelectedItem)
-        || matches!(command, Command::DropStack(source)
-            if matches!(source.view(), StackView::Inventory | StackView::Crafting))
 }
 
 /// Live owner absence is an invariant; lifecycle refusal remains ordinary.
@@ -316,21 +358,6 @@ pub(crate) fn admit_inline(ctx: &mut TickContext<'_>, envelope: &CommandEnvelope
     }
     if !check_inline_owner(ctx, envelope, true)? {
         return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
-    }
-    if let Command::DropStack(source) = envelope.command()
-        && source.view() == StackView::Crafting
-        && source.slot() < 9
-    {
-        let session = SessionKey::from_raw(envelope.session()).expect("checked session");
-        let extent = grid_extent(
-            ctx.read()
-                .inventory(ActorKey::Player(session))
-                .expect("checked owner")
-                .crafting_size,
-        );
-        if source.slot() >= extent * extent {
-            return Ok(CommandDisposition::Refused(RejectReason::InvalidSlot));
-        }
     }
     ctx.defer(*envelope, RulePhase::Interaction)?;
     Ok(CommandDisposition::Settled(PhaseReport {
@@ -400,42 +427,17 @@ fn settle_owned(
             source.count = 1;
             source
         }
-        Command::DropStack(source) => {
-            let slot = usize::from(source.slot());
-            match source.view() {
-                StackView::Inventory => {
-                    let stack = before.slots[slot];
-                    after.slots[slot] = ItemStack::default();
-                    stack
-                }
-                StackView::Crafting => {
-                    let extent = usize::from(grid_extent(before.crafting_size));
-                    if slot < 9 && slot >= extent * extent {
-                        return Err(PlayerDropFailure::Refused(RejectReason::InvalidSlot));
-                    }
-                    let stack = view_slot(&before, slot);
-                    set_view_slot(&mut after, slot, ItemStack::default());
-                    stack
-                }
-                StackView::Container(_) => {
-                    return Err(PlayerDropFailure::Refused(RejectReason::InvalidInput));
-                }
-            }
-        }
         _ => return Err(PlayerDropFailure::Refused(RejectReason::InvalidInput)),
     };
     if source.count == 0 {
         return Err(PlayerDropFailure::Refused(RejectReason::InvalidSlot));
     }
-    if matches!(envelope.command(), Command::DropStack(_))
-        && !after.slots.iter().all(ItemStack::is_valid)
-    {
-        return Err(PlayerDropFailure::Refused(RejectReason::InvalidInput));
-    }
-    let batch =
-        prepare_player_drop_inner(ctx, session, envelope.sequence(), source, require_active)?;
-    // A debit frees capacity; repacking crafting inputs would add a credit-only
-    // veto absent from the source command contract.
+    let actor_gate = if require_active {
+        DropActorGate::RequireActive
+    } else {
+        DropActorGate::AnyLifecycle
+    };
+    let batch = prepare_player_drop_inner(ctx, session, envelope.sequence(), source, actor_gate)?;
     ctx.stage(RuleEffect::Compound(vec![
         RuleEffect::Inventory(
             InventoryPatch::try_new(actor, before, after).map_err(PlayerDropFailure::Trusted)?,
@@ -443,13 +445,7 @@ fn settle_owned(
         RuleEffect::Drops(batch),
     ]))
     .map_err(PlayerDropFailure::Trusted)?;
-    // A grid debit still publishes inventory intent even when the pack is equal.
     ctx.record_inventory_publication_dirty(session);
-    if matches!(envelope.command(), Command::DropStack(source)
-        if source.view() == StackView::Crafting && source.slot() < 9)
-    {
-        ctx.record_crafting_publication_dirty(session);
-    }
     Ok(PhaseReport {
         examined: 1,
         applied: 1,

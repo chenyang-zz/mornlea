@@ -1,0 +1,19 @@
+{
+  "kind": "ok",
+  "category": "packet",
+  "fields": {
+    "sequence": "7",
+    "target_kind": 0,
+    "container": {
+      "dimension": 0,
+      "chunk_x": 0,
+      "chunk_z": 0,
+      "kind": 0,
+      "slot": 0,
+      "generation": 0
+    },
+    "action": 0,
+    "slot": 44,
+    "param": 1
+  }
+}

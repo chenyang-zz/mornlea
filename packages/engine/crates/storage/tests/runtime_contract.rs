@@ -1695,6 +1695,22 @@ fn player_armor_section_is_the_fixed_twenty_byte_tail() {
         &plain[plain.len() - 20..],
         "the armor fixture must carry nonzero bytes for the tail assertion"
     );
+
+    let mut wrong_slot = save.clone();
+    wrong_slot.armor[0] = ItemStack {
+        item: 59,
+        count: 1,
+        durability: 120,
+    };
+    assert!(encode_player(&wrong_slot).is_err());
+
+    let mut broken = save;
+    broken.armor[1] = ItemStack {
+        item: 59,
+        count: 1,
+        durability: 0,
+    };
+    assert!(encode_player(&broken).is_err());
 }
 
 #[test]
@@ -1898,6 +1914,7 @@ fn synthetic_chunk() -> Chunk {
         },
         progress_ticks: 120,
         burn_ticks: 900,
+        burn_total: 1600,
     };
     furnaces[1] = FurnaceSlot {
         generation: 6,
@@ -2130,6 +2147,7 @@ fn chunk_encode_rejects_invalid_saves() {
         output: ItemStack::default(),
         progress_ticks: 200,
         burn_ticks: 0,
+        burn_total: 0,
     };
     assert!(encode_chunk(&broken_furnace).is_err());
 }
@@ -2296,12 +2314,12 @@ fn armor_fixture_stacks() -> [ItemStack; 4] {
         ItemStack {
             item: 59,
             count: 1,
-            durability: 0,
+            durability: 120,
         },
         ItemStack {
             item: 60,
-            count: 0,
-            durability: 165,
+            count: 1,
+            durability: 100,
         },
         ItemStack::default(),
     ]

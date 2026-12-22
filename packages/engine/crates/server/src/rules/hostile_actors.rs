@@ -391,6 +391,7 @@ impl HostileEntry {
             eating: None,
             bow: None,
             path: self.path.clone(),
+            drag: None,
             aux: ActorAux::Hostile {
                 distant_ticks: self.distant_ticks,
                 shoot_cooldown: self.shoot_cooldown,

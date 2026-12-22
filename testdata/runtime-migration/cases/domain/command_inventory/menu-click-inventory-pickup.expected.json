@@ -1,0 +1,11 @@
+{
+  "kind": "ok",
+  "category": "menu-click",
+  "fields": {
+    "sequence": "1",
+    "target": "inventory",
+    "action": "pickup",
+    "slot": 44,
+    "primary": true
+  }
+}

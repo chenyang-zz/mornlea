@@ -30,5 +30,6 @@
   },
   "progress_ticks": 0,
   "burn_ticks": 0,
-  "items": []
+  "items": [],
+  "burn_total": 0
 }

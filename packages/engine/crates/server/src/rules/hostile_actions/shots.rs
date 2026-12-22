@@ -102,6 +102,7 @@ pub(super) fn settle_shot(
             eating: None,
             bow: None,
             path: None,
+            drag: None,
             aux: ActorAux::Hostile {
                 distant_ticks,
                 shoot_cooldown: SHOT_COOLDOWN,

@@ -64,6 +64,7 @@ impl ContainerState {
                 ContainerSlots::Furnace {
                     slots: [slot.input, slot.fuel, slot.output],
                     fuel: u32::from(slot.burn_ticks),
+                    burn_total: u32::from(slot.burn_total),
                     progress: u32::from(slot.progress_ticks),
                 }
             }
@@ -181,6 +182,7 @@ impl ContainerState {
                 ContainerSlots::Furnace {
                     slots,
                     fuel,
+                    burn_total,
                     progress,
                 },
                 ContainerKind::Furnace,
@@ -190,6 +192,7 @@ impl ContainerState {
                     fuel: slots[1],
                     output: slots[2],
                     burn_ticks: u16::try_from(*fuel).map_err(|_| invalid())?,
+                    burn_total: u16::try_from(*burn_total).map_err(|_| invalid())?,
                     progress_ticks: u8::try_from(*progress).map_err(|_| invalid())?,
                     ..self.furnaces[index]
                 };
@@ -294,6 +297,7 @@ pub(crate) fn validate_slots(record: &ContainerRecord) -> Result<(), RuleReject>
             ContainerSlots::Furnace {
                 slots,
                 fuel,
+                burn_total,
                 progress,
             },
             ContainerKind::Furnace,
@@ -304,6 +308,7 @@ pub(crate) fn validate_slots(record: &ContainerRecord) -> Result<(), RuleReject>
             fuel: slots[1],
             output: slots[2],
             burn_ticks: u16::try_from(*fuel).map_err(|_| invalid())?,
+            burn_total: u16::try_from(*burn_total).map_err(|_| invalid())?,
             progress_ticks: u8::try_from(*progress).map_err(|_| invalid())?,
             ..Default::default()
         }

@@ -68,6 +68,14 @@ pub enum ActorAux {
     },
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MenuDragState {
+    pub target: MenuTarget,
+    pub mode: DragMode,
+    pub len: u8,
+    pub slots: [u8; 63],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActorRuntime {
     pub key: ActorKey,
@@ -88,6 +96,7 @@ pub struct ActorRuntime {
     pub eating: Option<EatingProgress>,
     pub bow: Option<BowProgress>,
     pub path: Option<PathState>,
+    pub drag: Option<MenuDragState>,
     pub aux: ActorAux,
 }
 

@@ -260,6 +260,7 @@ fn passive_runtime(key: ActorKey) -> ActorRuntime {
         unreachable!()
     };
     ActorRuntime {
+        drag: None,
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -335,6 +336,7 @@ fn control(primary: bool) -> PlayerControl {
 
 fn bow_runtime(actor: ActorKey, primary: bool, ticks: Option<u16>) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: actor,
         controls: Some(control(primary)),
         locomotion: domain::LocomotionState::default(),

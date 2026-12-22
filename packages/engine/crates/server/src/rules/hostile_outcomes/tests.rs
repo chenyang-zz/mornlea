@@ -100,6 +100,7 @@ fn unit_player(key: SessionKey, position: [f32; 3]) -> ActorRecord {
 
 fn unit_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),

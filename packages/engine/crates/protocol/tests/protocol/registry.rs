@@ -107,22 +107,16 @@ fn client_variant(packet: &ClientPacket) -> &'static str {
         ClientPacket::RequestChunkResync(_) => "RequestChunkResync",
         ClientPacket::KeepAliveReply(_) => "KeepAliveReply",
         ClientPacket::SelectHotbar(_) => "SelectHotbar",
-        ClientPacket::MoveInventoryStack(_) => "MoveInventoryStack",
-        ClientPacket::MoveCraftingStack(_) => "MoveCraftingStack",
+        ClientPacket::MenuClick(_) => "MenuClick",
         ClientPacket::OpenContainer(_) => "OpenContainer",
-        ClientPacket::MoveContainerStack(_) => "MoveContainerStack",
         ClientPacket::CloseContainer(_) => "CloseContainer",
         ClientPacket::DropSelectedItem(_) => "DropSelectedItem",
         ClientPacket::ChatCommand(_) => "ChatCommand",
         ClientPacket::TillSoil(_) => "TillSoil",
         ClientPacket::BoneMeal(_) => "BoneMeal",
-        ClientPacket::TakeCraftingOutput(_) => "TakeCraftingOutput",
         ClientPacket::CollectWater(_) => "CollectWater",
         ClientPacket::PlaceWater(_) => "PlaceWater",
         ClientPacket::EquipArmor(_) => "EquipArmor",
-        ClientPacket::MoveStackPartial(_) => "MoveStackPartial",
-        ClientPacket::QuickMoveStack(_) => "QuickMoveStack",
-        ClientPacket::DropStack(_) => "DropStack",
     }
 }
 
@@ -410,95 +404,40 @@ const KEEP_ALIVE_REPLY_WIRE: [u8; 8] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 /// `decode-valid` corpus case.
 const SELECT_HOTBAR_WIRE: [u8; 9] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08];
 
-/// The reviewed 10-byte MoveInventoryStack payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const MOVE_INVENTORY_STACK_WIRE: [u8; 10] =
-    [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23];
+const MENU_CLICK_WIRE: [u8; 30] = [
+    0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x01,
+];
 
-/// The reviewed 10-byte MoveCraftingStack payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const MOVE_CRAFTING_STACK_WIRE: [u8; 10] =
-    [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x2c];
-
-/// The reviewed 16-byte OpenContainer payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const OPEN_CONTAINER_WIRE: [u8; 16] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0xc0, 0x3f,
 ];
 
-/// The reviewed 28-byte MoveContainerStack payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const MOVE_CONTAINER_STACK_WIRE: [u8; 28] = [
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00, 0x00, 0x00, 0x00, 0x25,
-];
-
-/// The reviewed 8-byte CloseContainer payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const CLOSE_CONTAINER_WIRE: [u8; 8] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/// The reviewed 8-byte DropSelectedItem payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const DROP_SELECTED_ITEM_WIRE: [u8; 8] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/// The reviewed 13-byte ChatCommand payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const CHAT_COMMAND_WIRE: [u8; 13] = [
     0x0c, 0x40, 0x6d, 0x69, 0x72, 0x61, 0x20, 0x66, 0x6f, 0x6c, 0x6c, 0x6f, 0x77,
 ];
 
-/// The reviewed 16-byte TillSoil payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const TILL_SOIL_WIRE: [u8; 16] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0xc0, 0x3f,
 ];
 
-/// The reviewed 16-byte BoneMeal payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const BONE_MEAL_WIRE: [u8; 16] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0xc0, 0x3f,
 ];
 
-/// The reviewed 8-byte TakeCraftingOutput payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const TAKE_CRAFTING_OUTPUT_WIRE: [u8; 8] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-
-/// The reviewed 16-byte CollectWater payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const COLLECT_WATER_WIRE: [u8; 16] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0xc0, 0x3f,
 ];
 
-/// The reviewed 16-byte PlaceWater payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PLACE_WATER_WIRE: [u8; 16] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0xc0, 0x3f,
 ];
 
-/// The reviewed 8-byte EquipArmor payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const EQUIP_ARMOR_WIRE: [u8; 8] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-
-/// The reviewed 30-byte MoveStackPartial payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const MOVE_STACK_PARTIAL_WIRE: [u8; 30] = [
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
-    0x02, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x01, 0x00, 0x00, 0x00, 0x02, 0x24, 0x3e, 0x01,
-];
-
-/// The reviewed 28-byte QuickMoveStack payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const QUICK_MOVE_STACK_WIRE: [u8; 28] = [
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x2c,
-];
-
-/// The reviewed 28-byte DropStack payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
-const DROP_STACK_WIRE: [u8; 28] = [
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23,
-];
 
 /// The reviewed 24-byte LoginSuccess payload: the Go encoder's output for the
 /// `decode-zero-seed` corpus case.
@@ -609,7 +548,7 @@ const REMOTE_PLAYER_STATES_WIRE: [u8; 91] = [
 
 /// The reviewed 181-byte InventoryState payload: the Go encoder's output for the
 /// `decode-valid` corpus case.
-const INVENTORY_STATE_WIRE: [u8; 181] = [
+const INVENTORY_STATE_WIRE: [u8; 206] = [
     0x08, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x01, 0x3c, 0x00, 0x02, 0x00,
@@ -621,7 +560,8 @@ const INVENTORY_STATE_WIRE: [u8; 181] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x01, 0x00, 0x09, 0x00, 0x00,
+    0x01, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
 /// The reviewed 61-byte ItemDropUpserts payload: the Go encoder's output for the
@@ -642,10 +582,10 @@ const ITEM_DROP_REMOVES_WIRE: [u8; 26] = [
 
 /// The reviewed 36-byte FurnaceState payload: the Go encoder's output for the
 /// `decode-valid` corpus case.
-const FURNACE_STATE_WIRE: [u8; 36] = [
+const FURNACE_STATE_WIRE: [u8; 38] = [
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00,
     0x00, 0x00, 0x35, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x00, 0x00, 0x36, 0x00, 0x01, 0x00,
-    0x00, 0xc7, 0x40, 0x06,
+    0x00, 0xc7, 0x40, 0x06, 0x40, 0x06,
 ];
 
 /// The reviewed 18-byte ContainerClosed payload: the Go encoder's output for the
@@ -911,18 +851,8 @@ registry_cases! {
             state: State::Play,
             id: 6,
         },
-        payload: &MOVE_INVENTORY_STACK_WIRE,
-        variant: "MoveInventoryStack",
-        reencode: Reencode::Bytes,
-    }
-    dispatch_client_play_seven_move_crafting_stack => {
-        key: PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Play,
-            id: 7,
-        },
-        payload: &MOVE_CRAFTING_STACK_WIRE,
-        variant: "MoveCraftingStack",
+        payload: &MENU_CLICK_WIRE,
+        variant: "MenuClick",
         reencode: Reencode::Bytes,
     }
     dispatch_client_play_eight_open_container => {
@@ -933,16 +863,6 @@ registry_cases! {
         },
         payload: &OPEN_CONTAINER_WIRE,
         variant: "OpenContainer",
-        reencode: Reencode::Bytes,
-    }
-    dispatch_client_play_nine_move_container_stack => {
-        key: PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Play,
-            id: 9,
-        },
-        payload: &MOVE_CONTAINER_STACK_WIRE,
-        variant: "MoveContainerStack",
         reencode: Reencode::Bytes,
     }
     dispatch_client_play_ten_close_container => {
@@ -995,16 +915,6 @@ registry_cases! {
         variant: "BoneMeal",
         reencode: Reencode::Bytes,
     }
-    dispatch_client_play_fifteen_take_crafting_output => {
-        key: PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Play,
-            id: 15,
-        },
-        payload: &TAKE_CRAFTING_OUTPUT_WIRE,
-        variant: "TakeCraftingOutput",
-        reencode: Reencode::Bytes,
-    }
     dispatch_client_play_sixteen_collect_water => {
         key: PacketKey {
             direction: Direction::ClientToServer,
@@ -1033,36 +943,6 @@ registry_cases! {
         },
         payload: &EQUIP_ARMOR_WIRE,
         variant: "EquipArmor",
-        reencode: Reencode::Bytes,
-    }
-    dispatch_client_play_nineteen_move_stack_partial => {
-        key: PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Play,
-            id: 19,
-        },
-        payload: &MOVE_STACK_PARTIAL_WIRE,
-        variant: "MoveStackPartial",
-        reencode: Reencode::Bytes,
-    }
-    dispatch_client_play_twenty_quick_move_stack => {
-        key: PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Play,
-            id: 20,
-        },
-        payload: &QUICK_MOVE_STACK_WIRE,
-        variant: "QuickMoveStack",
-        reencode: Reencode::Bytes,
-    }
-    dispatch_client_play_twenty_one_drop_stack => {
-        key: PacketKey {
-            direction: Direction::ClientToServer,
-            state: State::Play,
-            id: 21,
-        },
-        payload: &DROP_STACK_WIRE,
-        variant: "DropStack",
         reencode: Reencode::Bytes,
     }
     dispatch_server_login_zero_login_success => {
@@ -1486,16 +1366,7 @@ fn expected_registry() -> Vec<ExpectedKey> {
                 state: State::Play,
                 id: 6,
             },
-            variant: "MoveInventoryStack",
-        },
-        ExpectedKey {
-            name: "dispatch_client_play_seven_move_crafting_stack",
-            key: PacketKey {
-                direction: Direction::ClientToServer,
-                state: State::Play,
-                id: 7,
-            },
-            variant: "MoveCraftingStack",
+            variant: "MenuClick",
         },
         ExpectedKey {
             name: "dispatch_client_play_eight_open_container",
@@ -1505,15 +1376,6 @@ fn expected_registry() -> Vec<ExpectedKey> {
                 id: 8,
             },
             variant: "OpenContainer",
-        },
-        ExpectedKey {
-            name: "dispatch_client_play_nine_move_container_stack",
-            key: PacketKey {
-                direction: Direction::ClientToServer,
-                state: State::Play,
-                id: 9,
-            },
-            variant: "MoveContainerStack",
         },
         ExpectedKey {
             name: "dispatch_client_play_ten_close_container",
@@ -1561,15 +1423,6 @@ fn expected_registry() -> Vec<ExpectedKey> {
             variant: "BoneMeal",
         },
         ExpectedKey {
-            name: "dispatch_client_play_fifteen_take_crafting_output",
-            key: PacketKey {
-                direction: Direction::ClientToServer,
-                state: State::Play,
-                id: 15,
-            },
-            variant: "TakeCraftingOutput",
-        },
-        ExpectedKey {
             name: "dispatch_client_play_sixteen_collect_water",
             key: PacketKey {
                 direction: Direction::ClientToServer,
@@ -1595,33 +1448,6 @@ fn expected_registry() -> Vec<ExpectedKey> {
                 id: 18,
             },
             variant: "EquipArmor",
-        },
-        ExpectedKey {
-            name: "dispatch_client_play_nineteen_move_stack_partial",
-            key: PacketKey {
-                direction: Direction::ClientToServer,
-                state: State::Play,
-                id: 19,
-            },
-            variant: "MoveStackPartial",
-        },
-        ExpectedKey {
-            name: "dispatch_client_play_twenty_quick_move_stack",
-            key: PacketKey {
-                direction: Direction::ClientToServer,
-                state: State::Play,
-                id: 20,
-            },
-            variant: "QuickMoveStack",
-        },
-        ExpectedKey {
-            name: "dispatch_client_play_twenty_one_drop_stack",
-            key: PacketKey {
-                direction: Direction::ClientToServer,
-                state: State::Play,
-                id: 21,
-            },
-            variant: "DropStack",
         },
         ExpectedKey {
             name: "dispatch_server_login_zero_login_success",
@@ -2002,12 +1828,12 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     let expected = expected_registry();
     assert_eq!(
         CASES.len(),
-        56,
+        50,
         "the dispatch table must carry one row per registered key"
     );
     assert_eq!(
         expected.len(),
-        56,
+        50,
         "the expected key table must carry one row per registered key"
     );
     let client = CASES
@@ -2018,7 +1844,7 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
         .iter()
         .filter(|row| row.key.direction == Direction::ServerToClient)
         .count();
-    assert_eq!(client, 22, "the registry publishes 22 client keys");
+    assert_eq!(client, 16, "the registry publishes 16 client keys");
     assert_eq!(server, 34, "the registry publishes 34 server keys");
     verify_registry(&expected);
 }

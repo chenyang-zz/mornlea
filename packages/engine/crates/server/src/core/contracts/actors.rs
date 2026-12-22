@@ -80,6 +80,7 @@ pub struct InventoryRecord {
     pub armor: [ItemStack; 4],
     pub crafting: [ItemStack; 9],
     pub crafting_size: CraftingSize,
+    pub carried: ItemStack,
 }
 
 impl InventoryRecord {
@@ -90,6 +91,7 @@ impl InventoryRecord {
             armor: [ItemStack::default(); 4],
             crafting: [ItemStack::default(); 9],
             crafting_size: CraftingSize::Personal,
+            carried: ItemStack::default(),
         }
     }
 
@@ -113,6 +115,7 @@ impl InventoryRecord {
             armor,
             crafting,
             crafting_size,
+            carried: ItemStack::default(),
         })
     }
 
@@ -152,6 +155,7 @@ pub enum ContainerSlots {
     Furnace {
         slots: [ItemStack; 3],
         fuel: u32,
+        burn_total: u32,
         progress: u32,
     },
 }

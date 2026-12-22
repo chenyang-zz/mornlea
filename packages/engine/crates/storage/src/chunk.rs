@@ -6,7 +6,7 @@
 
 use crate::bytes::{ByteReader, ByteWriter, SliceWriter};
 use crate::error::{StorageError, StorageResult, corrupt};
-use crate::items::{ITEM_COAL, ITEM_NONE, ItemStack};
+use crate::items::{ITEM_NONE, ItemStack};
 use crate::region::{ChunkKey, MAX_COMPRESSED_CHUNK};
 
 mod codec;
@@ -21,9 +21,7 @@ pub use logical::{
 };
 mod validation;
 pub use validation::checked_section;
-use validation::{
-    valid_dimension, valid_furnace_input, valid_furnace_output, validate_chunk, validate_save,
-};
+use validation::{valid_dimension, valid_furnace_output, validate_chunk, validate_save};
 mod slots;
 use slots::{
     append_chest_slot, append_drop_slot, append_furnace_slot, append_section, decode_chest_slot,
@@ -55,8 +53,8 @@ const MAX_PACKED_WORDS: usize = BLOCKS_PER_SECTION / 4;
 /// Bits per block in direct storage.
 const DIRECT_BITS: u8 = 15;
 
-const FURNACE_SMELT_TICKS: u8 = 200;
-const FURNACE_BURN_TICKS: u16 = 1600;
+const FURNACE_SMELT_TICKS: u8 = domain::FURNACE_SMELT_TICKS;
+const FURNACE_BURN_TICKS: u16 = domain::MAX_FURNACE_BURN_TICKS;
 
 /// Dimension allowlist: only the overworld and `Depths` may be persisted.
 const OVERWORLD: i32 = 0;
@@ -120,13 +118,10 @@ pub struct FurnaceSlot {
     pub output: ItemStack,
     pub progress_ticks: u8,
     pub burn_ticks: u16,
+    pub burn_total: u16,
 }
 
 impl FurnaceSlot {
-    /// Reports whether the slot satisfies the fixed furnace constraints. An
-    /// inactive slot keeps only its generation; an active one must point at a
-    /// registered generation, stay inside both tick ceilings, and hold a
-    /// canonical input, fuel and output.
     pub fn is_valid(&self) -> bool {
         if !self.active {
             return *self
@@ -138,12 +133,16 @@ impl FurnaceSlot {
         if self.generation == 0 {
             return false;
         }
-        if self.progress_ticks >= FURNACE_SMELT_TICKS || self.burn_ticks > FURNACE_BURN_TICKS {
+        let valid_burn = (self.burn_ticks == 0 && self.burn_total == 0)
+            || (self.burn_ticks >= 1
+                && self.burn_ticks <= self.burn_total
+                && self.burn_total <= FURNACE_BURN_TICKS);
+        if self.progress_ticks >= FURNACE_SMELT_TICKS || !valid_burn {
             return false;
         }
-        valid_furnace_input(self.input)
+        self.input.is_valid()
             && self.fuel.is_valid()
-            && (self.fuel.item == ITEM_NONE || self.fuel.item == ITEM_COAL)
+            && (self.fuel.item == ITEM_NONE || domain::is_furnace_fuel(self.fuel.item))
             && valid_furnace_output(self.output)
     }
 }

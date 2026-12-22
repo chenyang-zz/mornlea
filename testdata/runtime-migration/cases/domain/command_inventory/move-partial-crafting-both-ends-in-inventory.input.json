@@ -1,9 +1,0 @@
-{
-  "consumer": "mornlea_domain",
-  "rule": "move-partial",
-  "sequence": 19,
-  "from": 9,
-  "to": 10,
-  "view": 1,
-  "single": false
-}

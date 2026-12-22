@@ -234,11 +234,14 @@ fn remote_player_states() -> RemotePlayerStates {
 
 /// The seed inventory: everything empty, the first slot selected.
 fn inventory_state() -> InventoryState {
-    InventoryState::new(InventoryStateParts {
+    InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(0).expect("slot zero is inside the range"),
         hotbar: [ItemStack::EMPTY; 9],
         backpack: [ItemStack::EMPTY; 27],
+        armor: [ItemStack::EMPTY; 4],
+        carried: ItemStack::EMPTY,
     })
+    .expect("empty inventory state is valid")
 }
 
 /// The seed furnace reference.
@@ -262,6 +265,7 @@ fn furnace_state() -> FurnaceState {
         output: ItemStack::EMPTY,
         progress_ticks: 0,
         burn_ticks: 0,
+        burn_total: 0,
     })
     .expect("idle timers and empty slots are admitted")
 }

@@ -315,6 +315,7 @@ fn motion_preserves_sibling_runtime() {
         let mut context = harness_context(&mut state);
         let actor = motion_scene(&mut context, session, [0.5, 1.0, 0.5], [0.0; 3], true);
         let before = ActorRuntime {
+            drag: None,
             key: actor,
             controls: Some(prior_control),
             locomotion: domain::LocomotionState::default(),
@@ -1320,6 +1321,7 @@ fn reset_motion_preserves_pose_and_all_sibling_runtime_lanes() {
     );
     let before_actor = context.read().actor(actor).unwrap().clone();
     let before = ActorRuntime {
+        drag: None,
         key: actor,
         controls: Some(sprint_control(false)),
         locomotion: domain::LocomotionState::default(),

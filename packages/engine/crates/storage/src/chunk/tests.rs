@@ -60,7 +60,7 @@ fn envelope_layout_is_thirty_six_bytes() {
     let logical_length = 28
         + SECTIONS_PER_CHUNK * 16
         + DROPS_PER_CHUNK * 19
-        + FURNACES_PER_CHUNK * 21
+        + FURNACES_PER_CHUNK * 29
         + CHESTS_PER_CHUNK * (9 + CHEST_SLOTS * 5);
     assert_eq!(
         u32::from_le_bytes(encoded[28..32].try_into().unwrap()) as usize,
@@ -180,13 +180,14 @@ fn furnace_fuel_and_output_whitelists_are_enforced() {
             durability: 0,
         },
         fuel: ItemStack {
-            item: ITEM_COAL,
+            item: domain::items::ITEM_COAL,
             count: 1,
             durability: 0,
         },
         output: ItemStack::default(),
         progress_ticks: 0,
         burn_ticks: 0,
+        burn_total: 0,
     };
     assert!(base.is_valid());
     assert!(
@@ -203,6 +204,17 @@ fn furnace_fuel_and_output_whitelists_are_enforced() {
     assert!(
         !FurnaceSlot {
             output: ItemStack {
+                item: domain::items::ITEM_DIRT,
+                count: 1,
+                durability: 0,
+            },
+            ..base
+        }
+        .is_valid()
+    );
+    assert!(
+        FurnaceSlot {
+            input: ItemStack {
                 item: ITEM_STONE,
                 count: 1,
                 durability: 0,
@@ -212,11 +224,11 @@ fn furnace_fuel_and_output_whitelists_are_enforced() {
         .is_valid()
     );
     assert!(
-        !FurnaceSlot {
-            input: ItemStack {
-                item: ITEM_STONE,
+        FurnaceSlot {
+            fuel: ItemStack {
+                item: domain::items::ITEM_WOODEN_SWORD,
                 count: 1,
-                durability: 0,
+                durability: 59,
             },
             ..base
         }
@@ -261,6 +273,7 @@ fn active_container_slots_must_point_at_their_block() {
         output: ItemStack::default(),
         progress_ticks: 0,
         burn_ticks: 0,
+        burn_total: 0,
     };
     let save = ChunkSave {
         key: ChunkKey {

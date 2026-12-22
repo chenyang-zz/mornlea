@@ -1,73 +1,11 @@
 use super::*;
 
-/// The viewer basis one settlement needs: an active player in the container
-/// dimension with a staged inventory. Container references are inherently
-/// overworld values (`ContainerRef` in `domain::locations`), so a
-/// viewer anywhere else retains the existing refusal policy. Cross-dimension
-/// parity is separately unqualified.
-pub(super) struct ViewerBasis {
-    pub(super) session: SessionKey,
-    pub(super) actor: ActorKey,
-    pub(super) inventory: InventoryRecord,
-}
-pub(super) fn viewer_basis(
-    ctx: &TickContext<'_>,
-    envelope: CommandEnvelope,
-) -> Option<ViewerBasis> {
-    let session = SessionKey::from_raw(envelope.session())?;
-    let actor = ActorKey::Player(session);
-    let record = ctx.read().actor(actor).cloned()?;
-    if record.lifecycle != ActorLifecycle::Active {
-        return None;
-    }
-    if record.dimension != Dimension::OVERWORLD {
-        return None;
-    }
-    let inventory = ctx.read().inventory(actor).copied()?;
-    Some(ViewerBasis {
-        session,
-        actor,
-        inventory,
-    })
-}
-/// The move basis one transfer needs: the viewer plus the live container the
-/// reference names. The lookup key carries chunk, kind, slot and generation,
-/// so a retired generation or an unknown slot misses exactly like the Go
-/// generation mismatch in `chestView` / `furnaceView`.
-pub(super) struct MoveBasis {
-    pub(super) viewer: ViewerBasis,
-    pub(super) stored: ContainerRecord,
-}
-pub(super) fn move_basis(
-    ctx: &TickContext<'_>,
-    envelope: CommandEnvelope,
-    reference: ContainerRef,
-) -> Option<MoveBasis> {
-    let viewer = viewer_basis(ctx, envelope)?;
-    let view = ctx.read();
-    if view.viewer(viewer.session).map(|lease| lease.reference()) != Some(reference)
-        || !view.ready_chunk(crate::contracts::ChunkKey {
-            dimension: Dimension::OVERWORLD,
-            pos: reference.chunk(),
-        })
-    {
-        return None;
-    }
-    let stored = view.container(reference)?;
-    match (&stored.slots, reference.kind()) {
-        (ContainerSlots::Chest(_), ContainerKind::Chest)
-        | (ContainerSlots::Furnace { .. }, ContainerKind::Furnace) => {}
-        _ => return None,
-    }
-    Some(MoveBasis { viewer, stored })
-}
-/// Raw callers retain their typed rejects; live admission separates semantic
-/// refusal from trusted atomic staging before publishing an outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LifecycleFailure {
     Refused(RejectReason),
     Trusted(RuleReject),
 }
+
 impl LifecycleFailure {
     fn into_raw(self) -> RuleReject {
         match self {
@@ -85,6 +23,7 @@ impl LifecycleFailure {
         }
     }
 }
+
 pub(super) fn stage_lifecycle_effects(
     ctx: &mut TickContext<'_>,
     effects: Vec<RuleEffect>,
@@ -92,8 +31,7 @@ pub(super) fn stage_lifecycle_effects(
     ctx.stage(RuleEffect::Compound(effects))
         .map_err(LifecycleFailure::Trusted)
 }
-/// Only a semantic no-target result may try the bench owner. A failed trusted
-/// mutation never falls through, and explicit close has no Active-player gate.
+
 pub(crate) fn admit_lifecycle(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -130,7 +68,7 @@ pub(crate) fn admit_lifecycle(
                 result => result,
             }
         }
-        Command::CloseContainer => checked_close(ctx, session),
+        Command::CloseContainer => checked_close(ctx, session, envelope.sequence()),
         _ => return Ok(CommandDisposition::Unowned),
     };
     match result {
@@ -144,13 +82,7 @@ pub(crate) fn admit_lifecycle(
         Err(failure) => failure.into_live(),
     }
 }
-/// Settles one open: the authority ray from the current look must meet a
-/// furnace or a chest block within reach. A workbench hit refuses without
-/// effect — the workbench is an ordinary block whose opens only widen the
-/// crafting grid, owned by the crafting provider — as does a miss or an
-/// unobserved cell the authority cannot certify. A successful open immediately
-/// owns the single viewed container. The Ready slot binds now,
-/// so a later move cannot choose a different live record.
+
 pub(super) fn settle_open(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
@@ -158,6 +90,7 @@ pub(super) fn settle_open(
 ) -> Result<bool, RuleReject> {
     checked_open(ctx, session, look).map_err(LifecycleFailure::into_raw)
 }
+
 pub(super) fn checked_open(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
@@ -194,7 +127,6 @@ pub(super) fn checked_open(
         CHEST_BLOCK => ContainerKind::Chest,
         _ => return Err(LifecycleFailure::Refused(RejectReason::NoTarget)),
     };
-    // A recognized physical target is sneak-ineligible even without an active slot.
     if view
         .runtime(actor)
         .and_then(|runtime| runtime.controls)
@@ -208,47 +140,82 @@ pub(super) fn checked_open(
     let stored = view
         .container_at(Dimension::OVERWORLD, hit.observed.pos, kind)
         .ok_or(LifecycleFailure::Refused(RejectReason::NoTarget))?;
-    ctx.stage(RuleEffect::Viewer {
+    let cleared_drag = view.runtime(actor).and_then(|runtime| {
+        runtime.drag.is_some().then(|| {
+            let mut next = runtime.clone();
+            next.drag = None;
+            next
+        })
+    });
+    let mut effects = Vec::with_capacity(2);
+    effects.push(RuleEffect::Viewer {
         session,
         view: Some(ViewLease::new(session, stored.reference)),
-    })
-    .map_err(LifecycleFailure::Trusted)?;
+    });
+    if let Some(next_runtime) = cleared_drag {
+        effects.push(RuleEffect::Runtime(next_runtime));
+    }
+    stage_lifecycle_effects(ctx, effects)?;
     Ok(true)
 }
-/// Settles one close: the bench repack preview runs over the current pack
-/// and grid, and only a successful preview clears the staged lease, mirroring
-/// the Go close row that refuses while the workbench grid cannot reclaim.
-/// The preview mutates nothing until the inventory and lease stage together.
+
 pub(super) fn settle_close(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
+    sequence: u64,
 ) -> Result<bool, RuleReject> {
-    checked_close(ctx, session).map_err(LifecycleFailure::into_raw)
+    checked_close(ctx, session, sequence).map_err(LifecycleFailure::into_raw)
 }
+
 pub(super) fn checked_close(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
+    base_seq: u64,
 ) -> Result<bool, LifecycleFailure> {
     let actor = ActorKey::Player(session);
-    let mut effects = Vec::with_capacity(2);
+    let mut effects = Vec::with_capacity(3);
     let mut was_workbench = false;
+    let mut inventory_changed = false;
+    let mut crafting_changed = false;
     if let Some(before) = ctx.read().inventory(actor).copied() {
         was_workbench = before.crafting_size == CraftingSize::Workbench;
-        let after = crafting::closed_inventory(before)
-            .ok_or(LifecycleFailure::Refused(RejectReason::InvalidInput))?;
+        let (after, overflow) = menu::clear_inventory_on_close(before, true);
         if after != before {
+            inventory_changed = true;
+            crafting_changed = after.crafting != before.crafting;
             effects.push(RuleEffect::Inventory(
                 InventoryPatch::try_new(actor, before, after).map_err(LifecycleFailure::Trusted)?,
             ));
         }
+        let drop_batches = drops::prepare_player_drops_checked(
+            ctx,
+            session,
+            base_seq,
+            &overflow,
+            drops::DropActorGate::RequireActive,
+        )
+        .map_err(|failure| match failure {
+            drops::PlayerDropFailure::Refused(reason) => LifecycleFailure::Refused(reason),
+            drops::PlayerDropFailure::Trusted(reject) => LifecycleFailure::Trusted(reject),
+        })?;
+        for batch in drop_batches {
+            effects.push(RuleEffect::Drops(batch));
+        }
+    }
+    if let Some(mut runtime) = ctx.read().runtime(actor).cloned()
+        && runtime.drag.take().is_some()
+    {
+        effects.push(RuleEffect::Runtime(runtime));
     }
     effects.push(RuleEffect::Viewer {
         session,
         view: None,
     });
     stage_lifecycle_effects(ctx, effects)?;
-    // Retain source close intent only after inventory and lease settle together.
-    if was_workbench {
+    if inventory_changed {
+        ctx.record_inventory_publication_dirty(session);
+    }
+    if was_workbench || crafting_changed {
         ctx.record_crafting_command_publication_dirty(session);
     }
     Ok(true)

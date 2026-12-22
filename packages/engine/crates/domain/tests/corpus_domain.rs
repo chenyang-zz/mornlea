@@ -54,7 +54,7 @@ const EXTERNAL_AUTHORITY_CASE_IDS: [&str; 2] = [
 ];
 
 /// Exact integrated total across the eleven closed topics.
-const TOTAL_DOMAIN_CASES: usize = 533;
+const TOTAL_DOMAIN_CASES: usize = 496;
 
 /// One closed topic adapter: its frozen count, ownership predicate, and
 /// executor. Counts are consumed from each topic's own frozen constant so the
@@ -458,7 +458,7 @@ fn corpus_structure() {
     // 1. Verify consumer counts
     let domain_cases =
         try_load_cases_from_root(&root, CorpusConsumer::Domain).expect("load domain cases");
-    assert_eq!(domain_cases.len(), 533, "expected exactly 533 domain cases");
+    assert_eq!(domain_cases.len(), 496, "expected exactly 496 domain cases");
 
     let authority_cases = try_load_cases_from_root(&root, CorpusConsumer::ExternalRuntimeAuthority)
         .expect("load authority cases");
@@ -589,7 +589,7 @@ fn corpus_structure() {
     assert_eq!(values_count, 99, "values count mismatch");
     assert_eq!(command_control_count, 28, "command_control count mismatch");
     assert_eq!(
-        command_inventory_count, 54,
+        command_inventory_count, 17,
         "command_inventory count mismatch"
     );
     assert_eq!(event_player_count, 47, "event_player count mismatch");

@@ -131,6 +131,11 @@ const INVENTORY_STATE_WIRE: [u8; INVENTORY_STATE_WIRE_BYTES] = [
     0x00, 0x00, 0x00, 0x00, 0x00, // backpack 24
     0x00, 0x00, 0x00, 0x00, 0x00, // backpack 25
     0x01, 0x00, 0x09, 0x00, 0x00, // backpack 26: stone ×9
+    0x00, 0x00, 0x00, 0x00, 0x00, // armor 0
+    0x00, 0x00, 0x00, 0x00, 0x00, // armor 1
+    0x00, 0x00, 0x00, 0x00, 0x00, // armor 2
+    0x00, 0x00, 0x00, 0x00, 0x00, // armor 3
+    0x00, 0x00, 0x00, 0x00, 0x00, // carried
 ];
 
 /// The reviewed 51-byte CraftingState literal: personal size, stone and stick
@@ -152,7 +157,7 @@ const CRAFTING_STATE_WIRE: [u8; 51] = [
 
 /// The reviewed 36-byte FurnaceState literal: the furnace reference, raw beef
 /// input, coal fuel, cooked beef output, progress 199 and burn 1600.
-const FURNACE_STATE_WIRE: [u8; 36] = [
+const FURNACE_STATE_WIRE: [u8; 38] = [
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, // furnace reference
     0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00, 0x00, 0x00, // furnace reference
     0x35, 0x00, 0x01, 0x00, 0x00, // input: raw beef ×1
@@ -160,6 +165,7 @@ const FURNACE_STATE_WIRE: [u8; 36] = [
     0x36, 0x00, 0x01, 0x00, 0x00, // output: cooked beef ×1
     0xc7, // progress 199
     0x40, 0x06, // burn 1600
+    0x40, 0x06, // burn_total 1600
 ];
 
 /// The reviewed 153-byte ChestState literal: the chest reference with stone, a
@@ -207,7 +213,8 @@ fn canonical_inventory() -> InventoryState {
     backpack[0] = stack(2, 1, 0);
     backpack[13] = stack(5, 12, 0);
     backpack[BACKPACK_SLOTS - 1] = stack(1, 9, 0);
-    InventoryState::new(8, hotbar, backpack).expect("the canonical inventory is valid")
+    InventoryState::new(8, hotbar, backpack, [ItemStack::EMPTY; 4], ItemStack::EMPTY)
+        .expect("the canonical inventory is valid")
 }
 
 /// The canonical personal crafting grid the reviewed literal carries.
@@ -229,6 +236,7 @@ fn canonical_furnace() -> FurnaceState {
         stack(5, 1, 0),
         stack(54, 1, 0),
         FURNACE_SMELT_TICKS - 1,
+        FURNACE_BURN_TICKS,
         FURNACE_BURN_TICKS,
     )
     .expect("the canonical furnace state is valid")
@@ -339,7 +347,7 @@ fn inventory_publication_inventory_state_round_trips_through_the_fallible_surfac
         || decoded.encode(),
         || decoded == record,
     );
-    assert_eq!(INVENTORY_STATE_WIRE.len(), 181);
+    assert_eq!(INVENTORY_STATE_WIRE.len(), 206);
     assert_eq!(decoded.selected, 8);
     assert_eq!(decoded.hotbar[8], stack(10, 1, 60));
     assert_eq!(decoded.backpack[13], stack(5, 12, 0));
@@ -380,7 +388,7 @@ fn inventory_publication_furnace_state_round_trips_through_the_fallible_surface(
         || decoded.encode(),
         || decoded == record,
     );
-    assert_eq!(FURNACE_STATE_WIRE.len(), 36);
+    assert_eq!(FURNACE_STATE_WIRE.len(), 38);
     // The furnace reference is the shared 18-byte layout, preserved whole.
     assert_eq!(&FURNACE_STATE_WIRE[..18], &FURNACE_REF_WIRE);
     assert_eq!(decoded.furnace, FURNACE_REF);
@@ -511,22 +519,22 @@ fn inventory_publication_furnace_state_invents_no_timer_relation() {
         ItemStack::EMPTY,
         0,
         0,
+        0,
     )
     .expect("the idle furnace is valid");
     assert!(idle.validate().is_ok());
     assert_eq!(
         idle.encode().expect("encode the idle furnace").len(),
-        36,
+        38,
         "the idle furnace publishes the same stride"
     );
-    // The same idle stacks beside a full burn time and zero progress are also
-    // admissible: no relation ties burn time to progress.
     let burning = FurnaceState::new(
         FURNACE_REF,
         ItemStack::EMPTY,
         ItemStack::EMPTY,
         ItemStack::EMPTY,
         0,
+        FURNACE_BURN_TICKS,
         FURNACE_BURN_TICKS,
     )
     .expect("the burning furnace is valid");
@@ -942,11 +950,11 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
     assert_eq!(
         FurnaceState::decode(&{
             let mut wire = FURNACE_STATE_WIRE;
-            wire[28..33].copy_from_slice(&[0x01, 0x00, 0x01, 0x00, 0x00]);
+            wire[28..33].copy_from_slice(&[0x03, 0x00, 0x01, 0x00, 0x00]);
             wire.to_vec()
         }),
         Err(ProtocolError::InvalidRange),
-        "the output slot holds stone"
+        "the output slot holds dirt"
     );
 
     // ChestState: the wrong-kind reference, the reference slot above the

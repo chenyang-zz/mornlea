@@ -60,9 +60,3 @@ pub use domain::smelting_output;
 pub fn valid_furnace_output(stack: ItemStack) -> bool {
     stack.item() == ITEM_NONE || domain::is_smelting_product(stack.item())
 }
-
-/// Reports whether a stack may occupy a furnace input slot: either the empty
-/// stack or a registered smelting input.
-pub fn valid_furnace_input(stack: ItemStack) -> bool {
-    stack.item() == ITEM_NONE || domain::smelting_output(stack.item()).is_some()
-}

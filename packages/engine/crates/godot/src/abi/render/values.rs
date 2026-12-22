@@ -168,6 +168,8 @@ pub(super) fn inventory_view(view: &InventoryUiView) -> BoundaryValue {
                 ),
                 ("hotbar", stacks(state.hotbar())),
                 ("backpack", stacks(state.backpack())),
+                ("armor", stacks(state.armor())),
+                ("carried", stack(&state.carried())),
             ]),
         ),
         InventoryUiView::Crafting(state) => BoundaryValue::tagged(
@@ -201,6 +203,10 @@ pub(super) fn inventory_view(view: &InventoryUiView) -> BoundaryValue {
                 (
                     "burn_ticks",
                     BoundaryValue::Int(i64::from(state.burn_ticks())),
+                ),
+                (
+                    "burn_total",
+                    BoundaryValue::Int(i64::from(state.burn_total())),
                 ),
             ]),
         ),

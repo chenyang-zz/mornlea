@@ -30,8 +30,8 @@ use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
 use domain::{
     ChestState, ChestStateParts, ChunkPos, ContainerClosed, ContainerKind, ContainerRef,
     CraftingSize, CraftingState, CraftingStateParts, DomainError, FurnaceState, FurnaceStateParts,
-    HotbarSlot, InventoryState, InventoryStateParts, ItemStack, is_smelting_product,
-    smelting_output,
+    HotbarSlot, InventoryState, InventoryStateParts, ItemStack, is_furnace_fuel,
+    is_smelting_product,
 };
 use serde_json::Value;
 
@@ -120,11 +120,6 @@ const FURNACE_SMELT_TICKS: u8 = 200;
 /// Furnace burn maximum, from the Go `core.FurnaceBurnTicks`. Unlike the
 /// progress bound this one is inclusive.
 const FURNACE_BURN_TICKS: u16 = 1600;
-
-/// The one fuel a furnace accepts beside the empty stack, from the Go
-/// `core.ItemCoal`. The furnace constructor keeps its own private copy; this
-/// one only feeds the classifier that selects the exact slot rule.
-const FURNACE_FUEL_COAL: u16 = 5;
 
 /// The absent item number, from the Go `core.ItemNone`.
 const ITEM_NONE: u16 = 0;
@@ -450,6 +445,8 @@ fn execute_inventory_state(
     let selected = required_u8(case, input, "selected")?;
     let hotbar = parse_stack_array(case, input, "hotbar", HotbarSlot::COUNT as usize)?;
     let backpack = parse_stack_array(case, input, "backpack", BACKPACK_SLOTS)?;
+    let armor = parse_stack_array(case, input, "armor", domain::items::ARMOR_SLOTS)?;
+    let carried = stack_from_object(case, "carried", required_object(case, input, "carried")?)?;
 
     match inventory_rejection(selected, &hotbar, &backpack) {
         Some(rejection) => {
@@ -458,6 +455,11 @@ fn execute_inventory_state(
             fields.insert("selected".to_string(), Value::from(selected));
             fields.insert("hotbar".to_string(), raw_stack_list(&hotbar));
             fields.insert("backpack".to_string(), raw_stack_list(&backpack));
+            fields.insert("armor".to_string(), raw_stack_list(&armor));
+            fields.insert(
+                "carried".to_string(),
+                Value::Object(raw_stack_fields(&carried.raw)),
+            );
             normalized_error(case, rejection.category, &rejection.rule, fields)
         }
         None => {
@@ -465,19 +467,31 @@ fn execute_inventory_state(
                 .map_err(|error| classification_conflict(case, subject, &format!("{error:?}")))?;
             let hotbar_slots = resolved_stacks(case, subject, &hotbar)?;
             let backpack_slots = resolved_stacks(case, subject, &backpack)?;
+            let armor_slots = resolved_stacks(case, subject, &armor)?;
+            let carried_stack = resolved_stack(case, subject, &carried)?;
             let mut hotbar_array = [ItemStack::EMPTY; HotbarSlot::COUNT as usize];
             hotbar_array.copy_from_slice(&hotbar_slots);
             let mut backpack_array = [ItemStack::EMPTY; BACKPACK_SLOTS];
             backpack_array.copy_from_slice(&backpack_slots);
-            let state = InventoryState::new(InventoryStateParts {
+            let mut armor_array = [ItemStack::EMPTY; domain::items::ARMOR_SLOTS];
+            armor_array.copy_from_slice(&armor_slots);
+            let state = InventoryState::try_new(InventoryStateParts {
                 selected,
                 hotbar: hotbar_array,
                 backpack: backpack_array,
-            });
+                armor: armor_array,
+                carried: carried_stack,
+            })
+            .map_err(|error| classification_conflict(case, subject, &format!("{error:?}")))?;
             let mut fields = JsonMap::new();
             fields.insert("selected".to_string(), Value::from(state.selected().get()));
             fields.insert("hotbar".to_string(), stack_list(state.hotbar()));
             fields.insert("backpack".to_string(), stack_list(state.backpack()));
+            fields.insert("armor".to_string(), stack_list(state.armor()));
+            fields.insert(
+                "carried".to_string(),
+                Value::Object(stack_fields(state.carried())),
+            );
             Ok(normalized_ok(subject, fields))
         }
     }
@@ -745,6 +759,7 @@ fn execute_furnace_state(
         output: parse_optional_stack(case, input, "output")?,
         progress_ticks: required_u8(case, input, "progress_ticks")?,
         burn_ticks: required_u16(case, input, "burn_ticks")?,
+        burn_total: required_u16(case, input, "burn_total")?,
     };
 
     match furnace_rejection(&raw) {
@@ -772,6 +787,7 @@ fn execute_furnace_state(
                 Value::from(raw.progress_ticks),
             );
             fields.insert("burn_ticks".to_string(), Value::from(raw.burn_ticks));
+            fields.insert("burn_total".to_string(), Value::from(raw.burn_total));
             normalized_error(case, rejection.category, &rejection.rule, fields)
         }
         None => {
@@ -798,6 +814,7 @@ fn execute_furnace_state(
                 Value::from(state.progress_ticks()),
             );
             fields.insert("burn_ticks".to_string(), Value::from(state.burn_ticks()));
+            fields.insert("burn_total".to_string(), Value::from(state.burn_total()));
             Ok(normalized_ok(subject, fields))
         }
     }
@@ -831,6 +848,7 @@ struct RawFurnace {
     output: ParsedStack,
     progress_ticks: u8,
     burn_ticks: u16,
+    burn_total: u16,
 }
 
 /// Selects the first rule one furnace publication breaks, in the same order
@@ -884,17 +902,13 @@ fn furnace_rejection(raw: &RawFurnace) -> Option<Rejection> {
             error: Some(DomainError::InvalidFurnaceTimers),
         });
     }
-    if let Some(rejection) = furnace_slot_rejection(
-        &raw.input,
-        "input",
-        raw.input.raw.item == ITEM_NONE || smelting_output(raw.input.raw.item).is_some(),
-    ) {
+    if let Some(rejection) = furnace_slot_rejection(&raw.input, "input", true) {
         return Some(rejection);
     }
     if let Some(rejection) = furnace_slot_rejection(
         &raw.fuel,
         "fuel",
-        raw.fuel.raw.item == ITEM_NONE || raw.fuel.raw.item == FURNACE_FUEL_COAL,
+        raw.fuel.raw.item == ITEM_NONE || is_furnace_fuel(raw.fuel.raw.item),
     ) {
         return Some(rejection);
     }
@@ -963,6 +977,7 @@ fn verify_furnace_rejection(
                 output: ItemStack::EMPTY,
                 progress_ticks: 0,
                 burn_ticks: 0,
+                burn_total: 0,
             })
             .map(|_| ())
         }
@@ -1022,6 +1037,7 @@ fn furnace_parts_checked(
         output: resolved_stack(case, subject, &raw.output)?,
         progress_ticks: raw.progress_ticks,
         burn_ticks: raw.burn_ticks,
+        burn_total: raw.burn_total,
     })
 }
 

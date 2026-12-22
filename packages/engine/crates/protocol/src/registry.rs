@@ -21,6 +21,7 @@ use crate::keep_alive::{KeepAlive, KeepAliveReply};
 use crate::login::{
     InboundLoginStart, LoginReject, LoginStart, LoginSuccess, MAX_SMALL_PAYLOAD_BYTES,
 };
+use crate::menu_click::MenuClick;
 use crate::passive::{PassiveDespawn, PassiveSpawn, PassiveState};
 use crate::place::{PlaceBlock, PlaceBlockSucceeded, PlaceWater};
 use crate::player::{PlayerInput, PlayerState};
@@ -28,11 +29,6 @@ use crate::projectile::{ProjectileDespawn, ProjectileSpawn, ProjectileState};
 use crate::remote_player::{RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerStates};
 use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
-use crate::stack_move::{
-    DropStack, MoveContainerStack, MoveCraftingStack, MoveInventoryStack, MoveStackPartial,
-    QuickMoveStack,
-};
-use crate::take_crafting_output::TakeCraftingOutput;
 use crate::till_soil::TillSoil;
 
 /// Which side of the connection publishes a packet.
@@ -171,22 +167,16 @@ client_packets! {
     Play => RequestChunkResync,
     Play => KeepAliveReply,
     Play => SelectHotbar,
-    Play => MoveInventoryStack,
-    Play => MoveCraftingStack,
+    Play => MenuClick,
     Play => OpenContainer,
-    Play => MoveContainerStack,
     Play => CloseContainer,
     Play => DropSelectedItem,
     Play => ChatCommand,
     Play => TillSoil,
     Play => BoneMeal,
-    Play => TakeCraftingOutput,
     Play => CollectWater,
     Play => PlaceWater,
     Play => EquipArmor,
-    Play => MoveStackPartial,
-    Play => QuickMoveStack,
-    Play => DropStack,
 }
 
 server_packets! {

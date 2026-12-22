@@ -72,7 +72,16 @@ fn chest_panel_drop_emits_both_slot_barriers_and_late_join_uses_snapshot() {
         &mut state,
         owner,
         2,
-        Command::DropStack(StackSource::try_new(StackView::Container(reference), 36).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Container(reference),
+                domain::MenuAction::ThrowSlot {
+                    slot: 0,
+                    whole: true,
+                },
+            )
+            .unwrap(),
+        ),
     );
     let late = login(&mut state, 3, "Cy", [1.5, 65.0, 1.5], 0.0, 0.0);
     let dropped = state.advance_tick(TickBudget::full()).unwrap();

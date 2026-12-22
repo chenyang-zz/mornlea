@@ -14,7 +14,7 @@
 //! each cited at its table below. Where this module deliberately narrows a Go
 //! behavior, the boundary comment names the provider that owns the rest.
 
-use domain::items::{HOTBAR_SLOTS, INVENTORY_SLOTS, ITEM_DIRT, ITEM_NONE, ITEM_TORCH};
+use domain::items::{INVENTORY_SLOTS, ITEM_DIRT, ITEM_NONE, ITEM_TORCH};
 use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, is_bed, is_door, is_sapling};
 pub(crate) use domain::mining::{
     block_mining_spec, has_correct_tool_for_drops, is_crop, is_farmland, is_fluid, is_plant,
@@ -118,7 +118,7 @@ fn item_placement(item: u16) -> Option<u16> {
 /// blocks have no progression (`packages/server/sim/entity/mining.go`).
 pub(crate) fn block_drop(block: u16) -> Option<u16> {
     match block {
-        2 => Some(1), // StoneID -> ItemStone
+        2 => Some(domain::items::ITEM_COBBLESTONE),
         3 => Some(2), // DirtID -> ItemDirt
         4 => Some(ITEM_DIRT),
         6 => Some(4),        // StoneBrickID -> ItemStoneBrick

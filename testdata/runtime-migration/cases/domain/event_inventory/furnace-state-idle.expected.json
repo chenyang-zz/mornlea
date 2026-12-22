@@ -27,6 +27,7 @@
       "durability": 0,
       "item": 0
     },
-    "progress_ticks": 0
+    "progress_ticks": 0,
+    "burn_total": 0
   }
 }

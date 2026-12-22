@@ -148,10 +148,14 @@ impl TryFrom<Event> for ServerPacket {
                 hotbar.copy_from_slice(state.hotbar());
                 let mut backpack = [ItemStack::EMPTY; crate::inventory_state::BACKPACK_SLOTS];
                 backpack.copy_from_slice(state.backpack());
+                let mut armor = [ItemStack::EMPTY; crate::inventory_state::ARMOR_SLOTS];
+                armor.copy_from_slice(state.armor());
                 Ok(ServerPacket::InventoryState(InventoryState::new(
                     state.selected().get(),
                     hotbar,
                     backpack,
+                    armor,
+                    state.carried(),
                 )?))
             }
             Event::ItemDropUpserts(batch) => {
@@ -186,6 +190,7 @@ impl TryFrom<Event> for ServerPacket {
                 state.output(),
                 state.progress_ticks(),
                 state.burn_ticks(),
+                state.burn_total(),
             )?)),
             Event::ContainerClosed(closed) => Ok(ServerPacket::ContainerClosed(
                 ContainerClosed::new(wire_container(&closed.container()))?,

@@ -20,9 +20,9 @@ use client::input::{
 };
 use client::session::{ConfirmedMirror, ConfirmedMirrorParts, InventoryConfirmed};
 use domain::{
-    ChatIntent, ChunkPos, CommandText, ContainerKind, ContainerMove, ContainerRef, CraftingMove,
-    CraftingSize, HeldActions, InventoryMove, LookAngles, Movement, PartialMove, PlacementIntent,
-    PlayerControl, PlayerControlParts, ResyncIntent, StackSource, StackView,
+    ChatIntent, ChunkPos, CommandText, ContainerKind, ContainerRef, CraftingSize, HeldActions,
+    HotbarSlot, LookAngles, MenuAction, MenuClick, MenuTarget, Movement, PlacementIntent,
+    PlayerControl, PlayerControlParts, ResyncIntent,
 };
 
 /// A finite look fixture every ray-style intent shares; the constructor is
@@ -145,7 +145,7 @@ fn full_inventory() -> InventoryConfirmed {
     empty_inventory()
         .with_container_view(chest(1), ConfirmedRevision::new(11))
         .with_container_view(furnace(1), ConfirmedRevision::new(12))
-        .with_crafting_view(CraftingSize::Personal, ConfirmedRevision::new(13))
+        .with_crafting_view(CraftingSize::Workbench, ConfirmedRevision::new(13))
 }
 
 /// One admitted mirror holding every fixture view.
@@ -208,50 +208,51 @@ fn assert_untouched(admission: &InputAdmissionState) {
     );
 }
 
-/// One move inside the fixed player inventory.
-fn inventory_move(from: u8, to: u8) -> ClientIntent {
-    ClientIntent::MoveInventory(InventoryMove::try_new(from, to).expect("inventory move"))
-}
-
-/// One whole-stack move between the crafting grid and the backpack.
-fn crafting_move(from: u8, to: u8) -> ClientIntent {
-    ClientIntent::MoveCrafting(CraftingMove::try_new(from, to).expect("crafting move"))
-}
-
-/// One whole-stack move inside a container's unified view.
-fn container_move(reference: ContainerRef, from: u8, to: u8) -> ClientIntent {
-    ClientIntent::MoveContainer(
-        ContainerMove::try_new(
-            reference.chunk(),
-            reference.kind(),
-            reference.slot(),
-            reference.generation(),
-            from,
-            to,
+fn inventory_click(slot: u8) -> ClientIntent {
+    ClientIntent::MenuClick(
+        MenuClick::try_new(
+            MenuTarget::Inventory,
+            MenuAction::Pickup {
+                slot,
+                primary: true,
+            },
         )
-        .expect("container move"),
+        .expect("inventory click"),
     )
 }
 
-/// One partial move inside one unified view.
-fn partial(view: StackView, from: u8, to: u8) -> ClientIntent {
-    ClientIntent::MovePartial(PartialMove::try_new(view, from, to, false).expect("partial move"))
+fn inventory_move(_from: u8, _to: u8) -> ClientIntent {
+    inventory_click(36)
 }
 
-/// One whole-stack source-addressed command.
-fn source(view: StackView, slot: u8, quick: bool) -> ClientIntent {
-    let source = StackSource::try_new(view, slot).expect("stack source");
-    if quick {
-        ClientIntent::QuickMove(source)
-    } else {
-        ClientIntent::DropStack(source)
-    }
+fn workbench_click(slot: u8) -> ClientIntent {
+    ClientIntent::MenuClick(
+        MenuClick::try_new(MenuTarget::Workbench, MenuAction::QuickMove { slot })
+            .expect("workbench click"),
+    )
 }
 
-/// All twenty variants in one ordered batch: every container-region action
-/// precedes the close that locally dismisses the chest view, so the ordered
-/// close validity admits the whole batch atomically. The exact contract order
-/// is pinned by `f1_mapping_round_trips_every_variant`.
+fn crafting_move(_from: u8, _to: u8) -> ClientIntent {
+    workbench_click(0)
+}
+
+fn container_click(reference: ContainerRef, slot: u8) -> ClientIntent {
+    ClientIntent::MenuClick(
+        MenuClick::try_new(
+            MenuTarget::Container(reference),
+            MenuAction::Pickup {
+                slot,
+                primary: true,
+            },
+        )
+        .expect("container click"),
+    )
+}
+
+fn container_move(reference: ContainerRef, _from: u8, _to: u8) -> ClientIntent {
+    container_click(reference, 0)
+}
+
 fn all_twenty(epoch_value: u64) -> Vec<InputAction> {
     let epoch = epoch(epoch_value);
     vec![
@@ -263,41 +264,25 @@ fn all_twenty(epoch_value: u64) -> Vec<InputAction> {
             ResyncIntent::try_new(0, ChunkPos::new(0, 0), 0).expect("resync"),
         )),
         plain(ClientIntent::SelectHotbar(
-            domain::HotbarSlot::new(8).expect("hotbar slot"),
+            HotbarSlot::new(8).expect("hotbar slot"),
         )),
         plain(ClientIntent::OpenContainer(fixture_look())),
         plain(ClientIntent::TillSoil(fixture_look())),
         plain(ClientIntent::BoneMeal(fixture_look())),
         plain(ClientIntent::CollectWater(fixture_look())),
         plain(ClientIntent::PlaceWater(fixture_look())),
-        plain(inventory_move(0, 35)),
+        plain(inventory_click(36)),
         InputAction {
-            intent: crafting_move(0, 40),
+            intent: workbench_click(0),
             container: None,
-            crafting: Some(crafting_token(epoch, 13, CraftingSize::Personal)),
+            crafting: Some(crafting_token(epoch, 13, CraftingSize::Workbench)),
         },
         InputAction {
-            intent: container_move(chest(1), 36, 37),
+            intent: container_click(chest(1), 0),
             container: Some(container_token(epoch, chest(1), 11)),
             crafting: None,
         },
-        InputAction {
-            intent: partial(StackView::Container(chest(1)), 36, 37),
-            container: Some(container_token(epoch, chest(1), 11)),
-            crafting: None,
-        },
-        InputAction {
-            intent: source(StackView::Crafting, 2, true),
-            container: None,
-            crafting: Some(crafting_token(epoch, 13, CraftingSize::Personal)),
-        },
-        plain(source(StackView::Inventory, 35, false)),
         plain(ClientIntent::DropSelectedItem),
-        InputAction {
-            intent: ClientIntent::TakeCraftingOutput,
-            container: None,
-            crafting: Some(crafting_token(epoch, 13, CraftingSize::Personal)),
-        },
         plain(ClientIntent::EquipArmor),
         chest_action(ClientIntent::CloseContainer, epoch_value, 11),
         plain(ClientIntent::Chat(
@@ -306,30 +291,21 @@ fn all_twenty(epoch_value: u64) -> Vec<InputAction> {
     ]
 }
 
-/// Every variant in the exact `ClientIntent` contract order, for
-/// registry-drift checks. The list is not a batch: a whole-batch close must
-/// come after the container-region actions it dismisses.
 fn contract_intents() -> Vec<ClientIntent> {
     vec![
         ClientIntent::PlayerInput(control(1, -1)),
         ClientIntent::PlaceBlock(PlacementIntent::try_new(fixture_look(), 3).expect("placement")),
         ClientIntent::Resync(ResyncIntent::try_new(0, ChunkPos::new(0, 0), 0).expect("resync")),
-        ClientIntent::SelectHotbar(domain::HotbarSlot::new(8).expect("hotbar slot")),
+        ClientIntent::SelectHotbar(HotbarSlot::new(8).expect("hotbar slot")),
         ClientIntent::OpenContainer(fixture_look()),
         ClientIntent::TillSoil(fixture_look()),
         ClientIntent::BoneMeal(fixture_look()),
         ClientIntent::CollectWater(fixture_look()),
         ClientIntent::PlaceWater(fixture_look()),
-        inventory_move(0, 35),
-        crafting_move(0, 40),
-        container_move(chest(1), 36, 37),
         ClientIntent::CloseContainer,
         ClientIntent::DropSelectedItem,
-        ClientIntent::TakeCraftingOutput,
         ClientIntent::EquipArmor,
-        partial(StackView::Container(chest(1)), 36, 37),
-        source(StackView::Crafting, 2, true),
-        source(StackView::Inventory, 35, false),
+        inventory_click(36),
         ClientIntent::Chat(ChatIntent::try_new(chat_text(8)).unwrap()),
     ]
 }
@@ -345,14 +321,14 @@ fn all_twenty_variants_admit_atomically_with_exact_receipt() {
         InputReceipt::Queued {
             epoch: epoch(1),
             first_sequence: Some(1),
-            sequenced_count: 19,
+            sequenced_count: 15,
             chat_count: 1,
         },
         "the exact local admission receipt"
     );
-    assert_eq!(admission.next_sequence(), 20, "one sequence per command");
-    assert_eq!(admission.outbound_records(), 20, "one record per action");
-    assert_eq!(admission.journal_entries(), 19, "chat is never journaled");
+    assert_eq!(admission.next_sequence(), 16, "one sequence per command");
+    assert_eq!(admission.outbound_records(), 16, "one record per action");
+    assert_eq!(admission.journal_entries(), 15, "chat is never journaled");
     assert_eq!(
         admission.overlay().tombstones(),
         &[(chest(1), ConfirmedRevision::new(11))],
@@ -386,16 +362,10 @@ fn f1_mapping_round_trips_every_variant() {
         ClientIntentKind::BoneMeal,
         ClientIntentKind::CollectWater,
         ClientIntentKind::PlaceWater,
-        ClientIntentKind::MoveInventory,
-        ClientIntentKind::MoveCrafting,
-        ClientIntentKind::MoveContainer,
         ClientIntentKind::CloseContainer,
         ClientIntentKind::DropSelectedItem,
-        ClientIntentKind::TakeCraftingOutput,
         ClientIntentKind::EquipArmor,
-        ClientIntentKind::MovePartial,
-        ClientIntentKind::QuickMove,
-        ClientIntentKind::DropStack,
+        ClientIntentKind::MenuClick,
         ClientIntentKind::Chat,
     ];
     for (index, intent) in contract_intents().into_iter().enumerate() {
@@ -450,11 +420,11 @@ fn every_container_and_crafting_region_takes_exactly_its_token() {
             false,
         ),
         (
-            "personal crafting move",
+            "workbench crafting move",
             InputAction {
                 intent: crafting_move(0, 40),
                 container: None,
-                crafting: Some(crafting_token(epoch(1), 13, CraftingSize::Personal)),
+                crafting: Some(crafting_token(epoch(1), 13, CraftingSize::Workbench)),
             },
             false,
             true,
@@ -469,20 +439,11 @@ fn every_container_and_crafting_region_takes_exactly_its_token() {
             false,
             true,
         ),
+        ("inventory click", plain(inventory_click(36)), false, false),
         (
-            "personal take-output",
+            "workbench click",
             InputAction {
-                intent: ClientIntent::TakeCraftingOutput,
-                container: None,
-                crafting: Some(crafting_token(epoch(1), 13, CraftingSize::Personal)),
-            },
-            false,
-            true,
-        ),
-        (
-            "workbench take-output",
-            InputAction {
-                intent: ClientIntent::TakeCraftingOutput,
+                intent: workbench_click(0),
                 container: None,
                 crafting: Some(crafting_token(epoch(1), 14, CraftingSize::Workbench)),
             },
@@ -490,77 +451,9 @@ fn every_container_and_crafting_region_takes_exactly_its_token() {
             true,
         ),
         (
-            "partial inside inventory",
-            plain(partial(StackView::Inventory, 0, 35)),
-            false,
-            false,
-        ),
-        (
-            "partial inside crafting",
+            "chest click",
             InputAction {
-                intent: partial(StackView::Crafting, 0, 40),
-                container: None,
-                crafting: Some(crafting_token(epoch(1), 13, CraftingSize::Personal)),
-            },
-            false,
-            true,
-        ),
-        (
-            "partial inside chest",
-            InputAction {
-                intent: partial(StackView::Container(chest(1)), 36, 40),
-                container: Some(container_token(epoch(1), chest(1), 11)),
-                crafting: None,
-            },
-            true,
-            false,
-        ),
-        (
-            "quick move inside inventory",
-            plain(source(StackView::Inventory, 35, true)),
-            false,
-            false,
-        ),
-        (
-            "quick move inside crafting",
-            InputAction {
-                intent: source(StackView::Crafting, 40, true),
-                container: None,
-                crafting: Some(crafting_token(epoch(1), 13, CraftingSize::Personal)),
-            },
-            false,
-            true,
-        ),
-        (
-            "quick move inside chest",
-            InputAction {
-                intent: source(StackView::Container(chest(1)), 36, true),
-                container: Some(container_token(epoch(1), chest(1), 11)),
-                crafting: None,
-            },
-            true,
-            false,
-        ),
-        (
-            "drop stack from inventory",
-            plain(source(StackView::Inventory, 35, false)),
-            false,
-            false,
-        ),
-        (
-            "drop stack from crafting",
-            InputAction {
-                intent: source(StackView::Crafting, 41, false),
-                container: None,
-                crafting: Some(crafting_token(epoch(1), 13, CraftingSize::Personal)),
-            },
-            false,
-            true,
-        ),
-        (
-            "drop stack from chest",
-            InputAction {
-                intent: source(StackView::Container(chest(1)), 40, false),
+                intent: container_click(chest(1), 0),
                 container: Some(container_token(epoch(1), chest(1), 11)),
                 crafting: None,
             },
@@ -702,7 +595,7 @@ fn missing_irrelevant_mismatched_and_stale_tokens_reject_whole_batch() {
             vec![InputAction {
                 intent: crafting_move(0, 40),
                 container: None,
-                crafting: Some(crafting_token(epoch(1), 12, CraftingSize::Personal)),
+                crafting: Some(crafting_token(epoch(1), 12, CraftingSize::Workbench)),
             }],
             ClientError::StaleEpoch,
         ),
@@ -733,21 +626,7 @@ fn missing_irrelevant_mismatched_and_stale_tokens_reject_whole_batch() {
     assert_eq!(mirror, full_mirror(1), "validate never mutates the mirror");
     // The owner stays usable: a correctly tokened action still admits.
     let receipt = submit(
-        vec![chest_action(
-            ClientIntent::MoveContainer(
-                ContainerMove::try_new(
-                    chest(1).chunk(),
-                    chest(1).kind(),
-                    chest(1).slot(),
-                    chest(1).generation(),
-                    36,
-                    40,
-                )
-                .expect("container move"),
-            ),
-            1,
-            11,
-        )],
+        vec![chest_action(container_click(chest(1), 0), 1, 11)],
         &mirror,
         &mut admission,
     )
@@ -777,8 +656,17 @@ fn nonfinite_and_out_of_range_payloads_reject_at_checked_types() {
         PlacementIntent::try_new(fixture_look(), 9).is_err(),
         "placement slot outside the hotbar"
     );
-    assert!(InventoryMove::try_new(36, 0).is_err(), "slot at the bound");
-    assert!(InventoryMove::try_new(1, 1).is_err(), "same-slot move");
+    assert!(
+        MenuClick::try_new(
+            MenuTarget::Inventory,
+            MenuAction::Pickup {
+                slot: 45,
+                primary: true
+            }
+        )
+        .is_err(),
+        "slot at the bound"
+    );
     assert!(
         CommandText::try_from_canonical("a".repeat(1025)).is_err(),
         "chat text above 1024 bytes"
@@ -1245,19 +1133,11 @@ fn confirmed_close_or_replacement_retires_tombstone_and_admits_fresh_token() {
             .with_container_view(furnace(2), ConfirmedRevision::new(23))
             .with_container_view(chest(1), ConfirmedRevision::new(22))
     });
-    let fresh = ContainerMove::try_new(
-        furnace(2).chunk(),
-        furnace(2).kind(),
-        furnace(2).slot(),
-        furnace(2).generation(),
-        0,
-        36,
-    )
-    .expect("fresh-generation move");
+    let fresh = container_click(furnace(2), 0);
     assert!(
         submit(
             vec![InputAction {
-                intent: ClientIntent::MoveContainer(fresh),
+                intent: fresh,
                 container: Some(container_token(epoch(1), furnace(2), 23)),
                 crafting: None,
             }],
@@ -1385,7 +1265,7 @@ fn reset_clears_overlay_sequence_and_local_cue_attribution() {
         21,
         full_inventory()
             .with_container_view(chest(1), ConfirmedRevision::new(21))
-            .with_crafting_view(CraftingSize::Personal, ConfirmedRevision::new(13))
+            .with_crafting_view(CraftingSize::Workbench, ConfirmedRevision::new(13))
             .with_crafting_view(CraftingSize::Workbench, ConfirmedRevision::new(14)),
     );
     let receipt = submit(

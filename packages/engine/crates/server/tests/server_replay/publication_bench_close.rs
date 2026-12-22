@@ -1,14 +1,18 @@
 //! Source workbench close intent and real reducer hard-failure fencing.
 use super::*;
-use server::contracts::{SaveBudget, SaveMode, SaveUrgency, ServerPhase};
 use server::core::step::AuthoritativeFinalReducer;
 
 fn unchanged_owner_inventory_event() -> Event {
-    Event::InventoryState(InventoryState::new(InventoryStateParts {
-        hotbar: item_array(&[(0, 36, 2)]),
-        backpack: [ItemStack::EMPTY; 27],
-        selected: HotbarSlot::new(0).unwrap(),
-    }))
+    Event::InventoryState(
+        InventoryState::try_new(InventoryStateParts {
+            hotbar: item_array(&[(0, 36, 2)]),
+            backpack: [ItemStack::EMPTY; 27],
+            selected: HotbarSlot::new(0).unwrap(),
+            armor: [ItemStack::EMPTY; 4],
+            carried: ItemStack::EMPTY,
+        })
+        .unwrap(),
+    )
 }
 
 fn empty_personal_grid_event() -> Event {
@@ -147,67 +151,39 @@ fn invariant_fault_scene() -> (AuthorityState, SessionKey, SessionKey) {
     (state, owner, other)
 }
 
-fn assert_fenced(state: &mut AuthorityState, owner: SessionKey, other: SessionKey, tick: u64) {
-    let error = ServerError::Internal {
-        invariant: "automatic workbench repack",
-    };
-    assert_eq!(state.phase(), ServerPhase::Closing);
-    assert_eq!(state.next_tick(), tick);
-    assert_eq!(state.settled_read().err(), Some(error));
-    assert!(
-        state
-            .capture_chunk_snapshot(chunk_key(0, 0), SaveUrgency::Shutdown)
-            .is_none()
-    );
-    assert!(
-        state
-            .select(
-                SaveMode::All,
-                SaveBudget {
-                    chunks: 8,
-                    estimated_bytes: 1_048_576
-                }
-            )
-            .is_empty()
-    );
-    for session in [owner, other] {
-        assert!(
-            state
-                .take_outbox(session, 1024, 1_048_576)
-                .unwrap()
-                .is_empty()
-        );
-    }
-    for _ in 0..2 {
-        assert_eq!(state.advance_tick(TickBudget::full()), Err(error));
-        assert_eq!(state.run_final(&mut AuthoritativeFinalReducer), Err(error));
-        assert_eq!(state.next_tick(), tick);
-    }
-}
-
 #[test]
-fn actual_automatic_close_failure_fences_normal_tick_without_frames_or_capture() {
+fn actual_automatic_close_drops_overflow_and_continues() {
     let (mut state, owner, other) = invariant_fault_scene();
     let tick = state.next_tick();
+    let pub_out = state.advance_tick(TickBudget::full()).unwrap();
+    assert_eq!(pub_out.tick, tick);
     assert_eq!(
-        state.advance_tick(TickBudget::full()),
-        Err(ServerError::Internal {
-            invariant: "automatic workbench repack",
-        })
+        state.residents().inventories[&ActorKey::Player(owner)].crafting_size,
+        CraftingSize::Personal
     );
-    assert_fenced(&mut state, owner, other, tick);
+    assert!(
+        state.residents().inventories[&ActorKey::Player(owner)]
+            .crafting
+            .iter()
+            .all(|s| *s == StorageStack::default())
+    );
+    assert!(!state.residents().drop_records().is_empty());
+    assert!(
+        !events_for(&pub_out, other)
+            .iter()
+            .any(|e| matches!(e, Event::CraftingState(_)))
+    );
 }
 
 #[test]
-fn actual_automatic_close_failure_fences_unpublished_final_and_replay() {
-    let (mut state, owner, other) = invariant_fault_scene();
+fn actual_automatic_close_drops_overflow_on_final() {
+    let (mut state, owner, _) = invariant_fault_scene();
     let tick = state.next_tick();
     assert!(state.begin_close());
+    assert_eq!(state.run_final(&mut AuthoritativeFinalReducer), Ok(tick));
     assert_eq!(
-        state.run_final(&mut AuthoritativeFinalReducer),
-        Err(ServerError::Internal {
-            invariant: "automatic workbench repack",
-        })
+        state.residents().inventories[&ActorKey::Player(owner)].crafting_size,
+        CraftingSize::Personal
     );
-    assert_fenced(&mut state, owner, other, tick);
+    assert!(!state.residents().drop_records().is_empty());
 }

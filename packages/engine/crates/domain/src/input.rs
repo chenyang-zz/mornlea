@@ -18,6 +18,7 @@ pub use control::{
     ResyncIntent,
 };
 pub use inventory::{
-    ContainerMove, CraftingMove, InventoryMove, PartialMove, StackSource, StackView,
+    CHEST_MENU_SLOTS, DragMode, FURNACE_MENU_SLOTS, INVENTORY_MENU_SLOTS, MenuAction, MenuClick,
+    MenuTarget, WORKBENCH_MENU_SLOTS,
 };
 pub use order::{CommandEnvelope, CommandEnvelopeParts, CommandOrderScratch, order_commands};

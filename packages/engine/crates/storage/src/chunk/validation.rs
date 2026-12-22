@@ -137,17 +137,6 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
     Ok(())
 }
 
-/// Reports whether the input slot is empty or holds a registered smelting input.
-pub(super) fn valid_furnace_input(stack: ItemStack) -> bool {
-    if !stack.is_valid() {
-        return false;
-    }
-    if stack.item == ITEM_NONE {
-        return true;
-    }
-    domain::smelting_output(stack.item).is_some()
-}
-
 /// Reports whether the output slot is empty or holds a smelting product.
 pub(super) fn valid_furnace_output(stack: ItemStack) -> bool {
     if !stack.is_valid() {

@@ -1,8 +1,9 @@
-use super::super::commands::{settle_drop_command, settle_transfer};
+use super::super::commands::settle_command;
 use super::*;
-use crate::contracts::{ServerLimits, TickBudget};
+use crate::contracts::{InventoryRecord, ServerLimits, TickBudget};
 use crate::state::AuthorityState;
-use domain::HotbarSlot;
+use domain::{ContainerRef, HotbarSlot};
+use storage::ItemStack;
 
 #[test]
 fn lifecycle_stale_compound_preserves_trusted_failure_identity() {
@@ -60,64 +61,42 @@ fn transfer_adapter_ownership_and_missing_actor() {
         })
         .unwrap()
     };
-    let movement = ContainerMove::try_new(
-        domain::ChunkPos::new(0, -1),
-        ContainerKind::Chest,
-        0,
-        1,
-        36,
-        0,
+    let click = domain::MenuClick::try_new(
+        domain::MenuTarget::Container(
+            ContainerRef::try_new(domain::ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1)
+                .unwrap(),
+        ),
+        domain::MenuAction::Pickup {
+            slot: 0,
+            primary: true,
+        },
     )
     .unwrap();
     assert_eq!(
-        settle_transfer(&mut context, &make(Command::MoveContainer(movement))),
-        Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady))
+        settle_command(&mut context, &make(Command::MenuClick(click))),
+        Err(RuleReject::Wire(RejectReason::PlayerNotReady))
     );
-    for command in [
-        Command::CloseContainer,
-        Command::MoveInventory(domain::InventoryMove::try_new(0, 1).unwrap()),
-    ] {
-        assert_eq!(
-            settle_transfer(&mut context, &make(command)),
-            Ok(CommandDisposition::Unowned)
-        );
-    }
+    assert_eq!(
+        settle_command(&mut context, &make(Command::CloseContainer)),
+        Ok(PhaseReport {
+            examined: 1,
+            applied: 1,
+            carried: 0,
+            rejected: 0,
+        })
+    );
     assert!(context.events().is_empty());
 }
 
 #[test]
 fn drop_adapter_ownership_and_preparation_readiness() {
-    use domain::CommandEnvelopeParts;
     let mut authority = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         7,
     )
     .unwrap();
-    let mut context = TickContext::harness(&mut authority, TickBudget::full());
+    let context = TickContext::harness(&mut authority, TickBudget::full());
     let session = SessionKey::from_raw(1).unwrap();
-    let reference =
-        ContainerRef::try_new(domain::ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1).unwrap();
-    let make = |command| {
-        CommandEnvelope::try_new(CommandEnvelopeParts {
-            tick: 0,
-            session: 1,
-            sequence: 1,
-            arrival_index: 1,
-            command,
-        })
-        .unwrap()
-    };
-    let source = StackSource::try_new(StackView::Container(reference), 36).unwrap();
-    assert_eq!(
-        settle_drop_command(&mut context, &make(Command::DropStack(source))),
-        Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady))
-    );
-    for command in [Command::CloseContainer, Command::QuickMove(source)] {
-        assert_eq!(
-            settle_drop_command(&mut context, &make(command)),
-            Ok(CommandDisposition::Unowned)
-        );
-    }
     assert!(matches!(
         drops::prepare_player_drop_checked(
             &context,

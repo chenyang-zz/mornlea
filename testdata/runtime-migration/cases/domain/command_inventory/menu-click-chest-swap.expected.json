@@ -1,0 +1,11 @@
+{
+  "kind": "ok",
+  "category": "menu-click",
+  "fields": {
+    "sequence": "5",
+    "target": "container",
+    "action": "swap",
+    "slot": 62,
+    "hotbar": 8
+  }
+}

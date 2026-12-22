@@ -51,7 +51,9 @@ fn go_durability_max(item: u16) -> Option<u16> {
 /// Independent transcription of the Go `core.SmeltingOutput` switch.
 fn go_smelting_output(item: u16) -> Option<u16> {
     match item {
+        1 => Some(17),
         6 => Some(7),
+        16 => Some(1),
         18 => Some(23),
         27 => Some(24),
         53 => Some(54),
@@ -59,10 +61,8 @@ fn go_smelting_output(item: u16) -> Option<u16> {
     }
 }
 
-/// Independent transcription of the furnace output whitelist the Go protocol
-/// validator applies, which is exactly the product set of the smelting table.
 fn go_smelting_product(item: u16) -> bool {
-    matches!(item, 7 | 23 | 24 | 54)
+    matches!(item, 1 | 7 | 17 | 23 | 24 | 54)
 }
 
 /// Collects the registered item numbers, which is every number below the
@@ -110,7 +110,7 @@ fn items_locations_smelting_product_set_is_the_smelting_output_range() {
         .filter(|item| is_smelting_product(*item))
         .collect();
     products.sort_unstable();
-    assert_eq!(products, vec![7, 23, 24, 54]);
+    assert_eq!(products, vec![1, 7, 17, 23, 24, 54]);
 
     // Every product is reachable from exactly one input, so the derived set and
     // the input table cannot describe different worlds.

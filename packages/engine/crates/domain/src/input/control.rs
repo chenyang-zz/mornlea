@@ -9,9 +9,7 @@
 //! payload stays comparable across two runtimes that admit it differently.
 
 use crate::identity::DomainError;
-use crate::input::inventory::{
-    ContainerMove, CraftingMove, InventoryMove, PartialMove, StackSource,
-};
+use crate::input::inventory::MenuClick;
 use crate::locations::ChunkPos;
 use crate::values::{Dimension, HotbarSlot, LookAngles};
 
@@ -186,14 +184,8 @@ pub enum Command {
     BoneMeal(LookAngles),
     CollectWater(LookAngles),
     PlaceWater(LookAngles),
-    MoveInventory(InventoryMove),
-    MoveCrafting(CraftingMove),
-    MoveContainer(ContainerMove),
+    MenuClick(MenuClick),
     CloseContainer,
     DropSelectedItem,
-    TakeCraftingOutput,
     EquipArmor,
-    MovePartial(PartialMove),
-    QuickMove(StackSource),
-    DropStack(StackSource),
 }

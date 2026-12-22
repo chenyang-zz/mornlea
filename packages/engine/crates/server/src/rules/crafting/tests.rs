@@ -1,5 +1,7 @@
 use super::*;
+use crate::contracts::InventoryRecord;
 use domain::CraftingSize;
+use domain::items::INVENTORY_SLOTS;
 
 fn stack(item: u16, count: u8) -> ItemStack {
     ItemStack {

@@ -278,6 +278,131 @@ impl<'a> TickContext<'a> {
         }
         Ok(())
     }
+
+    pub(crate) fn advance_furnaces_in_place(
+        &mut self,
+        active_keys: &[ChunkKey],
+        step: impl Fn(&mut storage::FurnaceSlot, u16, u8) -> bool,
+    ) -> Result<PhaseReport, ServerError> {
+        let mut examined = 0usize;
+        let mut applied = 0usize;
+        let mut tunables = self.environment.as_ref().map(|env| env.tunables);
+        for &key in active_keys {
+            if key.dimension != Dimension::OVERWORLD || !self.ready.contains_key(&key) {
+                continue;
+            }
+            if let Some(chunk_containers) = self.container_chunks.get_mut(&key) {
+                let rev_overflow = self
+                    .ready
+                    .get(&key)
+                    .is_some_and(|chunk| chunk.revision == u64::MAX);
+                let mut chunk_changed = false;
+                for slot in &mut chunk_containers.furnaces {
+                    if !slot.active {
+                        continue;
+                    }
+                    let env_tunables = match tunables {
+                        Some(t) => t,
+                        None => {
+                            let t = self
+                                .environment
+                                .as_ref()
+                                .ok_or(ServerError::Internal {
+                                    invariant: "furnace snapshot",
+                                })?
+                                .tunables;
+                            tunables = Some(t);
+                            t
+                        }
+                    };
+                    examined += 1;
+                    let mut candidate = *slot;
+                    if step(
+                        &mut candidate,
+                        env_tunables.furnace_burn_ticks().max(1),
+                        env_tunables.furnace_smelt_ticks().max(1),
+                    ) {
+                        if rev_overflow {
+                            return Err(ServerError::InvalidInput { field: "furnace" });
+                        }
+                        *slot = candidate;
+                        chunk_changed = true;
+                        applied += 1;
+                    }
+                }
+                if chunk_changed {
+                    chunk_containers.dirty = true;
+                    self.dirty_chunks.insert(key);
+                }
+            } else if !self.containers.is_empty() {
+                for record in self.containers.values_mut() {
+                    if record.reference.chunk() != key.pos
+                        || record.reference.kind() != domain::ContainerKind::Furnace
+                    {
+                        continue;
+                    }
+                    let ContainerSlots::Furnace {
+                        slots,
+                        fuel,
+                        burn_total,
+                        progress,
+                    } = &mut record.slots
+                    else {
+                        continue;
+                    };
+                    let env_tunables = match tunables {
+                        Some(t) => t,
+                        None => {
+                            let t = self
+                                .environment
+                                .as_ref()
+                                .ok_or(ServerError::Internal {
+                                    invariant: "furnace snapshot",
+                                })?
+                                .tunables;
+                            tunables = Some(t);
+                            t
+                        }
+                    };
+                    examined += 1;
+                    let mut slot = storage::FurnaceSlot {
+                        generation: record.reference.generation(),
+                        active: true,
+                        block_index: 0,
+                        input: slots[0],
+                        fuel: slots[1],
+                        output: slots[2],
+                        burn_ticks: u16::try_from(*fuel)
+                            .map_err(|_| ServerError::InvalidInput { field: "fuel" })?,
+                        burn_total: u16::try_from(*burn_total).map_err(|_| {
+                            ServerError::InvalidInput {
+                                field: "burn_total",
+                            }
+                        })?,
+                        progress_ticks: u8::try_from(*progress)
+                            .map_err(|_| ServerError::InvalidInput { field: "progress" })?,
+                    };
+                    if step(
+                        &mut slot,
+                        env_tunables.furnace_burn_ticks().max(1),
+                        env_tunables.furnace_smelt_ticks().max(1),
+                    ) {
+                        *slots = [slot.input, slot.fuel, slot.output];
+                        *fuel = u32::from(slot.burn_ticks);
+                        *burn_total = u32::from(slot.burn_total);
+                        *progress = u32::from(slot.progress_ticks);
+                        applied += 1;
+                    }
+                }
+            }
+        }
+        Ok(PhaseReport {
+            examined,
+            applied,
+            carried: 0,
+            rejected: 0,
+        })
+    }
 }
 
 /// Applies one checked identity-preserving edit to either a preview or the overlay.

@@ -1,0 +1,22 @@
+{
+  "consumer": "mornlea_domain",
+  "rule": "menu-click",
+  "sequence": 6,
+  "target": {
+    "kind": "container",
+    "container": {
+      "kind": 0,
+      "chunk": [
+        0,
+        0
+      ],
+      "slot": 0,
+      "generation": 1
+    }
+  },
+  "action": {
+    "kind": "throw-slot",
+    "slot": 39,
+    "whole": false
+  }
+}

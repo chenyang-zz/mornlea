@@ -1,6 +1,5 @@
 use super::*;
 
-// The simulation validates armor. The codec preserves all 20 raw bytes.
 pub(super) fn validate_save(dto: &PlayerSave) -> StorageResult<()> {
     if !dto.player_id.is_valid() {
         return Err(corrupt("player ID", "not a UUIDv4"));
@@ -28,6 +27,16 @@ pub(super) fn validate_save(dto: &PlayerSave) -> StorageResult<()> {
     }
     if !dto.inventory.is_valid() {
         return Err(corrupt("player inventory", "not canonical"));
+    }
+    for (slot, stack) in dto.armor.iter().enumerate() {
+        if *stack == ItemStack::default() {
+            continue;
+        }
+        if !stack.is_valid()
+            || domain::armor_slot_for_item(stack.item).is_none_or(|(expected, _)| expected != slot)
+        {
+            return Err(corrupt("player armor", format!("slot {slot} is invalid")));
+        }
     }
     if dto.health > MAX_HEALTH {
         return Err(corrupt(

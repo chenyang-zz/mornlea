@@ -1,7 +1,7 @@
 //! Save slots keep the raw armor representation. Ordinary slots validate against the domain.
 
+pub(crate) use domain::items::ITEM_NONE;
 pub use domain::items::{BACKPACK_SLOTS, HOTBAR_SLOTS, ITEM_ID_MAX, MAX_STACK_COUNT};
-pub(crate) use domain::items::{ITEM_COAL, ITEM_NONE};
 #[cfg(test)]
 pub(crate) use domain::items::{ITEM_STONE, ITEM_STONE_PICKAXE};
 

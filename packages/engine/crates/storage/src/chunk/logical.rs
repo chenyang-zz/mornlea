@@ -42,7 +42,7 @@ const LOGICAL_HEADER_LEN: usize = 28;
 
 const DROP_SLOT_WITH_DURABILITY_LEN: usize = 19;
 
-const FURNACE_SLOT_LEN: usize = 21;
+const FURNACE_SLOT_LEN: usize = 29;
 
 const CHEST_SLOT_LEN: usize = 144;
 

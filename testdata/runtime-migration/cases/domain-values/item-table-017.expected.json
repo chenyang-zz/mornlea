@@ -4,7 +4,7 @@
   "fields": {
     "item": 17,
     "registered": true,
-    "smelting_product": false,
+    "smelting_product": true,
     "stack_limit": 64
   }
 }

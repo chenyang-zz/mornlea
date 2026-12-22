@@ -13,41 +13,33 @@
 
 use domain::{ChunkPos, ContainerKind, PalettedSection};
 use protocol::{
-    ContainerRef, MoveStackPartial, ProtocolError, STACK_VIEW_CONTAINER, SectionData,
-    SectionStorage,
+    ContainerRef, MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER, MenuClick, ProtocolError,
+    SectionData, SectionStorage,
 };
 
-/// Wire bytes of one `MoveStackPartial` in the container view whose raw
-/// dimension is `dimension`.
 fn container_view_payload(dimension: i32) -> Vec<u8> {
     let mut payload = Vec::new();
     payload.extend_from_slice(&7u64.to_le_bytes());
+    payload.push(MENU_TARGET_CONTAINER);
     payload.extend_from_slice(&dimension.to_le_bytes());
     payload.extend_from_slice(&1i32.to_le_bytes());
     payload.extend_from_slice(&2i32.to_le_bytes());
     payload.push(protocol::CONTAINER_KIND_CHEST);
     payload.push(5);
     payload.extend_from_slice(&9u32.to_le_bytes());
-    payload.push(STACK_VIEW_CONTAINER);
+    payload.push(MENU_ACTION_QUICK_MOVE);
     payload.push(0);
-    payload.push(1);
     payload.push(0);
     payload
 }
 
-/// A raw dimension outside the `u8` range never survives decoding as a valid
-/// record: the wire value is `i32`, and narrowing it would alias a foreign
-/// dimension into a valid one and publish a container-view reference the
-/// authority would reject. The container view runs the real-reference gate, so
-/// both foreign dimensions are refused as `InvalidRange` instead of being
-/// reinterpreted as a `u8` dimension or accepted as publishable wire data.
 #[test]
 fn container_view_decode_refuses_a_foreign_raw_dimension() {
     for dimension in [256i32, -1] {
         assert_eq!(
-            MoveStackPartial::decode(&container_view_payload(dimension)),
+            MenuClick::decode(&container_view_payload(dimension)),
             Err(ProtocolError::InvalidRange),
-            "a container view naming dimension {dimension} must be refused"
+            "a container menu click naming dimension {dimension} must be refused"
         );
         let foreign = ContainerRef {
             dimension,

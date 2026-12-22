@@ -1,7 +1,0 @@
-{
-  "consumer": "mornlea_domain",
-  "rule": "drop-stack",
-  "sequence": 21,
-  "slot": 35,
-  "view": 0
-}

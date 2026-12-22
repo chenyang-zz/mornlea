@@ -700,6 +700,7 @@ fn slotted_chunk() -> Chunk {
             ContainerSlots::Furnace {
                 slots,
                 fuel,
+                burn_total,
                 progress,
             } => {
                 slots[0] = storage::ItemStack {
@@ -708,6 +709,7 @@ fn slotted_chunk() -> Chunk {
                     durability: 0,
                 };
                 *fuel = 20;
+                *burn_total = 20;
                 *progress = 3;
             }
         }

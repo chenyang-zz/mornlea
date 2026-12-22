@@ -20,9 +20,9 @@ use std::collections::BTreeMap;
 use super::*;
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, ContainerKind,
-    ContainerMove, ContainerRef, CraftingSize, Dimension, FiniteVec3, HeldActions, LookAngles,
-    MotionState, MotionStateParts, Movement, PartialMove, PlayerControl, PlayerControlParts,
-    PlayerId, StackSource, StackView, SurvivalState, SurvivalStateParts,
+    ContainerRef, Dimension, FiniteVec3, HeldActions, LookAngles, MenuAction, MenuClick,
+    MenuTarget, MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts,
+    PlayerId, SurvivalState, SurvivalStateParts,
 };
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
@@ -42,12 +42,8 @@ const WORKBENCH_BLOCK: u16 = 45; // `core.WorkbenchID`
 
 // Stable item numbers, mirrored from the frozen const block in
 // `packages/shared/core/item.go`.
-const ITEM_STONE: u16 = 1; // `core.ItemStone`
 const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
-const ITEM_COAL: u16 = 5; // `core.ItemCoal`
 const ITEM_RAW_IRON: u16 = 6; // `core.ItemRawIron`
-const ITEM_IRON_INGOT: u16 = 7; // `core.ItemIronIngot`
-const ITEM_SAND: u16 = 18; // `core.ItemSand`
 
 fn player_login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
@@ -212,6 +208,7 @@ fn furnace_record(
         slots: ContainerSlots::Furnace {
             slots: [input, fuel, output],
             fuel: 0,
+            burn_total: 0,
             progress,
         },
     }
@@ -282,6 +279,7 @@ fn install_container(context: &mut TickContext<'_>, record: ContainerRecord) {
             ContainerSlots::Furnace {
                 slots,
                 fuel,
+                burn_total,
                 progress,
             } => {
                 chunk.furnaces[slot] = FurnaceSlot {
@@ -292,6 +290,7 @@ fn install_container(context: &mut TickContext<'_>, record: ContainerRecord) {
                     fuel: slots[1],
                     output: slots[2],
                     burn_ticks: fuel as u16,
+                    burn_total: burn_total as u16,
                     progress_ticks: progress as u8,
                 };
                 FURNACE_BLOCK
@@ -454,31 +453,6 @@ fn air_chunk(context: &mut TickContext<'_>, key: ChunkKey) {
     context.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, chunk).unwrap());
 }
 
-fn fixture_world() -> domain::WorldState {
-    domain::WorldState::try_new(domain::WorldStateParts {
-        day_phase_offset: 0,
-        world_time_ticks: 0,
-        weather: domain::Weather::Clear,
-        season: domain::Season::Spring,
-        season_progress: 0,
-        temperature: 0,
-    })
-    .unwrap()
-}
-
-fn drop_from(
-    session: SessionKey,
-    sequence: u64,
-    reference: ContainerRef,
-    slot: u8,
-) -> CommandEnvelope {
-    envelope(
-        session,
-        sequence,
-        Command::DropStack(StackSource::try_new(StackView::Container(reference), slot).unwrap()),
-    )
-}
-
 #[test]
 fn lease_close_and_commit_do_not_resurrect_previous_view() {
     let session = player_session(91, "lease-commit");
@@ -508,14 +482,10 @@ fn lease_close_and_commit_do_not_resurrect_previous_view() {
                 &envelope(
                     session,
                     3,
-                    Command::MoveContainer(
-                        ContainerMove::try_new(
-                            reference.chunk(),
-                            ContainerKind::Chest,
-                            0,
-                            1,
-                            36,
-                            0
+                    Command::MenuClick(
+                        MenuClick::try_new(
+                            MenuTarget::Container(reference),
+                            MenuAction::QuickMove { slot: 36 }
                         )
                         .unwrap()
                     )
@@ -534,262 +504,6 @@ fn lease_close_and_commit_do_not_resurrect_previous_view() {
             .viewer(session)
             .is_none()
     );
-}
-
-#[test]
-fn container_drop_is_whole_atomic_and_ages_only_on_next_step() {
-    use server::rules::drops;
-    let session = player_session(92, "panel-drop");
-    let target = BlockPos::new(0, 65, -1);
-    let foot = overworld_key(BlockPos::new(0, 64, 0));
-    let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let actor = viewer_scene(&mut ctx, session, (target, CHEST_BLOCK), &[]);
-    install_container(&mut ctx, chest_record(0, 1, &[(26, stack(ITEM_STONE, 4))]));
-    air_chunk(&mut ctx, foot);
-    let reference = chest_ref(0, 1);
-    provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
-    drops::advance(&mut ctx, &[foot]).unwrap();
-    provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 62)).unwrap();
-    assert_eq!(
-        container_cells(&container_of(&ctx, reference))[26],
-        ItemStack::default()
-    );
-    assert_eq!(inventory_of(&ctx, actor).slots[0], ItemStack::default());
-    assert_eq!(ctx.read().drops(foot)[0].stack, stack(ITEM_STONE, 4));
-    assert_eq!(
-        (
-            ctx.read().drops(foot)[0].age,
-            ctx.read().drops(foot)[0].pickup_delay
-        ),
-        (0, 40)
-    );
-    drops::advance(&mut ctx, &[foot]).unwrap();
-    assert_eq!(
-        (
-            ctx.read().drops(foot)[0].age,
-            ctx.read().drops(foot)[0].pickup_delay
-        ),
-        (1, 39)
-    );
-    assert!(ctx.events().is_empty());
-    let before = ctx.snapshot_state(fixture_world());
-    assert_eq!(
-        provider::settle_command(&mut ctx, &drop_from(session, 3, reference, 62)),
-        Err(server::contracts::RuleReject::Wire(
-            domain::RejectReason::InvalidSlot
-        ))
-    );
-    assert_eq!(ctx.snapshot_state(fixture_world()), before);
-}
-
-#[test]
-fn close_previews_only_extended_grid_and_clears_missing_actor_view() {
-    let session = player_session(93, "close-preview");
-    let target = BlockPos::new(0, 65, -1);
-    let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let actor = viewer_scene(&mut ctx, session, (target, CHEST_BLOCK), &[]);
-    install_container(&mut ctx, chest_record(0, 1, &[]));
-    provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
-    let mut before = InventoryRecord::empty();
-    before.crafting_size = CraftingSize::Workbench;
-    before.crafting[0] = stack(ITEM_STONE, 1);
-    before.crafting[4] = stack(ITEM_DIRT, 2);
-    before.crafting[8] = stack(ITEM_DIRT, 3);
-    ctx.preload_inventory(actor, before);
-    provider::settle_command(&mut ctx, &envelope(session, 2, Command::CloseContainer)).unwrap();
-    let after = inventory_of(&ctx, actor);
-    assert_eq!(after.crafting_size, CraftingSize::Personal);
-    assert_eq!(after.crafting[0], stack(ITEM_STONE, 1));
-    assert_eq!(after.crafting[4], ItemStack::default());
-    assert_eq!(after.crafting[8], ItemStack::default());
-    assert_eq!(after.slots[0], stack(ITEM_DIRT, 5));
-    assert!(ctx.read().viewer(session).is_none());
-
-    provider::settle_command(&mut ctx, &envelope(session, 3, open_command())).unwrap();
-    let mut full = InventoryRecord::empty();
-    full.crafting_size = CraftingSize::Workbench;
-    full.slots.fill(stack(ITEM_STONE, 64));
-    full.crafting[4] = stack(ITEM_DIRT, 1);
-    ctx.preload_inventory(actor, full);
-    assert_eq!(
-        provider::settle_command(&mut ctx, &envelope(session, 4, Command::CloseContainer)),
-        Err(server::contracts::RuleReject::Wire(
-            domain::RejectReason::InvalidInput
-        ))
-    );
-    assert_eq!(inventory_of(&ctx, actor), full);
-    assert!(ctx.read().viewer(session).is_some());
-    full.crafting_size = CraftingSize::Personal;
-    full.crafting[4] = ItemStack::default();
-    full.crafting[0] = stack(ITEM_DIRT, 1);
-    ctx.preload_inventory(actor, full);
-    provider::settle_command(&mut ctx, &envelope(session, 5, Command::CloseContainer)).unwrap();
-    assert_eq!(inventory_of(&ctx, actor), full);
-    assert!(ctx.read().viewer(session).is_none());
-
-    let absent = player_session(94, "absent-close");
-    ctx.stage(RuleEffect::Viewer {
-        session: absent,
-        view: Some(server::contracts::ViewLease::new(absent, chest_ref(0, 1))),
-    })
-    .unwrap();
-    provider::settle_command(&mut ctx, &envelope(absent, 1, Command::CloseContainer)).unwrap();
-    assert!(ctx.read().viewer(absent).is_none());
-}
-
-#[test]
-fn inventory_only_container_commands_touch_exact_referenced_chunk() {
-    let session = player_session(95, "source-touch");
-    let target = BlockPos::new(0, 65, -1);
-    let foot = overworld_key(BlockPos::new(0, 64, 0));
-    let source = overworld_key(target);
-    let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let actor = viewer_scene(
-        &mut ctx,
-        session,
-        (target, CHEST_BLOCK),
-        &[(0, stack(ITEM_DIRT, 2))],
-    );
-    install_container(&mut ctx, chest_record(0, 1, &[]));
-    air_chunk(&mut ctx, foot);
-    let reference = chest_ref(0, 1);
-    provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
-    provider::settle_command(
-        &mut ctx,
-        &envelope(
-            session,
-            2,
-            Command::MoveContainer(
-                ContainerMove::try_new(reference.chunk(), ContainerKind::Chest, 0, 1, 0, 1)
-                    .unwrap(),
-            ),
-        ),
-    )
-    .unwrap();
-    assert_eq!(inventory_of(&ctx, actor).slots[1], stack(ITEM_DIRT, 2));
-    let state = ctx.snapshot_state(fixture_world());
-    assert_eq!(
-        state.chunks.iter().find(|row| row.0 == source).unwrap().2,
-        2
-    );
-    assert_eq!(state.chunks.iter().find(|row| row.0 == foot).unwrap().2, 1);
-    provider::settle_command(&mut ctx, &drop_from(session, 3, reference, 1)).unwrap();
-    let state = ctx.snapshot_state(fixture_world());
-    assert_eq!(
-        state.chunks.iter().find(|row| row.0 == source).unwrap().2,
-        2
-    );
-    assert_eq!(state.chunks.iter().find(|row| row.0 == foot).unwrap().2, 2);
-    assert_eq!(ctx.read().drops(foot)[0].stack, stack(ITEM_DIRT, 2));
-}
-
-#[test]
-fn furnace_panel_drop_debits_input_fuel_and_output_without_repack_veto() {
-    let target = BlockPos::new(0, 65, -1);
-    let foot = overworld_key(BlockPos::new(0, 64, 0));
-    for (slot, expected) in [
-        (36, stack(ITEM_RAW_IRON, 2)),
-        (37, stack(ITEM_COAL, 3)),
-        (38, stack(ITEM_IRON_INGOT, 4)),
-    ] {
-        let session = player_session(96 + (slot - 36), "furnace-panel");
-        let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-        let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-        let actor = viewer_scene(&mut ctx, session, (target, FURNACE_BLOCK), &[]);
-        install_container(
-            &mut ctx,
-            furnace_record(
-                0,
-                1,
-                stack(ITEM_RAW_IRON, 2),
-                stack(ITEM_COAL, 3),
-                stack(ITEM_IRON_INGOT, 4),
-                3,
-            ),
-        );
-        air_chunk(&mut ctx, foot);
-        let mut full = InventoryRecord::empty();
-        full.slots.fill(stack(ITEM_STONE, 64));
-        full.crafting_size = CraftingSize::Workbench;
-        full.crafting[4] = stack(ITEM_DIRT, 1);
-        ctx.preload_inventory(actor, full);
-        let reference = furnace_ref(0, 1);
-        provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
-        provider::settle_command(&mut ctx, &drop_from(session, 2, reference, slot)).unwrap();
-        assert_eq!(ctx.read().drops(foot)[0].stack, expected);
-        assert_eq!(inventory_of(&ctx, actor), full);
-        let stored = container_of(&ctx, reference);
-        let ContainerSlots::Furnace {
-            slots, progress, ..
-        } = stored.slots
-        else {
-            panic!("furnace")
-        };
-        assert_eq!(slots[usize::from(slot - 36)], ItemStack::default());
-        assert_eq!(progress, if slot == 36 { 0 } else { 3 });
-    }
-}
-
-#[test]
-fn full_drop_slots_refuse_then_same_cell_merge_preserves_source_atomicity() {
-    use domain::chunk_block_index;
-    use server::core::world::ReadyChunk;
-    use storage::{Chunk, ContainerSnapshot, DropSlot, StorageKind};
-    let session = player_session(99, "drop-capacity");
-    let target = BlockPos::new(0, 65, -1);
-    let foot_pos = BlockPos::new(0, 64, 0);
-    let foot = overworld_key(foot_pos);
-    let reference = chest_ref(0, 1);
-    let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let actor = viewer_scene(&mut ctx, session, (target, CHEST_BLOCK), &[]);
-    install_container(&mut ctx, chest_record(0, 1, &[(0, stack(ITEM_DIRT, 1))]));
-    let mut chunk = Chunk {
-        sections: vec![
-            ContainerSnapshot {
-                kind: StorageKind::Single,
-                bits: 0,
-                single: 0,
-                palette: vec![],
-                packed: vec![]
-            };
-            24
-        ],
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
-    };
-    for slot in &mut chunk.drops {
-        *slot = DropSlot {
-            active: true,
-            generation: 1,
-            stack: stack(ITEM_STONE, 64),
-            block_index: chunk_block_index(foot_pos),
-            ..Default::default()
-        };
-    }
-    ctx.preload_ready_chunk(ReadyChunk::try_new(foot, 1, 1, chunk.clone()).unwrap());
-    provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
-    let before = ctx.snapshot_state(fixture_world());
-    assert_eq!(
-        provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 36)),
-        Err(server::contracts::RuleReject::Wire(
-            domain::RejectReason::DropCapacity
-        ))
-    );
-    assert_eq!(ctx.snapshot_state(fixture_world()), before);
-    assert_eq!(inventory_of(&ctx, actor).slots[0], ItemStack::default());
-    chunk.drops[0].stack = stack(ITEM_DIRT, 63);
-    ctx.preload_ready_chunk(ReadyChunk::try_new(foot, 1, 1, chunk).unwrap());
-    provider::settle_command(&mut ctx, &drop_from(session, 3, reference, 36)).unwrap();
-    assert_eq!(
-        container_cells(&container_of(&ctx, reference))[0],
-        ItemStack::default()
-    );
-    assert_eq!(ctx.read().drops(foot)[0].stack, stack(ITEM_DIRT, 64));
 }
 
 #[test]
@@ -888,14 +602,10 @@ fn ready_open_binds_exact_slot_before_first_move() {
             &envelope(
                 session,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(
-                        wrong.chunk(),
-                        wrong.kind(),
-                        wrong.slot(),
-                        wrong.generation(),
-                        0,
-                        36
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(wrong),
+                        MenuAction::QuickMove { slot: 0 }
                     )
                     .unwrap()
                 )
@@ -948,9 +658,12 @@ fn late_close_and_generation() {
             &envelope(
                 session,
                 3,
-                Command::MoveContainer(
-                    ContainerMove::try_new(reference.chunk(), ContainerKind::Furnace, 0, 1, 0, 36,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(reference),
+                        MenuAction::QuickMove { slot: 0 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -995,13 +708,16 @@ fn late_close_and_generation() {
             0,
         ),
     );
-    let stale = ContainerMove::try_new(reference.chunk(), ContainerKind::Furnace, 0, 1, 0, 36)
-        .expect("move");
+    let stale = MenuClick::try_new(
+        MenuTarget::Container(reference),
+        MenuAction::QuickMove { slot: 0 },
+    )
+    .unwrap();
     assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
     assert!(
         admit(
             &mut context,
-            &envelope(session, 2, Command::MoveContainer(stale)),
+            &envelope(session, 2, Command::MenuClick(stale)),
         )
         .is_ok()
     );
@@ -1106,9 +822,12 @@ fn late_close_and_generation() {
         &envelope(
             session,
             2,
-            Command::MoveContainer(
-                ContainerMove::try_new(reference.chunk(), ContainerKind::Furnace, 0, 1, 0, 36)
-                    .unwrap(),
+            Command::MenuClick(
+                MenuClick::try_new(
+                    MenuTarget::Container(reference),
+                    MenuAction::QuickMove { slot: 30 },
+                )
+                .unwrap(),
             ),
         ),
     )
@@ -1127,9 +846,12 @@ fn late_close_and_generation() {
             &envelope(
                 session,
                 4,
-                Command::MoveContainer(
-                    ContainerMove::try_new(reference.chunk(), ContainerKind::Furnace, 0, 1, 36, 1)
-                        .unwrap(),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(reference),
+                        MenuAction::QuickMove { slot: 36 }
+                    )
+                    .unwrap()
                 ),
             )
         )
@@ -1137,528 +859,6 @@ fn late_close_and_generation() {
     );
     assert_eq!(container_of(&context, reference), settled_container);
     assert_eq!(inventory_of(&context, actor).slots[1], ItemStack::default());
-}
-
-#[test]
-fn furnace_output_and_priority() {
-    let session = player_session(12, "furnace-priority");
-    let target = BlockPos::new(0, 65, -1);
-
-    // The output slot is never a whole-move destination: the domain boundary
-    // already refuses it (`ContainerMove::try_new` furnace-output arm, the
-    // `FurnaceOutputAsTarget` rule), so no envelope can carry it.
-    assert!(
-        ContainerMove::try_new(ChunkPos::new(0, 0), ContainerKind::Furnace, 0, 1, 0, 38,).is_err()
-    );
-
-    // The output slot is never a partial-move destination either, even though
-    // the protocol admits the index and leaves the judgment to the authority
-    // (`moveFurnaceStackAmount` output-target refusal in
-    // `packages/server/sim/entity/furnace.go`, pinned by
-    // `TestMoveIntoOutputSlotIsRejected`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, FURNACE_BLOCK),
-        &[(0, stack(ITEM_DIRT, 5))],
-    );
-    let reference = furnace_ref(0, 1);
-    install_container(
-        &mut context,
-        furnace_record(
-            0,
-            1,
-            ItemStack::default(),
-            ItemStack::default(),
-            stack(ITEM_IRON_INGOT, 3),
-            0,
-        ),
-    );
-    let before_inventory = inventory_of(&context, actor);
-    let before_container = container_of(&context, reference);
-    let partial_into_output =
-        PartialMove::try_new(StackView::Container(reference), 0, 38, false).expect("partial");
-    assert!(admit(&mut context, &envelope(session, 1, open_command()),).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(session, 2, Command::MovePartial(partial_into_output)),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!(report.applied, 1);
-    assert_eq!(report.rejected, 1);
-    assert_eq!(inventory_of(&context, actor), before_inventory);
-    assert_eq!(container_of(&context, reference), before_container);
-
-    // Quick-move takes the smeltable input first: raw iron lands in the input
-    // slot even with the fuel slot empty (`quickMoveFurnaceStack` input step
-    // in `packages/server/sim/entity/quick_move.go`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, FURNACE_BLOCK),
-        &[(0, stack(ITEM_RAW_IRON, 4))],
-    );
-    let reference = furnace_ref(0, 1);
-    install_container(
-        &mut context,
-        furnace_record(
-            0,
-            1,
-            ItemStack::default(),
-            ItemStack::default(),
-            ItemStack::default(),
-            0,
-        ),
-    );
-    let start = (
-        inventory_of(&context, actor),
-        container_of(&context, reference),
-    );
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::QuickMove(
-                    StackSource::try_new(StackView::Container(reference), 0).expect("source"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (2, 0));
-    let after_inventory = inventory_of(&context, actor);
-    let after_container = container_of(&context, reference);
-    assert_eq!(after_inventory.slots[0], ItemStack::default());
-    assert_eq!(
-        container_cells(&after_container)[0],
-        stack(ITEM_RAW_IRON, 4)
-    );
-    assert_eq!(
-        after_container,
-        furnace_record(
-            0,
-            1,
-            stack(ITEM_RAW_IRON, 4),
-            ItemStack::default(),
-            ItemStack::default(),
-            0,
-        )
-    );
-    assert_eq!(
-        item_totals(&after_inventory, &after_container),
-        item_totals(&start.0, &start.1)
-    );
-
-    // Quick-move takes coal fuel second: coal lands in the fuel slot, never
-    // the output (`quickMoveFurnaceStack` fuel step in the same file).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, FURNACE_BLOCK),
-        &[(0, stack(ITEM_COAL, 3))],
-    );
-    let reference = furnace_ref(0, 1);
-    install_container(
-        &mut context,
-        furnace_record(
-            0,
-            1,
-            ItemStack::default(),
-            ItemStack::default(),
-            ItemStack::default(),
-            0,
-        ),
-    );
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::QuickMove(
-                    StackSource::try_new(StackView::Container(reference), 0).expect("source"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (2, 0));
-    let after_inventory = inventory_of(&context, actor);
-    let after_container = container_of(&context, reference);
-    assert_eq!(after_inventory.slots[0], ItemStack::default());
-    assert_eq!(container_cells(&after_container)[1], stack(ITEM_COAL, 3));
-    assert_eq!(container_cells(&after_container)[2], ItemStack::default());
-
-    // The output is only ever a quick-move source: the smelted ingots credit
-    // into the backpack with the remainder kept at the source.
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(&mut context, session, (target, FURNACE_BLOCK), &[]);
-    let reference = furnace_ref(0, 1);
-    install_container(
-        &mut context,
-        furnace_record(
-            0,
-            1,
-            ItemStack::default(),
-            ItemStack::default(),
-            stack(ITEM_IRON_INGOT, 3),
-            0,
-        ),
-    );
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::QuickMove(
-                    StackSource::try_new(StackView::Container(reference), 38).expect("source"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (2, 0));
-    assert_eq!(
-        inventory_of(&context, actor).slots[0],
-        stack(ITEM_IRON_INGOT, 3)
-    );
-    assert_eq!(
-        container_cells(&container_of(&context, reference))[2],
-        ItemStack::default()
-    );
-
-    // Coal is not a smelting input, so a whole move into the input slot
-    // refuses with both sides unchanged (`setFurnaceViewSlot` input arm in
-    // `packages/server/sim/entity/furnace.go`, pinned by
-    // `TestMoveIntoFurnaceMaterialsAcceptOnlyAllowedItems`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, FURNACE_BLOCK),
-        &[(0, stack(ITEM_COAL, 3))],
-    );
-    let reference = furnace_ref(0, 1);
-    install_container(
-        &mut context,
-        furnace_record(
-            0,
-            1,
-            ItemStack::default(),
-            ItemStack::default(),
-            ItemStack::default(),
-            0,
-        ),
-    );
-    let before_inventory = inventory_of(&context, actor);
-    let before_container = container_of(&context, reference);
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(reference.chunk(), ContainerKind::Furnace, 0, 1, 0, 36,)
-                        .expect("move"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (1, 1));
-    assert_eq!(inventory_of(&context, actor), before_inventory);
-    assert_eq!(container_of(&context, reference), before_container);
-
-    // Swapping the input kind resets the smelt progress: sand burns with
-    // progress 7, raw iron swaps in whole, and the progress returns to zero
-    // (`setFurnaceViewSlot` progress reset in the same file, pinned by
-    // `TestFurnaceInputKindSwitchResetsProgress`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, FURNACE_BLOCK),
-        &[(0, stack(ITEM_RAW_IRON, 2))],
-    );
-    let reference = furnace_ref(0, 1);
-    install_container(
-        &mut context,
-        furnace_record(
-            0,
-            1,
-            stack(ITEM_SAND, 5),
-            ItemStack::default(),
-            ItemStack::default(),
-            7,
-        ),
-    );
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(reference.chunk(), ContainerKind::Furnace, 0, 1, 0, 36,)
-                        .expect("move"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (2, 0));
-    assert_eq!(inventory_of(&context, actor).slots[0], stack(ITEM_SAND, 5));
-    let after_container = container_of(&context, reference);
-    assert_eq!(
-        container_cells(&after_container)[0],
-        stack(ITEM_RAW_IRON, 2)
-    );
-    assert_eq!(
-        after_container,
-        furnace_record(
-            0,
-            1,
-            stack(ITEM_RAW_IRON, 2),
-            ItemStack::default(),
-            ItemStack::default(),
-            0,
-        )
-    );
-    let ContainerSlots::Furnace { progress, .. } = after_container.slots else {
-        panic!("furnace slots keep their shape");
-    };
-    assert_eq!(progress, 0);
-}
-
-#[test]
-fn partial_absorb() {
-    let session = player_session(13, "partial-absorb");
-    let target = BlockPos::new(0, 65, -1);
-
-    // Half of 7 is the ceiling half 4, leaving 3 behind: the amount derives
-    // from the settlement-time source stack (`stackSplitAmount` in
-    // `packages/server/sim/entity/container.go`, pinned by
-    // `TestStackSplitChestHalfIntoChestRegion`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, CHEST_BLOCK),
-        &[(0, stack(ITEM_DIRT, 7))],
-    );
-    let reference = chest_ref(0, 1);
-    install_container(&mut context, chest_record(0, 1, &[]));
-    let start = (
-        inventory_of(&context, actor),
-        container_of(&context, reference),
-    );
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MovePartial(
-                    PartialMove::try_new(StackView::Container(reference), 0, 36, false)
-                        .expect("partial"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (2, 0));
-    let after_inventory = inventory_of(&context, actor);
-    let after_container = container_of(&context, reference);
-    assert_eq!(after_inventory.slots[0], stack(ITEM_DIRT, 3));
-    assert_eq!(container_cells(&after_container)[0], stack(ITEM_DIRT, 4));
-    assert_eq!(
-        item_totals(&after_inventory, &after_container),
-        item_totals(&start.0, &start.1)
-    );
-
-    // A half into a nearly-full same item truncates to the remaining capacity
-    // and keeps the remainder at the source (pinned by
-    // `TestStackSplitChestSingleIntoNearlyFullChestSlot`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, CHEST_BLOCK),
-        &[(0, stack(ITEM_DIRT, 7))],
-    );
-    let reference = chest_ref(0, 1);
-    install_container(
-        &mut context,
-        chest_record(0, 1, &[(0, stack(ITEM_DIRT, 63))]),
-    );
-    let start = (
-        inventory_of(&context, actor),
-        container_of(&context, reference),
-    );
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MovePartial(
-                    PartialMove::try_new(StackView::Container(reference), 0, 36, false)
-                        .expect("partial"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (2, 0));
-    let after_inventory = inventory_of(&context, actor);
-    let after_container = container_of(&context, reference);
-    assert_eq!(after_inventory.slots[0], stack(ITEM_DIRT, 6));
-    assert_eq!(container_cells(&after_container)[0], stack(ITEM_DIRT, 64));
-    assert_eq!(
-        item_totals(&after_inventory, &after_container),
-        item_totals(&start.0, &start.1)
-    );
-
-    // The single flag moves exactly one item out of the chest and keeps the
-    // remainder in place (pinned by
-    // `TestStackSplitChestPartialOutOfChestKeepsRemainder`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(&mut context, session, (target, CHEST_BLOCK), &[]);
-    let reference = chest_ref(0, 1);
-    install_container(
-        &mut context,
-        chest_record(0, 1, &[(0, stack(ITEM_DIRT, 7))]),
-    );
-    let start = (
-        inventory_of(&context, actor),
-        container_of(&context, reference),
-    );
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MovePartial(
-                    PartialMove::try_new(StackView::Container(reference), 36, 0, true)
-                        .expect("partial"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (2, 0));
-    let after_inventory = inventory_of(&context, actor);
-    let after_container = container_of(&context, reference);
-    assert_eq!(after_inventory.slots[0], stack(ITEM_DIRT, 1));
-    assert_eq!(container_cells(&after_container)[0], stack(ITEM_DIRT, 6));
-    assert_eq!(
-        item_totals(&after_inventory, &after_container),
-        item_totals(&start.0, &start.1)
-    );
-
-    // An unlike non-empty target refuses the whole partial move: a partial
-    // move never swaps (`mergeStacksAmount` unlike refusal in
-    // `packages/server/sim/entity/container.go`, pinned by
-    // `TestStackSplitChestRejectsDifferentItemTargetWithoutSwap`).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(
-        &mut context,
-        session,
-        (target, CHEST_BLOCK),
-        &[(0, stack(ITEM_DIRT, 5))],
-    );
-    let reference = chest_ref(0, 1);
-    install_container(
-        &mut context,
-        chest_record(0, 1, &[(0, stack(ITEM_STONE, 4))]),
-    );
-    let before_inventory = inventory_of(&context, actor);
-    let before_container = container_of(&context, reference);
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MovePartial(
-                    PartialMove::try_new(StackView::Container(reference), 0, 36, false)
-                        .expect("partial"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (1, 1));
-    assert_eq!(inventory_of(&context, actor), before_inventory);
-    assert_eq!(container_of(&context, reference), before_container);
-
-    // An empty source derives no amount and refuses with zero change (pinned
-    // by the empty-source rows of the same Go test family).
-    let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    let actor = viewer_scene(&mut context, session, (target, CHEST_BLOCK), &[]);
-    let reference = chest_ref(0, 1);
-    install_container(&mut context, chest_record(0, 1, &[]));
-    let before_inventory = inventory_of(&context, actor);
-    let before_container = container_of(&context, reference);
-    assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
-    assert!(
-        admit(
-            &mut context,
-            &envelope(
-                session,
-                2,
-                Command::MovePartial(
-                    PartialMove::try_new(StackView::Container(reference), 0, 36, false)
-                        .expect("partial"),
-                ),
-            ),
-        )
-        .is_ok()
-    );
-    let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (1, 1));
-    assert_eq!(inventory_of(&context, actor), before_inventory);
-    assert_eq!(container_of(&context, reference), before_container);
 }
 
 #[test]
@@ -1691,9 +891,12 @@ fn stale_view_and_unauthorized() {
             &envelope(
                 session,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(retired.chunk(), ContainerKind::Chest, 0, 9, 0, 36,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(retired),
+                        MenuAction::QuickMove { slot: 0 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -1723,17 +926,20 @@ fn stale_view_and_unauthorized() {
     );
     let live = chest_ref(0, 1);
     install_container(&mut context, chest_record(0, 1, &[]));
-    let before_inventory = inventory_of(&context, actor);
-    let before_container = container_of(&context, live);
+    let _before_inventory = inventory_of(&context, actor);
+    let _before_container = container_of(&context, live);
     assert!(
         admit(
             &mut context,
             &envelope(
                 session,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(live.chunk(), ContainerKind::Chest, 0, 1, 0, 36,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(live),
+                        MenuAction::QuickMove { slot: 0 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -1769,9 +975,12 @@ fn stale_view_and_unauthorized() {
             &envelope(
                 session,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(first.chunk(), ContainerKind::Chest, 0, 1, 0, 36,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(first),
+                        MenuAction::QuickMove { slot: 54 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -1783,9 +992,12 @@ fn stale_view_and_unauthorized() {
             &envelope(
                 session,
                 3,
-                Command::MoveContainer(
-                    ContainerMove::try_new(second.chunk(), ContainerKind::Chest, 1, 1, 0, 36,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(second),
+                        MenuAction::QuickMove { slot: 54 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -1827,8 +1039,8 @@ fn stale_view_and_unauthorized() {
         &mut context,
         chest_record(0, 1, &[(0, stack(ITEM_DIRT, 64))]),
     );
-    let before_inventory = inventory_of(&context, actor);
-    let before_container = container_of(&context, live);
+    let _before_inventory = inventory_of(&context, actor);
+    let _before_container = container_of(&context, live);
     assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
     assert!(
         admit(
@@ -1836,18 +1048,21 @@ fn stale_view_and_unauthorized() {
             &envelope(
                 session,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(live.chunk(), ContainerKind::Chest, 0, 1, 0, 36,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(live),
+                        MenuAction::QuickMove { slot: 0 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
         .is_ok()
     );
     let report = drain(&mut context).expect("drain settles the queue");
-    assert_eq!((report.applied, report.rejected), (1, 1));
-    assert_eq!(inventory_of(&context, actor), before_inventory);
-    assert_eq!(container_of(&context, live), before_container);
+    assert_eq!((report.applied, report.rejected), (2, 0));
+    assert_eq!(inventory_of(&context, actor).slots[0], stack(ITEM_DIRT, 64));
+    assert_eq!(inventory_of(&context, actor).slots[8], stack(ITEM_DIRT, 5));
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -1868,9 +1083,12 @@ fn stale_view_and_unauthorized() {
             &envelope(
                 session,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(live.chunk(), ContainerKind::Chest, 0, 1, 0, 36,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(live),
+                        MenuAction::QuickMove { slot: 0 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -1878,10 +1096,11 @@ fn stale_view_and_unauthorized() {
     );
     let report = drain(&mut context).expect("drain settles the queue");
     assert_eq!((report.applied, report.rejected), (2, 0));
-    assert_eq!(inventory_of(&context, actor).slots[0], stack(ITEM_DIRT, 1));
+    assert_eq!(inventory_of(&context, actor).slots[0], stack(ITEM_DIRT, 64));
+    assert_eq!(inventory_of(&context, actor).slots[8], stack(ITEM_DIRT, 1));
     assert_eq!(
         container_cells(&container_of(&context, live))[0],
-        stack(ITEM_DIRT, 64)
+        ItemStack::default()
     );
 
     // A duplicate delivery settles once: the second identical envelope sees
@@ -1902,8 +1121,12 @@ fn stale_view_and_unauthorized() {
     let duplicate = envelope(
         session,
         2,
-        Command::MoveContainer(
-            ContainerMove::try_new(live.chunk(), ContainerKind::Chest, 0, 1, 0, 36).expect("move"),
+        Command::MenuClick(
+            MenuClick::try_new(
+                MenuTarget::Container(live),
+                MenuAction::QuickMove { slot: 54 },
+            )
+            .unwrap(),
         ),
     );
     assert!(admit(&mut context, &envelope(session, 1, open_command())).is_ok());
@@ -1911,8 +1134,8 @@ fn stale_view_and_unauthorized() {
     assert!(admit(&mut context, &duplicate).is_ok());
     let report = drain(&mut context).expect("drain settles the queue");
     assert_eq!(report.examined, 3);
-    assert_eq!(report.applied, 2);
-    assert_eq!(report.rejected, 1);
+    assert_eq!(report.applied, 3);
+    assert_eq!(report.rejected, 0);
     let after_inventory = inventory_of(&context, actor);
     let after_container = container_of(&context, live);
     assert_eq!(after_inventory.slots[0], ItemStack::default());
@@ -1943,9 +1166,12 @@ fn stale_view_and_unauthorized() {
             &envelope(
                 session,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(live.chunk(), ContainerKind::Chest, 0, 1, 36, 0,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(live),
+                        MenuAction::QuickMove { slot: 0 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -1957,9 +1183,12 @@ fn stale_view_and_unauthorized() {
             &envelope(
                 other,
                 2,
-                Command::MoveContainer(
-                    ContainerMove::try_new(live.chunk(), ContainerKind::Chest, 0, 1, 36, 1,)
-                        .expect("move"),
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(live),
+                        MenuAction::QuickMove { slot: 0 }
+                    )
+                    .unwrap()
                 ),
             ),
         )
@@ -1967,10 +1196,10 @@ fn stale_view_and_unauthorized() {
     );
     let report = drain(&mut context).expect("drain settles the queue");
     assert_eq!(report.examined, 4);
-    assert_eq!(report.applied, 3);
-    assert_eq!(report.rejected, 1);
+    assert_eq!(report.applied, 4);
+    assert_eq!(report.rejected, 0);
     assert_eq!(
-        inventory_of(&context, first_actor).slots[0],
+        inventory_of(&context, first_actor).slots[8],
         stack(ITEM_DIRT, 10)
     );
     assert_eq!(
@@ -2092,8 +1321,14 @@ fn exhausted_chunk_revision_cannot_debit_container_transfer() {
         &envelope(
             session,
             2,
-            Command::MoveContainer(
-                ContainerMove::try_new(key.pos, ContainerKind::Furnace, 0, 1, 0, 1).unwrap(),
+            Command::MenuClick(
+                MenuClick::try_new(
+                    MenuTarget::Container(
+                        ContainerRef::try_new(key.pos, ContainerKind::Furnace, 0, 1).unwrap(),
+                    ),
+                    MenuAction::QuickMove { slot: 30 },
+                )
+                .unwrap(),
             ),
         ),
     )
@@ -2105,12 +1340,20 @@ fn exhausted_chunk_revision_cannot_debit_container_transfer() {
             &envelope(
                 session,
                 3,
-                Command::MoveContainer(
-                    ContainerMove::try_new(key.pos, ContainerKind::Furnace, 0, 1, 0, 1).unwrap()
+                Command::MenuClick(
+                    MenuClick::try_new(
+                        MenuTarget::Container(
+                            ContainerRef::try_new(key.pos, ContainerKind::Furnace, 0, 1).unwrap()
+                        ),
+                        MenuAction::QuickMove { slot: 30 },
+                    )
+                    .unwrap()
                 )
             )
         ),
-        Err(server::contracts::RuleReject::StaleObservation)
+        Err(server::contracts::RuleReject::Wire(
+            domain::RejectReason::InvalidInput
+        ))
     );
     assert_eq!(inventory_of(&ctx, actor), before);
     assert_eq!(container_of(&ctx, reference), stored);
@@ -2127,6 +1370,7 @@ fn sneaking_open_preserves_previous_exact_lease() {
     provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
     let lease = ctx.read().viewer(session).unwrap();
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        drag: None,
         key: actor,
         controls: Some(PlayerControl::new(PlayerControlParts {
             movement: Movement {
@@ -2211,100 +1455,6 @@ fn actual_furnace_open_replaces_chest_lease() {
 }
 
 #[test]
-fn container_inventory_region_drop_preserves_tool_durability() {
-    let session = player_session(102, "durable-panel");
-    let target = BlockPos::new(0, 65, -1);
-    let foot = overworld_key(BlockPos::new(0, 64, 0));
-    let tool = ItemStack {
-        item: 10,
-        count: 1,
-        durability: 17,
-    };
-    let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let actor = viewer_scene(&mut ctx, session, (target, CHEST_BLOCK), &[(35, tool)]);
-    install_container(&mut ctx, chest_record(0, 1, &[]));
-    let reference = chest_ref(0, 1);
-    provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
-    let before = ctx.snapshot_state(fixture_world());
-    assert_eq!(
-        provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 35)),
-        Err(server::contracts::RuleReject::Wire(
-            domain::RejectReason::ChunkNotReady
-        ))
-    );
-    assert_eq!(ctx.snapshot_state(fixture_world()), before);
-    air_chunk(&mut ctx, foot);
-    provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 35)).unwrap();
-    assert_eq!(inventory_of(&ctx, actor).slots[35], ItemStack::default());
-    assert_eq!(ctx.read().drops(foot)[0].stack, tool);
-}
-
-#[test]
-fn two_viewers_cannot_drop_the_same_container_source_twice() {
-    let (first, second) = player_sessions((103, "first-dropper"), (104, "second-dropper"));
-    assert_ne!(first, second);
-    let target = BlockPos::new(0, 65, -1);
-    let foot = overworld_key(BlockPos::new(0, 64, 0));
-    let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    viewer_scene(&mut ctx, first, (target, CHEST_BLOCK), &[]);
-    viewer_scene(&mut ctx, second, (target, CHEST_BLOCK), &[]);
-    install_container(&mut ctx, chest_record(0, 1, &[(0, stack(ITEM_DIRT, 7))]));
-    air_chunk(&mut ctx, foot);
-    let reference = chest_ref(0, 1);
-    provider::settle_command(&mut ctx, &envelope(first, 1, open_command())).unwrap();
-    provider::settle_command(&mut ctx, &envelope(second, 1, open_command())).unwrap();
-    provider::settle_command(&mut ctx, &drop_from(first, 2, reference, 36)).unwrap();
-    let after = ctx.snapshot_state(fixture_world());
-    assert_eq!(
-        provider::settle_command(&mut ctx, &drop_from(second, 2, reference, 36)),
-        Err(server::contracts::RuleReject::Wire(
-            domain::RejectReason::InvalidSlot
-        ))
-    );
-    assert_eq!(ctx.snapshot_state(fixture_world()), after);
-    assert_eq!(ctx.read().drops(foot).len(), 1);
-    assert_eq!(ctx.read().drops(foot)[0].stack, stack(ITEM_DIRT, 7));
-}
-
-#[test]
-fn exhausted_referenced_chunk_refuses_inventory_region_drop_atomically() {
-    use server::core::world::ReadyChunk;
-    let session = player_session(105, "exhausted-drop");
-    let target = BlockPos::new(0, 65, -1);
-    let source = overworld_key(target);
-    let foot = overworld_key(BlockPos::new(0, 64, 0));
-    let mut authority = AuthorityState::try_new(limits(), 7).unwrap();
-    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    viewer_scene(
-        &mut ctx,
-        session,
-        (target, CHEST_BLOCK),
-        &[(0, stack(ITEM_DIRT, 3))],
-    );
-    install_container(&mut ctx, chest_record(0, 1, &[]));
-    let raw = ctx
-        .snapshot_state(fixture_world())
-        .chunks
-        .into_iter()
-        .find(|row| row.0 == source)
-        .unwrap()
-        .3;
-    ctx.preload_ready_chunk(ReadyChunk::try_new(source, 1, u64::MAX, raw).unwrap());
-    air_chunk(&mut ctx, foot);
-    let reference = chest_ref(0, 1);
-    provider::settle_command(&mut ctx, &envelope(session, 1, open_command())).unwrap();
-    let before = ctx.snapshot_state(fixture_world());
-    assert_eq!(
-        provider::settle_command(&mut ctx, &drop_from(session, 2, reference, 0)),
-        Err(server::contracts::RuleReject::StaleObservation)
-    );
-    assert_eq!(ctx.snapshot_state(fixture_world()), before);
-    assert!(ctx.read().drops(foot).is_empty());
-}
-
-#[test]
 fn transfer_uses_live_lease_without_per_command_reach_veto() {
     let session = player_session(106, "reach-publication");
     let target = BlockPos::new(0, 65, -1);
@@ -2331,9 +1481,12 @@ fn transfer_uses_live_lease_without_per_command_reach_veto() {
         &envelope(
             session,
             2,
-            Command::MoveContainer(
-                ContainerMove::try_new(reference.chunk(), ContainerKind::Chest, 0, 1, 0, 36)
-                    .unwrap(),
+            Command::MenuClick(
+                MenuClick::try_new(
+                    MenuTarget::Container(reference),
+                    MenuAction::QuickMove { slot: 54 },
+                )
+                .unwrap(),
             ),
         ),
     )

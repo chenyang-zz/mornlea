@@ -109,6 +109,7 @@ fn furnace_state(
         output,
         progress_ticks,
         burn_ticks,
+        burn_total: burn_ticks,
     })
     .expect("checked furnace state")
 }
@@ -149,6 +150,7 @@ fn timer_mutated_packet(progress_ticks: u8, burn_ticks: u16) -> ServerPacket {
         stack(ITEM_IRON_INGOT, 5),
         137,
         1463,
+        1600,
     )
     .expect("checked wire record before the mutation");
     record.progress_ticks = progress_ticks;
@@ -520,6 +522,7 @@ fn checked_timer_bounds_admit_extremes_reject_plus_one() {
         output: stack(ITEM_IRON_INGOT, 5),
         progress_ticks,
         burn_ticks,
+        burn_total: burn_ticks,
     };
     assert_eq!(
         FurnaceState::try_new(parts(200, 1463)),
@@ -881,11 +884,16 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
     commit(
         &mut provider,
         EPOCH,
-        Event::InventoryState(InventoryState::new(InventoryStateParts {
-            selected: HotbarSlot::new(0).expect("checked hotbar slot"),
-            hotbar: [ItemStack::EMPTY; 9],
-            backpack: [ItemStack::EMPTY; 27],
-        })),
+        Event::InventoryState(
+            InventoryState::try_new(InventoryStateParts {
+                selected: HotbarSlot::new(0).expect("checked hotbar slot"),
+                hotbar: [ItemStack::EMPTY; 9],
+                backpack: [ItemStack::EMPTY; 27],
+                armor: [ItemStack::EMPTY; 4],
+                carried: ItemStack::EMPTY,
+            })
+            .expect("checked inventory state"),
+        ),
     );
     // A combat publication names a target category alone.
     commit(

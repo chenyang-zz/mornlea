@@ -5,6 +5,7 @@
     "item": 16,
     "registered": true,
     "smelting_product": false,
-    "stack_limit": 64
+    "stack_limit": 64,
+    "smelting_output": 1
   }
 }

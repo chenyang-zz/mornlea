@@ -12,10 +12,9 @@ use ::client::prediction::MiningFeedback;
 use ::client::presentation::frame::{FamilyFrame, FamilyRecords, PresentationFrame};
 use ::client::presentation::{CueProvenance, InputReceiptState, InventoryUiView, WorldUiView};
 use domain::{
-    ChatBody, ChatIntent, CommandText, ContainerKind, ContainerMove, ContainerRef, CraftingMove,
-    CraftingSize, HeldActions, HotbarSlot, InventoryMove, ItemStack, LookAngles, MiningState,
-    PartialMove, PlacementIntent, PlayerControl, PlayerControlParts, PlayerId, ResyncIntent,
-    StackSource, StackView, TaskState,
+    ChatBody, ChatIntent, CommandText, ContainerKind, ContainerRef, CraftingSize, DragMode,
+    HeldActions, HotbarSlot, ItemStack, LookAngles, MenuAction, MenuClick, MenuTarget, MiningState,
+    PlacementIntent, PlayerControl, PlayerControlParts, PlayerId, ResyncIntent, TaskState,
 };
 use protocol::LoginStart;
 

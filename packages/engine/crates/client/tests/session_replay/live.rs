@@ -541,8 +541,14 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
     let mut backpack = [ItemStack::EMPTY; domain::items::BACKPACK_SLOTS];
     backpack[0] = dirt;
     c.feed(ServerPacket::InventoryState(
-        protocol::InventoryState::new(0, [ItemStack::EMPTY; domain::items::HOTBAR_SLOTS], backpack)
-            .unwrap(),
+        protocol::InventoryState::new(
+            0,
+            [ItemStack::EMPTY; domain::items::HOTBAR_SLOTS],
+            backpack,
+            [ItemStack::EMPTY; domain::items::ARMOR_SLOTS],
+            ItemStack::EMPTY,
+        )
+        .unwrap(),
     ));
     let drop = DropId::try_new(0, ChunkPos::new(0, 0), 0, 1).unwrap();
     c.feed(ServerPacket::ItemDropUpserts(

@@ -1,0 +1,7 @@
+{
+  "kind": "error",
+  "category": "invalid-value",
+  "fields": {
+    "rule": "menu_click.slot_range"
+  }
+}

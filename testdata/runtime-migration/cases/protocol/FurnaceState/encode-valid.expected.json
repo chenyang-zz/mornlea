@@ -1,6 +1,6 @@
 {
   "category": "packet",
-  "encoded_payload_digest": "sha256:66f7cf02ce4f4701e5c4a957da1fda4117741788bb90f95f3d621b5cad769e71",
+  "encoded_payload_digest": "sha256:aa23a380b44ffd63aeeaa74313195e0dee187cd4165e0b934b1f0d947a3c9849",
   "fields": {
     "burn_ticks": 1600,
     "fuel": {
@@ -26,8 +26,8 @@
       "durability": 0,
       "item": 54
     },
-    "progress_ticks": 199
+    "progress_ticks": 199,
+    "burn_total": 1600
   },
   "kind": "ok"
 }
-

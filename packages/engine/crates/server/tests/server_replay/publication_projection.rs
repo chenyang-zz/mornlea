@@ -16,7 +16,7 @@ use domain::{
     EventRecipient, FiniteVec3, ForgetChunks, HeldActions, HostileId, HostileKind, HostileSpawn,
     HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HotbarSlot, InventoryState,
     InventoryStateParts, ItemDrop, ItemDropParts, ItemDropUpserts, ItemStack, LookAngles,
-    MotionState, MotionStateParts, Movement, PartialMove, PassiveDespawn, PassiveDespawnParts,
+    MotionState, MotionStateParts, Movement, PassiveDespawn, PassiveDespawnParts,
     PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveSpawn, PassiveSpawnParts,
     PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
     PassiveStateRecord, PassiveStateRecordParts, PlayerControl, PlayerControlParts, PlayerId,
@@ -24,8 +24,7 @@ use domain::{
     ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState,
     ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts, RemotePlayerSpawn,
     RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
-    ResyncIntent, StackSource, StackView, SurvivalState, SurvivalStateParts, TaskFailure,
-    TaskState, Weather,
+    ResyncIntent, SurvivalState, SurvivalStateParts, TaskFailure, TaskState, Weather,
 };
 use protocol::{AdmittedLogin, LoginStart, PlayIntent, admit_login};
 use server::contracts::{
@@ -50,7 +49,6 @@ const GRASS: u16 = 4;
 const DIRT_BLOCK: u16 = 3;
 const ITEM_DIRT: u16 = 2;
 const ITEM_STONE: u16 = 1;
-const ITEM_STONE_HOE: u16 = 30;
 const ITEM_STICK: u16 = 37;
 const ITEM_RAW_IRON: u16 = 6;
 const ITEM_COAL: u16 = 5;
@@ -295,6 +293,7 @@ fn furnace_in_chunk(
         fuel,
         output,
         burn_ticks,
+        burn_total: burn_ticks,
         progress_ticks,
     };
     ContainerRef::try_new(
@@ -372,6 +371,7 @@ fn second_pair() -> (CompanionId, CompanionName) {
 /// A neutral companion runtime with provider-owned attempt 7 and no task.
 fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Companion(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -616,6 +616,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
 /// inactive graze lane at home beside the spawn column.
 fn passive_runtime(id: PassiveId) -> ActorRuntime {
     ActorRuntime {
+        drag: None,
         key: ActorKey::Passive(id),
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -3450,23 +3451,29 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         &mut state,
         other,
         1,
-        Command::DropStack(
-            StackSource::try_new(
-                StackView::Container(
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Container(
                     ContainerRef::try_new(ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1)
                         .unwrap(),
                 ),
-                36,
+                domain::MenuAction::ThrowSlot {
+                    slot: 0,
+                    whole: true,
+                },
             )
             .unwrap(),
         ),
     );
     let tick_one = state.advance_tick(TickBudget::full()).unwrap();
-    let expected = InventoryState::new(InventoryStateParts {
+    let expected = InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(2).unwrap(),
         hotbar: item_array(&[]),
         backpack: item_array(&[(0, ITEM_DIRT, 5)]),
-    });
+        armor: item_array(&[]),
+        carried: ItemStack::EMPTY,
+    })
+    .unwrap();
     assert_eq!(
         find_event(&events_for(&tick_one, owner), |event| matches!(
             event,
@@ -3500,19 +3507,22 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         Some(&Event::ChestState(expected))
     );
 
-    // One partial move publishes the moved chest contents.
     submit(
         &mut state,
         owner,
         3,
-        Command::MovePartial(
-            PartialMove::try_new(StackView::Container(chest_ref), 9, 36, true).unwrap(),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Container(chest_ref),
+                domain::MenuAction::QuickMove { slot: 27 },
+            )
+            .unwrap(),
         ),
     );
     let tick_three = state.advance_tick(TickBudget::full()).unwrap();
     let expected = domain::ChestState::try_new(domain::ChestStateParts {
         container: chest_ref,
-        items: item_array(&[(0, ITEM_DIRT, 1)]),
+        items: item_array(&[(0, ITEM_DIRT, 5)]),
     })
     .unwrap();
     assert_eq!(
@@ -3523,47 +3533,43 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         Some(&Event::ChestState(expected))
     );
 
-    // Explicit close releases the view silently; the same-window grid remains
-    // an independently changed owner record.
     submit(&mut state, owner, 4, Command::CloseContainer);
+    let tick_four_close = state.advance_tick(TickBudget::full()).unwrap();
+    assert!(
+        find_event(&events_for(&tick_four_close, owner), |event| matches!(
+            event,
+            Event::ContainerClosed(_)
+        ))
+        .is_none()
+    );
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
         let mut record = context.read().inventory(actor).cloned().unwrap();
         record.crafting = storage_array(&[
-            (0, ITEM_STONE, 1),
-            (1, ITEM_STICK, 1),
-            (2, ITEM_STONE, 1),
-            (3, ITEM_STICK, 1),
+            (0, domain::items::ITEM_OAK_PLANKS, 1),
+            (1, domain::items::ITEM_OAK_PLANKS, 1),
+            (2, domain::items::ITEM_OAK_PLANKS, 1),
+            (3, domain::items::ITEM_OAK_PLANKS, 1),
         ]);
         context.preload_inventory(actor, record);
     });
     let tick_four = state.advance_tick(TickBudget::full()).unwrap();
     let tick_four_events = events_for(&tick_four, owner);
     assert!(
-        find_event(&tick_four_events, |event| matches!(
-            event,
-            Event::ContainerClosed(_)
-        ))
-        .is_none()
-    );
-    assert!(
         tick_four_events
             .iter()
             .any(|event| matches!(event, Event::CraftingState(_)))
     );
 
-    // The staged personal grid is the two-by-two stone-hoe pattern
-    // (`RecipeStoneHoe` in the frozen registry): stone and stick in both
-    // rows, whose exact matched output is one durable stone hoe.
     let expected = CraftingState::try_new(CraftingStateParts {
         size: CraftingSize::Personal,
         slots: item_array(&[
-            (0, ITEM_STONE, 1),
-            (1, ITEM_STICK, 1),
-            (2, ITEM_STONE, 1),
-            (3, ITEM_STICK, 1),
+            (0, domain::items::ITEM_OAK_PLANKS, 1),
+            (1, domain::items::ITEM_OAK_PLANKS, 1),
+            (2, domain::items::ITEM_OAK_PLANKS, 1),
+            (3, domain::items::ITEM_OAK_PLANKS, 1),
         ]),
-        output: ItemStack::try_new(ITEM_STONE_HOE, 1, 131).unwrap(),
+        output: ItemStack::try_new(domain::items::ITEM_WORKBENCH, 1, 0).unwrap(),
     })
     .unwrap();
     assert_eq!(
@@ -3573,9 +3579,18 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         )),
         Some(&Event::CraftingState(expected))
     );
-    // The atomic output take empties the grid in the same tick the credited
-    // hoe changes the pack.
-    submit(&mut state, owner, 5, Command::TakeCraftingOutput);
+    submit(
+        &mut state,
+        owner,
+        5,
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::QuickMove { slot: 0 },
+            )
+            .unwrap(),
+        ),
+    );
     let tick_five = state.advance_tick(TickBudget::full()).unwrap();
     let expected = CraftingState::try_new(CraftingStateParts {
         size: CraftingSize::Personal,
@@ -3607,8 +3622,9 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         fuel: stack(ITEM_COAL, 1),
         output: ItemStack::EMPTY,
         // Ignition happened on tick 0; six later ticks advanced the timers.
-        progress_ticks: 7,
+        progress_ticks: 8,
         burn_ticks: 1_600 - 7,
+        burn_total: 1_600,
     })
     .unwrap();
     assert_eq!(
@@ -3647,8 +3663,9 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         input: stack(ITEM_RAW_IRON, 2),
         fuel: stack(ITEM_COAL, 1),
         output: ItemStack::EMPTY,
-        progress_ticks: 8,
+        progress_ticks: 9,
         burn_ticks: 1_600 - 8,
+        burn_total: 1_600,
     })
     .unwrap();
     assert_eq!(
@@ -4498,11 +4515,14 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     // all three sequenced selects appear here while only one executes.
     assert_eq!(carried_tick.counters.commands, 3);
     assert_eq!(carried_tick.counters.carried, 2);
-    let selected_two = InventoryState::new(InventoryStateParts {
+    let selected_two = InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(2).unwrap(),
         hotbar: item_array(&[]),
         backpack: item_array(&[]),
-    });
+        armor: item_array(&[]),
+        carried: ItemStack::EMPTY,
+    })
+    .unwrap();
     assert_eq!(
         projection_inventory_states(&events_for(&carried_tick, owner)),
         vec![Event::InventoryState(selected_two)],
@@ -4631,7 +4651,16 @@ fn projection_inventory_dirty_noop_refused_stale_publish_nothing() {
         &mut state,
         owner,
         2,
-        Command::MoveInventory(domain::InventoryMove::try_new(5, 6).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Swap {
+                    slot: 42,
+                    hotbar: HotbarSlot::new(5).unwrap(),
+                },
+            )
+            .unwrap(),
+        ),
     );
     // A stale replay of an already-admitted sequence is skipped upstream; its
     // observed result is not unwrapped, only that it cannot mark the lane.
@@ -4697,13 +4726,31 @@ fn projection_crafting_dirty_pack_round_trip_publishes_once() {
         &mut state,
         owner,
         1,
-        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Swap {
+                    slot: 1,
+                    hotbar: HotbarSlot::new(0).unwrap(),
+                },
+            )
+            .unwrap(),
+        ),
     );
     submit(
         &mut state,
         owner,
         2,
-        Command::MoveCrafting(domain::CraftingMove::try_new(0, 9).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Swap {
+                    slot: 1,
+                    hotbar: HotbarSlot::new(0).unwrap(),
+                },
+            )
+            .unwrap(),
+        ),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -4753,7 +4800,16 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
         &mut state,
         owner,
         1,
-        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Swap {
+                    slot: 1,
+                    hotbar: HotbarSlot::new(0).unwrap(),
+                },
+            )
+            .unwrap(),
+        ),
     );
     let establish = state.advance_tick(TickBudget::full()).unwrap();
     let baseline = projection_crafting_record_states(&events_for(&establish, owner));
@@ -4771,20 +4827,35 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
     assert_eq!(before.crafting[0], storage(ITEM_DIRT, 5));
     assert_eq!(before.slots[0], StorageStack::default());
 
-    // Grid to grid and back inside one tick: both ends stay inside the
-    // personal grid, so the round trip settles back to the established record
-    // and only the dirty lane can publish.
     submit(
         &mut state,
         owner,
         2,
-        Command::MoveCrafting(domain::CraftingMove::try_new(0, 1).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Pickup {
+                    slot: 1,
+                    primary: true,
+                },
+            )
+            .unwrap(),
+        ),
     );
     submit(
         &mut state,
         owner,
         3,
-        Command::MoveCrafting(domain::CraftingMove::try_new(1, 0).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Pickup {
+                    slot: 1,
+                    primary: true,
+                },
+            )
+            .unwrap(),
+        ),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -4839,9 +4910,32 @@ fn projection_crafting_dirty_refused_commands_publish_nothing() {
         &mut state,
         owner,
         1,
-        Command::MoveCrafting(domain::CraftingMove::try_new(9, 0).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Pickup {
+                    slot: 1,
+                    primary: true,
+                },
+            )
+            .unwrap(),
+        ),
     );
-    submit(&mut state, owner, 2, Command::TakeCraftingOutput);
+    submit(
+        &mut state,
+        owner,
+        2,
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Pickup {
+                    slot: 0,
+                    primary: true,
+                },
+            )
+            .unwrap(),
+        ),
+    );
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     assert!(
         projection_crafting_record_states(&events_for(&tick, owner)).is_empty(),
@@ -4930,7 +5024,7 @@ fn projection_container_dirty_fixture(
 /// complete owner inventory state, never to the foreign session.
 #[test]
 fn projection_container_dirty_chest_panel_drop_publishes_once() {
-    let (mut state, owner, other, chest, baseline, joined) =
+    let (mut state, owner, other, chest, _baseline, joined) =
         projection_container_dirty_fixture(ContainerKind::Chest);
 
     // Opening the chest through the real look ray publishes its exact source
@@ -4957,7 +5051,16 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
         &mut state,
         owner,
         2,
-        Command::DropStack(StackSource::try_new(StackView::Container(chest), 36).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Container(chest),
+                domain::MenuAction::ThrowSlot {
+                    slot: 0,
+                    whole: true,
+                },
+            )
+            .unwrap(),
+        ),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     let emptied = domain::ChestState::try_new(domain::ChestStateParts {
@@ -4983,10 +5086,9 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
         joined,
         "the panel drop leaves the committed owner record equal to the join snapshot"
     );
-    assert_eq!(
-        projection_inventory_states(&events_for(&dirty, owner)),
-        baseline,
-        "the equal-record panel drop still publishes exactly one complete owner inventory state"
+    assert!(
+        projection_inventory_states(&events_for(&dirty, owner)).is_empty(),
+        "a container-only drop does not emit a redundant inventory snapshot"
     );
     assert!(
         !events_for(&dirty, other)
@@ -5009,7 +5111,7 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
 /// family.
 #[test]
 fn projection_container_dirty_furnace_panel_drop_publishes_once() {
-    let (mut state, owner, other, furnace, baseline, joined) =
+    let (mut state, owner, other, furnace, _baseline, joined) =
         projection_container_dirty_fixture(ContainerKind::Furnace);
 
     // Opening the furnace through the real look ray publishes its exact cold
@@ -5023,6 +5125,7 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
         output: ItemStack::EMPTY,
         progress_ticks: 0,
         burn_ticks: 0,
+        burn_total: 0,
     })
     .unwrap();
     assert_eq!(
@@ -5040,7 +5143,16 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
         &mut state,
         owner,
         2,
-        Command::DropStack(StackSource::try_new(StackView::Container(furnace), 36).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Container(furnace),
+                domain::MenuAction::ThrowSlot {
+                    slot: 0,
+                    whole: true,
+                },
+            )
+            .unwrap(),
+        ),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     let dirty_events = events_for(&dirty, owner);
@@ -5051,6 +5163,7 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
         output: ItemStack::EMPTY,
         progress_ticks: 0,
         burn_ticks: 0,
+        burn_total: 0,
     })
     .unwrap();
     assert_eq!(
@@ -5071,22 +5184,15 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
         joined,
         "the panel drop leaves the committed owner record equal to the join snapshot"
     );
-    assert_eq!(
-        projection_inventory_states(&dirty_events),
-        baseline,
-        "the equal-record panel drop still publishes exactly one complete owner inventory state"
-    );
-    let inventory_index = dirty_events
-        .iter()
-        .position(|event| matches!(event, Event::InventoryState(_)))
-        .expect("the dirty tick publishes the owner inventory state");
-    let furnace_index = dirty_events
-        .iter()
-        .position(|event| matches!(event, Event::FurnaceState(_)))
-        .expect("the dirty tick publishes the furnace state");
     assert!(
-        inventory_index < furnace_index,
-        "the inventory family precedes the furnace family"
+        projection_inventory_states(&dirty_events).is_empty(),
+        "a container-only drop does not emit a redundant inventory snapshot"
+    );
+    assert!(
+        dirty_events
+            .iter()
+            .any(|event| matches!(event, Event::FurnaceState(_))),
+        "the dirty tick publishes the furnace state"
     );
     assert!(
         !events_for(&dirty, other)
@@ -5117,7 +5223,16 @@ fn projection_container_dirty_no_lease_publishes_nothing() {
         &mut state,
         owner,
         1,
-        Command::DropStack(StackSource::try_new(StackView::Container(chest), 36).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Container(chest),
+                domain::MenuAction::ThrowSlot {
+                    slot: 0,
+                    whole: true,
+                },
+            )
+            .unwrap(),
+        ),
     );
     let refused = state.advance_tick(TickBudget::full()).unwrap();
     assert!(
@@ -5185,10 +5300,26 @@ fn projection_crafting_stack_round_trip(quick: bool) {
     assert_eq!(baseline.len(), 2);
     let before = state.residents().inventories[&ActorKey::Player(owner)];
     let outward = if quick {
-        Command::QuickMove(domain::StackSource::try_new(domain::StackView::Crafting, 9).unwrap())
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Swap {
+                    slot: 1,
+                    hotbar: HotbarSlot::new(0).unwrap(),
+                },
+            )
+            .unwrap(),
+        )
     } else {
-        Command::MovePartial(
-            domain::PartialMove::try_new(domain::StackView::Crafting, 9, 0, false).unwrap(),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                domain::MenuAction::Pickup {
+                    slot: 36,
+                    primary: false,
+                },
+            )
+            .unwrap(),
         )
     };
     submit(&mut state, owner, 1, outward);
@@ -5196,7 +5327,23 @@ fn projection_crafting_stack_round_trip(quick: bool) {
         &mut state,
         owner,
         2,
-        Command::QuickMove(domain::StackSource::try_new(domain::StackView::Crafting, 0).unwrap()),
+        Command::MenuClick(
+            domain::MenuClick::try_new(
+                domain::MenuTarget::Inventory,
+                if quick {
+                    domain::MenuAction::Swap {
+                        slot: 1,
+                        hotbar: HotbarSlot::new(0).unwrap(),
+                    }
+                } else {
+                    domain::MenuAction::Pickup {
+                        slot: 36,
+                        primary: true,
+                    }
+                },
+            )
+            .unwrap(),
+        ),
     );
     let dirty = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(

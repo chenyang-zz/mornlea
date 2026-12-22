@@ -79,6 +79,12 @@ impl<'a> TickContext<'a> {
                     }
                 }
                 for write in &txn.writes {
+                    if write.observed.block == write.replacement
+                        || (super::super::container_store::kind(write.observed.block).is_none()
+                            && super::super::container_store::kind(write.replacement).is_none())
+                    {
+                        continue;
+                    }
                     let key = write.observed.key;
                     if let Some(current) = self.container_chunks.get(&key) {
                         let next = pending

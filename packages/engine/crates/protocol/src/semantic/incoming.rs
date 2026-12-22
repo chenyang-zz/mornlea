@@ -156,13 +156,16 @@ impl TryFrom<ServerPacket> for Event {
             }
             ServerPacket::InventoryState(state) => {
                 state.validate()?;
-                Ok(Event::InventoryState(DomainInventoryState::new(
-                    InventoryStateParts {
+                Ok(Event::InventoryState(
+                    DomainInventoryState::try_new(InventoryStateParts {
                         selected: HotbarSlot::new(state.selected).map_err(wire_error)?,
                         hotbar: state.hotbar,
                         backpack: state.backpack,
-                    },
-                )))
+                        armor: state.armor,
+                        carried: state.carried,
+                    })
+                    .map_err(wire_error)?,
+                ))
             }
             ServerPacket::ItemDropUpserts(batch) => {
                 batch.validate()?;
@@ -205,6 +208,7 @@ impl TryFrom<ServerPacket> for Event {
                         output: state.output,
                         progress_ticks: state.progress_ticks,
                         burn_ticks: state.burn_ticks,
+                        burn_total: state.burn_total,
                     })
                     .map_err(wire_error)?,
                 ))

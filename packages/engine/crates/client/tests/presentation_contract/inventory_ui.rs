@@ -106,6 +106,7 @@ fn furnace_state(generation: u32, input: ItemStack) -> FurnaceState {
         output: ItemStack::EMPTY,
         progress_ticks: 0,
         burn_ticks: 0,
+        burn_total: 0,
     })
     .expect("checked furnace state")
 }
@@ -138,11 +139,14 @@ fn inventory_state(selected: u8, hotbar: Vec<(usize, ItemStack)>) -> InventorySt
     for (index, value) in hotbar {
         hotbar_slots[index] = value;
     }
-    InventoryState::new(InventoryStateParts {
+    InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(selected).expect("checked hotbar slot"),
         hotbar: hotbar_slots,
         backpack: [ItemStack::EMPTY; 27],
+        armor: [ItemStack::EMPTY; 4],
+        carried: ItemStack::EMPTY,
     })
+    .expect("checked inventory state")
 }
 
 fn packet(event: Event) -> ServerPacket {
@@ -408,6 +412,7 @@ fn furnace_record(reference: ContainerRef, token: Option<ContainerToken>) -> Inv
                 output: ItemStack::EMPTY,
                 progress_ticks: 0,
                 burn_ticks: 0,
+                burn_total: 0,
             })
             .expect("checked furnace state"),
         ),

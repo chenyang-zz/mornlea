@@ -195,6 +195,7 @@ fn stage_runtime(
 ) {
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
+            drag: None,
             key: actor,
             controls,
             locomotion: domain::LocomotionState::default(),
