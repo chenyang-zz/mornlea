@@ -170,7 +170,7 @@ fn runtime(key: ActorKey, primary: bool) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: server::contracts::CombatRuntime::charged(0),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -223,7 +223,7 @@ fn environment(ctx: &mut TickContext<'_>) {
         season_offset: 0,
         weather: Weather::Clear,
         weather_remaining: 0,
-        difficulty: 1,
+        difficulty: 0,
         tunables: RuleTunables::source_defaults(),
     }))
     .unwrap();
@@ -320,7 +320,7 @@ fn player_reaches_exactly_three_and_hits_nearest() {
             .unwrap()
             .survival
             .health(),
-        18
+        19
     );
     assert_eq!(
         ctx.read()
@@ -351,7 +351,8 @@ fn protected_nearest_blocks_farther_target() {
     stage_player(&mut ctx, near, 2, [0.5, 1.0, -1.0], false);
     stage_player(&mut ctx, far, 3, [0.5, 1.0, -2.0], false);
     let mut protected = ctx.read().runtime(ActorKey::Player(near)).unwrap().clone();
-    protected.hurt_cooldown = 2;
+    protected.hurt_cooldown = 15;
+    protected.combat.last_hurt = 4.0;
     ctx.stage(RuleEffect::Runtime(protected)).unwrap();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
@@ -496,6 +497,7 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
         .runtime(ActorKey::Player(attacker))
         .unwrap()
         .clone();
+    charge.combat = server::contracts::CombatRuntime::charged(47);
     charge.exhaustion = 3.999;
     charge.saturation = 0.5;
     ctx.stage(RuleEffect::Runtime(charge)).unwrap();
@@ -560,6 +562,13 @@ fn armor_uses_frozen_points_and_wears_each_reducing_piece() {
         after,
     }))
     .unwrap();
+    let mut charged = ctx
+        .read()
+        .runtime(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    charged.combat = server::contracts::CombatRuntime::charged(49);
+    ctx.stage(RuleEffect::Runtime(charged)).unwrap();
     let before = *ctx.read().inventory(ActorKey::Player(victim)).unwrap();
     let mut after = before;
     for (slot, item) in [58, 59, 60, 61].into_iter().enumerate() {
@@ -585,7 +594,7 @@ fn armor_uses_frozen_points_and_wears_each_reducing_piece() {
             .unwrap()
             .survival
             .health(),
-        18
+        17
     );
     let armor = &ctx
         .read()
@@ -620,8 +629,8 @@ fn passive_hit_arms_flee_and_preserves_vertical_velocity() {
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);
     let victim_record = ctx.read().actor(victim).unwrap();
-    assert_eq!(victim_record.survival.health(), 18);
-    assert_eq!(victim_record.motion.velocity().get()[1], 0.0);
+    assert_eq!(victim_record.survival.health(), 19);
+    assert!((victim_record.motion.velocity().get()[1] - 0.4).abs() < 1e-5);
     assert!(victim_record.motion.velocity().get()[2] < 0.0);
     let ActorAux::Passive {
         flee_ticks,
@@ -650,11 +659,11 @@ fn mutual_lethal_frozen_players_both_settle() {
     ctx.stage(RuleEffect::Actor(facing)).unwrap();
     for key in [first, second] {
         let mut record = ctx.read().actor(ActorKey::Player(key)).unwrap().clone();
-        record.survival = survival(2);
+        record.survival = survival(1);
         let ActorBody::Player(body) = &mut record.body else {
             unreachable!()
         };
-        body.health = 2.0;
+        body.health = 1.0;
         ctx.stage(RuleEffect::Actor(record)).unwrap();
     }
     air_ray(&mut ctx, None);
@@ -670,8 +679,9 @@ fn mutual_lethal_frozen_players_both_settle() {
             ctx.read()
                 .runtime(ActorKey::Player(key))
                 .unwrap()
-                .attack_cooldown,
-            10
+                .combat
+                .attack_ticker,
+            0
         );
     }
     assert!(ctx.read().damage_intents().is_empty());
@@ -772,8 +782,9 @@ fn malformed_actor_position_refuses_before_effects() {
         ctx.read()
             .runtime(ActorKey::Player(victim))
             .unwrap()
-            .attack_cooldown,
-        0
+            .combat
+            .attack_ticker,
+        20
     );
     assert!(ctx.events().is_empty());
 }
@@ -912,7 +923,7 @@ fn symmetric_targets_prefer_kind_then_id() {
             .unwrap()
             .survival
             .health(),
-        18
+        19
     );
     assert_eq!(ctx.read().actor(rival).unwrap().survival.health(), 20);
 
@@ -938,7 +949,7 @@ fn symmetric_targets_prefer_kind_then_id() {
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);
     assert!(outcome.damaged_players.is_empty());
-    assert_eq!(ctx.read().actor(lower).unwrap().survival.health(), 18);
+    assert_eq!(ctx.read().actor(lower).unwrap().survival.health(), 19);
     assert_eq!(ctx.read().actor(higher).unwrap().survival.health(), 20);
 }
 
@@ -964,7 +975,7 @@ fn equal_distance_wall_permits_hit() {
             .unwrap()
             .survival
             .health(),
-        18
+        19
     );
 }
 
@@ -988,7 +999,7 @@ fn open_doors_pass_melee_ray() {
             .unwrap()
             .survival
             .health(),
-        18
+        19
     );
 
     // An open upper door over an open lower door passes as well: the upper
@@ -1031,7 +1042,7 @@ fn open_doors_pass_melee_ray() {
             .unwrap()
             .survival
             .health(),
-        18
+        19
     );
 }
 
@@ -1558,7 +1569,7 @@ fn hostile_reservation_blocks_later_player_hit() {
     let before = *ctx.read().inventory(ActorKey::Player(player_key)).unwrap();
     let mut armed = before;
     armed.slots[0] = ItemStack {
-        item: 47,
+        item: domain::items::ITEM_STONE_PICKAXE,
         count: 1,
         durability: 2,
     };
@@ -1568,6 +1579,13 @@ fn hostile_reservation_blocks_later_player_hit() {
         after: armed,
     }))
     .unwrap();
+    let mut charged = ctx
+        .read()
+        .runtime(ActorKey::Player(player_key))
+        .unwrap()
+        .clone();
+    charged.combat = server::contracts::CombatRuntime::charged(domain::items::ITEM_STONE_PICKAXE);
+    ctx.stage(RuleEffect::Runtime(charged)).unwrap();
     stage_player(&mut ctx, victim, 2, [0.5, 1.0, -1.5], false);
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(
@@ -1598,8 +1616,9 @@ fn hostile_reservation_blocks_later_player_hit() {
         ctx.read()
             .runtime(ActorKey::Player(player_key))
             .unwrap()
-            .attack_cooldown,
-        0
+            .combat
+            .attack_ticker,
+        21
     );
     assert_eq!(
         ctx.read()
@@ -1614,7 +1633,7 @@ fn hostile_reservation_blocks_later_player_hit() {
             .unwrap()
             .slots[0],
         ItemStack {
-            item: 47,
+            item: domain::items::ITEM_STONE_PICKAXE,
             count: 1,
             durability: 2
         }
@@ -1729,7 +1748,8 @@ fn stale_selected_slot_refuses_hit() {
         ctx.read()
             .runtime(ActorKey::Player(attacker))
             .unwrap()
-            .attack_cooldown,
+            .combat
+            .attack_ticker,
         0
     );
     assert_eq!(
@@ -1861,8 +1881,9 @@ fn stale_dimension_refuses_hit() {
         ctx.read()
             .runtime(ActorKey::Player(attacker))
             .unwrap()
-            .attack_cooldown,
-        0
+            .combat
+            .attack_ticker,
+        21
     );
     assert!(ctx.events().is_empty());
     assert!(!ctx.mining_suppressed(ActorKey::Player(attacker)));
@@ -1901,8 +1922,9 @@ fn stale_lifecycle_refuses_hit() {
         ctx.read()
             .runtime(ActorKey::Player(attacker))
             .unwrap()
-            .attack_cooldown,
-        0
+            .combat
+            .attack_ticker,
+        21
     );
     assert!(ctx.events().is_empty());
     assert!(!ctx.mining_suppressed(ActorKey::Player(attacker)));
@@ -1932,7 +1954,7 @@ fn unreduced_hits_wear_no_armor() {
             .unwrap()
             .survival
             .health(),
-        18
+        19
     );
     assert_eq!(
         ctx.read().inventory(ActorKey::Player(attacker)).unwrap(),
@@ -1950,8 +1972,8 @@ fn unreduced_hits_wear_no_armor() {
     // points floors to effective `1`, which equals the raw damage, so no
     // piece wears.
     let mut armor = [ItemStack::default(); 4];
-    let effective = server::rules::inventory::settle_damage(DamageCause::Melee, 1, 2, &mut armor);
-    assert_eq!(effective, 1);
+    let effective = server::rules::inventory::settle_damage(DamageCause::Melee, 1.0, 2, &mut armor);
+    assert!((effective - 0.94).abs() < 1e-5);
     assert_eq!(armor, [ItemStack::default(); 4]);
 }
 
@@ -1977,6 +1999,13 @@ fn non_sword_holds_no_wear() {
         after: held,
     }))
     .unwrap();
+    let mut charged = ctx
+        .read()
+        .runtime(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    charged.combat = server::contracts::CombatRuntime::charged(1);
+    ctx.stage(RuleEffect::Runtime(charged)).unwrap();
     let target = ActorKey::Hostile(HostileId::try_new(7).unwrap());
     ctx.stage(RuleEffect::Actor(hostile(7, [0.5, 1.0, -1.0])))
         .unwrap();
@@ -1986,7 +2015,7 @@ fn non_sword_holds_no_wear() {
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);
-    assert_eq!(ctx.read().actor(target).unwrap().survival.health(), 18);
+    assert_eq!(ctx.read().actor(target).unwrap().survival.health(), 19);
     assert_eq!(
         ctx.read()
             .inventory(ActorKey::Player(attacker))
@@ -2083,6 +2112,9 @@ fn two_attackers_single_victim_single_charge() {
             after: armed,
         }))
         .unwrap();
+        let mut charged = ctx.read().runtime(ActorKey::Player(key)).unwrap().clone();
+        charged.combat = server::contracts::CombatRuntime::charged(47);
+        ctx.stage(RuleEffect::Runtime(charged)).unwrap();
     }
     stage_player(&mut ctx, victim, 3, [0.5, 1.0, -1.5], false);
     air_ray(&mut ctx, None);
@@ -2103,14 +2135,16 @@ fn two_attackers_single_victim_single_charge() {
         .read()
         .runtime(ActorKey::Player(first))
         .unwrap()
-        .attack_cooldown
-        == 10;
+        .combat
+        .attack_ticker
+        == 0;
     let second_won = ctx
         .read()
         .runtime(ActorKey::Player(second))
         .unwrap()
-        .attack_cooldown
-        == 10;
+        .combat
+        .attack_ticker
+        == 0;
     assert!(first_won ^ second_won, "exactly one attacker wins");
     let (winner, loser) = if first_won {
         (first, second)
@@ -2180,7 +2214,7 @@ fn bucket_suppression_survives_successful_melee() {
             .unwrap()
             .survival
             .health(),
-        18
+        19
     );
     assert!(ctx.mining_suppressed(ActorKey::Player(attacker)));
 }
@@ -2242,7 +2276,7 @@ fn zero_exhaustion_threshold_pins_to_one_in_combat() {
         assert_eq!(outcome.report.applied, 1, "threshold {threshold}");
         assert_eq!(
             ctx.read().actor(target).unwrap().survival.health(),
-            18,
+            19,
             "threshold {threshold}"
         );
         let record = ctx
@@ -2344,7 +2378,7 @@ fn environment_with(ctx: &mut TickContext<'_>, seed: i64, world_time: u64) {
         season_offset: 0,
         weather: Weather::Clear,
         weather_remaining: 0,
-        difficulty: 1,
+        difficulty: 0,
         tunables: RuleTunables::source_defaults(),
     }))
     .unwrap();
@@ -2785,7 +2819,7 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
             settled_runtime.saturation,
             settled_runtime.food_timer,
             settled_runtime.peaceful_tick,
-            settled_runtime.attack_cooldown,
+            settled_runtime.combat.attack_ticker,
             settled_runtime.hurt_cooldown,
         ),
         (300, 0.0, 5.0, 0, 0, 0, 0)
@@ -3364,11 +3398,11 @@ fn lethal_player_hit_settles_hostile_death_once() {
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     let victim = ActorKey::Hostile(HostileId::try_new(7).unwrap());
     let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
-    doomed.survival = survival(2);
+    doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2.0;
+    body.health = 1.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(victim)))
         .unwrap();
@@ -3386,7 +3420,7 @@ fn lethal_player_hit_settles_hostile_death_once() {
         (0, 0, 0)
     );
     let record = ctx.read().actor(victim).unwrap();
-    assert_eq!(record.survival.health(), 2);
+    assert_eq!(record.survival.health(), 1);
     assert_eq!(record.lifecycle, ActorLifecycle::Active);
     assert!(drop_stacks(&ctx, home).is_empty());
     assert!(ctx.events().is_empty());
@@ -3441,11 +3475,11 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     let hostile_id = HostileId::try_new(7).unwrap();
     let hostile_key = ActorKey::Hostile(hostile_id);
     let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
-    doomed.survival = survival(2);
+    doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2.0;
+    body.health = 1.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(hostile_key)))
         .unwrap();
@@ -3487,7 +3521,7 @@ fn mutual_lethal_hostile_and_player_both_settle() {
             .health(),
         3
     );
-    assert_eq!(ctx.read().actor(hostile_key).unwrap().survival.health(), 2);
+    assert_eq!(ctx.read().actor(hostile_key).unwrap().survival.health(), 1);
     assert!(ctx.events().is_empty());
 
     // Both intents land: the hostile hit kills the player while the bare-fist
@@ -3609,11 +3643,11 @@ fn stale_batches_refuse_without_effects() {
     stage_player(&mut ctx, hunter, 1, [0.5, 1.0, 0.5], true);
     let removed = ActorKey::Hostile(HostileId::try_new(7).unwrap());
     let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
-    doomed.survival = survival(2);
+    doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2.0;
+    body.health = 1.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(removed)))
         .unwrap();
@@ -3700,11 +3734,11 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     let victim = ActorKey::Hostile(HostileId::try_new(7).unwrap());
     let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
-    doomed.survival = survival(2);
+    doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2.0;
+    body.health = 1.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(victim)))
         .unwrap();
@@ -3729,7 +3763,7 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
         (0, 0, 0)
     );
     let record = ctx.read().actor(victim).unwrap();
-    assert_eq!(record.survival.health(), 2);
+    assert_eq!(record.survival.health(), 1);
     assert_eq!(record.lifecycle, ActorLifecycle::Active);
     assert!(drop_stacks(&ctx, home).is_empty());
 
@@ -3780,11 +3814,11 @@ fn combat_hit_events_precede_death_staging() {
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     let victim = ActorKey::Hostile(HostileId::try_new(7).unwrap());
     let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
-    doomed.survival = survival(2);
+    doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
     };
-    body.health = 2.0;
+    body.health = 1.0;
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(victim)))
         .unwrap();

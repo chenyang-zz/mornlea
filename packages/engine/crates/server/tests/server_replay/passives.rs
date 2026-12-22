@@ -248,7 +248,7 @@ fn passive_runtime(id: u64, aux: ActorAux) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,

@@ -106,7 +106,7 @@ fn unit_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -131,7 +131,7 @@ fn unit_environment(ctx: &mut TickContext<'_>) {
         season_offset: 0,
         weather: Weather::Clear,
         weather_remaining: 0,
-        difficulty: 1,
+        difficulty: 0,
         tunables: RuleTunables::source_defaults(),
     }))
     .expect("environment");
@@ -403,7 +403,10 @@ fn intent_ceiling_zero_refuses_one_attack() {
         .read()
         .runtime(ActorKey::Player(victim))
         .expect("runtime");
-    assert_eq!((runtime.attack_cooldown, runtime.hurt_cooldown), (0, 0));
+    assert_eq!(
+        (runtime.combat.attack_ticker, runtime.hurt_cooldown),
+        (0, 0)
+    );
     assert_eq!(
         ctx.read()
             .actor(ActorKey::Player(victim))

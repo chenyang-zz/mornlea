@@ -36,14 +36,13 @@ pub(super) fn impact_effect(
             let points = inventory::armor_points(&current.armor);
             let effective = inventory::settle_damage(
                 DamageCause::Projectile,
-                i32::from(before.damage),
+                f32::from(before.damage),
                 points,
                 &mut updated.armor,
             );
             let current_health =
                 domain::survival::resolve_health(body.health, actor.survival.health());
-            let new_health =
-                (current_health - effective as f32).clamp(0.0, domain::survival::MAX_HEALTH);
+            let new_health = (current_health - effective).clamp(0.0, domain::survival::MAX_HEALTH);
             let health = domain::survival::health_to_wire(new_health);
             actor.survival = survival_with_health(
                 actor.survival,

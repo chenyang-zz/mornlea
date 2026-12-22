@@ -972,7 +972,7 @@ fn height_actor(
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 20,
         air_supply: 300,
@@ -1535,7 +1535,7 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 20,
         air_supply: 0,
@@ -1634,7 +1634,7 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
     let runtime = residents.runtimes.get_mut(&player_key).unwrap();
     runtime.controls = None;
     runtime.reset = false;
-    runtime.attack_cooldown = 0;
+    runtime.combat = CombatRuntime::default();
     runtime.hurt_cooldown = 0;
     runtime.burn_cooldown = 0;
     runtime.air_supply = if matches!(producer, DeathProducer::Drowning) {
@@ -2152,7 +2152,7 @@ fn trample_actual_fixture(
         runtime.controls = None;
         runtime.reset = false;
         runtime.fall_distance = if crop { 4.0 } else { 2.0 };
-        runtime.attack_cooldown = 0;
+        runtime.combat = CombatRuntime::default();
         runtime.hurt_cooldown = 0;
         runtime.burn_cooldown = 0;
         runtime.air_supply = 300;
@@ -3026,7 +3026,7 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
@@ -3366,7 +3366,7 @@ fn passive_snow_actual_custom_stage(
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,

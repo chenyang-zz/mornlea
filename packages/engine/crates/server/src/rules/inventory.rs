@@ -9,6 +9,8 @@ use crate::contracts::{
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::state::TickContext;
 
+use crate::rules::combat;
+
 pub fn armor_points(worn: &[ItemStack; ARMOR_SLOTS]) -> u8 {
     let mut total: u16 = 0;
     for stack in worn {
@@ -25,18 +27,14 @@ pub fn armor_points(worn: &[ItemStack; ARMOR_SLOTS]) -> u8 {
     total.min(u16::from(MAX_ARMOR_POINTS)) as u8
 }
 
-pub fn reduced_damage(damage: i32, points: u8) -> i32 {
-    if damage <= 0 {
-        return 0;
-    }
-    let scaled = i64::from(damage) * (100 - 4 * i64::from(points)) / 100;
-    if scaled < 1 {
-        return 1;
-    }
-    i32::try_from(scaled).unwrap_or(damage)
+pub fn reduced_damage(damage: f32, points: u8) -> f32 {
+    combat::after_armor(damage, f32::from(points), 0.0)
 }
 
-pub fn consume_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS]) -> bool {
+pub fn damage_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS], wear: u16) -> bool {
+    if wear == 0 {
+        return false;
+    }
     let mut changed = false;
     for (slot, stack) in worn.iter_mut().enumerate() {
         let mapped = armor_slot_for_item(stack.item).is_some_and(|(expected, _)| expected == slot);
@@ -45,10 +43,10 @@ pub fn consume_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS]) -> bool {
         if !mapped || stack.count != 1 || !intact {
             continue;
         }
-        if stack.durability <= 1 {
+        if stack.durability <= wear {
             *stack = ItemStack::default();
         } else {
-            stack.durability -= 1;
+            stack.durability -= wear;
         }
         changed = true;
     }
@@ -57,18 +55,20 @@ pub fn consume_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS]) -> bool {
 
 pub fn settle_damage(
     cause: DamageCause,
-    damage: i32,
+    damage: f32,
     points: u8,
     worn: &mut [ItemStack; ARMOR_SLOTS],
-) -> i32 {
+) -> f32 {
     if !matches!(cause, DamageCause::Melee | DamageCause::Projectile) {
         return damage;
     }
-    let effective = reduced_damage(damage, points);
-    if points > 0 && effective < damage {
-        consume_armor_durability(worn);
+    if !damage.is_finite() || damage <= 0.0 {
+        return 0.0;
     }
-    effective
+    if points > 0 {
+        damage_armor_durability(worn, combat::armor_wear_amount(damage));
+    }
+    reduced_damage(damage, points)
 }
 
 fn equip_armor(record: &mut InventoryRecord) -> bool {

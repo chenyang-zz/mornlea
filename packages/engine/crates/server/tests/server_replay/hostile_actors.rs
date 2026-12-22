@@ -318,7 +318,7 @@ fn fluid_runtime(key: ActorKey) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 20,
         air_supply: 0,
@@ -494,7 +494,7 @@ fn assert_fluid_coordinate_refusal(value: f32) {
         stage_environment(&mut context, 1000, 0);
         let actor = airborne_hostile(position);
         let mut runtime = fluid_runtime(actor.key);
-        runtime.attack_cooldown = 13;
+        runtime.combat.attack_ticker = 13;
         runtime.hurt_cooldown = 17;
         runtime.air_supply = 211;
         runtime.fall_distance = 12.0;
@@ -1131,7 +1131,7 @@ fn fresh_skip_neutral_move_and_burn() {
             locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
-            attack_cooldown: 0,
+            combat: Default::default(),
             hurt_cooldown: 0,
             burn_cooldown: 10,
             air_supply: 300,
@@ -1306,7 +1306,7 @@ fn motion_selects_live_path_target_past_nearest_dead_player() {
         respawn: None,
         workbench: None,
     };
-    dead_runtime.attack_cooldown = 13;
+    dead_runtime.combat.attack_ticker = 13;
     dead_runtime.air_supply = 211;
     context
         .stage(RuleEffect::Runtime(dead_runtime.clone()))

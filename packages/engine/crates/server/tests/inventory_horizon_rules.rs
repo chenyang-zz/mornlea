@@ -161,7 +161,7 @@ fn setup_player(
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -706,10 +706,8 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
 
     let mut worn = [ItemStack::default(); 4];
     worn[0] = stack(ITEM_IRON_HELMET, 1, 1);
-    assert_eq!(
-        inventory::settle_damage(DamageCause::Melee, 5, 2, &mut worn),
-        4
-    );
+    let reduced = inventory::settle_damage(DamageCause::Melee, 5.0, 2, &mut worn);
+    assert!((reduced - 4.92).abs() < 1e-5);
     assert_eq!(worn[0], ItemStack::default());
 
     let cref = chest_ref();

@@ -503,7 +503,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,

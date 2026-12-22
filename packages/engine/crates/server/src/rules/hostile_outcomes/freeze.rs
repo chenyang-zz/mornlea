@@ -15,9 +15,11 @@ pub(super) fn freeze_with_limits(
     let environment = view.environment().ok_or(ServerError::Internal {
         invariant: "combat environment",
     })?;
+    let difficulty =
+        SurvivalDifficulty::from_wire(environment.difficulty).unwrap_or(SurvivalDifficulty::Normal);
+
     let mut hostiles = Vec::new();
     let mut passives = Vec::new();
-    // Players come only from the shared online roster.
     let mut players: Vec<&ActorRecord> = view.online_players().collect();
     for actor in view.actors() {
         match actor.key {
@@ -55,10 +57,14 @@ pub(super) fn freeze_with_limits(
     hostiles.sort_by_key(|actor| actor.key);
     players.sort_by_key(|actor| actor.key);
     passives.sort_by_key(|actor| actor.key);
+    let hostile_count = hostiles.len();
+    let player_end = hostile_count + players.len();
+
     let mut actors = Vec::with_capacity(count);
     for actor in hostiles.into_iter().chain(players).chain(passives) {
         let position = actor.motion.position().get();
-        let eye = f64::from(position[1]) + f64::from(environment.tunables.eye_height());
+        let eye_h = actor_eye_height(&view, actor.key, environment.tunables.eye_height());
+        let eye = f64::from(position[1]) + f64::from(eye_h);
         if position
             .iter()
             .any(|value| !in_floor_bounds(f64::from(*value)))
@@ -77,15 +83,17 @@ pub(super) fn freeze_with_limits(
                 invariant: "combat actor runtime",
             });
         }
+        let body_height = actor_body_height(&view, key);
+        let prev_combat = runtime.combat;
         let (
             body_identity,
-            attack_cooldown,
-            hurt_cooldown,
+            prev_hostile_attack_cooldown,
+            prev_hurt_cooldown,
             primary,
             hostile_kind,
             selected_slot,
             selected,
-            armor_points,
+            mut next_combat,
         ) = match (&actor.body, key) {
             (ActorBody::Hostile(body), ActorKey::Hostile(_)) => {
                 if !matches!(runtime.aux, ActorAux::Hostile { .. }) {
@@ -101,11 +109,11 @@ pub(super) fn freeze_with_limits(
                     body.kind,
                     0,
                     ItemStack::default(),
-                    0,
+                    prev_combat,
                 )
             }
-            (ActorBody::Player(_), ActorKey::Player(_)) => {
-                if runtime.key != key || !matches!(runtime.aux, ActorAux::Player { .. }) {
+            (ActorBody::Player(body), ActorKey::Player(_)) => {
+                if !matches!(runtime.aux, ActorAux::Player { .. }) {
                     return Err(ServerError::Internal {
                         invariant: "combat player runtime",
                     });
@@ -114,40 +122,38 @@ pub(super) fn freeze_with_limits(
                     invariant: "combat player inventory",
                 })?;
                 let slot = usize::from(inventory.selected.get());
-                let ActorBody::Player(body) = &actor.body else {
-                    unreachable!()
-                };
+                let held = inventory.slots[slot];
+                let primary = runtime
+                    .controls
+                    .is_some_and(|control| control.actions().primary);
+                let mut ticked = prev_combat.tick_attack(held.item);
+                ticked.primary_held = primary;
                 (
                     BodyIdentity::Player(body.player_id),
-                    runtime.attack_cooldown,
+                    0,
                     runtime.hurt_cooldown,
-                    runtime
-                        .controls
-                        .is_some_and(|control| control.actions().primary),
+                    primary,
                     0,
                     slot,
-                    inventory.slots[slot],
-                    inventory::armor_points(&inventory.armor),
+                    held,
+                    ticked,
                 )
             }
-            (ActorBody::Passive(_), ActorKey::Passive(_)) => {
+            (ActorBody::Passive(body), ActorKey::Passive(_)) => {
                 if !matches!(runtime.aux, ActorAux::Passive { .. }) {
                     return Err(ServerError::Internal {
                         invariant: "combat passive runtime",
                     });
                 }
-                let ActorBody::Passive(body) = &actor.body else {
-                    unreachable!()
-                };
                 (
                     BodyIdentity::Mob(body.id),
                     0,
-                    0,
+                    runtime.hurt_cooldown,
                     false,
                     0,
                     0,
                     ItemStack::default(),
-                    0,
+                    prev_combat,
                 )
             }
             _ => {
@@ -156,127 +162,172 @@ pub(super) fn freeze_with_limits(
                 });
             }
         };
+        let hurt_cooldown = prev_hurt_cooldown.saturating_sub(1);
+        if hurt_cooldown <= combat::INVULNERABLE_HALF {
+            next_combat.last_hurt = 0.0;
+        }
         actors.push(FrozenActor {
             key,
             body_identity,
             dimension: actor.dimension,
             position,
+            body_height,
+            on_ground: actor.motion.on_ground(),
+            in_water: runtime.locomotion.was_touching_water,
+            sprinting: runtime.locomotion.sprinting,
+            fall_distance: runtime.fall_distance,
             yaw: actor.look.yaw(),
             pitch: actor.look.pitch(),
             health: actor.survival.health(),
-            attack_cooldown: attack_cooldown.saturating_sub(1),
-            hurt_cooldown: hurt_cooldown.saturating_sub(1),
+            hostile_attack_cooldown: prev_hostile_attack_cooldown.saturating_sub(1),
+            prev_hostile_attack_cooldown,
+            hurt_cooldown,
+            prev_hurt_cooldown,
+            combat: next_combat,
+            prev_combat,
             primary,
             hostile_kind,
             selected_slot,
             selected,
-            armor_points,
         });
     }
+
     let mut intents = Vec::new();
     let ceiling = intent_limit.min(MAX_INTENTS);
-    for attack in attacks.entries() {
-        let source = actors
-            .iter()
-            .find(|actor| actor.key == ActorKey::Hostile(attack.attacker()));
-        let target = actors
-            .iter()
-            .find(|actor| actor.key == ActorKey::Player(attack.target()));
-        if let (Some(source), Some(target)) = (source, target) {
+    let hostile_damage = combat::scale_hostile_damage(combat::HOSTILE_MELEE_DAMAGE, difficulty);
+    if hostile_damage > 0.0 {
+        for attack in attacks.entries() {
+            let Ok(source_idx) = actors[..hostile_count]
+                .binary_search_by_key(&ActorKey::Hostile(attack.attacker()), |a| a.key)
+            else {
+                continue;
+            };
+            let Ok(target_rel) = actors[hostile_count..player_end]
+                .binary_search_by_key(&ActorKey::Player(attack.target()), |a| a.key)
+            else {
+                continue;
+            };
+            let target_idx = hostile_count + target_rel;
+            let source = &actors[source_idx];
+            let target = &actors[target_idx];
             let delta = [
                 source.position[0] - target.position[0],
                 source.position[2] - target.position[2],
             ];
             if source.hostile_kind == WALKER_KIND
                 && source.health > 0
-                && source.attack_cooldown == 0
+                && source.hostile_attack_cooldown == 0
                 && target.health > 0
-                && target.hurt_cooldown == 0
                 && source.dimension == target.dimension
                 && delta[0] * delta[0] + delta[1] * delta[1] <= 1.8 * 1.8
+                && combat::evaluate_hurt(
+                    hostile_damage,
+                    target.hurt_cooldown,
+                    target.combat.last_hurt,
+                )
+                .is_some()
             {
                 push_intent(
                     &mut intents,
                     ceiling,
                     Intent {
-                        attacker: source.clone(),
-                        victim: target.clone(),
-                        damage: 3,
+                        attacker: source_idx,
+                        victim: target_idx,
+                        damage: hostile_damage,
+                        strength: 1.0,
                         player_attack: false,
                     },
                 )?;
             }
         }
     }
-    for source in actors
-        .iter()
-        .filter(|actor| matches!(actor.key, ActorKey::Player(_)))
-    {
+
+    for source_idx in hostile_count..player_end {
+        let source = &actors[source_idx];
         if !source.primary
             || source.health == 0
-            || source.attack_cooldown != 0
-            || matches!(source.selected.item, 62 | 65)
+            || matches!(source.selected.item, ITEM_BOW | ITEM_BROKEN_BOW)
         {
             continue;
         }
+        let stats = combat::weapon_stats(source.selected.item);
+        let delay_ticks = combat::attack_strength_delay(stats.attack_speed).ceil() as u32;
+        if source.prev_combat.primary_held && source.combat.attack_ticker < delay_ticks {
+            continue;
+        }
+        let eye_h = actor_eye_height(&view, source.key, environment.tunables.eye_height());
         let eye = [
             source.position[0],
-            source.position[1] + environment.tunables.eye_height(),
+            source.position[1] + eye_h,
             source.position[2],
         ];
         let direction = look_direction(source.yaw, source.pitch);
-        let mut chosen: Option<(&FrozenActor, f32)> = None;
-        for target in &actors {
-            if target.key == source.key
+        let mut chosen: Option<(usize, f32)> = None;
+        for (target_idx, target) in actors.iter().enumerate() {
+            if target_idx == source_idx
                 || target.dimension != source.dimension
                 || target.health == 0
             {
                 continue;
             }
-            if let Some(distance) = aabb_distance(eye, direction, target.position)
-                && chosen.is_none_or(|(old, current)| {
+            if let Some(distance) =
+                aabb_distance_with_height(eye, direction, target.position, target.body_height)
+                && chosen.is_none_or(|(old_idx, current)| {
                     distance < current
-                        || distance == current && key_rank(target.key) < key_rank(old.key)
+                        || distance == current
+                            && key_rank(target.key) < key_rank(actors[old_idx].key)
                 })
             {
-                chosen = Some((target, distance));
+                chosen = Some((target_idx, distance));
             }
         }
-        if let Some((target, distance)) = chosen {
-            if target.hurt_cooldown != 0
+        if let Some((target_idx, distance)) = chosen {
+            let target = &actors[target_idx];
+            let strength =
+                combat::attack_strength_scale(source.combat.attack_ticker, 0.5, stats.attack_speed);
+            let mut damage = combat::scaled_melee_damage(stats.damage, strength);
+            if combat::is_critical_hit(
+                strength,
+                source.fall_distance,
+                source.on_ground,
+                source.in_water,
+                source.sprinting,
+            ) {
+                damage *= combat::CRIT_MULTIPLIER;
+            }
+            if combat::evaluate_hurt(damage, target.hurt_cooldown, target.combat.last_hurt)
+                .is_none()
                 || !clear_ray(&view, source.dimension, eye, direction, distance)?
             {
                 continue;
             }
-            let damage = match source.selected.item {
-                47 => 4,
-                48 => 5,
-                49 => 6,
-                _ => 2,
-            };
             push_intent(
                 &mut intents,
                 ceiling,
                 Intent {
-                    attacker: source.clone(),
-                    victim: target.clone(),
+                    attacker: source_idx,
+                    victim: target_idx,
                     damage,
+                    strength,
                     player_attack: true,
                 },
             )?;
         }
     }
+
     for intent in &intents {
         if intent.player_attack {
-            ctx.check_mining_suppression(intent.attacker.key)?;
+            ctx.check_mining_suppression(actors[intent.attacker].key)?;
         }
     }
     Ok(CombatFrame {
         tick: view.tick(),
+        difficulty,
         actors,
         intents,
     })
 }
+
 pub(super) fn push_intent(
     intents: &mut Vec<Intent>,
     ceiling: usize,
@@ -292,9 +343,11 @@ pub(super) fn push_intent(
     intents.push(intent);
     Ok(())
 }
+
 pub(super) fn in_floor_bounds(value: f64) -> bool {
     value.is_finite() && value >= f64::from(i32::MIN) && value < f64::from(i32::MAX) + 1.0
 }
+
 pub(super) fn key_rank(key: ActorKey) -> (u8, u64) {
     match key {
         ActorKey::Player(id) => (1, id.get()),
@@ -303,13 +356,24 @@ pub(super) fn key_rank(key: ActorKey) -> (u8, u64) {
         ActorKey::Companion(_) => (4, 0),
     }
 }
+
+#[cfg(test)]
 pub(super) fn aabb_distance(
     origin: [f32; 3],
     direction: [f32; 3],
     position: [f32; 3],
 ) -> Option<f32> {
+    aabb_distance_with_height(origin, direction, position, 1.8)
+}
+
+pub(super) fn aabb_distance_with_height(
+    origin: [f32; 3],
+    direction: [f32; 3],
+    position: [f32; 3],
+    height: f32,
+) -> Option<f32> {
     let min = [position[0] - 0.3, position[1], position[2] - 0.3];
-    let max = [position[0] + 0.3, position[1] + 1.8, position[2] + 0.3];
+    let max = [position[0] + 0.3, position[1] + height, position[2] + 0.3];
     let (mut near, mut far) = (-f32::MAX, f32::MAX);
     for axis in 0..3 {
         if direction[axis].abs() < 1e-6 {
@@ -335,6 +399,7 @@ pub(super) fn aabb_distance(
     near = near.max(0.0);
     (near <= REACH).then_some(near)
 }
+
 pub(super) fn clear_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

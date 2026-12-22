@@ -238,7 +238,7 @@ pub(super) fn settle_player_death(
     settled_runtime.saturation = domain::survival::INITIAL_SATURATION;
     settled_runtime.food_timer = 0;
     settled_runtime.peaceful_tick = 0;
-    settled_runtime.attack_cooldown = 0;
+    settled_runtime.combat = CombatRuntime::default();
     settled_runtime.hurt_cooldown = 0;
     settled_runtime.eating = None;
     settled_runtime.bow = None;

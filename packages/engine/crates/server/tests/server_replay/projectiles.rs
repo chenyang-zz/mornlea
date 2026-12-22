@@ -266,7 +266,10 @@ fn passive_runtime(key: ActorKey) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 7,
+        combat: server::contracts::CombatRuntime {
+            attack_ticker: 7,
+            ..Default::default()
+        },
         hurt_cooldown: 8,
         burn_cooldown: 9,
         air_supply: 300,
@@ -341,7 +344,7 @@ fn bow_runtime(actor: ActorKey, primary: bool, ticks: Option<u16>) -> ActorRunti
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -1084,7 +1087,7 @@ fn player_armor_runtime_and_owner_events_settle_serially() {
     ctx.preload_inventory(target, inventory);
     let mut runtime = bow_runtime(target, false, Some(10));
     runtime.food_timer = 17;
-    runtime.attack_cooldown = 9;
+    runtime.combat.attack_ticker = 9;
     runtime.eating = Some(EatingProgress {
         slot: HotbarSlot::new(0).expect("slot"),
         item: 1,
@@ -1118,7 +1121,7 @@ fn player_armor_runtime_and_owner_events_settle_serially() {
     let runtime = ctx.read().runtime(target).expect("runtime");
     assert!(runtime.eating.is_none());
     assert!(runtime.bow.is_none());
-    assert_eq!(runtime.attack_cooldown, 9);
+    assert_eq!(runtime.combat.attack_ticker, 9);
     assert!(ctx.read().damage_intents().is_empty());
     assert_eq!(ctx.events().len(), 2);
     for event in ctx.events() {

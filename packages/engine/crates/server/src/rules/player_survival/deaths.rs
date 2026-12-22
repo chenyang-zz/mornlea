@@ -54,6 +54,8 @@ pub(super) fn settle_death(
         })?;
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
         locomotion: domain::LocomotionState::default(),
+        combat: crate::core::contracts::CombatRuntime::default(),
+        hurt_cooldown: 0,
         air_supply: MAX_AIR_SUPPLY,
         fall_distance: 0.0,
         exhaustion: 0.0,
@@ -61,6 +63,7 @@ pub(super) fn settle_death(
         food_timer: 0,
         peaceful_tick: 0,
         eating: None,
+        bow: None,
         ..runtime.clone()
     }))
     .map_err(|_| ServerError::Internal {

@@ -835,7 +835,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
@@ -1077,7 +1077,7 @@ fn consecutive_live_ticks_carry_residents() {
         before.runtimes.get(&runtime_key)
     );
     let player_runtime = after.runtimes.get(&player_key).unwrap();
-    assert_eq!(player_runtime.attack_cooldown, 0);
+    assert_eq!(player_runtime.combat.attack_ticker, 0);
     assert_eq!(player_runtime.hurt_cooldown, 0);
     assert_eq!(player_runtime.burn_cooldown, 0);
     assert!(player_runtime.eating.is_none());
@@ -1347,7 +1347,7 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: true,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 211,

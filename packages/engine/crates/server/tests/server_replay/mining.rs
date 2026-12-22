@@ -236,7 +236,7 @@ fn human_runtime(key: ActorKey, held: PlayerControl, bow: bool) -> ActorRuntime 
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -604,7 +604,7 @@ fn companion_hold_update_preserves_runtime_siblings_and_refuses_wrong_aux() {
         context.resident_snapshot()
     };
     let mut runtime = carried.runtimes[&actor].clone();
-    runtime.attack_cooldown = 9;
+    runtime.combat.attack_ticker = 9;
     runtime.hurt_cooldown = 17;
     runtime.burn_cooldown = 23;
     runtime.air_supply = 123;

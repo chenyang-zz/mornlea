@@ -89,7 +89,7 @@ pub(super) fn settle_shot(
             locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
-            attack_cooldown: 0,
+            combat: Default::default(),
             hurt_cooldown: 0,
             burn_cooldown: u32::from(burn_cooldown),
             air_supply: 0,

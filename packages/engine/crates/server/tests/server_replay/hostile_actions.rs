@@ -211,7 +211,7 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
             locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
-            attack_cooldown: 0,
+            combat: Default::default(),
             hurt_cooldown: 0,
             burn_cooldown: 20,
             air_supply: 0,
@@ -290,7 +290,10 @@ fn stage_target_runtime(context: &mut TickContext<'_>, key: ActorKey) -> ActorRu
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 13,
+        combat: server::contracts::CombatRuntime {
+            attack_ticker: 13,
+            ..Default::default()
+        },
         hurt_cooldown: 17,
         burn_cooldown: 19,
         air_supply: 211,
@@ -520,7 +523,7 @@ fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     let player_runtime = stage_target_runtime(&mut context, actors[0].key);
     stage_hostile_runtime(&mut context, 11, 0, false);
     let mut hostile_runtime = context.read().runtime(actors[1].key).unwrap().clone();
-    hostile_runtime.attack_cooldown = 13;
+    hostile_runtime.combat.attack_ticker = 13;
     hostile_runtime.hurt_cooldown = 17;
     hostile_runtime.air_supply = 211;
     hostile_runtime.fall_distance = 12.0;

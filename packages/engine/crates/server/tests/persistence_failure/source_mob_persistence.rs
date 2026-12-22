@@ -84,7 +84,7 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
         assert_eq!(runtime.controls, None);
         assert_eq!(
             (
-                runtime.attack_cooldown,
+                runtime.combat.attack_ticker,
                 runtime.hurt_cooldown,
                 runtime.air_supply,
                 runtime.fall_distance

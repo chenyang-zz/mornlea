@@ -58,7 +58,7 @@ pub(crate) fn begin_reset(
     runtime.controls = None;
     runtime.locomotion = domain::LocomotionState::default();
     runtime.reset = false;
-    runtime.attack_cooldown = 0;
+    runtime.combat = crate::core::contracts::CombatRuntime::default();
     runtime.hurt_cooldown = 0;
     runtime.air_supply = domain::survival::MAX_AIR_SUPPLY;
     runtime.fall_distance = 0.0;
@@ -185,7 +185,10 @@ mod tests {
             locomotion: domain::LocomotionState::default(),
             has_view: true,
             reset: true,
-            attack_cooldown: 11,
+            combat: CombatRuntime {
+                attack_ticker: 11,
+                ..CombatRuntime::default()
+            },
             hurt_cooldown: 12,
             burn_cooldown: 13,
             air_supply: 3,
@@ -241,7 +244,7 @@ mod tests {
         actor.survival = survival(actor.survival.health(), actor.survival.hunger(), 300);
         runtime.controls = None;
         runtime.reset = false;
-        runtime.attack_cooldown = 0;
+        runtime.combat = crate::core::contracts::CombatRuntime::default();
         runtime.hurt_cooldown = 0;
         runtime.air_supply = 300;
         runtime.fall_distance = 0.0;
