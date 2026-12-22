@@ -71,10 +71,9 @@ pub(super) fn advance(
             continue;
         };
         if record.lifecycle != ActorLifecycle::Active || record.dimension != Dimension::OVERWORLD {
-            if close_bench(ctx, actor)? {
-                applied += 1;
-            } else {
-                carried += 1;
+            match close_bench(ctx, actor)? {
+                CloseOutcome::Closed => applied += 1,
+                CloseOutcome::Deferred => carried += 1,
             }
             continue;
         }
@@ -108,10 +107,9 @@ pub(super) fn advance(
             environment.tunables.interaction_reach(),
             anchor,
         ) {
-            if close_bench(ctx, actor)? {
-                applied += 1;
-            } else {
-                carried += 1;
+            match close_bench(ctx, actor)? {
+                CloseOutcome::Closed => applied += 1,
+                CloseOutcome::Deferred => carried += 1,
             }
         }
     }

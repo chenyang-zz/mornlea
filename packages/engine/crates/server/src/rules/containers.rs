@@ -1,5 +1,3 @@
-//! Container views: open, close, and deferred MenuClick routing.
-
 use domain::{
     Command, CommandEnvelope, ContainerKind, CraftingSize, Dimension, LookAngles, MenuTarget,
     RejectReason,

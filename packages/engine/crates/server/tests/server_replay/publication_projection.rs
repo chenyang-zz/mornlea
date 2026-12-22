@@ -3507,7 +3507,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         Some(&Event::ChestState(expected))
     );
 
-    // One quick-move publishes the moved chest contents.
     submit(
         &mut state,
         owner,
@@ -3534,7 +3533,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         Some(&Event::ChestState(expected))
     );
 
-    // Close completes first; stage the personal grid afterwards so CloseContainer does not clear it.
     submit(&mut state, owner, 4, Command::CloseContainer);
     let tick_four_close = state.advance_tick(TickBudget::full()).unwrap();
     assert!(
@@ -3581,7 +3579,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         )),
         Some(&Event::CraftingState(expected))
     );
-    // Quick-moving the craft result empties the grid and credits the pack.
     submit(
         &mut state,
         owner,

@@ -201,6 +201,12 @@ impl PlayerDropFailure {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DropActorGate {
+    RequireActive,
+    AnyLifecycle,
+}
+
 /// Prepare one foot-position output without debiting its source. Container
 /// settlement reuses this check, then atomically stages its own source debit.
 #[cfg(test)]
@@ -210,23 +216,21 @@ pub(crate) fn prepare_player_drop_checked(
     sequence: u64,
     stack: ItemStack,
 ) -> Result<DropBatch, PlayerDropFailure> {
-    prepare_player_drop_inner(ctx, session, sequence, stack, true)
+    prepare_player_drop_inner(ctx, session, sequence, stack, DropActorGate::RequireActive)
 }
 
-/// Rehearse multiple player drops cumulatively against one preview so callers
-/// reject overflow before staging or fencing the authority.
 pub(crate) fn prepare_player_drops_checked(
     ctx: &TickContext<'_>,
     session: SessionKey,
     base_sequence: u64,
     stacks: &[ItemStack],
-    require_active: bool,
+    actor_gate: DropActorGate,
 ) -> Result<Vec<DropBatch>, PlayerDropFailure> {
     if stacks.is_empty() {
         return Ok(Vec::new());
     }
     let view = ctx.read();
-    let (actor_dim, origin, pickup_delay) = player_drop_context(&view, session, require_active)?;
+    let (actor_dim, origin, pickup_delay) = player_drop_context(&view, session, actor_gate)?;
     let mut rehearsal = view.drop_rehearsal();
     let mut batches = Vec::with_capacity(stacks.len().div_ceil(MAX_DROP_BATCH_STACKS));
     for (index, chunk) in stacks.chunks(MAX_DROP_BATCH_STACKS).enumerate() {
@@ -255,11 +259,13 @@ pub(crate) fn prepare_player_drops_checked(
 fn player_drop_context(
     view: &crate::core::state::AuthorityReadView<'_>,
     session: SessionKey,
-    require_active: bool,
+    actor_gate: DropActorGate,
 ) -> Result<(Dimension, domain::FiniteVec3, u8), PlayerDropFailure> {
     let actor = view
         .actor(ActorKey::Player(session))
-        .filter(|actor| !require_active || actor.lifecycle == ActorLifecycle::Active)
+        .filter(|actor| {
+            actor_gate == DropActorGate::AnyLifecycle || actor.lifecycle == ActorLifecycle::Active
+        })
         .ok_or(PlayerDropFailure::Refused(RejectReason::PlayerNotReady))?;
     let origin = actor.motion.position();
     // Check in f64 before narrowing: the f32 representation of i32::MAX
@@ -291,16 +297,14 @@ fn player_drop_context(
     ))
 }
 
-// Panel settlement uses current state after admission; recovery does not repeat its Active gate.
 fn prepare_player_drop_inner(
     ctx: &TickContext<'_>,
     session: SessionKey,
     sequence: u64,
     stack: ItemStack,
-    require_active: bool,
+    actor_gate: DropActorGate,
 ) -> Result<DropBatch, PlayerDropFailure> {
-    let mut batches =
-        prepare_player_drops_checked(ctx, session, sequence, &[stack], require_active)?;
+    let mut batches = prepare_player_drops_checked(ctx, session, sequence, &[stack], actor_gate)?;
     Ok(batches.pop().expect("single stack yields one batch"))
 }
 
@@ -428,8 +432,12 @@ fn settle_owned(
     if source.count == 0 {
         return Err(PlayerDropFailure::Refused(RejectReason::InvalidSlot));
     }
-    let batch =
-        prepare_player_drop_inner(ctx, session, envelope.sequence(), source, require_active)?;
+    let actor_gate = if require_active {
+        DropActorGate::RequireActive
+    } else {
+        DropActorGate::AnyLifecycle
+    };
+    let batch = prepare_player_drop_inner(ctx, session, envelope.sequence(), source, actor_gate)?;
     ctx.stage(RuleEffect::Compound(vec![
         RuleEffect::Inventory(
             InventoryPatch::try_new(actor, before, after).map_err(PlayerDropFailure::Trusted)?,

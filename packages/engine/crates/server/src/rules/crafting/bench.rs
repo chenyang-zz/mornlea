@@ -242,11 +242,16 @@ pub(super) fn anchor_valid(
         (center[0] - eye[0]).powi(2) + (center[1] - eye[1]).powi(2) + (center[2] - eye[2]).powi(2);
     squared <= reach * reach
 }
-/// Closes one bench-size grid and returns whether closure completed.
-/// Reclaims all crafting cells and cursor into the pack, and turns overflow
-/// into cumulative world drops. When drop preparation is refused, returns
-/// `Ok(false)` without debiting the grid or cursor so the lifecycle retries.
-pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<bool, ServerError> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CloseOutcome {
+    Closed,
+    Deferred,
+}
+
+pub(super) fn close_bench(
+    ctx: &mut TickContext<'_>,
+    actor: ActorKey,
+) -> Result<CloseOutcome, ServerError> {
     let failure = ServerError::Internal {
         invariant: "automatic workbench repack",
     };
@@ -263,10 +268,12 @@ pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<
             session,
             ctx.read().tick(),
             &drops,
-            false,
+            crate::rules::drops::DropActorGate::AnyLifecycle,
         ) {
             Ok(batches) => batches,
-            Err(crate::rules::drops::PlayerDropFailure::Refused(_)) => return Ok(false),
+            Err(crate::rules::drops::PlayerDropFailure::Refused(_)) => {
+                return Ok(CloseOutcome::Deferred);
+            }
             Err(crate::rules::drops::PlayerDropFailure::Trusted(_)) => return Err(failure),
         }
     } else {
@@ -297,7 +304,7 @@ pub(super) fn close_bench(ctx: &mut TickContext<'_>, actor: ActorKey) -> Result<
         ctx.record_crafting_command_publication_dirty(session);
         ctx.record_inventory_publication_dirty(session);
     }
-    Ok(true)
+    Ok(CloseOutcome::Closed)
 }
 #[cfg(test)]
 use crate::contracts::InventoryRecord;

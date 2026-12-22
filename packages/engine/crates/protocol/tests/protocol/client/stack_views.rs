@@ -1,5 +1,3 @@
-//! MenuClick container-target wire validation (replaces legacy stack_views suite).
-
 use protocol::{
     CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE, ContainerRef, MENU_ACTION_PICKUP,
     MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER, MenuClick, ProtocolError,

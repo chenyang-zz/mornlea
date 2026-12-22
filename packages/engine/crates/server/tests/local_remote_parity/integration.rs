@@ -4841,7 +4841,6 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // One quick-move publishes the moved chest contents.
     adapter.send_packet(
         ada.conn,
         &ClientPacket::MenuClick(
@@ -4888,8 +4887,6 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // The staged personal workbench grid publishes with its exact matched
-    // output; quick-moving the result slot empties it.
     adapter.stage(Box::new(move |context| {
         let actor = ActorKey::Player(ada.session);
         let mut record = context.read().inventory(actor).cloned().unwrap();
@@ -4952,8 +4949,6 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // Opening the furnace publishes its exact burning body: ignition ran
-    // on tick zero and every later tick advanced both timers.
     adapter.send_packet(
         ada.conn,
         &ClientPacket::OpenContainer(

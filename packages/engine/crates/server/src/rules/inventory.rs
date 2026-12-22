@@ -1,5 +1,3 @@
-//! Inventory authority for hotbar selection, in-world armor equip, and armor damage settlement.
-
 use domain::items::{ARMOR_SLOTS, MAX_ARMOR_POINTS, armor_slot_for_item};
 use domain::{Command, CommandEnvelope, RejectReason};
 use storage::ItemStack;

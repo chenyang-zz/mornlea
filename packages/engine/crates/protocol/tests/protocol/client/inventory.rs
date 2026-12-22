@@ -1,5 +1,3 @@
-//! Client inventory command packet families: MenuClick, CloseContainer, DropSelectedItem, EquipArmor.
-
 use protocol::{
     CloseContainer, ContainerRef, DropSelectedItem, EquipArmor, MENU_ACTION_PICKUP,
     MENU_ACTION_QUICK_CRAFT_END, MENU_ACTION_QUICK_CRAFT_START, MENU_ACTION_QUICK_MOVE,

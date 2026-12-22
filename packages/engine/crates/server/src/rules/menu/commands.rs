@@ -130,7 +130,7 @@ fn settle_click(
             session,
             envelope.sequence(),
             &menu.drops,
-            true,
+            drops::DropActorGate::RequireActive,
         ) {
             Ok(batches) => batches,
             Err(drops::PlayerDropFailure::Refused(reason)) => {

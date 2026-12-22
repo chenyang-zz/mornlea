@@ -188,7 +188,11 @@ pub(super) fn checked_close(
             ));
         }
         let drop_batches = drops::prepare_player_drops_checked(
-            ctx, session, base_seq, &overflow, true,
+            ctx,
+            session,
+            base_seq,
+            &overflow,
+            drops::DropActorGate::RequireActive,
         )
         .map_err(|failure| match failure {
             drops::PlayerDropFailure::Refused(reason) => LifecycleFailure::Refused(reason),

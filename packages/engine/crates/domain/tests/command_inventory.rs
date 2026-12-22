@@ -1,5 +1,3 @@
-//! MenuClick and chat command payload contracts for `domain`.
-
 use domain::{
     CHEST_MENU_SLOTS, ChatIntent, ChunkPos, Command, CommandText, ContainerKind, ContainerRef,
     DomainError, DragMode, FURNACE_MENU_SLOTS, HeldActions, HotbarSlot, INVENTORY_MENU_SLOTS,

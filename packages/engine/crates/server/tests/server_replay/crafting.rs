@@ -893,12 +893,6 @@ fn all_25_recipes_and_mirror() {
         });
     }
 
-    // Repeat clicks re-settle only what the current grid state allows
-    // (`TestCraftingTakeOutputConsumesMatchOnceIntoInventory`): a two-deep
-    // stone bricks grid takes twice, each take consuming every covered cell
-    // exactly once and crediting the exact output again (merged to eight in
-    // the pack), and the third take refuses because the consumed grid no
-    // longer matches.
     let session = player_session(22, "repeat");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -963,9 +957,6 @@ fn all_25_recipes_and_mirror() {
         assert_eq!(after.slots[8], stack(ITEM_STONE_BRICK, 4));
     });
 
-    // An extra item enlarges the trimmed bounding box, so the widened shape
-    // no longer equals the recipe and the take refuses (`MatchCraftingGrid`
-    // doc: extra items widen the box and miss).
     let mut widened = [ItemStack::default(); 9];
     widened[0] = stack(ITEM_STONE, 1);
     widened[1] = stack(ITEM_STONE, 1);

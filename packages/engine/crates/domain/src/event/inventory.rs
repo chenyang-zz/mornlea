@@ -1,5 +1,3 @@
-//! Inventory, crafting, and container publication records.
-
 use crate::identity::DomainError;
 use crate::items::{
     ARMOR_SLOTS, BACKPACK_SLOTS, FURNACE_SMELT_TICKS, HOTBAR_SLOTS, ItemStack,

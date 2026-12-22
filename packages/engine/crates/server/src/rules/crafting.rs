@@ -98,7 +98,7 @@ mod bench;
 use self::bench::repack_all;
 #[cfg(test)]
 use self::bench::stage_bench_effects;
+use self::bench::{CloseOutcome, anchor_valid, close_bench};
 pub(crate) use self::bench::{OpenOutcome, admit_bench_open, anchor_base, settle_bench_open};
-use self::bench::{anchor_valid, close_bench};
 #[cfg(test)]
 mod tests;
