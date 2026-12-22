@@ -4,12 +4,14 @@
 //! provider debits authoritative player stacks and transfers existing world
 //! quantities into active inventories through the accepted staging contract.
 
+use crate::core::actor_motion::actor_body_height;
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::{
     ActorKey, ActorLifecycle, ChunkKey, DropBatch, DropSource, InventoryPatch, MAX_PLAYERS,
     PhaseReport, Resource, RuleCall, RuleEffect, RulePhase, RuleReject, ServerError, SessionKey,
 };
 use crate::core::state::TickContext;
+use crate::rules::combat;
 use crate::rules::crafting::{add_stack, can_repack};
 use domain::{ChunkPos, Command, CommandEnvelope, Dimension, RejectReason};
 use storage::ItemStack;
@@ -59,34 +61,44 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
             rejected: 0,
         });
     }
-    let (lifetime, range, mut players) = {
+    let (lifetime, mut players) = {
         let view = ctx.read();
         let environment = view
             .environment()
             .ok_or(ServerError::InvalidInput { field: "drop_step" })?;
-        // Players come only from the shared online roster.
-        let players: Vec<(SessionKey, Dimension, [f32; 3])> = view
+        let online_count = view.online_players().count();
+        if online_count > MAX_ACTIVE_PLAYERS {
+            return Err(ServerError::Capacity {
+                resource: Resource::Players,
+                limit: MAX_ACTIVE_PLAYERS,
+                observed: online_count,
+            });
+        }
+        let has_drops = active
+            .iter()
+            .any(|&key| view.ready_chunk(key) && !view.drops(key).is_empty());
+        if !has_drops {
+            return Ok(PhaseReport {
+                examined: 0,
+                applied: 0,
+                carried: 0,
+                rejected: 0,
+            });
+        }
+        let players: Vec<(SessionKey, Dimension, [f32; 3], f32)> = view
             .online_players()
             .filter_map(|actor| match actor.key {
-                ActorKey::Player(session) => {
-                    Some((session, actor.dimension, actor.motion.position().get()))
-                }
+                ActorKey::Player(session) => Some((
+                    session,
+                    actor.dimension,
+                    actor.motion.position().get(),
+                    actor_body_height(&view, actor.key),
+                )),
                 _ => None,
             })
             .collect();
-        (
-            environment.tunables.drop_lifetime_ticks(),
-            environment.tunables.drop_pickup_range(),
-            players,
-        )
+        (environment.tunables.drop_lifetime_ticks(), players)
     };
-    if players.len() > MAX_ACTIVE_PLAYERS {
-        return Err(ServerError::Capacity {
-            resource: Resource::Players,
-            limit: MAX_ACTIVE_PLAYERS,
-            observed: players.len(),
-        });
-    }
     players.sort_unstable_by_key(|player| player.0);
     let mut keys = active.to_vec();
     keys.sort_unstable();
@@ -103,7 +115,11 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
             if !view.ready_chunk(key) {
                 continue;
             }
-            view.drops(key).to_vec()
+            let drops = view.drops(key);
+            if drops.is_empty() {
+                continue;
+            }
+            drops.to_vec()
         };
         for initial in records {
             report.examined += 1;
@@ -129,14 +145,11 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
             }
             let center = aged.position.get();
             let mut changed = false;
-            for &(session, dimension, position) in &players {
+            for &(session, dimension, position, height) in &players {
                 if dimension != key.dimension {
                     continue;
                 }
-                let dx = center[0] - position[0];
-                let dy = center[1] - position[1];
-                let dz = center[2] - position[2];
-                if (dx * dx + dy * dy + dz * dz).sqrt() > range {
+                if !combat::drop_in_pickup_area(center, position, height) {
                     continue;
                 }
                 let actor = ActorKey::Player(session);

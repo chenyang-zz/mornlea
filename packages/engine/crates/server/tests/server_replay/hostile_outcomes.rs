@@ -2540,7 +2540,7 @@ fn hurler_death_matches_go_known_answer_pair() {
                 pos: ChunkPos::new(0, 0),
             }
         ),
-        vec![stack(64, 2, 0), stack(62, 1, 120)]
+        vec![stack(64, 2, 0), stack(62, 1, 384)]
     );
     assert_eq!(
         ctx.read()
@@ -2666,7 +2666,7 @@ fn lower_hostile_id_loot_lands_first() {
                 pos: ChunkPos::new(0, 0),
             }
         ),
-        vec![stack(45, 1, 0), stack(64, 2, 0), stack(62, 1, 120)]
+        vec![stack(45, 1, 0), stack(64, 2, 0), stack(62, 1, 384)]
     );
 }
 
@@ -2789,13 +2789,19 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
         sorted_stacks(vec![stack(1, 10, 0), stack(35, 13, 0), stack(58, 1, 2)])
     );
     // Full stat reset with the bed record preserved and no events.
+    let (anchor_dim, anchor_chunk) = ctx.read().spawn_anchor().unwrap();
+    let expected_anchor = [
+        anchor_chunk.x() as f32 * 16.0 + 0.5,
+        321.0,
+        anchor_chunk.z() as f32 * 16.0 + 0.5,
+    ];
     let settled = ctx.read().actor(key).unwrap();
     assert_eq!(settled.lifecycle, ActorLifecycle::Respawning);
     assert_eq!(settled.survival.health(), 20);
     assert_eq!(settled.survival.hunger(), 20);
-    assert_eq!(settled.motion.position().get(), [0.5, 321.0, 0.5]);
+    assert_eq!(settled.motion.position().get(), expected_anchor);
     assert_eq!(settled.motion.velocity().get(), [0.0; 3]);
-    assert_eq!(settled.dimension, Dimension::OVERWORLD);
+    assert_eq!(settled.dimension, anchor_dim);
     let ActorBody::Player(save) = &settled.body else {
         unreachable!()
     };
@@ -2806,8 +2812,8 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
     assert_eq!(
         save.current,
         PlayerLocation {
-            dimension: 0,
-            position: [0.5, 321.0, 0.5],
+            dimension: i32::from(anchor_dim.get()),
+            position: expected_anchor,
         }
     );
     assert!(!save.respawn_present);
@@ -2832,13 +2838,16 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
 
 #[test]
 fn player_repack_impossible_preserves_everything_for_retry() {
-    // A pack with no room anywhere refuses the whole recovery: nothing
-    // settles for that actor, the gate still matches next tick.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
+    let home = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
     preload_empty(&mut ctx, Dimension::OVERWORLD, 0, 0);
+    fill_chunk(&mut ctx, home);
     let key = ActorKey::Player(victim);
     let mut record = player(victim, 1, [0.5, 1.0, 0.5]);
     record.survival = survival(0);
@@ -2862,16 +2871,7 @@ fn player_repack_impossible_preserves_everything_for_retry() {
     let settled = ctx.read().actor(key).unwrap();
     assert_eq!(settled.lifecycle, ActorLifecycle::Active);
     assert_eq!(settled.survival.health(), 0);
-    assert!(
-        drop_stacks(
-            &ctx,
-            ChunkKey {
-                dimension: Dimension::OVERWORLD,
-                pos: ChunkPos::new(0, 0),
-            }
-        )
-        .is_empty()
-    );
+    assert_eq!(drop_stacks(&ctx, home).len(), 32);
     assert!(ctx.events().is_empty());
 }
 
@@ -3075,7 +3075,7 @@ fn cumulative_player_death_merge_observes_earlier_slot_and_failed_attempt_rollba
         let local = ctx.read().drops(home).to_vec();
         assert_eq!(&local[1..occupied], &original[1..]);
         assert_eq!(local[0].id, original[0].id);
-        assert_eq!(local[0].age, original[0].age);
+        assert_eq!(local[0].age, 0);
         assert_eq!(local[0].pickup_delay, 40);
         let counts: Vec<_> = local
             .iter()

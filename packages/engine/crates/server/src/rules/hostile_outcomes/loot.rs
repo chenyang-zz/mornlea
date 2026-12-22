@@ -40,9 +40,6 @@ pub(crate) fn drop_player_stack(
 /// `packages/shared/network/protocol/message_hostile.go`) hurls bones and
 /// drops the deterministic pair below; every other kind drops walker flesh.
 pub(super) const HURLER_KIND: u8 = 1;
-/// Bow durability maximum (`core.ItemMaxDurability`,
-/// `packages/shared/core/item.go`): the dropped bow is the intact form.
-pub(super) const BOW_DURABILITY_MAX: u16 = 120;
 /// Hurler drop salt (`HostileHurlerDropSalt`,
 /// `packages/server/updates/sampler.go`).
 pub(super) const HURLER_DROP_SALT: u64 = 0x4855_524C_4452_4F50;
@@ -92,7 +89,7 @@ pub(super) fn hostile_loot_batch(kind: u8, seed: i64, world_time: u64, id: u64) 
         batch.push(ItemStack {
             item: ITEM_BOW,
             count: 1,
-            durability: BOW_DURABILITY_MAX,
+            durability: domain::durability_max(ITEM_BOW).expect("bow durability"),
         });
     }
     batch

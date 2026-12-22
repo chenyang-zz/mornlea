@@ -252,7 +252,7 @@ fn hurler_batch_carries_full_durability_bow() {
             ItemStack {
                 item: 62,
                 count: 1,
-                durability: 120,
+                durability: 384,
             },
         ]
     );

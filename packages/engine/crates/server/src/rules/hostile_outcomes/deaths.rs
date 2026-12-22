@@ -160,11 +160,10 @@ pub(super) fn settle_player_death(
     if let Some(block) = death_block(record.motion.position().get()) {
         let mut rehearsal = view.drop_rehearsal();
         for candidate in death_candidates(&view, record.dimension, block) {
-            for stack in after
-                .slots
+            for stack in overflow
                 .iter_mut()
+                .chain(after.slots.iter_mut())
                 .chain(after.armor.iter_mut())
-                .chain(overflow.iter_mut())
             {
                 drop_player_stack(
                     &mut rehearsal,
@@ -179,6 +178,17 @@ pub(super) fn settle_player_death(
                 );
             }
         }
+    }
+    for stack in &mut overflow {
+        if stack.item == ITEM_NONE {
+            continue;
+        }
+        let (next_slots, remainder) = crate::rules::crafting::add_stack(&after.slots, *stack);
+        after.slots = next_slots;
+        *stack = remainder;
+    }
+    if overflow.iter().any(|stack| stack.item != ITEM_NONE) {
+        return Ok(Settlement::Skipped);
     }
     let teleport = teleport_target(&view, &save);
     // Death discards pending exhaustion receipts with the hunger reset,
