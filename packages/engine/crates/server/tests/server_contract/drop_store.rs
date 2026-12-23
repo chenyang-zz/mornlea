@@ -100,7 +100,7 @@ fn input_stack_bound_is_distinct_from_physical_slots() {
 }
 
 #[test]
-fn merge_retains_age_identity_and_longest_delay() {
+fn merge_refreshes_age_retains_identity_and_longest_delay() {
     let mut authority = state();
     let mut ctx = TickContext::harness(&mut authority, budget());
     setup(&mut ctx, chunk(), 7);
@@ -121,7 +121,7 @@ fn merge_retains_age_identity_and_longest_delay() {
     let records = read.drops(key());
     assert_eq!(records.len(), 2);
     assert_eq!(records[0].id, aged.id);
-    assert_eq!(records[0].age, 9);
+    assert_eq!(records[0].age, 0);
     assert_eq!(records[0].pickup_delay, 10);
     assert_eq!(records[0].stack.count, 64);
     assert_eq!(records[1].stack.count, 4);

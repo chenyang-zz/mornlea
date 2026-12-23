@@ -593,7 +593,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
             },
             RuleEffect::Mining {
                 actor: new_key,
-                progress: Some(progress.clone()),
+                progress: Some(progress),
             },
         ],
     );

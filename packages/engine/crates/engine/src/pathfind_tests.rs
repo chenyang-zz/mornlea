@@ -531,9 +531,10 @@ fn rising_diagonal_rejects_low_side_ceilings_and_detours() {
     let table = world_table();
 
     let detour_grid = make_grid(cell(0, 0, 0), [3, 5, 2], table.clone(), |x, y, z| {
-        if y == 0 || (x == 1 && y == 1 && z == 1) {
-            STONE
-        } else if y == 3 && ((x == 1 && z == 0) || (x == 0 && z == 1)) {
+        if y == 0
+            || (x == 1 && y == 1 && z == 1)
+            || (y == 3 && ((x == 1 && z == 0) || (x == 0 && z == 1)))
+        {
             STONE
         } else {
             AIR
@@ -573,9 +574,10 @@ fn rising_diagonal_rejects_low_side_ceilings_and_detours() {
     assert!(single.waypoints().contains(&cell(0, 1, 1)));
 
     let blocked = make_grid(cell(0, 0, 0), [2, 5, 2], table, |x, y, z| {
-        if y == 0 || (x == 1 && y == 1 && z == 1) {
-            STONE
-        } else if y == 3 && ((x == 1 && z == 0) || (x == 0 && z == 1)) {
+        if y == 0
+            || (x == 1 && y == 1 && z == 1)
+            || (y == 3 && ((x == 1 && z == 0) || (x == 0 && z == 1)))
+        {
             STONE
         } else {
             AIR

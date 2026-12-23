@@ -35,6 +35,13 @@ use storage::{
 };
 
 const BOUND: Duration = Duration::from_secs(5);
+const HORIZON_GRAVITY_PER_TICK: f64 = 32.0 * 0.05 * 0.05;
+const HORIZON_VERTICAL_DRAG: f64 = 0.98;
+const HORIZON_GROUNDED_VY: f32 = (-HORIZON_GRAVITY_PER_TICK * HORIZON_VERTICAL_DRAG) as f32;
+const HORIZON_INPUT_SCALE: f32 = 0.98;
+const HORIZON_BASE_WALK_ATTRIBUTE: f32 = 0.1;
+const SNOW_GLIDE_BLOCKS_PER_TICK: f32 = 0.075;
+const WORLD_UPPER_CEILING_Y: f32 = 320.0;
 static ROOTS: AtomicU64 = AtomicU64::new(0);
 struct Root(PathBuf, bool);
 impl Root {
@@ -840,6 +847,15 @@ enum HeightKind {
     Passive,
     Hostile,
 }
+impl HeightKind {
+    fn body_height(self) -> f32 {
+        match self {
+            Self::Passive => 1.4,
+            Self::Hostile => 1.95,
+            Self::Player(_) | Self::Companion => 1.8,
+        }
+    }
+}
 #[derive(Clone, Copy)]
 enum HeightScenario {
     Lower,
@@ -1064,7 +1080,7 @@ fn height_managed_provider(kind: HeightKind, scenario: HeightScenario) {
         HeightScenario::Missing => {
             assert_eq!(actor.lifecycle, ActorLifecycle::Active);
             assert!(actor.motion.position().get()[1] >= 65.);
-            assert_eq!(actor.motion.velocity().get()[1], 0.);
+            assert_eq!(actor.motion.velocity().get()[1], HORIZON_GROUNDED_VY);
         }
     }
 }
@@ -1096,10 +1112,14 @@ fn height_disabled_provider(kind: Option<HeightKind>) {
         assert_eq!(actor.lifecycle, ActorLifecycle::Active);
         match scenario {
             HeightScenario::Lower => assert!(actor.motion.position().get()[1] >= -64.),
-            HeightScenario::Upper => assert!(actor.motion.position().get()[1] < 318.3),
+            HeightScenario::Upper => {
+                assert!(
+                    actor.motion.position().get()[1] + kind.body_height() <= WORLD_UPPER_CEILING_Y
+                );
+            }
             HeightScenario::Missing => unreachable!(),
         }
-        assert_eq!(actor.motion.velocity().get()[1], 0.);
+        assert_eq!(actor.motion.velocity().get()[1], HORIZON_GROUNDED_VY);
     }
 }
 
@@ -1323,7 +1343,10 @@ fn recovery_actual_embedded_pose_lifts_before_native() {
     fixture.close();
     assert_eq!(after.0.lifecycle, ActorLifecycle::Active);
     assert_eq!(after.0.motion.position().get(), [8.5, 65., 8.5]);
-    assert_eq!(after.0.motion.velocity().get(), [0.; 3]);
+    assert_eq!(
+        after.0.motion.velocity().get(),
+        [0., HORIZON_GROUNDED_VY, 0.]
+    );
     assert!(after.0.motion.on_ground());
     assert!(local.ready() && !local.reset());
     assert_eq!(local.last_input_sequence(), 0);
@@ -2429,7 +2452,7 @@ fn snow_actual_velocity(state: &mut AuthorityState, session: SessionKey) {
     let old = actor.motion;
     actor.motion = MotionState::new(MotionStateParts {
         position: old.position(),
-        velocity: FiniteVec3::try_new([4., 0., 0.]).unwrap(),
+        velocity: FiniteVec3::try_new([SNOW_GLIDE_BLOCKS_PER_TICK, 0., 0.]).unwrap(),
         on_ground: old.on_ground(),
     });
     state.commit_residents(r);
@@ -2510,7 +2533,7 @@ fn snow_actual_lethal_landing_settles_original_cell() {
     let actor = r.actors.iter_mut().find(|a| a.key == k).unwrap();
     actor.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([9.1, 65., 8.5]).unwrap(),
-        velocity: FiniteVec3::try_new([4., -40., 0.]).unwrap(),
+        velocity: FiniteVec3::try_new([SNOW_GLIDE_BLOCKS_PER_TICK, -2.0, 0.]).unwrap(),
         on_ground: false,
     });
     actor.survival = SurvivalState::try_new(SurvivalStateParts {
@@ -2838,6 +2861,34 @@ fn action_costs_actual_clear_only_mining() {
         85,
     );
     f.input(3, true);
+    for tick in 1..=9u32 {
+        let p = f.tick();
+        assert_eq!(
+            f.cell(BlockPos::new(8, 64, 5)),
+            85,
+            "native Snow target tick {tick}"
+        );
+        assert_eq!(
+            recovery_observed(&f.state, f.session).2.slots[3],
+            ItemStack {
+                item: 30,
+                count: 1,
+                durability: 2
+            },
+            "tick {tick}"
+        );
+        f.no_drops();
+        assert!(matches!(
+            f.state
+                .settled_read()
+                .unwrap()
+                .mining(ActorKey::Player(f.session))
+                .unwrap()
+                .state,
+            server::contracts::MiningEntry::Active { ticks, .. } if ticks == tick
+        ));
+        f.assert_cost(&p, (20, 0.5, 3.999), 3);
+    }
     let p = f.tick();
     assert_eq!(f.cell(BlockPos::new(8, 64, 5)), 0, "native Snow target");
     assert_eq!(
@@ -2873,6 +2924,39 @@ fn action_costs_actual_till_then_mining() {
         85,
     );
     f.input(3, true);
+    for tick in 1..=9u32 {
+        let p = f.tick();
+        assert_eq!(
+            f.cell(BlockPos::new(8, 63, 6)),
+            3,
+            "native Till target tick {tick}"
+        );
+        assert_eq!(
+            f.cell(BlockPos::new(8, 64, 5)),
+            85,
+            "native Snow target tick {tick}"
+        );
+        assert_eq!(
+            recovery_observed(&f.state, f.session).2.slots[3],
+            ItemStack {
+                item: 30,
+                count: 1,
+                durability: 3
+            },
+            "tick {tick}"
+        );
+        f.no_drops();
+        assert!(matches!(
+            f.state
+                .settled_read()
+                .unwrap()
+                .mining(ActorKey::Player(f.session))
+                .unwrap()
+                .state,
+            server::contracts::MiningEntry::Active { ticks, .. } if ticks == tick
+        ));
+        f.assert_cost(&p, (20, 0.0, 3.994), 3);
+    }
     f.till();
     let p = f.tick();
     assert_eq!(f.cell(BlockPos::new(8, 63, 6)), 35, "native Till target");
@@ -2931,20 +3015,13 @@ fn action_costs_actual_refused_and_incomplete() {
 // Mature wheat (`domain::items::ITEM_WHEAT`).
 const PASSIVE_SNOW_WHEAT: u16 = 35;
 
-/// One actual Snow scene on the frozen glide line: the accepted player fixture
-/// plus a staged Active cow at [8.1, 64., 8.5] with velocity [4, 0, 0] each
-/// frame. The stationary holder parks inside the 2.5 stop distance with wheat
-/// selected, so the cow's intent stays neutral for the whole window (the glide
-/// stays within 1.35 blocks) and the zero move input bypasses the shared Snow
-/// slowdown exactly like the frozen player calibration; the player never
-/// moves, so no player Snow sample double-writes the line.
 fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, SessionKey, ActorKey) {
     let (fixture, mut state, session, _publication, _login, _transport, _connection, _clock) =
         snow_actual_fixture();
     let id = 1u64;
     let cow = ActorKey::Passive(PassiveId::try_new(id).unwrap());
     let position = [8.1, 64., 8.5];
-    let velocity = [4., 0., 0.];
+    let velocity = [SNOW_GLIDE_BLOCKS_PER_TICK, 0., 0.];
     let record = ActorRecord::try_new(
         cow,
         ActorLifecycle::Active,
@@ -3015,13 +3092,13 @@ fn passive_snow_actual_velocity(state: &mut AuthorityState, cow: ActorKey) {
     let old = actor.motion;
     actor.motion = MotionState::new(MotionStateParts {
         position: old.position(),
-        velocity: FiniteVec3::try_new([4., 0., 0.]).unwrap(),
+        velocity: FiniteVec3::try_new([SNOW_GLIDE_BLOCKS_PER_TICK, 0., 0.]).unwrap(),
         on_ground: old.on_ground(),
     });
     let ActorBody::Passive(body) = &mut actor.body else {
         unreachable!("passive body");
     };
-    body.velocity = [4., 0., 0.];
+    body.velocity = [SNOW_GLIDE_BLOCKS_PER_TICK, 0., 0.];
     state.commit_residents(residents);
 }
 fn passive_snow_actual_cow(state: &AuthorityState, cow: ActorKey) -> ActorRecord {
@@ -3116,7 +3193,7 @@ fn passive_snow_actual_death_settles_captured_cell() {
         let old = actor.motion;
         actor.motion = MotionState::new(MotionStateParts {
             position: old.position(),
-            velocity: FiniteVec3::try_new([4., 0., 0.]).unwrap(),
+            velocity: FiniteVec3::try_new([SNOW_GLIDE_BLOCKS_PER_TICK, 0., 0.]).unwrap(),
             on_ground: old.on_ground(),
         });
         actor.survival = SurvivalState::try_new(SurvivalStateParts {
@@ -3349,7 +3426,7 @@ fn passive_snow_actual_same_cell_and_nonsnow_memory() {
     let (mut fixture, mut state, _session, cow) = passive_snow_actual_custom_stage(
         &[(BlockPos::new(8, 64, 8), 87), (BlockPos::new(9, 64, 8), 87)],
         [8.1, 64., 8.5],
-        [4., 0., 0.],
+        [SNOW_GLIDE_BLOCKS_PER_TICK, 0., 0.],
     );
     passive_snow_actual_off_tick_cell(&mut state, BlockPos::new(8, 64, 8), 0);
     assert_eq!(passive_snow_actual_cells(&state), (0, 87));
@@ -3364,7 +3441,11 @@ fn passive_snow_actual_same_cell_and_nonsnow_memory() {
         if tick == 19 {
             forward = true;
         }
-        let direction = if forward { 4. } else { -4. };
+        let direction = if forward {
+            SNOW_GLIDE_BLOCKS_PER_TICK
+        } else {
+            -SNOW_GLIDE_BLOCKS_PER_TICK
+        };
         passive_snow_actual_velocity_toward(&mut state, cow, direction);
         let publication = state.advance_tick(TickBudget::full()).unwrap();
         death_no_hit(&publication);
@@ -3760,13 +3841,6 @@ fn source_companion_waiting(state: &AuthorityState, id: CompanionId, position: [
     assert!(!actor.motion.on_ground());
 }
 
-/// The activated companion holds the chosen pose with zero velocity, ground
-/// contact, neutral survival and runtime fields, and the whole captured look
-/// and hotbar/backpack inventory mapped back from its canonical body. The
-/// frozen oracle pins the exact six-fixture contract independent of the
-/// mutable body: saved captures keep look (0.1, 0.2) and slot 3 selected with
-/// item 1 count 7; missing-body captures keep the default look and the empty
-/// record.
 fn source_companion_active(
     state: &AuthorityState,
     id: CompanionId,
@@ -3780,7 +3854,7 @@ fn source_companion_active(
     assert_eq!(actor.lifecycle, ActorLifecycle::Active);
     assert_eq!(actor.dimension, Dimension::OVERWORLD);
     assert_eq!(actor.motion.position().get(), position);
-    assert_eq!(actor.motion.velocity().get(), [0.; 3]);
+    assert_eq!(actor.motion.velocity().get(), [0., HORIZON_GROUNDED_VY, 0.]);
     assert!(actor.motion.on_ground());
     assert_eq!(
         (
@@ -3887,11 +3961,9 @@ fn source_companion_saved_ready_activates_ignores_pending_action() {
         let view = state.settled_read().unwrap();
         let actor = view.actor(ActorKey::Companion(id)).unwrap();
         let position = actor.motion.position().get();
-        // First step accelerates from zero velocity to 2 (ground_acceleration
-        // 40 * dt 0.05), not walk speed; displacement is 2 * 0.05.
         assert_eq!(
             position[0].to_bits(),
-            (8.5f32 + (40.0f32 * 0.05f32) * 0.05f32).to_bits()
+            (8.5f32 + HORIZON_INPUT_SCALE * HORIZON_BASE_WALK_ATTRIBUTE).to_bits()
         );
         assert_eq!((position[1], position[2]), (65.0, 8.5));
         assert_eq!(actor.lifecycle, ActorLifecycle::Active);

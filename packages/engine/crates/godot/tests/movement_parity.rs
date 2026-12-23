@@ -494,9 +494,9 @@ fn underwater_tunnel_swim_pose_and_eye_height_match_bit_for_bit() {
                 STONE
             } else if x == 0 && (y == 1 || y == 2) && (-5..=1).contains(&z) {
                 WATER_SOURCE
-            } else if (x == -1 || x == 1) && (y == 1 || y == 2) && (-5..=1).contains(&z) {
-                STONE
-            } else if y == 3 && (-5..=1).contains(&z) {
+            } else if (((x == -1 || x == 1) && (y == 1 || y == 2)) || y == 3)
+                && (-5..=1).contains(&z)
+            {
                 STONE
             } else {
                 AIR

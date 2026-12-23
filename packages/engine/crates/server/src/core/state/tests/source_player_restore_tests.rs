@@ -2264,7 +2264,7 @@ fn ctx_reset_partial_mutation_returns_after_context_drop() {
     {
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
         ctx_seed_transients(&mut c, &[s, other]);
-        other_mining = c.mining[&ActorKey::Player(other)].clone();
+        other_mining = c.mining[&ActorKey::Player(other)];
         want = ctx_expected(&c, s);
         c.begin_source_player_reset(s, &book.entries[&s].restore)
             .unwrap();
@@ -2932,7 +2932,7 @@ fn ctx_death_fills_stats_and_cleans_only_owned_state() {
         c.sleep_record.clone(),
         c.viewers.clone(),
         c.sleep_record_touched,
-        c.mining[&ActorKey::Player(other)].clone(),
+        c.mining[&ActorKey::Player(other)],
     );
     let book_before = ctx_book_snapshot(&book, s);
     assert_eq!(
@@ -2955,7 +2955,7 @@ fn ctx_death_fills_stats_and_cleans_only_owned_state() {
             c.sleep_record.clone(),
             c.viewers.clone(),
             c.sleep_record_touched,
-            c.mining[&ActorKey::Player(other)].clone()
+            c.mining[&ActorKey::Player(other)]
         ),
         before
     );
