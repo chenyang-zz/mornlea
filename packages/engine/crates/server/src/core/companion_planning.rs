@@ -262,26 +262,34 @@ impl AuthorityState {
         };
         let low_y = projection.origin.y().max(WORLD_MIN_Y);
         let high_y = (projection.origin.y() + WINDOW_Y as i32 - 1).min(WORLD_MAX_Y - 1);
-        let mut blocks = BTreeMap::new();
-        if low_y <= high_y {
+        let blocks = if low_y <= high_y {
             let y_start = (low_y - projection.origin.y()) as usize;
             let y_end = (high_y - projection.origin.y()) as usize;
+            let ready_count: usize = projection
+                .ready_columns
+                .iter()
+                .map(|byte| byte.count_ones() as usize)
+                .sum();
+            let mut entries = Vec::with_capacity(ready_count * (y_end - y_start + 1));
             for dx in 0..WINDOW_X {
                 let x = projection.origin.x() + dx as i32;
-                for dz in 0..WINDOW_Z {
-                    let column = dx * WINDOW_Z + dz;
-                    if !projection.column_ready(column) {
-                        continue;
-                    }
-                    let z = projection.origin.z() + dz as i32;
-                    for dy in y_start..=y_end {
-                        let y = projection.origin.y() + dy as i32;
-                        let block = projection.blocks[(dx * WINDOW_Y + dy) * WINDOW_Z + dz];
-                        blocks.insert(BlockPos::new(x, y, z), block);
+                for dy in y_start..=y_end {
+                    let y = projection.origin.y() + dy as i32;
+                    let row_base = (dx * WINDOW_Y + dy) * WINDOW_Z;
+                    for dz in 0..WINDOW_Z {
+                        let column = dx * WINDOW_Z + dz;
+                        if !projection.column_ready(column) {
+                            continue;
+                        }
+                        let z = projection.origin.z() + dz as i32;
+                        entries.push((BlockPos::new(x, y, z), projection.blocks[row_base + dz]));
                     }
                 }
             }
-        }
+            entries.into_iter().collect()
+        } else {
+            BTreeMap::new()
+        };
         Ok(Ok(CurrentWorld {
             tick: view.tick(),
             blocks,
