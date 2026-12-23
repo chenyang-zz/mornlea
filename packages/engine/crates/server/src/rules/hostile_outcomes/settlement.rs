@@ -18,19 +18,48 @@ pub fn settle_frame(
         }
         match (&mut live.body, actor.key) {
             (ActorBody::Hostile(body), ActorKey::Hostile(_)) => {
-                body.attack_cooldown = actor.attack_cooldown as u8;
-                body.hurt_cooldown = actor.hurt_cooldown as u8;
-                ctx.stage(RuleEffect::Actor(live))
-                    .map_err(|_| ServerError::Internal {
-                        invariant: "combat cooldown stage",
-                    })?;
+                if actor.hostile_attack_cooldown != actor.prev_hostile_attack_cooldown
+                    || actor.hurt_cooldown != actor.prev_hurt_cooldown
+                {
+                    body.attack_cooldown = actor.hostile_attack_cooldown as u8;
+                    body.hurt_cooldown = actor.hurt_cooldown as u8;
+                    ctx.stage(RuleEffect::Actor(live))
+                        .map_err(|_| ServerError::Internal {
+                            invariant: "combat cooldown stage",
+                        })?;
+                }
+                if actor.combat != actor.prev_combat
+                    && let Some(mut runtime) = ctx.read().runtime(actor.key).cloned()
+                {
+                    runtime.combat = actor.combat;
+                    ctx.stage(RuleEffect::Runtime(runtime))
+                        .map_err(|_| ServerError::Internal {
+                            invariant: "combat cooldown stage",
+                        })?;
+                }
             }
             (ActorBody::Player(_), ActorKey::Player(_))
                 if live.lifecycle == ActorLifecycle::Active =>
             {
-                if let Some(mut runtime) = ctx.read().runtime(actor.key).cloned() {
-                    runtime.attack_cooldown = actor.attack_cooldown;
+                if (actor.hurt_cooldown != actor.prev_hurt_cooldown
+                    || actor.combat != actor.prev_combat)
+                    && let Some(mut runtime) = ctx.read().runtime(actor.key).cloned()
+                {
                     runtime.hurt_cooldown = actor.hurt_cooldown;
+                    runtime.combat = actor.combat;
+                    ctx.stage(RuleEffect::Runtime(runtime))
+                        .map_err(|_| ServerError::Internal {
+                            invariant: "combat cooldown stage",
+                        })?;
+                }
+            }
+            (ActorBody::Passive(_), ActorKey::Passive(_)) => {
+                if (actor.hurt_cooldown != actor.prev_hurt_cooldown
+                    || actor.combat != actor.prev_combat)
+                    && let Some(mut runtime) = ctx.read().runtime(actor.key).cloned()
+                {
+                    runtime.hurt_cooldown = actor.hurt_cooldown;
+                    runtime.combat = actor.combat;
                     ctx.stage(RuleEffect::Runtime(runtime))
                         .map_err(|_| ServerError::Internal {
                             invariant: "combat cooldown stage",
@@ -40,19 +69,15 @@ pub fn settle_frame(
             _ => {}
         }
     }
-    let mut reserved = Vec::with_capacity(frame.intents.len());
     let mut damaged_players = Vec::new();
     let mut applied = 0;
     let mut rejected = 0;
-    for intent in frame.intents {
-        if reserved.contains(&intent.victim.key) {
-            rejected += 1;
-            continue;
-        }
-        reserved.push(intent.victim.key);
-        if settle_intent(ctx, &intent)? {
+    for intent in &frame.intents {
+        let attacker = &frame.actors[intent.attacker];
+        let victim = &frame.actors[intent.victim];
+        if settle_intent(ctx, frame.difficulty, attacker, victim, intent)? {
             applied += 1;
-            if let ActorKey::Player(key) = intent.victim.key {
+            if let ActorKey::Player(key) = victim.key {
                 damaged_players.push(key);
             }
         } else {
@@ -69,24 +94,28 @@ pub fn settle_frame(
         damaged_players,
     })
 }
+
 pub(super) fn settle_intent(
     ctx: &mut TickContext<'_>,
+    difficulty: SurvivalDifficulty,
+    frozen_attacker: &FrozenActor,
+    frozen_victim: &FrozenActor,
     intent: &Intent,
 ) -> Result<bool, ServerError> {
     let view = ctx.read();
-    let Some(mut attacker) = view.actor(intent.attacker.key).cloned() else {
+    let Some(mut attacker) = view.actor(frozen_attacker.key).cloned() else {
         return Ok(false);
     };
-    let Some(mut victim) = view.actor(intent.victim.key).cloned() else {
+    let Some(mut victim) = view.actor(frozen_victim.key).cloned() else {
         return Ok(false);
     };
-    if !same_body_identity(&attacker.body, intent.attacker.body_identity)
-        || !same_body_identity(&victim.body, intent.victim.body_identity)
+    if !same_body_identity(&attacker.body, frozen_attacker.body_identity)
+        || !same_body_identity(&victim.body, frozen_victim.body_identity)
     {
         return Ok(false);
     }
-    if attacker.dimension != intent.attacker.dimension
-        || victim.dimension != intent.victim.dimension
+    if attacker.dimension != frozen_attacker.dimension
+        || victim.dimension != frozen_victim.dimension
         || attacker.dimension != victim.dimension
     {
         return Ok(false);
@@ -107,7 +136,7 @@ pub(super) fn settle_intent(
     ) {
         return Ok(false);
     }
-    let mut parts = Vec::with_capacity(6);
+
     let mut attacker_runtime = None;
     let mut attacker_inventory = None;
     if intent.player_attack {
@@ -116,9 +145,9 @@ pub(super) fn settle_intent(
         };
         let slot = usize::from(inventory.selected.get());
         let stack = inventory.slots[slot];
-        if slot != intent.attacker.selected_slot
-            || stack.item != intent.attacker.selected.item
-            || stack.count != intent.attacker.selected.count
+        if slot != frozen_attacker.selected_slot
+            || stack.item != frozen_attacker.selected.item
+            || stack.count != frozen_attacker.selected.count
         {
             return Ok(false);
         }
@@ -128,26 +157,52 @@ pub(super) fn settle_intent(
         attacker_runtime = Some(runtime);
         attacker_inventory = Some(inventory);
     }
+
     let target_kind = match victim.key {
         ActorKey::Player(_) => CombatTarget::Player,
         ActorKey::Hostile(_) => CombatTarget::Hostile,
         ActorKey::Passive(_) => CombatTarget::Passive,
         ActorKey::Companion(_) => return Ok(false),
     };
-    let mut target_inventory = None;
-    let mut target_runtime = None;
-    let impulse = knockback(
-        intent.attacker.position,
-        intent.victim.position,
-        intent.attacker.yaw,
-    );
+
+    let Some(mut victim_runtime) = view.runtime(victim.key).cloned() else {
+        return Ok(false);
+    };
+    let live_hurt_cooldown = match &victim.body {
+        ActorBody::Hostile(body) => u32::from(body.hurt_cooldown),
+        _ => victim_runtime.hurt_cooldown,
+    };
+    let incoming = if !intent.player_attack && matches!(victim.key, ActorKey::Player(_)) {
+        combat::scale_hostile_damage(combat::HOSTILE_MELEE_DAMAGE, difficulty)
+    } else {
+        intent.damage
+    };
+    let Some(gate) = combat::evaluate_hurt(
+        incoming,
+        live_hurt_cooldown,
+        victim_runtime.combat.last_hurt,
+    ) else {
+        return Ok(false);
+    };
+
+    let (kb_power, sprint_kb) = if intent.player_attack {
+        combat::sprint_knockback(intent.strength, frozen_attacker.sprinting)
+    } else {
+        (combat::BASE_KNOCKBACK, false)
+    };
     let old = victim.motion;
-    let velocity = old.velocity().get();
-    let moved = [
-        velocity[0] + impulse[0],
-        velocity[1],
-        velocity[2] + impulse[2],
-    ];
+    let moved = if gate.fresh {
+        combat::apply_knockback(
+            old.velocity().get(),
+            old.on_ground(),
+            kb_power,
+            frozen_attacker.position,
+            frozen_victim.position,
+            frozen_attacker.yaw,
+        )
+    } else {
+        old.velocity().get()
+    };
     victim.motion = MotionState::new(MotionStateParts {
         position: old.position(),
         velocity: FiniteVec3::try_new(moved).map_err(|_| ServerError::Internal {
@@ -155,72 +210,73 @@ pub(super) fn settle_intent(
         })?,
         on_ground: old.on_ground(),
     });
-    let health = match &mut victim.body {
+
+    let mut parts = Vec::with_capacity(6);
+    let mut target_inventory = None;
+    let (health, dealt) = match &mut victim.body {
         ActorBody::Player(body) => {
             let Some(before) = view.inventory(victim.key).copied() else {
                 return Ok(false);
             };
-            let Some(mut runtime) = view.runtime(victim.key).cloned() else {
-                return Ok(false);
-            };
             let mut after = before;
-            let damage = inventory::settle_damage(
-                DamageCause::Melee,
-                i32::from(intent.damage),
-                intent.victim.armor_points,
-                &mut after.armor,
-            ) as f32;
+            let points = inventory::armor_points(&before.armor);
+            let effective =
+                inventory::settle_damage(DamageCause::Melee, gate.damage, points, &mut after.armor);
             let current = domain::survival::resolve_health(body.health, victim.survival.health());
-            let new_health = (current - damage).clamp(0.0, domain::survival::MAX_HEALTH);
+            let new_health = (current - effective).clamp(0.0, domain::survival::MAX_HEALTH);
             let health = domain::survival::health_to_wire(new_health);
             body.health = new_health;
             body.armor = after.armor;
-            runtime.eating = None;
-            runtime.bow = None;
-            if intent.player_attack {
-                runtime.hurt_cooldown = 10;
-            } else {
-                runtime.hurt_cooldown = 20;
+            if gate.fresh {
+                victim_runtime.eating = None;
+                victim_runtime.bow = None;
             }
+            victim_runtime.hurt_cooldown = gate.next_cooldown;
+            victim_runtime.combat.last_hurt = gate.next_last_hurt;
             target_inventory = Some((before, after));
-            target_runtime = Some(runtime);
-            health
+            (health, effective)
         }
         ActorBody::Hostile(body) => {
-            let health = victim.survival.health().saturating_sub(intent.damage);
-            body.health = health;
+            let current = domain::survival::resolve_health(body.health, victim.survival.health());
+            let new_health = (current - gate.damage).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
+            body.health = new_health;
             body.velocity = moved;
-            body.hurt_cooldown = 10;
-            health
+            body.hurt_cooldown = gate.next_cooldown as u8;
+            victim_runtime.combat.last_hurt = gate.next_last_hurt;
+            (health, gate.damage)
         }
         ActorBody::Passive(body) => {
-            let Some(mut runtime) = view.runtime(victim.key).cloned() else {
-                return Ok(false);
-            };
             let ActorAux::Passive {
                 flee_ticks,
                 flee_from,
                 graze_ticks,
                 ..
-            } = &mut runtime.aux
+            } = &mut victim_runtime.aux
             else {
                 return Ok(false);
             };
-            *flee_ticks = 60;
-            *flee_from = Some(FiniteVec3::try_new(intent.attacker.position).map_err(|_| {
-                ServerError::Internal {
-                    invariant: "combat flee source",
-                }
-            })?);
-            *graze_ticks = 0;
-            let health = victim.survival.health().saturating_sub(intent.damage);
-            body.health = health;
+            if gate.fresh {
+                *flee_ticks = 60;
+                *flee_from = Some(FiniteVec3::try_new(frozen_attacker.position).map_err(|_| {
+                    ServerError::Internal {
+                        invariant: "combat flee source",
+                    }
+                })?);
+                *graze_ticks = 0;
+            }
+            let current = domain::survival::resolve_health(body.health, victim.survival.health());
+            let new_health = (current - gate.damage).clamp(0.0, domain::survival::MAX_HEALTH);
+            let health = domain::survival::health_to_wire(new_health);
+            body.health = new_health;
             body.velocity = moved;
-            target_runtime = Some(runtime);
-            health
+            victim_runtime.hurt_cooldown = gate.next_cooldown;
+            victim_runtime.combat.last_hurt = gate.next_last_hurt;
+            (health, gate.damage)
         }
         ActorBody::Companion(_) => return Ok(false),
     };
+
     victim.survival = survival(
         victim.survival,
         health,
@@ -233,15 +289,14 @@ pub(super) fn settle_intent(
     parts.push(RuleEffect::Actor(victim));
     if let Some((before, after)) = target_inventory {
         parts.push(RuleEffect::Inventory(InventoryPatch {
-            actor: intent.victim.key,
+            actor: frozen_victim.key,
             before,
             after,
         }));
     }
-    if let Some(runtime) = target_runtime {
-        parts.push(RuleEffect::Runtime(runtime));
-    }
-    match (&mut attacker.body, intent.attacker.key) {
+    parts.push(RuleEffect::Runtime(victim_runtime));
+
+    match (&mut attacker.body, frozen_attacker.key) {
         (ActorBody::Player(body), ActorKey::Player(_)) => {
             let mut runtime = attacker_runtime.ok_or(ServerError::Internal {
                 invariant: "combat attacker runtime",
@@ -250,7 +305,25 @@ pub(super) fn settle_intent(
                 invariant: "combat attacker inventory",
             })?;
             let mut after = before;
-            runtime.attack_cooldown = 10;
+            runtime.combat.attack_ticker = 0;
+            runtime.combat.attack_item = frozen_attacker.selected.item;
+            runtime.combat.primary_held = true;
+            if sprint_kb && gate.fresh {
+                let vel = attacker.motion.velocity().get();
+                let slowed = [
+                    vel[0] * combat::ATTACKER_SLOWDOWN,
+                    vel[1],
+                    vel[2] * combat::ATTACKER_SLOWDOWN,
+                ];
+                attacker.motion = MotionState::new(MotionStateParts {
+                    position: attacker.motion.position(),
+                    velocity: FiniteVec3::try_new(slowed).map_err(|_| ServerError::Internal {
+                        invariant: "combat attacker slowdown",
+                    })?,
+                    on_ground: attacker.motion.on_ground(),
+                });
+                runtime.locomotion.sprinting = false;
+            }
             let mut food = crate::rules::player_survival::FoodData {
                 food: attacker.survival.hunger(),
                 saturation: runtime.saturation,
@@ -273,20 +346,19 @@ pub(super) fn settle_intent(
             .map_err(|_| ServerError::Internal {
                 invariant: "combat exhaustion",
             })?;
-            if matches!(intent.attacker.selected.item, 47..=49)
-                && after.slots[intent.attacker.selected_slot].count == 1
-            {
-                let sword = &mut after.slots[intent.attacker.selected_slot];
-                if sword.durability > 1 {
-                    sword.durability -= 1;
-                } else {
-                    sword.item += 3;
-                    sword.durability = 0;
+            let stats = combat::weapon_stats(frozen_attacker.selected.item);
+            if stats.durability_wear > 0 && after.slots[frozen_attacker.selected_slot].count == 1 {
+                let tool = &mut after.slots[frozen_attacker.selected_slot];
+                if tool.durability > stats.durability_wear {
+                    tool.durability -= stats.durability_wear;
+                } else if let Some(broken) = combat::broken_weapon_item(tool.item) {
+                    tool.item = broken;
+                    tool.durability = 0;
                 }
             }
             parts.push(RuleEffect::Actor(attacker));
             parts.push(RuleEffect::Inventory(InventoryPatch {
-                actor: intent.attacker.key,
+                actor: frozen_attacker.key,
                 before,
                 after,
             }));
@@ -298,21 +370,25 @@ pub(super) fn settle_intent(
         }
         _ => return Ok(false),
     }
+
     ctx.stage(RuleEffect::Compound(parts))
         .map_err(|_| ServerError::Internal {
             invariant: "combat compound stage",
         })?;
     if intent.player_attack {
-        ctx.suppress_mining(intent.attacker.key)?;
-        if ctx.read().tick() != 0 {
-            let ActorKey::Player(session) = intent.attacker.key else {
+        ctx.suppress_mining(frozen_attacker.key)?;
+        if ctx.read().tick() != 0
+            && let Some(wire_damage) = combat::damage_to_wire(dealt)
+        {
+            let ActorKey::Player(session) = frozen_attacker.key else {
                 unreachable!()
             };
-            let hit = CombatHit::try_new(ctx.read().tick(), intent.damage, target_kind).map_err(
-                |_| ServerError::Internal {
-                    invariant: "combat hit event",
-                },
-            )?;
+            let hit =
+                CombatHit::try_new(ctx.read().tick(), wire_damage, target_kind).map_err(|_| {
+                    ServerError::Internal {
+                        invariant: "combat hit event",
+                    }
+                })?;
             ctx.emit(RoutedEvent::new(
                 EventRecipient::Session(session.get()),
                 Event::CombatHit(hit),
@@ -321,6 +397,7 @@ pub(super) fn settle_intent(
     }
     Ok(true)
 }
+
 pub(super) fn same_body_identity(body: &ActorBody, frozen: BodyIdentity) -> bool {
     matches!((body, frozen),
         (ActorBody::Player(body), BodyIdentity::Player(id)) if body.player_id == id
@@ -330,6 +407,7 @@ pub(super) fn same_body_identity(body: &ActorBody, frozen: BodyIdentity) -> bool
         (ActorBody::Passive(body), BodyIdentity::Mob(id)) if body.id == id
     )
 }
+
 pub(super) fn survival(
     previous: SurvivalState,
     health: u8,
@@ -345,13 +423,4 @@ pub(super) fn survival(
     .map_err(|_| ServerError::Internal {
         invariant: "combat survival",
     })
-}
-pub(super) fn knockback(from: [f32; 3], to: [f32; 3], yaw: f32) -> [f32; 3] {
-    let mut delta = [to[0] - from[0], to[2] - from[2]];
-    if delta[0] == 0.0 && delta[1] == 0.0 {
-        let look = look_direction(yaw, 0.0);
-        delta = [look[0], look[2]];
-    }
-    let length = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
-    [delta[0] / length * 0.35, 0.0, delta[1] / length * 0.35]
 }

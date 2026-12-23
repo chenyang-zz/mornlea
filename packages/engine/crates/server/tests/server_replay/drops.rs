@@ -219,7 +219,7 @@ fn delay_forty_then_atomic_pickup_conserves_stack() {
 #[test]
 fn exact_pickup_radius_and_age_expiry_precedes_pickup() {
     let session = session(1);
-    for (distance, picked) in [(1.25, true), (1.251, false)] {
+    for (distance, picked) in [(1.42, true), (1.43, false)] {
         let initial = seeded(0, 2, &[(session, [0.5 + distance, 0.5, 0.5])]);
         let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
         let mut ctx = context(&mut authority, &initial);
@@ -517,7 +517,7 @@ fn duplicate_interest_and_missing_environment() {
 #[test]
 fn nondefault_lifetime_and_range_are_used() {
     let player = session(1);
-    let initial = seeded(0, 1, &[(player, [2.5, 0.5, 0.5])]);
+    let initial = seeded(0, 1, &[(player, [1.85, 0.5, 0.5])]);
     let base = RuleTunables::source_defaults();
     let tunables = RuleTunables::try_new(
         base.physics(),
@@ -555,7 +555,7 @@ fn nondefault_lifetime_and_range_are_used() {
             .count,
         1
     );
-    let mut initial = seeded(0, 1, &[(player, [2.5, 0.5, 0.5])]);
+    let mut initial = seeded(0, 1, &[(player, [1.85, 0.5, 0.5])]);
     initial.chunks[0].3.drops[0].age_ticks = 1;
     initial.drops[0].age = 1;
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();

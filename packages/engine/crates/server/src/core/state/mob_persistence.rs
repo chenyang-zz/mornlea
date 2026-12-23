@@ -85,7 +85,7 @@ impl AuthorityState {
                 body.velocity,
                 body.on_ground,
                 body.yaw,
-                body.health,
+                domain::survival::health_to_wire(body.health),
                 ActorBody::Hostile(body.clone()),
             )?);
             let mut runtime = neutral_runtime(
@@ -107,7 +107,7 @@ impl AuthorityState {
                 body.velocity,
                 body.on_ground,
                 body.yaw,
-                body.health,
+                domain::survival::health_to_wire(body.health),
                 ActorBody::Passive(body.clone()),
             )?);
             // Keep the existing provider's saturating conversion for codec-valid finite extremes.
@@ -368,7 +368,7 @@ fn neutral_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,

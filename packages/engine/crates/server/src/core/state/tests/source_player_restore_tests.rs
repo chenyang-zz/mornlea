@@ -1672,7 +1672,7 @@ fn ctx_fixture(two: bool) -> (AuthorityState, SessionKey, Option<SessionKey>) {
     }));
     r.reset = true;
     r.has_view = true;
-    r.attack_cooldown = 11;
+    r.combat.attack_ticker = 11;
     r.hurt_cooldown = 12;
     r.burn_cooldown = 13;
     r.air_supply = 3;
@@ -1718,7 +1718,7 @@ fn ctx_expected(c: &TickContext<'_>, s: SessionKey) -> (ActorRecord, ActorRuntim
     actor.survival = ctx_survival(actor.survival.health(), actor.survival.hunger(), 300);
     runtime.controls = None;
     runtime.reset = false;
-    runtime.attack_cooldown = 0;
+    runtime.combat = CombatRuntime::default();
     runtime.hurt_cooldown = 0;
     runtime.air_supply = 300;
     runtime.fall_distance = 0.0;
@@ -2108,7 +2108,7 @@ fn ctx_reset_rejects_missing_or_mismatched_pair() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             6 => {
@@ -2632,7 +2632,7 @@ fn ctx_recover_refusals_preserve_owned_state() {
                 velocity: [0.; 3],
                 on_ground: true,
                 yaw: 0.,
-                health: 7,
+                health: 7.0,
             });
         }
         let expected = match case {
@@ -2837,7 +2837,7 @@ fn ctx_death_refusals_preserve_owners() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             8 => {
@@ -3984,7 +3984,7 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             4 => {
@@ -4308,7 +4308,7 @@ fn ctx_trample_refusal_and_prefix_drop() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             4 => {
@@ -4604,7 +4604,7 @@ fn ctx_snow_quiet_and_refusal_precedence() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 })
             }
             4 => {
@@ -5076,7 +5076,7 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                                 velocity: [0.; 3],
                                 on_ground: true,
                                 yaw: 0.,
-                                health: 7,
+                                health: 7.0,
                             });
                         }
                     }
@@ -5100,7 +5100,7 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                     velocity: [0.; 3],
                     on_ground: true,
                     yaw: 0.,
-                    health: 7,
+                    health: 7.0,
                 });
                 Err(invalid)
             }
@@ -5398,7 +5398,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         velocity: [0.; 3],
                         on_ground: true,
                         yaw: 0.,
-                        health: 20,
+                        health: 20.0,
                         attack_cooldown: 0,
                         hurt_cooldown: 0,
                         burn_cooldown: 20,
@@ -5419,7 +5419,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         velocity: [0.; 3],
                         on_ground: true,
                         yaw: 0.,
-                        health: 20,
+                        health: 20.0,
                     }),
                 )
             };
@@ -5457,7 +5457,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         locomotion: domain::LocomotionState::default(),
                         has_view: false,
                         reset: false,
-                        attack_cooldown: 0,
+                        combat: Default::default(),
                         hurt_cooldown: 0,
                         burn_cooldown: 0,
                         air_supply: 0,
@@ -5491,7 +5491,9 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                 position: FiniteVec3::try_new([34.5, 70., 12.5]).unwrap(),
                 velocity: FiniteVec3::try_new([0.25, 0., 0.]).unwrap(),
                 kind: domain::ProjectileKind::Arrow,
-                damage: 3,
+                base_damage: 3.0,
+                critical: false,
+                stuck: None,
                 age: 0,
             };
             let mut context = TickContext::for_tick(&mut a, TickBudget::full());

@@ -51,7 +51,7 @@ fn unit_hostile(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 0,
@@ -106,7 +106,7 @@ fn unit_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -131,7 +131,7 @@ fn unit_environment(ctx: &mut TickContext<'_>) {
         season_offset: 0,
         weather: Weather::Clear,
         weather_remaining: 0,
-        difficulty: 1,
+        difficulty: 0,
         tunables: RuleTunables::source_defaults(),
     }))
     .expect("environment");
@@ -252,7 +252,7 @@ fn hurler_batch_carries_full_durability_bow() {
             ItemStack {
                 item: 62,
                 count: 1,
-                durability: 120,
+                durability: 384,
             },
         ]
     );
@@ -403,7 +403,10 @@ fn intent_ceiling_zero_refuses_one_attack() {
         .read()
         .runtime(ActorKey::Player(victim))
         .expect("runtime");
-    assert_eq!((runtime.attack_cooldown, runtime.hurt_cooldown), (0, 0));
+    assert_eq!(
+        (runtime.combat.attack_ticker, runtime.hurt_cooldown),
+        (0, 0)
+    );
     assert_eq!(
         ctx.read()
             .actor(ActorKey::Player(victim))

@@ -321,7 +321,10 @@ fn motion_preserves_sibling_runtime() {
             locomotion: domain::LocomotionState::default(),
             has_view: true,
             reset: false,
-            attack_cooldown: 13,
+            combat: server::contracts::CombatRuntime {
+                attack_ticker: 13,
+                ..Default::default()
+            },
             hurt_cooldown: 17,
             burn_cooldown: 19,
             air_supply: 211,
@@ -1326,7 +1329,10 @@ fn reset_motion_preserves_pose_and_all_sibling_runtime_lanes() {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: true,
-        attack_cooldown: 13,
+        combat: server::contracts::CombatRuntime {
+            attack_ticker: 13,
+            ..Default::default()
+        },
         hurt_cooldown: 17,
         burn_cooldown: 19,
         air_supply: 211,
@@ -1524,7 +1530,7 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
     provider::run(&mut context, intake_call(&input)).unwrap();
     let mut before = context.read().runtime(actor).unwrap().clone();
     before.has_view = true;
-    before.attack_cooldown = 13;
+    before.combat.attack_ticker = 13;
     before.hurt_cooldown = 17;
     before.burn_cooldown = 19;
     before.air_supply = 211;

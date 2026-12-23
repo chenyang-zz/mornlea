@@ -274,7 +274,7 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: MAX_HEALTH,
+            health: f32::from(MAX_HEALTH),
         }),
     )
     .unwrap();

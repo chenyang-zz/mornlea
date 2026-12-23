@@ -99,7 +99,7 @@ pub(super) fn settle_hostile_death(
     };
     let batch = hostile_loot_batch(body.kind, environment.seed, environment.world_time, body.id);
     let mut dead_body = body.clone();
-    dead_body.health = 0;
+    dead_body.health = 0.0;
     let dead = ActorRecord::try_new(
         key,
         ActorLifecycle::Dead,
@@ -160,11 +160,10 @@ pub(super) fn settle_player_death(
     if let Some(block) = death_block(record.motion.position().get()) {
         let mut rehearsal = view.drop_rehearsal();
         for candidate in death_candidates(&view, record.dimension, block) {
-            for stack in after
-                .slots
+            for stack in overflow
                 .iter_mut()
+                .chain(after.slots.iter_mut())
                 .chain(after.armor.iter_mut())
-                .chain(overflow.iter_mut())
             {
                 drop_player_stack(
                     &mut rehearsal,
@@ -179,6 +178,17 @@ pub(super) fn settle_player_death(
                 );
             }
         }
+    }
+    for stack in &mut overflow {
+        if stack.item == ITEM_NONE {
+            continue;
+        }
+        let (next_slots, remainder) = crate::rules::crafting::add_stack(&after.slots, *stack);
+        after.slots = next_slots;
+        *stack = remainder;
+    }
+    if overflow.iter().any(|stack| stack.item != ITEM_NONE) {
+        return Ok(Settlement::Skipped);
     }
     let teleport = teleport_target(&view, &save);
     // Death discards pending exhaustion receipts with the hunger reset,
@@ -238,7 +248,7 @@ pub(super) fn settle_player_death(
     settled_runtime.saturation = domain::survival::INITIAL_SATURATION;
     settled_runtime.food_timer = 0;
     settled_runtime.peaceful_tick = 0;
-    settled_runtime.attack_cooldown = 0;
+    settled_runtime.combat = CombatRuntime::default();
     settled_runtime.hurt_cooldown = 0;
     settled_runtime.eating = None;
     settled_runtime.bow = None;

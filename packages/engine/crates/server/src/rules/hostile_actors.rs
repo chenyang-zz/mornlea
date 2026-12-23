@@ -225,6 +225,7 @@ struct HostileEntry {
     shoot_cooldown: u32,
     fresh: bool,
     path: Option<PathState>,
+    preserved_runtime: Option<ActorRuntime>,
     dirty: bool,
     dead: bool,
 }
@@ -264,6 +265,7 @@ impl HostileEntry {
             shoot_cooldown: shoot,
             fresh,
             path,
+            preserved_runtime: runtime.cloned(),
             dirty: false,
             dead: false,
         }
@@ -292,7 +294,7 @@ impl HostileEntry {
                 velocity: [0.0; 3],
                 on_ground: true,
                 yaw: 0.0,
-                health: 1,
+                health: 1.0,
                 attack_cooldown: 0,
                 hurt_cooldown: 0,
                 burn_cooldown: 0,
@@ -307,6 +309,7 @@ impl HostileEntry {
             shoot_cooldown: 0,
             fresh: false,
             path: None,
+            preserved_runtime: None,
             dirty: false,
             dead: true,
         }
@@ -368,35 +371,44 @@ impl HostileEntry {
         })
     }
 
-    /// The runtime record this provider stages for the serial reducer's
-    /// per-field merge. Fields outside the hostile ownership set stage
-    /// neutral, mirroring the player motion provider's contract.
     fn runtime(&self) -> ActorRuntime {
-        ActorRuntime {
-            key: self.key,
-            controls: None,
-            locomotion: domain::LocomotionState::default(),
-            has_view: false,
-            reset: false,
-            attack_cooldown: 0,
-            hurt_cooldown: 0,
-            burn_cooldown: self.burn_cooldown,
-            air_supply: 0,
-            fall_distance: 0.0,
-            exhaustion: 0.0,
-            saturation: 0.0,
-            food_timer: 0,
-            peaceful_tick: 0,
-            eating: None,
-            bow: None,
-            path: self.path.clone(),
-            drag: None,
-            aux: ActorAux::Hostile {
-                distant_ticks: self.distant_ticks,
-                shoot_cooldown: self.shoot_cooldown,
-                fresh: self.fresh,
-            },
-        }
+        let mut runtime = self
+            .preserved_runtime
+            .clone()
+            .unwrap_or_else(|| ActorRuntime {
+                key: self.key,
+                controls: None,
+                locomotion: domain::LocomotionState::default(),
+                has_view: false,
+                reset: false,
+                combat: Default::default(),
+                hurt_cooldown: 0,
+                burn_cooldown: self.burn_cooldown,
+                air_supply: 0,
+                fall_distance: 0.0,
+                exhaustion: 0.0,
+                saturation: 0.0,
+                food_timer: 0,
+                peaceful_tick: 0,
+                eating: None,
+                bow: None,
+                path: None,
+                drag: None,
+                aux: ActorAux::Hostile {
+                    distant_ticks: self.distant_ticks,
+                    shoot_cooldown: self.shoot_cooldown,
+                    fresh: self.fresh,
+                },
+            });
+        runtime.key = self.key;
+        runtime.burn_cooldown = self.burn_cooldown;
+        runtime.path = self.path.clone();
+        runtime.aux = ActorAux::Hostile {
+            distant_ticks: self.distant_ticks,
+            shoot_cooldown: self.shoot_cooldown,
+            fresh: self.fresh,
+        };
+        runtime
     }
 }
 

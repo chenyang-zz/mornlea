@@ -375,68 +375,55 @@ fn armor_swap_and_zero() {
     assert_eq!(after.slots[0], ItemStack::default());
     assert_eq!(provider::armor_points(&after.armor), 0);
 
-    // Physical damage over a full intact set: 15 points turn raw 3 into
-    // max(1, 3 * (100 - 60) / 100) = 1 and every piece wears exactly one
-    // (`TestHostileMeleeReducedByArmor`, `TestPvPMeleeReducedByArmor`;
-    // formula is `core.ReducedDamage`).
+    // Physical damage over a full intact iron set (15 armor, 0 toughness):
+    // protection = clamp(15 - 3/2, 3, 20) = 13.5, effective = 3 * (1 - 13.5/25) = 1.38.
     let mut melee_worn = intact_iron_armor();
     let points = provider::armor_points(&melee_worn);
     assert_eq!(points, 15);
-    let effective = provider::settle_damage(DamageCause::Melee, 3, points, &mut melee_worn);
-    assert_eq!(effective, 1);
+    let effective = provider::settle_damage(DamageCause::Melee, 3.0, points, &mut melee_worn);
+    assert!((effective - 1.38).abs() < 1e-5);
     assert_eq!(melee_worn[0].durability, 164);
     assert_eq!(melee_worn[1].durability, 239);
     assert_eq!(melee_worn[2].durability, 224);
     assert_eq!(melee_worn[3].durability, 194);
 
-    // The projectile cause shares the melee reduction and wear gate
-    // (`settleProjectileEntityHit` in
-    // `packages/server/sim/entity/projectile.go`).
+    // Projectile damage shares the Horizon armor formula and wear = max(1, floor(damage / 4)).
     let mut shot_worn = intact_iron_armor();
-    let effective = provider::settle_damage(DamageCause::Projectile, 5, 15, &mut shot_worn);
-    assert_eq!(effective, 2);
-    assert_eq!(shot_worn[0].durability, 164);
+    let effective = provider::settle_damage(DamageCause::Projectile, 8.0, 15, &mut shot_worn);
+    assert!((effective - 4.48).abs() < 1e-5);
+    assert_eq!(shot_worn[0].durability, 163);
 
-    // A hit held up by the floor of one reduces nothing and wears nothing
-    // (`TestArmorDurabilityConsumesOnlyOnReduction`, floor arm).
-    let mut floored = intact_iron_armor();
-    let effective = provider::settle_damage(DamageCause::Melee, 1, 15, &mut floored);
-    assert_eq!(effective, 1);
-    assert_eq!(floored, intact_iron_armor());
+    // Small damage (1.0) still absorbs and wears 1 durability under Horizon rules.
+    let mut small = intact_iron_armor();
+    let effective = provider::settle_damage(DamageCause::Melee, 1.0, 15, &mut small);
+    assert!((effective - 0.42).abs() < 1e-5);
+    assert_eq!(small[0].durability, 164);
 
-    // A zero-point set takes raw damage and stays unworn (broken-form arm of
-    // the same oracle test).
+    // Zero-point armor takes raw damage without wear.
     let mut broken = broken_iron_armor();
     assert_eq!(provider::armor_points(&broken), 0);
-    let effective = provider::settle_damage(DamageCause::Melee, 3, 0, &mut broken);
-    assert_eq!(effective, 3);
+    let effective = provider::settle_damage(DamageCause::Melee, 3.0, 0, &mut broken);
+    assert_eq!(effective, 3.0);
     assert_eq!(broken, broken_iron_armor());
 
     // Durability one clears the worn slot on break (Horizon rule).
     let mut last_point = [ItemStack::default(); 4];
     last_point[0] = armor_stack(ITEM_IRON_HELMET, 1);
-    let effective = provider::settle_damage(DamageCause::Melee, 5, 2, &mut last_point);
-    assert_eq!(effective, 4);
+    let effective = provider::settle_damage(DamageCause::Melee, 5.0, 2, &mut last_point);
+    assert!((effective - 4.92).abs() < 1e-5);
     assert_eq!(last_point[0], ItemStack::default());
 
-    // Fall damage bypasses armor: the fall cause keeps the raw damage and
-    // never wears (`TestFallDamageNotReduced`; the Go fall path calls
-    // `applyFallDamage` without the reduction settle point).
+    // Fall damage bypasses armor and never wears pieces.
     let mut fallen = intact_iron_armor();
-    let effective = provider::settle_damage(DamageCause::Fall, 3, 15, &mut fallen);
-    assert_eq!(effective, 3);
+    let effective = provider::settle_damage(DamageCause::Fall, 3.0, 15, &mut fallen);
+    assert_eq!(effective, 3.0);
     assert_eq!(fallen, intact_iron_armor());
 
-    // The four piece point values 2/6/5/2 through the frozen formula
-    // `max(1, damage * (100 - 4 * points) / 100)` with damage 10: 92%, 76%,
-    // 80% and 92% of ten truncate to 9/7/8/9 (`armorPieceOf`,
-    // `core.ReducedDamage`).
-    for (points, expected) in [(2u8, 9i32), (6, 7), (5, 8), (2, 9)] {
-        assert_eq!(provider::reduced_damage(10, points), expected);
+    // Per-piece armor values 2/6/5/2 through Horizon's after_armor(10.0, points, 0.0).
+    for (points, expected) in [(2u8, 9.84f32), (6, 9.52), (5, 9.6), (2, 9.84)] {
+        assert!((provider::reduced_damage(10.0, points) - expected).abs() < 1e-5);
     }
-    // Every point combination keeps at least one damage
-    // (`core.ReducedDamage` floor).
-    assert_eq!(provider::reduced_damage(1, 15), 1);
+    assert!((provider::reduced_damage(1.0, 15) - 0.42).abs() < 1e-5);
 }
 
 #[test]

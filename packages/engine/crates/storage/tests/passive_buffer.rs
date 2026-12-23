@@ -11,7 +11,7 @@ fn base_mob(id: u64) -> PassiveMob {
         velocity: [0.0, 0.0, 0.0],
         on_ground: false,
         yaw: 0.0,
-        health: 1,
+        health: 1.0,
     }
 }
 
@@ -115,20 +115,24 @@ fn position_y_boundaries() {
 #[test]
 fn health_boundaries() {
     let mut one = base_mob(1);
-    one.health = 1;
-    encode_passive_mobs(&valid_save(vec![one])).expect("health 1");
+    one.health = 0.5;
+    encode_passive_mobs(&valid_save(vec![one])).expect("health 0.5");
 
     let mut twenty = base_mob(2);
-    twenty.health = 20;
+    twenty.health = 20.0;
     encode_passive_mobs(&valid_save(vec![twenty])).expect("health 20");
 
     let mut zero = base_mob(3);
-    zero.health = 0;
+    zero.health = 0.0;
     assert!(encode_passive_mobs(&valid_save(vec![zero])).is_err());
 
     let mut high = base_mob(4);
-    high.health = 21;
+    high.health = 21.0;
     assert!(encode_passive_mobs(&valid_save(vec![high])).is_err());
+
+    let mut nan = base_mob(5);
+    nan.health = f32::NAN;
+    assert!(encode_passive_mobs(&valid_save(vec![nan])).is_err());
 }
 
 #[test]
@@ -137,7 +141,7 @@ fn one_record_is_seventy_two_bytes_with_zero_reserved_tail() {
     assert_eq!(encoded.len(), 24 + 72);
     let record = &encoded[24..24 + 72];
     assert_eq!(record.len(), 72);
-    assert!(record[42..72].iter().all(|&b| b == 0));
+    assert!(record[45..72].iter().all(|&b| b == 0));
 }
 
 #[test]
@@ -176,7 +180,7 @@ fn buffer_canaries_at_exact_encoded_length() {
 #[test]
 fn invalid_record_with_short_buffer_returns_corruption_and_preserves_canaries() {
     let mut bad = base_mob(1);
-    bad.health = 0;
+    bad.health = 0.0;
     let save = valid_save(vec![bad]);
     let n = passive_mobs_encoded_len(&valid_save(vec![base_mob(99)])).expect("valid length");
     let mut buf = vec![0xA5; n - 1];

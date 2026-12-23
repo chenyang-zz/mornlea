@@ -1,10 +1,11 @@
 use super::*;
 
-/// Production insertion validates the complete resolved record before
-/// evicting the smallest ID. The defensive direct staging cap remains strict.
 pub fn spawn(ctx: &mut TickContext<'_>, record: ProjectileRecord) -> Result<(), RuleReject> {
-    if !(1..=20).contains(&record.damage)
+    if !record.base_damage.is_finite()
+        || record.base_damage <= 0.0
+        || record.base_damage > 20.0
         || record.age != 0
+        || record.stuck.is_some()
         || !legal_owner(record.kind, record.owner)
     {
         return Err(RuleReject::Wire(RejectReason::InvalidInput));
@@ -31,9 +32,7 @@ pub fn spawn(ctx: &mut TickContext<'_>, record: ProjectileRecord) -> Result<(), 
         ctx.stage(RuleEffect::Compound(parts))
     }
 }
-/// Derives the source hash from seed, tick, kind, owner and exact f32 birth
-/// bits. The bounded rehash chain observes the current resident IDs before
-/// spawn's capacity eviction, matching the Go collision rule.
+
 pub fn derive_spawn_id(
     ctx: &TickContext<'_>,
     kind: ProjectileKind,
@@ -73,12 +72,14 @@ pub fn derive_spawn_id(
     }
     Err(RuleReject::ResourceFull(Resource::RuleEffects))
 }
+
 pub(super) fn splitmix64(mut value: u64) -> u64 {
     value = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
     value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     value ^ (value >> 31)
 }
+
 pub(super) fn legal_owner(kind: ProjectileKind, owner: ActorKey) -> bool {
     matches!(
         (kind, owner),
@@ -86,6 +87,7 @@ pub(super) fn legal_owner(kind: ProjectileKind, owner: ActorKey) -> bool {
             | (ProjectileKind::Shard, ActorKey::Hostile(_))
     )
 }
+
 pub(super) fn bow_draw(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
@@ -114,7 +116,7 @@ pub(super) fn bow_draw(
     let slot = inventory.selected;
     let selected = inventory.slots[usize::from(slot.get())];
     if held {
-        if selected.item != BOW
+        if selected.item != ITEM_BOW
             || player.lifecycle != ActorLifecycle::Active
             || player.survival.health() == 0
         {
@@ -127,7 +129,7 @@ pub(super) fn bow_draw(
             _ if inventory
                 .slots
                 .iter()
-                .any(|stack| stack.item == ARROW && stack.count > 0) =>
+                .any(|stack| stack.item == ITEM_ARROW && stack.count > 0) =>
             {
                 1
             }
@@ -144,11 +146,12 @@ pub(super) fn bow_draw(
         return Ok(report(1, 0));
     };
     runtime.bow = None;
+    let power = combat::bow_power(progress.ticks);
     if progress.slot != slot
-        || selected.item != BOW
+        || selected.item != ITEM_BOW
         || player.lifecycle != ActorLifecycle::Active
         || player.survival.health() == 0
-        || progress.ticks < MIN_DRAW
+        || power < combat::BOW_MIN_POWER
     {
         ctx.stage(RuleEffect::Runtime(runtime))
             .map_err(|_| ServerError::Internal {
@@ -159,7 +162,7 @@ pub(super) fn bow_draw(
     let Some(ammo) = inventory
         .slots
         .iter()
-        .position(|stack| stack.item == ARROW && stack.count > 0)
+        .position(|stack| stack.item == ITEM_ARROW && stack.count > 0)
     else {
         ctx.stage(RuleEffect::Runtime(runtime))
             .map_err(|_| ServerError::Internal {
@@ -179,9 +182,7 @@ pub(super) fn bow_draw(
     if bow.durability > 1 {
         bow.durability -= 1;
     } else {
-        // Historical zero-durability bows take the same broken-form branch
-        // as the last durability point in `consumeToolDurabilityAt`.
-        bow.item = BROKEN_BOW;
+        bow.item = ITEM_BROKEN_BOW;
         bow.durability = 0;
     }
     after.slots[usize::from(slot.get())] = bow;
@@ -219,15 +220,10 @@ pub(super) fn bow_draw(
     ) else {
         return Ok(report(1, 1));
     };
-    let (speed, damage) = if progress.ticks >= FULL_DRAW {
-        (30.0, 5)
-    } else {
-        (16.0, 2)
-    };
+    let speed = power * combat::BOW_MAX_SPEED;
+    let critical = power >= 1.0;
     let yaw = player.look.yaw();
     let pitch = player.look.pitch();
-    // Go `LookDirection` evaluates trig in f64, rounds each value to f32,
-    // then multiplies by the f32 tier speed.
     let cos_pitch = f64::from(pitch).cos() as f32;
     let direction = [
         -(f64::from(yaw).sin() as f32) * cos_pitch,
@@ -246,12 +242,15 @@ pub(super) fn bow_draw(
             position,
             velocity,
             kind: ProjectileKind::Arrow,
-            damage,
+            base_damage: combat::ARROW_BASE_DAMAGE,
+            critical,
+            stuck: None,
             age: 0,
         },
     );
     Ok(report(1, 1))
 }
+
 pub(super) fn clear_bow(
     ctx: &mut TickContext<'_>,
     mut runtime: crate::core::contracts::ActorRuntime,

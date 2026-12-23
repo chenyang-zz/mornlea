@@ -76,6 +76,37 @@ pub struct MenuDragState {
     pub slots: [u8; 63],
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CombatRuntime {
+    pub last_hurt: f32,
+    pub attack_ticker: u32,
+    pub attack_item: u16,
+    pub primary_held: bool,
+}
+
+impl CombatRuntime {
+    pub const MAX_ATTACK_TICKER: u32 = 32;
+
+    pub const fn charged(item: u16) -> Self {
+        Self {
+            last_hurt: 0.0,
+            attack_ticker: Self::MAX_ATTACK_TICKER,
+            attack_item: item,
+            primary_held: false,
+        }
+    }
+
+    pub fn tick_attack(mut self, held_item: u16) -> Self {
+        if self.attack_item != held_item {
+            self.attack_ticker = 0;
+            self.attack_item = held_item;
+        } else if self.attack_ticker < Self::MAX_ATTACK_TICKER {
+            self.attack_ticker += 1;
+        }
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActorRuntime {
     pub key: ActorKey,
@@ -83,7 +114,7 @@ pub struct ActorRuntime {
     pub locomotion: domain::LocomotionState,
     pub has_view: bool,
     pub reset: bool,
-    pub attack_cooldown: u32,
+    pub combat: CombatRuntime,
     pub hurt_cooldown: u32,
     pub burn_cooldown: u32,
     pub air_supply: i16,

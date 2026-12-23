@@ -1389,7 +1389,7 @@ fn sneaking_open_preserves_previous_exact_lease() {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,

@@ -621,7 +621,9 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
                 position: FiniteVec3::try_new([10.5, 66.0, -3.25]).unwrap(),
                 velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                 kind: ProjectileKind::Arrow,
-                damage: 4,
+                base_damage: 4.0,
+                critical: false,
+                stuck: None,
                 age: 0,
             }),
         })
@@ -723,7 +725,7 @@ fn hostile_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 0,
@@ -835,7 +837,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
@@ -883,7 +885,9 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
             position: FiniteVec3::try_new([40.5, 66.0, 0.5]).unwrap(),
             velocity: FiniteVec3::try_new([0.0, -1.0, 0.0]).unwrap(),
             kind: ProjectileKind::Arrow,
-            damage: 4,
+            base_damage: 4.0,
+            critical: false,
+            stuck: None,
             age: 6,
         }),
     })
@@ -944,7 +948,7 @@ fn committed_overlay_round_trips_every_map() {
         server::contracts::MiningEntry::Active { ticks: 4, .. }
     ));
     assert_eq!(residents.projectiles.len(), 1);
-    assert_eq!(residents.projectiles[0].damage, 4);
+    assert_eq!(residents.projectiles[0].base_damage, 4.0);
     assert_eq!(residents.projectiles[0].age, 6);
     assert_eq!(
         residents.environment.as_ref().unwrap().weather_remaining,
@@ -1077,7 +1081,7 @@ fn consecutive_live_ticks_carry_residents() {
         before.runtimes.get(&runtime_key)
     );
     let player_runtime = after.runtimes.get(&player_key).unwrap();
-    assert_eq!(player_runtime.attack_cooldown, 0);
+    assert_eq!(player_runtime.combat.attack_ticker, 0);
     assert_eq!(player_runtime.hurt_cooldown, 0);
     assert_eq!(player_runtime.burn_cooldown, 0);
     assert!(player_runtime.eating.is_none());
@@ -1131,7 +1135,10 @@ fn consecutive_live_ticks_carry_residents() {
         before.projectiles[0].dimension
     );
     assert_eq!(after.projectiles[0].kind, before.projectiles[0].kind);
-    assert_eq!(after.projectiles[0].damage, before.projectiles[0].damage);
+    assert_eq!(
+        after.projectiles[0].base_damage,
+        before.projectiles[0].base_damage
+    );
 }
 
 /// The production tick-start freeze updates execution inputs while retaining
@@ -1347,7 +1354,7 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: true,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 211,

@@ -377,7 +377,7 @@ fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -572,7 +572,7 @@ fn hostile_actor(id: u64, position: [f32; 3], kind: u8) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 20,
@@ -605,7 +605,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
         }),
     )
     .unwrap()
@@ -621,7 +621,7 @@ fn passive_runtime(id: PassiveId) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
@@ -1626,7 +1626,7 @@ fn projection_passive_quiet_fallout_reports_vanished() {
                 velocity: [0.0, -10.0, 0.0],
                 on_ground: false,
                 yaw: 0.0,
-                health: 20,
+                health: 20.0,
             }),
         )
         .unwrap();
@@ -1703,14 +1703,16 @@ fn projection_projectile_lifecycle_events() {
                         position: FiniteVec3::try_new([4.5, y, 4.5]).unwrap(),
                         velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
                         kind: ProjectileKind::Shard,
-                        damage: 3,
+                        base_damage: 3.0,
+                        critical: false,
+                        stuck: None,
                         age,
                     }),
                 })
                 .unwrap();
         });
     };
-    stage_projectile(&mut state, 97, 100.0);
+    stage_projectile(&mut state, 1197, 100.0);
     let tick_a = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_a, session);
     let flight = state
@@ -3776,9 +3778,11 @@ fn projection_despawn_families_emit_once() {
                     position: FiniteVec3::try_new([4.5, 100.0, 4.5]).unwrap(),
                     velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
                     kind: ProjectileKind::Shard,
-                    damage: 3,
+                    base_damage: 3.0,
+                    critical: false,
+                    stuck: None,
                     // The age ceiling removes the projectile on tick B.
-                    age: 99,
+                    age: 1199,
                 }),
             })
             .unwrap();
@@ -5613,7 +5617,9 @@ fn projection_entity_order_seed(
                     position: FiniteVec3::try_new([4.5, 100.0, 4.5]).unwrap(),
                     velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
                     kind: ProjectileKind::Shard,
-                    damage: 3,
+                    base_damage: 3.0,
+                    critical: false,
+                    stuck: None,
                     age,
                 }),
             })
@@ -5627,7 +5633,7 @@ fn projection_entity_order_mixed(family: u8) {
     seed_world(&mut state);
     let owner = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
     projection_entity_order_seed(&mut state, owner, family, 33, 0);
-    projection_entity_order_seed(&mut state, owner, family, 31, 99);
+    projection_entity_order_seed(&mut state, owner, family, 31, 1199);
     let initial = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
         projection_entity_order_trace(&events_for(&initial, owner), family),

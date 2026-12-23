@@ -109,7 +109,7 @@ const DURABILITY_MAXIMA: [(u16, u16); 12] = [
     (ITEM_IRON_CHESTPLATE, 240),
     (ITEM_IRON_LEGGINGS, 225),
     (ITEM_IRON_BOOTS, 195),
-    (ITEM_BOW, 120),
+    (ITEM_BOW, 384),
 ];
 
 pub const ARMOR_SLOTS: usize = 4;

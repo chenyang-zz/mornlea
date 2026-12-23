@@ -413,7 +413,9 @@ fn projectile(id: u64, owner: ActorKey) -> ProjectileRecord {
         position: FiniteVec3::try_new([0.0, 64.0, 0.0]).unwrap(),
         velocity: FiniteVec3::try_new([0.0, 0.0, 1.0]).unwrap(),
         kind: ProjectileKind::Arrow,
-        damage: 1,
+        base_damage: 1.0,
+        critical: false,
+        stuck: None,
         age: 0,
     }
 }
@@ -1172,7 +1174,7 @@ fn projectile_fixture_initialization() {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,

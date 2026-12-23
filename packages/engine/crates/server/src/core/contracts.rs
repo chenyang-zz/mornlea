@@ -42,7 +42,7 @@ pub use actors::{
 mod combat;
 pub use combat::{
     DamageCause, DamageIntent, DropBatch, DropRecord, DropSource, HostileMeleeAttack,
-    HostileMeleeBatch, MiningEntry, MiningProgress, ProjectileRecord, SleepState,
+    HostileMeleeBatch, MiningEntry, MiningProgress, ProjectileRecord, SleepState, StuckProjectile,
 };
 mod mutation;
 pub(crate) use mutation::MutationReadBasis;
@@ -52,8 +52,8 @@ pub use mutation::{
 };
 mod simulation;
 pub use simulation::{
-    ActorAux, ActorRuntime, BowProgress, CompletedCompanionMine, EatingProgress, EnvironmentState,
-    MenuDragState, PathState, RuleTunables,
+    ActorAux, ActorRuntime, BowProgress, CombatRuntime, CompletedCompanionMine, EatingProgress,
+    EnvironmentState, MenuDragState, PathState, RuleTunables,
 };
 mod phases;
 pub use phases::{

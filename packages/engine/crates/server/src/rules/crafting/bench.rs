@@ -186,7 +186,7 @@ pub(crate) fn anchor_base(view: &AuthorityReadView<'_>, actor: ActorKey) -> Opti
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: record.survival.oxygen() as i16,

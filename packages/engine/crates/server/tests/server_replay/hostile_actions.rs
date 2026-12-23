@@ -166,7 +166,7 @@ fn hostile_record(
         velocity: [0.0; 3],
         on_ground: true,
         yaw: 0.0,
-        health,
+        health: f32::from(health),
         attack_cooldown,
         hurt_cooldown: 0,
         burn_cooldown: 20,
@@ -211,7 +211,7 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
             locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
-            attack_cooldown: 0,
+            combat: Default::default(),
             hurt_cooldown: 0,
             burn_cooldown: 20,
             air_supply: 0,
@@ -290,7 +290,10 @@ fn stage_target_runtime(context: &mut TickContext<'_>, key: ActorKey) -> ActorRu
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 13,
+        combat: server::contracts::CombatRuntime {
+            attack_ticker: 13,
+            ..Default::default()
+        },
         hurt_cooldown: 17,
         burn_cooldown: 19,
         air_supply: 211,
@@ -468,9 +471,9 @@ fn shard_velocity_mirror(aim: [f32; 3], seed: i64, tick: u64, id: u64) -> [f32; 
         (pitch + pitch_offset).clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
     let cos_pitch = f64::from(pitch).cos() as f32;
     [
-        -(f64::from(yaw).sin() as f32) * cos_pitch * 22.0,
-        (f64::from(pitch).sin() as f32) * 22.0,
-        -(f64::from(yaw).cos() as f32) * cos_pitch * 22.0,
+        -(f64::from(yaw).sin() as f32) * cos_pitch * 1.1,
+        (f64::from(pitch).sin() as f32) * 1.1,
+        -(f64::from(yaw).cos() as f32) * cos_pitch * 1.1,
     ]
 }
 
@@ -520,7 +523,7 @@ fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     let player_runtime = stage_target_runtime(&mut context, actors[0].key);
     stage_hostile_runtime(&mut context, 11, 0, false);
     let mut hostile_runtime = context.read().runtime(actors[1].key).unwrap().clone();
-    hostile_runtime.attack_cooldown = 13;
+    hostile_runtime.combat.attack_ticker = 13;
     hostile_runtime.hurt_cooldown = 17;
     hostile_runtime.air_supply = 211;
     hostile_runtime.fall_distance = 12.0;
@@ -541,7 +544,7 @@ fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     assert_eq!(shard.owner, actors[1].key);
     assert_eq!(shard.kind, ProjectileKind::Shard);
     assert_eq!(shard.dimension, Dimension::OVERWORLD);
-    assert_eq!(shard.damage, 3);
+    assert_eq!(shard.base_damage, 3.0);
     assert_eq!(shard.age, 0);
     assert_eq!(shard.position.get(), [0.5, 1.0 + EYE_HEIGHT, 0.5]);
     let velocity = shard.velocity.get();
@@ -621,7 +624,7 @@ fn walker_in_range_submits_melee_entry() {
         body.attack_cooldown, 0,
         "the producer never touches cooldowns"
     );
-    assert_eq!(body.health, 20, "the producer never damages");
+    assert_eq!(body.health, 20.0, "the producer never damages");
     assert!(
         context
             .read()
@@ -660,7 +663,7 @@ fn walker_submits_while_attack_cooldown_active() {
     );
     assert_eq!(body.hurt_cooldown, 0);
     assert_eq!(body.burn_cooldown, 20);
-    assert_eq!(body.health, 20);
+    assert_eq!(body.health, 20.0);
 }
 
 /// Ten blocks out, no entry and no candidates.
@@ -877,7 +880,7 @@ fn clear_shot_stages_shard_and_cooldown() {
     assert_eq!(staged.len(), 1, "exactly one shard");
     let shard = &staged[0];
     assert_eq!(shard.kind, ProjectileKind::Shard);
-    assert_eq!(shard.damage, 3, "shard damage is the frozen 3");
+    assert_eq!(shard.base_damage, 3.0, "shard damage is 3.0");
     assert_eq!(shard.age, 0);
     assert_eq!(
         shard.owner,
@@ -898,7 +901,7 @@ fn clear_shot_stages_shard_and_cooldown() {
         let v = shard.velocity.get();
         (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
     };
-    assert!((speed - 22.0).abs() < 1e-3, "shard speed is the frozen 22");
+    assert!((speed - 1.1).abs() < 1e-3, "shard speed is 1.1 blocks/tick");
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
@@ -1014,9 +1017,11 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
                 owner,
                 dimension: Dimension::OVERWORLD,
                 position: eye,
-                velocity: FiniteVec3::try_new([22.0, 0.0, 0.0]).expect("velocity"),
+                velocity: FiniteVec3::try_new([1.1, 0.0, 0.0]).expect("velocity"),
                 kind: ProjectileKind::Shard,
-                damage: 3,
+                base_damage: 3.0,
+                critical: false,
+                stuck: None,
                 age: 0,
             },
         )

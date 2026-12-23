@@ -12,7 +12,7 @@ use crate::mob::MobCodec;
 pub const MAX_PASSIVE_MOBS: usize = 32;
 
 const RECORD_LENGTH: usize = 72;
-const RESERVED_LENGTH: usize = 30;
+const RESERVED_LENGTH: usize = 27;
 /// Physical byte ceiling for the aggregate file.
 pub const MAX_FILE_LENGTH: usize = CODEC.max_length();
 
@@ -20,7 +20,7 @@ const MAGIC: [u8; 4] = *b"PMST";
 const OVERWORLD: i32 = 0;
 const MIN_Y: f32 = -64.0;
 const MAX_Y: f32 = 320.0;
-const MAX_HEALTH: u8 = 20;
+const MAX_HEALTH: f32 = 20.0;
 
 /// One persisted passive mob. Runtime-derived facts (flee timer, birth chunk,
 /// newborn flag) are deliberately absent: they are re-derived on restore.
@@ -32,7 +32,7 @@ pub struct PassiveMob {
     pub velocity: [f32; 3],
     pub on_ground: bool,
     pub yaw: f32,
-    pub health: u8,
+    pub health: f32,
 }
 
 /// A passive-mob aggregate. Encoding borrows records and writes ascending IDs.
@@ -104,9 +104,9 @@ fn validate_record(record: &PassiveMob) -> Result<(), String> {
     if !record.yaw.is_finite() {
         return Err("non-finite passive yaw".to_owned());
     }
-    if record.health == 0 || record.health > MAX_HEALTH {
+    if !record.health.is_finite() || record.health <= 0.0 || record.health > MAX_HEALTH {
         return Err(format!(
-            "passive health {} outside 1..{MAX_HEALTH}",
+            "passive health {} outside (0,{MAX_HEALTH}]",
             record.health
         ));
     }
@@ -124,7 +124,7 @@ fn append_record_slice(writer: &mut SliceWriter<'_>, record: &PassiveMob) {
     }
     writer.u8(u8::from(record.on_ground));
     writer.f32(record.yaw);
-    writer.u8(record.health);
+    writer.f32(record.health);
     writer.zeroes(RESERVED_LENGTH);
 }
 
@@ -157,7 +157,7 @@ fn decode_record(reader: &mut ByteReader<'_>) -> Result<PassiveMob, String> {
         .f32()
         .map_err(|detail| format!("passive yaw: {detail}"))?;
     let health = reader
-        .u8()
+        .f32()
         .map_err(|detail| format!("passive health: {detail}"))?;
     let reserved = reader
         .array::<RESERVED_LENGTH>()

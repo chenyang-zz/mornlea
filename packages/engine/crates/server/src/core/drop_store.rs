@@ -98,6 +98,7 @@ impl DropState {
                 let merged = self.slots.iter().position(|slot| {
                     slot.active
                         && slot.stack.item == stack.item
+                        && slot.stack.durability == stack.durability
                         && slot.block_index == index
                         && slot.stack.count < limit
                 });
@@ -112,6 +113,7 @@ impl DropState {
                 if slot.active {
                     let count = remaining.min(limit - slot.stack.count);
                     slot.stack.count += count;
+                    slot.age_ticks = 0;
                     slot.pickup_delay_ticks = slot.pickup_delay_ticks.max(batch.pickup_delay);
                     remaining -= count;
                 } else {

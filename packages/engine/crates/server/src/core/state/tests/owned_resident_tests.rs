@@ -503,7 +503,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -715,7 +715,9 @@ fn compound_restores_scalar_presence_sleep_bit_projectile_order_and_damage_lengt
             position: FiniteVec3::try_new([0.0, 64.0, 0.0]).unwrap(),
             velocity: FiniteVec3::try_new([0.0, 0.0, 1.0]).unwrap(),
             kind: ProjectileKind::Arrow,
-            damage: 1,
+            base_damage: 1.0,
+            critical: false,
+            stuck: None,
             age: 0,
         };
         ctx.projectiles = vec![projectile(8), projectile(2), projectile(5)];

@@ -8,7 +8,7 @@ use crate::mob::MobCodec;
 /// Maximum number of records one hostile-mob save may hold.
 pub const MAX_HOSTILE_MOBS: usize = 64;
 
-const RECORD_LENGTH: usize = 73;
+const RECORD_LENGTH: usize = 76;
 /// Physical byte ceiling for the aggregate file.
 pub const MAX_FILE_LENGTH: usize = CODEC.max_length();
 
@@ -16,7 +16,7 @@ const MAGIC: [u8; 4] = *b"MHST";
 const OVERWORLD: i32 = 0;
 const MIN_Y: f32 = -64.0;
 const MAX_Y: f32 = 320.0;
-const MAX_HEALTH: u8 = 20;
+const MAX_HEALTH: f32 = 20.0;
 const COOLDOWN_PERIOD_TICKS: u8 = 20;
 const MAX_DISTANT_TICKS: u16 = 600;
 
@@ -30,7 +30,7 @@ pub struct HostileMob {
     pub velocity: [f32; 3],
     pub on_ground: bool,
     pub yaw: f32,
-    pub health: u8,
+    pub health: f32,
     pub attack_cooldown: u8,
     pub hurt_cooldown: u8,
     pub burn_cooldown: u8,
@@ -111,9 +111,9 @@ fn validate_record(record: &HostileMob) -> Result<(), String> {
     if !record.yaw.is_finite() {
         return Err("non-finite hostile yaw".to_owned());
     }
-    if record.health == 0 || record.health > MAX_HEALTH {
+    if !record.health.is_finite() || record.health <= 0.0 || record.health > MAX_HEALTH {
         return Err(format!(
-            "hostile health {} outside 1..{MAX_HEALTH}",
+            "hostile health {} outside (0,{MAX_HEALTH}]",
             record.health
         ));
     }
@@ -163,7 +163,7 @@ fn append_record_slice(writer: &mut SliceWriter<'_>, record: &HostileMob) {
     }
     writer.u8(u8::from(record.on_ground));
     writer.f32(record.yaw);
-    writer.u8(record.health);
+    writer.f32(record.health);
     writer.u8(record.attack_cooldown);
     writer.u8(record.hurt_cooldown);
     writer.u8(record.burn_cooldown);
@@ -203,7 +203,7 @@ fn decode_record(reader: &mut ByteReader<'_>) -> Result<HostileMob, String> {
         .f32()
         .map_err(|detail| format!("hostile yaw: {detail}"))?;
     let health = reader
-        .u8()
+        .f32()
         .map_err(|detail| format!("hostile health: {detail}"))?;
     let attack_cooldown = reader
         .u8()

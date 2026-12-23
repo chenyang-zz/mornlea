@@ -11,7 +11,7 @@ fn base_mob(id: u64) -> HostileMob {
         velocity: [0.0, 0.0, 0.0],
         on_ground: false,
         yaw: 0.0,
-        health: 1,
+        health: 1.0,
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
@@ -113,15 +113,19 @@ fn position_y_boundaries() {
 #[test]
 fn health_zero_rejected_twenty_one_rejected() {
     let mut zero = base_mob(1);
-    zero.health = 0;
+    zero.health = 0.0;
     assert!(encode_hostile_mobs(&valid_save(vec![zero])).is_err());
 
     let mut high = base_mob(2);
-    high.health = 21;
+    high.health = 21.0;
     assert!(encode_hostile_mobs(&valid_save(vec![high])).is_err());
 
+    let mut nan = base_mob(4);
+    nan.health = f32::NAN;
+    assert!(encode_hostile_mobs(&valid_save(vec![nan])).is_err());
+
     let mut ok = base_mob(3);
-    ok.health = 20;
+    ok.health = 20.0;
     encode_hostile_mobs(&valid_save(vec![ok])).expect("health 20");
 }
 
@@ -198,7 +202,7 @@ fn next_repath_ticks_max_preserved() {
 fn buffer_canaries_at_exact_encoded_length() {
     let save = valid_save(vec![base_mob(1)]);
     let n = hostile_mobs_encoded_len(&save).expect("length");
-    assert_eq!(n, 24 + 73);
+    assert_eq!(n, 24 + 76);
     let expected = encode_hostile_mobs(&save).expect("encode");
 
     let mut short = vec![0xA5; n - 1];
@@ -230,7 +234,7 @@ fn buffer_canaries_at_exact_encoded_length() {
 #[test]
 fn invalid_record_with_short_buffer_returns_corruption_and_preserves_canaries() {
     let mut bad = base_mob(1);
-    bad.health = 0;
+    bad.health = 0.0;
     let save = valid_save(vec![bad]);
     let n = hostile_mobs_encoded_len(&valid_save(vec![base_mob(99)])).expect("valid length");
     let mut buf = vec![0xA5; n - 1];

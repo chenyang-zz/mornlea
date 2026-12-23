@@ -65,7 +65,7 @@ fn failed_merge_and_split_leave_cumulative_scratch_and_base_unchanged() {
     rehearsal.try_insert(&batch(vec![stack(4, 1)])).unwrap();
     let final_slots = &rehearsal.pending[&key].slots;
     assert_eq!(final_slots[0].stack, stack(3, 63));
-    assert_eq!(final_slots[0].age_ticks, 100);
+    assert_eq!(final_slots[0].age_ticks, 0);
     assert_eq!(final_slots[31].generation, 41);
     assert_eq!(final_slots[31].stack, stack(4, 1));
     assert_eq!(final_slots[31].age_ticks, 0);

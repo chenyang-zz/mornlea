@@ -117,7 +117,7 @@ pub(crate) fn initial_runtime(record: &ActorRecord) -> Result<ActorRuntime, Serv
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: i16::try_from(record.survival.oxygen()).unwrap_or(MAX_AIR_SUPPLY),

@@ -131,12 +131,12 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
     assert!(decode_passive_mobs(&oversized_file).is_err());
 
     let mut nonzero_reserved = encoded.clone();
-    nonzero_reserved[24 + 42] = 1;
+    nonzero_reserved[24 + 45] = 1;
     reseal_passive(&mut nonzero_reserved);
     assert!(decode_passive_mobs(&nonzero_reserved).is_err());
 
     let mut broken_crc = encoded.clone();
-    broken_crc[24 + 41] = 19;
+    broken_crc[24 + 41..24 + 45].copy_from_slice(&19.0f32.to_le_bytes());
     assert!(matches!(
         decode_passive_mobs(&broken_crc),
         Err(StorageError::Corrupt(detail)) if detail.contains("CRC32C")
@@ -156,6 +156,9 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
         ("above world", 16, 320.0f32.to_le_bytes()),
         ("velocity", 24, f32::INFINITY.to_le_bytes()),
         ("yaw", 37, f32::NAN.to_le_bytes()),
+        ("health zero", 41, 0.0f32.to_le_bytes()),
+        ("health high", 41, 21.0f32.to_le_bytes()),
+        ("health nan", 41, f32::NAN.to_le_bytes()),
     ];
     for (field, offset, raw) in invalid_fields {
         let mut invalid = encoded.clone();
@@ -164,10 +167,7 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
         assert!(decode_passive_mobs(&invalid).is_err(), "{field}");
     }
 
-    for (offset, raw) in [(36, 2), (41, 0), (41, 21)]
-        .into_iter()
-        .chain((42..72).map(|i| (i, 1)))
-    {
+    for (offset, raw) in [(36, 2)].into_iter().chain((45..72).map(|i| (i, 1))) {
         let mut invalid = encoded.clone();
         invalid[24 + offset] = raw;
         reseal_passive(&mut invalid);
@@ -237,7 +237,7 @@ fn passive_encode_rejects_invalid_saves() {
         })
         .is_err()
     );
-    zero_id.health = 0;
+    zero_id.health = 0.0;
     zero_id.id = 1;
     assert!(
         encode_passive_mobs(&PassiveMobs {
@@ -256,7 +256,7 @@ fn passive_mob(id: u64, x: f32, y: f32, z: f32) -> PassiveMob {
         velocity: [0.0, 0.0, 0.0],
         on_ground: true,
         yaw: 1.25,
-        health: 20,
+        health: 20.0,
     }
 }
 
@@ -271,11 +271,11 @@ fn hostile_envelope_layout_and_round_trip() {
         ],
     };
     let encoded = encode_hostile_mobs(&save).expect("encode hostile mobs");
-    assert_eq!(encoded.len(), 24 + 3 * 73);
+    assert_eq!(encoded.len(), 24 + 3 * 76);
     assert_eq!(&encoded[..4], b"MHST");
     assert_eq!(u64_at(&encoded, 4), 31);
     assert_eq!(u32_at(&encoded, 12), 3);
-    assert_eq!(u32_at(&encoded, 16), 3 * 73);
+    assert_eq!(u32_at(&encoded, 16), 3 * 76);
     assert_eq!(
         u32_at(&encoded, 20),
         crc32c_join(&[&encoded[4..20], &encoded[24..]])
@@ -291,7 +291,7 @@ fn hostile_envelope_layout_and_round_trip() {
     })
     .expect("re-encode hostile mobs");
     assert_eq!(reencoded, encoded, "canonical form must be byte-stable");
-    assert_eq!(HOSTILE_MAX_FILE_LENGTH, 4696);
+    assert_eq!(HOSTILE_MAX_FILE_LENGTH, 4888);
 }
 
 #[test]
@@ -383,7 +383,7 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
     }
 
     let mut bad_crc = encoded.clone();
-    bad_crc[24 + 41] = 19;
+    bad_crc[24 + 41] ^= 1;
     assert!(matches!(
         decode_hostile_mobs(&bad_crc),
         Err(StorageError::Corrupt(detail)) if detail.contains("CRC32C")
@@ -403,6 +403,9 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
         ("above world", 16, 320.0f32.to_le_bytes()),
         ("velocity", 24, f32::INFINITY.to_le_bytes()),
         ("yaw", 37, f32::NAN.to_le_bytes()),
+        ("health zero", 41, 0.0f32.to_le_bytes()),
+        ("health high", 41, 21.0f32.to_le_bytes()),
+        ("health nan", 41, f32::NAN.to_le_bytes()),
     ];
     for (field, offset, raw) in invalid_fields {
         let mut invalid = encoded.clone();
@@ -413,16 +416,14 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
 
     let invalid_bytes = [
         (36, 2),
-        (41, 0),
-        (41, 21),
-        (42, 21),
-        (43, 21),
-        (44, 21),
-        (72, 2),
-        (73 + 45, 0),
-        (73 + 45, 2),
-        (73 + 46 + 6, 0),
-        (73 + 46 + 8, 0),
+        (45, 21),
+        (46, 21),
+        (47, 21),
+        (75, 2),
+        (76 + 48, 0),
+        (76 + 48, 2),
+        (76 + 49 + 6, 0),
+        (76 + 49 + 8, 0),
     ];
     for (offset, raw) in invalid_bytes {
         let mut invalid = encoded.clone();
@@ -435,7 +436,7 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
     }
 
     let mut distant_ticks = encoded.clone();
-    distant_ticks[24 + 70..24 + 72].copy_from_slice(&601u16.to_le_bytes());
+    distant_ticks[24 + 73..24 + 75].copy_from_slice(&601u16.to_le_bytes());
     reseal_hostile(&mut distant_ticks);
     assert!(decode_hostile_mobs(&distant_ticks).is_err());
 }
@@ -465,7 +466,7 @@ fn hostile_encode_rejects_invalid_saves() {
         .is_err()
     );
     zero_id.id = 1;
-    zero_id.health = 0;
+    zero_id.health = 0.0;
     assert!(
         encode_hostile_mobs(&HostileMobs {
             revision: 1,
@@ -501,7 +502,7 @@ fn hostile_nightcrawler(id: u64) -> HostileMob {
         velocity: [0.0, 0.0, 0.0],
         on_ground: false,
         yaw: 0.0,
-        health: 1,
+        health: 1.0,
         attack_cooldown: 0,
         hurt_cooldown: 0,
         burn_cooldown: 0,
@@ -521,7 +522,7 @@ fn hostile_bone_thrower(id: u64) -> HostileMob {
         velocity: [-1.25, 0.0, 0.5],
         on_ground: true,
         yaw: 1.25,
-        health: 17,
+        health: 17.0,
         attack_cooldown: 3,
         hurt_cooldown: 1,
         burn_cooldown: 5,

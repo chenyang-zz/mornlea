@@ -83,7 +83,7 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
         if entry.dead {
             continue;
         }
-        let previous = (entry.burn_cooldown, entry.body.health);
+        let previous = (entry.burn_cooldown, entry.body.health.to_bits());
         if !is_day {
             // Night or a warp-invalid phase resets every timer
             // (`resetHostileBurnTimers`).
@@ -96,12 +96,12 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
             }
             if entry.burn_cooldown == 0 {
                 entry.burn_cooldown = COOLDOWN_PERIOD_TICKS;
-                if entry.body.health > 0 {
-                    entry.body.health -= 1;
+                if entry.body.health > 0.0 {
+                    entry.body.health = (entry.body.health - 1.0).max(0.0);
                     // Death and combat consume survival health; the save body
                     // must mirror that same burn without resetting other stats.
                     entry.survival = SurvivalState::try_new(SurvivalStateParts {
-                        health: entry.body.health,
+                        health: domain::survival::health_to_wire(entry.body.health),
                         oxygen: entry.survival.oxygen(),
                         hunger: entry.survival.hunger(),
                         saturation_zero: entry.survival.saturation_zero(),
@@ -117,7 +117,7 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
             // covered branch).
             entry.burn_cooldown = COOLDOWN_PERIOD_TICKS;
         }
-        if (entry.burn_cooldown, entry.body.health) != previous {
+        if (entry.burn_cooldown, entry.body.health.to_bits()) != previous {
             entry.body.burn_cooldown = u8::try_from(entry.burn_cooldown).unwrap_or(u8::MAX);
             entry.dirty = true;
         }
@@ -129,7 +129,7 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
     // and resets inside the boundary. Health-zero bodies keep their counter
     // untouched.
     for entry in &mut entries {
-        if entry.dead || entry.body.health == 0 {
+        if entry.dead || entry.body.health <= 0.0 {
             continue;
         }
         let within = player_within(

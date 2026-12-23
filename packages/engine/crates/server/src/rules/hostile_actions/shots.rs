@@ -27,7 +27,7 @@ pub(super) fn settle_shot(
             body.burn_cooldown,
         )
     };
-    if kind != HURLER || health == 0 {
+    if kind != HURLER || health <= 0.0 {
         return Ok(false);
     }
     if hostile_cooldown(&ctx.read(), shot.key) != 0 {
@@ -69,7 +69,9 @@ pub(super) fn settle_shot(
         position: eye,
         velocity,
         kind: ProjectileKind::Shard,
-        damage: SHOT_DAMAGE,
+        base_damage: SHOT_DAMAGE,
+        critical: false,
+        stuck: None,
         age: 0,
     };
     if projectiles::spawn(ctx, record).is_err() {
@@ -89,7 +91,7 @@ pub(super) fn settle_shot(
             locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
-            attack_cooldown: 0,
+            combat: Default::default(),
             hurt_cooldown: 0,
             burn_cooldown: u32::from(burn_cooldown),
             air_supply: 0,

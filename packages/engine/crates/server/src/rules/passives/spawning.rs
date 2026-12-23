@@ -207,7 +207,7 @@ pub(super) fn insert_spawn(
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: MAX_HEALTH,
+            health: f32::from(MAX_HEALTH),
         }),
     )
     .map_err(|_| ServerError::Internal {
@@ -217,7 +217,7 @@ pub(super) fn insert_spawn(
         .map_err(|_| ServerError::Internal {
             invariant: "passive spawn staging",
         })?;
-    stage_runtime(
+    stage_newborn_runtime(
         ctx,
         ActorKey::Passive(id),
         ActorAux::Passive {

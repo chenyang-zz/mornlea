@@ -1770,7 +1770,7 @@ fn hostile_actor(id: u64, position: [f32; 3], kind: u8) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 20,
@@ -1803,7 +1803,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
         }),
     )
     .unwrap()
@@ -1819,7 +1819,7 @@ fn passive_runtime(id: PassiveId) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
@@ -2498,7 +2498,7 @@ fn contract_runtime(id: CompanionId) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -4326,8 +4326,10 @@ fn projectile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPub
                     position: FiniteVec3::try_new([4.5, 100.0, 4.5]).unwrap(),
                     velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
                     kind: ProjectileKind::Shard,
-                    damage: 3,
-                    age: 97,
+                    base_damage: 3.0,
+                    critical: false,
+                    stuck: None,
+                    age: 1197,
                 }),
             })
             .unwrap();

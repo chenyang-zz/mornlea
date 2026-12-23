@@ -673,7 +673,10 @@ fn resolved_place_allows_unrelated_terrain_actor_and_runtime_change() {
                 locomotion: domain::LocomotionState::default(),
                 has_view: false,
                 reset: false,
-                attack_cooldown: 7,
+                combat: CombatRuntime {
+                    attack_ticker: 7,
+                    ..CombatRuntime::default()
+                },
                 hurt_cooldown: 3,
                 burn_cooldown: 11,
                 air_supply: 200,

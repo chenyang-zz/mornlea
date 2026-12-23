@@ -100,7 +100,7 @@ fn runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 17,
         air_supply: 111,
@@ -147,7 +147,7 @@ fn hostile() -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: false,
             yaw: 0.1,
-            health: 13,
+            health: 13.0,
             attack_cooldown: 7,
             hurt_cooldown: 9,
             burn_cooldown: 11,
@@ -188,7 +188,7 @@ fn passive() -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: false,
             yaw: 0.1,
-            health: 13,
+            health: 13.0,
         }),
     )
 }
@@ -441,7 +441,7 @@ fn codec_limits_refuse_actual_invalid_final_shapes() {
     let mut p = passive();
     p.dimension = Dimension::DEPTHS;
     invalid(project_passive(&p));
-    for health in [0, 21] {
+    for health in [0.0_f32, 21.0] {
         let mut h = hostile();
         if let ActorBody::Hostile(b) = &mut h.body {
             b.health = health

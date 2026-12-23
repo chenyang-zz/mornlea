@@ -29,9 +29,11 @@ fn projectile(id: u64, age: u32) -> ProjectileRecord {
         owner: ActorKey::Hostile(domain::HostileId::try_new(21).expect("hostile id")),
         dimension: Dimension::OVERWORLD,
         position: FiniteVec3::try_new([0.5, 30.0, 0.5]).expect("position"),
-        velocity: FiniteVec3::try_new([22.0, 0.0, 0.0]).expect("velocity"),
+        velocity: FiniteVec3::try_new([1.1, 0.0, 0.0]).expect("velocity"),
         kind: ProjectileKind::Shard,
-        damage: 3,
+        base_damage: 3.0,
+        critical: false,
+        stuck: None,
         age,
     }
 }
@@ -192,7 +194,7 @@ fn hostile(id: u64, x: f32, dimension: Dimension, lifecycle: ActorLifecycle) -> 
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
             burn_cooldown: 20,
@@ -249,7 +251,7 @@ fn passive(id: u64, x: f32) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20,
+            health: 20.0,
         }),
     )
     .expect("passive")
@@ -266,7 +268,10 @@ fn passive_runtime(key: ActorKey) -> ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         has_view: false,
         reset: false,
-        attack_cooldown: 7,
+        combat: server::contracts::CombatRuntime {
+            attack_ticker: 7,
+            ..Default::default()
+        },
         hurt_cooldown: 8,
         burn_cooldown: 9,
         air_supply: 300,
@@ -300,8 +305,8 @@ fn wounded(mut actor: ActorRecord, health: u8) -> ActorRecord {
     .expect("wounded survival");
     match &mut actor.body {
         ActorBody::Player(body) => body.health = f32::from(health),
-        ActorBody::Hostile(body) => body.health = health,
-        ActorBody::Passive(body) => body.health = health,
+        ActorBody::Hostile(body) => body.health = f32::from(health),
+        ActorBody::Passive(body) => body.health = f32::from(health),
         ActorBody::Companion(_) => unreachable!(),
     }
     actor
@@ -311,7 +316,8 @@ fn arrow(id: u64, owner: SessionKey) -> ProjectileRecord {
     let mut record = projectile(id, 0);
     record.owner = ActorKey::Player(owner);
     record.kind = ProjectileKind::Arrow;
-    record.damage = 5;
+    record.base_damage = 2.0;
+    record.velocity = FiniteVec3::try_new([2.5, 0.0, 0.0]).expect("velocity");
     record.position = FiniteVec3::try_new([0.5, 1.9, 0.5]).expect("position");
     record
 }
@@ -341,7 +347,7 @@ fn bow_runtime(actor: ActorKey, primary: bool, ticks: Option<u16>) -> ActorRunti
         locomotion: domain::LocomotionState::default(),
         has_view: true,
         reset: false,
-        attack_cooldown: 0,
+        combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 300,
@@ -432,24 +438,22 @@ fn gravity_first_lifetime() {
     )
     .expect("first flight step");
     let current = ctx.snapshot_state(world());
-    let first_vy = 0.0f32 - 18.0f32 * 0.05f32;
-    assert_eq!(current.projectiles[0].velocity.get(), [22.0, first_vy, 0.0]);
+    let expected_vel = [1.1f32 * 0.99f32, -0.05f32, 0.0f32];
+    assert_eq!(current.projectiles[0].velocity.get(), expected_vel);
     assert_eq!(
         current.projectiles[0].position.get(),
-        [0.5 + 22.0 * 0.05, 30.0 + first_vy * 0.05, 0.5]
+        [0.5 + 1.1, 30.0, 0.5]
     );
     assert_eq!(current.projectiles[0].age, 1);
 }
 
-/// `TestProjectileDespawnsWhenLifetimeExhausted` pins removal at the
-/// next phase entry after one hundred completed flight steps.
 #[test]
 fn age_100_expires_at_entry() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     ctx.stage(RuleEffect::Projectile {
         before: None,
-        after: Some(projectile(1, 100)),
+        after: Some(projectile(1, 1200)),
     })
     .expect("initial projectile");
     provider::advance(
@@ -575,7 +579,7 @@ fn ray_exactly_512_cells_can_complete() {
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     let mut record = projectile(1, 0);
     record.position = FiniteVec3::try_new([0.5, 30.5, 0.5]).expect("position");
-    record.velocity = FiniteVec3::try_new([10_218.0, 0.0, 0.0]).expect("velocity");
+    record.velocity = FiniteVec3::try_new([510.9, 0.0, 0.0]).expect("velocity");
     ctx.stage(RuleEffect::Projectile {
         before: None,
         after: Some(record),
@@ -592,7 +596,7 @@ fn ray_exactly_512_cells_can_complete() {
     let after = ctx.snapshot_state(world()).projectiles;
     assert_eq!(after.len(), 1);
     assert_eq!(after[0].age, 1);
-    assert_eq!(after[0].position.get()[0], 0.5 + 10_218.0 * 0.05);
+    assert_eq!(after[0].position.get()[0], 0.5 + 510.9);
 }
 
 /// Finite velocity can still overflow f32 squared length. With known air
@@ -635,7 +639,7 @@ fn long_ray_observes_early_wall_and_unknown() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut record = projectile(1, 0);
     record.position = FiniteVec3::try_new([0.5, 30.5, 0.5]).expect("position");
-    record.velocity = FiniteVec3::try_new([30_000.0, 0.0, 0.0]).expect("velocity");
+    record.velocity = FiniteVec3::try_new([1_500.0, 0.0, 0.0]).expect("velocity");
     let scopes = [scope(Dimension::OVERWORLD, ChunkPos::new(0, 0), 100)];
 
     let mut wall = TickContext::harness(&mut authority, TickBudget::full());
@@ -703,14 +707,14 @@ fn spawn_129_evicts_1() {
     );
     let before_invalid = ctx.snapshot_state(world()).projectiles;
     let mut invalid = projectile(129, 0);
-    invalid.damage = 0;
+    invalid.base_damage = 0.0;
     assert!(provider::spawn(&mut ctx, invalid).is_err());
     assert_eq!(ctx.snapshot_state(world()).projectiles, before_invalid);
     let aged_birth = projectile(129, 1);
     assert!(provider::spawn(&mut ctx, aged_birth).is_err());
     assert_eq!(ctx.snapshot_state(world()).projectiles, before_invalid);
     let mut oversized_hit = projectile(129, 0);
-    oversized_hit.damage = 21;
+    oversized_hit.base_damage = 21.0;
     assert!(provider::spawn(&mut ctx, oversized_hit).is_err());
     assert_eq!(ctx.snapshot_state(world()).projectiles, before_invalid);
     provider::spawn(&mut ctx, projectile(129, 0)).expect("production spawn");
@@ -787,11 +791,19 @@ fn bow_5_6_19_20_and_first_hold() {
         3
     );
 
-    for (ticks, damage, speed) in [
-        (5, None, None),
-        (6, Some(2), Some(16.0)),
-        (19, Some(2), Some(16.0)),
-        (20, Some(5), Some(30.0)),
+    for (ticks, critical, speed) in [
+        (2, None, None),
+        (
+            3,
+            Some(false),
+            Some(server::rules::combat::bow_power(3) * 3.0),
+        ),
+        (
+            19,
+            Some(false),
+            Some(server::rules::combat::bow_power(19) * 3.0),
+        ),
+        (20, Some(true), Some(3.0)),
     ] {
         let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
         let session = admit_session(&mut authority);
@@ -801,9 +813,10 @@ fn bow_5_6_19_20_and_first_hold() {
         assert!(ctx.read().runtime(actor).expect("runtime").bow.is_none());
         let inventory = ctx.read().inventory(actor).copied().expect("inventory");
         let records = ctx.snapshot_state(world()).projectiles;
-        if let Some(damage) = damage {
+        if let Some(expected_crit) = critical {
             assert_eq!(records.len(), 1, "draw {ticks}");
-            assert_eq!(records[0].damage, damage, "draw {ticks}");
+            assert_eq!(records[0].base_damage, 2.0, "draw {ticks}");
+            assert_eq!(records[0].critical, expected_crit, "draw {ticks}");
             let velocity = records[0].velocity.get();
             assert_eq!(velocity, [0.0, 0.0, -speed.expect("speed")], "draw {ticks}");
             assert_eq!(inventory.slots[1].count, 2, "draw {ticks}");
@@ -864,7 +877,9 @@ fn bow_defensive_spawn_refusal_keeps_debit() {
                 position,
                 velocity: FiniteVec3::try_new([0.0; 3]).expect("velocity"),
                 kind: ProjectileKind::Arrow,
-                damage: 2,
+                base_damage: 2.0,
+                critical: false,
+                stuck: None,
                 age: 0,
             }),
         })
@@ -962,10 +977,13 @@ fn bow_direction_matches_go_bits() {
     provider::run(&mut ctx, bow_call(actor)).expect("release");
     let projectiles = ctx.snapshot_state(world()).projectiles;
     assert_eq!(projectiles.len(), 1);
-    assert_eq!(
-        projectiles[0].velocity.get().map(f32::to_bits),
-        [0xc1d6_f22d, 0x4117_7290, 0xc116_8556],
-    );
+    let cos_pitch = f64::from(0.321f32).cos() as f32;
+    let expected = [
+        -(f64::from(1.234f32).sin() as f32) * cos_pitch * 3.0,
+        (f64::from(0.321f32).sin() as f32) * 3.0,
+        -(f64::from(1.234f32).cos() as f32) * cos_pitch * 3.0,
+    ];
+    assert_eq!(projectiles[0].velocity.get(), expected);
 }
 
 /// A current moved target wins over its stale pose. The two equal-distance
@@ -1084,7 +1102,7 @@ fn player_armor_runtime_and_owner_events_settle_serially() {
     ctx.preload_inventory(target, inventory);
     let mut runtime = bow_runtime(target, false, Some(10));
     runtime.food_timer = 17;
-    runtime.attack_cooldown = 9;
+    runtime.combat.attack_ticker = 9;
     runtime.eating = Some(EatingProgress {
         slot: HotbarSlot::new(0).expect("slot"),
         item: 1,
@@ -1104,23 +1122,27 @@ fn player_armor_runtime_and_owner_events_settle_serially() {
     )
     .expect("impacts");
     let actor = ctx.read().actor(target).cloned().expect("settled player");
-    assert_eq!(actor.survival.health(), 11);
-    assert_eq!(actor.motion.velocity().get(), [0.7, 0.0, 0.0]);
+    assert_eq!(actor.survival.health(), 16);
+    assert_eq!(actor.motion.velocity().get(), [0.4, 0.4, 0.0]);
     let ActorBody::Player(body) = actor.body else {
         unreachable!()
     };
-    assert_eq!(body.health, 11.0);
-    assert_eq!(body.armor[0].durability, 0);
+    assert!((body.health - 15.08).abs() < 1e-4);
+    assert_eq!(body.armor[0], ItemStack::default());
     assert_eq!(
-        ctx.read().inventory(target).expect("inventory").armor[0].durability,
-        0
+        ctx.read().inventory(target).expect("inventory").armor[0],
+        ItemStack::default()
     );
     let runtime = ctx.read().runtime(target).expect("runtime");
     assert!(runtime.eating.is_none());
     assert!(runtime.bow.is_none());
-    assert_eq!(runtime.attack_cooldown, 9);
+    assert_eq!(runtime.combat.attack_ticker, 9);
+    assert_eq!(runtime.hurt_cooldown, 20);
     assert!(ctx.read().damage_intents().is_empty());
-    assert_eq!(ctx.events().len(), 2);
+    let deflected = ctx.snapshot_state(world()).projectiles;
+    assert_eq!(deflected.len(), 1);
+    assert_eq!(deflected[0].velocity.get(), [-0.25, 0.0, 0.0]);
+    assert_eq!(ctx.events().len(), 1);
     for event in ctx.events() {
         assert_eq!(event.recipient(), EventRecipient::Session(owner.get()));
         let Event::CombatHit(hit) = event.event() else {
@@ -1156,12 +1178,12 @@ fn passive_flee_and_shard_silence() {
     .expect("passive impact");
     let actor = ctx.read().actor(target).expect("settled passive");
     assert_eq!(actor.survival.health(), 15);
-    assert_eq!(actor.motion.velocity().get(), [0.35, 0.0, 0.0]);
+    assert_eq!(actor.motion.velocity().get(), [0.4, 0.4, 0.0]);
     let ActorBody::Passive(body) = &actor.body else {
         unreachable!()
     };
-    assert_eq!(body.health, 15);
-    assert_eq!(body.velocity, [0.35, 0.0, 0.0]);
+    assert_eq!(body.health, 15.0);
+    assert_eq!(body.velocity, [0.4, 0.4, 0.0]);
     let ActorAux::Passive {
         flee_ticks,
         flee_from,
@@ -1200,7 +1222,7 @@ fn passive_flee_and_shard_silence() {
         .expect("runtime");
     let mut shard = projectile(1, 0);
     shard.position = FiniteVec3::try_new([1.3, 1.9, 0.5]).expect("position");
-    shard.velocity = FiniteVec3::try_new([0.0, 20.0, 0.0]).expect("vertical velocity");
+    shard.velocity = FiniteVec3::try_new([0.0, 1.0, 0.0]).expect("vertical velocity");
     shard_ctx
         .stage(RuleEffect::Projectile {
             before: None,
@@ -1305,7 +1327,7 @@ fn invalid_arrow_confirmation_preserves_hit_state() {
     )))
     .expect("target");
     let mut legacy = arrow(1, owner);
-    legacy.damage = 21;
+    legacy.base_damage = 21.0;
     ctx.stage(RuleEffect::Projectile {
         before: None,
         after: Some(legacy.clone()),
@@ -1352,7 +1374,17 @@ fn block_tie_wins_and_stale_target_is_ignored() {
     ctx.preload_block(observed(1, 2));
     let scopes = [scope(Dimension::OVERWORLD, ChunkPos::new(0, 0), 0)];
     provider::advance(&mut ctx, &scopes).expect("wall step");
-    assert!(ctx.snapshot_state(world()).projectiles.is_empty());
+    let stuck = ctx.snapshot_state(world()).projectiles;
+    assert_eq!(stuck.len(), 1);
+    assert_eq!(
+        stuck[0].stuck.as_deref(),
+        Some(&server::contracts::StuckProjectile {
+            block: 2,
+            cell: BlockPos::new(1, 1, 0),
+            ticks: 0,
+        })
+    );
+    assert_eq!(stuck[0].velocity.get(), [0.0; 3]);
     assert!(ctx.read().damage_intents().is_empty());
 
     drop(ctx);
@@ -1445,10 +1477,13 @@ fn intake_release_fires_with_new_look_before_motion() {
     provider::run(&mut ctx, bow_call(actor)).unwrap();
     let arrows = ctx.snapshot_state(world()).projectiles;
     assert_eq!(arrows.len(), 1);
-    assert_eq!(
-        arrows[0].velocity.get().map(f32::to_bits),
-        [0xc1d6_f22d, 0x4117_7290, 0xc116_8556]
-    );
+    let cos_pitch = f64::from(0.321f32).cos() as f32;
+    let expected = [
+        -(f64::from(1.234f32).sin() as f32) * cos_pitch * 3.0,
+        (f64::from(0.321f32).sin() as f32) * 3.0,
+        -(f64::from(1.234f32).cos() as f32) * cos_pitch * 3.0,
+    ];
+    assert_eq!(arrows[0].velocity.get(), expected);
     assert_eq!(ctx.read().actor(actor).unwrap().motion, before_pose);
     assert_eq!(ctx.read().inventory(actor).unwrap().slots[1].count, 2);
     assert_eq!(
