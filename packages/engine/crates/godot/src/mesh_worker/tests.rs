@@ -74,7 +74,7 @@ impl Gate {
         }
         drop(open);
         self.inner.finished.store(true, Ordering::SeqCst);
-        quad_decode::decode_pilot_section(packed)
+        quad_decode::decode_section(packed)
     }
 
     fn open(&self) {
@@ -105,7 +105,7 @@ fn panicking_worker() -> MeshWorker {
         if packed.contains(&POISON_WORD) {
             panic!("mesh_worker panic-isolation probe");
         }
-        quad_decode::decode_pilot_section(packed)
+        quad_decode::decode_section(packed)
     }))
     .expect("panicking worker starts")
 }

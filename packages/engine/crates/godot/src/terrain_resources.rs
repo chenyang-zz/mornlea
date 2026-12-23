@@ -257,9 +257,7 @@ pub(crate) struct RendererFacts {
     pub(crate) surfaces: usize,
 }
 
-/// The structural identity of one live section for the bridge's summary
-/// surface: the coordinate, the recorded presentation revision, and how
-/// many non-empty surface classes the section's mesh carries.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SectionSummary {
     pub(crate) coord: SectionCoord,

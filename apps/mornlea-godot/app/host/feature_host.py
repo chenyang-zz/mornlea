@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import math
-import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any, Protocol, cast, runtime_checkable
@@ -129,15 +128,6 @@ class PlanResult:
             separators=(",", ":"),
             sort_keys=True,
         )
-
-
-def _allocated_blocks() -> int:
-    getter = getattr(sys, "getallocatedblocks", None)
-    if callable(getter):
-        count = getter()
-        if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
-            return count
-    return 0
 
 
 def _u64_text(value: object) -> int | None:
@@ -381,14 +371,8 @@ def _container(value: object) -> bool:
     return cast(int, parts["slot"]) < (32 if parts["kind"] == "Furnace" else 16)
 
 
-def _stack(value: object) -> bool:
-    if not _struct(item=_u16, count=_u8, durability=_u16)(value):
-        return False
-    parts = cast(dict[str, int], value)
-    item, count, durability = parts["item"], parts["count"], parts["durability"]
-    if item == 0:
-        return count == 0 and durability == 0
-    single = (
+_SINGLE_STACK_ITEMS = frozenset(
+    (
         10,
         11,
         12,
@@ -412,24 +396,38 @@ def _stack(value: object) -> bool:
         62,
         65,
     )
-    maxima = {
-        10: 131,
-        11: 250,
-        30: 131,
-        31: 250,
-        47: 59,
-        48: 131,
-        49: 250,
-        58: 165,
-        59: 240,
-        60: 225,
-        61: 195,
-        62: 120,
-    }
+)
+_ITEM_DURABILITY_MAX = {
+    10: 131,
+    11: 250,
+    30: 131,
+    31: 250,
+    47: 59,
+    48: 131,
+    49: 250,
+    58: 165,
+    59: 240,
+    60: 225,
+    61: 195,
+    62: 120,
+}
+
+
+def _stack(value: object) -> bool:
+    if not _struct(item=_u16, count=_u8, durability=_u16)(value):
+        return False
+    parts = cast(dict[str, int], value)
+    item, count, durability = parts["item"], parts["count"], parts["durability"]
+    if item == 0:
+        return count == 0 and durability == 0
     return (
         1 <= item < 66
-        and 1 <= count <= (1 if item in single else 64)
-        and (1 <= durability <= maxima[item] if item in maxima else durability == 0)
+        and 1 <= count <= (1 if item in _SINGLE_STACK_ITEMS else 64)
+        and (
+            1 <= durability <= _ITEM_DURABILITY_MAX[item]
+            if item in _ITEM_DURABILITY_MAX
+            else durability == 0
+        )
     )
 
 
@@ -994,9 +992,6 @@ class feature_host(Node):
     _bridge: Node | None
     _bridge_path: str
     _trace: list[str]
-    _last_process_ns: int
-    _last_apply_ns: int
-    _last_allocation_delta: int
     _mesh_budget: int
     _last_rust_failure: str
     _rust_retiring: bool
@@ -1012,9 +1007,6 @@ class feature_host(Node):
         self._bridge = None
         self._bridge_path = ""
         self._trace = []
-        self._last_process_ns = 0
-        self._last_apply_ns = 0
-        self._last_allocation_delta = 0
         self._mesh_budget = RUST_STEP_MESH_BUDGET
         self._last_rust_failure = ""
         # An idle project owns no session until an explicit join request.
@@ -1031,26 +1023,9 @@ class feature_host(Node):
 
     def _process(self, _delta: float) -> None:
         """Run one ordered bounded step and fan out one immutable typed frame."""
-        started = time.perf_counter_ns()
-        allocated_before = _allocated_blocks()
-        apply_ns = 0
-        try:
-            if self._bridge is None:
-                return
-            apply_ns = _rust_dispatch(self)
-        finally:
-            self._last_process_ns = time.perf_counter_ns() - started
-            self._last_apply_ns = apply_ns
-            self._last_allocation_delta = max(0, _allocated_blocks() - allocated_before)
-
-    def last_process_ns(self) -> int:
-        return self._last_process_ns
-
-    def last_apply_ns(self) -> int:
-        return self._last_apply_ns
-
-    def last_allocation_delta(self) -> int:
-        return self._last_allocation_delta
+        if self._bridge is None:
+            return
+        _rust_dispatch(self)
 
     def last_rust_failure(self) -> str:
         """Report the latest bounded refusal without retaining failure history."""
@@ -1986,14 +1961,14 @@ def _next_mesh_budget(limit: int, elapsed_ns: int, processed: int, pending: int)
     return limit
 
 
-def _rust_dispatch(host: feature_host) -> int:
+def _rust_dispatch(host: feature_host) -> None:
     """One step and one pull per tick. Validate all views before publishing any."""
     bridge = host._bridge
     token = host._rust_token
     epoch = host._rust_epoch
     plan = host._rust_delivery
     if host._rust_retiring or bridge is None or token is None or epoch is None or plan is None:
-        return 0
+        return
     input_failure = ""
     if host._admitted:
         for node in host._instances.values():
@@ -2031,7 +2006,7 @@ def _rust_dispatch(host: feature_host) -> int:
     report = _rust_step_from(step_result, epoch)
     if report is None or cast(int, report["processed_meshes"]) > mesh_budget:
         host._last_rust_failure = f"step:{_rust_publication_failure(step_result)}"
-        return 0
+        return
     if mesh_budget:
         host._mesh_budget = _next_mesh_budget(
             mesh_budget,
@@ -2040,7 +2015,7 @@ def _rust_dispatch(host: feature_host) -> int:
             cast(int, report["pending_preparation"]),
         )
     try:
-        return _deliver_rust_frame(host, bridge, token, epoch, input_failure, report, plan)
+        _deliver_rust_frame(host, bridge, token, epoch, input_failure, report, plan)
     finally:
         # A terminal step has already released the transport. Even a failed
         # presentation cannot be retried by stepping this epoch again.
@@ -2059,7 +2034,7 @@ def _deliver_rust_frame(
     input_failure: str,
     report: dict[str, object],
     plan: RustFramePlan,
-) -> int:
+) -> None:
     method = plan.method
     scene_frame: Dictionary | None = None
     admitted = False
@@ -2072,7 +2047,7 @@ def _deliver_rust_frame(
         if envelope.get("ok") is not True:
             refused = _rust_values((envelope,), False)[0]
             host._last_rust_failure = f"{method}:{_rust_publication_failure(refused)}"
-            return 0
+            return
         failure_status = f"{method}:InvalidInput"
         if envelope.get("error", False) is not None:
             raise ValueError("invalid success envelope")
@@ -2100,7 +2075,7 @@ def _deliver_rust_frame(
                 native_frame = cast(Dictionary, _rust_values((frame,), True)[0])
     except TypeError, ValueError, OverflowError, RuntimeError:
         host._last_rust_failure = failure_status
-        return 0
+        return
     if plan.terrain:
         counters = _call_rust(bridge, "present_terrain", token, epoch)
         if (
@@ -2110,13 +2085,12 @@ def _deliver_rust_frame(
             or counters.get("uploads_failed", 0) != 0
         ):
             host._last_rust_failure = "present_terrain:InvalidState"
-            return 0
+            return
         host._terrain_stats = counters
     if plan.scene:
         host._admitted = admitted
     host._rust_frame = frame
     host._last_rust_failure = input_failure
-    apply_started = time.perf_counter_ns()
     for key, instance in host._instances.items():
         if key in plan.scene:
             failure = instance.call("apply_rust_frame", scene_frame)
@@ -2125,7 +2099,6 @@ def _deliver_rust_frame(
                 break
         elif key in plan.typed:
             instance.call("apply_typed_frame", native_frame)
-    return time.perf_counter_ns() - apply_started
 
 
 def _connect_rust(host: feature_host, endpoint: object, identity: object) -> str:

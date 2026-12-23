@@ -95,11 +95,7 @@ impl TerrainRenderer {
     /// snapshot form serves the tests that pin exact coordinate sets.
     #[cfg(test)]
     pub(crate) fn sections_in_dimension(&self, dimension: u32) -> Vec<SectionCoord> {
-        self.sections
-            .keys()
-            .filter(|coord| coord.dimension == dimension)
-            .copied()
-            .collect()
+        self.sections_in_dimension_iter(dimension).collect()
     }
 
     /// The held section coordinates of one dimension, in coordinate order,
@@ -127,9 +123,7 @@ impl TerrainRenderer {
         self.sections.range(first..=last).map(|(coord, _)| *coord)
     }
 
-    /// The structural identity of one live section for the bridge's summary
-    /// surface: the coordinate, the recorded presentation revision, and how
-    /// many non-empty surface classes the section's mesh carries.
+    #[cfg(test)]
     pub(crate) fn section_summaries(&self) -> Vec<SectionSummary> {
         self.sections
             .iter()

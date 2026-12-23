@@ -202,14 +202,8 @@ pub(crate) enum Take {
 /// production always installs [`production_decode`].
 type DecodeFn = Box<dyn Fn(&[u64]) -> Result<SectionGeometry, u32> + Send>;
 
-/// Production decode pipeline: the frozen batch guard first, then the
-/// combined-payload decode. One section upsert is exactly one world-batch
-/// operation, so the guard's operation count is the literal `1` and the
-/// payload length is that operation's packed-quad total; this rejects a
-/// whole-batch-sized payload before any per-section decode spends work.
 fn production_decode(packed: &[u64]) -> Result<SectionGeometry, u32> {
-    quad_decode::check_world_batch(1, packed.len())?;
-    quad_decode::decode_pilot_section(packed)
+    quad_decode::decode_section(packed)
 }
 
 /// All mutable worker state, under one mutex so every cross-thread

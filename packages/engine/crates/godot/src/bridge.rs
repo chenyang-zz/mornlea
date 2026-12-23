@@ -16,10 +16,6 @@ use crate::terrain_resources::{
     TerrainMaterialResources, TerrainMaterials, TerrainRenderer, production_render_backend,
 };
 
-const GODOT_API_MAJOR: i64 = 4;
-const GODOT_API_MINOR: i64 = 7;
-const GODOT_RUST_VERSION: &str = "0.5.5";
-
 const ATLAS_MANIFEST_SCHEMA_VERSION: i64 = 1;
 const ATLAS_FORMAT: &str = "RGBA8";
 const ATLAS_LAYER_SIZE: i64 = 16;
@@ -151,17 +147,17 @@ impl MornleaClientBridge {
 
     #[func]
     fn godot_api_major() -> i64 {
-        GODOT_API_MAJOR
+        i64::from(crate::GODOT_API_MAJOR)
     }
 
     #[func]
     fn godot_api_minor() -> i64 {
-        GODOT_API_MINOR
+        i64::from(crate::GODOT_API_MINOR)
     }
 
     #[func]
     fn godot_rust_version() -> GString {
-        GODOT_RUST_VERSION.into()
+        crate::GODOT_RUST_VERSION.into()
     }
 
     #[func]

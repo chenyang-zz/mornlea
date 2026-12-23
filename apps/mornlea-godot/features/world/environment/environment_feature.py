@@ -27,14 +27,12 @@ class environment_feature(Node):
 
     _world_environment: Node | None
     _active: bool
-    _last_error: str
     _weather: int
     _season: int
 
     def _ready(self) -> None:
         self._world_environment = self.get_node_or_null("WorldEnvironment")
         self._active = False
-        self._last_error = ""
         self._weather = WEATHER_CLEAR
         self._season = 0
 
@@ -53,7 +51,6 @@ class environment_feature(Node):
         return ""
 
     def reset_feature(self, _epoch: int) -> None:
-        self._last_error = ""
         self._clear()
 
     def deactivate_feature(self) -> None:
@@ -83,9 +80,6 @@ class environment_feature(Node):
 
     def season_kind(self) -> int:
         return self._season
-
-    def last_error(self) -> str:
-        return self._last_error
 
     def _clear(self) -> None:
         self._weather = WEATHER_CLEAR

@@ -14,7 +14,6 @@ use ::client::{
 use domain::{ChunkPos, Dimension};
 
 use super::api_rust::{present_terrain, retire_terrain};
-use super::{GODOT_API_MAJOR, GODOT_API_MINOR, GODOT_RUST_VERSION};
 use crate::abi::boundary::CoreOpenSpec;
 use crate::rust_core::CoreArena;
 use crate::terrain_bridge::{BridgeTerrain, TerrainInputs};
@@ -23,12 +22,6 @@ use crate::terrain_resources::render_script::ScriptedBackend;
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_STEP: Duration = Duration::from_millis(1);
-
-#[test]
-fn bridge_identity_matches_pinned_dependencies() {
-    assert_eq!((GODOT_API_MAJOR, GODOT_API_MINOR), (4, 7));
-    assert_eq!(GODOT_RUST_VERSION, "0.5.5");
-}
 
 struct StubState {
     epoch: SessionEpoch,

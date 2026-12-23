@@ -74,22 +74,6 @@ impl MornleaClientBridge {
             Err((status, detail)) => fail(status, &detail),
         }
     }
-
-    #[func]
-    fn terrain_sections_json(&mut self) -> GString {
-        let summary = if Self::on_main_thread() {
-            self.terrain
-                .as_ref()
-                .map(BridgeTerrain::summary_json)
-                .ok_or(abi::STATUS_INVALID_STATE)
-        } else {
-            Err(abi::STATUS_INTERNAL)
-        };
-        match summary {
-            Ok(json) => GString::from(json.as_str()),
-            Err(word) => GString::from(format!("{{\"status\":{word}}}").as_str()),
-        }
-    }
 }
 
 impl MornleaClientBridge {

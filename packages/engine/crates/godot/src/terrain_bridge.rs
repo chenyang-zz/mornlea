@@ -7,7 +7,9 @@ use crate::abi;
 use crate::mesh_worker::{SectionId, Submit};
 use crate::quad_decode::QUAD_BYTES;
 use crate::terrain_budget::{CameraSection, FrameReport, TerrainBudgetStage};
-use crate::terrain_resources::{SectionCoord, SectionSummary};
+use crate::terrain_resources::SectionCoord;
+#[cfg(test)]
+use crate::terrain_resources::SectionSummary;
 
 pub(crate) const INGEST_DROP_LIMIT: usize = crate::terrain_budget::DROP_BUDGET_SECTIONS;
 
@@ -84,53 +86,9 @@ impl BridgeTerrain {
         self.stage.facts()
     }
 
+    #[cfg(test)]
     pub(crate) fn section_summaries(&self) -> Vec<SectionSummary> {
         self.stage.section_summaries()
-    }
-
-    pub(crate) fn summary_json(&self) -> String {
-        let facts = self.facts();
-        let mut json = String::from("{\"status\":0,\"sections\":[");
-        for (index, summary) in self.section_summaries().iter().enumerate() {
-            if index > 0 {
-                json.push(',');
-            }
-            json.push_str(&format!(
-                "{{\"dimension\":{},\"x\":{},\"y\":{},\"z\":{},\"revision\":{},\"surfaces\":{}}}",
-                summary.coord.dimension,
-                summary.coord.x,
-                summary.coord.y,
-                summary.coord.z,
-                summary.revision,
-                summary.surfaces
-            ));
-        }
-        json.push_str(&format!(
-            "],\"facts\":{{\"epoch\":{},\"frames\":{},\"resets\":{},\"packed_input_bytes\":{},\
-\"expanded_output_bytes\":{},\"prepare_duration_ns\":{},\"upload_duration_ns\":{},\
-\"uploads_applied\":{},\"uploads_failed\":{},\"uploads_discarded\":{},\"reclaimed_sections\":{},\
-\"producer_drops_applied\":{},\"live_sections\":{},\"live_surfaces\":{},\"live_rids\":{},\
-\"peak_sections\":{},\"peak_surfaces\":{},\"peak_rids\":{}}}}}",
-            facts.epoch,
-            facts.frames,
-            facts.resets,
-            facts.packed_input_bytes,
-            facts.expanded_output_bytes,
-            facts.prepare_duration.as_nanos(),
-            facts.upload_duration.as_nanos(),
-            facts.uploads_applied,
-            facts.uploads_failed,
-            facts.uploads_discarded,
-            facts.reclaimed_sections,
-            facts.producer_drops_applied,
-            facts.live_sections,
-            facts.live_surfaces,
-            facts.live_rids,
-            facts.peak_sections,
-            facts.peak_surfaces,
-            facts.peak_rids
-        ));
-        json
     }
 
     fn replay_deferred(&mut self, summary: &mut TerrainIngestSummary) {

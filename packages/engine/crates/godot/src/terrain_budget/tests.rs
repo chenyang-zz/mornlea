@@ -440,7 +440,7 @@ fn terrain_budget_metrics_record_bytes_durations_and_peaks_honestly() {
     let (renderer, script) = ScriptedBackend::scripted_renderer();
     let worker = MeshWorker::with_decode(Box::new(move |packed: &[u64]| {
         thread::sleep(DECODE_FLOOR);
-        quad_decode::decode_pilot_section(packed)
+        quad_decode::decode_section(packed)
     }))
     .expect("slowed worker starts");
     let mut stage = TerrainBudgetStage::with_worker(worker, renderer);

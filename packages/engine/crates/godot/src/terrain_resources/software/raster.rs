@@ -117,7 +117,13 @@ struct Target<'a> {
     width: usize,
     height: usize,
     pixels: &'a mut [[f32; 4]],
-    linear: [f32; 256],
+    linear: &'static [f32; 256],
+}
+
+static LINEAR_LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+
+fn linear_lut() -> &'static [f32; 256] {
+    LINEAR_LUT.get_or_init(|| std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2)))
 }
 
 struct Material<'a> {
@@ -140,7 +146,7 @@ pub(super) fn render(
         width: camera.width,
         height: camera.height,
         pixels: output,
-        linear: std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2)),
+        linear: linear_lut(),
     };
     let level = if camera.daylight.is_finite() {
         camera.daylight.clamp(0.0, 1.0)
@@ -325,7 +331,7 @@ impl Target<'_> {
                 let gx = if x % 2 == 0 { 1.0 } else { -1.0 };
                 let gy = if row % 2 == 0 { 1.0 } else { -1.0 };
                 let area = footprint(dx, gx).max(footprint(dy, gy)) * 256.0;
-                if let Some(rgb) = material.sample(u as f32, v as f32, area as f32, &self.linear) {
+                if let Some(rgb) = material.sample(u as f32, v as f32, area as f32, self.linear) {
                     let light = (sample.light_over_w * w) as f32;
                     let [r, g, b] = rgb.map(|c| {
                         let x = light * c;

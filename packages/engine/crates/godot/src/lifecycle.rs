@@ -3,7 +3,8 @@ use std::sync::{Mutex, OnceLock};
 
 use godot_api::prelude::InitStage;
 
-const SUPPORTED_GODOT_API: (i64, i64) = (4, 7);
+const SUPPORTED_GODOT_API: (i64, i64) =
+    (crate::GODOT_API_MAJOR as i64, crate::GODOT_API_MINOR as i64);
 static RUNTIME_LIFECYCLE: OnceLock<Mutex<Lifecycle>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

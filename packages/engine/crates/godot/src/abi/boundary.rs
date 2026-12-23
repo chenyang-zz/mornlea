@@ -218,15 +218,8 @@ impl BoundaryValue {
     }
 }
 
-/// A required struct field.
+/// A struct field that must be present (nullable fields still require the key).
 fn required<'a>(value: &'a BoundaryValue, name: &str) -> Result<&'a BoundaryValue, ClientError> {
-    value.field(name).ok_or(ClientError::InvalidInput)
-}
-
-/// An optional field: present-and-null and absent are both `None` only
-/// when the caller says null is legal; the facade carries every optional
-/// field explicitly, so a missing key is a shape error.
-fn optional<'a>(value: &'a BoundaryValue, name: &str) -> Result<&'a BoundaryValue, ClientError> {
     value.field(name).ok_or(ClientError::InvalidInput)
 }
 

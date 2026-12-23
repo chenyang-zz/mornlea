@@ -293,30 +293,8 @@ pub(super) fn world_view(view: &WorldUiView) -> BoundaryValue {
         WorldUiView::Task(task) => BoundaryValue::tagged(
             "Task",
             BoundaryValue::fields([
-                (
-                    "observation",
-                    BoundaryValue::fields([
-                        ("epoch", u64_text(task.observation().epoch().get())),
-                        (
-                            "confirmed_revision",
-                            u64_text(task.observation().confirmed_revision().get()),
-                        ),
-                        (
-                            "ordinal",
-                            BoundaryValue::Int(i64::from(task.observation().ordinal())),
-                        ),
-                    ]),
-                ),
-                (
-                    "companion",
-                    BoundaryValue::fields([
-                        ("id", hex_text(&task.companion().id().bytes())),
-                        (
-                            "name",
-                            BoundaryValue::Text(task.companion().name().as_str().to_string()),
-                        ),
-                    ]),
-                ),
+                ("observation", observation_key(task.observation())),
+                ("companion", companion_speaker(task.companion())),
                 (
                     "command",
                     BoundaryValue::Text(task.command().as_str().to_string()),

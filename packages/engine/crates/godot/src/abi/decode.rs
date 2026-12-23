@@ -65,12 +65,10 @@ pub fn decode_endpoint(value: &BoundaryValue) -> Result<Endpoint, ClientError> {
         }
         "Tcp" => {
             payload.exact_fields(&["host", "port"])?;
-            let host = required(payload, "host")?.as_text()?.to_string();
+            let host = required(payload, "host")?.as_text()?;
             let port = u16_from(required(payload, "port")?)?;
-            let address: std::net::SocketAddr = format!("{host}:{port}")
-                .parse()
-                .map_err(|_| ClientError::InvalidInput)?;
-            Ok(Endpoint::Tcp(address))
+            let ip: std::net::IpAddr = host.parse().map_err(|_| ClientError::InvalidInput)?;
+            Ok(Endpoint::Tcp(std::net::SocketAddr::new(ip, port)))
         }
         _ => Err(ClientError::InvalidInput),
     }
@@ -360,11 +358,11 @@ fn decode_action(value: &BoundaryValue) -> Result<InputAction, ClientError> {
     let intent_value = required(value, "intent")?;
     let (tag, payload) = intent_value.tag().ok_or(ClientError::InvalidInput)?;
     let intent = decode_intent_payload(tag, payload)?;
-    let container = match optional(value, "container")? {
+    let container = match required(value, "container")? {
         BoundaryValue::Null => None,
         token => Some(decode_container_token(token)?),
     };
-    let crafting = match optional(value, "crafting")? {
+    let crafting = match required(value, "crafting")? {
         BoundaryValue::Null => None,
         token => Some(decode_crafting_token(token)?),
     };
