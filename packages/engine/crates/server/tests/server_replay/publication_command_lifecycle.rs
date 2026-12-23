@@ -2046,7 +2046,7 @@ fn native_tool_outcome_bone_meal_late_selected() {
         live_placement_cells(&state, &[BlockPos::new(0, 66, 3)])[0]
             .unwrap()
             .block,
-        38
+        40
     );
     assert_eq!(
         projection_inventory_states(&events_for(&tick, owner)).len(),
@@ -2134,7 +2134,7 @@ fn native_held_mining_outcome_capacity_order_repeat() {
         17,
         held_outcome_control(true, std::f32::consts::PI),
     );
-    for elapsed in 1..=4 {
+    for elapsed in 1..=14 {
         let tick = state.advance_tick(TickBudget::full()).unwrap();
         held_outcome_active(&state, owner);
         assert!(matches!(
@@ -2486,6 +2486,7 @@ fn native_held_mining_outcome_quiet_controls() {
 #[test]
 fn native_held_mining_outcome_trusted_clear_only_staging() {
     let (mut state, owner, _, _) = scene(ContainerKind::Chest);
+    let actor = ActorKey::Player(owner);
     tool_outcome_stock(
         &mut state,
         owner,
@@ -2502,7 +2503,6 @@ fn native_held_mining_outcome_trusted_clear_only_staging() {
     });
     let inventory = record(&state, owner);
     let chunks = state.residents().ready_snapshot();
-    let next_tick = state.next_tick();
     submit(
         &mut state,
         owner,
@@ -2522,6 +2522,16 @@ fn native_held_mining_outcome_trusted_clear_only_staging() {
             },
         })),
     );
+    for elapsed in 1..=9 {
+        state.advance_tick(TickBudget::full()).unwrap();
+        assert!(matches!(
+            state.settled_read().unwrap().mining(actor).unwrap().state,
+            server::contracts::MiningEntry::Active { ticks, .. } if ticks == elapsed
+        ));
+        assert_eq!(record(&state, owner), inventory);
+        assert_eq!(state.residents().ready_snapshot(), chunks);
+    }
+    let next_tick = state.next_tick();
     let want = Err(ServerError::Internal {
         invariant: "mining staging",
     });
