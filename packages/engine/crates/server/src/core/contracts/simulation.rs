@@ -31,6 +31,20 @@ pub struct CompletedCompanionMine {
     pub tick: u64,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostileWanderGoal {
+    Stroll(BlockPos),
+    FleeSun(BlockPos),
+}
+
+impl HostileWanderGoal {
+    pub const fn target(self) -> BlockPos {
+        match self {
+            Self::Stroll(pos) | Self::FleeSun(pos) => pos,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HostileAux {
     pub no_action_ticks: u16,
@@ -41,7 +55,7 @@ pub struct HostileAux {
     pub strafe_time: i32,
     pub strafe_clockwise: bool,
     pub strafe_back: bool,
-    pub stroll_target: Option<BlockPos>,
+    pub wander: Option<HostileWanderGoal>,
     pub look_ticks: u16,
     pub look_yaw: f32,
     pub fresh: bool,
@@ -58,7 +72,7 @@ impl HostileAux {
             strafe_time: -1,
             strafe_clockwise: false,
             strafe_back: false,
-            stroll_target: None,
+            wander: None,
             look_ticks: 0,
             look_yaw: 0.0,
             fresh: false,

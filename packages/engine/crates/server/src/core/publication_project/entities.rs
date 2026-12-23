@@ -87,9 +87,6 @@ pub(super) fn emit_hostiles(
     }
 }
 
-/// Passive despawn, spawn and survivor state batches. Despawns publish the
-/// died reason for resident death-settlement removals and the vanished reason
-/// otherwise (live view exit, missing actor, or quiet movement termination).
 pub(super) fn emit_passives(
     view_list: &mut [SessionView],
     observers: &[Observer],

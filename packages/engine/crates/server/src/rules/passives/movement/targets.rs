@@ -5,8 +5,6 @@ const STROLL_TARGET_SALT: u64 = 0x434F_5753_5452_5447;
 const TEMPT_RADIUS_SQ: f32 = 10.0 * 10.0;
 const LOOK_AT_PLAYER_RADIUS_SQ: f32 = 6.0 * 6.0;
 
-/// Online player snapshot collected once per passive phase and shared across
-/// spawn admission, no-action tracking, temptation, and idle look-at queries.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::rules::passives) struct PassivePlayerFact {
     pub(in crate::rules::passives) session: SessionKey,
@@ -16,7 +14,6 @@ pub(in crate::rules::passives) struct PassivePlayerFact {
     pub(in crate::rules::passives) holding_wheat: bool,
 }
 
-/// Collects online players once in ascending session order.
 pub(in crate::rules::passives) fn collect_passive_players(
     view: &AuthorityReadView<'_>,
 ) -> Vec<PassivePlayerFact> {
@@ -42,7 +39,6 @@ pub(in crate::rules::passives) fn collect_passive_players(
     players
 }
 
-/// Minimum 3D squared distance to any active same-dimension player.
 pub(super) fn nearest_player_dist_sq_3d(
     players: &[PassivePlayerFact],
     dimension: Dimension,
@@ -62,8 +58,6 @@ pub(super) fn nearest_player_dist_sq_3d(
     best
 }
 
-/// Nearest alive same-dimension player holding wheat within 10.0 blocks (3D),
-/// breaking ties by ascending `SessionKey`.
 pub(super) fn tempt_target(
     players: &[PassivePlayerFact],
     dimension: Dimension,
@@ -86,8 +80,6 @@ pub(super) fn tempt_target(
     best
 }
 
-/// Nearest alive same-dimension player within 6.0 blocks (3D) for `LookAtPlayer(6.0)`,
-/// breaking ties by ascending `SessionKey`.
 pub(super) fn look_at_player_target(
     players: &[PassivePlayerFact],
     dimension: Dimension,
@@ -110,8 +102,6 @@ pub(super) fn look_at_player_target(
     best.map(|(pos, _)| pos)
 }
 
-/// Horizon `Panic` (`default_random_pos(5, 4)`): deterministic standable cell
-/// within `dx in -5..=5, dy in -4..=4, dz in -5..=5`.
 pub(super) fn pick_panic_target(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -131,8 +121,6 @@ pub(super) fn pick_panic_target(
     )
 }
 
-/// Horizon `Stroll::avoiding_water` (`land_random_pos(10, 7)`): deterministic dry
-/// standable cell within `dx in -10..=10, dy in -7..=7, dz in -10..=10`.
 pub(super) fn pick_stroll_target(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

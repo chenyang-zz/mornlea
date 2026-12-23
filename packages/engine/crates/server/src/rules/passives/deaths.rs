@@ -2,7 +2,6 @@ use super::*;
 
 const COW_DROP_SALT: u64 = 0x434F_5744_524F_5021;
 
-/// Deterministic Horizon Cow loot roll: `1..=3` raw beef.
 fn cow_raw_beef_count(seed: i64, world_time: u64, id: u64) -> u8 {
     let mut hash = splitmix64((seed as u64) ^ COW_DROP_SALT);
     hash = splitmix64(hash ^ world_time);
@@ -10,8 +9,6 @@ fn cow_raw_beef_count(seed: i64, world_time: u64, id: u64) -> u8 {
     1 + (hash % 3) as u8
 }
 
-/// Terminates every active resident whose health reached zero alongside its
-/// deterministic `1..=3` raw beef drop batch.
 pub(super) fn settle_deaths(
     ctx: &mut TickContext<'_>,
     keys: &[ActorKey],

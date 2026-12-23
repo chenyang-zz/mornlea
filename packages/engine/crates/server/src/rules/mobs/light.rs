@@ -1,5 +1,3 @@
-//! Reusable local block-light and sky-light solver for mob spawning and sunburn.
-
 use domain::{BlockPos, Dimension};
 use world::mob_rules::{
     block_emission, block_light_attenuation, blocks_direct_sky, is_block_opaque,
@@ -21,8 +19,6 @@ const UNOBSERVED: u16 = u16::MAX;
 const WORLD_MIN_Y: i32 = -64;
 const WORLD_MAX_Y: i32 = 320;
 
-/// Reusable scratch buffers for local 29x29x29 light queries.
-/// Owned by `AuthorityState` and loaned per phase so steady-state ticks allocate nothing.
 #[derive(Debug)]
 pub(crate) struct MobLightScratch {
     blocks: Vec<u16>,
@@ -63,8 +59,6 @@ fn window_origin(center: BlockPos) -> Result<[i32; 3], ServerError> {
     Ok([base_x, base_y, base_z])
 }
 
-/// Reports whether `pos` has an unobstructed vertical line to open sky (`sky_light == 15`).
-/// Uses `highest_non_air` to prune upward scans immediately on ready chunks.
 pub(crate) fn can_see_sky(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -101,8 +95,6 @@ pub(crate) fn can_see_sky(
     true
 }
 
-/// Computes local block light (`0..=15`) at `center` over a 29x29x29 window using
-/// one chunk-grouped box fill and descending-level bucket BFS.
 pub(crate) fn local_block_light(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -145,9 +137,6 @@ pub(crate) fn local_block_light(
     Ok(scratch.levels[CENTER_INDEX])
 }
 
-/// Computes local sky light (`0..=15`) at `center`.
-/// Fast-paths to `15` when `can_see_sky(center)` holds; otherwise seeds direct-sky cells
-/// across the 29x29 column footprint and propagates via descending-level bucket BFS.
 pub(crate) fn local_sky_light(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -228,8 +217,6 @@ pub(crate) fn local_sky_light(
         return Ok(0);
     }
 
-    // Direct level-15 downward sky rays through air/glass are already seeded above;
-    // every remaining neighbor transition attenuates by 1 (opaque cells block).
     propagate_buckets(scratch, |_| 1);
     Ok(scratch.levels[CENTER_INDEX])
 }

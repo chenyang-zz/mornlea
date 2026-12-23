@@ -1,7 +1,5 @@
 use super::*;
 
-/// Online player snapshot collected once per phase and shared across spawn,
-/// targeting, look-at, and despawn queries.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PlayerFact {
     pub(crate) session: SessionKey,
@@ -34,8 +32,6 @@ pub(crate) fn collect_active_players(
     Ok(players)
 }
 
-/// Resolves an already-owned target, dropping it if dead, in another dimension,
-/// or beyond `follow_range` (3D Euclidean distance).
 pub(super) fn owned_target_in(
     players: &[PlayerFact],
     entry: &HostileEntry,
@@ -54,8 +50,6 @@ pub(super) fn owned_target_in(
     })
 }
 
-/// Nearest alive same-dimension player within `follow_range` (3D), breaking exact
-/// distance ties by smaller `PlayerId` bytes for replay determinism.
 pub(crate) fn nearest_target_in(
     players: &[PlayerFact],
     dimension: Dimension,
@@ -85,7 +79,6 @@ pub(crate) fn nearest_target_in(
     nearest.map(|(player, _)| player)
 }
 
-/// Nearest alive same-dimension player for idle `LookAtPlayer`.
 pub(super) fn nearest_look_player(
     players: &[PlayerFact],
     dimension: Dimension,
@@ -95,7 +88,6 @@ pub(super) fn nearest_look_player(
     nearest_target_in(players, dimension, position, max_range)
 }
 
-/// Minimum 3D squared distance to any active same-dimension player for despawn.
 pub(super) fn nearest_player_dist_sq_3d(
     players: &[PlayerFact],
     dimension: Dimension,

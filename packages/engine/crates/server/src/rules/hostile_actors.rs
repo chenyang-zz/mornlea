@@ -20,8 +20,8 @@ use world::mob_rules::{
 use crate::core::actor_motion::{checked_floor, step_mob, submersion_state};
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ChunkKey,
-    CombatRuntime, EnvironmentState, HostileAux, PathState, PhaseReport, RuleCall, RuleEffect,
-    RulePhase, ServerError, SessionKey,
+    CombatRuntime, EnvironmentState, HostileAux, HostileWanderGoal, PathState, PhaseReport,
+    RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::state::{AuthorityReadView, TickContext};
 use crate::rules::combat;
@@ -34,20 +34,13 @@ use crate::rules::mobs::{
 };
 use crate::rules::player_survival::SurvivalDifficulty;
 
-/// Hard server ceiling on active hostile residents across both species.
 const MAX_HOSTILES: usize = 64;
-/// Horizon Overworld monster category limit (`SpawnCategory::Monster`, 70).
 const MONSTER_CATEGORY_LIMIT: usize = 70;
-/// Rehash budget for spawn ID conflicts.
 const SPAWN_MAX_REHASHES: usize = 64;
-/// World height bounds (`-64..320`).
 const WORLD_MIN_Y: i32 = -64;
 const WORLD_MAX_Y: i32 = 320;
-/// Periodic replan cadence after a successful chase path.
 const REPATH_PERIOD_TICKS: u64 = 20;
-/// Horizon `BowAttack` strafe activation radius (`15.0` blocks).
 const BOW_RADIUS_SQ: f32 = 15.0 * 15.0;
-/// Path window radii (33x9x33 cells around standing block).
 const WINDOW_HORIZONTAL_RADIUS: i32 = 16;
 const WINDOW_VERTICAL_RADIUS: i32 = 4;
 const PLAYER_WIDTH: f32 = PLAYER_WIDTH_F64 as f32;

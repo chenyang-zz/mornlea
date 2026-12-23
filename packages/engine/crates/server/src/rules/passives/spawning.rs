@@ -7,7 +7,6 @@ const SPAWN_CHUNK_DISTANCE_SQ: f64 = 128.0 * 128.0;
 const SPAWN_ANCHOR_CHUNK_RADIUS: i64 = 8;
 const MAX_PACK_SIZE: u64 = 4;
 
-/// Active passive keys in ascending stable-id order.
 pub(super) fn resident_keys(ctx: &TickContext<'_>) -> Vec<ActorKey> {
     let mut keys: Vec<ActorKey> = ctx
         .read()
@@ -22,7 +21,6 @@ pub(super) fn resident_keys(ctx: &TickContext<'_>) -> Vec<ActorKey> {
     keys
 }
 
-/// Admits runtime-less restored passives with fresh zeroed AI state.
 pub(super) fn admit_residents(
     ctx: &mut TickContext<'_>,
     keys: &[ActorKey],
@@ -44,11 +42,6 @@ pub(super) fn admit_residents(
     Ok(())
 }
 
-/// Horizon `5c0aadc` natural creature pack spawning (`natural_spawning.rs`,
-/// `spawn_selection.rs:1358-1464`, `spawn_rules.rs`): 400-tick Overworld
-/// cadence, chunk-scaled category cap (`10 * chunks / 289`, clamped to `32`),
-/// bright grass surface (`is_bright_for_animal`), `24..=128` 3D player distance,
-/// and deterministic `1..=4` pack walk.
 pub(super) fn advance_spawn(
     ctx: &mut TickContext<'_>,
     environment: &EnvironmentState,
@@ -247,8 +240,6 @@ fn validate_spawn_column(
     Ok(Some((y, candidate)))
 }
 
-/// Finds the topmost valid animal standing cell using `highest_non_air` to avoid
-/// scanning empty sky above terrain while still supporting lit indoor grass.
 fn find_animal_spawn_y(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

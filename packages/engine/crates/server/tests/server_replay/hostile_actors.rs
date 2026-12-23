@@ -1792,7 +1792,7 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
     let drop_id = (1u64..100)
         .find(|&id| {
             let h = splitmix64(splitmix64((SEED as u64) ^ 1000) ^ id);
-            (h % 3) > 0
+            !h.is_multiple_of(3)
         })
         .expect("id with rotten flesh drop");
     for ready_loot in [true, false] {
@@ -2043,7 +2043,7 @@ fn geometry_spawn_light_window_refuses() {
         .find(|&t| {
             let h0 = splitmix64((SEED as u64) ^ t);
             let h1 = splitmix64(h0);
-            (h0 as usize) % 5 == 0 && (h1 & 15) < 14
+            (h0 as usize).is_multiple_of(5) && (h1 & 15) < 14
         })
         .expect("min-edge candidate tick");
     let mut state = authority();
@@ -3313,10 +3313,8 @@ fn hostile_drops_three_blocks_to_chase_target() {
         path.waypoints
     );
 
-    let mut time = 1001;
-    for _ in 0..60 {
+    for time in 1001..1061 {
         cadence_tick(&mut state, time);
-        time += 1;
     }
     let body = cadence_body(&state);
     assert!(
@@ -3364,10 +3362,8 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
             "open door path must traverse doorway: {:?}",
             path.waypoints
         );
-        let mut time = 1001;
-        for _ in 0..80 {
+        for time in 1001..1081 {
             cadence_tick(&mut state, time);
-            time += 1;
         }
         let pos = cadence_body(&state).position;
         assert!(
@@ -3409,10 +3405,8 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
             Some(&expect_last),
             "door_lower={door_lower}"
         );
-        let mut time = 1001;
-        for _ in 0..40 {
+        for time in 1001..1041 {
             cadence_tick(&mut state, time);
-            time += 1;
         }
         let pos = cadence_body(&state).position;
         assert!(
@@ -3426,17 +3420,11 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
 fn hostile_detours_around_low_side_ceilings_to_climb_step() {
     let (mut state, _) = cadence_seed([104.5, 41.0, 101.5], 1000, true);
     mutate_ready_blocks(&mut state, |pos| {
-        if pos.y() == 40 && (101..=105).contains(&pos.x()) && pos.z() == 101 {
-            Some(STONE)
-        } else if pos.y() == 42
-            && ((pos.x() == 101 && pos.z() == 100) || (pos.x() == 100 && pos.z() == 101))
-        {
-            Some(STONE)
-        } else if (103..=105).contains(&pos.x()) && pos.z() == 100 && (40..=43).contains(&pos.y()) {
-            Some(STONE)
-        } else {
-            None
-        }
+        let is_stone = (pos.y() == 40 && (101..=105).contains(&pos.x()) && pos.z() == 101)
+            || (pos.y() == 42
+                && ((pos.x() == 101 && pos.z() == 100) || (pos.x() == 100 && pos.z() == 101)))
+            || ((103..=105).contains(&pos.x()) && pos.z() == 100 && (40..=43).contains(&pos.y()));
+        is_stone.then_some(STONE)
     });
     cadence_tick(&mut state, 1000);
     let path = cadence_path(&state).expect("detour path onto raised platform must succeed");
@@ -3450,11 +3438,9 @@ fn hostile_detours_around_low_side_ceilings_to_climb_step() {
         path.waypoints
     );
 
-    let mut time = 1001;
     let mut reached_platform = false;
-    for _ in 0..120 {
+    for time in 1001..1121 {
         cadence_tick(&mut state, time);
-        time += 1;
         let body = cadence_body(&state);
         if (body.position[1] - 41.0).abs() < 1e-3
             && (body.position[0] - 104.5).hypot(body.position[2] - 101.5) <= 2.0

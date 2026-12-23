@@ -42,7 +42,6 @@ const BONE_THROWER_DROP_SALT: u64 = 0x4855_524C_4452_4F50;
 const BOW_DROP_NUMERATOR: u64 = 85;
 const BOW_DROP_DENOMINATOR: u64 = 1000;
 
-/// Deterministic Horizon Zombie loot roll: `0..=2` rotten flesh.
 pub(super) fn nightwalker_rotten_flesh_count(seed: i64, world_time: u64, id: u64) -> u8 {
     let mut hash = splitmix64((seed as u64) ^ NIGHTWALKER_DROP_SALT);
     hash = splitmix64(hash ^ world_time);
@@ -50,8 +49,6 @@ pub(super) fn nightwalker_rotten_flesh_count(seed: i64, world_time: u64, id: u64
     (hash % 3) as u8
 }
 
-/// Deterministic Horizon Skeleton loot rolls: `0..=2` bones, `0..=2` arrows,
-/// and `85/1000` (`8.5%`) intact bow.
 pub(super) fn bone_thrower_rolls(seed: i64, world_time: u64, id: u64) -> (u8, u8, bool) {
     let mut hash = splitmix64((seed as u64) ^ BONE_THROWER_DROP_SALT);
     hash = splitmix64(hash ^ world_time);
@@ -64,7 +61,6 @@ pub(super) fn bone_thrower_rolls(seed: i64, world_time: u64, id: u64) -> (u8, u8
     (bones, arrows, bow)
 }
 
-/// Deterministic Horizon hostile death drop batch for one killed hostile.
 pub(super) fn hostile_loot_batch(kind: u8, seed: i64, world_time: u64, id: u64) -> Vec<ItemStack> {
     if HostileKind::from_wire(kind) == Some(HostileKind::BoneThrower) {
         let (bones, arrows, bow) = bone_thrower_rolls(seed, world_time, id);

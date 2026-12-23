@@ -10,9 +10,6 @@ const STROLL_MAX_NO_ACTION_TICKS: u16 = 100;
 const STROLL_INTERVAL: u64 = 120;
 const LOOK_ROLL_DENOMINATOR: u64 = 50;
 
-/// Horizon `FleeSun::hide_pos` (`goals.rs:2659-2672`): try up to 10 deterministic
-/// offsets in `dx in -10..=10, dy in -3..=3, dz in -10..=10` for an observed dry
-/// standable cell that cannot see the sky.
 pub(super) fn pick_flee_sun_target(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -50,8 +47,6 @@ pub(super) fn pick_flee_sun_target(
     None
 }
 
-/// Horizon `Stroll::avoiding_water` (`goals/stroll.rs`): when `no_action_ticks < 100`
-/// and a `1/120` roll hits, pick a dry standable cell within `±10` horiz / `±7` vert.
 pub(super) fn pick_stroll_target(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -98,7 +93,6 @@ pub(super) fn pick_stroll_target(
     None
 }
 
-/// Idle `LookAtPlayer(8.0)` / `RandomLookAround` yaw selection when standing still.
 pub(super) fn idle_look_yaw(
     players: &[PlayerFact],
     entry: &mut HostileEntry,

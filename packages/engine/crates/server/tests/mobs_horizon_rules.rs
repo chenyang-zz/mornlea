@@ -1,9 +1,3 @@
-//! Horizon `5c0aadc` behavioral integration tests for hostile and passive mobs:
-//! natural monster and creature pack spawning, despawn tiers, sunlight burn &
-//! fire cadence, BoneThrower `FleeSun` and `BowAttack`, follow range, melee
-//! reach, water `Float`, idle `Stroll`, Cow `Panic` / `Tempt` / `LookAtPlayer`,
-//! grazing/home removal, combat `no_action_ticks` reset, and loot.
-
 use domain::blocks::{
     AIR, BEDROCK, DIRT, GLASS, GRASS, LEAVES, LIGHT_BLOCK, STONE, TORCH_STANDING, WATER_SOURCE,
 };
@@ -19,11 +13,12 @@ use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     BlockWrite, ChunkKey, CombatRuntime, EnvironmentState, HostileAux, HostileMeleeBatch,
-    InventoryRecord, PassiveAux, RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits,
-    SessionKey, SystemRule, TickBudget, TransportKind,
+    HostileWanderGoal, InventoryRecord, PassiveAux, RuleCall, RuleEffect, RulePhase, RuleTunables,
+    ServerLimits, SessionKey, SystemRule, TickBudget, TransportKind,
 };
 use server::core::state::{AuthorityState, TickContext};
 use server::core::world::ReadyChunk;
+use server::rules::player_survival::SurvivalDifficulty;
 use server::rules::{hostile_actions, hostile_actors, hostile_outcomes, passives};
 use storage::{
     Chunk, ContainerSnapshot, HostileMob, ItemStack, PassiveMob, PlayerId as StoredPlayerId,
@@ -35,11 +30,10 @@ const YEAR_TICKS: u64 = 288_000;
 const NIGHTWALKER: u8 = 0;
 const BONE_THROWER: u8 = 1;
 
-// Wire difficulty encoding from `rules/player_survival/policy.rs`.
-const DIFF_NORMAL: u8 = 0;
-const DIFF_PEACEFUL: u8 = 1;
-const DIFF_HARD: u8 = 2;
-const DIFF_EASY: u8 = 3;
+const DIFF_NORMAL: u8 = SurvivalDifficulty::Normal.to_wire();
+const DIFF_PEACEFUL: u8 = SurvivalDifficulty::Peaceful.to_wire();
+const DIFF_HARD: u8 = SurvivalDifficulty::Hard.to_wire();
+const DIFF_EASY: u8 = SurvivalDifficulty::Easy.to_wire();
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -391,8 +385,6 @@ fn monster_spawning_darkness_weather_and_daylight_gates() {
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
             .expect("player");
-        // Load 6 ready chunks along +x (distance 32..=128 blocks) so
-        // spawnable_chunks >= 5 and cap >= 1.
         for (idx, cx) in (2..=7).enumerate() {
             preload_surface_chunk(&mut ctx, cx, 0, 10 + idx as u64, GRASS, roof_y);
         }
@@ -431,7 +423,6 @@ fn monster_spawning_darkness_weather_and_daylight_gates() {
 
 #[test]
 fn monster_spawning_rejects_torch_light_close_players_and_invalid_surfaces() {
-    // 1. Torch light (`block_light > 0`) blocks an otherwise-spawning night tick.
     let mut found = None;
     {
         let mut state = authority();
@@ -453,7 +444,6 @@ fn monster_spawning_rejects_torch_light_close_players_and_invalid_surfaces() {
                     found = Some((tick, x, z));
                     break;
                 }
-                // Remove out-of-range test candidate so next tick retries cleanly.
                 let mut dead = find_hostile(&ctx, mob.id).clone();
                 dead.lifecycle = ActorLifecycle::Dead;
                 ctx.stage(RuleEffect::Actor(dead)).expect("clear mob");
@@ -488,15 +478,12 @@ fn monster_spawning_rejects_torch_light_close_players_and_invalid_surfaces() {
         );
     }
 
-    // 2. Every column within < 24 blocks of a player is refused.
     {
         let mut state = authority();
         let s1 = admit_session(&mut state, 1, "close-a");
         let s2 = admit_session(&mut state, 2, "close-b");
         let s3 = admit_session(&mut state, 3, "close-c");
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-        // Five chunks at (0,0), (1,0), (-1,0), (0,1), (0,-1): three players
-        // cover the entire 48x48 cross within < 24 blocks of every cell.
         ctx.stage(RuleEffect::Actor(player_actor(s1, 1, [8.5, 1.0, 8.5])))
             .expect("p1");
         ctx.stage(RuleEffect::Actor(player_actor(s2, 2, [-8.5, 1.0, 8.5])))
@@ -519,7 +506,6 @@ fn monster_spawning_rejects_torch_light_close_players_and_invalid_surfaces() {
         }
     }
 
-    // 3. Invalid spawn surfaces (glass, leaves, bedrock, water) never admit spawns.
     for surface in [GLASS, LEAVES, BEDROCK, WATER_SOURCE] {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "surface");
@@ -542,9 +528,6 @@ fn monster_spawning_rejects_torch_light_close_players_and_invalid_surfaces() {
 
 #[test]
 fn monster_spawning_respects_chunk_scaled_category_cap() {
-    // Horizon Overworld monster cap = 70 * spawnable_chunks / 289:
-    // - 5 spawnable chunks -> cap = 1 (1 resident blocks a 2nd)
-    // - 9 spawnable chunks -> cap = 2 (1 resident allows a 2nd, 2 blocks a 3rd)
     let try_spawn_with = |chunk_count: i32, existing: usize| -> bool {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "cap");
@@ -585,7 +568,6 @@ fn monster_spawning_respects_chunk_scaled_category_cap() {
 
 #[test]
 fn hostile_despawn_peaceful_distance_tiers_and_no_player_residency() {
-    // 1. Peaceful clears existing hostiles immediately with no loot.
     {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -620,7 +602,6 @@ fn hostile_despawn_peaceful_distance_tiers_and_no_player_residency() {
         assert!(ctx.events().is_empty());
     }
 
-    // 2. > 128 blocks instant despawn (no loot).
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "far");
@@ -642,7 +623,6 @@ fn hostile_despawn_peaceful_distance_tiers_and_no_player_residency() {
         assert!(ctx.events().is_empty());
     }
 
-    // 3. < 32 blocks resets no_action_ticks to 0 and keeps mob alive.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "near");
@@ -664,7 +644,6 @@ fn hostile_despawn_peaceful_distance_tiers_and_no_player_residency() {
         assert_eq!(find_hostile_body(&ctx, 11).no_action_ticks, 0);
     }
 
-    // 4. 32..=128 blocks increments no_action_ticks and despawns on 1/800 past 600.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "mid");
@@ -709,7 +688,6 @@ fn hostile_despawn_peaceful_distance_tiers_and_no_player_residency() {
         assert!(ctx.events().is_empty());
     }
 
-    // 5. No player in dimension keeps hostile resident and increments no_action_ticks.
     {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -734,8 +712,6 @@ fn hostile_despawn_peaceful_distance_tiers_and_no_player_residency() {
 
 #[test]
 fn undead_sunburn_ignition_fire_cadence_shade_and_wet_extinguish() {
-    // 1. Bright daylight ignition sets fire_ticks = 160 without immediate damage,
-    // then under a solid roof existing fire deals 1 damage every 20 ticks until 0.
     {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -768,14 +744,11 @@ fn undead_sunburn_ignition_fire_cadence_shade_and_wet_extinguish() {
         }
         let start = ignited_tick.expect("sunlight ignites exposed undead");
 
-        // Move under a solid stone roof: stops re-ignition while existing 160 ticks
-        // deal 8 fire hits (at fire_ticks = 160, 140, ..., 20) and then stop.
         observe(&mut ctx, BlockPos::new(2, 5, 2), STONE);
         let mut damage_ticks = Vec::new();
         let mut prev_health = 20.0;
         for step in 1..=170u64 {
             stage_env(&mut ctx, start + step, DIFF_NORMAL, Weather::Clear);
-            // Run Combat phase each tick so hurt_cooldown decays across 20-tick cadence.
             let empty_batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).expect("empty");
             hostile_outcomes::advance(&mut ctx, &empty_batch).expect("combat decay");
             hostile_actors::run(&mut ctx, call(RulePhase::HostileBurnDistant))
@@ -797,7 +770,6 @@ fn undead_sunburn_ignition_fire_cadence_shade_and_wet_extinguish() {
         assert_eq!(final_body.health, 12.0);
     }
 
-    // 2. Water and exposed rain both extinguish burning undead immediately.
     for (label, water, weather) in [
         ("water", true, Weather::Clear),
         ("rain", false, Weather::Rain),
@@ -839,8 +811,6 @@ fn bone_thrower_flees_sun_toward_shade_when_burning_without_target() {
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     stage_env(&mut ctx, 6000, DIFF_NORMAL, Weather::Clear);
     preload_flat_arena(&mut ctx, 6, 6, 39);
-    // Build a stone roof at y = 43 over x in 103..=109, z in 97..=104 so shade
-    // sits within FleeSun's ±10 horizontal search radius.
     for x in 103..=109 {
         for z in 97..=104 {
             let pos = BlockPos::new(x, 43, z);
@@ -881,11 +851,80 @@ fn bone_thrower_flees_sun_toward_shade_when_burning_without_target() {
         "burning BoneThrower without target must path into nearby shade, ended at {:?}",
         find_hostile_body(&ctx, 30).position
     );
+
+    let mut preempt_state = authority();
+    let mut preempt_ctx = TickContext::harness(&mut preempt_state, TickBudget::full());
+    stage_env(&mut preempt_ctx, 6000, DIFF_NORMAL, Weather::Clear);
+    preload_flat_arena(&mut preempt_ctx, 6, 6, 39);
+    for x in 103..=109 {
+        for z in 97..=104 {
+            let pos = BlockPos::new(x, 43, z);
+            let observed = preempt_ctx
+                .read()
+                .observation(Dimension::OVERWORLD, pos)
+                .expect("roof cell");
+            preempt_ctx
+                .transaction()
+                .try_system(
+                    SystemRule::Support,
+                    vec![BlockWrite::try_new(observed, STONE).expect("roof write")],
+                )
+                .expect("place roof");
+        }
+    }
+    preempt_ctx
+        .stage(RuleEffect::Actor(hostile_actor(
+            31,
+            [100.5, 40.0, 100.5],
+            BONE_THROWER,
+            20.0,
+            160,
+            0,
+        )))
+        .expect("skeleton with sunlit stroll");
+    let mut strolling_aux = HostileAux::restored(0, 160);
+    strolling_aux.wander = Some(HostileWanderGoal::Stroll(BlockPos::new(92, 40, 100)));
+    let mut rt = hostile_runtime(31, strolling_aux);
+    rt.path = Some(server::contracts::PathState {
+        generation: 1,
+        target: BlockPos::new(92, 40, 100),
+        revisions: vec![],
+        waypoints: (92..=99).rev().map(|x| BlockPos::new(x, 40, 100)).collect(),
+        cursor: 0,
+        next_repath_tick: 6020,
+        reached: true,
+    });
+    preempt_ctx
+        .stage(RuleEffect::Runtime(rt))
+        .expect("sunlit stroll runtime");
+
+    let mut preempted_with_flee_sun = false;
+    let mut preempted_into_shade = false;
+    for t in 0..80u64 {
+        stage_env(&mut preempt_ctx, 6000 + t, DIFF_NORMAL, Weather::Clear);
+        hostile_actors::run(&mut preempt_ctx, call(RulePhase::HostileMotion))
+            .expect("preempt flee sun step");
+        if matches!(
+            find_hostile_aux(&preempt_ctx, 31).wander,
+            Some(HostileWanderGoal::FleeSun(_))
+        ) {
+            preempted_with_flee_sun = true;
+        }
+        let pos = find_hostile_body(&preempt_ctx, 31).position;
+        if (103.0..=110.0).contains(&pos[0]) && (97.0..=105.0).contains(&pos[2]) {
+            preempted_into_shade = true;
+            break;
+        }
+    }
+    assert!(
+        preempted_with_flee_sun && preempted_into_shade,
+        "burning BoneThrower must preempt sunlit stroll with FleeSun and reach shade, ended at {:?}",
+        find_hostile_body(&preempt_ctx, 31).position
+    );
 }
 
 #[test]
 fn hostile_follow_range_and_melee_reach_boundaries() {
-    // 1. Follow range: Nightwalker 35.0 blocks vs BoneThrower 16.0 blocks.
     for (kind, inside_dist, outside_dist) in [
         (NIGHTWALKER, 34.0_f32, 36.0_f32),
         (BONE_THROWER, 15.5, 17.0),
@@ -920,7 +959,6 @@ fn hostile_follow_range_and_melee_reach_boundaries() {
         }
     }
 
-    // 2. Melee reach boundaries (`within_melee_range` horizontal & vertical).
     for (label, player_pos, expect_hit) in [
         ("horiz_inside_1.4", [101.9, 40.0, 100.5], true),
         ("horiz_outside_1.5", [102.0, 40.0, 100.5], false),
@@ -970,7 +1008,6 @@ fn hostile_follow_range_and_melee_reach_boundaries() {
 
 #[test]
 fn bone_thrower_bow_draw_difficulty_interval_spread_and_strafing() {
-    // 1. 20-tick draw + difficulty cooldown (Hard 20 vs Normal/Easy 40) + spread ordering.
     let run_bow_cadence = |difficulty: u8| -> (Vec<u64>, f32) {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "bow");
@@ -1005,7 +1042,6 @@ fn bone_thrower_bow_draw_difficulty_interval_spread_and_strafing() {
                 fire_ticks.push(tick);
             }
         }
-        // Sample lateral spread across 16 distinct BoneThrower IDs ready to fire.
         let mut max_lateral_dev = 0.0_f32;
         for id in 500..516u64 {
             let mut s = authority();
@@ -1045,12 +1081,9 @@ fn bone_thrower_bow_draw_difficulty_interval_spread_and_strafing() {
     let (normal_shots, normal_spread) = run_bow_cadence(DIFF_NORMAL);
     let (easy_shots, easy_spread) = run_bow_cadence(DIFF_EASY);
 
-    // First shot requires 20 ticks of drawing (`ticks 0..=19` -> fires at tick 20).
     assert_eq!(hard_shots[0], 20, "first shot fires after 20 draw ticks");
     assert_eq!(normal_shots[0], 20);
     assert_eq!(easy_shots[0], 20);
-    // Subsequent shot intervals: Hard = 20 cooldown + 20 draw = 40 ticks;
-    // Normal / Easy = 40 cooldown + 20 draw = 60 ticks.
     assert_eq!(hard_shots[1] - hard_shots[0], 40, "Hard interval is 20+20");
     assert_eq!(
         normal_shots[1] - normal_shots[0],
@@ -1063,7 +1096,6 @@ fn bone_thrower_bow_draw_difficulty_interval_spread_and_strafing() {
         "spread must scale with difficulty: hard={hard_spread}, normal={normal_spread}, easy={easy_spread}"
     );
 
-    // 2. Strafing once see_time >= 20: backs up when < 7.5 blocks, advances when > 12.99.
     for (label, player_x, expect_retreat) in [
         ("close_retreats", 103.5_f32, true),
         ("far_advances", 114.5_f32, false),
@@ -1122,7 +1154,6 @@ fn bone_thrower_bow_draw_difficulty_interval_spread_and_strafing() {
 
 #[test]
 fn hostile_water_float_idle_stroll_and_combat_no_action_reset() {
-    // 1. Water Float: submerged hostile applies upward buoyancy jump rolls.
     {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1163,8 +1194,6 @@ fn hostile_water_float_idle_stroll_and_combat_no_action_reset() {
         );
     }
 
-    // 2. Idle Stroll: unengaged hostile with no_action_ticks < 100 strolls onto dry
-    // ground (never water); with no_action_ticks >= 100 it never initiates a stroll.
     {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1183,7 +1212,10 @@ fn hostile_water_float_idle_stroll_and_combat_no_action_reset() {
         for t in 0..600u64 {
             stage_env(&mut ctx, 18_000 + t, DIFF_NORMAL, Weather::Clear);
             hostile_actors::run(&mut ctx, call(RulePhase::HostileMotion)).expect("stroll step");
-            if find_hostile_aux(&ctx, 61).stroll_target.is_some() {
+            if matches!(
+                find_hostile_aux(&ctx, 61).wander,
+                Some(HostileWanderGoal::Stroll(_))
+            ) {
                 strolled = true;
                 break;
             }
@@ -1210,13 +1242,12 @@ fn hostile_water_float_idle_stroll_and_combat_no_action_reset() {
             stage_env(&mut ctx, 18_000 + t, DIFF_NORMAL, Weather::Clear);
             hostile_actors::run(&mut ctx, call(RulePhase::HostileMotion)).expect("high-idle step");
             assert!(
-                find_hostile_aux(&ctx, 62).stroll_target.is_none(),
+                find_hostile_aux(&ctx, 62).wander.is_none(),
                 "no_action_ticks >= 100 suppresses new idle strolls"
             );
         }
     }
 
-    // 3. Dealing melee damage resets hostile no_action_ticks to 0.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "combat-reset");
@@ -1258,8 +1289,6 @@ fn hostile_water_float_idle_stroll_and_combat_no_action_reset() {
 
 #[test]
 fn hostile_loot_matches_horizon_zombie_and_skeleton_tables() {
-    // Settle kills in chunks of 10 per ReadyChunk (each chunk holds 32 drop slots,
-    // and each Skeleton drops at most 3 stacks), keeping fixture setup lean.
     let settle_batch = |kind: u8, ids: std::ops::RangeInclusive<u64>| -> Vec<Vec<ItemStack>> {
         let mut per_kill = Vec::new();
         let all_ids: Vec<u64> = ids.collect();
@@ -1297,7 +1326,6 @@ fn hostile_loot_matches_horizon_zombie_and_skeleton_tables() {
         per_kill
     };
 
-    // Nightwalker (Zombie): 0..=2 rotten flesh only.
     let mut flesh_seen = [false; 3];
     for stacks in settle_batch(NIGHTWALKER, 1..=200) {
         let mut flesh = 0u8;
@@ -1315,7 +1343,6 @@ fn hostile_loot_matches_horizon_zombie_and_skeleton_tables() {
         "0, 1, and 2 flesh counts observed"
     );
 
-    // BoneThrower (Skeleton): 0..=2 bone, 0..=2 arrow, ~8.5% intact bow.
     let bow_max = domain::durability_max(ITEM_BOW).expect("bow max durability");
     let mut bone_seen = [false; 3];
     let mut arrow_seen = [false; 3];
@@ -1364,10 +1391,6 @@ fn hostile_loot_matches_horizon_zombie_and_skeleton_tables() {
         "expected ~8.5% bow drop rate across 300 kills (~25), got {bow_drops}"
     );
 }
-
-// ---------------------------------------------------------------------
-// Horizon 5c0aadc passive cow behavioral tests
-// ---------------------------------------------------------------------
 
 fn passive_actor(id: u64, position: [f32; 3], health: f32) -> ActorRecord {
     let body = PassiveMob {
@@ -1502,7 +1525,6 @@ fn preload_lit_indoor_grass_chunk(
 
 #[test]
 fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
-    // 1. 400-tick cadence: ticks 1..399 never spawn; tick 400 spawns on sunlit grass with health 10.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "cadence");
@@ -1537,7 +1559,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
         }
     }
 
-    // 2. Overworld-only: Depths player and Depths chunks never spawn cows.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "depths");
@@ -1570,8 +1591,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
         }
     }
 
-    // 3. Surface and brightness: non-GRASS refuses; dark indoor grass (light <= 8) refuses;
-    // brightly lit indoor grass (LIGHT_BLOCK -> block_light >= 9) spawns.
     for surface in [DIRT, STONE, GLASS] {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "surface");
@@ -1596,8 +1615,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
             .expect("player");
-        // Load a 5x5 block of roofed grass chunks around cx=2..=6, cz=-2..=2 so interior chunks
-        // are completely enclosed from skylight (> 15 blocks from edge).
         let mut rev = 10u64;
         for cx in 2..=6 {
             for cz in -2..=2 {
@@ -1605,8 +1622,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
                 rev += 1;
             }
         }
-        // Place player above center so chunks (2..=6, -2..=2) are within 128 blocks;
-        // check interior spawns by roofing surrounding perimeter chunks too.
         for cx in 1..=7 {
             for cz in -3..=3 {
                 if (2..=6).contains(&cx) && (-2..=2).contains(&cz) {
@@ -1628,7 +1643,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
         assert_eq!(spawned, expect_spawn, "indoor grass {label}");
     }
 
-    // 4. < 24 blocks from any active player is refused.
     {
         let mut state = authority();
         let s1 = admit_session(&mut state, 1, "c1");
@@ -1657,8 +1671,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
         }
     }
 
-    // 5. Pack spawning (up to 4) bounded by chunk-scaled category cap `10 * chunks / 289`.
-    // 120 spawnable chunks -> cap = 10 * 120 / 289 = 4.
     {
         let mut max_single_tick_pack = 0usize;
         for seed_offset in 0..16u64 {
@@ -1667,8 +1679,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
             let mut ctx = TickContext::harness(&mut state, TickBudget::full());
             ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
                 .expect("player");
-            // 11x11 = 121 grass chunks in [-5..=5, -5..=5] (all centers < 128 blocks from origin),
-            // giving cap = (10 * 121) / 289 = 4.
             let mut rev = 10u64;
             for cx in -5..=5 {
                 for cz in -5..=5 {
@@ -1684,11 +1694,9 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
             max_single_tick_pack = max_single_tick_pack.max(count);
         }
         assert!(
-            max_single_tick_pack >= 2 && max_single_tick_pack <= 4,
+            (2..=4).contains(&max_single_tick_pack),
             "expected multi-cow pack spawn in 2..=4, got max {max_single_tick_pack}"
         );
-        // With 64 spawnable chunks (all centers strictly inside 128 blocks of origin) ->
-        // cap = (10 * 64) / 289 = 2: total residents reach 2 and stay capped at 2.
         let mut state = authority();
         let session = admit_session(&mut state, 1, "cap2");
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1715,8 +1723,6 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
 
 #[test]
 fn cow_never_grazes_never_home_rolls_back_and_never_far_despawns() {
-    // 1. Standing on grass for 1000+ ticks never turns grass to dirt, and > 128 blocks away
-    // never despawns (`removed_when_far = false`).
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "far-cow");
@@ -1760,7 +1766,6 @@ fn cow_never_grazes_never_home_rolls_back_and_never_far_despawns() {
         }
     }
 
-    // 2. Tempting a cow across 3+ chunks (> 48 blocks from spawn chunk) never rolls back.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "herder");
@@ -1796,7 +1801,6 @@ fn cow_never_grazes_never_home_rolls_back_and_never_far_despawns() {
         );
     }
 
-    // 3. Published PassiveState always carries `grazing: false`.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "pub-cow");
@@ -1896,7 +1900,6 @@ fn cow_panic_runs_at_2x_speed_interrupts_tempt_and_settles_after_window() {
     assert_eq!(post_hit_aux.panic_target, None);
     assert_eq!(post_hit_aux.no_action_ticks, 0);
 
-    // Clear knockback velocity so first Panic step measures pure Panic(2.0x) acceleration.
     let mut grounded = find_passive(&ctx, 80).clone();
     grounded.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([100.5, 40.0, 100.5]).unwrap(),
@@ -1922,13 +1925,11 @@ fn cow_panic_runs_at_2x_speed_interrupts_tempt_and_settles_after_window() {
     );
     let p1 = find_passive_body(&ctx, 80).position;
     let first_step_dist = ((p1[0] - 100.5).powi(2) + (p1[2] - 100.5).powi(2)).sqrt();
-    // Panic(2.0x): disp = 0.1 * (0.40^2 / 0.098) * 0.98 = 0.16 blocks vs Tempt(1.25x) 0.0625!
     assert!(
         first_step_dist > 0.14,
         "Panic(2.0x) step must be ~0.16 blocks (> Tempt 0.0625), got {first_step_dist}"
     );
 
-    // Run past the 40-tick hurt window until the cow finishes its final panic target and settles.
     for tick in 101..=220u64 {
         stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
         passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("panic run");
@@ -1948,7 +1949,6 @@ fn cow_tempt_wheat_10_block_3d_stop_2_5_and_100_tick_calm_down() {
     preload_flat_arena(&mut ctx, 6, 6, 39);
     ctx.preload_inventory(ActorKey::Player(session), wheat_inventory());
 
-    // 1. Outside 10.0 blocks (10.5 blocks): does not tempt.
     ctx.stage(RuleEffect::Actor(passive_actor(
         81,
         [100.5, 40.0, 100.5],
@@ -1970,7 +1970,6 @@ fn cow_tempt_wheat_10_block_3d_stop_2_5_and_100_tick_calm_down() {
     passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("outside 10");
     assert!(!find_passive_aux(&ctx, 81).tempting);
 
-    // 2. Inside 10.0 blocks (9.5 blocks > legacy 8.0): attracts at 1.25x speed.
     ctx.stage(RuleEffect::Actor(player_actor(
         session,
         1,
@@ -1985,7 +1984,6 @@ fn cow_tempt_wheat_10_block_3d_stop_2_5_and_100_tick_calm_down() {
         "wheat at 9.5 blocks attracts cow"
     );
 
-    // 3. Clearing wheat triggers 100-tick calm_down; re-holding wheat is ignored until 0.
     ctx.preload_inventory(ActorKey::Player(session), InventoryRecord::empty());
     stage_env(&mut ctx, 3, DIFF_NORMAL, Weather::Clear);
     passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("clear wheat");
@@ -1993,8 +1991,6 @@ fn cow_tempt_wheat_10_block_3d_stop_2_5_and_100_tick_calm_down() {
     assert!(!after_clear.tempting);
     assert_eq!(after_clear.tempt_calm_down, 100);
 
-    // Re-equip wheat immediately and keep player 5 blocks from the cow:
-    // ticks 4..=103 decrement calm_down 100 -> 0 without tempting.
     ctx.preload_inventory(ActorKey::Player(session), wheat_inventory());
     for step in 1..=100u64 {
         let cow_pos = find_passive_body(&ctx, 81).position;
@@ -2013,7 +2009,6 @@ fn cow_tempt_wheat_10_block_3d_stop_2_5_and_100_tick_calm_down() {
         );
         assert_eq!(aux.tempt_calm_down, (100 - step) as u16);
     }
-    // Tick 104: calm_down is 0 -> re-tempting engages!
     let cow_pos = find_passive_body(&ctx, 81).position;
     ctx.stage(RuleEffect::Actor(player_actor(
         session,
@@ -2031,7 +2026,6 @@ fn cow_tempt_wheat_10_block_3d_stop_2_5_and_100_tick_calm_down() {
 
 #[test]
 fn cow_water_float_stroll_avoiding_water_and_look_at_player() {
-    // 1. Water Float: submerged cow floats upward via Float goal.
     {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2073,15 +2067,11 @@ fn cow_water_float_stroll_avoiding_water_and_look_at_player() {
         assert!(rose, "submerged cow must float upward via Float goal");
     }
 
-    // 2. Stroll avoiding water: with no_action_ticks < 100 (kept reset by player < 32 blocks
-    // away, > 6 blocks so LookAtPlayer stays idle), picks a dry cell (never water);
-    // with no_action_ticks >= 100, never initiates a stroll.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "watcher");
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         preload_flat_arena(&mut ctx, 6, 6, 39);
-        // Flood x >= 102 with water at y = 40 so any dry stroll target must stay in x <= 101.
         for x in 102..=112 {
             for z in 90..=112 {
                 let pos = BlockPos::new(x, 40, z);
@@ -2150,7 +2140,6 @@ fn cow_water_float_stroll_avoiding_water_and_look_at_player() {
         }
     }
 
-    // 3. LookAtPlayer(6.0): turns smoothly toward player within 6.0 blocks without moving closer.
     {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "looker");
@@ -2204,7 +2193,6 @@ fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
         ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, empty_chunk()).expect("loot chunk"));
         let mut prev_len = 0usize;
         for (idx, id) in (group_start..group_start + 20).enumerate() {
-            // Place each cow at a distinct cell so drops stay unmerged in separate slots.
             let x = (idx % 8) as f32 * 2.0 + 0.5;
             let z = (idx / 8) as f32 * 2.0 + 0.5;
             ctx.stage(RuleEffect::Actor(passive_actor(id, [x, 1.0, z], 0.0)))

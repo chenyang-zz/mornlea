@@ -205,7 +205,6 @@ mod tests {
         assert_eq!(lightmap_brightness(0), 0.0);
         assert_eq!(lightmap_brightness(15), 1.0);
         assert_eq!(lightmap_brightness(20), 1.0);
-        // level 12 => f = 0.8 => 0.8 / (4.0 - 2.4) = 0.5
         assert!((lightmap_brightness(12) - 0.5).abs() < 1e-6);
         let mut prev = -1.0_f32;
         for level in 0..=15 {
@@ -298,25 +297,19 @@ mod tests {
 
     #[test]
     fn monster_darkness_and_animal_brightness_boundaries() {
-        // Any non-zero block light rejects Overworld monster spawns.
         assert!(!is_dark_enough_for_monster(0, 1, 11, 31, 7));
         assert!(is_dark_enough_for_monster(0, 0, 0, 0, 0));
 
-        // Sky-light gate uses sky_roll % 32.
         assert!(!is_dark_enough_for_monster(15, 0, 11, 14, 7));
         assert!(is_dark_enough_for_monster(15, 0, 11, 15, 4));
         assert!(!is_dark_enough_for_monster(15, 0, 11, 15, 3));
         assert!(is_dark_enough_for_monster(15, 0, 11, 32 + 15, 8 + 4));
 
-        // Night sky_darken = 11 clamps sky 15 -> 4; daytime sky_darken = 0 keeps sky 15 -> fails <= 7.
         assert!(!is_dark_enough_for_monster(15, 0, 0, 31, 7));
-        // Thunder sky_darken = 10 brings sky 15 -> 5, passing light_roll >= 5.
         assert!(is_dark_enough_for_monster(15, 0, 10, 31, 5));
         assert!(!is_dark_enough_for_monster(15, 0, 10, 31, 4));
-        // Sky below sky_darken clamps at 0 and passes any light_roll.
         assert!(is_dark_enough_for_monster(4, 0, 11, 4, 0));
 
-        // Animal brightness strictly > 8.
         assert!(!is_bright_for_animal(8, 8));
         assert!(is_bright_for_animal(9, 0));
         assert!(is_bright_for_animal(0, 9));

@@ -4,7 +4,6 @@ pub(crate) mod despawn;
 pub(crate) mod light;
 pub(crate) mod loot;
 
-/// Typed wire-level hostile mob species.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum HostileKind {
     Nightwalker,
@@ -35,7 +34,6 @@ impl HostileKind {
     }
 }
 
-/// Static Horizon `5c0aadc` mob attribute profile.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MobProfile {
     pub(crate) max_health: f32,
@@ -58,7 +56,6 @@ impl MobProfile {
     }
 }
 
-/// Horizon `5c0aadc` Zombie baseline mapped to Nightwalker.
 pub(crate) const NIGHTWALKER_PROFILE: MobProfile = MobProfile {
     max_health: 20.0,
     width: 0.6,
@@ -70,7 +67,6 @@ pub(crate) const NIGHTWALKER_PROFILE: MobProfile = MobProfile {
     attr_speed: 0.23,
 };
 
-/// Horizon `5c0aadc` Skeleton baseline mapped to Bone Thrower.
 pub(crate) const BONE_THROWER_PROFILE: MobProfile = MobProfile {
     max_health: 20.0,
     width: 0.6,
@@ -82,7 +78,6 @@ pub(crate) const BONE_THROWER_PROFILE: MobProfile = MobProfile {
     attr_speed: 0.25,
 };
 
-/// Horizon `5c0aadc` Cow baseline (`crates/horizon-client/src/mobs.rs:5631-5642`).
 pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     max_health: 10.0,
     width: 0.9,
@@ -94,7 +89,6 @@ pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     attr_speed: 0.20,
 };
 
-/// Shared deterministic SplitMix64 mixer.
 pub(crate) const fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -102,12 +96,10 @@ pub(crate) const fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// Maps the top 24 bits of `hash` uniformly into `[0.0, 1.0)`.
 pub(crate) fn roll_f32(hash: u64) -> f32 {
     ((hash >> 40) as u32) as f32 / (1u32 << 24) as f32
 }
 
-/// Normalizes an angle in radians into `[-pi, pi)`.
 pub(crate) fn normalize_yaw(yaw: f32) -> f32 {
     let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
     if normalized < 0.0 {
@@ -116,14 +108,12 @@ pub(crate) fn normalize_yaw(yaw: f32) -> f32 {
     (normalized - std::f64::consts::PI) as f32
 }
 
-/// Squared horizontal distance in the XZ plane.
 pub(crate) fn horizontal_distance_sq(from: [f32; 3], to: [f32; 3]) -> f32 {
     let dx = to[0] - from[0];
     let dz = to[2] - from[2];
     dx * dx + dz * dz
 }
 
-/// Squared Euclidean distance in 3D.
 pub(crate) fn distance_sq_3d(from: [f32; 3], to: [f32; 3]) -> f32 {
     let dx = to[0] - from[0];
     let dy = to[1] - from[1];
@@ -159,8 +149,6 @@ pub(crate) fn within_melee_range(
         && (az + a_half_w) > (tz - t_half_w)
 }
 
-/// Horizon chunk-scaled mob category cap (`(category_limit * spawnable_chunks / 289).max(1)`),
-/// bounded by `hard_ceiling` and zero when no chunks are spawnable.
 pub(crate) const fn spawn_category_cap(
     category_limit: usize,
     spawnable_chunks: usize,
@@ -257,7 +245,6 @@ mod tests {
     #[test]
     fn melee_reach_matches_horizon_inflated_aabb_intersection() {
         let reach = 2.04_f32.sqrt();
-        // Two 0.6-wide bodies touch horizontally at center distance sqrt(2.04).
         assert!(within_melee_range(
             [0.0, 64.0, 0.0],
             0.6,
@@ -274,7 +261,6 @@ mod tests {
             0.6,
             1.8,
         ));
-        // Vertical separation beyond attacker height refuses even at same XZ.
         assert!(!within_melee_range(
             [0.0, 64.0, 0.0],
             0.6,

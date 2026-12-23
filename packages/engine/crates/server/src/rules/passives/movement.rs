@@ -16,7 +16,6 @@ const NO_ACTION_RESET_RANGE_SQ: f32 = 32.0 * 32.0;
 const ARRIVAL_DIST_SQ: f32 = 0.5 * 0.5;
 const MAX_TURN: f32 = 0.2;
 
-/// One resident's live pose.
 #[derive(Clone, Copy)]
 pub(super) struct Pose {
     pub(super) position: [f32; 3],
@@ -30,9 +29,6 @@ enum StepPlan {
     Blocked,
 }
 
-/// Advances one passive cow along Horizon `5c0aadc`'s Cow goal priority chain:
-/// `Float` (JUMP), `Panic(2.0)` (MOVE), `Tempt(1.25, wheat)` (MOVE | LOOK),
-/// `Stroll::avoiding_water(1.0)` (MOVE), `LookAtPlayer(6.0)` / `RandomLookAround` (LOOK).
 pub(super) fn advance_movement(
     ctx: &mut TickContext<'_>,
     key: ActorKey,
@@ -199,7 +195,6 @@ fn evaluate_goals(
     players: &[PassivePlayerFact],
     aux: &mut PassiveAux,
 ) -> Result<(i8, bool, f32, f32), ServerError> {
-    // Goal 1: Panic(2.0) (MOVE flag).
     let hurt_active = aux
         .last_hurt_tick
         .is_some_and(|hurt| now >= hurt && now - hurt <= PANIC_HURT_WINDOW_TICKS);
@@ -233,7 +228,6 @@ fn evaluate_goals(
         }
     }
 
-    // Goal 2: Tempt(1.25, wheat) (MOVE | LOOK flags).
     if aux.tempt_calm_down > 0 {
         aux.tempt_calm_down -= 1;
         aux.tempting = false;
@@ -259,7 +253,6 @@ fn evaluate_goals(
         aux.tempt_calm_down = TEMPT_CALM_DOWN_TICKS;
     }
 
-    // Goal 3: Stroll::avoiding_water(1.0) (MOVE flag).
     if let Some(target) = aux.stroll_target
         && (arrived_at(pose.position, target) || !is_dry_standable(view, dimension, target))
     {
@@ -283,7 +276,6 @@ fn evaluate_goals(
         }
     }
 
-    // Goal 4: LookAtPlayer(6.0) / RandomLookAround (LOOK flag).
     if let Some(target_pos) = look_at_player_target(players, dimension, pose.position) {
         aux.look_ticks = 0;
         let dx = target_pos[0] - pose.position[0];

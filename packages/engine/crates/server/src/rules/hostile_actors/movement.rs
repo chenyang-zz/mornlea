@@ -4,10 +4,6 @@ const FLOAT_SALT: u64 = 0x464C_4F41_5421_2121;
 const STRAFE_SALT: u64 = 0x5354_5241_4645_2121;
 const STRAFE_SPEED_FACTOR: f32 = 0.5;
 
-/// Advances one hostile body by one fixed physics step following Horizon `5c0aadc`
-/// goal priorities: independent water `Float`, combat (`MeleeAttack` / `BowAttack`
-/// strafe-or-chase), BoneThrower `FleeSun`, idle `Stroll::avoiding_water`, and
-/// idle `LookAtPlayer(8.0)` / `RandomLookAround`.
 pub(super) fn advance_movement(
     ctx: &TickContext<'_>,
     environment: &EnvironmentState,
@@ -48,12 +44,10 @@ pub(super) fn advance_movement(
         roll_f32(h) < 0.8
     };
 
-    // Drop any owned target that died, changed dimension, or left follow_range.
     if entry.body.has_target && owned_target_in(players, entry, profile.follow_range).is_none() {
         clear_combat_target(entry, now);
     }
 
-    // Re-evaluate target & chase path on calendar deadline.
     if now >= entry.body.next_repath_ticks {
         match nearest_target_in(players, entry.dimension, position, profile.follow_range) {
             Some(fact) => {
@@ -61,7 +55,7 @@ pub(super) fn advance_movement(
                 let generation = next_path_generation(entry, changed)?;
                 if changed {
                     entry.path = None;
-                    entry.aux.stroll_target = None;
+                    entry.aux.wander = None;
                     entry.aux.strafe_time = -1;
                 }
                 entry.body.has_target = true;
@@ -93,8 +87,8 @@ pub(super) fn advance_movement(
     let mut turn_yaw = false;
 
     if let Some(fact) = target {
-        if entry.aux.stroll_target.is_some() {
-            entry.aux.stroll_target = None;
+        if entry.aux.wander.is_some() {
+            entry.aux.wander = None;
             entry.dirty = true;
         }
         match kind {
@@ -176,12 +170,12 @@ pub(super) fn advance_movement(
 
         if fleeing_sun {
             if !can_see_sky(&view, entry.dimension, feet) {
-                if entry.aux.stroll_target.is_some() || entry.path.is_some() {
-                    entry.aux.stroll_target = None;
+                if entry.aux.wander.is_some() || entry.path.is_some() {
+                    entry.aux.wander = None;
                     entry.path = None;
                     entry.dirty = true;
                 }
-            } else if entry.aux.stroll_target.is_none()
+            } else if !matches!(entry.aux.wander, Some(HostileWanderGoal::FleeSun(_)))
                 && let Some(dest) = pick_flee_sun_target(
                     &view,
                     entry.dimension,
@@ -193,37 +187,45 @@ pub(super) fn advance_movement(
             {
                 let generation = next_path_generation(entry, true)?;
                 if refresh_path_to(ctx, entry, dest, generation, now, path_scratch)? {
-                    entry.aux.stroll_target = Some(dest);
+                    entry.aux.wander = Some(HostileWanderGoal::FleeSun(dest));
                     entry.dirty = true;
                 }
             }
-        } else if entry.aux.stroll_target.is_none()
-            && let Some(dest) = pick_stroll_target(
-                &view,
-                entry.dimension,
-                feet,
-                entry.aux.no_action_ticks,
-                environment.seed,
-                now,
-                entry.id(),
-            )
-        {
-            let generation = next_path_generation(entry, true)?;
-            if refresh_path_to(ctx, entry, dest, generation, now, path_scratch)? {
-                entry.aux.stroll_target = Some(dest);
+        } else {
+            if matches!(entry.aux.wander, Some(HostileWanderGoal::FleeSun(_))) {
+                entry.aux.wander = None;
+                entry.path = None;
                 entry.dirty = true;
+            }
+            if entry.aux.wander.is_none()
+                && let Some(dest) = pick_stroll_target(
+                    &view,
+                    entry.dimension,
+                    feet,
+                    entry.aux.no_action_ticks,
+                    environment.seed,
+                    now,
+                    entry.id(),
+                )
+            {
+                let generation = next_path_generation(entry, true)?;
+                if refresh_path_to(ctx, entry, dest, generation, now, path_scratch)? {
+                    entry.aux.wander = Some(HostileWanderGoal::Stroll(dest));
+                    entry.dirty = true;
+                }
             }
         }
 
-        if let Some(dest) = entry.aux.stroll_target {
+        if let Some(goal) = entry.aux.wander {
+            let dest = goal.target();
             if feet == dest {
-                entry.aux.stroll_target = None;
+                entry.aux.wander = None;
                 entry.path = None;
                 entry.dirty = true;
             } else if let Some(input) = follow_path(&view, entry, now, false)? {
                 move_input = input;
             } else {
-                entry.aux.stroll_target = None;
+                entry.aux.wander = None;
                 entry.dirty = true;
             }
         }

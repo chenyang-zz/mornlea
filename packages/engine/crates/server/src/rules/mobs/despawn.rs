@@ -1,5 +1,3 @@
-//! Pure Horizon `5c0aadc` hostile mob despawn evaluator (`crates/horizon-client/src/mobs/ai.rs::check_despawn`).
-
 use super::splitmix64;
 
 const INSTANT_DESPAWN_DISTANCE_SQ: f32 = 128.0 * 128.0;
@@ -8,14 +6,12 @@ const IDLE_DESPAWN_MIN_TICKS: u16 = 600;
 const IDLE_DESPAWN_DENOMINATOR: u64 = 800;
 const DESPAWN_SALT: u64 = 0x484F_5354_4445_5350;
 
-/// Result of evaluating one hostile mob's Horizon despawn check.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DespawnDecision {
     Keep { next_no_action_ticks: u16 },
     Despawn,
 }
 
-/// Evaluates Horizon `Mob.checkDespawn` for a removable hostile mob.
 pub(crate) fn evaluate_hostile_despawn(
     peaceful: bool,
     nearest_player_dist_sq_3d: Option<f32>,
@@ -95,7 +91,6 @@ mod tests {
 
     #[test]
     fn instant_despawn_and_reset_distance_boundaries() {
-        // Strictly above 128 blocks despawns immediately; exact 128 stays in idle range.
         assert_eq!(
             evaluate_hostile_despawn(false, Some(128.0 * 128.0 + 0.1), 0, 1, 0, 7),
             DespawnDecision::Despawn
@@ -107,7 +102,6 @@ mod tests {
             }
         );
 
-        // Strictly under 32 blocks resets no_action_ticks; exact 32 increments.
         assert_eq!(
             evaluate_hostile_despawn(false, Some(32.0 * 32.0 - 0.1), 500, 1, 0, 7),
             DespawnDecision::Keep {
@@ -130,14 +124,12 @@ mod tests {
         let miss_tick = find_tick_matching(seed, id, false);
         let mid_dist = Some(64.0 * 64.0);
 
-        // 599 -> next = 600 is not > 600, so even a hitting roll keeps the mob.
         assert_eq!(
             evaluate_hostile_despawn(false, mid_dist, 599, seed, hit_tick, id),
             DespawnDecision::Keep {
                 next_no_action_ticks: 600,
             }
         );
-        // 600 -> next = 601 > 600 despawns on hit, keeps on miss.
         assert_eq!(
             evaluate_hostile_despawn(false, mid_dist, 600, seed, hit_tick, id),
             DespawnDecision::Despawn

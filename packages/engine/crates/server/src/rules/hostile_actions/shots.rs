@@ -1,6 +1,5 @@
 use super::*;
 
-/// Stages non-firing BoneThrower bow timer updates onto runtime aux.
 pub(super) fn apply_bow_update(
     ctx: &mut TickContext<'_>,
     update: BowStateUpdate,
@@ -34,8 +33,6 @@ pub(super) fn apply_bow_update(
         })
 }
 
-/// Settles one admitted BoneThrower shot: spawns the shard projectile with
-/// difficulty-scaled spread and resets `bow_draw_ticks = 0` and `attack_time`.
 pub(super) fn settle_shot(
     ctx: &mut TickContext<'_>,
     shot: &ShotStaging,
@@ -149,8 +146,6 @@ fn runtime_for(
     }
 }
 
-/// Horizon `rangedAttackUncertainty` (`undead.rs:285`): `14 - 4 * difficulty_level`
-/// (`Easy = 10`, `Normal = 6`, `Hard = 2`) scaled by `0.0075` rad/component.
 fn difficulty_level(difficulty: SurvivalDifficulty) -> f32 {
     match difficulty {
         SurvivalDifficulty::Peaceful => 0.0,
@@ -180,6 +175,8 @@ fn shard_velocity(
     ]
 }
 
+/// Horizon `rangedAttackUncertainty` (`undead.rs:285`): `14 - 4 * difficulty_level`
+/// (`Easy = 10`, `Normal = 6`, `Hard = 2`) scaled by `0.0075` rad/component.
 fn shot_spread(seed: i64, tick: u64, id: u64, difficulty: SurvivalDifficulty) -> (f32, f32) {
     let uncertainty = (14.0 - 4.0 * difficulty_level(difficulty)).max(0.0);
     let bound = uncertainty * SPREAD_PER_UNCERTAINTY;

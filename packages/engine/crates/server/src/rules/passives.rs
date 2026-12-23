@@ -30,15 +30,10 @@ use crate::rules::mobs::{
     spawn_category_cap, splitmix64,
 };
 
-/// Hard server ceiling on active passive cows.
 const MAX_PASSIVES: usize = 32;
-/// Horizon Overworld creature category limit (`SpawnCategory::Creature`, 10).
 const CREATURE_CATEGORY_LIMIT: usize = 10;
-/// Horizon creature natural spawning cadence (`SpawnTicks::default().creature`, 400).
 const CREATURE_SPAWN_INTERVAL: u64 = 400;
-/// Rehash budget for spawn ID conflicts.
 const SPAWN_REHASH_BUDGET: u64 = 64;
-/// World height bounds (`-64..320`).
 const WORLD_MIN_Y: i32 = -64;
 const WORLD_MAX_Y: i32 = 320;
 
@@ -47,9 +42,6 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     run_with_snow(ctx, None, call)
 }
 
-/// Settles one [`RulePhase::PassiveStepDeaths`] batch with optional retained Snow tracking:
-/// resident admission, 400-tick pack spawn admission, Snow registration, goal-driven
-/// movement, and death settlement using a single pass over residents and online players.
 pub(crate) fn run_with_snow(
     ctx: &mut TickContext<'_>,
     mut snow: Option<&mut PassiveSnowBook>,

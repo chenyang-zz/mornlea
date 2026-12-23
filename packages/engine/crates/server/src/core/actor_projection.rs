@@ -96,7 +96,7 @@ pub fn project_companion(
     Ok(output)
 }
 
-/// Projects hostile motion and the runtime-owned burn/distance counters.
+/// Projects hostile motion and the runtime-owned fire and no-action counters.
 /// Combat health, attack/hurt, target, repath and kind stay canonical in the
 /// body provider; neutral runtime fields must not erase those persisted facts.
 pub fn project_hostile(

@@ -5,7 +5,6 @@ const SPAWN_MAX_DISTANCE_SQ: f32 = 128.0 * 128.0;
 const SPAWN_CHUNK_DISTANCE_SQ: f64 = 128.0 * 128.0;
 const SPAWN_ANCHOR_CHUNK_RADIUS: i64 = 8;
 
-/// Publishes dirty actor/runtime pairs atomically once every record validates.
 pub(super) fn stage_entries(
     ctx: &mut TickContext<'_>,
     entries: &[HostileEntry],
@@ -25,10 +24,6 @@ pub(super) fn stage_entries(
     Ok(applied)
 }
 
-/// Horizon `5c0aadc` natural monster spawn admission (`spawn_selection.rs` +
-/// `spawn_rules.rs`): chunk-scaled cap, ready chunk selection within 8 chunks of
-/// the anchor, surface/cave column spot via `highest_non_air`, 24..=128 player
-/// distance band, sturdy surface & clearance, and sky+block darkness test.
 pub(super) fn spawn_admission(
     ctx: &mut TickContext<'_>,
     environment: &EnvironmentState,
@@ -48,7 +43,7 @@ pub(super) fn spawn_admission(
     let anchor_cx = i64::from(anchor_cell.x() >> 4);
     let anchor_cz = i64::from(anchor_cell.z() >> 4);
 
-    let (candidate_cell, spawnable_chunks) = {
+    let candidate_cell = {
         let view = ctx.read();
         let mut spawnable_chunks = 0usize;
         let mut anchor_chunks: Vec<ChunkPos> = Vec::new();
@@ -110,9 +105,8 @@ pub(super) fn spawn_admission(
         let Some(y) = find_monster_spawn_y(&view, dimension, x, z, y_seed, max_y) else {
             return Ok(None);
         };
-        (BlockPos::new(x, y, z), spawnable_chunks)
+        BlockPos::new(x, y, z)
     };
-    let _ = spawnable_chunks;
 
     let candidate = [
         candidate_cell.x() as f32 + 0.5,
@@ -245,9 +239,6 @@ pub(super) fn spawn_admission(
     Ok(None)
 }
 
-/// Finds the first valid monster standing cell scanning upward from `y_seed` to
-/// `max_y` (`(highest_non_air + 1).min(WORLD_MAX_Y - 2)`), supporting both cave
-/// floors and open-air surfaces without scanning empty sky above the terrain.
 fn find_monster_spawn_y(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

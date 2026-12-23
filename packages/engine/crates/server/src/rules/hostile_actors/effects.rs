@@ -4,8 +4,6 @@ const SUN_BURN_SALT: u64 = 0x5355_4E42_5552_4E21;
 const SUN_IGNITE_TICKS: u16 = 160;
 const FIRE_DAMAGE_INTERVAL: u16 = 20;
 
-/// The `HostileMotion` batch: Peaceful clearing, natural spawn admission, then
-/// goal-driven movement in ascending-id order.
 pub(super) fn hostile_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     let environment = ctx
         .read()
@@ -65,9 +63,6 @@ pub(super) fn hostile_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, S
     })
 }
 
-/// The `HostileBurnDistant` batch: Horizon daylight ignition & fire damage
-/// followed by `evaluate_hostile_despawn` (skipping zero-health bodies so burn
-/// deaths settle loot in `HostilePlayerDeaths`).
 pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     let environment = ctx
         .read()
