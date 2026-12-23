@@ -116,6 +116,20 @@ impl<'a> AuthorityReadView<'a> {
         self.available(key) && self.ready.contains_key(&key)
     }
 
+    pub(crate) fn random_tick_section_mask(
+        &self,
+        key: ChunkKey,
+        snow_precip_active: bool,
+        section_can_freeze: impl Fn(usize) -> bool,
+    ) -> Option<u32> {
+        if !self.available(key) {
+            return None;
+        }
+        self.ready
+            .get(&key)
+            .map(|chunk| chunk.random_tick_section_mask(snow_precip_active, section_can_freeze))
+    }
+
     /// Exact Ready identity including accepted work in this tick. Sparse
     /// observations cannot supply a revision for an unavailable chunk.
     pub fn ready_chunk_revision(&self, key: ChunkKey) -> Option<u64> {

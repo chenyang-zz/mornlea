@@ -204,7 +204,8 @@ fn sampled_crop_grows_once_and_mature_stays() {
     ctx.stage(RuleEffect::Environment(environment(tick, 1, 100)))
         .unwrap();
     let report = random_blocks::advance(&mut ctx, &[key()]).unwrap();
-    assert_eq!(report.examined, 24);
+    let expected_sections = if pos.y() == 64 { 2 } else { 1 };
+    assert_eq!(report.examined, expected_sections);
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, pos), Some(38));
     assert_eq!(report.applied, 1);
 }
@@ -380,62 +381,103 @@ fn dry_farmland_reverts_when_dry_and_clear_overhead() {
 }
 
 #[test]
-fn grass_spreads_from_ready_neighbor_and_skips_roof() {
-    let (tick, pos) = (0..256)
+fn grass_spreads_to_dirt_including_slopes_and_decays_under_opaque_cover() {
+    let (tick, pos, target) = (0..512)
         .find_map(|tick| {
             let pos = sampled_position(tick, 8, 1);
-            if !(1..15).contains(&pos.x()) || !(1..15).contains(&pos.z()) {
+            if !(1..15).contains(&pos.x())
+                || !(1..15).contains(&pos.z())
+                || !(67..79).contains(&pos.y())
+            {
                 return None;
             }
-            let neighbor = BlockPos::new(pos.x() + 1, pos.y(), pos.z());
-            (run_at(&[(pos, 3), (neighbor, 4)], environment(tick, 1, 50), pos).0 == Some(4))
-                .then_some((tick, pos))
+            let slope_target = BlockPos::new(pos.x() + 1, pos.y() - 1, pos.z());
+            (run_at(
+                &[(pos, 4), (slope_target, 3)],
+                environment(tick, 1, 50),
+                slope_target,
+            )
+            .0 == Some(4))
+            .then_some((tick, pos, slope_target))
         })
-        .expect("source grass roll must hit in bounded search");
-    let east = BlockPos::new(pos.x() + 1, pos.y(), pos.z());
-    let west = BlockPos::new(pos.x() - 1, pos.y(), pos.z());
-    let roof = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
+        .expect("grass spread roll must hit a slope dirt neighbor in bounded search");
+    let grass_roof = BlockPos::new(pos.x(), pos.y() + 2, pos.z());
+    let target_cover = BlockPos::new(target.x(), target.y() + 1, target.z());
     assert_eq!(
         run_at(
-            &[(pos, 3), (east, 4), (west, 4)],
+            &[(pos, 4), (target, 3), (grass_roof, 2)],
             environment(tick, 1, 50),
-            pos
+            target
         )
         .0,
-        Some(4)
+        Some(3)
     );
     assert_eq!(
         run_at(
-            &[(pos, 3), (east, 4), (roof, 2)],
+            &[(pos, 4), (target, 3), (target_cover, 2)],
+            environment(tick, 1, 50),
+            target
+        )
+        .0,
+        Some(3)
+    );
+    let direct_cover = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
+    assert_eq!(
+        run_at(
+            &[(pos, 4), (direct_cover, 2)],
             environment(tick, 1, 50),
             pos
         )
         .0,
         Some(3)
     );
+    assert_eq!(
+        run_at(
+            &[(pos, 4), (direct_cover, 27)],
+            environment(tick, 1, 50),
+            pos
+        )
+        .0,
+        Some(3)
+    );
+    for transparent in [19, 20, 28, 85] {
+        assert_eq!(
+            run_at(
+                &[(pos, 4), (direct_cover, transparent)],
+                environment(tick, 1, 50),
+                pos
+            )
+            .0,
+            Some(4),
+            "grass survives under {transparent}"
+        );
+    }
 }
 
 #[test]
-fn grass_ignores_unready_first_neighbor() {
+fn grass_spreads_across_ready_chunk_boundary_and_ignores_unready_neighbor() {
     let (tick, pos) = (0..4096)
         .find_map(|tick| {
             let pos = sampled_position(tick, 8, 1);
             if pos.x() != 15 || !(1..15).contains(&pos.z()) {
                 return None;
             }
-            let west = BlockPos::new(14, pos.y(), pos.z());
-            (run_at(&[(pos, 3), (west, 4)], environment(tick, 1, 50), pos).0 == Some(4))
-                .then_some((tick, pos))
+            let east = BlockPos::new(16, pos.y(), pos.z());
+            let mut state = authority();
+            let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+            ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, chunk(&[(pos, 4)])).unwrap());
+            ctx.preload_ready_chunk(
+                ReadyChunk::try_new(neighbor_key(), 1, 1, chunk(&[(east, 3)])).unwrap(),
+            );
+            ctx.stage(RuleEffect::Environment(environment(tick, 1, 50)))
+                .unwrap();
+            random_blocks::advance(&mut ctx, &[key()]).unwrap();
+            (ctx.read().block(Dimension::OVERWORLD, east) == Some(4)).then_some((tick, pos))
         })
-        .expect("grass roll should hit at an east boundary");
-    let west = BlockPos::new(14, pos.y(), pos.z());
+        .expect("grass roll should spread across east chunk boundary");
     assert_eq!(
-        run_at(&[(pos, 3), (west, 4)], environment(tick, 1, 50), pos).0,
+        run_at(&[(pos, 4)], environment(tick, 1, 50), pos).0,
         Some(4)
-    );
-    assert_eq!(
-        run_at(&[(pos, 3)], environment(tick, 1, 50), pos).0,
-        Some(3)
     );
 }
 
@@ -505,7 +547,9 @@ fn two_ready_keys_permutation_and_duplicates_repeat_full_snapshot() {
         env,
         &[neighbor_key(), key(), neighbor_key(), key()],
     );
-    assert_eq!(sorted.1.examined, 48);
+    let expected_sections =
+        usize::from(first_crop.y() == 64) + 1 + usize::from(second_crop.y() == 64) + 1;
+    assert_eq!(sorted.1.examined, expected_sections);
     assert_eq!(sorted.1.applied, 2);
     assert_eq!(sorted.1, permuted.1);
     assert_eq!(sorted.0, permuted.0);
