@@ -47,7 +47,7 @@ pub(super) fn decode_plan(value: &Json) -> Result<Json, ServerError> {
                 position_integer(step.get("x").unwrap_or(&Json::Null))?;
                 position_integer(step.get("z").unwrap_or(&Json::Null))?;
                 let block = step.get("block").map(Json::as_str).unwrap_or_default();
-                if !PLAN_BLOCKS.iter().any(|(name, _)| *name == block) {
+                if PlanBlock::from_name(block).is_none() {
                     return Err(invalid_schema());
                 }
             }

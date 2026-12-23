@@ -37,14 +37,7 @@ pub(super) fn run_companion(
             return Ok(clear_mining(ctx, actor, prior));
         }
     };
-    if is_crop(observed.block)
-        || is_farmland(observed.block)
-        || is_torch(observed.block)
-        || is_wild_grass(observed.block)
-        || is_snow_layer(observed.block)
-        || is_fluid(observed.block)
-        || block_mining_spec(observed.block).hardness < 0.0
-    {
+    if !companion_mineable_block(observed.block) {
         return Ok(clear_mining(ctx, actor, prior));
     }
     let eye_in_water = submersion_state(

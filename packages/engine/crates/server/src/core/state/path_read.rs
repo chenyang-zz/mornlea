@@ -226,7 +226,7 @@ mod tests {
     fn shared_world_path_table_matches_all_registered_block_ids() {
         use engine::native::contracts::pathfind::PathType;
 
-        let table = crate::core::companion_runner::world_path_table();
+        let table = crate::core::actor_navigation::world_path_table();
         for id in 0u16..90 {
             let expected = if id == 0
                 || id == domain::mining::DOOR_UPPER

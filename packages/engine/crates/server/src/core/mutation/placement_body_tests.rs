@@ -51,3 +51,52 @@ fn farmland_short_shape_and_strict_contact() {
         assert!(!placement_overlaps_player(form, target, [0.5, 65.0, 0.5]));
     }
 }
+
+#[test]
+fn companion_placeable_and_plan_mineable_registries_stay_aligned() {
+    use domain::blocks::{
+        AIR, BARRIER, BED_FOOT_SOUTH, BEDROCK, DIRT, DOOR_LOWER_SOUTH_CLOSED, FARMLAND_DRY, GLASS,
+        GRASS, LEAVES, SAPLING, SHORT_GRASS, SNOW_LAYER_1, STONE, TORCH_STANDING, WATER_SOURCE,
+        WHEAT_FIRST,
+    };
+
+    for spec in PlanBlock::ALL {
+        assert_eq!(PlanBlock::from_name(spec.name), Some(spec.block));
+        assert_eq!(PlanBlock::from_block_id(spec.block_id), Some(spec.block));
+        assert_eq!(companion_placeable_block(spec.block_id), Some(spec.item_id));
+    }
+    for rejected in [
+        AIR,
+        DOOR_LOWER_SOUTH_CLOSED,
+        BED_FOOT_SOUTH,
+        SAPLING,
+        TORCH_STANDING,
+        FARMLAND_DRY,
+        WHEAT_FIRST,
+        WATER_SOURCE,
+    ] {
+        assert_eq!(
+            companion_placeable_block(rejected),
+            None,
+            "block {rejected}"
+        );
+    }
+    for unmineable in [
+        AIR,
+        BARRIER,
+        BEDROCK,
+        LEAVES,
+        GLASS,
+        WATER_SOURCE,
+        FARMLAND_DRY,
+        WHEAT_FIRST,
+        TORCH_STANDING,
+        SHORT_GRASS,
+        SNOW_LAYER_1,
+    ] {
+        assert!(!plan_mineable_block(unmineable), "block {unmineable}");
+    }
+    for mineable in [STONE, DIRT, GRASS, CHEST_BLOCK, FURNACE_BLOCK] {
+        assert!(plan_mineable_block(mineable), "block {mineable}");
+    }
+}

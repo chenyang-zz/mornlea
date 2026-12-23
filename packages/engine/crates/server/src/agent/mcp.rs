@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use super::json::write_string;
 use crate::agent::snapshot::{SnapshotLease, SnapshotRegistry, canonical_snapshot_digest};
-use crate::contracts::{Deadline, McpLifecycle, Operation, ServerError};
+use crate::contracts::{Deadline, McpLifecycle, Operation, PlanBlock, ServerError};
 
 mod contract;
 pub use contract::{
@@ -45,10 +45,7 @@ pub use contract::{
     tool_max_calls_per_run, tool_model_visible,
 };
 mod blocks;
-use blocks::{
-    PLACE_TABLE, block_by_name, block_name, item_name, mine_description, mineable_block,
-    place_entry,
-};
+use blocks::{block_by_name, block_name, item_name, mine_description, mineable_block, place_entry};
 mod json_codec;
 pub use json_codec::{JsonNumber, JsonVal};
 mod tools;

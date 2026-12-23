@@ -2,13 +2,13 @@ use domain::items::*;
 use domain::{
     BlockPos, ChunkPos, CompanionId, Dimension, FiniteVec3, HeldActions, HotbarSlot, LookAngles,
     MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerId,
-    SurvivalState, SurvivalStateParts,
+    RejectReason, SurvivalState, SurvivalStateParts,
 };
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     ChunkKey, EnvironmentState, InventoryRecord, MiningEntry, RuleCall, RuleEffect, RulePhase,
-    RuleTunables, ServerLimits, SessionKey, TickBudget, TransportKind,
+    RuleReject, RuleTunables, ServerLimits, SessionKey, TickBudget, TransportKind,
 };
 use server::core::mutation::resolve_companion_place;
 use server::rules::mining as provider;
@@ -403,5 +403,75 @@ fn companion_still_places_grass_leaves_and_glass() {
         let resolved = resolve_companion_place(id, target, block, &ctx.read()).unwrap();
         ctx.transaction().try_place(resolved).unwrap();
         assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(block));
+    }
+}
+
+#[test]
+fn companion_placement_rejects_body_overlap_and_non_plan_blocks() {
+    let mut state = authority();
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    let id = CompanionId::try_from_bytes(uuid(10)).unwrap();
+    let actor = ActorKey::Companion(id);
+    ctx.stage(RuleEffect::Environment(env())).unwrap();
+    ctx.stage(RuleEffect::Actor(
+        ActorRecord::try_new(
+            actor,
+            ActorLifecycle::Active,
+            Dimension::OVERWORLD,
+            MotionState::new(MotionStateParts {
+                position: FiniteVec3::try_new([0.5, 64.0, 0.5]).unwrap(),
+                velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap(),
+                on_ground: true,
+            }),
+            LookAngles::try_new(0.0, 0.0).unwrap(),
+            SurvivalState::try_new(SurvivalStateParts {
+                health: 20,
+                oxygen: 300,
+                hunger: 20,
+                saturation_zero: false,
+                armor_points: 0,
+            })
+            .unwrap(),
+            ActorBody::Companion(CompanionBody {
+                id: storage::PlayerId::from_bytes(uuid(10)),
+                dimension: 0,
+                position: [0.5, 64.0, 0.5],
+                yaw: 0.0,
+                pitch: 0.0,
+                inventory: storage::Inventory::default(),
+            }),
+        )
+        .unwrap(),
+    ))
+    .unwrap();
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = stack(domain::items::ITEM_DIRT, 1, 0);
+    inv.slots[1] = stack(domain::items::ITEM_DOOR, 1, 0);
+    inv.slots[2] = stack(domain::items::ITEM_BED, 1, 0);
+    inv.slots[3] = stack(domain::items::ITEM_SAPLING, 1, 0);
+    ctx.preload_inventory(actor, inv);
+
+    let feet_cell = BlockPos::new(0, 64, 0);
+    let head_cell = BlockPos::new(0, 65, 0);
+    let clear_cell = BlockPos::new(1, 64, 0);
+    ctx.preload_block(obs(feet_cell, 0));
+    ctx.preload_block(obs(head_cell, 0));
+    ctx.preload_block(obs(clear_cell, 0));
+
+    for overlapping in [feet_cell, head_cell] {
+        assert_eq!(
+            resolve_companion_place(id, overlapping, domain::blocks::DIRT, &ctx.read()),
+            Err(RuleReject::Wire(RejectReason::Occupied))
+        );
+    }
+    for non_plan in [
+        domain::blocks::DOOR_LOWER_SOUTH_CLOSED,
+        domain::blocks::BED_FOOT_SOUTH,
+        domain::blocks::SAPLING,
+    ] {
+        assert_eq!(
+            resolve_companion_place(id, clear_cell, non_plan, &ctx.read()),
+            Err(RuleReject::Wire(RejectReason::InvalidBlock))
+        );
     }
 }

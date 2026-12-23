@@ -90,6 +90,107 @@ pub enum PlanBlock {
     Workbench,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlanBlockSpec {
+    pub block: PlanBlock,
+    pub name: &'static str,
+    pub block_id: u16,
+    pub item_id: u16,
+}
+
+impl PlanBlock {
+    pub const ALL: [PlanBlockSpec; 23] = {
+        use PlanBlock::*;
+        use domain::blocks::*;
+        use domain::items::*;
+        const fn s(
+            block: PlanBlock,
+            name: &'static str,
+            block_id: u16,
+            item_id: u16,
+        ) -> PlanBlockSpec {
+            PlanBlockSpec {
+                block,
+                name,
+                block_id,
+                item_id,
+            }
+        }
+        [
+            s(Brick, "brick", BRICK, ITEM_BRICK),
+            s(Chest, "chest", CHEST, ITEM_CHEST),
+            s(Clay, "clay", CLAY, ITEM_CLAY),
+            s(Cobblestone, "cobblestone", COBBLESTONE, ITEM_COBBLESTONE),
+            s(Dirt, "dirt", DIRT, ITEM_DIRT),
+            s(Furnace, "furnace", FURNACE, ITEM_FURNACE),
+            s(Glass, "glass", GLASS, ITEM_GLASS),
+            s(Grass, "grass", GRASS, ITEM_GRASS),
+            s(Gravel, "gravel", GRAVEL, ITEM_GRAVEL),
+            s(IronBlock, "iron_block", IRON_BLOCK, ITEM_IRON_BLOCK),
+            s(Leaves, "leaves", LEAVES, ITEM_LEAVES),
+            s(LightBlock, "light_block", LIGHT_BLOCK, ITEM_LIGHT_BLOCK),
+            s(
+                MossyCobblestone,
+                "mossy_cobblestone",
+                MOSSY_COBBLESTONE,
+                ITEM_MOSSY_COBBLESTONE,
+            ),
+            s(OakLog, "oak_log", OAK_LOG, ITEM_OAK_LOG),
+            s(OakPlanks, "oak_planks", OAK_PLANKS, ITEM_OAK_PLANKS),
+            s(RoofTile, "roof_tile", ROOF_TILE, ITEM_ROOF_TILE),
+            s(Sand, "sand", SAND, ITEM_SAND),
+            s(SmoothStone, "smooth_stone", SMOOTH_STONE, ITEM_SMOOTH_STONE),
+            s(SnowBlock, "snow_block", SNOW_BLOCK, ITEM_SNOW_BLOCK),
+            s(Stone, "stone", STONE, ITEM_STONE),
+            s(StoneBrick, "stone_brick", STONE_BRICK, ITEM_STONE_BRICK),
+            s(WhiteWool, "white_wool", WHITE_WOOL, ITEM_WHITE_WOOL),
+            s(Workbench, "workbench", WORKBENCH, ITEM_WORKBENCH),
+        ]
+    };
+
+    pub const fn spec(self) -> &'static PlanBlockSpec {
+        &Self::ALL[self as usize]
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.spec().name
+    }
+
+    pub const fn block_id(self) -> u16 {
+        self.spec().block_id
+    }
+
+    pub const fn item_id(self) -> u16 {
+        self.spec().item_id
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .find(|spec| spec.name == name)
+            .map(|spec| spec.block)
+    }
+
+    pub const fn from_block_id(block_id: u16) -> Option<Self> {
+        let mut idx = 0;
+        while idx < Self::ALL.len() {
+            if Self::ALL[idx].block_id == block_id {
+                return Some(Self::ALL[idx].block);
+            }
+            idx += 1;
+        }
+        None
+    }
+}
+
+const _: () = {
+    let mut idx = 0;
+    while idx < PlanBlock::ALL.len() {
+        assert!(PlanBlock::ALL[idx].block as usize == idx);
+        idx += 1;
+    }
+};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanStep {
     GoTo {

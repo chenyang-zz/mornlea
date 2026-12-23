@@ -1,4 +1,7 @@
 use super::*;
+use crate::core::actor_navigation::{
+    DescentSteer, descent_steer, waypoint_arrived, world_path_table,
+};
 
 /// Validate both ends before any window offset or allocation can use them.
 pub(super) fn window_bounds(
@@ -72,7 +75,7 @@ pub(super) fn build_path_grid(
     if cells > 131072 {
         return Ok(None);
     }
-    let table = crate::core::companion_runner::world_path_table();
+    let table = world_path_table();
     let mut blocks = vec![u16::MAX; cells];
     view.fill_block_box_y_fast(
         dimension,
@@ -271,17 +274,15 @@ fn input_toward(
     on_ground: bool,
     waypoint: BlockPos,
 ) -> Result<Option<MovementInput>, ServerError> {
-    let (dx, dz, jump) =
-        match crate::core::companion_runner::descent_steer(position, velocity, on_ground, waypoint)
-        {
-            crate::core::companion_runner::DescentSteer::Hold => return Ok(None),
-            crate::core::companion_runner::DescentSteer::Toward { dx, dz } => (dx, dz, false),
-            crate::core::companion_runner::DescentSteer::NotDescending => (
-                waypoint.x() as f32 + 0.5 - position[0],
-                waypoint.z() as f32 + 0.5 - position[2],
-                waypoint.y() > floor_to_i32(position[1])?,
-            ),
-        };
+    let (dx, dz, jump) = match descent_steer(position, velocity, on_ground, waypoint) {
+        DescentSteer::Hold => return Ok(None),
+        DescentSteer::Toward { dx, dz } => (dx, dz, false),
+        DescentSteer::NotDescending => (
+            waypoint.x() as f32 + 0.5 - position[0],
+            waypoint.z() as f32 + 0.5 - position[2],
+            waypoint.y() > floor_to_i32(position[1])?,
+        ),
+    };
     let length = (f64::from(dx) * f64::from(dx) + f64::from(dz) * f64::from(dz)).sqrt();
     if length == 0.0 {
         return Ok(None);
@@ -326,8 +327,7 @@ fn consume_arrived(
     let mut consumed = false;
     while path.cursor < path.waypoints.len() {
         let waypoint = path.waypoints[path.cursor];
-        if crate::core::companion_runner::waypoint_arrived(position, velocity, on_ground, waypoint)
-        {
+        if waypoint_arrived(position, velocity, on_ground, waypoint) {
             path.cursor += 1;
             consumed = true;
         } else {

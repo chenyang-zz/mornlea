@@ -51,11 +51,7 @@ pub(super) fn typed_plan(value: &Json) -> Result<AgentPlan, ServerError> {
             }),
             "place" => {
                 let block = step.get("block").map(Json::as_str).unwrap_or_default();
-                let found = PLAN_BLOCKS
-                    .iter()
-                    .find(|(name, _)| *name == block)
-                    .map(|(_, kind)| *kind)
-                    .ok_or_else(invalid_schema)?;
+                let found = PlanBlock::from_name(block).ok_or_else(invalid_schema)?;
                 steps.push(PlanStep::Place {
                     x: integer("x")?,
                     y: integer("y")?,

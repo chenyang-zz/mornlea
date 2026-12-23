@@ -100,13 +100,7 @@ pub(crate) fn roll_f32(hash: u64) -> f32 {
     ((hash >> 40) as u32) as f32 / (1u32 << 24) as f32
 }
 
-pub(crate) fn normalize_yaw(yaw: f32) -> f32 {
-    let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
-    if normalized < 0.0 {
-        normalized += 2.0 * std::f64::consts::PI;
-    }
-    (normalized - std::f64::consts::PI) as f32
-}
+pub(crate) use crate::core::actor_motion::normalize_yaw;
 
 pub(crate) fn horizontal_distance_sq(from: [f32; 3], to: [f32; 3]) -> f32 {
     let dx = to[0] - from[0];

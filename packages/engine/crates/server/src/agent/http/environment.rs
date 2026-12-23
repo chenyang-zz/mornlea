@@ -111,30 +111,3 @@ pub(super) fn decode_reconcile(
     }
     Ok(decoded)
 }
-
-/// The plan place-block table, mirroring the MCP schema enum.
-pub(super) const PLAN_BLOCKS: &[(&str, PlanBlock)] = &[
-    ("brick", PlanBlock::Brick),
-    ("chest", PlanBlock::Chest),
-    ("clay", PlanBlock::Clay),
-    ("cobblestone", PlanBlock::Cobblestone),
-    ("dirt", PlanBlock::Dirt),
-    ("furnace", PlanBlock::Furnace),
-    ("glass", PlanBlock::Glass),
-    ("grass", PlanBlock::Grass),
-    ("gravel", PlanBlock::Gravel),
-    ("iron_block", PlanBlock::IronBlock),
-    ("leaves", PlanBlock::Leaves),
-    ("light_block", PlanBlock::LightBlock),
-    ("mossy_cobblestone", PlanBlock::MossyCobblestone),
-    ("oak_log", PlanBlock::OakLog),
-    ("oak_planks", PlanBlock::OakPlanks),
-    ("roof_tile", PlanBlock::RoofTile),
-    ("sand", PlanBlock::Sand),
-    ("smooth_stone", PlanBlock::SmoothStone),
-    ("snow_block", PlanBlock::SnowBlock),
-    ("stone", PlanBlock::Stone),
-    ("stone_brick", PlanBlock::StoneBrick),
-    ("white_wool", PlanBlock::WhiteWool),
-    ("workbench", PlanBlock::Workbench),
-];

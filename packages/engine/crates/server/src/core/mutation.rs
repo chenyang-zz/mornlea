@@ -34,7 +34,7 @@ use storage::ItemStack;
 use super::contracts::{
     ActorKey, ActorLifecycle, BlockObservation, BlockTxn, BlockWrite, CapturedContainer, ChunkKey,
     ContainerRecord, ContainerSlots, DropBatch, DropSource, EnvironmentState, InventoryPatch,
-    InventoryRecord, MutationProducer, ResolvedMining, ResolvedPlacement, RuleReject,
+    InventoryRecord, MutationProducer, PlanBlock, ResolvedMining, ResolvedPlacement, RuleReject,
 };
 use super::interaction::{TargetRayError, cast_target_ray, look_direction};
 use super::state::{AuthorityReadView, ObservationTrace};
@@ -60,7 +60,9 @@ mod mining;
 pub use mining::resolve_mine;
 pub(crate) use mining::{MiningResolveFailure, resolve_mine_checked};
 mod companions;
-pub(crate) use companions::companion_placeable_block;
+pub(crate) use companions::{
+    companion_mineable_block, companion_placeable_block, plan_mineable_block,
+};
 pub use companions::{resolve_companion_mine, resolve_companion_place};
 
 /// Item-to-block placement mapping, the exact `core.ItemPlacement` table
@@ -180,17 +182,8 @@ fn placeable_block_at_face(item: u16, face: RayFace) -> Option<u16> {
     item_placement(item)
 }
 
-/// Horizontal facing from yaw, the exact `yawToDoorDir` sector rule
-/// (`packages/server/sim/entity/door.go`): south 0, west 1, north 2, east 3
-/// over the yaw normalized to `[-pi, pi)`.
 fn yaw_to_facing(yaw: f32) -> u8 {
-    let two_pi = 2.0 * std::f64::consts::PI;
-    let mut normalized = f64::from(yaw) + std::f64::consts::PI;
-    normalized %= two_pi;
-    if normalized < 0.0 {
-        normalized += two_pi;
-    }
-    let yaw_norm = (normalized - std::f64::consts::PI) as f32;
+    let yaw_norm = crate::core::actor_motion::normalize_yaw(yaw);
     let quarter = std::f32::consts::FRAC_PI_4;
     let three_quarters = 3.0 * quarter;
     if (-quarter..quarter).contains(&yaw_norm) {

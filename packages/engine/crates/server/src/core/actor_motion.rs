@@ -134,3 +134,11 @@ pub(crate) fn checked_floor(value: f32) -> Result<i32, ServerError> {
     }
     Ok(floored as i32)
 }
+
+pub(crate) fn normalize_yaw(yaw: f32) -> f32 {
+    let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
+    if normalized < 0.0 {
+        normalized += 2.0 * std::f64::consts::PI;
+    }
+    (normalized - std::f64::consts::PI) as f32
+}

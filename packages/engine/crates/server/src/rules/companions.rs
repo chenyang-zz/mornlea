@@ -52,7 +52,7 @@ use domain::{
 };
 use engine::native::contracts::physics::{MobMoveInput, PhysicsState, PhysicsTuning};
 
-use crate::core::actor_motion::{DEFAULT_BODY_HEIGHT, step_mob};
+use crate::core::actor_motion::{DEFAULT_BODY_HEIGHT, normalize_yaw, step_mob};
 use crate::core::contracts::{
     ActorKey, ActorLifecycle, ActorRecord, CompanionAction, PhaseReport, RuleCall, RuleEffect,
     RulePhase, ServerError,
@@ -344,15 +344,4 @@ fn run_placement(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> 
         carried: 0,
         rejected,
     })
-}
-
-/// Yaw normalization mirror (`normalizeYaw` in
-/// `packages/server/sim/entity/placement.go`): float64 remainder into
-/// [-pi, pi), the shared `atan2(-x, -z)` facing convention.
-fn normalize_yaw(yaw: f32) -> f32 {
-    let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
-    if normalized < 0.0 {
-        normalized += 2.0 * std::f64::consts::PI;
-    }
-    (normalized - std::f64::consts::PI) as f32
 }
