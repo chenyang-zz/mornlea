@@ -274,4 +274,6 @@ use self::movement::{Pose, active_players, advance_movement, horizontal_distance
 mod grazing;
 use self::grazing::advance_graze;
 mod deaths;
-use self::deaths::{settle_deaths, stage_dead, stage_passive, stage_runtime};
+use self::deaths::{
+    settle_deaths, stage_dead, stage_newborn_runtime, stage_passive, stage_runtime,
+};

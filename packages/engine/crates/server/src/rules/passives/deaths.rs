@@ -180,14 +180,8 @@ pub(super) fn dead_record(record: &ActorRecord) -> Result<ActorRecord, ServerErr
         invariant: "passive lifecycle staging",
     })
 }
-/// Stages the passive runtime lane this provider owns with zeroed bookkeeping
-/// lanes.
-pub(super) fn stage_runtime(
-    ctx: &mut TickContext<'_>,
-    key: ActorKey,
-    aux: ActorAux,
-) -> Result<(), ServerError> {
-    ctx.stage(RuleEffect::Runtime(ActorRuntime {
+fn neutral_passive_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
+    ActorRuntime {
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),
@@ -207,10 +201,38 @@ pub(super) fn stage_runtime(
         path: None,
         drag: None,
         aux,
-    }))
-    .map_err(|_| ServerError::Internal {
-        invariant: "passive lifecycle staging",
-    })
+    }
+}
+
+pub(super) fn stage_newborn_runtime(
+    ctx: &mut TickContext<'_>,
+    key: ActorKey,
+    aux: ActorAux,
+) -> Result<(), ServerError> {
+    ctx.stage(RuleEffect::Runtime(neutral_passive_runtime(key, aux)))
+        .map_err(|_| ServerError::Internal {
+            invariant: "passive lifecycle staging",
+        })
+}
+
+pub(super) fn stage_runtime(
+    ctx: &mut TickContext<'_>,
+    key: ActorKey,
+    aux: ActorAux,
+) -> Result<(), ServerError> {
+    let runtime = match ctx.read().runtime(key) {
+        Some(existing) => {
+            let mut next = existing.clone();
+            next.key = key;
+            next.aux = aux;
+            next
+        }
+        None => neutral_passive_runtime(key, aux),
+    };
+    ctx.stage(RuleEffect::Runtime(runtime))
+        .map_err(|_| ServerError::Internal {
+            invariant: "passive lifecycle staging",
+        })
 }
 /// Stages the advanced pose on both lanes the passive owns: the actor record
 /// (motion, facing and the mirrored save body) and the runtime aux.

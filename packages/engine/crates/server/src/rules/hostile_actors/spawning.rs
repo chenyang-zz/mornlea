@@ -167,6 +167,7 @@ pub(super) fn spawn_admission(
                 shoot_cooldown: 0,
                 fresh: true,
                 path: None,
+                preserved_runtime: None,
                 dirty: true,
                 dead: false,
             }));
