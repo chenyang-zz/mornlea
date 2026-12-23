@@ -1,20 +1,14 @@
-"""Verify Py4Godot coexistence with MornleaClientBridge directly."""
-
 from __future__ import annotations
 
 from py4godot.classes import gdclass
 from py4godot.classes.Node import Node
-from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
-    register_cast_function,
-)
+from py4godot.utils.smart_cast import register_cast_function
 
 register_cast_function("MornleaClientBridge", lambda bridge: bridge)
 
 
 @gdclass
 class bridge_host_check(Node):
-    """Verify native identity and Rust facade presence through Py4Godot."""
-
     def _ready(self) -> None:
         bridge = self.get_node("ClientBridge")
         failures: list[str] = []

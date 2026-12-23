@@ -8,7 +8,7 @@ from py4godot.classes import gdclass
 from py4godot.classes.Control import Control
 from py4godot.classes.core import Dictionary
 from py4godot.classes.Node import Node
-from py4godot.utils.smart_cast import register_cast_function  # type: ignore[import-not-found]
+from py4godot.utils.smart_cast import register_cast_function
 
 register_cast_function("MornleaHud", lambda canvas: Node.cast(canvas))
 

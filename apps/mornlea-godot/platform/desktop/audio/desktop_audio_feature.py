@@ -1,5 +1,3 @@
-"""Reserve desktop audio ownership while audio cues remain disabled."""
-
 from __future__ import annotations
 
 from py4godot.classes import gdclass
@@ -8,8 +6,6 @@ from py4godot.classes.Node import Node
 
 @gdclass
 class desktop_audio_feature(Node):
-    """Fail closed if the disabled desktop audio skeleton is activated manually."""
-
     _services: Node | None
     _epoch: int
 

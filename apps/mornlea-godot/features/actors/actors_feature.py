@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from py4godot.classes import gdclass
 from py4godot.classes.Node import Node
-from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
-    register_cast_function,
-)
+from py4godot.utils.smart_cast import register_cast_function
 
 register_cast_function("MornleaClientBridge", lambda bridge: bridge)
 

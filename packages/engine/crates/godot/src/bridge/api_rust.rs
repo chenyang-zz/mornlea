@@ -12,8 +12,6 @@ pub(super) fn present_terrain(
     terrain.present(token, frame, |key| endpoint.prepared_resource(key))
 }
 
-/// Reset and close invalidate terrain ownership only on success. A refused
-/// close leaves the token and its renderer intact for retry.
 pub(super) fn retire_terrain(terrain: Option<&mut BridgeTerrain>, arena: &CoreArena) {
     if let Some(terrain) = terrain
         && let Some(owner) = terrain.owner()
@@ -198,14 +196,10 @@ impl MornleaClientBridge {
         });
         match result {
             Ok(value) => value,
-            Err(error) => {
-                // Keep the failure envelope bounded so a secondary engine panic
-                // cannot unwind across the native method boundary.
-                boundary::guard_native(true, || {
-                    Ok(Self::rust_envelope::<false>(&boundary::outcome(Err(error))))
-                })
-                .unwrap_or_default()
-            }
+            Err(error) => boundary::guard_native(true, || {
+                Ok(Self::rust_envelope::<false>(&boundary::outcome(Err(error))))
+            })
+            .unwrap_or_default(),
         }
     }
 

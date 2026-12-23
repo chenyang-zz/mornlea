@@ -2570,8 +2570,6 @@ class NativeConversionTest(unittest.TestCase):
 
 
 class IncompleteBridge(ScriptedBridge):
-    """A bridge missing required Rust facade methods."""
-
     def has_method(self, name: str) -> bool:
         return name in ("open_core", "family_table")
 

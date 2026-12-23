@@ -22,9 +22,7 @@ from py4godot.classes.Object import Object
 from py4godot.classes.PackedScene import PackedScene
 from py4godot.classes.Resource import Resource
 from py4godot.classes.ResourceLoader import ResourceLoader
-from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
-    register_cast_function,
-)
+from py4godot.utils.smart_cast import register_cast_function
 
 # The pinned Py4Godot runtime cannot marshal a project-native-class object
 # across script-module method boundaries (the callee receives a bare `Object`
@@ -1251,8 +1249,6 @@ def _call_text(target: Object, method: str, *arguments: object) -> str:
 
 
 class FamilyTable:
-    """Parsed projection of the negotiated rust-client-core family table."""
-
     def __init__(
         self,
         versions: dict[str, tuple[int, int]],

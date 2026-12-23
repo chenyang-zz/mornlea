@@ -1105,7 +1105,6 @@ def test_godot_python_feature_skeletons_and_script_ownership(repo_root: Path) ->
 def test_godot_bridge_descriptor_is_rust_only_and_desktop_bound(
     repo_root: Path,
 ) -> None:
-    """Verify GDExtension descriptor pins Rust entry and retired bridge_host.py is absent."""
     bridge_dir = repo_root / "apps" / "mornlea-godot" / "addons" / "mornlea_bridge"
     desc = (bridge_dir / "mornlea_bridge.gdextension").read_text(encoding="utf-8")
     assert 'entry_symbol = "gdext_rust_init"' in desc

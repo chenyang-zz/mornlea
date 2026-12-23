@@ -21,12 +21,16 @@ class FakeSource:
     def __init__(self, pressed: set[str] | None = None) -> None:
         self.pressed = pressed or set()
         self.just_pressed: set[str] = set()
+        self.modes: list[int] = []
 
     def is_action_pressed(self, name: str) -> bool:
         return name in self.pressed
 
     def is_action_just_pressed(self, name: str) -> bool:
         return name in self.just_pressed
+
+    def set_mouse_mode(self, mode: int) -> None:
+        self.modes.append(mode)
 
 
 class FakeServices:
@@ -40,8 +44,7 @@ class FakeServices:
 class InputContractTests(unittest.TestCase):
     def setUp(self) -> None:
         self.device = FakeSource()
-        self.modes: list[int] = []
-        self.device.set_mouse_mode = self.modes.append  # type: ignore[attr-defined]
+        self.modes = self.device.modes
         self.focused = True
         self.enterContext(
             patch.dict(

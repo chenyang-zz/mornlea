@@ -9,9 +9,7 @@ from uuid import UUID, uuid4
 from py4godot.classes import gdclass
 from py4godot.classes.Node import Node
 from py4godot.classes.OS import OS
-from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
-    register_cast_function,
-)
+from py4godot.utils.smart_cast import register_cast_function
 
 # The app root acquires the native bridge node through `get_node` plus this
 # identity cast (the established acquisition pattern); the pinned runtime
@@ -136,7 +134,6 @@ class app_root(Node):
 
 
 def _bridge_identity_error(bridge: Node) -> str:
-    # Verify native bridge identity directly through typed Godot-visible calls.
     if not _call_bool(bridge, "supports_godot_api", 4, 7):
         return "MornleaClientBridge rejected Godot API 4.7"
     if not bridge.has_method("pull_scene_frame"):

@@ -1,6 +1,3 @@
-//! Bridge-owned terrain pipeline between validated `PresentationFrame`
-//! publications and the bounded terrain stage.
-
 mod rust;
 pub(crate) use rust::RustTerrainReport;
 
@@ -12,12 +9,8 @@ use crate::quad_decode::QUAD_BYTES;
 use crate::terrain_budget::{CameraSection, FrameReport, TerrainBudgetStage};
 use crate::terrain_resources::{SectionCoord, SectionSummary};
 
-/// Maximum producer-driven drops one presentation pass applies directly before
-/// deferring the remainder to the replay queue.
 pub(crate) const INGEST_DROP_LIMIT: usize = crate::terrain_budget::DROP_BUDGET_SECTIONS;
 
-/// Retention bound of the deferred replay queue in packed-quad bytes (one
-/// maximal terrain batch).
 pub(crate) const DEFERRED_QUAD_BYTES: usize = abi::MAX_WORLD_BATCH_QUADS as usize * QUAD_BYTES;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,7 +43,6 @@ impl DeferredOp {
     }
 }
 
-/// Attach identity for idempotent re-attachment checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TerrainInputs {
     pub(crate) opaque: String,
@@ -59,7 +51,6 @@ pub(crate) struct TerrainInputs {
     pub(crate) scenario: String,
 }
 
-/// Bridge-owned terrain pipeline over one assembled budget stage.
 pub(crate) struct BridgeTerrain {
     stage: TerrainBudgetStage,
     pub(crate) inputs: TerrainInputs,
@@ -142,8 +133,6 @@ impl BridgeTerrain {
         json
     }
 
-    /// Replay deferred operations in FIFO order; stop on the first refused
-    /// upsert or once the per-call drop limit is exhausted.
     fn replay_deferred(&mut self, summary: &mut TerrainIngestSummary) {
         let mut drops = INGEST_DROP_LIMIT;
         while let Some(op) = self.deferred.pop_front() {

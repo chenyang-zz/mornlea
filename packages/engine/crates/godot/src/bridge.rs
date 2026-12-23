@@ -28,8 +28,7 @@ const ATLAS_STORAGE_ORDER: &str = "layer-major,mip-major";
 const ATLAS_MANIFEST_PATH: &str = "res://assets/generated/manifest.json";
 pub(crate) const ATLAS_PIXELS_PATH: &str = "res://assets/generated/atlas.rgba8";
 const ATLAS_LAYER_NAME: &str = "atlas.rgba8";
-/// Bytes of one atlas layer: the full 16x16 RGBA8 mip chain (256+64+16+4+1 texels * 4 B).
-pub(crate) const ATLAS_LAYER_BYTES: usize = 1364;
+pub(crate) const ATLAS_LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
 
 pub(crate) struct TerrainAtlas {
     pub(crate) texture: Rid,
@@ -80,15 +79,10 @@ fn variant_field<T: godot::meta::FromGodot>(dictionary: &VarDictionary, name: &s
         .and_then(|value| value.try_to::<T>().ok())
 }
 
-/// Project-owned GDExtension node bridging Godot scripts to `CoreArena` and
-/// the bounded terrain renderer. All instance calls guard main-thread
-/// affinity and contain panics before returning to Godot.
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub(crate) struct MornleaClientBridge {
     rust_cores: CoreArena,
-    // Declared before `terrain_atlas` so terrain mesh/instance RIDs drop before
-    // the shared atlas texture RID even outside `exit_tree`.
     terrain: Option<BridgeTerrain>,
     terrain_atlas: Option<Rc<TerrainAtlas>>,
     #[base]
@@ -112,7 +106,6 @@ impl INode for MornleaClientBridge {
         }) {
             godot_error!("Rust client bridge teardown failed: {error:?}");
         }
-        // Free terrain RIDs and join the mesh worker before freeing the shared atlas texture.
         self.terrain = None;
         self.terrain_atlas = None;
     }

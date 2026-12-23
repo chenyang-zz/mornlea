@@ -1,7 +1,5 @@
 use super::*;
 
-// Native Godot Variant <-> BoundaryValue conversions for the Rust client facade.
-
 pub(super) fn boundary_from_variant(
     variant: &Variant,
 ) -> Result<crate::abi::boundary::BoundaryValue, ::client::contracts::ClientError> {

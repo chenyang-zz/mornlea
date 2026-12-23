@@ -1,5 +1,3 @@
-"""Display the host's confirmed Rust session and forward explicit join requests."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -8,9 +6,7 @@ from py4godot.classes import gdclass
 from py4godot.classes.Control import Control
 from py4godot.classes.core import Dictionary
 from py4godot.classes.Node import Node
-from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
-    register_cast_function,
-)
+from py4godot.utils.smart_cast import register_cast_function
 
 # Features acquire the native bridge through `get_node` plus the identity cast
 # because the pinned runtime cannot marshal project-class objects across
@@ -37,8 +33,6 @@ RUST_PHASE = {
 
 @gdclass
 class session_feature(Control):
-    """Display confirmed connection state from the host-owned Rust session."""
-
     _bridge: Node | None
     _epoch: int
     _phase_text: str
@@ -81,7 +75,6 @@ class session_feature(Control):
         self._bridge = None
 
     def request_connect(self, address: str) -> str:
-        """Forward one explicit connection request to the application root."""
         if self._bridge is None:
             return "the typed bridge service is not bound"
         root = self.get_node_or_null("../..")

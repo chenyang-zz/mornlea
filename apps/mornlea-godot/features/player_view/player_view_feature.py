@@ -1,5 +1,3 @@
-"""Own camera and mining-overlay presentation lifecycle without prediction semantics."""
-
 from __future__ import annotations
 
 from typing import Any

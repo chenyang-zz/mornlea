@@ -25,8 +25,6 @@ pub const GODOT_RUST_VERSION: &str = "0.5.5";
 
 struct MornleaGodotExtension;
 
-// Godot owns extension lifetime; validate stage order and convert callback
-// failures to engine errors instead of unwinding across the ABI.
 #[gdextension]
 unsafe impl ExtensionLibrary for MornleaGodotExtension {
     fn min_level() -> InitLevel {
@@ -76,8 +74,6 @@ mod tests {
         }
     }
 
-    /// Blank out comments and string-literal bodies so a line-by-line scan sees
-    /// only code. Fails closed on raw strings and unsupported character escapes.
     fn strip_comments_and_string_bodies(source: &str) -> String {
         let characters: Vec<char> = source.chars().collect();
         let mut output = String::with_capacity(source.len());

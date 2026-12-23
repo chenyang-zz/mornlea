@@ -28,9 +28,7 @@ from py4godot.classes.ClassDB import ClassDB
 from py4godot.classes.Node import Node
 from py4godot.classes.Object import Object
 from py4godot.classes.ResourceLoader import ResourceLoader
-from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
-    register_cast_function,
-)
+from py4godot.utils.smart_cast import register_cast_function
 
 # The bridge node is acquired through `get_node` plus this identity cast,
 # the established acquisition pattern: the pinned runtime's smart-cast table
@@ -52,11 +50,6 @@ ATLAS_MIP_LEVELS = 5
 ATLAS_STORAGE_ORDER = "layer-major,mip-major"
 ATLAS_FILE_NAME = "atlas.rgba8"
 
-# Tokens every pinned terrain shader must still declare. A shader that lost
-# one of these would silently change terrain rendering, so bind fails closed
-# instead of activating with drifted parameters. The tokens name the sampler
-# hints (nearest filtering with mipmapping, repeat addressing), the layered
-# atlas uniform, and the per-frame daylight uniform.
 SHADER_REQUIRED_TOKENS = (
     "shader_type spatial",
     "sampler2DArray atlas",

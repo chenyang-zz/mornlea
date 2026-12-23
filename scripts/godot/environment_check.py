@@ -70,7 +70,6 @@ class EnvironmentMappingTests(unittest.TestCase):
         self.assertEqual(feature.weather_kind(), module.WEATHER_RAIN)
         self.assertEqual(feature.season_kind(), 2)
 
-        # Latest Environment record wins while unrelated world-ui views are ignored.
         views = [
             environment_view("Clear", "Spring"),
             environment_view("Thunder", "Winter"),

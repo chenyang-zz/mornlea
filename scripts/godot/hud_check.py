@@ -123,7 +123,9 @@ class FakeHost:
 
     def call(self, name: str, *args: object) -> object:
         assert name == "select_hotbar"
-        self.selected_slots.append(int(args[0]))  # type: ignore[arg-type]
+        slot = args[0]
+        assert isinstance(slot, int) and not isinstance(slot, bool)
+        self.selected_slots.append(slot)
         return self.accept_slot
 
 
@@ -191,7 +193,6 @@ class RustHudTests(unittest.TestCase):
         inventory_value = FakeDictionary({"selected": 2})
         survival_value = FakeDictionary({"health": 18, "hunger": 16, "oxygen": 300})
 
-        # Inactive HUD ignores incoming frames until activate_feature runs.
         feature.apply_typed_frame(
             typed_frame(
                 inventory=[ui_record("Inventory", inventory_value)],
@@ -212,7 +213,6 @@ class RustHudTests(unittest.TestCase):
         self.assertIs(canvas.patches[0]["survival"], survival_value)
         self.assertEqual(canvas.blocked_calls, [False])
 
-        # Removing one view emits an empty dictionary without fabricating fields.
         feature.apply_typed_frame(
             typed_frame(
                 world=[ui_record("Survival", survival_value, operation="Remove")]

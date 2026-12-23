@@ -224,7 +224,6 @@ impl MornleaClientBridge {
         }
         let pixels = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
         let pixel_bytes = pixels.as_slice();
-        // Bound the build loop by the pixel file size before creating images.
         let layers_usize = pixel_bytes.len() / ATLAS_LAYER_BYTES;
         if layers_usize < 1 || layers_usize as f64 != layers {
             return Err(rejected(format!(

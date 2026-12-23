@@ -26,8 +26,6 @@ MAX_REMOTE_PLAYERS = 7
 
 
 class _EntityValue:
-    """Validated projection of one remote-player actor update."""
-
     def __init__(
         self,
         player_id: str,

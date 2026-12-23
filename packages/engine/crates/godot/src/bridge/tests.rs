@@ -231,24 +231,23 @@ fn bridge_terrain_retires_only_after_ownership_ends_and_frees_on_drop() {
     }
     assert!(!script.live_ids().is_empty());
 
-    // A refused close keeps token ownership alive, so retirement preserves the live section.
     state.refuse_close.set(true);
     assert_eq!(arena.close(token), Err(ClientError::Io));
+    assert_eq!(arena.releases(), 0);
     retire_terrain(terrain.as_mut(), &arena);
     assert_eq!(terrain.as_ref().unwrap().owner(), Some(token));
     assert!(!script.live_ids().is_empty());
 
-    // A successful close clears ownership and lets retirement reset the terrain stage.
     state.refuse_close.set(false);
     arena.close(token).unwrap();
+    assert_eq!(arena.releases(), 1);
+    assert_eq!(arena.visible_frame(token), Err(ClientError::InvalidState));
     retire_terrain(terrain.as_mut(), &arena);
     assert_eq!(terrain.as_ref().unwrap().owner(), None);
     assert_eq!(terrain.as_ref().unwrap().facts().live_sections, 0);
     assert_eq!(terrain.as_ref().unwrap().facts().resets, 1);
     assert!(script.live_ids().is_empty());
 
-    // Re-presenting under a fresh token and dropping the attached terrain (as in exit_tree)
-    // frees every live section RID.
     let (endpoint2, state2) = StubEndpoint::new();
     let token2 = arena
         .open_with_endpoint(&open_spec(), Box::new(endpoint2))
