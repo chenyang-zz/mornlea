@@ -150,8 +150,6 @@ impl CompanionChatBook {
         Ok(candidate.queues)
     }
 
-    /// Validates canonical aggregate structure, slot/runtime invariants, and encoded length
-    /// through `storage::companions_encoded_len_borrowed` without cloning `CompanionSave`.
     pub(crate) fn validate_persisted(
         &self,
         aggregate: &CompanionSave,

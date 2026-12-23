@@ -37,7 +37,7 @@ pub use observations::{
 };
 mod interaction;
 mod navigation;
-use navigation::{AIR_BLOCK, arrived, drifted, within_follow_distance};
+use navigation::{AIR_BLOCK, drifted, within_follow_distance};
 pub use navigation::{
     interaction_goal, move_toward, plan_block_id, standing_cell, within_interaction_reach,
 };
@@ -81,7 +81,7 @@ impl ActivePath {
     ) -> (bool, Option<BlockPos>) {
         let mut made_progress = false;
         while self.waypoint < self.waypoints.len()
-            && arrived(position, velocity, on_ground, self.waypoints[self.waypoint])
+            && waypoint_arrived(position, velocity, on_ground, self.waypoints[self.waypoint])
         {
             if self.reached || self.waypoint > 0 {
                 made_progress = true;

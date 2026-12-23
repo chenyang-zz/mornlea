@@ -317,7 +317,6 @@ fn plan_validation_rejects_silk_touch_only_blocks_while_runtime_mining_breaks_le
         );
     }
 
-    // Direct authoritative mining still breaks leaves/glass cleanly with zero item credit.
     for (block, suppressed_item) in [(LEAVES, ITEM_LEAVES), (GLASS, ITEM_GLASS)] {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());

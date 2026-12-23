@@ -37,7 +37,6 @@ pub fn validate_plan_against_snapshots(
     validate_against_current(frozen, plan, current)
 }
 
-/// Derives the chunk column of a block position with arithmetic shift.
 fn target_chunk(target: BlockPos) -> ChunkPos {
     ChunkPos::new(target.x() >> 4, target.z() >> 4)
 }

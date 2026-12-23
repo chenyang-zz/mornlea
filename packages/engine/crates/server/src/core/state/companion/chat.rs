@@ -58,40 +58,65 @@ impl AuthorityState {
                 observed: usize::MAX,
             });
         }
-        if !self.companion.chat_queue.is_empty() {
-            let tick = self.next_tick;
-            let names = self.companion.chat.by_name.clone();
-            let staged_entries: Vec<StagedChat> = self.companion.chat_queue.drain(..).collect();
-            for entry in staged_entries {
-                if !self.session_active(entry.session) {
-                    continue;
+        if self.companion.chat_queue.is_empty() {
+            return self.companion.chat.promote_heads();
+        }
+        let tick = self.next_tick;
+        let names = self.companion.chat.by_name.clone();
+        for entry in std::mem::take(&mut self.companion.chat_queue) {
+            if !self.session_active(entry.session) {
+                continue;
+            }
+            match parse_chat_address(entry.text.as_str(), &names) {
+                Addressed::Invalid => {
+                    self.companion
+                        .chat
+                        .push_decided(DecidedChatFact::sender_only(
+                            entry.player_id,
+                            entry.display_name,
+                            entry.session,
+                            ChatBody::InvalidFormat,
+                        ))?;
                 }
-                match parse_chat_address(entry.text.as_str(), &names) {
-                    Addressed::Invalid => {
+                Addressed::Unknown { name } => {
+                    self.companion
+                        .chat
+                        .push_decided(DecidedChatFact::sender_only(
+                            entry.player_id,
+                            entry.display_name,
+                            entry.session,
+                            ChatBody::UnknownCompanion { name },
+                        ))?;
+                }
+                Addressed::Matched { id, name, command } => {
+                    if command.as_str() == STOP_COMMAND {
+                        self.apply_chat_stop(id, name, command, &entry)?;
+                    } else if !self.companion.chat.pending_has_capacity(id) {
+                        let companion = CompanionSpeaker::new(id, name);
                         self.companion
                             .chat
                             .push_decided(DecidedChatFact::sender_only(
                                 entry.player_id,
                                 entry.display_name,
                                 entry.session,
-                                ChatBody::InvalidFormat,
+                                ChatBody::QueueFull { companion, command },
                             ))?;
-                    }
-                    Addressed::Unknown { name } => {
-                        self.companion
-                            .chat
-                            .push_decided(DecidedChatFact::sender_only(
-                                entry.player_id,
-                                entry.display_name,
-                                entry.session,
-                                ChatBody::UnknownCompanion { name },
-                            ))?;
-                    }
-                    Addressed::Matched { id, name, command } => {
-                        if command.as_str() == STOP_COMMAND {
-                            self.apply_chat_stop(id, name, command, &entry)?;
-                        } else if !self.companion.chat.pending_has_capacity(id) {
-                            let companion = CompanionSpeaker::new(id, name);
+                    } else {
+                        let issuer = self.capture_chat_issuer(&entry)?;
+                        let admitted =
+                            self.companion
+                                .chat
+                                .try_admit(id, command.clone(), issuer, tick)?;
+                        let companion = CompanionSpeaker::new(id, name);
+                        if admitted {
+                            self.companion
+                                .chat
+                                .push_decided(DecidedChatFact::broadcast(
+                                    entry.player_id,
+                                    entry.display_name,
+                                    ChatBody::Accepted { companion, command },
+                                ))?;
+                        } else {
                             self.companion
                                 .chat
                                 .push_decided(DecidedChatFact::sender_only(
@@ -100,31 +125,6 @@ impl AuthorityState {
                                     entry.session,
                                     ChatBody::QueueFull { companion, command },
                                 ))?;
-                        } else {
-                            let issuer = self.capture_chat_issuer(&entry)?;
-                            let admitted =
-                                self.companion
-                                    .chat
-                                    .try_admit(id, command.clone(), issuer, tick)?;
-                            let companion = CompanionSpeaker::new(id, name);
-                            if admitted {
-                                self.companion
-                                    .chat
-                                    .push_decided(DecidedChatFact::broadcast(
-                                        entry.player_id,
-                                        entry.display_name,
-                                        ChatBody::Accepted { companion, command },
-                                    ))?;
-                            } else {
-                                self.companion
-                                    .chat
-                                    .push_decided(DecidedChatFact::sender_only(
-                                        entry.player_id,
-                                        entry.display_name,
-                                        entry.session,
-                                        ChatBody::QueueFull { companion, command },
-                                    ))?;
-                            }
                         }
                     }
                 }

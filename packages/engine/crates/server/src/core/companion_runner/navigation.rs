@@ -1,14 +1,5 @@
 use super::*;
 
-pub(super) fn arrived(
-    position: [f32; 3],
-    velocity: [f32; 3],
-    on_ground: bool,
-    cell: BlockPos,
-) -> bool {
-    waypoint_arrived(position, velocity, on_ground, cell)
-}
-
 pub fn plan_block_id(block: PlanBlock) -> u16 {
     block.block_id()
 }

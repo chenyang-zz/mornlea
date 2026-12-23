@@ -927,7 +927,6 @@ fn follow_drift_requests_path_on_drift_tick_without_deferral() {
     let walking = a.advance_companion_runners(delivered).unwrap();
     assert!(walking.path_requests.is_empty());
     assert!(a.companion.runners.get(&id).unwrap().has_path());
-    // Target drifts past FOLLOW_REPLAN_DRIFT_BLOCKS while the runner still holds a path.
     let player = a
         .residents
         .actors

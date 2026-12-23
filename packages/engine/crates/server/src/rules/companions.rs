@@ -53,6 +53,7 @@ use domain::{
 use engine::native::contracts::physics::{MobMoveInput, PhysicsState, PhysicsTuning};
 
 use crate::core::actor_motion::{DEFAULT_BODY_HEIGHT, normalize_yaw, step_mob};
+use crate::core::companion_chat::MAX_CONFIGURED_COMPANIONS;
 use crate::core::contracts::{
     ActorKey, ActorLifecycle, ActorRecord, CompanionAction, PhaseReport, RuleCall, RuleEffect,
     RulePhase, ServerError,
@@ -150,7 +151,6 @@ pub(crate) fn select(view: &AuthorityReadView<'_>) -> (Vec<(CompanionId, Compani
     (selected, examined)
 }
 
-/// First valid action for one active companion in arrival order, without allocation.
 pub(crate) fn select_for(
     view: &AuthorityReadView<'_>,
     target_id: CompanionId,
@@ -195,7 +195,8 @@ fn run_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
         })?
         .tunables;
     let tuning: PhysicsTuning = tunables.physics();
-    let mut stack: [Option<CompanionId>; 4] = [None; 4];
+    let mut stack: [Option<CompanionId>; MAX_CONFIGURED_COMPANIONS] =
+        [None; MAX_CONFIGURED_COMPANIONS];
     let mut stack_len = 0usize;
     let mut overflow: Vec<CompanionId> = Vec::new();
     {
@@ -270,17 +271,6 @@ fn step_companion(
         let position = record.motion.position().get();
         let velocity = record.motion.velocity().get();
         let on_ground = record.motion.on_ground();
-        // Explicit pose rule mirror (`ValidState` in
-        // `packages/shared/physics/types.go`): a non-finite position or velocity
-        // refuses as invalid input with nothing staged, keeping a future
-        // relaxation from reaching the kernel path.
-        if !position
-            .iter()
-            .chain(&velocity)
-            .all(|component| component.is_finite())
-        {
-            return Err(ServerError::InvalidInput { field: "actor" });
-        }
         let dimension = record.dimension;
         let stepped = step_mob(
             &view,
