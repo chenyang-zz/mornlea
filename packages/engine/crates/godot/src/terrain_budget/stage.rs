@@ -83,6 +83,7 @@ impl TerrainBudgetStage {
     /// continues. Never blocks on the worker, never allocates
     /// proportionally to held sections (reclamation collects at most one
     /// candidate beyond the drop budget).
+    #[cfg(test)]
     pub(crate) fn frame(&mut self, camera: CameraSection) -> FrameReport {
         self.frame_if(camera, None, |_| true)
     }

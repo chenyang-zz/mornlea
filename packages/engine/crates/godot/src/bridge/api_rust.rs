@@ -1,5 +1,25 @@
 use super::*;
-use crate::abi::boundary::FrameProjection;
+use crate::abi::boundary::{CoreTokenValue, FrameProjection};
+
+pub(super) fn present_terrain(
+    terrain: Option<&mut BridgeTerrain>,
+    arena: &CoreArena,
+    token: CoreTokenValue,
+    epoch: ::client::SessionEpoch,
+) -> Result<crate::terrain_bridge::RustTerrainReport, ::client::ClientError> {
+    let terrain = terrain.ok_or(::client::ClientError::InvalidState)?;
+    let (frame, endpoint) = arena.terrain_source(token, epoch)?;
+    terrain.present(token, frame, |key| endpoint.prepared_resource(key))
+}
+
+pub(super) fn retire_terrain(terrain: Option<&mut BridgeTerrain>, arena: &CoreArena) {
+    if let Some(terrain) = terrain
+        && let Some(owner) = terrain.owner()
+        && !arena.owns_terrain(owner)
+    {
+        terrain.reset();
+    }
+}
 
 #[godot_api(secondary)]
 impl MornleaClientBridge {
@@ -90,14 +110,14 @@ impl MornleaClientBridge {
 
     #[func]
     fn present_terrain(&mut self, token: VarDictionary, epoch: GString) -> VarDictionary {
-        use crate::abi::boundary::{CoreTokenValue, decode_epoch, guard_native};
+        use crate::abi::boundary::{decode_epoch, guard_native};
         use ::client::ClientError;
 
         let report = guard_native(Self::on_main_thread(), || {
             let token =
                 CoreTokenValue::from_boundary(&boundary_from_variant(&token.to_variant())?)?;
             let epoch = decode_epoch(&boundary_from_variant(&Variant::from(epoch))?)?;
-            self.session.present_terrain(&self.rust_cores, token, epoch)
+            present_terrain(self.terrain.as_mut(), &self.rust_cores, token, epoch)
         });
         let mut result = VarDictionary::new();
         let status = match report {
@@ -156,10 +176,7 @@ impl MornleaClientBridge {
     pub(super) fn rust_call<T>(
         &mut self,
         arguments: impl FnOnce() -> Result<T, ::client::contracts::ClientError>,
-        call: impl FnOnce(
-            &mut crate::client_core::rust_core::CoreArena,
-            &T,
-        ) -> crate::abi::boundary::BoundaryValue,
+        call: impl FnOnce(&mut CoreArena, &T) -> crate::abi::boundary::BoundaryValue,
     ) -> VarDictionary {
         self.guarded_reply(|arena| {
             let arguments = arguments()?;
@@ -169,26 +186,20 @@ impl MornleaClientBridge {
 
     fn guarded_reply(
         &mut self,
-        reply: impl FnOnce(
-            &mut crate::client_core::rust_core::CoreArena,
-        ) -> Result<VarDictionary, ::client::contracts::ClientError>,
+        reply: impl FnOnce(&mut CoreArena) -> Result<VarDictionary, ::client::contracts::ClientError>,
     ) -> VarDictionary {
         use crate::abi::boundary;
         let result = boundary::guard_native(Self::on_main_thread(), || {
             let envelope = reply(&mut self.rust_cores)?;
-            self.session.retire_terrain(&self.rust_cores);
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
             Ok(envelope)
         });
         match result {
             Ok(value) => value,
-            Err(error) => {
-                // The failure envelope is bounded too; a secondary engine panic
-                // must still never unwind across the native method boundary.
-                boundary::guard_native(true, || {
-                    Ok(Self::rust_envelope::<false>(&boundary::outcome(Err(error))))
-                })
-                .unwrap_or_default()
-            }
+            Err(error) => boundary::guard_native(true, || {
+                Ok(Self::rust_envelope::<false>(&boundary::outcome(Err(error))))
+            })
+            .unwrap_or_default(),
         }
     }
 
@@ -197,7 +208,7 @@ impl MornleaClientBridge {
         token: VarDictionary,
         epoch: GString,
         call: impl FnOnce(
-            &mut crate::client_core::rust_core::CoreArena,
+            &mut CoreArena,
             &crate::abi::boundary::BoundaryValue,
             &crate::abi::boundary::BoundaryValue,
         ) -> VarDictionary,
@@ -226,7 +237,7 @@ impl MornleaClientBridge {
             ::client::contracts::ClientError,
         >,
         call: impl FnOnce(
-            &mut crate::client_core::rust_core::CoreArena,
+            &mut CoreArena,
             &crate::abi::boundary::BoundaryValue,
             &crate::abi::boundary::BoundaryValue,
             &crate::abi::boundary::BoundaryValue,

@@ -12,7 +12,7 @@ from py4godot.classes.core import Array, Dictionary
 from py4godot.classes.JSON import JSON
 from py4godot.classes.Node import Node
 from py4godot.classes.OS import OS
-from py4godot.utils.smart_cast import register_cast_function  # type: ignore[import-not-found]
+from py4godot.utils.smart_cast import register_cast_function
 
 register_cast_function("MornleaClientBridge", lambda bridge: bridge)
 register_cast_function("MornleaBoundaryProbe", lambda bridge: bridge)

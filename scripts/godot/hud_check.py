@@ -2,89 +2,297 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import sys
+import types
 import unittest
-
+from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "apps/mornlea-godot/features/ui/hud/hud_feature.py"
-UI_SOURCE = ROOT / "apps/mornlea-godot/features/ui/ui_feature.py"
-SCENE = ROOT / "apps/mornlea-godot/features/ui/hud/hud.tscn"
-spec = importlib.util.spec_from_file_location("mornlea_hud_feature", SOURCE)
-assert spec and spec.loader
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
+SOURCE = ROOT / "apps/mornlea-godot/features/ui/hud/rust_hud.py"
+SCENE = ROOT / "apps/mornlea-godot/features/ui/hud/bar.tscn"
 
 
-class FakeLabel:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, object]] = []
+class FakeArray:
+    def __init__(self, items: list[object]) -> None:
+        self._items = items
 
-    def call(self, name: str, *args: object) -> None:
-        self.calls.append((name, args[0] if len(args) == 1 else args))
+    def size(self) -> int:
+        return len(self._items)
+
+    def get(self, index: int) -> object:
+        return self._items[index]
 
 
-def frame(**overrides: object) -> dict[str, object]:
-    result: dict[str, object] = {
-        "status": 0,
-        "phase": 4,
-        "hud_ready": True,
-        "health": 18,
-        "hunger": 16,
-        "oxygen": 300,
+class FakeDictionary:
+    def __init__(self, entries: dict[str, object] | None = None) -> None:
+        self.entries: dict[str, object] = {} if entries is None else dict(entries)
+
+    @staticmethod
+    def new0() -> FakeDictionary:
+        return FakeDictionary()
+
+    def get(self, key: str, default: object = None) -> object:
+        return self.entries.get(key, default)
+
+    def set(self, key: str, value: object) -> bool:
+        self.entries[key] = value
+        return True
+
+
+class _StubControl:
+    pass
+
+
+class _StubNode:
+    @staticmethod
+    def cast(value: object) -> object:
+        return value
+
+
+def _load_rust_hud_module() -> types.ModuleType:
+    py4godot = types.ModuleType("py4godot")
+    classes = types.ModuleType("py4godot.classes")
+    classes.__dict__["gdclass"] = lambda cls: cls
+    control = types.ModuleType("py4godot.classes.Control")
+    control.__dict__["Control"] = _StubControl
+    core = types.ModuleType("py4godot.classes.core")
+    core.__dict__["Dictionary"] = FakeDictionary
+    node = types.ModuleType("py4godot.classes.Node")
+    node.__dict__["Node"] = _StubNode
+    utils = types.ModuleType("py4godot.utils")
+    smart_cast = types.ModuleType("py4godot.utils.smart_cast")
+    smart_cast.__dict__["register_cast_function"] = lambda _name, _fn: None
+
+    stubs = {
+        "py4godot": py4godot,
+        "py4godot.classes": classes,
+        "py4godot.classes.Control": control,
+        "py4godot.classes.core": core,
+        "py4godot.classes.Node": node,
+        "py4godot.utils": utils,
+        "py4godot.utils.smart_cast": smart_cast,
     }
-    result.update(overrides)
-    return result
+    with patch.dict(sys.modules, stubs):
+        spec = importlib.util.spec_from_file_location("mornlea_rust_hud", SOURCE)
+        assert spec and spec.loader
+        loaded = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loaded)
+        return loaded
 
 
-class HudMappingTests(unittest.TestCase):
-    def make_feature(self):
-        feature = module.hud_feature.__new__(module.hud_feature)
-        feature._health_label = FakeLabel()
-        feature._hunger_label = FakeLabel()
-        feature._oxygen_label = FakeLabel()
-        feature._connection_label = FakeLabel()
-        feature._pilot_label = FakeLabel()
-        feature._active = True
-        feature._last_error = ""
-        return feature
+module = _load_rust_hud_module()
 
-    def test_confirmed_play_values_are_visible_and_pilot_label_persists(self):
-        feature = self.make_feature()
-        self.assertEqual(feature.apply_typed_frame(frame()), "")
-        self.assertIn(("set_text", "Health: 18/20"), feature._health_label.calls)
-        self.assertIn(("set_text", "Hunger: 16/20"), feature._hunger_label.calls)
-        self.assertIn(("set_text", "Oxygen: 300/300"), feature._oxygen_label.calls)
-        feature._set_text(feature._pilot_label, "Limited Godot pilot")
-        self.assertIn(("set_text", "Limited Godot pilot"), feature._pilot_label.calls)
 
-    def test_unconfirmed_values_stay_hidden(self):
-        feature = self.make_feature()
-        self.assertEqual(feature.apply_typed_frame(frame(hud_ready=False)), "")
-        self.assertIn(("set_visible", False), feature._health_label.calls)
-        self.assertIn(("set_visible", False), feature._hunger_label.calls)
-        self.assertIn(("set_visible", False), feature._oxygen_label.calls)
-        self.assertEqual(feature.apply_typed_frame(frame(status=6)), "")
+class FakeCanvas:
+    def __init__(self, *, assets_ready: bool = True, apply_ok: bool = True) -> None:
+        self.assets_ready = assets_ready
+        self.apply_ok = apply_ok
+        self.patches: list[dict[str, object]] = []
+        self.blocked_calls: list[bool] = []
+        self.clear_count = 0
+        self.deferred: list[tuple[str, tuple[object, ...]]] = []
 
-    def test_out_of_domain_confirmed_values_fail_closed(self):
-        feature = self.make_feature()
-        self.assertNotEqual(feature.apply_typed_frame(frame(health=21)), "")
-        self.assertIn(("set_visible", False), feature._health_label.calls)
+    def call(self, name: str, *args: object) -> object:
+        if name == "assets_ready":
+            return self.assets_ready
+        if name == "clear_hud":
+            self.clear_count += 1
+            return None
+        if name == "set_ui_blocked":
+            self.blocked_calls.append(bool(args[0]))
+            return None
+        if name == "apply_hud":
+            patch_dict = args[0]
+            assert isinstance(patch_dict, FakeDictionary)
+            self.patches.append(dict(patch_dict.entries))
+            return self.apply_ok
+        raise AssertionError(f"unexpected canvas call: {name}")
 
-    def test_scene_declares_required_labels(self):
+    def call_deferred(self, name: str, *args: object) -> None:
+        self.deferred.append((name, args))
+
+
+class FakeHost:
+    def __init__(self, *, has_select: bool = True, accept_slot: bool = True) -> None:
+        self.has_select = has_select
+        self.accept_slot = accept_slot
+        self.selected_slots: list[int] = []
+
+    def has_method(self, name: str) -> bool:
+        return self.has_select and name == "select_hotbar"
+
+    def call(self, name: str, *args: object) -> object:
+        assert name == "select_hotbar"
+        slot = args[0]
+        assert isinstance(slot, int) and not isinstance(slot, bool)
+        self.selected_slots.append(slot)
+        return self.accept_slot
+
+
+def typed_frame(
+    *,
+    phase: str = "Admitted",
+    terminal: object = None,
+    inventory: list[dict[str, object]] | None = None,
+    world: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    families = [
+        {
+            "key": {"logical_name": "session"},
+            "records": FakeArray([{"phase": phase, "terminal": terminal}]),
+        },
+        {
+            "key": {"logical_name": "inventory-ui"},
+            "records": FakeArray(inventory or []),
+        },
+        {
+            "key": {"logical_name": "world-ui"},
+            "records": FakeArray(world or []),
+        },
+    ]
+    return {"families": FakeArray(families)}
+
+
+def ui_record(tag: str, value: object, operation: str = "Upsert") -> dict[str, object]:
+    return {
+        "header": {"operation": operation},
+        "view": {"tag": tag, "value": value},
+    }
+
+
+class RustHudTests(unittest.TestCase):
+    def make_feature(
+        self,
+        *,
+        canvas: FakeCanvas | None = None,
+        host: FakeHost | None = None,
+    ):
+        feature = module.rust_hud.__new__(module.rust_hud)
+        active_canvas = FakeCanvas() if canvas is None else canvas
+        active_host = FakeHost() if host is None else host
+        nodes = {"Canvas": active_canvas, "..": active_host}
+        feature.get_node = lambda path: nodes[path]
+        feature._ready()
+        return feature, active_canvas, active_host
+
+    def test_validate_feature_and_bind_host(self) -> None:
+        feature, _, _ = self.make_feature(host=FakeHost(has_select=False))
+        self.assertEqual(feature.validate_feature("ui"), "")
+        self.assertNotEqual(feature.validate_feature("hud"), "")
+        self.assertNotEqual(feature.bind_host("Bridge"), "")
+
+        feature, _, _ = self.make_feature(canvas=FakeCanvas(assets_ready=False))
+        self.assertNotEqual(feature.bind_host("Bridge"), "")
+
+        feature, _, _ = self.make_feature()
+        self.assertEqual(feature.bind_host("Bridge"), "")
+
+    def test_apply_typed_frame_forwards_inventory_and_survival_views(self) -> None:
+        feature, canvas, _ = self.make_feature()
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        inventory_value = FakeDictionary({"selected": 2})
+        survival_value = FakeDictionary({"health": 18, "hunger": 16, "oxygen": 300})
+
+        feature.apply_typed_frame(
+            typed_frame(
+                inventory=[ui_record("Inventory", inventory_value)],
+                world=[ui_record("Survival", survival_value)],
+            )
+        )
+        self.assertEqual(canvas.patches, [])
+
+        self.assertEqual(feature.activate_feature(1), "")
+        feature.apply_typed_frame(
+            typed_frame(
+                inventory=[ui_record("Inventory", inventory_value)],
+                world=[ui_record("Survival", survival_value)],
+            )
+        )
+        self.assertEqual(len(canvas.patches), 1)
+        self.assertIs(canvas.patches[0]["inventory"], inventory_value)
+        self.assertIs(canvas.patches[0]["survival"], survival_value)
+        self.assertEqual(canvas.blocked_calls, [False])
+
+        feature.apply_typed_frame(
+            typed_frame(
+                world=[ui_record("Survival", survival_value, operation="Remove")]
+            )
+        )
+        self.assertEqual(len(canvas.patches), 2)
+        removed = canvas.patches[1]["survival"]
+        assert isinstance(removed, FakeDictionary)
+        self.assertEqual(removed.entries, {})
+        self.assertNotIn("inventory", canvas.patches[1])
+
+    def test_container_open_blocks_hud_and_closed_unblocks(self) -> None:
+        feature, canvas, host = self.make_feature()
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        self.assertEqual(feature.activate_feature(1), "")
+
+        feature.apply_typed_frame(
+            typed_frame(inventory=[ui_record("Chest", FakeDictionary())])
+        )
+        self.assertEqual(canvas.blocked_calls[-1], True)
+        feature.request_slot(2)
+        self.assertEqual(host.selected_slots, [])
+        self.assertEqual(canvas.deferred, [("reject_slot", (2,))])
+
+        feature.apply_typed_frame(
+            typed_frame(inventory=[ui_record("Closed", FakeDictionary())])
+        )
+        self.assertEqual(canvas.blocked_calls[-1], False)
+        feature.request_slot(2)
+        self.assertEqual(host.selected_slots, [2])
+        self.assertEqual(len(canvas.deferred), 1)
+
+    def test_non_admitted_clears_and_rejects_slots(self) -> None:
+        feature, canvas, host = self.make_feature()
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        self.assertEqual(feature.activate_feature(1), "")
+        baseline_clears = canvas.clear_count
+
+        feature.apply_typed_frame(typed_frame())
+        feature.apply_typed_frame(
+            typed_frame(phase="Closing", terminal={"tag": "LocalClose", "value": None})
+        )
+        self.assertEqual(canvas.clear_count, baseline_clears + 1)
+
+        feature.request_slot(1)
+        self.assertEqual(host.selected_slots, [])
+        self.assertEqual(canvas.deferred, [("reject_slot", (1,))])
+
+    def test_request_slot_queues_and_defers_reject_when_blocked_or_refused(
+        self,
+    ) -> None:
+        feature, canvas, host = self.make_feature()
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        self.assertEqual(feature.activate_feature(1), "")
+        feature.apply_typed_frame(typed_frame())
+
+        feature.request_slot(3)
+        self.assertEqual(host.selected_slots, [3])
+        self.assertEqual(canvas.deferred, [])
+
+        feature.set_ui_blocked(True)
+        self.assertEqual(canvas.blocked_calls[-1], True)
+        feature.request_slot(4)
+        self.assertEqual(host.selected_slots, [3])
+        self.assertEqual(canvas.deferred, [("reject_slot", (4,))])
+
+        feature.set_ui_blocked(False)
+        host.accept_slot = False
+        feature.request_slot(5)
+        self.assertEqual(host.selected_slots, [3, 5])
+        self.assertEqual(
+            canvas.deferred, [("reject_slot", (4,)), ("reject_slot", (5,))]
+        )
+
+    def test_bar_scene_attaches_rust_hud_and_wires_slot_signal(self) -> None:
         text = SCENE.read_text(encoding="utf-8")
-        for name in (
-            "PilotLabel",
-            "ConnectionLabel",
-            "HealthLabel",
-            "HungerLabel",
-            "OxygenLabel",
-        ):
-            self.assertIn(f'name="{name}"', text)
-
-    def test_ui_coordinator_binds_the_native_bridge_identity(self):
-        text = UI_SOURCE.read_text(encoding="utf-8")
-        self.assertIn('has_method("feature_families_json")', text)
-        self.assertNotIn('has_method("host_protocol_version")', text)
+        self.assertIn('path="res://features/ui/hud/rust_hud.py"', text)
+        self.assertIn('script = ExtResource("1_adapter")', text)
+        self.assertIn('signal="slot_requested"', text)
+        self.assertIn('method="request_slot"', text)
 
 
 if __name__ == "__main__":

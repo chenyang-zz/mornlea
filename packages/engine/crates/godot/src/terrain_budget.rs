@@ -334,5 +334,4 @@ fn expanded_section_bytes(geometry: &SectionGeometry) -> usize {
 }
 
 #[cfg(test)]
-#[cfg(test)]
 mod tests;

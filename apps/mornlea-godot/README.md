@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-21.1
+doc_revision: 2026-12-23.1
 ---
 
 # Mornlea Godot Client
@@ -74,7 +74,7 @@ The production catalog opens Rust `client` and activates six features offline. O
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins. Pilot fixtures that call `activate_catalog` have their own setup and do not run in this scene.
+For an offline launch, omit the user arguments. A later `AppRoot.request_connect(address)` uses the same host. The first join creates `user://player.uuid` for subsequent logins.
 
 The scene requests a view distance of 2. Each `step` requires `messages`, `meshes` and `far_terrain`. The host requests up to 64 messages and 32 mesh jobs. Scene and combined scene/HUD frames use only near terrain. HUD-only frames request no mesh jobs. Only `pull_typed_frame` sets `far_terrain` to `true`. Rebuild the native bridge when updating the host.
 
@@ -139,29 +139,7 @@ After Bootstrap completes the dependency handoff, `app/host/app_root.py` and `ap
 
 The lifecycle is deterministic: validate the catalog, instantiate in sorted dependency order, validate the Python feature, inject one typed Godot bridge service, activate for an epoch, reset, and deactivate in reverse order. An incompatible or failed required feature stops assembly and releases already active features. An optional feature is disabled with an observable result, and dependents cannot silently activate through it. Feature scripts do not import sibling project modules or discover implementations dynamically; Godot resource paths provide bounded composition while the isolated interpreter keeps project directories out of `sys.path`.
 
-Run the embedded-Python contract, additive-extension, and native-bridge integration checks with:
-
-```bash
-scripts/godot/feature-contract-check.sh
-scripts/godot/feature-contract-check.sh --extensibility-probe
-scripts/godot/feature-contract-check.sh --bridge-integration
-```
-
-## Transcript terrain check
-
-The world feature's native terrain pipeline (packed-quad decode, mesh-prepare worker, RenderingServer RID table, and per-frame budgets) is proven end to end by a headless check that replays a deterministic terrain scenario into a real pilot session. A transcript helper (`packages/client/cmd/mornlea-godot-transcripts`) serves the scenario under `testdata/godot-pilot/transcripts/terrain/` on loopback: round one publishes an initial chunk snapshot, a block delta, a chunk forget, and a disconnect; round two simulates world re-entry. The check scene activates the production catalog, connects through the session feature, and asserts the bridge's structural terrain summary after every stage, including that no stale section survives the forget and the disconnect/reset. Run it with:
-
-```bash
-make godot-terrain-check
-```
-
-## Dedicated-server terrain smoke
-
-The same terrain chain is also proven against the real authoritative server, not a transcript. The smoke gate (`scripts/godot/terrain-smoke.sh`) builds `mornlea-server` into a per-run temporary directory, starts it on a deterministic loopback port with its world, config, and logs rooted in temporary paths so nothing touches repository saves, waits for its startup line, then runs the headless smoke scene. The scene activates the production catalog, logs the pilot into the real server, waits for the same loaded criterion as the transcript check's initial snapshot (confirmed session phase Play plus at least one live terrain section in the structural summary), runs a fixed 300-frame budget while failing loudly on any terrain error word after the loaded criterion, and proves the clean close leaves no stale section. The gate asserts the success marker, requires a clean SIGTERM shutdown of the server, and reaps every child through an exit trap with a survivors check. Run it with:
-
-```bash
-scripts/godot/terrain-smoke.sh
-```
+Run the host contract, additive-extension, and boundary unit tests in `apps/mornlea-godot/tests/unit/test_rust_feature_host.py` through `scripts/godot/python-check.sh --locked`.
 
 ## Architecture boundary
 
@@ -205,8 +183,4 @@ dictionary results and window access. On Darwin, it also verifies that Python
 `None` crosses the native boundary as NIL. Each platform has independent build
 and checksum requirements.
 
-To return a host to the pilot, call `deactivate_features` and wait for successful
-Rust core close, then select the existing pilot catalog through `activate_catalog`.
-A refused close retains retirement ownership and blocks another activation until
-an explicit retry succeeds. Production catalogs select their existing producer;
-qualification does not alter that selection or run a shadow writer.
+Call `deactivate_features` and wait for a successful Rust core close before re-activating a catalog. A refused close retains retirement ownership and blocks another activation until an explicit retry succeeds.

@@ -311,13 +311,6 @@ fn validate_geometry(geometry: &SectionGeometry) -> Result<(), u32> {
 #[cfg(test)]
 #[path = "terrain_resources/render_script_tests.rs"]
 pub(crate) mod render_script;
-/// Test-shared scripted render backend, in the bridge's `ScriptedCore`
-/// style. Shared by the RID-table tests below and the per-frame budget
-/// stage tests: both need the same correctness oracle — a backend that
-/// allocates monotonic fake RIDs, records an event and free history,
-/// panics on double frees, frees of foreign RIDs, and use-after-free, and
-/// injects submission failures. One implementation keeps the oracle
-/// knowledge written once.
-#[cfg(test)]
+
 #[cfg(test)]
 mod tests;

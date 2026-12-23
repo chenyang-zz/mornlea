@@ -28,9 +28,7 @@ from py4godot.classes.ClassDB import ClassDB
 from py4godot.classes.Node import Node
 from py4godot.classes.Object import Object
 from py4godot.classes.ResourceLoader import ResourceLoader
-from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
-    register_cast_function,
-)
+from py4godot.utils.smart_cast import register_cast_function
 
 # The bridge node is acquired through `get_node` plus this identity cast,
 # the established acquisition pattern: the pinned runtime's smart-cast table
@@ -52,12 +50,6 @@ ATLAS_MIP_LEVELS = 5
 ATLAS_STORAGE_ORDER = "layer-major,mip-major"
 ATLAS_FILE_NAME = "atlas.rgba8"
 
-# Tokens every pinned terrain shader must still declare. A shader that lost
-# one of these would silently change the pilot's pinned rendering, so bind
-# fails closed instead of activating with drifted parameters. The tokens
-# name the sampler hints (nearest filtering with mipmapping, repeat
-# addressing), the layered atlas uniform, and the per-frame daylight
-# uniform.
 SHADER_REQUIRED_TOKENS = (
     "shader_type spatial",
     "sampler2DArray atlas",
@@ -115,15 +107,14 @@ class world_feature(Node):
         return "" if feature_id == "world" else "unexpected world feature ID"
 
     def bind_host(self, services_path: str) -> str:
-        # Same typed-bridge acquisition as the session feature: the pinned
-        # runtime cannot marshal project-class objects across script-module
-        # boundaries, so the bridge node is re-acquired from its scene path
-        # and identified by its family-table method.
+        # The pinned runtime cannot marshal project-class objects across
+        # script-module boundaries, so the bridge node is re-acquired from its
+        # scene path and checked for its terrain attachment and presentation API.
         services = self.get_node_or_null(services_path)
         if services is None:
             return "the typed bridge service node is missing"
-        if not services.has_method("feature_families_json"):
-            return "the typed bridge family table is missing"
+        if not services.has_method("terrain_attach") or not services.has_method("present_terrain"):
+            return "the native terrain renderer bridge methods are missing"
         terrain_near = self.get_node_or_null("TerrainNear")
         if terrain_near is None:
             return "the near-field terrain compartment is missing"
@@ -185,25 +176,11 @@ class world_feature(Node):
         self._environment = None
         self._epoch = 0
 
-    def drive_world(self) -> str:
-        """Run bounded terrain ingestion before the host samples one frame."""
-        if not self._active or self._services is None:
-            return ""
-        self._services.call("terrain_ingest_world")
-        self._services.call("terrain_frame")
-        return ""
-
     def apply_rust_frame(self, frame: object) -> str:
         if self._environment is None:
             return "the environment presentation is missing"
         result = self._environment.call("apply_rust_frame", frame)
         return result if isinstance(result, str) else "invalid environment apply result"
-
-    def apply_typed_frame(self, frame: _DictionaryView) -> str:
-        if self._environment is None:
-            return "the environment presentation compartment is missing"
-        result = self._environment.call("apply_typed_frame", frame)
-        return result if isinstance(result, str) else "the environment apply result is invalid"
 
 
 def _node_path_text(node: Node) -> str:

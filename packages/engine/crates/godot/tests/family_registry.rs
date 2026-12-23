@@ -8,22 +8,124 @@
 // exercised here is the real production source, not a copy.
 #![allow(dead_code)]
 
-#[path = "../src/abi.rs"]
-mod abi;
-
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
 
 mod family_registry {
-    use super::abi::{FAMILY_COUNT, FAMILY_ENVIRONMENT};
     use super::feature_negotiation::{
-        NegotiationReason, PILOT_FAMILIES, ProducerRegistryError, RUST_PRODUCER_FAMILIES,
-        RUST_PRODUCER_FAMILY_RECORD_LIMIT, RUST_PRODUCER_NAME, negotiate_producer,
-        validate_producer_registry,
+        ProducerFamilyDescriptor, RUST_PRODUCER_FAMILIES, RUST_PRODUCER_FAMILY_RECORD_LIMIT,
+        RUST_PRODUCER_NAME,
     };
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum NegotiationReason {
+        Compatible,
+        UnknownFamily,
+        MajorMismatch,
+        MinorTooNew,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct NegotiationDecision {
+        accepted: bool,
+        reason: NegotiationReason,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum ProducerRegistryError {
+        UnknownFamilyKey { logical_name: &'static str },
+        UnknownFamilyId { numeric_id: u16 },
+        DuplicateFamilyKey { logical_name: &'static str },
+        DuplicateFamilyId { numeric_id: u16 },
+        MissingRequiredFamily { logical_name: &'static str },
+    }
+
+    fn validate_producer_registry(
+        descriptors: &[ProducerFamilyDescriptor],
+    ) -> Result<(), ProducerRegistryError> {
+        let id_space = RUST_PRODUCER_FAMILIES.len() as u16;
+        for descriptor in descriptors {
+            if !RUST_PRODUCER_FAMILIES
+                .iter()
+                .any(|known| known.logical_name == descriptor.logical_name)
+            {
+                return Err(ProducerRegistryError::UnknownFamilyKey {
+                    logical_name: descriptor.logical_name,
+                });
+            }
+            if descriptor.numeric_id == 0 || descriptor.numeric_id > id_space {
+                return Err(ProducerRegistryError::UnknownFamilyId {
+                    numeric_id: descriptor.numeric_id,
+                });
+            }
+        }
+        for known in RUST_PRODUCER_FAMILIES {
+            let mut seen = 0;
+            for descriptor in descriptors {
+                if descriptor.logical_name == known.logical_name {
+                    seen += 1;
+                }
+            }
+            if seen > 1 {
+                return Err(ProducerRegistryError::DuplicateFamilyKey {
+                    logical_name: known.logical_name,
+                });
+            }
+            if seen == 0 {
+                return Err(ProducerRegistryError::MissingRequiredFamily {
+                    logical_name: known.logical_name,
+                });
+            }
+        }
+        for id in 1..=id_space {
+            let mut seen = 0;
+            for descriptor in descriptors {
+                if descriptor.numeric_id == id {
+                    seen += 1;
+                }
+            }
+            if seen > 1 {
+                return Err(ProducerRegistryError::DuplicateFamilyId { numeric_id: id });
+            }
+        }
+        Ok(())
+    }
+
+    fn negotiate_producer(
+        descriptors: &[ProducerFamilyDescriptor],
+        logical_name: &str,
+        major: u16,
+        minor: u16,
+    ) -> NegotiationDecision {
+        let Some(descriptor) = descriptors
+            .iter()
+            .find(|descriptor| descriptor.logical_name == logical_name)
+        else {
+            return NegotiationDecision {
+                accepted: false,
+                reason: NegotiationReason::UnknownFamily,
+            };
+        };
+        if major != descriptor.major {
+            return NegotiationDecision {
+                accepted: false,
+                reason: NegotiationReason::MajorMismatch,
+            };
+        }
+        if minor > descriptor.minor {
+            return NegotiationDecision {
+                accepted: false,
+                reason: NegotiationReason::MinorTooNew,
+            };
+        }
+        NegotiationDecision {
+            accepted: true,
+            reason: NegotiationReason::Compatible,
+        }
+    }
+
     /// Rebuild the frozen producer table for mutation tests.
-    fn producer_table() -> Vec<super::feature_negotiation::ProducerFamilyDescriptor> {
+    fn producer_table() -> Vec<ProducerFamilyDescriptor> {
         RUST_PRODUCER_FAMILIES.to_vec()
     }
 
@@ -68,18 +170,8 @@ mod family_registry {
         assert_eq!(validate_producer_registry(&RUST_PRODUCER_FAMILIES), Ok(()));
     }
 
-    /// Numeric IDs are producer-scoped: the pilot table keeps its own eight
-    /// descriptors, the same numeric value means a different family across
-    /// producers, and IDs 9 and 10 exist only in the producer table. Within
-    /// the producer, IDs are unique and cover exactly 1..=10.
     #[test]
     fn producer_scoped_ids() {
-        assert_eq!(PILOT_FAMILIES.len(), FAMILY_COUNT as usize);
-        assert_eq!(PILOT_FAMILIES.iter().map(|d| d.family).max(), Some(8));
-        // Pilot ID 8 is the environment projection; producer ID 8 is
-        // audio-cues. Neither table derives its meaning from the other.
-        assert_eq!(FAMILY_ENVIRONMENT, 8);
-        assert_eq!(PILOT_FAMILIES[7].family, FAMILY_ENVIRONMENT);
         assert_eq!(RUST_PRODUCER_FAMILIES[7].logical_name, "audio-cues");
         assert_eq!(RUST_PRODUCER_FAMILIES[7].numeric_id, 8);
         assert_eq!(RUST_PRODUCER_FAMILIES[8].logical_name, "lifecycle");

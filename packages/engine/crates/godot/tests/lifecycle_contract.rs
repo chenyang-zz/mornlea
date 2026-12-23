@@ -17,14 +17,14 @@
 #[path = "../src/abi.rs"]
 mod abi;
 
-#[path = "../src/client_core.rs"]
-mod client_core;
+#[path = "../src/rust_core.rs"]
+mod rust_core;
 
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
 
-#[path = "../src/lifecycle.rs"]
-mod lifecycle;
+#[path = "support/ownership.rs"]
+mod ownership;
 
 mod lifecycle_contract {
     use std::cell::RefCell;
@@ -46,8 +46,8 @@ mod lifecycle_contract {
     use protocol::{LoginSuccess, write_frame};
 
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
-    use super::client_core::rust_core::CoreArena;
-    use super::lifecycle::ownership::{CoreConsumer, CoreOwnership};
+    use super::ownership::{ConsumerHandle, CoreConsumer, CoreOwnership};
+    use super::rust_core::CoreArena;
 
     // ------------------------------------------------------------------
     // Deterministic fixtures (the rust-producer target's conventions)
@@ -547,7 +547,7 @@ mod lifecycle_contract {
         ownership: &mut CoreOwnership,
         name: &'static str,
         trace: &Trace,
-    ) -> (ConsumerState, super::lifecycle::ownership::ConsumerHandle) {
+    ) -> (ConsumerState, ConsumerHandle) {
         let state: ConsumerState = Rc::new(RefCell::new(ConsumerCell::default()));
         let handle = ownership
             .register_consumer(Box::new(FeatureConsumer {

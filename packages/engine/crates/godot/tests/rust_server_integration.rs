@@ -2,10 +2,10 @@
 #![allow(dead_code)]
 #[path = "../src/abi.rs"]
 mod abi;
-#[path = "../src/client_core.rs"]
-mod client_core;
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
+#[path = "../src/rust_core.rs"]
+mod rust_core;
 #[path = "support/rust_server.rs"]
 mod rust_server;
 

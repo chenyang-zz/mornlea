@@ -871,7 +871,7 @@ fn contract_runtime(id: CompanionId) -> ActorRuntime {
 mod client {
     use super::*;
     use crate::abi::boundary::{BoundaryValue, CoreOpenSpec, CoreTokenValue};
-    use crate::client_core::rust_core::CoreArena;
+    use crate::rust_core::CoreArena;
     use ::client::session::io::{MemoryConnector, MemoryPeer};
     use ::client::{
         ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,

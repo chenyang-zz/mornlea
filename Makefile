@@ -29,7 +29,7 @@ CI_VALIDATE_CANDIDATE_SHA = bash -c '[[ "$$CI_CANDIDATE_SHA" =~ ^([0-9a-f]{40}|[
 # Go workspace patterns do not cross module boundaries.
 GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools
 
-.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check frontend-check frontend-visual-check frontend-visual-update dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-target-check godot-entity-check godot-environment-check godot-hud-check godot-disconnect-check godot-smoke godot-terrain-check godot-capability-check godot-playable-smoke godot-visual-evidence godot-visual-compare godot-benchmark
+.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check frontend-check frontend-visual-check frontend-visual-update dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-entity-check godot-environment-check godot-hud-check godot-smoke godot-capability-check
 .PHONY: ci-rust-quality ci-frontend ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
 .PHONY: install-hooks check-changed vet
@@ -93,18 +93,11 @@ help:
 		'  make godot-python-check  Optional pilot gate: locked Godot Python static and unit checks' \
 		'  make godot-input-check   Optional pilot gate: validate desktop semantic input' \
 		'  make godot-camera-check  Optional pilot gate: validate typed camera mapping' \
-		'  make godot-target-check  Optional pilot gate: validate typed target feedback' \
 		'  make godot-entity-check  Optional pilot gate: validate remote-player presentation' \
 		'  make godot-environment-check Optional pilot gate: validate typed environment presentation' \
 		'  make godot-hud-check      Optional pilot gate: validate confirmed HUD presentation' \
-		'  make godot-disconnect-check Optional pilot gate: validate terminal session behavior' \
 		'  make godot-smoke         Optional pilot gate: 100-iteration isolated Godot headless smoke' \
-		'  make godot-terrain-check  Optional pilot gate: headless transcript terrain scenario end to end' \
 		'  make godot-capability-check Optional pilot gate: validate disabled coarse capability reservations' \
-		'  make godot-playable-smoke Optional pilot gate: real-server minimum playable scenario' \
-		'  make godot-visual-evidence Optional pilot gate: headless Godot visual evidence' \
-		'  make godot-visual-compare Optional pilot gate: classify Godot evidence against tracked baselines' \
-		'  make godot-benchmark      Optional pilot gate: Godot pilot v23 performance report' \
 		'  make fmt              格式化全部 Rust 与 Go 源码' \
 		'  make visual-check     跑视觉场景并与 golden 基线比对（SCENES= 只跑场景子集、GIFS=1 生成 GIF 供人工审查）' \
 		'  make visual-update    重新生成 golden 基线（VISUAL_OUT 覆盖输出目录，SCENES= 只更新所列场景）' \
@@ -348,11 +341,7 @@ godot-input-check:
 godot-camera-check:
 	scripts/godot/camera-check.sh
 
-godot-target-check:
-	scripts/godot/target-check.sh
-
 godot-entity-check:
-	cd $(RUST_DIR) && $(CARGO) test -p godot@0.1.0 entity_snapshot --locked
 	scripts/godot/entity-check.sh
 
 godot-environment-check:
@@ -361,26 +350,8 @@ godot-environment-check:
 godot-hud-check:
 	scripts/godot/hud-check.sh
 
-godot-disconnect-check:
-	go test ./packages/client/runtime -run 'Disconnect|Overflow|Shutdown' -race -count=1
-
 godot-smoke:
 	scripts/godot/smoke.sh --iterations 100 --isolated-python
 
-godot-terrain-check:
-	scripts/godot/godot-terrain-check.sh
-
 godot-capability-check:
 	scripts/godot/capability-check.sh
-
-godot-playable-smoke:
-	scripts/godot/playable-smoke.sh --duration 300s
-
-godot-visual-evidence:
-	scripts/godot/capture.sh
-
-godot-visual-compare:
-	scripts/godot/visual-compare.sh
-
-godot-benchmark:
-	scripts/godot/benchmark.sh

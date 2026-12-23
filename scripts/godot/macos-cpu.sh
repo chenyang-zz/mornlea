@@ -48,7 +48,7 @@ xcrun clang -dynamiclib -framework AppKit -Wno-deprecated-declarations \
 # The standard editor always resolves the debug slot, even outside the editor UI.
 mkdir -p "${work}/project/${bridge}/debug"
 cp -R "${project}"/{.godot,app,assets,catalog,config,features,platform,project.godot} "${work}/project/"
-cp "${project}/addons/mornlea_bridge/"{bridge_host.py,mornlea_bridge.gdextension,mornlea_bridge.gdextension.uid} \
+cp "${project}/addons/mornlea_bridge/"{mornlea_bridge.gdextension,mornlea_bridge.gdextension.uid} \
   "${work}/project/addons/mornlea_bridge/"
 ln -s "${project}/addons/py4godot" "${work}/project/addons/py4godot"
 ln -s "${project}/${bridge}/release/${library}" "${work}/project/${bridge}/debug/${library}"

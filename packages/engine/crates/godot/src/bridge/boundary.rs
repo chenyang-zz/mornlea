@@ -1,12 +1,5 @@
 use super::*;
 
-// The rust-producer marshalling half: conversions between Godot-owned
-// variants and the engine-neutral boundary copies the shared adapter
-// routines consume. This code compiles with the extension and only runs
-// inside the engine; the engine-free adapter tests exercise the identical
-// routines through `client_core::rust_core` directly, so no dictionary
-// round-trip is claimed as adapter acceptance here.
-
 pub(super) fn boundary_from_variant(
     variant: &Variant,
 ) -> Result<crate::abi::boundary::BoundaryValue, ::client::contracts::ClientError> {

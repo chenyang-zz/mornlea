@@ -8,18 +8,9 @@ use godot::classes::{
 use godot::prelude::*;
 
 use crate::abi;
-use crate::client_core::{
-    self, ClientHandle, CoreCalls, ProducerLoadFailure, PullFamily, producer_identity,
-    production_core_calls,
-};
-use crate::feature_negotiation::PILOT_FAMILIES;
-use crate::frame_decode::{TypedFrame, apply_environment_projection, decode_frame_record};
 use crate::lifecycle;
-use crate::pull_buffers::{PullBufferSet, pull_via_buffer};
-use crate::status_decode::{TypedStatus, decode_status_record};
-use crate::terrain_bridge::{
-    BridgeTerrain, TerrainFrameSummary, TerrainIngestSummary, TerrainInputs,
-};
+use crate::rust_core::CoreArena;
+use crate::terrain_bridge::{BridgeTerrain, TerrainInputs};
 use crate::terrain_budget::TerrainBudgetStage;
 use crate::terrain_resources::{
     TerrainMaterialResources, TerrainMaterials, TerrainRenderer, production_render_backend,
@@ -29,11 +20,6 @@ const GODOT_API_MAJOR: i64 = 4;
 const GODOT_API_MINOR: i64 = 7;
 const GODOT_RUST_VERSION: &str = "0.5.5";
 
-// Pinned atlas identity the Rust-side loader validates before building the
-// layered texture: the same fields the world feature's Python bind pins
-// (schema version, pixel format, layer size, mip count, storage order, and
-// pixel file name). The manifest's byte-level currency is enforced by the
-// asset gate; this validation fails closed on identity drift only.
 const ATLAS_MANIFEST_SCHEMA_VERSION: i64 = 1;
 const ATLAS_FORMAT: &str = "RGBA8";
 const ATLAS_LAYER_SIZE: i64 = 16;
@@ -42,9 +28,7 @@ const ATLAS_STORAGE_ORDER: &str = "layer-major,mip-major";
 const ATLAS_MANIFEST_PATH: &str = "res://assets/generated/manifest.json";
 pub(crate) const ATLAS_PIXELS_PATH: &str = "res://assets/generated/atlas.rgba8";
 const ATLAS_LAYER_NAME: &str = "atlas.rgba8";
-/// Bytes of one atlas layer: the full 16x16 RGBA8 mip chain (256+64+16+4+1
-/// texels, four bytes each).
-pub(crate) const ATLAS_LAYER_BYTES: usize = 1364;
+pub(crate) const ATLAS_LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
 
 pub(crate) struct TerrainAtlas {
     pub(crate) texture: Rid,
@@ -64,9 +48,7 @@ impl Drop for TerrainAtlas {
 #[cfg(test)]
 pub(crate) const BRIDGE_CLASS_NAME: &str = "MornleaClientBridge";
 #[cfg(test)]
-pub(crate) const IDENTITY_METHODS: [&str; 7] = [
-    "client_core_abi_major",
-    "client_core_abi_minor",
+pub(crate) const IDENTITY_METHODS: [&str; 5] = [
     "godot_api_major",
     "godot_api_minor",
     "godot_rust_version",
@@ -74,11 +56,6 @@ pub(crate) const IDENTITY_METHODS: [&str; 7] = [
     "supports_godot_api",
 ];
 
-/// The eight rust-producer facade methods in the frozen facade-contract
-/// order. Every one marshals its Godot arguments into owned boundary copies
-/// and calls the shared engine-independent routines in
-/// `client_core::rust_core`; the old `session_*` surface above stays the
-/// explicitly pilot-only Go path.
 #[cfg(test)]
 pub(crate) const RUST_FACADE_METHODS: [&str; 8] = [
     "open_core",
@@ -91,43 +68,22 @@ pub(crate) const RUST_FACADE_METHODS: [&str; 8] = [
     "close",
 ];
 
+mod api_rust;
+mod api_terrain;
 mod boundary;
 use boundary::*;
 
-mod session;
-use session::BridgeSession;
-mod api_pilot;
-mod api_rust;
-mod api_terrain;
-
-/// One typed manifest-field reader: the engine's own JSON parse hands back
-/// a Variant, and every field is read through the typed conversion so a
-/// drifted manifest fails closed instead of decoding as zero.
 fn variant_field<T: godot::meta::FromGodot>(dictionary: &VarDictionary, name: &str) -> Option<T> {
     dictionary
         .get(name)
         .and_then(|value| value.try_to::<T>().ok())
 }
 
-/// The project-owned native bridge: identity statics for qualification plus
-/// one scene-held session surface whose every value is a Godot-owned typed
-/// value (integers, strings, dictionaries, packed byte arrays). Python never
-/// receives a pointer, a raw buffer it must free, or a producer status it
-/// cannot classify.
-///
-/// Main-thread discipline: Godot dispatches node calls on the main thread and
-/// the bridge guards every instance method with `godot::init::is_main_thread`
-/// anyway, answering off-thread calls with the internal status word instead
-/// of panicking, so the single session is never raced.
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub(crate) struct MornleaClientBridge {
-    session: BridgeSession,
-    /// The rust-producer core arena. It is disjoint from the pilot
-    /// `session` above: rust mode never loads the Go producer and the pilot
-    /// path never touches a core token.
-    rust_cores: crate::client_core::rust_core::CoreArena,
-    /// The bridge owns this atlas until both sessions release their terrain resources.
+    rust_cores: CoreArena,
+    terrain: Option<BridgeTerrain>,
     terrain_atlas: Option<Rc<TerrainAtlas>>,
     #[base]
     base: Base<Node>,
@@ -137,21 +93,20 @@ pub(crate) struct MornleaClientBridge {
 impl INode for MornleaClientBridge {
     fn init(base: Base<Node>) -> Self {
         Self {
-            session: BridgeSession::new(production_core_calls()),
-            rust_cores: crate::client_core::rust_core::CoreArena::new(),
+            rust_cores: CoreArena::new(),
+            terrain: None,
             terrain_atlas: None,
             base,
         }
     }
 
     fn exit_tree(&mut self) {
-        self.session.close();
         if let Err(error) = crate::abi::boundary::guard_native(Self::on_main_thread(), || {
             self.rust_cores.close_all()
         }) {
             godot_error!("Rust client bridge teardown failed: {error:?}");
         }
-        self.session.detach_terrain();
+        self.terrain = None;
         self.terrain_atlas = None;
     }
 }
@@ -194,20 +149,6 @@ impl MornleaClientBridge {
         )
     }
 
-    // Identity calls are deliberately allocation-free except for the Godot string
-    // conversion and do not create a second path to engine or gameplay state.
-    // The client-core identity comes from the header-pinned abi module, so a
-    // header bump moves the Godot-visible identity with it.
-    #[func]
-    fn client_core_abi_major() -> i64 {
-        i64::from(abi::ABI_MAJOR)
-    }
-
-    #[func]
-    fn client_core_abi_minor() -> i64 {
-        i64::from(abi::ABI_MINOR)
-    }
-
     #[func]
     fn godot_api_major() -> i64 {
         GODOT_API_MAJOR
@@ -232,14 +173,6 @@ impl MornleaClientBridge {
     fn supports_godot_api(major: i64, minor: i64) -> bool {
         lifecycle::supports_godot_api(major, minor)
     }
-
-    // -----------------------------------------------------------------
-    // The rust-producer facade. Each method marshals its Godot arguments
-    // into an owned boundary copy and calls the identical engine-free
-    // routine the adapter tests drive; the result dictionary is the closed
-    // ok/value/error envelope. These paths create the safe Rust core and
-    // never the Go loader or its CoreCalls table.
-    // -----------------------------------------------------------------
 }
 
 #[cfg(test)]

@@ -6,14 +6,12 @@ use std::time::Duration;
 use ::client::PresentationFrame;
 use ::client::contracts::{
     ClientConfig, ClientCore, ClientEndpoint, ClientError, ClientIdentity, ClientLimits,
-    ConnectorRegistry, Endpoint, InputReceipt, MonotonicClock, SessionEpoch, StdMonotonicClock,
+    ConnectorRegistry, Endpoint, InputReceipt, MonotonicClock, SessionEpoch,
 };
 use ::client::input::InputBatch;
 
 use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
-use crate::feature_negotiation::{
-    RUST_PRODUCER_FAMILIES, RUST_PRODUCER_FAMILY_RECORD_LIMIT, RUST_PRODUCER_NAME,
-};
+use crate::feature_negotiation::{RUST_PRODUCER_FAMILIES, RUST_PRODUCER_NAME};
 
 /// One slot owns the actual endpoint and its checked publication limits.
 struct CoreSlot {
@@ -49,6 +47,7 @@ impl CoreArena {
 
     /// The number of arena-level releases that ran. One per issued token
     /// regardless of how many times that token is closed.
+    #[cfg(any(test, feature = "runtime-qualification"))]
     pub fn releases(&self) -> usize {
         self.releases
     }
@@ -100,6 +99,7 @@ impl CoreArena {
     /// generation and lifecycle code. It accepts a wrapper around a real
     /// C1 endpoint so call counts, injected frames and caught panics are
     /// observable without a second copy of any adapter routine.
+    #[cfg(test)]
     pub fn open_with_endpoint(
         &mut self,
         spec: &CoreOpenSpec,
@@ -107,7 +107,7 @@ impl CoreArena {
     ) -> Result<CoreTokenValue, ClientError> {
         let config = checked_config(
             spec,
-            Arc::new(StdMonotonicClock),
+            Arc::new(::client::contracts::StdMonotonicClock),
             Arc::new(ConnectorRegistry::new()),
         )?;
         self.install(*config.limits(), endpoint)
@@ -145,6 +145,7 @@ impl CoreArena {
     }
 
     /// The last successfully rendered whole-frame copy of one slot.
+    #[cfg(test)]
     pub fn visible_frame(&self, token: CoreTokenValue) -> Result<&BoundaryValue, ClientError> {
         self.slot(token)?
             .visible_envelope
@@ -237,6 +238,7 @@ impl CoreArena {
     }
 
     /// Engine-free callers that outlive the session request an owned frame.
+    #[cfg(test)]
     pub fn pull_frame(
         &mut self,
         token: CoreTokenValue,
@@ -359,10 +361,7 @@ impl CoreArena {
                                 ),
                                 ("major", BoundaryValue::Int(i64::from(descriptor.major))),
                                 ("minor", BoundaryValue::Int(i64::from(descriptor.minor))),
-                                (
-                                    "record_limit",
-                                    boundary::u64_text(RUST_PRODUCER_FAMILY_RECORD_LIMIT),
-                                ),
+                                ("record_limit", boundary::u64_text(descriptor.record_limit)),
                                 ("record_bytes", boundary::u64_text(descriptor.record_bytes)),
                             ])
                         })

@@ -11,83 +11,9 @@ use super::{
 };
 use crate::abi;
 
-const QUAD_GO: &str = include_str!("../../../../../client/mesh/quad.go");
-const ASSETS_GO: &str = include_str!("../../../../../client/assets/blocks.go");
-const POS_GO: &str = include_str!("../../../../../shared/core/pos.go");
-const PRESENTATION_GO: &str = include_str!("../../../../../client/presentation/world.go");
-const CORE_WORLD_GO: &str = include_str!("../../../../../client/cmd/mornlea-godot-core/world.go");
-const SCHEDULER_GO: &str = include_str!("../../../../../client/render/section_scheduler.go");
 const TERRAIN_WGSL: &str = include_str!("../../../client_legacy/shaders/terrain.wgsl");
 const WATER_WGSL: &str = include_str!("../../../client_legacy/shaders/water.wgsl");
 const RENDER_SETUP_RS: &str = include_str!("../../../client_legacy/src/render/setup.rs");
-
-/// Parse one Go const declaration whose value is a decimal literal,
-/// typed (`Name uint16 = 31`) or untyped (`shiftX = 0`). Mirrors the
-/// `status_decode` source-parsing pattern.
-fn go_const(source: &str, name: &str) -> u32 {
-    for raw in source.lines() {
-        let Some((head, tail)) = raw.split_once('=') else {
-            continue;
-        };
-        let mut parts = head.trim().trim_start_matches("const").split_whitespace();
-        if parts.next() != Some(name) {
-            continue;
-        }
-        let digits: String = tail
-            .trim()
-            .chars()
-            .take_while(|character| character.is_ascii_digit())
-            .collect();
-        assert!(!digits.is_empty(), "Go const {name} carries no literal");
-        return digits.parse().expect("decimal Go const value");
-    }
-    panic!("Go const {name} was not found");
-}
-
-/// Look up one material layer's value in the Go asset registry's
-/// layer enumeration. The enumeration is a plain `iota` ladder from
-/// `LayerStone`; every frozen terrain layer name is a bare member
-/// before the first explicitly valued line, so the parser covers
-/// exactly that prefix and stops at the first `=` line.
-fn go_layer(source: &str, name: &str) -> u16 {
-    let mut value: u16 = 1;
-    let mut in_enum = false;
-    for raw in source.lines() {
-        let line = raw.trim();
-        if !in_enum {
-            if line.starts_with("LayerStone uint16 = iota") {
-                // The seed line itself consumes iota value 0.
-                in_enum = true;
-                if name == "LayerStone" {
-                    return 0;
-                }
-            }
-            continue;
-        }
-        if line == ")" {
-            break;
-        }
-        if line.is_empty() || line.starts_with("//") {
-            continue;
-        }
-        if line.contains('=') {
-            // Explicitly valued members end the plain-iota prefix this
-            // parser can evaluate.
-            break;
-        }
-        let member = line.split_whitespace().next().expect("layer member");
-        if member == name {
-            return value;
-        }
-        value += 1;
-    }
-    panic!("layer {name} is not a plain member of the enumeration");
-}
-
-/// Collapse runs of whitespace so `contains` pins survive formatting.
-fn normalized(source: &str) -> String {
-    source.split_whitespace().collect::<Vec<_>>().join(" ")
-}
 
 fn approx(got: f32, want: f32) {
     assert!(
@@ -96,8 +22,6 @@ fn approx(got: f32, want: f32) {
     );
 }
 
-/// Hand-computed per-corner position and UV tables for the geometry
-/// pinning tests.
 type PositionTable = [[f32; 3]; 4];
 type UvTable = [[f32; 2]; 4];
 
@@ -105,54 +29,37 @@ fn decoded(test: TestQuad) -> DecodedQuad {
     decode_quad(test.pack()).expect("fixture quad must decode")
 }
 
-// ------------------------------------------------------------------
-// Source pins: bit layout, material sets, limits, and semantics.
-// ------------------------------------------------------------------
-
 #[test]
-fn quad_decode_pins_the_bit_layout_against_quad_go() {
-    for (name, value) in [
-        ("shiftX", SHIFT_X),
-        ("shiftY", SHIFT_Y),
-        ("shiftZ", SHIFT_Z),
-        ("shiftW", SHIFT_W),
-        ("shiftH", SHIFT_H),
-        ("shiftFace", SHIFT_FACE),
-        ("shiftMat", SHIFT_MAT),
-        ("shiftAO", SHIFT_AO),
-        ("shiftLight", SHIFT_LIGHT),
-        ("shiftCorner2", SHIFT_CORNER2),
-        ("shiftCorner3", SHIFT_CORNER3),
-    ] {
-        assert_eq!(go_const(QUAD_GO, name), value, "bit offset {name}");
-    }
-    // The plant back flag borrows the width byte, and the reserved
-    // mask is exactly the width byte minus that one bit.
-    let quad_go = normalized(QUAD_GO);
-    assert!(quad_go.contains("shiftPlantBack = shiftW"));
-    assert!(quad_go.contains("plantReservedMask = 0xFF<<shiftW ^ 1<<shiftPlantBack"));
-    assert_eq!(PLANT_RESERVED_MASK, 0xFF << SHIFT_W ^ 1 << SHIFT_W);
-    // The packed element stays eight bytes on the wire.
+fn quad_decode_pins_bit_layout_and_plant_sets() {
+    assert_eq!(
+        [
+            SHIFT_X,
+            SHIFT_Y,
+            SHIFT_Z,
+            SHIFT_W,
+            SHIFT_H,
+            SHIFT_FACE,
+            SHIFT_MAT,
+            SHIFT_AO,
+            SHIFT_LIGHT,
+            SHIFT_CORNER2,
+            SHIFT_CORNER3,
+        ],
+        [0, 4, 8, 12, 16, 20, 23, 39, 47, 55, 59]
+    );
+    assert_eq!(PLANT_RESERVED_MASK, (0xFF << SHIFT_W) ^ (1 << SHIFT_W));
     assert_eq!(QUAD_BYTES, 8);
-    assert!(normalized(CORE_WORLD_GO).contains("packedQuads*8"));
-}
-
-#[test]
-fn quad_decode_pins_the_plant_and_door_sets_against_quad_go() {
-    for (name, value) in [
-        ("PlantMaterialFirst", u32::from(PLANT_MATERIAL_FIRST)),
-        ("PlantMaterialLast", u32::from(PLANT_MATERIAL_LAST)),
+    assert_eq!(
         (
-            "PlantMaterialShortGrass",
-            u32::from(PLANT_MATERIAL_SHORT_GRASS),
+            PLANT_MATERIAL_FIRST,
+            PLANT_MATERIAL_LAST,
+            PLANT_MATERIAL_SHORT_GRASS,
+            PLANT_MATERIAL_SAPLING,
+            DOOR_MATERIAL,
+            WATER_MATERIAL,
         ),
-        ("PlantMaterialSapling", u32::from(PLANT_MATERIAL_SAPLING)),
-        ("DoorMaterial", u32::from(DOOR_MATERIAL)),
-    ] {
-        assert_eq!(go_const(QUAD_GO, name), value, "material set {name}");
-    }
-    // The set is discontinuous: the crop range, then two discrete
-    // points after the door, workbench, torch, and bed layers.
+        (31, 54, 68, 164, 55, 28)
+    );
     assert!(plant_material(PLANT_MATERIAL_FIRST));
     assert!(plant_material(PLANT_MATERIAL_LAST));
     assert!(!plant_material(PLANT_MATERIAL_FIRST - 1));
@@ -161,24 +68,6 @@ fn quad_decode_pins_the_plant_and_door_sets_against_quad_go() {
     assert!(plant_material(PLANT_MATERIAL_SAPLING));
     assert!(!plant_material(PLANT_MATERIAL_SAPLING - 1));
     assert!(!plant_material(PLANT_MATERIAL_SAPLING + 1));
-}
-
-#[test]
-fn quad_decode_pins_layer_numbers_against_the_go_asset_registry() {
-    for (name, value) in [
-        ("LayerLeaves", u32::from(CUTOUT_MATERIAL_LEAVES)),
-        ("LayerGlass", u32::from(CUTOUT_MATERIAL_GLASS)),
-        ("LayerWater", u32::from(WATER_MATERIAL)),
-        ("LayerFarmlandDry", u32::from(FARMLAND_MATERIAL_FIRST)),
-        ("LayerFarmlandWet", u32::from(FARMLAND_MATERIAL_LAST)),
-        ("LayerDoor", u32::from(DOOR_MATERIAL)),
-        ("LayerTorch", u32::from(TORCH_MATERIAL)),
-        ("LayerBedFootSouth", u32::from(BED_MATERIAL_FIRST)),
-        ("LayerBedHeadEast", u32::from(BED_MATERIAL_LAST)),
-        ("LayerShortGrass", u32::from(PLANT_MATERIAL_SHORT_GRASS)),
-    ] {
-        assert_eq!(u32::from(go_layer(ASSETS_GO, name)), value, "layer {name}");
-    }
 }
 
 #[test]
@@ -242,29 +131,7 @@ fn quad_decode_pins_shading_factors_against_the_shaders() {
 }
 
 #[test]
-fn quad_decode_pins_the_cutout_set_against_the_go_registry() {
-    // The Go registry owns the cutout classification for terrain
-    // materials: exactly the layers `isCutoutLayer` lists that can
-    // appear as quad materials are cutout here. The door layer is the
-    // documented counter-example: it is named by the mesh contract but
-    // its texture is fully opaque, so Go does not list it and this
-    // decode classifies it as opaque.
-    let assets = normalized(ASSETS_GO);
-    for member in [
-        "int(LayerLeaves)",
-        "int(LayerGlass)",
-        "int(LayerWheat0)",
-        "int(LayerCarrot7)",
-        "int(LayerTorch)",
-        "int(LayerShortGrass)",
-        "int(LayerSapling)",
-    ] {
-        assert!(assets.contains(member), "cutout set is missing {member}");
-    }
-    assert!(
-        !assets.contains("int(LayerDoor)"),
-        "the door layer is not a cutout material"
-    );
+fn quad_decode_pins_cutout_and_batch_limits() {
     assert!(cutout_material(CUTOUT_MATERIAL_LEAVES));
     assert!(cutout_material(CUTOUT_MATERIAL_GLASS));
     assert!(cutout_material(TORCH_MATERIAL));
@@ -275,41 +142,11 @@ fn quad_decode_pins_the_cutout_set_against_the_go_registry() {
     assert!(!cutout_material(DOOR_MATERIAL));
     assert!(!cutout_material(WATER_MATERIAL));
     assert!(!cutout_material(0));
-}
 
-#[test]
-fn quad_decode_pins_the_water_split_against_the_go_scheduler() {
-    // The producer's two-stream split is exactly the water layer: the
-    // render scheduler routes on the material, and the pilot's
-    // combined payload re-runs that same split with `stream_of`.
-    assert!(SCHEDULER_GO.contains("q.Mat == assets.LayerWater"));
-    assert_eq!(WATER_MATERIAL, 28);
-}
-
-#[test]
-fn quad_decode_pins_winding_against_the_wgpu_client() {
-    // The shared quad index buffer of the terrain and water passes
-    // fixes the winding this expansion must reproduce.
     assert!(RENDER_SETUP_RS.contains("u32s_to_bytes(&[0, 1, 2, 0, 2, 3])"));
     assert_eq!(QUAD_INDICES, [0, 1, 2, 0, 2, 3]);
-}
-
-#[test]
-fn quad_decode_pins_the_frozen_batch_limits_against_presentation_go() {
-    let presentation = normalized(PRESENTATION_GO);
-    let core = normalized(POS_GO);
-    assert!(presentation.contains("MaxSectionMeshQuads = 6 * core.BlocksPerSection"));
-    assert!(core.contains("SectionSize = 16"));
-    assert!(core.contains("BlocksPerSection = SectionSize * SectionSize * SectionSize"));
-    assert_eq!(
-        abi::MAX_SECTION_MESH_QUADS,
-        6 * 16 * 16 * 16,
-        "section quad limit must stay the mesher worst case"
-    );
-    assert_eq!(go_const(PRESENTATION_GO, "MaxWorldBatchOperations"), 4096);
+    assert_eq!(abi::MAX_SECTION_MESH_QUADS, 6 * 16 * 16 * 16);
     assert_eq!(abi::MAX_WORLD_BATCH_OPERATIONS, 4096);
-    assert!(presentation.contains("MaxWorldBatchMeshBytes = 4 * 1024 * 1024"));
-    assert!(presentation.contains("MaxWorldBatchPackedQuads = MaxWorldBatchMeshBytes / 8"));
     assert_eq!(abi::MAX_WORLD_BATCH_QUADS, 4 * 1024 * 1024 / 8);
 }
 

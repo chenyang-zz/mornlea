@@ -79,11 +79,7 @@ impl BridgeTerrain {
             }
             self.retain_deferred(|coord| !changes.contains_key(&coord));
         }
-        let mut ingest = TerrainIngestSummary {
-            operations: changes.len(),
-            record_quad_bytes: bytes,
-            ..Default::default()
-        };
+        let mut ingest = TerrainIngestSummary::default();
         let mut state = self.rust.take().unwrap_or_else(|| Publication {
             owner,
             epoch,

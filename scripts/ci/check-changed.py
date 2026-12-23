@@ -137,8 +137,6 @@ def script_test(path):
         return path
     if str(path) == "apps/mornlea-godot/app/host/feature_host.py":
         return Path("apps/mornlea-godot/tests/unit/test_rust_feature_host.py")
-    if str(path) == "apps/mornlea-godot/tests/scripts/visual_capture.py":
-        return Path("apps/mornlea-godot/tests/test_visual_capture.py")
     return path.with_name(path.stem.replace("-", "_") + "_test.py")
 
 

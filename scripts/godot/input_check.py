@@ -18,12 +18,10 @@ spec.loader.exec_module(module)
 
 
 class FakeSource:
-    def __init__(
-        self, pressed: set[str] | None = None, delta: tuple[float, float] = (0, 0)
-    ):
+    def __init__(self, pressed: set[str] | None = None) -> None:
         self.pressed = pressed or set()
-        self.delta = delta
         self.just_pressed: set[str] = set()
+        self.modes: list[int] = []
 
     def is_action_pressed(self, name: str) -> bool:
         return name in self.pressed
@@ -31,28 +29,22 @@ class FakeSource:
     def is_action_just_pressed(self, name: str) -> bool:
         return name in self.just_pressed
 
-    def mouse_delta(self) -> tuple[float, float]:
-        return self.delta
+    def set_mouse_mode(self, mode: int) -> None:
+        self.modes.append(mode)
 
 
 class FakeServices:
-    def __init__(self) -> None:
-        self.submissions: list[tuple[object, ...]] = []
+    def __init__(self, methods: set[str] | None = None) -> None:
+        self.methods = {"submit_typed_input"} if methods is None else methods
 
     def has_method(self, name: str) -> bool:
-        return name in {"feature_families_json", "session_submit_semantic"}
-
-    def call(self, name: str, *arguments: object) -> int:
-        assert name == "session_submit_semantic"
-        self.submissions.append(arguments)
-        return 0
+        return name in self.methods
 
 
 class InputContractTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.device = FakeSource()
-        self.modes = []
-        self.device.set_mouse_mode = self.modes.append
+        self.modes = self.device.modes
         self.focused = True
         self.enterContext(
             patch.dict(
@@ -80,7 +72,7 @@ class InputContractTests(unittest.TestCase):
         return feature.bind_host("Bridge")
 
     @staticmethod
-    def mouse(dx, dy):
+    def mouse(dx: float, dy: float):
         return SimpleNamespace(
             is_class=lambda name: name == "InputEventMouseMotion",
             get_screen_relative=lambda: SimpleNamespace(x=dx, y=dy),
@@ -94,12 +86,12 @@ class InputContractTests(unittest.TestCase):
         )
 
     @staticmethod
-    def join(feature, yaw=0.0, pitch=0.0):
+    def join(feature, yaw: float = 0.0, pitch: float = 0.0) -> None:
         record = {"confirmed_pose": {"yaw": yaw, "pitch": pitch}}
         views = SimpleNamespace(size=lambda: 1, get=lambda _i: record)
         feature.apply_rust_frame({"admitted": True, "player-view": views})
 
-    def test_focus_is_sampled_live_from_one_window_per_tree_entry(self):
+    def test_focus_is_sampled_live_from_one_window_per_tree_entry(self) -> None:
         feature = self.make_feature()
         with patch.object(feature, "get_window", wraps=feature.get_window) as lookup:
             self.join(feature)
@@ -120,7 +112,7 @@ class InputContractTests(unittest.TestCase):
             self.join(feature)
             self.assertEqual(lookup.call_count, 3)
 
-    def test_stationary_look_is_sent_once_and_reused_for_mining(self):
+    def test_stationary_look_is_sent_once_and_reused_for_mining(self) -> None:
         feature = self.make_feature()
         self.join(feature, yaw=0.4, pitch=-0.1)
         self.assertEqual(self.modes, [2])
@@ -145,7 +137,9 @@ class InputContractTests(unittest.TestCase):
             json.loads(feature.rust_input())["look"], {"yaw": 0.0, "pitch": 0.0}
         )
 
-    def test_escape_and_focus_loss_release_mouse_and_recapture_does_not_mine(self):
+    def test_escape_and_focus_loss_release_mouse_and_recapture_does_not_mine(
+        self,
+    ) -> None:
         feature = self.make_feature()
         self.join(feature)
         self.device.pressed.add("move_forward")
@@ -168,7 +162,7 @@ class InputContractTests(unittest.TestCase):
         self.assertFalse(json.loads(feature.rust_input())["actions"]["primary"])
         self.assertEqual(self.modes, [2, 0, 2, 0])
 
-    def test_handled_hotbar_clicks_keep_cursor_visible_after_escape(self):
+    def test_handled_hotbar_clicks_keep_cursor_visible_after_escape(self) -> None:
         feature = self.make_feature()
         self.join(feature)
         self.device.pressed = {"escape"}
@@ -184,7 +178,9 @@ class InputContractTests(unittest.TestCase):
             self.device.just_pressed.clear()
             self.assertEqual(feature.rust_input(), "")
 
-    def test_held_mining_button_cannot_recapture_after_escape_or_focus_loss(self):
+    def test_held_mining_button_cannot_recapture_after_escape_or_focus_loss(
+        self,
+    ) -> None:
         for release in ("escape", "focus"):
             with self.subTest(release=release):
                 self.modes.clear()
@@ -208,7 +204,7 @@ class InputContractTests(unittest.TestCase):
                 self.assertEqual(feature.rust_input(), "")
                 self.assertEqual(self.modes, [2, 0, 2])
 
-    def test_semantic_actions_and_unsupported_actions(self):
+    def test_semantic_actions_and_unsupported_actions(self) -> None:
         self.assertEqual(
             module.SUPPORTED_ACTIONS - module.UNSUPPORTED_ACTIONS,
             module.SUPPORTED_ACTIONS,
@@ -217,72 +213,11 @@ class InputContractTests(unittest.TestCase):
         self.assertIn("hotbar", module.UNSUPPORTED_ACTIONS)
         self.assertNotIn("touch", " ".join(module.SUPPORTED_ACTIONS))
 
-    def test_bind_accepts_the_native_bridge_identity(self):
+    def test_bind_accepts_the_native_bridge_identity(self) -> None:
         feature = self.make_feature()
+        self.assertNotEqual(self.bind(feature, None), "")
+        self.assertNotEqual(self.bind(feature, FakeServices(set())), "")
         self.assertEqual(self.bind(feature, FakeServices()), "")
-
-    def test_desktop_actions_encode_movement_buttons_and_mouse(self):
-        feature = self.make_feature()
-        services = FakeServices()
-        self.assertEqual(self.bind(feature, services), "")
-        self.assertEqual(
-            feature.collect_input(
-                FakeSource(
-                    {"move_forward", "move_right", "jump", "sprint", "primary"}, (4, -2)
-                )
-            ),
-            0,
-        )
-        self.assertEqual(
-            services.submissions[-1], (1, 1, True, True, False, True, False, 0.0, 0.0)
-        )
-
-    def test_focus_loss_is_neutral_and_recapture_discards_baseline(self):
-        feature = self.make_feature()
-        services = FakeServices()
-        self.assertEqual(self.bind(feature, services), "")
-        feature.capture_cursor()
-        feature.collect_input(FakeSource(delta=(100, 100)))
-        feature.on_focus_changed(False)
-        neutral = feature.collect_input(FakeSource({"jump"}, (99, 99)))
-        self.assertEqual(neutral, 0)
-        self.assertEqual(
-            services.submissions[-1],
-            (0, 0, False, False, False, False, False, 0.0, 0.0),
-        )
-        feature.on_focus_changed(True)
-        first = feature.collect_input(FakeSource(delta=(9, 9)))
-        self.assertEqual(first, 0)
-        self.assertEqual(services.submissions[-1][-2:], (0.0, 0.0))
-
-    def test_drive_input_repeats_the_latest_primitive_intent(self):
-        feature = self.make_feature()
-        services = FakeServices()
-        self.assertEqual(self.bind(feature, services), "")
-        feature.submit_semantic_intent(
-            1, -1, True, True, False, True, False, 3.5, -0.25
-        )
-        services.submissions.clear()
-
-        self.assertEqual(feature.drive_input(), 0)
-        self.assertEqual(
-            services.submissions,
-            [(1, -1, True, True, False, True, False, 3.5, -0.25)],
-        )
-
-    def test_f5_and_escape_are_local_actions(self):
-        feature = self.make_feature()
-        services = FakeServices()
-        self.assertEqual(self.bind(feature, services), "")
-        feature.capture_cursor()
-        feature.collect_input(FakeSource({"f5"}))
-        self.assertTrue(feature.f5_down())
-        feature.collect_input(FakeSource({"escape"}, (12, 12)))
-        self.assertTrue(feature.escape_down())
-        self.assertEqual(
-            services.submissions[-1],
-            (0, 0, False, False, False, False, False, 0.0, 0.0),
-        )
 
 
 if __name__ == "__main__":

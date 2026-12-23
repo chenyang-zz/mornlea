@@ -16,8 +16,8 @@
 #[path = "../src/abi.rs"]
 mod abi;
 
-#[path = "../src/client_core.rs"]
-mod client_core;
+#[path = "../src/rust_core.rs"]
+mod rust_core;
 
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
@@ -54,8 +54,7 @@ mod rust_producer {
     use protocol::{LoginSuccess, write_frame};
 
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
-    use super::client_core::producer_identity;
-    use super::client_core::rust_core::CoreArena;
+    use super::rust_core::CoreArena;
 
     // ------------------------------------------------------------------
     // Deterministic fixtures
@@ -1310,20 +1309,8 @@ mod rust_producer {
         panic!("family {name} is absent");
     }
 
-    // ==================================================================
-    // Case: rust mode does not load the Go producer
-    // ==================================================================
-
     #[test]
-    fn rust_mode_does_not_load_go() {
-        // Before anything, no Go producer is reachable: the loader probe
-        // never resolves a packed version in this tree.
-        let identity = producer_identity();
-        assert_eq!(
-            identity.packed_version, None,
-            "no go producer may be reachable before rust mode runs"
-        );
-
+    fn rust_producer_opens_table_and_closes_idempotently() {
         let mut arena = CoreArena::new();
         let clock = Arc::new(::client::contracts::StdMonotonicClock) as Arc<dyn MonotonicClock>;
         let connectors = Arc::new(ConnectorRegistry::new());
@@ -1332,7 +1319,6 @@ mod rust_producer {
         assert_eq!(token.slot(), 1);
         assert_eq!(token.generation(), 1);
 
-        // The frozen descriptor table answers through the same facade.
         let table = arena.family_table_routine(&token.to_boundary());
         let value = assert_success(&table);
         assert_eq!(
@@ -1364,8 +1350,6 @@ mod rust_producer {
             );
         }
 
-        // A repeated close of the issued token succeeds without a second
-        // release, and the retired token no longer addresses a core.
         assert!(matches!(
             assert_success(&arena.close_routine(&token.to_boundary())),
             BoundaryValue::Null
@@ -1379,16 +1363,6 @@ mod rust_producer {
             &arena.family_table_routine(&token.to_boundary()),
             "InvalidState",
         );
-
-        // After the whole rust-mode lifecycle the Go producer is still not
-        // loaded: rust mode opened, used and released a safe Rust core and
-        // the dynamic loader never resolved a producer.
-        let identity = producer_identity();
-        assert_eq!(
-            identity.packed_version, None,
-            "the rust-mode lifecycle never loads the go producer"
-        );
-        assert!(identity.failure.is_some());
     }
 
     // ==================================================================
