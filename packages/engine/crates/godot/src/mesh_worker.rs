@@ -179,8 +179,8 @@ pub(crate) enum Submit {
     /// The pending queue is at its packed-byte bound; the payload is
     /// returned so the caller can retry without re-copying.
     Full { packed: Vec<u64> },
-    /// The worker is closed; the payload is returned untouched.
-    Closed { packed: Vec<u64> },
+    /// The worker is closed.
+    Closed,
 }
 
 /// The try-style answer of [`MeshWorker::try_take`]. The consumer side of
@@ -309,7 +309,7 @@ impl MeshWorker {
         let cost = cost_bytes(packed.len());
         let mut state = lock_shared(&self.shared);
         if state.closed {
-            return Submit::Closed { packed };
+            return Submit::Closed;
         }
         if state.current_epoch.is_none_or(|current| epoch > current) {
             state.current_epoch = Some(epoch);
@@ -357,7 +357,7 @@ impl MeshWorker {
             ..
         } = &mut *state;
         pending.retain(|job| {
-            if job.epoch == epoch {
+            if job.epoch <= epoch {
                 discarded += 1;
                 *pending_bytes -= cost_bytes(job.packed.len());
                 false

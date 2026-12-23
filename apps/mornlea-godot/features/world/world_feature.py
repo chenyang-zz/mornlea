@@ -113,7 +113,11 @@ class world_feature(Node):
         services = self.get_node_or_null(services_path)
         if services is None:
             return "the typed bridge service node is missing"
-        if not services.has_method("terrain_attach") or not services.has_method("present_terrain"):
+        if (
+            not services.has_method("terrain_attach")
+            or not services.has_method("terrain_detach")
+            or not services.has_method("present_terrain")
+        ):
             return "the native terrain renderer bridge methods are missing"
         terrain_near = self.get_node_or_null("TerrainNear")
         if terrain_near is None:
@@ -156,6 +160,7 @@ class world_feature(Node):
             failure = environment.call("activate_feature", epoch)
             if isinstance(failure, str) and failure:
                 self._active = False
+                self._services.call("terrain_detach")
                 return failure
         return ""
 
@@ -169,6 +174,8 @@ class world_feature(Node):
 
     def deactivate_feature(self) -> None:
         self._active = False
+        if self._services is not None:
+            self._services.call("terrain_detach")
         self._services = None
         self._terrain_near = None
         if self._environment is not None:

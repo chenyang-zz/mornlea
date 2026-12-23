@@ -36,13 +36,10 @@ HOST_PROTOCOL_MINOR = 0
 BUDGET_CLASSES = frozenset({"bootstrap", "light", "standard", "heavy"})
 RESET_POLICIES = frozenset({"recreate", "reset"})
 
-# The rust-producer facade the host drives in rust mode. `connect` is named
-# exactly as the facade contract spells it even though it shadows the engine
-# Node signal API: the host reaches it only through dynamic `call`, never
-# through the signal entry, so the two surfaces cannot alias.
 RUST_FACADE_METHODS = (
     "open_core",
-    "connect",
+    "connect_core",
+    "submit_typed_input",
     "family_table",
     "step",
     "pull_typed_frame",
@@ -2110,7 +2107,7 @@ def _connect_rust(host: feature_host, endpoint: object, identity: object) -> str
         return "a connection request is already active"
     if endpoint is None or identity is None:
         return "a connection requires an endpoint and identity"
-    result = _call_rust(bridge, "connect", token, endpoint, identity)
+    result = _call_rust(bridge, "connect_core", token, endpoint, identity)
     epoch = _rust_epoch_text_from(result)
     if epoch is None:
         return f"the rust core refused the connection ({_rust_error_class(result)})"

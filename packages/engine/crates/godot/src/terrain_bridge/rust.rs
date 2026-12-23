@@ -60,12 +60,13 @@ impl BridgeTerrain {
             return Ok(RustTerrainReport::default());
         };
         let dimension = camera.dimension;
-        if dimension != self.camera_dimension {
+        if dimension != self.pipeline.camera_dimension {
             self.reset();
-            self.camera_dimension = dimension;
+            self.pipeline.camera_dimension = dimension;
         }
-        if !self.deferred.is_empty() {
+        if !self.pipeline.deferred.is_empty() {
             let retained = self
+                .pipeline
                 .deferred
                 .iter()
                 .filter(|op| !changes.contains_key(&op.coord()));
@@ -77,10 +78,11 @@ impl BridgeTerrain {
             if count > ClientLimits::MAX_FAMILY_RECORDS || total > DEFERRED_QUAD_BYTES {
                 return Err(ClientError::Capacity);
             }
-            self.retain_deferred(|coord| !changes.contains_key(&coord));
+            self.pipeline
+                .retain_deferred(|coord| !changes.contains_key(&coord));
         }
         let mut ingest = TerrainIngestSummary::default();
-        let mut state = self.rust.take().unwrap_or_else(|| Publication {
+        let state = self.rust.get_or_insert_with(|| Publication {
             owner,
             epoch,
             frame: revision,
@@ -88,7 +90,7 @@ impl BridgeTerrain {
             pacing: UploadPacing::default(),
         });
         state.frame = revision;
-        self.replay_deferred(&mut ingest);
+        self.pipeline.replay_deferred(&mut ingest);
         for (coord, packed) in changes {
             let id = SectionId {
                 dimension: coord.dimension,
@@ -99,27 +101,36 @@ impl BridgeTerrain {
             };
             if packed.is_empty() {
                 state.pending.remove(&coord);
-                self.apply_or_defer_drop(id, &mut ingest);
+                self.pipeline.apply_or_defer_drop(id, &mut ingest);
             } else {
+                self.pipeline
+                    .submit_or_defer_upsert(id, packed, &mut ingest)
+                    .map_err(|word| {
+                        if word == abi::STATUS_INVALID_STATE {
+                            ClientError::InvalidState
+                        } else {
+                            ClientError::Capacity
+                        }
+                    })?;
                 state.pending.insert(coord, revision);
-                self.submit_or_defer_upsert(id, packed, &mut ingest)
-                    .map_err(|_| ClientError::Capacity)?;
             }
         }
-        ingest.deferred_pending = self.deferred.len();
+        ingest.deferred_pending = self.pipeline.deferred.len();
         state
             .pacing
             .submitted(ingest.upserts_submitted + ingest.upserts_replayed);
-        let uploads = self.stage.frame_if(camera, Some(&mut state.pacing), |id| {
-            let coord = SectionCoord::of(id);
-            if state.pending.get(&coord) != Some(&id.revision) {
-                return false;
-            }
-            state.pending.remove(&coord);
-            true
-        });
+        let uploads = self
+            .pipeline
+            .stage
+            .frame_if(camera, Some(&mut state.pacing), |id| {
+                let coord = SectionCoord::of(id);
+                if state.pending.get(&coord) != Some(&id.revision) {
+                    return false;
+                }
+                state.pending.remove(&coord);
+                true
+            });
         let pending_uploads = state.pending.len();
-        self.rust = Some(state);
         Ok(RustTerrainReport {
             live_sections: self.facts().live_sections,
             pending_uploads,
@@ -142,7 +153,7 @@ impl Batch {
         resolve: impl Fn(&PreparedResourceKey) -> Result<Arc<PreparedGeometry>, ClientError>,
     ) -> Result<Option<Self>, ClientError> {
         let epoch = frame.session_epoch();
-        let mut dimension = terrain.camera_dimension;
+        let mut dimension = terrain.pipeline.camera_dimension;
         let mut position = [0.0; 3];
         let mut records = &[][..];
         for family in frame.families() {
@@ -209,7 +220,7 @@ impl Batch {
             // Empty sections dominate initial publications. No renderer drop
             // is needed unless this coordinate is live or awaiting upload.
             if packed.is_empty()
-                && !terrain.stage.contains_section(coord)
+                && !terrain.pipeline.stage.contains_section(coord)
                 && !terrain
                     .rust
                     .as_ref()

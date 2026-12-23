@@ -197,11 +197,6 @@ class StubNode:
     def queue_free(self) -> None:
         self.freed = True
 
-    def connect(self, *_args: object) -> int:
-        # The Node signal API shares the facade's `connect` name; the host
-        # must reach the rust facade through dynamic `call` only.
-        raise AssertionError("the host aliased the Node signal connect API")
-
 
 class StubResource:
     """The Resource metadata surface the catalog reader consumes."""
@@ -694,7 +689,7 @@ class ScriptedBridge(StubNode):
             return native_value(ok_envelope({"tag": "Queued"}))
         if method == "open_core":
             return native_value(ok_envelope(self.open_value))
-        if method == "connect":
+        if method == "connect_core":
             return native_value(ok_envelope(self.connect_value))
         if method == "reset":
             return native_value(ok_envelope(self.reset_value))
@@ -914,14 +909,14 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertTrue(json.loads(result)["ok"])
         provider = self.active_feature("provider")
         self.host._process(1 / 60)
-        self.assertEqual(self.bridge.count("connect"), 0)
+        self.assertEqual(self.bridge.count("connect_core"), 0)
         self.assertEqual(self.bridge.count("step"), 0)
         self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, "null"))
         self.assertEqual(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON), "")
         self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON))
         self.host._process(1 / 60)
         self.assertIs(self.active_feature("provider"), provider)
-        for method in ("open_core", "connect", "step", "pull_typed_frame"):
+        for method in ("open_core", "connect_core", "step", "pull_typed_frame"):
             self.assertEqual(self.bridge.count(method), 1, method)
         self.assertEqual(len(provider.frames), 1)
 
@@ -932,7 +927,7 @@ class RustFeatureHostTest(unittest.TestCase):
         renderer = self.active_feature("renderer")
         self.host._process(1 / 60)
         self.assertTrue(self.host.connect_rust(ENDPOINT_JSON, IDENTITY_JSON))
-        self.assertEqual(self.bridge.count("connect"), 1)
+        self.assertEqual(self.bridge.count("connect_core"), 1)
         terminal = {"tag": "RemoteDisconnect", "value": "bye"}
         step = cast(dict[str, Any], self.bridge.step_value)
         step.update(frame_index="2", terminal=terminal)
@@ -1291,7 +1286,7 @@ class RustFeatureHostTest(unittest.TestCase):
         catalog = self.register_catalog("token", ("solo",))
         self.assertTrue(self.activate_rust(catalog)["ok"])
         self.host._process(1 / 60)
-        for method in ("connect", "family_table", "step", "pull_typed_frame"):
+        for method in ("connect_core", "family_table", "step", "pull_typed_frame"):
             arguments_list = self.bridge.arguments_of(method)
             self.assertTrue(arguments_list, method)
             for arguments in arguments_list:
@@ -2127,7 +2122,7 @@ class RustFeatureHostTest(unittest.TestCase):
     def test_refused_open_connect_and_table_fail_activation_cleanly(self) -> None:
         for refused, expected, closes in (
             ("open_core", "refused to open", 0),
-            ("connect", "refused the connection", 1),
+            ("connect_core", "refused the connection", 1),
             ("family_table", "family table", 1),
         ):
             with self.subTest(refused=refused):
@@ -2312,7 +2307,7 @@ class RustFeatureHostTest(unittest.TestCase):
     def test_activation_rollback_releases_the_bridge_after_confirmed_close(self) -> None:
         self.register_feature("solo")
         catalog = self.register_catalog("rollback-owner", ("solo",))
-        self.bridge.refused.add("connect")
+        self.bridge.refused.add("connect_core")
         self.assertFalse(self.activate_rust(catalog)["ok"])
         self.assertIsNone(self.host._bridge)
         self.assertIsNone(self.host._rust_token)

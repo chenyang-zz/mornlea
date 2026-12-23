@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use godot::classes::image::Format as ImageFormat;
@@ -29,6 +30,21 @@ pub(crate) const ATLAS_LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1
 pub(crate) struct TerrainAtlas {
     pub(crate) texture: Rid,
     pub(crate) pixels: PackedByteArray,
+    pub(crate) bound_materials: RefCell<Vec<Gd<ShaderMaterial>>>,
+}
+
+impl TerrainAtlas {
+    pub(crate) fn bind_material(&self, material: &Gd<ShaderMaterial>) {
+        let rid = material.get_rid();
+        if rid.is_invalid() {
+            return;
+        }
+        RenderingServer::singleton().material_set_param(rid, "atlas", &Variant::from(self.texture));
+        let mut bound = self.bound_materials.borrow_mut();
+        if !bound.iter().any(|existing| existing.get_rid() == rid) {
+            bound.push(material.clone());
+        }
+    }
 }
 
 impl Drop for TerrainAtlas {
@@ -37,7 +53,14 @@ impl Drop for TerrainAtlas {
             godot_error!("[mornlea-terrain] refusing off-main-thread atlas RID free");
             return;
         }
-        RenderingServer::singleton().free_rid(self.texture);
+        let mut server = RenderingServer::singleton();
+        for material in self.bound_materials.borrow_mut().drain(..) {
+            let rid = material.get_rid();
+            if rid.is_valid() {
+                server.material_set_param(rid, "atlas", &Variant::nil());
+            }
+        }
+        server.free_rid(self.texture);
     }
 }
 
@@ -55,7 +78,7 @@ pub(crate) const IDENTITY_METHODS: [&str; 5] = [
 #[cfg(test)]
 pub(crate) const RUST_FACADE_METHODS: [&str; 8] = [
     "open_core",
-    "connect",
+    "connect_core",
     "submit_typed_input",
     "step",
     "pull_typed_frame",

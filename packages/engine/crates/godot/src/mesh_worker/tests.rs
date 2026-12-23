@@ -645,7 +645,7 @@ fn mesh_worker_close_waits_for_the_in_flight_job_then_settles() {
     );
     assert!(matches!(
         worker.try_submit(1, section(1, 1), vec![stone_quad()]),
-        Submit::Closed { .. }
+        Submit::Closed
     ));
     assert!(matches!(worker.try_take(), Take::Closed));
     assert_eq!(worker.cancel_pending(1), Err(abi::STATUS_INVALID_STATE));
@@ -681,4 +681,35 @@ fn mesh_worker_drop_without_close_still_joins_the_worker() {
         "drop to join the in-flight decode",
     );
     dropper.join().expect("drop thread");
+}
+
+#[test]
+fn mesh_worker_drops_retired_epoch_parked_under_backpressure() {
+    let _heavy = heavy_ticket();
+    let worker = MeshWorker::new().expect("worker starts");
+    let filled = fill_to_bound(&worker);
+    assert!(matches!(
+        worker.try_submit(9, section(99, 1), vec![water_quad()]),
+        Submit::Queued
+    ));
+    poll_until(
+        || worker.facts().result_waits > 0,
+        "the worker to park on results capacity",
+    );
+
+    assert_eq!(worker.cancel_pending(9), Ok(0));
+    for _ in 0..filled.len() {
+        assert!(matches!(worker.try_take(), Take::Output(p) if p.epoch == 9));
+    }
+
+    let fresh = section(100, 1);
+    assert!(matches!(
+        worker.try_submit(10, fresh, vec![stone_quad()]),
+        Submit::Queued
+    ));
+    let collected = drain(&worker, 1);
+    assert_eq!(collected[0].epoch, 10);
+    assert_eq!(collected[0].id, fresh);
+    assert!(matches!(worker.try_take(), Take::Empty));
+    worker.close();
 }

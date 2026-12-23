@@ -126,7 +126,7 @@ ClientCore::close() -> Result<(), ClientError>;
 
 `PresentationFrame` 不可变，包含 `{layout_major, layout_minor, session_epoch, confirmed_revision, frame_index, families}`。`frame_index` 在同一确认 revision 内随客户端展示发布递增，不是服务器 tick。每个家族载荷要么在已校验头中重复 epoch/revision，要么作为此帧子对象且无独立时钟。帧构建器在一次原子替换前检查全部家族、总记录/字节配额、移除/更新顺序和所需容量。设备不可用不改变语义结果。GPU 网格字节和资源句柄不能作为领域或线协议值暴露。
 
-`godot` 是唯一原生适配器，向 Godot 提供带版本的 `open_core`、`connect`、`submit_typed_input`、`step`、`pull_typed_frame`、`family_table`、`reset`、`close`。在复制为 Godot 自有值前校验 ABI/布局及所有 count/length；panic 或非法句柄映射为稳定边界错误。只有它管理原生句柄生命周期。嵌入式 Python 宿主在激活前协商必需家族，把帧视图映射到场景/资源，并能在不销毁会话的情况下禁用某个功能。Python 不接收报文字节、存档记录、原始 C 符号、借用指针或可变 Rust 缓冲区。
+`godot` 是唯一原生适配器，向 Godot 提供带版本的 `open_core`、`connect_core`、`submit_typed_input`、`step`、`pull_typed_frame`、`family_table`、`reset`、`close`。在复制为 Godot 自有值前校验 ABI/布局及所有 count/length；panic 或非法句柄映射为稳定边界错误。只有它管理原生句柄生命周期。嵌入式 Python 宿主在激活前协商必需家族，把帧视图映射到场景/资源，并能在不销毁会话的情况下禁用某个功能。Python 不接收报文字节、存档记录、原始 C 符号、借用指针或可变 Rust 缓冲区。
 
 ## 7. 语义家族目录
 

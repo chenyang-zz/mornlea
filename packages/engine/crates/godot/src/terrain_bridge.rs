@@ -53,42 +53,54 @@ pub(crate) struct TerrainInputs {
     pub(crate) scenario: String,
 }
 
-pub(crate) struct BridgeTerrain {
+struct TerrainPipeline {
     stage: TerrainBudgetStage,
-    pub(crate) inputs: TerrainInputs,
     camera_dimension: u32,
     deferred: VecDeque<DeferredOp>,
     deferred_quad_bytes: usize,
+}
+
+pub(crate) struct BridgeTerrain {
+    pipeline: TerrainPipeline,
+    pub(crate) inputs: TerrainInputs,
     rust: Option<rust::Publication>,
 }
 
 impl BridgeTerrain {
     pub(crate) fn assemble(stage: TerrainBudgetStage, inputs: TerrainInputs) -> Self {
         Self {
-            stage,
+            pipeline: TerrainPipeline {
+                stage,
+                camera_dimension: 0,
+                deferred: VecDeque::new(),
+                deferred_quad_bytes: 0,
+            },
             inputs,
-            camera_dimension: 0,
-            deferred: VecDeque::new(),
-            deferred_quad_bytes: 0,
             rust: None,
         }
     }
 
     pub(crate) fn reset(&mut self) {
-        self.stage.reset();
+        self.pipeline.reset();
         self.rust = None;
-        self.deferred.clear();
-        self.deferred_quad_bytes = 0;
-        self.camera_dimension = 0;
     }
 
     pub(crate) fn facts(&self) -> crate::terrain_budget::TerrainBudgetFacts {
-        self.stage.facts()
+        self.pipeline.stage.facts()
     }
 
     #[cfg(test)]
     pub(crate) fn section_summaries(&self) -> Vec<SectionSummary> {
-        self.stage.section_summaries()
+        self.pipeline.stage.section_summaries()
+    }
+}
+
+impl TerrainPipeline {
+    fn reset(&mut self) {
+        self.stage.reset();
+        self.deferred.clear();
+        self.deferred_quad_bytes = 0;
+        self.camera_dimension = 0;
     }
 
     fn replay_deferred(&mut self, summary: &mut TerrainIngestSummary) {
@@ -101,12 +113,12 @@ impl BridgeTerrain {
                         self.deferred_quad_bytes -= cost;
                         summary.upserts_replayed += 1;
                     }
-                    refused => {
-                        let packed = match refused {
-                            Submit::Full { packed } | Submit::Closed { packed } => packed,
-                            Submit::Queued => unreachable!("matched above"),
-                        };
+                    Submit::Full { packed } => {
                         self.deferred.push_front(DeferredOp::Upsert { id, packed });
+                        break;
+                    }
+                    Submit::Closed => {
+                        self.deferred_quad_bytes -= cost;
                         break;
                     }
                 },
@@ -137,11 +149,7 @@ impl BridgeTerrain {
                 summary.upserts_submitted += 1;
                 Ok(())
             }
-            refused => {
-                let packed = match refused {
-                    Submit::Full { packed } | Submit::Closed { packed } => packed,
-                    Submit::Queued => unreachable!("matched above"),
-                };
+            Submit::Full { packed } => {
                 if self.deferred_quad_bytes + cost > DEFERRED_QUAD_BYTES {
                     return Err(abi::STATUS_INSUFFICIENT_CAPACITY);
                 }
@@ -149,6 +157,7 @@ impl BridgeTerrain {
                 self.deferred.push_back(DeferredOp::Upsert { id, packed });
                 Ok(())
             }
+            Submit::Closed => Err(abi::STATUS_INVALID_STATE),
         }
     }
 

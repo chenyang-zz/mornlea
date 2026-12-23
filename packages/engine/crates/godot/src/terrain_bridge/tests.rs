@@ -210,7 +210,7 @@ fn forget_fences_a_decode_already_in_flight() {
     terrain.present(owner(), &forget, mesh).unwrap();
     send.send(()).unwrap();
     let deadline = Instant::now() + TEST_TIMEOUT;
-    while terrain.stage.worker_facts().completed_jobs == 0 {
+    while terrain.pipeline.stage.worker_facts().completed_jobs == 0 {
         assert!(Instant::now() < deadline);
         thread::sleep(POLL_STEP);
     }
