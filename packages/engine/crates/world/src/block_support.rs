@@ -413,11 +413,8 @@ mod tests {
                 ),
                 "farmland survives under {id}"
             );
-            let expected_grass_alive = match id {
-                BLOCK_ID_MAX | WATER_SOURCE | WORKBENCH => false,
-                2..=18 | 21..=26 => false,
-                _ => true,
-            };
+            let expected_grass_alive =
+                !matches!(id, BLOCK_ID_MAX | WATER_SOURCE | WORKBENCH | 2..=18 | 21..=26);
             assert_eq!(
                 grass_survives_under(id),
                 expected_grass_alive,

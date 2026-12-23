@@ -361,7 +361,7 @@ impl<B: DiskBackend> StoreMailbox<B> {
     }
 
     fn apply_ready(&mut self, authority: &mut dyn SaveAuthority, report: &mut FlushReport) {
-        let drained: Vec<StoredCompletion> = self.completions.drain(..).collect();
+        let drained = std::mem::take(&mut self.completions);
         for stored in drained {
             let failed = stored.completion.error.is_some();
             self.release(&stored.completion.snapshots, &stored.reservations);

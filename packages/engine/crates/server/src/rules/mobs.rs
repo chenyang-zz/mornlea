@@ -182,24 +182,36 @@ mod tests {
         assert_eq!(NIGHTWALKER_PROFILE.height, 1.95);
         assert_eq!(NIGHTWALKER_PROFILE.eye_height, 1.74);
         assert_eq!(NIGHTWALKER_PROFILE.follow_range, 35.0);
-        assert!(NIGHTWALKER_PROFILE.burns_in_daylight);
-        assert!(NIGHTWALKER_PROFILE.removed_when_far);
+        const {
+            assert!(NIGHTWALKER_PROFILE.burns_in_daylight);
+        }
+        const {
+            assert!(NIGHTWALKER_PROFILE.removed_when_far);
+        }
 
         assert_eq!(BONE_THROWER_PROFILE.max_health, 20.0);
         assert_eq!(BONE_THROWER_PROFILE.width, 0.6);
         assert_eq!(BONE_THROWER_PROFILE.height, 1.99);
         assert_eq!(BONE_THROWER_PROFILE.eye_height, 1.74);
         assert_eq!(BONE_THROWER_PROFILE.follow_range, 16.0);
-        assert!(BONE_THROWER_PROFILE.burns_in_daylight);
-        assert!(BONE_THROWER_PROFILE.removed_when_far);
+        const {
+            assert!(BONE_THROWER_PROFILE.burns_in_daylight);
+        }
+        const {
+            assert!(BONE_THROWER_PROFILE.removed_when_far);
+        }
 
         assert_eq!(COW_PROFILE.max_health, 10.0);
         assert_eq!(COW_PROFILE.width, 0.9);
         assert_eq!(COW_PROFILE.height, 1.4);
         assert_eq!(COW_PROFILE.eye_height, 1.3);
         assert_eq!(COW_PROFILE.follow_range, 16.0);
-        assert!(!COW_PROFILE.burns_in_daylight);
-        assert!(!COW_PROFILE.removed_when_far);
+        const {
+            assert!(!COW_PROFILE.burns_in_daylight);
+        }
+        const {
+            assert!(!COW_PROFILE.removed_when_far);
+        }
         assert_eq!(NIGHTWALKER_PROFILE.attr_speed, 0.23);
         assert_eq!(BONE_THROWER_PROFILE.attr_speed, 0.25);
         assert_eq!(COW_PROFILE.attr_speed, 0.20);

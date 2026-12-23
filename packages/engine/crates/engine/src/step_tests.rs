@@ -136,15 +136,12 @@ fn ground_walk_sprint_and_sneak_converge_to_horizon_speeds() {
             state = res.state;
             loc = res.locomotion;
         }
-        let step_z = {
-            let prev_z = state.position[2];
-            let mut input = player_input(state, loc, 1);
-            input.sprint_key = sprint;
-            input.sneak_key = sneak;
-            let res = step_player_world(&mut world, &input).unwrap();
-            prev_z - res.state.position[2]
-        };
-        step_z
+        let prev_z = state.position[2];
+        let mut input = player_input(state, loc, 1);
+        input.sprint_key = sprint;
+        input.sneak_key = sneak;
+        let res = step_player_world(&mut world, &input).unwrap();
+        prev_z - res.state.position[2]
     };
 
     let walk = run(false, false);

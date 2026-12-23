@@ -598,12 +598,11 @@ fn motion_steps_move_and_retains_yaw_neutral() {
 
 const AIR_WALK_STEP: f32 = 0.098;
 const HORIZON_GROUND_DRAG: f32 = 0.6 * 0.91;
-const AIR_GROUND_SPEED: f32 = 0.1_f32 * (0.216_000_02_f32 / (0.6_f32 * 0.6_f32 * 0.6_f32));
+const AIR_GROUND_SPEED: f32 = 0.1_f32;
 const AIR_X_BITS: u32 = (2.5_f32 + ((0.98_f32 as f64) * AIR_GROUND_SPEED as f64) as f32).to_bits();
 const AIR_VX_BITS: u32 =
     ((((0.98_f32 as f64) * AIR_GROUND_SPEED as f64) * HORIZON_GROUND_DRAG as f64) as f32).to_bits();
-const SNOW_GROUND_SPEED: f32 =
-    (0.1_f32 * 0.7_f32) * (0.216_000_02_f32 / (0.6_f32 * 0.6_f32 * 0.6_f32));
+const SNOW_GROUND_SPEED: f32 = 0.1_f32 * 0.7_f32;
 const SNOW_X_BITS: u32 =
     (2.5_f32 + ((0.98_f32 as f64) * SNOW_GROUND_SPEED as f64) as f32).to_bits();
 const SNOW_VX_BITS: u32 = ((((0.98_f32 as f64) * SNOW_GROUND_SPEED as f64)
