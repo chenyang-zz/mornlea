@@ -11,9 +11,7 @@ use ::client::contracts::{
 use ::client::input::InputBatch;
 
 use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
-use crate::feature_negotiation::{
-    RUST_PRODUCER_FAMILIES, RUST_PRODUCER_FAMILY_RECORD_LIMIT, RUST_PRODUCER_NAME,
-};
+use crate::feature_negotiation::{RUST_PRODUCER_FAMILIES, RUST_PRODUCER_NAME};
 
 /// One slot owns the actual endpoint and its checked publication limits.
 struct CoreSlot {
@@ -237,6 +235,7 @@ impl CoreArena {
     }
 
     /// Engine-free callers that outlive the session request an owned frame.
+    #[cfg(test)]
     pub fn pull_frame(
         &mut self,
         token: CoreTokenValue,
@@ -359,10 +358,7 @@ impl CoreArena {
                                 ),
                                 ("major", BoundaryValue::Int(i64::from(descriptor.major))),
                                 ("minor", BoundaryValue::Int(i64::from(descriptor.minor))),
-                                (
-                                    "record_limit",
-                                    boundary::u64_text(RUST_PRODUCER_FAMILY_RECORD_LIMIT),
-                                ),
+                                ("record_limit", boundary::u64_text(descriptor.record_limit)),
                                 ("record_bytes", boundary::u64_text(descriptor.record_bytes)),
                             ])
                         })

@@ -1,23 +1,16 @@
 extern crate godot_api as godot;
 
 mod abi;
-#[path = "abi/matrix.rs"]
-mod abi_matrix;
 mod bridge;
-mod client_core;
 mod feature_negotiation;
-mod frame_decode;
 mod frame_pacing;
 mod hud;
-#[cfg(test)]
-mod input_map;
 mod lifecycle;
 mod mesh_worker;
-mod pull_buffers;
 mod quad_decode;
 #[cfg(feature = "runtime-qualification")]
 mod qualification;
-mod status_decode;
+mod rust_core;
 mod terrain_bridge;
 mod terrain_budget;
 mod terrain_resources;
@@ -26,16 +19,14 @@ use godot::prelude::*;
 
 use crate::lifecycle::{deinitialize_godot_stage, initialize_godot_stage};
 
-// These constants make the compiled binding identity reviewable without exposing
-// gameplay or client-core data through the provisional extension.
 pub const GODOT_API_MAJOR: u8 = 4;
 pub const GODOT_API_MINOR: u8 = 7;
 pub const GODOT_RUST_VERSION: &str = "0.5.5";
 
 struct MornleaGodotExtension;
 
-// Godot owns extension lifetime; the adapter validates ordered stage transitions and
-// converts callback failures to engine errors instead of unwinding across the ABI.
+// Godot owns extension lifetime; validate stage order and convert callback
+// failures to engine errors instead of unwinding across the ABI.
 #[gdextension]
 unsafe impl ExtensionLibrary for MornleaGodotExtension {
     fn min_level() -> InitLevel {
@@ -61,14 +52,118 @@ unsafe impl ExtensionLibrary for MornleaGodotExtension {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
     use super::{
         GODOT_API_MAJOR, GODOT_API_MINOR, GODOT_RUST_VERSION,
         bridge::{BRIDGE_CLASS_NAME, IDENTITY_METHODS, RUST_FACADE_METHODS},
         lifecycle::{BoundaryFailure, Lifecycle, Stage, catch_boundary, supports_godot_api},
     };
 
+    const PINNED_UNSAFE_SOURCES: [&str; 1] = ["frame_pacing/macos.rs"];
+
+    fn rust_sources_under(directory: &Path, sink: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).expect("read the source directory") {
+            let path = entry.expect("source directory entry").path();
+            if path.is_dir() {
+                rust_sources_under(&path, sink);
+                continue;
+            }
+            if path.extension().is_some_and(|extension| extension == "rs") {
+                sink.push(path);
+            }
+        }
+    }
+
+    /// Blank out comments and string-literal bodies so a line-by-line scan sees
+    /// only code. Fails closed on raw strings and unsupported character escapes.
+    fn strip_comments_and_string_bodies(source: &str) -> String {
+        let characters: Vec<char> = source.chars().collect();
+        let mut output = String::with_capacity(source.len());
+        let mut index = 0;
+        let mut in_string = false;
+        let mut in_line_comment = false;
+        let mut in_block_comment = false;
+        while index < characters.len() {
+            let character = characters[index];
+            index += 1;
+            if in_line_comment {
+                if character == '\n' {
+                    in_line_comment = false;
+                    output.push('\n');
+                } else {
+                    output.push(' ');
+                }
+            } else if in_block_comment {
+                if character == '*' && characters.get(index) == Some(&'/') {
+                    index += 1;
+                    in_block_comment = false;
+                    output.push_str("  ");
+                } else if character == '\n' {
+                    output.push('\n');
+                } else {
+                    output.push(' ');
+                }
+            } else if in_string {
+                output.push(' ');
+                if character == '\\' {
+                    if index < characters.len() {
+                        index += 1;
+                        output.push(' ');
+                    }
+                } else if character == '"' {
+                    in_string = false;
+                }
+            } else if character == 'r' {
+                let mut probe = index;
+                while characters.get(probe) == Some(&'#') {
+                    probe += 1;
+                }
+                assert!(
+                    characters.get(probe) != Some(&'"'),
+                    "raw string literals need scanner support"
+                );
+                output.push(character);
+            } else {
+                match character {
+                    '/' => {
+                        if characters.get(index) == Some(&'/') {
+                            index += 1;
+                            in_line_comment = true;
+                            output.push_str("  ");
+                        } else if characters.get(index) == Some(&'*') {
+                            index += 1;
+                            in_block_comment = true;
+                            output.push_str("  ");
+                        } else {
+                            output.push(character);
+                        }
+                    }
+                    '"' => {
+                        in_string = true;
+                        output.push(' ');
+                    }
+                    '\'' => {
+                        let escaped = characters.get(index) == Some(&'\\');
+                        let end = index + 1 + usize::from(escaped);
+                        if characters.get(end) == Some(&'\'') {
+                            output.extend(std::iter::repeat_n(' ', end - index + 2));
+                            index = end + 1;
+                        } else {
+                            assert!(!escaped, "unsupported escape in character literal");
+                            output.push(character);
+                        }
+                    }
+                    _ => output.push(character),
+                }
+            }
+        }
+        output
+    }
+
     #[test]
-    fn dependency_identity_matches_the_pilot() {
+    fn dependency_identity_matches_pinned_versions() {
         assert_eq!((GODOT_API_MAJOR, GODOT_API_MINOR), (4, 7));
         assert_eq!(GODOT_RUST_VERSION, "0.5.5");
     }
@@ -79,8 +174,6 @@ mod tests {
         assert_eq!(
             IDENTITY_METHODS,
             [
-                "client_core_abi_major",
-                "client_core_abi_minor",
                 "godot_api_major",
                 "godot_api_minor",
                 "godot_rust_version",
@@ -90,10 +183,6 @@ mod tests {
         );
     }
 
-    /// The rust-producer facade surface stays exactly the eight
-    /// facade-contract methods: a renamed, added or dropped method fails
-    /// here until the facade contract itself is consciously revised. The
-    /// pilot `session_*` names stay outside this table on purpose.
     #[test]
     fn rust_facade_pins_the_eight_method_table() {
         assert_eq!(
@@ -109,13 +198,57 @@ mod tests {
                 "close",
             ]
         );
-        // The pilot-only surface and the rust facade stay disjoint name
-        // spaces: no pilot method name may shadow a facade entry.
-        for pilot in ["session_create", "session_step", "session_close"] {
+    }
+
+    #[test]
+    fn unsafe_is_confined_to_allowed_sources() {
+        let source_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut sources = Vec::new();
+        rust_sources_under(&source_dir, &mut sources);
+        sources.sort();
+        assert!(
+            sources
+                .iter()
+                .any(|path| path.file_name().is_some_and(|name| name == "lib.rs")),
+            "lib.rs is missing from the scan"
+        );
+        for allowed in PINNED_UNSAFE_SOURCES {
             assert!(
-                !RUST_FACADE_METHODS.contains(&pilot),
-                "the pilot name {pilot} is not a facade method"
+                sources
+                    .iter()
+                    .any(|path| path.strip_prefix(&source_dir).ok() == Some(Path::new(allowed))),
+                "pinned unsafe source {allowed} is missing from the scan"
             );
+        }
+        for path in &sources {
+            let relative = path
+                .strip_prefix(&source_dir)
+                .expect("source stays below the crate source directory");
+            if PINNED_UNSAFE_SOURCES
+                .iter()
+                .any(|allowed| relative == Path::new(allowed))
+            {
+                continue;
+            }
+            let source = fs::read_to_string(path).expect("read the source file");
+            let stripped = strip_comments_and_string_bodies(&source);
+            for (index, line) in stripped.lines().enumerate() {
+                if !line
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|token| token == "unsafe")
+                {
+                    continue;
+                }
+                let allowed = relative == Path::new("lib.rs")
+                    && line.trim() == "unsafe impl ExtensionLibrary for MornleaGodotExtension {";
+                assert!(
+                    allowed,
+                    "unsafe code outside allowed modules: {} line {}: {}",
+                    relative.display(),
+                    index + 1,
+                    line.trim()
+                );
+            }
         }
     }
 

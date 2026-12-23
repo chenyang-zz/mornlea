@@ -17,8 +17,8 @@
 #[path = "../src/abi.rs"]
 mod abi;
 
-#[path = "../src/client_core.rs"]
-mod client_core;
+#[path = "../src/rust_core.rs"]
+mod rust_core;
 
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
@@ -46,8 +46,8 @@ mod lifecycle_contract {
     use protocol::{LoginSuccess, write_frame};
 
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
-    use super::client_core::rust_core::CoreArena;
     use super::lifecycle::ownership::{CoreConsumer, CoreOwnership};
+    use super::rust_core::CoreArena;
 
     // ------------------------------------------------------------------
     // Deterministic fixtures (the rust-producer target's conventions)

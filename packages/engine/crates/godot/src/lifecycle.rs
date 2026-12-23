@@ -139,7 +139,7 @@ fn runtime_lifecycle() -> &'static Mutex<Lifecycle> {
 /// (every consumer first, then the one native release), the late-callback
 /// gate after close, the reset invalidation order, and the panic
 /// containment of the routed facade calls. It composes the actual adapter
-/// routines of [`crate::client_core::rust_core::CoreArena`] — there is no
+/// routines of [`crate::rust_core::CoreArena`] — there is no
 /// second, test-only implementation of any release path — and the
 /// `lifecycle_contract` target pins these contracts through it without the
 /// engine. The bridge node's wiring of this ownership is the integration
@@ -147,7 +147,7 @@ fn runtime_lifecycle() -> &'static Mutex<Lifecycle> {
 #[allow(dead_code)]
 pub(crate) mod ownership {
     use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
-    use crate::client_core::rust_core::CoreArena;
+    use crate::rust_core::CoreArena;
     use ::client::contracts::{ClientEndpoint, ClientError};
 
     /// One host-side consumer of a live rust core, in the host's own

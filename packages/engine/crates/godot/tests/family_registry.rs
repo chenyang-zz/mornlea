@@ -8,16 +8,12 @@
 // exercised here is the real production source, not a copy.
 #![allow(dead_code)]
 
-#[path = "../src/abi.rs"]
-mod abi;
-
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
 
 mod family_registry {
-    use super::abi::{FAMILY_COUNT, FAMILY_ENVIRONMENT};
     use super::feature_negotiation::{
-        NegotiationReason, PILOT_FAMILIES, ProducerRegistryError, RUST_PRODUCER_FAMILIES,
+        NegotiationReason, ProducerRegistryError, RUST_PRODUCER_FAMILIES,
         RUST_PRODUCER_FAMILY_RECORD_LIMIT, RUST_PRODUCER_NAME, negotiate_producer,
         validate_producer_registry,
     };
@@ -68,18 +64,9 @@ mod family_registry {
         assert_eq!(validate_producer_registry(&RUST_PRODUCER_FAMILIES), Ok(()));
     }
 
-    /// Numeric IDs are producer-scoped: the pilot table keeps its own eight
-    /// descriptors, the same numeric value means a different family across
-    /// producers, and IDs 9 and 10 exist only in the producer table. Within
-    /// the producer, IDs are unique and cover exactly 1..=10.
+    /// Numeric IDs are unique and cover exactly 1..=10 within the producer table.
     #[test]
     fn producer_scoped_ids() {
-        assert_eq!(PILOT_FAMILIES.len(), FAMILY_COUNT as usize);
-        assert_eq!(PILOT_FAMILIES.iter().map(|d| d.family).max(), Some(8));
-        // Pilot ID 8 is the environment projection; producer ID 8 is
-        // audio-cues. Neither table derives its meaning from the other.
-        assert_eq!(FAMILY_ENVIRONMENT, 8);
-        assert_eq!(PILOT_FAMILIES[7].family, FAMILY_ENVIRONMENT);
         assert_eq!(RUST_PRODUCER_FAMILIES[7].logical_name, "audio-cues");
         assert_eq!(RUST_PRODUCER_FAMILIES[7].numeric_id, 8);
         assert_eq!(RUST_PRODUCER_FAMILIES[8].logical_name, "lifecycle");
