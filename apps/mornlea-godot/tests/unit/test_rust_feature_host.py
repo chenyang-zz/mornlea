@@ -40,12 +40,6 @@ PRODUCER_FAMILIES = (
     "lifecycle",
     "diagnostics",
 )
-PILOT_FAMILY_JSON = json.dumps(
-    [
-        {"family": family, "record_bytes": 0, "record_limit": 64, "version": 1}
-        for family in range(1, 9)
-    ]
-)
 
 CAST_REGISTRATIONS: dict[str, Any] = {}
 RESOURCE_REGISTRY: dict[str, Any] = {}
@@ -289,16 +283,11 @@ class FakeFeature(StubNode):
         if method in self._failures:
             return self._failures[method]
         if method in ("apply_typed_frame", "apply_rust_frame"):
-            if args[0] != {"pilot-frame": True}:
-                assert_native_argument(args[0])
+            assert_native_argument(args[0])
             self.frames.append(args[0])
             return ""
         if method == "deactivate_feature":
             self.frames.clear()
-        if method == "drive_session":
-            return 0
-        if method == "pull_typed_frame":
-            return {"pilot-frame": True}
         return None
 
     def method_names(self) -> list[str]:
@@ -725,8 +714,6 @@ class ScriptedBridge(StubNode):
             return native_value(ok_envelope(self.frame_value))
         if method == "close":
             return native_value(ok_envelope(None))
-        if method == "feature_families_json":
-            return PILOT_FAMILY_JSON
         return None
 
     def count(self, method: str) -> int:
@@ -849,6 +836,7 @@ class RustFeatureHostTest(unittest.TestCase):
         accepts_ui_frame: bool = False,
         required: bool = True,
         enabled: bool = True,
+        budget_class: str = "standard",
         validate_failure: str = "",
         bind_failure: str = "",
         activate_failure: str = "",
@@ -879,7 +867,7 @@ class RustFeatureHostTest(unittest.TestCase):
                 "accepts_ui_frame": accepts_ui_frame,
                 "required": required,
                 "enabled": enabled,
-                "budget_class": "standard",
+                "budget_class": budget_class,
                 "reset_policy": "reset",
             }
         )
@@ -1216,24 +1204,6 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertEqual(self.bridge.count("present_terrain"), 0)
         self.assertFalse(self.active_feature("renderer").frames)
         self.assertFalse(self.active_feature("bar").frames)
-
-    def test_rust_entry_scene_is_selected_only_for_rust_activation(self) -> None:
-        self.register_feature("overlay", families=("2@1.0",), accepts_ui_frame=True)
-        catalog = self.register_catalog("both", ("overlay",))
-        resource = RESOURCE_REGISTRY["res://unit/overlay_manifest.tres"]
-        resource._meta.update(
-            rust_entry_scene_path="res://unit/bar.tscn",
-            required_rust_families=StringArray("inventory-ui@1.0"),
-        )
-        RESOURCE_REGISTRY["res://unit/bar.tscn"] = StubPackedScene(
-            lambda: FakeFeature("bar", self.events)
-        )
-        self.assertTrue(self.activate_rust(catalog)["ok"])
-        self.assertEqual(self.active_feature("overlay").name, "bar")
-        self.host._process(0.01)
-        self.assertEqual(self.bridge.count("pull_ui_frame"), 1)
-        self.assertTrue(json.loads(self.host.activate_catalog(catalog, "../ClientBridge", 3))["ok"])
-        self.assertEqual(self.active_feature("overlay").name, "overlay")
 
     def test_mixed_projection_uses_full_frame_with_an_older_bridge(self) -> None:
         with patch.object(
@@ -2185,6 +2155,44 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertIn("feature dependency cycle", " ".join(result["errors"]))
         self.assertEqual(self.host.active_count(), 0)
 
+    def test_duplicate_feature_id_fails_activation(self) -> None:
+        self.register_feature("dup")
+        duplicate_manifest = "res://unit/dup_second_manifest.tres"
+        RESOURCE_REGISTRY[duplicate_manifest] = StubResource(
+            dict(RESOURCE_REGISTRY["res://unit/dup_manifest.tres"]._meta)
+        )
+        catalog = "res://unit/duplicate_ids.tres"
+        RESOURCE_REGISTRY[catalog] = StubResource(
+            {
+                "host_protocol_major": 1,
+                "host_protocol_minor": 0,
+                "manifest_paths": StringArray("res://unit/dup_manifest.tres", duplicate_manifest),
+            }
+        )
+        result = self.activate_rust(catalog)
+        self.assertFalse(result["ok"])
+        self.assertIn("duplicate feature ID: dup", " ".join(result["errors"]))
+        self.assertEqual(self.host.active_count(), 0)
+        self.assertEqual(self.bridge.count("close"), 1)
+
+    def test_unknown_budget_class_fails_required_and_disables_optional_feature(self) -> None:
+        self.register_feature("bad_required", budget_class="unknown")
+        catalog = self.register_catalog("bad-budget-required", ("bad_required",))
+        result = self.activate_rust(catalog)
+        self.assertFalse(result["ok"])
+        self.assertIn("unknown budget class unknown", " ".join(result["errors"]))
+        self.assertEqual(self.host.active_count(), 0)
+        self.assertEqual(self.bridge.count("close"), 1)
+
+        self.setUp()
+        self.register_feature("bad_optional", required=False, budget_class="unknown")
+        optional_catalog = self.register_catalog("bad-budget-optional", ("bad_optional",))
+        optional_result = self.activate_rust(optional_catalog)
+        self.assertTrue(optional_result["ok"], optional_result)
+        self.assertEqual(optional_result["disabled"], ["bad_optional"])
+        self.assertEqual(optional_result["errors"], [])
+        self.assertEqual(self.host.active_count(), 0)
+
     def test_provider_activates_before_consumer_and_frame_follows_order(self) -> None:
         self.register_feature("provider")
         self.register_feature("consumer", depends=("provider",))
@@ -2414,8 +2422,6 @@ class RustFeatureHostTest(unittest.TestCase):
         self.assertEqual(self.bridge.count("step"), steps)
         self.assertEqual(self.bridge.count("reset"), 0)
         self.assertFalse(self.activate_rust(catalog)["ok"])
-        pilot = json.loads(self.host.activate_catalog(catalog, "../ClientBridge", 6))
-        self.assertFalse(pilot["ok"])
         self.assertEqual(self.bridge.count("open_core"), 1)
         self.assertEqual(self.bridge.count("close"), 1)
         self.bridge.refused.remove("close")
@@ -2426,34 +2432,14 @@ class RustFeatureHostTest(unittest.TestCase):
         self.host.deactivate_features()
         self.assertEqual(self.bridge.count("close"), 2)
 
-    # ------------------------------------------------------------------
-    # The pilot path stays an explicit, unaliased complete path
-    # ------------------------------------------------------------------
-
-    def test_pilot_activation_still_drives_feature_owned_sessions(self) -> None:
-        self.register_feature("solo", families=("2@1.0",))
-        catalog = self.register_catalog("pilot", ("solo",))
-        raw = self.host.activate_catalog(catalog, "../ClientBridge", 3)
-        result = json.loads(raw)
-        self.assertTrue(result["ok"], result)
-        self.host._process(1 / 60)
-        names = self.active_feature("solo").method_names()
-        self.assertIn("drive_session", names)
-        self.assertIn("pull_typed_frame", names)
-        self.assertIn("apply_typed_frame", names)
-        # The pilot tick never touches the rust facade.
-        self.assertEqual(self.bridge.count("step"), 0)
-        self.assertEqual(self.bridge.count("pull_typed_frame"), 0)
-        self.assertEqual(self.host.rust_session_epoch(), "")
-
     def test_rust_mode_requires_the_bridge_rust_facade(self) -> None:
-        pilot_only = PilotOnlyBridge("PilotBridge", self.events)
-        self.root.add_child(pilot_only)
+        incomplete = IncompleteBridge("IncompleteBridge", self.events)
+        self.root.add_child(incomplete)
         self.register_feature("solo")
         catalog = self.register_catalog("nofacade", ("solo",))
         raw = self.host.activate_rust_catalog(
             catalog,
-            "../PilotBridge",
+            "../IncompleteBridge",
             5,
             CONFIG_JSON,
             ENDPOINT_JSON,
@@ -2583,11 +2569,11 @@ class NativeConversionTest(unittest.TestCase):
             self.assertIsNone(HOST._call_rust(self.bridge, "result"))
 
 
-class PilotOnlyBridge(ScriptedBridge):
-    """A bridge without the rust facade, like the pilot-era node."""
+class IncompleteBridge(ScriptedBridge):
+    """A bridge missing required Rust facade methods."""
 
     def has_method(self, name: str) -> bool:
-        return name in ("feature_families_json", "session_create", "session_close")
+        return name in ("open_core", "family_table")
 
 
 if __name__ == "__main__":

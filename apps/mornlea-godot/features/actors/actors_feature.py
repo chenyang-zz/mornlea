@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
-
 from py4godot.classes import gdclass
 from py4godot.classes.Node import Node
 from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
@@ -11,11 +9,6 @@ from py4godot.utils.smart_cast import (  # type: ignore[import-not-found]
 )
 
 register_cast_function("MornleaClientBridge", lambda bridge: bridge)
-
-
-@runtime_checkable
-class _DictionaryView(Protocol):
-    def __getitem__(self, key: str) -> object: ...
 
 
 @gdclass
@@ -40,8 +33,8 @@ class actors_feature(Node):
         # The bridge node is reacquired from its scene path because project
         # classes cannot cross Python module calls in the pinned runtime.
         services = self.get_node_or_null(services_path)
-        if services is None or not services.has_method("session_frame_typed"):
-            return "the typed entity bridge is missing"
+        if services is None or not services.has_method("pull_scene_frame"):
+            return "the Rust scene frame bridge is missing"
         if self._remote_players is None:
             return "the remote-player presentation pool is missing"
         failure = self._remote_players.call("validate_pool")
@@ -72,25 +65,8 @@ class actors_feature(Node):
         self._services = None
         self._epoch = 0
 
-    def apply_frame(self) -> str:
-        """Sample one typed frame and fan only its entity values to the pool."""
-        if self._services is None or self._remote_players is None:
-            return "the actors feature is not bound"
-        typed = self._services.call("session_frame_typed")
-        if not isinstance(typed, _DictionaryView):
-            return "the typed entity frame answer is not a dictionary"
-        failure = self._remote_players.call("apply_typed_frame", typed)
-        return failure if isinstance(failure, str) else "the remote-player apply result is invalid"
-
     def apply_rust_frame(self, frame: object) -> str:
         if self._remote_players is None:
             return "the remote players presentation is missing"
         result = self._remote_players.call("apply_rust_frame", frame)
         return result if isinstance(result, str) else "invalid remote players apply result"
-
-    def apply_typed_frame(self, typed: _DictionaryView) -> str:
-        """Apply the immutable entity view sampled by the host driver."""
-        if self._remote_players is None:
-            return "the remote-player presentation pool is missing"
-        failure = self._remote_players.call("apply_typed_frame", typed)
-        return failure if isinstance(failure, str) else "the remote-player apply result is invalid"

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import math
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 try:
     from py4godot.classes import gdclass
@@ -26,20 +25,8 @@ except ImportError:  # pragma: no cover - source-level checks run without Godot
 MAX_REMOTE_PLAYERS = 7
 
 
-@runtime_checkable
-class _DictionaryView(Protocol):
-    def __getitem__(self, key: str) -> object: ...
-
-
-@runtime_checkable
-class _ArrayView(Protocol):
-    def size(self) -> int: ...
-
-    def get(self, index: int) -> object: ...
-
-
 class _EntityValue:
-    """Validated immutable-in-practice projection of one typed bridge value."""
+    """Validated projection of one remote-player actor update."""
 
     def __init__(
         self,
@@ -56,84 +43,12 @@ class _EntityValue:
         self.pitch = pitch
 
 
-def _word(value: object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else -1
-
-
-def _number(value: object) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        number = float(value)
-        return number if math.isfinite(number) else None
-    return None
-
-
-def _array_items(value: object) -> list[object] | None:
-    if isinstance(value, (list, tuple)):
-        return list(value)
-    if isinstance(value, _ArrayView):
-        size = value.size()
-        if size < 0 or size > MAX_REMOTE_PLAYERS:
-            return None
-        return [value.get(index) for index in range(size)]
-    return None
-
-
-def _text_value(value: object) -> str | None:
-    """Normalize typed-view text before applying the strict UUID validator."""
-    if isinstance(value, str):
-        return value
-    try:
-        return str(value)
-    except Exception:
-        return None
-
-
-def _canonical_player_id(value: object) -> str | None:
-    value_text = _text_value(value)
-    if value_text is None or len(value_text) != 36:
-        return None
-    if any(value_text[index] != "-" for index in (8, 13, 18, 23)):
-        return None
-    compact = value_text.replace("-", "")
-    if len(compact) != 32 or compact.lower() != compact:
-        return None
-    if any(character not in "0123456789abcdef" for character in compact):
-        return None
-    if value_text[14] != "4" or value_text[19] not in "89ab":
-        return None
-    return value_text
-
-
-def _entity_value(value: object) -> _EntityValue | None:
-    if not isinstance(value, _DictionaryView) or _word(value["kind"]) != 1:
-        return None
-    player_id = _canonical_player_id(value["player_id"])
-    dimension = _word(value["dimension"])
-    numbers = [
-        _number(value[key]) for key in ("position_x", "position_y", "position_z", "yaw", "pitch")
-    ]
-    if player_id is None or dimension not in (0, 1) or any(number is None for number in numbers):
-        return None
-    position_x, position_y, position_z, yaw, pitch = numbers
-    assert position_x is not None and position_y is not None and position_z is not None
-    assert yaw is not None and pitch is not None
-    return _EntityValue(
-        player_id,
-        dimension,
-        (position_x, position_y, position_z),
-        yaw,
-        pitch,
-    )
-
-
 @gdclass
 class remote_player(Node):
     """Apply ordered remote-player updates to the seven-slot presentation pool."""
 
     _slots: list[Node]
     _player_slots: dict[str, int]
-    _last_revision: int
-    _last_server_tick: int
     _epoch: int
     _last_error: str
     _last_callback_units: int
@@ -145,8 +60,6 @@ class remote_player(Node):
             if slot is not None:
                 self._slots.append(slot)
         self._player_slots = {}
-        self._last_revision = 0
-        self._last_server_tick = 0
         self._epoch = 0
         self._last_error = ""
         self._last_callback_units = 0
@@ -160,8 +73,6 @@ class remote_player(Node):
     def reset_feature(self, epoch: int) -> None:
         self._clear_slots()
         self._player_slots = {}
-        self._last_revision = 0
-        self._last_server_tick = 0
         self._epoch = epoch
         self._last_error = ""
         self._last_callback_units = 0
@@ -171,6 +82,8 @@ class remote_player(Node):
 
     def apply_rust_frame(self, frame: Any) -> str:
         """Apply only the remote-player changes, retaining untouched slots."""
+        if len(self._slots) != MAX_REMOTE_PLAYERS:
+            return self._fail("the remote-player pool is incomplete")
         if not frame.get("admitted"):
             if self._player_slots:
                 self._clear_presentation()
@@ -203,50 +116,6 @@ class remote_player(Node):
                 -pitch,
             )
         self._apply_slots(players, list(changed.values()))
-        return ""
-
-    def apply_typed_frame(self, typed: _DictionaryView) -> str:
-        """Validate the whole entity snapshot before changing any pooled instance."""
-        if len(self._slots) != MAX_REMOTE_PLAYERS:
-            return self._fail("the remote-player pool is incomplete")
-        if _word(typed["status"]) != 0:
-            self._clear_presentation()
-            return self._fail("the typed entity frame is unavailable")
-        if _word(typed["phase"]) != 4:
-            self._clear_presentation()
-            return ""
-        revision = _word(typed["revision"])
-        epoch = _word(typed["epoch"])
-        server_tick = _word(typed["entity_server_tick"])
-        raw_entities = _array_items(typed["entities"])
-        if revision <= 0 or epoch <= 0 or server_tick < 0 or raw_entities is None:
-            return self._fail("the typed entity frame identity is invalid")
-        if len(raw_entities) > MAX_REMOTE_PLAYERS:
-            return self._fail("the typed entity frame exceeds the pool capacity")
-        entities: list[_EntityValue] = []
-        seen: set[str] = set()
-        for raw_entity in raw_entities:
-            entity = _entity_value(raw_entity)
-            if entity is None or entity.player_id in seen:
-                return self._fail("the typed entity frame contains an invalid or duplicate player")
-            seen.add(entity.player_id)
-            entities.append(entity)
-        if self._epoch != 0 and epoch < self._epoch:
-            return self._fail("the typed entity frame epoch moved backward")
-        if epoch == self._epoch and revision < self._last_revision:
-            return self._fail("the typed entity frame revision moved backward")
-        if epoch == self._epoch and server_tick < self._last_server_tick:
-            return self._fail("the typed entity server tick moved backward")
-        if epoch == self._epoch and revision == self._last_revision:
-            return ""
-        if self._epoch != 0 and epoch > self._epoch:
-            self._clear_slots()
-            self._player_slots = {}
-
-        self._apply_slots(seen, entities)
-        self._last_revision = revision
-        self._last_server_tick = server_tick
-        self._epoch = epoch
         return ""
 
     def _apply_slots(self, seen: set[str], entities: list[_EntityValue]) -> None:
@@ -292,8 +161,6 @@ class remote_player(Node):
     def _clear_presentation(self) -> None:
         self._clear_slots()
         self._player_slots = {}
-        self._last_revision = 0
-        self._last_server_tick = 0
         self._last_callback_units = 0
 
     def _clear_slots(self) -> None:

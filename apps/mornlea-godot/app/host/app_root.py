@@ -136,8 +136,7 @@ class app_root(Node):
 
 
 def _bridge_identity_error(bridge: Node) -> str:
-    # Identity travels through typed Godot-visible values only; there is no
-    # Python facade between the app root and the native bridge any more.
+    # Verify native bridge identity directly through typed Godot-visible calls.
     if not _call_bool(bridge, "supports_godot_api", 4, 7):
         return "MornleaClientBridge rejected Godot API 4.7"
     if not bridge.has_method("pull_scene_frame"):

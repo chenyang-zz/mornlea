@@ -21,10 +21,10 @@ class desktop_lifecycle_feature(Node):
         expected = "platform.desktop.lifecycle"
         return "" if feature_id == expected else "unexpected desktop-lifecycle feature ID"
 
-    def bind_host(self, services: Node) -> str:
-        # Godot provides the OS APIs; this adapter will emit Mornlea desktop semantics.
-        if not services.has_method("host_protocol_version"):
-            return "host protocol identity is missing"
+    def bind_host(self, services_path: str) -> str:
+        services = self.get_node_or_null(services_path)
+        if services is None or not services.has_method("family_table"):
+            return "typed bridge family table is missing"
         self._services = services
         return ""
 

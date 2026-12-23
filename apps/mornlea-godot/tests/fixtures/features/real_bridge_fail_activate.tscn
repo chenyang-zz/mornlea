@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://tests/fixtures/features/real_bridge_fail_activate.py" id="1_real_bridge"]
-
-[node name="RealBridgeFailActivate" type="Node"]
-script = ExtResource("1_real_bridge")

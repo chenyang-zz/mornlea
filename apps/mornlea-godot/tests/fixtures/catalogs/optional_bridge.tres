@@ -1,7 +1,0 @@
-[gd_resource type="Resource" format=3]
-
-[resource]
-resource_name = "optional_bridge"
-metadata/host_protocol_major = 1
-metadata/host_protocol_minor = 0
-metadata/manifest_paths = PackedStringArray("res://tests/fixtures/features/optional_bridge/feature.tres")

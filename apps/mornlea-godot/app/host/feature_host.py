@@ -69,13 +69,6 @@ class StringArrayView(Protocol):
     def get(self, index: int) -> str: ...
 
 
-@runtime_checkable
-class _DictionaryView(Protocol):
-    """Minimal typed view used by the host's one-frame fan-out seam."""
-
-    def __getitem__(self, key: str) -> object: ...
-
-
 class FeatureManifest:
     """Immutable-in-practice projection of one serialized feature resource."""
 
@@ -993,11 +986,9 @@ class feature_host(Node):
     it acquires the object through `get_node` plus the identity cast above,
     negotiates capability from the bridge's typed family table, and hands the
     bridge's scene path to features so each acquires the same object itself.
-    Session ownership is mode explicit: the pilot path leaves session methods
-    to the features, while the rust path keeps the core token, session epoch,
-    and the single step/pull/fan-out tick here so features only submit
-    semantic input and apply output. No code here branches on concrete
-    feature identities.
+    The host keeps the core token, session epoch, and the single
+    step/pull/fan-out tick here so features only submit semantic input and
+    apply output. No code here branches on concrete feature identities.
     """
 
     # Dict insertion order is the dependency order and the sole active-feature registry.
@@ -1010,7 +1001,6 @@ class feature_host(Node):
     _last_allocation_delta: int
     _mesh_budget: int
     _last_rust_failure: str
-    _rust_mode: bool
     _rust_retiring: bool
     _rust_token: dict[str, object] | None
     _rust_epoch: str | None
@@ -1030,7 +1020,6 @@ class feature_host(Node):
         self._mesh_budget = RUST_STEP_MESH_BUDGET
         self._last_rust_failure = ""
         # An idle project owns no session until an explicit join request.
-        self._rust_mode = False
         self._rust_retiring = False
         self._rust_token = None
         self._rust_epoch = None
@@ -1042,7 +1031,7 @@ class feature_host(Node):
     def _exit_tree(self) -> None:
         _deactivate(self)
 
-    def _process(self, delta: float) -> None:
+    def _process(self, _delta: float) -> None:
         """Run one ordered bounded step and fan out one immutable typed frame."""
         started = time.perf_counter_ns()
         allocated_before = _allocated_blocks()
@@ -1050,48 +1039,8 @@ class feature_host(Node):
         try:
             if self._bridge is None:
                 return
-            if self._rust_mode:
-                # Rust mode is an explicit complete path: the host owns the
-                # core token and session epoch, so no feature drives the
-                # session here — features only receive `apply_typed_frame`.
-                apply_ns = _rust_dispatch(self)
-                return
-            for instance in self._instances.values():
-                if instance is not None and instance.has_method("drive_input"):
-                    instance.call("drive_input")
-            elapsed_ns = max(0, min(int(delta * 1_000_000_000), 100_000_000))
-            stepped = False
-            for instance in self._instances.values():
-                if instance is None or not instance.has_method("drive_session"):
-                    continue
-                status = instance.call("drive_session", elapsed_ns, 64, 32)
-                if not isinstance(status, int) or isinstance(status, bool) or status != 0:
-                    return
-                stepped = True
-            if not stepped:
-                return
-            for instance in self._instances.values():
-                if instance is not None and instance.has_method("drive_world"):
-                    instance.call("drive_world")
-            typed: _DictionaryView | None = None
-            for instance in self._instances.values():
-                if instance is None or not instance.has_method("pull_typed_frame"):
-                    continue
-                candidate = instance.call("pull_typed_frame")
-                if isinstance(candidate, _DictionaryView):
-                    typed = candidate
-                    break
-            if typed is None:
-                return
-            apply_started = time.perf_counter_ns()
-            for instance in self._instances.values():
-                if instance is not None and instance.has_method("apply_typed_frame"):
-                    instance.call("apply_typed_frame", typed)
-            apply_ns = time.perf_counter_ns() - apply_started
+            apply_ns = _rust_dispatch(self)
         finally:
-            # Recording-only host cost for the P7 report: interpreter apply
-            # duration and allocation pressure stay visible instead of hiding
-            # inside aggregate frame time. These counters never gate work.
             self._last_process_ns = time.perf_counter_ns() - started
             self._last_apply_ns = apply_ns
             self._last_allocation_delta = max(0, _allocated_blocks() - allocated_before)
@@ -1108,19 +1057,6 @@ class feature_host(Node):
     def last_rust_failure(self) -> str:
         """Report the latest bounded refusal without retaining failure history."""
         return self._last_rust_failure
-
-    def plan_catalog(self, catalog_path: str, bridge_path: str) -> str:
-        bridge = self.get_node(bridge_path)
-        if bridge is None:
-            return _missing_bridge_result(bridge_path).to_json()
-        result, _ = _build_plan(catalog_path, bridge)
-        return result.to_json()
-
-    def activate_catalog(self, catalog_path: str, bridge_path: str, epoch: int) -> str:
-        bridge = self.get_node(bridge_path)
-        if bridge is None:
-            return _missing_bridge_result(bridge_path).to_json()
-        return _activate(self, catalog_path, bridge, epoch).to_json()
 
     def activate_rust_catalog(
         self,
@@ -1182,7 +1118,6 @@ class feature_host(Node):
         bridge, token, epoch = self._bridge, self._rust_token, self._rust_epoch
         if (
             self._rust_retiring
-            or not self._rust_mode
             or bridge is None
             or token is None
             or epoch is None
@@ -1207,10 +1142,7 @@ class feature_host(Node):
         return self._rust_epoch if self._rust_epoch is not None else ""
 
     def reset_features(self, epoch: int) -> None:
-        if self._rust_mode:
-            _reset_rust(self, epoch)
-            return
-        _reset(self, epoch)
+        _reset_rust(self, epoch)
 
     def deactivate_features(self) -> None:
         _deactivate(self)
@@ -1250,9 +1182,7 @@ def _load_resource(path: str) -> Resource | None:
     return cast(Resource, loaded)
 
 
-def _load_catalog(
-    catalog_path: str, *, rust: bool = False
-) -> tuple[list[FeatureManifest], list[str]]:
+def _load_catalog(catalog_path: str) -> tuple[list[FeatureManifest], list[str]]:
     # Loading explicit resource paths keeps product assembly auditable and bounded.
     errors: list[str] = []
     catalog = _load_resource(catalog_path)
@@ -1280,29 +1210,16 @@ def _load_catalog(
                 host_protocol_minor=cast(
                     int, _metadata(manifest_resource, "host_protocol_minor", 0)
                 ),
-                entry_scene_path=cast(
-                    str,
-                    _metadata(
-                        manifest_resource,
-                        "rust_entry_scene_path"
-                        if rust and manifest_resource.has_meta("rust_entry_scene_path")
-                        else "entry_scene_path",
-                        "",
-                    ),
-                ),
+                entry_scene_path=cast(str, _metadata(manifest_resource, "entry_scene_path", "")),
                 dependencies=_metadata_strings(manifest_resource, "dependencies"),
                 required_bridge_families=_metadata_strings(
-                    manifest_resource,
-                    "required_rust_families"
-                    if rust and manifest_resource.has_meta("required_rust_families")
-                    else "required_bridge_families",
+                    manifest_resource, "required_bridge_families"
                 ),
                 required=cast(bool, _metadata(manifest_resource, "required", True)),
                 enabled=cast(bool, _metadata(manifest_resource, "enabled", True)),
                 budget_class=cast(str, _metadata(manifest_resource, "budget_class", "standard")),
                 reset_policy=cast(str, _metadata(manifest_resource, "reset_policy", "reset")),
-                accepts_ui_frame=rust
-                and _metadata(manifest_resource, "accepts_ui_frame", False) is True,
+                accepts_ui_frame=_metadata(manifest_resource, "accepts_ui_frame", False) is True,
             )
         )
     return manifests, errors
@@ -1334,15 +1251,7 @@ def _call_text(target: Object, method: str, *arguments: object) -> str:
 
 
 class FamilyTable:
-    """Parsed projection of a negotiated feature-family table.
-
-    The pilot bridge reports its identity table keyed by the numeric registry
-    family identifier as a string (for example ``"2@1.0"`` for the connection
-    family, whose single contract version word projects as major with an
-    implicit zero minor). The rust producer table is keyed by symbolic logical
-    names instead (for example ``"audio-cues@1.0"``); both keyings feed the
-    same requirement grammar, so the host keeps one negotiation core.
-    """
+    """Parsed projection of the negotiated rust-client-core family table."""
 
     def __init__(
         self,
@@ -1354,35 +1263,6 @@ class FamilyTable:
         self.scene_names = tuple(
             name for name, fields in self.descriptors.items() if fields[0] in _SCENE_FAMILY_IDS
         )
-
-
-def _bridge_family_table(bridge: Node) -> tuple[FamilyTable | None, str]:
-    # The bridge identity is its negotiated capability table, reported as one
-    # typed JSON value; the host never inspects identity records or packets.
-    if not bridge.has_method("feature_families_json"):
-        return None, "bridge is missing the feature family table identity"
-    table_text = _call_text(bridge, "feature_families_json")
-    try:
-        entries = json.loads(table_text)
-    except json.JSONDecodeError:
-        return None, "bridge reported an unreadable feature family table"
-    if not isinstance(entries, list):
-        return None, "bridge reported an unreadable feature family table"
-    versions: dict[str, tuple[int, int]] = {}
-    for entry in entries:
-        if not isinstance(entry, dict):
-            return None, "bridge reported an unreadable feature family table"
-        family = entry.get("family")
-        version = entry.get("version")
-        if (
-            not isinstance(family, int)
-            or not isinstance(version, int)
-            or family <= 0
-            or version <= 0
-        ):
-            return None, "bridge reported an invalid feature family table entry"
-        versions[str(family)] = (version, 0)
-    return FamilyTable(versions), ""
 
 
 def _family_incompatibility(table: FamilyTable | None, family_spec: str) -> str:
@@ -1475,21 +1355,10 @@ def _visit_feature(
         order.append(feature_id)
 
 
-def _build_plan(catalog_path: str, bridge: Node) -> tuple[PlanResult, dict[str, FeatureManifest]]:
-    manifests_list, errors = _load_catalog(catalog_path)
-    table, bridge_error = _bridge_family_table(bridge)
-    if bridge_error:
-        errors.append(bridge_error)
-    return _plan_from_manifests(manifests_list, errors, table)
-
-
 def _build_rust_plan(
     catalog_path: str, table: FamilyTable
 ) -> tuple[PlanResult, dict[str, FeatureManifest]]:
-    # Rust manifests spell family requirements as symbolic logical names, so
-    # the same planning core negotiates them against the producer table that
-    # `family_table` answered instead of the pilot identity table.
-    manifests_list, errors = _load_catalog(catalog_path, rust=True)
+    manifests_list, errors = _load_catalog(catalog_path)
     return _plan_from_manifests(manifests_list, errors, table)
 
 
@@ -1617,23 +1486,6 @@ def _absolute_path_text(node: Node) -> str:
     return names
 
 
-def _activate(host: feature_host, catalog_path: str, bridge: Node, epoch: int) -> PlanResult:
-    # Each activation begins from a clean host so a failed prior catalog cannot leak
-    # instances or bridge state into the next session epoch.
-    if host._rust_retiring:
-        return PlanResult(False, ("the rust core is awaiting an explicit close retry",), (), ())
-    _deactivate(host)
-    if host._rust_retiring:
-        return PlanResult(False, ("the rust core refused to close before activation",), (), ())
-    host._trace = []
-    host._bridge = bridge
-    host._bridge_path = _absolute_path_text(bridge)
-    plan, manifests = _build_plan(catalog_path, bridge)
-    if not plan.ok:
-        return plan
-    return _instantiate_features(host, plan, manifests, epoch)
-
-
 def _instantiate_features(
     host: feature_host,
     plan: PlanResult,
@@ -1642,10 +1494,9 @@ def _instantiate_features(
 ) -> PlanResult:
     """Instantiate one accepted plan in dependency order, with rollback.
 
-    Both the pilot and rust activation paths share this loop: providers enter
-    before consumers, a required failure rolls the already-active reverse
-    trace back through `_deactivate`, and an optional failure is isolated to
-    the affected feature and its dependents.
+    Providers enter before consumers, a required failure rolls the
+    already-active reverse trace back through `_deactivate`, and an optional
+    failure is isolated to the affected feature and its dependents.
     """
     disabled = list(plan.disabled)
     reasons: dict[str, str] = {}
@@ -1742,7 +1593,6 @@ def _close_rust(host: feature_host) -> bool:
     host._rust_token = None
     host._rust_epoch = None
     host._rust_delivery = None
-    host._rust_mode = False
     host._rust_retiring = False
     host._bridge = None
     host._bridge_path = ""
@@ -2285,7 +2135,7 @@ def _deliver_rust_frame(
 def _connect_rust(host: feature_host, endpoint: object, identity: object) -> str:
     bridge = host._bridge
     token = host._rust_token
-    if not host._rust_mode or host._rust_retiring or bridge is None or token is None:
+    if host._rust_retiring or bridge is None or token is None:
         return "the Rust host is not ready"
     if host._rust_epoch is not None:
         return "a connection request is already active"
@@ -2339,7 +2189,6 @@ def _activate_rust(
             (),
         )
     host._rust_token = token
-    host._rust_mode = True
     if endpoint is not None or identity is not None:
         failure = _connect_rust(host, endpoint, identity)
         if failure:

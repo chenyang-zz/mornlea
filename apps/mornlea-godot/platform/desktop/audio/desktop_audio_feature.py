@@ -1,4 +1,4 @@
-"""Reserve desktop audio ownership while the pilot remains silent."""
+"""Reserve desktop audio ownership while audio cues remain disabled."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from py4godot.classes.Node import Node
 
 @gdclass
 class desktop_audio_feature(Node):
-    """Fail closed if the disabled pilot audio skeleton is activated manually."""
+    """Fail closed if the disabled desktop audio skeleton is activated manually."""
 
     _services: Node | None
     _epoch: int
@@ -21,16 +21,16 @@ class desktop_audio_feature(Node):
         expected = "platform.desktop.audio"
         return "" if feature_id == expected else "unexpected desktop-audio feature ID"
 
-    def bind_host(self, services: Node) -> str:
-        # Cue generation stays in Go and no Godot audio device opens in the pilot.
-        if not services.has_method("host_protocol_version"):
-            return "host protocol identity is missing"
+    def bind_host(self, services_path: str) -> str:
+        services = self.get_node_or_null(services_path)
+        if services is None or not services.has_method("family_table"):
+            return "typed bridge family table is missing"
         self._services = services
         return ""
 
     def activate_feature(self, epoch: int) -> str:
         self._epoch = epoch
-        return "desktop audio is disabled in the pilot"
+        return "desktop audio is disabled"
 
     def reset_feature(self, epoch: int) -> None:
         self._epoch = epoch
