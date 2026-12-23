@@ -13,6 +13,8 @@ use domain::BlockPos;
 
 mod encode;
 pub use encode::{encode, encode_into, encoded_len};
+mod measure;
+pub use measure::{BorrowedCompanionQueue, BorrowedCompanionTask, encoded_len_borrowed};
 mod decode;
 pub use decode::decode;
 mod validation;

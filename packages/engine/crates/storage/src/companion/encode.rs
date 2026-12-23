@@ -230,8 +230,11 @@ fn companion_payload_length(
     Ok(payload_length)
 }
 
-fn task_encoded_length(task: &StoredCompanionTask) -> usize {
-    let mut length = TASK_COMMAND_PREFIX_LENGTH + task.command.len() + 2 + 4 + 1 + 1 + 8 + 8;
+pub(super) const TASK_FIXED_OVERHEAD: usize = 2 + 4 + 1 + 1 + 8 + 8;
+pub(super) const FIFO_COUNT_PREFIX_LENGTH: usize = 2;
+
+pub(super) fn task_encoded_length(task: &StoredCompanionTask) -> usize {
+    let mut length = TASK_COMMAND_PREFIX_LENGTH + task.command.len() + TASK_FIXED_OVERHEAD;
     for step in &task.plan_steps {
         length += plan_step_wire_length(step);
     }
@@ -247,7 +250,7 @@ fn plan_step_wire_length(step: &PlanStep) -> usize {
 }
 
 fn fifo_encoded_length(pending: &[String]) -> usize {
-    let mut length = 2;
+    let mut length = FIFO_COUNT_PREFIX_LENGTH;
     for command in pending {
         length += TASK_COMMAND_PREFIX_LENGTH + command.len();
     }

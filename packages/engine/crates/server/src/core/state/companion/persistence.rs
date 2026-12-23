@@ -392,8 +392,10 @@ impl AuthorityState {
         let tasks_changed = tasks != self.companion_persistence.as_ref().unwrap().last_tasks;
         if bodies_changed || queues_changed {
             let mut next = aggregate.clone();
-            for (index, body) in body_updates[..body_update_len].iter_mut().flatten() {
-                next.records[*index] = body.clone();
+            for slot in &mut body_updates[..body_update_len] {
+                if let Some((index, body)) = slot.take() {
+                    next.records[index] = body;
+                }
             }
             next.queues = queues;
             let ledger = self.actor_saves.as_mut().ok_or(OWNERSHIP)?;

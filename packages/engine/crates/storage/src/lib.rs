@@ -29,14 +29,15 @@ pub use chunk::{
     encode_logical as encode_chunk_logical,
 };
 pub use companion::{
-    CompanionBody, CompanionMergeError, CompanionSave,
-    MAX_FIFO_ENTRIES as COMPANION_MAX_FIFO_ENTRIES, MAX_FILE_LENGTH as COMPANION_MAX_FILE_LENGTH,
-    MAX_PLAN_STEPS as COMPANION_MAX_PLAN_STEPS, MAX_STORED as COMPANION_MAX_STORED,
-    MAX_SUMMARY_BYTES as COMPANION_MAX_SUMMARY_BYTES,
+    BorrowedCompanionQueue, BorrowedCompanionTask, CompanionBody, CompanionMergeError,
+    CompanionSave, MAX_FIFO_ENTRIES as COMPANION_MAX_FIFO_ENTRIES,
+    MAX_FILE_LENGTH as COMPANION_MAX_FILE_LENGTH, MAX_PLAN_STEPS as COMPANION_MAX_PLAN_STEPS,
+    MAX_STORED as COMPANION_MAX_STORED, MAX_SUMMARY_BYTES as COMPANION_MAX_SUMMARY_BYTES,
     MAX_TASK_COMMAND_BYTES as COMPANION_MAX_TASK_COMMAND_BYTES, PlanStep, StoredCompanionLifecycle,
     StoredCompanionQueue, StoredCompanionTask, decode as decode_companions,
     encode as encode_companions, encode_into as encode_companions_into,
-    encoded_len as companions_encoded_len, merge_companions,
+    encoded_len as companions_encoded_len, encoded_len_borrowed as companions_encoded_len_borrowed,
+    merge_companions,
 };
 pub use companion::{
     PLAN_STEP_FOLLOW as COMPANION_PLAN_STEP_FOLLOW, PLAN_STEP_GO_TO as COMPANION_PLAN_STEP_GO_TO,

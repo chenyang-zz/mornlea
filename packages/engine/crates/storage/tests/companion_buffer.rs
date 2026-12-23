@@ -4,12 +4,13 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use storage::{
-    COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH, COMPANION_MAX_PLAN_STEPS,
-    COMPANION_MAX_STORED, COMPANION_MAX_SUMMARY_BYTES, COMPANION_MAX_TASK_COMMAND_BYTES,
-    COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, CompanionBody, CompanionSave, Inventory,
+    BorrowedCompanionQueue, BorrowedCompanionTask, COMPANION_MAX_FIFO_ENTRIES,
+    COMPANION_MAX_FILE_LENGTH, COMPANION_MAX_PLAN_STEPS, COMPANION_MAX_STORED,
+    COMPANION_MAX_SUMMARY_BYTES, COMPANION_MAX_TASK_COMMAND_BYTES, COMPANION_TASK_FAIL_NONE,
+    COMPANION_TASK_QUEUED, COMPANION_TASK_RUNNING, CompanionBody, CompanionSave, Inventory,
     ItemStack, PlanStep, PlayerId, StorageError, StoredCompanionLifecycle, StoredCompanionQueue,
-    StoredCompanionTask, companions_encoded_len, decode_companions, encode_companions,
-    encode_companions_into,
+    StoredCompanionTask, companions_encoded_len, companions_encoded_len_borrowed,
+    decode_companions, encode_companions, encode_companions_into,
 };
 
 struct MeasuredAllocator;
@@ -535,4 +536,92 @@ fn writer_after_rejected_oversized_request_valid_call_matches_encode() {
     assert!(encode_companions_into(&oversized, &mut vec![0u8; COMPANION_MAX_FILE_LENGTH]).is_err());
     let valid = inactive_pair(1);
     assert_writer_matches_encode(&valid);
+}
+
+#[test]
+fn borrowed_encoded_len_matches_owned_without_allocating() {
+    let active_a = body(1);
+    let active_b = body(2);
+    let inactive = body(3);
+    let mut life_a = lifecycle(active_a.id, true, 2);
+    life_a.memory_revision = 3;
+    life_a.memory_operation_id = agent_id(0x21);
+    life_a.summary = "steady".to_owned();
+    let life_b = lifecycle(active_b.id, true, 1);
+    let life_inactive = lifecycle(inactive.id, false, 4);
+
+    let running = StoredCompanionTask {
+        command: "挖石头".to_owned(),
+        plan_steps: vec![
+            PlanStep::GoTo(domain::BlockPos::new(1, 64, 2)),
+            PlanStep::Mine(domain::BlockPos::new(2, 64, 2)),
+            PlanStep::Place {
+                target: domain::BlockPos::new(3, 64, 2),
+                block: 2,
+            },
+            PlanStep::Follow(agent_id(0x90)),
+        ],
+        step_index: 1,
+        state: COMPANION_TASK_RUNNING,
+        start_tick: 12,
+        deadline_ticks: 0,
+        fail_reason: COMPANION_TASK_FAIL_NONE,
+    };
+    let queued = StoredCompanionTask {
+        command: "去东边".to_owned(),
+        state: COMPANION_TASK_QUEUED,
+        ..Default::default()
+    };
+    let owned_save = save(
+        vec![active_a.clone(), active_b.clone(), inactive.clone()],
+        vec![life_a.clone(), life_b.clone(), life_inactive.clone()],
+        vec![
+            StoredCompanionQueue {
+                id: active_a.id,
+                has_current: true,
+                current: running.clone(),
+                pending: vec!["下一步".to_owned(), "回来".to_owned()],
+            },
+            StoredCompanionQueue {
+                id: active_b.id,
+                has_current: true,
+                current: queued,
+                pending: Vec::new(),
+            },
+        ],
+    );
+    let expected = companions_encoded_len(&owned_save).expect("owned len");
+    let empty_queues_save = save(
+        owned_save.records.clone(),
+        owned_save.lifecycles.clone(),
+        Vec::new(),
+    );
+    let pending_a = ["下一步", "回来"];
+    let borrowed = [
+        BorrowedCompanionQueue {
+            id: active_a.id,
+            current: Some(BorrowedCompanionTask::Running(&running)),
+            pending: &pending_a,
+        },
+        BorrowedCompanionQueue {
+            id: active_b.id,
+            current: Some(BorrowedCompanionTask::Queued("去东边")),
+            pending: &[],
+        },
+    ];
+
+    let mut measured = 0usize;
+    let largest = largest_allocation_during(|| {
+        measured =
+            companions_encoded_len_borrowed(&empty_queues_save, &borrowed).expect("borrowed len");
+    });
+    assert_eq!(measured, expected);
+    assert_eq!(largest, 0, "borrowed length preflight must not allocate");
+
+    let inactive_queue = [BorrowedCompanionQueue {
+        id: inactive.id,
+        current: Some(BorrowedCompanionTask::Queued("invalid")),
+        pending: &[],
+    }];
+    assert!(companions_encoded_len_borrowed(&empty_queues_save, &inactive_queue).is_err());
 }
