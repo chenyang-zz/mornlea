@@ -119,16 +119,11 @@ pub fn project_hostile(
         if runtime.key != actor.key {
             return Err(INVALID);
         }
-        let ActorAux::Hostile {
-            no_action_ticks,
-            fire_ticks,
-            ..
-        } = &runtime.aux
-        else {
+        let ActorAux::Hostile(aux) = &runtime.aux else {
             return Err(INVALID);
         };
-        output.fire_ticks = *fire_ticks;
-        output.no_action_ticks = *no_action_ticks;
+        output.fire_ticks = aux.fire_ticks;
+        output.no_action_ticks = aux.no_action_ticks;
     }
     output.validate().map_err(|_| INVALID)?;
     Ok(output)

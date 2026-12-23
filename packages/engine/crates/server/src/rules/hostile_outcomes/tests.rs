@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::contracts::{
-    ActorRecord, ActorRuntime, EnvironmentState, HostileMeleeAttack, InventoryRecord, RuleTunables,
-    ServerLimits, TickBudget,
+    ActorRecord, ActorRuntime, EnvironmentState, HostileAux, HostileMeleeAttack, InventoryRecord,
+    RuleTunables, ServerLimits, TickBudget,
 };
 use crate::core::state::AuthorityState;
 use domain::{HostileId, LookAngles, Weather};
@@ -163,12 +163,7 @@ fn actor_ceiling_one_refuses_two_actors() {
         .expect("hostile");
     ctx.stage(RuleEffect::Runtime(unit_runtime(
         ActorKey::Hostile(attacker),
-        ActorAux::Hostile {
-            no_action_ticks: 0,
-            fire_ticks: 0,
-            shoot_cooldown: 0,
-            fresh: false,
-        },
+        ActorAux::Hostile(HostileAux::restored(0, 0)),
     )))
     .expect("hostile runtime");
     ctx.stage(RuleEffect::Actor(unit_player(victim, [1.5, 1.0, 0.5])))
@@ -220,56 +215,85 @@ fn actor_ceiling_one_refuses_two_actors() {
     assert!(!ctx.mining_suppressed(ActorKey::Player(victim)));
 }
 
-/// Deterministic hurler rolls stay pinned to the Go known answers: the
-/// same (`seed`, `world_time`, `id`) replays bone count and bow hit
-/// bit-for-bit, so a refused drop never re-rolls the kill.
+/// Horizon Skeleton drops: 0..=2 bones, 0..=2 arrows, and 8.5% intact bow,
+/// deterministic for `(seed, world_time, id)`.
 #[test]
-fn hurler_rolls_match_go_known_answers() {
-    assert_eq!(hurler_rolls(0, 4000, 21), (2, true));
-    assert_eq!(hurler_rolls(42, 4000, 0xdead_beef_cafe_babe), (0, false));
-    assert_eq!(hurler_rolls(-7, 987_654_321, 7777), (0, false));
+fn bone_thrower_rolls_and_batch_follow_horizon_ranges() {
+    let mut saw_empty = false;
+    let mut saw_bones = [false; 3];
+    let mut saw_arrows = [false; 3];
+    let mut bow_hits = 0usize;
+    const SAMPLES: u64 = 2000;
+    for id in 1..=SAMPLES {
+        let (bones, arrows, bow) = bone_thrower_rolls(42, 4000, id);
+        assert!(bones <= 2);
+        assert!(arrows <= 2);
+        saw_bones[usize::from(bones)] = true;
+        saw_arrows[usize::from(arrows)] = true;
+        if bow {
+            bow_hits += 1;
+        }
+        let batch = hostile_loot_batch(1, 42, 4000, id);
+        assert_eq!(batch, hostile_loot_batch(1, 42, 4000, id));
+        if bones == 0 && arrows == 0 && !bow {
+            saw_empty = true;
+            assert!(batch.is_empty());
+        } else {
+            let mut expected = Vec::new();
+            if bones > 0 {
+                expected.push(ItemStack {
+                    item: ITEM_BONE,
+                    count: bones,
+                    durability: 0,
+                });
+            }
+            if arrows > 0 {
+                expected.push(ItemStack {
+                    item: ITEM_ARROW,
+                    count: arrows,
+                    durability: 0,
+                });
+            }
+            if bow {
+                expected.push(ItemStack {
+                    item: ITEM_BOW,
+                    count: 1,
+                    durability: domain::durability_max(ITEM_BOW).expect("bow durability"),
+                });
+            }
+            assert_eq!(batch, expected);
+        }
+    }
+    assert!(saw_empty);
+    assert!(saw_bones.into_iter().all(|v| v));
+    assert!(saw_arrows.into_iter().all(|v| v));
+    assert!((120..=220).contains(&bow_hits), "bow hits {bow_hits}");
 }
 
-/// A hurler whose two rolls both miss stages no loot at all: the death
-/// still completes, only the drop rehearsal is skipped.
+/// Horizon Zombie drops: 0..=2 rotten flesh deterministically (empty on 0).
 #[test]
-fn hurler_batch_empty_when_both_rolls_miss() {
-    assert!(hostile_loot_batch(1, 42, 4000, 0xdead_beef_cafe_babe).is_empty());
-}
-
-/// A hitting hurler carries bones plus a full-durability bow: a zero
-/// durability bow is not a legal slot value, so the drop mints the
-/// registry maximum.
-#[test]
-fn hurler_batch_carries_full_durability_bow() {
-    assert_eq!(
-        hostile_loot_batch(1, 0, 4000, 21),
-        vec![
-            ItemStack {
-                item: 64,
-                count: 2,
-                durability: 0,
-            },
-            ItemStack {
-                item: 62,
-                count: 1,
-                durability: 384,
-            },
-        ]
-    );
-}
-
-/// Walkers always drop one rotten flesh, and any unrecognized kind keeps
-/// the walker batch exactly like the source fallback.
-#[test]
-fn walker_batch_is_single_flesh() {
-    let flesh = vec![ItemStack {
-        item: 45,
-        count: 1,
-        durability: 0,
-    }];
-    assert_eq!(hostile_loot_batch(0, 0, 4000, 21), flesh);
-    assert_eq!(hostile_loot_batch(7, 0, 4000, 21), flesh);
+fn nightwalker_batch_drops_zero_to_two_rotten_flesh() {
+    let mut saw = [false; 3];
+    for id in 1..=200u64 {
+        let count = nightwalker_rotten_flesh_count(7, 4000, id);
+        assert!(count <= 2);
+        saw[usize::from(count)] = true;
+        let batch = hostile_loot_batch(0, 7, 4000, id);
+        assert_eq!(batch, hostile_loot_batch(7, 7, 4000, id));
+        if count == 0 {
+            assert!(batch.is_empty());
+        } else {
+            assert_eq!(
+                batch,
+                vec![ItemStack {
+                    item: ITEM_ROTTEN_FLESH,
+                    count,
+                    durability: 0,
+                }]
+            );
+        }
+    }
+    assert!(saw.into_iter().all(|v| v));
 }
 
 /// Ring keys order by Chebyshev ring first, then column: the first-fit
@@ -357,12 +381,7 @@ fn intent_ceiling_zero_refuses_one_attack() {
         .expect("hostile");
     ctx.stage(RuleEffect::Runtime(unit_runtime(
         ActorKey::Hostile(attacker),
-        ActorAux::Hostile {
-            no_action_ticks: 0,
-            fire_ticks: 0,
-            shoot_cooldown: 0,
-            fresh: false,
-        },
+        ActorAux::Hostile(HostileAux::restored(0, 0)),
     )))
     .expect("hostile runtime");
     ctx.stage(RuleEffect::Actor(unit_player(victim, [1.5, 1.0, 0.5])))

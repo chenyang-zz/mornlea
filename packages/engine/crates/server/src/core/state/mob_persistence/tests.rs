@@ -90,12 +90,8 @@ fn invalid_second_runtime_keeps_both_current_values_and_terminal_diagnostics() {
     let mut state = fixture();
     state.residents.actors[0].lifecycle = ActorLifecycle::Dead;
     let passive = state.residents.actors[1].key;
-    state.residents.runtimes.get_mut(&passive).unwrap().aux = ActorAux::Hostile {
-        no_action_ticks: 0,
-        fire_ticks: 0,
-        shoot_cooldown: 0,
-        fresh: false,
-    };
+    state.residents.runtimes.get_mut(&passive).unwrap().aux =
+        ActorAux::Hostile(HostileAux::restored(0, 0));
     let actors = state.residents.actors.clone();
     let stats = state.save_stats();
     let hostiles = state

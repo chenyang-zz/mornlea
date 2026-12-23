@@ -211,12 +211,7 @@ fn make_hostile(id: u64, position: [f32; 3]) -> ActorRecord {
 fn hostile_runtime(key: ActorKey) -> ActorRuntime {
     let mut rt = make_runtime(key, false, false, CombatRuntime::default());
     rt.controls = None;
-    rt.aux = ActorAux::Hostile {
-        no_action_ticks: 0,
-        fire_ticks: 0,
-        shoot_cooldown: 0,
-        fresh: false,
-    };
+    rt.aux = ActorAux::Hostile(server::contracts::HostileAux::restored(0, 0));
     rt
 }
 

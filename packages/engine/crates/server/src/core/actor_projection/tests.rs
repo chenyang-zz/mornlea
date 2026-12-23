@@ -169,15 +169,10 @@ fn hostile() -> ActorRecord {
     v
 }
 fn hostile_runtime(key: ActorKey) -> ActorRuntime {
-    runtime(
-        key,
-        ActorAux::Hostile {
-            no_action_ticks: 33,
-            fire_ticks: 17,
-            shoot_cooldown: 123,
-            fresh: true,
-        },
-    )
+    let mut aux = crate::core::contracts::HostileAux::restored(33, 17);
+    aux.attack_time = 123;
+    aux.fresh = true;
+    runtime(key, ActorAux::Hostile(aux))
 }
 fn passive() -> ActorRecord {
     actor(
@@ -396,12 +391,7 @@ fn supplied_runtime_family_key_and_narrowing_refuse_without_mutation() {
     r = player_runtime(h.key);
     invalid(project_hostile(&h, Some(&r)));
     r = hostile_runtime(h.key);
-    r.aux = ActorAux::Hostile {
-        no_action_ticks: 1200,
-        fire_ticks: 160,
-        shoot_cooldown: 0,
-        fresh: false,
-    };
+    r.aux = ActorAux::Hostile(crate::core::contracts::HostileAux::restored(1200, 160));
     let projected = project_hostile(&h, Some(&r)).unwrap();
     assert_eq!(projected.no_action_ticks, 1200);
     assert_eq!(projected.fire_ticks, 160);

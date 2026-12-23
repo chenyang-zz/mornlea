@@ -937,12 +937,7 @@ fn height_actor(
                 no_action_ticks: 0,
                 kind: 0,
             }),
-            ActorAux::Hostile {
-                no_action_ticks: 0,
-                fire_ticks: 20,
-                shoot_cooldown: 0,
-                fresh: false,
-            },
+            ActorAux::Hostile(server::contracts::HostileAux::restored(0, 20)),
         ),
     };
     let actor = ActorRecord::try_new(
@@ -1548,12 +1543,7 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
         eating: None,
         bow: None,
         path: None,
-        aux: ActorAux::Hostile {
-            no_action_ticks: 0,
-            fire_ticks: 20,
-            shoot_cooldown: 0,
-            fresh: false,
-        },
+        aux: ActorAux::Hostile(server::contracts::HostileAux::restored(0, 20)),
     };
     (record, runtime)
 }

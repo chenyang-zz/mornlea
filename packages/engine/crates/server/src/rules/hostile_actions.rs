@@ -1,41 +1,12 @@
-//! Pre-physics hostile action production: target facts, walker melee intent
-//! batches, and hurler ranged shots, staged before hostile motion.
-//!
-//! This provider owns one batch call, the `HostileActions` phase: read-only
-//! planning from the pre-step overlay followed by staging exactly what
-//! planning admitted. Any other call shape is refused without effect. The
-//! hostile set is small and bounded (64 residents), so planning examines
-//! every hostile in ascending-id order and stays deterministic end to end.
-//!
-//! Mirrored Go rows, each cited at its site:
-//!
-//! - `packages/server/sim/entity/hostile_action.go`: the shoot-cooldown
-//!   gate, the kind and liveness checks, the eye-plus-spread velocity, and
-//!   the 40-tick refire period (`settleHostileRangedShot`,
-//!   `hostileShardVelocity`).
-//! - `packages/server/server/hostile_manager.go`: the deterministic target
-//!   selection, the every-tick walker melee submission regardless of attack
-//!   cooldown, the hurler band strategy, and the eye-to-eye shot decision
-//!   (`nearestTarget`, `advanceRunners`, `considerHurlerShot`,
-//!   `hostileRangedLineOfSight`).
-//! - `packages/server/updates/sampler.go`: the `SplitMix64` mixer and the
-//!   shot-spread derivation (`HostileShotSpread` with the `SHOTSPRD` salt
-//!   and the fixed 0.06 rad single-axis bound).
-//! - `packages/server/sim/contract/contract.go`: the 1.8 attack range.
-//! - `packages/server/sim/entity/projectile.go`: the shard damage 3 and
-//!   speed 22.
-//!
-//! Deliberate boundaries (later phases own them): hit settlement, damage,
-//! death, and reducer acceptance. The admitted melee batch travels inside
-//! the returned plan for the future reducer to hand to melee settlement;
-//! the overlay itself carries no melee channel, so applying a plan stages
-//! only shard spawns and shoot-cooldown runtimes. The producer never reads
-//! or writes attack cooldowns and never damages.
+//! Pre-physics hostile action production aligned with Horizon `5c0aadc`:
+//! walker melee intent batches and BoneThrower bow draw, timing, and shots.
 
 use domain::{BlockPos, Dimension, FiniteVec3, ProjectileKind};
+use engine::native::contracts::collision::PLAYER_WIDTH as PLAYER_WIDTH_F64;
 
+use crate::core::actor_motion::{actor_body_height, actor_eye_height, checked_floor};
 use crate::core::contracts::{
-    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, HostileMeleeAttack,
+    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, HostileAux, HostileMeleeAttack,
     HostileMeleeBatch, PhaseReport, ProjectileRecord, RuleCall, RuleEffect, RulePhase, ServerError,
 };
 use crate::core::interaction::{
@@ -43,61 +14,43 @@ use crate::core::interaction::{
     look_direction, normalized_direction,
 };
 use crate::core::state::{AuthorityRayReader, AuthorityReadView, TickContext};
-use crate::rules::hostile_actors::{PlayerFact, nearest_target};
+use crate::rules::hostile_actors::{collect_active_players, nearest_target_in};
+use crate::rules::mobs::{HostileKind, normalize_yaw, splitmix64, within_melee_range};
+use crate::rules::player_survival::SurvivalDifficulty;
 use crate::rules::projectiles;
 
-// ---------------------------------------------------------------------------
-// Frozen numeric contract. Each mirrors its Go row exactly.
-// ---------------------------------------------------------------------------
-
-/// Walker melee reach (`HostileAttackRange` in
-/// `packages/server/sim/contract/contract.go`); comparisons stay in the
-/// squared domain.
-const MELEE_RANGE: f32 = 1.8;
 const SHOT_DAMAGE: f32 = crate::rules::combat::HOSTILE_SHARD_DAMAGE;
 const SHOT_SPEED: f32 = crate::rules::combat::HOSTILE_SHARD_SPEED;
-/// Refire period after a shot (`hostileShootCooldownTicks` in
-/// `packages/server/sim/entity/hostile.go`).
-const SHOT_COOLDOWN: u32 = 40;
-/// Hostile kind byte for the ranged kind (`HostileKindBoneThrower`).
-const HURLER: u8 = 1;
-/// Shot-spread salt (`HostileShotSpreadSalt`, ASCII `SHOTSPRD`).
+const HARD_ATTACK_INTERVAL: i32 = 20;
+const NORMAL_ATTACK_INTERVAL: i32 = 40;
+const BOW_DRAW_TICKS: u16 = 20;
+const SEE_TIME_CANCEL_THRESHOLD: i32 = -60;
 const SPREAD_SALT: u64 = 0x5348_4F54_5350_5244;
-/// Single-axis spread bound in radians (`HostileShotSpreadMaxRadians`).
-const SPREAD_MAX_RADIANS: f32 = 0.06;
-/// Spread sampling quantum (`hostileShotSpreadQuantum`, 2^20).
 const SPREAD_QUANTUM: u64 = 1 << 20;
-/// Half-pi pitch clamp (`quarterPi` in `hostileShardVelocity`).
+const SPREAD_PER_UNCERTAINTY: f32 = 0.0075;
 const QUARTER_PI: f32 = std::f32::consts::FRAC_PI_2;
-/// Line-of-sight walk bound: an eye-to-eye segment crossing more cells
-/// reads as blocked, matching the manager's small-chunk-view conservatism
-/// while keeping the tick bounded.
 const MAX_SIGHT_CELLS: usize = 512;
+const PLAYER_WIDTH: f32 = PLAYER_WIDTH_F64 as f32;
 
-/// Tick-local hostile choices admitted from the pre-step overlay. Only
-/// planning constructs it; the future reducer owns the one invocation per
-/// tick and hands the melee batch to settlement.
+/// Tick-local hostile choices admitted from the pre-step overlay.
 #[derive(Clone, Debug)]
 pub struct HostileActionPlan {
     tick: u64,
     melee: HostileMeleeBatch,
     shots: Vec<ShotStaging>,
+    bow_updates: Vec<BowStateUpdate>,
 }
 
 impl HostileActionPlan {
-    /// The authority tick the plan was admitted for.
     pub fn tick(&self) -> u64 {
         self.tick
     }
 
-    /// The admitted walker melee batch, in hostile-ID order.
     pub fn melee_batch(&self) -> &HostileMeleeBatch {
         &self.melee
     }
 }
 
-/// One admitted hurler shot: the normalized aim and both eye positions are
-/// frozen at planning; the spawn ID, velocity and cooldown stage at apply.
 #[derive(Clone, Copy, Debug)]
 struct ShotStaging {
     key: ActorKey,
@@ -105,10 +58,19 @@ struct ShotStaging {
     dimension: Dimension,
     eye: [f32; 3],
     aim: [f32; 3],
+    difficulty: SurvivalDifficulty,
+    see_time: i32,
+    attack_time: i32,
 }
 
-/// Settles one hostile action batch: only an empty `HostileActions` call
-/// runs, planning then staging in one step.
+#[derive(Clone, Copy, Debug)]
+struct BowStateUpdate {
+    key: ActorKey,
+    see_time: i32,
+    bow_draw_ticks: u16,
+    attack_time: i32,
+}
+
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if !matches!(call.phase, RulePhase::HostileActions) {
         return Err(ServerError::InvalidInput { field: "phase" });
@@ -122,78 +84,188 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     apply(ctx, plan)
 }
 
-/// Admits melee intents and hurler shots from the pre-step overlay. Pure
-/// read-only planning: selects targets, admits walker entries in
-/// hostile-ID order, and freezes hurler shot stagings. No staging, no
-/// mutation.
+/// Pure read-only planning: evaluates walker melee reach and advances
+/// BoneThrower `BowAttack` sight/draw/cooldown state against the pre-step
+/// overlay, freezing any fired shots for `apply`.
 pub fn plan(ctx: &TickContext<'_>) -> Result<HostileActionPlan, ServerError> {
     let view = ctx.read();
     let environment = view.environment().cloned().ok_or(ServerError::Internal {
         invariant: "hostile action environment",
     })?;
     let tick = view.tick();
-    let eye_height = environment.tunables.eye_height();
-
-    let mut bodies: Vec<(ActorKey, &crate::core::contracts::ActorRecord)> = Vec::new();
-    for record in view.actors() {
-        if matches!(record.key, ActorKey::Hostile(_)) && record.lifecycle == ActorLifecycle::Active
-        {
-            bodies.push((record.key, record));
-        }
+    let difficulty =
+        SurvivalDifficulty::from_wire(environment.difficulty).unwrap_or(SurvivalDifficulty::Normal);
+    if difficulty == SurvivalDifficulty::Peaceful {
+        return Ok(HostileActionPlan {
+            tick,
+            melee: HostileMeleeBatch::try_new(tick, &[])?,
+            shots: Vec::new(),
+            bow_updates: Vec::new(),
+        });
     }
+
+    let eye_height = environment.tunables.eye_height();
+    let players = collect_active_players(&view)?;
+    let mut bodies: Vec<(ActorKey, &crate::core::contracts::ActorRecord)> = view
+        .actors()
+        .iter()
+        .filter(|record| {
+            matches!(record.key, ActorKey::Hostile(_)) && record.lifecycle == ActorLifecycle::Active
+        })
+        .map(|record| (record.key, record))
+        .collect();
     bodies.sort_by_key(|(_, record)| hostile_id_of(record));
+
+    let interval_min = if difficulty == SurvivalDifficulty::Hard {
+        HARD_ATTACK_INTERVAL
+    } else {
+        NORMAL_ATTACK_INTERVAL
+    };
 
     let mut melee = Vec::new();
     let mut shots = Vec::new();
+    let mut bow_updates = Vec::new();
+
     for (key, record) in bodies {
         let ActorBody::Hostile(body) = &record.body else {
             continue;
         };
-        if body.health <= 0.0 {
-            // Zero-health hostiles neither attack nor shoot.
+        if body.health <= 0.0 || hostile_fresh(&view, key) {
             continue;
         }
-        if hostile_fresh(&view, key) {
-            // Fresh spawns produce no intent on their spawn tick.
-            continue;
-        }
-        let Some(target) = live_target(&view, record.dimension, body.position)? else {
-            continue;
-        };
-        if body.kind == HURLER {
-            // Hurlers never receive melee entries, even within reach.
-            if let Some(staging) = stage_shot(
-                &view,
-                key,
-                body.id,
-                record.dimension,
-                body.position,
-                &target,
-                eye_height,
-            )? {
-                shots.push(staging);
+        let kind = HostileKind::from_wire(body.kind).unwrap_or(HostileKind::Nightwalker);
+        let profile = kind.profile();
+        let target = nearest_target_in(
+            &players,
+            record.dimension,
+            body.position,
+            profile.follow_range,
+        );
+
+        match kind {
+            HostileKind::Nightwalker => {
+                let Some(target) = target else {
+                    continue;
+                };
+                let target_height = actor_body_height(&view, ActorKey::Player(target.session));
+                if within_melee_range(
+                    body.position,
+                    profile.width,
+                    profile.height,
+                    target.position,
+                    PLAYER_WIDTH,
+                    target_height,
+                ) {
+                    let attacker =
+                        domain::HostileId::try_new(body.id).map_err(|_| ServerError::Internal {
+                            invariant: "hostile melee attacker",
+                        })?;
+                    melee.push(HostileMeleeAttack::new(attacker, target.session));
+                }
             }
-        } else if horizontal_distance_sq(body.position, target.position)
-            <= MELEE_RANGE * MELEE_RANGE
-        {
-            // Walkers submit every tick within reach, regardless of attack
-            // cooldown: cooldown gating belongs to settlement.
-            let attacker =
-                domain::HostileId::try_new(body.id).map_err(|_| ServerError::Internal {
-                    invariant: "hostile melee attacker",
-                })?;
-            melee.push(HostileMeleeAttack::new(attacker, target.session));
+            HostileKind::BoneThrower => {
+                let aux = hostile_aux(&view, key, body);
+                let Some(target) = target else {
+                    if aux.see_time != 0 || aux.bow_draw_ticks != 0 || aux.attack_time != -1 {
+                        bow_updates.push(BowStateUpdate {
+                            key,
+                            see_time: 0,
+                            bow_draw_ticks: 0,
+                            attack_time: -1,
+                        });
+                    }
+                    continue;
+                };
+                let eye = [
+                    body.position[0],
+                    body.position[1] + profile.eye_height,
+                    body.position[2],
+                ];
+                let target_eye_h =
+                    actor_eye_height(&view, ActorKey::Player(target.session), eye_height);
+                let target_eye = [
+                    target.position[0],
+                    target.position[1] + target_eye_h,
+                    target.position[2],
+                ];
+                for component in eye.into_iter().chain(target_eye) {
+                    checked_floor(component)?;
+                }
+                let delta = [
+                    target_eye[0] - eye[0],
+                    target_eye[1] - eye[1],
+                    target_eye[2] - eye[2],
+                ];
+                let aim = normalized_direction(delta);
+                let sees =
+                    aim.is_some() && line_of_sight(&view, record.dimension, eye, target_eye)?;
+
+                let mut next_see_time = aux.see_time;
+                if sees != (next_see_time > 0) {
+                    next_see_time = 0;
+                }
+                next_see_time = if sees {
+                    next_see_time.saturating_add(1)
+                } else {
+                    next_see_time.saturating_sub(1)
+                };
+
+                let mut next_draw = aux.bow_draw_ticks;
+                let mut next_attack = aux.attack_time;
+                let mut fired = false;
+
+                if next_draw > 0 {
+                    if !sees && next_see_time < SEE_TIME_CANCEL_THRESHOLD {
+                        next_draw = 0;
+                    } else if sees && next_draw >= BOW_DRAW_TICKS {
+                        next_draw = 0;
+                        next_attack = interval_min;
+                        fired = true;
+                    }
+                    if next_draw > 0 {
+                        next_draw = next_draw.saturating_add(1);
+                    }
+                } else {
+                    next_attack = next_attack.saturating_sub(1);
+                    if next_attack <= 0 && next_see_time >= SEE_TIME_CANCEL_THRESHOLD {
+                        next_draw = 1;
+                    }
+                }
+
+                if fired {
+                    shots.push(ShotStaging {
+                        key,
+                        hostile_id: body.id,
+                        dimension: record.dimension,
+                        eye,
+                        aim: aim.expect("visible target has normalized aim"),
+                        difficulty,
+                        see_time: next_see_time,
+                        attack_time: next_attack,
+                    });
+                } else if (next_see_time, next_draw, next_attack)
+                    != (aux.see_time, aux.bow_draw_ticks, aux.attack_time)
+                {
+                    bow_updates.push(BowStateUpdate {
+                        key,
+                        see_time: next_see_time,
+                        bow_draw_ticks: next_draw,
+                        attack_time: next_attack,
+                    });
+                }
+            }
         }
     }
 
-    // Overflow is impossible by construction (one entry per resident, and
-    // residents are capped at 64 upstream); the constructor still guards.
     let melee = HostileMeleeBatch::try_new(tick, &melee)?;
-    Ok(HostileActionPlan { tick, melee, shots })
+    Ok(HostileActionPlan {
+        tick,
+        melee,
+        shots,
+        bow_updates,
+    })
 }
 
-/// Stages exactly what planning admitted: no re-selection, no new
-/// admission. A plan from another tick refuses before any effect.
 pub fn apply(
     ctx: &mut TickContext<'_>,
     plan: HostileActionPlan,
@@ -202,6 +274,9 @@ pub fn apply(
         return Err(ServerError::InvalidInput {
             field: "hostile_action_tick",
         });
+    }
+    for update in &plan.bow_updates {
+        apply_bow_update(ctx, *update)?;
     }
     let examined = plan.melee.entries().len() + plan.shots.len();
     let mut applied = plan.melee.entries().len();
@@ -221,74 +296,6 @@ pub fn apply(
     })
 }
 
-/// Selects the nearest live target through the shared motion selector: the
-/// nearest active same-dimension player, exact ties by smaller `PlayerID`
-/// bytes. Zero-health players are never targets.
-fn live_target(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    position: [f32; 3],
-) -> Result<Option<PlayerFact>, ServerError> {
-    let Some(fact) = nearest_target(view, dimension, position)? else {
-        return Ok(None);
-    };
-    let live = view
-        .actor(ActorKey::Player(fact.session))
-        .is_some_and(|record| {
-            record.lifecycle == ActorLifecycle::Active && record.survival.health() != 0
-        });
-    Ok(live.then_some(fact))
-}
-
-/// Freezes one hurler shot when the pre-step cooldown is ready, the aim is
-/// normalizable, and the eye-to-eye segment is unobstructed. Returns `None`
-/// without effect otherwise.
-#[allow(clippy::too_many_arguments)]
-fn stage_shot(
-    view: &AuthorityReadView<'_>,
-    key: ActorKey,
-    hostile_id: u64,
-    dimension: Dimension,
-    position: [f32; 3],
-    target: &PlayerFact,
-    eye_height: f32,
-) -> Result<Option<ShotStaging>, ServerError> {
-    if hostile_cooldown(view, key) != 0 {
-        // Cooldown 1 shoots nothing this tick even though motion later
-        // decrements it; the pre-step value rules here.
-        return Ok(None);
-    }
-    let eye = [position[0], position[1] + eye_height, position[2]];
-    let target_eye = [
-        target.position[0],
-        target.position[1] + eye_height,
-        target.position[2],
-    ];
-    // Finite stored positions do not necessarily name signed integer cells.
-    // Admit both endpoints before normalization or the numerical DDA walk.
-    for component in eye.into_iter().chain(target_eye) {
-        floor_to_i32(component)?;
-    }
-    let delta = [
-        target_eye[0] - eye[0],
-        target_eye[1] - eye[1],
-        target_eye[2] - eye[2],
-    ];
-    let Some(aim) = normalized_direction(delta) else {
-        return Ok(None);
-    };
-    if !line_of_sight(view, dimension, eye, target_eye)? {
-        return Ok(None);
-    }
-    Ok(Some(ShotStaging {
-        key,
-        hostile_id,
-        dimension,
-        eye,
-        aim,
-    }))
-}
-
 fn line_of_sight(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -296,9 +303,9 @@ fn line_of_sight(
     target_eye: [f32; 3],
 ) -> Result<bool, ServerError> {
     let target = BlockPos::new(
-        floor_to_i32(target_eye[0])?,
-        floor_to_i32(target_eye[1])?,
-        floor_to_i32(target_eye[2])?,
+        checked_floor(target_eye[0])?,
+        checked_floor(target_eye[1])?,
+        checked_floor(target_eye[2])?,
     );
     struct SightRayWorld<'a, 'b> {
         reader: &'b mut AuthorityRayReader<'a>,
@@ -358,7 +365,4 @@ fn line_of_sight(
 }
 
 mod shots;
-use self::shots::{
-    floor_to_i32, horizontal_distance_sq, hostile_cooldown, hostile_fresh, hostile_id_of,
-    settle_shot,
-};
+use self::shots::{apply_bow_update, hostile_aux, hostile_fresh, hostile_id_of, settle_shot};

@@ -849,12 +849,12 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         eating: None,
         bow: None,
         path: None,
-        aux: ActorAux::Hostile {
-            no_action_ticks: 2,
-            fire_ticks: 0,
-            shoot_cooldown: 3,
-            fresh: true,
-        },
+        aux: ActorAux::Hostile({
+            let mut aux = server::contracts::HostileAux::restored(2, 0);
+            aux.attack_time = 3;
+            aux.fresh = true;
+            aux
+        }),
     }))
     .unwrap();
     let mining_key = ActorKey::Hostile(HostileId::try_new(13).unwrap());

@@ -107,12 +107,7 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
             assert_eq!(runtime.burn_cooldown, 0);
             assert_eq!(
                 runtime.aux,
-                ActorAux::Hostile {
-                    no_action_ticks: 7,
-                    fire_ticks: 5,
-                    shoot_cooldown: 0,
-                    fresh: false
-                }
+                ActorAux::Hostile(server::contracts::HostileAux::restored(7, 5))
             );
         } else {
             assert_eq!(
@@ -686,7 +681,7 @@ mod actual_disk {
     #[test]
     fn actual_disk_restore_native_tick_autosave_and_reopen_every_live_field() {
         let root = Root::new();
-        let (mut state, mut store, _, _) = setup(&root, 20);
+        let (mut state, mut store, _, _) = setup(&root, 19);
         let (_, SaveValue::Hostiles(expected_h)) =
             state.actor_save_current(&SaveKey::Hostiles).unwrap()
         else {
@@ -700,7 +695,7 @@ mod actual_disk {
         };
         let mut expected_p = expected_p.clone();
         assert_eq!(expected_h.records.len(), 1);
-        assert_eq!(expected_h.records[0].fire_ticks, 19);
+        assert_eq!(expected_h.records[0].fire_ticks, 18);
         assert_eq!(expected_p.records.len(), 1);
         autosave(&mut state, &mut store);
         expected_h.revision = state.actor_save_current(&SaveKey::Hostiles).unwrap().0;
@@ -728,7 +723,7 @@ mod actual_disk {
     #[test]
     fn actual_burn_and_passive_death_publish_once_retire_and_final_flush_empty_rosters() {
         let root = Root::new();
-        let (mut state, mut store, session, first) = setup(&root, 2);
+        let (mut state, mut store, session, first) = setup(&root, 21);
         assert!(
             first
                 .events
@@ -778,11 +773,10 @@ mod actual_disk {
                 .any(|key| matches!(key, ActorKey::Hostile(_) | ActorKey::Passive(_)))
         );
         let settled_drops = drops(&mut state);
-        assert!(
-            settled_drops
-                .iter()
-                .any(|d| d.stack.item == 45 && d.stack.count == 1)
-        );
+        assert!(settled_drops.iter().all(|d| {
+            (d.stack.item == 45 && (1..=2).contains(&d.stack.count))
+                || (d.stack.item == 53 && d.stack.count == 1)
+        }));
         assert!(
             settled_drops
                 .iter()
@@ -814,7 +808,7 @@ mod actual_disk {
     #[test]
     fn actual_quiet_removal_preserves_independent_shard_without_duplicate_loot() {
         let root = Root::new();
-        let (mut state, mut store, _, _) = setup(&root, 20);
+        let (mut state, mut store, _, _) = setup(&root, 19);
         let mut residents = state.residents();
         let hostile = ActorKey::Hostile(HostileId::try_new(1).unwrap());
         let passive = ActorKey::Passive(PassiveId::try_new(1).unwrap());
@@ -843,13 +837,10 @@ mod actual_disk {
                 }
             }
         }
-        let ActorAux::Hostile {
-            no_action_ticks, ..
-        } = &mut residents.runtimes.get_mut(&hostile).unwrap().aux
-        else {
+        let ActorAux::Hostile(aux) = &mut residents.runtimes.get_mut(&hostile).unwrap().aux else {
             panic!("hostile runtime")
         };
-        *no_action_ticks = 599;
+        aux.no_action_ticks = 599;
         let projectile = ProjectileRecord {
             id: domain::ProjectileId::try_new(41).unwrap(),
             owner: hostile,
@@ -999,7 +990,7 @@ mod actual_disk {
             }
         }
         let root = Root::new();
-        let (mut state, mut store, _, _) = setup(&root, 20);
+        let (mut state, mut store, _, _) = setup(&root, 19);
         autosave(&mut state, &mut store);
         store.close(deadline()).unwrap();
         assert_eq!(state.actor_save_current(&SaveKey::Hostiles).unwrap().0, 10);
@@ -1064,12 +1055,10 @@ mod actual_disk {
         );
         let mut residents = state.residents();
         let key = ActorKey::Hostile(HostileId::try_new(1).unwrap());
-        let ActorAux::Hostile { fire_ticks, .. } =
-            &mut residents.runtimes.get_mut(&key).unwrap().aux
-        else {
+        let ActorAux::Hostile(aux) = &mut residents.runtimes.get_mut(&key).unwrap().aux else {
             panic!("hostile runtime")
         };
-        *fire_ticks = 1;
+        aux.fire_ticks = 20;
         let ActorBody::Hostile(body) = &mut residents
             .actors
             .iter_mut()
@@ -1079,7 +1068,7 @@ mod actual_disk {
         else {
             panic!("hostile")
         };
-        body.fire_ticks = 1;
+        body.fire_ticks = 20;
         state.commit_residents(residents);
         state.advance_tick(TickBudget::full()).unwrap();
         assert!(

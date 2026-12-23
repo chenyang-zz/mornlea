@@ -9,7 +9,6 @@ const IDLE_DESPAWN_DENOMINATOR: u64 = 800;
 const DESPAWN_SALT: u64 = 0x484F_5354_4445_5350;
 
 /// Result of evaluating one hostile mob's Horizon despawn check.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DespawnDecision {
     Keep { next_no_action_ticks: u16 },
@@ -17,7 +16,6 @@ pub(crate) enum DespawnDecision {
 }
 
 /// Evaluates Horizon `Mob.checkDespawn` for a removable hostile mob.
-#[allow(dead_code)]
 pub(crate) fn evaluate_hostile_despawn(
     peaceful: bool,
     nearest_player_dist_sq_3d: Option<f32>,

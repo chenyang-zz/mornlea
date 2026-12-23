@@ -35,7 +35,8 @@ use domain::{ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionSta
 use domain::{ProjectileKind, SurvivalState, SurvivalStateParts, Weather};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
-    ChunkKey, EnvironmentState, RuleEffect, RulePhase, RuleTunables, SessionKey, TransportKind,
+    ChunkKey, EnvironmentState, HostileAux, RuleEffect, RulePhase, RuleTunables, SessionKey,
+    TransportKind,
 };
 use server::rules::{hostile_actions as provider, projectiles};
 use storage::{HostileMob, ItemStack, PlayerId as StoredPlayerId};
@@ -49,8 +50,9 @@ const HURLER: u8 = 1;
 const SEED: i64 = 7;
 // Daytime world time: no spawn admission interferes with the scenes.
 const NOON: u64 = 1000;
-// Eye height (`defaultEyeHeight` in `packages/shared/physics/types.go`).
-const EYE_HEIGHT: f32 = 1.62;
+// Eye heights: standing player `1.62`, BoneThrower `1.74` (Horizon `5c0aadc`).
+const PLAYER_EYE_HEIGHT: f32 = 1.62;
+const BONE_THROWER_EYE_HEIGHT: f32 = 1.74;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -199,9 +201,8 @@ fn hostile_record(
     .expect("hostile actor")
 }
 
-/// Stages pre-step hostile transients (`shootCooldown`, `fresh`) the way the
-/// motion provider would have left them.
-fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown: u32, fresh: bool) {
+/// Stages pre-step hostile runtime aux for replay cases.
+fn stage_hostile_aux(context: &mut TickContext<'_>, id: u64, aux: HostileAux) {
     let key = ActorKey::Hostile(domain::HostileId::try_new(id).expect("hostile id"));
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
@@ -223,14 +224,22 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
             eating: None,
             bow: None,
             path: None,
-            aux: ActorAux::Hostile {
-                no_action_ticks: 0,
-                fire_ticks: 20,
-                shoot_cooldown,
-                fresh,
-            },
+            aux: ActorAux::Hostile(aux),
         }))
         .expect("hostile runtime");
+}
+
+fn ready_to_fire_aux() -> HostileAux {
+    let mut aux = HostileAux::restored(0, 0);
+    aux.bow_draw_ticks = 20;
+    aux.see_time = 20;
+    aux
+}
+
+fn cooling_aux(attack_time: i32) -> HostileAux {
+    let mut aux = HostileAux::restored(0, 0);
+    aux.attack_time = attack_time;
+    aux
 }
 
 fn stage_actors(context: &mut TickContext<'_>, actors: &[ActorRecord]) {
@@ -331,7 +340,7 @@ fn walker_targets_live_player_past_dead_nearest_and_dead_tie() {
             &mut context,
             &[
                 dead.clone(),
-                player_record(live_session, 9, Dimension::OVERWORLD, [2.0, 1.0, 0.5], 20),
+                player_record(live_session, 9, Dimension::OVERWORLD, [1.8, 1.0, 0.5], 20),
                 player_record(foreign_session, 2, Dimension::DEPTHS, [0.75, 1.0, 0.5], 20),
                 hostile_record(11, [0.5, 1.0, 0.5], NIGHTWALKER, 20, 0),
             ],
@@ -369,6 +378,7 @@ fn hurler_shoots_live_target_past_nearest_dead_player() {
         ],
     );
     let runtime = stage_target_runtime(&mut context, dead.key);
+    stage_hostile_aux(&mut context, 11, ready_to_fire_aux());
     observe_corridor(&mut context, -10, 1);
     let report = provider::run(&mut context, action_call()).unwrap();
     assert_eq!(report.applied, 1);
@@ -377,7 +387,17 @@ fn hurler_shoots_live_target_past_nearest_dead_player() {
     assert_eq!(shots[0].kind, ProjectileKind::Shard);
     assert_eq!(
         shots[0].velocity.get(),
-        shard_velocity_mirror([-10.0, 0.0, 0.0], SEED, context.read().tick(), 11)
+        shard_velocity_mirror(
+            [
+                -10.0,
+                (1.0 + PLAYER_EYE_HEIGHT) - (1.0 + BONE_THROWER_EYE_HEIGHT),
+                0.0,
+            ],
+            SEED,
+            context.read().tick(),
+            11,
+            0.045,
+        )
     );
     assert!(
         shots[0].velocity.get()[0] < 0.0,
@@ -430,15 +450,12 @@ fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// `HostileShotSpreadSalt` is ASCII "SHOTSPRD"; the single-axis bound is the
-/// fixed 0.06 rad contract; the quantum keeps f32 precision exact.
-fn spread_mirror(seed: i64, tick: u64, id: u64) -> (f32, f32) {
+fn spread_mirror(seed: i64, tick: u64, id: u64, max_radians: f32) -> (f32, f32) {
     const SALT: u64 = 0x5348_4F54_5350_5244;
-    const MAX_RADIANS: f32 = 0.06;
     const QUANTUM: f32 = 1_048_576.0;
     let offset = |hash: u64| {
         let unit = (hash & (1_048_576 - 1)) as f32 / QUANTUM;
-        (unit * 2.0 - 1.0) * MAX_RADIANS
+        (unit * 2.0 - 1.0) * max_radians
     };
     let hash = splitmix64(splitmix64(splitmix64((seed as u64) ^ SALT) ^ tick) ^ id);
     (offset(hash), offset(splitmix64(hash)))
@@ -460,13 +477,17 @@ fn normalize_yaw_mirror(yaw: f32) -> f32 {
     (normalized - std::f64::consts::PI) as f32
 }
 
-/// `hostileShardVelocity`: yaw/pitch from the normalized aim, deterministic
-/// spread offsets, pitch clamped to half pi, speed 22.
-fn shard_velocity_mirror(aim: [f32; 3], seed: i64, tick: u64, id: u64) -> [f32; 3] {
+fn shard_velocity_mirror(
+    aim: [f32; 3],
+    seed: i64,
+    tick: u64,
+    id: u64,
+    max_radians: f32,
+) -> [f32; 3] {
     let unit = normalize_mirror(aim);
     let yaw = (-unit[0] as f64).atan2(-unit[2] as f64) as f32;
     let pitch = (f64::from(unit[1]).clamp(-1.0, 1.0).asin()) as f32;
-    let (yaw_offset, pitch_offset) = spread_mirror(seed, tick, id);
+    let (yaw_offset, pitch_offset) = spread_mirror(seed, tick, id, max_radians);
     let yaw = normalize_yaw_mirror(yaw + yaw_offset);
     let pitch =
         (pitch + pitch_offset).clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
@@ -479,36 +500,18 @@ fn shard_velocity_mirror(aim: [f32; 3], seed: i64, tick: u64, id: u64) -> [f32; 
 }
 
 #[test]
-fn spread_mirror_matches_go_kat_vectors() {
-    // Vectors from `TestHostileShotSpreadKAT` in
-    // `packages/server/updates/sampler_test.go`; the mirror must reproduce
-    // them bit for bit before grounding the velocity scenes.
-    for (seed, tick, id, yaw, pitch) in [
-        (0, 1, 1, 0.0020711517, -0.0060293195),
-        (42, 13000, 0xdeadbeefcafebabe, -0.049812812, 0.047607422),
-        (-7, 987654321, 7777, 0.055351753, -0.058046035),
-    ] {
-        assert_eq!(
-            spread_mirror(seed, tick, id),
-            (yaw, pitch),
-            "spread mirror drifted from the Go KAT"
-        );
-    }
-    // Executed actual Go `Sampler.HostileShotSpread`, seed 7/id 11, pins
-    // the two execution clocks used by the real provider scenes below.
-    for (tick, yaw_bits, pitch_bits) in [
-        (0, 0x3d5d_7829, 0xbcd8_8947),
-        (13, 0x3d29_ef1e, 0xbbd5_a23d),
-    ] {
-        let (yaw, pitch) = spread_mirror(SEED, tick, 11);
-        assert_eq!(yaw.to_bits(), yaw_bits);
-        assert_eq!(pitch.to_bits(), pitch_bits);
-    }
+fn spread_mirror_scales_deterministically_with_difficulty_bound() {
+    let easy = spread_mirror(SEED, 0, 11, 10.0 * 0.0075);
+    let normal = spread_mirror(SEED, 0, 11, 6.0 * 0.0075);
+    let hard = spread_mirror(SEED, 0, 11, 2.0 * 0.0075);
+    assert!(hard.0.abs() < normal.0.abs());
+    assert!(normal.0.abs() < easy.0.abs());
+    assert!(hard.1.abs() < normal.1.abs());
+    assert!(normal.1.abs() < easy.1.abs());
 }
 
 fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     let mut state = authority();
-    // Advance the real authority clock while empty, before session admission.
     for _ in 0..tick {
         state.advance_tick(TickBudget::full()).expect("empty tick");
     }
@@ -522,7 +525,7 @@ fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     ];
     stage_actors(&mut context, &actors);
     let player_runtime = stage_target_runtime(&mut context, actors[0].key);
-    stage_hostile_runtime(&mut context, 11, 0, false);
+    stage_hostile_aux(&mut context, 11, ready_to_fire_aux());
     let mut hostile_runtime = context.read().runtime(actors[1].key).unwrap().clone();
     hostile_runtime.combat.attack_ticker = 13;
     hostile_runtime.hurt_cooldown = 17;
@@ -547,17 +550,32 @@ fn shot_at_clocks(tick: u64, world_time: u64) -> [f32; 3] {
     assert_eq!(shard.dimension, Dimension::OVERWORLD);
     assert_eq!(shard.base_damage, 3.0);
     assert_eq!(shard.age, 0);
-    assert_eq!(shard.position.get(), [0.5, 1.0 + EYE_HEIGHT, 0.5]);
+    assert_eq!(
+        shard.position.get(),
+        [0.5, 1.0 + BONE_THROWER_EYE_HEIGHT, 0.5]
+    );
     let velocity = shard.velocity.get();
     assert_eq!(
         velocity,
-        shard_velocity_mirror([10.0, 0.0, 0.0], SEED, tick, 11),
+        shard_velocity_mirror(
+            [
+                10.0,
+                (1.0 + PLAYER_EYE_HEIGHT) - (1.0 + BONE_THROWER_EYE_HEIGHT),
+                0.0,
+            ],
+            SEED,
+            tick,
+            11,
+            0.045,
+        ),
         "execution tick {tick}, calendar time {world_time}"
     );
-    let ActorAux::Hostile { shoot_cooldown, .. } = &mut hostile_runtime.aux else {
+    let ActorAux::Hostile(aux) = &mut hostile_runtime.aux else {
         unreachable!();
     };
-    *shoot_cooldown = 40;
+    aux.see_time = 21;
+    aux.bow_draw_ticks = 0;
+    aux.attack_time = 40;
     assert_eq!(context.read().actors(), actors);
     assert_eq!(context.read().runtime(actors[0].key), Some(&player_runtime));
     assert_eq!(
@@ -598,7 +616,7 @@ fn walker_in_range_submits_melee_entry() {
         &mut context,
         &[
             player_record(session, 1, Dimension::OVERWORLD, [0.5, 1.0, 0.5], 20),
-            hostile_record(11, [2.0, 1.0, 0.5], NIGHTWALKER, 20, 0),
+            hostile_record(11, [1.8, 1.0, 0.5], NIGHTWALKER, 20, 0),
         ],
     );
     let plan = provider::plan(&context).expect("action plan");
@@ -647,7 +665,7 @@ fn walker_submits_while_attack_cooldown_active() {
         &mut context,
         &[
             player_record(session, 1, Dimension::OVERWORLD, [0.5, 1.0, 0.5], 20),
-            hostile_record(11, [2.0, 1.0, 0.5], NIGHTWALKER, 20, 5),
+            hostile_record(11, [1.8, 1.0, 0.5], NIGHTWALKER, 20, 5),
         ],
     );
     let plan = provider::plan(&context).expect("action plan");
@@ -718,10 +736,10 @@ fn fresh_spawn_submits_nothing() {
         &mut context,
         &[
             player_record(session, 1, Dimension::OVERWORLD, [0.5, 1.0, 0.5], 20),
-            hostile_record(11, [2.0, 1.0, 0.5], NIGHTWALKER, 20, 0),
+            hostile_record(11, [1.8, 1.0, 0.5], NIGHTWALKER, 20, 0),
         ],
     );
-    stage_hostile_runtime(&mut context, 11, 0, true);
+    stage_hostile_aux(&mut context, 11, HostileAux::fresh());
     let plan = provider::plan(&context).expect("action plan");
     assert!(plan.melee_batch().entries().is_empty());
     let report = provider::apply(&mut context, plan).expect("action apply");
@@ -788,7 +806,7 @@ fn hurler_within_reach_submits_no_melee() {
             hostile_record(11, [1.2, 1.0, 0.5], HURLER, 20, 0),
         ],
     );
-    stage_hostile_runtime(&mut context, 11, 1, false);
+    stage_hostile_aux(&mut context, 11, cooling_aux(5));
     observe_corridor(&mut context, 0, 1);
     let plan = provider::plan(&context).expect("action plan");
     assert!(plan.melee_batch().entries().is_empty());
@@ -867,6 +885,7 @@ fn clear_shot_stages_shard_and_cooldown() {
             hostile_record(11, [0.5, 1.0, 0.5], HURLER, 20, 0),
         ],
     );
+    stage_hostile_aux(&mut context, 11, ready_to_fire_aux());
     observe_corridor(&mut context, 0, 10);
     let plan = provider::plan(&context).expect("action plan");
     assert!(
@@ -888,15 +907,20 @@ fn clear_shot_stages_shard_and_cooldown() {
         ActorKey::Hostile(domain::HostileId::try_new(11).unwrap())
     );
     assert_eq!(shard.dimension, Dimension::OVERWORLD);
-    // Eye math: feet plus the tunable eye height, both ends level.
-    assert_eq!(shard.position.get(), [0.5, 1.0 + EYE_HEIGHT, 0.5]);
-    // Spread bits: the KAT-pinned mirror drives the exact velocity.
-    let aim = [10.0, 0.0, 0.0];
-    let expected = shard_velocity_mirror(aim, SEED, context.read().tick(), 11);
+    assert_eq!(
+        shard.position.get(),
+        [0.5, 1.0 + BONE_THROWER_EYE_HEIGHT, 0.5]
+    );
+    let aim = [
+        10.0,
+        (1.0 + PLAYER_EYE_HEIGHT) - (1.0 + BONE_THROWER_EYE_HEIGHT),
+        0.0,
+    ];
+    let expected = shard_velocity_mirror(aim, SEED, context.read().tick(), 11, 0.045);
     assert_eq!(
         shard.velocity.get(),
         expected,
-        "spread bits match the oracle"
+        "spread bits match the Normal-difficulty bound"
     );
     let speed = {
         let v = shard.velocity.get();
@@ -907,16 +931,17 @@ fn clear_shot_stages_shard_and_cooldown() {
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
         .expect("shot runtime");
-    let ActorAux::Hostile { shoot_cooldown, .. } = runtime.aux else {
+    let ActorAux::Hostile(aux) = runtime.aux else {
         panic!("hostile aux");
     };
+    assert_eq!(aux.bow_draw_ticks, 0, "draw resets after firing");
     assert_eq!(
-        shoot_cooldown, 40,
-        "a fired shot consumes the full cooldown"
+        aux.attack_time, 40,
+        "Normal difficulty uses 40-tick cooldown"
     );
 }
 
-/// Cooldown 1 stages nothing this tick even with a clear segment.
+/// Cooling BoneThrower decrements attack_time and fires nothing.
 #[test]
 fn cooling_hurler_stages_nothing() {
     let mut state = authority();
@@ -930,7 +955,7 @@ fn cooling_hurler_stages_nothing() {
             hostile_record(11, [0.5, 1.0, 0.5], HURLER, 20, 0),
         ],
     );
-    stage_hostile_runtime(&mut context, 11, 1, false);
+    stage_hostile_aux(&mut context, 11, cooling_aux(5));
     observe_corridor(&mut context, 0, 10);
     let plan = provider::plan(&context).expect("action plan");
     let report = provider::apply(&mut context, plan).expect("action apply");
@@ -941,16 +966,17 @@ fn cooling_hurler_stages_nothing() {
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
         .expect("preset runtime");
-    let ActorAux::Hostile { shoot_cooldown, .. } = runtime.aux else {
+    let ActorAux::Hostile(aux) = runtime.aux else {
         panic!("hostile aux");
     };
     assert_eq!(
-        shoot_cooldown, 1,
-        "the producer never drains shoot cooldowns"
+        aux.attack_time, 4,
+        "cooling tick decrements attack_time by 1"
     );
+    assert_eq!(aux.bow_draw_ticks, 0);
 }
 
-/// A stone cell on the eye segment blocks the shot; the cooldown stays ready.
+/// A stone cell on the eye segment blocks the shot even when fully drawn.
 #[test]
 fn blocked_line_of_sight_stages_nothing() {
     let mut state = authority();
@@ -964,6 +990,7 @@ fn blocked_line_of_sight_stages_nothing() {
             hostile_record(11, [0.5, 1.0, 0.5], HURLER, 20, 0),
         ],
     );
+    stage_hostile_aux(&mut context, 11, ready_to_fire_aux());
     observe_corridor(&mut context, 0, 10);
     observe(&mut context, domain::BlockPos::new(5, 2, 0), STONE);
     let plan = provider::plan(&context).expect("action plan");
@@ -971,12 +998,17 @@ fn blocked_line_of_sight_stages_nothing() {
     assert_eq!(report.examined, 0, "blocked shots are never admitted");
     assert_eq!(report.applied, 0);
     assert!(context.read().projectiles().is_empty());
-    assert!(
-        context
-            .read()
-            .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
-            .is_none(),
-        "a refused shot consumes no cooldown"
+    let runtime = context
+        .read()
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
+        .expect("runtime");
+    let ActorAux::Hostile(aux) = runtime.aux else {
+        panic!("hostile aux");
+    };
+    assert_eq!(aux.see_time, -1, "visibility flip resets then decrements");
+    assert_eq!(
+        aux.attack_time, -1,
+        "blocked shot does not consume cooldown"
     );
 }
 
@@ -996,12 +1028,12 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
             hostile_record(11, [0.5, 1.0, 0.5], HURLER, 20, 0),
         ],
     );
+    stage_hostile_aux(&mut context, 11, ready_to_fire_aux());
     observe_corridor(&mut context, 0, 10);
     let plan = provider::plan(&context).expect("action plan");
     assert_eq!(plan.melee_batch().entries().len(), 0);
-    // Occupy the whole 64-deep rehash window behind the admitted shot.
     let owner = ActorKey::Hostile(domain::HostileId::try_new(11).unwrap());
-    let eye = FiniteVec3::try_new([0.5, 1.0 + EYE_HEIGHT, 0.5]).expect("eye");
+    let eye = FiniteVec3::try_new([0.5, 1.0 + BONE_THROWER_EYE_HEIGHT, 0.5]).expect("eye");
     for _ in 0..64 {
         let id = projectiles::derive_spawn_id(
             &context,
@@ -1033,16 +1065,21 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
     assert_eq!(report.applied, 0, "the refused shot stages no shard");
     assert_eq!(report.rejected, 1, "the refused shot counts rejected");
     assert_eq!(context.read().projectiles().len(), 64, "no eviction either");
-    assert!(
-        context
-            .read()
-            .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
-            .is_none(),
-        "a refused spawn consumes no cooldown"
+    let runtime = context
+        .read()
+        .runtime(ActorKey::Hostile(domain::HostileId::try_new(11).unwrap()))
+        .expect("runtime");
+    let ActorAux::Hostile(aux) = runtime.aux else {
+        panic!("hostile aux");
+    };
+    assert_eq!(
+        aux.bow_draw_ticks, 20,
+        "a refused spawn preserves draw state and consumes no cooldown"
     );
+    assert_eq!(aux.attack_time, -1);
 }
 
-/// A candidate that goes stale before apply (cooldown now nonzero) stages
+/// A candidate that goes stale before apply (draw state reset) stages
 /// nothing for that intent without an error.
 #[test]
 fn stale_cooldown_at_apply_stages_nothing() {
@@ -1057,9 +1094,10 @@ fn stale_cooldown_at_apply_stages_nothing() {
             hostile_record(11, [0.5, 1.0, 0.5], HURLER, 20, 0),
         ],
     );
+    stage_hostile_aux(&mut context, 11, ready_to_fire_aux());
     observe_corridor(&mut context, 0, 10);
     let plan = provider::plan(&context).expect("action plan");
-    stage_hostile_runtime(&mut context, 11, 5, false);
+    stage_hostile_aux(&mut context, 11, cooling_aux(5));
     let report = provider::apply(&mut context, plan).expect("action apply");
     assert_eq!(report.applied, 0);
     assert_eq!(report.rejected, 1, "the stale intent counts rejected");
@@ -1206,11 +1244,13 @@ fn geometry_shot_planning_refuses_unrepresentable_eyes() {
             let mut ctx = TickContext::harness(&mut state, TickBudget::full());
             stage_environment(&mut ctx, NOON);
             let mut hostile = [0.5, 1.0, 0.5];
-            let mut target = [10.5, 1.0, 0.5];
+            let mut target = [5.5, 1.0, 0.5];
             if bad_hostile {
                 hostile[axis] = i32::MAX as f32;
+                target[axis] = i32::MAX as f32;
             } else {
                 target[axis] = i32::MAX as f32;
+                hostile[axis] = i32::MAX as f32;
             }
             stage_actors(
                 &mut ctx,
@@ -1219,7 +1259,7 @@ fn geometry_shot_planning_refuses_unrepresentable_eyes() {
                     player_record(session, 1, Dimension::OVERWORLD, target, 20),
                 ],
             );
-            stage_hostile_runtime(&mut ctx, 11, 0, false);
+            stage_hostile_aux(&mut ctx, 11, ready_to_fire_aux());
             let before = geometry_snapshot(&ctx);
             let events = ctx.events().to_vec();
             assert!(matches!(
@@ -1245,6 +1285,7 @@ fn geometry_negative_clear_shot_remains_admitted() {
             player_record(session, 1, Dimension::OVERWORLD, [-0.5, 1.0, 0.5], 20),
         ],
     );
+    stage_hostile_aux(&mut ctx, 11, ready_to_fire_aux());
     observe_corridor(&mut ctx, -11, -1);
     let plan = provider::plan(&ctx).unwrap();
     let report = provider::apply(&mut ctx, plan).unwrap();

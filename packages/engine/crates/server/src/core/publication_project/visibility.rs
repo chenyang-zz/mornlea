@@ -171,12 +171,11 @@ pub(super) fn classify_entities(actors: &[ActorRecord]) -> Entities {
 }
 
 /// Maps the storage hostile kind byte onto the closed domain kind through
-/// the shared kind constants the hostile provider owns.
+/// the shared mob kind table.
 fn hostile_kind_of(kind: u8) -> Option<HostileKind> {
-    match kind {
-        crate::rules::hostile_actors::NIGHTWALKER => Some(HostileKind::Nightwalker),
-        crate::rules::hostile_actors::HURLER => Some(HostileKind::BoneThrower),
-        _ => None,
+    match crate::rules::mobs::HostileKind::from_wire(kind)? {
+        crate::rules::mobs::HostileKind::Nightwalker => Some(HostileKind::Nightwalker),
+        crate::rules::mobs::HostileKind::BoneThrower => Some(HostileKind::BoneThrower),
     }
 }
 

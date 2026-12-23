@@ -4,7 +4,9 @@
 //! freezes post-motion geometry, builds all intents before any cooldown write,
 //! then validates live identity and stages each successful hit atomically.
 
-use domain::items::{ITEM_BONE, ITEM_BOW, ITEM_BROKEN_BOW, ITEM_NONE, ITEM_ROTTEN_FLESH};
+use domain::items::{
+    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_BROKEN_BOW, ITEM_NONE, ITEM_ROTTEN_FLESH,
+};
 use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
     MotionState, MotionStateParts, RoutedEvent, SurvivalState, SurvivalStateParts,
@@ -28,6 +30,7 @@ use crate::rules::{combat, inventory};
 const MAX_ACTORS: usize = 104;
 const MAX_INTENTS: usize = 72;
 const REACH: f32 = 3.0;
+#[cfg(test)]
 const WALKER_KIND: u8 = 0;
 
 #[derive(Clone)]
@@ -165,7 +168,7 @@ pub(crate) use self::deaths::death_candidates;
 use self::deaths::{ANCHOR_RESPAWN_Y, settle_deaths};
 mod loot;
 #[cfg(test)]
-use self::loot::{clamp_block_to_chunk, hurler_rolls};
+use self::loot::{bone_thrower_rolls, clamp_block_to_chunk, nightwalker_rotten_flesh_count};
 pub(crate) use self::loot::{death_block, drop_player_stack};
 use self::loot::{death_origin, hostile_loot_batch, ring_order_key};
 #[cfg(test)]

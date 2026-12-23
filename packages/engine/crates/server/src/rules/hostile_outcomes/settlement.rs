@@ -243,7 +243,11 @@ pub(super) fn settle_intent(
             body.health = new_health;
             body.velocity = moved;
             body.hurt_cooldown = gate.next_cooldown as u8;
+            body.no_action_ticks = 0;
             victim_runtime.combat.last_hurt = gate.next_last_hurt;
+            if let ActorAux::Hostile(aux) = &mut victim_runtime.aux {
+                aux.no_action_ticks = 0;
+            }
             (health, gate.damage)
         }
         ActorBody::Passive(body) => {
@@ -366,7 +370,14 @@ pub(super) fn settle_intent(
         }
         (ActorBody::Hostile(body), ActorKey::Hostile(_)) => {
             body.attack_cooldown = 20;
+            body.no_action_ticks = 0;
             parts.push(RuleEffect::Actor(attacker));
+            if let Some(mut runtime) = view.runtime(frozen_attacker.key).cloned() {
+                if let ActorAux::Hostile(aux) = &mut runtime.aux {
+                    aux.no_action_ticks = 0;
+                }
+                parts.push(RuleEffect::Runtime(runtime));
+            }
         }
         _ => return Ok(false),
     }

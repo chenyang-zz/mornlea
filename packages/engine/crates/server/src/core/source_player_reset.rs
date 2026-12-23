@@ -372,12 +372,9 @@ mod tests {
                 }
                 2 => runtime.key = ActorKey::Player(SessionKey::from_raw(2).unwrap()),
                 3 => {
-                    runtime.aux = ActorAux::Hostile {
-                        no_action_ticks: 1,
-                        fire_ticks: 0,
-                        shoot_cooldown: 2,
-                        fresh: true,
-                    }
+                    let mut aux = crate::core::contracts::HostileAux::restored(1, 0);
+                    aux.fresh = true;
+                    runtime.aux = ActorAux::Hostile(aux);
                 }
                 4 => actor.lifecycle = ActorLifecycle::Pending,
                 5 => actor.lifecycle = ActorLifecycle::Respawning,

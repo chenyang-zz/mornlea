@@ -65,7 +65,6 @@ fn window_origin(center: BlockPos) -> Result<[i32; 3], ServerError> {
 
 /// Reports whether `pos` has an unobstructed vertical line to open sky (`sky_light == 15`).
 /// Uses `highest_non_air` to prune upward scans immediately on ready chunks.
-#[allow(dead_code)]
 pub(crate) fn can_see_sky(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -104,7 +103,6 @@ pub(crate) fn can_see_sky(
 
 /// Computes local block light (`0..=15`) at `center` over a 29x29x29 window using
 /// one chunk-grouped box fill and descending-level bucket BFS.
-#[allow(dead_code)]
 pub(crate) fn local_block_light(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -150,7 +148,6 @@ pub(crate) fn local_block_light(
 /// Computes local sky light (`0..=15`) at `center`.
 /// Fast-paths to `15` when `can_see_sky(center)` holds; otherwise seeds direct-sky cells
 /// across the 29x29 column footprint and propagates via descending-level bucket BFS.
-#[allow(dead_code)]
 pub(crate) fn local_sky_light(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

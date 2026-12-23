@@ -1,4 +1,5 @@
 use super::*;
+use crate::rules::mobs::{HostileKind, splitmix64};
 
 /// One whole player slot at one ring candidate (`placeDeathDrops`). Only a
 /// successful cumulative preview clears the slot; durable armor keeps its
@@ -28,7 +29,6 @@ pub(crate) fn drop_player_stack(
         vec![*stack],
         pickup_delay,
     ) else {
-        // An unbatchable stack stays with the player through respawn.
         return;
     };
     if rehearsal.try_insert(&batch).is_ok() {
@@ -36,63 +36,71 @@ pub(crate) fn drop_player_stack(
         *stack = ItemStack::default();
     }
 }
-/// Bone-thrower kind. Only the Go `HostileKindBoneThrower` (`1` in
-/// `packages/shared/network/protocol/message_hostile.go`) hurls bones and
-/// drops the deterministic pair below; every other kind drops walker flesh.
-pub(super) const HURLER_KIND: u8 = 1;
-/// Hurler drop salt (`HostileHurlerDropSalt`,
-/// `packages/server/updates/sampler.go`).
-pub(super) const HURLER_DROP_SALT: u64 = 0x4855_524C_4452_4F50;
-/// `Sampler.SplitMix64` (`packages/server/updates/sampler.go`), the shared
-/// integer hash primitive of every random face. Each provider keeps its own
-/// copy beside the chain that consumes it.
-pub(super) fn splitmix64(x: u64) -> u64 {
-    let mut x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
-/// One hurler kill roll over (`seed`, `world_time`, `id`)
-/// (`HostileHurlerDropRolls`, `packages/server/updates/sampler.go`): bones
-/// `0..2` from `hash % 3`, then the bow `1/8` from the next chain value. The
-/// pair is drawn once per kill and never re-rolled on a refused placement.
-pub(super) fn hurler_rolls(seed: i64, world_time: u64, id: u64) -> (u8, bool) {
-    let mut hash = splitmix64(seed as u64 ^ HURLER_DROP_SALT);
+
+const NIGHTWALKER_DROP_SALT: u64 = 0x5741_4C4B_4452_4F50;
+const BONE_THROWER_DROP_SALT: u64 = 0x4855_524C_4452_4F50;
+const BOW_DROP_NUMERATOR: u64 = 85;
+const BOW_DROP_DENOMINATOR: u64 = 1000;
+
+/// Deterministic Horizon Zombie loot roll: `0..=2` rotten flesh.
+pub(super) fn nightwalker_rotten_flesh_count(seed: i64, world_time: u64, id: u64) -> u8 {
+    let mut hash = splitmix64((seed as u64) ^ NIGHTWALKER_DROP_SALT);
     hash = splitmix64(hash ^ world_time);
     hash = splitmix64(hash ^ id);
-    (
-        u8::try_from(hash % 3).expect("modulo three fits"),
-        splitmix64(hash) & 7 == 0,
-    )
+    (hash % 3) as u8
 }
-/// One hostile death batch (`hostileDeathBatch`,
-/// `packages/server/sim/entity/hostile.go`): walkers one rotten flesh, hurlers
-/// the deterministic bone/bow pair with an empty batch when both rolls miss.
+
+/// Deterministic Horizon Skeleton loot rolls: `0..=2` bones, `0..=2` arrows,
+/// and `85/1000` (`8.5%`) intact bow.
+pub(super) fn bone_thrower_rolls(seed: i64, world_time: u64, id: u64) -> (u8, u8, bool) {
+    let mut hash = splitmix64((seed as u64) ^ BONE_THROWER_DROP_SALT);
+    hash = splitmix64(hash ^ world_time);
+    hash = splitmix64(hash ^ id);
+    let bones = (hash % 3) as u8;
+    hash = splitmix64(hash);
+    let arrows = (hash % 3) as u8;
+    hash = splitmix64(hash);
+    let bow = (hash % BOW_DROP_DENOMINATOR) < BOW_DROP_NUMERATOR;
+    (bones, arrows, bow)
+}
+
+/// Deterministic Horizon hostile death drop batch for one killed hostile.
 pub(super) fn hostile_loot_batch(kind: u8, seed: i64, world_time: u64, id: u64) -> Vec<ItemStack> {
-    if kind != HURLER_KIND {
-        return vec![ItemStack {
-            item: ITEM_ROTTEN_FLESH,
-            count: 1,
-            durability: 0,
-        }];
+    if HostileKind::from_wire(kind) == Some(HostileKind::BoneThrower) {
+        let (bones, arrows, bow) = bone_thrower_rolls(seed, world_time, id);
+        let mut batch = Vec::with_capacity(3);
+        if bones > 0 {
+            batch.push(ItemStack {
+                item: ITEM_BONE,
+                count: bones,
+                durability: 0,
+            });
+        }
+        if arrows > 0 {
+            batch.push(ItemStack {
+                item: ITEM_ARROW,
+                count: arrows,
+                durability: 0,
+            });
+        }
+        if bow {
+            batch.push(ItemStack {
+                item: ITEM_BOW,
+                count: 1,
+                durability: domain::durability_max(ITEM_BOW).expect("bow durability"),
+            });
+        }
+        return batch;
     }
-    let (bones, bow) = hurler_rolls(seed, world_time, id);
-    let mut batch = Vec::with_capacity(2);
-    if bones > 0 {
-        batch.push(ItemStack {
-            item: ITEM_BONE,
-            count: bones,
-            durability: 0,
-        });
+    let flesh = nightwalker_rotten_flesh_count(seed, world_time, id);
+    if flesh == 0 {
+        return Vec::new();
     }
-    if bow {
-        batch.push(ItemStack {
-            item: ITEM_BOW,
-            count: 1,
-            durability: domain::durability_max(ITEM_BOW).expect("bow durability"),
-        });
-    }
-    batch
+    vec![ItemStack {
+        item: ITEM_ROTTEN_FLESH,
+        count: flesh,
+        durability: 0,
+    }]
 }
 
 #[cfg(test)]

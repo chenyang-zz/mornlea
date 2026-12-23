@@ -2112,12 +2112,8 @@ fn ctx_reset_rejects_missing_or_mismatched_pair() {
                 })
             }
             6 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    no_action_ticks: 1,
-                    fire_ticks: 0,
-                    shoot_cooldown: 2,
-                    fresh: true,
-                }
+                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux =
+                    ActorAux::Hostile(HostileAux::restored(1, 0))
             }
             7 => c.actors[slot].lifecycle = ActorLifecycle::Pending,
             8 => c.actors[slot].lifecycle = ActorLifecycle::Respawning,
@@ -2601,12 +2597,8 @@ fn ctx_recover_refusals_preserve_owned_state() {
                     ctx_scan(super::super::pending_restore::RestoreKind::Player, false);
             }
             9 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    no_action_ticks: 1,
-                    fire_ticks: 0,
-                    shoot_cooldown: 2,
-                    fresh: true,
-                }
+                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux =
+                    ActorAux::Hostile(HostileAux::restored(1, 0))
             }
             10 => {
                 book.entries.get_mut(&s).unwrap().restore =
@@ -2855,12 +2847,8 @@ fn ctx_death_refusals_preserve_owners() {
                 }
             }
             10 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    no_action_ticks: 1,
-                    fire_ticks: 0,
-                    shoot_cooldown: 2,
-                    fresh: true,
-                }
+                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux =
+                    ActorAux::Hostile(HostileAux::restored(1, 0))
             }
             11 => {
                 incomplete = Some(ctx_scan(
@@ -3995,12 +3983,8 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
             }
             5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    no_action_ticks: 1,
-                    fire_ticks: 0,
-                    shoot_cooldown: 2,
-                    fresh: true,
-                }
+                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux =
+                    ActorAux::Hostile(HostileAux::restored(1, 0))
             }
             7 => {
                 c.actors[slot].motion = MotionState::new(domain::MotionStateParts {
@@ -4320,12 +4304,8 @@ fn ctx_trample_refusal_and_prefix_drop() {
             }
             5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    no_action_ticks: 1,
-                    fire_ticks: 0,
-                    shoot_cooldown: 2,
-                    fresh: true,
-                }
+                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux =
+                    ActorAux::Hostile(HostileAux::restored(1, 0))
             }
             7 => c.actors[slot].motion = ctx_trample_motion([f32::MAX, 64., 8.5], true),
             8 | 9 => {
@@ -4617,12 +4597,8 @@ fn ctx_snow_quiet_and_refusal_precedence() {
             }
             5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    no_action_ticks: 1,
-                    fire_ticks: 0,
-                    shoot_cooldown: 2,
-                    fresh: true,
-                }
+                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux =
+                    ActorAux::Hostile(HostileAux::restored(1, 0))
             }
             7 | 8 => {
                 c.authority.phase = ServerPhase::Closed;
@@ -5119,12 +5095,8 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                 Err(invalid)
             }
             _ => {
-                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    no_action_ticks: 1,
-                    fire_ticks: 0,
-                    shoot_cooldown: 2,
-                    fresh: true,
-                };
+                c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux =
+                    ActorAux::Hostile(HostileAux::restored(1, 0));
                 Err(invalid)
             }
         };

@@ -90,12 +90,7 @@ impl AuthorityState {
             )?);
             let runtime = neutral_runtime(
                 key,
-                ActorAux::Hostile {
-                    no_action_ticks: body.no_action_ticks,
-                    fire_ticks: body.fire_ticks,
-                    shoot_cooldown: 0,
-                    fresh: false,
-                },
+                ActorAux::Hostile(HostileAux::restored(body.no_action_ticks, body.fire_ticks)),
             );
             runtimes.insert(key, runtime);
         }
@@ -229,7 +224,7 @@ impl AuthorityState {
                 return Err(OWNERSHIP);
             }
             match (actor.key, &actor.body, &runtime.aux) {
-                (ActorKey::Hostile(id), ActorBody::Hostile(body), ActorAux::Hostile { .. })
+                (ActorKey::Hostile(id), ActorBody::Hostile(body), ActorAux::Hostile(_))
                     if id.get() == body.id =>
                 {
                     if actor.lifecycle == ActorLifecycle::Active {

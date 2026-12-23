@@ -5,14 +5,12 @@ pub(crate) mod light;
 pub(crate) mod loot;
 
 /// Typed wire-level hostile mob species.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum HostileKind {
     Nightwalker,
     BoneThrower,
 }
 
-#[allow(dead_code)]
 impl HostileKind {
     pub(crate) const fn from_wire(raw: u8) -> Option<Self> {
         match raw {
@@ -38,7 +36,6 @@ impl HostileKind {
 }
 
 /// Static Horizon `5c0aadc` mob attribute profile.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MobProfile {
     pub(crate) max_health: f32,
@@ -48,12 +45,20 @@ pub(crate) struct MobProfile {
     pub(crate) follow_range: f32,
     pub(crate) burns_in_daylight: bool,
     pub(crate) removed_when_far: bool,
-    pub(crate) walk_speed_scale: f32,
+    pub(crate) attr_speed: f32,
+}
+
+impl MobProfile {
+    /// Horizon `control.rs:269-272` + `living.rs`: `set_speed(eff)` sets both `speed` and `zza`,
+    /// producing horizontal acceleration proportional to `eff * eff.min(1.0)` against the player
+    /// `0.1 * 0.98 = 0.098` baseline.
+    pub(crate) fn scaled_walk_speed(self, player_walk_speed: f32, goal_multiplier: f32) -> f32 {
+        let eff = (self.attr_speed * goal_multiplier).max(0.0);
+        player_walk_speed * (eff * eff.min(1.0) / 0.098)
+    }
 }
 
 /// Horizon `5c0aadc` Zombie baseline mapped to Nightwalker.
-/// `walk_speed_scale` maps attribute `0.23` (`zza = 0.23`) against player `0.1 * 0.98`.
-#[allow(dead_code)]
 pub(crate) const NIGHTWALKER_PROFILE: MobProfile = MobProfile {
     max_health: 20.0,
     width: 0.6,
@@ -62,12 +67,10 @@ pub(crate) const NIGHTWALKER_PROFILE: MobProfile = MobProfile {
     follow_range: 35.0,
     burns_in_daylight: true,
     removed_when_far: true,
-    walk_speed_scale: (0.23 * 0.23) / 0.098,
+    attr_speed: 0.23,
 };
 
 /// Horizon `5c0aadc` Skeleton baseline mapped to Bone Thrower.
-/// `walk_speed_scale` maps attribute `0.25` (`zza = 0.25`) against player `0.1 * 0.98`.
-#[allow(dead_code)]
 pub(crate) const BONE_THROWER_PROFILE: MobProfile = MobProfile {
     max_health: 20.0,
     width: 0.6,
@@ -76,11 +79,10 @@ pub(crate) const BONE_THROWER_PROFILE: MobProfile = MobProfile {
     follow_range: 16.0,
     burns_in_daylight: true,
     removed_when_far: true,
-    walk_speed_scale: (0.25 * 0.25) / 0.098,
+    attr_speed: 0.25,
 };
 
 /// Horizon `5c0aadc` Cow baseline (`crates/horizon-client/src/mobs.rs:5631-5642`).
-/// `walk_speed_scale` maps attribute `0.20` (`zza = 0.20`) against player `0.1 * 0.98`.
 #[allow(dead_code)]
 pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     max_health: 10.0,
@@ -90,11 +92,10 @@ pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     follow_range: 16.0,
     burns_in_daylight: false,
     removed_when_far: false,
-    walk_speed_scale: (0.20 * 0.20) / 0.098,
+    attr_speed: 0.20,
 };
 
 /// Shared deterministic SplitMix64 mixer.
-#[allow(dead_code)]
 pub(crate) const fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -103,13 +104,11 @@ pub(crate) const fn splitmix64(mut x: u64) -> u64 {
 }
 
 /// Maps the top 24 bits of `hash` uniformly into `[0.0, 1.0)`.
-#[allow(dead_code)]
 pub(crate) fn roll_f32(hash: u64) -> f32 {
     ((hash >> 40) as u32) as f32 / (1u32 << 24) as f32
 }
 
 /// Normalizes an angle in radians into `[-pi, pi)`.
-#[allow(dead_code)]
 pub(crate) fn normalize_yaw(yaw: f32) -> f32 {
     let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
     if normalized < 0.0 {
@@ -127,7 +126,6 @@ pub(crate) fn horizontal_distance_sq(from: [f32; 3], to: [f32; 3]) -> f32 {
 }
 
 /// Squared Euclidean distance in 3D.
-#[allow(dead_code)]
 pub(crate) fn distance_sq_3d(from: [f32; 3], to: [f32; 3]) -> f32 {
     let dx = to[0] - from[0];
     let dy = to[1] - from[1];
@@ -137,7 +135,6 @@ pub(crate) fn distance_sq_3d(from: [f32; 3], to: [f32; 3]) -> f32 {
 
 /// Horizon `Mob::within_melee_range` (`crates/horizon-client/src/mobs/goals.rs:770-776`,
 /// `mobs.rs:4002-4011`): horizontal AABB inflation by `sqrt(2.04) - 0.6` and strict box overlap.
-#[allow(dead_code)]
 pub(crate) fn within_melee_range(
     attacker_pos: [f32; 3],
     attacker_width: f32,
@@ -166,7 +163,6 @@ pub(crate) fn within_melee_range(
 
 /// Horizon chunk-scaled mob category cap (`(category_limit * spawnable_chunks / 289).max(1)`),
 /// bounded by `hard_ceiling` and zero when no chunks are spawnable.
-#[allow(dead_code)]
 pub(crate) const fn spawn_category_cap(
     category_limit: usize,
     spawnable_chunks: usize,
@@ -224,6 +220,18 @@ mod tests {
         assert_eq!(COW_PROFILE.follow_range, 16.0);
         assert!(!COW_PROFILE.burns_in_daylight);
         assert!(!COW_PROFILE.removed_when_far);
+        assert_eq!(NIGHTWALKER_PROFILE.attr_speed, 0.23);
+        assert_eq!(BONE_THROWER_PROFILE.attr_speed, 0.25);
+        assert_eq!(COW_PROFILE.attr_speed, 0.20);
+        let expected_walker = 4.3 * (0.23 * 0.23 / 0.098);
+        assert!((NIGHTWALKER_PROFILE.scaled_walk_speed(4.3, 1.0) - expected_walker).abs() < 1e-5);
+        assert_eq!(NIGHTWALKER_PROFILE.scaled_walk_speed(4.3, -1.0), 0.0);
+        let clamped_eff = 1.25_f32;
+        assert!(
+            (BONE_THROWER_PROFILE.scaled_walk_speed(4.3, 5.0) - 4.3 * (clamped_eff * 1.0 / 0.098))
+                .abs()
+                < 1e-4
+        );
     }
 
     #[test]
