@@ -756,3 +756,167 @@ fn dual_dimensions_isolate_support_and_random_tick_mutations() {
     assert_eq!(ctx.read().block(Dimension::DEPTHS, sg), Some(AIR));
     assert_eq!(ctx.read().block(Dimension::DEPTHS, t), Some(AIR));
 }
+
+#[test]
+fn support_overflow_from_changed_cells_persists_and_drains_next_tick() {
+    let dim = Dimension::OVERWORLD;
+    let key = ChunkKey {
+        dimension: dim,
+        pos: ChunkPos::new(0, 0),
+    };
+
+    let mut cells = Vec::new();
+    for y in 0..16 {
+        for z in 0..16 {
+            for x in 0..16 {
+                cells.push((BlockPos::new(x, y, z), STONE));
+            }
+        }
+    }
+    let torch_base = BlockPos::new(0, 20, 0);
+    let torch_pos = BlockPos::new(0, 21, 0);
+    let door_base = BlockPos::new(2, 20, 0);
+    let door_lower = BlockPos::new(2, 21, 0);
+    let door_upper = BlockPos::new(2, 22, 0);
+    let crop_base = BlockPos::new(4, 20, 0);
+    let crop_pos = BlockPos::new(4, 21, 0);
+    cells.extend_from_slice(&[
+        (torch_base, STONE),
+        (torch_pos, TORCH_STANDING),
+        (door_base, STONE),
+        (door_lower, DOOR_LOWER_SOUTH_CLOSED),
+        (door_upper, DOOR_UPPER),
+        (crop_base, FARMLAND_WET),
+        (crop_pos, WHEAT_MATURE),
+    ]);
+
+    let mut state = authority();
+    {
+        let mut ctx = TickContext::restage_full(&mut state);
+        ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, make_chunk(&cells)).unwrap());
+        ctx.stage(RuleEffect::Environment(env(1, 0, Weather::Clear, 6000, 0)))
+            .unwrap();
+        for y_range in [0..8, 8..16] {
+            let mut writes = Vec::with_capacity(2048);
+            for y in y_range {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let old = ctx.read().observation(dim, BlockPos::new(x, y, z)).unwrap();
+                        writes.push(BlockWrite::try_new(old, DIRT).unwrap());
+                    }
+                }
+            }
+            ctx.transaction()
+                .try_system(SystemRule::Support, writes)
+                .unwrap();
+        }
+        let tail_writes = vec![
+            BlockWrite::try_new(ctx.read().observation(dim, torch_base).unwrap(), AIR).unwrap(),
+            BlockWrite::try_new(ctx.read().observation(dim, door_base).unwrap(), AIR).unwrap(),
+            BlockWrite::try_new(ctx.read().observation(dim, crop_base).unwrap(), DIRT).unwrap(),
+        ];
+        ctx.transaction()
+            .try_system(SystemRule::Support, tail_writes)
+            .unwrap();
+
+        let report = supports::run(&mut ctx, support_call()).unwrap();
+        assert_eq!(report.examined, 4096);
+        assert_eq!(report.carried, 3);
+        assert_eq!(ctx.read().block(dim, torch_pos), Some(TORCH_STANDING));
+        assert_eq!(
+            ctx.read().block(dim, door_lower),
+            Some(DOOR_LOWER_SOUTH_CLOSED)
+        );
+        assert_eq!(ctx.read().block(dim, door_upper), Some(DOOR_UPPER));
+        assert_eq!(ctx.read().block(dim, crop_pos), Some(WHEAT_MATURE));
+
+        let residents = ctx.resident_snapshot();
+        drop(ctx);
+        state.commit_residents(residents);
+    }
+
+    state.advance_tick_full().unwrap();
+    let settled = state.settled_read().unwrap();
+    assert_eq!(settled.block(dim, torch_pos), Some(AIR));
+    assert_eq!(settled.block(dim, door_lower), Some(AIR));
+    assert_eq!(settled.block(dim, door_upper), Some(AIR));
+    assert_eq!(settled.block(dim, crop_pos), Some(AIR));
+    let drops = settled.drops(key);
+    assert_eq!(
+        drops.iter().filter(|d| d.stack.item == ITEM_TORCH).count(),
+        1
+    );
+    assert_eq!(
+        drops.iter().filter(|d| d.stack.item == ITEM_DOOR).count(),
+        1
+    );
+    assert!(drops.iter().any(|d| d.stack.item == ITEM_WHEAT));
+    assert!(drops.iter().any(|d| d.stack.item == ITEM_WHEAT_SEEDS));
+}
+
+#[test]
+fn support_overflow_from_propagation_persists_and_drains_next_tick() {
+    let dim = Dimension::OVERWORLD;
+    let key = ChunkKey {
+        dimension: dim,
+        pos: ChunkPos::new(0, 0),
+    };
+
+    let mut prop_cells = Vec::new();
+    let mut grass_positions = Vec::with_capacity(2050);
+    for layer in 0..9 {
+        let y = layer * 3;
+        for z in 0..16 {
+            for x in 0..16 {
+                if grass_positions.len() == 2050 {
+                    break;
+                }
+                let base = BlockPos::new(x, y, z);
+                grass_positions.push(base);
+                prop_cells.push((base, GRASS));
+                prop_cells.push((BlockPos::new(x, y + 1, z), SHORT_GRASS));
+            }
+        }
+    }
+    let stacked_positions: Vec<BlockPos> = grass_positions[2046..]
+        .iter()
+        .map(|p| BlockPos::new(p.x(), p.y() + 2, p.z()))
+        .collect();
+    for &pos in &stacked_positions {
+        prop_cells.push((pos, SHORT_GRASS));
+    }
+
+    let mut state = authority();
+    {
+        let mut ctx = TickContext::restage_full(&mut state);
+        ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, make_chunk(&prop_cells)).unwrap());
+        ctx.stage(RuleEffect::Environment(env(1, 0, Weather::Clear, 6000, 0)))
+            .unwrap();
+        let writes: Vec<BlockWrite> = grass_positions
+            .iter()
+            .map(|&pos| {
+                BlockWrite::try_new(ctx.read().observation(dim, pos).unwrap(), DIRT).unwrap()
+            })
+            .collect();
+        ctx.transaction()
+            .try_system(SystemRule::Support, writes)
+            .unwrap();
+
+        let report = supports::run(&mut ctx, support_call()).unwrap();
+        assert_eq!(report.examined, 4096);
+        assert_eq!(report.carried, 4);
+        for &pos in &stacked_positions {
+            assert_eq!(ctx.read().block(dim, pos), Some(SHORT_GRASS));
+        }
+
+        let residents = ctx.resident_snapshot();
+        drop(ctx);
+        state.commit_residents(residents);
+    }
+
+    state.advance_tick_full().unwrap();
+    let settled = state.settled_read().unwrap();
+    for &pos in &stacked_positions {
+        assert_eq!(settled.block(dim, pos), Some(AIR));
+    }
+}
