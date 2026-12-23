@@ -5448,14 +5448,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         eating: None,
                         bow: None,
                         path: None,
-                        aux: ActorAux::Passive {
-                            home: BlockPos::new(44, 65, 8),
-                            flee_ticks: 0,
-                            flee_from: None,
-                            graze_ticks: 0,
-                            graze_at: None,
-                            fresh: false,
-                        },
+                        aux: ActorAux::Passive(PassiveAux::restored()),
                     }))
                     .unwrap();
             }

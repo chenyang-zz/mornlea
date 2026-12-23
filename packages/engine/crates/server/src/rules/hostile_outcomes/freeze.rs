@@ -140,7 +140,7 @@ pub(super) fn freeze_with_limits(
                 )
             }
             (ActorBody::Passive(body), ActorKey::Passive(_)) => {
-                if !matches!(runtime.aux, ActorAux::Passive { .. }) {
+                if !matches!(runtime.aux, ActorAux::Passive(_)) {
                     return Err(ServerError::Internal {
                         invariant: "combat passive runtime",
                     });

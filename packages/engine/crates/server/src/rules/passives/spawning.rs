@@ -1,7 +1,13 @@
 use super::*;
 
-/// Active passive keys in ascending stable-id order, the deterministic
-/// collection shape the Go set maintains (`passiveSet`, `passive.go`).
+const PASSIVE_SPAWN_SALT: u64 = 0x5041_5353_5350_574E;
+const SPAWN_MIN_DISTANCE_SQ: f32 = 24.0 * 24.0;
+const SPAWN_MAX_DISTANCE_SQ: f32 = 128.0 * 128.0;
+const SPAWN_CHUNK_DISTANCE_SQ: f64 = 128.0 * 128.0;
+const SPAWN_ANCHOR_CHUNK_RADIUS: i64 = 8;
+const MAX_PACK_SIZE: u64 = 4;
+
+/// Active passive keys in ascending stable-id order.
 pub(super) fn resident_keys(ctx: &TickContext<'_>) -> Vec<ActorKey> {
     let mut keys: Vec<ActorKey> = ctx
         .read()
@@ -15,39 +21,19 @@ pub(super) fn resident_keys(ctx: &TickContext<'_>) -> Vec<ActorKey> {
     keys.sort();
     keys
 }
-/// Restores residents whose runtime lane is absent: a save body owns no
-/// transient lane (`PassiveMob`, `storage`), so the admission builds
-/// the frozen zeroed defaults and re-anchors home at the loaded position,
-/// exactly the transient discipline of `RestorePassive` (`passive.go`): no
-/// restart can resurrect a flee or graze event.
+
+/// Admits runtime-less restored passives with fresh zeroed AI state.
 pub(super) fn admit_residents(
     ctx: &mut TickContext<'_>,
+    keys: &[ActorKey],
     report: &mut PhaseReport,
     mut snow: Option<&mut PassiveSnowBook>,
 ) -> Result<(), ServerError> {
-    for key in resident_keys(ctx) {
+    for &key in keys {
         if ctx.read().runtime(key).is_some() {
             continue;
         }
-        let Some(record) = ctx.read().actor(key).cloned() else {
-            continue;
-        };
-        let position = record.motion.position().get();
-        stage_runtime(
-            ctx,
-            key,
-            ActorAux::Passive {
-                home: block_of(position),
-                flee_ticks: 0,
-                flee_from: None,
-                graze_ticks: 0,
-                graze_at: None,
-                fresh: false,
-            },
-        )?;
-        // A runtime-less restore is a fresh admission: the same id cannot
-        // inherit a stale tracker. The reset lands only after the runtime
-        // staged successfully, and the pending coordinates always survive.
+        stage_runtime(ctx, key, ActorAux::Passive(PassiveAux::restored()))?;
         if let Some(book) = snow.as_deref_mut()
             && let ActorKey::Passive(id) = key
         {
@@ -57,123 +43,280 @@ pub(super) fn admit_residents(
     }
     Ok(())
 }
-/// One candidate per tick, every necessary condition ordered cheap-first. A
-/// cap, daytime or anchor short-circuit happens before any derivation and
-/// stays silent exactly like the Go row; only a derived candidate that fails a
-/// later gate counts as rejected.
+
+/// Horizon `5c0aadc` natural creature pack spawning (`natural_spawning.rs`,
+/// `spawn_selection.rs:1358-1464`, `spawn_rules.rs`): 400-tick Overworld
+/// cadence, chunk-scaled category cap (`10 * chunks / 289`, clamped to `32`),
+/// bright grass surface (`is_bright_for_animal`), `24..=128` 3D player distance,
+/// and deterministic `1..=4` pack walk.
 pub(super) fn advance_spawn(
     ctx: &mut TickContext<'_>,
     environment: &EnvironmentState,
+    players: &[PassivePlayerFact],
+    keys: &mut Vec<ActorKey>,
     report: &mut PhaseReport,
-    snow: Option<&mut PassiveSnowBook>,
+    mut snow: Option<&mut PassiveSnowBook>,
 ) -> Result<(), ServerError> {
-    let residents = resident_keys(ctx).len() as u64;
-    let plan = {
-        let view = ctx.read();
-        plan_spawn(&view, environment, residents)
-    };
-    match plan {
-        SpawnPlan::Silent => Ok(()),
-        SpawnPlan::Rejected => {
-            report.rejected += 1;
-            Ok(())
-        }
-        SpawnPlan::Derived {
-            id,
-            dimension,
-            candidate,
-            home,
-        } => insert_spawn(ctx, id, dimension, candidate, home, report, snow),
-    }
-}
-/// One spawn attempt planned against a stable read view, then staged: no
-/// candidate, a derived-but-refused candidate, or a derived candidate ready to
-/// insert.
-pub(super) enum SpawnPlan {
-    Silent,
-    Rejected,
-    Derived {
-        id: domain::PassiveId,
-        dimension: Dimension,
-        candidate: [f32; 3],
-        home: BlockPos,
-    },
-}
-/// The read-only half of `advancePassiveSpawn` (`passive_spawn.go`): daytime,
-/// anchor set, global cap, anchor dimension, the shared candidate column, the
-/// grass spot, the near limit, then the hashed id with its rehash budget.
-pub(super) fn plan_spawn(
-    view: &AuthorityReadView<'_>,
-    environment: &EnvironmentState,
-    residents: u64,
-) -> SpawnPlan {
     let now = environment.world_time;
-    if !phase_is_day(effective_day_phase_at(
-        now,
-        environment.day_phase_offset,
-        environment.season_offset,
-    )) {
-        return SpawnPlan::Silent;
+    if !now.is_multiple_of(CREATURE_SPAWN_INTERVAL) {
+        return Ok(());
     }
-    let players = active_players(view);
-    if players.is_empty() {
-        return SpawnPlan::Silent;
+    let overworld_players: Vec<PassivePlayerFact> = players
+        .iter()
+        .copied()
+        .filter(|player| player.dimension == Dimension::OVERWORLD)
+        .collect();
+    if overworld_players.is_empty() {
+        return Ok(());
     }
-    // The global cap is the cheapest precondition after the anchor set: a full
-    // world derives no candidate at all.
-    if residents >= MAX_PASSIVES {
-        return SpawnPlan::Silent;
-    }
-    let (_, anchor_dimension, anchor_position) = players[(now % players.len() as u64) as usize];
-    if anchor_dimension != Dimension::OVERWORLD {
-        // Protocol, storage and the passive spawn all require overworld-only
-        // cattle (`passive_spawn.go`).
-        return SpawnPlan::Rejected;
-    }
-    let anchor = block_of(anchor_position);
-    let base = splitmix64((environment.seed as u64) ^ now);
-    let (column_x, column_z) = spawn_column(base, anchor.x(), anchor.z());
-    // The observation-backed spot scan stands in for the whole-chunk
-    // readiness gate; an unstaged column yields no spot, so no spawn ever
-    // invents ground or triggers loading.
-    let Some(spot_y) = spawn_column_spot(view, anchor_dimension, column_x, column_z) else {
-        return SpawnPlan::Rejected;
+    let anchor = overworld_players
+        [((now / CREATURE_SPAWN_INTERVAL) % overworld_players.len() as u64) as usize];
+    let anchor_cell = block_pos_of(anchor.position)?;
+    let anchor_cx = i64::from(anchor_cell.x() >> 4);
+    let anchor_cz = i64::from(anchor_cell.z() >> 4);
+
+    let (base_x, base_z, cap, mut walk_hash) = {
+        let view = ctx.read();
+        let mut spawnable_chunks = 0usize;
+        let mut anchor_chunks: Vec<ChunkPos> = Vec::new();
+        for key in view.ready_chunk_keys() {
+            if key.dimension != Dimension::OVERWORLD {
+                continue;
+            }
+            let cx = f64::from(key.pos.x()) * 16.0 + 8.0;
+            let cz = f64::from(key.pos.z()) * 16.0 + 8.0;
+            let near_any = overworld_players.iter().any(|player| {
+                let dx = cx - f64::from(player.position[0]);
+                let dz = cz - f64::from(player.position[2]);
+                dx * dx + dz * dz < SPAWN_CHUNK_DISTANCE_SQ
+            });
+            if !near_any {
+                continue;
+            }
+            spawnable_chunks += 1;
+            if (i64::from(key.pos.x()) - anchor_cx).abs() <= SPAWN_ANCHOR_CHUNK_RADIUS
+                && (i64::from(key.pos.z()) - anchor_cz).abs() <= SPAWN_ANCHOR_CHUNK_RADIUS
+            {
+                anchor_chunks.push(key.pos);
+            }
+        }
+        let cap = spawn_category_cap(CREATURE_CATEGORY_LIMIT, spawnable_chunks, MAX_PASSIVES);
+        if keys.len() >= cap || anchor_chunks.is_empty() {
+            return Ok(());
+        }
+        anchor_chunks.sort_unstable_by_key(|pos| (pos.x(), pos.z()));
+
+        let h0 = splitmix64((environment.seed as u64) ^ now ^ PASSIVE_SPAWN_SALT);
+        let chunk = anchor_chunks[(h0 as usize) % anchor_chunks.len()];
+        let h1 = splitmix64(h0);
+        let rx = (h1 & 15) as i32;
+        let rz = ((h1 >> 4) & 15) as i32;
+        let x = chunk
+            .x()
+            .checked_mul(16)
+            .and_then(|base| base.checked_add(rx))
+            .ok_or(ServerError::InvalidInput { field: "actor" })?;
+        let z = chunk
+            .z()
+            .checked_mul(16)
+            .and_then(|base| base.checked_add(rz))
+            .ok_or(ServerError::InvalidInput { field: "actor" })?;
+        (x, z, cap, splitmix64(h1))
     };
-    let candidate = [column_x as f32 + 0.5, spot_y as f32, column_z as f32 + 0.5];
-    if near_limit_exceeded(view, anchor_dimension, candidate) {
-        return SpawnPlan::Rejected;
+
+    let remaining = cap.saturating_sub(keys.len());
+    let desired_pack = (1 + (walk_hash % MAX_PACK_SIZE) as usize).min(remaining);
+
+    let mut light_scratch = ctx.take_mob_light_scratch().unwrap_or_default();
+    let plan_result = (|| -> Result<Vec<(domain::PassiveId, [f32; 3])>, ServerError> {
+        let view = ctx.read();
+        let Some((anchor_y, anchor_pos)) = validate_spawn_column(
+            &view,
+            &overworld_players,
+            &mut light_scratch,
+            base_x,
+            base_z,
+        )?
+        else {
+            return Ok(Vec::new());
+        };
+        let mut planned = Vec::with_capacity(desired_pack);
+        let Some(anchor_id) = unique_passive_id(
+            &view,
+            &planned,
+            environment.seed,
+            now,
+            base_x,
+            anchor_y,
+            base_z,
+            0,
+        ) else {
+            return Ok(Vec::new());
+        };
+        planned.push((anchor_id, anchor_pos));
+
+        let mut cur_x = base_x;
+        let mut cur_z = base_z;
+        for member in 1..desired_pack {
+            let r1 = splitmix64(walk_hash);
+            let r2 = splitmix64(r1);
+            let r3 = splitmix64(r2);
+            let r4 = splitmix64(r3);
+            walk_hash = r4;
+            let dx = (r1 % 6) as i32 - (r2 % 6) as i32;
+            let dz = (r3 % 6) as i32 - (r4 % 6) as i32;
+            cur_x = cur_x.saturating_add(dx);
+            cur_z = cur_z.saturating_add(dz);
+            let Some((y, pos)) =
+                validate_spawn_column(&view, &overworld_players, &mut light_scratch, cur_x, cur_z)?
+            else {
+                continue;
+            };
+            if let Some(id) = unique_passive_id(
+                &view,
+                &planned,
+                environment.seed,
+                now,
+                cur_x,
+                y,
+                cur_z,
+                member as u64,
+            ) {
+                planned.push((id, pos));
+            }
+        }
+        Ok(planned)
+    })();
+    ctx.restore_mob_light_scratch(Some(light_scratch));
+
+    let planned = plan_result?;
+    if planned.is_empty() {
+        report.rejected += 1;
+        return Ok(());
     }
-    // The id is the candidate hash (nonzero); a conflict rehashes along the
-    // chain with a bounded budget and never truncates or overwrites the
-    // resident set (`passive_spawn.go`).
-    let mut id = candidate_hash(environment.seed, now, column_x, spot_y, column_z);
+    for (id, candidate) in planned {
+        insert_spawn(
+            ctx,
+            id,
+            Dimension::OVERWORLD,
+            candidate,
+            report,
+            snow.as_deref_mut(),
+        )?;
+        keys.push(ActorKey::Passive(id));
+    }
+    keys.sort();
+    Ok(())
+}
+
+fn validate_spawn_column(
+    view: &AuthorityReadView<'_>,
+    overworld_players: &[PassivePlayerFact],
+    light_scratch: &mut crate::rules::mobs::light::MobLightScratch,
+    x: i32,
+    z: i32,
+) -> Result<Option<(i32, [f32; 3])>, ServerError> {
+    let Some(y) = find_animal_spawn_y(view, Dimension::OVERWORLD, x, z) else {
+        return Ok(None);
+    };
+    let candidate = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+    let mut nearest_sq: Option<f32> = None;
+    for player in overworld_players {
+        let dist_sq = distance_sq_3d(candidate, player.position);
+        if dist_sq < SPAWN_MIN_DISTANCE_SQ {
+            return Ok(None);
+        }
+        nearest_sq = Some(match nearest_sq {
+            Some(current) if current <= dist_sq => current,
+            _ => dist_sq,
+        });
+    }
+    if !nearest_sq.is_some_and(|sq| sq <= SPAWN_MAX_DISTANCE_SQ) {
+        return Ok(None);
+    }
+    let cell = BlockPos::new(x, y, z);
+    let sky_light = local_sky_light(view, Dimension::OVERWORLD, cell, light_scratch)?;
+    let block_light = if sky_light <= 8 {
+        local_block_light(view, Dimension::OVERWORLD, cell, light_scratch)?
+    } else {
+        0
+    };
+    if !is_bright_for_animal(sky_light, block_light) {
+        return Ok(None);
+    }
+    Ok(Some((y, candidate)))
+}
+
+/// Finds the topmost valid animal standing cell using `highest_non_air` to avoid
+/// scanning empty sky above terrain while still supporting lit indoor grass.
+fn find_animal_spawn_y(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    x: i32,
+    z: i32,
+) -> Option<i32> {
+    let highest = view.highest_non_air(dimension, x, z)?;
+    let min_y = WORLD_MIN_Y + 1;
+    let max_y = highest.saturating_add(1).min(WORLD_MAX_Y - 2);
+    if max_y < min_y {
+        return None;
+    }
+    let mut head = view.block(dimension, BlockPos::new(x, max_y + 1, z))?;
+    let mut feet = view.block(dimension, BlockPos::new(x, max_y, z))?;
+    for y in (min_y..=max_y).rev() {
+        let below = view.block(dimension, BlockPos::new(x, y - 1, z))?;
+        if is_animal_spawn_surface(below)
+            && is_valid_mob_spawn_clearance(feet)
+            && is_valid_mob_spawn_clearance(head)
+        {
+            return Some(y);
+        }
+        head = feet;
+        feet = below;
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn unique_passive_id(
+    view: &AuthorityReadView<'_>,
+    planned: &[(domain::PassiveId, [f32; 3])],
+    seed: i64,
+    now: u64,
+    x: i32,
+    y: i32,
+    z: i32,
+    member: u64,
+) -> Option<domain::PassiveId> {
+    let mut id = candidate_hash(seed, now, x, y, z, member);
     for _ in 0..SPAWN_REHASH_BUDGET {
         if let Ok(candidate_id) = domain::PassiveId::try_new(id)
             && view.actor(ActorKey::Passive(candidate_id)).is_none()
+            && !planned
+                .iter()
+                .any(|(existing, _)| *existing == candidate_id)
         {
-            return SpawnPlan::Derived {
-                id: candidate_id,
-                dimension: anchor_dimension,
-                candidate,
-                home: BlockPos::new(column_x, spot_y, column_z),
-            };
+            return Some(candidate_id);
         }
         id = splitmix64(id);
     }
-    SpawnPlan::Rejected
+    None
 }
-/// Stages the derived candidate with the `fresh` skip flag set: generation
-/// happens at the tick boundary before physics, and the newborn integrates
-/// from the next tick (`advancePassiveSpawn` fresh convention).
-pub(super) fn insert_spawn(
+
+fn candidate_hash(seed: i64, tick: u64, x: i32, y: i32, z: i32, member: u64) -> u64 {
+    let hash = splitmix64(splitmix64((seed as u64) ^ tick) ^ (x as u32 as u64) ^ (z as u32 as u64));
+    splitmix64(splitmix64(hash ^ (y as u32 as u64)) ^ member)
+}
+
+fn insert_spawn(
     ctx: &mut TickContext<'_>,
     id: domain::PassiveId,
     dimension: Dimension,
     candidate: [f32; 3],
-    home: BlockPos,
     report: &mut PhaseReport,
     snow: Option<&mut PassiveSnowBook>,
 ) -> Result<(), ServerError> {
+    let wire_health = domain::survival::health_to_wire(COW_PROFILE.max_health);
     let record = ActorRecord::try_new(
         ActorKey::Passive(id),
         ActorLifecycle::Active,
@@ -191,7 +334,7 @@ pub(super) fn insert_spawn(
             invariant: "passive spawn staging",
         })?,
         SurvivalState::try_new(SurvivalStateParts {
-            health: MAX_HEALTH,
+            health: wire_health,
             oxygen: 300,
             hunger: 20,
             saturation_zero: false,
@@ -207,7 +350,7 @@ pub(super) fn insert_spawn(
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: f32::from(MAX_HEALTH),
+            health: COW_PROFILE.max_health,
         }),
     )
     .map_err(|_| ServerError::Internal {
@@ -220,107 +363,12 @@ pub(super) fn insert_spawn(
     stage_newborn_runtime(
         ctx,
         ActorKey::Passive(id),
-        ActorAux::Passive {
-            home,
-            flee_ticks: 0,
-            flee_from: None,
-            graze_ticks: 0,
-            graze_at: None,
-            fresh: true,
-        },
+        ActorAux::Passive(PassiveAux::fresh()),
     )?;
-    // A newborn never inherits a retired same-id tracker; its pending
-    // coordinates survive. The reset lands only after both stagings succeed.
     if let Some(book) = snow {
         book.forget(id);
     }
     report.applied += 2;
     report.examined += 1;
     Ok(())
-}
-/// Topmost-first scan for the first column cell with two air cells above a
-/// grass support (`passiveSpawnColumnSpot`); the grass row additionally
-/// carries a full collision box, satisfying the shared solid-support probe.
-pub(super) fn spawn_column_spot(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    x: i32,
-    z: i32,
-) -> Option<i32> {
-    let mut y = MAX_Y - 2;
-    while y > MIN_Y {
-        let lower = view.observation(dimension, BlockPos::new(x, y, z));
-        if !lower.is_some_and(|observed| observed.block == AIR) {
-            y -= 1;
-            continue;
-        }
-        let upper = view.observation(dimension, BlockPos::new(x, y + 1, z));
-        if !upper.is_some_and(|observed| observed.block == AIR) {
-            y -= 1;
-            continue;
-        }
-        let support = view.observation(dimension, BlockPos::new(x, y - 1, z));
-        if !support.is_some_and(|observed| observed.block == GRASS) {
-            y -= 1;
-            continue;
-        }
-        return Some(y);
-    }
-    None
-}
-/// Refuses the candidate when any active same-dimension player within the
-/// 48-block radius already counts 6 passives nearby; all distances compare in
-/// the squared domain (`passiveNearLimitExceeded`).
-pub(super) fn near_limit_exceeded(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    candidate: [f32; 3],
-) -> bool {
-    let near_sq = NEAR_RADIUS * NEAR_RADIUS;
-    for (_, player_dimension, player_position) in active_players(view) {
-        if player_dimension != dimension
-            || horizontal_distance_sq(player_position, candidate) > near_sq
-        {
-            continue;
-        }
-        let mut count = 0u64;
-        for actor in view.actors() {
-            if !matches!(actor.key, ActorKey::Passive(_))
-                || actor.lifecycle != ActorLifecycle::Active
-                || actor.dimension != dimension
-            {
-                continue;
-            }
-            if horizontal_distance_sq(actor.motion.position().get(), player_position) <= near_sq {
-                count += 1;
-            }
-        }
-        if count >= NEAR_CAP {
-            return true;
-        }
-    }
-    false
-}
-/// `Sampler.HostileCandidateHash`: the passive spawn reuses the candidate hash
-/// chain wholesale; the full hash is the id with no hostile-side threshold.
-pub(super) fn candidate_hash(seed: i64, tick: u64, x: i32, y: i32, z: i32) -> u64 {
-    let hash = splitmix64(splitmix64((seed as u64) ^ tick) ^ (x as u32 as u64) ^ (z as u32 as u64));
-    splitmix64(hash ^ (y as u32 as u64))
-}
-/// `hostileSpawnColumn` (`packages/server/sim/entity/hostile_spawn.go`): the
-/// integer-derived radius 24..48 and axis the passive window shares.
-pub(super) fn spawn_column(base: u64, anchor_x: i32, anchor_z: i32) -> (i32, i32) {
-    let radius = SPAWN_MIN_RADIUS + (base % 25) as i64;
-    let axis = ((base >> 32) & 3) as usize;
-    let deltas = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)];
-    let (dx, dz) = deltas[axis];
-    (
-        anchor_x + (dx * radius) as i32,
-        anchor_z + (dz * radius) as i32,
-    )
-}
-/// Daytime window for spawn admission (`phaseIsDay`,
-/// `packages/server/sim/entity/hostile.go`).
-pub(super) fn phase_is_day(phase: u16) -> bool {
-    (1..=11999).contains(&phase)
 }

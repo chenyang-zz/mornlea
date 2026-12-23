@@ -1,27 +1,33 @@
-//! Horizon `5c0aadc` behavioral integration tests for hostile mobs:
-//! natural monster spawning, despawn tiers, sunlight burn & fire cadence,
-//! BoneThrower `FleeSun` and `BowAttack`, follow range, melee reach,
-//! water `Float`, idle `Stroll`, combat `no_action_ticks` reset, and loot.
+//! Horizon `5c0aadc` behavioral integration tests for hostile and passive mobs:
+//! natural monster and creature pack spawning, despawn tiers, sunlight burn &
+//! fire cadence, BoneThrower `FleeSun` and `BowAttack`, follow range, melee
+//! reach, water `Float`, idle `Stroll`, Cow `Panic` / `Tempt` / `LookAtPlayer`,
+//! grazing/home removal, combat `no_action_ticks` reset, and loot.
 
-use domain::blocks::{AIR, BEDROCK, GLASS, GRASS, LEAVES, STONE, TORCH_STANDING, WATER_SOURCE};
-use domain::items::{ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_ROTTEN_FLESH};
+use domain::blocks::{
+    AIR, BEDROCK, DIRT, GLASS, GRASS, LEAVES, LIGHT_BLOCK, STONE, TORCH_STANDING, WATER_SOURCE,
+};
+use domain::items::{
+    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH, ITEM_WHEAT,
+};
 use domain::{
-    BlockPos, ChunkPos, Dimension, FiniteVec3, HostileId, LookAngles, MotionState,
-    MotionStateParts, SurvivalState, SurvivalStateParts, Weather,
+    BlockPos, ChunkPos, Dimension, Event, FiniteVec3, HeldActions, HostileId, LookAngles,
+    MotionState, MotionStateParts, Movement, PassiveId, PlayerControl, PlayerControlParts,
+    SurvivalState, SurvivalStateParts, Weather,
 };
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
-    BlockWrite, ChunkKey, EnvironmentState, HostileAux, HostileMeleeBatch, InventoryRecord,
-    RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits, SessionKey, SystemRule,
-    TickBudget, TransportKind,
+    BlockWrite, ChunkKey, CombatRuntime, EnvironmentState, HostileAux, HostileMeleeBatch,
+    InventoryRecord, PassiveAux, RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits,
+    SessionKey, SystemRule, TickBudget, TransportKind,
 };
 use server::core::state::{AuthorityState, TickContext};
 use server::core::world::ReadyChunk;
-use server::rules::{hostile_actions, hostile_actors, hostile_outcomes};
+use server::rules::{hostile_actions, hostile_actors, hostile_outcomes, passives};
 use storage::{
-    Chunk, ContainerSnapshot, HostileMob, ItemStack, PlayerId as StoredPlayerId, PlayerLocation,
-    PlayerSave, StorageKind,
+    Chunk, ContainerSnapshot, HostileMob, ItemStack, PassiveMob, PlayerId as StoredPlayerId,
+    PlayerLocation, PlayerSave, StorageKind,
 };
 
 const SEED: i64 = 17;
@@ -1356,5 +1362,877 @@ fn hostile_loot_matches_horizon_zombie_and_skeleton_tables() {
     assert!(
         (10..=50).contains(&bow_drops),
         "expected ~8.5% bow drop rate across 300 kills (~25), got {bow_drops}"
+    );
+}
+
+// ---------------------------------------------------------------------
+// Horizon 5c0aadc passive cow behavioral tests
+// ---------------------------------------------------------------------
+
+fn passive_actor(id: u64, position: [f32; 3], health: f32) -> ActorRecord {
+    let body = PassiveMob {
+        id,
+        dimension: 0,
+        position,
+        velocity: [0.0; 3],
+        on_ground: true,
+        yaw: 0.0,
+        health,
+    };
+    ActorRecord::try_new(
+        ActorKey::Passive(PassiveId::try_new(id).expect("passive id")),
+        ActorLifecycle::Active,
+        Dimension::OVERWORLD,
+        MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new(position).expect("pos"),
+            velocity: FiniteVec3::try_new([0.0; 3]).expect("vel"),
+            on_ground: true,
+        }),
+        LookAngles::try_new(0.0, 0.0).expect("look"),
+        SurvivalState::try_new(SurvivalStateParts {
+            health: domain::survival::health_to_wire(health),
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+        })
+        .expect("survival"),
+        ActorBody::Passive(body),
+    )
+    .expect("passive")
+}
+
+fn passive_runtime(id: u64, aux: PassiveAux) -> ActorRuntime {
+    ActorRuntime {
+        drag: None,
+        key: ActorKey::Passive(PassiveId::try_new(id).expect("passive id")),
+        controls: None,
+        locomotion: domain::LocomotionState::default(),
+        has_view: false,
+        reset: false,
+        combat: Default::default(),
+        hurt_cooldown: 0,
+        burn_cooldown: 0,
+        air_supply: 0,
+        fall_distance: 0.0,
+        exhaustion: 0.0,
+        saturation: 0.0,
+        food_timer: 0,
+        peaceful_tick: 0,
+        eating: None,
+        bow: None,
+        path: None,
+        aux: ActorAux::Passive(aux),
+    }
+}
+
+fn active_passives(ctx: &TickContext<'_>) -> Vec<PassiveMob> {
+    ctx.read()
+        .actors()
+        .iter()
+        .filter(|actor| actor.lifecycle == ActorLifecycle::Active)
+        .filter_map(|actor| match &actor.body {
+            ActorBody::Passive(body) => Some(body.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn find_passive<'a>(ctx: &'a TickContext<'_>, id: u64) -> &'a ActorRecord {
+    ctx.read()
+        .actors()
+        .iter()
+        .find(|actor| matches!(actor.key, ActorKey::Passive(key) if key.get() == id))
+        .expect("passive")
+}
+
+fn find_passive_body(ctx: &TickContext<'_>, id: u64) -> PassiveMob {
+    let ActorBody::Passive(body) = &find_passive(ctx, id).body else {
+        panic!("passive body");
+    };
+    body.clone()
+}
+
+fn find_passive_aux(ctx: &TickContext<'_>, id: u64) -> PassiveAux {
+    let rt = ctx
+        .read()
+        .runtime(ActorKey::Passive(PassiveId::try_new(id).expect("id")))
+        .expect("runtime");
+    let ActorAux::Passive(aux) = rt.aux else {
+        panic!("passive aux");
+    };
+    aux
+}
+
+fn wheat_inventory() -> InventoryRecord {
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = ItemStack {
+        item: ITEM_WHEAT,
+        count: 8,
+        durability: 0,
+    };
+    inv
+}
+
+fn preload_lit_indoor_grass_chunk(
+    ctx: &mut TickContext<'_>,
+    cx: i32,
+    cz: i32,
+    rev: u64,
+    lit: bool,
+) {
+    let mut chunk = empty_chunk();
+    for rx in 0..16 {
+        for rz in 0..16 {
+            let x = cx * 16 + rx;
+            let z = cz * 16 + rz;
+            set_cell(&mut chunk, BlockPos::new(x, 0, z), GRASS);
+            set_cell(&mut chunk, BlockPos::new(x, 5, z), STONE);
+            if lit && rx % 4 == 2 && rz % 4 == 2 {
+                set_cell(&mut chunk, BlockPos::new(x, 4, z), LIGHT_BLOCK);
+            }
+        }
+    }
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(cx, cz),
+    };
+    ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, rev, chunk).expect("indoor grass chunk"));
+}
+
+#[test]
+fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
+    // 1. 400-tick cadence: ticks 1..399 never spawn; tick 400 spawns on sunlit grass with health 10.
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "cadence");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        for (idx, cx) in (2..=6).enumerate() {
+            preload_surface_chunk(&mut ctx, cx, 0, 10 + idx as u64, GRASS, None);
+        }
+        for tick in 1..400u64 {
+            stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("non-cadence");
+            assert!(
+                active_passives(&ctx).is_empty(),
+                "non-multiple of 400 must not spawn (tick {tick})"
+            );
+        }
+        stage_env(&mut ctx, 400, DIFF_NORMAL, Weather::Clear);
+        passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("cadence tick");
+        let cows = active_passives(&ctx);
+        assert!(!cows.is_empty(), "world_time % 400 == 0 spawns cows");
+        for cow in &cows {
+            assert_eq!(cow.health, 10.0);
+            assert_eq!(cow.position[1], 1.0);
+            let dx = cow.position[0] - 0.5;
+            let dz = cow.position[2] - 0.5;
+            let dist_sq = dx * dx + dz * dz;
+            assert!(
+                (24.0 * 24.0..=128.0 * 128.0).contains(&dist_sq),
+                "spawn distance must be in 24..=128, got dist_sq={dist_sq}"
+            );
+        }
+    }
+
+    // 2. Overworld-only: Depths player and Depths chunks never spawn cows.
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "depths");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut player = player_actor(session, 1, [0.5, 1.0, 0.5]);
+        player.dimension = Dimension::DEPTHS;
+        if let ActorBody::Player(body) = &mut player.body {
+            body.current.dimension = 1;
+        }
+        ctx.stage(RuleEffect::Actor(player)).expect("depths player");
+        for (idx, cx) in (2..=6).enumerate() {
+            let mut chunk = empty_chunk();
+            for rx in 0..16 {
+                for rz in 0..16 {
+                    set_cell(&mut chunk, BlockPos::new(cx * 16 + rx, 0, rz), GRASS);
+                }
+            }
+            let key = ChunkKey {
+                dimension: Dimension::DEPTHS,
+                pos: ChunkPos::new(cx, 0),
+            };
+            ctx.preload_ready_chunk(
+                ReadyChunk::try_new(key, 1, 10 + idx as u64, chunk).expect("depths chunk"),
+            );
+        }
+        for mult in 1..=10u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("depths spawn");
+            assert!(active_passives(&ctx).is_empty(), "Depths never spawns cows");
+        }
+    }
+
+    // 3. Surface and brightness: non-GRASS refuses; dark indoor grass (light <= 8) refuses;
+    // brightly lit indoor grass (LIGHT_BLOCK -> block_light >= 9) spawns.
+    for surface in [DIRT, STONE, GLASS] {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "surface");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        for (idx, cx) in (2..=6).enumerate() {
+            preload_surface_chunk(&mut ctx, cx, 0, 10 + idx as u64, surface, None);
+        }
+        for mult in 1..=8u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("surface");
+            assert!(
+                active_passives(&ctx).is_empty(),
+                "non-grass surface {surface} refuses cow spawns"
+            );
+        }
+    }
+    for (label, lit, expect_spawn) in [("dark_room", false, false), ("lit_room", true, true)] {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, label);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        // Load a 5x5 block of roofed grass chunks around cx=2..=6, cz=-2..=2 so interior chunks
+        // are completely enclosed from skylight (> 15 blocks from edge).
+        let mut rev = 10u64;
+        for cx in 2..=6 {
+            for cz in -2..=2 {
+                preload_lit_indoor_grass_chunk(&mut ctx, cx, cz, rev, lit);
+                rev += 1;
+            }
+        }
+        // Place player above center so chunks (2..=6, -2..=2) are within 128 blocks;
+        // check interior spawns by roofing surrounding perimeter chunks too.
+        for cx in 1..=7 {
+            for cz in -3..=3 {
+                if (2..=6).contains(&cx) && (-2..=2).contains(&cz) {
+                    continue;
+                }
+                preload_surface_chunk(&mut ctx, cx, cz, rev, STONE, Some(5));
+                rev += 1;
+            }
+        }
+        let mut spawned = false;
+        for mult in 1..=20u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect(label);
+            if !active_passives(&ctx).is_empty() {
+                spawned = true;
+                break;
+            }
+        }
+        assert_eq!(spawned, expect_spawn, "indoor grass {label}");
+    }
+
+    // 4. < 24 blocks from any active player is refused.
+    {
+        let mut state = authority();
+        let s1 = admit_session(&mut state, 1, "c1");
+        let s2 = admit_session(&mut state, 2, "c2");
+        let s3 = admit_session(&mut state, 3, "c3");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(s1, 1, [8.5, 1.0, 8.5])))
+            .expect("p1");
+        ctx.stage(RuleEffect::Actor(player_actor(s2, 2, [-8.5, 1.0, 8.5])))
+            .expect("p2");
+        ctx.stage(RuleEffect::Actor(player_actor(s3, 3, [24.5, 1.0, 8.5])))
+            .expect("p3");
+        for (idx, (cx, cz)) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .enumerate()
+        {
+            preload_surface_chunk(&mut ctx, cx, cz, 20 + idx as u64, GRASS, None);
+        }
+        for mult in 1..=20u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("close");
+            assert!(
+                active_passives(&ctx).is_empty(),
+                "no cow may spawn within 24 blocks of any active player"
+            );
+        }
+    }
+
+    // 5. Pack spawning (up to 4) bounded by chunk-scaled category cap `10 * chunks / 289`.
+    // 120 spawnable chunks -> cap = 10 * 120 / 289 = 4.
+    {
+        let mut max_single_tick_pack = 0usize;
+        for seed_offset in 0..16u64 {
+            let mut state = authority();
+            let session = admit_session(&mut state, 1, "pack");
+            let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+            ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+                .expect("player");
+            // 11x11 = 121 grass chunks in [-5..=5, -5..=5] (all centers < 128 blocks from origin),
+            // giving cap = (10 * 121) / 289 = 4.
+            let mut rev = 10u64;
+            for cx in -5..=5 {
+                for cz in -5..=5 {
+                    preload_surface_chunk(&mut ctx, cx, cz, rev, GRASS, None);
+                    rev += 1;
+                }
+            }
+            let tick = (seed_offset + 1) * 400;
+            stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("pack spawn");
+            let count = active_passives(&ctx).len();
+            assert!(count <= 4, "pack must never exceed cap 4, got {count}");
+            max_single_tick_pack = max_single_tick_pack.max(count);
+        }
+        assert!(
+            max_single_tick_pack >= 2 && max_single_tick_pack <= 4,
+            "expected multi-cow pack spawn in 2..=4, got max {max_single_tick_pack}"
+        );
+        // With 64 spawnable chunks (all centers strictly inside 128 blocks of origin) ->
+        // cap = (10 * 64) / 289 = 2: total residents reach 2 and stay capped at 2.
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "cap2");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        let mut rev = 10u64;
+        for cx in -4..=3 {
+            for cz in -4..=3 {
+                preload_surface_chunk(&mut ctx, cx, cz, rev, GRASS, None);
+                rev += 1;
+            }
+        }
+        for mult in 1..=20u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("cap2");
+            assert!(
+                active_passives(&ctx).len() <= 2,
+                "64 spawnable chunks must cap cows at 2"
+            );
+        }
+        assert_eq!(active_passives(&ctx).len(), 2);
+    }
+}
+
+#[test]
+fn cow_never_grazes_never_home_rolls_back_and_never_far_despawns() {
+    // 1. Standing on grass for 1000+ ticks never turns grass to dirt, and > 128 blocks away
+    // never despawns (`removed_when_far = false`).
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "far-cow");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        for cx in 12..=14 {
+            for cz in -1..=1 {
+                preload_surface_chunk(&mut ctx, cx, cz, (cx * 10 + cz + 50) as u64, GRASS, None);
+            }
+        }
+        ctx.stage(RuleEffect::Actor(passive_actor(
+            70,
+            [208.5, 1.0, 8.5],
+            10.0,
+        )))
+        .expect("far cow");
+        ctx.stage(RuleEffect::Runtime(passive_runtime(
+            70,
+            PassiveAux::restored(),
+        )))
+        .expect("far cow rt");
+        for tick in 1..=1050u64 {
+            stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("far step");
+        }
+        assert_eq!(
+            find_passive(&ctx, 70).lifecycle,
+            ActorLifecycle::Active,
+            "cow > 128 blocks away must never despawn"
+        );
+        for x in 192..240 {
+            for z in -16..32 {
+                assert_eq!(
+                    ctx.read()
+                        .block(Dimension::OVERWORLD, BlockPos::new(x, 0, z)),
+                    Some(GRASS),
+                    "cow must never graze grass at ({x}, 0, {z}) into dirt"
+                );
+            }
+        }
+    }
+
+    // 2. Tempting a cow across 3+ chunks (> 48 blocks from spawn chunk) never rolls back.
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "herder");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        for cx in 0..=4 {
+            preload_surface_chunk(&mut ctx, cx, 0, 10 + cx as u64, GRASS, None);
+        }
+        ctx.stage(RuleEffect::Actor(passive_actor(71, [4.5, 1.0, 8.5], 10.0)))
+            .expect("herd cow");
+        ctx.stage(RuleEffect::Runtime(passive_runtime(
+            71,
+            PassiveAux::restored(),
+        )))
+        .expect("herd cow rt");
+        ctx.preload_inventory(ActorKey::Player(session), wheat_inventory());
+
+        for tick in 1..=450u64 {
+            let cow_pos = find_passive_body(&ctx, 71).position;
+            let lure_x = (cow_pos[0] + 6.0).min(72.5);
+            ctx.stage(RuleEffect::Actor(player_actor(
+                session,
+                1,
+                [lure_x, 1.0, 8.5],
+            )))
+            .expect("lure player");
+            stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("herd step");
+        }
+        let final_pos = find_passive_body(&ctx, 71).position;
+        assert!(
+            final_pos[0] > 48.0,
+            "cow must follow wheat across 3+ chunks with no home rollback, ended at {final_pos:?}"
+        );
+    }
+
+    // 3. Published PassiveState always carries `grazing: false`.
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "pub-cow");
+        {
+            let mut ctx = TickContext::restage(&mut state, TickBudget::full());
+            stage_env(&mut ctx, 1, DIFF_NORMAL, Weather::Clear);
+            preload_surface_chunk(&mut ctx, 0, 0, 1, GRASS, None);
+            ctx.stage(RuleEffect::Actor(player_actor(session, 1, [2.5, 1.0, 2.5])))
+                .expect("player");
+            ctx.stage(RuleEffect::Runtime(player_runtime(session)))
+                .expect("player rt");
+            ctx.preload_inventory(ActorKey::Player(session), InventoryRecord::empty());
+            ctx.stage(RuleEffect::Actor(passive_actor(72, [8.5, 1.0, 8.5], 10.0)))
+                .expect("cow");
+            ctx.stage(RuleEffect::Runtime(passive_runtime(
+                72,
+                PassiveAux::restored(),
+            )))
+            .expect("cow rt");
+            let residents = ctx.resident_snapshot();
+            drop(ctx);
+            state.commit_residents(residents);
+        }
+        let _spawn_pub = state.advance_tick(TickBudget::full()).expect("spawn tick");
+        let state_pub = state.advance_tick(TickBudget::full()).expect("state tick");
+        let mut saw_state = false;
+        for routed in &state_pub.events {
+            if let Event::PassiveState(batch) = routed.event() {
+                for record in batch.states() {
+                    if record.id().get() == 72 {
+                        assert!(
+                            !record.grazing(),
+                            "PassiveState.grazing must always be false"
+                        );
+                        saw_state = true;
+                    }
+                }
+            }
+        }
+        assert!(saw_state, "observer must receive PassiveState for cow");
+    }
+}
+
+#[test]
+fn cow_panic_runs_at_2x_speed_interrupts_tempt_and_settles_after_window() {
+    let mut state = authority();
+    let attacker = admit_session(&mut state, 1, "slapper");
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    stage_env(&mut ctx, 100, DIFF_NORMAL, Weather::Clear);
+    preload_flat_arena(&mut ctx, 6, 6, 39);
+
+    let attacker_key = ActorKey::Player(attacker);
+    ctx.stage(RuleEffect::Actor(player_actor(
+        attacker,
+        1,
+        [100.5, 40.0, 102.0],
+    )))
+    .expect("attacker");
+    let mut attacker_rt = player_runtime(attacker);
+    attacker_rt.controls = Some(PlayerControl::new(PlayerControlParts {
+        movement: Movement {
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+        },
+        look: LookAngles::try_new(0.0, 0.0).expect("look"),
+        actions: HeldActions {
+            primary: true,
+            eating: false,
+            sprinting: false,
+            sneaking: false,
+        },
+    }));
+    attacker_rt.combat = CombatRuntime::charged(0);
+    ctx.stage(RuleEffect::Runtime(attacker_rt))
+        .expect("attacker rt");
+    ctx.preload_inventory(attacker_key, InventoryRecord::empty());
+
+    ctx.stage(RuleEffect::Actor(passive_actor(
+        80,
+        [100.5, 40.0, 100.5],
+        10.0,
+    )))
+    .expect("cow");
+    let mut pre_aux = PassiveAux::restored();
+    pre_aux.tempting = true;
+    pre_aux.no_action_ticks = 50;
+    ctx.stage(RuleEffect::Runtime(passive_runtime(80, pre_aux)))
+        .expect("cow rt");
+
+    let empty = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).expect("empty");
+    let combat = hostile_outcomes::advance(&mut ctx, &empty).expect("hit cow");
+    assert_eq!(combat.report.applied, 1);
+
+    let post_hit_aux = find_passive_aux(&ctx, 80);
+    assert_eq!(post_hit_aux.last_hurt_tick, Some(100));
+    assert_eq!(post_hit_aux.panic_target, None);
+    assert_eq!(post_hit_aux.no_action_ticks, 0);
+
+    // Clear knockback velocity so first Panic step measures pure Panic(2.0x) acceleration.
+    let mut grounded = find_passive(&ctx, 80).clone();
+    grounded.motion = MotionState::new(MotionStateParts {
+        position: FiniteVec3::try_new([100.5, 40.0, 100.5]).unwrap(),
+        velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+        on_ground: true,
+    });
+    if let ActorBody::Passive(body) = &mut grounded.body {
+        body.position = [100.5, 40.0, 100.5];
+        body.velocity = [0.0; 3];
+        body.on_ground = true;
+    }
+    ctx.stage(RuleEffect::Actor(grounded)).expect("reset vel");
+
+    passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("panic tick 0");
+    let aux_after = find_passive_aux(&ctx, 80);
+    assert!(
+        aux_after.panic_target.is_some(),
+        "cow must pick a panic target within 40-tick hurt window"
+    );
+    assert!(
+        !aux_after.tempting && aux_after.tempt_calm_down == 100,
+        "entering Panic must cancel Tempt and arm 100-tick calm_down"
+    );
+    let p1 = find_passive_body(&ctx, 80).position;
+    let first_step_dist = ((p1[0] - 100.5).powi(2) + (p1[2] - 100.5).powi(2)).sqrt();
+    // Panic(2.0x): disp = 0.1 * (0.40^2 / 0.098) * 0.98 = 0.16 blocks vs Tempt(1.25x) 0.0625!
+    assert!(
+        first_step_dist > 0.14,
+        "Panic(2.0x) step must be ~0.16 blocks (> Tempt 0.0625), got {first_step_dist}"
+    );
+
+    // Run past the 40-tick hurt window until the cow finishes its final panic target and settles.
+    for tick in 101..=220u64 {
+        stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+        passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("panic run");
+    }
+    let settled_aux = find_passive_aux(&ctx, 80);
+    assert_eq!(
+        settled_aux.panic_target, None,
+        "cow must settle after arriving once the 40-tick panic window expires"
+    );
+}
+
+#[test]
+fn cow_tempt_wheat_10_block_3d_stop_2_5_and_100_tick_calm_down() {
+    let mut state = authority();
+    let session = admit_session(&mut state, 1, "farmer");
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    preload_flat_arena(&mut ctx, 6, 6, 39);
+    ctx.preload_inventory(ActorKey::Player(session), wheat_inventory());
+
+    // 1. Outside 10.0 blocks (10.5 blocks): does not tempt.
+    ctx.stage(RuleEffect::Actor(passive_actor(
+        81,
+        [100.5, 40.0, 100.5],
+        10.0,
+    )))
+    .expect("cow");
+    ctx.stage(RuleEffect::Runtime(passive_runtime(
+        81,
+        PassiveAux::restored(),
+    )))
+    .expect("cow rt");
+    ctx.stage(RuleEffect::Actor(player_actor(
+        session,
+        1,
+        [111.0, 40.0, 100.5],
+    )))
+    .expect("far wheat");
+    stage_env(&mut ctx, 1, DIFF_NORMAL, Weather::Clear);
+    passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("outside 10");
+    assert!(!find_passive_aux(&ctx, 81).tempting);
+
+    // 2. Inside 10.0 blocks (9.5 blocks > legacy 8.0): attracts at 1.25x speed.
+    ctx.stage(RuleEffect::Actor(player_actor(
+        session,
+        1,
+        [110.0, 40.0, 100.5],
+    )))
+    .expect("within 10 wheat");
+    stage_env(&mut ctx, 2, DIFF_NORMAL, Weather::Clear);
+    passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("inside 10");
+    assert!(find_passive_aux(&ctx, 81).tempting);
+    assert!(
+        find_passive_body(&ctx, 81).position[0] > 100.5,
+        "wheat at 9.5 blocks attracts cow"
+    );
+
+    // 3. Clearing wheat triggers 100-tick calm_down; re-holding wheat is ignored until 0.
+    ctx.preload_inventory(ActorKey::Player(session), InventoryRecord::empty());
+    stage_env(&mut ctx, 3, DIFF_NORMAL, Weather::Clear);
+    passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("clear wheat");
+    let after_clear = find_passive_aux(&ctx, 81);
+    assert!(!after_clear.tempting);
+    assert_eq!(after_clear.tempt_calm_down, 100);
+
+    // Re-equip wheat immediately and keep player 5 blocks from the cow:
+    // ticks 4..=103 decrement calm_down 100 -> 0 without tempting.
+    ctx.preload_inventory(ActorKey::Player(session), wheat_inventory());
+    for step in 1..=100u64 {
+        let cow_pos = find_passive_body(&ctx, 81).position;
+        ctx.stage(RuleEffect::Actor(player_actor(
+            session,
+            1,
+            [cow_pos[0] + 5.0, 40.0, cow_pos[2]],
+        )))
+        .expect("follow during calm_down");
+        stage_env(&mut ctx, 3 + step, DIFF_NORMAL, Weather::Clear);
+        passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("calm down");
+        let aux = find_passive_aux(&ctx, 81);
+        assert!(
+            !aux.tempting,
+            "must not re-tempt during calm_down tick {step}"
+        );
+        assert_eq!(aux.tempt_calm_down, (100 - step) as u16);
+    }
+    // Tick 104: calm_down is 0 -> re-tempting engages!
+    let cow_pos = find_passive_body(&ctx, 81).position;
+    ctx.stage(RuleEffect::Actor(player_actor(
+        session,
+        1,
+        [cow_pos[0] + 5.0, 40.0, cow_pos[2]],
+    )))
+    .expect("wheat ready");
+    stage_env(&mut ctx, 104, DIFF_NORMAL, Weather::Clear);
+    passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("re-tempt");
+    assert!(
+        find_passive_aux(&ctx, 81).tempting,
+        "tempting resumes once 100-tick calm_down expires"
+    );
+}
+
+#[test]
+fn cow_water_float_stroll_avoiding_water_and_look_at_player() {
+    // 1. Water Float: submerged cow floats upward via Float goal.
+    {
+        let mut state = authority();
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut cow = passive_actor(90, [2.5, 42.0, 2.5], 10.0);
+        cow.motion = MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new([2.5, 42.0, 2.5]).unwrap(),
+            velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+            on_ground: false,
+        });
+        if let ActorBody::Passive(body) = &mut cow.body {
+            body.on_ground = false;
+        }
+        ctx.stage(RuleEffect::Actor(cow)).expect("swimmer");
+        ctx.stage(RuleEffect::Runtime(passive_runtime(
+            90,
+            PassiveAux::restored(),
+        )))
+        .expect("swimmer rt");
+        for x in 0..=5 {
+            for z in 0..=5 {
+                for y in 36..=46 {
+                    observe(
+                        &mut ctx,
+                        BlockPos::new(x, y, z),
+                        if y <= 45 { WATER_SOURCE } else { AIR },
+                    );
+                }
+            }
+        }
+        let mut rose = false;
+        for tick in 1..=20u64 {
+            stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("float step");
+            if find_passive_body(&ctx, 90).velocity[1] > 0.0 {
+                rose = true;
+                break;
+            }
+        }
+        assert!(rose, "submerged cow must float upward via Float goal");
+    }
+
+    // 2. Stroll avoiding water: with no_action_ticks < 100 (kept reset by player < 32 blocks
+    // away, > 6 blocks so LookAtPlayer stays idle), picks a dry cell (never water);
+    // with no_action_ticks >= 100, never initiates a stroll.
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "watcher");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        preload_flat_arena(&mut ctx, 6, 6, 39);
+        // Flood x >= 102 with water at y = 40 so any dry stroll target must stay in x <= 101.
+        for x in 102..=112 {
+            for z in 90..=112 {
+                let pos = BlockPos::new(x, 40, z);
+                let obs = ctx.read().observation(Dimension::OVERWORLD, pos).unwrap();
+                ctx.transaction()
+                    .try_system(
+                        SystemRule::Support,
+                        vec![BlockWrite::try_new(obs, WATER_SOURCE).unwrap()],
+                    )
+                    .expect("flood");
+            }
+        }
+        ctx.stage(RuleEffect::Actor(player_actor(
+            session,
+            1,
+            [90.5, 40.0, 100.5],
+        )))
+        .expect("watcher");
+        ctx.stage(RuleEffect::Actor(passive_actor(
+            91,
+            [100.5, 40.0, 100.5],
+            10.0,
+        )))
+        .expect("stroller");
+        ctx.stage(RuleEffect::Runtime(passive_runtime(
+            91,
+            PassiveAux::restored(),
+        )))
+        .expect("stroller rt");
+        let mut strolled_target = None;
+        for tick in 1..=600u64 {
+            stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("stroll");
+            if let Some(target) = find_passive_aux(&ctx, 91).stroll_target {
+                strolled_target = Some(target);
+                break;
+            }
+        }
+        let target = strolled_target.expect("active cow must start a dry stroll");
+        assert_ne!(
+            ctx.read().block(Dimension::OVERWORLD, target),
+            Some(WATER_SOURCE),
+            "Stroll::avoiding_water must never pick a water cell"
+        );
+
+        let mut state = authority();
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        preload_flat_arena(&mut ctx, 6, 6, 39);
+        ctx.stage(RuleEffect::Actor(passive_actor(
+            92,
+            [100.5, 40.0, 100.5],
+            10.0,
+        )))
+        .expect("idle-high");
+        let mut high_aux = PassiveAux::restored();
+        high_aux.no_action_ticks = 100;
+        ctx.stage(RuleEffect::Runtime(passive_runtime(92, high_aux)))
+            .expect("idle-high rt");
+        for tick in 1..=400u64 {
+            stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("high-idle");
+            assert!(
+                find_passive_aux(&ctx, 92).stroll_target.is_none(),
+                "no_action_ticks >= 100 suppresses new strolls"
+            );
+        }
+    }
+
+    // 3. LookAtPlayer(6.0): turns smoothly toward player within 6.0 blocks without moving closer.
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "looker");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        preload_flat_arena(&mut ctx, 6, 6, 39);
+        ctx.stage(RuleEffect::Actor(player_actor(
+            session,
+            1,
+            [105.5, 40.0, 100.5],
+        )))
+        .expect("player within 6");
+        ctx.preload_inventory(ActorKey::Player(session), InventoryRecord::empty());
+        ctx.stage(RuleEffect::Actor(passive_actor(
+            93,
+            [100.5, 40.0, 100.5],
+            10.0,
+        )))
+        .expect("cow");
+        ctx.stage(RuleEffect::Runtime(passive_runtime(
+            93,
+            PassiveAux::restored(),
+        )))
+        .expect("cow rt");
+        let start_yaw = find_passive_body(&ctx, 93).yaw;
+        stage_env(&mut ctx, 1, DIFF_NORMAL, Weather::Clear);
+        passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("look tick");
+        let body = find_passive_body(&ctx, 93);
+        assert_ne!(
+            body.yaw, start_yaw,
+            "cow must turn toward player within 6.0"
+        );
+        assert_eq!(
+            body.position,
+            [100.5, 40.0, 100.5],
+            "LookAtPlayer must not move the cow"
+        );
+    }
+}
+
+#[test]
+fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
+    let mut seen = [false; 4];
+    for group_start in (1..=120u64).step_by(20) {
+        let mut state = authority();
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        stage_env(&mut ctx, 1_000 + group_start, DIFF_NORMAL, Weather::Clear);
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        };
+        ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, empty_chunk()).expect("loot chunk"));
+        let mut prev_len = 0usize;
+        for (idx, id) in (group_start..group_start + 20).enumerate() {
+            // Place each cow at a distinct cell so drops stay unmerged in separate slots.
+            let x = (idx % 8) as f32 * 2.0 + 0.5;
+            let z = (idx / 8) as f32 * 2.0 + 0.5;
+            ctx.stage(RuleEffect::Actor(passive_actor(id, [x, 1.0, z], 0.0)))
+                .expect("dying cow");
+            ctx.stage(RuleEffect::Runtime(passive_runtime(
+                id,
+                PassiveAux::fresh(),
+            )))
+            .expect("dying cow rt");
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("cow death");
+            let view = ctx.read();
+            let drops = view.drops(key);
+            assert_eq!(drops.len(), prev_len + 1, "each cow drops one beef stack");
+            let stack = drops[prev_len].stack;
+            prev_len = drops.len();
+            assert_eq!(stack.item, ITEM_RAW_BEEF);
+            assert_eq!(stack.durability, 0);
+            assert!(
+                (1..=3).contains(&stack.count),
+                "cow raw beef count must be in 1..=3, got {}",
+                stack.count
+            );
+            seen[usize::from(stack.count)] = true;
+        }
+    }
+    assert_eq!(
+        seen,
+        [false, true, true, true],
+        "counts 1, 2, and 3 raw beef must all occur"
     );
 }

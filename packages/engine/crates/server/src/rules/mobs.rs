@@ -83,7 +83,6 @@ pub(crate) const BONE_THROWER_PROFILE: MobProfile = MobProfile {
 };
 
 /// Horizon `5c0aadc` Cow baseline (`crates/horizon-client/src/mobs.rs:5631-5642`).
-#[allow(dead_code)]
 pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     max_health: 10.0,
     width: 0.9,
@@ -118,7 +117,6 @@ pub(crate) fn normalize_yaw(yaw: f32) -> f32 {
 }
 
 /// Squared horizontal distance in the XZ plane.
-#[allow(dead_code)]
 pub(crate) fn horizontal_distance_sq(from: [f32; 3], to: [f32; 3]) -> f32 {
     let dx = to[0] - from[0];
     let dz = to[2] - from[2];

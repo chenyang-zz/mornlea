@@ -144,22 +144,20 @@ pub(super) fn impact_effect(
         }
         (ActorKey::Passive(_), ActorBody::Passive(body)) => {
             let mut runtime = target_runtime.take().ok_or_else(target_error)?;
-            let ActorAux::Passive {
-                flee_ticks,
-                flee_from,
-                graze_ticks,
-                ..
-            } = &mut runtime.aux
-            else {
+            let ActorAux::Passive(aux) = &mut runtime.aux else {
                 return Err(target_error());
             };
             if gate.fresh {
-                *flee_ticks = 60;
-                *flee_from = Some(before.position);
-                *graze_ticks = 0;
+                let hurt_tick = view
+                    .environment()
+                    .map_or_else(|| view.tick(), |env| env.world_time);
+                aux.last_hurt_tick = Some(hurt_tick);
+                aux.panic_target = None;
+                aux.no_action_ticks = 0;
             }
             let current = domain::survival::resolve_health(body.health, actor.survival.health());
-            let new_health = (current - gate.damage).clamp(0.0, domain::survival::MAX_HEALTH);
+            let new_health =
+                (current - gate.damage).clamp(0.0, crate::rules::mobs::COW_PROFILE.max_health);
             let health = domain::survival::health_to_wire(new_health);
             actor.survival =
                 survival_with_health(actor.survival, health, actor.survival.armor_points())?;

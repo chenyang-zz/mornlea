@@ -200,7 +200,7 @@ impl SourceProjectionWork {
             tick,
             events,
         );
-        emit_passives(view_list, observers, &visibilities, &inputs, state, events);
+        emit_passives(view_list, observers, &visibilities, &inputs, events);
         emit_drops(view_list, observers, &visibilities, drops, tick, events);
         state.emit_chat(entities, events);
         state.emit_records(

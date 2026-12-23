@@ -73,6 +73,42 @@ impl HostileAux {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassiveAux {
+    pub last_hurt_tick: Option<u64>,
+    pub panic_target: Option<BlockPos>,
+    pub tempt_calm_down: u16,
+    pub tempting: bool,
+    pub stroll_target: Option<BlockPos>,
+    pub look_ticks: u16,
+    pub look_yaw: f32,
+    pub no_action_ticks: u16,
+    pub fresh: bool,
+}
+
+impl PassiveAux {
+    pub const fn restored() -> Self {
+        Self {
+            last_hurt_tick: None,
+            panic_target: None,
+            tempt_calm_down: 0,
+            tempting: false,
+            stroll_target: None,
+            look_ticks: 0,
+            look_yaw: 0.0,
+            no_action_ticks: 0,
+            fresh: false,
+        }
+    }
+
+    pub const fn fresh() -> Self {
+        Self {
+            fresh: true,
+            ..Self::restored()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ActorAux {
     Player {
@@ -96,14 +132,7 @@ pub enum ActorAux {
         completed_mine: Option<CompletedCompanionMine>,
     },
     Hostile(HostileAux),
-    Passive {
-        home: BlockPos,
-        flee_ticks: u16,
-        flee_from: Option<FiniteVec3>,
-        graze_ticks: u16,
-        graze_at: Option<BlockPos>,
-        fresh: bool,
-    },
+    Passive(PassiveAux),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

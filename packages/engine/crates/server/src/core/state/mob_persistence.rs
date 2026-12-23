@@ -105,25 +105,9 @@ impl AuthorityState {
                 domain::survival::health_to_wire(body.health),
                 ActorBody::Passive(body.clone()),
             )?);
-            // Keep the existing provider's saturating conversion for codec-valid finite extremes.
-            let home = BlockPos::new(
-                body.position[0].floor() as i32,
-                body.position[1].floor() as i32,
-                body.position[2].floor() as i32,
-            );
             runtimes.insert(
                 key,
-                neutral_runtime(
-                    key,
-                    ActorAux::Passive {
-                        home,
-                        flee_ticks: 0,
-                        flee_from: None,
-                        graze_ticks: 0,
-                        graze_at: None,
-                        fresh: false,
-                    },
-                ),
+                neutral_runtime(key, ActorAux::Passive(PassiveAux::restored())),
             );
         }
         // All fallible construction and both ledger admissions precede resident transfer.
@@ -233,7 +217,7 @@ impl AuthorityState {
                             .push(project_hostile(actor, Some(runtime))?);
                     }
                 }
-                (ActorKey::Passive(id), ActorBody::Passive(body), ActorAux::Passive { .. })
+                (ActorKey::Passive(id), ActorBody::Passive(body), ActorAux::Passive(_))
                     if id.get() == body.id =>
                 {
                     if actor.lifecycle == ActorLifecycle::Active {

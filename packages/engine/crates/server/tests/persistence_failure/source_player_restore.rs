@@ -903,20 +903,9 @@ fn height_actor(
                 velocity,
                 on_ground: false,
                 yaw: 0.,
-                health: 20.0,
+                health: 10.0,
             }),
-            ActorAux::Passive {
-                home: BlockPos::new(
-                    position[0].floor() as i32,
-                    position[1].floor() as i32,
-                    position[2].floor() as i32,
-                ),
-                flee_ticks: 0,
-                flee_from: None,
-                graze_ticks: 0,
-                graze_at: None,
-                fresh: false,
-            },
+            ActorAux::Passive(PassiveAux::restored()),
         ),
         HeightKind::Hostile => (
             ActorKey::Hostile(HostileId::try_new(1).unwrap()),
@@ -2939,36 +2928,8 @@ fn action_costs_actual_refused_and_incomplete() {
 // staged cow through the same real seams as the player Snow recipes above —
 // disk/Memory login, Acquire and `advance_tick` — along the frozen glide line.
 
-// Mature wheat (`core.ItemWheat`, the 36th entry of the frozen item table in
-// `packages/shared/core/item.go`).
+// Mature wheat (`domain::items::ITEM_WHEAT`).
 const PASSIVE_SNOW_WHEAT: u16 = 35;
-// The frozen graze-roll constants (`PassiveGrazeRollSalt` and
-// `PassiveGrazePeriodTicks`, `packages/server/updates/sampler.go`).
-const PASSIVE_SNOW_GRAZE_SALT: u64 = 0x51ab_3e4d_07c3_f291;
-const PASSIVE_SNOW_GRAZE_PERIOD: u64 = 600;
-
-// The cited integer mirrors of `tests/server_replay/passives.rs`
-// (`Sampler.SplitMix64` and `Sampler.PassiveGrazeHit`).
-fn passive_snow_splitmix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
-fn passive_snow_graze_hit(seed: i64, tick: u64, id: u64) -> bool {
-    let hash = passive_snow_splitmix64(
-        passive_snow_splitmix64((seed as u64) ^ PASSIVE_SNOW_GRAZE_SALT) ^ tick,
-    );
-    passive_snow_splitmix64(hash ^ id).is_multiple_of(PASSIVE_SNOW_GRAZE_PERIOD)
-}
-/// A cow id that misses every graze roll across the whole tested window, so
-/// no tick freezes the glide. The seed is the fixture's staged Metadata seed
-/// (42 in `options` above), never an assumed zero.
-fn passive_snow_actual_cow_id() -> u64 {
-    (1..)
-        .find(|&id| (0..=20u64).all(|tick| !passive_snow_graze_hit(42, tick, id)))
-        .expect("a graze-free cow id exists in the scan window")
-}
 
 /// One actual Snow scene on the frozen glide line: the accepted player fixture
 /// plus a staged Active cow at [8.1, 64., 8.5] with velocity [4, 0, 0] each
@@ -2980,7 +2941,7 @@ fn passive_snow_actual_cow_id() -> u64 {
 fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, SessionKey, ActorKey) {
     let (fixture, mut state, session, _publication, _login, _transport, _connection, _clock) =
         snow_actual_fixture();
-    let id = passive_snow_actual_cow_id();
+    let id = 1u64;
     let cow = ActorKey::Passive(PassiveId::try_new(id).unwrap());
     let position = [8.1, 64., 8.5];
     let velocity = [4., 0., 0.];
@@ -2995,7 +2956,7 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
         }),
         LookAngles::try_new(0., 0.).unwrap(),
         SurvivalState::try_new(SurvivalStateParts {
-            health: 20,
+            health: 10,
             oxygen: 300,
             hunger: 20,
             saturation_zero: false,
@@ -3009,7 +2970,7 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
             velocity,
             on_ground: true,
             yaw: 0.,
-            health: 20.0,
+            health: 10.0,
         }),
     )
     .unwrap();
@@ -3078,14 +3039,8 @@ fn passive_snow_actual_cells(state: &AuthorityState) -> (u16, u16) {
 /// every native step stays under the threshold.
 #[test]
 fn passive_snow_actual_retained_travel_crosses_cell() {
-    let (mut fixture, mut state, _session, cow) = passive_snow_actual_stage(ActorAux::Passive {
-        home: BlockPos::new(8, 64, 8),
-        flee_ticks: 0,
-        flee_from: None,
-        graze_ticks: 0,
-        graze_at: None,
-        fresh: false,
-    });
+    let (mut fixture, mut state, _session, cow) =
+        passive_snow_actual_stage(ActorAux::Passive(PassiveAux::restored()));
     let mut previous = 8.1f32;
     let mut first_sample: Option<(u64, (u16, u16))> = None;
     for tick in 1..=18u64 {
@@ -3142,14 +3097,8 @@ fn passive_snow_actual_retained_travel_crosses_cell() {
 /// demands an Active row and the moved cell never settles.
 #[test]
 fn passive_snow_actual_death_settles_captured_cell() {
-    let (mut fixture, mut state, _session, cow) = passive_snow_actual_stage(ActorAux::Passive {
-        home: BlockPos::new(8, 64, 8),
-        flee_ticks: 0,
-        flee_from: None,
-        graze_ticks: 0,
-        graze_at: None,
-        fresh: false,
-    });
+    let (mut fixture, mut state, _session, cow) =
+        passive_snow_actual_stage(ActorAux::Passive(PassiveAux::restored()));
     for _tick in 1..=8u64 {
         passive_snow_actual_velocity(&mut state, cow);
         let publication = state.advance_tick(TickBudget::full()).unwrap();
@@ -3200,86 +3149,22 @@ fn passive_snow_actual_death_settles_captured_cell() {
     fixture.close();
 }
 
-/// Deterministic boundary pins around the capture: a fresh runtime tick and a
-/// mid-graze tick displace nothing, and a home far outside the neighborhood
-/// rolls every pinned stride back, so no cell changes while the cow stays
-/// resident. These pin GREEN on both sides of the implementation.
+/// Deterministic boundary pin around passive Snow capture: a fresh runtime tick
+/// skips movement outright, so no cell changes while the cow stays resident.
 #[test]
 fn passive_snow_actual_boundary_pins() {
     // Fresh runtime: the first tick skips movement outright.
-    {
-        let (mut fixture, mut state, _session, cow) =
-            passive_snow_actual_stage(ActorAux::Passive {
-                home: BlockPos::new(8, 64, 8),
-                flee_ticks: 0,
-                flee_from: None,
-                graze_ticks: 0,
-                graze_at: None,
-                fresh: true,
-            });
-        passive_snow_actual_velocity(&mut state, cow);
-        let publication = state.advance_tick(TickBudget::full()).unwrap();
-        death_no_hit(&publication);
-        assert_eq!(
-            passive_snow_actual_cow(&state, cow).motion.position().get(),
-            [8.1, 64., 8.5]
-        );
-        assert_eq!(passive_snow_actual_cells(&state), (87, 87));
-        fixture.close();
-    }
-    // Graze freeze: a mid-graze cow holds its pose for the tick.
-    {
-        let (mut fixture, mut state, _session, cow) =
-            passive_snow_actual_stage(ActorAux::Passive {
-                home: BlockPos::new(8, 64, 8),
-                flee_ticks: 0,
-                flee_from: None,
-                graze_ticks: 4,
-                graze_at: Some(BlockPos::new(8, 64, 8)),
-                fresh: false,
-            });
-        passive_snow_actual_velocity(&mut state, cow);
-        let publication = state.advance_tick(TickBudget::full()).unwrap();
-        death_no_hit(&publication);
-        assert_eq!(
-            passive_snow_actual_cow(&state, cow).motion.position().get(),
-            [8.1, 64., 8.5]
-        );
-        assert_eq!(passive_snow_actual_cells(&state), (87, 87));
-        fixture.close();
-    }
-    // Home rollback: a home far outside the neighborhood restores the
-    // pre-step pose every tick, so nothing samples across repeated strides.
-    {
-        let (mut fixture, mut state, _session, cow) =
-            passive_snow_actual_stage(ActorAux::Passive {
-                home: BlockPos::new(1000, 64, 8),
-                flee_ticks: 0,
-                flee_from: None,
-                graze_ticks: 0,
-                graze_at: None,
-                fresh: false,
-            });
-        for _tick in 0..4 {
-            passive_snow_actual_velocity(&mut state, cow);
-            let publication = state.advance_tick(TickBudget::full()).unwrap();
-            death_no_hit(&publication);
-            assert_eq!(
-                passive_snow_actual_cow(&state, cow).motion.position().get(),
-                [8.1, 64., 8.5]
-            );
-        }
-        assert_eq!(passive_snow_actual_cells(&state), (87, 87));
-        fixture.close();
-    }
-}
-
-/// A graze-free cow id for a longer horizon than the twenty-tick window the
-/// retained-stride cases pin, using the same sampler mirrors and staged seed.
-fn passive_snow_actual_cow_id_through(horizon: u64) -> u64 {
-    (1..)
-        .find(|&id| (0..=horizon).all(|tick| !passive_snow_graze_hit(42, tick, id)))
-        .expect("a graze-free cow id exists in the scan window")
+    let (mut fixture, mut state, _session, cow) =
+        passive_snow_actual_stage(ActorAux::Passive(PassiveAux::fresh()));
+    passive_snow_actual_velocity(&mut state, cow);
+    let publication = state.advance_tick(TickBudget::full()).unwrap();
+    death_no_hit(&publication);
+    assert_eq!(
+        passive_snow_actual_cow(&state, cow).motion.position().get(),
+        [8.1, 64., 8.5]
+    );
+    assert_eq!(passive_snow_actual_cells(&state), (87, 87));
+    fixture.close();
 }
 
 /// The custom glide-line scene: the accepted fixture with three foot cells
@@ -3290,7 +3175,6 @@ fn passive_snow_actual_custom_stage(
     cells: &[(BlockPos, u16)],
     position: [f32; 3],
     velocity: [f32; 3],
-    home: BlockPos,
 ) -> (Fixture, AuthorityState, SessionKey, ActorKey) {
     let mut save = height_player_save([8.1, 64., 8.5]);
     save.health = 20.0;
@@ -3322,7 +3206,7 @@ fn passive_snow_actual_custom_stage(
     );
     let (_login, _transport, _connection, session, _clock) = handshake(&mut fixture, &mut state);
     let _publication = fixture.acquire(&mut state, current);
-    let id = passive_snow_actual_cow_id_through(40);
+    let id = 1u64;
     let cow = ActorKey::Passive(PassiveId::try_new(id).unwrap());
     let record = ActorRecord::try_new(
         cow,
@@ -3335,7 +3219,7 @@ fn passive_snow_actual_custom_stage(
         }),
         LookAngles::try_new(0., 0.).unwrap(),
         SurvivalState::try_new(SurvivalStateParts {
-            health: 20,
+            health: 10,
             oxygen: 300,
             hunger: 20,
             saturation_zero: false,
@@ -3349,7 +3233,7 @@ fn passive_snow_actual_custom_stage(
             velocity,
             on_ground: true,
             yaw: 0.,
-            health: 20.0,
+            health: 10.0,
         }),
     )
     .unwrap();
@@ -3372,14 +3256,7 @@ fn passive_snow_actual_custom_stage(
         eating: None,
         bow: None,
         path: None,
-        aux: ActorAux::Passive {
-            home,
-            flee_ticks: 0,
-            flee_from: None,
-            graze_ticks: 0,
-            graze_at: None,
-            fresh: false,
-        },
+        aux: ActorAux::Passive(PassiveAux::restored()),
     };
     let mut residents = state.residents();
     let holder = residents
@@ -3473,7 +3350,6 @@ fn passive_snow_actual_same_cell_and_nonsnow_memory() {
         &[(BlockPos::new(8, 64, 8), 87), (BlockPos::new(9, 64, 8), 87)],
         [8.1, 64., 8.5],
         [4., 0., 0.],
-        BlockPos::new(8, 64, 8),
     );
     passive_snow_actual_off_tick_cell(&mut state, BlockPos::new(8, 64, 8), 0);
     assert_eq!(passive_snow_actual_cells(&state), (0, 87));
@@ -3541,14 +3417,8 @@ fn passive_snow_actual_same_cell_and_nonsnow_memory() {
 /// four strides later; the tick-precise window pins it.
 #[test]
 fn passive_snow_actual_airborne_retention_lands_on_threshold() {
-    let (mut fixture, mut state, _session, cow) = passive_snow_actual_stage(ActorAux::Passive {
-        home: BlockPos::new(8, 64, 8),
-        flee_ticks: 0,
-        flee_from: None,
-        graze_ticks: 0,
-        graze_at: None,
-        fresh: false,
-    });
+    let (mut fixture, mut state, _session, cow) =
+        passive_snow_actual_stage(ActorAux::Passive(PassiveAux::restored()));
     let mut previous = 8.1f32;
     for tick in 1..=4u64 {
         passive_snow_actual_velocity(&mut state, cow);

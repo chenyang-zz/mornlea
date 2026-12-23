@@ -130,8 +130,7 @@ pub fn project_hostile(
 }
 
 /// Projects passive motion while preserving the damage provider's body health.
-/// Lifecycle membership and the runtime-only home/flee/graze lanes stay with
-/// the later aggregate owner.
+/// Lifecycle membership and runtime AI state stay with the aggregate owner.
 pub fn project_passive(actor: &ActorRecord) -> Result<PassiveMob, ServerError> {
     let (ActorKey::Passive(key), ActorBody::Passive(body)) = (actor.key, &actor.body) else {
         return Err(INVALID);

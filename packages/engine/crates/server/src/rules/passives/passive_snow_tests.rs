@@ -260,7 +260,7 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
         }),
         LookAngles::try_new(0.0, 0.0).unwrap(),
         SurvivalState::try_new(SurvivalStateParts {
-            health: MAX_HEALTH,
+            health: COW_PROFILE.max_health as u8,
             oxygen: 300,
             hunger: 20,
             saturation_zero: false,
@@ -274,7 +274,7 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: f32::from(MAX_HEALTH),
+            health: COW_PROFILE.max_health,
         }),
     )
     .unwrap();
@@ -331,7 +331,8 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
         carried: 0,
         rejected: 0,
     };
-    admit_residents(&mut c, &mut report, Some(&mut book)).unwrap();
+    let keys = resident_keys(&c);
+    admit_residents(&mut c, &keys, &mut report, Some(&mut book)).unwrap();
     // The admission-side reset only forgets the stale tracker slot: the
     // tracker is absent immediately after admission, the runtime staged,
     // and the queued coordinate survived with its prefix intact.

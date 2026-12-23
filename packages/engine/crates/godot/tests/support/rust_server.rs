@@ -284,7 +284,14 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             on_ground: true,
         }),
         look(0.0, 0.0),
-        survival(),
+        SurvivalState::try_new(SurvivalStateParts {
+            health: 10,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+        })
+        .unwrap(),
         ActorBody::Passive(PassiveMob {
             id,
             dimension: 0,
@@ -292,7 +299,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20.0,
+            health: 10.0,
         }),
     )
     .unwrap()
@@ -318,14 +325,7 @@ fn passive_runtime(id: PassiveId) -> ActorRuntime {
         eating: None,
         bow: None,
         path: None,
-        aux: ActorAux::Passive {
-            home: BlockPos::new(8, 65, 8),
-            flee_ticks: 0,
-            flee_from: None,
-            graze_ticks: 0,
-            graze_at: None,
-            fresh: false,
-        },
+        aux: ActorAux::Passive(server::contracts::PassiveAux::restored()),
     }
 }
 

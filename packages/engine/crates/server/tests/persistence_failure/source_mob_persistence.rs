@@ -120,17 +120,7 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
             assert_eq!(body, &passive(index as u64 - 63));
             assert_eq!(actor.survival.health(), 7);
             assert_eq!(runtime.burn_cooldown, 0);
-            assert_eq!(
-                runtime.aux,
-                ActorAux::Passive {
-                    home: domain::BlockPos::new(31, 65, -1),
-                    flee_ticks: 0,
-                    flee_from: None,
-                    graze_ticks: 0,
-                    graze_at: None,
-                    fresh: false
-                }
-            );
+            assert_eq!(runtime.aux, ActorAux::Passive(PassiveAux::restored()));
         }
     }
     assert_eq!(state.save_stats(), SaveStats::default());
@@ -320,14 +310,14 @@ fn compound_family_overflow_restores_all_earlier_actor_and_runtime_changes() {
 }
 
 #[test]
-fn codec_valid_extreme_coordinates_restore_without_new_home_range_rejection() {
-    for (coordinate, expected) in [
-        (2147483520.0f32, 2147483520),
-        (2147483648.0, i32::MAX),
-        (-2147483648.0, i32::MIN),
-        (-2147483904.0, i32::MIN),
-        (f32::MAX, i32::MAX),
-        (-f32::MAX, i32::MIN),
+fn codec_valid_extreme_coordinates_restore_without_rejection() {
+    for coordinate in [
+        2147483520.0f32,
+        2147483648.0,
+        -2147483648.0,
+        -2147483904.0,
+        f32::MAX,
+        -f32::MAX,
     ] {
         let mut state = base();
         let (h, mut p) = loaded(0, 1);
@@ -335,10 +325,7 @@ fn codec_valid_extreme_coordinates_restore_without_new_home_range_rejection() {
         state.enable_mob_persistence(h, p).unwrap();
         let residents = state.residents();
         let runtime = &residents.runtimes[&ActorKey::Passive(PassiveId::try_new(1).unwrap())];
-        let ActorAux::Passive { home, .. } = runtime.aux else {
-            panic!("passive home")
-        };
-        assert_eq!(home, domain::BlockPos::new(expected, 65, expected));
+        assert_eq!(runtime.aux, ActorAux::Passive(PassiveAux::restored()));
     }
 }
 
@@ -775,12 +762,12 @@ mod actual_disk {
         let settled_drops = drops(&mut state);
         assert!(settled_drops.iter().all(|d| {
             (d.stack.item == 45 && (1..=2).contains(&d.stack.count))
-                || (d.stack.item == 53 && d.stack.count == 1)
+                || (d.stack.item == 53 && (1..=3).contains(&d.stack.count))
         }));
         assert!(
             settled_drops
                 .iter()
-                .any(|d| d.stack.item == 53 && d.stack.count == 1)
+                .any(|d| d.stack.item == 53 && (1..=3).contains(&d.stack.count))
         );
         let third = state.advance_tick(TickBudget::full()).unwrap();
         assert!(!third.events.iter().any(|e| matches!(

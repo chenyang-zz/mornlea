@@ -237,7 +237,7 @@ fn passive(id: u64, x: f32) -> ActorRecord {
         }),
         LookAngles::try_new(0.0, 0.0).expect("look"),
         SurvivalState::try_new(SurvivalStateParts {
-            health: 20,
+            health: 10,
             oxygen: 300,
             hunger: 20,
             saturation_zero: false,
@@ -251,7 +251,7 @@ fn passive(id: u64, x: f32) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20.0,
+            health: 10.0,
         }),
     )
     .expect("passive")
@@ -283,13 +283,11 @@ fn passive_runtime(key: ActorKey) -> ActorRuntime {
         eating: None,
         bow: None,
         path: None,
-        aux: ActorAux::Passive {
-            home: BlockPos::new(0, 1, 0),
-            flee_ticks: 3,
-            flee_from: None,
-            graze_ticks: 12,
-            graze_at: Some(BlockPos::new(4, 1, 4)),
-            fresh: true,
+        aux: {
+            let mut aux = server::contracts::PassiveAux::fresh();
+            aux.panic_target = Some(BlockPos::new(4, 1, 4));
+            aux.no_action_ticks = 25;
+            ActorAux::Passive(aux)
         },
     }
 }
@@ -1177,29 +1175,20 @@ fn passive_flee_and_shard_silence() {
     )
     .expect("passive impact");
     let actor = ctx.read().actor(target).expect("settled passive");
-    assert_eq!(actor.survival.health(), 15);
+    assert_eq!(actor.survival.health(), 5);
     assert_eq!(actor.motion.velocity().get(), [0.4, 0.4, 0.0]);
     let ActorBody::Passive(body) = &actor.body else {
         unreachable!()
     };
-    assert_eq!(body.health, 15.0);
+    assert_eq!(body.health, 5.0);
     assert_eq!(body.velocity, [0.4, 0.4, 0.0]);
-    let ActorAux::Passive {
-        flee_ticks,
-        flee_from,
-        graze_ticks,
-        graze_at,
-        fresh,
-        ..
-    } = &ctx.read().runtime(target).expect("runtime").aux
-    else {
+    let ActorAux::Passive(aux) = &ctx.read().runtime(target).expect("runtime").aux else {
         unreachable!()
     };
-    assert_eq!(*flee_ticks, 60);
-    assert_eq!(flee_from.expect("origin").get(), [0.5, 1.9, 0.5]);
-    assert_eq!(*graze_ticks, 0);
-    assert_eq!(*graze_at, Some(BlockPos::new(4, 1, 4)));
-    assert!(*fresh);
+    assert_eq!(aux.last_hurt_tick, Some(1));
+    assert_eq!(aux.panic_target, None);
+    assert_eq!(aux.no_action_ticks, 0);
+    assert!(aux.fresh);
     assert_eq!(ctx.events().len(), 1);
     let Event::CombatHit(hit) = ctx.events()[0].event() else {
         panic!("arrow confirmation");
@@ -1303,7 +1292,7 @@ fn missing_impact_lanes_preserve_projectile_and_target() {
             .expect("target")
             .survival
             .health(),
-        20
+        10
     );
     assert_eq!(passive_ctx.snapshot_state(world()).projectiles.len(), 1);
 }

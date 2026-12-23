@@ -135,7 +135,7 @@ fn passive(id: u64, position: [f32; 3]) -> ActorRecord {
         Dimension::OVERWORLD,
         motion(position),
         LookAngles::try_new(0.0, 0.0).unwrap(),
-        survival(20),
+        survival(10),
         ActorBody::Passive(PassiveMob {
             id,
             dimension: 0,
@@ -143,7 +143,7 @@ fn passive(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20.0,
+            health: 10.0,
         }),
     )
     .unwrap()
@@ -199,14 +199,10 @@ fn hostile_runtime(key: ActorKey) -> ActorRuntime {
 fn passive_runtime(key: ActorKey) -> ActorRuntime {
     let mut value = runtime(key, false);
     value.controls = None;
-    value.aux = ActorAux::Passive {
-        home: BlockPos::new(0, 1, 0),
-        flee_ticks: 0,
-        flee_from: None,
-        graze_ticks: 19,
-        graze_at: None,
-        fresh: false,
-    };
+    let mut aux = server::contracts::PassiveAux::restored();
+    aux.panic_target = Some(BlockPos::new(3, 1, 3));
+    aux.no_action_ticks = 42;
+    value.aux = ActorAux::Passive(aux);
     value
 }
 
@@ -625,20 +621,15 @@ fn passive_hit_arms_flee_and_preserves_vertical_velocity() {
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);
     let victim_record = ctx.read().actor(victim).unwrap();
-    assert_eq!(victim_record.survival.health(), 19);
+    assert_eq!(victim_record.survival.health(), 9);
     assert!((victim_record.motion.velocity().get()[1] - 0.4).abs() < 1e-5);
     assert!(victim_record.motion.velocity().get()[2] < 0.0);
-    let ActorAux::Passive {
-        flee_ticks,
-        flee_from,
-        graze_ticks,
-        ..
-    } = &ctx.read().runtime(victim).unwrap().aux
-    else {
+    let ActorAux::Passive(aux) = &ctx.read().runtime(victim).unwrap().aux else {
         unreachable!()
     };
-    assert_eq!((*flee_ticks, *graze_ticks), (60, 0));
-    assert_eq!(flee_from.unwrap().get(), [0.5, 1.0, 0.5]);
+    assert_eq!(aux.last_hurt_tick, Some(0));
+    assert_eq!(aux.panic_target, None);
+    assert_eq!(aux.no_action_ticks, 0);
 }
 
 #[test]
