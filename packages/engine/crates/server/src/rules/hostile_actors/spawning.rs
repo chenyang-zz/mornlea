@@ -32,7 +32,10 @@ pub(super) fn spawn_admission(
 ) -> Result<Option<HostileEntry>, ServerError> {
     let difficulty =
         SurvivalDifficulty::from_wire(environment.difficulty).unwrap_or(SurvivalDifficulty::Normal);
-    if difficulty == SurvivalDifficulty::Peaceful || players.is_empty() {
+    if difficulty == SurvivalDifficulty::Peaceful
+        || players.is_empty()
+        || entries.len() >= MAX_HOSTILES
+    {
         return Ok(None);
     }
 
@@ -46,7 +49,6 @@ pub(super) fn spawn_admission(
     let candidate_cell = {
         let view = ctx.read();
         let mut spawnable_chunks = 0usize;
-        let mut anchor_chunks: Vec<ChunkPos> = Vec::new();
         for key in view.ready_chunk_keys() {
             if key.dimension != dimension {
                 continue;
@@ -61,18 +63,37 @@ pub(super) fn spawn_admission(
                 let dz = cz - f64::from(p.position[2]);
                 dx * dx + dz * dz < SPAWN_CHUNK_DISTANCE_SQ
             });
-            if !near_any {
-                continue;
-            }
-            spawnable_chunks += 1;
-            if (i64::from(key.pos.x()) - anchor_cx).abs() <= SPAWN_ANCHOR_CHUNK_RADIUS
-                && (i64::from(key.pos.z()) - anchor_cz).abs() <= SPAWN_ANCHOR_CHUNK_RADIUS
-            {
-                anchor_chunks.push(key.pos);
+            if near_any {
+                spawnable_chunks += 1;
             }
         }
         let cap = spawn_category_cap(MONSTER_CATEGORY_LIMIT, spawnable_chunks, MAX_HOSTILES);
-        if entries.len() >= cap || anchor_chunks.is_empty() {
+        if entries.len() >= cap {
+            return Ok(None);
+        }
+        let mut anchor_chunks: Vec<ChunkPos> = Vec::with_capacity(spawnable_chunks.min(289));
+        for key in view.ready_chunk_keys() {
+            if key.dimension != dimension
+                || (i64::from(key.pos.x()) - anchor_cx).abs() > SPAWN_ANCHOR_CHUNK_RADIUS
+                || (i64::from(key.pos.z()) - anchor_cz).abs() > SPAWN_ANCHOR_CHUNK_RADIUS
+            {
+                continue;
+            }
+            let cx = f64::from(key.pos.x()) * 16.0 + 8.0;
+            let cz = f64::from(key.pos.z()) * 16.0 + 8.0;
+            let near_any = players.iter().any(|p| {
+                if p.dimension != dimension {
+                    return false;
+                }
+                let dx = cx - f64::from(p.position[0]);
+                let dz = cz - f64::from(p.position[2]);
+                dx * dx + dz * dz < SPAWN_CHUNK_DISTANCE_SQ
+            });
+            if near_any {
+                anchor_chunks.push(key.pos);
+            }
+        }
+        if anchor_chunks.is_empty() {
             return Ok(None);
         }
         anchor_chunks.sort_unstable_by_key(|pos| (pos.x(), pos.z()));

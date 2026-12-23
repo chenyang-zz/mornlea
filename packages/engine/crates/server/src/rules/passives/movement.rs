@@ -87,20 +87,21 @@ pub(super) fn advance_movement(
 
     let (move_z, jump, next_yaw, speed_mult) = {
         let view = ctx.read();
-        let body_in_fluid = submersion_state(
-            &view,
-            record.dimension,
-            pose.position,
-            COW_PROFILE.height,
-            COW_PROFILE.eye_height,
-        )?
-        .in_water;
-        let float_jump = body_in_fluid && {
+        let float_roll = {
             let h = splitmix64(
                 splitmix64(splitmix64((environment.seed as u64) ^ FLOAT_SALT) ^ now) ^ id.get(),
             );
             roll_f32(h) < 0.8
         };
+        let float_jump = float_roll
+            && submersion_state(
+                &view,
+                record.dimension,
+                pose.position,
+                COW_PROFILE.height,
+                COW_PROFILE.eye_height,
+            )?
+            .in_water;
 
         let feet = block_pos_of(pose.position)?;
         let (move_z, mut goal_jump, next_yaw, speed_mult) = evaluate_goals(

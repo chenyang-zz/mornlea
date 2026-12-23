@@ -101,22 +101,31 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
             entry.body.hurt_cooldown,
             entry.combat.last_hurt.to_bits(),
         );
-        let in_water = submersion_state(
-            &view,
-            entry.dimension,
-            entry.body.position,
-            profile.height,
-            profile.eye_height,
-        )?
-        .in_water;
-        let eye_pos = BlockPos::new(
-            floor_to_i32(entry.body.position[0])?,
-            floor_to_i32(entry.body.position[1] + profile.eye_height)?,
-            floor_to_i32(entry.body.position[2])?,
-        );
-        let eye_can_see_sky = can_see_sky(&view, entry.dimension, eye_pos);
-        let in_rain = raining && eye_can_see_sky;
-        let wet = in_water || in_rain;
+        let need_fire_env = entry.aux.fire_ticks > 0
+            || (profile.burns_in_daylight && entry.body.health > 0.0 && daylight);
+        let (wet, eye_can_see_sky) = if need_fire_env {
+            let in_water = submersion_state(
+                &view,
+                entry.dimension,
+                entry.body.position,
+                profile.height,
+                profile.eye_height,
+            )?
+            .in_water;
+            if in_water {
+                (true, false)
+            } else {
+                let eye_pos = BlockPos::new(
+                    floor_to_i32(entry.body.position[0])?,
+                    floor_to_i32(entry.body.position[1] + profile.eye_height)?,
+                    floor_to_i32(entry.body.position[2])?,
+                );
+                let sky = can_see_sky(&view, entry.dimension, eye_pos);
+                (raining && sky, sky)
+            }
+        } else {
+            (false, false)
+        };
 
         // Horizon `Entity.baseTick` (ai.rs:2141-2156) runs fire damage/countdown
         // before `Mob.aiStep` -> `burn_undead` (ai.rs:2664), so a newly ignited

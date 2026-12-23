@@ -29,20 +29,21 @@ pub(super) fn advance_movement(
         return Ok(());
     }
 
-    let in_water = submersion_state(
-        &view,
-        entry.dimension,
-        position,
-        profile.height,
-        profile.eye_height,
-    )?
-    .in_water;
-    let float_jump = in_water && {
+    let float_roll = {
         let h = splitmix64(
             splitmix64(splitmix64((environment.seed as u64) ^ FLOAT_SALT) ^ now) ^ entry.id(),
         );
         roll_f32(h) < 0.8
     };
+    let float_jump = float_roll
+        && submersion_state(
+            &view,
+            entry.dimension,
+            position,
+            profile.height,
+            profile.eye_height,
+        )?
+        .in_water;
 
     if entry.body.has_target && owned_target_in(players, entry, profile.follow_range).is_none() {
         clear_combat_target(entry, now);
