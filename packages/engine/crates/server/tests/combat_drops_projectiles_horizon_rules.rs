@@ -4,7 +4,7 @@ use domain::items::{
 };
 use domain::{
     BlockPos, ChunkPos, CraftingSize, Dimension, Event, FiniteVec3, HeldActions, HostileId,
-    LocomotionState, LookAngles, MotionState, MotionStateParts, Movement, PlayerControl,
+    LocomotionState, LookAngles, MotionState, MotionStateParts, Movement, PassiveId, PlayerControl,
     PlayerControlParts, PlayerPose, ProjectileId, ProjectileKind, Season, SurvivalState,
     SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
@@ -17,9 +17,10 @@ use server::contracts::{
 };
 use server::core::state::{AuthorityState, TickContext};
 use server::core::world::ReadyChunk;
-use server::rules::{combat, drops, hostile_outcomes, projectiles};
+use server::rules::{combat, drops, hostile_actors, hostile_outcomes, passives, projectiles};
 use storage::{
-    Chunk, ContainerSnapshot, HostileMob, ItemStack, PlayerLocation, PlayerSave, StorageKind,
+    Chunk, ContainerSnapshot, HostileMob, ItemStack, PassiveMob, PlayerLocation, PlayerSave,
+    StorageKind,
 };
 
 fn limits() -> ServerLimits {
@@ -994,4 +995,276 @@ fn player_death_conserves_crafting_overflow_when_chunk_has_space() {
         ctx.read().runtime(key).expect("rt").combat,
         CombatRuntime::default()
     );
+}
+
+fn make_passive(id: u64, position: [f32; 3]) -> ActorRecord {
+    ActorRecord::try_new(
+        ActorKey::Passive(PassiveId::try_new(id).expect("passive id")),
+        ActorLifecycle::Active,
+        Dimension::OVERWORLD,
+        MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new(position).expect("pos"),
+            velocity: FiniteVec3::try_new([0.0; 3]).expect("vel"),
+            on_ground: true,
+        }),
+        LookAngles::try_new(0.0, 0.0).expect("look"),
+        survival(20, 0),
+        ActorBody::Passive(PassiveMob {
+            id,
+            dimension: 0,
+            position,
+            velocity: [0.0; 3],
+            on_ground: true,
+            yaw: 0.0,
+            health: 20.0,
+        }),
+    )
+    .expect("passive")
+}
+
+fn passive_runtime(key: ActorKey) -> ActorRuntime {
+    let mut rt = make_runtime(key, false, false, CombatRuntime::default());
+    rt.controls = None;
+    rt.aux = ActorAux::Passive {
+        home: BlockPos::new(0, 1, 0),
+        flee_ticks: 0,
+        flee_from: None,
+        graze_ticks: 0,
+        graze_at: None,
+        fresh: false,
+    };
+    rt
+}
+
+fn preload_flat_floor(ctx: &mut TickContext<'_>, min_x: i32, max_x: i32, min_z: i32, max_z: i32) {
+    for x in min_x..=max_x {
+        for z in min_z..=max_z {
+            let chunk = ChunkKey {
+                dimension: Dimension::OVERWORLD,
+                pos: ChunkPos::new(x.div_euclid(16), z.div_euclid(16)),
+            };
+            ctx.preload_block(
+                BlockObservation::try_new(chunk, 1, 1, BlockPos::new(x, 0, z), 2).expect("floor"),
+            );
+            for y in 1..=3 {
+                ctx.preload_block(
+                    BlockObservation::try_new(chunk, 1, 1, BlockPos::new(x, y, z), 0).expect("air"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hostile_invulnerability_history_survives_motion_and_burn_distant() {
+    let mut state = authority();
+    let attacker = session(&mut state, 1);
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    stage_env(&mut ctx, 0);
+    let attacker_key = ActorKey::Player(attacker);
+    let hostile_key = ActorKey::Hostile(HostileId::try_new(10).expect("id"));
+    ctx.stage(RuleEffect::Actor(make_player(
+        attacker,
+        1,
+        [0.5, 1.0, 0.5],
+        true,
+    )))
+    .expect("attacker");
+    ctx.stage(RuleEffect::Runtime(make_runtime(
+        attacker_key,
+        true,
+        false,
+        CombatRuntime::charged(ITEM_WOODEN_SWORD),
+    )))
+    .expect("attacker rt");
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = ItemStack {
+        item: ITEM_WOODEN_SWORD,
+        count: 1,
+        durability: 30,
+    };
+    ctx.preload_inventory(attacker_key, inv);
+    ctx.stage(RuleEffect::Actor(make_hostile(10, [0.5, 1.0, -1.0])))
+        .expect("hostile");
+    ctx.stage(RuleEffect::Runtime(hostile_runtime(hostile_key)))
+        .expect("hostile rt");
+    preload_flat_floor(&mut ctx, -2, 2, -4, 2);
+
+    let empty = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).expect("batch");
+    assert_eq!(
+        hostile_outcomes::advance(&mut ctx, &empty)
+            .expect("first hit")
+            .report
+            .applied,
+        1
+    );
+    assert_eq!(
+        ctx.read()
+            .runtime(hostile_key)
+            .expect("rt")
+            .combat
+            .last_hurt,
+        4.0
+    );
+
+    hostile_actors::run(
+        &mut ctx,
+        RuleCall {
+            phase: RulePhase::HostileMotion,
+            actor: None,
+            command: None,
+            internal: None,
+        },
+    )
+    .expect("hostile motion");
+    hostile_actors::run(
+        &mut ctx,
+        RuleCall {
+            phase: RulePhase::HostileBurnDistant,
+            actor: None,
+            command: None,
+            internal: None,
+        },
+    )
+    .expect("hostile burn distant");
+    assert_eq!(
+        ctx.read()
+            .runtime(hostile_key)
+            .expect("rt after lifecycle")
+            .combat
+            .last_hurt,
+        4.0
+    );
+
+    let moved_hostile = ctx
+        .read()
+        .actor(hostile_key)
+        .expect("moved hostile")
+        .motion
+        .position()
+        .get();
+    ctx.stage(RuleEffect::Actor(make_player(
+        attacker,
+        1,
+        [moved_hostile[0], moved_hostile[1], moved_hostile[2] + 1.5],
+        true,
+    )))
+    .expect("reposition attacker");
+    ctx.stage(RuleEffect::Runtime(make_runtime(
+        attacker_key,
+        true,
+        false,
+        CombatRuntime::charged(ITEM_WOODEN_SWORD),
+    )))
+    .expect("recharged attacker");
+    assert_eq!(
+        hostile_outcomes::advance(&mut ctx, &empty)
+            .expect("second hit during i-frames")
+            .report
+            .applied,
+        0
+    );
+    let ActorBody::Hostile(body) = &ctx.read().actor(hostile_key).expect("hostile").body else {
+        unreachable!()
+    };
+    assert!((body.health - 16.0).abs() < 1e-4);
+}
+
+#[test]
+fn passive_invulnerability_survives_fleeing_movement() {
+    let mut state = authority();
+    let attacker = session(&mut state, 1);
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    stage_env(&mut ctx, 0);
+    let attacker_key = ActorKey::Player(attacker);
+    let cow_key = ActorKey::Passive(PassiveId::try_new(20).expect("id"));
+    ctx.stage(RuleEffect::Actor(make_player(
+        attacker,
+        1,
+        [0.5, 1.0, 0.5],
+        true,
+    )))
+    .expect("attacker");
+    ctx.stage(RuleEffect::Runtime(make_runtime(
+        attacker_key,
+        true,
+        false,
+        CombatRuntime::charged(ITEM_WOODEN_SWORD),
+    )))
+    .expect("attacker rt");
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = ItemStack {
+        item: ITEM_WOODEN_SWORD,
+        count: 1,
+        durability: 30,
+    };
+    ctx.preload_inventory(attacker_key, inv);
+    ctx.stage(RuleEffect::Actor(make_passive(20, [0.5, 1.0, -1.0])))
+        .expect("cow");
+    ctx.stage(RuleEffect::Runtime(passive_runtime(cow_key)))
+        .expect("cow rt");
+    preload_flat_floor(&mut ctx, -3, 3, -5, 2);
+
+    let empty = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).expect("batch");
+    assert_eq!(
+        hostile_outcomes::advance(&mut ctx, &empty)
+            .expect("first hit")
+            .report
+            .applied,
+        1
+    );
+    let rt_after_hit = ctx.read().runtime(cow_key).expect("cow rt").clone();
+    assert_eq!(rt_after_hit.hurt_cooldown, 20);
+    assert_eq!(rt_after_hit.combat.last_hurt, 4.0);
+
+    passives::run(
+        &mut ctx,
+        RuleCall {
+            phase: RulePhase::PassiveStepDeaths,
+            actor: None,
+            command: None,
+            internal: None,
+        },
+    )
+    .expect("passive step");
+    let rt_after_step = ctx
+        .read()
+        .runtime(cow_key)
+        .expect("cow rt after step")
+        .clone();
+    assert_eq!(rt_after_step.hurt_cooldown, 20);
+    assert_eq!(rt_after_step.combat.last_hurt, 4.0);
+
+    let moved_cow = ctx
+        .read()
+        .actor(cow_key)
+        .expect("moved cow")
+        .motion
+        .position()
+        .get();
+    ctx.stage(RuleEffect::Actor(make_player(
+        attacker,
+        1,
+        [moved_cow[0], moved_cow[1], moved_cow[2] + 1.5],
+        true,
+    )))
+    .expect("reposition attacker");
+    ctx.stage(RuleEffect::Runtime(make_runtime(
+        attacker_key,
+        true,
+        false,
+        CombatRuntime::charged(ITEM_WOODEN_SWORD),
+    )))
+    .expect("recharged attacker");
+    assert_eq!(
+        hostile_outcomes::advance(&mut ctx, &empty)
+            .expect("second hit during i-frames")
+            .report
+            .applied,
+        0
+    );
+    let ActorBody::Passive(body) = &ctx.read().actor(cow_key).expect("cow").body else {
+        unreachable!()
+    };
+    assert!((body.health - 16.0).abs() < 1e-4);
 }
