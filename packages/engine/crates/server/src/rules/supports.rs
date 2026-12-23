@@ -6,14 +6,14 @@ use domain::blocks::{
 };
 use domain::items::{ITEM_DOOR, ITEM_SAPLING, ITEM_TORCH};
 use domain::mining::{is_crop, is_farmland, is_snow_layer};
-use domain::{BlockPos, Dimension, FiniteVec3};
+use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3};
 use storage::ItemStack;
 use world::{SupportFace, SupportType};
 
 use crate::core::{
     contracts::{
-        BlockObservation, BlockWrite, DropBatch, DropSource, EnvironmentState, PhaseReport,
-        RuleCall, RulePhase, ServerError, SystemRule,
+        BlockObservation, BlockWrite, ChunkKey, DropBatch, DropSource, EnvironmentState,
+        PhaseReport, RuleCall, RulePhase, ServerError, SystemRule,
     },
     state::TickContext,
 };
@@ -55,26 +55,83 @@ fn bed_counterpart(pos: BlockPos, block: u16) -> Option<(BlockPos, u16)> {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SupportQueue {
+    queue: VecDeque<(Dimension, BlockPos)>,
+    queued: Option<BTreeSet<(Dimension, BlockPos)>>,
+}
+
+impl SupportQueue {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    pub(crate) fn push(&mut self, dim: Dimension, pos: BlockPos) {
+        let entry = (dim, pos);
+        if let Some(set) = &mut self.queued {
+            if set.insert(entry) {
+                self.queue.push_back(entry);
+            }
+            return;
+        }
+        if self.queue.contains(&entry) {
+            return;
+        }
+        if self.queue.len() >= SMALL_QUEUE_LINEAR_LIMIT {
+            let mut set: BTreeSet<_> = self.queue.iter().copied().collect();
+            set.insert(entry);
+            self.queued = Some(set);
+        }
+        self.queue.push_back(entry);
+    }
+
+    pub(crate) fn pop(&mut self) -> Option<(Dimension, BlockPos)> {
+        let entry = self.queue.pop_front()?;
+        if self.queue.is_empty() {
+            self.queued = None;
+            self.queue = VecDeque::new();
+        } else if let Some(set) = &mut self.queued {
+            set.remove(&entry);
+        }
+        Some(entry)
+    }
+
+    pub(crate) fn retain_not_chunk(&mut self, key: ChunkKey) {
+        if self.queue.is_empty() {
+            return;
+        }
+        let keep = |&(dim, pos): &(Dimension, BlockPos)| {
+            dim != key.dimension || ChunkPos::new(pos.x() >> 4, pos.z() >> 4) != key.pos
+        };
+        self.queue.retain(keep);
+        if self.queue.is_empty() {
+            self.queued = None;
+            self.queue = VecDeque::new();
+        } else if self.queue.len() < SMALL_QUEUE_LINEAR_LIMIT {
+            self.queued = None;
+        } else if let Some(set) = &mut self.queued {
+            set.retain(keep);
+        }
+    }
+}
+
 struct SupportSweep<'a, 'b> {
     ctx: &'a mut TickContext<'b>,
     env: &'a EnvironmentState,
-    queue: VecDeque<(Dimension, BlockPos)>,
-    queued: Option<BTreeSet<(Dimension, BlockPos)>>,
+    pending: SupportQueue,
     report: PhaseReport,
 }
 
 impl<'a, 'b> SupportSweep<'a, 'b> {
-    fn new(ctx: &'a mut TickContext<'b>, env: &'a EnvironmentState) -> Self {
-        let mut queue = VecDeque::new();
-        let mut queued = None;
-        for (dim, pos) in ctx.changed_block_coords() {
-            Self::push_entry(&mut queue, &mut queued, dim, pos);
-        }
+    fn new(ctx: &'a mut TickContext<'b>, env: &'a EnvironmentState, pending: SupportQueue) -> Self {
         Self {
             ctx,
             env,
-            queue,
-            queued,
+            pending,
             report: PhaseReport {
                 examined: 0,
                 applied: 0,
@@ -84,32 +141,8 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         }
     }
 
-    fn push_entry(
-        queue: &mut VecDeque<(Dimension, BlockPos)>,
-        queued: &mut Option<BTreeSet<(Dimension, BlockPos)>>,
-        dim: Dimension,
-        pos: BlockPos,
-    ) {
-        let entry = (dim, pos);
-        if let Some(set) = queued {
-            if set.insert(entry) {
-                queue.push_back(entry);
-            }
-            return;
-        }
-        if queue.contains(&entry) {
-            return;
-        }
-        if queue.len() >= SMALL_QUEUE_LINEAR_LIMIT {
-            let mut set: BTreeSet<_> = queue.iter().copied().collect();
-            set.insert(entry);
-            *queued = Some(set);
-        }
-        queue.push_back(entry);
-    }
-
     fn enqueue(&mut self, dim: Dimension, pos: BlockPos) {
-        Self::push_entry(&mut self.queue, &mut self.queued, dim, pos);
+        self.pending.push(dim, pos);
     }
 
     fn drop_batch(&self, target: BlockObservation, stacks: Vec<ItemStack>) -> DropBatch {
@@ -354,14 +387,11 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         }
     }
 
-    fn run(mut self) -> PhaseReport {
+    fn run(mut self) -> (PhaseReport, SupportQueue) {
         while self.report.examined < MAX_SUPPORT_STEPS {
-            let Some((dim, pos)) = self.queue.pop_front() else {
+            let Some((dim, pos)) = self.pending.pop() else {
                 break;
             };
-            if let Some(set) = &mut self.queued {
-                set.remove(&(dim, pos));
-            }
             self.report.examined += 1;
             let Some(cur_block) = self.ctx.read().block(dim, pos) else {
                 continue;
@@ -373,13 +403,13 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                 self.settle_door_upper_torches(dim, pos, cur_block);
             }
         }
-        self.report.carried = self.queue.len();
-        self.report
+        self.report.carried = self.pending.len();
+        (self.report, self.pending)
     }
 }
 
 /// Settles unsupported blocks and paired-block integrity after earlier writers.
-/// Propagates in bounded deterministic FIFO order from this tick's changed cells.
+/// Propagates in bounded deterministic FIFO order from carried and changed cells.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.phase != RulePhase::Support
         || call.actor.is_some()
@@ -393,7 +423,7 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
             field: "environment",
         });
     }
-    if !ctx.has_changed_blocks() {
+    if !ctx.has_pending_support_work() {
         return Ok(PhaseReport {
             examined: 0,
             applied: 0,
@@ -406,5 +436,14 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
         .environment()
         .cloned()
         .expect("environment validated above");
-    Ok(SupportSweep::new(ctx, &env).run())
+    let mut pending = ctx.take_support_queue();
+    for (dim, pos) in ctx.changed_block_coords() {
+        pending.push(dim, pos);
+    }
+    let (report, pending) = SupportSweep::new(ctx, &env, pending).run();
+    ctx.restore_support_queue(pending);
+    Ok(report)
 }
+
+#[cfg(test)]
+mod tests;

@@ -6,8 +6,16 @@ impl<'a> TickContext<'a> {
         self.changed.values().copied().collect()
     }
 
-    pub(crate) fn has_changed_blocks(&self) -> bool {
-        !self.changed.is_empty()
+    pub(crate) fn has_pending_support_work(&self) -> bool {
+        !self.changed.is_empty() || !self.support_queue.is_empty()
+    }
+
+    pub(crate) fn take_support_queue(&mut self) -> SupportQueue {
+        std::mem::take(&mut self.support_queue)
+    }
+
+    pub(crate) fn restore_support_queue(&mut self, queue: SupportQueue) {
+        self.support_queue = queue;
     }
 
     pub(crate) fn changed_block_coords(&self) -> impl Iterator<Item = (Dimension, BlockPos)> + '_ {

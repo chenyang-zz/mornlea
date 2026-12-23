@@ -50,6 +50,7 @@ use super::source_player_restore::SourcePlayerBook;
 use super::world::ReadyChunk;
 use crate::rules::fluids::FluidSchedule;
 use crate::rules::passives::PassiveSnowBook;
+use crate::rules::supports::SupportQueue;
 
 mod residents;
 pub use residents::ResidentTickState;
@@ -311,6 +312,7 @@ pub struct TickContext<'a> {
     blocks: ChunkBlockObservations,
     /// Successful block mutations only, keyed in source chunk/index order.
     changed: BTreeMap<(ChunkKey, u32), BlockObservation>,
+    support_queue: SupportQueue,
     ready: BTreeMap<ChunkKey, ReadyChunk>,
     containers: BTreeMap<ContainerRef, ContainerRecord>,
     container_chunks: BTreeMap<ChunkKey, ContainerState>,
