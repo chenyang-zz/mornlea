@@ -16,23 +16,27 @@ impl AuthorityState {
         if self.phase != ServerPhase::Running {
             return Err(ServerError::InvalidState { phase: self.phase });
         }
-        // Snapshot phase: every settled read happens while the view is
-        // alive, including the tick-boundary path grids, so the apply
-        // phase below never borrows the view and state at once.
         struct RunnerSnapshot {
             id: CompanionId,
-            current: CompanionChatTask,
+            generation: u64,
+            dimension: Dimension,
             steps: Vec<PlanStep>,
             position: [f32; 3],
             velocity: [f32; 3],
             on_ground: bool,
             follow: FollowObservation,
             current_revisions: Vec<(domain::ChunkPos, u64)>,
-            grid: Option<engine::native::contracts::pathfind::PathGrid>,
             stored: (usize, u64),
             interaction: InteractionObservation,
         }
-        let snapshots: Vec<RunnerSnapshot> = {
+        struct PendingGrid {
+            companion: CompanionId,
+            generation: u64,
+            dimension: Dimension,
+            start: BlockPos,
+            goal: BlockPos,
+        }
+        let (world_time, snapshots): (u64, Vec<RunnerSnapshot>) = {
             let view = self.settled_read()?;
             let mut ids: Vec<CompanionId> = view
                 .actors()
@@ -48,16 +52,18 @@ impl AuthorityState {
             ids.dedup();
             let mut snapshots = Vec::new();
             for id in ids {
-                let Some(current) = self.companion.chat.current_task(id).cloned() else {
+                let Some(current) = self.companion.chat.current_task(id) else {
                     continue;
                 };
                 if current.phase != super::super::super::companion_chat::CompanionChatPhase::Running
                 {
                     continue;
                 }
-                let Some(actor) = view.actor(ActorKey::Companion(id)).cloned() else {
+                let generation = current.generation;
+                let Some(actor) = view.actor(ActorKey::Companion(id)) else {
                     continue;
                 };
+                let dimension = actor.dimension;
                 let position = actor.motion.position().get();
                 let velocity = actor.motion.velocity().get();
                 let on_ground = actor.motion.on_ground();
@@ -66,21 +72,17 @@ impl AuthorityState {
                     .runtimes
                     .get(&ActorKey::Companion(id))
                     .and_then(|runtime| match &runtime.aux {
-                        ActorAux::Companion { task, .. } => Some(task.clone()),
+                        ActorAux::Companion { task, .. } => Some(task),
                         _ => None,
                     });
                 let steps: Vec<PlanStep> = match &current.plan {
                     Some(plan) => plan.steps.clone(),
-                    None => stored_task
-                        .as_ref()
-                        .map(Self::stored_plan_steps)
-                        .unwrap_or_default(),
+                    None => stored_task.map(Self::stored_plan_steps).unwrap_or_default(),
                 };
                 if steps.is_empty() {
                     continue;
                 }
                 let stored = stored_task
-                    .as_ref()
                     .map(|task| {
                         (
                             usize::try_from(task.step_index.max(0)).unwrap_or(0),
@@ -104,7 +106,9 @@ impl AuthorityState {
                                 .then(|| (player.motion.position().get(), player.dimension))
                         });
                         match target {
-                            Some((target_position, dimension)) if dimension == actor.dimension => {
+                            Some((target_position, target_dimension))
+                                if target_dimension == dimension =>
+                            {
                                 FollowObservation::Online {
                                     position: target_position,
                                 }
@@ -115,11 +119,6 @@ impl AuthorityState {
                     }
                     _ => FollowObservation::NotFollow,
                 };
-                let needs_grid = self
-                    .companion
-                    .runners
-                    .get(&id)
-                    .is_none_or(|runner| !runner.path_outstanding() && !runner.has_path());
                 // Current revisions of the 3x3 chunk window around the
                 // companion, for carried-path revalidation; a chunk
                 // that is not Ready is simply absent and fails closed.
@@ -133,7 +132,7 @@ impl AuthorityState {
                         let chunk =
                             domain::ChunkPos::new(center_chunk.x() + dx, center_chunk.z() + dz);
                         let key = ChunkKey {
-                            dimension: actor.dimension,
+                            dimension,
                             pos: chunk,
                         };
                         if let Some(revision) = view.ready_chunk_revision(key) {
@@ -143,49 +142,32 @@ impl AuthorityState {
                 }
                 let interaction = match steps.get(step_index) {
                     Some(step @ (PlanStep::Mine { .. } | PlanStep::Place { .. })) => {
-                        Self::interaction_observation(
-                            &view,
-                            id,
-                            actor.dimension,
-                            center_chunk,
-                            step,
-                        )
+                        Self::interaction_observation(&view, id, dimension, center_chunk, step)
                     }
                     _ => InteractionObservation::default(),
                 };
-                let grid = if needs_grid {
-                    super::super::super::companion_runner::build_path_grid(
-                        &view,
-                        actor.dimension,
-                        super::super::super::companion_runner::standing_cell(position),
-                    )
-                } else {
-                    None
-                };
                 snapshots.push(RunnerSnapshot {
                     id,
-                    current,
+                    generation,
+                    dimension,
                     steps,
                     position,
                     velocity,
                     on_ground,
                     follow,
                     current_revisions,
-                    grid,
                     stored,
                     interaction,
                 });
             }
-            snapshots
+            (view.world_time(), snapshots)
         };
-        let world_time = self.settled_read()?.world_time();
         let tick = self.next_tick;
-        // Apply phase: pure runner transitions, then the effects.
         let mut output = CompanionRunnerOutput::default();
-        for mut snapshot in snapshots {
+        let mut pending_grids: Vec<PendingGrid> = Vec::new();
+        for snapshot in snapshots {
             let id = snapshot.id;
-            let mut grid = snapshot.grid.take();
-            let generation = snapshot.current.generation;
+            let generation = snapshot.generation;
             self.companion.runners.entry(id).or_insert_with(|| {
                 TaskRunner::restored(generation, snapshot.stored.0, snapshot.stored.1)
             });
@@ -230,22 +212,17 @@ impl AuthorityState {
                 );
             for effect in effects {
                 match effect {
-                    RunnerEffect::RequestPath { goal, .. } => match grid.take() {
-                        Some(grid) => output.path_requests.push(CompanionPathRequest {
+                    RunnerEffect::RequestPath { goal, .. } => {
+                        pending_grids.push(PendingGrid {
                             companion: id,
                             generation,
+                            dimension: snapshot.dimension,
                             start: super::super::super::companion_runner::standing_cell(
                                 snapshot.position,
                             ),
                             goal,
-                            grid,
-                        }),
-                        None => {
-                            if let Some(runner) = self.companion.runners.get_mut(&id) {
-                                runner.defer_outstanding();
-                            }
-                        }
-                    },
+                        });
+                    }
                     RunnerEffect::Move(action) | RunnerEffect::Interact(action) => {
                         output.actions.push((id, action));
                     }
@@ -261,14 +238,26 @@ impl AuthorityState {
                             .chat
                             .speaker(id)
                             .expect("configured companion has a speaker");
+                        let (player_id, player_name, command) = {
+                            let current = self
+                                .companion
+                                .chat
+                                .current_task(id)
+                                .expect("running task present on step progress");
+                            (
+                                current.issuer.player_id,
+                                current.issuer.player_name.clone(),
+                                current.command.clone(),
+                            )
+                        };
                         self.companion
                             .chat
                             .push_decided(DecidedChatFact::broadcast(
-                                snapshot.current.issuer.player_id,
-                                snapshot.current.issuer.player_name.clone(),
+                                player_id,
+                                player_name,
                                 ChatBody::Task {
                                     companion,
-                                    command: snapshot.current.command.clone(),
+                                    command,
                                     state: TaskState::Progress,
                                 },
                             ))?;
@@ -277,6 +266,33 @@ impl AuthorityState {
                         self.finish_companion_chat_task(id, generation, state)?;
                         break;
                     }
+                }
+            }
+        }
+        if !pending_grids.is_empty() {
+            let mut deferred = Vec::new();
+            {
+                let view = self.settled_read()?;
+                for req in pending_grids {
+                    match super::super::super::companion_runner::build_path_grid(
+                        &view,
+                        req.dimension,
+                        req.start,
+                    ) {
+                        Some(grid) => output.path_requests.push(CompanionPathRequest {
+                            companion: req.companion,
+                            generation: req.generation,
+                            start: req.start,
+                            goal: req.goal,
+                            grid,
+                        }),
+                        None => deferred.push(req.companion),
+                    }
+                }
+            }
+            for companion in deferred {
+                if let Some(runner) = self.companion.runners.get_mut(&companion) {
+                    runner.defer_outstanding();
                 }
             }
         }

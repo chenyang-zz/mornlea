@@ -187,7 +187,8 @@ impl AuthorityState {
         let live = self
             .planning_companion(&view, companion)
             .map_err(world_changed_error)?;
-        let projection = planning_projection(&view, live.actor).map_err(world_changed_error)?;
+        let projection =
+            planning_projection(&view, live.actor, true).map_err(world_changed_error)?;
         let issuer = &task.issuer;
         if !block_y_valid(issuer.look_hit) {
             return Err(ServerError::InvalidInput {
@@ -255,25 +256,40 @@ impl AuthorityState {
             Ok(live) => live,
             Err(changed) => return Ok(Err(changed)),
         };
-        let projection = match planning_projection(&view, live.actor) {
+        let projection = match planning_projection(&view, live.actor, false) {
             Ok(projection) => projection,
             Err(changed) => return Ok(Err(changed)),
         };
-        let mut blocks = BTreeMap::new();
-        for dx in 0..WINDOW_X as i32 {
-            for dy in 0..WINDOW_Y as i32 {
-                for dz in 0..WINDOW_Z as i32 {
-                    let pos = BlockPos::new(
-                        projection.origin.x() + dx,
-                        projection.origin.y() + dy,
-                        projection.origin.z() + dz,
-                    );
-                    if let Some(block) = projection.lookup(pos) {
-                        blocks.insert(pos, block);
+        let low_y = projection.origin.y().max(WORLD_MIN_Y);
+        let high_y = (projection.origin.y() + WINDOW_Y as i32 - 1).min(WORLD_MAX_Y - 1);
+        let blocks = if low_y <= high_y {
+            let y_start = (low_y - projection.origin.y()) as usize;
+            let y_end = (high_y - projection.origin.y()) as usize;
+            let ready_count: usize = projection
+                .ready_columns
+                .iter()
+                .map(|byte| byte.count_ones() as usize)
+                .sum();
+            let mut entries = Vec::with_capacity(ready_count * (y_end - y_start + 1));
+            for dx in 0..WINDOW_X {
+                let x = projection.origin.x() + dx as i32;
+                for dy in y_start..=y_end {
+                    let y = projection.origin.y() + dy as i32;
+                    let row_base = (dx * WINDOW_Y + dy) * WINDOW_Z;
+                    for dz in 0..WINDOW_Z {
+                        let column = dx * WINDOW_Z + dz;
+                        if !projection.column_ready(column) {
+                            continue;
+                        }
+                        let z = projection.origin.z() + dz as i32;
+                        entries.push((BlockPos::new(x, y, z), projection.blocks[row_base + dz]));
                     }
                 }
             }
-        }
+            entries.into_iter().collect()
+        } else {
+            BTreeMap::new()
+        };
         Ok(Ok(CurrentWorld {
             tick: view.tick(),
             blocks,
@@ -339,6 +355,7 @@ impl AuthorityState {
 fn planning_projection(
     view: &AuthorityReadView<'_>,
     actor: &ActorRecord,
+    include_exposed: bool,
 ) -> Result<PlanningProjection, WorldChanged> {
     let [x, y, z] = actor
         .motion
@@ -365,6 +382,23 @@ fn planning_projection(
         revisions: Vec::with_capacity(9),
     };
     let origin = projection.origin;
+    let low_y = origin.y().max(WORLD_MIN_Y);
+    let high_y = (origin.y() + WINDOW_Y as i32 - 1).min(WORLD_MAX_Y - 1);
+    let (y_offset, y_len, box_blocks) = if low_y <= high_y {
+        let y_len = (high_y - low_y + 1) as usize;
+        let y_offset = (low_y - origin.y()) as usize;
+        let mut buf = vec![u16::MAX; WINDOW_COLUMNS * y_len];
+        view.fill_block_box_y_fast(
+            dimension,
+            [origin.x(), low_y, origin.z()],
+            [WINDOW_X as u32, y_len as u32, WINDOW_Z as u32],
+            None,
+            &mut buf,
+        );
+        (y_offset, y_len, buf)
+    } else {
+        (0, 0, Vec::new())
+    };
     for dx in 0..WINDOW_X {
         let x = origin.x() + dx as i32;
         for dz in 0..WINDOW_Z {
@@ -385,22 +419,20 @@ fn planning_projection(
             let column = dx * WINDOW_Z + dz;
             projection.ready_columns[column / 8] |= 1 << (column % 8);
             projection.heights[column] = height as i16;
-            for dy in 0..WINDOW_Y {
-                let y = origin.y() + dy as i32;
-                if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
-                    continue;
-                }
-                let block = view
-                    .block(dimension, BlockPos::new(x, y, z))
-                    .ok_or(WorldChanged::TerrainUnavailable)?;
-                if !domain::registered_block(block) {
+            let col_base = column * y_len;
+            for ly in 0..y_len {
+                let block = box_blocks[col_base + ly];
+                if block == u16::MAX || !domain::registered_block(block) {
                     return Err(WorldChanged::TerrainUnavailable);
                 }
+                let dy = y_offset + ly;
                 projection.blocks[(dx * WINDOW_Y + dy) * WINDOW_Z + dz] = block;
             }
         }
     }
-    projection.derive_exposed();
+    if include_exposed {
+        projection.derive_exposed();
+    }
     let (center_chunk_x, center_chunk_z) = (center_x >> 4, center_z >> 4);
     for dx in -1..=1 {
         for dz in -1..=1 {

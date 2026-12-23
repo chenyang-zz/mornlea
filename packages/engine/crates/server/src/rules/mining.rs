@@ -1,6 +1,5 @@
 use domain::mining::{
-    MiningKey, MiningStepInput, MiningStepOutcome, MiningSwing, block_mining_spec, is_crop,
-    is_farmland, is_fluid, is_snow_layer, is_torch, is_wild_grass, step_mining,
+    MiningKey, MiningStepInput, MiningStepOutcome, MiningSwing, block_mining_spec, step_mining,
 };
 use domain::{BlockPos, CompanionId, Dimension, PlayerControl, PlayerControlParts, RejectReason};
 
@@ -10,7 +9,9 @@ use crate::core::contracts::{
     PhaseReport, RuleCall, RuleEffect, RulePhase, RuleReject, ServerError,
 };
 use crate::core::interaction::{cast_target_ray, look_direction};
-use crate::core::mutation::{MiningResolveFailure, resolve_companion_mine, resolve_mine_checked};
+use crate::core::mutation::{
+    MiningResolveFailure, companion_mineable_block, resolve_companion_mine, resolve_mine_checked,
+};
 use crate::core::state::{AuthorityReadView, TickContext};
 
 enum TargetOutcome {

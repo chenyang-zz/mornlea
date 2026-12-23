@@ -2,6 +2,7 @@
 
 pub mod acquisition;
 pub(crate) mod actor_motion;
+pub(crate) mod actor_navigation;
 pub mod actor_placement;
 pub mod actor_projection;
 pub mod actor_save;

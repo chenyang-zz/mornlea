@@ -75,7 +75,8 @@ pub use agent::{
     CancelResponse, CommitRequest, CommitResponse, DeleteRequest, DeleteResponse,
     DialogueEnvironment, DialogueFact, DialogueFailure, DialogueProgress, DialogueRequest,
     DialogueResponse, FrozenLease, LeaseResponse, LeasedIdentity, MemoryProposal, MemoryState,
-    PlanBlock, PlanRequest, PlanResponse, PlanStep, ReconcileRequest, ReconcileResponse,
+    PlanBlock, PlanBlockSpec, PlanRequest, PlanResponse, PlanStep, ReconcileRequest,
+    ReconcileResponse,
 };
 mod snapshot;
 pub use snapshot::{

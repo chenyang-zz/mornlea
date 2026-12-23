@@ -817,14 +817,23 @@ fn follow_settle(world: &mut World, target: SessionKey, bound: usize) -> [f32; 3
             horizontal(world.position(), world.player_position(target)) <= FOLLOW_DISTANCE_BLOCKS;
         if idle && near {
             let before = world.position();
-            for _ in 0..20 {
+            for _ in 0..8 {
+                let report = world.step();
+                assert_eq!(moves(report), 0, "holds inside the follow distance");
+            }
+            let coasted = world.position();
+            for _ in 0..12 {
                 let report = world.step();
                 assert_eq!(moves(report), 0, "holds inside the follow distance");
             }
             let after = world.position();
             assert!(
-                horizontal(before, after) <= 0.1,
-                "held still: {before:?} -> {after:?}"
+                horizontal(before, after) <= 0.30,
+                "coast bounded: {before:?} -> {after:?}"
+            );
+            assert!(
+                horizontal(coasted, after) <= 1e-4,
+                "stationary after coast: {coasted:?} -> {after:?}"
             );
             let distance = horizontal(after, world.player_position(target));
             assert!(
@@ -971,7 +980,8 @@ fn timeout_fires_by_tick_and_keeps_body_and_inventory() {
     let stop = world.position();
     let issuer = world.issuer;
     world.outbox(issuer);
-    for _ in 0..5 {
+    let mut coasted = stop;
+    for tick in 0..16 {
         let report = world.step();
         assert_eq!(moves(report), 0, "no movement after the timeout");
         assert!(task_states(report).is_empty());
@@ -984,13 +994,18 @@ fn timeout_fires_by_tick_and_keeps_body_and_inventory() {
             )),
             "the body is still published"
         );
+        if tick == 7 {
+            coasted = world.position();
+        }
     }
     let settled = world.position();
-    let dx = settled[0] - stop[0];
-    let dz = settled[2] - stop[2];
     assert!(
-        dx * dx + dz * dz <= 0.01,
-        "stopped: {stop:?} -> {settled:?}"
+        horizontal(stop, settled) <= 0.30,
+        "coast bounded: {stop:?} -> {settled:?}"
+    );
+    assert!(
+        horizontal(coasted, settled) <= 1e-4,
+        "stationary after coast: {coasted:?} -> {settled:?}"
     );
     assert_eq!(world.inventory(), inventory, "inventory unchanged");
 }

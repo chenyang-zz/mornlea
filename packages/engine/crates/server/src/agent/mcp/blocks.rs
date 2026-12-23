@@ -167,33 +167,6 @@ const ITEM_NAMES: [&str; 66] = [
     "broken_bow",
 ];
 
-/// Place delivery set in manifest order: name, block, and item numbers.
-pub(super) const PLACE_TABLE: [(&str, u16, u16); 23] = [
-    ("brick", 21, 24),
-    ("chest", 11, 14),
-    ("clay", 24, 27),
-    ("cobblestone", 13, 16),
-    ("dirt", 3, 2),
-    ("furnace", 9, 8),
-    ("glass", 20, 23),
-    ("grass", 4, 3),
-    ("gravel", 16, 19),
-    ("iron_block", 10, 9),
-    ("leaves", 19, 22),
-    ("light_block", 12, 15),
-    ("mossy_cobblestone", 26, 29),
-    ("oak_log", 17, 20),
-    ("oak_planks", 18, 21),
-    ("roof_tile", 23, 26),
-    ("sand", 15, 18),
-    ("smooth_stone", 14, 17),
-    ("snow_block", 25, 28),
-    ("stone", 2, 1),
-    ("stone_brick", 6, 4),
-    ("white_wool", 22, 25),
-    ("workbench", 45, 38),
-];
-
 pub(super) fn block_name(block: u16) -> Option<&'static str> {
     BLOCK_NAMES
         .get(block as usize)
@@ -222,7 +195,7 @@ fn block_drop(block: u16) -> Option<u16> {
     crate::core::mutation::block_drop(block)
 }
 
-use domain::mining::{block_mining_spec, is_crop, is_farmland, is_torch, is_wild_grass};
+use domain::mining::{block_mining_spec, is_crop, is_farmland, is_torch};
 
 /// Mine semantics and drop name of one exposed block, from the planner rule:
 /// containers batch, mature multi-drop crops stay undelivered, crops,
@@ -246,18 +219,10 @@ pub(super) fn mine_description(block: u16) -> (String, Option<String>) {
     (semantics.to_owned(), drop)
 }
 
-/// Planner mine gate: crops, farmland, torches, and wild grass are explicitly
-/// refused even where a drop is registered; the rest need a single drop.
 pub(super) fn mineable_block(block: u16) -> bool {
-    if is_crop(block) || is_farmland(block) || is_torch(block) || is_wild_grass(block) {
-        return false;
-    }
-    block_drop(block).is_some()
+    crate::core::mutation::plan_mineable_block(block)
 }
 
 pub(super) fn place_entry(name: &str) -> Option<(u16, u16)> {
-    PLACE_TABLE
-        .iter()
-        .find(|(known, _, _)| *known == name)
-        .map(|(_, block, item)| (*block, *item))
+    crate::contracts::PlanBlock::from_name(name).map(|block| (block.block_id(), block.item_id()))
 }

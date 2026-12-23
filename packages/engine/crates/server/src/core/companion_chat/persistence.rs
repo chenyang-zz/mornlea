@@ -3,9 +3,11 @@ use super::*;
 use crate::core::contracts::{ActorAux, ActorKey, ActorRuntime};
 use std::convert::Infallible;
 use storage::{
-    COMPANION_MAX_PLAN_STEPS, COMPANION_TASK_PLANNING, COMPANION_TASK_QUEUED,
+    BorrowedCompanionQueue, BorrowedCompanionTask, COMPANION_MAX_PLAN_STEPS, COMPANION_MAX_STORED,
+    COMPANION_MAX_TASK_COMMAND_BYTES, COMPANION_TASK_PLANNING, COMPANION_TASK_QUEUED,
     COMPANION_TASK_RUNNING, COMPANION_TASK_VALIDATING, CompanionSave, PlanStep as StoredPlanStep,
-    StoredCompanionQueue, StoredCompanionTask, companions_encoded_len, merge_companions,
+    StoredCompanionQueue, StoredCompanionTask, companions_encoded_len,
+    companions_encoded_len_borrowed, merge_companions,
 };
 
 /// Fresh task generations and saved runtime payloads, independent of actor placement.
@@ -143,6 +145,109 @@ impl CompanionChatBook {
         runtimes: &BTreeMap<ActorKey, ActorRuntime>,
     ) -> Result<Vec<StoredCompanionQueue>, ServerError> {
         let mut candidate = self.checked_persisted_aggregate(aggregate)?;
+        candidate.queues = self.build_persisted_queues(runtimes)?;
+        companions_encoded_len(&candidate).map_err(|_| INVALID)?;
+        Ok(candidate.queues)
+    }
+
+    pub(crate) fn validate_persisted(
+        &self,
+        aggregate: &CompanionSave,
+        runtimes: &BTreeMap<ActorKey, ActorRuntime>,
+    ) -> Result<(), ServerError> {
+        if self.configured.len() > MAX_CONFIGURED_COMPANIONS
+            || self.slots.len() != self.configured.len()
+            || aggregate.records.len() > COMPANION_MAX_STORED
+            || aggregate.lifecycles.len() != aggregate.records.len()
+            || aggregate.queues.len() > MAX_CONFIGURED_COMPANIONS
+        {
+            return Err(INVALID);
+        }
+        let mut active_count = 0usize;
+        for lifecycle in &aggregate.lifecycles {
+            let configured = CompanionId::try_from_bytes(lifecycle.id.to_bytes())
+                .ok()
+                .is_some_and(|id| self.configured.contains_key(&id));
+            if lifecycle.active != configured {
+                return Err(INVALID);
+            }
+            if lifecycle.active {
+                active_count += 1;
+            }
+        }
+        if active_count != self.configured.len() {
+            return Err(INVALID);
+        }
+        let mut pending_bufs: [[&str; MAX_PENDING_COMMANDS]; MAX_CONFIGURED_COMPANIONS] =
+            [[""; MAX_PENDING_COMMANDS]; MAX_CONFIGURED_COMPANIONS];
+        let mut pending_lens = [0usize; MAX_CONFIGURED_COMPANIONS];
+        let mut queue_ids = [storage::PlayerId::default(); MAX_CONFIGURED_COMPANIONS];
+        let mut queue_currents: [Option<BorrowedCompanionTask<'_>>; MAX_CONFIGURED_COMPANIONS] =
+            [None; MAX_CONFIGURED_COMPANIONS];
+        let mut queue_len = 0usize;
+
+        for &id in self.configured.keys() {
+            let slot = self.slots.get(&id).ok_or(INVARIANT)?;
+            if slot.pending.len() > MAX_PENDING_COMMANDS {
+                return Err(INVARIANT);
+            }
+            let current = match &slot.current {
+                Some(current) => {
+                    if current.generation == 0 || current.generation != slot.generation {
+                        return Err(INVARIANT);
+                    }
+                    Some(match current.phase {
+                        CompanionChatPhase::Queued | CompanionChatPhase::Planning => {
+                            BorrowedCompanionTask::Queued(current.command.as_str())
+                        }
+                        CompanionChatPhase::Running => {
+                            let task = validated_running_task(id, current, runtimes)?;
+                            BorrowedCompanionTask::Running(task)
+                        }
+                    })
+                }
+                None => None,
+            };
+            if current.is_some() || !slot.pending.is_empty() {
+                queue_ids[queue_len] = storage::PlayerId::from_bytes(id.bytes());
+                queue_currents[queue_len] = current;
+                for (index, (command, _, _)) in slot.pending.iter().enumerate() {
+                    pending_bufs[queue_len][index] = command.as_str();
+                }
+                pending_lens[queue_len] = slot.pending.len();
+                queue_len += 1;
+            }
+        }
+
+        let mut borrowed_queues = [BorrowedCompanionQueue {
+            id: storage::PlayerId::default(),
+            current: None,
+            pending: &[],
+        }; MAX_CONFIGURED_COMPANIONS];
+        for i in 0..queue_len {
+            borrowed_queues[i] = BorrowedCompanionQueue {
+                id: queue_ids[i],
+                current: queue_currents[i],
+                pending: &pending_bufs[i][..pending_lens[i]],
+            };
+        }
+        companions_encoded_len_borrowed(aggregate, &borrowed_queues[..queue_len])
+            .map_err(|_| INVALID)?;
+        Ok(())
+    }
+
+    pub(crate) fn has_persisted_queues(&self) -> bool {
+        self.configured.keys().any(|id| {
+            self.slots
+                .get(id)
+                .is_some_and(|slot| slot.current.is_some() || !slot.pending.is_empty())
+        })
+    }
+
+    pub(crate) fn build_persisted_queues(
+        &self,
+        runtimes: &BTreeMap<ActorKey, ActorRuntime>,
+    ) -> Result<Vec<StoredCompanionQueue>, ServerError> {
         if self.slots.len() != self.configured.len() {
             return Err(INVARIANT);
         }
@@ -170,28 +275,7 @@ impl CompanionChatBook {
                         }
                     }
                     CompanionChatPhase::Running => {
-                        let key = ActorKey::Companion(id);
-                        let runtime = runtimes.get(&key).ok_or(INVARIANT)?;
-                        let ActorAux::Companion {
-                            generation, task, ..
-                        } = &runtime.aux
-                        else {
-                            return Err(INVARIANT);
-                        };
-                        // Reject oversized untrusted runtime payloads before cloning variable data.
-                        if task.command.len() > storage::COMPANION_MAX_TASK_COMMAND_BYTES
-                            || task.plan_steps.len() > COMPANION_MAX_PLAN_STEPS
-                        {
-                            return Err(INVALID);
-                        }
-                        if runtime.key != key
-                            || *generation != current.generation
-                            || task.state != COMPANION_TASK_RUNNING
-                            || task.command != current.command.as_str()
-                        {
-                            return Err(INVARIANT);
-                        }
-                        task.clone()
+                        validated_running_task(id, current, runtimes)?.clone()
                     }
                 };
             }
@@ -204,9 +288,7 @@ impl CompanionChatBook {
                 queues.push(queue);
             }
         }
-        candidate.queues = queues;
-        companions_encoded_len(&candidate).map_err(|_| INVALID)?;
-        Ok(candidate.queues)
+        Ok(queues)
     }
 
     fn checked_persisted_aggregate(
@@ -237,6 +319,34 @@ impl CompanionChatBook {
         }
         Ok(value)
     }
+}
+
+fn validated_running_task<'a>(
+    id: CompanionId,
+    current: &CompanionChatTask,
+    runtimes: &'a BTreeMap<ActorKey, ActorRuntime>,
+) -> Result<&'a StoredCompanionTask, ServerError> {
+    let key = ActorKey::Companion(id);
+    let runtime = runtimes.get(&key).ok_or(INVARIANT)?;
+    let ActorAux::Companion {
+        generation, task, ..
+    } = &runtime.aux
+    else {
+        return Err(INVARIANT);
+    };
+    if task.command.len() > COMPANION_MAX_TASK_COMMAND_BYTES
+        || task.plan_steps.len() > COMPANION_MAX_PLAN_STEPS
+    {
+        return Err(INVALID);
+    }
+    if runtime.key != key
+        || *generation != current.generation
+        || task.state != COMPANION_TASK_RUNNING
+        || task.command != current.command.as_str()
+    {
+        return Err(INVARIANT);
+    }
+    Ok(task)
 }
 
 fn restored_issuer() -> CompanionChatIssuer {

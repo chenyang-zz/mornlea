@@ -26,6 +26,8 @@
 use domain::{BlockPos, CompanionId, TaskFailure, TaskState};
 use engine::native::contracts::pathfind::PathGrid;
 
+use super::actor_navigation::{DescentSteer, descent_steer, waypoint_arrived, world_path_table};
+pub use super::actor_navigation::{WAYPOINT_ARRIVAL_RADIUS, WAYPOINT_VERTICAL_TOLERANCE};
 use super::contracts::{CompanionAction, PlanBlock, PlanStep, ServerError};
 
 mod observations;
@@ -35,13 +37,11 @@ pub use observations::{
 };
 mod interaction;
 mod navigation;
-use navigation::{AIR_BLOCK, arrived, drifted, within_follow_distance};
-pub(crate) use navigation::{DescentSteer, descent_steer, waypoint_arrived};
+use navigation::{AIR_BLOCK, drifted, within_follow_distance};
 pub use navigation::{
     interaction_goal, move_toward, plan_block_id, standing_cell, within_interaction_reach,
 };
 mod pathfinding;
-pub(crate) use pathfinding::world_path_table;
 pub use pathfinding::{
     CompanionPathOutcome, CompanionPathRequest, CompanionRunnerOutput, build_path_grid,
 };
@@ -58,10 +58,6 @@ pub const MAX_CONSECUTIVE_PATH_FAILURES: u32 = 3;
 pub const FOLLOW_DISTANCE_BLOCKS: f32 = 4.0;
 /// Follower path goal drift, in blocks, that discards the current path.
 pub const FOLLOW_REPLAN_DRIFT_BLOCKS: f32 = 2.0;
-/// Horizontal arrival radius around a waypoint centre, in blocks.
-pub const WAYPOINT_ARRIVAL_RADIUS: f32 = 0.35;
-/// Vertical arrival tolerance around a waypoint's standing height, in blocks.
-pub const WAYPOINT_VERTICAL_TOLERANCE: f32 = 0.5;
 
 /// Smallest accepted task timeout, in minutes (Go `ValidateTaskTimeoutMinutes`).
 pub const MIN_TIMEOUT_MINUTES: u32 = 1;
@@ -85,7 +81,7 @@ impl ActivePath {
     ) -> (bool, Option<BlockPos>) {
         let mut made_progress = false;
         while self.waypoint < self.waypoints.len()
-            && arrived(position, velocity, on_ground, self.waypoints[self.waypoint])
+            && waypoint_arrived(position, velocity, on_ground, self.waypoints[self.waypoint])
         {
             if self.reached || self.waypoint > 0 {
                 made_progress = true;

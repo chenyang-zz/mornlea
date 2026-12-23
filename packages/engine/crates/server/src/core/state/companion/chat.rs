@@ -58,10 +58,12 @@ impl AuthorityState {
                 observed: usize::MAX,
             });
         }
+        if self.companion.chat_queue.is_empty() {
+            return self.companion.chat.promote_heads();
+        }
         let tick = self.next_tick;
         let names = self.companion.chat.by_name.clone();
-        let staged_entries: Vec<StagedChat> = self.companion.chat_queue.drain(..).collect();
-        for entry in staged_entries {
+        for entry in std::mem::take(&mut self.companion.chat_queue) {
             if !self.session_active(entry.session) {
                 continue;
             }

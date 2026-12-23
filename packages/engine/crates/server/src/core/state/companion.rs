@@ -29,8 +29,6 @@ pub(super) struct StagedChat {
 }
 
 pub(super) struct QueuedCompanion {
-    #[allow(dead_code)]
-    arrival_index: u64,
     envelope: CompanionActionEnvelope,
 }
 
@@ -122,7 +120,6 @@ impl AuthorityState {
             .arrivals
             .insert(candidate.companion_id, next.saturating_add(1));
         self.companion.action_inbox.push(QueuedCompanion {
-            arrival_index: next,
             envelope: candidate,
         });
         Ok(CompanionReceipt::new(self.next_tick, next))

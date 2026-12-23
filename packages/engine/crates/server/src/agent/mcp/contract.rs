@@ -315,9 +315,9 @@ fn validate_place_enum(tools: &[McpToolContract]) -> Result<(), ServerError> {
             );
         }
     }
-    let want: Vec<String> = PLACE_TABLE
+    let want: Vec<String> = PlanBlock::ALL
         .iter()
-        .map(|(name, _, _)| (*name).to_owned())
+        .map(|spec| spec.name.to_owned())
         .collect();
     if names != want {
         return Err(invalid("mcp_schema"));

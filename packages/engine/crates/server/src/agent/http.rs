@@ -56,9 +56,7 @@ use identity::{
 mod dialogue;
 use dialogue::{decode_dialogue_request, decode_dialogue_response};
 mod environment;
-use environment::{
-    PLAN_BLOCKS, decode_environment, decode_memory_state, decode_reconcile, position_integer,
-};
+use environment::{decode_environment, decode_memory_state, decode_reconcile, position_integer};
 mod planning;
 use planning::decode_plan;
 mod success;

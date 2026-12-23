@@ -24,45 +24,13 @@ impl AuthorityState {
                     x: target.x(),
                     y: target.y(),
                     z: target.z(),
-                    block: Self::plan_block_from_stored_id(block)?,
+                    block: PlanBlock::from_block_id(block)?,
                 }),
                 StoredPlanStep::Follow(player_id) => Some(PlanStep::Follow {
                     player_id: PlayerId::try_from_bytes(player_id.to_bytes()).ok()?,
                 }),
             })
             .collect()
-    }
-
-    /// Reverse of the place-block table: the stored block id back to
-    /// the checked plan block. Ids outside the table have no plan
-    /// form, matching the forward table's closed registry.
-    pub(in super::super) fn plan_block_from_stored_id(block: u16) -> Option<PlanBlock> {
-        Some(match block {
-            21 => PlanBlock::Brick,
-            11 => PlanBlock::Chest,
-            24 => PlanBlock::Clay,
-            13 => PlanBlock::Cobblestone,
-            3 => PlanBlock::Dirt,
-            9 => PlanBlock::Furnace,
-            20 => PlanBlock::Glass,
-            4 => PlanBlock::Grass,
-            16 => PlanBlock::Gravel,
-            10 => PlanBlock::IronBlock,
-            19 => PlanBlock::Leaves,
-            12 => PlanBlock::LightBlock,
-            26 => PlanBlock::MossyCobblestone,
-            17 => PlanBlock::OakLog,
-            18 => PlanBlock::OakPlanks,
-            23 => PlanBlock::RoofTile,
-            15 => PlanBlock::Sand,
-            14 => PlanBlock::SmoothStone,
-            25 => PlanBlock::SnowBlock,
-            2 => PlanBlock::Stone,
-            6 => PlanBlock::StoneBrick,
-            22 => PlanBlock::WhiteWool,
-            45 => PlanBlock::Workbench,
-            _ => return None,
-        })
     }
 
     /// Finishes a chat task with a terminal lifecycle state.

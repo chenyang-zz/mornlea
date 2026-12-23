@@ -35,6 +35,9 @@ fn resolve_companion_place_inner(
     let item =
         companion_placeable_block(block).ok_or(RuleReject::Wire(RejectReason::InvalidBlock))?;
     let target_observed = require_air(view, basis.dimension, target, RuleReject::StaleObservation)?;
+    if placement_overlaps_body(block, target, basis.position, basis.body_height) {
+        return Err(RuleReject::Wire(RejectReason::Occupied));
+    }
     let inventory = *view.inventory(key).ok_or(RuleReject::StaleObservation)?;
     let after = consume_first_item(&inventory, item).ok_or(RuleReject::StaleObservation)?;
 
@@ -156,13 +159,10 @@ fn resolve_companion_mine_inner(
 }
 
 pub(crate) fn companion_placeable_block(block: u16) -> Option<u16> {
-    if is_crop(block) || is_farmland(block) || is_fluid(block) {
-        return None;
-    }
-    (1..domain::items::ITEM_ID_MAX).find(|&item| item_placement(item) == Some(block))
+    PlanBlock::from_block_id(block).map(PlanBlock::item_id)
 }
 
-fn companion_mineable_block(block: u16) -> bool {
+pub(crate) fn companion_mineable_block(block: u16) -> bool {
     if is_crop(block)
         || is_farmland(block)
         || is_torch(block)
@@ -173,4 +173,11 @@ fn companion_mineable_block(block: u16) -> bool {
         return false;
     }
     block_mining_spec(block).hardness >= 0.0
+}
+
+pub(crate) fn plan_mineable_block(block: u16) -> bool {
+    if is_crop(block) || is_farmland(block) || is_torch(block) || is_wild_grass(block) {
+        return false;
+    }
+    block_mining_spec(block).drops_without_silk_touch && block_drop(block).is_some()
 }

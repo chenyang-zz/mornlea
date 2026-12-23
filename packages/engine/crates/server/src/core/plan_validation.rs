@@ -11,7 +11,8 @@
 
 use domain::{BlockPos, ChunkPos};
 
-use super::contracts::{AgentPlan, CurrentWorld, PlanBlock, PlanStep, PlanningSnapshot};
+use super::contracts::{AgentPlan, CurrentWorld, PlanStep, PlanningSnapshot};
+use super::mutation::plan_mineable_block;
 
 /// Why an arriving plan failed snapshot validation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,63 +37,6 @@ pub fn validate_plan_against_snapshots(
     validate_against_current(frozen, plan, current)
 }
 
-/// Reports whether a block id is a planner-legal mine target.
-///
-/// The rule mirrors the Go `planMineableBlock`: crops, farmland, torches, and
-/// wild grass are explicitly refused, and every other block needs a single
-/// registered drop, so air, barrier, bedrock, fluids, snow layers, and any
-/// unregistered id stay refused.
-fn plan_mineable(block: u16) -> bool {
-    if (35..=36).contains(&block)
-        || (37..=44).contains(&block)
-        || (46..=53).contains(&block)
-        || (54..=61).contains(&block)
-        || (71..=75).contains(&block)
-        || block == 84
-    {
-        return false;
-    }
-    matches!(
-        block,
-        2 | 3 | 4 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21
-            | 22 | 23 | 24 | 25 | 26 | 45 | 62..=70 | 76..=83 | 89
-    )
-}
-
-/// Maps a plan block to the item id the companion must hold.
-///
-/// The table mirrors the Go `planPlaceBlocks` reverse index over
-/// `ItemPlacement`: each placeable block names its placing item.
-fn plan_block_item(block: PlanBlock) -> u16 {
-    match block {
-        PlanBlock::Brick => 24,
-        PlanBlock::Chest => 14,
-        PlanBlock::Clay => 27,
-        PlanBlock::Cobblestone => 16,
-        PlanBlock::Dirt => 2,
-        PlanBlock::Furnace => 8,
-        PlanBlock::Glass => 23,
-        PlanBlock::Grass => 3,
-        PlanBlock::Gravel => 19,
-        PlanBlock::IronBlock => 9,
-        PlanBlock::Leaves => 22,
-        PlanBlock::LightBlock => 15,
-        PlanBlock::MossyCobblestone => 29,
-        PlanBlock::OakLog => 20,
-        PlanBlock::OakPlanks => 21,
-        PlanBlock::RoofTile => 26,
-        PlanBlock::Sand => 18,
-        PlanBlock::SmoothStone => 17,
-        PlanBlock::SnowBlock => 28,
-        PlanBlock::Stone => 1,
-        PlanBlock::StoneBrick => 4,
-        PlanBlock::WhiteWool => 25,
-        PlanBlock::Workbench => 38,
-    }
-}
-
-/// Derives the chunk column of a block position with arithmetic shift,
-/// mirroring the Go `BlockPos.Chunk` rule for negative coordinates.
 fn target_chunk(target: BlockPos) -> ChunkPos {
     ChunkPos::new(target.x() >> 4, target.z() >> 4)
 }
@@ -150,12 +94,12 @@ fn validate_against_frozen(
                     BlockPos::new(*x, *y, *z),
                 )
                 .ok_or(PlanCheckFailure::InvalidPlan)?;
-                if !plan_mineable(block) {
+                if !plan_mineable_block(block) {
                     return Err(PlanCheckFailure::InvalidPlan);
                 }
             }
             PlanStep::Place { block, .. } => {
-                let item = plan_block_item(*block);
+                let item = block.item_id();
                 if !frozen
                     .companion
                     .inventory
@@ -200,7 +144,7 @@ fn validate_against_current(
                     .get(&target)
                     .copied()
                     .ok_or(PlanCheckFailure::WorldChanged)?;
-                if frozen != current || !plan_mineable(current) {
+                if frozen != current || !plan_mineable_block(current) {
                     return Err(PlanCheckFailure::WorldChanged);
                 }
                 check_revision(frozen_snapshot, world, target)?;
@@ -222,7 +166,7 @@ fn validate_against_current(
                 if frozen != current {
                     return Err(PlanCheckFailure::WorldChanged);
                 }
-                let item = plan_block_item(*block);
+                let item = block.item_id();
                 if !world
                     .inventory
                     .iter()

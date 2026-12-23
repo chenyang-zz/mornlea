@@ -37,14 +37,7 @@ pub(super) fn run_companion(
             return Ok(clear_mining(ctx, actor, prior));
         }
     };
-    if is_crop(observed.block)
-        || is_farmland(observed.block)
-        || is_torch(observed.block)
-        || is_wild_grass(observed.block)
-        || is_snow_layer(observed.block)
-        || is_fluid(observed.block)
-        || block_mining_spec(observed.block).hardness < 0.0
-    {
+    if !companion_mineable_block(observed.block) {
         return Ok(clear_mining(ctx, actor, prior));
     }
     let eye_in_water = submersion_state(
@@ -116,11 +109,7 @@ pub(super) fn companion_mining_target(
     else {
         return Ok(None);
     };
-    let selected = crate::rules::companions::select(&view)
-        .0
-        .into_iter()
-        .find(|(selected_id, _)| *selected_id == id)
-        .map(|(_, action)| action);
+    let selected = crate::rules::companions::select_for(&view, id);
     let previous = view.runtime(actor);
     let held = match previous.map(|runtime| &runtime.aux) {
         Some(crate::core::contracts::ActorAux::Companion { mining_target, .. }) => *mining_target,

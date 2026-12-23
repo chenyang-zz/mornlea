@@ -233,6 +233,24 @@ impl ActorSaveLedger {
         Ok(())
     }
 
+    pub(crate) fn observe_unchanged(
+        &mut self,
+        key: &SaveKey,
+        persistable: bool,
+        force: bool,
+    ) -> Result<(), ServerError> {
+        self.check_open()?;
+        let key = Key::from_save(key).ok_or(INVALID)?;
+        let entry = self.entries.get_mut(&key).ok_or(INVALID)?;
+        let promoted = persistable && !entry.eligible;
+        entry.eligible |= persistable;
+        if entry.eligible {
+            entry.dirty |= promoted;
+            entry.force |= force;
+        }
+        Ok(())
+    }
+
     /// Pins caller-owned prepared/live/cache obligations independently of dirty state.
     pub fn set_pinned(&mut self, key: &SaveKey, pinned: bool) -> Result<(), ServerError> {
         self.check_open()?;

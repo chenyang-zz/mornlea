@@ -232,7 +232,7 @@ impl CompanionIngress {
     /// The tick-bound consumer drains the inbox; draining keeps the
     /// arrival counter monotonic so indices are never reused.
     pub fn drain(&mut self) -> Vec<QueuedCandidate> {
-        self.pending.drain(..).collect()
+        std::mem::take(&mut self.pending)
     }
 
     /// Compares every provenance field against the frozen gate.

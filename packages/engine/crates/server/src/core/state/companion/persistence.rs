@@ -1,5 +1,5 @@
 //! Whole companion startup is an atomic handoff into the existing authority and save owners.
-use super::super::companion_chat::CompanionChatBook;
+use super::super::companion_chat::{CompanionChatBook, MAX_CONFIGURED_COMPANIONS};
 use super::*;
 use crate::core::actor_projection::project_companion;
 use crate::core::companion_chat::CompanionTaskObservation;
@@ -221,12 +221,21 @@ impl AuthorityState {
         if self.companion_persistence.is_none() {
             return Ok(());
         }
+        let aggregate = self.validate_companion_ownership()?;
+        self.companion
+            .chat
+            .validate_persisted(aggregate, &self.residents.runtimes)
+            .map_err(|_| OWNERSHIP)?;
+        Ok(())
+    }
+
+    fn validate_companion_ownership(&self) -> Result<&CompanionSave, ServerError> {
         if let Some(error) = self.tick_failure {
             return Err(error);
         }
         let count = self.companion.chat.configured.len();
         if count == 0
-            || count > 4
+            || count > MAX_CONFIGURED_COMPANIONS
             || self.source_companions.entries.len() != count
             || self.residents.actors.len() > 110
             || self.residents.runtimes.len() > 110
@@ -234,7 +243,9 @@ impl AuthorityState {
         {
             return Err(OWNERSHIP);
         }
-        let mut physical = BTreeSet::new();
+        let mut physical: [Option<CompanionId>; MAX_CONFIGURED_COMPANIONS] =
+            [None; MAX_CONFIGURED_COMPANIONS];
+        let mut physical_len = 0usize;
         for actor in &self.residents.actors {
             let ActorKey::Companion(id) = actor.key else {
                 if matches!(actor.body, ActorBody::Companion(_)) {
@@ -247,7 +258,8 @@ impl AuthorityState {
             };
             if !self.companion.chat.configured.contains_key(&id)
                 || !self.source_companions.entries.contains_key(&id)
-                || !physical.insert(id)
+                || physical[..physical_len].contains(&Some(id))
+                || physical_len >= count
                 || !matches!(
                     actor.lifecycle,
                     ActorLifecycle::Pending | ActorLifecycle::Active
@@ -258,6 +270,8 @@ impl AuthorityState {
             {
                 return Err(OWNERSHIP);
             }
+            physical[physical_len] = Some(id);
+            physical_len += 1;
             let runtime = self.residents.runtimes.get(&actor.key).ok_or(OWNERSHIP)?;
             if runtime.key != actor.key
                 || !matches!(runtime.aux, ActorAux::Companion { .. })
@@ -266,12 +280,13 @@ impl AuthorityState {
                 return Err(OWNERSHIP);
             }
         }
-        if physical.len() != count
+        let present = &physical[..physical_len];
+        if physical_len != count
             || self
                 .residents
                 .inventories
                 .keys()
-                .any(|key| matches!(key, ActorKey::Companion(id) if !physical.contains(id)))
+                .any(|key| matches!(key, ActorKey::Companion(id) if !present.contains(&Some(*id))))
         {
             return Err(OWNERSHIP);
         }
@@ -283,7 +298,7 @@ impl AuthorityState {
                 let ActorKey::Companion(id) = key else {
                     return Err(OWNERSHIP);
                 };
-                if !physical.contains(id)
+                if !present.contains(&Some(*id))
                     || runtime.key != *key
                     || !matches!(runtime.aux, ActorAux::Companion { .. })
                 {
@@ -291,12 +306,7 @@ impl AuthorityState {
                 }
             }
         }
-        let aggregate = self.current_companion_aggregate()?;
-        self.companion
-            .chat
-            .snapshot_persisted(aggregate, &self.residents.runtimes)
-            .map_err(|_| OWNERSHIP)?;
-        Ok(())
+        self.current_companion_aggregate()
     }
 
     /// Observes complete settled bodies and raw task facts, including the unpublished final tick.
@@ -304,8 +314,15 @@ impl AuthorityState {
         if self.companion_persistence.is_none() {
             return Ok(());
         }
-        self.preflight_companion_persistence()?;
-        let mut aggregate = self.current_companion_aggregate()?.clone();
+        let aggregate = self.validate_companion_ownership()?;
+        self.companion
+            .chat
+            .validate_persisted(aggregate, &self.residents.runtimes)
+            .map_err(|_| OWNERSHIP)?;
+        let mut body_updates: [Option<(usize, storage::CompanionBody)>; MAX_CONFIGURED_COMPANIONS] =
+            [const { None }; MAX_CONFIGURED_COMPANIONS];
+        let mut body_update_len = 0usize;
+        let mut bodies_changed = false;
         for actor in &self.residents.actors {
             let ActorKey::Companion(id) = actor.key else {
                 continue;
@@ -315,33 +332,69 @@ impl AuthorityState {
             }
             let body = project_companion(actor, self.residents.inventories.get(&actor.key))
                 .map_err(|_| OWNERSHIP)?;
-            let retained = aggregate
+            let index = aggregate
                 .records
-                .iter_mut()
-                .find(|body| body.id.to_bytes() == id.bytes())
+                .iter()
+                .position(|existing| existing.id.to_bytes() == id.bytes())
                 .ok_or(OWNERSHIP)?;
-            *retained = body;
+            if aggregate.records[index] != body {
+                bodies_changed = true;
+                body_updates[body_update_len] = Some((index, body));
+                body_update_len += 1;
+            }
         }
-        aggregate.records.sort_by_key(|body| body.id.to_bytes());
-        let queues = self
-            .companion
-            .chat
-            .snapshot_persisted(&aggregate, &self.residents.runtimes)
-            .map_err(|_| OWNERSHIP)?;
-        let tasks = self
-            .companion
-            .chat
-            .persistence_observation(&queues)
-            .map_err(|_| OWNERSHIP)?;
-        let changed = tasks != self.companion_persistence.as_ref().unwrap().last_tasks;
-        aggregate.queues = queues;
-        let ledger = self.actor_saves.as_mut().ok_or(OWNERSHIP)?;
-        ledger.observe(SaveValue::Companions(aggregate), true, false)?;
-        // Observe has already proved open, existing and eligible ownership for the raw dirty fact.
-        if changed {
-            ledger.mark_observation_changed(&SaveKey::Companions)?;
+        let (queues, tasks, queues_changed, tasks_changed) =
+            if !self.companion.chat.has_persisted_queues() {
+                let queues_changed = !aggregate.queues.is_empty();
+                let tasks_changed = !self
+                    .companion_persistence
+                    .as_ref()
+                    .unwrap()
+                    .last_tasks
+                    .is_empty();
+                (Vec::new(), Vec::new(), queues_changed, tasks_changed)
+            } else {
+                let queues = self
+                    .companion
+                    .chat
+                    .build_persisted_queues(&self.residents.runtimes)
+                    .map_err(|_| OWNERSHIP)?;
+                let tasks = self
+                    .companion
+                    .chat
+                    .persistence_observation(&queues)
+                    .map_err(|_| OWNERSHIP)?;
+                let queues_changed = queues != aggregate.queues;
+                let tasks_changed =
+                    tasks != self.companion_persistence.as_ref().unwrap().last_tasks;
+                (queues, tasks, queues_changed, tasks_changed)
+            };
+        if bodies_changed || queues_changed {
+            let mut next = aggregate.clone();
+            for slot in &mut body_updates[..body_update_len] {
+                if let Some((index, body)) = slot.take() {
+                    next.records[index] = body;
+                }
+            }
+            next.queues = queues;
+            let ledger = self.actor_saves.as_mut().ok_or(OWNERSHIP)?;
+            ledger.observe(SaveValue::Companions(next), true, false)?;
+        } else {
+            let ledger = self.actor_saves.as_mut().ok_or(OWNERSHIP)?;
+            ledger.observe_unchanged(&SaveKey::Companions, true, false)?;
         }
-        self.companion_persistence.as_mut().unwrap().last_tasks = tasks;
+        if tasks_changed {
+            self.actor_saves
+                .as_mut()
+                .ok_or(OWNERSHIP)?
+                .mark_observation_changed(&SaveKey::Companions)?;
+            let last_tasks = &mut self.companion_persistence.as_mut().unwrap().last_tasks;
+            if tasks.is_empty() {
+                last_tasks.clear();
+            } else {
+                *last_tasks = tasks;
+            }
+        }
         Ok(())
     }
 
