@@ -14,6 +14,10 @@
 //! each cited at its table below. Where this module deliberately narrows a Go
 //! behavior, the boundary comment names the provider that owns the rest.
 
+use domain::blocks::{
+    AIR, CHEST as CHEST_BLOCK, FURNACE as FURNACE_BLOCK, LEAVES, TORCH_STANDING, TORCH_WALL_NEG_X,
+    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z,
+};
 use domain::items::{INVENTORY_SLOTS, ITEM_DIRT, ITEM_NONE, ITEM_TORCH};
 use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, is_bed, is_door, is_sapling};
 pub(crate) use domain::mining::{
@@ -22,7 +26,7 @@ pub(crate) use domain::mining::{
 };
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
-    PlayerControl, RejectReason, registered_block,
+    PlayerControl, RejectReason,
 };
 use engine::native::contracts::raycast::RayFace;
 use storage::ItemStack;
@@ -39,8 +43,8 @@ use std::cell::RefCell;
 
 mod support;
 use support::{
-    placement_overlaps_body, placement_support_block, require_air, require_single_cell_support,
-    require_support, shape_overlaps_body,
+    placement_overlaps_body, require_air, require_door_support, require_single_cell_support,
+    shape_overlaps_body,
 };
 mod inventory;
 use inventory::{consume_first_item, consume_hotbar_one, credit_batch, wear_selected_tool};
@@ -58,20 +62,6 @@ pub(crate) use mining::{MiningResolveFailure, resolve_mine_checked};
 mod companions;
 pub(crate) use companions::companion_placeable_block;
 pub use companions::{resolve_companion_mine, resolve_companion_place};
-
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`. Only the numbers this module reads are
-// named; predicates below own the ranges.
-const AIR: u16 = 0; // `core.AirID`
-const GLASS: u16 = 20; // `core.GlassID`
-const LEAVES: u16 = 19; // `core.LeavesID`
-const FURNACE_BLOCK: u16 = 9; // `core.FurnaceID`
-const CHEST_BLOCK: u16 = 11; // `core.ChestID`
-const TORCH_STANDING: u16 = 71; // `core.TorchStandingID`
-const TORCH_WALL_POS_X: u16 = 72; // `core.TorchWallPosXID`
-const TORCH_WALL_NEG_X: u16 = 73; // `core.TorchWallNegXID`
-const TORCH_WALL_POS_Z: u16 = 74; // `core.TorchWallPosZID`
-const TORCH_WALL_NEG_Z: u16 = 75; // `core.TorchWallNegZID`
 
 /// Item-to-block placement mapping, the exact `core.ItemPlacement` table
 /// (`packages/shared/core/item.go`): the block one placeable item writes.
@@ -244,20 +234,6 @@ fn bed_head_offset(facing: u8) -> (i32, i32) {
         2 => (0, -1),
         _ => (1, 0),
     }
-}
-
-/// Solid-support predicate for door and bed placement (`isSolidSupport`,
-/// `packages/server/sim/entity/door.go`): farmland, or any registered,
-/// non-air, non-glass, non-leaves, non-fluid, non-plant, non-door block.
-fn solid_support(block: u16) -> bool {
-    is_farmland(block)
-        || (registered_block(block)
-            && block != AIR
-            && block != GLASS
-            && block != LEAVES
-            && !is_fluid(block)
-            && !is_plant(block)
-            && !is_door(block))
 }
 
 /// Chunk column of a world position (`core.BlockPos.Chunk`,

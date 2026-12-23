@@ -14,13 +14,13 @@ use crate::core::{
 };
 use crate::rules::environment::{effective_day_phase_at, year_phase_at};
 use crate::rules::farmland;
-use crate::rules::supports::{SnowSupport, snow_support};
 use domain::mining::is_snow_layer;
 use domain::{BlockPos, Dimension, Weather};
 use engine::native::{
     contracts::world::{TreeOp, TreeRequest},
     tree::NativeTree,
 };
+use world::{SnowSupport, snow_support};
 
 const AIR: u16 = 0;
 const DIRT: u16 = 3;

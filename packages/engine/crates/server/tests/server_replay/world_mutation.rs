@@ -1384,14 +1384,13 @@ fn placement_preflight_source_partner_readiness_before_fluid() {
 }
 
 #[test]
-fn placement_preflight_source_bed_support_readiness_before_eligibility() {
+fn placement_preflight_floating_bed_succeeds_without_ground_support() {
     let look = LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap();
     let mut state = authority();
     let session = state
         .admit(admitted(1, "Ada"), TransportKind::Memory)
         .unwrap();
     let mut context = harness_context(&mut state);
-    // Sparse support omission qualifies this resolver, not a whole Ready column.
     let cells = [
         (BlockPos::new(0, 65, 0), AIR),
         (BlockPos::new(0, 65, 1), AIR),
@@ -1406,19 +1405,26 @@ fn placement_preflight_source_bed_support_readiness_before_eligibility() {
         ITEM_BED,
         &cells,
     );
-    placement_preflight_source_refused(
-        &context,
+    let resolved = resolve_place(
         actor,
-        look,
-        &[
-            cells[0].0,
-            cells[1].0,
-            cells[2].0,
-            cells[3].0,
-            BlockPos::new(0, 64, 0),
-        ],
-        RejectReason::ChunkNotReady,
+        &PlacementIntent::try_new(look, 0).unwrap(),
+        &context.read(),
+    )
+    .expect("floating bed placement succeeds under Horizon rules");
+    context.transaction().try_place(resolved).unwrap();
+    assert_eq!(
+        context
+            .read()
+            .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 1)),
+        Some(78)
     );
+    assert_eq!(
+        context
+            .read()
+            .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 0)),
+        Some(82)
+    );
+    assert_eq!(context.read().inventory(actor).unwrap().slots[0].count, 1);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use super::*;
+use world::{SupportFace, SupportType};
 
 /// One observed cell that must be air; unobserved reports `unobserved` and a
 /// non-air cell reports `Occupied`.
@@ -16,7 +17,7 @@ pub(super) fn require_air(
 }
 
 /// Outside-world support is immutable air, not an unavailable mutation cell.
-pub(super) fn placement_support_block(
+fn placement_support_block(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     pos: BlockPos,
@@ -29,25 +30,48 @@ pub(super) fn placement_support_block(
         .ok_or(RuleReject::Wire(RejectReason::ChunkNotReady))
 }
 
-/// One observed cell below a footprint cell that must be solid support;
-/// unobserved reports `ChunkNotReady` and a non-supporting block reports
-/// `InvalidBlock` (the door and bed placement rules,
-/// `packages/server/sim/entity/door.go` and `bed.go`).
-pub(super) fn require_support(
+fn support_face_sturdy(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    pos: BlockPos,
+    block: u16,
+    face: SupportFace,
+    kind: SupportType,
+) -> bool {
+    world::is_face_sturdy(
+        block,
+        || {
+            pos.y()
+                .checked_sub(1)
+                .and_then(|y| view.block(dimension, BlockPos::new(pos.x(), y, pos.z())))
+        },
+        face,
+        kind,
+    )
+}
+
+/// Requires a full sturdy top face below a placed door.
+pub(super) fn require_door_support(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     pos: BlockPos,
 ) -> Result<(), RuleReject> {
-    if solid_support(placement_support_block(view, dimension, pos)?) {
+    let block = placement_support_block(view, dimension, pos)?;
+    if support_face_sturdy(
+        view,
+        dimension,
+        pos,
+        block,
+        SupportFace::Up,
+        SupportType::Full,
+    ) {
         Ok(())
     } else {
         Err(RuleReject::Wire(RejectReason::InvalidBlock))
     }
 }
 
-/// Local source shapes from `physics.BlockCollisionBoxes` in
-/// `packages/shared/physics/types.go`. Current placement forms have at most
-/// one box; this private admission check does not own shared motion geometry.
+/// Local placement collision boxes for body-overlap admission checks.
 pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
     if form == AIR
         || is_fluid(form)
@@ -81,9 +105,7 @@ pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
     Some([[0.0; 3], [1.0, top, 1.0]])
 }
 
-/// Strict volume overlap retains the source float32 order: player foot bounds
-/// use `physics.PlayerBounds`, and each local shape is added to the cast cell
-/// coordinates before `core.AABB.Overlaps`. Boundary contact remains legal.
+/// Strict AABB overlap against player bounds. Boundary contact remains legal.
 pub(super) fn shape_overlaps_body(
     shape: [[f32; 3]; 2],
     target: BlockPos,
@@ -113,20 +135,7 @@ pub(super) fn placement_overlaps_player(form: u16, target: BlockPos, position: [
     placement_overlaps_body(form, target, position, 1.8)
 }
 
-/// Torch support follows nonempty `physics.BlockCollisionBoxes` in
-/// `packages/shared/physics/types.go`, including glass and partial shapes.
-/// Door/bed full-block support has a different contract and is not reused.
-pub(super) fn torch_support_has_collision(block: u16) -> bool {
-    registered_block(block)
-        && block != AIR
-        && !is_fluid(block)
-        && !is_plant(block)
-        && !is_torch(block)
-        && !is_snow_layer(block)
-        && block != DOOR_UPPER
-}
-
-/// Placement owns the substrate check; support-loss updates remain separate.
+/// Validates placement substrate for crops, saplings, and torches.
 /// All support offsets are checked before observation so unavailable world
 /// coordinates retain the same refusal as an unavailable support cell.
 pub(super) fn require_single_cell_support(
@@ -135,33 +144,35 @@ pub(super) fn require_single_cell_support(
     target: BlockPos,
     form: u16,
 ) -> Result<(), RuleReject> {
-    let (dx, dy, dz) = if is_crop(form) || is_sapling(form) {
-        (0, -1, 0)
-    } else {
-        match form {
-            TORCH_STANDING => (0, -1, 0),
-            TORCH_WALL_POS_X => (-1, 0, 0),
-            TORCH_WALL_NEG_X => (1, 0, 0),
-            TORCH_WALL_POS_Z => (0, 0, -1),
-            TORCH_WALL_NEG_Z => (0, 0, 1),
-            _ => return Ok(()),
-        }
-    };
     let unavailable = RuleReject::Wire(RejectReason::ChunkNotReady);
+    if is_crop(form) || is_sapling(form) {
+        let support = BlockPos::new(
+            target.x(),
+            target.y().checked_sub(1).ok_or(unavailable)?,
+            target.z(),
+        );
+        let block = placement_support_block(view, dimension, support)?;
+        let supported = if is_crop(form) {
+            world::supports_crop(block)
+        } else {
+            world::supports_sapling(block)
+        };
+        return if supported {
+            Ok(())
+        } else {
+            Err(RuleReject::Wire(RejectReason::InvalidBlock))
+        };
+    }
+    let Some(((dx, dy, dz), face, kind)) = world::torch_attachment(form) else {
+        return Ok(());
+    };
     let support = BlockPos::new(
         target.x().checked_add(dx).ok_or(unavailable)?,
         target.y().checked_add(dy).ok_or(unavailable)?,
         target.z().checked_add(dz).ok_or(unavailable)?,
     );
     let block = placement_support_block(view, dimension, support)?;
-    let supported = if is_crop(form) {
-        is_farmland(block)
-    } else if is_sapling(form) {
-        matches!(block, 3 | 4)
-    } else {
-        torch_support_has_collision(block)
-    };
-    if supported {
+    if support_face_sturdy(view, dimension, support, block, face, kind) {
         Ok(())
     } else {
         Err(RuleReject::Wire(RejectReason::InvalidBlock))

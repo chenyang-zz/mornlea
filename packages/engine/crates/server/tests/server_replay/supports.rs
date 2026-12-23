@@ -81,7 +81,7 @@ fn changed_support_removes_short_grass_without_drop() {
     assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 0);
     write(&mut ctx, Dimension::OVERWORLD, support, 0);
     let report = supports::run(&mut ctx, call()).unwrap();
-    assert_eq!(report.examined, 7);
+    assert_eq!(report.examined, 2);
     assert_eq!(report.applied, 1);
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, above), Some(0));
     assert!(
@@ -149,7 +149,7 @@ fn changed_support_removes_standing_torch_with_one_drop() {
 }
 
 #[test]
-fn changed_support_removes_bed_pair_with_one_drop() {
+fn removing_ground_below_bed_keeps_bed_intact_and_orphaned_half_clears() {
     let mut state = authority();
     let support = BlockPos::new(1, 64, 1);
     let foot = BlockPos::new(1, 65, 1);
@@ -158,15 +158,22 @@ fn changed_support_removes_bed_pair_with_one_drop() {
     ctx.preload_block(observe(Dimension::OVERWORLD, head, 80));
     write(&mut ctx, Dimension::OVERWORLD, support, 0);
     let report = supports::run(&mut ctx, call()).unwrap();
-    assert_eq!(report.applied, 2);
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, foot), Some(0));
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(0));
-    assert_eq!(
+    assert_eq!(report.applied, 0);
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, foot), Some(76));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(80));
+    assert!(
         ctx.read()
-            .drops(observe(Dimension::OVERWORLD, foot, 76).key)[0]
-            .stack
-            .item,
-        46
+            .drops(observe(Dimension::OVERWORLD, foot, 76).key)
+            .is_empty()
+    );
+    write(&mut ctx, Dimension::OVERWORLD, foot, 0);
+    let report = supports::run(&mut ctx, call()).unwrap();
+    assert_eq!(report.applied, 1);
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(0));
+    assert!(
+        ctx.read()
+            .drops(observe(Dimension::OVERWORLD, foot, 76).key)
+            .is_empty()
     );
 }
 
@@ -282,7 +289,7 @@ fn restored_support_holds_all_four_targets() {
     ctx.stage(RuleEffect::Environment(environment())).unwrap();
     let report = supports::run(&mut ctx, call()).unwrap();
     assert_eq!(report.applied, 0);
-    assert_eq!(report.examined, 16);
+    assert_eq!(report.examined, 4);
     for (x, block) in [(1, 84), (3, 89), (5, 71), (7, 76)] {
         assert_eq!(
             ctx.read()
@@ -336,7 +343,7 @@ fn torch_orientations_and_glass_support_policy() {
 #[test]
 fn full_slots_clear_grass_but_preserve_drop_bearing_targets() {
     use storage::{DropSlot, ItemStack};
-    for (block, item) in [(84, None), (89, Some(57)), (71, Some(44)), (76, Some(46))] {
+    for (block, item) in [(84, None), (89, Some(57)), (71, Some(44)), (62, Some(43))] {
         let mut state = authority();
         let support = BlockPos::new(1, 64, 1);
         let target = BlockPos::new(1, 65, 1);
@@ -354,8 +361,8 @@ fn full_slots_clear_grass_but_preserve_drop_bearing_targets() {
             pickup_delay_ticks: 0,
         });
         let mut cells = vec![(support, 4), (target, block)];
-        if block == 76 {
-            cells.push((BlockPos::new(1, 65, 2), 80));
+        if block == 62 {
+            cells.push((BlockPos::new(1, 66, 1), 70));
         }
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         ready(&mut ctx, Dimension::OVERWORLD, support, &cells, occupied, 1);
@@ -489,24 +496,22 @@ fn partial_slot_merges_with_delay_and_f1_reload() {
 }
 
 #[test]
-fn cross_chunk_bed_requires_counterpart_then_clears_both_once() {
+fn cross_chunk_bed_clears_orphaned_counterpart_once_ready() {
     let mut state = authority();
-    let support = BlockPos::new(15, 64, 1);
     let foot = BlockPos::new(15, 65, 1);
     let head = BlockPos::new(16, 65, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ready(
         &mut ctx,
         Dimension::OVERWORLD,
-        support,
-        &[(support, 4), (foot, 79)],
+        foot,
+        &[(foot, 79)],
         slots(),
         1,
     );
     ctx.stage(RuleEffect::Environment(environment())).unwrap();
-    write(&mut ctx, Dimension::OVERWORLD, support, 0);
+    write(&mut ctx, Dimension::OVERWORLD, foot, 0);
     assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 0);
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, foot), Some(79));
     ready(
         &mut ctx,
         Dimension::OVERWORLD,
@@ -516,14 +521,13 @@ fn cross_chunk_bed_requires_counterpart_then_clears_both_once() {
         1,
     );
     let report = supports::run(&mut ctx, call()).unwrap();
-    assert_eq!(report.applied, 2);
+    assert_eq!(report.applied, 1);
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, foot), Some(0));
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(0));
-    assert_eq!(
+    assert!(
         ctx.read()
             .drops(observe(Dimension::OVERWORLD, foot, 79).key)
-            .len(),
-        1
+            .is_empty()
     );
     assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 0);
 }
@@ -531,15 +535,14 @@ fn cross_chunk_bed_requires_counterpart_then_clears_both_once() {
 #[test]
 fn cross_chunk_bed_max_revision_refuses_atomically() {
     let mut state = authority();
-    let support = BlockPos::new(15, 64, 1);
     let foot = BlockPos::new(15, 65, 1);
     let head = BlockPos::new(16, 65, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     ready(
         &mut ctx,
         Dimension::OVERWORLD,
-        support,
-        &[(support, 4), (foot, 79)],
+        foot,
+        &[(foot, 79)],
         slots(),
         1,
     );
@@ -552,17 +555,11 @@ fn cross_chunk_bed_max_revision_refuses_atomically() {
         u64::MAX,
     );
     ctx.stage(RuleEffect::Environment(environment())).unwrap();
-    write(&mut ctx, Dimension::OVERWORLD, support, 0);
+    write(&mut ctx, Dimension::OVERWORLD, foot, 0);
     let report = supports::run(&mut ctx, call()).unwrap();
     assert_eq!(report.rejected, 1);
     assert_eq!(report.applied, 0);
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, foot), Some(79));
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(83));
-    assert!(
-        ctx.read()
-            .drops(observe(Dimension::OVERWORLD, foot, 79).key)
-            .is_empty()
-    );
 }
 
 #[test]
@@ -585,7 +582,7 @@ fn depths_support_removal_is_dimension_scoped() {
 }
 
 #[test]
-fn grass_pass_does_not_recursively_clear_newly_exposed_grass() {
+fn cascading_support_clears_stacked_short_grass() {
     let mut state = authority();
     let support = BlockPos::new(1, 64, 1);
     let first = BlockPos::new(1, 65, 1);
@@ -594,55 +591,72 @@ fn grass_pass_does_not_recursively_clear_newly_exposed_grass() {
     ctx.preload_block(observe(Dimension::OVERWORLD, second, 84));
     write(&mut ctx, Dimension::OVERWORLD, support, 0);
     let report = supports::run(&mut ctx, call()).unwrap();
-    assert_eq!(report.applied, 1);
+    assert_eq!(report.applied, 2);
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, first), Some(0));
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, second), Some(84));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, second), Some(0));
 }
 
 #[test]
-fn bed_rejects_glass_support_that_keeps_torches() {
+fn glass_supports_doors_and_torches_while_leaves_breaks_them_and_keeps_beds() {
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    let glass = BlockPos::new(1, 64, 1);
+    let bed_support = BlockPos::new(1, 64, 1);
     let bed = BlockPos::new(1, 65, 1);
     let head = BlockPos::new(1, 65, 2);
+    let door_support = BlockPos::new(3, 64, 1);
+    let door_lower = BlockPos::new(3, 65, 1);
+    let door_upper = BlockPos::new(3, 66, 1);
     let torch_support = BlockPos::new(5, 64, 1);
     let torch = BlockPos::new(5, 65, 1);
     for (pos, block) in [
-        (glass, 4),
+        (bed_support, 4),
         (bed, 76),
         (head, 80),
+        (door_support, 4),
+        (door_lower, 62),
+        (door_upper, 70),
         (torch_support, 4),
         (torch, 71),
     ] {
         ctx.preload_block(observe(Dimension::OVERWORLD, pos, block));
     }
     ctx.stage(RuleEffect::Environment(environment())).unwrap();
-    write(&mut ctx, Dimension::OVERWORLD, glass, 20);
+    write(&mut ctx, Dimension::OVERWORLD, bed_support, 20);
+    write(&mut ctx, Dimension::OVERWORLD, door_support, 20);
     write(&mut ctx, Dimension::OVERWORLD, torch_support, 20);
-    assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 2);
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, bed), Some(0));
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(0));
+    assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 0);
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, bed), Some(76));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, door_lower), Some(62));
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, torch), Some(71));
+
+    write(&mut ctx, Dimension::OVERWORLD, bed_support, 19);
+    write(&mut ctx, Dimension::OVERWORLD, door_support, 19);
+    write(&mut ctx, Dimension::OVERWORLD, torch_support, 19);
+    assert_eq!(supports::run(&mut ctx, call()).unwrap().applied, 3);
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, bed), Some(76));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(80));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, door_lower), Some(0));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, door_upper), Some(0));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, torch), Some(0));
 }
 
 #[test]
-fn loaded_air_counterpart_is_cleared_without_pair_form_check() {
+fn mismatched_bed_counterpart_clears_orphaned_half_without_extra_drop() {
     let mut state = authority();
-    let support = BlockPos::new(1, 64, 1);
     let foot = BlockPos::new(1, 65, 1);
     let head = BlockPos::new(1, 65, 2);
-    let mut ctx = seeded(&mut state, Dimension::OVERWORLD, support, foot, 76);
-    ctx.preload_block(observe(Dimension::OVERWORLD, head, 0));
-    write(&mut ctx, Dimension::OVERWORLD, support, 0);
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    ctx.preload_block(observe(Dimension::OVERWORLD, foot, 76));
+    ctx.preload_block(observe(Dimension::OVERWORLD, head, 80));
+    ctx.stage(RuleEffect::Environment(environment())).unwrap();
+    write(&mut ctx, Dimension::OVERWORLD, foot, 2);
     let report = supports::run(&mut ctx, call()).unwrap();
     assert_eq!(report.applied, 1);
     assert_eq!(report.rejected, 0);
-    assert_eq!(ctx.read().block(Dimension::OVERWORLD, foot), Some(0));
-    assert_eq!(
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, head), Some(0));
+    assert!(
         ctx.read()
             .drops(observe(Dimension::OVERWORLD, foot, 76).key)
-            .len(),
-        1
+            .is_empty()
     );
 }
