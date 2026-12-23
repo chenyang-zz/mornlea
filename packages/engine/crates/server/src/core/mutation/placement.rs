@@ -119,9 +119,6 @@ fn resolve_place_inner(
     if target_observed.block != AIR && (is_crop(form) || is_sapling(form) || is_torch(form)) {
         return Err(Refused(RejectReason::InvalidBlock));
     }
-    // Door and bed footprint cells and supports are prefetched before any
-    // write is built (`tryPlaceDoor`, `packages/server/sim/entity/door.go`;
-    // `tryPlaceBed`, `packages/server/sim/entity/bed.go`).
     let facing = yaw_to_facing(look.yaw());
     let mut writes = Vec::with_capacity(2);
     if is_door(form) {
@@ -152,8 +149,6 @@ fn resolve_place_inner(
         writes.push(placement_write(target_observed, bed_foot_id(facing))?);
         writes.push(placement_write(head_observed, bed_head_id(facing))?);
     } else {
-        // Torches have no generic collision boxes but reserve their full cell
-        // before support admission (`torchCellOverlapsPlayer` in Go).
         if is_torch(form)
             && shape_overlaps_body(
                 [[0.0; 3], [1.0; 3]],

@@ -1,10 +1,19 @@
 use super::*;
 
 impl<'a> TickContext<'a> {
-    /// Snapshots only committed changed cells; support passes each take their
-    /// own snapshot so their writes cannot recursively extend that pass.
+    /// Snapshots committed changed cells in deterministic chunk/index order.
     pub fn changed_blocks(&self) -> Vec<BlockObservation> {
         self.changed.values().copied().collect()
+    }
+
+    pub(crate) fn has_changed_blocks(&self) -> bool {
+        !self.changed.is_empty()
+    }
+
+    pub(crate) fn changed_block_coords(&self) -> impl Iterator<Item = (Dimension, BlockPos)> + '_ {
+        self.changed
+            .values()
+            .map(|observed| (observed.key.dimension, observed.pos))
     }
 
     pub(crate) fn record_resync(&mut self, entry: (SessionKey, Dimension, domain::ChunkPos)) {

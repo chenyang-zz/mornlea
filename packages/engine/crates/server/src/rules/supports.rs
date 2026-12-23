@@ -21,6 +21,7 @@ use crate::core::{
 };
 
 const MAX_SUPPORT_STEPS: usize = 4096;
+const SMALL_QUEUE_LINEAR_LIMIT: usize = 32;
 const HORIZONTAL_OFFSETS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 fn offset(pos: BlockPos, dx: i32, dy: i32, dz: i32) -> Option<BlockPos> {
@@ -60,17 +61,22 @@ struct SupportSweep<'a, 'b> {
     ctx: &'a mut TickContext<'b>,
     env: &'a EnvironmentState,
     queue: VecDeque<(Dimension, BlockPos)>,
-    queued: BTreeSet<(Dimension, BlockPos)>,
+    queued: Option<BTreeSet<(Dimension, BlockPos)>>,
     report: PhaseReport,
 }
 
 impl<'a, 'b> SupportSweep<'a, 'b> {
     fn new(ctx: &'a mut TickContext<'b>, env: &'a EnvironmentState) -> Self {
+        let mut queue = VecDeque::new();
+        let mut queued = None;
+        for (dim, pos) in ctx.changed_block_coords() {
+            Self::push_entry(&mut queue, &mut queued, dim, pos);
+        }
         Self {
             ctx,
             env,
-            queue: VecDeque::new(),
-            queued: BTreeSet::new(),
+            queue,
+            queued,
             report: PhaseReport {
                 examined: 0,
                 applied: 0,
@@ -80,10 +86,32 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         }
     }
 
-    fn enqueue(&mut self, dim: Dimension, pos: BlockPos) {
-        if self.queued.insert((dim, pos)) {
-            self.queue.push_back((dim, pos));
+    fn push_entry(
+        queue: &mut VecDeque<(Dimension, BlockPos)>,
+        queued: &mut Option<BTreeSet<(Dimension, BlockPos)>>,
+        dim: Dimension,
+        pos: BlockPos,
+    ) {
+        let entry = (dim, pos);
+        if let Some(set) = queued {
+            if set.insert(entry) {
+                queue.push_back(entry);
+            }
+            return;
         }
+        if queue.contains(&entry) {
+            return;
+        }
+        if queue.len() >= SMALL_QUEUE_LINEAR_LIMIT {
+            let mut set: BTreeSet<_> = queue.iter().copied().collect();
+            set.insert(entry);
+            *queued = Some(set);
+        }
+        queue.push_back(entry);
+    }
+
+    fn enqueue(&mut self, dim: Dimension, pos: BlockPos) {
+        Self::push_entry(&mut self.queue, &mut self.queued, dim, pos);
     }
 
     fn drop_batch(&self, target: BlockObservation, stacks: Vec<ItemStack>) -> DropBatch {
@@ -162,15 +190,18 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         let Some(below_pos) = offset(pos, 0, -1, 0) else {
             return;
         };
-        let Some(below_obs) = self.ctx.read().observation(dim, below_pos) else {
+        let Some(below_block) = self.ctx.read().block(dim, below_pos) else {
             return;
         };
-        if is_farmland(below_obs.block) && !world::farmland_survives_under(cur_block) {
-            if self.write_block(below_obs, DIRT, None) {
+        if is_farmland(below_block) && !world::farmland_survives_under(cur_block) {
+            if let Some(below_obs) = self.ctx.read().observation(dim, below_pos)
+                && self.write_block(below_obs, DIRT, None)
+            {
                 self.enqueue(dim, below_pos);
             }
-        } else if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&below_obs.block)
+        } else if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&below_block)
             && cur_block != DOOR_UPPER
+            && let Some(below_obs) = self.ctx.read().observation(dim, below_pos)
             && self.write_block(below_obs, AIR, Some(single_stack(ITEM_DOOR)))
         {
             self.enqueue(dim, below_pos);
@@ -181,33 +212,45 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         let Some(above_pos) = offset(pos, 0, 1, 0) else {
             return;
         };
-        let Some(above_obs) = self.ctx.read().observation(dim, above_pos) else {
+        let Some(above_block) = self.ctx.read().block(dim, above_pos) else {
             return;
         };
         let mut cleared_above = false;
-        match above_obs.block {
+        match above_block {
             SHORT_GRASS if !world::supports_short_grass(cur_block) => {
-                cleared_above = self.write_block(above_obs, AIR, None);
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above = self.write_block(above_obs, AIR, None);
+                }
             }
             block if is_snow_layer(block) && world::snow_support(cur_block).is_none() => {
-                cleared_above = self.write_block(above_obs, AIR, None);
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above = self.write_block(above_obs, AIR, None);
+                }
             }
             SAPLING if !world::supports_sapling(cur_block) => {
-                cleared_above = self.write_block(above_obs, AIR, Some(single_stack(ITEM_SAPLING)));
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above =
+                        self.write_block(above_obs, AIR, Some(single_stack(ITEM_SAPLING)));
+                }
             }
             block if is_crop(block) && !world::supports_crop(cur_block) => {
-                let stacks = crate::rules::crops::environment_plant_outputs(
-                    self.env.seed,
-                    self.ctx.read().tick(),
-                    dim,
-                    above_pos,
-                    block,
-                );
-                cleared_above = self.write_block(above_obs, AIR, stacks);
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    let stacks = crate::rules::crops::environment_plant_outputs(
+                        self.env.seed,
+                        self.ctx.read().tick(),
+                        dim,
+                        above_pos,
+                        block,
+                    );
+                    cleared_above = self.write_block(above_obs, AIR, stacks);
+                }
             }
             DOOR_LOWER_FIRST..=DOOR_LOWER_LAST
                 if !self.face_sturdy(dim, pos, cur_block, SupportFace::Up, SupportType::Full) =>
             {
+                let Some(above_obs) = self.ctx.read().observation(dim, above_pos) else {
+                    return;
+                };
                 let mut writes = vec![BlockWrite::try_new(above_obs, AIR).expect("air")];
                 let mut cleared = vec![above_pos];
                 if let Some(upper_pos) = offset(above_pos, 0, 1, 0)
@@ -224,12 +267,17 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                 }
             }
             DOOR_UPPER if !(DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&cur_block) => {
-                cleared_above = self.write_block(above_obs, AIR, None);
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above = self.write_block(above_obs, AIR, None);
+                }
             }
             TORCH_STANDING
                 if !self.face_sturdy(dim, pos, cur_block, SupportFace::Up, SupportType::Center) =>
             {
-                cleared_above = self.write_block(above_obs, AIR, Some(single_stack(ITEM_TORCH)));
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above =
+                        self.write_block(above_obs, AIR, Some(single_stack(ITEM_TORCH)));
+                }
             }
             _ => {}
         }
@@ -243,21 +291,22 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             let Some(neighbor_pos) = offset(pos, dx, 0, dz) else {
                 continue;
             };
-            let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos) else {
+            let Some(neighbor_block) = self.ctx.read().block(dim, neighbor_pos) else {
                 continue;
             };
-            if let Some(((adx, ady, adz), face, kind)) = world::torch_attachment(neighbor_obs.block)
-            {
+            if let Some(((adx, ady, adz), face, kind)) = world::torch_attachment(neighbor_block) {
                 if offset(neighbor_pos, adx, ady, adz) == Some(pos)
                     && !self.face_sturdy(dim, pos, cur_block, face, kind)
+                    && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
                     && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
                 {
                     self.enqueue(dim, neighbor_pos);
                 }
             } else if let Some((counterpart_pos, expected_block)) =
-                bed_counterpart(neighbor_pos, neighbor_obs.block)
+                bed_counterpart(neighbor_pos, neighbor_block)
                 && counterpart_pos == pos
                 && cur_block != expected_block
+                && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
                 && self.write_block(neighbor_obs, AIR, None)
             {
                 self.enqueue(dim, neighbor_pos);
@@ -276,12 +325,13 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             let Some(neighbor_pos) = offset(above_pos, dx, 0, dz) else {
                 continue;
             };
-            let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos) else {
+            let Some(neighbor_block) = self.ctx.read().block(dim, neighbor_pos) else {
                 continue;
             };
-            if let Some(((adx, ady, adz), face, kind)) = world::torch_attachment(neighbor_obs.block)
+            if let Some(((adx, ady, adz), face, kind)) = world::torch_attachment(neighbor_block)
                 && offset(neighbor_pos, adx, ady, adz) == Some(above_pos)
                 && !world::is_face_sturdy(DOOR_UPPER, || Some(cur_block), face, kind)
+                && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
                 && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
             {
                 self.enqueue(dim, neighbor_pos);
@@ -290,14 +340,13 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
     }
 
     fn run(mut self) -> PhaseReport {
-        for changed in self.ctx.changed_blocks() {
-            self.enqueue(changed.key.dimension, changed.pos);
-        }
-        while let Some((dim, pos)) = self.queue.pop_front() {
-            if self.report.examined >= MAX_SUPPORT_STEPS {
+        while self.report.examined < MAX_SUPPORT_STEPS {
+            let Some((dim, pos)) = self.queue.pop_front() else {
                 break;
+            };
+            if let Some(set) = &mut self.queued {
+                set.remove(&(dim, pos));
             }
-            self.queued.remove(&(dim, pos));
             self.report.examined += 1;
             let Some(cur_block) = self.ctx.read().block(dim, pos) else {
                 continue;
@@ -305,8 +354,11 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             self.settle_below(dim, pos, cur_block);
             self.settle_above(dim, pos, cur_block);
             self.settle_horizontal(dim, pos, cur_block);
-            self.settle_door_upper_torches(dim, pos, cur_block);
+            if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&cur_block) {
+                self.settle_door_upper_torches(dim, pos, cur_block);
+            }
         }
+        self.report.carried = self.queue.len();
         self.report
     }
 }
@@ -321,12 +373,23 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     {
         return Err(ServerError::InvalidInput { field: "support" });
     }
+    if ctx.read().environment().is_none() {
+        return Err(ServerError::InvalidInput {
+            field: "environment",
+        });
+    }
+    if !ctx.has_changed_blocks() {
+        return Ok(PhaseReport {
+            examined: 0,
+            applied: 0,
+            carried: 0,
+            rejected: 0,
+        });
+    }
     let env = ctx
         .read()
         .environment()
         .cloned()
-        .ok_or(ServerError::InvalidInput {
-            field: "environment",
-        })?;
+        .expect("environment validated above");
     Ok(SupportSweep::new(ctx, &env).run())
 }
