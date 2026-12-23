@@ -1021,9 +1021,7 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
                 kind: ProjectileKind::Shard,
                 base_damage: 3.0,
                 critical: false,
-                in_ground: false,
-                in_ground_ticks: 0,
-                stuck_block: None,
+                stuck: None,
                 age: 0,
             },
         )

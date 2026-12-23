@@ -623,9 +623,7 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
                 kind: ProjectileKind::Arrow,
                 base_damage: 4.0,
                 critical: false,
-                in_ground: false,
-                in_ground_ticks: 0,
-                stuck_block: None,
+                stuck: None,
                 age: 0,
             }),
         })
@@ -889,9 +887,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
             kind: ProjectileKind::Arrow,
             base_damage: 4.0,
             critical: false,
-            in_ground: false,
-            in_ground_ticks: 0,
-            stuck_block: None,
+            stuck: None,
             age: 6,
         }),
     })

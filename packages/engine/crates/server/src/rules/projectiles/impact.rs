@@ -63,7 +63,7 @@ pub(super) fn impact_effect(
         .map_or(0.0, |rt| rt.combat.last_hurt);
 
     let Some(gate) = combat::evaluate_hurt(raw_damage, live_hurt_cooldown, live_last_hurt) else {
-        return Ok(deflect_or_remove(before, velocity)?);
+        return deflect_or_remove(before, velocity);
     };
 
     let old_motion = actor.motion;
@@ -404,10 +404,22 @@ pub(super) fn entity_hit(
             ActorKey::Passive(id) if projectile.kind == ProjectileKind::Arrow => (3, id.get()),
             _ => continue,
         };
-        let height = actor_body_height(view, actor.key);
-        let Some(t) = segment_aabb(origin, delta, actor.motion.position().get(), height, margin)
-        else {
+        let feet = actor.motion.position().get();
+        let Some(coarse_t) = segment_aabb(origin, delta, feet, 1.8, margin) else {
             continue;
+        };
+        let t = if matches!(actor.key, ActorKey::Player(_)) {
+            let height = actor_body_height(view, actor.key);
+            if height < 1.8 {
+                let Some(exact_t) = segment_aabb(origin, delta, feet, height, margin) else {
+                    continue;
+                };
+                exact_t
+            } else {
+                coarse_t
+            }
+        } else {
+            coarse_t
         };
         if best.as_ref().is_none_or(|(_, old_t, old_rank, old_id)| {
             t < *old_t || (t == *old_t && (kind_rank, id) < (*old_rank, *old_id))

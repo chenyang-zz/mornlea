@@ -33,9 +33,7 @@ fn projectile(id: u64, age: u32) -> ProjectileRecord {
         kind: ProjectileKind::Shard,
         base_damage: 3.0,
         critical: false,
-        in_ground: false,
-        in_ground_ticks: 0,
-        stuck_block: None,
+        stuck: None,
         age,
     }
 }
@@ -881,9 +879,7 @@ fn bow_defensive_spawn_refusal_keeps_debit() {
                 kind: ProjectileKind::Arrow,
                 base_damage: 2.0,
                 critical: false,
-                in_ground: false,
-                in_ground_ticks: 0,
-                stuck_block: None,
+                stuck: None,
                 age: 0,
             }),
         })
@@ -1380,9 +1376,15 @@ fn block_tie_wins_and_stale_target_is_ignored() {
     provider::advance(&mut ctx, &scopes).expect("wall step");
     let stuck = ctx.snapshot_state(world()).projectiles;
     assert_eq!(stuck.len(), 1);
-    assert!(stuck[0].in_ground);
+    assert_eq!(
+        stuck[0].stuck.as_deref(),
+        Some(&server::contracts::StuckProjectile {
+            block: 2,
+            cell: BlockPos::new(1, 1, 0),
+            ticks: 0,
+        })
+    );
     assert_eq!(stuck[0].velocity.get(), [0.0; 3]);
-    assert_eq!(stuck[0].stuck_block, Some((BlockPos::new(1, 1, 0), 2)));
     assert!(ctx.read().damage_intents().is_empty());
 
     drop(ctx);

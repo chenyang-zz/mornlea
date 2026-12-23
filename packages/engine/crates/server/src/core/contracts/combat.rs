@@ -173,6 +173,13 @@ pub struct DropRecord {
     pub age: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StuckProjectile {
+    pub block: u16,
+    pub cell: BlockPos,
+    pub ticks: u16,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectileRecord {
     pub id: ProjectileId,
@@ -183,9 +190,7 @@ pub struct ProjectileRecord {
     pub kind: ProjectileKind,
     pub base_damage: f32,
     pub critical: bool,
-    pub in_ground: bool,
-    pub in_ground_ticks: u16,
-    pub stuck_block: Option<(BlockPos, u16)>,
+    pub stuck: Option<Box<StuckProjectile>>,
     pub age: u32,
 }
 

@@ -1,5 +1,3 @@
-//! Authoritative combat, armor, invulnerability, bow, projectile, and pickup rules.
-
 use domain::items::{
     ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
     ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,

@@ -5,9 +5,7 @@ pub fn spawn(ctx: &mut TickContext<'_>, record: ProjectileRecord) -> Result<(), 
         || record.base_damage <= 0.0
         || record.base_damage > 20.0
         || record.age != 0
-        || record.in_ground
-        || record.in_ground_ticks != 0
-        || record.stuck_block.is_some()
+        || record.stuck.is_some()
         || !legal_owner(record.kind, record.owner)
     {
         return Err(RuleReject::Wire(RejectReason::InvalidInput));
@@ -246,9 +244,7 @@ pub(super) fn bow_draw(
             kind: ProjectileKind::Arrow,
             base_damage: combat::ARROW_BASE_DAMAGE,
             critical,
-            in_ground: false,
-            in_ground_ticks: 0,
-            stuck_block: None,
+            stuck: None,
             age: 0,
         },
     );

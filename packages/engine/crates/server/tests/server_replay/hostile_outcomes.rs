@@ -784,7 +784,7 @@ fn malformed_actor_position_refuses_before_effects() {
             .unwrap()
             .combat
             .attack_ticker,
-        20
+        server::contracts::CombatRuntime::MAX_ATTACK_TICKER
     );
     assert!(ctx.events().is_empty());
 }
@@ -1618,7 +1618,7 @@ fn hostile_reservation_blocks_later_player_hit() {
             .unwrap()
             .combat
             .attack_ticker,
-        21
+        server::contracts::CombatRuntime::MAX_ATTACK_TICKER
     );
     assert_eq!(
         ctx.read()
@@ -1883,7 +1883,7 @@ fn stale_dimension_refuses_hit() {
             .unwrap()
             .combat
             .attack_ticker,
-        21
+        server::contracts::CombatRuntime::MAX_ATTACK_TICKER
     );
     assert!(ctx.events().is_empty());
     assert!(!ctx.mining_suppressed(ActorKey::Player(attacker)));
@@ -1924,7 +1924,7 @@ fn stale_lifecycle_refuses_hit() {
             .unwrap()
             .combat
             .attack_ticker,
-        21
+        server::contracts::CombatRuntime::MAX_ATTACK_TICKER
     );
     assert!(ctx.events().is_empty());
     assert!(!ctx.mining_suppressed(ActorKey::Player(attacker)));

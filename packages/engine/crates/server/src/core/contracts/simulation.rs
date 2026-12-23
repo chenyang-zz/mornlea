@@ -85,20 +85,23 @@ pub struct CombatRuntime {
 }
 
 impl CombatRuntime {
+    pub const MAX_ATTACK_TICKER: u32 = 32;
+
     pub const fn charged(item: u16) -> Self {
         Self {
             last_hurt: 0.0,
-            attack_ticker: 20,
+            attack_ticker: Self::MAX_ATTACK_TICKER,
             attack_item: item,
             primary_held: false,
         }
     }
 
     pub fn tick_attack(mut self, held_item: u16) -> Self {
-        self.attack_ticker = self.attack_ticker.saturating_add(1);
         if self.attack_item != held_item {
             self.attack_ticker = 0;
             self.attack_item = held_item;
+        } else if self.attack_ticker < Self::MAX_ATTACK_TICKER {
+            self.attack_ticker += 1;
         }
         self
     }

@@ -1,8 +1,6 @@
-//! End-to-end Horizon alignment tests for combat, armor, projectiles, drops, and deaths.
-
 use domain::items::{
     ITEM_ARROW, ITEM_BOW, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET,
-    ITEM_IRON_LEGGINGS, ITEM_IRON_SWORD, ITEM_STONE, ITEM_WOODEN_SWORD,
+    ITEM_IRON_LEGGINGS, ITEM_IRON_SWORD, ITEM_NONE, ITEM_STONE, ITEM_WOODEN_SWORD,
 };
 use domain::{
     BlockPos, ChunkPos, CraftingSize, Dimension, Event, FiniteVec3, HeldActions, HostileId,
@@ -15,7 +13,7 @@ use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
     BowProgress, ChunkKey, CombatRuntime, DropBatch, DropSource, EnvironmentState,
     HostileMeleeAttack, HostileMeleeBatch, InventoryRecord, ProjectileRecord, RuleCall, RuleEffect,
-    RulePhase, RuleTunables, ServerLimits, SessionKey, TickBudget, TransportKind,
+    RulePhase, RuleTunables, ServerLimits, SessionKey, StuckProjectile, TickBudget, TransportKind,
 };
 use server::core::state::{AuthorityState, TickContext};
 use server::core::world::ReadyChunk;
@@ -260,7 +258,7 @@ fn scope0() -> projectiles::ProjectileScope {
 }
 
 #[test]
-fn melee_attack_strength_item_swap_crit_and_sprint_knockback() {
+fn melee_item_swap_resets_charge_and_held_primary_waits_for_full_charge() {
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -274,12 +272,11 @@ fn melee_attack_strength_item_swap_crit_and_sprint_knockback() {
         true,
     )))
     .expect("attacker");
-    // Holding iron sword with combat tracking item 0 triggers item-swap reset.
     ctx.stage(RuleEffect::Runtime(make_runtime(
         attacker_key,
         true,
         false,
-        CombatRuntime::charged(0),
+        CombatRuntime::charged(ITEM_NONE),
     )))
     .expect("runtime");
     let mut inv = InventoryRecord::empty();
@@ -305,11 +302,27 @@ fn melee_attack_strength_item_swap_crit_and_sprint_knockback() {
         20.0 - combat::scaled_melee_damage(6.0, combat::attack_strength_scale(0, 0.5, 1.6));
     assert!((body.health - expected_unscaled).abs() < 1e-4);
 
-    // Holding primary on the next tick does not spam while attack_ticker < 13.
-    let spam = hostile_outcomes::advance(&mut ctx, &empty).expect("held cooldown");
-    assert_eq!(spam.report.applied, 0);
+    let held_during_cooldown = hostile_outcomes::advance(&mut ctx, &empty).expect("held cooldown");
+    assert_eq!(held_during_cooldown.report.applied, 0);
+}
 
-    // Falling non-sprinting full-charge swing lands a 1.5x critical hit (9.0 damage).
+#[test]
+fn melee_critical_hit_and_sprint_knockback_match_horizon() {
+    let mut state = authority();
+    let attacker = session(&mut state, 1);
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    stage_env(&mut ctx, 0);
+    let attacker_key = ActorKey::Player(attacker);
+    let target_key = ActorKey::Hostile(HostileId::try_new(10).expect("id"));
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = ItemStack {
+        item: ITEM_IRON_SWORD,
+        count: 1,
+        durability: 100,
+    };
+    ctx.preload_inventory(attacker_key, inv);
+    preload_air_corridor(&mut ctx, -3..=1);
+
     let mut falling_attacker = make_player(attacker, 1, [0.5, 1.1, 0.5], false);
     falling_attacker.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([0.5, 1.1, 0.5]).expect("pos"),
@@ -327,21 +340,23 @@ fn melee_attack_strength_item_swap_crit_and_sprint_knockback() {
     crit_rt.fall_distance = 0.5;
     ctx.stage(RuleEffect::Runtime(crit_rt)).expect("crit rt");
     ctx.stage(RuleEffect::Actor(make_hostile(10, [0.5, 1.0, -1.0])))
-        .expect("reset hostile");
+        .expect("hostile");
     ctx.stage(RuleEffect::Runtime(hostile_runtime(target_key)))
-        .expect("reset hostile rt");
-    let crit = hostile_outcomes::advance(&mut ctx, &empty).expect("crit swing");
-    assert_eq!(crit.report.applied, 1);
+        .expect("hostile rt");
+
+    let empty = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).expect("batch");
+    assert_eq!(
+        hostile_outcomes::advance(&mut ctx, &empty)
+            .expect("crit swing")
+            .report
+            .applied,
+        1
+    );
     let ActorBody::Hostile(body) = &ctx.read().actor(target_key).expect("target").body else {
         unreachable!()
     };
-    assert!(
-        (body.health - 11.0).abs() < 1e-4,
-        "expected 20 - 9 = 11, got {}",
-        body.health
-    );
+    assert!((body.health - 11.0).abs() < 1e-4);
 
-    // Sprinting full-charge swing applies 0.9 knockback and slows attacker horizontal velocity by 0.6x.
     let mut sprint_attacker = make_player(attacker, 1, [0.5, 1.0, 0.5], true);
     sprint_attacker.motion = MotionState::new(MotionStateParts {
         position: FiniteVec3::try_new([0.5, 1.0, 0.5]).expect("pos"),
@@ -358,11 +373,16 @@ fn melee_attack_strength_item_swap_crit_and_sprint_knockback() {
     )))
     .expect("sprint rt");
     ctx.stage(RuleEffect::Actor(make_hostile(10, [0.5, 1.0, -1.0])))
-        .expect("reset hostile 2");
+        .expect("reset hostile");
     ctx.stage(RuleEffect::Runtime(hostile_runtime(target_key)))
-        .expect("reset hostile rt 2");
-    let sprint_hit = hostile_outcomes::advance(&mut ctx, &empty).expect("sprint swing");
-    assert_eq!(sprint_hit.report.applied, 1);
+        .expect("reset hostile rt");
+    assert_eq!(
+        hostile_outcomes::advance(&mut ctx, &empty)
+            .expect("sprint swing")
+            .report
+            .applied,
+        1
+    );
     let target_vel = ctx
         .read()
         .actor(target_key)
@@ -434,7 +454,6 @@ fn melee_difficulty_scaling_and_invulnerability_override() {
         );
     }
 
-    // Invulnerability window (> 10) rejects equal/lower hit and applies only higher diff without knockback.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -464,7 +483,6 @@ fn melee_difficulty_scaling_and_invulnerability_override() {
     ctx.preload_inventory(victim_key, InventoryRecord::empty());
     preload_air_corridor(&mut ctx, -3..=1);
 
-    // Equal 4.0 damage wooden sword hit is blocked while hurt_cooldown > 10.
     let mut inv = InventoryRecord::empty();
     inv.slots[0] = ItemStack {
         item: ITEM_WOODEN_SWORD,
@@ -488,7 +506,6 @@ fn melee_difficulty_scaling_and_invulnerability_override() {
         0
     );
 
-    // Higher 6.0 damage iron sword deals only the 2.0 difference with zero knockback.
     inv.slots[0] = ItemStack {
         item: ITEM_IRON_SWORD,
         count: 1,
@@ -586,7 +603,6 @@ fn armor_nonlinear_absorption_wear_and_break() {
     ctx.preload_inventory(victim_key, victim_inv);
     preload_air_corridor(&mut ctx, -3..=1);
 
-    // Critical iron sword (9.0) wears armor by floor(9/4) = 2, breaking the 2-durability helmet.
     let empty = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).expect("batch");
     let outcome = hostile_outcomes::advance(&mut ctx, &empty).expect("crit vs armor");
     assert_eq!(outcome.report.applied, 1);
@@ -654,7 +670,6 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
     assert!(fired[0].critical);
     assert_eq!(fired[0].velocity.get(), [0.0, 0.0, -3.0]);
 
-    // Water block applies 0.6 water drag instead of 0.99 air drag.
     let water_pos = BlockPos::new(0, 11, -3);
     ctx.preload_block(
         BlockObservation::try_new(
@@ -674,7 +689,6 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
     assert!((in_water.velocity.get()[2] - (-3.0 * 0.6)).abs() < 1e-4);
     assert!((in_water.velocity.get()[1] - (-0.05)).abs() < 1e-4);
 
-    // Arrow sticks in a solid stone wall, unsticks when mined, and is picked up when stuck near player.
     let mut state2 = authority();
     let owner = session(&mut state2, 1);
     let mut ctx2 = TickContext::harness(&mut state2, TickBudget::full());
@@ -701,28 +715,33 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
         kind: ProjectileKind::Arrow,
         base_damage: 2.0,
         critical: true,
-        in_ground: false,
-        in_ground_ticks: 0,
-        stuck_block: None,
+        stuck: None,
         age: 0,
     };
     projectiles::spawn(&mut ctx2, arrow).expect("spawn");
     projectiles::advance(&mut ctx2, &[scope0()]).expect("stick");
     let stuck = &ctx2.read().projectiles()[0];
-    assert!(stuck.in_ground);
     assert!(!stuck.critical);
-    assert_eq!(stuck.stuck_block, Some((wall_pos, 2)));
+    assert_eq!(
+        stuck.stuck.as_deref(),
+        Some(&StuckProjectile {
+            block: 2,
+            cell: wall_pos,
+            ticks: 0,
+        })
+    );
     assert_eq!(stuck.velocity.get(), [0.0; 3]);
 
-    // Mining the stuck block unsticks the arrow on the next tick.
     ctx2.preload_block(BlockObservation::try_new(chunk0, 1, 2, wall_pos, 0).expect("mined"));
     projectiles::advance(&mut ctx2, &[scope0()]).expect("unstick");
-    assert!(!ctx2.read().projectiles()[0].in_ground);
+    assert!(ctx2.read().projectiles()[0].stuck.is_none());
 
-    // Re-sticking near a player lets the player pick the arrow back up.
     let mut stuck_near = ctx2.read().projectiles()[0].clone();
-    stuck_near.in_ground = true;
-    stuck_near.stuck_block = Some((wall_pos, 0));
+    stuck_near.stuck = Some(Box::new(StuckProjectile {
+        block: 0,
+        cell: wall_pos,
+        ticks: 0,
+    }));
     let before_proj = ctx2.read().projectiles()[0].clone();
     ctx2.stage(RuleEffect::Projectile {
         before: Some(before_proj),
@@ -755,7 +774,6 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
         }
     );
 
-    // Arrow hitting an invulnerable player deflects at -0.1x without damage or CombatHit.
     drop(ctx2);
     let victim = session(&mut state2, 2);
     let victim_key = ActorKey::Player(victim);
@@ -783,9 +801,7 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
         kind: ProjectileKind::Arrow,
         base_damage: 2.0,
         critical: false,
-        in_ground: false,
-        in_ground_ticks: 0,
-        stuck_block: None,
+        stuck: None,
         age: 0,
     };
     projectiles::spawn(&mut ctx3, incoming).expect("spawn incoming");
@@ -803,11 +819,15 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
 }
 
 #[test]
-fn drop_pickup_aabb_pose_height_and_merge_age_refresh() {
+fn drop_pickup_aabb_respects_standing_and_crouching_height() {
     let chunk0 = ChunkKey {
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(0, 0),
     };
+    let drop_y = 3.5f32;
+    let standing_top_margin = PlayerPose::Standing.height() + combat::PICKUP_INFLATE_Y;
+    let crouching_top_margin = PlayerPose::Crouching.height() + combat::PICKUP_INFLATE_Y;
+    let player_y = drop_y - (standing_top_margin + crouching_top_margin) * 0.5;
     for (pose, picked) in [(PlayerPose::Crouching, false), (PlayerPose::Standing, true)] {
         let mut state = authority();
         let player = session(&mut state, 1);
@@ -818,7 +838,7 @@ fn drop_pickup_aabb_pose_height_and_merge_age_refresh() {
         ctx.stage(RuleEffect::Actor(make_player(
             player,
             1,
-            [0.5, 1.0, 0.5],
+            [0.5, player_y, 0.5],
             true,
         )))
         .expect("player");
@@ -826,15 +846,6 @@ fn drop_pickup_aabb_pose_height_and_merge_age_refresh() {
         rt.locomotion.pose = pose;
         ctx.stage(RuleEffect::Runtime(rt)).expect("rt");
         ctx.preload_inventory(key, InventoryRecord::empty());
-        // Block (0, 3, 0) center y = 3.5 -> drop spans [3.5, 3.75]. Standing reaches 1.0+1.8+0.5=3.3 (no);
-        // place player at y = 1.35: standing top = 3.65 (> 3.5, picked), crouching top = 3.35 (< 3.5, not picked).
-        ctx.stage(RuleEffect::Actor(make_player(
-            player,
-            1,
-            [0.5, 1.35, 0.5],
-            true,
-        )))
-        .expect("elevated player");
         ctx.stage(RuleEffect::Drops(
             DropBatch::try_new(
                 DropSource::Panel {
@@ -842,7 +853,7 @@ fn drop_pickup_aabb_pose_height_and_merge_age_refresh() {
                     sequence: 1,
                 },
                 Dimension::OVERWORLD,
-                FiniteVec3::try_new([0.5, 3.5, 0.5]).expect("origin"),
+                FiniteVec3::try_new([0.5, drop_y, 0.5]).expect("origin"),
                 vec![ItemStack {
                     item: ITEM_STONE,
                     count: 1,
@@ -856,8 +867,14 @@ fn drop_pickup_aabb_pose_height_and_merge_age_refresh() {
         let report = drops::advance(&mut ctx, &[chunk0]).expect("advance");
         assert_eq!(report.applied, usize::from(picked), "pose {pose:?}");
     }
+}
 
-    // Merging a fresh drop refreshes age_ticks to 0.
+#[test]
+fn drop_merge_refreshes_age() {
+    let chunk0 = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
     let mut state = authority();
     let player = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());

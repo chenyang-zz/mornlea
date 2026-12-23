@@ -1705,9 +1705,7 @@ fn projection_projectile_lifecycle_events() {
                         kind: ProjectileKind::Shard,
                         base_damage: 3.0,
                         critical: false,
-                        in_ground: false,
-                        in_ground_ticks: 0,
-                        stuck_block: None,
+                        stuck: None,
                         age,
                     }),
                 })
@@ -3782,9 +3780,7 @@ fn projection_despawn_families_emit_once() {
                     kind: ProjectileKind::Shard,
                     base_damage: 3.0,
                     critical: false,
-                    in_ground: false,
-                    in_ground_ticks: 0,
-                    stuck_block: None,
+                    stuck: None,
                     // The age ceiling removes the projectile on tick B.
                     age: 1199,
                 }),
@@ -5623,9 +5619,7 @@ fn projection_entity_order_seed(
                     kind: ProjectileKind::Shard,
                     base_damage: 3.0,
                     critical: false,
-                    in_ground: false,
-                    in_ground_ticks: 0,
-                    stuck_block: None,
+                    stuck: None,
                     age,
                 }),
             })

@@ -415,9 +415,7 @@ fn projectile(id: u64, owner: ActorKey) -> ProjectileRecord {
         kind: ProjectileKind::Arrow,
         base_damage: 1.0,
         critical: false,
-        in_ground: false,
-        in_ground_ticks: 0,
-        stuck_block: None,
+        stuck: None,
         age: 0,
     }
 }

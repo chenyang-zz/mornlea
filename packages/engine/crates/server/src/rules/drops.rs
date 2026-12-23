@@ -21,6 +21,14 @@ const MAX_DROP_BATCH_STACKS: usize = 36;
 /// Pickup candidates are the Active players, at most one per online player.
 const MAX_ACTIVE_PLAYERS: usize = MAX_PLAYERS as usize;
 
+#[derive(Clone, Copy)]
+struct PickupCandidate {
+    session: SessionKey,
+    dimension: Dimension,
+    position: [f32; 3],
+    height: f32,
+}
+
 /// The batch call validates its shape; the reducer passes active Ready keys
 /// separately because the frozen call record has no interest-set field.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
@@ -61,7 +69,7 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
             rejected: 0,
         });
     }
-    let (lifetime, mut players) = {
+    let (lifetime, mut players, player_count) = {
         let view = ctx.read();
         let environment = view
             .environment()
@@ -85,21 +93,22 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
                 rejected: 0,
             });
         }
-        let players: Vec<(SessionKey, Dimension, [f32; 3], f32)> = view
-            .online_players()
-            .filter_map(|actor| match actor.key {
-                ActorKey::Player(session) => Some((
+        let mut players: [Option<PickupCandidate>; MAX_ACTIVE_PLAYERS] = [None; MAX_ACTIVE_PLAYERS];
+        let mut count = 0usize;
+        for actor in view.online_players() {
+            if let ActorKey::Player(session) = actor.key {
+                players[count] = Some(PickupCandidate {
                     session,
-                    actor.dimension,
-                    actor.motion.position().get(),
-                    actor_body_height(&view, actor.key),
-                )),
-                _ => None,
-            })
-            .collect();
-        (environment.tunables.drop_lifetime_ticks(), players)
+                    dimension: actor.dimension,
+                    position: actor.motion.position().get(),
+                    height: actor_body_height(&view, actor.key),
+                });
+                count += 1;
+            }
+        }
+        (environment.tunables.drop_lifetime_ticks(), players, count)
     };
-    players.sort_unstable_by_key(|player| player.0);
+    players[..player_count].sort_unstable_by_key(|entry| entry.expect("populated player").session);
     let mut keys = active.to_vec();
     keys.sort_unstable();
     keys.dedup();
@@ -145,7 +154,13 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
             }
             let center = aged.position.get();
             let mut changed = false;
-            for &(session, dimension, position, height) in &players {
+            for candidate in players[..player_count].iter().flatten() {
+                let PickupCandidate {
+                    session,
+                    dimension,
+                    position,
+                    height,
+                } = *candidate;
                 if dimension != key.dimension {
                     continue;
                 }

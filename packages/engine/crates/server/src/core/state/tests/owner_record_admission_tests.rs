@@ -3072,9 +3072,7 @@ fn projectile_record(id: domain::ProjectileId, owner: SessionKey) -> ProjectileR
         kind: domain::ProjectileKind::Arrow,
         base_damage: 3.0,
         critical: false,
-        in_ground: false,
-        in_ground_ticks: 0,
-        stuck_block: None,
+        stuck: None,
         age: 0,
     }
 }

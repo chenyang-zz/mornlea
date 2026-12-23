@@ -16,7 +16,7 @@ use storage::ItemStack;
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, BowProgress, DamageCause,
     InventoryPatch, MAX_PLAYERS, PhaseReport, ProjectileRecord, Resource, RuleCall, RuleEffect,
-    RulePhase, RuleReject, ServerError, SessionKey,
+    RulePhase, RuleReject, ServerError, SessionKey, StuckProjectile,
 };
 use crate::core::state::{AuthorityRayReader, AuthorityReadView, TickContext};
 use crate::rules::combat;
@@ -97,16 +97,20 @@ pub fn advance(
             damaged_players: Vec::new(),
         });
     }
-    let mut before_health: Vec<(SessionKey, f32)> = Vec::new();
+    let mut before_health: [Option<(SessionKey, f32)>; MAX_PLAYERS as usize] =
+        [None; MAX_PLAYERS as usize];
+    let mut player_count = 0usize;
     for actor in ctx.read().actors() {
         let ActorKey::Player(session) = actor.key else {
             continue;
         };
-        if actor.lifecycle == ActorLifecycle::Active {
-            before_health.push((session, player_health(actor)));
+        if actor.lifecycle == ActorLifecycle::Active && player_count < before_health.len() {
+            before_health[player_count] = Some((session, player_health(actor)));
+            player_count += 1;
         }
     }
-    before_health.sort_unstable_by_key(|(session, _)| *session);
+    before_health[..player_count]
+        .sort_unstable_by_key(|entry| entry.expect("populated player entry").0);
     let mut records = ctx.read().projectiles().to_vec();
     records.sort_by_key(|record| record.id);
     let mut applied = 0;
@@ -126,7 +130,8 @@ pub fn advance(
         }
     }
     let mut damaged_players = Vec::new();
-    for (session, health) in before_health {
+    for entry in before_health[..player_count].iter().flatten() {
+        let (session, health) = *entry;
         let decreased = ctx
             .read()
             .actor(ActorKey::Player(session))
@@ -155,8 +160,8 @@ fn flight_effect(
     before: &ProjectileRecord,
     scopes: &[ProjectileScope],
 ) -> Result<Option<FlightStep>, ServerError> {
-    if before.in_ground {
-        return step_in_ground(view, before, scopes);
+    if let Some(stuck) = before.stuck.as_deref() {
+        return step_in_ground(view, before, *stuck, scopes);
     }
     if before.age >= combat::PROJECTILE_MAX_AGE {
         return Ok(flight_step(remove(before)));
@@ -199,9 +204,11 @@ fn flight_effect(
                 invariant: "projectile stick velocity",
             })?;
             after.critical = false;
-            after.in_ground = true;
-            after.in_ground_ticks = 0;
-            after.stuck_block = Some((wall.pos, wall.block));
+            after.stuck = Some(Box::new(StuckProjectile {
+                block: wall.block,
+                cell: wall.pos,
+                ticks: 0,
+            }));
             after.age = before.age.saturating_add(1);
             return Ok(flight_step(RuleEffect::Projectile {
                 before: Some(before.clone()),
@@ -243,21 +250,19 @@ fn flight_effect(
 fn step_in_ground(
     view: &AuthorityReadView<'_>,
     before: &ProjectileRecord,
+    stuck: StuckProjectile,
     scopes: &[ProjectileScope],
 ) -> Result<Option<FlightStep>, ServerError> {
     let position = before.position.get();
     if !(MIN_Y..MAX_Y).contains(&position[1]) || !subscribed(before.dimension, position, scopes) {
         return Ok(flight_step(remove(before)));
     }
-    if let Some((stuck_pos, expected_block)) = before.stuck_block
-        && view
-            .block(before.dimension, stuck_pos)
-            .is_some_and(|actual| actual != expected_block)
+    if view
+        .block(before.dimension, stuck.cell)
+        .is_some_and(|actual| actual != stuck.block)
     {
         let mut after = before.clone();
-        after.in_ground = false;
-        after.in_ground_ticks = 0;
-        after.stuck_block = None;
+        after.stuck = None;
         after.critical = false;
         after.velocity = FiniteVec3::try_new([0.0; 3]).map_err(|_| ServerError::Internal {
             invariant: "projectile unstick velocity",
@@ -273,12 +278,15 @@ fn step_in_ground(
     {
         return Ok(Some(step));
     }
-    let next_ground_ticks = before.in_ground_ticks.saturating_add(1);
+    let next_ground_ticks = stuck.ticks.saturating_add(1);
     if next_ground_ticks >= combat::ARROW_IN_GROUND_DESPAWN_TICKS {
         return Ok(flight_step(remove(before)));
     }
     let mut after = before.clone();
-    after.in_ground_ticks = next_ground_ticks;
+    after.stuck = Some(Box::new(StuckProjectile {
+        ticks: next_ground_ticks,
+        ..stuck
+    }));
     after.age = before.age.saturating_add(1);
     Ok(flight_step(RuleEffect::Projectile {
         before: Some(before.clone()),

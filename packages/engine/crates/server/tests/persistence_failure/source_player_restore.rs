@@ -1691,9 +1691,7 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
             kind: domain::ProjectileKind::Shard,
             base_damage: 1.0,
             critical: false,
-            in_ground: false,
-            in_ground_ticks: 0,
-            stuck_block: None,
+            stuck: None,
             age: 0,
         });
     }

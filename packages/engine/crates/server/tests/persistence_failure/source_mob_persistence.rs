@@ -857,9 +857,7 @@ mod actual_disk {
             kind: domain::ProjectileKind::Shard,
             base_damage: 3.0,
             critical: false,
-            in_ground: false,
-            in_ground_ticks: 0,
-            stuck_block: None,
+            stuck: None,
             age: 0,
         };
         residents.projectiles.push(projectile.clone());

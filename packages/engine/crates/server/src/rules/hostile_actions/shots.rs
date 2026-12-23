@@ -71,9 +71,7 @@ pub(super) fn settle_shot(
         kind: ProjectileKind::Shard,
         base_damage: SHOT_DAMAGE,
         critical: false,
-        in_ground: false,
-        in_ground_ticks: 0,
-        stuck_block: None,
+        stuck: None,
         age: 0,
     };
     if projectiles::spawn(ctx, record).is_err() {
