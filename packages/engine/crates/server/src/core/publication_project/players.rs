@@ -57,12 +57,10 @@ pub(super) fn emit_companions(
             }
         }
         let mut states = Vec::new();
-        for id in visibility
+        for &id in visibility
             .companions
             .intersection(&view.visible_companions)
             .filter(|id| early.companions.contains(*id))
-            .copied()
-            .collect::<Vec<_>>()
         {
             let Some((_, index)) = inputs
                 .entities

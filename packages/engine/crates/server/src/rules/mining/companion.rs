@@ -109,11 +109,7 @@ pub(super) fn companion_mining_target(
     else {
         return Ok(None);
     };
-    let selected = crate::rules::companions::select(&view)
-        .0
-        .into_iter()
-        .find(|(selected_id, _)| *selected_id == id)
-        .map(|(_, action)| action);
+    let selected = crate::rules::companions::select_for(&view, id);
     let previous = view.runtime(actor);
     let held = match previous.map(|runtime| &runtime.aux) {
         Some(crate::core::contracts::ActorAux::Companion { mining_target, .. }) => *mining_target,

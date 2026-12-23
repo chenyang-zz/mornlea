@@ -64,8 +64,6 @@ use crate::core::state::{AuthorityReadView, TickContext};
 const MIN_Y: i32 = -64;
 /// Highest world Y, exclusive (`core.MaxY`).
 const MAX_Y: i32 = 320;
-/// Air (`core.AirID`, `packages/shared/core/block.go`).
-const AIR: u16 = 0;
 
 /// The three batch calls this provider owns: intent validation, motion
 /// advance, and placement settle. Every call carries no actor, command or
@@ -114,7 +112,7 @@ fn valid_action(action: &CompanionAction) -> bool {
         CompanionAction::MineHold { target } => valid_target(*target),
         CompanionAction::MineRelease => true,
         CompanionAction::Place { target, block } => {
-            valid_target(*target) && *block != AIR && registered_block(*block)
+            valid_target(*target) && *block != domain::blocks::AIR && registered_block(*block)
         }
     }
 }
@@ -152,6 +150,21 @@ pub(crate) fn select(view: &AuthorityReadView<'_>) -> (Vec<(CompanionId, Compani
     (selected, examined)
 }
 
+/// First valid action for one active companion in arrival order, without allocation.
+pub(crate) fn select_for(
+    view: &AuthorityReadView<'_>,
+    target_id: CompanionId,
+) -> Option<CompanionAction> {
+    match view.actor(ActorKey::Companion(target_id)) {
+        Some(record) if record.lifecycle == ActorLifecycle::Active => {}
+        _ => return None,
+    }
+    view.companion_actions()
+        .iter()
+        .find(|envelope| envelope.companion_id == target_id && valid_action(&envelope.action))
+        .map(|envelope| envelope.action.clone())
+}
+
 /// Intent validation: count the arrival-order selections without staging
 /// anything, so ignored envelopes leave no effects and no staged state.
 fn run_intent(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
@@ -177,35 +190,47 @@ fn run_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     let tunables = ctx
         .read()
         .environment()
-        .cloned()
         .ok_or(ServerError::Internal {
             invariant: "companion motion snapshot",
         })?
         .tunables;
     let tuning: PhysicsTuning = tunables.physics();
-    let view = ctx.read();
-    let (selected, _) = select(&view);
-    let mut companions: Vec<(ActorKey, ActorRecord)> = view
-        .actors()
-        .iter()
-        .filter(|record| {
-            record.lifecycle == ActorLifecycle::Active
-                && matches!(record.key, ActorKey::Companion(_))
-        })
-        .map(|record| (record.key, record.clone()))
-        .collect();
-    companions.sort_by_key(|(key, _)| match key {
-        ActorKey::Companion(id) => id.bytes(),
-        _ => [u8::MAX; 16],
-    });
+    let mut stack: [Option<CompanionId>; 4] = [None; 4];
+    let mut stack_len = 0usize;
+    let mut overflow: Vec<CompanionId> = Vec::new();
+    {
+        let view = ctx.read();
+        for record in view.actors() {
+            let ActorKey::Companion(id) = record.key else {
+                continue;
+            };
+            if record.lifecycle != ActorLifecycle::Active {
+                continue;
+            }
+            if overflow.is_empty() && stack_len < stack.len() {
+                stack[stack_len] = Some(id);
+                stack_len += 1;
+            } else {
+                if overflow.is_empty() {
+                    overflow.extend(stack[..stack_len].iter().flatten().copied());
+                }
+                overflow.push(id);
+            }
+        }
+    }
     let mut stepped = 0;
-    for (key, record) in companions {
-        let action = selected
-            .iter()
-            .find(|(id, _)| ActorKey::Companion(*id) == key)
-            .map(|(_, action)| action);
-        step_companion(ctx, key, &record, action, tunables.eye_height(), tuning)?;
-        stepped += 1;
+    if overflow.is_empty() {
+        stack[..stack_len].sort_by_key(|id| id.expect("active companion id").bytes());
+        for id in stack[..stack_len].iter().flatten().copied() {
+            step_companion(ctx, id, tunables.eye_height(), tuning)?;
+            stepped += 1;
+        }
+    } else {
+        overflow.sort_by_key(|id| id.bytes());
+        for id in overflow {
+            step_companion(ctx, id, tunables.eye_height(), tuning)?;
+            stepped += 1;
+        }
     }
     Ok(PhaseReport {
         examined: stepped,
@@ -222,84 +247,89 @@ fn run_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
 /// step keeps the current look.
 fn step_companion(
     ctx: &mut TickContext<'_>,
-    actor: ActorKey,
-    record: &ActorRecord,
-    action: Option<&CompanionAction>,
+    id: CompanionId,
     eye_height: f32,
     tuning: PhysicsTuning,
 ) -> Result<(), ServerError> {
-    let (move_x, move_z, jump, yaw) = match action {
-        Some(CompanionAction::Move {
-            move_x,
-            move_z,
-            jump,
-            yaw,
-        }) => (*move_x, *move_z, *jump, normalize_yaw(*yaw)),
-        _ => (0, 0, false, record.look.yaw()),
-    };
-    let position = record.motion.position().get();
-    let velocity = record.motion.velocity().get();
-    let on_ground = record.motion.on_ground();
-    // Explicit pose rule mirror (`ValidState` in
-    // `packages/shared/physics/types.go`): a non-finite position or velocity
-    // refuses as invalid input with nothing staged, keeping a future
-    // relaxation from reaching the kernel path.
-    if !position
-        .iter()
-        .chain(&velocity)
-        .all(|component| component.is_finite())
-    {
-        return Err(ServerError::InvalidInput { field: "actor" });
-    }
-    let dimension = record.dimension;
-    let view = ctx.read();
-    let stepped = step_mob(
-        &view,
-        dimension,
-        MobMoveInput {
-            state: PhysicsState {
-                position,
-                velocity,
-                on_ground,
-            },
-            move_x,
-            move_z,
-            jump,
-            yaw,
-            tuning,
-            eye_height,
-            height: DEFAULT_BODY_HEIGHT,
-        },
-    )?;
-    let motion = MotionState::new(MotionStateParts {
-        position: FiniteVec3::try_new(stepped.state.position).map_err(|_| {
-            ServerError::Internal {
-                invariant: "companion motion step",
-            }
-        })?,
-        velocity: FiniteVec3::try_new(stepped.state.velocity).map_err(|_| {
-            ServerError::Internal {
-                invariant: "companion motion step",
-            }
-        })?,
-        on_ground: stepped.state.on_ground,
-    });
-    let look =
-        LookAngles::try_new(yaw, record.look.pitch()).map_err(|_| ServerError::Internal {
-            invariant: "companion motion staging",
+    let actor = ActorKey::Companion(id);
+    let advanced = {
+        let view = ctx.read();
+        let record = view.actor(actor).ok_or(ServerError::Internal {
+            invariant: "companion motion snapshot",
         })?;
-    let advanced = ActorRecord::try_new(
-        actor,
-        record.lifecycle,
-        dimension,
-        motion,
-        look,
-        record.survival,
-        record.body.clone(),
-    )
-    .map_err(|_| ServerError::Internal {
-        invariant: "companion motion staging",
-    })?;
+        let action = select_for(&view, id);
+        let (move_x, move_z, jump, yaw) = match action {
+            Some(CompanionAction::Move {
+                move_x,
+                move_z,
+                jump,
+                yaw,
+            }) => (move_x, move_z, jump, normalize_yaw(yaw)),
+            _ => (0, 0, false, record.look.yaw()),
+        };
+        let position = record.motion.position().get();
+        let velocity = record.motion.velocity().get();
+        let on_ground = record.motion.on_ground();
+        // Explicit pose rule mirror (`ValidState` in
+        // `packages/shared/physics/types.go`): a non-finite position or velocity
+        // refuses as invalid input with nothing staged, keeping a future
+        // relaxation from reaching the kernel path.
+        if !position
+            .iter()
+            .chain(&velocity)
+            .all(|component| component.is_finite())
+        {
+            return Err(ServerError::InvalidInput { field: "actor" });
+        }
+        let dimension = record.dimension;
+        let stepped = step_mob(
+            &view,
+            dimension,
+            MobMoveInput {
+                state: PhysicsState {
+                    position,
+                    velocity,
+                    on_ground,
+                },
+                move_x,
+                move_z,
+                jump,
+                yaw,
+                tuning,
+                eye_height,
+                height: DEFAULT_BODY_HEIGHT,
+            },
+        )?;
+        let motion = MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new(stepped.state.position).map_err(|_| {
+                ServerError::Internal {
+                    invariant: "companion motion step",
+                }
+            })?,
+            velocity: FiniteVec3::try_new(stepped.state.velocity).map_err(|_| {
+                ServerError::Internal {
+                    invariant: "companion motion step",
+                }
+            })?,
+            on_ground: stepped.state.on_ground,
+        });
+        let look =
+            LookAngles::try_new(yaw, record.look.pitch()).map_err(|_| ServerError::Internal {
+                invariant: "companion motion staging",
+            })?;
+        ActorRecord::try_new(
+            actor,
+            record.lifecycle,
+            dimension,
+            motion,
+            look,
+            record.survival,
+            record.body.clone(),
+        )
+        .map_err(|_| ServerError::Internal {
+            invariant: "companion motion staging",
+        })?
+    };
     ctx.stage(RuleEffect::Actor(advanced))
         .map_err(|_| ServerError::Internal {
             invariant: "companion motion staging",

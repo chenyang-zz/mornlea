@@ -835,3 +835,112 @@ fn restored_padded_terminal_fact_consumes_id_and_preserves_later_publication() {
     assert_eq!(queue.pending[0].0.as_str(), "dig");
     assert!(a.companion.chat.decided.is_empty());
 }
+
+#[test]
+fn follow_drift_requests_path_on_drift_tick_without_deferral() {
+    let mut a = fresh();
+    let session = logged(&mut a);
+    let (id, name) = amu();
+    let player_id =
+        PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 1]).unwrap();
+    let mut player_save = canonical_player(player_id, "Ada").unwrap();
+    player_save.current.position = [18.5, 65.0, 8.5];
+    a.residents.actors.push(
+        ActorRecord::try_new(
+            ActorKey::Player(session),
+            ActorLifecycle::Active,
+            Dimension::OVERWORLD,
+            MotionState::new(MotionStateParts {
+                position: FiniteVec3::try_new([18.5, 65.0, 8.5]).unwrap(),
+                velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+                on_ground: true,
+            }),
+            LookAngles::try_new(0.0, 0.0).unwrap(),
+            SurvivalState::try_new(SurvivalStateParts {
+                health: 20,
+                oxygen: 300,
+                hunger: 20,
+                saturation_zero: false,
+                armor_points: 0,
+            })
+            .unwrap(),
+            ActorBody::Player(player_save),
+        )
+        .unwrap(),
+    );
+    let flat = storage::Chunk {
+        sections: (0..24)
+            .map(|index| storage::ContainerSnapshot {
+                kind: storage::StorageKind::Single,
+                bits: 0,
+                single: if index < 8 { 2 } else { 0 },
+                palette: Vec::new(),
+                packed: Vec::new(),
+            })
+            .collect(),
+        drops: vec![Default::default(); 32],
+        furnaces: vec![Default::default(); 32],
+        chests: vec![Default::default(); 16],
+    };
+    for cz in -1..=1 {
+        for cx in -1..=1 {
+            let key = ChunkKey {
+                dimension: Dimension::OVERWORLD,
+                pos: ChunkPos::new(cx, cz),
+            };
+            a.residents
+                .ready
+                .insert(key, ReadyChunk::try_new(key, 1, 1, flat.clone()).unwrap());
+        }
+    }
+    a.configure_companion_chat(&[(id, name)]).unwrap();
+    a.residents.actors.push(companion_actor(id));
+    a.residents
+        .runtimes
+        .insert(ActorKey::Companion(id), companion_runtime(id));
+    a.submit(session, chat("@阿木 follow")).unwrap();
+    a.prepare_companion_chat().unwrap();
+    a.take_companion_chat_planning(id)
+        .unwrap()
+        .expect("planning receipt");
+    assert!(
+        a.install_companion_chat_plan_with_timeout(
+            id,
+            1,
+            follow_plan(),
+            crate::core::companion_runner::TaskTimeoutMinutes::try_new(10).unwrap(),
+        )
+        .unwrap()
+    );
+    let first = a.advance_companion_runners(Vec::new()).unwrap();
+    assert_eq!(first.path_requests.len(), 1);
+    assert_eq!(first.path_requests[0].goal, BlockPos::new(18, 65, 8));
+    let delivered = vec![crate::core::companion_runner::CompanionPathOutcome {
+        companion: id,
+        generation: 1,
+        outcome: crate::core::companion_runner::PathOutcome::Found {
+            waypoints: vec![BlockPos::new(10, 65, 8), BlockPos::new(18, 65, 8)],
+            revisions: vec![(ChunkPos::new(0, 0), 1)],
+            reached: true,
+        },
+    }];
+    let walking = a.advance_companion_runners(delivered).unwrap();
+    assert!(walking.path_requests.is_empty());
+    assert!(a.companion.runners.get(&id).unwrap().has_path());
+    // Target drifts past FOLLOW_REPLAN_DRIFT_BLOCKS while the runner still holds a path.
+    let player = a
+        .residents
+        .actors
+        .iter_mut()
+        .find(|actor| actor.key == ActorKey::Player(session))
+        .unwrap();
+    player.motion = MotionState::new(MotionStateParts {
+        position: FiniteVec3::try_new([22.5, 65.0, 8.5]).unwrap(),
+        velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+        on_ground: true,
+    });
+    let drifted = a.advance_companion_runners(Vec::new()).unwrap();
+    assert_eq!(drifted.path_requests.len(), 1);
+    assert_eq!(drifted.path_requests[0].goal, BlockPos::new(22, 65, 8));
+    assert!(a.companion.runners.get(&id).unwrap().path_outstanding());
+}
