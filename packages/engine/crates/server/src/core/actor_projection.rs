@@ -119,11 +119,16 @@ pub fn project_hostile(
         if runtime.key != actor.key {
             return Err(INVALID);
         }
-        let ActorAux::Hostile { distant_ticks, .. } = &runtime.aux else {
+        let ActorAux::Hostile {
+            no_action_ticks,
+            fire_ticks,
+            ..
+        } = &runtime.aux
+        else {
             return Err(INVALID);
         };
-        output.burn_cooldown = u8::try_from(runtime.burn_cooldown).map_err(|_| INVALID)?;
-        output.distant_ticks = *distant_ticks;
+        output.fire_ticks = *fire_ticks;
+        output.no_action_ticks = *no_action_ticks;
     }
     output.validate().map_err(|_| INVALID)?;
     Ok(output)

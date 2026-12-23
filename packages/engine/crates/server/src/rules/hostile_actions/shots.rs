@@ -9,7 +9,7 @@ pub(super) fn settle_shot(
     ctx: &mut TickContext<'_>,
     shot: &ShotStaging,
 ) -> Result<bool, ServerError> {
-    let (kind, health, distant_ticks, burn_cooldown) = {
+    let (kind, health, no_action_ticks, fire_ticks) = {
         let view = ctx.read();
         let Some(record) = view.actor(shot.key) else {
             return Ok(false);
@@ -23,8 +23,8 @@ pub(super) fn settle_shot(
         (
             body.kind,
             body.health,
-            body.distant_ticks,
-            body.burn_cooldown,
+            body.no_action_ticks,
+            body.fire_ticks,
         )
     };
     if kind != HURLER || health <= 0.0 {
@@ -93,7 +93,7 @@ pub(super) fn settle_shot(
             reset: false,
             combat: Default::default(),
             hurt_cooldown: 0,
-            burn_cooldown: u32::from(burn_cooldown),
+            burn_cooldown: 0,
             air_supply: 0,
             fall_distance: 0.0,
             exhaustion: 0.0,
@@ -105,7 +105,8 @@ pub(super) fn settle_shot(
             path: None,
             drag: None,
             aux: ActorAux::Hostile {
-                distant_ticks,
+                no_action_ticks,
+                fire_ticks,
                 shoot_cooldown: SHOT_COOLDOWN,
                 fresh: false,
             },

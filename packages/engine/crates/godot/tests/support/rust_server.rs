@@ -262,11 +262,11 @@ fn hostile_actor(id: u64, position: [f32; 3], kind: u8) -> ActorRecord {
             health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
-            burn_cooldown: 20,
+            fire_ticks: 20,
             has_target: false,
             player_id: SavePlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
-            distant_ticks: 0,
+            no_action_ticks: 0,
             kind,
         }),
     )

@@ -113,8 +113,8 @@ const NEAR_RADIUS: f32 = 48.0;
 const SPAWN_MIN_RADIUS: i64 = 24;
 /// Rehash budget for a conflicting candidate id (`passiveSpawnMaxRehashes`).
 const SPAWN_REHASH_BUDGET: u64 = 64;
-/// Full health (`core.MaxHealth`, `packages/shared/core/health.go`).
-const MAX_HEALTH: u8 = 20;
+/// Full health (Horizon Cow max health, `storage::passive::MAX_HEALTH`).
+const MAX_HEALTH: u8 = 10;
 
 // -- World constants mirrored from the frozen Go tables.
 

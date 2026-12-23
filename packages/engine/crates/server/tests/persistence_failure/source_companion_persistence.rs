@@ -587,7 +587,8 @@ fn startup_reserves_runtime_and_inventory_capacity_before_any_owned_transfer() {
                     let mut runtime = template.runtimes[&ActorKey::Companion(id(1))].clone();
                     runtime.key = key;
                     runtime.aux = ActorAux::Hostile {
-                        distant_ticks: 0,
+                        no_action_ticks: 0,
+                        fire_ticks: 0,
                         shoot_cooldown: 0,
                         fresh: false,
                     };

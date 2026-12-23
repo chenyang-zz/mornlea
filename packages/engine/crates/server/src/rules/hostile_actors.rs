@@ -220,8 +220,8 @@ struct HostileEntry {
     look: LookAngles,
     survival: SurvivalState,
     body: HostileMob,
-    burn_cooldown: u32,
-    distant_ticks: u16,
+    fire_ticks: u16,
+    no_action_ticks: u16,
     shoot_cooldown: u32,
     fresh: bool,
     path: Option<PathState>,
@@ -237,22 +237,22 @@ impl HostileEntry {
             // The actor/body pairing rule guarantees this never happens.
             return Self::dead_copy(record.key);
         };
-        let (distant, shoot, fresh, path) = match runtime.map(|value| &value.aux) {
-            Some(ActorAux::Hostile {
-                distant_ticks,
-                shoot_cooldown,
-                fresh,
-            }) => (
-                *distant_ticks,
-                *shoot_cooldown,
-                *fresh,
-                runtime.and_then(|value| value.path.clone()),
-            ),
-            _ => (body.distant_ticks, 0, false, None),
-        };
-        let burn = runtime
-            .map(|value| value.burn_cooldown)
-            .unwrap_or(u32::from(body.burn_cooldown));
+        let (no_action_ticks, fire_ticks, shoot, fresh, path) =
+            match runtime.map(|value| &value.aux) {
+                Some(ActorAux::Hostile {
+                    no_action_ticks,
+                    fire_ticks,
+                    shoot_cooldown,
+                    fresh,
+                }) => (
+                    *no_action_ticks,
+                    *fire_ticks,
+                    *shoot_cooldown,
+                    *fresh,
+                    runtime.and_then(|value| value.path.clone()),
+                ),
+                _ => (body.no_action_ticks, body.fire_ticks, 0, false, None),
+            };
         Self {
             key: record.key,
             lifecycle: record.lifecycle,
@@ -260,8 +260,8 @@ impl HostileEntry {
             look: record.look,
             survival: record.survival,
             body: body.clone(),
-            burn_cooldown: burn,
-            distant_ticks: distant,
+            fire_ticks,
+            no_action_ticks,
             shoot_cooldown: shoot,
             fresh,
             path,
@@ -297,15 +297,15 @@ impl HostileEntry {
                 health: 1.0,
                 attack_cooldown: 0,
                 hurt_cooldown: 0,
-                burn_cooldown: 0,
+                fire_ticks: 0,
                 has_target: false,
                 player_id: PlayerId::from_bytes([0u8; 16]),
                 next_repath_ticks: 0,
-                distant_ticks: 0,
+                no_action_ticks: 0,
                 kind: 0,
             },
-            burn_cooldown: 0,
-            distant_ticks: 0,
+            fire_ticks: 0,
+            no_action_ticks: 0,
             shoot_cooldown: 0,
             fresh: false,
             path: None,
@@ -383,7 +383,7 @@ impl HostileEntry {
                 reset: false,
                 combat: Default::default(),
                 hurt_cooldown: 0,
-                burn_cooldown: self.burn_cooldown,
+                burn_cooldown: 0,
                 air_supply: 0,
                 fall_distance: 0.0,
                 exhaustion: 0.0,
@@ -395,16 +395,17 @@ impl HostileEntry {
                 path: None,
                 drag: None,
                 aux: ActorAux::Hostile {
-                    distant_ticks: self.distant_ticks,
+                    no_action_ticks: self.no_action_ticks,
+                    fire_ticks: self.fire_ticks,
                     shoot_cooldown: self.shoot_cooldown,
                     fresh: self.fresh,
                 },
             });
         runtime.key = self.key;
-        runtime.burn_cooldown = self.burn_cooldown;
         runtime.path = self.path.clone();
         runtime.aux = ActorAux::Hostile {
-            distant_ticks: self.distant_ticks,
+            no_action_ticks: self.no_action_ticks,
+            fire_ticks: self.fire_ticks,
             shoot_cooldown: self.shoot_cooldown,
             fresh: self.fresh,
         };

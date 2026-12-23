@@ -8,7 +8,7 @@ use crate::mob::MobCodec;
 /// Maximum number of records one hostile-mob save may hold.
 pub const MAX_HOSTILE_MOBS: usize = 64;
 
-const RECORD_LENGTH: usize = 76;
+const RECORD_LENGTH: usize = 77;
 /// Physical byte ceiling for the aggregate file.
 pub const MAX_FILE_LENGTH: usize = CODEC.max_length();
 
@@ -18,7 +18,6 @@ const MIN_Y: f32 = -64.0;
 const MAX_Y: f32 = 320.0;
 const MAX_HEALTH: f32 = 20.0;
 const COOLDOWN_PERIOD_TICKS: u8 = 20;
-const MAX_DISTANT_TICKS: u16 = 600;
 
 /// One persisted hostile mob. Path and planning generation are deliberately
 /// absent: they are runtime-derived and re-planned on the first tick.
@@ -33,11 +32,11 @@ pub struct HostileMob {
     pub health: f32,
     pub attack_cooldown: u8,
     pub hurt_cooldown: u8,
-    pub burn_cooldown: u8,
+    pub fire_ticks: u16,
     pub has_target: bool,
     pub player_id: PlayerId,
     pub next_repath_ticks: u64,
-    pub distant_ticks: u16,
+    pub no_action_ticks: u16,
     /// `0` is a nightcrawler, `1` a bone thrower.
     pub kind: u8,
 }
@@ -117,22 +116,12 @@ fn validate_record(record: &HostileMob) -> Result<(), String> {
             record.health
         ));
     }
-    for cooldown in [
-        record.attack_cooldown,
-        record.hurt_cooldown,
-        record.burn_cooldown,
-    ] {
+    for cooldown in [record.attack_cooldown, record.hurt_cooldown] {
         if cooldown > COOLDOWN_PERIOD_TICKS {
             return Err(format!(
                 "hostile cooldown {cooldown} exceeds period {COOLDOWN_PERIOD_TICKS}"
             ));
         }
-    }
-    if record.distant_ticks > MAX_DISTANT_TICKS {
-        return Err(format!(
-            "hostile distant ticks {} exceeds limit {MAX_DISTANT_TICKS}",
-            record.distant_ticks
-        ));
     }
     if record.kind > 1 {
         return Err(format!(
@@ -166,11 +155,11 @@ fn append_record_slice(writer: &mut SliceWriter<'_>, record: &HostileMob) {
     writer.f32(record.health);
     writer.u8(record.attack_cooldown);
     writer.u8(record.hurt_cooldown);
-    writer.u8(record.burn_cooldown);
+    writer.u16(record.fire_ticks);
     writer.u8(u8::from(record.has_target));
     writer.bytes(&record.player_id.to_bytes());
     writer.u64(record.next_repath_ticks);
-    writer.u16(record.distant_ticks);
+    writer.u16(record.no_action_ticks);
     writer.u8(record.kind);
 }
 
@@ -211,9 +200,9 @@ fn decode_record(reader: &mut ByteReader<'_>) -> Result<HostileMob, String> {
     let hurt_cooldown = reader
         .u8()
         .map_err(|detail| format!("hostile hurt cooldown: {detail}"))?;
-    let burn_cooldown = reader
-        .u8()
-        .map_err(|detail| format!("hostile burn cooldown: {detail}"))?;
+    let fire_ticks = reader
+        .u16()
+        .map_err(|detail| format!("hostile fire ticks: {detail}"))?;
     let has_target = reader
         .u8()
         .map_err(|detail| format!("hostile hasTarget: {detail}"))?;
@@ -228,9 +217,9 @@ fn decode_record(reader: &mut ByteReader<'_>) -> Result<HostileMob, String> {
     let next_repath_ticks = reader
         .u64()
         .map_err(|detail| format!("hostile next repath: {detail}"))?;
-    let distant_ticks = reader
+    let no_action_ticks = reader
         .u16()
-        .map_err(|detail| format!("hostile distant ticks: {detail}"))?;
+        .map_err(|detail| format!("hostile no-action ticks: {detail}"))?;
     let kind = reader
         .u8()
         .map_err(|detail| format!("hostile kind: {detail}"))?;
@@ -244,11 +233,11 @@ fn decode_record(reader: &mut ByteReader<'_>) -> Result<HostileMob, String> {
         health,
         attack_cooldown,
         hurt_cooldown,
-        burn_cooldown,
+        fire_ticks,
         has_target: has_target == 1,
         player_id,
         next_repath_ticks,
-        distant_ticks,
+        no_action_ticks,
         kind,
     };
     validate_record(&record)?;

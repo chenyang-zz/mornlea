@@ -169,11 +169,11 @@ fn hostile_record(
         health: f32::from(health),
         attack_cooldown,
         hurt_cooldown: 0,
-        burn_cooldown: 20,
+        fire_ticks: 20,
         has_target: false,
         player_id: StoredPlayerId::from_bytes([0u8; 16]),
         next_repath_ticks: 0,
-        distant_ticks: 0,
+        no_action_ticks: 0,
         kind,
     };
     ActorRecord::try_new(
@@ -213,7 +213,7 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
             reset: false,
             combat: Default::default(),
             hurt_cooldown: 0,
-            burn_cooldown: 20,
+            burn_cooldown: 0,
             air_supply: 0,
             fall_distance: 0.0,
             exhaustion: 0.0,
@@ -224,7 +224,8 @@ fn stage_hostile_runtime(context: &mut TickContext<'_>, id: u64, shoot_cooldown:
             bow: None,
             path: None,
             aux: ActorAux::Hostile {
-                distant_ticks: 0,
+                no_action_ticks: 0,
+                fire_ticks: 20,
                 shoot_cooldown,
                 fresh,
             },
@@ -662,7 +663,7 @@ fn walker_submits_while_attack_cooldown_active() {
         "cooling timers are settlement state"
     );
     assert_eq!(body.hurt_cooldown, 0);
-    assert_eq!(body.burn_cooldown, 20);
+    assert_eq!(body.fire_ticks, 20);
     assert_eq!(body.health, 20.0);
 }
 

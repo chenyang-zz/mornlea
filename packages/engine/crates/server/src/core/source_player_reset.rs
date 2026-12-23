@@ -373,7 +373,8 @@ mod tests {
                 2 => runtime.key = ActorKey::Player(SessionKey::from_raw(2).unwrap()),
                 3 => {
                     runtime.aux = ActorAux::Hostile {
-                        distant_ticks: 1,
+                        no_action_ticks: 1,
+                        fire_ticks: 0,
                         shoot_cooldown: 2,
                         fresh: true,
                     }

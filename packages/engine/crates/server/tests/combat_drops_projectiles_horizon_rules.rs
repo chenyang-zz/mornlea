@@ -197,11 +197,11 @@ fn make_hostile(id: u64, position: [f32; 3]) -> ActorRecord {
             health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
-            burn_cooldown: 0,
+            fire_ticks: 0,
             has_target: false,
             player_id: storage::PlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
-            distant_ticks: 0,
+            no_action_ticks: 0,
             kind: 0,
         }),
     )
@@ -212,7 +212,8 @@ fn hostile_runtime(key: ActorKey) -> ActorRuntime {
     let mut rt = make_runtime(key, false, false, CombatRuntime::default());
     rt.controls = None;
     rt.aux = ActorAux::Hostile {
-        distant_ticks: 0,
+        no_action_ticks: 0,
+        fire_ticks: 0,
         shoot_cooldown: 0,
         fresh: false,
     };

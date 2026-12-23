@@ -54,7 +54,8 @@ pub enum ActorAux {
         completed_mine: Option<CompletedCompanionMine>,
     },
     Hostile {
-        distant_ticks: u16,
+        no_action_ticks: u16,
+        fire_ticks: u16,
         shoot_cooldown: u32,
         fresh: bool,
     },

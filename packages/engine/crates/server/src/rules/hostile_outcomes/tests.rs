@@ -54,11 +54,11 @@ fn unit_hostile(id: u64, position: [f32; 3]) -> ActorRecord {
             health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
-            burn_cooldown: 0,
+            fire_ticks: 0,
             has_target: false,
             player_id: storage::PlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
-            distant_ticks: 0,
+            no_action_ticks: 0,
             kind: WALKER_KIND,
         }),
     )
@@ -164,7 +164,8 @@ fn actor_ceiling_one_refuses_two_actors() {
     ctx.stage(RuleEffect::Runtime(unit_runtime(
         ActorKey::Hostile(attacker),
         ActorAux::Hostile {
-            distant_ticks: 0,
+            no_action_ticks: 0,
+            fire_ticks: 0,
             shoot_cooldown: 0,
             fresh: false,
         },
@@ -357,7 +358,8 @@ fn intent_ceiling_zero_refuses_one_attack() {
     ctx.stage(RuleEffect::Runtime(unit_runtime(
         ActorKey::Hostile(attacker),
         ActorAux::Hostile {
-            distant_ticks: 0,
+            no_action_ticks: 0,
+            fire_ticks: 0,
             shoot_cooldown: 0,
             fresh: false,
         },

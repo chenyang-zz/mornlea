@@ -88,15 +88,15 @@ impl AuthorityState {
                 domain::survival::health_to_wire(body.health),
                 ActorBody::Hostile(body.clone()),
             )?);
-            let mut runtime = neutral_runtime(
+            let runtime = neutral_runtime(
                 key,
                 ActorAux::Hostile {
-                    distant_ticks: body.distant_ticks,
+                    no_action_ticks: body.no_action_ticks,
+                    fire_ticks: body.fire_ticks,
                     shoot_cooldown: 0,
                     fresh: false,
                 },
             );
-            runtime.burn_cooldown = u32::from(body.burn_cooldown);
             runtimes.insert(key, runtime);
         }
         for body in &passives.records {

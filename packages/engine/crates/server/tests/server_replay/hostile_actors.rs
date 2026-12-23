@@ -219,8 +219,8 @@ fn hostile_actor_with(
     id: u64,
     position: [f32; 3],
     kind: u8,
-    burn_cooldown: u8,
-    distant_ticks: u16,
+    fire_ticks: u16,
+    no_action_ticks: u16,
     has_target: bool,
     target: StoredPlayerId,
 ) -> ActorRecord {
@@ -234,11 +234,11 @@ fn hostile_actor_with(
         health: 20.0,
         attack_cooldown: 0,
         hurt_cooldown: 0,
-        burn_cooldown,
+        fire_ticks,
         has_target,
         player_id: target,
         next_repath_ticks: 0,
-        distant_ticks,
+        no_action_ticks,
         kind,
     };
     ActorRecord::try_new(
@@ -320,7 +320,7 @@ fn fluid_runtime(key: ActorKey) -> ActorRuntime {
         reset: false,
         combat: Default::default(),
         hurt_cooldown: 0,
-        burn_cooldown: 20,
+        burn_cooldown: 0,
         air_supply: 0,
         fall_distance: 0.0,
         exhaustion: 0.0,
@@ -331,7 +331,8 @@ fn fluid_runtime(key: ActorKey) -> ActorRuntime {
         bow: None,
         path: None,
         aux: ActorAux::Hostile {
-            distant_ticks: 0,
+            no_action_ticks: 0,
+            fire_ticks: 20,
             shoot_cooldown: 0,
             fresh: false,
         },
@@ -642,7 +643,8 @@ fn night_tie_capacity_distance() {
     // `hostile.go` with the `advanceHostileMovement` fresh rule).
     let runtime = context.read().runtime(spawned.key).expect("runtime");
     let ActorAux::Hostile {
-        distant_ticks,
+        no_action_ticks,
+        fire_ticks: _,
         shoot_cooldown,
         fresh,
     } = runtime.aux
@@ -650,7 +652,7 @@ fn night_tie_capacity_distance() {
         panic!("hostile aux");
     };
     assert!(!fresh, "the spawn-tick movement pass consumed the flag");
-    assert_eq!(distant_ticks, 0);
+    assert_eq!(no_action_ticks, 0);
     assert_eq!(shoot_cooldown, 0);
     let _ = season;
 
@@ -773,15 +775,18 @@ fn night_tie_capacity_distance() {
     let ActorBody::Hostile(kept_body) = &kept.body else {
         panic!("hostile body");
     };
-    assert_eq!(kept_body.distant_ticks, 0, "within 64 resets the counter");
+    assert_eq!(kept_body.no_action_ticks, 0, "within 64 resets the counter");
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(25).unwrap()))
         .expect("runtime");
-    let ActorAux::Hostile { distant_ticks, .. } = runtime.aux else {
+    let ActorAux::Hostile {
+        no_action_ticks, ..
+    } = runtime.aux
+    else {
         panic!("hostile aux");
     };
-    assert_eq!(distant_ticks, 0);
+    assert_eq!(no_action_ticks, 0);
 
     // Exactly 65 blocks is beyond the 64 radius: the counter starts again
     // from 0 and reads 1 after the tick.
@@ -799,7 +804,7 @@ fn night_tie_capacity_distance() {
     let ActorBody::Hostile(moved_body) = &find_hostile(&context, 25).body else {
         panic!("hostile body");
     };
-    assert_eq!(moved_body.distant_ticks, 1, "beyond 64 accumulates");
+    assert_eq!(moved_body.no_action_ticks, 1, "beyond 64 accumulates");
 
     // A counter already at 599 beyond range crosses 600 and is removed
     // with no drop.
@@ -1100,7 +1105,10 @@ fn fresh_skip_neutral_move_and_burn() {
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
-    assert_eq!(runtime.burn_cooldown, 1, "the timer walked 19 of 20 ticks");
+    let ActorAux::Hostile { fire_ticks, .. } = runtime.aux else {
+        panic!("hostile aux");
+    };
+    assert_eq!(fire_ticks, 1, "the timer walked 19 of 20 ticks");
     provider::run(&mut context, burn_call()).expect("20th tick");
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
         panic!("hostile body");
@@ -1110,7 +1118,10 @@ fn fresh_skip_neutral_move_and_burn() {
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
-    assert_eq!(runtime.burn_cooldown, 20, "the timer reset to the period");
+    let ActorAux::Hostile { fire_ticks, .. } = runtime.aux else {
+        panic!("hostile aux");
+    };
+    assert_eq!(fire_ticks, 20, "the timer reset to the period");
 
     // Night resets the timer without damage
     // (`TestHostileBurnTimerResetsAtNight`).
@@ -1120,7 +1131,7 @@ fn fresh_skip_neutral_move_and_burn() {
         .expect("night environment");
     let mut partial = find_hostile(&context, 21).clone();
     if let ActorBody::Hostile(body) = &mut partial.body {
-        body.burn_cooldown = 10;
+        body.fire_ticks = 10;
     }
     context.stage(RuleEffect::Actor(partial)).expect("timer");
     context
@@ -1133,7 +1144,7 @@ fn fresh_skip_neutral_move_and_burn() {
             reset: false,
             combat: Default::default(),
             hurt_cooldown: 0,
-            burn_cooldown: 10,
+            burn_cooldown: 0,
             air_supply: 300,
             fall_distance: 0.0,
             exhaustion: 0.0,
@@ -1144,7 +1155,8 @@ fn fresh_skip_neutral_move_and_burn() {
             bow: None,
             path: None,
             aux: ActorAux::Hostile {
-                distant_ticks: 0,
+                no_action_ticks: 0,
+                fire_ticks: 10,
                 shoot_cooldown: 0,
                 fresh: false,
             },
@@ -1155,7 +1167,10 @@ fn fresh_skip_neutral_move_and_burn() {
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
-    assert_eq!(runtime.burn_cooldown, 20, "night resets the timer");
+    let ActorAux::Hostile { fire_ticks, .. } = runtime.aux else {
+        panic!("hostile aux");
+    };
+    assert_eq!(fire_ticks, 20, "night resets the timer");
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
         panic!("hostile body");
     };
@@ -1491,8 +1506,8 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
     assert_eq!(body.next_repath_ticks, want.next_repath_ticks);
     assert_eq!(body.attack_cooldown, want.attack_cooldown);
     assert_eq!(body.hurt_cooldown, want.hurt_cooldown);
-    assert_eq!(body.burn_cooldown, want.burn_cooldown);
-    assert_eq!(body.distant_ticks, want.distant_ticks);
+    assert_eq!(body.fire_ticks, want.fire_ticks);
+    assert_eq!(body.no_action_ticks, want.no_action_ticks);
     assert_eq!(context.read().runtime(key), runtime.as_ref());
     assert_eq!(
         context
@@ -1828,7 +1843,7 @@ fn daylight_burn_updates_authoritative_health_without_resetting_survival() {
         unreachable!();
     };
     assert_eq!(body.health, 19.0);
-    assert_eq!(body.burn_cooldown, 20);
+    assert_eq!(body.fire_ticks, 20);
     assert_eq!(actor.lifecycle, ActorLifecycle::Active);
 }
 
@@ -1877,7 +1892,10 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
             unreachable!();
         };
         assert_eq!(body.health, 0.0);
-        assert_eq!(body.distant_ticks, 17, "dying actors skip distant removal");
+        assert_eq!(
+            body.no_action_ticks, 17,
+            "dying actors skip distant removal"
+        );
         assert_eq!(burned.lifecycle, ActorLifecycle::Active);
 
         let death_call = RuleCall {
@@ -1935,7 +1953,7 @@ fn night_and_roof_preserve_authoritative_burn_health() {
             unreachable!();
         };
         assert_eq!(body.health, 1.0);
-        assert_eq!(body.burn_cooldown, 20);
+        assert_eq!(body.fire_ticks, 20);
         assert_eq!(actor.lifecycle, ActorLifecycle::Active);
     }
 }

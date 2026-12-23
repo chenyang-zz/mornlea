@@ -103,6 +103,7 @@ impl AuthorityState {
             trusted_observers: BTreeMap::new(),
             trusted_observer_generation: 0,
             path_scratch: None,
+            mob_light_scratch: None,
         })
     }
 

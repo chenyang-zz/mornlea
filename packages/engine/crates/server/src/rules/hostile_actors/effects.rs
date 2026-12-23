@@ -83,19 +83,19 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
         if entry.dead {
             continue;
         }
-        let previous = (entry.burn_cooldown, entry.body.health.to_bits());
+        let previous = (entry.fire_ticks, entry.body.health.to_bits());
         if !is_day {
             // Night or a warp-invalid phase resets every timer
             // (`resetHostileBurnTimers`).
-            entry.burn_cooldown = COOLDOWN_PERIOD_TICKS;
+            entry.fire_ticks = COOLDOWN_PERIOD_TICKS as u16;
         } else if sky_exposed(&view, entry.dimension, entry.body.position)? {
             // Exposed: the timer counts down and every zero deals one point
             // of burn damage before restarting (`advanceHostileBurn`).
-            if entry.burn_cooldown > 0 {
-                entry.burn_cooldown -= 1;
+            if entry.fire_ticks > 0 {
+                entry.fire_ticks -= 1;
             }
-            if entry.burn_cooldown == 0 {
-                entry.burn_cooldown = COOLDOWN_PERIOD_TICKS;
+            if entry.fire_ticks == 0 {
+                entry.fire_ticks = COOLDOWN_PERIOD_TICKS as u16;
                 if entry.body.health > 0.0 {
                     entry.body.health = (entry.body.health - 1.0).max(0.0);
                     // Death and combat consume survival health; the save body
@@ -115,10 +115,10 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
         } else {
             // Roofed bodies reset exactly like night (`advanceHostileBurn`
             // covered branch).
-            entry.burn_cooldown = COOLDOWN_PERIOD_TICKS;
+            entry.fire_ticks = COOLDOWN_PERIOD_TICKS as u16;
         }
-        if (entry.burn_cooldown, entry.body.health.to_bits()) != previous {
-            entry.body.burn_cooldown = u8::try_from(entry.burn_cooldown).unwrap_or(u8::MAX);
+        if (entry.fire_ticks, entry.body.health.to_bits()) != previous {
+            entry.body.fire_ticks = entry.fire_ticks;
             entry.dirty = true;
         }
     }
@@ -138,17 +138,17 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
             entry.body.position,
             DISTANT_RADIUS * DISTANT_RADIUS,
         );
-        let previous = entry.distant_ticks;
+        let previous = entry.no_action_ticks;
         if within {
-            entry.distant_ticks = 0;
+            entry.no_action_ticks = 0;
         } else {
-            entry.distant_ticks = entry.distant_ticks.saturating_add(1);
-            if entry.distant_ticks >= MAX_DISTANT_TICKS {
+            entry.no_action_ticks = entry.no_action_ticks.saturating_add(1);
+            if entry.no_action_ticks >= MAX_DISTANT_TICKS {
                 entry.remove();
             }
         }
-        if entry.distant_ticks != previous {
-            entry.body.distant_ticks = entry.distant_ticks;
+        if entry.no_action_ticks != previous {
+            entry.body.no_action_ticks = entry.no_action_ticks;
             entry.dirty = true;
         }
     }

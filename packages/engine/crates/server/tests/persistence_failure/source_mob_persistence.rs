@@ -21,11 +21,11 @@ fn hostile(id: u64) -> HostileMob {
         health: 15.0,
         attack_cooldown: 3,
         hurt_cooldown: 4,
-        burn_cooldown: 5,
+        fire_ticks: 5,
         has_target: true,
         player_id: storage::PlayerId::from_bytes(target),
         next_repath_ticks: 900,
-        distant_ticks: 7,
+        no_action_ticks: 7,
         kind: 1,
     }
 }
@@ -37,7 +37,7 @@ fn passive(id: u64) -> PassiveMob {
         velocity: [0.3, 0.2, 0.1],
         on_ground: true,
         yaw: 0.5,
-        health: 17.0,
+        health: 7.0,
     }
 }
 fn loaded(h: usize, p: usize) -> (HostileMobs, PassiveMobs) {
@@ -104,11 +104,12 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
             assert_eq!(actor.motion.velocity().get(), [0.1, 0.2, 0.3]);
             assert!(!actor.motion.on_ground());
             assert_eq!(actor.survival.health(), 15);
-            assert_eq!(runtime.burn_cooldown, 5);
+            assert_eq!(runtime.burn_cooldown, 0);
             assert_eq!(
                 runtime.aux,
                 ActorAux::Hostile {
-                    distant_ticks: 7,
+                    no_action_ticks: 7,
+                    fire_ticks: 5,
                     shoot_cooldown: 0,
                     fresh: false
                 }
@@ -122,7 +123,7 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
                 panic!("passive")
             };
             assert_eq!(body, &passive(index as u64 - 63));
-            assert_eq!(actor.survival.health(), 17);
+            assert_eq!(actor.survival.health(), 7);
             assert_eq!(runtime.burn_cooldown, 0);
             assert_eq!(
                 runtime.aux,
@@ -562,7 +563,7 @@ mod actual_disk {
         let mut h = hostile(1);
         h.kind = 0;
         h.health = 1.0;
-        h.burn_cooldown = burn;
+        h.fire_ticks = u16::from(burn);
         h.position = [2.5, 80.0, 2.5];
         h.velocity = [0.0; 3];
         h.on_ground = true;
@@ -699,7 +700,7 @@ mod actual_disk {
         };
         let mut expected_p = expected_p.clone();
         assert_eq!(expected_h.records.len(), 1);
-        assert_eq!(expected_h.records[0].burn_cooldown, 19);
+        assert_eq!(expected_h.records[0].fire_ticks, 19);
         assert_eq!(expected_p.records.len(), 1);
         autosave(&mut state, &mut store);
         expected_h.revision = state.actor_save_current(&SaveKey::Hostiles).unwrap().0;
@@ -842,12 +843,13 @@ mod actual_disk {
                 }
             }
         }
-        let ActorAux::Hostile { distant_ticks, .. } =
-            &mut residents.runtimes.get_mut(&hostile).unwrap().aux
+        let ActorAux::Hostile {
+            no_action_ticks, ..
+        } = &mut residents.runtimes.get_mut(&hostile).unwrap().aux
         else {
             panic!("hostile runtime")
         };
-        *distant_ticks = 599;
+        *no_action_ticks = 599;
         let projectile = ProjectileRecord {
             id: domain::ProjectileId::try_new(41).unwrap(),
             owner: hostile,
@@ -1062,7 +1064,12 @@ mod actual_disk {
         );
         let mut residents = state.residents();
         let key = ActorKey::Hostile(HostileId::try_new(1).unwrap());
-        residents.runtimes.get_mut(&key).unwrap().burn_cooldown = 1;
+        let ActorAux::Hostile { fire_ticks, .. } =
+            &mut residents.runtimes.get_mut(&key).unwrap().aux
+        else {
+            panic!("hostile runtime")
+        };
+        *fire_ticks = 1;
         let ActorBody::Hostile(body) = &mut residents
             .actors
             .iter_mut()
@@ -1072,7 +1079,7 @@ mod actual_disk {
         else {
             panic!("hostile")
         };
-        body.burn_cooldown = 1;
+        body.fire_ticks = 1;
         state.commit_residents(residents);
         state.advance_tick(TickBudget::full()).unwrap();
         assert!(

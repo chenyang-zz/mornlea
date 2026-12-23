@@ -2113,7 +2113,8 @@ fn ctx_reset_rejects_missing_or_mismatched_pair() {
             }
             6 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    distant_ticks: 1,
+                    no_action_ticks: 1,
+                    fire_ticks: 0,
                     shoot_cooldown: 2,
                     fresh: true,
                 }
@@ -2601,7 +2602,8 @@ fn ctx_recover_refusals_preserve_owned_state() {
             }
             9 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    distant_ticks: 1,
+                    no_action_ticks: 1,
+                    fire_ticks: 0,
                     shoot_cooldown: 2,
                     fresh: true,
                 }
@@ -2854,7 +2856,8 @@ fn ctx_death_refusals_preserve_owners() {
             }
             10 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    distant_ticks: 1,
+                    no_action_ticks: 1,
+                    fire_ticks: 0,
                     shoot_cooldown: 2,
                     fresh: true,
                 }
@@ -3993,7 +3996,8 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
             5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    distant_ticks: 1,
+                    no_action_ticks: 1,
+                    fire_ticks: 0,
                     shoot_cooldown: 2,
                     fresh: true,
                 }
@@ -4317,7 +4321,8 @@ fn ctx_trample_refusal_and_prefix_drop() {
             5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    distant_ticks: 1,
+                    no_action_ticks: 1,
+                    fire_ticks: 0,
                     shoot_cooldown: 2,
                     fresh: true,
                 }
@@ -4613,7 +4618,8 @@ fn ctx_snow_quiet_and_refusal_precedence() {
             5 => c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().key = ActorKey::Player(other),
             6 => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    distant_ticks: 1,
+                    no_action_ticks: 1,
+                    fire_ticks: 0,
                     shoot_cooldown: 2,
                     fresh: true,
                 }
@@ -5114,7 +5120,8 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
             }
             _ => {
                 c.runtimes.get_mut(&ActorKey::Player(s)).unwrap().aux = ActorAux::Hostile {
-                    distant_ticks: 1,
+                    no_action_ticks: 1,
+                    fire_ticks: 0,
                     shoot_cooldown: 2,
                     fresh: true,
                 };
@@ -5401,11 +5408,11 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         health: 20.0,
                         attack_cooldown: 0,
                         hurt_cooldown: 0,
-                        burn_cooldown: 20,
+                        fire_ticks: 20,
                         has_target: false,
                         player_id: storage::PlayerId::from_bytes([0; 16]),
                         next_repath_ticks: 0,
-                        distant_ticks: 0,
+                        no_action_ticks: 0,
                         kind: 0,
                     }),
                 )
