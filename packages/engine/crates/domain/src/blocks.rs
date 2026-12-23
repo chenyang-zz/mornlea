@@ -1,5 +1,3 @@
-//! Registered block identifiers (`0..90`).
-
 pub const AIR: u16 = 0;
 pub const BARRIER: u16 = 1;
 pub const STONE: u16 = 2;
@@ -39,8 +37,16 @@ pub const POTATO_FIRST: u16 = 46;
 pub const POTATO_MATURE: u16 = 53;
 pub const CARROT_FIRST: u16 = 54;
 pub const CARROT_MATURE: u16 = 61;
-pub const DOOR_LOWER_FIRST: u16 = 62;
-pub const DOOR_LOWER_LAST: u16 = 69;
+pub const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
+pub const DOOR_LOWER_SOUTH_OPEN: u16 = 63;
+pub const DOOR_LOWER_WEST_CLOSED: u16 = 64;
+pub const DOOR_LOWER_WEST_OPEN: u16 = 65;
+pub const DOOR_LOWER_NORTH_CLOSED: u16 = 66;
+pub const DOOR_LOWER_NORTH_OPEN: u16 = 67;
+pub const DOOR_LOWER_EAST_CLOSED: u16 = 68;
+pub const DOOR_LOWER_EAST_OPEN: u16 = 69;
+pub const DOOR_LOWER_FIRST: u16 = DOOR_LOWER_SOUTH_CLOSED;
+pub const DOOR_LOWER_LAST: u16 = DOOR_LOWER_EAST_OPEN;
 pub const DOOR_UPPER: u16 = 70;
 pub const TORCH_STANDING: u16 = 71;
 pub const TORCH_WALL_POS_X: u16 = 72;

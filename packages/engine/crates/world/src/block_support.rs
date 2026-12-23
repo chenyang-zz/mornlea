@@ -1,5 +1,3 @@
-//! Face sturdiness, attachment support, and random-tick classification for registered blocks.
-
 use domain::blocks::{
     AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, CARROT_FIRST, CARROT_MATURE, DIRT,
     DOOR_LOWER_FIRST, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS,
@@ -64,15 +62,24 @@ pub enum SnowSupport {
     Canopy,
 }
 
-/// Outer face occupied by a lower door's 3/16 slab, matching `ray_shapes::door_lower_box`.
-const fn door_lower_sturdy_face(block: u16) -> SupportFace {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TorchAttachment {
+    pub support_offset: (i32, i32, i32),
+    pub required_support_face: SupportFace,
+    pub support_type: SupportType,
+}
+
+pub const fn door_lower_slab_face(block: u16) -> Option<SupportFace> {
+    if block < DOOR_LOWER_FIRST || block > DOOR_LOWER_LAST {
+        return None;
+    }
     let index = block - DOOR_LOWER_FIRST;
-    match (index / 2, index % 2 == 1) {
+    Some(match (index / 2, index % 2 == 1) {
         (0, false) | (1, true) => SupportFace::South,
         (1, false) | (2, true) => SupportFace::West,
         (2, false) | (3, true) => SupportFace::North,
         _ => SupportFace::East,
-    }
+    })
 }
 
 /// Reports whether `block` provides `kind` support on `face`.
@@ -101,25 +108,39 @@ pub fn is_face_sturdy(
         FARMLAND_DRY..=FARMLAND_WET | BED_FOOT_SOUTH..=BED_HEAD_EAST => {
             matches!(face, SupportFace::Down)
         }
-        DOOR_LOWER_FIRST..=DOOR_LOWER_LAST => door_lower_sturdy_face(block) == face,
-        DOOR_UPPER => match below() {
-            Some(lower) if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&lower) => {
-                door_lower_sturdy_face(lower) == face
-            }
-            _ => false,
-        },
+        DOOR_LOWER_FIRST..=DOOR_LOWER_LAST => door_lower_slab_face(block) == Some(face),
+        DOOR_UPPER => below().and_then(door_lower_slab_face) == Some(face),
         _ => true,
     }
 }
 
-/// Returns `(support_offset, required_support_face, support_type)` for a torch block.
-pub const fn torch_attachment(block: u16) -> Option<((i32, i32, i32), SupportFace, SupportType)> {
+pub const fn torch_attachment(block: u16) -> Option<TorchAttachment> {
     match block {
-        TORCH_STANDING => Some(((0, -1, 0), SupportFace::Up, SupportType::Center)),
-        TORCH_WALL_POS_X => Some(((-1, 0, 0), SupportFace::East, SupportType::Full)),
-        TORCH_WALL_NEG_X => Some(((1, 0, 0), SupportFace::West, SupportType::Full)),
-        TORCH_WALL_POS_Z => Some(((0, 0, -1), SupportFace::South, SupportType::Full)),
-        TORCH_WALL_NEG_Z => Some(((0, 0, 1), SupportFace::North, SupportType::Full)),
+        TORCH_STANDING => Some(TorchAttachment {
+            support_offset: (0, -1, 0),
+            required_support_face: SupportFace::Up,
+            support_type: SupportType::Center,
+        }),
+        TORCH_WALL_POS_X => Some(TorchAttachment {
+            support_offset: (-1, 0, 0),
+            required_support_face: SupportFace::East,
+            support_type: SupportType::Full,
+        }),
+        TORCH_WALL_NEG_X => Some(TorchAttachment {
+            support_offset: (1, 0, 0),
+            required_support_face: SupportFace::West,
+            support_type: SupportType::Full,
+        }),
+        TORCH_WALL_POS_Z => Some(TorchAttachment {
+            support_offset: (0, 0, -1),
+            required_support_face: SupportFace::South,
+            support_type: SupportType::Full,
+        }),
+        TORCH_WALL_NEG_Z => Some(TorchAttachment {
+            support_offset: (0, 0, 1),
+            required_support_face: SupportFace::North,
+            support_type: SupportType::Full,
+        }),
         _ => None,
     }
 }
@@ -152,7 +173,6 @@ pub const fn supports_short_grass(below: u16) -> bool {
     below == GRASS
 }
 
-/// Reports whether farmland survives with `above` directly overhead.
 pub const fn farmland_survives_under(above: u16) -> bool {
     matches!(
         above,
@@ -167,7 +187,6 @@ pub const fn farmland_survives_under(above: u16) -> bool {
     )
 }
 
-/// Reports whether a grass block can stay alive beneath `above`.
 pub const fn grass_survives_under(above: u16) -> bool {
     matches!(
         above,
@@ -188,7 +207,6 @@ pub const fn grass_survives_under(above: u16) -> bool {
     )
 }
 
-/// Reports whether `block` participates in core random block ticks.
 pub const fn is_core_random_tick_block(block: u16) -> bool {
     matches!(
         block,
@@ -352,14 +370,18 @@ mod tests {
     #[test]
     fn torch_attachment_and_survival_predicates_match_table() {
         for id in 0..=BLOCK_ID_MAX {
-            if let Some((offset, face, kind)) = torch_attachment(id) {
-                assert_eq!(offset, face.opposite().offset(), "torch {id}");
+            if let Some(attachment) = torch_attachment(id) {
+                assert_eq!(
+                    attachment.support_offset,
+                    attachment.required_support_face.opposite().offset(),
+                    "torch {id}"
+                );
                 let expected_kind = if id == TORCH_STANDING {
                     SupportType::Center
                 } else {
                     SupportType::Full
                 };
-                assert_eq!(kind, expected_kind, "torch {id}");
+                assert_eq!(attachment.support_type, expected_kind, "torch {id}");
             } else {
                 assert!(!(TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&id));
             }

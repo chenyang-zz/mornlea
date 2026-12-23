@@ -1,5 +1,3 @@
-//! O(1)-maintained section-level masks and frequency queries for `ReadyChunk`.
-
 use std::sync::Arc;
 
 use domain::mining::is_snow_layer;

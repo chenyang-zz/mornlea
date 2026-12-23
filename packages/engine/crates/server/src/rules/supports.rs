@@ -1,5 +1,3 @@
-//! Bounded cascading support sweeps over this tick's committed block mutations.
-
 use std::collections::{BTreeSet, VecDeque};
 
 use domain::blocks::{
@@ -294,9 +292,16 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             let Some(neighbor_block) = self.ctx.read().block(dim, neighbor_pos) else {
                 continue;
             };
-            if let Some(((adx, ady, adz), face, kind)) = world::torch_attachment(neighbor_block) {
+            if let Some(attachment) = world::torch_attachment(neighbor_block) {
+                let (adx, ady, adz) = attachment.support_offset;
                 if offset(neighbor_pos, adx, ady, adz) == Some(pos)
-                    && !self.face_sturdy(dim, pos, cur_block, face, kind)
+                    && !self.face_sturdy(
+                        dim,
+                        pos,
+                        cur_block,
+                        attachment.required_support_face,
+                        attachment.support_type,
+                    )
                     && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
                     && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
                 {
@@ -328,9 +333,19 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             let Some(neighbor_block) = self.ctx.read().block(dim, neighbor_pos) else {
                 continue;
             };
-            if let Some(((adx, ady, adz), face, kind)) = world::torch_attachment(neighbor_block)
-                && offset(neighbor_pos, adx, ady, adz) == Some(above_pos)
-                && !world::is_face_sturdy(DOOR_UPPER, || Some(cur_block), face, kind)
+            if let Some(attachment) = world::torch_attachment(neighbor_block)
+                && offset(
+                    neighbor_pos,
+                    attachment.support_offset.0,
+                    attachment.support_offset.1,
+                    attachment.support_offset.2,
+                ) == Some(above_pos)
+                && !world::is_face_sturdy(
+                    DOOR_UPPER,
+                    || Some(cur_block),
+                    attachment.required_support_face,
+                    attachment.support_type,
+                )
                 && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
                 && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
             {

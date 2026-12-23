@@ -9,9 +9,10 @@ pub mod block_support;
 pub mod fluid_rules;
 pub mod ray_shapes;
 pub use block_support::{
-    SnowSupport, SupportFace, SupportType, farmland_survives_under, grass_survives_under,
-    is_core_random_tick_block, is_face_sturdy, is_snow_canopy_block, is_snow_ground_block,
-    snow_support, supports_crop, supports_sapling, supports_short_grass, torch_attachment,
+    SnowSupport, SupportFace, SupportType, TorchAttachment, door_lower_slab_face,
+    farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
+    is_snow_canopy_block, is_snow_ground_block, snow_support, supports_crop, supports_sapling,
+    supports_short_grass, torch_attachment,
 };
 pub use fluid_rules::{
     WATER_FALLING_BLOCK, WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info,

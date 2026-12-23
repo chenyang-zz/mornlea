@@ -2,8 +2,8 @@ use super::*;
 use crate::contracts::{ServerLimits, TickBudget};
 use crate::state::{AuthorityState, TickContext};
 use domain::blocks::{
-    AIR, BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, LEAVES,
-    STONE,
+    AIR, BED_FOOT_SOUTH, DOOR_LOWER_EAST_OPEN, DOOR_LOWER_SOUTH_CLOSED, DOOR_LOWER_SOUTH_OPEN,
+    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, LEAVES, STONE,
 };
 
 fn authority() -> AuthorityState {
@@ -33,9 +33,18 @@ fn torch_standing_support_follows_face_sturdiness() {
             BED_FOOT_SOUTH,
             Err(RuleReject::Wire(RejectReason::InvalidBlock)),
         ),
-        (62, Err(RuleReject::Wire(RejectReason::InvalidBlock))),
-        (63, Err(RuleReject::Wire(RejectReason::InvalidBlock))),
-        (69, Err(RuleReject::Wire(RejectReason::InvalidBlock))),
+        (
+            DOOR_LOWER_SOUTH_CLOSED,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            DOOR_LOWER_SOUTH_OPEN,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            DOOR_LOWER_EAST_OPEN,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
         (
             DOOR_UPPER,
             Err(RuleReject::Wire(RejectReason::InvalidBlock)),
@@ -74,8 +83,9 @@ fn wall_torch_support_checks_door_slab_face_including_upper_half() {
     let lower = BlockPos::new(0, 64, 0);
     let upper = BlockPos::new(0, 65, 0);
     let key = chunk_key(Dimension::OVERWORLD, lower);
-    // 62 (south closed) occupies the South (+Z) face only.
-    context.preload_block(BlockObservation::try_new(key, 1, 1, lower, DOOR_LOWER_FIRST).unwrap());
+    context.preload_block(
+        BlockObservation::try_new(key, 1, 1, lower, DOOR_LOWER_SOUTH_CLOSED).unwrap(),
+    );
     context.preload_block(BlockObservation::try_new(key, 1, 1, upper, DOOR_UPPER).unwrap());
 
     assert_eq!(

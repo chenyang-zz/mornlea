@@ -392,7 +392,7 @@ fn settle(
     applied
 }
 
-/// Validates the frozen batch shape. Its active set is supplied to `advance`.
+/// No-op batch phase hook; `advance` performs random block sampling over active chunks.
 pub fn run(_ctx: &mut TickContext<'_>, _call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     Ok(PhaseReport {
         examined: 0,

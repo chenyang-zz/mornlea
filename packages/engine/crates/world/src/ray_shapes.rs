@@ -1,4 +1,4 @@
-use domain::mining;
+use crate::block_support::{SupportFace, door_lower_slab_face};
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, RayShape};
 
 pub(crate) const PX: f64 = 1.0 / 16.0;
@@ -12,13 +12,12 @@ pub fn is_water_source(block: u16) -> bool {
 }
 
 pub(crate) fn door_lower_box(block: u16) -> RayBox {
-    let index = block - mining::DOOR_LOWER_FIRST;
     let thin = 3.0 * PX;
     let wide = 1.0 - thin;
-    let (min, max) = match (index / 2, index % 2 == 1) {
-        (0, false) | (1, true) => ([0.0, 0.0, wide], [1.0, 1.0, 1.0]),
-        (1, false) | (2, true) => ([0.0, 0.0, 0.0], [thin, 1.0, 1.0]),
-        (2, false) | (3, true) => ([0.0, 0.0, 0.0], [1.0, 1.0, thin]),
+    let (min, max) = match door_lower_slab_face(block) {
+        Some(SupportFace::South) => ([0.0, 0.0, wide], [1.0, 1.0, 1.0]),
+        Some(SupportFace::West) => ([0.0, 0.0, 0.0], [thin, 1.0, 1.0]),
+        Some(SupportFace::North) => ([0.0, 0.0, 0.0], [1.0, 1.0, thin]),
         _ => ([wide, 0.0, 0.0], [1.0, 1.0, 1.0]),
     };
     RayBox::new(min, max)

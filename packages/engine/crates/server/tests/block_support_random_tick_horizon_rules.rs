@@ -1,11 +1,8 @@
-//! End-to-end Horizon alignment tests for block support and random block ticks,
-//! alongside preserved Mornlea seasonal snow and dual-dimension mechanics.
-
 use domain::blocks::{
-    AIR, BED_FOOT_EAST, BED_FOOT_SOUTH, BED_HEAD_EAST, BED_HEAD_SOUTH, DIRT, DOOR_LOWER_FIRST,
-    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS, LEAVES, OAK_LOG, SAPLING, SHORT_GRASS,
-    SNOW_LAYER_1, STONE, TORCH_STANDING, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_FALLING,
-    WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
+    AIR, BED_FOOT_EAST, BED_FOOT_SOUTH, BED_HEAD_EAST, BED_HEAD_SOUTH, DIRT,
+    DOOR_LOWER_SOUTH_CLOSED, DOOR_LOWER_SOUTH_OPEN, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS,
+    GRASS, LEAVES, OAK_LOG, SAPLING, SHORT_GRASS, SNOW_LAYER_1, STONE, TORCH_STANDING,
+    TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_FALLING, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
 };
 use domain::items::{ITEM_BED, ITEM_DOOR, ITEM_TORCH, ITEM_WHEAT, ITEM_WHEAT_SEEDS};
 use domain::{
@@ -212,7 +209,6 @@ fn sampled_pos(tick: u64, key: ChunkKey, section: u8) -> BlockPos {
 fn placement_preflight_aligns_door_bed_and_torch_sturdiness() {
     let look = LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap();
 
-    // Door succeeds on glass, rejects farmland, leaves, and beds.
     for (support, expect_ok) in [
         (GLASS, true),
         (STONE, true),
@@ -265,7 +261,6 @@ fn placement_preflight_aligns_door_bed_and_torch_sturdiness() {
         }
     }
 
-    // Floating bed placement succeeds without ground support.
     let mut state = authority();
     let session = state.admit(login(2, "Bea"), TransportKind::Memory).unwrap();
     let actor = ActorKey::Player(session);
@@ -313,15 +308,13 @@ fn placement_preflight_aligns_door_bed_and_torch_sturdiness() {
 }
 
 #[test]
-fn farmland_trampling_and_crop_and_door_and_torch_support_cascades() {
+fn farmland_reverts_under_solid_and_pops_unsupported_crop() {
     let dim = Dimension::OVERWORLD;
     let mut state = authority();
     let mut ctx = TickContext::harness_full(&mut state);
     ctx.stage(RuleEffect::Environment(env(1, 1, Weather::Clear, 6000, 0)))
         .unwrap();
 
-    // 1. Solid block (stone or bed) placed on farmland reverts farmland to dirt;
-    //    bed survives above it.
     let farm_a = BlockPos::new(1, 64, 1);
     let above_a = BlockPos::new(1, 65, 1);
     let farm_b = BlockPos::new(2, 64, 1);
@@ -338,10 +331,8 @@ fn farmland_trampling_and_crop_and_door_and_torch_support_cascades() {
     ] {
         ctx.preload_block(obs(dim, pos, block));
     }
-    // Place bed foot+head across farm_a and farm_b.
     system_write(&mut ctx, dim, above_a, BED_FOOT_EAST);
     system_write(&mut ctx, dim, above_b, BED_HEAD_EAST);
-    // Revert farm_c to dirt -> mature wheat above must break and drop wheat + seeds.
     system_write(&mut ctx, dim, farm_c, DIRT);
     let report = supports::run(&mut ctx, support_call()).unwrap();
     assert_eq!(report.applied, 3);
@@ -354,9 +345,11 @@ fn farmland_trampling_and_crop_and_door_and_torch_support_cascades() {
     let drops = view.drops(obs(dim, above_c, AIR).key);
     assert!(drops.iter().any(|d| d.stack.item == ITEM_WHEAT));
     assert!(drops.iter().any(|d| d.stack.item == ITEM_WHEAT_SEEDS));
+}
 
-    // 2. Removing support under a door removes both halves with 1 door drop and
-    //    cascades to pop wall torches attached to both lower and upper halves.
+#[test]
+fn door_support_loss_clears_both_halves_with_one_drop_and_cascades_torches() {
+    let dim = Dimension::OVERWORLD;
     let mut state = authority();
     let mut ctx = TickContext::harness_full(&mut state);
     ctx.stage(RuleEffect::Environment(env(1, 1, Weather::Clear, 6000, 0)))
@@ -368,7 +361,7 @@ fn farmland_trampling_and_crop_and_door_and_torch_support_cascades() {
     let torch_upper = BlockPos::new(5, 66, 6);
     for (pos, block) in [
         (base, STONE),
-        (lower, DOOR_LOWER_FIRST), // South (+Z) slab
+        (lower, DOOR_LOWER_SOUTH_CLOSED),
         (upper, DOOR_UPPER),
         (torch_lower, TORCH_WALL_POS_Z),
         (torch_upper, TORCH_WALL_POS_Z),
@@ -391,9 +384,11 @@ fn farmland_trampling_and_crop_and_door_and_torch_support_cascades() {
         drops.iter().filter(|d| d.stack.item == ITEM_TORCH).count(),
         2
     );
+}
 
-    // 3. Removing door upper clears lower with 1 door drop; removing door lower
-    //    clears upper with no extra drop; removing bed foot clears head with no drop.
+#[test]
+fn orphaned_door_and_bed_halves_clear_without_duplicate_drops() {
+    let dim = Dimension::OVERWORLD;
     let mut state = authority();
     let mut ctx = TickContext::harness_full(&mut state);
     ctx.stage(RuleEffect::Environment(env(1, 1, Weather::Clear, 6000, 0)))
@@ -405,9 +400,9 @@ fn farmland_trampling_and_crop_and_door_and_torch_support_cascades() {
     let b_foot = BlockPos::new(5, 65, 1);
     let b_head = BlockPos::new(5, 65, 2);
     for (pos, block) in [
-        (d1_lower, DOOR_LOWER_FIRST),
+        (d1_lower, DOOR_LOWER_SOUTH_CLOSED),
         (d1_upper, DOOR_UPPER),
-        (d2_lower, DOOR_LOWER_FIRST),
+        (d2_lower, DOOR_LOWER_SOUTH_CLOSED),
         (d2_upper, DOOR_UPPER),
         (b_foot, BED_FOOT_SOUTH),
         (b_head, BED_HEAD_SOUTH),
@@ -451,7 +446,7 @@ fn toggling_door_pops_wall_torches_on_both_lower_and_upper_halves() {
     let torch_east = BlockPos::new(1, 66, 1);
     for (pos, block) in [
         (BlockPos::new(0, 65, 0), AIR),
-        (lower, DOOR_LOWER_FIRST), // 62 -> South (+Z) sturdy
+        (lower, DOOR_LOWER_SOUTH_CLOSED),
         (upper, DOOR_UPPER),
         (torch_lower_south, TORCH_WALL_POS_Z),
         (torch_upper_south, TORCH_WALL_POS_Z),
@@ -475,8 +470,7 @@ fn toggling_door_pops_wall_torches_on_both_lower_and_upper_halves() {
         },
     )
     .unwrap();
-    // 62 toggled to 63: sturdy face moves from South (+Z) to East (+X).
-    assert_eq!(ctx.read().block(dim, lower), Some(DOOR_LOWER_FIRST + 1));
+    assert_eq!(ctx.read().block(dim, lower), Some(DOOR_LOWER_SOUTH_OPEN));
     let report = supports::run(&mut ctx, support_call()).unwrap();
     assert_eq!(report.applied, 2);
     assert_eq!(ctx.read().block(dim, torch_lower_south), Some(AIR));
@@ -490,7 +484,6 @@ fn section_mask_skips_inactive_sections_and_tracks_live_mutations_and_snow_seams
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(0, 0),
     };
-    // Empty, stone, water, and dirt-only chunks scan 0 sections in clear weather.
     for cells in [
         vec![],
         vec![
@@ -515,7 +508,6 @@ fn section_mask_skips_inactive_sections_and_tracks_live_mutations_and_snow_seams
         assert_eq!(report.applied, 0);
     }
 
-    // Live mutation activates a section when grass is placed and deactivates when cleared.
     let mut state = authority();
     let mut ctx = TickContext::harness_full(&mut state);
     ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, make_chunk(&[])).unwrap());
@@ -552,8 +544,6 @@ fn section_mask_skips_inactive_sections_and_tracks_live_mutations_and_snow_seams
         0
     );
 
-    // Cross-section snow seam: canopy at y=79 (section 8) with snow at y=80 (section 9)
-    // still activates section 8 to thaw in summer without accumulating in winter rain.
     let (tick, crown) = (0..512)
         .find_map(|t| {
             let p = sampled_pos(t, key, 8);
@@ -596,7 +586,6 @@ fn grass_spread_blocks_water_preserves_snow_and_sapling_uses_one_in_seven_chance
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(0, 0),
     };
-    // Find a tick where grass spreads to a dirt block AND verify flowing water blocks spread.
     let (tick, grass_pos, dirt_pos) = (0..512)
         .find_map(|t| {
             let p = sampled_pos(t, key, 8);
@@ -650,7 +639,6 @@ fn grass_spread_blocks_water_preserves_snow_and_sapling_uses_one_in_seven_chance
     random_blocks::advance(&mut ctx, &[key]).unwrap();
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, dirt_pos), Some(DIRT));
 
-    // In winter rain, the same grass tick still accumulates snow on top of the grass block.
     let mut state = authority();
     let mut ctx = TickContext::harness_full(&mut state);
     ctx.preload_ready_chunk(
@@ -684,7 +672,6 @@ fn grass_spread_blocks_water_preserves_snow_and_sapling_uses_one_in_seven_chance
     );
     assert_eq!(report.applied, 2);
 
-    // Sapling grows cleanly on sky-exposed dirt when its 1/7 roll hits.
     let grew = (0..256u64).any(|t| {
         let p = sampled_pos(t, key, 8);
         if !(3..13).contains(&p.x()) || !(3..13).contains(&p.z()) {

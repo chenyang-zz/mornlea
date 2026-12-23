@@ -50,7 +50,6 @@ fn support_face_sturdy(
     )
 }
 
-/// Requires a full sturdy top face below a placed door.
 pub(super) fn require_door_support(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -71,7 +70,6 @@ pub(super) fn require_door_support(
     }
 }
 
-/// Local placement collision boxes for body-overlap admission checks.
 pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
     if form == AIR
         || is_fluid(form)
@@ -82,16 +80,13 @@ pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
     {
         return None;
     }
-    if (DOOR_LOWER_FIRST..DOOR_UPPER).contains(&form) {
-        let index = form - DOOR_LOWER_FIRST;
-        let direction = index / 2;
-        let open = index % 2 == 1;
+    if let Some(slab_face) = world::door_lower_slab_face(form) {
         let thin = 3.0 / 16.0;
         let wide = 1.0 - thin;
-        return Some(match (direction, open) {
-            (0, false) | (1, true) => [[0.0, 0.0, wide], [1.0, 1.0, 1.0]],
-            (1, false) | (2, true) => [[0.0, 0.0, 0.0], [thin, 1.0, 1.0]],
-            (2, false) | (3, true) => [[0.0, 0.0, 0.0], [1.0, 1.0, thin]],
+        return Some(match slab_face {
+            SupportFace::South => [[0.0, 0.0, wide], [1.0, 1.0, 1.0]],
+            SupportFace::West => [[0.0, 0.0, 0.0], [thin, 1.0, 1.0]],
+            SupportFace::North => [[0.0, 0.0, 0.0], [1.0, 1.0, thin]],
             _ => [[wide, 0.0, 0.0], [1.0, 1.0, 1.0]],
         });
     }
@@ -105,7 +100,6 @@ pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
     Some([[0.0; 3], [1.0, top, 1.0]])
 }
 
-/// Strict AABB overlap against player bounds. Boundary contact remains legal.
 pub(super) fn shape_overlaps_body(
     shape: [[f32; 3]; 2],
     target: BlockPos,
@@ -135,7 +129,6 @@ pub(super) fn placement_overlaps_player(form: u16, target: BlockPos, position: [
     placement_overlaps_body(form, target, position, 1.8)
 }
 
-/// Validates placement substrate for crops, saplings, and torches.
 /// All support offsets are checked before observation so unavailable world
 /// coordinates retain the same refusal as an unavailable support cell.
 pub(super) fn require_single_cell_support(
@@ -163,16 +156,24 @@ pub(super) fn require_single_cell_support(
             Err(RuleReject::Wire(RejectReason::InvalidBlock))
         };
     }
-    let Some(((dx, dy, dz), face, kind)) = world::torch_attachment(form) else {
+    let Some(attachment) = world::torch_attachment(form) else {
         return Ok(());
     };
+    let (dx, dy, dz) = attachment.support_offset;
     let support = BlockPos::new(
         target.x().checked_add(dx).ok_or(unavailable)?,
         target.y().checked_add(dy).ok_or(unavailable)?,
         target.z().checked_add(dz).ok_or(unavailable)?,
     );
     let block = placement_support_block(view, dimension, support)?;
-    if support_face_sturdy(view, dimension, support, block, face, kind) {
+    if support_face_sturdy(
+        view,
+        dimension,
+        support,
+        block,
+        attachment.required_support_face,
+        attachment.support_type,
+    ) {
         Ok(())
     } else {
         Err(RuleReject::Wire(RejectReason::InvalidBlock))
