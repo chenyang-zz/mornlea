@@ -12,8 +12,10 @@ use super::drop_store::DropState;
 
 mod box_read;
 mod pages;
+mod section_index;
 mod snapshot;
 use pages::{PageNode, apply_cell, page_leaf, visit_pages, write_page};
+use section_index::RandomTickSectionIndex;
 mod preparation;
 
 #[cfg(test)]
@@ -128,6 +130,7 @@ pub struct ReadyChunk {
     heights: [i16; 256],
     blocks_dirty: bool,
     frequencies: [Arc<SectionFrequencies>; 24],
+    random_sections: RandomTickSectionIndex,
     section_estimates: [usize; 24],
     changed_sections: u32,
     // Base storage never rebases; this union survives tick finalization.
@@ -149,6 +152,7 @@ impl Clone for ReadyChunk {
             heights: self.heights,
             blocks_dirty: self.blocks_dirty,
             frequencies: self.frequencies.clone(),
+            random_sections: self.random_sections.clone(),
             section_estimates: self.section_estimates,
             changed_sections: self.changed_sections,
             network_compact_sections: self.network_compact_sections,
@@ -204,6 +208,7 @@ impl ReadyChunk {
             });
             Arc::new(SectionFrequencies { counts })
         });
+        let random_sections = RandomTickSectionIndex::from_frequencies(&frequencies);
         let estimated_payload =
             512 + 32 * 19 + 32 * 21 + 16 * 144 + section_estimates.iter().sum::<usize>();
         let mut ready = Self {
@@ -215,6 +220,7 @@ impl ReadyChunk {
             heights: [-65; 256],
             blocks_dirty: false,
             frequencies,
+            random_sections,
             section_estimates,
             changed_sections: 0,
             network_compact_sections: 0,
@@ -226,37 +232,13 @@ impl ReadyChunk {
                 for y in (-64..320).rev() {
                     let index = ((y + 64) * 256 + z * 16 + x) as usize;
                     if ready.block_index(index) != 0 {
-                        ready.heights[(z * 16 + x) as usize] = y as i16;
+                        ready.set_height(x, z, y);
                         break;
                     }
                 }
             }
         }
         Ok(ready)
-    }
-
-    pub(crate) fn uniform_section(&self, section: usize) -> Option<u16> {
-        if !self.estimate_valid {
-            return None;
-        }
-        self.frequencies
-            .get(section)?
-            .counts
-            .iter()
-            .position(|&count| count == 4096)
-            .map(|id| id as u16)
-    }
-
-    pub(crate) fn section_has_fluid(&self, section: usize) -> bool {
-        if !self.estimate_valid {
-            return true;
-        }
-        self.frequencies.get(section).is_some_and(|freq| {
-            freq.counts
-                [usize::from(world::WATER_SOURCE_BLOCK)..=usize::from(world::WATER_LEVEL_7_BLOCK)]
-                .iter()
-                .any(|&count| count > 0)
-        })
     }
 
     pub(crate) fn block(&self, position: BlockPos) -> Option<u16> {
@@ -282,7 +264,10 @@ impl ReadyChunk {
     }
 
     pub(crate) fn set_height(&mut self, x: i32, z: i32, y: i32) {
-        self.heights[((z & 15) * 16 + (x & 15)) as usize] = y as i16;
+        let slot = ((z & 15) * 16 + (x & 15)) as usize;
+        let previous = i32::from(self.heights[slot]);
+        self.heights[slot] = y as i16;
+        self.random_sections.update_height(previous, y);
     }
 
     pub(crate) fn set_block(&mut self, position: BlockPos, block: u16) {
@@ -297,6 +282,7 @@ impl ReadyChunk {
                 let frequencies = Arc::make_mut(&mut self.frequencies[section]);
                 frequencies.counts[usize::from(previous)] -= 1;
                 frequencies.counts[usize::from(block)] += 1;
+                self.random_sections.update_block(section, previous, block);
                 self.changed_sections |= 1 << section;
                 #[cfg(test)]
                 PAYLOAD_WORK.with(|count| {

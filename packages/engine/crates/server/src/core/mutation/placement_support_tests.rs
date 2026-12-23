@@ -1,7 +1,10 @@
-use super::support::torch_support_has_collision;
 use super::*;
 use crate::contracts::{ServerLimits, TickBudget};
 use crate::state::{AuthorityState, TickContext};
+use domain::blocks::{
+    AIR, BED_FOOT_SOUTH, DOOR_LOWER_EAST_OPEN, DOOR_LOWER_SOUTH_CLOSED, DOOR_LOWER_SOUTH_OPEN,
+    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, LEAVES, STONE,
+};
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -11,23 +14,50 @@ fn authority() -> AuthorityState {
     .unwrap()
 }
 
-// Torch support is its ray hit. Transparent air, fluids and open lower
-// doors cannot become that hit, so these rows exercise the same private
-// support helper directly without constructing a resolved transaction.
 #[test]
-fn torch_unreachable_transparent_support_rows() {
-    for block in [0, 27, 28, 29, 30, 31, 32, 33, 34, 63, 65, 67, 69] {
+fn torch_standing_support_follows_face_sturdiness() {
+    for (block, expected) in [
+        (AIR, Err(RuleReject::Wire(RejectReason::InvalidBlock))),
+        (27, Err(RuleReject::Wire(RejectReason::InvalidBlock))),
+        (34, Err(RuleReject::Wire(RejectReason::InvalidBlock))),
+        (LEAVES, Err(RuleReject::Wire(RejectReason::InvalidBlock))),
+        (
+            FARMLAND_DRY,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            FARMLAND_WET,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            BED_FOOT_SOUTH,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            DOOR_LOWER_SOUTH_CLOSED,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            DOOR_LOWER_SOUTH_OPEN,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            DOOR_LOWER_EAST_OPEN,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            DOOR_UPPER,
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (GLASS, Ok(())),
+        (STONE, Ok(())),
+    ] {
         let mut state = authority();
         let mut context = TickContext::harness(&mut state, TickBudget::full());
         let support = BlockPos::new(0, 64, 0);
         let key = chunk_key(Dimension::OVERWORLD, support);
         let observed = BlockObservation::try_new(key, 1, 1, support, block).unwrap();
         context.preload_block(observed);
-        let expected = if matches!(block, 63 | 65 | 67 | 69) {
-            Ok(())
-        } else {
-            Err(RuleReject::Wire(RejectReason::InvalidBlock))
-        };
         assert_eq!(
             require_single_cell_support(
                 &context.read(),
@@ -35,7 +65,8 @@ fn torch_unreachable_transparent_support_rows() {
                 BlockPos::new(0, 65, 0),
                 TORCH_STANDING
             ),
-            expected
+            expected,
+            "standing torch support block {block}"
         );
         assert_eq!(
             context.read().observation(Dimension::OVERWORLD, support),
@@ -43,7 +74,52 @@ fn torch_unreachable_transparent_support_rows() {
         );
         assert!(context.events().is_empty());
     }
-    assert!(!torch_support_has_collision(u16::MAX));
+}
+
+#[test]
+fn wall_torch_support_checks_door_slab_face_including_upper_half() {
+    let mut state = authority();
+    let mut context = TickContext::harness(&mut state, TickBudget::full());
+    let lower = BlockPos::new(0, 64, 0);
+    let upper = BlockPos::new(0, 65, 0);
+    let key = chunk_key(Dimension::OVERWORLD, lower);
+    context.preload_block(
+        BlockObservation::try_new(key, 1, 1, lower, DOOR_LOWER_SOUTH_CLOSED).unwrap(),
+    );
+    context.preload_block(BlockObservation::try_new(key, 1, 1, upper, DOOR_UPPER).unwrap());
+
+    assert_eq!(
+        require_single_cell_support(
+            &context.read(),
+            Dimension::OVERWORLD,
+            BlockPos::new(0, 64, 1),
+            TORCH_WALL_POS_Z
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        require_single_cell_support(
+            &context.read(),
+            Dimension::OVERWORLD,
+            BlockPos::new(0, 65, 1),
+            TORCH_WALL_POS_Z
+        ),
+        Ok(())
+    );
+    for (target, form) in [
+        (BlockPos::new(1, 64, 0), TORCH_WALL_POS_X),
+        (BlockPos::new(-1, 64, 0), TORCH_WALL_NEG_X),
+        (BlockPos::new(0, 64, -1), TORCH_WALL_NEG_Z),
+        (BlockPos::new(1, 65, 0), TORCH_WALL_POS_X),
+        (BlockPos::new(-1, 65, 0), TORCH_WALL_NEG_X),
+        (BlockPos::new(0, 65, -1), TORCH_WALL_NEG_Z),
+    ] {
+        assert_eq!(
+            require_single_cell_support(&context.read(), Dimension::OVERWORLD, target, form),
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+            "target {target:?} form {form}"
+        );
+    }
 }
 
 #[test]

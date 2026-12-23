@@ -9,34 +9,39 @@ pub use table::{
     destroy_speed, has_correct_tool_for_drops, mining_tool_wear, tool_speed,
 };
 
-pub const DOOR_LOWER_FIRST: u16 = 62;
-pub const DOOR_UPPER: u16 = 70;
-pub const TORCH_STANDING: u16 = 71;
-pub const TORCH_WALL_NEG_Z: u16 = 75;
-pub const BED_FOOT_SOUTH: u16 = 76;
-const BED_HEAD_SPAN: u16 = 7;
+pub use crate::blocks::{
+    BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z,
+};
+use crate::blocks::{
+    BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE, FARMLAND_DRY, FARMLAND_WET, POTATO_FIRST,
+    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, WATER_LEVEL_7, WATER_SOURCE,
+    WHEAT_FIRST, WHEAT_MATURE,
+};
 
 pub const DEFAULT_EYE_HEIGHT: f32 = 1.62;
 pub const MINING_DESTROY_DELAY: u8 = 5;
 
 pub const fn is_fluid(block: u16) -> bool {
-    matches!(block, 27..=34)
+    matches!(block, WATER_SOURCE..=WATER_LEVEL_7)
 }
 
 pub const fn is_farmland(block: u16) -> bool {
-    matches!(block, 35..=36)
+    matches!(block, FARMLAND_DRY..=FARMLAND_WET)
 }
 
 pub const fn is_crop(block: u16) -> bool {
-    matches!(block, 37..=44 | 46..=53 | 54..=61)
+    matches!(
+        block,
+        WHEAT_FIRST..=WHEAT_MATURE | POTATO_FIRST..=POTATO_MATURE | CARROT_FIRST..=CARROT_MATURE
+    )
 }
 
 pub const fn is_wild_grass(block: u16) -> bool {
-    block == 84
+    block == SHORT_GRASS
 }
 
 pub const fn is_sapling(block: u16) -> bool {
-    block == 89
+    block == SAPLING
 }
 
 pub const fn is_plant(block: u16) -> bool {
@@ -52,9 +57,9 @@ pub const fn is_torch(block: u16) -> bool {
 }
 
 pub const fn is_bed(block: u16) -> bool {
-    block >= BED_FOOT_SOUTH && block <= BED_FOOT_SOUTH + BED_HEAD_SPAN
+    matches!(block, BED_FOOT_SOUTH..=BED_HEAD_EAST)
 }
 
 pub const fn is_snow_layer(block: u16) -> bool {
-    matches!(block, 85..=88)
+    matches!(block, SNOW_LAYER_1..=SNOW_LAYER_4)
 }

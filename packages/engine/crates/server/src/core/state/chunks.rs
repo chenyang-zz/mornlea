@@ -13,6 +13,7 @@ impl AuthorityState {
             || !self.residents.containers.is_empty()
             || !self.residents.container_chunks.is_empty()
             || !self.residents.dirty_chunks.is_empty()
+            || !self.residents.support_queue.is_empty()
             || !self.chunk_results.is_empty()
             || !self.dirty.is_empty()
             || !self.in_flight.is_empty()
@@ -94,6 +95,7 @@ impl AuthorityState {
             );
             match port.submit(owner) {
                 Ok(()) => {
+                    self.residents.support_queue.retain_not_chunk(key);
                     self.acquisition.retired(key, generation);
                     report.retired += 1;
                 }

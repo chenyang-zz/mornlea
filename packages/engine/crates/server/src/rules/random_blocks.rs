@@ -3,39 +3,57 @@
 //! The reducer owns active-set admission. This provider observes each prior
 //! staged write, including the height cache, and uses checked transactions.
 
-use std::{collections::BTreeSet, f64::consts::PI};
+use std::borrow::Cow;
+use std::f64::consts::PI;
 
 use crate::core::{
     contracts::{
-        BlockObservation, BlockWrite, ChunkKey, EnvironmentState, PhaseReport, RuleCall, RulePhase,
+        BlockObservation, BlockWrite, ChunkKey, EnvironmentState, PhaseReport, RuleCall,
         ServerError, SystemRule,
     },
     state::TickContext,
 };
 use crate::rules::environment::{effective_day_phase_at, year_phase_at};
 use crate::rules::farmland;
-use crate::rules::supports::{SnowSupport, snow_support};
+use domain::blocks::{
+    AIR, CARROT_FIRST, CARROT_MATURE, DIRT, GRASS, POTATO_FIRST, POTATO_MATURE, SAPLING,
+    SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, WHEAT_FIRST, WHEAT_MATURE,
+};
 use domain::mining::is_snow_layer;
 use domain::{BlockPos, Dimension, Weather};
 use engine::native::{
     contracts::world::{TreeOp, TreeRequest},
     tree::NativeTree,
 };
+use world::{SnowSupport, snow_support};
 
-const AIR: u16 = 0;
-const DIRT: u16 = 3;
-const GRASS: u16 = 4;
-const SHORT_GRASS: u16 = 84;
-const SNOW_FIRST: u16 = 85;
-const SNOW_LAST: u16 = 88;
-const SAPLING: u16 = 89;
 const CROP_GROWTH_SALT: u64 = 0xc0ffee5eedca11ed;
+const SAPLING_GROWTH_SALT: u64 = 0x5341504c47524f57;
+const GRASS_SPREAD_SALT: u64 = 0x4752535052454144;
 
 fn mix(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e3779b97f4a7c15);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
     x ^ (x >> 31)
+}
+
+fn section_sample_hash(seed: i64, tick: u64, key: ChunkKey, section: u8) -> u64 {
+    let mut hash = mix(seed as u64);
+    for part in [
+        tick,
+        u64::from(key.dimension.get()),
+        u64::from(key.pos.x() as u32),
+        u64::from(key.pos.z() as u32),
+        u64::from(section),
+    ] {
+        hash = mix(hash ^ part);
+    }
+    hash
+}
+
+fn sample_cell_at(section_hash: u64, attempt: u8) -> u16 {
+    (mix(section_hash ^ u64::from(attempt)) % 4096) as u16
 }
 
 /// Samples with replacement using the source section hash chain and bound.
@@ -54,19 +72,8 @@ pub fn sample_cells(
             field: "random_attempts",
         });
     }
-    let mut hash = mix(seed as u64);
-    for part in [
-        tick,
-        u64::from(key.dimension.get()),
-        u64::from(key.pos.x() as u32),
-        u64::from(key.pos.z() as u32),
-        u64::from(section),
-    ] {
-        hash = mix(hash ^ part);
-    }
-    Ok((0..attempts)
-        .map(|i| (mix(hash ^ u64::from(i)) % 4096) as u16)
-        .collect())
+    let hash = section_sample_hash(seed, tick, key, section);
+    Ok((0..attempts).map(|i| sample_cell_at(hash, i)).collect())
 }
 
 pub(crate) fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u64) -> u64 {
@@ -83,7 +90,7 @@ pub(crate) fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u6
     hash
 }
 
-pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
+fn climate_base(env: &EnvironmentState) -> f64 {
     let year = year_phase_at(env.world_time, env.season_offset);
     let phase = effective_day_phase_at(env.world_time, env.day_phase_offset, env.season_offset);
     let precip = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
@@ -91,17 +98,23 @@ pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
     } else {
         0.0
     };
+    11.0 + 19.0 * (2.0 * PI * year).sin()
+        + 5.0 * (2.0 * PI * (f64::from(phase) - 6000.0) / 24_000.0).sin()
+        + precip
+}
+
+fn climate_at_base(base: f64, y: i32) -> f32 {
     let lapse = if y > 64 {
         -1.25 * f64::from(y - 64)
     } else {
         0.0
     };
-    (11.0
-        + 19.0 * (2.0 * PI * year).sin()
-        + 5.0 * (2.0 * PI * (f64::from(phase) - 6000.0) / 24_000.0).sin()
-        + precip
-        + lapse)
-        .clamp(-40.0, 45.0) as f32
+    (base + lapse).clamp(-40.0, 45.0) as f32
+}
+
+#[cfg(test)]
+pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
+    climate_at_base(climate_base(env), y)
 }
 
 fn write(ctx: &mut TickContext<'_>, old: BlockObservation, new: u16) -> bool {
@@ -120,9 +133,13 @@ fn sky(ctx: &TickContext<'_>, dim: Dimension, pos: BlockPos) -> bool {
 }
 
 fn crop_family(block: u16) -> Option<(u16, u16)> {
-    [(37, 44), (46, 53), (54, 61)]
-        .into_iter()
-        .find(|(start, mature)| (*start..=*mature).contains(&block))
+    [
+        (WHEAT_FIRST, WHEAT_MATURE),
+        (POTATO_FIRST, POTATO_MATURE),
+        (CARROT_FIRST, CARROT_MATURE),
+    ]
+    .into_iter()
+    .find(|(start, mature)| (*start..=*mature).contains(&block))
 }
 
 fn crop_growth_speed(
@@ -198,79 +215,15 @@ pub(crate) fn try_build_oak_tree_writes(
     Some(writes)
 }
 
-fn settle(
+fn settle_snow(
     ctx: &mut TickContext<'_>,
     env: &EnvironmentState,
+    base_temp: f64,
     dim: Dimension,
     pos: BlockPos,
+    block: u16,
+    above: BlockPos,
 ) -> bool {
-    let Some(old) = ctx.read().observation(dim, pos) else {
-        return false;
-    };
-    let block = old.block;
-    let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-    let above = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
-    let (seed, tick) = (env.seed, env.next_tick);
-    if let Some(family @ (_, mature)) = crop_family(block) {
-        if block == mature || !sky(ctx, dim, pos) {
-            return false;
-        }
-        let speed = crop_growth_speed(&ctx.read(), dim, pos, family);
-        let bound = (25.0 / speed) as u64 + 1;
-        return roll(seed, tick, dim, pos, CROP_GROWTH_SALT).is_multiple_of(bound)
-            && write(ctx, old, block + 1);
-    }
-    if farmland::is_farmland(block) {
-        let (sky_exposed, temp_c) = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
-            (
-                pos.y() >= 319 || sky(ctx, dim, above),
-                climate(env, above.y().min(319)),
-            )
-        } else {
-            (false, 0.0)
-        };
-        return farmland::settle_farmland_random_tick(
-            ctx,
-            env,
-            dim,
-            old,
-            above,
-            sky_exposed,
-            temp_c,
-        );
-    }
-    if block == SAPLING {
-        if pos.y() > 311
-            || !matches!(ctx.read().block(dim, below), Some(DIRT | GRASS))
-            || !sky(ctx, dim, pos)
-            || roll(seed, tick, dim, pos, 0x5341504c47524f57) & 7 != 0
-        {
-            return false;
-        }
-        let Some(writes) = try_build_oak_tree_writes(&ctx.read(), dim, pos, seed) else {
-            return false;
-        };
-        return ctx
-            .transaction()
-            .try_system(SystemRule::RandomBlock, writes)
-            .is_ok();
-    }
-    if block == DIRT && roll(seed, tick, dim, pos, 0x4752535052454144) & 3 == 0 {
-        let cover = ctx.read().block(dim, above);
-        if cover == Some(AIR) || cover.is_some_and(is_snow_layer) {
-            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let (Some(x), Some(z)) = (pos.x().checked_add(dx), pos.z().checked_add(dz)) else {
-                    continue;
-                };
-                if ctx.read().block(dim, BlockPos::new(x, pos.y(), z)) == Some(GRASS) {
-                    if write(ctx, old, GRASS) {
-                        return true;
-                    }
-                    break;
-                }
-            }
-        }
-    }
     let Some(support) = snow_support(block) else {
         return false;
     };
@@ -283,45 +236,164 @@ fn settle(
     let can_accumulate = matches!(support, SnowSupport::Ground)
         && matches!(env.weather, Weather::Rain | Weather::Thunder);
     if is_snow_layer(layer.block) {
-        let temp = climate(env, above.y());
+        let temp = climate_at_base(base_temp, above.y());
         if temp > 2.0 {
-            return write(
-                ctx,
-                layer,
-                if layer.block == SNOW_FIRST {
-                    AIR
-                } else {
-                    layer.block - 1
-                },
-            );
+            let next = if layer.block == SNOW_LAYER_1 {
+                AIR
+            } else {
+                layer.block - 1
+            };
+            return write(ctx, layer, next);
         }
         return temp <= 0.0
             && can_accumulate
-            && layer.block < SNOW_LAST
+            && layer.block < SNOW_LAYER_4
             && sky(ctx, dim, above)
             && write(ctx, layer, layer.block + 1);
     }
     layer.block == AIR
         && can_accumulate
-        && climate(env, above.y()) <= 0.0
+        && climate_at_base(base_temp, above.y()) <= 0.0
         && ctx.read().highest_non_air(dim, pos.x(), pos.z()) == Some(pos.y())
-        && write(ctx, layer, SNOW_FIRST)
+        && write(ctx, layer, SNOW_LAYER_1)
 }
 
-/// Validates the frozen batch shape. Its active set is supplied to `advance`.
-pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
-    if call.phase != RulePhase::RandomBlock
-        || call.actor.is_some()
-        || call.command.is_some()
-        || call.internal.is_some()
-    {
-        return Ok(PhaseReport {
-            examined: 0,
-            applied: 0,
-            carried: 0,
-            rejected: 0,
-        });
+fn settle_grass(
+    ctx: &mut TickContext<'_>,
+    env: &EnvironmentState,
+    dim: Dimension,
+    old: BlockObservation,
+    above: BlockPos,
+) -> (bool, usize) {
+    let pos = old.pos;
+    let above_block = if pos.y() >= 319 {
+        Some(AIR)
+    } else {
+        ctx.read().block(dim, above)
+    };
+    if above_block.is_some_and(|b| !world::grass_survives_under(b)) {
+        return (true, usize::from(write(ctx, old, DIRT)));
     }
+    let mut applied = 0usize;
+    if above_block.is_some() && (pos.y() >= 319 || sky(ctx, dim, above)) {
+        for attempt in 0..4u64 {
+            let h = roll(
+                env.seed,
+                env.next_tick,
+                dim,
+                pos,
+                GRASS_SPREAD_SALT ^ attempt,
+            );
+            let (Some(tx), Some(ty), Some(tz)) = (
+                pos.x().checked_add((h % 3) as i32 - 1),
+                pos.y().checked_add(((h >> 8) % 5) as i32 - 3),
+                pos.z().checked_add(((h >> 16) % 3) as i32 - 1),
+            ) else {
+                continue;
+            };
+            if !(-64..320).contains(&ty) {
+                continue;
+            }
+            let Some(target_obs) = ctx.read().observation(dim, BlockPos::new(tx, ty, tz)) else {
+                continue;
+            };
+            if target_obs.block != DIRT {
+                continue;
+            }
+            let target_above = if ty >= 319 {
+                Some(AIR)
+            } else {
+                ctx.read().block(dim, BlockPos::new(tx, ty + 1, tz))
+            };
+            if target_above.is_some_and(|b| world::grass_survives_under(b) && !world::is_water(b))
+                && write(ctx, target_obs, GRASS)
+            {
+                applied += 1;
+            }
+        }
+    }
+    (false, applied)
+}
+
+fn settle(
+    ctx: &mut TickContext<'_>,
+    env: &EnvironmentState,
+    base_temp: f64,
+    dim: Dimension,
+    pos: BlockPos,
+) -> usize {
+    let Some(old) = ctx.read().observation(dim, pos) else {
+        return 0;
+    };
+    let block = old.block;
+    let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
+    let above = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
+    let (seed, tick) = (env.seed, env.next_tick);
+    if let Some(family @ (_, mature)) = crop_family(block) {
+        if block == mature || !sky(ctx, dim, pos) {
+            return 0;
+        }
+        let bound = (25.0 / crop_growth_speed(&ctx.read(), dim, pos, family)) as u64 + 1;
+        return usize::from(
+            roll(seed, tick, dim, pos, CROP_GROWTH_SALT).is_multiple_of(bound)
+                && write(ctx, old, block + 1),
+        );
+    }
+    if farmland::is_farmland(block) {
+        let (sky_exposed, temp_c) = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
+            (
+                pos.y() >= 319 || sky(ctx, dim, above),
+                climate_at_base(base_temp, above.y().min(319)),
+            )
+        } else {
+            (false, 0.0)
+        };
+        return usize::from(farmland::settle_farmland_random_tick(
+            ctx,
+            env,
+            dim,
+            old,
+            above,
+            sky_exposed,
+            temp_c,
+        ));
+    }
+    if block == SAPLING {
+        if pos.y() > 311
+            || !ctx
+                .read()
+                .block(dim, below)
+                .is_some_and(world::supports_sapling)
+            || !sky(ctx, dim, pos)
+            || !roll(seed, tick, dim, pos, SAPLING_GROWTH_SALT).is_multiple_of(7)
+        {
+            return 0;
+        }
+        let Some(writes) = try_build_oak_tree_writes(&ctx.read(), dim, pos, seed) else {
+            return 0;
+        };
+        return usize::from(
+            ctx.transaction()
+                .try_system(SystemRule::RandomBlock, writes)
+                .is_ok(),
+        );
+    }
+    let mut applied = 0usize;
+    if block == GRASS {
+        let (decayed, grass_applied) = settle_grass(ctx, env, dim, old, above);
+        applied += grass_applied;
+        if decayed {
+            return applied;
+        }
+    }
+    if settle_snow(ctx, env, base_temp, dim, pos, block, above) {
+        applied += 1;
+    }
+    applied
+}
+
+/// No-op batch phase hook; `advance` performs random block sampling over active chunks.
+pub fn run(_ctx: &mut TickContext<'_>, _call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     Ok(PhaseReport {
         examined: 0,
         applied: 0,
@@ -330,8 +402,8 @@ pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport
     })
 }
 
-/// Samples each unique Ready key in sorted section order. All key spans are
-/// checked before mutation so an extreme coordinate cannot leave a prefix.
+/// Samples active sections of each unique Ready key in sorted section order.
+/// All key spans are checked before mutation so an extreme coordinate cannot leave a prefix.
 pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseReport, ServerError> {
     let env = ctx
         .read()
@@ -340,8 +412,7 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
         .ok_or(ServerError::InvalidInput {
             field: "environment",
         })?;
-    let keys: BTreeSet<_> = active.iter().copied().collect();
-    for key in &keys {
+    for key in active {
         for coordinate in [key.pos.x(), key.pos.z()] {
             let base = i64::from(coordinate) * 16;
             if base < i64::from(i32::MIN) || base + 15 > i64::from(i32::MAX) {
@@ -349,34 +420,56 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
             }
         }
     }
+    let attempts = env.tunables.random_attempts();
+    if attempts > 64 {
+        return Err(ServerError::InvalidInput {
+            field: "random_attempts",
+        });
+    }
     let mut report = PhaseReport {
         examined: 0,
         applied: 0,
         carried: 0,
         rejected: 0,
     };
-    for key in keys {
-        if !ctx.read().ready_chunk(key) {
+    if active.is_empty() || attempts == 0 {
+        return Ok(report);
+    }
+    let keys: Cow<'_, [ChunkKey]> = if active.windows(2).all(|pair| pair[0] < pair[1]) {
+        Cow::Borrowed(active)
+    } else {
+        let mut owned = active.to_vec();
+        owned.sort_unstable();
+        owned.dedup();
+        Cow::Owned(owned)
+    };
+    let snow_precip_active = matches!(env.weather, Weather::Rain | Weather::Thunder);
+    let base_temp = climate_base(&env);
+    for &key in keys.as_ref() {
+        let Some(mut mask) =
+            ctx.read()
+                .random_tick_section_mask(key, snow_precip_active, |section| {
+                    let max_above_y = (-64 + (section as i32) * 16 + 16).min(319);
+                    climate_at_base(base_temp, max_above_y) <= 0.0
+                })
+        else {
             continue;
-        }
+        };
         let (base_x, base_z) = (key.pos.x() * 16, key.pos.z() * 16);
-        for section in 0..24 {
-            for cell in sample_cells(
-                env.seed,
-                env.next_tick,
-                key,
-                section,
-                env.tunables.random_attempts(),
-            )? {
+        while mask != 0 {
+            let section = mask.trailing_zeros() as u8;
+            mask &= mask - 1;
+            let section_hash = section_sample_hash(env.seed, env.next_tick, key, section);
+            let base_y = -64 + i32::from(section) * 16;
+            for attempt in 0..attempts {
+                let cell = sample_cell_at(section_hash, attempt);
                 let pos = BlockPos::new(
                     base_x + i32::from(cell & 15),
-                    -64 + i32::from(section) * 16 + i32::from(cell >> 8),
+                    base_y + i32::from(cell >> 8),
                     base_z + i32::from((cell >> 4) & 15),
                 );
                 report.examined += 1;
-                if settle(ctx, &env, key.dimension, pos) {
-                    report.applied += 1;
-                }
+                report.applied += settle(ctx, &env, base_temp, key.dimension, pos);
             }
         }
     }
@@ -384,31 +477,4 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::contracts::RuleTunables;
-
-    #[test]
-    fn climate_source_anchors() {
-        let mut env = EnvironmentState {
-            seed: 7,
-            next_tick: 0,
-            world_time: 7_800,
-            day_phase_offset: 0,
-            season_offset: 64_200,
-            weather: Weather::Clear,
-            weather_remaining: 0,
-            difficulty: 0,
-            tunables: RuleTunables::source_defaults(),
-        };
-        assert_eq!(climate(&env, 64), 30.0);
-        assert_eq!(climate(&env, 88), 0.0);
-        env.world_time = 4_200;
-        env.season_offset = 211_800;
-        assert_eq!(climate(&env, 64), -8.0);
-        env.world_time = 6_000;
-        env.season_offset = 282_000;
-        env.weather = Weather::Rain;
-        assert_eq!(climate(&env, 69), 0.75);
-    }
-}
+mod tests;

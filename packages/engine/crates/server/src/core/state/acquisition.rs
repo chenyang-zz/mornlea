@@ -133,6 +133,7 @@ impl<'a> TickContext<'a> {
         // Fixture replacement drops only this chunk's sparse owner off tick.
         self.blocks.take_chunk(chunk.key);
         self.changed.retain(|(key, _), _| *key != chunk.key);
+        self.support_queue.retain_not_chunk(chunk.key);
         self.dirty_chunks.remove(&chunk.key);
         self.drops.insert(
             chunk.key,

@@ -1,168 +1,415 @@
-//! Ordered support sweeps over this tick's successful block mutations.
-//!
-//! Each pass snapshots the committed changed-cell ledger on entry. Its own
-//! removals cannot recurse within the pass, while later passes see them.
+use std::collections::{BTreeSet, VecDeque};
 
-use domain::items::{ITEM_BED, ITEM_SAPLING, ITEM_TORCH};
-use domain::mining::is_snow_layer;
-use domain::{BlockPos, FiniteVec3, registered_block};
+use domain::blocks::{
+    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BED_HEAD_SOUTH, DIRT, DOOR_LOWER_FIRST, DOOR_LOWER_LAST,
+    DOOR_UPPER, SAPLING, SHORT_GRASS, TORCH_STANDING,
+};
+use domain::items::{ITEM_DOOR, ITEM_SAPLING, ITEM_TORCH};
+use domain::mining::{is_crop, is_farmland, is_snow_layer};
+use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3};
 use storage::ItemStack;
+use world::{SupportFace, SupportType};
 
 use crate::core::{
     contracts::{
-        BlockObservation, BlockWrite, DropBatch, DropSource, PhaseReport, RuleCall, RulePhase,
-        ServerError, SystemRule,
+        BlockObservation, BlockWrite, ChunkKey, DropBatch, DropSource, EnvironmentState,
+        PhaseReport, RuleCall, RulePhase, ServerError, SystemRule,
     },
     state::TickContext,
 };
 
-const AIR: u16 = 0;
-const STONE: u16 = 2;
-const DIRT: u16 = 3;
-const GRASS: u16 = 4;
-const SAND: u16 = 15;
-const GRAVEL: u16 = 16;
-const OAK_LOG: u16 = 17;
-const LEAVES: u16 = 19;
-const GLASS: u16 = 20;
-const SNOW_BLOCK: u16 = 25;
-const SHORT_GRASS: u16 = 84;
-const SAPLING: u16 = 89;
-const TORCH_FIRST: u16 = 71;
-const TORCH_LAST: u16 = 75;
-const BED_FIRST: u16 = 76;
-const BED_LAST: u16 = 83;
-
-pub(super) enum SnowSupport {
-    Ground,
-    Canopy,
-}
-
-pub(super) fn snow_support(block: u16) -> Option<SnowSupport> {
-    match block {
-        GRASS | DIRT | STONE | SAND | GRAVEL | SNOW_BLOCK => Some(SnowSupport::Ground),
-        OAK_LOG | LEAVES => Some(SnowSupport::Canopy),
-        _ => None,
-    }
-}
+const MAX_SUPPORT_STEPS: usize = 4096;
+const SMALL_QUEUE_LINEAR_LIMIT: usize = 32;
+const HORIZONTAL_OFFSETS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 fn offset(pos: BlockPos, dx: i32, dy: i32, dz: i32) -> Option<BlockPos> {
+    let x = pos.x().checked_add(dx)?;
     let y = pos.y().checked_add(dy)?;
-    (-64..320)
-        .contains(&y)
-        .then(|| BlockPos::new(pos.x().wrapping_add(dx), y, pos.z().wrapping_add(dz)))
+    let z = pos.z().checked_add(dz)?;
+    (-64..320).contains(&y).then(|| BlockPos::new(x, y, z))
 }
 
-fn plant(block: u16) -> bool {
-    (37..=44).contains(&block)
-        || (46..=61).contains(&block)
-        || block == SHORT_GRASS
-        || block == SAPLING
+fn single_stack(item: u16) -> Vec<ItemStack> {
+    vec![ItemStack {
+        item,
+        count: 1,
+        durability: 0,
+    }]
 }
 
-fn torch_solid(block: u16) -> bool {
-    registered_block(block)
-        && block != AIR
-        && !(27..=34).contains(&block)
-        && !plant(block)
-        && !(TORCH_FIRST..=TORCH_LAST).contains(&block)
-        && block != 70
-}
-
-fn bed_solid(block: u16) -> bool {
-    (35..=36).contains(&block)
-        || registered_block(block)
-            && block != AIR
-            && block != GLASS
-            && block != LEAVES
-            && !(27..=34).contains(&block)
-            && !plant(block)
-            && !(62..=70).contains(&block)
-}
-
-fn drop_batch(
-    ctx: &TickContext<'_>,
-    env: &crate::core::contracts::EnvironmentState,
-    target: BlockObservation,
-    item: u16,
-) -> DropBatch {
-    DropBatch {
-        source: DropSource::System {
-            rule: SystemRule::Support,
-            tick: ctx.read().tick(),
-            target: target.pos,
-        },
-        dimension: target.key.dimension,
-        origin: FiniteVec3::try_new([
-            target.pos.x() as f32 + 0.5,
-            target.pos.y() as f32 + 0.5,
-            target.pos.z() as f32 + 0.5,
-        ])
-        .expect("finite cell center"),
-        stacks: vec![ItemStack {
-            item,
-            count: 1,
-            durability: 0,
-        }],
-        pickup_delay: env.tunables.drop_pickup_delay_ticks(),
-    }
-}
-
-fn write_air(
-    ctx: &mut TickContext<'_>,
-    observed: BlockObservation,
-    item: Option<u16>,
-    env: &crate::core::contracts::EnvironmentState,
-    report: &mut PhaseReport,
-) {
-    let write = BlockWrite::try_new(observed, AIR).expect("air is registered");
-    let result = if let Some(item) = item {
-        let batch = drop_batch(ctx, env, observed, item);
-        ctx.transaction()
-            .try_system_with_drops(SystemRule::Support, vec![write], batch)
-    } else {
-        ctx.transaction()
-            .try_system(SystemRule::Support, vec![write])
-    };
-    match result {
-        Ok(outcome) => report.applied += outcome.changed.len(),
-        Err(_) => report.rejected += 1,
-    }
-}
-
-fn torch_support(pos: BlockPos, block: u16) -> Option<BlockPos> {
-    let (dx, dy, dz) = match block {
-        71 => (0, -1, 0),
-        72 => (-1, 0, 0),
-        73 => (1, 0, 0),
-        74 => (0, 0, -1),
-        75 => (0, 0, 1),
-        _ => return None,
-    };
-    offset(pos, dx, dy, dz)
-}
-
-fn bed_pair(pos: BlockPos, block: u16) -> Option<(BlockPos, BlockPos)> {
-    if !(BED_FIRST..=BED_LAST).contains(&block) {
+fn bed_counterpart(pos: BlockPos, block: u16) -> Option<(BlockPos, u16)> {
+    if !(BED_FOOT_SOUTH..=BED_HEAD_EAST).contains(&block) {
         return None;
     }
-    let dir = (block - BED_FIRST) % 4;
+    let dir = (block - BED_FOOT_SOUTH) % 4;
     let (dx, dz) = match dir {
         0 => (0, 1),
         1 => (-1, 0),
         2 => (0, -1),
         _ => (1, 0),
     };
-    if block < 80 {
-        Some((pos, offset(pos, dx, 0, dz)?))
+    if block < BED_HEAD_SOUTH {
+        Some((offset(pos, dx, 0, dz)?, block + 4))
     } else {
-        Some((offset(pos, -dx, 0, -dz)?, pos))
+        Some((offset(pos, -dx, 0, -dz)?, block - 4))
     }
 }
 
-/// Settles unsupported plants, snow, torches, and beds after earlier block writers.
-/// The four snapshots mirror the fixed Go order; only attempted atomic write
-/// refusals enter `rejected`, and no gameplay event is published here.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SupportQueue {
+    queue: VecDeque<(Dimension, BlockPos)>,
+    queued: Option<BTreeSet<(Dimension, BlockPos)>>,
+}
+
+impl SupportQueue {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    pub(crate) fn push(&mut self, dim: Dimension, pos: BlockPos) {
+        let entry = (dim, pos);
+        if let Some(set) = &mut self.queued {
+            if set.insert(entry) {
+                self.queue.push_back(entry);
+            }
+            return;
+        }
+        if self.queue.contains(&entry) {
+            return;
+        }
+        if self.queue.len() >= SMALL_QUEUE_LINEAR_LIMIT {
+            let mut set: BTreeSet<_> = self.queue.iter().copied().collect();
+            set.insert(entry);
+            self.queued = Some(set);
+        }
+        self.queue.push_back(entry);
+    }
+
+    pub(crate) fn pop(&mut self) -> Option<(Dimension, BlockPos)> {
+        let entry = self.queue.pop_front()?;
+        if self.queue.is_empty() {
+            self.queued = None;
+            self.queue = VecDeque::new();
+        } else if let Some(set) = &mut self.queued {
+            set.remove(&entry);
+        }
+        Some(entry)
+    }
+
+    pub(crate) fn retain_not_chunk(&mut self, key: ChunkKey) {
+        if self.queue.is_empty() {
+            return;
+        }
+        let keep = |&(dim, pos): &(Dimension, BlockPos)| {
+            dim != key.dimension || ChunkPos::new(pos.x() >> 4, pos.z() >> 4) != key.pos
+        };
+        self.queue.retain(keep);
+        if self.queue.is_empty() {
+            self.queued = None;
+            self.queue = VecDeque::new();
+        } else if self.queue.len() < SMALL_QUEUE_LINEAR_LIMIT {
+            self.queued = None;
+        } else if let Some(set) = &mut self.queued {
+            set.retain(keep);
+        }
+    }
+}
+
+struct SupportSweep<'a, 'b> {
+    ctx: &'a mut TickContext<'b>,
+    env: &'a EnvironmentState,
+    pending: SupportQueue,
+    report: PhaseReport,
+}
+
+impl<'a, 'b> SupportSweep<'a, 'b> {
+    fn new(ctx: &'a mut TickContext<'b>, env: &'a EnvironmentState, pending: SupportQueue) -> Self {
+        Self {
+            ctx,
+            env,
+            pending,
+            report: PhaseReport {
+                examined: 0,
+                applied: 0,
+                carried: 0,
+                rejected: 0,
+            },
+        }
+    }
+
+    fn enqueue(&mut self, dim: Dimension, pos: BlockPos) {
+        self.pending.push(dim, pos);
+    }
+
+    fn drop_batch(&self, target: BlockObservation, stacks: Vec<ItemStack>) -> DropBatch {
+        DropBatch {
+            source: DropSource::System {
+                rule: SystemRule::Support,
+                tick: self.ctx.read().tick(),
+                target: target.pos,
+            },
+            dimension: target.key.dimension,
+            origin: FiniteVec3::try_new([
+                target.pos.x() as f32 + 0.5,
+                target.pos.y() as f32 + 0.5,
+                target.pos.z() as f32 + 0.5,
+            ])
+            .expect("finite cell center"),
+            stacks,
+            pickup_delay: self.env.tunables.drop_pickup_delay_ticks(),
+        }
+    }
+
+    fn write_batch(
+        &mut self,
+        writes: Vec<BlockWrite>,
+        drop: Option<(BlockObservation, Vec<ItemStack>)>,
+    ) -> bool {
+        let result = if let Some((anchor, stacks)) = drop {
+            let batch = self.drop_batch(anchor, stacks);
+            self.ctx
+                .transaction()
+                .try_system_with_drops(SystemRule::Support, writes, batch)
+        } else {
+            self.ctx
+                .transaction()
+                .try_system(SystemRule::Support, writes)
+        };
+        match result {
+            Ok(outcome) => {
+                self.report.applied += outcome.changed.len();
+                true
+            }
+            Err(_) => {
+                self.report.rejected += 1;
+                false
+            }
+        }
+    }
+
+    fn write_block(
+        &mut self,
+        observed: BlockObservation,
+        replacement: u16,
+        stacks: Option<Vec<ItemStack>>,
+    ) -> bool {
+        let write = BlockWrite::try_new(observed, replacement).expect("registered replacement");
+        self.write_batch(vec![write], stacks.map(|s| (observed, s)))
+    }
+
+    fn face_sturdy(
+        &self,
+        dim: Dimension,
+        pos: BlockPos,
+        block: u16,
+        face: SupportFace,
+        kind: SupportType,
+    ) -> bool {
+        world::is_face_sturdy(
+            block,
+            || offset(pos, 0, -1, 0).and_then(|below| self.ctx.read().block(dim, below)),
+            face,
+            kind,
+        )
+    }
+
+    fn settle_below(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
+        let Some(below_pos) = offset(pos, 0, -1, 0) else {
+            return;
+        };
+        let Some(below_block) = self.ctx.read().block(dim, below_pos) else {
+            return;
+        };
+        if is_farmland(below_block) && !world::farmland_survives_under(cur_block) {
+            if let Some(below_obs) = self.ctx.read().observation(dim, below_pos)
+                && self.write_block(below_obs, DIRT, None)
+            {
+                self.enqueue(dim, below_pos);
+            }
+        } else if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&below_block)
+            && cur_block != DOOR_UPPER
+            && let Some(below_obs) = self.ctx.read().observation(dim, below_pos)
+            && self.write_block(below_obs, AIR, Some(single_stack(ITEM_DOOR)))
+        {
+            self.enqueue(dim, below_pos);
+        }
+    }
+
+    fn settle_above(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
+        let Some(above_pos) = offset(pos, 0, 1, 0) else {
+            return;
+        };
+        let Some(above_block) = self.ctx.read().block(dim, above_pos) else {
+            return;
+        };
+        let mut cleared_above = false;
+        match above_block {
+            SHORT_GRASS if !world::supports_short_grass(cur_block) => {
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above = self.write_block(above_obs, AIR, None);
+                }
+            }
+            block if is_snow_layer(block) && world::snow_support(cur_block).is_none() => {
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above = self.write_block(above_obs, AIR, None);
+                }
+            }
+            SAPLING if !world::supports_sapling(cur_block) => {
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above =
+                        self.write_block(above_obs, AIR, Some(single_stack(ITEM_SAPLING)));
+                }
+            }
+            block if is_crop(block) && !world::supports_crop(cur_block) => {
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    let stacks = crate::rules::crops::environment_plant_outputs(
+                        self.env.seed,
+                        self.ctx.read().tick(),
+                        dim,
+                        above_pos,
+                        block,
+                    );
+                    cleared_above = self.write_block(above_obs, AIR, stacks);
+                }
+            }
+            DOOR_LOWER_FIRST..=DOOR_LOWER_LAST
+                if !self.face_sturdy(dim, pos, cur_block, SupportFace::Up, SupportType::Full) =>
+            {
+                let Some(above_obs) = self.ctx.read().observation(dim, above_pos) else {
+                    return;
+                };
+                let mut writes = vec![BlockWrite::try_new(above_obs, AIR).expect("air")];
+                let mut cleared = vec![above_pos];
+                if let Some(upper_pos) = offset(above_pos, 0, 1, 0)
+                    && let Some(upper_obs) = self.ctx.read().observation(dim, upper_pos)
+                    && upper_obs.block == DOOR_UPPER
+                {
+                    writes.push(BlockWrite::try_new(upper_obs, AIR).expect("air"));
+                    cleared.push(upper_pos);
+                }
+                if self.write_batch(writes, Some((above_obs, single_stack(ITEM_DOOR)))) {
+                    for cleared_pos in cleared {
+                        self.enqueue(dim, cleared_pos);
+                    }
+                }
+            }
+            DOOR_UPPER if !(DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&cur_block) => {
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above = self.write_block(above_obs, AIR, None);
+                }
+            }
+            TORCH_STANDING
+                if !self.face_sturdy(dim, pos, cur_block, SupportFace::Up, SupportType::Center) =>
+            {
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above =
+                        self.write_block(above_obs, AIR, Some(single_stack(ITEM_TORCH)));
+                }
+            }
+            _ => {}
+        }
+        if cleared_above {
+            self.enqueue(dim, above_pos);
+        }
+    }
+
+    fn settle_horizontal(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
+        for (dx, dz) in HORIZONTAL_OFFSETS {
+            let Some(neighbor_pos) = offset(pos, dx, 0, dz) else {
+                continue;
+            };
+            let Some(neighbor_block) = self.ctx.read().block(dim, neighbor_pos) else {
+                continue;
+            };
+            if let Some(attachment) = world::torch_attachment(neighbor_block) {
+                let (adx, ady, adz) = attachment.support_offset;
+                if offset(neighbor_pos, adx, ady, adz) == Some(pos)
+                    && !self.face_sturdy(
+                        dim,
+                        pos,
+                        cur_block,
+                        attachment.required_support_face,
+                        attachment.support_type,
+                    )
+                    && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
+                    && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
+                {
+                    self.enqueue(dim, neighbor_pos);
+                }
+            } else if let Some((counterpart_pos, expected_block)) =
+                bed_counterpart(neighbor_pos, neighbor_block)
+                && counterpart_pos == pos
+                && cur_block != expected_block
+                && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
+                && self.write_block(neighbor_obs, AIR, None)
+            {
+                self.enqueue(dim, neighbor_pos);
+            }
+        }
+    }
+
+    fn settle_door_upper_torches(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
+        let Some(above_pos) = offset(pos, 0, 1, 0) else {
+            return;
+        };
+        if self.ctx.read().block(dim, above_pos) != Some(DOOR_UPPER) {
+            return;
+        }
+        for (dx, dz) in HORIZONTAL_OFFSETS {
+            let Some(neighbor_pos) = offset(above_pos, dx, 0, dz) else {
+                continue;
+            };
+            let Some(neighbor_block) = self.ctx.read().block(dim, neighbor_pos) else {
+                continue;
+            };
+            if let Some(attachment) = world::torch_attachment(neighbor_block)
+                && offset(
+                    neighbor_pos,
+                    attachment.support_offset.0,
+                    attachment.support_offset.1,
+                    attachment.support_offset.2,
+                ) == Some(above_pos)
+                && !world::is_face_sturdy(
+                    DOOR_UPPER,
+                    || Some(cur_block),
+                    attachment.required_support_face,
+                    attachment.support_type,
+                )
+                && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
+                && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
+            {
+                self.enqueue(dim, neighbor_pos);
+            }
+        }
+    }
+
+    fn run(mut self) -> (PhaseReport, SupportQueue) {
+        while self.report.examined < MAX_SUPPORT_STEPS {
+            let Some((dim, pos)) = self.pending.pop() else {
+                break;
+            };
+            self.report.examined += 1;
+            let Some(cur_block) = self.ctx.read().block(dim, pos) else {
+                continue;
+            };
+            self.settle_below(dim, pos, cur_block);
+            self.settle_above(dim, pos, cur_block);
+            self.settle_horizontal(dim, pos, cur_block);
+            if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&cur_block) {
+                self.settle_door_upper_torches(dim, pos, cur_block);
+            }
+        }
+        self.report.carried = self.pending.len();
+        (self.report, self.pending)
+    }
+}
+
+/// Settles unsupported blocks and paired-block integrity after earlier writers.
+/// Propagates in bounded deterministic FIFO order from carried and changed cells.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.phase != RulePhase::Support
         || call.actor.is_some()
@@ -171,131 +418,32 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     {
         return Err(ServerError::InvalidInput { field: "support" });
     }
+    if ctx.read().environment().is_none() {
+        return Err(ServerError::InvalidInput {
+            field: "environment",
+        });
+    }
+    if !ctx.has_pending_support_work() {
+        return Ok(PhaseReport {
+            examined: 0,
+            applied: 0,
+            carried: 0,
+            rejected: 0,
+        });
+    }
     let env = ctx
         .read()
         .environment()
         .cloned()
-        .ok_or(ServerError::InvalidInput {
-            field: "environment",
-        })?;
-    let mut report = PhaseReport {
-        examined: 0,
-        applied: 0,
-        carried: 0,
-        rejected: 0,
-    };
-    for pass in 0..4 {
-        let changes = ctx.changed_blocks();
-        report.examined += changes.len();
-        for changed in changes {
-            let dim = changed.key.dimension;
-            let pos = changed.pos;
-            match pass {
-                0 => {
-                    let Some(above) = offset(pos, 0, 1, 0) else {
-                        continue;
-                    };
-                    let Some(target) = ctx.read().observation(dim, above) else {
-                        continue;
-                    };
-                    if target.block != SHORT_GRASS && !is_snow_layer(target.block) {
-                        continue;
-                    }
-                    let Some(base) = ctx.read().block(dim, pos) else {
-                        continue;
-                    };
-                    let supported = match target.block {
-                        SHORT_GRASS => base == GRASS,
-                        _ => snow_support(base).is_some(),
-                    };
-                    if !supported {
-                        write_air(ctx, target, None, &env, &mut report);
-                    }
-                }
-                1 => {
-                    let Some(above) = offset(pos, 0, 1, 0) else {
-                        continue;
-                    };
-                    let Some(target) = ctx.read().observation(dim, above) else {
-                        continue;
-                    };
-                    if target.block != SAPLING {
-                        continue;
-                    }
-                    if ctx
-                        .read()
-                        .block(dim, pos)
-                        .is_some_and(|block| block != DIRT && block != GRASS)
-                    {
-                        write_air(ctx, target, Some(ITEM_SAPLING), &env, &mut report);
-                    }
-                }
-                2 => {
-                    for (dx, dy, dz) in [
-                        (1, 0, 0),
-                        (-1, 0, 0),
-                        (0, 1, 0),
-                        (0, -1, 0),
-                        (0, 0, 1),
-                        (0, 0, -1),
-                    ] {
-                        let Some(neighbor) = offset(pos, dx, dy, dz) else {
-                            continue;
-                        };
-                        let Some(target) = ctx.read().observation(dim, neighbor) else {
-                            continue;
-                        };
-                        if torch_support(neighbor, target.block) != Some(pos) {
-                            continue;
-                        }
-                        if ctx.read().block(dim, pos).is_some_and(torch_solid) {
-                            continue;
-                        }
-                        write_air(ctx, target, Some(ITEM_TORCH), &env, &mut report);
-                    }
-                }
-                _ => {
-                    let Some(above) = offset(pos, 0, 1, 0) else {
-                        continue;
-                    };
-                    let Some(target) = ctx.read().observation(dim, above) else {
-                        continue;
-                    };
-                    if !(BED_FIRST..=BED_LAST).contains(&target.block) {
-                        continue;
-                    }
-                    if !ctx
-                        .read()
-                        .block(dim, pos)
-                        .is_some_and(|block| !bed_solid(block))
-                    {
-                        continue;
-                    }
-                    let Some((foot, head)) = bed_pair(above, target.block) else {
-                        continue;
-                    };
-                    let (Some(foot), Some(head)) = (
-                        ctx.read().observation(dim, foot),
-                        ctx.read().observation(dim, head),
-                    ) else {
-                        continue;
-                    };
-                    let writes = vec![
-                        BlockWrite::try_new(foot, AIR).expect("air"),
-                        BlockWrite::try_new(head, AIR).expect("air"),
-                    ];
-                    let batch = drop_batch(ctx, &env, target, ITEM_BED);
-                    match ctx.transaction().try_system_with_drops(
-                        SystemRule::Support,
-                        writes,
-                        batch,
-                    ) {
-                        Ok(outcome) => report.applied += outcome.changed.len(),
-                        Err(_) => report.rejected += 1,
-                    }
-                }
-            }
-        }
+        .expect("environment validated above");
+    let mut pending = ctx.take_support_queue();
+    for (dim, pos) in ctx.changed_block_coords() {
+        pending.push(dim, pos);
     }
+    let (report, pending) = SupportSweep::new(ctx, &env, pending).run();
+    ctx.restore_support_queue(pending);
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests;

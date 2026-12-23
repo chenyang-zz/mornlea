@@ -119,9 +119,6 @@ fn resolve_place_inner(
     if target_observed.block != AIR && (is_crop(form) || is_sapling(form) || is_torch(form)) {
         return Err(Refused(RejectReason::InvalidBlock));
     }
-    // Door and bed footprint cells and supports are prefetched before any
-    // write is built (`tryPlaceDoor`, `packages/server/sim/entity/door.go`;
-    // `tryPlaceBed`, `packages/server/sim/entity/bed.go`).
     let facing = yaw_to_facing(look.yaw());
     let mut writes = Vec::with_capacity(2);
     if is_door(form) {
@@ -132,7 +129,7 @@ fn resolve_place_inner(
         if target_observed.block != AIR || upper_observed.block != AIR {
             return Err(Refused(RejectReason::Occupied));
         }
-        require_support(
+        require_door_support(
             view,
             basis.dimension,
             BlockPos::new(target.x(), target.y() - 1, target.z()),
@@ -149,27 +146,9 @@ fn resolve_place_inner(
         if target_observed.block != AIR || head_observed.block != AIR {
             return Err(Refused(RejectReason::Occupied));
         }
-        // Both support reads precede eligibility, including an unsuitable first cell.
-        let foot_support = placement_support_block(
-            view,
-            basis.dimension,
-            BlockPos::new(target.x(), target.y() - 1, target.z()),
-        )
-        .map_err(PlacementResolveFailure::from_preflight)?;
-        let head_support = placement_support_block(
-            view,
-            basis.dimension,
-            BlockPos::new(head.x(), head.y() - 1, head.z()),
-        )
-        .map_err(PlacementResolveFailure::from_preflight)?;
-        if !solid_support(foot_support) || !solid_support(head_support) {
-            return Err(Refused(RejectReason::InvalidBlock));
-        }
         writes.push(placement_write(target_observed, bed_foot_id(facing))?);
         writes.push(placement_write(head_observed, bed_head_id(facing))?);
     } else {
-        // Torches have no generic collision boxes but reserve their full cell
-        // before support admission (`torchCellOverlapsPlayer` in Go).
         if is_torch(form)
             && shape_overlaps_body(
                 [[0.0; 3], [1.0; 3]],

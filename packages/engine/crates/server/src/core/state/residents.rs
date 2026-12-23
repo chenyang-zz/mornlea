@@ -25,6 +25,7 @@ pub struct ResidentTickState {
     pub(super) container_chunks: BTreeMap<ChunkKey, ContainerState>,
     /// Accepted writes retained until a successful tick finalizes their keys.
     pub(super) dirty_chunks: BTreeSet<ChunkKey>,
+    pub(super) support_queue: SupportQueue,
 }
 
 impl ResidentTickState {

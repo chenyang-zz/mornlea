@@ -3145,13 +3145,12 @@ fn plant_missing_support_refuses_without_publication() {
 }
 
 #[test]
-fn torch_standing_rejects_zero_collision_support_and_accepts_source_boxes() {
+fn torch_standing_requires_center_sturdy_top_face() {
     let rejected = [
-        37, 44, 46, 53, 54, 61, 84, 89, 71, 72, 73, 74, 75, 85, 86, 87, 88, 70,
+        19, 35, 36, 37, 44, 46, 53, 54, 61, 62, 64, 66, 68, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+        80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
     ];
-    let accepted = [
-        STONE, 19, 20, 35, 36, 76, 77, 78, 79, 80, 81, 82, 83, 62, 64, 66, 68,
-    ];
+    let accepted = [STONE, 20];
     for (support, refusal) in rejected
         .into_iter()
         .map(|block| (block, Some(RejectReason::InvalidBlock)))

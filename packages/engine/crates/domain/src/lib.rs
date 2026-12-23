@@ -8,6 +8,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod blocks;
 mod event;
 mod identity;
 mod input;
