@@ -14,11 +14,11 @@ fn base_mob(id: u64) -> HostileMob {
         health: 1.0,
         attack_cooldown: 0,
         hurt_cooldown: 0,
-        burn_cooldown: 0,
+        fire_ticks: 0,
         has_target: false,
         player_id: PlayerId::from_bytes([0; 16]),
         next_repath_ticks: 0,
-        distant_ticks: 0,
+        no_action_ticks: 0,
         kind: 0,
     }
 }
@@ -134,23 +134,27 @@ fn cooldown_twenty_accepted_twenty_one_rejected() {
     let mut ok = base_mob(1);
     ok.attack_cooldown = 20;
     ok.hurt_cooldown = 20;
-    ok.burn_cooldown = 20;
     encode_hostile_mobs(&valid_save(vec![ok])).expect("cooldown 20");
 
-    let mut bad = base_mob(2);
-    bad.attack_cooldown = 21;
-    assert!(encode_hostile_mobs(&valid_save(vec![bad])).is_err());
+    let mut bad_attack = base_mob(2);
+    bad_attack.attack_cooldown = 21;
+    assert!(encode_hostile_mobs(&valid_save(vec![bad_attack])).is_err());
+
+    let mut bad_hurt = base_mob(3);
+    bad_hurt.hurt_cooldown = 21;
+    assert!(encode_hostile_mobs(&valid_save(vec![bad_hurt])).is_err());
 }
 
 #[test]
-fn distant_ticks_six_hundred_accepted_six_hundred_one_rejected() {
-    let mut ok = base_mob(1);
-    ok.distant_ticks = 600;
-    encode_hostile_mobs(&valid_save(vec![ok])).expect("distant 600");
-
-    let mut bad = base_mob(2);
-    bad.distant_ticks = 601;
-    assert!(encode_hostile_mobs(&valid_save(vec![bad])).is_err());
+fn fire_ticks_and_no_action_ticks_preserve_full_u16_domain() {
+    for (fire_ticks, no_action_ticks) in [(0, 0), (160, 601), (u16::MAX, u16::MAX)] {
+        let mut mob = base_mob(1);
+        mob.fire_ticks = fire_ticks;
+        mob.no_action_ticks = no_action_ticks;
+        let encoded = encode_hostile_mobs(&valid_save(vec![mob.clone()])).expect("encode");
+        let decoded = decode_hostile_mobs(&encoded).expect("decode");
+        assert_eq!(decoded.records[0], mob);
+    }
 }
 
 #[test]
@@ -202,7 +206,7 @@ fn next_repath_ticks_max_preserved() {
 fn buffer_canaries_at_exact_encoded_length() {
     let save = valid_save(vec![base_mob(1)]);
     let n = hostile_mobs_encoded_len(&save).expect("length");
-    assert_eq!(n, 24 + 76);
+    assert_eq!(n, 24 + 77);
     let expected = encode_hostile_mobs(&save).expect("encode");
 
     let mut short = vec![0xA5; n - 1];

@@ -315,22 +315,6 @@ impl AuthorityState {
         self.residents.ready.get(&key).map(|chunk| chunk.revision)
     }
 
-    /// The transient grazing observation of one passive actor.
-    pub(crate) fn resident_grazing(&self, id: domain::PassiveId) -> bool {
-        self.residents
-            .runtimes
-            .get(&ActorKey::Passive(id))
-            .is_some_and(|runtime| {
-                matches!(
-                    &runtime.aux,
-                    ActorAux::Passive {
-                        graze_at: Some(_),
-                        ..
-                    }
-                )
-            })
-    }
-
     /// Builds the wire-shaped chunk snapshot event of one Ready column from
     /// the authoritative body. The sections equal the committed blocks; a
     /// column that cannot cross the checked network boundary yields no event

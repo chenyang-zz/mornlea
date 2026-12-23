@@ -84,7 +84,6 @@ pub enum SystemRule {
     RandomBlock,
     Support,
     Footprint,
-    PassiveGraze(PassiveId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

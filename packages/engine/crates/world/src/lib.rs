@@ -7,6 +7,7 @@ use engine::native::worldgen::seeded_params;
 
 pub mod block_support;
 pub mod fluid_rules;
+pub mod mob_rules;
 pub mod ray_shapes;
 pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, door_lower_slab_face,
@@ -18,6 +19,11 @@ pub use fluid_rules::{
     WATER_FALLING_BLOCK, WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info,
     blocks_fluid_flow, fluid_camera_height_at, fluid_cell_info, fluid_height_at, fluid_own_height,
     is_fluid_solid_wall_face, is_fluid_washable_non_water, water_state_to_block,
+};
+pub use mob_rules::{
+    block_emission, block_light_attenuation, blocks_direct_sky, is_animal_spawn_surface,
+    is_block_opaque, is_bright_for_animal, is_dark_enough_for_monster, is_daylight,
+    is_monster_spawn_surface, is_valid_mob_spawn_clearance, lightmap_brightness, sky_darken,
 };
 pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_water, is_water_source};
 

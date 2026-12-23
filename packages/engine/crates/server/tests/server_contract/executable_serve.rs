@@ -257,7 +257,7 @@ fn serve_cross_peer_remote_player_despawn() {
             velocity: [0.0; 3],
             on_ground: false,
             yaw: 0.5,
-            health: 17.0,
+            health: 7.0,
         }],
     };
     fs::write(

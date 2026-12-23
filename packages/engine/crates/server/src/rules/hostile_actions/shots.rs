@@ -1,15 +1,43 @@
 use super::*;
 
-/// Settles one admitted shot through the accepted ports: the shard spawns
-/// with an ID from the derive port, and on success the 40-cooldown stages.
-/// A stale candidate (kind, liveness or cooldown changed) or a refused
-/// spawn stages nothing, consumes no cooldown, and never blocks the other
-/// intents.
+pub(super) fn apply_bow_update(
+    ctx: &mut TickContext<'_>,
+    update: BowStateUpdate,
+) -> Result<(), ServerError> {
+    let runtime = {
+        let view = ctx.read();
+        let Some(record) = view.actor(update.key) else {
+            return Ok(());
+        };
+        if record.lifecycle != ActorLifecycle::Active {
+            return Ok(());
+        }
+        let ActorBody::Hostile(body) = &record.body else {
+            return Ok(());
+        };
+        if HostileKind::from_wire(body.kind) != Some(HostileKind::BoneThrower) || body.health <= 0.0
+        {
+            return Ok(());
+        }
+        let mut rt = runtime_for(&view, update.key, body);
+        if let ActorAux::Hostile(aux) = &mut rt.aux {
+            aux.see_time = update.see_time;
+            aux.bow_draw_ticks = update.bow_draw_ticks;
+            aux.attack_time = update.attack_time;
+        }
+        rt
+    };
+    ctx.stage(RuleEffect::Runtime(runtime))
+        .map_err(|_| ServerError::Internal {
+            invariant: "hostile bow staging",
+        })
+}
+
 pub(super) fn settle_shot(
     ctx: &mut TickContext<'_>,
     shot: &ShotStaging,
 ) -> Result<bool, ServerError> {
-    let (kind, health, distant_ticks, burn_cooldown) = {
+    let body = {
         let view = ctx.read();
         let Some(record) = view.actor(shot.key) else {
             return Ok(false);
@@ -20,17 +48,13 @@ pub(super) fn settle_shot(
         let ActorBody::Hostile(body) = &record.body else {
             return Ok(false);
         };
-        (
-            body.kind,
-            body.health,
-            body.distant_ticks,
-            body.burn_cooldown,
-        )
+        body.clone()
     };
-    if kind != HURLER || health <= 0.0 {
+    if HostileKind::from_wire(body.kind) != Some(HostileKind::BoneThrower) || body.health <= 0.0 {
         return Ok(false);
     }
-    if hostile_cooldown(&ctx.read(), shot.key) != 0 {
+    let current_aux = hostile_aux(&ctx.read(), shot.key, &body);
+    if current_aux.bow_draw_ticks < BOW_DRAW_TICKS {
         return Ok(false);
     }
     let environment = ctx
@@ -48,6 +72,7 @@ pub(super) fn settle_shot(
         ctx.read().tick(),
         shot.hostile_id,
         shot.aim,
+        shot.difficulty,
     ))
     .map_err(|_| ServerError::Internal {
         invariant: "hostile shot velocity",
@@ -77,23 +102,35 @@ pub(super) fn settle_shot(
     if projectiles::spawn(ctx, record).is_err() {
         return Ok(false);
     }
-    let runtime = match ctx.read().runtime(shot.key) {
-        Some(current) => {
-            let mut staged = current.clone();
-            if let ActorAux::Hostile { shoot_cooldown, .. } = &mut staged.aux {
-                *shoot_cooldown = SHOT_COOLDOWN;
-            }
-            staged
-        }
+    let mut runtime = runtime_for(&ctx.read(), shot.key, &body);
+    if let ActorAux::Hostile(aux) = &mut runtime.aux {
+        aux.see_time = shot.see_time;
+        aux.bow_draw_ticks = 0;
+        aux.attack_time = shot.attack_time;
+    }
+    ctx.stage(RuleEffect::Runtime(runtime))
+        .map_err(|_| ServerError::Internal {
+            invariant: "hostile shot staging",
+        })?;
+    Ok(true)
+}
+
+fn runtime_for(
+    view: &AuthorityReadView<'_>,
+    key: ActorKey,
+    body: &storage::HostileMob,
+) -> ActorRuntime {
+    match view.runtime(key) {
+        Some(current) => current.clone(),
         None => ActorRuntime {
-            key: shot.key,
+            key,
             controls: None,
             locomotion: domain::LocomotionState::default(),
             has_view: false,
             reset: false,
             combat: Default::default(),
             hurt_cooldown: 0,
-            burn_cooldown: u32::from(burn_cooldown),
+            burn_cooldown: 0,
             air_supply: 0,
             fall_distance: 0.0,
             exhaustion: 0.0,
@@ -104,26 +141,30 @@ pub(super) fn settle_shot(
             bow: None,
             path: None,
             drag: None,
-            aux: ActorAux::Hostile {
-                distant_ticks,
-                shoot_cooldown: SHOT_COOLDOWN,
-                fresh: false,
-            },
+            aux: ActorAux::Hostile(HostileAux::restored(body.no_action_ticks, body.fire_ticks)),
         },
-    };
-    ctx.stage(RuleEffect::Runtime(runtime))
-        .map_err(|_| ServerError::Internal {
-            invariant: "hostile shot staging",
-        })?;
-    Ok(true)
+    }
 }
-/// Folds the normalized aim into a shard velocity: yaw/pitch plus the
-/// deterministic spread offsets, pitch clamped, speed rebuilt
-/// (`hostileShardVelocity`).
-pub(super) fn shard_velocity(seed: i64, tick: u64, id: u64, aim: [f32; 3]) -> [f32; 3] {
+
+fn difficulty_level(difficulty: SurvivalDifficulty) -> f32 {
+    match difficulty {
+        SurvivalDifficulty::Peaceful => 0.0,
+        SurvivalDifficulty::Easy => 1.0,
+        SurvivalDifficulty::Normal => 2.0,
+        SurvivalDifficulty::Hard => 3.0,
+    }
+}
+
+fn shard_velocity(
+    seed: i64,
+    tick: u64,
+    id: u64,
+    aim: [f32; 3],
+    difficulty: SurvivalDifficulty,
+) -> [f32; 3] {
     let yaw = f64::from(-aim[0]).atan2(f64::from(-aim[2])) as f32;
     let pitch = f64::from(aim[1]).clamp(-1.0, 1.0).asin() as f32;
-    let (yaw_offset, pitch_offset) = shot_spread(seed, tick, id);
+    let (yaw_offset, pitch_offset) = shot_spread(seed, tick, id, difficulty);
     let yaw = normalize_yaw(yaw + yaw_offset);
     let pitch = (pitch + pitch_offset).clamp(-QUARTER_PI, QUARTER_PI);
     let direction = look_direction(yaw, pitch);
@@ -133,70 +174,45 @@ pub(super) fn shard_velocity(seed: i64, tick: u64, id: u64, aim: [f32; 3]) -> [f
         direction[2] * SHOT_SPEED,
     ]
 }
-/// Deterministic shot spread from seed, executing tick and hostile ID
-/// (`HostileShotSpread`): two independent uniform offsets within the fixed
-/// bound, no process randomness.
-pub(super) fn shot_spread(seed: i64, tick: u64, id: u64) -> (f32, f32) {
+
+/// Horizon `rangedAttackUncertainty` (`undead.rs:285`): `14 - 4 * difficulty_level`
+/// (`Easy = 10`, `Normal = 6`, `Hard = 2`) scaled by `0.0075` rad/component.
+fn shot_spread(seed: i64, tick: u64, id: u64, difficulty: SurvivalDifficulty) -> (f32, f32) {
+    let uncertainty = (14.0 - 4.0 * difficulty_level(difficulty)).max(0.0);
+    let bound = uncertainty * SPREAD_PER_UNCERTAINTY;
     let hash = splitmix64(splitmix64(splitmix64((seed as u64) ^ SPREAD_SALT) ^ tick) ^ id);
-    (spread_offset(hash), spread_offset(splitmix64(hash)))
+    (
+        spread_offset(hash, bound),
+        spread_offset(splitmix64(hash), bound),
+    )
 }
-/// Maps one draw into the symmetric uniform bound.
-pub(super) fn spread_offset(hash: u64) -> f32 {
+
+fn spread_offset(hash: u64, bound: f32) -> f32 {
     let unit = (hash & (SPREAD_QUANTUM - 1)) as f32 / SPREAD_QUANTUM as f32;
-    (unit * 2.0 - 1.0) * SPREAD_MAX_RADIANS
+    (unit * 2.0 - 1.0) * bound
 }
-/// The pre-step shoot cooldown: the staged runtime transient, or ready when
-/// no runtime was staged (restored records refire immediately).
-pub(super) fn hostile_cooldown(view: &AuthorityReadView<'_>, key: ActorKey) -> u32 {
-    view.runtime(key).map_or(0, |runtime| match runtime.aux {
-        ActorAux::Hostile { shoot_cooldown, .. } => shoot_cooldown,
-        _ => 0,
-    })
+
+pub(super) fn hostile_aux(
+    view: &AuthorityReadView<'_>,
+    key: ActorKey,
+    body: &storage::HostileMob,
+) -> HostileAux {
+    match view.runtime(key).map(|rt| &rt.aux) {
+        Some(ActorAux::Hostile(aux)) => *aux,
+        _ => HostileAux::restored(body.no_action_ticks, body.fire_ticks),
+    }
 }
-/// Whether the pre-step runtime still marks the hostile freshly spawned.
+
 pub(super) fn hostile_fresh(view: &AuthorityReadView<'_>, key: ActorKey) -> bool {
     view.runtime(key).is_some_and(|runtime| match runtime.aux {
-        ActorAux::Hostile { fresh, .. } => fresh,
+        ActorAux::Hostile(aux) => aux.fresh,
         _ => false,
     })
 }
-/// Sort key for ascending-ID planning order.
+
 pub(super) fn hostile_id_of(record: &crate::core::contracts::ActorRecord) -> u64 {
     match &record.body {
         ActorBody::Hostile(body) => body.id,
         _ => u64::MAX,
     }
-}
-/// Squared horizontal distance, the only comparison domain the radius rules
-/// use (`horizontalDistanceSq` in `hostile.go`).
-pub(super) fn horizontal_distance_sq(from: [f32; 3], to: [f32; 3]) -> f32 {
-    let dx = to[0] - from[0];
-    let dz = to[2] - from[2];
-    dx * dx + dz * dz
-}
-/// Reject an unrepresentable eye cell before the numerical ray can alias it.
-pub(super) fn floor_to_i32(value: f32) -> Result<i32, ServerError> {
-    let floored = f64::from(value).floor();
-    if !floored.is_finite() || !((i32::MIN as f64)..=(i32::MAX as f64)).contains(&floored) {
-        Err(ServerError::InvalidInput { field: "actor" })
-    } else {
-        Ok(floored as i32)
-    }
-}
-/// Yaw normalization mirror (`normalizeYaw` in
-/// `packages/server/sim/entity/placement.go`): into [-pi, pi).
-pub(super) fn normalize_yaw(yaw: f32) -> f32 {
-    let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
-    if normalized < 0.0 {
-        normalized += 2.0 * std::f64::consts::PI;
-    }
-    (normalized - std::f64::consts::PI) as f32
-}
-/// The repository's shared SplitMix64 mixer (`sampler.SplitMix64` in
-/// `packages/server/updates/sampler.go`).
-pub(super) fn splitmix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
 }

@@ -96,7 +96,7 @@ pub(super) fn freeze_with_limits(
             mut next_combat,
         ) = match (&actor.body, key) {
             (ActorBody::Hostile(body), ActorKey::Hostile(_)) => {
-                if !matches!(runtime.aux, ActorAux::Hostile { .. }) {
+                if !matches!(runtime.aux, ActorAux::Hostile(_)) {
                     return Err(ServerError::Internal {
                         invariant: "combat hostile runtime",
                     });
@@ -140,7 +140,7 @@ pub(super) fn freeze_with_limits(
                 )
             }
             (ActorBody::Passive(body), ActorKey::Passive(_)) => {
-                if !matches!(runtime.aux, ActorAux::Passive { .. }) {
+                if !matches!(runtime.aux, ActorAux::Passive(_)) {
                     return Err(ServerError::Internal {
                         invariant: "combat passive runtime",
                     });
@@ -210,16 +210,21 @@ pub(super) fn freeze_with_limits(
             let target_idx = hostile_count + target_rel;
             let source = &actors[source_idx];
             let target = &actors[target_idx];
-            let delta = [
-                source.position[0] - target.position[0],
-                source.position[2] - target.position[2],
-            ];
-            if source.hostile_kind == WALKER_KIND
+            let walker = crate::rules::mobs::NIGHTWALKER_PROFILE;
+            if crate::rules::mobs::HostileKind::from_wire(source.hostile_kind)
+                == Some(crate::rules::mobs::HostileKind::Nightwalker)
                 && source.health > 0
                 && source.hostile_attack_cooldown == 0
                 && target.health > 0
                 && source.dimension == target.dimension
-                && delta[0] * delta[0] + delta[1] * delta[1] <= 1.8 * 1.8
+                && crate::rules::mobs::within_melee_range(
+                    source.position,
+                    walker.width,
+                    walker.height,
+                    target.position,
+                    engine::native::contracts::collision::PLAYER_WIDTH as f32,
+                    target.body_height,
+                )
                 && combat::evaluate_hurt(
                     hostile_damage,
                     target.hurt_cooldown,

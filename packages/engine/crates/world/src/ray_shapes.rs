@@ -1,14 +1,15 @@
 use crate::block_support::{SupportFace, door_lower_slab_face};
+use domain::blocks::{WATER_LEVEL_7, WATER_SOURCE};
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, RayShape};
 
 pub(crate) const PX: f64 = 1.0 / 16.0;
 
-pub fn is_water(block: u16) -> bool {
-    (27..=34).contains(&block)
+pub const fn is_water(block: u16) -> bool {
+    matches!(block, WATER_SOURCE..=WATER_LEVEL_7)
 }
 
-pub fn is_water_source(block: u16) -> bool {
-    block == 27
+pub const fn is_water_source(block: u16) -> bool {
+    block == WATER_SOURCE
 }
 
 pub(crate) fn door_lower_box(block: u16) -> RayBox {

@@ -150,11 +150,11 @@ fn hostile() -> ActorRecord {
             health: 13.0,
             attack_cooldown: 7,
             hurt_cooldown: 9,
-            burn_cooldown: 11,
+            fire_ticks: 11,
             has_target: true,
             player_id: PlayerId::from_bytes(uuid(1)),
             next_repath_ticks: 123456,
-            distant_ticks: 12,
+            no_action_ticks: 12,
             kind: 1,
         }),
     );
@@ -169,14 +169,10 @@ fn hostile() -> ActorRecord {
     v
 }
 fn hostile_runtime(key: ActorKey) -> ActorRuntime {
-    runtime(
-        key,
-        ActorAux::Hostile {
-            distant_ticks: 33,
-            shoot_cooldown: 123,
-            fresh: true,
-        },
-    )
+    let mut aux = crate::core::contracts::HostileAux::restored(33, 17);
+    aux.attack_time = 123;
+    aux.fresh = true;
+    runtime(key, ActorAux::Hostile(aux))
 }
 fn passive() -> ActorRecord {
     actor(
@@ -188,7 +184,7 @@ fn passive() -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: false,
             yaw: 0.1,
-            health: 13.0,
+            health: 8.0,
         }),
     )
 }
@@ -314,8 +310,8 @@ fn hostile_retains_body_combat_and_projects_outer_motion_and_runtime_burn() {
     expected.on_ground = true;
     expected.yaw = 1.2;
     assert_eq!(project_hostile(&a, None).unwrap(), expected);
-    expected.burn_cooldown = 17;
-    expected.distant_ticks = 33;
+    expected.fire_ticks = 17;
+    expected.no_action_ticks = 33;
     assert_eq!(project_hostile(&a, Some(&r)).unwrap(), expected);
     assert_eq!((a, r), before);
 }
@@ -395,10 +391,10 @@ fn supplied_runtime_family_key_and_narrowing_refuse_without_mutation() {
     r = player_runtime(h.key);
     invalid(project_hostile(&h, Some(&r)));
     r = hostile_runtime(h.key);
-    r.burn_cooldown = 256;
-    let before = r.clone();
-    invalid(project_hostile(&h, Some(&r)));
-    assert_eq!(r, before);
+    r.aux = ActorAux::Hostile(crate::core::contracts::HostileAux::restored(1200, 160));
+    let projected = project_hostile(&h, Some(&r)).unwrap();
+    assert_eq!(projected.no_action_ticks, 1200);
+    assert_eq!(projected.fire_ticks, 160);
 }
 #[test]
 fn codec_limits_refuse_actual_invalid_final_shapes() {
@@ -447,6 +443,8 @@ fn codec_limits_refuse_actual_invalid_final_shapes() {
             b.health = health
         }
         invalid(project_hostile(&h, None));
+    }
+    for health in [0.0_f32, 10.5] {
         let mut p = passive();
         if let ActorBody::Passive(b) = &mut p.body {
             b.health = health
@@ -485,13 +483,6 @@ fn codec_limits_refuse_actual_invalid_final_shapes() {
         b.kind = 2
     }
     invalid(project_hostile(&h, None));
-    let mut r = hostile_runtime(h.key);
-    r.aux = ActorAux::Hostile {
-        distant_ticks: 601,
-        shoot_cooldown: 0,
-        fresh: false,
-    };
-    invalid(project_hostile(&hostile(), Some(&r)));
 }
 #[test]
 fn companion_private_validator_matches_codec_checks_and_inclusive_pitch() {

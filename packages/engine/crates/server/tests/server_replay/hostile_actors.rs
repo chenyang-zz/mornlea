@@ -1,48 +1,6 @@
-//! Replay cases for the hostile lifecycle provider: night spawn admission,
-//! deterministic targeting, kernel movement, and the burn/distant pass.
-//!
-//! Every frozen number below mirrors a Go oracle row, cited at its case:
-//!
-//! - Spawn window 13000..=23000 on the seasonally effective phase, peaceful
-//!   gating at entry, one candidate per tick anchored at the sorted-session
-//!   `worldtime % len` pick, `SplitMix64(seed ^ time)` radius 24..=48 with the
-//!   +X/-X/+Z/-Z axis table, the candidate-hash low-byte < 13 gate, the
-//!   `hash % 3` kind dispatch, the per-kind 48-block local caps (walker 8,
-//!   hurler 4) and the global 64 resident cap:
-//!   `advanceHostileSpawn` in `packages/server/sim/entity/hostile_spawn.go`
-//!   with `TestHostileSpawnOnlyWithinNightWindow`,
-//!   `TestHostileSpawnPicksAnchorBySortedSessionAndWorldTime`,
-//!   `TestHostileSpawnColumnDerivationStaysInContractWindow`,
-//!   `TestHostileSpawnRejectsAtGlobalCap`,
-//!   `TestHostileSpawnPeacefulGatesAtEntry`,
-//!   `TestHostileSpawnGateMatchesHashLowByte` and
-//!   `TestHostileSpawnKindFollowsCandidateHashRule` in
-//!   `packages/server/sim/entity/hostile_spawn_test.go` /
-//!   `hostile_kind_test.go`.
-//! - The dark-spawn light boundary (block light <= 7 at the candidate, torch
-//!   falloff 14 - distance): `hostileBlockLight` in
-//!   `packages/server/sim/entity/block_light_query.go` with
-//!   `TestHostileSpawnRejectsBrightCandidate` in `hostile_spawn_test.go`.
-//! - Movement through the F1 physics kernel with the neutral reset, the
-//!   fresh-spawn skip and removal below the world floor:
-//!   `advanceHostileMovement` in `packages/server/sim/entity/hostile.go` with
-//!   `TestHostileMovementReusesPlayerPhysicsStep` and
-//!   `TestHostileMovementAdvancesEachActorOnceInIDOrder` in
-//!   `packages/server/sim/entity/hostile_test.go`.
-//! - Targeting with the equal-distance stable-ID tie:
-//!   `nearestTarget` in `packages/server/server/hostile_manager.go`.
-//! - Daylight burn every 20th exposed tick with covered/night reset, and the
-//!   distant despawn (horizontal > 64 from every active same-dimension player
-//!   accumulates to 600, then a no-drop removal; <= 64 resets):
-//!   `advanceHostileBurn` / `advanceHostileDistant` in
-//!   `packages/server/sim/entity/hostile.go` with
-//!   `TestHostileBurnDamagesEveryTwentyTicksWhenExposed`,
-//!   `TestHostileBurnTimerResetsAtNight`,
-//!   `TestHostileDistantDespawnAfterSixHundredActiveTicks` and
-//!   `TestHostileDistantCounterResetsWithinRange` in
-//!   `packages/server/sim/entity/hostile_lifecycle_test.go`.
-//!
-//! No case chooses a value the oracle does not pin.
+//! Replay cases for the hostile lifecycle provider: Horizon `5c0aadc` natural
+//! spawning, deterministic targeting, kernel movement, navigation caching,
+//! sunlight burn, and despawn.
 
 use super::*;
 use domain::{
@@ -57,8 +15,7 @@ use server::contracts::{
 use server::rules::hostile_actors as provider;
 use storage::{HostileMob, ItemStack, PlayerId as StoredPlayerId};
 
-// Frozen block and world bounds, mirrored from `packages/shared/core`
-// (`block.go` id order, `pos.go` MinY/MaxY).
+// Block ids and world bounds matching `world` crate definitions.
 const AIR: u16 = 0;
 const STONE: u16 = 2;
 const GRASS: u16 = 4;
@@ -66,16 +23,12 @@ const WATER: u16 = 27;
 const TORCH_STANDING: u16 = 71;
 const MAX_Y: i32 = 320;
 
-// Hostile kind bytes (`hostile.go`: nightwalker 0, bone thrower 1).
+// Hostile kind bytes (nightwalker 0, bone thrower 1).
 const NIGHTWALKER: u8 = 0;
 const HURLER: u8 = 1;
 
-// Frozen spawn constants (`hostile_spawn.go` const block).
+// Night window and season clock constants.
 const NIGHT_START: u64 = 13000;
-const NIGHT_END: u64 = 23000;
-const SPAWN_GATE: u64 = 13;
-
-// Season clock constants (`core.YearTicks`, `core.SeasonLengthTicks`).
 const YEAR_TICKS: u64 = 288_000;
 
 // World seed used by every scene below.
@@ -199,15 +152,13 @@ fn player_actor(session: SessionKey, player_tag: u8, position: [f32; 3]) -> Acto
     .expect("player actor")
 }
 
-/// One restored hostile record (`validTestHostile` in
-/// `packages/server/sim/entity/hostile_test.go`): full health, burn timer at
-/// the full 20-tick period, grounded at the given position.
+/// One restored hostile record: full health, unlit fire timer (0), grounded.
 fn hostile_actor(id: u64, position: [f32; 3], kind: u8) -> ActorRecord {
     hostile_actor_with(
         id,
         position,
         kind,
-        20,
+        0,
         0,
         false,
         StoredPlayerId::from_bytes([0u8; 16]),
@@ -219,8 +170,8 @@ fn hostile_actor_with(
     id: u64,
     position: [f32; 3],
     kind: u8,
-    burn_cooldown: u8,
-    distant_ticks: u16,
+    fire_ticks: u16,
+    no_action_ticks: u16,
     has_target: bool,
     target: StoredPlayerId,
 ) -> ActorRecord {
@@ -234,11 +185,11 @@ fn hostile_actor_with(
         health: 20.0,
         attack_cooldown: 0,
         hurt_cooldown: 0,
-        burn_cooldown,
+        fire_ticks,
         has_target,
         player_id: target,
         next_repath_ticks: 0,
-        distant_ticks,
+        no_action_ticks,
         kind,
     };
     ActorRecord::try_new(
@@ -285,13 +236,6 @@ fn observe(context: &mut TickContext<'_>, pos: domain::BlockPos, block: u16) {
     context.preload_block(observed);
 }
 
-/// The three cells of one flat spawn column: support at y=0, two air above.
-fn preload_flat_column(context: &mut TickContext<'_>, x: i32, z: i32) {
-    observe(context, domain::BlockPos::new(x, 0, z), GRASS);
-    observe(context, domain::BlockPos::new(x, 1, z), AIR);
-    observe(context, domain::BlockPos::new(x, 2, z), AIR);
-}
-
 fn motion_call() -> RuleCall<'static> {
     RuleCall {
         phase: RulePhase::HostileMotion,
@@ -320,7 +264,7 @@ fn fluid_runtime(key: ActorKey) -> ActorRuntime {
         reset: false,
         combat: Default::default(),
         hurt_cooldown: 0,
-        burn_cooldown: 20,
+        burn_cooldown: 0,
         air_supply: 0,
         fall_distance: 0.0,
         exhaustion: 0.0,
@@ -330,11 +274,7 @@ fn fluid_runtime(key: ActorKey) -> ActorRuntime {
         eating: None,
         bow: None,
         path: None,
-        aux: ActorAux::Hostile {
-            distant_ticks: 0,
-            shoot_cooldown: 0,
-            fresh: false,
-        },
+        aux: ActorAux::Hostile(server::contracts::HostileAux::restored(0, 0)),
     }
 }
 
@@ -384,7 +324,19 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
 
     let mut state = authority();
     let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, 1000, 0);
+    // Tick chosen so neither water Float nor RandomLookAround triggers,
+    // isolating pure immersion parity with `step_mob_world`.
+    const FLOAT_SALT: u64 = 0x464C_4F41_5421_2121;
+    const LOOK_SALT: u64 = 0x4C4F_4F4B_4152_4F55;
+    let quiet_tick = (1000u64..1500)
+        .find(|&t| {
+            let fh = splitmix64(splitmix64(splitmix64((SEED as u64) ^ FLOAT_SALT) ^ t) ^ 21);
+            let float_roll = ((fh >> 40) as f32) / ((1u32 << 24) as f32);
+            let lh = splitmix64(splitmix64(splitmix64((SEED as u64) ^ LOOK_SALT) ^ t) ^ 21);
+            float_roll >= 0.8 && !lh.is_multiple_of(50)
+        })
+        .expect("quiet tick");
+    stage_environment(&mut context, quiet_tick, 0);
     let actor = airborne_hostile(position);
     let runtime = fluid_runtime(actor.key);
     stage_actors(&mut context, std::slice::from_ref(&actor));
@@ -406,6 +358,8 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
         }
     }
     let tunables = RuleTunables::source_defaults();
+    let mut tuning = tunables.physics();
+    tuning.walk_speed = tunables.physics().walk_speed * (0.23_f32 * 0.23_f32 / 0.098_f32);
     let stepped = step_mob_world(
         &mut FluidTestWorld { water },
         &MobMoveInput {
@@ -418,9 +372,9 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
             move_z: 0,
             jump: false,
             yaw: 0.0,
-            tuning: tunables.physics(),
-            eye_height: tunables.eye_height(),
-            height: 1.8,
+            tuning,
+            eye_height: 1.74,
+            height: 1.95,
         },
     )
     .unwrap();
@@ -478,7 +432,7 @@ fn touching_upper_cells_and_dry_rooms_exclude_immersion() {
         ([0.5, 1.0, 0.7], Some([0, 1, 1])),
         ([-0.3, 1.0, 0.5], Some([0, 1, 0])),
         ([0.5, 1.0, -0.3], Some([0, 1, 0])),
-        ([0.5, 1.2, 0.5], Some([0, 3, 0])),
+        ([0.5, 1.05, 0.5], Some([0, 3, 0])),
         ([-2.5, 1.0, -2.5], None),
     ] {
         assert_fluid_entry(position, water, false);
@@ -534,13 +488,6 @@ fn maximum_fluid_coordinates_refuse_without_effect() {
     assert_fluid_coordinate_refusal(i32::MAX as f32);
 }
 
-// -----------------------------------------------------------------------
-// Candidate math mirrors (`hostileSpawnColumn` and `HostileCandidateHash`
-// in the Go rows cited above). The scenes use them only to know which
-// column to load and which tick passes the hash gate; the provider must
-// derive the same values from authority state.
-// -----------------------------------------------------------------------
-
 fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -548,37 +495,33 @@ fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-fn candidate_column(seed: i64, world_time: u64, anchor: [i32; 2]) -> (i32, i32) {
-    let base = splitmix64((seed as u64) ^ world_time);
-    let radius = 24 + base % 25;
-    let axis = ((base >> 32) & 3) as usize;
-    let dx = [1i32, -1, 0, 0][axis];
-    let dz = [0i32, 0, 1, -1][axis];
-    (
-        anchor[0] + dx * radius as i32,
-        anchor[1] + dz * radius as i32,
-    )
-}
-
-fn candidate_hash(seed: i64, world_time: u64, x: i32, y: i32, z: i32) -> u64 {
-    let hash = splitmix64((seed as u64) ^ world_time);
-    let hash = splitmix64(hash ^ (x as u32 as u64) ^ (z as u32 as u64));
-    splitmix64(hash ^ (y as u32 as u64))
-}
-
-/// Probes the boundary ticks for one whose candidate passes the hash gate at
-/// exactly the wanted display phase (`findSpawningTick`'s probe, resolved
-/// from the frozen pure math instead of engine calls).
-fn boundary_tick(phase: u64) -> (u64, u32, (i32, i32), u64) {
-    for k in 0..4000u64 {
-        let world_time = phase + 24_000 * k;
-        let (x, z) = candidate_column(SEED, world_time, [0, 0]);
-        let hash = candidate_hash(SEED, world_time, x, 1, z);
-        if hash & 0xFF < SPAWN_GATE {
-            return (world_time, equinox_offset(world_time), (x, z), hash);
+/// Builds a Ready chunk with solid grass at y=0 and open air above.
+fn preload_ready_flat_chunk(context: &mut TickContext<'_>, cx: i32, cz: i32, rev: u64) {
+    let mut chunk = ready_air_chunk();
+    for rx in 0..16 {
+        for rz in 0..16 {
+            set_ready_cell(
+                &mut chunk,
+                domain::BlockPos::new(cx * 16 + rx, 0, cz * 16 + rz),
+                GRASS,
+            );
         }
     }
-    panic!("no gate-passing tick at phase {phase}");
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(cx, cz),
+    };
+    context.preload_ready_chunk(
+        server::core::world::ReadyChunk::try_new(key, 1, rev, chunk).expect("ready flat chunk"),
+    );
+}
+
+/// Loads five Ready flat chunks at `cx_start..cx_start+5, cz=0` so Horizon's
+/// chunk-scaled monster cap `70 * chunks / 289 >= 1`.
+fn preload_spawn_strip(context: &mut TickContext<'_>, cx_start: i32, rev_base: u64) {
+    for (idx, cx) in (cx_start..cx_start + 5).enumerate() {
+        preload_ready_flat_chunk(context, cx, 0, rev_base + idx as u64);
+    }
 }
 
 fn hostile_count(context: &TickContext<'_>) -> usize {
@@ -599,75 +542,76 @@ fn find_hostile<'a>(context: &'a TickContext<'_>, id: u64) -> &'a ActorRecord {
         .expect("hostile record")
 }
 
-/// The frozen named case: the night window is inclusive at its end, the
-/// global resident cap refuses the 65th, the equal-distance target tie picks
-/// the stable smaller player id, and the distant counter retains at 599
-/// within range and removes at 600 beyond it.
+/// Horizon hostile lifecycle replay: night spawns within 24..=128 blocks, bright
+/// daylight open-air refuses, global cap 64 refuses the 65th, equal-distance
+/// targeting breaks ties by smaller player UUID, and Horizon despawn distance
+/// tiers (< 32 resets, 32..=128 increments and despawns on 1/800 past 600,
+/// > 128 removes immediately with no loot).
 #[test]
 fn night_tie_capacity_distance() {
-    // --- Night end is inclusive (effective phase exactly 23000 spawns). ---
-    let (tick, season, (x, z), _hash) = boundary_tick(NIGHT_END);
-    let mut state = authority();
-    let anchor = anchor_session(&mut state);
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, tick, 0);
-    stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
-    preload_flat_column(&mut context, x, z);
-    let report = provider::run(&mut context, motion_call()).expect("boundary spawn");
-    assert_eq!(hostile_count(&context), 1, "phase 23000 admits the spawn");
-    assert_eq!(report.applied, 1, "exactly one candidate per tick");
-    let spawned = context
-        .read()
-        .actors()
-        .iter()
-        .find(|actor| matches!(actor.key, ActorKey::Hostile(_)))
-        .expect("spawned hostile")
-        .clone();
+    // --- Night admits a spawn on dark ready chunks within 24..=128 blocks. ---
+    let mut spawned_tick = None;
+    let mut spawned_record = None;
+    for offset in 0..64u64 {
+        let tick = 18_000 + offset;
+        let mut state = authority();
+        let anchor = anchor_session(&mut state);
+        let mut context = TickContext::harness(&mut state, TickBudget::full());
+        stage_environment(&mut context, tick, 0);
+        stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
+        preload_spawn_strip(&mut context, 2, 10);
+        let report = provider::run(&mut context, motion_call()).expect("night spawn");
+        if hostile_count(&context) == 1 {
+            assert_eq!(report.applied, 1);
+            let spawned = context
+                .read()
+                .actors()
+                .iter()
+                .find(|actor| matches!(actor.key, ActorKey::Hostile(_)))
+                .expect("spawned hostile")
+                .clone();
+            let runtime = context.read().runtime(spawned.key).expect("runtime");
+            let ActorAux::Hostile(aux) = runtime.aux else {
+                panic!("hostile aux");
+            };
+            assert!(!aux.fresh, "spawn-tick movement pass consumes fresh flag");
+            assert_eq!(aux.no_action_ticks, 0);
+            assert_eq!(aux.fire_ticks, 0);
+            assert_eq!(aux.bow_draw_ticks, 0);
+            spawned_tick = Some(tick);
+            spawned_record = Some(spawned);
+            break;
+        }
+    }
+    let tick = spawned_tick.expect("a night tick spawns on dark ready strip");
+    let spawned = spawned_record.expect("spawned record");
     let ActorBody::Hostile(body) = &spawned.body else {
         panic!("hostile body");
     };
-    assert_eq!(body.position, [x as f32 + 0.5, 1.0, z as f32 + 0.5]);
     assert_eq!(body.health, 20.0, "spawned at full health");
-    assert_eq!(
-        body.kind,
-        if body.id % 3 == 0 {
-            HURLER
-        } else {
-            NIGHTWALKER
-        }
+    assert_eq!(body.position[1], 1.0, "spawned on y=1 surface");
+    let dx = body.position[0] - 0.5;
+    let dz = body.position[2] - 0.5;
+    let dist_sq = dx * dx + dz * dz;
+    assert!(
+        (24.0 * 24.0..=128.0 * 128.0).contains(&dist_sq),
+        "spawn distance must sit in 24..=128, got dist_sq={dist_sq}"
     );
-    // Transients: the counter starts at 0 and the fresh flag was already
-    // consumed by this tick's movement pass, because spawn order runs
-    // before physics inside the same phase call (`advanceHostiles` order in
-    // `hostile.go` with the `advanceHostileMovement` fresh rule).
-    let runtime = context.read().runtime(spawned.key).expect("runtime");
-    let ActorAux::Hostile {
-        distant_ticks,
-        shoot_cooldown,
-        fresh,
-    } = runtime.aux
-    else {
-        panic!("hostile aux");
-    };
-    assert!(!fresh, "the spawn-tick movement pass consumed the flag");
-    assert_eq!(distant_ticks, 0);
-    assert_eq!(shoot_cooldown, 0);
-    let _ = season;
+    assert!(matches!(body.kind, NIGHTWALKER | HURLER));
 
-    // --- One tick past the window end refuses even a gate-passing
-    // candidate (23001 is daytime). ---
-    let (late_tick, _, (lx, lz), _) = boundary_tick(NIGHT_END + 1);
-    let mut state = authority();
-    let anchor = anchor_session(&mut state);
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, late_tick, 0);
-    stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
-    preload_flat_column(&mut context, lx, lz);
-    provider::run(&mut context, motion_call()).expect("refused tick");
-    assert_eq!(hostile_count(&context), 0, "phase 23001 refuses the spawn");
+    // --- Open-air bright daylight refuses monster spawning. ---
+    for offset in 0..32u64 {
+        let mut state = authority();
+        let anchor = anchor_session(&mut state);
+        let mut context = TickContext::harness(&mut state, TickBudget::full());
+        stage_environment(&mut context, 6000 + offset, 0);
+        stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
+        preload_spawn_strip(&mut context, 2, 10);
+        provider::run(&mut context, motion_call()).expect("daylight tick");
+        assert_eq!(hostile_count(&context), 0, "bright daylight refuses spawn");
+    }
 
-    // --- The global resident cap: 64 residents refuse the 65th
-    // (`TestHostileSpawnRejectsAtGlobalCap`). ---
+    // --- Global resident cap: 64 residents refuse the 65th. ---
     let mut residents = Vec::new();
     for id in 1..=64u64 {
         residents.push(hostile_actor(
@@ -682,20 +626,15 @@ fn night_tie_capacity_distance() {
     stage_environment(&mut context, tick, 0);
     stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
     stage_actors(&mut context, &residents);
-    preload_flat_column(&mut context, x, z);
+    preload_spawn_strip(&mut context, 2, 10);
     provider::run(&mut context, motion_call()).expect("capped tick");
     assert_eq!(hostile_count(&context), 64, "the 65th resident is refused");
 
-    // --- Equal-distance targeting picks the stable smaller player id
-    // (`nearestTarget` tie by `PlayerID` bytes). Session 2 carries the
-    // smaller uuid, so a session-key tiebreak would pick the other player.
-    // Daytime keeps spawn admission out of the scene. ---
+    // --- Equal-distance targeting picks the stable smaller player UUID. ---
     let mut state = authority();
     let (first, second) = two_sessions(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, 1000, 0);
-    // Flat 33x9x33 path window around the hostile: stone below y=40, air
-    // at and above it, with actual Ready ownership.
     for x in 84..=116 {
         for z in 84..=116 {
             for y in 36..=44 {
@@ -728,63 +667,54 @@ fn night_tie_capacity_distance() {
         "the uuid-3 player wins the equal-distance tie"
     );
     assert_eq!(path.generation, 1, "first target selection bumps once");
-    // The runner consumes an arrived waypoint before stepping
-    // (`advanceRunners` current-cell ruling), so the cursor may already sit
-    // past the start cell; it must stay inside the path.
     assert!(path.cursor < path.waypoints.len(), "a live path remains");
-    // Go `applyPathOutcome` schedules on WorldTime, independently of the
-    // executing tick: this scene starts at calendar time 1000.
     assert_eq!(
         path.next_repath_tick, 1020,
         "repath cadence is 20 calendar ticks"
     );
     assert!(!path.waypoints.is_empty(), "a path was found");
-    // The hostile stepped toward the chosen target (+x) on this same tick.
     let moved = find_hostile(&context, 21).motion.position().get();
     assert!(moved[0] > 100.5, "moved toward the +x target");
     assert!((moved[2] - 100.5).abs() < 1e-4, "no z drift");
 
-    // --- Distant counter: 599 within range resets to 0 and retains;
-    // the 600th tick beyond 64 removes with no drop
-    // (`TestHostileDistantCounterResetsWithinRange`,
-    // `TestHostileDistantDespawnAfterSixHundredActiveTicks`). ---
+    // --- Horizon despawn distance tiers: < 32 resets no_action_ticks,
+    // 32..=128 increments, > 128 removes immediately with no drop. ---
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, 1000, 0);
+    stage_environment(&mut context, 15000, 0);
     stage_actors(
         &mut context,
         &[
             player_actor(anchor, 1, [0.5, 1.0, 0.5]),
             hostile_actor_with(
                 25,
-                [64.5, 1.0, 0.5],
+                [31.5, 1.0, 0.5],
                 NIGHTWALKER,
-                20,
+                0,
                 599,
                 false,
                 StoredPlayerId::from_bytes([0u8; 16]),
             ),
         ],
     );
-    provider::run(&mut context, burn_call()).expect("within-range tick");
+    provider::run(&mut context, burn_call()).expect("within-32 tick");
     let kept = find_hostile(&context, 25);
-    assert_eq!(kept.lifecycle, ActorLifecycle::Active, "599 retains");
+    assert_eq!(kept.lifecycle, ActorLifecycle::Active, "within 32 retains");
     let ActorBody::Hostile(kept_body) = &kept.body else {
         panic!("hostile body");
     };
-    assert_eq!(kept_body.distant_ticks, 0, "within 64 resets the counter");
+    assert_eq!(kept_body.no_action_ticks, 0, "within 32 resets counter");
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(25).unwrap()))
         .expect("runtime");
-    let ActorAux::Hostile { distant_ticks, .. } = runtime.aux else {
+    let ActorAux::Hostile(aux) = runtime.aux else {
         panic!("hostile aux");
     };
-    assert_eq!(distant_ticks, 0);
+    assert_eq!(aux.no_action_ticks, 0);
 
-    // Exactly 65 blocks is beyond the 64 radius: the counter starts again
-    // from 0 and reads 1 after the tick.
+    // At 65 blocks (32..=128 band), counter increments from 0 to 1.
     let mut shifted = kept.clone();
     if let ActorBody::Hostile(body) = &mut shifted.body {
         body.position = [65.5, 1.0, 0.5];
@@ -795,38 +725,37 @@ fn night_tie_capacity_distance() {
         on_ground: true,
     });
     context.stage(RuleEffect::Actor(shifted)).expect("shift");
-    provider::run(&mut context, burn_call()).expect("beyond-range tick");
+    provider::run(&mut context, burn_call()).expect("mid-band tick");
     let ActorBody::Hostile(moved_body) = &find_hostile(&context, 25).body else {
         panic!("hostile body");
     };
-    assert_eq!(moved_body.distant_ticks, 1, "beyond 64 accumulates");
+    assert_eq!(moved_body.no_action_ticks, 1, "beyond 32 accumulates");
 
-    // A counter already at 599 beyond range crosses 600 and is removed
-    // with no drop.
+    // Beyond 128 blocks removes immediately with no loot.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, 1000, 0);
+    stage_environment(&mut context, 15000, 0);
     stage_actors(
         &mut context,
         &[
             player_actor(anchor, 1, [0.5, 1.0, 0.5]),
             hostile_actor_with(
                 24,
-                [80.5, 1.0, 0.5],
+                [130.5, 1.0, 0.5],
                 NIGHTWALKER,
-                20,
-                599,
+                0,
+                0,
                 false,
                 StoredPlayerId::from_bytes([0u8; 16]),
             ),
         ],
     );
-    provider::run(&mut context, burn_call()).expect("despawn tick");
+    provider::run(&mut context, burn_call()).expect("far despawn tick");
     assert_eq!(
         find_hostile(&context, 24).lifecycle,
         ActorLifecycle::Dead,
-        "600 distant ticks remove the hostile"
+        "beyond 128 blocks despawns immediately"
     );
     assert!(
         context.events().is_empty(),
@@ -834,120 +763,98 @@ fn night_tie_capacity_distance() {
     );
 }
 
-/// The spawn anchor follows session order, not player-uuid order
-/// (`sortedActiveSessions` in `packages/server/sim/entity/drop.go:212-222`
-/// feeding the `worldtime % len` pick): session 1 carries uuid 9 and
-/// session 2 uuid 3, so the two orders disagree. Both plausible candidate
-/// columns are loaded per tick, and the landed position names which anchor
-/// the provider used. The uuid tie in target selection is unaffected.
+/// The spawn anchor follows session order (`world_time % len`), not player UUID
+/// order: session 1 carries uuid 9 near x=0 and session 2 carries uuid 3 near
+/// x=500, with disjoint ready strips around each player.
 #[test]
 fn anchor_follows_session_order() {
-    let players_with = |state: &mut AuthorityState| {
-        let first = admit_session(state, 1, "anchor-one");
-        let second = admit_session(state, 2, "anchor-two");
-        (
-            player_actor(first, 9, [0.5, 1.0, 0.5]),
-            player_actor(second, 3, [200.5, 1.0, 0.5]),
-        )
-    };
-    // Probes one parity: `anchor` is the block anchor of the session-order
-    // player at this parity, `other` the uuid-order player's anchor. The
-    // scene passes only when the spawn lands on the session-order column.
-    let probe = |even: bool, anchor: [i32; 2], other: [i32; 2]| -> [f32; 3] {
-        for k in 0..4000u64 {
-            let world_time = NIGHT_START + u64::from(!even) + 24_000 * k;
-            if world_time.is_multiple_of(2) != even {
-                continue;
-            }
-            let column = candidate_column(SEED, world_time, anchor);
-            let hash = candidate_hash(SEED, world_time, column.0, 1, column.1);
-            if hash & 0xFF >= SPAWN_GATE {
-                continue;
-            }
-            let decoy = candidate_column(SEED, world_time, other);
+    let probe = |even: bool, expected_min_x: f32, expected_max_x: f32| {
+        for k in 0..128u64 {
+            let world_time = 18_000 + 2 * k + u64::from(!even);
             let mut state = authority();
-            let (first, second) = players_with(&mut state);
+            let first = admit_session(&mut state, 1, "anchor-one");
+            let second = admit_session(&mut state, 2, "anchor-two");
             let mut context = TickContext::harness(&mut state, TickBudget::full());
             stage_environment(&mut context, world_time, 0);
-            stage_actors(&mut context, &[first, second]);
-            preload_flat_column(&mut context, column.0, column.1);
-            preload_flat_column(&mut context, decoy.0, decoy.1);
+            stage_actors(
+                &mut context,
+                &[
+                    player_actor(first, 9, [0.5, 1.0, 0.5]),
+                    player_actor(second, 3, [500.5, 1.0, 0.5]),
+                ],
+            );
+            preload_spawn_strip(&mut context, 2, 10);
+            preload_spawn_strip(&mut context, 33, 30);
             provider::run(&mut context, motion_call()).expect("probe tick");
-            let landed = context
+            if let Some(landed) =
+                context
+                    .read()
+                    .actors()
+                    .iter()
+                    .find_map(|actor| match &actor.body {
+                        ActorBody::Hostile(body) => Some(body.position),
+                        _ => None,
+                    })
+            {
+                assert!(
+                    (expected_min_x..=expected_max_x).contains(&landed[0]),
+                    "anchor at worldtime {world_time} landed at x={}, expected {expected_min_x}..={expected_max_x}",
+                    landed[0]
+                );
+                return;
+            }
+        }
+        panic!("no spawn found at parity even={even}");
+    };
+
+    // Even ticks index session 1 near x=0 (chunks 2..7 -> x in 32..112).
+    probe(true, 32.0, 112.0);
+    // Odd ticks index session 2 near x=500 (chunks 33..38 -> x in 528..608).
+    probe(false, 528.0, 608.0);
+}
+
+/// Peaceful difficulty refuses the exact tick that Normal admits, and wrong
+/// call shapes are refused without effect.
+#[test]
+fn spawn_gates_peaceful_hash_and_kind() {
+    let mut spawning_tick = None;
+    for offset in 0..64u64 {
+        let tick = 18_000 + offset;
+        let mut state = authority();
+        let anchor = anchor_session(&mut state);
+        let mut context = TickContext::harness(&mut state, TickBudget::full());
+        stage_environment(&mut context, tick, 0);
+        stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
+        preload_spawn_strip(&mut context, 2, 10);
+        provider::run(&mut context, motion_call()).expect("normal tick");
+        if hostile_count(&context) == 1 {
+            let spawned = context
                 .read()
                 .actors()
                 .iter()
-                .find_map(|actor| match &actor.body {
-                    ActorBody::Hostile(body) => Some(body.position),
-                    _ => None,
-                })
-                .expect("spawned hostile");
-            assert_eq!(
-                (landed[0].floor() as i32, landed[2].floor() as i32),
-                column,
-                "anchor at worldtime {world_time} followed the wrong order"
-            );
-            return landed;
+                .find(|actor| matches!(actor.key, ActorKey::Hostile(_)))
+                .expect("spawned")
+                .clone();
+            let ActorBody::Hostile(body) = &spawned.body else {
+                panic!("hostile body");
+            };
+            assert!(body.id != 0, "spawned id is nonzero");
+            assert!(matches!(body.kind, NIGHTWALKER | HURLER));
+            spawning_tick = Some(tick);
+            break;
         }
-        panic!("no gate-passing anchor probe at parity even={even}");
-    };
+    }
+    let tick = spawning_tick.expect("normal spawning tick");
 
-    // Even ticks index the session-order head (session 1 at the origin).
-    probe(true, [0, 0], [200, 0]);
-    // Odd ticks index the session-order tail (session 2 at x=200).
-    probe(false, [200, 0], [0, 0]);
-}
-
-/// Peaceful difficulty gates at the entry (the very tick that spawns under
-/// normal difficulty), and every admitted id satisfies the hash gate and the
-/// `hash % 3` kind dispatch
-/// (`TestHostileSpawnPeacefulGatesAtEntry`,
-/// `TestHostileSpawnGateMatchesHashLowByte`,
-/// `TestHostileSpawnKindFollowsCandidateHashRule`).
-#[test]
-fn spawn_gates_peaceful_hash_and_kind() {
-    let (tick, _season, (x, z), _hash) = boundary_tick(NIGHT_START + 24_000);
-
-    // Peaceful refuses the very candidate that normal admits.
+    // Peaceful refuses the exact same tick and clears nothing silently.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, tick, 1);
     stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
-    preload_flat_column(&mut context, x, z);
+    preload_spawn_strip(&mut context, 2, 10);
     provider::run(&mut context, motion_call()).expect("peaceful tick");
     assert_eq!(hostile_count(&context), 0, "peaceful never spawns");
-
-    // Normal admits it; the observable id form carries the gate: low byte
-    // < 13, and the kind follows `id % 3`.
-    let mut state = authority();
-    let anchor = anchor_session(&mut state);
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, tick, 0);
-    stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
-    preload_flat_column(&mut context, x, z);
-    provider::run(&mut context, motion_call()).expect("normal tick");
-    assert_eq!(hostile_count(&context), 1);
-    let spawned = context
-        .read()
-        .actors()
-        .iter()
-        .find(|actor| matches!(actor.key, ActorKey::Hostile(_)))
-        .expect("spawned")
-        .clone();
-    let ActorBody::Hostile(body) = &spawned.body else {
-        panic!("hostile body");
-    };
-    assert!(body.id != 0, "spawned id is nonzero");
-    assert!(body.id & 0xFF < SPAWN_GATE, "id low byte passes the gate");
-    assert_eq!(
-        body.kind,
-        if body.id % 3 == 0 {
-            HURLER
-        } else {
-            NIGHTWALKER
-        }
-    );
 
     // Wrong shapes are refused without effect.
     let mut state = authority();
@@ -979,102 +886,139 @@ fn spawn_gates_peaceful_hash_and_kind() {
     );
 }
 
-/// The dark-spawn light boundary: a torch 6 cells away lifts the candidate
-/// block light to 8 and refuses, at 7 cells it reads 7 and admits
-/// (`TestHostileSpawnRejectsBrightCandidate`).
+/// Horizon monster block-light boundary: `block_light == 0` is required, so a
+/// standing torch (emission 14) 13 blocks away lifts light to 1 and refuses,
+/// while at 14 blocks light drops to 0 and admits the exact same spawn tick.
 #[test]
 fn bright_light_boundary() {
-    let (tick, _season, (x, z), _hash) = boundary_tick(NIGHT_START + 24_000);
+    let preload_strip = |context: &mut TickContext<'_>| {
+        for (idx, cx) in (2..=7).enumerate() {
+            preload_ready_flat_chunk(context, cx, 0, 10 + idx as u64);
+        }
+    };
+    let mut found = None;
+    for offset in 0..64u64 {
+        let tick = 18_000 + offset;
+        let mut state = authority();
+        let anchor = anchor_session(&mut state);
+        let mut context = TickContext::harness(&mut state, TickBudget::full());
+        stage_environment(&mut context, tick, 0);
+        stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
+        preload_strip(&mut context);
+        provider::run(&mut context, motion_call()).expect("probe tick");
+        if let Some(pos) = context
+            .read()
+            .actors()
+            .iter()
+            .find_map(|actor| match &actor.body {
+                ActorBody::Hostile(body) => Some(body.position),
+                _ => None,
+            })
+        {
+            let x = pos[0].floor() as i32;
+            let z = pos[2].floor() as i32;
+            if ((x + 14) >> 4) <= 7 {
+                found = Some((tick, x, z));
+                break;
+            }
+        }
+    }
+    let (tick, x, z) = found.expect("unlit night spawn candidate");
 
-    // Torch at distance 6 along +x: observed air corridor between, so the
-    // light reaches the candidate at 14 - 6 = 8 > 7.
+    // Torch 13 cells away along +x lifts block light to 14 - 13 = 1 > 0 -> refused.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, tick, 0);
     stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
-    preload_flat_column(&mut context, x, z);
-    for dx in 1..=5 {
-        observe(&mut context, domain::BlockPos::new(x + dx, 1, z), AIR);
-    }
-    observe(
-        &mut context,
-        domain::BlockPos::new(x + 6, 1, z),
-        TORCH_STANDING,
-    );
-    provider::run(&mut context, motion_call()).expect("bright tick");
-    assert_eq!(hostile_count(&context), 0, "light 8 refuses the candidate");
+    preload_strip(&mut context);
+    let torch_cell = domain::BlockPos::new(x + 13, 1, z);
+    let observed = context
+        .read()
+        .observation(Dimension::OVERWORLD, torch_cell)
+        .expect("torch cell");
+    context
+        .transaction()
+        .try_system(
+            SystemRule::Support,
+            vec![BlockWrite::try_new(observed, TORCH_STANDING).expect("torch write")],
+        )
+        .expect("place torch");
+    provider::run(&mut context, motion_call()).expect("lit tick");
+    assert_eq!(hostile_count(&context), 0, "block light 1 refuses spawn");
 
-    // Same torch one cell farther: candidate light 7 <= 7 admits.
+    // Moving the torch to distance 14 leaves candidate block light 0 -> admits.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, tick, 0);
     stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
-    preload_flat_column(&mut context, x, z);
-    for dx in 1..=6 {
-        observe(&mut context, domain::BlockPos::new(x + dx, 1, z), AIR);
-    }
-    observe(
-        &mut context,
-        domain::BlockPos::new(x + 7, 1, z),
-        TORCH_STANDING,
-    );
-    provider::run(&mut context, motion_call()).expect("dim tick");
-    assert_eq!(hostile_count(&context), 1, "light 7 admits the candidate");
+    preload_strip(&mut context);
+    let far_torch = domain::BlockPos::new(x + 14, 1, z);
+    let observed = context
+        .read()
+        .observation(Dimension::OVERWORLD, far_torch)
+        .expect("far torch cell");
+    context
+        .transaction()
+        .try_system(
+            SystemRule::Support,
+            vec![BlockWrite::try_new(observed, TORCH_STANDING).expect("torch write")],
+        )
+        .expect("place far torch");
+    provider::run(&mut context, motion_call()).expect("dark tick");
+    assert_eq!(hostile_count(&context), 1, "block light 0 admits spawn");
 }
 
-/// Movement transients and the burn pass: a fresh spawn skips its first
-/// movement tick and the next neutral tick holds it in place; daylight burns
-/// one health every 20th exposed tick while night resets the timer
-/// (`TestHostileMovementReusesPlayerPhysicsStep` neutral row,
-/// `TestHostileBurnDamagesEveryTwentyTicksWhenExposed`,
-/// `TestHostileBurnTimerResetsAtNight`).
+/// Movement transients and Horizon daylight ignition/fire ticks: a fresh spawn
+/// consumes its fresh skip on the spawn tick; open-sky daylight ignites to
+/// `fire_ticks = 160` and deals 1 damage on the next `baseTick` (`160 % 20 == 0`);
+/// night does not re-ignite.
 #[test]
 fn fresh_skip_neutral_move_and_burn() {
-    // Spawn under night, then observe the fresh skip and the neutral step.
-    let (tick, _season, (x, z), _hash) = boundary_tick(NIGHT_START + 24_000);
+    // Spawn under night, verify fresh flag clears on spawn tick.
+    let mut spawned_id = None;
+    let mut spawn_pos = [0.0; 3];
+    for offset in 0..64u64 {
+        let tick = 18_000 + offset;
+        let mut state = authority();
+        let anchor = anchor_session(&mut state);
+        let mut context = TickContext::harness(&mut state, TickBudget::full());
+        stage_environment(&mut context, tick, 0);
+        stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
+        preload_spawn_strip(&mut context, 2, 10);
+        provider::run(&mut context, motion_call()).expect("spawn tick");
+        if let Some(id) = context
+            .read()
+            .actors()
+            .iter()
+            .find_map(|actor| match actor.key {
+                ActorKey::Hostile(key) => Some(key.get()),
+                _ => None,
+            })
+        {
+            let runtime = context
+                .read()
+                .runtime(ActorKey::Hostile(domain::HostileId::try_new(id).unwrap()))
+                .expect("runtime");
+            let ActorAux::Hostile(aux) = runtime.aux else {
+                panic!("hostile aux");
+            };
+            assert!(!aux.fresh, "fresh flag clears on the spawn tick");
+            spawn_pos = find_hostile(&context, id).motion.position().get();
+            spawned_id = Some(id);
+            break;
+        }
+    }
+    assert!(spawned_id.is_some());
+    assert_eq!(spawn_pos[1], 1.0);
+
+    // --- Horizon sunburn: daylight ignition sets fire_ticks = 160 (`baseTick`
+    // ran before `burn_undead`, so first damage occurs on the next tick). ---
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, tick, 0);
-    stage_actors(&mut context, &[player_actor(anchor, 1, [0.5, 1.0, 0.5])]);
-    preload_flat_column(&mut context, x, z);
-    provider::run(&mut context, motion_call()).expect("spawn tick");
-    let spawned_id = context
-        .read()
-        .actors()
-        .iter()
-        .find_map(|actor| match actor.key {
-            ActorKey::Hostile(key) => Some(key.get()),
-            _ => None,
-        })
-        .expect("spawned id");
-    let spawn_position = find_hostile(&context, spawned_id).motion.position().get();
-    // The fresh flag was consumed by the skip, and no physics ran on the
-    // spawn tick.
-    let runtime = context
-        .read()
-        .runtime(ActorKey::Hostile(
-            domain::HostileId::try_new(spawned_id).unwrap(),
-        ))
-        .expect("runtime");
-    let ActorAux::Hostile { fresh, .. } = runtime.aux else {
-        panic!("hostile aux");
-    };
-    assert!(!fresh, "the fresh flag clears on the skip tick");
-
-    // Second tick: no path is possible (unobserved window), so the hostile
-    // advances neutrally and stays at its spawn cell.
-    provider::run(&mut context, motion_call()).expect("neutral tick");
-    let settled = find_hostile(&context, spawned_id).motion.position().get();
-    assert_eq!(settled, spawn_position, "neutral input moves nothing");
-
-    // --- Burn: daylight exposure damages every 20th tick. ---
-    let mut state = authority();
-    let anchor = anchor_session(&mut state);
-    let mut context = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut context, 1000, 0);
+    stage_environment(&mut context, 6000, 0);
     stage_actors(
         &mut context,
         &[
@@ -1082,84 +1026,57 @@ fn fresh_skip_neutral_move_and_burn() {
             hostile_actor(21, [2.5, 1.0, 2.5], NIGHTWALKER),
         ],
     );
-    // Exposed sky: every cell from above the body to the world top is
-    // observed air (`hostileSkyExposed` reads straight up to MaxY).
     for y in 2..MAX_Y {
         observe(&mut context, domain::BlockPos::new(2, y, 2), AIR);
     }
     observe(&mut context, domain::BlockPos::new(2, 0, 2), GRASS);
     observe(&mut context, domain::BlockPos::new(2, 1, 2), AIR);
-    for _ in 0..19 {
-        provider::run(&mut context, burn_call()).expect("burn tick");
+    let mut ignited_at = None;
+    for t in 0..400u64 {
+        stage_environment(&mut context, 6000 + t, 0);
+        provider::run(&mut context, burn_call()).expect("sunburn probe");
+        let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
+            panic!("hostile body");
+        };
+        if body.fire_ticks == 160 {
+            assert_eq!(body.health, 20.0, "ignition tick does not hurt yet");
+            ignited_at = Some(6000 + t);
+            break;
+        }
     }
+    let ignited_tick = ignited_at.expect("exposed undead ignites in bright daylight");
+    stage_environment(&mut context, ignited_tick + 1, 0);
+    provider::run(&mut context, burn_call()).expect("first fire damage tick");
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
         panic!("hostile body");
     };
-    assert_eq!(body.health, 20.0, "19 exposed ticks do not burn yet");
-    let runtime = context
-        .read()
-        .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
-        .expect("runtime");
-    assert_eq!(runtime.burn_cooldown, 1, "the timer walked 19 of 20 ticks");
-    provider::run(&mut context, burn_call()).expect("20th tick");
-    let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
-        panic!("hostile body");
-    };
-    assert_eq!(body.health, 19.0, "the 20th exposed tick burns one health");
-    let runtime = context
-        .read()
-        .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
-        .expect("runtime");
-    assert_eq!(runtime.burn_cooldown, 20, "the timer reset to the period");
+    assert_eq!(body.health, 19.0, "160 % 20 == 0 deals 1 fire damage");
 
-    // Night resets the timer without damage
-    // (`TestHostileBurnTimerResetsAtNight`).
-    let night = 15000;
-    context
-        .stage(RuleEffect::Environment(environment(night, 0)))
-        .expect("night environment");
+    // Night never re-ignites an unlit undead and lets existing fire tick down.
+    stage_environment(&mut context, 15000, 0);
     let mut partial = find_hostile(&context, 21).clone();
     if let ActorBody::Hostile(body) = &mut partial.body {
-        body.burn_cooldown = 10;
+        body.fire_ticks = 10;
     }
     context.stage(RuleEffect::Actor(partial)).expect("timer");
+    let mut rt = fluid_runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()));
+    rt.aux = ActorAux::Hostile(server::contracts::HostileAux::restored(0, 10));
     context
-        .stage(RuleEffect::Runtime(ActorRuntime {
-            drag: None,
-            key: ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()),
-            controls: None,
-            locomotion: domain::LocomotionState::default(),
-            has_view: false,
-            reset: false,
-            combat: Default::default(),
-            hurt_cooldown: 0,
-            burn_cooldown: 10,
-            air_supply: 300,
-            fall_distance: 0.0,
-            exhaustion: 0.0,
-            saturation: 0.0,
-            food_timer: 0,
-            peaceful_tick: 0,
-            eating: None,
-            bow: None,
-            path: None,
-            aux: ActorAux::Hostile {
-                distant_ticks: 0,
-                shoot_cooldown: 0,
-                fresh: false,
-            },
-        }))
+        .stage(RuleEffect::Runtime(rt))
         .expect("timer runtime");
     provider::run(&mut context, burn_call()).expect("night tick");
     let runtime = context
         .read()
         .runtime(ActorKey::Hostile(domain::HostileId::try_new(21).unwrap()))
         .expect("runtime");
-    assert_eq!(runtime.burn_cooldown, 20, "night resets the timer");
+    let ActorAux::Hostile(aux) = runtime.aux else {
+        panic!("hostile aux");
+    };
+    assert_eq!(aux.fire_ticks, 9, "night counts down without re-igniting");
     let ActorBody::Hostile(body) = &find_hostile(&context, 21).body else {
         panic!("hostile body");
     };
-    assert_eq!(body.health, 19.0, "night deals no burn damage");
+    assert_eq!(body.health, 19.0, "night non-multiple tick deals no damage");
 }
 
 // -----------------------------------------------------------------------
@@ -1405,14 +1322,20 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
         (chased[0] - 100.5).abs() < 1e-6 && chased[2] < 100.5,
         "fixture chase must point exactly -z, got {chased:?}"
     );
-    // The stationary guard parks the holder on the hostile itself: within the
-    // attack range and the coincident hurler retreat both produce a genuine
-    // zero move intent.
+    // The stationary guard parks the holder on the hostile itself and clears
+    // any cached Hurler chase path so both kinds emit a genuine zero move intent.
     if scene.stationary {
         stage_actors(
             &mut context,
             &[player_actor(anchor, 1, [100.5, 40.0, 100.5])],
         );
+        if kind == HURLER {
+            let key = find_hostile(&context, 21).key;
+            if let Some(mut rt) = context.read().runtime(key).cloned() {
+                rt.path = None;
+                context.stage(RuleEffect::Runtime(rt)).expect("clear path");
+            }
+        }
     }
     // Restage the chased hostile at the start pose with the scene's ground
     // contact and speed; the established target, repath deadline and runtime
@@ -1491,8 +1414,8 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
     assert_eq!(body.next_repath_ticks, want.next_repath_ticks);
     assert_eq!(body.attack_cooldown, want.attack_cooldown);
     assert_eq!(body.hurt_cooldown, want.hurt_cooldown);
-    assert_eq!(body.burn_cooldown, want.burn_cooldown);
-    assert_eq!(body.distant_ticks, want.distant_ticks);
+    assert_eq!(body.fire_ticks, want.fire_ticks);
+    assert_eq!(body.no_action_ticks, want.no_action_ticks);
     assert_eq!(context.read().runtime(key), runtime.as_ref());
     assert_eq!(
         context
@@ -1536,19 +1459,28 @@ fn assert_motion_snow_native_displacement(kind: u8, foot: u16, want_z: f32, want
 }
 
 /// Thick Snow (87 and 88) under the foot cell consumes the shared snow tuning
-/// for both hostile kinds inside the actual native motion pass; the thin Snow
-/// controls (85 and 86), the AIR control scene, airborne starts, stationary
-/// intents and same-tick foot rewrites keep the uncut walk speed or hold the
-/// start pose.
+/// for both hostile kinds inside the actual native motion pass using Horizon
+/// per-species ground speeds (`Nightwalker`: attr 0.23 -> 0.0529 / 0.03703 thick;
+/// `BoneThrower`: attr 0.25 -> 0.0625 / 0.04375 thick); airborne starts ignore
+/// the foot block and stationary intents hold the start pose.
 #[test]
 fn motion_snow_thick_native_displacement() {
-    for kind in [NIGHTWALKER, HURLER] {
+    for (kind, normal_z, normal_vz, thick_z, thick_vz) in [
+        (
+            NIGHTWALKER,
+            100.447_1,
+            -0.028_883_4,
+            100.462_97,
+            -0.020_218_38,
+        ),
+        (HURLER, 100.437_5, -0.034_125, 100.456_25, -0.023_887_5),
+    ] {
         for (foot, want_z, want_vz) in [
-            (85, 100.402, -0.053_508),
-            (86, 100.402, -0.053_508),
-            (87, 100.431_4, -0.037_455_6),
-            (88, 100.431_4, -0.037_455_6),
-            (AIR, 100.402, -0.053_508),
+            (85, normal_z, normal_vz),
+            (86, normal_z, normal_vz),
+            (87, thick_z, thick_vz),
+            (88, thick_z, thick_vz),
+            (AIR, normal_z, normal_vz),
         ] {
             assert_motion_snow_native_displacement(kind, foot, want_z, want_vz);
         }
@@ -1589,8 +1521,8 @@ fn motion_snow_thick_native_displacement() {
             initial_foot: 87,
         },
         AIR,
-        100.402,
-        -0.053_508,
+        100.447_1,
+        -0.028_883_4,
     );
     assert_motion_snow_case(
         NIGHTWALKER,
@@ -1600,8 +1532,8 @@ fn motion_snow_thick_native_displacement() {
             initial_foot: AIR,
         },
         88,
-        100.431_4,
-        -0.037_455_6,
+        100.462_97,
+        -0.020_218_38,
     );
 }
 
@@ -1610,26 +1542,36 @@ fn motion_snow_thick_native_displacement() {
 // stops the composite fixture.
 #[test]
 fn motion_snow_isolated_nightwalker_87() {
-    assert_motion_snow_native_displacement(NIGHTWALKER, 87, 100.431_4, -0.037_455_6);
+    assert_motion_snow_native_displacement(NIGHTWALKER, 87, 100.462_97, -0.020_218_38);
 }
 
 #[test]
 fn motion_snow_isolated_nightwalker_88() {
-    assert_motion_snow_native_displacement(NIGHTWALKER, 88, 100.431_4, -0.037_455_6);
+    assert_motion_snow_native_displacement(NIGHTWALKER, 88, 100.462_97, -0.020_218_38);
 }
 
 #[test]
 fn motion_snow_isolated_hurler_87() {
-    assert_motion_snow_native_displacement(HURLER, 87, 100.431_4, -0.037_455_6);
+    assert_motion_snow_native_displacement(HURLER, 87, 100.456_25, -0.023_887_5);
 }
 
 #[test]
 fn motion_snow_isolated_hurler_88() {
-    assert_motion_snow_native_displacement(HURLER, 88, 100.431_4, -0.037_455_6);
+    assert_motion_snow_native_displacement(HURLER, 88, 100.456_25, -0.023_887_5);
 }
 
-/// Sixteen blocks out, the hurler dispatches a path and steps toward the
-/// target on the same tick.
+fn hurler_with_see_time(id: u64, see_time: i32) -> ActorRuntime {
+    let mut rt = fluid_runtime(ActorKey::Hostile(
+        domain::HostileId::try_new(id).expect("hostile id"),
+    ));
+    let mut aux = server::contracts::HostileAux::restored(0, 0);
+    aux.see_time = see_time;
+    rt.aux = ActorAux::Hostile(aux);
+    rt
+}
+
+/// Sixteen blocks out (within 16-block follow range, past 15-block bow radius),
+/// the hurler dispatches a path and steps toward the target on the same tick.
 #[test]
 fn hurler_far_approaches_along_path() {
     let mut state = authority();
@@ -1647,14 +1589,15 @@ fn hurler_far_approaches_along_path() {
     provider::run(&mut context, motion_call()).expect("approach tick");
     assert!(
         hurler_runtime_path(&context, 11),
-        "the approach band dispatches a path"
+        "past 15-block bow radius dispatches a path"
     );
     let moved = hurler_position(&context, 11);
     assert!(moved[0] > 100.5, "the hurler stepped toward the +x target");
     assert!((moved[2] - 100.5).abs() < 1e-4, "no z drift");
 }
 
-/// Ten blocks out, the hurler holds: no path and no displacement.
+/// Ten blocks out with `see_time >= 20`, Horizon `BowAttack` stops pathing and
+/// strafes facing the target.
 #[test]
 fn hurler_mid_band_holds() {
     let mut state = authority();
@@ -1669,19 +1612,23 @@ fn hurler_mid_band_holds() {
             hostile_actor(11, [100.5, 40.0, 100.5], HURLER),
         ],
     );
-    provider::run(&mut context, motion_call()).expect("hold tick");
+    context
+        .stage(RuleEffect::Runtime(hurler_with_see_time(11, 20)))
+        .expect("see_time runtime");
+    provider::run(&mut context, motion_call()).expect("strafe tick");
     assert!(
         !hurler_runtime_path(&context, 11),
-        "the hold band dispatches no path"
+        "within 15 blocks with see_time >= 20 clears chase path"
     );
-    assert_eq!(
-        hurler_position(&context, 11),
-        [100.5, 40.0, 100.5],
-        "the hold band keeps position"
+    let moved = hurler_position(&context, 11);
+    assert!(
+        (moved[2] - 100.5).abs() > 1e-4,
+        "strafing displaces laterally relative to target"
     );
 }
 
-/// Band edges hold: exactly 14 dispatches no path, exactly 6 does not move.
+/// Horizon `BowAttack` radius boundary: at exactly 15.0 blocks with `see_time >= 20`
+/// it strafes without pathing; at 15.5 blocks (inside 16.0 follow range) it chases.
 #[test]
 fn hurler_band_edges_hold() {
     let mut state = authority();
@@ -1692,14 +1639,17 @@ fn hurler_band_edges_hold() {
     stage_actors(
         &mut context,
         &[
-            player_actor(anchor, 1, [114.5, 40.0, 100.5]),
+            player_actor(anchor, 1, [115.5, 40.0, 100.5]),
             hostile_actor(11, [100.5, 40.0, 100.5], HURLER),
         ],
     );
-    provider::run(&mut context, motion_call()).expect("edge tick");
+    context
+        .stage(RuleEffect::Runtime(hurler_with_see_time(11, 20)))
+        .expect("see_time runtime");
+    provider::run(&mut context, motion_call()).expect("edge strafe tick");
     assert!(
         !hurler_runtime_path(&context, 11),
-        "exactly 14 blocks holds, never approaches"
+        "exactly 15 blocks with see_time >= 20 strafes without path"
     );
 
     let mut state = authority();
@@ -1710,20 +1660,22 @@ fn hurler_band_edges_hold() {
     stage_actors(
         &mut context,
         &[
-            player_actor(anchor, 1, [106.5, 40.0, 100.5]),
+            player_actor(anchor, 1, [116.0, 40.0, 100.5]),
             hostile_actor(11, [100.5, 40.0, 100.5], HURLER),
         ],
     );
-    provider::run(&mut context, motion_call()).expect("edge tick");
-    assert_eq!(
-        hurler_position(&context, 11),
-        [100.5, 40.0, 100.5],
-        "exactly 6 blocks holds, never retreats"
+    context
+        .stage(RuleEffect::Runtime(hurler_with_see_time(11, 20)))
+        .expect("see_time runtime");
+    provider::run(&mut context, motion_call()).expect("edge chase tick");
+    assert!(
+        hurler_runtime_path(&context, 11),
+        "15.5 blocks (beyond 15-block bow radius) dispatches chase path"
     );
 }
 
-/// Three blocks out, the hurler backs away along the straight hostile-minus
-/// target line with no pathfinding: +x away, z unchanged.
+/// Three blocks out (`dist_sq < 0.25 * 225`) with `see_time >= 20`, Horizon
+/// `BowAttack` clamps `strafe_back = true` and backs away while strafing.
 #[test]
 fn hurler_close_retreats_straight_line() {
     let mut state = authority();
@@ -1738,17 +1690,19 @@ fn hurler_close_retreats_straight_line() {
             hostile_actor(11, [103.5, 40.0, 100.5], HURLER),
         ],
     );
-    provider::run(&mut context, motion_call()).expect("retreat tick");
+    context
+        .stage(RuleEffect::Runtime(hurler_with_see_time(11, 20)))
+        .expect("see_time runtime");
+    provider::run(&mut context, motion_call()).expect("close strafe tick");
     assert!(
         !hurler_runtime_path(&context, 11),
-        "the retreat band uses no pathfinding"
+        "close bow strafing uses no pathfinding"
     );
     let moved = hurler_position(&context, 11);
     assert!(moved[0] > 103.5, "the hurler backed away from the target");
-    assert!((moved[2] - 100.5).abs() < 1e-4, "retreat holds the line");
 }
 
-/// Walkers keep the 1.8 attack stop: in range they hold with no path.
+/// Walkers stop inside Horizon `within_melee_range` (`sqrt(2.04) ≈ 1.428` blocks).
 #[test]
 fn walker_attack_stop_unchanged() {
     let mut state = authority();
@@ -1760,23 +1714,23 @@ fn walker_attack_stop_unchanged() {
         &mut context,
         &[
             player_actor(anchor, 1, [100.5, 40.0, 100.5]),
-            hostile_actor(11, [102.0, 40.0, 100.5], NIGHTWALKER),
+            hostile_actor(11, [101.8, 40.0, 100.5], NIGHTWALKER),
         ],
     );
     provider::run(&mut context, motion_call()).expect("walker tick");
     assert_eq!(
         hurler_position(&context, 11),
-        [102.0, 40.0, 100.5],
-        "walkers still stop inside 1.8 blocks"
+        [101.8, 40.0, 100.5],
+        "walkers stop inside Horizon melee reach"
     );
 }
 
-fn burn_health_actor(health: u8) -> ActorRecord {
+fn burn_health_actor(id: u64, health: u8, fire_ticks: u16) -> ActorRecord {
     let mut record = hostile_actor_with(
-        21,
+        id,
         [2.5, 1.0, 2.5],
         NIGHTWALKER,
-        1,
+        fire_ticks,
         17,
         false,
         StoredPlayerId::from_bytes([0; 16]),
@@ -1807,7 +1761,7 @@ fn daylight_burn_updates_authoritative_health_without_resetting_survival() {
     let mut state = authority();
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, 1000, 0);
-    stage_actors(&mut context, &[burn_health_actor(20)]);
+    stage_actors(&mut context, &[burn_health_actor(21, 20, 20)]);
     observe_burn_sky(&mut context);
 
     provider::run(&mut context, burn_call()).expect("exposed burn");
@@ -1828,21 +1782,26 @@ fn daylight_burn_updates_authoritative_health_without_resetting_survival() {
         unreachable!();
     };
     assert_eq!(body.health, 19.0);
-    assert_eq!(body.burn_cooldown, 20);
+    assert!(body.fire_ticks == 19 || body.fire_ticks == 160);
     assert_eq!(actor.lifecycle, ActorLifecycle::Active);
 }
 
 #[test]
 fn lethal_daylight_burn_reaches_real_death_settlement_once() {
+    // Pick a deterministic hostile id that rolls >= 1 rotten flesh under Horizon loot.
+    let drop_id = (1u64..100)
+        .find(|&id| {
+            let h = splitmix64(splitmix64((SEED as u64) ^ 1000) ^ id);
+            !h.is_multiple_of(3)
+        })
+        .expect("id with rotten flesh drop");
     for ready_loot in [true, false] {
         let mut state = authority();
         let mut context = TickContext::harness(&mut state, TickBudget::full());
         stage_environment(&mut context, 1000, 0);
-        stage_actors(&mut context, &[burn_health_actor(1)]);
+        stage_actors(&mut context, &[burn_health_actor(drop_id, 1, 20)]);
         let chunk_key = overworld_cell(domain::BlockPos::new(2, 1, 2));
         if ready_loot {
-            // A real Ready chunk supplies both sky observations and physical
-            // loot slots; sparse observations alone cannot accept death loot.
             context.preload_ready_chunk(
                 server::core::world::ReadyChunk::try_new(
                     chunk_key,
@@ -1871,13 +1830,16 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
         }
 
         provider::run(&mut context, burn_call()).expect("lethal burn");
-        let burned = find_hostile(&context, 21);
+        let burned = find_hostile(&context, drop_id);
         assert_eq!(burned.survival.health(), 0, "ready loot: {ready_loot}");
         let ActorBody::Hostile(body) = &burned.body else {
             unreachable!();
         };
         assert_eq!(body.health, 0.0);
-        assert_eq!(body.distant_ticks, 17, "dying actors skip distant removal");
+        assert_eq!(
+            body.no_action_ticks, 0,
+            "fire damage resets no_action_ticks and skips distant removal"
+        );
         assert_eq!(burned.lifecycle, ActorLifecycle::Active);
 
         let death_call = RuleCall {
@@ -1889,18 +1851,16 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
         let report = server::rules::hostile_outcomes::run(&mut context, death_call)
             .expect("real death settlement");
         assert_eq!(report.applied, 1);
-        assert_eq!(find_hostile(&context, 21).lifecycle, ActorLifecycle::Dead);
+        assert_eq!(
+            find_hostile(&context, drop_id).lifecycle,
+            ActorLifecycle::Dead
+        );
         let drops = context.read().drops(chunk_key).to_vec();
         if ready_loot {
             assert_eq!(drops.len(), 1);
-            assert_eq!(
-                drops[0].stack,
-                ItemStack {
-                    item: 45,
-                    count: 1,
-                    durability: 0,
-                }
-            );
+            assert_eq!(drops[0].stack.item, 45);
+            assert!((1..=2).contains(&drops[0].stack.count));
+            assert_eq!(drops[0].stack.durability, 0);
         } else {
             assert!(drops.is_empty());
         }
@@ -1920,7 +1880,7 @@ fn night_and_roof_preserve_authoritative_burn_health() {
         let mut state = authority();
         let mut context = TickContext::harness(&mut state, TickBudget::full());
         stage_environment(&mut context, world_time, 0);
-        let initial = burn_health_actor(1);
+        let initial = burn_health_actor(21, 1, 0);
         stage_actors(&mut context, std::slice::from_ref(&initial));
         observe_burn_sky(&mut context);
         if roofed {
@@ -1935,7 +1895,7 @@ fn night_and_roof_preserve_authoritative_burn_health() {
             unreachable!();
         };
         assert_eq!(body.health, 1.0);
-        assert_eq!(body.burn_cooldown, 20);
+        assert_eq!(body.fire_ticks, 0);
         assert_eq!(actor.lifecycle, ActorLifecycle::Active);
     }
 }
@@ -1987,7 +1947,7 @@ fn geometry_motion_extreme_cells_refuse_without_effect() {
             let mut state = authority();
             let session = anchor_session(&mut state);
             let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-            stage_environment(&mut ctx, 1000, 1);
+            stage_environment(&mut ctx, 1000, 0);
             let mut pos = [0.5, 40.0, 0.5];
             pos[axis] = value;
             stage_actors(
@@ -2008,7 +1968,7 @@ fn geometry_motion_refusal_preserves_earlier_and_fresh_entries() {
         for fresh in [false, true] {
             let mut state = authority();
             let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-            stage_environment(&mut ctx, 1000, 1);
+            stage_environment(&mut ctx, 1000, 0);
             let mut good = hostile_actor(
                 if invalid_first { 22 } else { 21 },
                 [0.5, 40.0, 0.5],
@@ -2038,8 +1998,8 @@ fn geometry_motion_refusal_preserves_earlier_and_fresh_entries() {
                 on_ground: true,
             });
             let mut runtime = fluid_runtime(good.key);
-            if let ActorAux::Hostile { fresh: flag, .. } = &mut runtime.aux {
-                *flag = fresh;
+            if let ActorAux::Hostile(aux) = &mut runtime.aux {
+                aux.fresh = fresh;
             }
             stage_actors(&mut ctx, &[good, bad]);
             ctx.stage(RuleEffect::Runtime(runtime)).unwrap();
@@ -2061,21 +2021,13 @@ fn geometry_motion_refusal_preserves_earlier_and_fresh_entries() {
 
 #[test]
 fn geometry_spawn_candidate_offsets_refuse() {
-    for axis in [1, 3] {
-        let seed = (0..100i64)
-            .find(|seed| ((splitmix64(*seed as u64 ^ NIGHT_START) >> 32) & 3) == axis)
-            .unwrap();
+    for axis in [0, 2] {
         let mut state = authority();
         let session = anchor_session(&mut state);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-        let mut env = environment(NIGHT_START, 0);
-        env.seed = seed;
-        ctx.stage(RuleEffect::Environment(env)).unwrap();
-        let pos = if axis == 1 {
-            [i32::MIN as f32, 40.0, 0.5]
-        } else {
-            [0.5, 40.0, i32::MIN as f32]
-        };
+        stage_environment(&mut ctx, NIGHT_START, 0);
+        let mut pos = [0.5, 40.0, 0.5];
+        pos[axis] = i32::MAX as f32;
         stage_actors(&mut ctx, &[player_actor(session, 1, pos)]);
         assert_geometry_refusal(&mut ctx, motion_call());
     }
@@ -2083,28 +2035,28 @@ fn geometry_spawn_candidate_offsets_refuse() {
 
 #[test]
 fn geometry_spawn_light_window_refuses() {
-    let (seed, z) = (0..10000i64)
-        .find_map(|seed| {
-            let base = splitmix64(seed as u64 ^ NIGHT_START);
-            if (base >> 32) & 3 != 2 {
-                return None;
-            }
-            let z = 24 + (base % 25) as i32;
-            (candidate_hash(seed, NIGHT_START, i32::MIN, 1, z) & 0xff < SPAWN_GATE)
-                .then_some((seed, z))
+    // Load 5 chunks starting at cx = i32::MIN >> 4 so chunk 0 contains x = i32::MIN.
+    // Pick a dark night tick where spawn admission picks chunk 0 with rx < 14,
+    // triggering checked_sub overflow in local_block_light's 14-block window.
+    let min_cx = i32::MIN >> 4;
+    let tick = (18_000u64..20_000)
+        .find(|&t| {
+            let h0 = splitmix64((SEED as u64) ^ t);
+            let h1 = splitmix64(h0);
+            (h0 as usize).is_multiple_of(5) && (h1 & 15) < 14
         })
-        .unwrap();
+        .expect("min-edge candidate tick");
     let mut state = authority();
     let session = anchor_session(&mut state);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    let mut env = environment(NIGHT_START, 0);
-    env.seed = seed;
-    ctx.stage(RuleEffect::Environment(env)).unwrap();
+    stage_environment(&mut ctx, tick, 0);
+    // Anchor 40 blocks south along +z at exact x = i32::MIN so distance to
+    // chunk (min_cx, 0) sits in 25..=43 blocks while candidate x < i32::MIN + 14.
     stage_actors(
         &mut ctx,
-        &[player_actor(session, 1, [i32::MIN as f32, 40.0, 0.5])],
+        &[player_actor(session, 1, [i32::MIN as f32, 1.0, 40.5])],
     );
-    preload_flat_column(&mut ctx, i32::MIN, z);
+    preload_spawn_strip(&mut ctx, min_cx, 10);
     assert_geometry_refusal(&mut ctx, motion_call());
 }
 
@@ -2113,7 +2065,7 @@ fn geometry_burn_refusal_preserves_entire_batch() {
     for axis in [0, 2] {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-        stage_environment(&mut ctx, 1000, 1);
+        stage_environment(&mut ctx, 1000, 0);
         let mut pos = [0.5, 40.0, 0.5];
         pos[axis] = i32::MAX as f32;
         stage_actors(
@@ -2123,7 +2075,7 @@ fn geometry_burn_refusal_preserves_entire_batch() {
                     21,
                     [0.5, 40.0, 0.5],
                     NIGHTWALKER,
-                    1,
+                    20,
                     7,
                     false,
                     StoredPlayerId::from_bytes([0; 16]),
@@ -2132,7 +2084,7 @@ fn geometry_burn_refusal_preserves_entire_batch() {
                     22,
                     pos,
                     NIGHTWALKER,
-                    1,
+                    20,
                     599,
                     false,
                     StoredPlayerId::from_bytes([0; 16]),
@@ -2155,11 +2107,11 @@ fn geometry_representable_edges_defer_and_negative_motion_succeeds() {
         let mut state = authority();
         let session = anchor_session(&mut state);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-        stage_environment(&mut ctx, 1000, 1);
+        stage_environment(&mut ctx, 1000, 0);
         stage_actors(
             &mut ctx,
             &[
-                player_actor(session, 1, [0.5, 40.0, 0.5]),
+                player_actor(session, 1, [edge, 40.0, edge]),
                 hostile_actor(21, [edge, 40.0, edge], NIGHTWALKER),
             ],
         );
@@ -2174,7 +2126,7 @@ fn geometry_representable_edges_defer_and_negative_motion_succeeds() {
     }
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut ctx, 1000, 1);
+    stage_environment(&mut ctx, 1000, 0);
     stage_actors(
         &mut ctx,
         &[hostile_actor(21, [-2.5, 40.0, -2.5], NIGHTWALKER)],
@@ -2207,11 +2159,13 @@ fn geometry_loaded_edge_windows_preserve_exact_cells() {
         let mut state = authority();
         let session = anchor_session(&mut state);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-        stage_environment(&mut ctx, 1000, 1);
+        stage_environment(&mut ctx, 1000, 0);
+        // Player sits 20 blocks along +z (within 35-block follow range, past
+        // the 16-block window radius so the path goal clamps to z = 116).
         stage_actors(
             &mut ctx,
             &[
-                player_actor(session, 1, [0.5, 40.0, 110.5]),
+                player_actor(session, 1, [edge, 40.0, 120.5]),
                 hostile_actor(21, [edge, 40.0, 100.5], NIGHTWALKER),
             ],
         );
@@ -2230,18 +2184,19 @@ fn geometry_loaded_edge_windows_preserve_exact_cells() {
         provider::run(&mut ctx, motion_call()).expect("loaded signed edge");
         let runtime = ctx.read().runtime(find_hostile(&ctx, 21).key).unwrap();
         let path = runtime.path.as_ref().expect("exact edge chase window");
-        let goal = if center < 0 { center + 16 } else { center - 16 };
-        assert_eq!(path.target, domain::BlockPos::new(goal, 40, 110));
+        assert_eq!(path.target, domain::BlockPos::new(center, 40, 116));
         assert!(path.cursor < path.waypoints.len());
     }
 }
 
 #[test]
 fn geometry_goal_y_distance_widens_before_subtraction() {
+    // Player at extreme Y outside 3D follow_range does not panic or overflow
+    // and is excluded by 3D follow_range targeting.
     let mut state = authority();
     let session = anchor_session(&mut state);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut ctx, 1000, 1);
+    stage_environment(&mut ctx, 1000, 0);
     stage_actors(
         &mut ctx,
         &[
@@ -2250,19 +2205,16 @@ fn geometry_goal_y_distance_widens_before_subtraction() {
         ],
     );
     preload_band_world(&mut ctx);
-    provider::run(&mut ctx, motion_call()).expect("finite admitted target Y");
+    provider::run(&mut ctx, motion_call()).expect("finite extreme Y target excluded cleanly");
     let runtime = ctx.read().runtime(find_hostile(&ctx, 21).key).unwrap();
-    assert_eq!(
-        runtime.path.as_ref().unwrap().target,
-        domain::BlockPos::new(105, 40, 100)
-    );
+    assert!(runtime.path.is_none());
 }
 
 fn cadence_seed(target: [f32; 3], now: u64, observed: bool) -> (AuthorityState, SessionKey) {
     let mut state = authority();
     let session = anchor_session(&mut state);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut ctx, now, 1);
+    stage_environment(&mut ctx, now, 0);
     stage_actors(
         &mut ctx,
         &[
@@ -2464,7 +2416,7 @@ fn cadence_new_nearest_waits_and_changed_uuid_preserves_generation() {
 }
 
 #[test]
-fn cadence_target_loss_waits_until_dispatch_and_keeps_existing_movement() {
+fn cadence_target_loss_drops_dead_target_immediately() {
     let (mut state, session) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
     cadence_tick(&mut state, 1000);
     let mut residents = state.residents();
@@ -2475,21 +2427,13 @@ fn cadence_target_loss_waits_until_dispatch_and_keeps_existing_movement() {
         .unwrap()
         .lifecycle = ActorLifecycle::Dead;
     state.commit_residents(residents);
-    let previous_x = cadence_body(&state).position[0];
     cadence_tick(&mut state, 1001);
-    assert!(cadence_body(&state).position[0] > previous_x);
-    assert_eq!(
-        cadence_body(&state).player_id,
-        StoredPlayerId::from_bytes(uuid_bytes(1))
-    );
-    assert_eq!(cadence_body(&state).next_repath_ticks, 1020);
-    for now in 1002..=1020 {
-        cadence_tick(&mut state, now);
-    }
     let body = cadence_body(&state);
-    assert!(!body.has_target);
+    assert!(
+        !body.has_target,
+        "dead player target is dropped immediately"
+    );
     assert_eq!(body.player_id, StoredPlayerId::from_bytes([0; 16]));
-    assert_eq!(body.next_repath_ticks, 1021);
     assert!(cadence_path(&state).is_none());
 }
 
@@ -2552,7 +2496,8 @@ fn cadence_success_deadline_uses_frozen_calendar_time() {
 
 #[test]
 fn cadence_hurler_bands_follow_owned_uuid_live_position_between_dispatches() {
-    let (mut state, owned) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
+    // 15.5 blocks sits inside BoneThrower 16-block follow range and past 15-block bow radius.
+    let (mut state, owned) = cadence_seed([116.0, 40.0, 100.5], 1000, true);
     let mut residents = state.residents();
     let ActorBody::Hostile(body) = &mut residents
         .actors
@@ -2581,29 +2526,27 @@ fn cadence_hurler_bands_follow_owned_uuid_live_position_between_dispatches() {
     let approaching = cadence_body(&state);
     assert!(
         approaching.position[0] > initial_x,
-        "a nearer retreat-band candidate cannot replace the owned approaching target"
+        "a nearer candidate cannot replace the owned approaching target before repath"
     );
     assert_eq!(
         approaching.player_id,
         StoredPlayerId::from_bytes(uuid_bytes(1))
     );
-    let path = cadence_path(&state).unwrap();
+    // Once the owned player enters 15-block bow range with see_time >= 20,
+    // Horizon BowAttack switches from chase pathing to strafing facing the owned target.
     cadence_move_player(&mut state, owned, [108.5, 40.0, 100.5]);
+    let mut residents = state.residents();
+    let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
+    if let ActorAux::Hostile(aux) = &mut residents.runtimes.get_mut(&key).unwrap().aux {
+        aux.see_time = 20;
+    }
+    state.commit_residents(residents);
     cadence_tick(&mut state, 1002);
-    let holding = cadence_body(&state);
-    assert_eq!(holding.player_id, approaching.player_id);
-    assert_eq!(
-        holding.yaw, approaching.yaw,
-        "the owned player's new hold-band position suppresses retreat steering"
-    );
-    let retained = cadence_path(&state).unwrap();
-    assert_eq!(
-        (
-            retained.generation,
-            retained.target,
-            retained.next_repath_tick
-        ),
-        (path.generation, path.target, path.next_repath_tick)
+    let strafing = cadence_body(&state);
+    assert_eq!(strafing.player_id, approaching.player_id);
+    assert!(
+        cadence_path(&state).is_none(),
+        "entering Horizon BowAttack strafe clears chase path"
     );
 }
 
@@ -2641,7 +2584,7 @@ fn cadence_changed_identity_context(
     second: SessionKey,
     generation: u64,
 ) {
-    stage_environment(ctx, 1000, 1);
+    stage_environment(ctx, 1000, 0);
     stage_actors(
         ctx,
         &[
@@ -2656,7 +2599,7 @@ fn cadence_changed_identity_context(
     runtime.path.as_mut().unwrap().generation = generation;
     ctx.stage(RuleEffect::Runtime(runtime)).unwrap();
     stage_actors(ctx, &[player_actor(second, 2, [110.5, 40.0, 100.5])]);
-    stage_environment(ctx, 1020, 1);
+    stage_environment(ctx, 1020, 0);
 }
 
 #[test]
@@ -2709,11 +2652,13 @@ fn geometry_both_edge_axes_complete_at_the_exhaustion_retry() {
         let mut state = authority();
         let session = anchor_session(&mut state);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-        stage_environment(&mut ctx, 1000, 1);
+        stage_environment(&mut ctx, 1000, 0);
+        // Player sits 3 blocks above on the same edge cell: within 35-block
+        // follow range and outside vertical melee reach.
         stage_actors(
             &mut ctx,
             &[
-                player_actor(session, 1, [0.5, 40.0, 0.5]),
+                player_actor(session, 1, [edge, 43.0, edge]),
                 hostile_actor(21, [edge, 40.0, edge], NIGHTWALKER),
             ],
         );
@@ -2858,7 +2803,7 @@ fn ready_sparse_chunk_samples_defer_without_ready_ownership() {
     let mut state = authority();
     let session = anchor_session(&mut state);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    stage_environment(&mut ctx, 1000, 1);
+    stage_environment(&mut ctx, 1000, 0);
     stage_actors(
         &mut ctx,
         &[
@@ -3111,30 +3056,37 @@ fn ready_cached_exhausted_cursor_refuses_reuse() {
 
 #[test]
 fn ready_walker_hold_and_hurler_hold_or_retreat_bypass_stale_cache() {
-    for (kind, distance) in [(NIGHTWALKER, 1.0), (HURLER, 8.0), (HURLER, 3.0)] {
-        let (mut state, session) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
+    for (kind, initial_x, distance) in [
+        (NIGHTWALKER, 130.5, 1.0),
+        (HURLER, 116.0, 8.0),
+        (HURLER, 116.0, 3.0),
+    ] {
+        let (mut state, session) = cadence_seed([initial_x, 40.0, 100.5], 1000, true);
+        if kind == HURLER {
+            let mut residents = state.residents();
+            let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
+            let ActorBody::Hostile(body) = &mut residents
+                .actors
+                .iter_mut()
+                .find(|a| a.key == key)
+                .unwrap()
+                .body
+            else {
+                unreachable!()
+            };
+            body.kind = HURLER;
+            state.commit_residents(residents);
+        }
         cadence_tick(&mut state, 1000);
         let mut residents = state.residents();
         let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
-        let ActorBody::Hostile(body) = &mut residents
-            .actors
-            .iter_mut()
-            .find(|a| a.key == key)
-            .unwrap()
-            .body
-        else {
-            unreachable!()
-        };
-        body.kind = kind;
-        residents
-            .runtimes
-            .get_mut(&key)
-            .unwrap()
-            .path
-            .as_mut()
-            .unwrap()
-            .revisions[0]
-            .1 += 1;
+        let rt = residents.runtimes.get_mut(&key).unwrap();
+        rt.path.as_mut().unwrap().revisions[0].1 += 1;
+        if kind == HURLER
+            && let ActorAux::Hostile(aux) = &mut rt.aux
+        {
+            aux.see_time = 20;
+        }
         state.commit_residents(residents);
         let position = cadence_body(&state).position;
         cadence_move_player(
@@ -3143,12 +3095,16 @@ fn ready_walker_hold_and_hurler_hold_or_retreat_bypass_stale_cache() {
             [position[0] + distance, 40.0, position[2]],
         );
         let stale = cadence_path(&state).unwrap();
-        let before_yaw = cadence_body(&state).yaw;
         cadence_tick(&mut state, 1001);
-        assert_eq!(cadence_path(&state).unwrap(), stale);
-        assert_eq!(cadence_body(&state).next_repath_ticks, 1020);
-        if kind == HURLER && distance < 6.0 {
-            assert_ne!(cadence_body(&state).yaw, before_yaw);
+        if kind == NIGHTWALKER {
+            assert_eq!(cadence_path(&state).unwrap(), stale);
+            assert_eq!(cadence_body(&state).next_repath_ticks, 1020);
+        } else {
+            assert!(
+                cadence_path(&state).is_none(),
+                "Horizon BowAttack strafing clears stale chase path"
+            );
+            assert_eq!(cadence_body(&state).next_repath_ticks, 1020);
         }
     }
 }
@@ -3357,10 +3313,8 @@ fn hostile_drops_three_blocks_to_chase_target() {
         path.waypoints
     );
 
-    let mut time = 1001;
-    for _ in 0..60 {
+    for time in 1001..1061 {
         cadence_tick(&mut state, time);
-        time += 1;
     }
     let body = cadence_body(&state);
     assert!(
@@ -3408,10 +3362,8 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
             "open door path must traverse doorway: {:?}",
             path.waypoints
         );
-        let mut time = 1001;
-        for _ in 0..80 {
+        for time in 1001..1081 {
             cadence_tick(&mut state, time);
-            time += 1;
         }
         let pos = cadence_body(&state).position;
         assert!(
@@ -3453,10 +3405,8 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
             Some(&expect_last),
             "door_lower={door_lower}"
         );
-        let mut time = 1001;
-        for _ in 0..40 {
+        for time in 1001..1041 {
             cadence_tick(&mut state, time);
-            time += 1;
         }
         let pos = cadence_body(&state).position;
         assert!(
@@ -3470,17 +3420,11 @@ fn hostile_passes_open_door_and_stops_at_closed_door() {
 fn hostile_detours_around_low_side_ceilings_to_climb_step() {
     let (mut state, _) = cadence_seed([104.5, 41.0, 101.5], 1000, true);
     mutate_ready_blocks(&mut state, |pos| {
-        if pos.y() == 40 && (101..=105).contains(&pos.x()) && pos.z() == 101 {
-            Some(STONE)
-        } else if pos.y() == 42
-            && ((pos.x() == 101 && pos.z() == 100) || (pos.x() == 100 && pos.z() == 101))
-        {
-            Some(STONE)
-        } else if (103..=105).contains(&pos.x()) && pos.z() == 100 && (40..=43).contains(&pos.y()) {
-            Some(STONE)
-        } else {
-            None
-        }
+        let is_stone = (pos.y() == 40 && (101..=105).contains(&pos.x()) && pos.z() == 101)
+            || (pos.y() == 42
+                && ((pos.x() == 101 && pos.z() == 100) || (pos.x() == 100 && pos.z() == 101)))
+            || ((103..=105).contains(&pos.x()) && pos.z() == 100 && (40..=43).contains(&pos.y()));
+        is_stone.then_some(STONE)
     });
     cadence_tick(&mut state, 1000);
     let path = cadence_path(&state).expect("detour path onto raised platform must succeed");
@@ -3494,11 +3438,9 @@ fn hostile_detours_around_low_side_ceilings_to_climb_step() {
         path.waypoints
     );
 
-    let mut time = 1001;
     let mut reached_platform = false;
-    for _ in 0..120 {
+    for time in 1001..1121 {
         cadence_tick(&mut state, time);
-        time += 1;
         let body = cadence_body(&state);
         if (body.position[1] - 41.0).abs() < 1e-3
             && (body.position[0] - 104.5).hypot(body.position[2] - 101.5) <= 2.0

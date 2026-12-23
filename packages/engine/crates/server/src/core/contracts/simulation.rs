@@ -31,6 +31,98 @@ pub struct CompletedCompanionMine {
     pub tick: u64,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostileWanderGoal {
+    Stroll(BlockPos),
+    FleeSun(BlockPos),
+}
+
+impl HostileWanderGoal {
+    pub const fn target(self) -> BlockPos {
+        match self {
+            Self::Stroll(pos) | Self::FleeSun(pos) => pos,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HostileAux {
+    pub no_action_ticks: u16,
+    pub fire_ticks: u16,
+    pub attack_time: i32,
+    pub bow_draw_ticks: u16,
+    pub see_time: i32,
+    pub strafe_time: i32,
+    pub strafe_clockwise: bool,
+    pub strafe_back: bool,
+    pub wander: Option<HostileWanderGoal>,
+    pub look_ticks: u16,
+    pub look_yaw: f32,
+    pub fresh: bool,
+}
+
+impl HostileAux {
+    pub const fn restored(no_action_ticks: u16, fire_ticks: u16) -> Self {
+        Self {
+            no_action_ticks,
+            fire_ticks,
+            attack_time: -1,
+            bow_draw_ticks: 0,
+            see_time: 0,
+            strafe_time: -1,
+            strafe_clockwise: false,
+            strafe_back: false,
+            wander: None,
+            look_ticks: 0,
+            look_yaw: 0.0,
+            fresh: false,
+        }
+    }
+
+    pub const fn fresh() -> Self {
+        Self {
+            fresh: true,
+            ..Self::restored(0, 0)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassiveAux {
+    pub last_hurt_tick: Option<u64>,
+    pub panic_target: Option<BlockPos>,
+    pub tempt_calm_down: u16,
+    pub tempting: bool,
+    pub stroll_target: Option<BlockPos>,
+    pub look_ticks: u16,
+    pub look_yaw: f32,
+    pub no_action_ticks: u16,
+    pub fresh: bool,
+}
+
+impl PassiveAux {
+    pub const fn restored() -> Self {
+        Self {
+            last_hurt_tick: None,
+            panic_target: None,
+            tempt_calm_down: 0,
+            tempting: false,
+            stroll_target: None,
+            look_ticks: 0,
+            look_yaw: 0.0,
+            no_action_ticks: 0,
+            fresh: false,
+        }
+    }
+
+    pub const fn fresh() -> Self {
+        Self {
+            fresh: true,
+            ..Self::restored()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ActorAux {
     Player {
@@ -53,19 +145,8 @@ pub enum ActorAux {
         /// Transient authority state, never enters companion saves.
         completed_mine: Option<CompletedCompanionMine>,
     },
-    Hostile {
-        distant_ticks: u16,
-        shoot_cooldown: u32,
-        fresh: bool,
-    },
-    Passive {
-        home: BlockPos,
-        flee_ticks: u16,
-        flee_from: Option<FiniteVec3>,
-        graze_ticks: u16,
-        graze_at: Option<BlockPos>,
-        fresh: bool,
-    },
+    Hostile(HostileAux),
+    Passive(PassiveAux),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

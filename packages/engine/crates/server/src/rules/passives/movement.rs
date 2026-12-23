@@ -1,7 +1,21 @@
 use super::*;
 
-/// One resident's live pose; the body yaw rides beside the physics state the
-/// same way `passiveState` carries `yaw` next to `state`.
+const FLOAT_SALT: u64 = 0x434F_5746_4C4F_4154;
+const STROLL_SALT: u64 = 0x434F_5753_5452_4F4C;
+const LOOK_SALT: u64 = 0x434F_574C_4F4F_4B21;
+const PANIC_HURT_WINDOW_TICKS: u64 = 40;
+const PANIC_SPEED_MULT: f32 = 2.0;
+const TEMPT_SPEED_MULT: f32 = 1.25;
+const STROLL_SPEED_MULT: f32 = 1.0;
+const TEMPT_STOP_SQ: f32 = 2.5 * 2.5;
+const TEMPT_CALM_DOWN_TICKS: u16 = 100;
+const STROLL_MAX_NO_ACTION_TICKS: u16 = 100;
+const STROLL_INTERVAL: u64 = 120;
+const LOOK_ROLL_DENOMINATOR: u64 = 50;
+const NO_ACTION_RESET_RANGE_SQ: f32 = 32.0 * 32.0;
+const ARRIVAL_DIST_SQ: f32 = 0.5 * 0.5;
+const MAX_TURN: f32 = 0.2;
+
 #[derive(Clone, Copy)]
 pub(super) struct Pose {
     pub(super) position: [f32; 3],
@@ -9,107 +23,105 @@ pub(super) struct Pose {
     pub(super) on_ground: bool,
     pub(super) yaw: f32,
 }
-/// The transient lanes the priority chain reads and mutates.
-pub(super) struct ChainLane {
-    flee_ticks: u16,
-    flee_from: Option<FiniteVec3>,
-    graze_ticks: u16,
-    yaw: f32,
+
+enum StepPlan {
+    Walk { yaw: f32, jump: bool },
+    Blocked,
 }
-/// One movement pass. The newborn clears its skip flag without integrating; a
-/// submerged cow cancels the graze event like effective damage; a grazing cow
-/// freezes; everyone else derives the chain input and advances once through
-/// the F1 physics kernel, with the home-neighborhood rollback and the
-/// deterministic fall-out removal (`advancePassiveMovement`).
+
 pub(super) fn advance_movement(
     ctx: &mut TickContext<'_>,
     key: ActorKey,
     environment: &EnvironmentState,
+    players: &[PassivePlayerFact],
     report: &mut PhaseReport,
     snow: Option<&mut PassiveSnowBook>,
 ) -> Result<(), ServerError> {
+    let ActorKey::Passive(id) = key else {
+        return Ok(());
+    };
     let Some(record) = ctx.read().actor(key).cloned() else {
         return Ok(());
     };
     let Some(runtime) = ctx.read().runtime(key).cloned() else {
         return Ok(());
     };
-    let ActorAux::Passive {
-        home,
-        flee_ticks,
-        flee_from,
-        graze_ticks: runtime_graze_ticks,
-        graze_at: runtime_graze_at,
-        fresh,
-    } = runtime.aux
-    else {
+    let ActorAux::Passive(mut aux) = runtime.aux else {
         return Err(ServerError::Internal {
             invariant: "passive lifecycle aux",
         });
     };
-    if fresh {
-        stage_runtime(
-            ctx,
-            key,
-            ActorAux::Passive {
-                home,
-                flee_ticks,
-                flee_from,
-                graze_ticks: runtime_graze_ticks,
-                graze_at: runtime_graze_at,
-                fresh: false,
-            },
-        )?;
+    if aux.fresh {
+        aux.fresh = false;
+        stage_runtime(ctx, key, ActorAux::Passive(aux))?;
         report.applied += 1;
         return Ok(());
     }
-    let tuning = environment.tunables.physics();
+    let prev_aux = aux;
+    let now = environment.world_time;
     let pose = Pose {
         position: record.motion.position().get(),
         velocity: record.motion.velocity().get(),
         on_ground: record.motion.on_ground(),
         yaw: record.look.yaw(),
     };
-    let body_in_fluid = {
-        let view = ctx.read();
-        submersion_state(
-            &view,
-            record.dimension,
-            pose.position,
-            DEFAULT_BODY_HEIGHT,
-            environment.tunables.eye_height(),
-        )?
-        .in_water
-    };
-    let mut graze_ticks = runtime_graze_ticks;
-    let mut graze_at = runtime_graze_at;
-    if body_in_fluid && graze_ticks > 0 {
-        // Body submersion cancels the event like effective damage; only the
-        // transient lane changes, no block is written, and the cow integrates
-        // this same tick into the submerged escape (`advancePassiveMovement`).
-        graze_ticks = 0;
-        graze_at = None;
-    }
-    if graze_ticks > 0 {
-        // Frozen with the head down: neutral input, no integration, no facing
-        // update; effective damage and submersion have already cancelled.
+    if !pose
+        .position
+        .iter()
+        .chain(pose.velocity.iter())
+        .all(|component| component.is_finite())
+    {
+        stage_dead(ctx, &record)?;
+        ctx.record_passive_quiet_removal(id);
+        report.applied += 1;
         return Ok(());
     }
-    let mut lane = ChainLane {
-        flee_ticks,
-        flee_from,
-        graze_ticks,
-        yaw: pose.yaw,
+
+    if nearest_player_dist_sq_3d(players, record.dimension, pose.position)
+        .is_some_and(|sq| sq < NO_ACTION_RESET_RANGE_SQ)
+    {
+        aux.no_action_ticks = 0;
+    } else {
+        aux.no_action_ticks = aux.no_action_ticks.saturating_add(1);
+    }
+
+    let (move_z, jump, next_yaw, speed_mult) = {
+        let view = ctx.read();
+        let float_roll = {
+            let h = splitmix64(
+                splitmix64(splitmix64((environment.seed as u64) ^ FLOAT_SALT) ^ now) ^ id.get(),
+            );
+            roll_f32(h) < 0.8
+        };
+        let float_jump = float_roll
+            && submersion_state(
+                &view,
+                record.dimension,
+                pose.position,
+                COW_PROFILE.height,
+                COW_PROFILE.eye_height,
+            )?
+            .in_water;
+
+        let feet = block_pos_of(pose.position)?;
+        let (move_z, mut goal_jump, next_yaw, speed_mult) = evaluate_goals(
+            &view,
+            record.dimension,
+            pose,
+            feet,
+            id.get(),
+            environment.seed,
+            now,
+            players,
+            &mut aux,
+        )?;
+        goal_jump |= float_jump;
+        (move_z, goal_jump, next_yaw, speed_mult)
     };
-    let (move_z, jump) = step_input(
-        ctx,
-        key,
-        record.dimension,
-        pose.position,
-        &mut lane,
-        body_in_fluid,
-        environment,
-    )?;
+
+    let mut tuning = environment.tunables.physics();
+    tuning.walk_speed =
+        COW_PROFILE.scaled_walk_speed(environment.tunables.physics().walk_speed, speed_mult);
     let stepped = step_mob(
         &ctx.read(),
         record.dimension,
@@ -122,10 +134,10 @@ pub(super) fn advance_movement(
             move_x: 0,
             move_z,
             jump,
-            yaw: lane.yaw,
+            yaw: next_yaw,
             tuning,
-            eye_height: environment.tunables.eye_height(),
-            height: DEFAULT_BODY_HEIGHT,
+            eye_height: COW_PROFILE.eye_height,
+            height: COW_PROFILE.height,
         },
     )?;
     let next = stepped.state;
@@ -134,59 +146,32 @@ pub(super) fn advance_movement(
         .iter()
         .chain(next.velocity.iter())
         .all(|component| component.is_finite());
-    if !finite || next.position[1] < MIN_Y as f32 {
-        // A cow that fell out of the world or state-distorted is removed
-        // deterministically with no drops and no half-removed state
-        // (`advancePassiveMovement` removal threshold). This quiet
-        // termination is not death settlement, so it records the tick-local
-        // quiet marker for the vanished reason after staging succeeds.
+    if !finite || next.position[1] < WORLD_MIN_Y as f32 {
         stage_dead(ctx, &record)?;
-        if let ActorKey::Passive(id) = key {
-            ctx.record_passive_quiet_removal(id);
-        }
+        ctx.record_passive_quiet_removal(id);
         report.applied += 1;
         return Ok(());
     }
-    let mut settled = Pose {
+
+    let settled = Pose {
         position: next.position,
         velocity: next.velocity,
         on_ground: next.on_ground,
-        yaw: lane.yaw,
+        yaw: next_yaw,
     };
-    if outside_home_neighborhood(home, settled.position) {
-        // No path leads out of the birth neighborhood: roll back to the
-        // step-start pose, the deterministic stop form (`passive.go`).
-        settled = pose;
-    }
-    let changed = settled.position != pose.position
+    let pose_changed = settled.position != pose.position
         || settled.velocity != pose.velocity
         || settled.on_ground != pose.on_ground
-        || settled.yaw != pose.yaw
-        || lane.flee_ticks != flee_ticks
-        || graze_ticks != runtime_graze_ticks
-        || graze_at != runtime_graze_at;
-    if changed {
-        stage_passive(
-            ctx,
-            &record,
-            settled,
-            ActorAux::Passive {
-                home,
-                flee_ticks: lane.flee_ticks,
-                flee_from: lane.flee_from,
-                graze_ticks,
-                graze_at,
-                fresh: false,
-            },
-        )?;
+        || settled.yaw != pose.yaw;
+    if pose_changed {
+        stage_passive(ctx, &record, settled, ActorAux::Passive(aux))?;
+        report.applied += 1;
+    } else if aux != prev_aux {
+        stage_runtime(ctx, key, ActorAux::Passive(aux))?;
         report.applied += 1;
     }
-    // Capture runs after the valid native step, the home rollback and the
-    // staging, and before the batch's death settlement. Quiet invalid and
-    // fall-out removals returned above, so every pose here is a live step.
-    if let Some(book) = snow
-        && let ActorKey::Passive(id) = key
-    {
+
+    if let Some(book) = snow {
         capture_passive_snow(
             book,
             record.dimension,
@@ -198,231 +183,216 @@ pub(super) fn advance_movement(
     }
     Ok(())
 }
-/// The frozen priority chain: submerged dry-turn, shoreline avoidance, flee,
-/// graze, temptation, idle look, wander (`passiveStepInput`). Inputs stay pure
-/// derivations over the staged world with no global randomness or map order.
-pub(super) fn step_input(
-    ctx: &TickContext<'_>,
-    key: ActorKey,
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_goals(
+    view: &AuthorityReadView<'_>,
     dimension: Dimension,
-    position: [f32; 3],
-    lane: &mut ChainLane,
-    body_in_fluid: bool,
-    environment: &EnvironmentState,
-) -> Result<(i8, bool), ServerError> {
-    if body_in_fluid {
-        // In water continuous lift plus a bounded turn toward the first dry
-        // second-block probe; an all-wet probe window keeps the current
-        // heading so the cow drifts toward shore instead of floating forever.
-        if let Some((dx, dz)) = first_dry_direction(ctx, dimension, position) {
-            lane.yaw = turn_yaw_toward(lane.yaw, yaw_toward(dx as f32, dz as f32), MAX_TURN);
+    pose: Pose,
+    feet: BlockPos,
+    id: u64,
+    seed: i64,
+    now: u64,
+    players: &[PassivePlayerFact],
+    aux: &mut PassiveAux,
+) -> Result<(i8, bool, f32, f32), ServerError> {
+    let hurt_active = aux
+        .last_hurt_tick
+        .is_some_and(|hurt| now >= hurt && now - hurt <= PANIC_HURT_WINDOW_TICKS);
+    if let Some(target) = aux.panic_target
+        && (arrived_at(pose.position, target) || !is_standable(view, dimension, target))
+    {
+        aux.panic_target = None;
+    }
+    if aux.panic_target.is_some() || hurt_active {
+        if aux.tempting {
+            aux.tempting = false;
+            aux.tempt_calm_down = TEMPT_CALM_DOWN_TICKS;
         }
-        return Ok((1, true));
+        aux.stroll_target = None;
+        aux.look_ticks = 0;
+        if aux.panic_target.is_none() && hurt_active {
+            aux.panic_target = pick_panic_target(view, dimension, feet, seed, now, id);
+        }
+        if let Some(target) = aux.panic_target {
+            match steer_toward_block(view, dimension, pose, feet, target, false) {
+                StepPlan::Walk { yaw, jump } => {
+                    return Ok((1, jump, yaw, PANIC_SPEED_MULT));
+                }
+                StepPlan::Blocked => {
+                    aux.panic_target = None;
+                }
+            }
+        }
+        if hurt_active {
+            return Ok((0, false, pose.yaw, PANIC_SPEED_MULT));
+        }
     }
-    let near_fluid = adjacent_fluid_flags(ctx, dimension, position);
-    let stops = heading_enters_fluid(ctx, dimension, position, lane.yaw)
-        || near_fluid
-            .iter()
-            .zip(DRY_PROBE_OFFSETS)
-            .any(|(fluid, (ox, oz))| {
-                let (forward_x, forward_z) = forward(lane.yaw);
-                *fluid && forward_x * ox as f32 + forward_z * oz as f32 >= 0.0
-            });
-    if stops {
-        return Ok(shore_input(ctx, dimension, position, lane, near_fluid));
+
+    if aux.tempt_calm_down > 0 {
+        aux.tempt_calm_down -= 1;
+        aux.tempting = false;
+    } else if let Some((target_pos, dist_sq)) = tempt_target(players, dimension, pose.position) {
+        aux.tempting = true;
+        aux.stroll_target = None;
+        aux.no_action_ticks = 0;
+        aux.look_ticks = 0;
+        let dx = target_pos[0] - pose.position[0];
+        let dz = target_pos[2] - pose.position[2];
+        let next_yaw = if dx != 0.0 || dz != 0.0 {
+            turn_yaw_toward(pose.yaw, yaw_toward(dx, dz), MAX_TURN)
+        } else {
+            pose.yaw
+        };
+        if dist_sq < TEMPT_STOP_SQ {
+            return Ok((0, false, next_yaw, TEMPT_SPEED_MULT));
+        }
+        let jump = should_jump_ahead(view, dimension, pose, feet, dx, dz);
+        return Ok((1, jump, next_yaw, TEMPT_SPEED_MULT));
+    } else if aux.tempting {
+        aux.tempting = false;
+        aux.tempt_calm_down = TEMPT_CALM_DOWN_TICKS;
     }
-    if lane.flee_ticks > 0 {
-        lane.flee_ticks -= 1;
-        if let Some(from) = lane.flee_from {
-            let origin = from.get();
-            let dx = position[0] - origin[0];
-            let dz = position[2] - origin[2];
-            if dx != 0.0 || dz != 0.0 {
-                lane.yaw = yaw_toward(dx, dz);
-                return Ok((1, false));
+
+    if let Some(target) = aux.stroll_target
+        && (arrived_at(pose.position, target) || !is_dry_standable(view, dimension, target))
+    {
+        aux.stroll_target = None;
+    }
+    if aux.stroll_target.is_none() && aux.no_action_ticks < STROLL_MAX_NO_ACTION_TICKS {
+        let roll = splitmix64(splitmix64(splitmix64((seed as u64) ^ STROLL_SALT) ^ now) ^ id);
+        if roll.is_multiple_of(STROLL_INTERVAL) {
+            aux.stroll_target = pick_stroll_target(view, dimension, feet, seed, now, id);
+        }
+    }
+    if let Some(target) = aux.stroll_target {
+        match steer_toward_block(view, dimension, pose, feet, target, true) {
+            StepPlan::Walk { yaw, jump } => {
+                aux.look_ticks = 0;
+                return Ok((1, jump, yaw, STROLL_SPEED_MULT));
+            }
+            StepPlan::Blocked => {
+                aux.stroll_target = None;
             }
         }
     }
-    if lane.graze_ticks > 0 {
-        // Defensive neutral statement: movement is already frozen upstream.
-        return Ok((0, false));
+
+    if let Some(target_pos) = look_at_player_target(players, dimension, pose.position) {
+        aux.look_ticks = 0;
+        let dx = target_pos[0] - pose.position[0];
+        let dz = target_pos[2] - pose.position[2];
+        let next_yaw = if dx != 0.0 || dz != 0.0 {
+            turn_yaw_toward(pose.yaw, yaw_toward(dx, dz), MAX_TURN)
+        } else {
+            pose.yaw
+        };
+        return Ok((0, false, next_yaw, STROLL_SPEED_MULT));
     }
-    let view = ctx.read();
-    if let Some(target) = tempt_target(&view, dimension, position) {
-        let dx = target[0] - position[0];
-        let dz = target[2] - position[2];
-        let want = yaw_toward(dx, dz);
-        if dx * dx + dz * dz > TEMPT_STOP_SQ {
-            lane.yaw = turn_yaw_toward(lane.yaw, want, MAX_TURN);
-            return Ok((1, false));
-        }
-        // The stop distance freezes displacement but never the facing.
-        lane.yaw = turn_yaw_toward(lane.yaw, want, MAX_TURN);
-        return Ok((0, false));
+    if aux.look_ticks > 0 {
+        aux.look_ticks -= 1;
+        let next_yaw = turn_yaw_toward(pose.yaw, aux.look_yaw, MAX_TURN);
+        return Ok((0, false, next_yaw, STROLL_SPEED_MULT));
     }
-    if let Some(target) = idle_target(&view, dimension, position) {
-        let dx = target[0] - position[0];
-        let dz = target[2] - position[2];
-        if dx != 0.0 || dz != 0.0 {
-            lane.yaw = turn_yaw_toward(lane.yaw, yaw_toward(dx, dz), MAX_TURN);
-        }
-        // Idle look never closes distance; only wheat does.
-        return Ok((0, false));
+    let look_hash = splitmix64(splitmix64(splitmix64((seed as u64) ^ LOOK_SALT) ^ now) ^ id);
+    if look_hash.is_multiple_of(LOOK_ROLL_DENOMINATOR) {
+        let next = splitmix64(look_hash);
+        aux.look_ticks = 20 + (next % 20) as u16;
+        aux.look_yaw = normalize_yaw(roll_f32(splitmix64(next)) * std::f32::consts::TAU);
+        let next_yaw = turn_yaw_toward(pose.yaw, aux.look_yaw, MAX_TURN);
+        return Ok((0, false, next_yaw, STROLL_SPEED_MULT));
     }
-    let ActorKey::Passive(id) = key else {
-        return Err(ServerError::Internal {
-            invariant: "passive lifecycle aux",
-        });
-    };
-    let segment = ctx.read().tick() / WANDER_SEGMENT_TICKS;
-    let base = splitmix64((environment.seed as u64) ^ segment ^ id.get());
-    let want = normalize_yaw(
-        (base & 0xFF_FFFF) as f32 * ((2.0 * std::f64::consts::PI / 16_777_216.0) as f32),
-    );
-    lane.yaw = turn_yaw_toward(lane.yaw, want, MAX_TURN);
-    Ok((1, false))
+    Ok((0, false, pose.yaw, STROLL_SPEED_MULT))
 }
-/// First dry second-block probe in the fixed offset order; unready cells count
-/// as dry so the authority neither invents water nor triggers loading
-/// (`passiveFirstDryDirection`).
-pub(super) fn first_dry_direction(
-    ctx: &TickContext<'_>,
+
+fn arrived_at(position: [f32; 3], target: BlockPos) -> bool {
+    let center = [
+        target.x() as f32 + 0.5,
+        target.y() as f32,
+        target.z() as f32 + 0.5,
+    ];
+    horizontal_distance_sq(position, center) <= ARRIVAL_DIST_SQ
+}
+
+fn steer_toward_block(
+    view: &AuthorityReadView<'_>,
     dimension: Dimension,
-    position: [f32; 3],
-) -> Option<(i32, i32)> {
-    let foot = block_of(position);
-    for (ox, oz) in DRY_PROBE_OFFSETS {
-        let probe = BlockPos::new(
-            foot.x() + DRY_PROBE_OFFSET_BLOCKS * ox,
-            foot.y(),
-            foot.z() + DRY_PROBE_OFFSET_BLOCKS * oz,
-        );
-        if let Some(observed) = ctx.read().observation(dimension, probe)
-            && is_fluid(observed.block)
+    pose: Pose,
+    feet: BlockPos,
+    target: BlockPos,
+    avoid_water: bool,
+) -> StepPlan {
+    let dx = target.x() as f32 + 0.5 - pose.position[0];
+    let dz = target.z() as f32 + 0.5 - pose.position[2];
+    let len = (f64::from(dx) * f64::from(dx) + f64::from(dz) * f64::from(dz)).sqrt();
+    if len == 0.0 || !len.is_finite() {
+        return StepPlan::Blocked;
+    }
+    let yaw = yaw_toward(dx, dz);
+    let step_x = (pose.position[0] + (dx as f64 / len) as f32 * 0.65).floor() as i32;
+    let step_z = (pose.position[2] + (dz as f64 / len) as f32 * 0.65).floor() as i32;
+    if step_x != feet.x() || step_z != feet.z() {
+        let ahead_foot = view.block(dimension, BlockPos::new(step_x, feet.y(), step_z));
+        let ahead_head = view.block(dimension, BlockPos::new(step_x, feet.y() + 1, step_z));
+        if avoid_water {
+            let ahead_below = view.block(dimension, BlockPos::new(step_x, feet.y() - 1, step_z));
+            if ahead_foot.is_some_and(is_water) || ahead_below.is_some_and(is_water) {
+                return StepPlan::Blocked;
+            }
+        }
+        if let Some(foot_block) = ahead_foot
+            && !is_empty_collision_block(foot_block)
         {
-            continue;
+            let ahead_above = view.block(dimension, BlockPos::new(step_x, feet.y() + 2, step_z));
+            let climbable = ahead_head.is_some_and(is_empty_collision_block)
+                && ahead_above.is_some_and(is_empty_collision_block);
+            if !climbable {
+                return StepPlan::Blocked;
+            }
+            return StepPlan::Walk {
+                yaw,
+                jump: pose.on_ground,
+            };
         }
-        return Some((ox, oz));
-    }
-    None
-}
-/// Adjacent first-block fluid flags in the probe order; unready counts as dry
-/// (`passiveAdjacentFluidFlags`).
-pub(super) fn adjacent_fluid_flags(
-    ctx: &TickContext<'_>,
-    dimension: Dimension,
-    position: [f32; 3],
-) -> [bool; 4] {
-    let foot = block_of(position);
-    let mut flags = [false; 4];
-    for (index, (ox, oz)) in DRY_PROBE_OFFSETS.iter().enumerate() {
-        let probe = BlockPos::new(foot.x() + ox, foot.y(), foot.z() + oz);
-        flags[index] = ctx
-            .read()
-            .observation(dimension, probe)
-            .is_some_and(|observed| is_fluid(observed.block));
-    }
-    flags
-}
-/// First ordered direction whose adjacent and second blocks are both dry
-/// (`passiveWalkableDirection`); far probes only run for dry near points.
-pub(super) fn walkable_direction(
-    ctx: &TickContext<'_>,
-    dimension: Dimension,
-    position: [f32; 3],
-    near_fluid: [bool; 4],
-) -> Option<(i32, i32)> {
-    let foot = block_of(position);
-    for (index, (ox, oz)) in DRY_PROBE_OFFSETS.iter().enumerate() {
-        if near_fluid[index] {
-            continue;
+        if ahead_head.is_some_and(|block| !is_empty_collision_block(block)) {
+            return StepPlan::Blocked;
         }
-        let probe = BlockPos::new(
-            foot.x() + DRY_PROBE_OFFSET_BLOCKS * ox,
-            foot.y(),
-            foot.z() + DRY_PROBE_OFFSET_BLOCKS * oz,
-        );
-        if let Some(observed) = ctx.read().observation(dimension, probe)
-            && is_fluid(observed.block)
-        {
-            continue;
-        }
-        return Some((*ox, *oz));
     }
-    None
+    StepPlan::Walk { yaw, jump: false }
 }
-/// One read on the foot block about 1.5 blocks ahead; unready counts as dry
-/// (`passiveHeadingEntersFluid`).
-pub(super) fn heading_enters_fluid(
-    ctx: &TickContext<'_>,
+
+fn should_jump_ahead(
+    view: &AuthorityReadView<'_>,
     dimension: Dimension,
-    position: [f32; 3],
-    yaw: f32,
+    pose: Pose,
+    feet: BlockPos,
+    dx: f32,
+    dz: f32,
 ) -> bool {
-    let (forward_x, forward_z) = forward(yaw);
-    let probe = BlockPos::new(
-        (position[0] + WATER_LOOKAHEAD * forward_x).floor() as i32,
-        position[1].floor() as i32,
-        (position[2] + WATER_LOOKAHEAD * forward_z).floor() as i32,
-    );
-    ctx.read()
-        .observation(dimension, probe)
-        .is_some_and(|observed| is_fluid(observed.block))
-}
-/// Shore avoidance input: turn toward the first direction whose near and far
-/// probes are both dry, advance while the candidate is in the closed forward
-/// half-plane, turn in place otherwise, and reverse only when every direction
-/// fails (`passiveShoreInput`).
-pub(super) fn shore_input(
-    ctx: &TickContext<'_>,
-    dimension: Dimension,
-    position: [f32; 3],
-    lane: &mut ChainLane,
-    near_fluid: [bool; 4],
-) -> (i8, bool) {
-    if let Some((dx, dz)) = walkable_direction(ctx, dimension, position, near_fluid) {
-        let want = yaw_toward(dx as f32, dz as f32);
-        let (forward_x, forward_z) = forward(lane.yaw);
-        let advancing = forward_x * dx as f32 + forward_z * dz as f32 >= 0.0;
-        lane.yaw = turn_yaw_toward(lane.yaw, want, MAX_TURN);
-        return if advancing { (1, false) } else { (0, false) };
+    if !pose.on_ground {
+        return false;
     }
-    lane.yaw = normalize_yaw(lane.yaw + std::f32::consts::PI);
-    (1, false)
+    let len = (f64::from(dx) * f64::from(dx) + f64::from(dz) * f64::from(dz)).sqrt();
+    if len == 0.0 || !len.is_finite() {
+        return false;
+    }
+    let step_x = (pose.position[0] + (dx as f64 / len) as f32 * 0.65).floor() as i32;
+    let step_z = (pose.position[2] + (dz as f64 / len) as f32 * 0.65).floor() as i32;
+    if step_x == feet.x() && step_z == feet.z() {
+        return false;
+    }
+    let ahead_foot = view.block(dimension, BlockPos::new(step_x, feet.y(), step_z));
+    let ahead_head = view.block(dimension, BlockPos::new(step_x, feet.y() + 1, step_z));
+    let ahead_above = view.block(dimension, BlockPos::new(step_x, feet.y() + 2, step_z));
+    ahead_foot.is_some_and(|block| !is_empty_collision_block(block))
+        && ahead_head.is_some_and(is_empty_collision_block)
+        && ahead_above.is_some_and(is_empty_collision_block)
 }
-/// Squared horizontal distance (`horizontalDistanceSq`), always in the squared
-/// domain so no sqrt enters a comparison.
-pub(super) fn horizontal_distance_sq(from: [f32; 3], to: [f32; 3]) -> f32 {
-    let dx = to[0] - from[0];
-    let dz = to[2] - from[2];
-    dx * dx + dz * dz
-}
-/// Facing yaw toward a world offset: `atan2(-dx, -dz)` computed in float64 and
-/// narrowed exactly like the Go rows.
-pub(super) fn yaw_toward(dx: f32, dz: f32) -> f32 {
+
+fn yaw_toward(dx: f32, dz: f32) -> f32 {
     normalize_yaw((f64::from(-dx)).atan2(f64::from(-dz)) as f32)
 }
-/// Facing unit vector with the shared world-axis conversion
-/// (`passiveForward`): `dx = -sin(yaw)`, `dz = -cos(yaw)`.
-pub(super) fn forward(yaw: f32) -> (f32, f32) {
-    (
-        -(f64::from(yaw).sin() as f32),
-        -(f64::from(yaw).cos() as f32),
-    )
-}
-/// Yaw normalization (`normalizeYaw`,
-/// `packages/server/sim/entity/placement.go`): float64 remainder into
-/// [-pi, pi).
-pub(super) fn normalize_yaw(yaw: f32) -> f32 {
-    let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
-    if normalized < 0.0 {
-        normalized += 2.0 * std::f64::consts::PI;
-    }
-    (normalized - std::f64::consts::PI) as f32
-}
-/// Bounded shortest-arc turn (`turnYawToward`, `passive.go`): land exactly
-/// when the step reaches the target, never overshoot, never wrap the long way.
-pub(super) fn turn_yaw_toward(current: f32, want: f32, max_step: f32) -> f32 {
+
+fn turn_yaw_toward(current: f32, want: f32, max_step: f32) -> f32 {
     let delta = normalize_yaw(want - current);
     if delta > max_step {
         return normalize_yaw(current + max_step);
@@ -432,15 +402,10 @@ pub(super) fn turn_yaw_toward(current: f32, want: f32, max_step: f32) -> f32 {
     }
     want
 }
-/// Outside the birth-chunk neighborhood when the Chebyshev chunk distance
-/// exceeds one (`outsideHomeNeighborhood`, `passive.go`).
-pub(super) fn outside_home_neighborhood(home: BlockPos, position: [f32; 3]) -> bool {
-    let current_block = block_of(position);
-    let dx = (i64::from(current_block.x() >> 4) - i64::from(home.x() >> 4)).abs();
-    let dz = (i64::from(current_block.z() >> 4) - i64::from(home.z() >> 4)).abs();
-    dx > 1 || dz > 1
-}
 
 mod targets;
-pub(super) use self::targets::active_players;
-use self::targets::{idle_target, tempt_target};
+pub(super) use self::targets::{PassivePlayerFact, collect_passive_players};
+use self::targets::{
+    is_dry_standable, is_standable, look_at_player_target, nearest_player_dist_sq_3d,
+    pick_panic_target, pick_stroll_target, tempt_target,
+};

@@ -117,11 +117,11 @@ fn hostile(id: u64, position: [f32; 3]) -> ActorRecord {
             health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
-            burn_cooldown: 0,
+            fire_ticks: 0,
             has_target: false,
             player_id: storage::PlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
-            distant_ticks: 0,
+            no_action_ticks: 0,
             kind: 0,
         }),
     )
@@ -135,7 +135,7 @@ fn passive(id: u64, position: [f32; 3]) -> ActorRecord {
         Dimension::OVERWORLD,
         motion(position),
         LookAngles::try_new(0.0, 0.0).unwrap(),
-        survival(20),
+        survival(10),
         ActorBody::Passive(PassiveMob {
             id,
             dimension: 0,
@@ -143,7 +143,7 @@ fn passive(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20.0,
+            health: 10.0,
         }),
     )
     .unwrap()
@@ -192,25 +192,17 @@ fn runtime(key: ActorKey, primary: bool) -> ActorRuntime {
 fn hostile_runtime(key: ActorKey) -> ActorRuntime {
     let mut value = runtime(key, false);
     value.controls = None;
-    value.aux = ActorAux::Hostile {
-        distant_ticks: 0,
-        shoot_cooldown: 0,
-        fresh: false,
-    };
+    value.aux = ActorAux::Hostile(server::contracts::HostileAux::restored(0, 0));
     value
 }
 
 fn passive_runtime(key: ActorKey) -> ActorRuntime {
     let mut value = runtime(key, false);
     value.controls = None;
-    value.aux = ActorAux::Passive {
-        home: BlockPos::new(0, 1, 0),
-        flee_ticks: 0,
-        flee_from: None,
-        graze_ticks: 19,
-        graze_at: None,
-        fresh: false,
-    };
+    let mut aux = server::contracts::PassiveAux::restored();
+    aux.panic_target = Some(BlockPos::new(3, 1, 3));
+    aux.no_action_ticks = 42;
+    value.aux = ActorAux::Passive(aux);
     value
 }
 
@@ -629,20 +621,15 @@ fn passive_hit_arms_flee_and_preserves_vertical_velocity() {
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);
     let victim_record = ctx.read().actor(victim).unwrap();
-    assert_eq!(victim_record.survival.health(), 19);
+    assert_eq!(victim_record.survival.health(), 9);
     assert!((victim_record.motion.velocity().get()[1] - 0.4).abs() < 1e-5);
     assert!(victim_record.motion.velocity().get()[2] < 0.0);
-    let ActorAux::Passive {
-        flee_ticks,
-        flee_from,
-        graze_ticks,
-        ..
-    } = &ctx.read().runtime(victim).unwrap().aux
-    else {
+    let ActorAux::Passive(aux) = &ctx.read().runtime(victim).unwrap().aux else {
         unreachable!()
     };
-    assert_eq!((*flee_ticks, *graze_ticks), (60, 0));
-    assert_eq!(flee_from.unwrap().get(), [0.5, 1.0, 0.5]);
+    assert_eq!(aux.last_hurt_tick, Some(0));
+    assert_eq!(aux.panic_target, None);
+    assert_eq!(aux.no_action_ticks, 0);
 }
 
 #[test]
@@ -1139,8 +1126,8 @@ fn hostile_honors_choice_over_nearest() {
         attacker,
     ))))
     .unwrap();
-    stage_player(&mut ctx, near, 1, [1.5, 1.0, 0.5], false);
-    stage_player(&mut ctx, far, 2, [2.0, 1.0, 0.5], false);
+    stage_player(&mut ctx, near, 1, [1.1, 1.0, 0.5], false);
+    stage_player(&mut ctx, far, 2, [1.8, 1.0, 0.5], false);
     let batch =
         HostileMeleeBatch::try_new(ctx.read().tick(), &[HostileMeleeAttack::new(attacker, far)])
             .unwrap();
@@ -2521,10 +2508,7 @@ fn walker_death_drops_single_flesh_and_marks_dead() {
 }
 
 #[test]
-fn hurler_death_matches_go_known_answer_pair() {
-    // The hurler batch replays the frozen known answer bit-for-bit: seed `0`,
-    // time `4000`, id `21` drops two bones plus a full-durability bow, drawn
-    // once per kill and never re-rolled (`hostileDeathBatch`).
+fn hurler_death_matches_horizon_deterministic_loot() {
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment_with(&mut ctx, 0, 4000);
@@ -2540,7 +2524,7 @@ fn hurler_death_matches_go_known_answer_pair() {
                 pos: ChunkPos::new(0, 0),
             }
         ),
-        vec![stack(64, 2, 0), stack(62, 1, 384)]
+        vec![stack(64, 2, 0), stack(63, 1, 0)]
     );
     assert_eq!(
         ctx.read()
@@ -2553,13 +2537,29 @@ fn hurler_death_matches_go_known_answer_pair() {
 
 #[test]
 fn hurler_empty_batch_skips_drops_but_marks_dead() {
-    // Both hurler rolls missing stages no loot at all, and the death still
-    // completes (`dropHostileLoot` early return).
+    let empty_id = (1..10_000u64)
+        .find(|&id| {
+            let mut state = authority();
+            let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+            environment_with(&mut ctx, 42, 4000);
+            preload_empty(&mut ctx, Dimension::OVERWORLD, 0, 0);
+            stage_dead_hostile(&mut ctx, id, 1, [0.5, 1.0, 0.5]);
+            provider::run(&mut ctx, death_call()).unwrap();
+            drop_stacks(
+                &ctx,
+                ChunkKey {
+                    dimension: Dimension::OVERWORLD,
+                    pos: ChunkPos::new(0, 0),
+                },
+            )
+            .is_empty()
+        })
+        .expect("id whose bone/arrow/bow rolls all miss");
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment_with(&mut ctx, 42, 4000);
     preload_empty(&mut ctx, Dimension::OVERWORLD, 0, 0);
-    stage_dead_hostile(&mut ctx, 0xdead_beef_cafe_babe, 1, [0.5, 1.0, 0.5]);
+    stage_dead_hostile(&mut ctx, empty_id, 1, [0.5, 1.0, 0.5]);
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -2577,9 +2577,7 @@ fn hurler_empty_batch_skips_drops_but_marks_dead() {
     );
     assert_eq!(
         ctx.read()
-            .actor(ActorKey::Hostile(
-                HostileId::try_new(0xdead_beef_cafe_babe).unwrap()
-            ))
+            .actor(ActorKey::Hostile(HostileId::try_new(empty_id).unwrap()))
             .unwrap()
             .lifecycle,
         ActorLifecycle::Dead
@@ -2666,7 +2664,7 @@ fn lower_hostile_id_loot_lands_first() {
                 pos: ChunkPos::new(0, 0),
             }
         ),
-        vec![stack(45, 1, 0), stack(64, 2, 0), stack(62, 1, 384)]
+        vec![stack(45, 2, 0), stack(64, 2, 0), stack(63, 1, 0)]
     );
 }
 
@@ -3397,7 +3395,7 @@ fn lethal_player_hit_settles_hostile_death_once() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     let victim = ActorKey::Hostile(HostileId::try_new(7).unwrap());
-    let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
+    let mut doomed = hostile(7, [0.5, 1.0, -0.8]);
     doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
@@ -3474,7 +3472,7 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     stage_player(&mut ctx, player_key, 1, [0.5, 1.0, 0.5], true);
     let hostile_id = HostileId::try_new(7).unwrap();
     let hostile_key = ActorKey::Hostile(hostile_id);
-    let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
+    let mut doomed = hostile(7, [0.5, 1.0, -0.8]);
     doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
@@ -3642,7 +3640,7 @@ fn stale_batches_refuse_without_effects() {
     environment(&mut ctx);
     stage_player(&mut ctx, hunter, 1, [0.5, 1.0, 0.5], true);
     let removed = ActorKey::Hostile(HostileId::try_new(7).unwrap());
-    let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
+    let mut doomed = hostile(7, [0.5, 1.0, -0.8]);
     doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
@@ -3733,7 +3731,7 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     let victim = ActorKey::Hostile(HostileId::try_new(7).unwrap());
-    let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
+    let mut doomed = hostile(7, [0.5, 1.0, -0.8]);
     doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()
@@ -3813,7 +3811,7 @@ fn combat_hit_events_precede_death_staging() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     let victim = ActorKey::Hostile(HostileId::try_new(7).unwrap());
-    let mut doomed = hostile(7, [0.5, 1.0, -1.0]);
+    let mut doomed = hostile(7, [0.5, 1.0, -0.8]);
     doomed.survival = survival(1);
     let ActorBody::Hostile(body) = &mut doomed.body else {
         unreachable!()

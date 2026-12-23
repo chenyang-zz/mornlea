@@ -96,7 +96,7 @@ pub fn project_companion(
     Ok(output)
 }
 
-/// Projects hostile motion and the runtime-owned burn/distance counters.
+/// Projects hostile motion and the runtime-owned fire and no-action counters.
 /// Combat health, attack/hurt, target, repath and kind stay canonical in the
 /// body provider; neutral runtime fields must not erase those persisted facts.
 pub fn project_hostile(
@@ -119,19 +119,18 @@ pub fn project_hostile(
         if runtime.key != actor.key {
             return Err(INVALID);
         }
-        let ActorAux::Hostile { distant_ticks, .. } = &runtime.aux else {
+        let ActorAux::Hostile(aux) = &runtime.aux else {
             return Err(INVALID);
         };
-        output.burn_cooldown = u8::try_from(runtime.burn_cooldown).map_err(|_| INVALID)?;
-        output.distant_ticks = *distant_ticks;
+        output.fire_ticks = aux.fire_ticks;
+        output.no_action_ticks = aux.no_action_ticks;
     }
     output.validate().map_err(|_| INVALID)?;
     Ok(output)
 }
 
 /// Projects passive motion while preserving the damage provider's body health.
-/// Lifecycle membership and the runtime-only home/flee/graze lanes stay with
-/// the later aggregate owner.
+/// Lifecycle membership and runtime AI state stay with the aggregate owner.
 pub fn project_passive(actor: &ActorRecord) -> Result<PassiveMob, ServerError> {
     let (ActorKey::Passive(key), ActorBody::Passive(body)) = (actor.key, &actor.body) else {
         return Err(INVALID);

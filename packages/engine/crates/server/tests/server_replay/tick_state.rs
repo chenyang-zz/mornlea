@@ -728,11 +728,11 @@ fn hostile_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
-            burn_cooldown: 0,
+            fire_ticks: 0,
             has_target: false,
             player_id: SavePlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
-            distant_ticks: 0,
+            no_action_ticks: 0,
             kind: 0,
         }),
     )
@@ -849,11 +849,12 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         eating: None,
         bow: None,
         path: None,
-        aux: ActorAux::Hostile {
-            distant_ticks: 2,
-            shoot_cooldown: 3,
-            fresh: true,
-        },
+        aux: ActorAux::Hostile({
+            let mut aux = server::contracts::HostileAux::restored(2, 0);
+            aux.attack_time = 3;
+            aux.fresh = true;
+            aux
+        }),
     }))
     .unwrap();
     let mining_key = ActorKey::Hostile(HostileId::try_new(13).unwrap());

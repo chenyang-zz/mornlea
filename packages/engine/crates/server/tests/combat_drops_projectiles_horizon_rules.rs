@@ -197,11 +197,11 @@ fn make_hostile(id: u64, position: [f32; 3]) -> ActorRecord {
             health: 20.0,
             attack_cooldown: 0,
             hurt_cooldown: 0,
-            burn_cooldown: 0,
+            fire_ticks: 0,
             has_target: false,
             player_id: storage::PlayerId::from_bytes([0; 16]),
             next_repath_ticks: 0,
-            distant_ticks: 0,
+            no_action_ticks: 0,
             kind: 0,
         }),
     )
@@ -211,11 +211,7 @@ fn make_hostile(id: u64, position: [f32; 3]) -> ActorRecord {
 fn hostile_runtime(key: ActorKey) -> ActorRuntime {
     let mut rt = make_runtime(key, false, false, CombatRuntime::default());
     rt.controls = None;
-    rt.aux = ActorAux::Hostile {
-        distant_ticks: 0,
-        shoot_cooldown: 0,
-        fresh: false,
-    };
+    rt.aux = ActorAux::Hostile(server::contracts::HostileAux::restored(0, 0));
     rt
 }
 
@@ -1008,7 +1004,7 @@ fn make_passive(id: u64, position: [f32; 3]) -> ActorRecord {
             on_ground: true,
         }),
         LookAngles::try_new(0.0, 0.0).expect("look"),
-        survival(20, 0),
+        survival(10, 0),
         ActorBody::Passive(PassiveMob {
             id,
             dimension: 0,
@@ -1016,7 +1012,7 @@ fn make_passive(id: u64, position: [f32; 3]) -> ActorRecord {
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: 20.0,
+            health: 10.0,
         }),
     )
     .expect("passive")
@@ -1025,14 +1021,7 @@ fn make_passive(id: u64, position: [f32; 3]) -> ActorRecord {
 fn passive_runtime(key: ActorKey) -> ActorRuntime {
     let mut rt = make_runtime(key, false, false, CombatRuntime::default());
     rt.controls = None;
-    rt.aux = ActorAux::Passive {
-        home: BlockPos::new(0, 1, 0),
-        flee_ticks: 0,
-        flee_from: None,
-        graze_ticks: 0,
-        graze_at: None,
-        fresh: false,
-    };
+    rt.aux = ActorAux::Passive(server::contracts::PassiveAux::restored());
     rt
 }
 
@@ -1266,5 +1255,5 @@ fn passive_invulnerability_survives_fleeing_movement() {
     let ActorBody::Passive(body) = &ctx.read().actor(cow_key).expect("cow").body else {
         unreachable!()
     };
-    assert!((body.health - 16.0).abs() < 1e-4);
+    assert!((body.health - 6.0).abs() < 1e-4);
 }

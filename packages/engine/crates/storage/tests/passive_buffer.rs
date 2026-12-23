@@ -118,16 +118,16 @@ fn health_boundaries() {
     one.health = 0.5;
     encode_passive_mobs(&valid_save(vec![one])).expect("health 0.5");
 
-    let mut twenty = base_mob(2);
-    twenty.health = 20.0;
-    encode_passive_mobs(&valid_save(vec![twenty])).expect("health 20");
+    let mut ten = base_mob(2);
+    ten.health = 10.0;
+    encode_passive_mobs(&valid_save(vec![ten])).expect("health 10");
 
     let mut zero = base_mob(3);
     zero.health = 0.0;
     assert!(encode_passive_mobs(&valid_save(vec![zero])).is_err());
 
     let mut high = base_mob(4);
-    high.health = 21.0;
+    high.health = 10.5;
     assert!(encode_passive_mobs(&valid_save(vec![high])).is_err());
 
     let mut nan = base_mob(5);

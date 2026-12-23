@@ -25,11 +25,11 @@ fn fixture() -> AuthorityState {
                     health: 20.0,
                     attack_cooldown: 0,
                     hurt_cooldown: 0,
-                    burn_cooldown: 20,
+                    fire_ticks: 20,
                     has_target: false,
                     player_id: storage::PlayerId::from_bytes([0; 16]),
                     next_repath_ticks: 0,
-                    distant_ticks: 0,
+                    no_action_ticks: 0,
                     kind: 0,
                 }],
             },
@@ -42,7 +42,7 @@ fn fixture() -> AuthorityState {
                     velocity: [0.0; 3],
                     on_ground: true,
                     yaw: 0.0,
-                    health: 20.0,
+                    health: 10.0,
                 }],
             },
         )
@@ -90,11 +90,8 @@ fn invalid_second_runtime_keeps_both_current_values_and_terminal_diagnostics() {
     let mut state = fixture();
     state.residents.actors[0].lifecycle = ActorLifecycle::Dead;
     let passive = state.residents.actors[1].key;
-    state.residents.runtimes.get_mut(&passive).unwrap().aux = ActorAux::Hostile {
-        distant_ticks: 0,
-        shoot_cooldown: 0,
-        fresh: false,
-    };
+    state.residents.runtimes.get_mut(&passive).unwrap().aux =
+        ActorAux::Hostile(HostileAux::restored(0, 0));
     let actors = state.residents.actors.clone();
     let stats = state.save_stats();
     let hostiles = state

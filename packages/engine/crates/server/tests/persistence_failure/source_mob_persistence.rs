@@ -21,11 +21,11 @@ fn hostile(id: u64) -> HostileMob {
         health: 15.0,
         attack_cooldown: 3,
         hurt_cooldown: 4,
-        burn_cooldown: 5,
+        fire_ticks: 5,
         has_target: true,
         player_id: storage::PlayerId::from_bytes(target),
         next_repath_ticks: 900,
-        distant_ticks: 7,
+        no_action_ticks: 7,
         kind: 1,
     }
 }
@@ -37,7 +37,7 @@ fn passive(id: u64) -> PassiveMob {
         velocity: [0.3, 0.2, 0.1],
         on_ground: true,
         yaw: 0.5,
-        health: 17.0,
+        health: 7.0,
     }
 }
 fn loaded(h: usize, p: usize) -> (HostileMobs, PassiveMobs) {
@@ -104,14 +104,10 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
             assert_eq!(actor.motion.velocity().get(), [0.1, 0.2, 0.3]);
             assert!(!actor.motion.on_ground());
             assert_eq!(actor.survival.health(), 15);
-            assert_eq!(runtime.burn_cooldown, 5);
+            assert_eq!(runtime.burn_cooldown, 0);
             assert_eq!(
                 runtime.aux,
-                ActorAux::Hostile {
-                    distant_ticks: 7,
-                    shoot_cooldown: 0,
-                    fresh: false
-                }
+                ActorAux::Hostile(server::contracts::HostileAux::restored(7, 5))
             );
         } else {
             assert_eq!(
@@ -122,19 +118,9 @@ fn complete_startup_restores_sorted_rosters_and_exact_fields_with_reset_transien
                 panic!("passive")
             };
             assert_eq!(body, &passive(index as u64 - 63));
-            assert_eq!(actor.survival.health(), 17);
+            assert_eq!(actor.survival.health(), 7);
             assert_eq!(runtime.burn_cooldown, 0);
-            assert_eq!(
-                runtime.aux,
-                ActorAux::Passive {
-                    home: domain::BlockPos::new(31, 65, -1),
-                    flee_ticks: 0,
-                    flee_from: None,
-                    graze_ticks: 0,
-                    graze_at: None,
-                    fresh: false
-                }
-            );
+            assert_eq!(runtime.aux, ActorAux::Passive(PassiveAux::restored()));
         }
     }
     assert_eq!(state.save_stats(), SaveStats::default());
@@ -324,14 +310,14 @@ fn compound_family_overflow_restores_all_earlier_actor_and_runtime_changes() {
 }
 
 #[test]
-fn codec_valid_extreme_coordinates_restore_without_new_home_range_rejection() {
-    for (coordinate, expected) in [
-        (2147483520.0f32, 2147483520),
-        (2147483648.0, i32::MAX),
-        (-2147483648.0, i32::MIN),
-        (-2147483904.0, i32::MIN),
-        (f32::MAX, i32::MAX),
-        (-f32::MAX, i32::MIN),
+fn codec_valid_extreme_coordinates_restore_without_rejection() {
+    for coordinate in [
+        2147483520.0f32,
+        2147483648.0,
+        -2147483648.0,
+        -2147483904.0,
+        f32::MAX,
+        -f32::MAX,
     ] {
         let mut state = base();
         let (h, mut p) = loaded(0, 1);
@@ -339,10 +325,7 @@ fn codec_valid_extreme_coordinates_restore_without_new_home_range_rejection() {
         state.enable_mob_persistence(h, p).unwrap();
         let residents = state.residents();
         let runtime = &residents.runtimes[&ActorKey::Passive(PassiveId::try_new(1).unwrap())];
-        let ActorAux::Passive { home, .. } = runtime.aux else {
-            panic!("passive home")
-        };
-        assert_eq!(home, domain::BlockPos::new(expected, 65, expected));
+        assert_eq!(runtime.aux, ActorAux::Passive(PassiveAux::restored()));
     }
 }
 
@@ -562,7 +545,7 @@ mod actual_disk {
         let mut h = hostile(1);
         h.kind = 0;
         h.health = 1.0;
-        h.burn_cooldown = burn;
+        h.fire_ticks = u16::from(burn);
         h.position = [2.5, 80.0, 2.5];
         h.velocity = [0.0; 3];
         h.on_ground = true;
@@ -685,7 +668,7 @@ mod actual_disk {
     #[test]
     fn actual_disk_restore_native_tick_autosave_and_reopen_every_live_field() {
         let root = Root::new();
-        let (mut state, mut store, _, _) = setup(&root, 20);
+        let (mut state, mut store, _, _) = setup(&root, 19);
         let (_, SaveValue::Hostiles(expected_h)) =
             state.actor_save_current(&SaveKey::Hostiles).unwrap()
         else {
@@ -699,7 +682,7 @@ mod actual_disk {
         };
         let mut expected_p = expected_p.clone();
         assert_eq!(expected_h.records.len(), 1);
-        assert_eq!(expected_h.records[0].burn_cooldown, 19);
+        assert_eq!(expected_h.records[0].fire_ticks, 18);
         assert_eq!(expected_p.records.len(), 1);
         autosave(&mut state, &mut store);
         expected_h.revision = state.actor_save_current(&SaveKey::Hostiles).unwrap().0;
@@ -727,7 +710,7 @@ mod actual_disk {
     #[test]
     fn actual_burn_and_passive_death_publish_once_retire_and_final_flush_empty_rosters() {
         let root = Root::new();
-        let (mut state, mut store, session, first) = setup(&root, 2);
+        let (mut state, mut store, session, first) = setup(&root, 21);
         assert!(
             first
                 .events
@@ -777,15 +760,14 @@ mod actual_disk {
                 .any(|key| matches!(key, ActorKey::Hostile(_) | ActorKey::Passive(_)))
         );
         let settled_drops = drops(&mut state);
+        assert!(settled_drops.iter().all(|d| {
+            (d.stack.item == 45 && (1..=2).contains(&d.stack.count))
+                || (d.stack.item == 53 && (1..=3).contains(&d.stack.count))
+        }));
         assert!(
             settled_drops
                 .iter()
-                .any(|d| d.stack.item == 45 && d.stack.count == 1)
-        );
-        assert!(
-            settled_drops
-                .iter()
-                .any(|d| d.stack.item == 53 && d.stack.count == 1)
+                .any(|d| d.stack.item == 53 && (1..=3).contains(&d.stack.count))
         );
         let third = state.advance_tick(TickBudget::full()).unwrap();
         assert!(!third.events.iter().any(|e| matches!(
@@ -813,7 +795,7 @@ mod actual_disk {
     #[test]
     fn actual_quiet_removal_preserves_independent_shard_without_duplicate_loot() {
         let root = Root::new();
-        let (mut state, mut store, _, _) = setup(&root, 20);
+        let (mut state, mut store, _, _) = setup(&root, 19);
         let mut residents = state.residents();
         let hostile = ActorKey::Hostile(HostileId::try_new(1).unwrap());
         let passive = ActorKey::Passive(PassiveId::try_new(1).unwrap());
@@ -842,12 +824,10 @@ mod actual_disk {
                 }
             }
         }
-        let ActorAux::Hostile { distant_ticks, .. } =
-            &mut residents.runtimes.get_mut(&hostile).unwrap().aux
-        else {
+        let ActorAux::Hostile(aux) = &mut residents.runtimes.get_mut(&hostile).unwrap().aux else {
             panic!("hostile runtime")
         };
-        *distant_ticks = 599;
+        aux.no_action_ticks = 599;
         let projectile = ProjectileRecord {
             id: domain::ProjectileId::try_new(41).unwrap(),
             owner: hostile,
@@ -997,7 +977,7 @@ mod actual_disk {
             }
         }
         let root = Root::new();
-        let (mut state, mut store, _, _) = setup(&root, 20);
+        let (mut state, mut store, _, _) = setup(&root, 19);
         autosave(&mut state, &mut store);
         store.close(deadline()).unwrap();
         assert_eq!(state.actor_save_current(&SaveKey::Hostiles).unwrap().0, 10);
@@ -1062,7 +1042,10 @@ mod actual_disk {
         );
         let mut residents = state.residents();
         let key = ActorKey::Hostile(HostileId::try_new(1).unwrap());
-        residents.runtimes.get_mut(&key).unwrap().burn_cooldown = 1;
+        let ActorAux::Hostile(aux) = &mut residents.runtimes.get_mut(&key).unwrap().aux else {
+            panic!("hostile runtime")
+        };
+        aux.fire_ticks = 20;
         let ActorBody::Hostile(body) = &mut residents
             .actors
             .iter_mut()
@@ -1072,7 +1055,7 @@ mod actual_disk {
         else {
             panic!("hostile")
         };
-        body.burn_cooldown = 1;
+        body.fire_ticks = 20;
         state.commit_residents(residents);
         state.advance_tick(TickBudget::full()).unwrap();
         assert!(

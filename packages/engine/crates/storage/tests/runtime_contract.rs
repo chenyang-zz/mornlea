@@ -136,7 +136,7 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
     assert!(decode_passive_mobs(&nonzero_reserved).is_err());
 
     let mut broken_crc = encoded.clone();
-    broken_crc[24 + 41..24 + 45].copy_from_slice(&19.0f32.to_le_bytes());
+    broken_crc[24 + 41..24 + 45].copy_from_slice(&9.0f32.to_le_bytes());
     assert!(matches!(
         decode_passive_mobs(&broken_crc),
         Err(StorageError::Corrupt(detail)) if detail.contains("CRC32C")
@@ -157,7 +157,7 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
         ("velocity", 24, f32::INFINITY.to_le_bytes()),
         ("yaw", 37, f32::NAN.to_le_bytes()),
         ("health zero", 41, 0.0f32.to_le_bytes()),
-        ("health high", 41, 21.0f32.to_le_bytes()),
+        ("health high", 41, 10.5f32.to_le_bytes()),
         ("health nan", 41, f32::NAN.to_le_bytes()),
     ];
     for (field, offset, raw) in invalid_fields {
@@ -256,7 +256,7 @@ fn passive_mob(id: u64, x: f32, y: f32, z: f32) -> PassiveMob {
         velocity: [0.0, 0.0, 0.0],
         on_ground: true,
         yaw: 1.25,
-        health: 20.0,
+        health: 10.0,
     }
 }
 
@@ -271,11 +271,11 @@ fn hostile_envelope_layout_and_round_trip() {
         ],
     };
     let encoded = encode_hostile_mobs(&save).expect("encode hostile mobs");
-    assert_eq!(encoded.len(), 24 + 3 * 76);
+    assert_eq!(encoded.len(), 24 + 3 * 77);
     assert_eq!(&encoded[..4], b"MHST");
     assert_eq!(u64_at(&encoded, 4), 31);
     assert_eq!(u32_at(&encoded, 12), 3);
-    assert_eq!(u32_at(&encoded, 16), 3 * 76);
+    assert_eq!(u32_at(&encoded, 16), 3 * 77);
     assert_eq!(
         u32_at(&encoded, 20),
         crc32c_join(&[&encoded[4..20], &encoded[24..]])
@@ -291,7 +291,7 @@ fn hostile_envelope_layout_and_round_trip() {
     })
     .expect("re-encode hostile mobs");
     assert_eq!(reencoded, encoded, "canonical form must be byte-stable");
-    assert_eq!(HOSTILE_MAX_FILE_LENGTH, 4888);
+    assert_eq!(HOSTILE_MAX_FILE_LENGTH, 4952);
 }
 
 #[test]
@@ -418,12 +418,11 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
         (36, 2),
         (45, 21),
         (46, 21),
-        (47, 21),
-        (75, 2),
-        (76 + 48, 0),
-        (76 + 48, 2),
-        (76 + 49 + 6, 0),
-        (76 + 49 + 8, 0),
+        (76, 2),
+        (77 + 49, 0),
+        (77 + 49, 2),
+        (77 + 50 + 6, 0),
+        (77 + 50 + 8, 0),
     ];
     for (offset, raw) in invalid_bytes {
         let mut invalid = encoded.clone();
@@ -435,10 +434,13 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
         );
     }
 
-    let mut distant_ticks = encoded.clone();
-    distant_ticks[24 + 73..24 + 75].copy_from_slice(&601u16.to_le_bytes());
-    reseal_hostile(&mut distant_ticks);
-    assert!(decode_hostile_mobs(&distant_ticks).is_err());
+    let mut high_counters = encoded.clone();
+    high_counters[24 + 47..24 + 49].copy_from_slice(&160u16.to_le_bytes());
+    high_counters[24 + 74..24 + 76].copy_from_slice(&1200u16.to_le_bytes());
+    reseal_hostile(&mut high_counters);
+    let decoded = decode_hostile_mobs(&high_counters).expect("u16 fire and no_action ticks valid");
+    assert_eq!(decoded.records[0].fire_ticks, 160);
+    assert_eq!(decoded.records[0].no_action_ticks, 1200);
 }
 
 #[test]
@@ -505,11 +507,11 @@ fn hostile_nightcrawler(id: u64) -> HostileMob {
         health: 1.0,
         attack_cooldown: 0,
         hurt_cooldown: 0,
-        burn_cooldown: 0,
+        fire_ticks: 0,
         has_target: false,
         player_id: PlayerId::from_bytes([0; 16]),
         next_repath_ticks: 0,
-        distant_ticks: 0,
+        no_action_ticks: 0,
         kind: 0,
     }
 }
@@ -525,14 +527,14 @@ fn hostile_bone_thrower(id: u64) -> HostileMob {
         health: 17.0,
         attack_cooldown: 3,
         hurt_cooldown: 1,
-        burn_cooldown: 5,
+        fire_ticks: 160,
         has_target: true,
         player_id: PlayerId::from_bytes([
             0x6f, 0xce, 0x82, 0x77, 0xa9, 0x33, 0x46, 0xcb, 0x9a, 0x1f, 0xda, 0x13, 0xb7, 0xee,
             0x56, 0x44,
         ]),
         next_repath_ticks: 905,
-        distant_ticks: 120,
+        no_action_ticks: 601,
         kind: 1,
     }
 }

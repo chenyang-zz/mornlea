@@ -18,6 +18,7 @@ pub mod hostile_outcomes;
 pub mod inventory;
 pub mod menu;
 pub mod mining;
+pub mod mobs;
 pub mod passives;
 pub mod player_motion;
 pub mod player_survival;

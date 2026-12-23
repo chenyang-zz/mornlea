@@ -246,6 +246,7 @@ pub struct AuthorityState {
     trusted_observers: BTreeMap<SessionKey, trusted_observer::TrustedObserverRecord>,
     trusted_observer_generation: u64,
     path_scratch: Option<engine::native::contracts::pathfind::PathScratch>,
+    mob_light_scratch: Option<crate::rules::mobs::light::MobLightScratch>,
 }
 
 impl AuthorityState {

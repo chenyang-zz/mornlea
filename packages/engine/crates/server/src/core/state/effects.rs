@@ -204,4 +204,17 @@ impl<'a> TickContext<'a> {
     ) {
         self.authority.path_scratch = scratch;
     }
+
+    pub(crate) fn take_mob_light_scratch(
+        &mut self,
+    ) -> Option<crate::rules::mobs::light::MobLightScratch> {
+        self.authority.mob_light_scratch.take()
+    }
+
+    pub(crate) fn restore_mob_light_scratch(
+        &mut self,
+        scratch: Option<crate::rules::mobs::light::MobLightScratch>,
+    ) {
+        self.authority.mob_light_scratch = scratch;
+    }
 }

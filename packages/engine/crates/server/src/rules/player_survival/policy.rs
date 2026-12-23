@@ -35,6 +35,15 @@ impl SurvivalDifficulty {
             _ => None,
         }
     }
+
+    pub const fn to_wire(self) -> u8 {
+        match self {
+            Self::Normal => 0,
+            Self::Peaceful => 1,
+            Self::Hard => 2,
+            Self::Easy => 3,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

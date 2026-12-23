@@ -20,10 +20,10 @@ const MAGIC: [u8; 4] = *b"PMST";
 const OVERWORLD: i32 = 0;
 const MIN_Y: f32 = -64.0;
 const MAX_Y: f32 = 320.0;
-const MAX_HEALTH: f32 = 20.0;
+const MAX_HEALTH: f32 = 10.0;
 
-/// One persisted passive mob. Runtime-derived facts (flee timer, birth chunk,
-/// newborn flag) are deliberately absent: they are re-derived on restore.
+/// One persisted passive mob. Transient AI goals and the newborn flag are
+/// deliberately absent: they are re-derived on restore.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveMob {
     pub id: u64,

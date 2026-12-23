@@ -586,11 +586,7 @@ fn startup_reserves_runtime_and_inventory_capacity_before_any_owned_transfer() {
                 if runtime_lane {
                     let mut runtime = template.runtimes[&ActorKey::Companion(id(1))].clone();
                     runtime.key = key;
-                    runtime.aux = ActorAux::Hostile {
-                        distant_ticks: 0,
-                        shoot_cooldown: 0,
-                        fresh: false,
-                    };
+                    runtime.aux = ActorAux::Hostile(server::contracts::HostileAux::restored(0, 0));
                     residents.runtimes.insert(key, runtime);
                 } else {
                     residents.inventories.insert(key, InventoryRecord::empty());

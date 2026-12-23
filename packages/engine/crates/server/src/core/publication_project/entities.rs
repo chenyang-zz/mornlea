@@ -87,16 +87,11 @@ pub(super) fn emit_hostiles(
     }
 }
 
-/// Passive despawn, spawn and survivor state batches. Grazing is
-/// the transient observation the actor runtime carries; despawns publish the
-/// died reason for resident death-settlement removals and the vanished reason
-/// otherwise (live view exit, missing actor, or quiet movement termination).
 pub(super) fn emit_passives(
     view_list: &mut [SessionView],
     observers: &[Observer],
     visibilities: &[Visibility],
     inputs: &WorldInputs<'_>,
-    state: &AuthorityState,
     events: &mut Vec<RoutedEvent>,
 ) {
     for ((observer, view), visibility) in
@@ -165,7 +160,7 @@ pub(super) fn emit_passives(
                 velocity: actor.motion.velocity(),
                 yaw: actor.look.yaw(),
                 health: actor.survival.health(),
-                grazing: state.resident_grazing(*id),
+                grazing: false,
             }) {
                 states.push(record);
             }
