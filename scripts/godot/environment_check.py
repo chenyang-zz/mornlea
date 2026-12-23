@@ -4,7 +4,6 @@ import importlib.util
 import pathlib
 import unittest
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "apps/mornlea-godot/features/world/environment/environment_feature.py"
 SCENE = ROOT / "apps/mornlea-godot/features/world/environment/environment.tscn"
@@ -14,75 +13,101 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
-class FakeEnvironment:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, object]] = []
+class FakeArray:
+    def __init__(self, items: list[object]) -> None:
+        self._items = items
 
-    def call(self, name: str, *args: object) -> None:
-        self.calls.append((name, args))
+    def size(self) -> int:
+        return len(self._items)
 
-
-class FakeWorldEnvironment:
-    def __init__(self) -> None:
-        self.environment = FakeEnvironment()
-
-    def call(self, name: str, *args: object) -> object:
-        assert name == "get_environment"
-        return self.environment
+    def get(self, index: int) -> object:
+        return self._items[index]
 
 
-def frame(**overrides: object) -> dict[str, object]:
-    result: dict[str, object] = {
-        "status": 0,
-        "phase": 4,
-        "environment_ready": True,
-        "weather": 0,
-        "season": 1,
-        "season_progress": 128,
-        "daylight": 0.75,
-        "sky_r": 0.2,
-        "sky_g": 0.3,
-        "sky_b": 0.4,
+def rust_frame(
+    views: list[dict[str, object]], *, admitted: bool = True
+) -> dict[str, object]:
+    return {
+        "admitted": admitted,
+        "world-ui": FakeArray([{"view": view} for view in views]),
     }
-    result.update(overrides)
-    return result
+
+
+def environment_view(weather: str, season: str) -> dict[str, object]:
+    return {"tag": "Environment", "value": {"weather": weather, "season": season}}
 
 
 class EnvironmentMappingTests(unittest.TestCase):
-    def make_feature(self):
+    def make_feature(self, *, has_world_environment: bool = True):
         feature = module.environment_feature.__new__(module.environment_feature)
-        feature._world_environment = FakeWorldEnvironment()
-        feature._active = True
-        feature._last_error = ""
-        feature._weather = module.WEATHER_CLEAR
-        feature._season = 0
-        feature._daylight = 0.0
-        feature._sky_color = (0.0, 0.0, 0.0)
+        world_env = object() if has_world_environment else None
+        feature.get_node_or_null = lambda name: (
+            world_env if name == "WorldEnvironment" else None
+        )
+        feature._ready()
         return feature
 
-    def test_confirmed_weather_and_sky_values_are_applied(self):
+    def test_validate_bind_and_activate_require_world_environment(self) -> None:
+        feature = self.make_feature(has_world_environment=False)
+        self.assertEqual(feature.validate_feature("world.environment"), "")
+        self.assertNotEqual(feature.validate_feature("world"), "")
+        self.assertNotEqual(feature.bind_host("Bridge"), "")
+        self.assertNotEqual(feature.activate_feature(1), "")
+
+        ready = self.make_feature(has_world_environment=True)
+        self.assertEqual(ready.bind_host("Bridge"), "")
+        self.assertEqual(ready.activate_feature(1), "")
+
+    def test_world_ui_environment_record_applies_weather_and_season(self) -> None:
         feature = self.make_feature()
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        self.assertEqual(feature.activate_feature(1), "")
+
         self.assertEqual(
-            feature.apply_typed_frame(frame(weather=module.WEATHER_RAIN)), ""
+            feature.apply_rust_frame(rust_frame([environment_view("Rain", "Autumn")])),
+            "",
         )
         self.assertEqual(feature.weather_kind(), module.WEATHER_RAIN)
-        self.assertEqual(feature.season_kind(), 1)
-        self.assertEqual(feature.daylight(), 0.75)
-        self.assertEqual(feature.sky_color(), (0.2, 0.3, 0.4))
-        calls = feature._world_environment.environment.calls
-        self.assertEqual([call[0] for call in calls], ["set", "set"])
+        self.assertEqual(feature.season_kind(), 2)
 
-    def test_unconfirmed_or_invalid_values_clear_without_fabrication(self):
+        # Latest Environment record wins while unrelated world-ui views are ignored.
+        views = [
+            environment_view("Clear", "Spring"),
+            environment_view("Thunder", "Winter"),
+            {"tag": "Survival", "value": {"health": 20}},
+        ]
+        self.assertEqual(feature.apply_rust_frame(rust_frame(views)), "")
+        self.assertEqual(feature.weather_kind(), module.WEATHER_THUNDER)
+        self.assertEqual(feature.season_kind(), 3)
+
+    def test_unadmitted_and_reset_clear_weather_and_season(self) -> None:
         feature = self.make_feature()
-        self.assertEqual(feature.apply_typed_frame(frame(environment_ready=False)), "")
-        self.assertEqual(feature.daylight(), 0.0)
-        self.assertEqual(feature.sky_color(), (0.0, 0.0, 0.0))
-        self.assertEqual(feature._world_environment.environment.calls, [])
-        self.assertNotEqual(feature.apply_typed_frame(frame(weather=99)), "")
-        self.assertEqual(feature._world_environment.environment.calls, [])
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        self.assertEqual(feature.activate_feature(1), "")
 
-    def test_scene_owns_one_world_environment_resource(self):
+        self.assertEqual(
+            feature.apply_rust_frame(
+                rust_frame([environment_view("Thunder", "Winter")])
+            ),
+            "",
+        )
+        self.assertEqual(feature.apply_rust_frame(rust_frame([], admitted=False)), "")
+        self.assertEqual(feature.weather_kind(), module.WEATHER_CLEAR)
+        self.assertEqual(feature.season_kind(), 0)
+
+        self.assertEqual(
+            feature.apply_rust_frame(rust_frame([environment_view("Rain", "Summer")])),
+            "",
+        )
+        feature.reset_feature(2)
+        self.assertEqual(feature.weather_kind(), module.WEATHER_CLEAR)
+        self.assertEqual(feature.season_kind(), 0)
+
+    def test_scene_owns_one_world_environment_resource(self) -> None:
         text = SCENE.read_text(encoding="utf-8")
+        self.assertIn(
+            'path="res://features/world/environment/environment_feature.py"', text
+        )
         self.assertIn('type="WorldEnvironment"', text)
         self.assertIn("background_color", text)
 

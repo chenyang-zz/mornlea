@@ -42,26 +42,17 @@ GODOT_ENTRYPOINT_TARGETS = [
     "godot-python-check",
     "godot-input-check",
     "godot-camera-check",
-    "godot-target-check",
     "godot-entity-check",
     "godot-environment-check",
     "godot-hud-check",
-    "godot-disconnect-check",
     "godot-smoke",
-    "godot-terrain-check",
     "godot-capability-check",
-    "godot-playable-smoke",
-    "godot-visual-evidence",
-    "godot-visual-compare",
-    "godot-benchmark",
 ]
 
 GODOT_ENTRYPOINT_RECIPES: dict[str, list[str]] = {
     "godot-export-linux": ["scripts/godot/export-linux.sh --verify"],
     "godot-build": [
         "scripts/godot/build-python-runtime.sh --verify --offline",
-        "scripts/godot/build-core.sh --profile debug --verify",
-        "scripts/godot/build-core.sh --profile release --verify",
         "scripts/godot/build-extension.sh --profile debug",
         "scripts/godot/build-extension.sh --profile release --verify",
     ],
@@ -73,24 +64,11 @@ GODOT_ENTRYPOINT_RECIPES: dict[str, list[str]] = {
     "godot-python-check": ["scripts/godot/python-check.sh --locked"],
     "godot-input-check": ["scripts/godot/input-check.sh"],
     "godot-camera-check": ["scripts/godot/camera-check.sh"],
-    "godot-target-check": ["scripts/godot/target-check.sh"],
-    "godot-entity-check": [
-        "$(CARGO) test -p godot@0.1.0 entity_snapshot --locked",
-        "scripts/godot/entity-check.sh",
-    ],
+    "godot-entity-check": ["scripts/godot/entity-check.sh"],
     "godot-environment-check": ["scripts/godot/environment-check.sh"],
     "godot-hud-check": ["scripts/godot/hud-check.sh"],
-    "godot-disconnect-check": [
-        "go test ./packages/client/runtime",
-        "Disconnect|Overflow|Shutdown",
-    ],
     "godot-smoke": ["scripts/godot/smoke.sh --iterations 100", "--isolated-python"],
-    "godot-terrain-check": ["scripts/godot/godot-terrain-check.sh"],
     "godot-capability-check": ["scripts/godot/capability-check.sh"],
-    "godot-playable-smoke": ["scripts/godot/playable-smoke.sh --duration 300s"],
-    "godot-visual-evidence": ["scripts/godot/capture.sh"],
-    "godot-visual-compare": ["scripts/godot/visual-compare.sh"],
-    "godot-benchmark": ["scripts/godot/benchmark.sh"],
 }
 
 
@@ -119,7 +97,7 @@ name="Mornlea macOS"
 platform="macOS"
 runnable=true
 export_filter="all_resources"
-include_filter="app/**/*.py,features/**/*.py,platform/desktop/**/*.py,addons/mornlea_bridge/*.py,assets/generated/**"
+include_filter="app/**/*.py,features/**/*.py,platform/desktop/**/*.py,assets/generated/**"
 exclude_filter="tests/**,typing/**,.venv/**,.ruff_cache/**,pyproject.toml,uv.lock,README*,assets/provenance/**,assets/generated/**/*.provenance.json,assets/generated/**/PROVENANCE.json,addons/mornlea_bridge/bin/linux-x86_64/**,addons/mornlea_bridge/bin/windows-x86_64/**,addons/py4godot/cpython-*-linux*/**,addons/py4godot/cpython-*-windows*/**"
 export_path=""
 
@@ -258,106 +236,6 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
     )
     assert res.returncode != 0
     assert "generated asset content differs" in res.stdout + res.stderr
-
-
-def test_godot_build_core_verifies_large_symbol_tables(
-    repo_root: Path, tmp_path: Path
-) -> None:
-    """Verify build-core.sh symbol verification handles large symbol tables without pipefail errors."""
-    script_text = (repo_root / "scripts" / "godot" / "build-core.sh").read_text(
-        encoding="utf-8"
-    )
-    start = script_text.find("  while IFS= read -r exported_symbol; do")
-    end = script_text.find("  printf 'client-core symbols verified:")
-    assert start >= 0 and end > start
-    block = script_text[start:end]
-
-    exports_p = tmp_path / "exports"
-    symbols_p = tmp_path / "symbols"
-    exports_text = (
-        "mornlea_client_core_abi_version\nmornlea_client_core_environment_pull\n"
-    )
-    exports_p.write_text(exports_text, encoding="utf-8")
-
-    for missing in [False, True]:
-        symbols_text = "mornlea_client_core_abi_version\n" if missing else exports_text
-        symbols_text += "unrelated_native_symbol\n" * 20000
-        symbols_p.write_text(symbols_text, encoding="utf-8")
-
-        bash_cmd = f"""set -euo pipefail
-fail() {{ printf '%s\\n' "$*" >&2; exit 1; }}
-defined_symbols=$(cat "$1")
-exported_symbols=$(cat "$2")
-symbol_prefix=
-core_library=fixture
-{block}"""
-        res = subprocess.run(
-            ["bash", "-c", bash_cmd, "symbol-fixture", str(symbols_p), str(exports_p)],
-            capture_output=True,
-            text=True,
-        )
-        if missing:
-            assert res.returncode != 0
-            assert "exported symbol is missing" in res.stdout + res.stderr
-        else:
-            assert res.returncode == 0, (
-                f"valid large symbol table rejected: {res.stderr}"
-            )
-
-
-def test_godot_build_core_script_pin(repo_root: Path) -> None:
-    """Verify build-core.sh pins and checks all shared-library exports and contracts."""
-    script_p = repo_root / "scripts" / "godot" / "build-core.sh"
-    assert os.access(script_p, os.X_OK)
-    script_text = script_p.read_text(encoding="utf-8")
-
-    required_tokens = [
-        "go build",
-        "-buildmode=c-shared",
-        "addons/mornlea_bridge/bin",
-        "macos-universal",
-        "x86_64-unknown-linux-gnu",
-        "libmornlea_client_core.so",
-        "libmornlea_engine.so",
-        "patchelf --set-rpath '$ORIGIN'",
-        "-u LD_LIBRARY_PATH -u LD_PRELOAD",
-        "scratch_dir}/distribution",
-        "--verify",
-        "--target",
-        "--profile",
-        "unsupported Godot desktop target",
-        "make rust",
-        "libmornlea_client_core.dylib",
-        "libmornlea_engine.dylib",
-        "libmornlea_client_legacy.dylib",
-        "include/mornlea_client_core.h",
-        "libmornlea_client_core.h",
-        "nm -gU",
-        "otool -L",
-        "otool -D",
-        "install_name_tool",
-        "codesign",
-        "@loader_path",
-        "@rpath/libmornlea_engine.dylib",
-        "dlopen",
-        "mornlea_client_core_abi_version",
-        "mktemp",
-    ]
-    for token in required_tokens:
-        assert token in script_text, f"build-core.sh missing token {token!r}"
-
-    exports_text = (
-        repo_root / "packages" / "client" / "cmd" / "mornlea-godot-core" / "exports.go"
-    ).read_text(encoding="utf-8")
-    exports = re.findall(r"(?m)^//export\s+([A-Za-z0-9_]+)$", exports_text)
-    assert len(exports) > 0
-    for exp in exports:
-        assert exp in script_text, f"build-core.sh missing export {exp!r}"
-
-    ignore = (repo_root / "apps" / "mornlea-godot" / ".gitignore").read_text(
-        encoding="utf-8"
-    )
-    assert "addons/mornlea_bridge/bin/" in ignore
 
 
 def test_godot_build_extension_uses_effective_cargo_target_directory(
@@ -622,17 +500,16 @@ def test_godot_feature_boundary_rejects_catalog_and_ownership_escapes(
         / "apps"
         / "mornlea-godot"
         / "tests"
-        / "scripts"
-        / "feature_contract_check.py"
+        / "unit"
+        / "test_rust_feature_host.py"
     ).read_text(encoding="utf-8")
     for case in [
-        '"duplicate"',
-        '"cycle"',
-        '"unknown_budget"',
-        '"required_dependent"',
-        '"required_bridge"',
-        "--extensibility-probe",
-        "synthetic_optional",
+        "test_duplicate_feature_id_fails_activation",
+        "test_dependency_cycle_fails_without_instances",
+        "test_unknown_budget_class_fails_required_and_disables_optional_feature",
+        "test_required_failure_rolls_back_the_exact_reverse_trace",
+        "test_optional_failure_disables_dependents_with_reason",
+        "test_unknown_family_requirement_fails_activation",
     ]:
         assert case in contract
 
@@ -644,7 +521,8 @@ def test_godot_feature_boundary_rejects_catalog_and_ownership_escapes(
     host = (
         repo_root / "apps" / "mornlea-godot" / "app" / "host" / "feature_host.py"
     ).read_text(encoding="utf-8")
-    assert "elapsed_ns = max(0, min(int(delta * 1_000_000_000), 100_000_000))" in host
+    assert "def _rust_dispatch(" in host
+    assert "RUST_STEP_MESSAGE_BUDGET = 64" in host
 
 
 def test_godot_feature_boundary_detects_drift(repo_root: Path, tmp_path: Path) -> None:
@@ -716,8 +594,8 @@ def test_godot_scripts_do_not_implement_protocol_markers(
             "protocol-wire-record-codec",
         ),
         (
-            "network codec import in the bridge addon",
-            "addons/mornlea_bridge/bridge_host.py",
+            "network codec import in the app host",
+            "app/host/app_root.py",
             "from __future__ import annotations\nfrom packages.shared.network import codec\n",
             "protocol-codec-import",
         ),
@@ -903,89 +781,6 @@ def test_godot_linux_qualification_only_classifies_denied_editor_listeners(
             text=True,
         )
         assert res.stdout == want, f"{name}: got {res.stdout!r}, want {want!r}"
-
-
-def test_godot_playable_log_rejects_every_unapproved_error(
-    repo_root: Path, tmp_path: Path
-) -> None:
-    """Verify playable log checker rejects unapproved engine and script errors."""
-    checker = repo_root / "scripts" / "godot" / "playable-log-check.sh"
-    tests = [
-        ("clean", "Godot Engine v4.7.2\nPython playable smoke passed\n", False),
-        (
-            "exact dummy renderer diagnostic",
-            (
-                "Godot Engine v4.7.2\n"
-                'ERROR: Parameter "material" is null.\n'
-                "   at: material_get_instance_shader_parameters (servers/rendering/dummy/storage/material_storage.cpp:264)\n"
-                "Python playable smoke passed\n"
-            ),
-            False,
-        ),
-        ("unrelated engine error", "ERROR: failed to load feature scene\n", True),
-        ("script error", "SCRIPT ERROR: Invalid call.\n", True),
-        ("missing dummy detail", 'ERROR: Parameter "material" is null.\n', True),
-        (
-            "changed dummy detail",
-            (
-                'ERROR: Parameter "material" is null.\n'
-                "   at: material_get_instance_shader_parameters (servers/rendering/dummy/storage/material_storage.cpp:265)\n"
-            ),
-            True,
-        ),
-    ]
-
-    for name, log_text, want_err in tests:
-        p = tmp_path / f"log_{name.replace(' ', '_')}.log"
-        p.write_text(log_text, encoding="utf-8")
-        res = subprocess.run(
-            [str(checker), str(p)], cwd=repo_root, capture_output=True, text=True
-        )
-        assert (res.returncode != 0) == want_err, (
-            f"{name}: returncode {res.returncode}, output:\n{res.stdout}{res.stderr}"
-        )
-
-
-def test_godot_playable_smoke_oracle_contracts(repo_root: Path) -> None:
-    """Verify playable smoke oracle pins and log memory bounds."""
-    manifest = (
-        repo_root / "apps" / "mornlea-godot" / "features" / "world" / "feature.tres"
-    ).read_text(encoding="utf-8")
-    assert 'PackedStringArray("5@1.0", "8@1.0")' in manifest
-
-    script = (repo_root / "scripts" / "godot" / "playable-smoke.sh").read_text(
-        encoding="utf-8"
-    )
-    for req in [
-        "POSIX::setpgid(0, 0)",
-        "MORNLEA_PLAYABLE_SMOKE_REMOTE_PLAYER_ID",
-        "Mornlea Godot smoke helper observed target:",
-        "Mornlea Godot smoke helper observed Godot peer:",
-        'kill -TERM -- "-${pgid}"',
-        "if (( ${#remaining[@]} )); then",
-    ]:
-        assert req in script
-    assert 'godot_output="$(cat -- "${godot_log}")"' not in script
-
-    driver = (
-        repo_root
-        / "apps"
-        / "mornlea-godot"
-        / "tests"
-        / "scripts"
-        / "playable_smoke_check.py"
-    ).read_text(encoding="utf-8")
-    for req in [
-        "MORNLEA_PLAYABLE_SMOKE_REMOTE_PLAYER_ID",
-        "INITIAL_SESSION_EPOCH = 1",
-        '_canonical_player_id(entity["player_id"]) == self._expected_remote_player_id',
-        'facts.get("uploads_applied")',
-        'bridge.call("session_status_typed")',
-        "if not self._movement_seen:",
-        "_duration_samples",
-        "_last_sample_revision",
-    ]:
-        assert req in driver
 
 
 def test_godot_project_root_rejects_escapes(repo_root: Path, tmp_path: Path) -> None:
@@ -1280,7 +1075,7 @@ def test_godot_python_feature_skeletons_and_script_ownership(repo_root: Path) ->
         "features/actors": "actors_feature",
         "features/player_view": "player_view_feature",
         "features/session": "session_feature",
-        "features/ui": "ui_feature",
+        "features/ui/hud": "rust_hud",
         "features/world": "world_feature",
         "platform/desktop/audio": "desktop_audio_feature",
         "platform/desktop/input": "desktop_input_feature",
@@ -1307,36 +1102,15 @@ def test_godot_python_feature_skeletons_and_script_ownership(repo_root: Path) ->
         assert rel in allowed_gdscript, f"unexpected production GDScript: {rel}"
 
 
-def test_godot_bridge_host_is_identity_only_and_desktop_bound(repo_root: Path) -> None:
-    """Verify GDExtension descriptor and Python bridge host remain identity only."""
-    desc = (
-        repo_root
-        / "apps"
-        / "mornlea-godot"
-        / "addons"
-        / "mornlea_bridge"
-        / "mornlea_bridge.gdextension"
-    ).read_text(encoding="utf-8")
+def test_godot_bridge_descriptor_is_rust_only_and_desktop_bound(
+    repo_root: Path,
+) -> None:
+    """Verify GDExtension descriptor pins Rust entry and retired bridge_host.py is absent."""
+    bridge_dir = repo_root / "apps" / "mornlea-godot" / "addons" / "mornlea_bridge"
+    desc = (bridge_dir / "mornlea_bridge.gdextension").read_text(encoding="utf-8")
     assert 'entry_symbol = "gdext_rust_init"' in desc
     assert 'compatibility_minimum = "4.7"' in desc
-
-    bridge_host = (
-        repo_root
-        / "apps"
-        / "mornlea-godot"
-        / "addons"
-        / "mornlea_bridge"
-        / "bridge_host.py"
-    ).read_text(encoding="utf-8")
-    for req in [
-        "class bridge_host(Node):",
-        "MornleaClientBridge",
-        "def host_protocol_version",
-        "def bridge_identity",
-    ]:
-        assert req in bridge_host
-    for forbidden in ["ctypes", "cffi", "dlopen", "begin_connection", "submit_input"]:
-        assert forbidden not in bridge_host
+    assert not (bridge_dir / "bridge_host.py").exists()
 
 
 def test_godot_lifecycle_smoke_contract(repo_root: Path) -> None:
@@ -1383,8 +1157,8 @@ def test_godot_feature_host_is_python_owned_and_explicit(repo_root: Path) -> Non
     for req in [
         "HOST_PROTOCOL_MAJOR = 1",
         "HOST_PROTOCOL_MINOR = 0",
-        "plan_catalog",
-        "activate_catalog",
+        "activate_rust_catalog",
+        "connect_rust",
         "validate_feature",
         "bind_host",
     ]:

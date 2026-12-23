@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh-CN
 counterpart: README.md
-doc_revision: 2026-12-21.1
+doc_revision: 2026-12-23.1
 ---
 
 # Mornlea Godot 客户端
@@ -73,7 +73,7 @@ scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe scripts/godot/godot.sh --path apps/mornlea-godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-省略用户参数即可离线启动，随后调用 `AppRoot.request_connect(address)` 仍使用同一个宿主。首次连接创建 `user://player.uuid`，以后登录沿用该身份。调用 `activate_catalog` 的旧试点测试需单独准备，不参与主场景运行。
+省略用户参数即可离线启动，随后调用 `AppRoot.request_connect(address)` 仍使用同一个宿主。首次连接创建 `user://player.uuid`，以后登录沿用该身份。
 
 场景请求的视距为 2。每次 `step` 都需要 `messages`、`meshes` 和 `far_terrain` 三个字段。宿主最多请求处理 64 条消息和 32 项网格任务。场景帧和场景与 HUD 共用的帧只准备近景地形。仅有 HUD 时不请求网格任务。只有使用 `pull_typed_frame` 获取完整帧时，宿主才将 `far_terrain` 设为 `true`。更新宿主时需同步重新构建原生桥。
 
@@ -138,29 +138,7 @@ Bootstrap 完成依赖交接后，由 `app/host/app_root.py` 与 `app/host/featu
 
 生命周期顺序是确定的：验证目录、按排序后的依赖顺序实例化、验证 Python 功能、注入唯一的类型化 Godot 桥接服务、按 epoch 激活、重置，并按反序停用。不兼容或启动失败的必需功能会终止装配并释放此前已激活的功能；可选功能会以可观察结果被禁用，其依赖者不能越过该状态静默启动。功能脚本不会导入同级项目模块，也不会动态发现实现；Godot 资源路径承担有界组合，同时隔离解释器继续确保项目目录不进入 `sys.path`。
 
-使用以下命令运行内嵌 Python 契约、增量扩展与原生桥集成检查：
-
-```bash
-scripts/godot/feature-contract-check.sh
-scripts/godot/feature-contract-check.sh --extensibility-probe
-scripts/godot/feature-contract-check.sh --bridge-integration
-```
-
-## 转录地形检查
-
-世界功能的原生地形管线（紧凑 quad 解码、网格预备 worker、RenderingServer RID 表与每帧预算）通过一个无头检查端到端验证：检查把确定性的地形场景回放进真实的试点会话。转录助手（`packages/client/cmd/mornlea-godot-transcripts`）在回环地址上提供 `testdata/godot-pilot/transcripts/terrain/` 下的场景：第一轮发布初始区块快照、方块增量、区块遗忘与断开；第二轮模拟重新进入世界。检查场景激活生产目录、经会话功能连接，并在每个阶段后断言桥的结构化地形摘要，包括遗忘与断开/重置后没有残留区段。运行方式：
-
-```bash
-make godot-terrain-check
-```
-
-## 专用服务器地形冒烟
-
-同一条地形链还会面向真实权威服务器（而非转录）再验证一次。冒烟门禁（`scripts/godot/terrain-smoke.sh`）把 `mornlea-server` 构建到一次性临时目录，在确定性的回环端口上启动它，并把世界、配置与日志全部落在临时路径中，确保不触碰仓库存档；等待其启动日志行后运行无头冒烟场景。该场景激活生产目录，让试点登录真实服务器，等待与转录检查初始快照相同的加载判据（确认会话阶段 Play 且结构化地形摘要中至少存在一个存活区段），随后运行固定的 300 帧预算，并在加载判据达成后对任何地形错误字大声失败，最后证明干净关闭不残留任何区段。门禁断言成功标记，要求服务器经 SIGTERM 干净退出，并通过退出 trap 回收全部子进程并核验无幸存者。运行方式：
-
-```bash
-scripts/godot/terrain-smoke.sh
-```
+通过 `scripts/godot/python-check.sh --locked` 运行 `apps/mornlea-godot/tests/unit/test_rust_feature_host.py` 中的宿主契约、增量扩展与边界单元测试。
 
 ## 架构边界
 
@@ -195,6 +173,4 @@ Linux 还用 `free` 释放 `malloc` 分配的脚本字符串缓冲区。
 CPython 已分配的内存块数。探针还会验证垃圾回收后仍可读取保留的字典结果并查询窗口焦点。
 Darwin 上还检查 Python `None` 是否以 NIL 穿过原生边界。两个平台各自固定构建条件和校验和。
 
-切回试点时，先调用 `deactivate_features` 并确认 Rust 关闭成功，再通过
-`activate_catalog` 选择现有试点目录。关闭失败时保留所有权，显式重试成功前禁止
-新激活。验证命令不改变生产目录的选择。
+重新激活目录前，先调用 `deactivate_features` 并确认 Rust 核心关闭成功。关闭失败时保留退出所有权，显式重试成功前禁止新激活。

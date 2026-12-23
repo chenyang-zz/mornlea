@@ -41,7 +41,7 @@ trap cleanup EXIT
 
 usage() {
   printf '%s\n' \
-    'usage: scripts/godot/python-runtime-check.sh (--qualify|--exported|--coexistence|--bridge-contract|--host-open-session|--session-feature) [--offline] [--target darwin-arm64|x86_64-unknown-linux-gnu] [--cache-dir ABSOLUTE_PATH]'
+    'usage: scripts/godot/python-runtime-check.sh (--qualify|--exported|--coexistence) [--offline] [--target darwin-arm64|x86_64-unknown-linux-gnu] [--cache-dir ABSOLUTE_PATH]'
 }
 
 while (($# > 0)); do
@@ -56,18 +56,6 @@ while (($# > 0)); do
       ;;
     --coexistence)
       mode="coexistence"
-      shift
-      ;;
-    --bridge-contract)
-      mode="bridge-contract"
-      shift
-      ;;
-    --host-open-session)
-      mode="host-open-session"
-      shift
-      ;;
-    --session-feature)
-      mode="session-feature"
       shift
       ;;
     --offline)
@@ -94,8 +82,8 @@ while (($# > 0)); do
   esac
 done
 
-[[ "${mode}" == "qualify" || "${mode}" == "exported" || "${mode}" == "coexistence" || "${mode}" == "bridge-contract" || "${mode}" == "host-open-session" || "${mode}" == "session-feature" ]] || \
-  fail "--qualify, --exported, --coexistence, --bridge-contract, --host-open-session, or --session-feature is required"
+[[ "${mode}" == "qualify" || "${mode}" == "exported" || "${mode}" == "coexistence" ]] || \
+  fail "--qualify, --exported, or --coexistence is required"
 case "${target}:$(uname -s)-$(uname -m)" in
   darwin-arm64:Darwin-arm64)
     runtime_platform="darwin64"
@@ -223,96 +211,6 @@ filter_editor_network_denials() {
     { print }
   '
 }
-
-if [[ "${mode}" == "bridge-contract" ]]; then
-  # Materialize both native units fresh into the project distribution tree
-  # (the shared build-python-runtime.sh invocation above already materialized
-  # the pinned embedded Python runtime), then exercise the real producer
-  # contract end to end under the same isolated, network-denied, poisoned
-  # environment as the other modes. The check scene holds the native bridge
-  # node and drives it from Python through typed Godot values only. The
-  # online connect-success path belongs to the later playable smokes; with
-  # network denied this mode exercises the honest offline paths: async begin,
-  # bounded poll, cancel-and-join close, and the idempotent teardown.
-  "${script_dir}/build-core.sh" --verify >/dev/null
-  "${script_dir}/build-extension.sh" --verify >/dev/null
-  contract_output="$(run_isolated --headless --path "${project_root}" --quit-after 120 \
-    res://tests/scenes/bridge_contract_check.tscn 2>&1)" || {
-    printf '%s\n' "${contract_output}" >&2
-    fail "mornlea_godot bridge-contract probe failed"
-  }
-  [[ "${contract_output}" == *"Python bridge contract check passed."* ]] || \
-    fail "Python bridge-contract success marker is missing"
-  [[ "${contract_output}" != *"ERROR:"* && "${contract_output}" != *"SCRIPT ERROR:"* ]] || {
-    printf '%s\n' "${contract_output}" >&2
-    fail "bridge-contract probe reported an extension error"
-  }
-  [[ ! -e "${invocation_marker}" ]] || fail "an external Python or package installer was invoked"
-  printf 'mornlea_godot bridge contract verified offline: producer identity, family table, session lifecycle, pulls, and typed values through the scene-held instance.\n'
-  exit 0
-fi
-
-if [[ "${mode}" == "host-open-session" ]]; then
-  # Discharge the bridge-lifecycle forward obligation from the session
-  # lifecycle review: unlike the contract scene, this probe drives the real
-  # feature host to create a producer session and connect toward a denied
-  # address, then quits WITHOUT an explicit close. The bridge node's
-  # drop-based release must land during scene teardown, before Rust
-  # deinitialization, with a clean exit and the full lifecycle marker order.
-  "${script_dir}/build-core.sh" --verify >/dev/null
-  "${script_dir}/build-extension.sh" --verify >/dev/null
-  host_output="$(run_isolated --headless --path "${project_root}" --quit-after 120 \
-    res://tests/scenes/host_open_session_quit_check.tscn 2>&1)" || {
-    printf '%s\n' "${host_output}" >&2
-    fail "mornlea_godot host open-session probe failed"
-  }
-  [[ "${host_output}" == *"Python host open-session quit check passed with the session left open."* ]] || \
-    fail "host open-session success marker is missing"
-  [[ "${host_output}" != *"ERROR:"* && "${host_output}" != *"SCRIPT ERROR:"* ]] || {
-    printf '%s\n' "${host_output}" >&2
-    fail "host open-session probe reported an extension error"
-  }
-  main_loop_init="$(awk -v needle="[mornlea-lifecycle] rust-init=main-loop" 'index($0, needle) { print NR; exit }' <<<"${host_output}")"
-  session_open="$(awk -v needle="Python host open-session quit check passed" 'index($0, needle) { print NR; exit }' <<<"${host_output}")"
-  main_loop_deinit="$(awk -v needle="[mornlea-lifecycle] rust-deinit=main-loop" 'index($0, needle) { print NR; exit }' <<<"${host_output}")"
-  scene_deinit="$(awk -v needle="[mornlea-lifecycle] rust-deinit=scene" 'index($0, needle) { print NR; exit }' <<<"${host_output}")"
-  [[ -n "${main_loop_init}" && -n "${session_open}" && -n "${main_loop_deinit}" && -n "${scene_deinit}" ]] || {
-    printf '%s\n' "${host_output}" >&2
-    fail "host open-session probe is missing a lifecycle marker"
-  }
-  ((main_loop_init < session_open && session_open < main_loop_deinit && main_loop_deinit < scene_deinit)) || {
-    printf '%s\n' "${host_output}" >&2
-    fail "host open-session lifecycle markers are out of order"
-  }
-  [[ ! -e "${invocation_marker}" ]] || fail "an external Python or package installer was invoked"
-  printf 'mornlea_godot host open-session teardown verified offline: the host-held session closes through bridge drop before Rust deinitialization.\n'
-  exit 0
-fi
-
-if [[ "${mode}" == "session-feature" ]]; then
-  # Drive the real production session feature end to end offline: the check
-  # scene activates the production catalog through the real feature host,
-  # asserts the initial not-ready display, requests one connection toward a
-  # deliberately refused loopback address, observes the Connecting-to-
-  # terminal transition, pins the stable dial error display, exercises the
-  # latched/reset/clean-close states, and deactivates the feature again.
-  "${script_dir}/build-core.sh" --verify >/dev/null
-  "${script_dir}/build-extension.sh" --verify >/dev/null
-  session_output="$(run_isolated --headless --path "${project_root}" --quit-after 300 \
-    res://tests/scenes/session_feature_check.tscn 2>&1)" || {
-    printf '%s\n' "${session_output}" >&2
-    fail "mornlea_godot session-feature probe failed"
-  }
-  [[ "${session_output}" == *"Python session feature check passed."* ]] || \
-    fail "session-feature success marker is missing"
-  [[ "${session_output}" != *"ERROR:"* && "${session_output}" != *"SCRIPT ERROR:"* ]] || {
-    printf '%s\n' "${session_output}" >&2
-    fail "session-feature probe reported an extension error"
-  }
-  [[ ! -e "${invocation_marker}" ]] || fail "an external Python or package installer was invoked"
-  printf 'mornlea_godot session feature verified offline: production catalog activation, phase display transitions, stable dial error, reset, and clean close.\n'
-  exit 0
-fi
 
 if [[ "${mode}" == "coexistence" ]]; then
   "${script_dir}/build-extension.sh" --verify >/dev/null
