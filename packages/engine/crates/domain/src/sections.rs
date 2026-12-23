@@ -1,11 +1,8 @@
 //! Shared world geometry and checked compact block sections.
 
+use crate::blocks::BLOCK_ID_MAX;
 use crate::identity::DomainError;
 use crate::locations::{BlockPos, ChunkPos};
-
-/// Exclusive upper bound of registered block numbers, from the Go
-/// `core.BlockIDMax` sentinel.
-const BLOCK_ID_MAX: u16 = 90;
 
 /// Section edge length in blocks, from the Go `core.SectionSize`.
 pub const SECTION_SIZE: i32 = 16;
