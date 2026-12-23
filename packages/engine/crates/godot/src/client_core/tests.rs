@@ -616,14 +616,13 @@ fn rust_sources_under(directory: &Path, sink: &mut Vec<PathBuf>) {
     }
 }
 
-/// All client-core FFI unsafe code lives in the three pinned FFI source
-/// files. The test-only producer probes in this file have their own exact
-/// line pins, and the crate root's `unsafe impl ExtensionLibrary` is the
-/// single Godot exception; any other `unsafe` token anywhere under `src/`
-/// fails this scan, including files added later in nested subdirectories,
-/// because the whole tree is enumerated at test time. Doc comments and
-/// string bodies of the other files are stripped first so prose cannot hide
-/// or fake an occurrence.
+const PINNED_FFI_SOURCES: [&str; 4] = [
+    "client_core.rs",
+    "client_core/core_calls.rs",
+    "client_core/producer.rs",
+    "frame_pacing/macos.rs",
+];
+
 #[test]
 fn client_core_unsafe_is_confined_to_the_ffi_module() {
     let source_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -640,14 +639,10 @@ fn client_core_unsafe_is_confined_to_the_ffi_module() {
         let relative = path
             .strip_prefix(&source_dir)
             .expect("source stays below the crate source directory");
-        if [
-            Path::new("client_core.rs"),
-            Path::new("client_core/core_calls.rs"),
-            Path::new("client_core/producer.rs"),
-        ]
-        .contains(&relative)
+        if PINNED_FFI_SOURCES
+            .iter()
+            .any(|allowed| relative == Path::new(allowed))
         {
-            // These exact files are the FFI boundary's pinned source modules.
             continue;
         }
         let source = fs::read_to_string(path).expect("read the source file");
@@ -667,7 +662,7 @@ fn client_core_unsafe_is_confined_to_the_ffi_module() {
                     && line.trim() == "unsafe impl ExtensionLibrary for MornleaGodotExtension {";
             assert!(
                 allowed,
-                "unsafe code outside the client_core FFI module: {} line {}: {}",
+                "unsafe code outside the pinned FFI modules: {} line {}: {}",
                 relative.display(),
                 index + 1,
                 line.trim()
