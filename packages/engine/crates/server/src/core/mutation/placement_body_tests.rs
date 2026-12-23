@@ -1,8 +1,6 @@
 use super::support::{placement_overlaps_player, placement_shape};
 use super::*;
 
-// The human registry produces only the default south door form; every
-// other local door shape is checked at this private geometry seam.
 #[test]
 fn source_door_edges_and_zero_box_families() {
     let south = [[0.0, 0.0, 0.8125], [1.0, 1.0, 1.0]];
@@ -35,8 +33,6 @@ fn source_door_edges_and_zero_box_families() {
     assert_eq!(placement_shape(3), Some([[0.0; 3], [1.0; 3]]));
 }
 
-// No human item places farmland, so its short height is proved through
-// the same private source shape and overlap helpers used by admission.
 #[test]
 fn farmland_short_shape_and_strict_contact() {
     let target = BlockPos::new(0, 64, 0);

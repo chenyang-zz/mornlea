@@ -233,14 +233,20 @@ impl ActorSaveLedger {
         Ok(())
     }
 
-    /// Confirms the ledger is open and the entry already exists and is eligible,
-    /// allowing an unchanged non-forced observation to skip cloning `SaveValue`.
-    pub(crate) fn check_observation_open(&self, key: &SaveKey) -> Result<(), ServerError> {
+    pub(crate) fn observe_unchanged(
+        &mut self,
+        key: &SaveKey,
+        persistable: bool,
+        force: bool,
+    ) -> Result<(), ServerError> {
         self.check_open()?;
         let key = Key::from_save(key).ok_or(INVALID)?;
-        let entry = self.entries.get(&key).ok_or(INVALID)?;
-        if !entry.eligible {
-            return Err(INVALID);
+        let entry = self.entries.get_mut(&key).ok_or(INVALID)?;
+        let promoted = persistable && !entry.eligible;
+        entry.eligible |= persistable;
+        if entry.eligible {
+            entry.dirty |= promoted;
+            entry.force |= force;
         }
         Ok(())
     }

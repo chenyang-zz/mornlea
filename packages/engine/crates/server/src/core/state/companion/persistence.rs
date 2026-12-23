@@ -381,7 +381,7 @@ impl AuthorityState {
             ledger.observe(SaveValue::Companions(next), true, false)?;
         } else {
             let ledger = self.actor_saves.as_mut().ok_or(OWNERSHIP)?;
-            ledger.check_observation_open(&SaveKey::Companions)?;
+            ledger.observe_unchanged(&SaveKey::Companions, true, false)?;
         }
         if tasks_changed {
             self.actor_saves
