@@ -188,6 +188,14 @@ impl Art {
     }
 }
 
+fn experience_bar_width(progress: f32) -> f32 {
+    (183. * progress).floor().min(WIDTH)
+}
+
+fn charge_indicator_height(charge: f32) -> f32 {
+    (19. * charge).floor().min(18.)
+}
+
 impl Painter<'_> {
     fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, rgba: u32) {
         self.canvas.draw_rect(rect(x, y, w, h), tint(rgba));
@@ -262,7 +270,7 @@ impl Painter<'_> {
             self.fill(0., -7., WIDTH, 5., 0x161926ff);
             self.fill(1., -6., WIDTH - 2., 3., 0x394244ff);
         }
-        let width = (183. * progress).floor();
+        let width = experience_bar_width(progress);
         if width > 0.
             && !self.partial(
                 "experience_bar_progress",
@@ -286,7 +294,7 @@ impl Painter<'_> {
             self.fill(x, 2., 18., 18., 0x161925bb);
             self.fill(x + 1., 3., 16., 16., 0x434755ed);
         }
-        let height = (19. * charge).floor();
+        let height = charge_indicator_height(charge);
         if height > 0.
             && !self.partial(
                 "hotbar_attack_indicator_progress",
@@ -329,5 +337,12 @@ mod tests {
             assert_eq!(l.hit(l.origin), None);
         }
         assert!(Layout::new(Vector2::ZERO, Extras::default()).is_none());
+    }
+
+    #[test]
+    fn experience_and_charge_bars_clamp_at_upper_bound() {
+        assert_eq!(experience_bar_width(1.0), WIDTH);
+        assert_eq!(charge_indicator_height(1.0 - f32::EPSILON * 0.5), 18.0);
+        assert_eq!(charge_indicator_height(1.0), 18.0);
     }
 }

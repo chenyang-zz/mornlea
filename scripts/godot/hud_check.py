@@ -166,23 +166,30 @@ class RustHudTests(unittest.TestCase):
         *,
         canvas: FakeCanvas | None = None,
         host: FakeHost | None = None,
+        missing_host: bool = False,
     ):
         feature = module.rust_hud.__new__(module.rust_hud)
         active_canvas = FakeCanvas() if canvas is None else canvas
-        active_host = FakeHost() if host is None else host
-        nodes = {"Canvas": active_canvas, "..": active_host}
-        feature.get_node = lambda path: nodes[path]
+        active_host = None if missing_host else (FakeHost() if host is None else host)
+        nodes: dict[str, object | None] = {"Canvas": active_canvas, "..": active_host}
+        feature.get_node_or_null = lambda path: nodes.get(path)
         feature._ready()
         return feature, active_canvas, active_host
 
     def test_validate_feature_and_bind_host(self) -> None:
+        feature, _, _ = self.make_feature(missing_host=True)
+        self.assertNotEqual(feature.bind_host("Bridge"), "")
+        self.assertIsNone(feature._host)
+
         feature, _, _ = self.make_feature(host=FakeHost(has_select=False))
         self.assertEqual(feature.validate_feature("ui"), "")
         self.assertNotEqual(feature.validate_feature("hud"), "")
         self.assertNotEqual(feature.bind_host("Bridge"), "")
+        self.assertIsNone(feature._host)
 
         feature, _, _ = self.make_feature(canvas=FakeCanvas(assets_ready=False))
         self.assertNotEqual(feature.bind_host("Bridge"), "")
+        self.assertIsNone(feature._host)
 
         feature, _, _ = self.make_feature()
         self.assertEqual(feature.bind_host("Bridge"), "")
@@ -286,6 +293,86 @@ class RustHudTests(unittest.TestCase):
         self.assertEqual(
             canvas.deferred, [("reject_slot", (4,)), ("reject_slot", (5,))]
         )
+
+    def test_modal_block_syncs_before_apply_and_survives_reconnect(self) -> None:
+        calls: list[tuple[str, object]] = []
+
+        class OrderingCanvas(FakeCanvas):
+            def call(self, name: str, *args: object) -> object:
+                calls.append((name, args[0] if args else None))
+                return super().call(name, *args)
+
+        feature, canvas, host = self.make_feature(canvas=OrderingCanvas())
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        self.assertEqual(feature.activate_feature(1), "")
+        feature.apply_typed_frame(typed_frame())
+        feature.set_ui_blocked(True)
+        feature.apply_typed_frame(typed_frame(phase="Disconnected"))
+        calls.clear()
+
+        inventory_value = FakeDictionary({"selected": 1})
+        feature.apply_typed_frame(
+            typed_frame(inventory=[ui_record("Inventory", inventory_value)])
+        )
+        # Modal block remained active across clear_hud without redundant unblock/reblock.
+        self.assertEqual([name for name, _ in calls], ["apply_hud"])
+        self.assertEqual(canvas.blocked_calls[-1], True)
+        feature.request_slot(1)
+        self.assertEqual(host.selected_slots, [])
+        self.assertEqual(canvas.deferred, [("reject_slot", (1,))])
+
+        feature.set_ui_blocked(False)
+        calls.clear()
+        feature.apply_typed_frame(
+            typed_frame(
+                inventory=[
+                    ui_record("Chest", FakeDictionary()),
+                    ui_record("Inventory", inventory_value),
+                ]
+            )
+        )
+        self.assertEqual([name for name, _ in calls], ["set_ui_blocked", "apply_hud"])
+        self.assertEqual(calls[0][1], True)
+
+    def test_apply_failure_family_scoping_and_teardown(self) -> None:
+        feature, canvas, _ = self.make_feature(canvas=FakeCanvas(apply_ok=False))
+        self.assertEqual(feature.bind_host("Bridge"), "")
+        self.assertEqual(feature.activate_feature(1), "")
+        clears = canvas.clear_count
+        feature.apply_typed_frame(
+            typed_frame(inventory=[ui_record("Inventory", FakeDictionary())])
+        )
+        self.assertEqual(canvas.clear_count, clears + 1)
+
+        feature2, canvas2, _ = self.make_feature()
+        self.assertEqual(feature2.bind_host("Bridge"), "")
+        self.assertEqual(feature2.activate_feature(1), "")
+        feature2.apply_typed_frame(
+            typed_frame(
+                inventory=[ui_record("Survival", FakeDictionary({"health": 10}))],
+                world=[ui_record("Chest", FakeDictionary())],
+            )
+        )
+        self.assertEqual(canvas2.patches, [])
+        self.assertEqual(canvas2.blocked_calls[-1], False)
+
+        feature2.apply_typed_frame(
+            typed_frame(inventory=[ui_record("Furnace", FakeDictionary())])
+        )
+        self.assertEqual(canvas2.blocked_calls[-1], True)
+        feature2.apply_typed_frame(
+            typed_frame(
+                inventory=[ui_record("Furnace", FakeDictionary(), operation="Remove")]
+            )
+        )
+        self.assertEqual(canvas2.blocked_calls[-1], False)
+
+        feature2.set_ui_blocked(True)
+        feature2.deactivate_feature()
+        self.assertEqual(canvas2.blocked_calls[-1], False)
+        self.assertIsNone(feature2._host)
+        feature2._exit_tree()
+        self.assertIsNone(feature2._canvas)
 
     def test_bar_scene_attaches_rust_hud_and_wires_slot_signal(self) -> None:
         text = SCENE.read_text(encoding="utf-8")

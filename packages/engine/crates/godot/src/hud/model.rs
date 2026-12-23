@@ -150,20 +150,29 @@ pub(super) fn key_text(key: Variant) -> Option<String> {
 }
 
 fn extras(value: &VarDictionary) -> Option<Extras> {
+    if value.len() > 13 {
+        return None;
+    }
     let mut next = Extras::default();
-    for (key, _) in value.iter_shared() {
+    for (key, entry) in value.iter_shared() {
         let name = key_text(key)?;
         match name.as_str() {
-            "offhand" => next.offhand = Some(stack(&field(value, &name)?)?),
-            "left_handed" => next.left_handed = field(value, &name)?,
-            "underwater" => next.underwater = field(value, &name)?,
+            "offhand" => next.offhand = Some(stack(&entry.try_to::<VarDictionary>().ok()?)?),
+            "left_handed" => next.left_handed = entry.try_to().ok()?,
+            "underwater" => next.underwater = entry.try_to().ok()?,
             "experience" => {
-                let xp: VarDictionary = field(value, &name)?;
+                let xp: VarDictionary = entry.try_to().ok()?;
                 next.experience = Some((field(&xp, "level")?, ratio(&xp, "progress")?));
             }
-            "attack" => next.attack = Some(ratio(value, &name)?),
+            "attack" => {
+                let n: f64 = entry.try_to().ok()?;
+                if !(0.0..=1.0).contains(&n) {
+                    return None;
+                }
+                next.attack = Some(n as f32);
+            }
             "indicator" => {
-                next.indicator = match field::<GString>(value, &name)?.to_string().as_str() {
+                next.indicator = match entry.try_to::<GString>().ok()?.to_string().as_str() {
                     "crosshair" => Indicator::Crosshair,
                     "hotbar" => Indicator::Bar,
                     "off" => Indicator::Off,
@@ -171,18 +180,18 @@ fn extras(value: &VarDictionary) -> Option<Extras> {
                 }
             }
             "attack_delay" => {
-                let delay: f64 = field(value, &name)?;
+                let delay: f64 = entry.try_to().ok()?;
                 if !(0.0..=f64::from(f32::MAX)).contains(&delay) {
                     return None;
                 }
                 next.attack_delay = delay as f32;
             }
-            "living_target" => next.living_target = field(value, &name)?,
-            "recent_experience" => next.recent_experience = field(value, &name)?,
-            "third_person" => next.third_person = field(value, &name)?,
-            "hide_hud" => next.hide_hud = field(value, &name)?,
-            "gui_scale" => next.gui_scale = field(value, &name)?,
-            "force_unicode" => next.force_unicode = field(value, &name)?,
+            "living_target" => next.living_target = entry.try_to().ok()?,
+            "recent_experience" => next.recent_experience = entry.try_to().ok()?,
+            "third_person" => next.third_person = entry.try_to().ok()?,
+            "hide_hud" => next.hide_hud = entry.try_to().ok()?,
+            "gui_scale" => next.gui_scale = entry.try_to().ok()?,
+            "force_unicode" => next.force_unicode = entry.try_to().ok()?,
             _ => return None,
         }
     }
@@ -213,7 +222,7 @@ impl Hud {
                         Some(survival(&group)?)
                     };
                 }
-                "extras" if group.len() <= 13 => self.extras = extras(&group)?,
+                "extras" => self.extras = extras(&group)?,
                 "vitals" => self.vitals = Vitals::parse(&group)?,
                 "context" => self.context = Context::parse(&group)?,
                 _ => return None,
@@ -310,6 +319,9 @@ impl Effects {
     }
 
     pub fn tick(&mut self, seconds: f32) -> bool {
+        if !seconds.is_finite() || seconds <= 0. {
+            return false;
+        }
         let alpha = self.caption_alpha();
         let pop = self.pop.iter().any(|t| *t > 0.);
         for timer in self.pop.iter_mut().chain([&mut self.name_left]) {
@@ -395,5 +407,19 @@ mod tests {
         );
         assert_eq!(fx.caption_alpha(), 1.);
         assert_eq!(fx.pop[1], 0.);
+    }
+
+    #[test]
+    fn non_finite_or_non_positive_tick_does_not_corrupt_effects() {
+        let mut fx = Effects {
+            name_left: 1.5,
+            ..Default::default()
+        };
+        fx.pop[0] = 0.2;
+        for delta in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -0.5] {
+            assert!(!fx.tick(delta));
+            assert_eq!(fx.name_left, 1.5);
+            assert_eq!(fx.pop[0], 0.2);
+        }
     }
 }
