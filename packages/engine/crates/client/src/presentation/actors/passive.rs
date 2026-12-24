@@ -186,10 +186,6 @@ pub fn project_passive(
                 for (index, record) in despawn.despawns().iter().enumerate() {
                     let record_ordinal = ordinal(index)?;
                     let dimension = resolved_dimension(observation, record.id())?;
-                    // A despawn is a removal beside its reason: no pose, no
-                    // angle, no velocity and no health survive
-                    // the identity, and the reason is the wire's own closed
-                    // variant, never an inference.
                     let entry = ActorRecord::try_new(
                         header(view, observation.source_tick(), FamilyOperation::Remove)?,
                         ActorKind::Passive,

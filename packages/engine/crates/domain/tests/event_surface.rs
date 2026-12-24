@@ -437,7 +437,6 @@ fn passive_spawn() -> PassiveSpawn {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed passive state batch: one mob.
 fn passive_state() -> PassiveState {
     PassiveState::try_new(PassiveStateParts {
         server_tick: 9,

@@ -192,7 +192,7 @@ fn block_drop(block: u16) -> Option<u16> {
     if !block_mining_spec(block).drops_without_silk_touch {
         return None;
     }
-    crate::core::mutation::block_drop(block)
+    crate::core::mutation::block_drop(block).standard_item()
 }
 
 use domain::mining::{block_mining_spec, is_crop, is_farmland, is_torch};

@@ -1,15 +1,3 @@
-//! Passive-mob actor projection contract tests.
-//!
-//! The table pins the accepted passive semantics against the landed mirror
-//! provider: spawn/state/despawn over real committed observations, the typed
-//! nonzero identity and the resolved dimension as part of the record
-//! identity and health on the records whose packets carry
-//! them, the exact vanished/died despawn reason from the closed wire union,
-//! no lure or drop inference from foreign-shaped data, and unchanged state
-//! for late, duplicate, malformed or old-epoch inputs. Order keys are the
-//! actual observation keys with packet record ordinals; equal, absent or
-//! backwards source ticks never reconstruct order.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -72,7 +60,6 @@ fn spawn_event(tick: u64, records: Vec<PassiveSpawnRecord>) -> Event {
     )
 }
 
-/// One passive state record: the dimensionless body.
 fn state_record(
     id: PassiveId,
     position: [f32; 3],
@@ -297,9 +284,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
     }
 }
 
-/// The passive detail payload, refusing a foreign detail tag: the closed
-/// union has health and the despawn reason alone, and no other field can
-/// appear on a passive record.
 fn passive_detail(
     entry: &OrderedRecord<ActorRecord>,
 ) -> (Option<u8>, Option<PassiveDespawnReason>) {
@@ -326,10 +310,6 @@ fn assert_stable_key(entry: &OrderedRecord<ActorRecord>, id: PassiveId) {
     );
 }
 
-/// `spawn`: one upsert per batch record in published packet order, each with
-/// the typed identity, the actual spawn dimension, the exact finite pose
-/// widened from f32, yaw, the spawn health — and no velocity, no pitch and no
-/// despawn reason.
 #[test]
 fn spawn_projects_health_pose_and_typed_identity() {
     let mut provider = admitted_mirror();
@@ -397,9 +377,6 @@ fn spawn_projects_health_pose_and_typed_identity() {
     );
 }
 
-/// `state`: one upsert per batch record in published packet order, each with
-/// the dimension resolved from the mirror's prevalidated identity, health, the
-/// widened velocity — and no pitch and no despawn reason.
 #[test]
 fn state_batch_keeps_packet_order_and_resolved_dimension() {
     let mut provider = admitted_mirror();
@@ -461,10 +438,6 @@ fn state_batch_keeps_packet_order_and_resolved_dimension() {
     );
 }
 
-/// `remove`: one remove-only record per despawn entry with the exact
-/// vanished/died reason from the closed wire union — no pose, no angle, no
-/// velocity and no health survive the identity — and the
-/// dimension resolved from the confirmed identity.
 #[test]
 fn despawn_publishes_exact_vanished_and_died_reasons() {
     let mut provider = admitted_mirror();
@@ -521,9 +494,6 @@ fn despawn_publishes_exact_vanished_and_died_reasons() {
     }
 }
 
-/// The full lifecycle table: spawn, state, died removal, then reuse
-/// of the same typed identity after its removal, in actual source order with
-/// one shared stable identity key and remove before reuse.
 #[test]
 fn spawn_state_remove_reuse_lifecycle() {
     let mut provider = admitted_mirror();

@@ -3656,7 +3656,6 @@ fn configured_tick_tunables_survive_actual_ticks() {
     );
 }
 
-/// Horizon's exhaustion threshold governs the real Till cost settlement.
 #[test]
 fn horizon_exhaustion_threshold_governs_till_action_cost() {
     let mut f = ActionCostFixture::new(

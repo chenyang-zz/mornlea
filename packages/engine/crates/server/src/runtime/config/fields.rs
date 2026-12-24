@@ -36,7 +36,6 @@ pub(super) fn default_sim_parts() -> SimParts {
         eating_ticks: 32,
     }
 }
-/// Active physics config keys.
 pub(super) const PHYSICS_FIELDS: [&str; 8] = [
     "eyeHeight",
     "stepHeight",
@@ -47,7 +46,6 @@ pub(super) const PHYSICS_FIELDS: [&str; 8] = [
     "sprintSpeedMultiplier",
     "sneakSpeedMultiplier",
 ];
-/// Active simulation config keys.
 pub(super) const SIM_FIELDS: [&str; 12] = [
     "interactionReach",
     "dropPickupDelayTicks",

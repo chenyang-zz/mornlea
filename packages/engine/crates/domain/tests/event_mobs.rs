@@ -1,26 +1,3 @@
-//! Hostile and passive mob observation contracts for `domain`.
-//!
-//! The Go baseline is the `protocol.HostileSpawn`, `HostileState`,
-//! `HostileDespawn`, `PassiveSpawn`, `PassiveState` and `PassiveDespawn`
-//! records in `packages/shared/network/protocol`, which are the
-//! visibility-derived observations an authoritative session publishes about
-//! the mobs a subscriber can see. Every value rule below is the Go
-//! validator's rule for the same record, so a record this crate admits is a
-//! record the protocol layer admits and the other way around.
-//!
-//! The packet record maxima are evidence of the wire budget, not domain
-//! rules: one packet carries at most 64 mob records of one kind, but the
-//! domain bounds semantic work with the shared `MAX_SEMANTIC_BATCH_RECORDS`
-//! cap and then requires only a nonempty batch whose identities are strictly
-//! increasing. The raw kind and despawn-reason bytes belong to the
-//! evidence and protocol adapters; the domain stores the closed
-//! `HostileKind` and `PassiveDespawnReason` enums and a `bool`.
-//!
-//! No record carries cooldown, target, path, AI or capacity state. Those are
-//! authority-side simulation quantities the mob publications never put on
-//! the wire, and a record that grew one back would turn a visibility
-//! observation into a second authority mirror.
-
 use domain::{
     Dimension, DomainError, FiniteVec3, HostileDespawn, HostileDespawnParts, HostileId,
     HostileKind, HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts,
@@ -72,8 +49,6 @@ fn passive_spawn_seed() -> PassiveSpawnRecordParts {
     }
 }
 
-/// The seed passive state record: identity 5, a finite pose and velocity, a
-/// finite yaw and health 10.
 fn passive_state_seed() -> PassiveStateRecordParts {
     PassiveStateRecordParts {
         id: PassiveId::try_new(5).expect("the identity is nonzero"),

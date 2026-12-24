@@ -1,12 +1,3 @@
-//! Agent service endpoint spellings and wire request targets.
-//!
-//! Acceptance follows strict HTTP loopback rules: scheme `http` in any case,
-//! no userinfo, empty query and fragment, valid path escapes, optional port in
-//! `1..65535` (leading zeros allowed), and a loopback IP literal host
-//! (IPv4-mapped loopback included, zones excluded). Trailing slashes are
-//! trimmed before appending the route, so a trailing `?` moves the route into
-//! the query and an empty `#` drops it.
-
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::Arc;
@@ -21,8 +12,6 @@ use server::contracts::{
 
 const ROUTE: &str = "/v1/namespaces/acquire";
 
-/// Accepted endpoint spellings paired with expected `(dial_addr, request_line, host)`.
-/// `{P}` is a live loopback port owned by the test.
 const ACCEPTED_CASES: &[(&str, &str, &str, &str)] = &[
     (
         "http://127.0.0.1:{P}",
@@ -224,7 +213,6 @@ const ACCEPTED_CASES: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-/// Spellings refused by both `AgentEndpoint::parse` and `AgentHttpWire::try_new`.
 const REFUSED_CASES: &[&str] = &[
     "",
     "https://127.0.0.1",
@@ -346,8 +334,6 @@ fn rust_capture(wire: &AgentHttpWire, listener: &TcpListener) -> (String, String
     peer.join().unwrap()
 }
 
-/// Every accepted spelling yields the expected dial address, request target, and
-/// `Host` header; the live-port spellings are also checked on the real wire.
 #[test]
 fn accepted_endpoint_spellings_send_expected_request() {
     let listener = DualListener::bind();
@@ -385,7 +371,6 @@ fn accepted_endpoint_spellings_send_expected_request() {
     }
 }
 
-/// Refused spellings construct no Rust endpoint and no wire.
 #[test]
 fn refused_endpoint_spellings_refuse_typed() {
     let port = TcpListener::bind("127.0.0.1:0")

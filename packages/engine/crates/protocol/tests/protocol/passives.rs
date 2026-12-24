@@ -1,40 +1,3 @@
-//! The three passive-mob publication families: the common fallible surface,
-//! the closed reason rule, and the exact-record batch rule.
-//!
-//! `PassiveSpawn` (S/Play/26), `PassiveState` (S/Play/27) and
-//! `PassiveDespawn` (S/Play/28) publish the passive mob bodies one subscriber
-//! can see. All three carry a `u64` server tick and a one-byte record count,
-//! and all three admit exactly `1..=MAX_PASSIVE_RECORDS` records ordered by
-//! the checked domain `PassiveId`, which is a nonzero `u64` newtype: a zero ID
-//! is the absent form, so it cannot be constructed on the outbound surface and
-//! is refused at the identity boundary where it is read. No spawning rule or
-//! death-reason derivation is on this surface — those stay authority concerns
-//! — so the wire carries the observation, not the rule.
-//!
-//! The three records differ in exactly one field each, and the difference is
-//! the Go one: a spawn record carries the dimension and omits the velocity,
-//! because a dimension change always goes through a despawn/spawn pair, while
-//! a state record carries the velocity and omits the dimension, because the
-//! mirror already holds it from the spawn. Unlike a hostile record, neither
-//! carries a kind byte, because a passive mob is the only passive kind; the
-//! fixed strides are therefore 29, 37 and 9 bytes.
-//!
-//! The 64-record wire bound is the protocol budget and is admitted on all
-//! three families. The authority converges on a smaller live capacity of
-//! passive actors, which is a separate concern that never enters this packet
-//! layer: a future tightening of the live cap is an authority change and must
-//! not narrow what the wire admits.
-//!
-//! The batch length rule is the exact-remaining-length rule on both sides: the
-//! Go decoder rejects a payload whose remaining length is not exactly `count`
-//! records before it reads one, so a short and a padded payload answer at the
-//! same truncation boundary. This differs from the item drop batch, whose Go
-//! decoder accepts a long payload and answers the remainder as trailing bytes.
-//!
-//! The corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-
 use domain::PassiveId;
 use protocol::{
     MAX_PASSIVE_RECORDS, MAX_PASSIVE_SPAWN_RECORDS, MAX_PASSIVE_STATE_RECORDS,
@@ -63,22 +26,14 @@ const PASSIVE_SPAWN_WIRE: [u8; 67] = [
     0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x20, 0xc0, 0x14,
 ];
 
-/// The reviewed 83-byte PassiveState literal: tick 0, two records strictly
-/// ordered by ID, finite velocities, and the health values 13 and 7. No
-/// dimension byte is present, so the record stride is 37.
 const PASSIVE_STATE_WIRE: [u8; 83] = [
     // tick 0 and the declared count of two records
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
-    // first record: ID 1, position (-0.0, 1.0, 2.0), velocity (-0.0, 0.25,
-    // 3.0), yaw 0.5, health 13
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f,
-    0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x40, 0x40,
-    0x00, 0x00, 0x00, 0x3f, 0x0d,
-    // second record: ID 2, position (3.0, 4.0, 5.0), velocity (0.5, -1.25,
-    // 0.0), yaw -2.5, health 7
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40,
-    0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x20, 0xc0, 0x07,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
+    0x80, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x0d, 0x02, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00,
+    0xa0, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x20, 0xc0, 0x07,
 ];
 
 /// The reviewed 27-byte PassiveDespawn literal: tick 0 and the two strictly
@@ -424,9 +379,6 @@ fn passive_spawn_omits_kind_and_state_omits_dimension() {
     assert_eq!(&PASSIVE_SPAWN_WIRE[17..21], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(PASSIVE_SPAWN_WIRE.len(), 9 + 2 * 29);
     assert_eq!(PASSIVE_SPAWN_WIRE[9 + 29 - 1], 0x01);
-    // The state record begins its pose immediately after the identity, so the
-    // first position word is the same negative zero the spawn carries, and the
-    // record ends with the health byte rather than a kind byte.
     assert_eq!(&PASSIVE_STATE_WIRE[17..21], &[0x00, 0x00, 0x00, 0x80]);
     assert_eq!(PASSIVE_STATE_WIRE.len(), 9 + 2 * 37);
     assert_eq!(PASSIVE_STATE_WIRE[9 + 37 - 1], 0x0d);
@@ -497,8 +449,6 @@ fn passive_health_span_is_one_to_twenty() {
         );
     }
 
-    // The decode path answers at the same boundary: the health byte closes
-    // both spawn and state records.
     let mut spawn_health_zero = PASSIVE_SPAWN_WIRE;
     spawn_health_zero[9 + 29 - 1] = 0;
     assert_eq!(
@@ -997,20 +947,6 @@ fn passive_despawn_invalid_value_wins_over_short_capacity() {
     }
 }
 
-/// The silent-encode red this node closes, quoted from the previous surface.
-///
-/// A record whose fields were public and mutable with no value gate on the
-/// encode path published whatever the caller wrote: the previous infallible
-/// `encode` trusted the constructor, so a spawn record mutated into a foreign
-/// dimension, health 21 or a zero identity after construction was published
-/// byte for byte, as were a descending pair and an empty batch. The health-21
-/// record published as
-/// `[00, 00, 00, 00, 00, 00, 00, 00, 01, 07, 00, 00, 00, 00, 00, 00, 00, 00,
-/// 00, 00, 00, 00, 00, 80, 3f, 00, 00, 00, 40, 00, 00, 40, 40, 00, 00, 00,
-/// 3f, 15]` — health 21 in the trailing byte. A non-finite pose
-/// reached the primitive's own refusal, which the previous surface turned into
-/// a panic at its `expect`. The fallible surface turns every one of them into
-/// a value error before any capacity decision.
 #[test]
 fn passive_mutated_public_fields_are_never_published() {
     let mut over_reason = canonical_despawn();

@@ -3472,7 +3472,6 @@ fn passive_state_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[37..41], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[41..45], &[0x00, 0x00, 0xa0, 0x3f]);
     assert_eq!(payload[45], 13);
-    // The second record starts one fixed 37-byte stride later.
     assert_eq!(&payload[46..54], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(payload[82], 20);
     assert_eq!(

@@ -2269,8 +2269,6 @@ fn passive_spawn_fields(spawn: &protocol::PassiveSpawn) -> serde_json::Value {
     })
 }
 
-/// Renders one passive state record's semantic fields, which carry the velocity
-/// the spawn record never carries and no dimension at all.
 fn passive_state_record_fields(record: &protocol::PassiveStateRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
@@ -5147,19 +5145,6 @@ fn protocol_corpus_packet_hostiles_cases_are_executed() {
     }
 }
 
-/// The case identities the passive mob producer group registers. They mirror
-/// the Go producer's registration, so a case that only one side names is a
-/// mismatch rather than a shared name. The merged manifest sorts case IDs, so
-/// the comparison sorts this list too.
-///
-/// The count is the reviewed table's enumerated labels: each family's canonical
-/// vector pair, the spawn's identity, dimension and two health boundaries with
-/// its health-above encode twin, the spawn's nonfinite-pose and order refusals,
-/// the state's nonfinite-velocity, identity, duplicate and count refusals, the
-/// despawn's reason pair boundary with its reason-two encode twin, the
-/// despawn's identity and order refusals, and one full-record admit and one
-/// trailing-byte refusal per family. Neither family carries a kind-byte case,
-/// because a passive mob has no category to publish.
 const PASSIVES_CASE_IDS: [&str; 28] = [
     "protocol.server.PassiveDespawn/current/decode-valid",
     "protocol.server.PassiveDespawn/current/encode-valid",

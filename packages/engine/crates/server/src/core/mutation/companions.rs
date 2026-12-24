@@ -114,11 +114,11 @@ fn resolve_companion_mine_inner(
     let (writes, _) = mining_writes(view, basis.dimension, observed)?;
     let mut stacks = Vec::new();
     let mut containers = Vec::new();
-    if harvestable && spec.drops_without_silk_touch {
-        stacks.push(output_stack(
-            block_drop(observed.block).ok_or(RuleReject::Wire(RejectReason::ProtectedBlock))?,
-            1,
-        ));
+    if harvestable
+        && spec.drops_without_silk_touch
+        && let Some(item) = block_drop(observed.block).standard_item()
+    {
+        stacks.push(output_stack(item, 1));
     }
     if observed.block == CHEST_BLOCK || observed.block == FURNACE_BLOCK {
         let record = capture_container(
@@ -179,5 +179,5 @@ pub(crate) fn plan_mineable_block(block: u16) -> bool {
     if is_crop(block) || is_farmland(block) || is_torch(block) || is_wild_grass(block) {
         return false;
     }
-    block_mining_spec(block).drops_without_silk_touch && block_drop(block).is_some()
+    block_mining_spec(block).drops_without_silk_touch && block_drop(block).standard_item().is_some()
 }

@@ -1,32 +1,3 @@
-//! Topic module for domain.event hostile/passive mob corpus cases.
-//!
-//! The six rules here are the mob observations an authoritative session
-//! publishes to a subscribed client: a spawn and despawn pair plus the
-//! per-tick state batch for the hostiles, and the same triple for the
-//! passive mobs with a removal reason on the despawn. Each executor parses
-//! the case input, selects the Go rejection rule from the raw values in the
-//! producer's stated precedence, and then proves the applicable Rust
-//! constructor agrees: a classified acceptance must construct, and a
-//! classified rejection must fail with exactly the mapped `DomainError`.
-//! Accepted fields are read from the constructed Rust values; a rejected
-//! value has no getters, so its projection is built from the parsed input
-//! instead.
-//!
-//! Three raw byte domains stay classifier-only because no closed Rust type
-//! can carry their unknown values: a hostile kind byte outside {0, 1}, a
-//! despawn reason outside {0, 1} is classifier-only.
-//! {0, 1}. The adapter still emits the exact Go category and rule for them,
-//! but no constructor verdict exists to check, and no `Unknown` enum variant
-//! is invented. The 64-record packet maxima are transport budgets no frozen
-//! case exercises; the semantic walk below bounds work with the shared
-//! 4,096 cap first, exactly as the batch constructors do.
-//!
-//! Submitted record order is never sorted: the classifier replays each
-//! record in input order and checks the strictly-increasing identity rule
-//! against the previous record after each otherwise valid one, and both the
-//! accepted and the rejected projection publish the batch exactly as it was
-//! submitted.
-
 use super::support::{
     DispatchError, JsonMap, assert_domain_normalized, exact_array, execute_topic, input_object,
     invalid_case, normalize_f32, normalize_u64, normalized_error, normalized_ok, parse_f32_token,
@@ -1467,7 +1438,6 @@ fn passive_spawns_raw_value(spawns: &[RawPassiveSpawn]) -> Value {
     )
 }
 
-/// Executes one `passive-state` case.
 fn execute_passive_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1952,11 +1922,6 @@ fn event_mobs_execute_67_cases() {
     }
 }
 
-/// Pins the exact normalized content of the boundary cases: both hostile
-/// kinds, both despawn reasons, the inclusive health
-/// ends with the exclusive ends one step outside, the accepted zero tick,
-/// and the reversed and duplicate identity orders with the submitted order
-/// preserved.
 #[test]
 fn event_mobs_pin_seed_and_boundary_outcomes() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");

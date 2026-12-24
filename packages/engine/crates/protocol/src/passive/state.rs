@@ -1,16 +1,3 @@
-//! The bounded passive mob state batch published every tick.
-//!
-//! The batch carries the same one-byte record count and the same
-//! exact-remaining-length rule as the spawn and despawn batches. Its record is
-//! the spawn record with the dimension exchanged for the velocity: a dimension
-//! change always goes through a despawn/spawn pair, so the mirror already
-//! holds the dimension from the spawn and the state record carries the motion
-//! instead.
-//!
-//! The record gate checks the finiteness of the position, the velocity and the
-//! yaw, then the health span. The identity is already checked by the domain
-//! `PassiveId`, so no identity rule is restated here.
-
 use super::despawn::MAX_PASSIVE_RECORDS;
 use super::id::{self, PASSIVE_ID_WIRE_BYTES, PassiveId};
 use crate::batch::ByteCountBatch;
@@ -51,7 +38,6 @@ pub struct PassiveStateRecord {
 }
 
 impl PassiveStateRecord {
-    /// The record's value gate.
     fn valid(&self) -> Result<(), ProtocolError> {
         if !self
             .position
