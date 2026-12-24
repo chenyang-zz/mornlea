@@ -42,6 +42,15 @@ fn write(plane: &mut Plane, col: usize, bits: u64) {
     plane[col] = [bits as u32, (bits >> 32) as u32];
 }
 
+fn clear_halo_border(plane: &mut Plane) {
+    plane[..STRIDE].fill([0, 0]);
+    plane[(STRIDE - 1) * STRIDE..].fill([0, 0]);
+    for rx in 1..STRIDE - 1 {
+        plane[rx * STRIDE] = [0, 0];
+        plane[rx * STRIDE + STRIDE - 1] = [0, 0];
+    }
+}
+
 fn clear_active(plane: &mut Plane, rows: &Rows, mut row_mask: u64) {
     while row_mask != 0 {
         let rx = row_mask.trailing_zeros() as usize;
@@ -184,14 +193,8 @@ pub(crate) fn build_scene_light(
         .try_into()
         .expect("bottom plane");
 
-    // Zero back once and clear front's 1-cell halo border; every interior cell is overwritten.
     back.fill([0, 0]);
-    front[..STRIDE].fill([0, 0]);
-    front[(STRIDE - 1) * STRIDE..].fill([0, 0]);
-    for rx in 1..STRIDE - 1 {
-        front[rx * STRIDE] = [0, 0];
-        front[rx * STRIDE + STRIDE - 1] = [0, 0];
-    }
+    clear_halo_border(front);
 
     let levels = &mut scratch.levels[..];
     let mut active_cols = ActiveCols::empty();
