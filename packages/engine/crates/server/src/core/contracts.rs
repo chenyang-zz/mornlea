@@ -131,7 +131,6 @@ const MAX_SLEEP_BEDS: usize = MAX_PLAYERS as usize;
 const _: () = assert!(MAX_SLEEP_BEDS >= MAX_PLAYERS as usize);
 const MAX_DROP_LIFETIME: u32 = 120_000;
 const MAX_RANDOM_ATTEMPTS: u8 = 64;
-const MAX_CROP_GROWTH_PERCENT: u8 = 100;
 const MAX_FURNACE_SMELT: u8 = 200;
 const MAX_FURNACE_BURN: u16 = 1600;
 const TERRAIN_X: u8 = 33;

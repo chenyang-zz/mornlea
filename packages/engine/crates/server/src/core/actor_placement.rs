@@ -390,7 +390,7 @@ fn overlaps(a: Aabb, b: Aabb) -> bool {
     horizontal_overlap(a, b) && a.minimum[1] < b.maximum[1] && a.maximum[1] > b.minimum[1]
 }
 fn is_fluid(block: Option<u16>) -> bool {
-    block.is_some_and(|b| (27..=34).contains(&b))
+    block.is_some_and(domain::mining::is_fluid)
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 //! record in published packet order carrying the typed nonzero identity, the
 //! actual spawn dimension, the exact finite pose, the spawn health and no
 //! transient fields; a state batch is one upsert per record carrying the
-//! pose, the per-tick velocity, the health and the transient grazing bit,
+//! pose, the per-tick velocity and the health,
 //! with the dimension resolved from the prevalidated identity resolution the
 //! confirmed mirror recorded; a despawn batch is one remove-only record per
 //! entry whose only surviving payload is the exact vanished/died reason from
@@ -15,8 +15,8 @@
 //!
 //! Ownership boundaries: the projection is pure over the immutable
 //! `ProjectionView` and owns no second mirror, no packet history and no
-//! presentation state. A spawn carries no pitch, no velocity and no grazing
-//! or despawn reason because the wire record carries none; a state record
+//! presentation state. A spawn carries no pitch, no velocity and no
+//! despawn reason because the wire record carries none; a state record
 //! carries no despawn reason; and no lure, drop, attack, hit or death
 //! attribution beyond the wire's own reason byte is ever invented here, so
 //! foreign-shaped observations of other kinds are ignored wholesale: they
@@ -137,9 +137,6 @@ pub fn project_passive(
                         None,
                         Some(ActorDetail::Passive {
                             health: Some(record.health()),
-                            // Grazing is a transient state observation; a
-                            // new body has none yet.
-                            grazing: None,
                             despawn_reason: None,
                         }),
                     )?;
@@ -172,8 +169,6 @@ pub fn project_passive(
                         Some(widened(record.velocity().get())),
                         Some(ActorDetail::Passive {
                             health: Some(record.health()),
-                            // The grazing bit is the wire's exact 0/1 value.
-                            grazing: Some(u8::from(record.grazing())),
                             despawn_reason: None,
                         }),
                     )?;
@@ -192,7 +187,7 @@ pub fn project_passive(
                     let record_ordinal = ordinal(index)?;
                     let dimension = resolved_dimension(observation, record.id())?;
                     // A despawn is a removal beside its reason: no pose, no
-                    // angle, no velocity, no health and no grazing survive
+                    // angle, no velocity and no health survive
                     // the identity, and the reason is the wire's own closed
                     // variant, never an inference.
                     let entry = ActorRecord::try_new(
@@ -206,7 +201,6 @@ pub fn project_passive(
                         None,
                         Some(ActorDetail::Passive {
                             health: None,
-                            grazing: None,
                             despawn_reason: Some(record.reason()),
                         }),
                     )?;

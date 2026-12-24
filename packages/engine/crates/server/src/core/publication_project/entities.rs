@@ -160,7 +160,6 @@ pub(super) fn emit_passives(
                 velocity: actor.motion.velocity(),
                 yaw: actor.look.yaw(),
                 health: actor.survival.health(),
-                grazing: false,
             }) {
                 states.push(record);
             }

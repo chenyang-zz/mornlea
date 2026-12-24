@@ -13,15 +13,8 @@ pub(super) fn default_physics_parts() -> PhysicsParts {
         eye_height: domain::mining::DEFAULT_EYE_HEIGHT,
         step_height: 0.6,
         walk_speed: 4.3,
-        ground_acceleration: 40.0,
-        ground_deceleration: 50.0,
-        air_acceleration: 8.0,
         jump_speed: 8.4,
         gravity: 32.0,
-        terminal_fall_speed: 78.4,
-        fluid_gravity: 6.4,
-        fluid_sink_speed: 3.0,
-        fluid_ascend_speed: 4.0,
         fluid_horizontal_drag: 0.8,
         sprint_speed_multiplier: 1.3,
         sneak_speed_multiplier: 0.3,
@@ -30,13 +23,9 @@ pub(super) fn default_physics_parts() -> PhysicsParts {
 pub(super) fn default_sim_parts() -> SimParts {
     SimParts {
         interaction_reach: 6.0,
-        regen_delay_ticks: 100,
-        regen_interval_ticks: 40,
-        drown_damage_interval_ticks: 20,
         drop_pickup_delay_ticks: 10,
         player_drop_pickup_delay_ticks: 40,
         drop_lifetime_ticks: 6000,
-        drop_pickup_range: 1.25,
         spawn_radius: 16,
         furnace_smelt_ticks: 200,
         furnace_burn_ticks: 1600,
@@ -44,41 +33,26 @@ pub(super) fn default_sim_parts() -> SimParts {
         fluid_updates_per_tick: 512,
         fluid_rescan_cells_per_tick: 65_536,
         random_ticks_per_section: 3,
-        crop_growth_chance_percent: 50,
-        starvation_damage_interval_ticks: 80,
-        exhaustion_threshold_milli: 4000,
-        regen_hunger_threshold: 18,
         eating_ticks: 32,
     }
 }
-/// Physics keys from Go `config.Fields()` (config.go:1435+).
-pub(super) const PHYSICS_FIELDS: [&str; 15] = [
+/// Active physics config keys.
+pub(super) const PHYSICS_FIELDS: [&str; 8] = [
     "eyeHeight",
     "stepHeight",
     "walkSpeed",
-    "groundAcceleration",
-    "groundDeceleration",
-    "airAcceleration",
     "jumpSpeed",
     "gravity",
-    "terminalFallSpeed",
-    "fluidGravity",
-    "fluidSinkSpeed",
-    "fluidAscendSpeed",
     "fluidHorizontalDrag",
     "sprintSpeedMultiplier",
     "sneakSpeedMultiplier",
 ];
-/// Sim keys from Go `config.Fields()` (config.go:1454+).
-pub(super) const SIM_FIELDS: [&str; 20] = [
+/// Active simulation config keys.
+pub(super) const SIM_FIELDS: [&str; 12] = [
     "interactionReach",
-    "regenDelayTicks",
-    "regenIntervalTicks",
-    "drownDamageIntervalTicks",
     "dropPickupDelayTicks",
     "playerDropPickupDelayTicks",
     "dropLifetimeTicks",
-    "dropPickupRange",
     "spawnRadius",
     "furnaceSmeltTicks",
     "furnaceBurnTicks",
@@ -86,10 +60,6 @@ pub(super) const SIM_FIELDS: [&str; 20] = [
     "fluidUpdatesPerTick",
     "fluidRescanCellsPerTick",
     "randomTicksPerSection",
-    "cropGrowthChancePercent",
-    "starvationDamageIntervalTicks",
-    "exhaustionThresholdMilli",
-    "regenHungerThreshold",
     "eatingTicks",
 ];
 /// Go `applyGroups` for one numeric field: decode as `float64` (null is 0),
@@ -131,15 +101,8 @@ pub(super) fn apply_physics(
         "eyeHeight" => eye_height: f32, 1.0, 2.2;
         "stepHeight" => step_height: f32, 0.0, 1.5;
         "walkSpeed" => walk_speed: f32, 0.5, 20.0;
-        "groundAcceleration" => ground_acceleration: f32, 1.0, 200.0;
-        "groundDeceleration" => ground_deceleration: f32, 1.0, 200.0;
-        "airAcceleration" => air_acceleration: f32, 1.0, 100.0;
         "jumpSpeed" => jump_speed: f32, 1.0, 30.0;
         "gravity" => gravity: f32, 1.0, 100.0;
-        "terminalFallSpeed" => terminal_fall_speed: f32, 1.0, 200.0;
-        "fluidGravity" => fluid_gravity: f32, 0.0, 100.0;
-        "fluidSinkSpeed" => fluid_sink_speed: f32, 0.0, 200.0;
-        "fluidAscendSpeed" => fluid_ascend_speed: f32, 0.0, 30.0;
         "fluidHorizontalDrag" => fluid_horizontal_drag: f32, 0.0, 1.0;
         "sprintSpeedMultiplier" => sprint_speed_multiplier: f32, 1.0, 3.0;
         "sneakSpeedMultiplier" => sneak_speed_multiplier: f32, 0.05, 1.0;
@@ -151,16 +114,11 @@ pub(super) fn apply_sim(
     fields: &JsonObject,
     warnings: &mut Vec<ConfigWarning>,
 ) -> Result<(), ConfigError> {
-    // Ranges from config.Fields() sim group (config.go:1454+).
     set_group_fields!(fields, "sim", warnings, parts,
         "interactionReach" => interaction_reach: f32, 1.0, 32.0;
-        "regenDelayTicks" => regen_delay_ticks: u32, 0.0, 2000.0;
-        "regenIntervalTicks" => regen_interval_ticks: u32, 1.0, 600.0;
-        "drownDamageIntervalTicks" => drown_damage_interval_ticks: u32, 1.0, 600.0;
         "dropPickupDelayTicks" => drop_pickup_delay_ticks: u8, 0.0, 255.0;
         "playerDropPickupDelayTicks" => player_drop_pickup_delay_ticks: u8, 0.0, 255.0;
         "dropLifetimeTicks" => drop_lifetime_ticks: u32, 1.0, 120_000.0;
-        "dropPickupRange" => drop_pickup_range: f32, 0.1, 16.0;
         "spawnRadius" => spawn_radius: i32, 1.0, 64.0;
         "furnaceSmeltTicks" => furnace_smelt_ticks: u8, 1.0, 200.0;
         "furnaceBurnTicks" => furnace_burn_ticks: u16, 1.0, 1600.0;
@@ -168,10 +126,6 @@ pub(super) fn apply_sim(
         "fluidUpdatesPerTick" => fluid_updates_per_tick: u32, 1.0, 65_536.0;
         "fluidRescanCellsPerTick" => fluid_rescan_cells_per_tick: u32, 1.0, 1_048_576.0;
         "randomTicksPerSection" => random_ticks_per_section: u8, 0.0, 64.0;
-        "cropGrowthChancePercent" => crop_growth_chance_percent: u8, 0.0, 100.0;
-        "starvationDamageIntervalTicks" => starvation_damage_interval_ticks: u32, 1.0, 2000.0;
-        "exhaustionThresholdMilli" => exhaustion_threshold_milli: u16, 1000.0, 20_000.0;
-        "regenHungerThreshold" => regen_hunger_threshold: u8, 0.0, 20.0;
         "eatingTicks" => eating_ticks: u16, 1.0, 200.0;
     );
     Ok(())

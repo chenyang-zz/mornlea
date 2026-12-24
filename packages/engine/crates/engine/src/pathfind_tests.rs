@@ -18,7 +18,7 @@ fn world_table() -> PathBlockTable {
         (WATER, PathType::Water),
         (DOOR_CLOSED, PathType::DoorWoodClosed),
         (DOOR_OPEN, PathType::DoorOpen),
-        (DOOR_UPPER, PathType::Open),
+        (DOOR_UPPER, PathType::DoorUpper),
     ])
     .unwrap()
 }
@@ -77,7 +77,7 @@ fn path_block_table_static_owned_equality_and_trimming() {
         (WATER, WATER, PathType::Water),
         (DOOR_CLOSED, DOOR_CLOSED, PathType::DoorWoodClosed),
         (DOOR_OPEN, DOOR_OPEN, PathType::DoorOpen),
-        (DOOR_UPPER, DOOR_UPPER, PathType::Open),
+        (DOOR_UPPER, DOOR_UPPER, PathType::DoorUpper),
     ]);
     let static_table = PathBlockTable::from_static(&TYPES);
     let owned_table = world_table();
@@ -438,7 +438,7 @@ fn oriented_open_door_panels_block_panel_edges_and_diagonals() {
         (POS_Z, PathType::DoorOpenPosZ),
         (NEG_X, PathType::DoorOpenNegX),
         (NEG_Z, PathType::DoorOpenNegZ),
-        (DOOR_UPPER, PathType::Open),
+        (DOOR_UPPER, PathType::DoorUpper),
     ])
     .unwrap();
 
@@ -586,4 +586,112 @@ fn rising_diagonal_rejects_low_side_ceilings_and_detours() {
     let res = run(&blocked, cell(0, 1, 0), cell(1, 2, 1)).unwrap();
     assert!(!res.reached());
     assert!(res.waypoints().last() != Some(&cell(1, 2, 1)));
+}
+
+#[test]
+fn open_door_panel_crossing_height_for_drops_and_climbs() {
+    const POS_X: u16 = 63;
+    const NEG_X: u16 = 67;
+    let table = PathBlockTable::try_from_entries(&[
+        (AIR, PathType::Open),
+        (POS_X, PathType::DoorOpenPosX),
+        (NEG_X, PathType::DoorOpenNegX),
+        (DOOR_UPPER, PathType::DoorUpper),
+    ])
+    .unwrap();
+
+    for start_y in [3, 4] {
+        let grid = make_grid(cell(0, 0, 0), [2, 7, 1], table.clone(), |x, y, _| {
+            if y == 0 || (x == 0 && y < start_y) {
+                STONE
+            } else if x == 1 && y == 1 {
+                NEG_X
+            } else if x == 1 && y == 2 {
+                DOOR_UPPER
+            } else {
+                AIR
+            }
+        });
+        let result = run(&grid, cell(0, start_y, 0), cell(1, 1, 0)).unwrap();
+        assert!(result.reached(), "drop from y={start_y} clears full door");
+        assert_eq!(result.waypoints(), &[cell(0, start_y, 0), cell(1, 1, 0)]);
+    }
+
+    let full_drop_one = make_grid(cell(0, 0, 0), [2, 6, 1], table.clone(), |x, y, _| {
+        if y == 0 || (x == 0 && y == 1) {
+            STONE
+        } else if x == 1 && y == 1 {
+            NEG_X
+        } else if x == 1 && y == 2 {
+            DOOR_UPPER
+        } else {
+            AIR
+        }
+    });
+    assert_eq!(
+        run(&full_drop_one, cell(0, 2, 0), cell(1, 1, 0)),
+        Err(PathError::Unreachable)
+    );
+
+    let lower_only_drop_one = make_grid(cell(0, 0, 0), [2, 6, 1], table.clone(), |x, y, _| {
+        if y == 0 || (x == 0 && y == 1) {
+            STONE
+        } else if x == 1 && y == 1 {
+            NEG_X
+        } else {
+            AIR
+        }
+    });
+    let res = run(&lower_only_drop_one, cell(0, 2, 0), cell(1, 1, 0)).unwrap();
+    assert!(res.reached());
+
+    let lower_only_climb = make_grid(cell(0, 0, 0), [2, 6, 1], table.clone(), |x, y, _| {
+        if y == 0 || (x == 1 && y == 1) {
+            STONE
+        } else if x == 0 && y == 1 {
+            POS_X
+        } else {
+            AIR
+        }
+    });
+    let climb = run(&lower_only_climb, cell(0, 1, 0), cell(1, 2, 0)).unwrap();
+    assert!(climb.reached());
+
+    let full_door_climb = make_grid(cell(0, 0, 0), [2, 6, 1], table.clone(), |x, y, _| {
+        if y == 0 || (x == 1 && y == 1) {
+            STONE
+        } else if x == 0 && y == 1 {
+            POS_X
+        } else if x == 0 && y == 2 {
+            DOOR_UPPER
+        } else {
+            AIR
+        }
+    });
+    assert_eq!(
+        run(&full_door_climb, cell(0, 1, 0), cell(1, 2, 0)),
+        Err(PathError::Unreachable)
+    );
+
+    let upper_diag = make_grid(cell(0, 0, 0), [2, 6, 2], table, |x, y, z| {
+        if x == 1 && z == 0 && y == 1 {
+            POS_X
+        } else if x == 1 && z == 0 && y == 2 {
+            DOOR_UPPER
+        } else if y <= 1 {
+            STONE
+        } else {
+            AIR
+        }
+    });
+    let around = run(&upper_diag, cell(0, 2, 0), cell(1, 2, 1)).unwrap();
+    assert!(around.reached());
+    assert!(
+        around
+            .waypoints()
+            .windows(2)
+            .all(|pair| !(pair[0] == cell(0, 2, 0) && pair[1] == cell(1, 2, 1))),
+        "must not cut diagonally past flanking upper door panel: {:?}",
+        around.waypoints()
+    );
 }

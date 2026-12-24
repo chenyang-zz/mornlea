@@ -1831,10 +1831,6 @@ fn cow_never_grazes_never_home_rolls_back_and_never_far_despawns() {
             if let Event::PassiveState(batch) = routed.event() {
                 for record in batch.states() {
                     if record.id().get() == 72 {
-                        assert!(
-                            !record.grazing(),
-                            "PassiveState.grazing must always be false"
-                        );
                         saw_state = true;
                     }
                 }

@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-24.2
 language: zh-CN
 counterpart: compatibility.md
 ---
@@ -20,6 +20,7 @@ counterpart: compatibility.md
 
 - 线上协议在开发阶段只保留单一当前布局，不带版本号或版本协商握手（`packages/engine/crates/protocol/src/registry.rs`）；连接建立后直接发送 `LoginStart`，接收 `LoginSuccess` 或 `LoginReject`；服务端与客户端必须同构建替换，不提供降级解码；
 - `PlayerState` 使用 98 字节的 Horizon 浮点进度与冷却字段（`mining_state`、`target`、`mining_progress`、`mining_harvestable`、`mining_destroy_delay`）；更早的历史逐版语义仍见 `packages/shared/network/protocol/packet.go` 顶部注释；
+- `PassiveState` 使用不含放牧标志位的 37 字节记录布局（`packages/engine/crates/protocol/src/passive/state.rs`）；
 - 客户端只声明按键意图，权威结算全在服务端；`SaturationZero` 是瞬态提示位、不入任何存档，饱和度与疲劳数值是纯服务端量、不占 wire 字段；`DayPhaseOffset` 只经世界 metadata 持久化，不进玩家存档。
 
 ### 历史：协议 v26–v34 逐版说明（截至协议 v34 的原文）

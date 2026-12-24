@@ -49,24 +49,16 @@ fn env(
 ) -> EnvironmentState {
     let tunables = RuleTunables::try_new(
         RuleTunables::source_defaults().physics(),
-        100,
-        40,
-        20,
-        80,
-        18,
-        4000,
         32,
         1600,
         200,
         5,
         attempts,
-        100,
         6.0,
         1.62,
         10,
         40,
         6000,
-        1.25,
     )
     .unwrap();
     EnvironmentState {

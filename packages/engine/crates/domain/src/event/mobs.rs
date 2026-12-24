@@ -14,10 +14,10 @@
 //! are transport budgets the protocol layer applies when it splits a batch
 //! for a frame, so the domain bounds semantic work with the shared
 //! `MAX_SEMANTIC_BATCH_RECORDS` cap and then requires only a nonempty batch
-//! whose identities are strictly increasing. And the raw kind, grazing and
+//! whose identities are strictly increasing. And the raw kind and
 //! despawn-reason bytes belong to the evidence and protocol adapters: the
-//! domain stores the closed `HostileKind` and `PassiveDespawnReason` enums
-//! and a `bool`, and no type here exposes an enum number.
+//! domain stores the closed `HostileKind` and `PassiveDespawnReason` enums,
+//! and no type here exposes an enum number.
 //!
 //! A state record carries no dimension because a dimension change always
 //! goes through a despawn/spawn pair, so the mirror keeps the body by

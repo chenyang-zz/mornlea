@@ -5,13 +5,11 @@
 //! the spawn record with the dimension exchanged for the velocity: a dimension
 //! change always goes through a despawn/spawn pair, so the mirror already
 //! holds the dimension from the spawn and the state record carries the motion
-//! instead. The transient grazing bit closes the record, because a passive mob
-//! has no category to publish either.
+//! instead.
 //!
-//! The record gate keeps the Go `PassiveStateRecord.validate` order: the
-//! finiteness of the position, the velocity and the yaw as one message, the
-//! health span, and the closed grazing match. The identity is already checked
-//! by the domain `PassiveId`, so no identity rule is restated here.
+//! The record gate checks the finiteness of the position, the velocity and the
+//! yaw, then the health span. The identity is already checked by the domain
+//! `PassiveId`, so no identity rule is restated here.
 
 use super::despawn::MAX_PASSIVE_RECORDS;
 use super::id::{self, PASSIVE_ID_WIRE_BYTES, PassiveId};
@@ -25,9 +23,8 @@ use crate::error::ProtocolError;
 pub const MAX_PASSIVE_STATE_RECORDS: u8 = MAX_PASSIVE_RECORDS;
 
 /// Fixed stride of one passive state record: the identity, the position, the
-/// velocity, the yaw, the health and the grazing bit. The dimension is not on
-/// the wire.
-pub const PASSIVE_STATE_WIRE_BYTES: usize = PASSIVE_ID_WIRE_BYTES + 12 + 12 + 4 + 1 + 1;
+/// velocity, the yaw and the health. The dimension is not on the wire.
+pub const PASSIVE_STATE_WIRE_BYTES: usize = PASSIVE_ID_WIRE_BYTES + 12 + 12 + 4 + 1;
 
 /// Fixed wire upper bound of the whole payload.
 pub const PASSIVE_STATE_MAX_WIRE_BYTES: usize =
@@ -38,13 +35,12 @@ pub const PASSIVE_STATE_MAX_WIRE_BYTES: usize =
 const BATCH_HEADER_WIRE_BYTES: usize = 9;
 
 /// One passive state record: a nonzero identity, finite position and velocity,
-/// health inside `1..=MAX_HEALTH`, and a grazing bit inside the closed 0/1
-/// pair.
+/// and health inside `1..=MAX_HEALTH`.
 ///
 /// The fields are public, so the value gate runs on every encode instead of
-/// only at construction, and a record mutated into a non-finite motion, an
-/// out-of-range health or a grazing byte above one after construction is
-/// refused rather than silently published.
+/// only at construction, and a record mutated into a non-finite motion or an
+/// out-of-range health after construction is refused rather than silently
+/// published.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassiveStateRecord {
     pub id: PassiveId,
@@ -52,11 +48,10 @@ pub struct PassiveStateRecord {
     pub velocity: [f32; 3],
     pub yaw: f32,
     pub health: u8,
-    pub grazing: u8,
 }
 
 impl PassiveStateRecord {
-    /// The record's value gate, in the Go validator's order.
+    /// The record's value gate.
     fn valid(&self) -> Result<(), ProtocolError> {
         if !self
             .position
@@ -69,9 +64,6 @@ impl PassiveStateRecord {
         }
         if self.health == 0 || self.health > crate::combat_hit::MAX_HEALTH {
             return Err(ProtocolError::InvalidRange);
-        }
-        if self.grazing > 1 {
-            return Err(ProtocolError::InvalidEnum);
         }
         Ok(())
     }
@@ -167,7 +159,6 @@ impl PassiveState {
                 }
                 writer.f32(record.yaw);
                 writer.u8(record.health);
-                writer.u8(record.grazing);
             }
         })
     }
@@ -203,14 +194,12 @@ impl PassiveState {
             }
             let yaw = decoder.f32()?;
             let health = decoder.u8()?;
-            let grazing = decoder.u8()?;
             states.push(PassiveStateRecord {
                 id,
                 position,
                 velocity,
                 yaw,
                 health,
-                grazing,
             });
         }
         decoder.done()?;

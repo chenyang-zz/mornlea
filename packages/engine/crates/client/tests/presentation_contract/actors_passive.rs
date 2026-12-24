@@ -3,7 +3,7 @@
 //! The table pins the accepted passive semantics against the landed mirror
 //! provider: spawn/state/despawn over real committed observations, the typed
 //! nonzero identity and the resolved dimension as part of the record
-//! identity, health and the grazing bit on the records whose packets carry
+//! identity and health on the records whose packets carry
 //! them, the exact vanished/died despawn reason from the closed wire union,
 //! no lure or drop inference from foreign-shaped data, and unchanged state
 //! for late, duplicate, malformed or old-epoch inputs. Order keys are the
@@ -72,15 +72,13 @@ fn spawn_event(tick: u64, records: Vec<PassiveSpawnRecord>) -> Event {
     )
 }
 
-/// One passive state record: the dimensionless body with the transient
-/// grazing observation.
+/// One passive state record: the dimensionless body.
 fn state_record(
     id: PassiveId,
     position: [f32; 3],
     velocity: [f32; 3],
     yaw: f32,
     health: u8,
-    grazing: bool,
 ) -> PassiveStateRecord {
     PassiveStateRecord::try_new(PassiveStateRecordParts {
         id,
@@ -88,7 +86,6 @@ fn state_record(
         velocity: finite_pos(velocity),
         yaw,
         health,
-        grazing,
     })
     .expect("checked passive state record")
 }
@@ -301,18 +298,17 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
 }
 
 /// The passive detail payload, refusing a foreign detail tag: the closed
-/// union has health, grazing and the despawn reason alone, and no other
-/// field can appear on a passive record.
+/// union has health and the despawn reason alone, and no other field can
+/// appear on a passive record.
 fn passive_detail(
     entry: &OrderedRecord<ActorRecord>,
-) -> (Option<u8>, Option<u8>, Option<PassiveDespawnReason>) {
+) -> (Option<u8>, Option<PassiveDespawnReason>) {
     match entry.record().detail() {
-        None => (None, None, None),
+        None => (None, None),
         Some(ActorDetail::Passive {
             health,
-            grazing,
             despawn_reason,
-        }) => (*health, *grazing, *despawn_reason),
+        }) => (*health, *despawn_reason),
         Some(other) => panic!("passive record carries a foreign detail tag: {other:?}"),
     }
 }
@@ -332,8 +328,8 @@ fn assert_stable_key(entry: &OrderedRecord<ActorRecord>, id: PassiveId) {
 
 /// `spawn`: one upsert per batch record in published packet order, each with
 /// the typed identity, the actual spawn dimension, the exact finite pose
-/// widened from f32, yaw, the spawn health — and no velocity, no pitch, no
-/// grazing bit and no despawn reason.
+/// widened from f32, yaw, the spawn health — and no velocity, no pitch and no
+/// despawn reason.
 #[test]
 fn spawn_projects_health_pose_and_typed_identity() {
     let mut provider = admitted_mirror();
@@ -381,7 +377,7 @@ fn spawn_projects_health_pose_and_typed_identity() {
         );
         assert_eq!(
             passive_detail(entry),
-            (Some(*health), None, None),
+            (Some(*health), None),
             "spawn detail is the health alone"
         );
         assert_eq!(entry.record().header().operation(), FamilyOperation::Upsert);
@@ -402,11 +398,10 @@ fn spawn_projects_health_pose_and_typed_identity() {
 }
 
 /// `state`: one upsert per batch record in published packet order, each with
-/// the dimension resolved from the mirror's prevalidated identity, the
-/// grazing bit as the exact 0/1 wire value, health, the widened velocity —
-/// and no pitch and no despawn reason.
+/// the dimension resolved from the mirror's prevalidated identity, health, the
+/// widened velocity — and no pitch and no despawn reason.
 #[test]
-fn state_batch_keeps_packet_order_graze_and_resolved_dimension() {
+fn state_batch_keeps_packet_order_and_resolved_dimension() {
     let mut provider = admitted_mirror();
     let first = passive_id(3);
     let second = passive_id(9);
@@ -425,8 +420,8 @@ fn state_batch_keeps_packet_order_graze_and_resolved_dimension() {
         state_event(
             101,
             vec![
-                state_record(first, [1.5, 70.5, 1.5], [0.25, 0.0, 0.0], 0.75, 7, true),
-                state_record(second, [2.5, 70.5, 2.5], [0.0, 0.0, -0.25], 0.9, 20, false),
+                state_record(first, [1.5, 70.5, 1.5], [0.25, 0.0, 0.0], 0.75, 7),
+                state_record(second, [2.5, 70.5, 2.5], [0.0, 0.0, -0.25], 0.9, 20),
             ],
         ),
     );
@@ -436,18 +431,10 @@ fn state_batch_keeps_packet_order_graze_and_resolved_dimension() {
     assert_eq!(records.len(), 4, "two spawns then two state records");
 
     let expected = [
-        (
-            first,
-            [1.5, 70.5, 1.5],
-            [0.25, 0.0, 0.0],
-            7u8,
-            1u8,
-            2u64,
-            0u32,
-        ),
-        (second, [2.5, 70.5, 2.5], [0.0, 0.0, -0.25], 20, 0, 2, 1),
+        (first, [1.5, 70.5, 1.5], [0.25, 0.0, 0.0], 7u8, 2u64, 0u32),
+        (second, [2.5, 70.5, 2.5], [0.0, 0.0, -0.25], 20, 2, 1),
     ];
-    for (entry, (id, position, velocity, health, grazing, revision, ordinal)) in
+    for (entry, (id, position, velocity, health, revision, ordinal)) in
         records.iter().skip(2).zip(&expected)
     {
         assert_eq!(*entry.record().id(), ActorId::Passive(*id));
@@ -461,8 +448,8 @@ fn state_batch_keeps_packet_order_graze_and_resolved_dimension() {
         assert_eq!(entry.record().pitch(), None);
         assert_eq!(
             passive_detail(entry),
-            (Some(*health), Some(*grazing), None),
-            "state detail is health beside the grazing bit"
+            (Some(*health), None),
+            "state detail is health alone"
         );
         assert_eq!(entry.record().header().source_tick(), Some(101));
         assert_stable_key(entry, *id);
@@ -476,7 +463,7 @@ fn state_batch_keeps_packet_order_graze_and_resolved_dimension() {
 
 /// `remove`: one remove-only record per despawn entry with the exact
 /// vanished/died reason from the closed wire union — no pose, no angle, no
-/// velocity, no health and no grazing survive the identity — and the
+/// velocity and no health survive the identity — and the
 /// dimension resolved from the confirmed identity.
 #[test]
 fn despawn_publishes_exact_vanished_and_died_reasons() {
@@ -525,7 +512,7 @@ fn despawn_publishes_exact_vanished_and_died_reasons() {
         assert_eq!(entry.record().velocity(), None);
         assert_eq!(
             passive_detail(entry),
-            (None, None, Some(*reason)),
+            (None, Some(*reason)),
             "the despawn detail is the exact wire reason alone"
         );
         assert_eq!(entry.record().header().source_tick(), Some(110));
@@ -534,7 +521,7 @@ fn despawn_publishes_exact_vanished_and_died_reasons() {
     }
 }
 
-/// The full lifecycle table: spawn, grazing state, died removal, then reuse
+/// The full lifecycle table: spawn, state, died removal, then reuse
 /// of the same typed identity after its removal, in actual source order with
 /// one shared stable identity key and remove before reuse.
 #[test]
@@ -549,14 +536,7 @@ fn spawn_state_remove_reuse_lifecycle() {
         &mut provider,
         state_event(
             11,
-            vec![state_record(
-                id,
-                [4.5, 64.5, 4.5],
-                [0.5, 0.0, 0.0],
-                0.6,
-                19,
-                true,
-            )],
+            vec![state_record(id, [4.5, 64.5, 4.5], [0.5, 0.0, 0.0], 0.6, 19)],
         ),
     );
     commit(
@@ -583,44 +563,26 @@ fn spawn_state_remove_reuse_lifecycle() {
             0u32,
             Some(20u8),
             None,
-            None,
         ),
-        (
-            FamilyOperation::Upsert,
-            Some(11),
-            2,
-            0,
-            Some(19),
-            Some(1),
-            None,
-        ),
+        (FamilyOperation::Upsert, Some(11), 2, 0, Some(19), None),
         (
             FamilyOperation::Remove,
             Some(12),
             3,
             0,
             None,
-            None,
             Some(PassiveDespawnReason::Died),
         ),
-        (
-            FamilyOperation::Upsert,
-            Some(13),
-            4,
-            0,
-            Some(20),
-            None,
-            None,
-        ),
+        (FamilyOperation::Upsert, Some(13), 4, 0, Some(20), None),
     ];
-    for (entry, (operation, tick, revision, ordinal, health, grazing, reason)) in
+    for (entry, (operation, tick, revision, ordinal, health, reason)) in
         records.iter().zip(&expected)
     {
         assert_eq!(entry.record().header().operation(), *operation);
         assert_eq!(entry.record().header().source_tick(), *tick);
         assert_eq!(
             passive_detail(entry),
-            (*health, *grazing, *reason),
+            (*health, *reason),
             "each packet fills exactly its own fields"
         );
         assert_stable_key(entry, id);
@@ -668,7 +630,7 @@ fn foreign_drop_and_lure_shaped_kinds_are_ignored() {
         assert_eq!(*entry.record().id(), ActorId::Passive(id));
         assert_eq!(
             passive_detail(entry),
-            (Some(20), None, None),
+            (Some(20), None),
             "drop-shaped and lure-shaped source data never becomes a passive field"
         );
         assert_eq!(
@@ -694,14 +656,7 @@ fn invalid_observations_reject_without_partial_output() {
     let other = passive_id(8);
     let state = packet(state_event(
         101,
-        vec![state_record(
-            id,
-            [1.0, 70.0, 1.0],
-            [0.0, 0.0, 0.0],
-            0.5,
-            9,
-            false,
-        )],
+        vec![state_record(id, [1.0, 70.0, 1.0], [0.0, 0.0, 0.0], 0.5, 9)],
     ));
     let despawn = packet(despawn_event(
         102,
@@ -873,14 +828,7 @@ fn late_graze_keeps_observation_order_not_tick_order() {
         &mut provider,
         state_event(
             101,
-            vec![state_record(
-                id,
-                [1.5, 70.0, 1.5],
-                [0.5, 0.0, 0.0],
-                0.5,
-                20,
-                true,
-            )],
+            vec![state_record(id, [1.5, 70.0, 1.5], [0.5, 0.0, 0.0], 0.5, 20)],
         ),
     );
     // Pure reader evidence: real ingress suppresses this stale passive row.
@@ -892,14 +840,7 @@ fn late_graze_keeps_observation_order_not_tick_order() {
             Some(90),
             packet(state_event(
                 90,
-                vec![state_record(
-                    id,
-                    [2.0, 70.0, 2.0],
-                    [0.5, 0.0, 0.0],
-                    0.5,
-                    20,
-                    false,
-                )],
+                vec![state_record(id, [2.0, 70.0, 2.0], [0.5, 0.0, 0.0], 0.5, 20)],
             )),
             vec![
                 ResolvedActor::try_new(
@@ -920,14 +861,14 @@ fn late_graze_keeps_observation_order_not_tick_order() {
         provider.mirror().epoch(),
         ConfirmedRevision::new(4),
     ))
-    .expect("late graze projects");
+    .expect("late state projects");
     assert_eq!(records.len(), 3);
 
     let late = &records[2];
     assert_eq!(
         passive_detail(late),
-        (Some(20), Some(0), None),
-        "the stale-ticked clear publishes its own graze value"
+        (Some(20), None),
+        "the stale-ticked state publishes its own health"
     );
     assert_eq!(late.record().header().source_tick(), Some(90));
     assert_eq!(
@@ -964,14 +905,7 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
         &mut provider,
         state_event(
             11,
-            vec![state_record(
-                id,
-                [7.5, 64.5, 7.5],
-                [0.5, 0.0, 0.0],
-                0.5,
-                18,
-                true,
-            )],
+            vec![state_record(id, [7.5, 64.5, 7.5], [0.5, 0.0, 0.0], 0.5, 18)],
         ),
     );
     commit(
@@ -1019,14 +953,7 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
                 &provider,
                 state_event(
                     99,
-                    vec![state_record(
-                        id,
-                        [9.0, 64.0, 9.0],
-                        [0.0, 0.0, 0.0],
-                        0.5,
-                        5,
-                        false
-                    )],
+                    vec![state_record(id, [9.0, 64.0, 9.0], [0.0, 0.0, 0.0], 0.5, 5)],
                 ),
             ))
             .is_err(),
@@ -1133,7 +1060,6 @@ fn invalid_pose_is_refused_at_the_checked_domain_boundary() {
             velocity: finite_pos([0.0, 0.0, 0.0]),
             yaw: f32::NAN,
             health: 20,
-            grazing: false,
         })
         .is_err(),
         "a non-finite yaw never becomes a passive state record"

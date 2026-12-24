@@ -54,7 +54,7 @@ const EXTERNAL_AUTHORITY_CASE_IDS: [&str; 2] = [
 ];
 
 /// Exact integrated total across the eleven closed topics.
-const TOTAL_DOMAIN_CASES: usize = 496;
+const TOTAL_DOMAIN_CASES: usize = 495;
 
 /// One closed topic adapter: its frozen count, ownership predicate, and
 /// executor. Counts are consumed from each topic's own frozen constant so the
@@ -394,9 +394,9 @@ fn corpus_domain_rejects_mutated_hostile_health_semantics() {
 }
 
 #[test]
-fn corpus_domain_rejects_mutated_passive_grazing_semantics() {
+fn corpus_domain_rejects_mutated_passive_health_semantics() {
     require_expectation_drift_panics("domain.event/1/passive-state-seed", |normalized| {
-        normalized["fields"]["states"][0]["grazing"] = serde_json::json!(true);
+        normalized["fields"]["states"][0]["health"] = serde_json::json!(11);
     });
 }
 
@@ -458,7 +458,7 @@ fn corpus_structure() {
     // 1. Verify consumer counts
     let domain_cases =
         try_load_cases_from_root(&root, CorpusConsumer::Domain).expect("load domain cases");
-    assert_eq!(domain_cases.len(), 496, "expected exactly 496 domain cases");
+    assert_eq!(domain_cases.len(), 495, "expected exactly 495 domain cases");
 
     let authority_cases = try_load_cases_from_root(&root, CorpusConsumer::ExternalRuntimeAuthority)
         .expect("load authority cases");
@@ -596,7 +596,7 @@ fn corpus_structure() {
     assert_eq!(event_world_count, 38, "event_world count mismatch");
     assert_eq!(event_inventory_count, 33, "event_inventory count mismatch");
     assert_eq!(event_people_count, 46, "event_people count mismatch");
-    assert_eq!(event_mobs_count, 68, "event_mobs count mismatch");
+    assert_eq!(event_mobs_count, 67, "event_mobs count mismatch");
     assert_eq!(event_objects_count, 45, "event_objects count mismatch");
     assert_eq!(event_chat_count, 44, "event_chat count mismatch");
 }

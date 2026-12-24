@@ -1,23 +1,15 @@
-//! Read-only config loading mirrored from Go `packages/shared/config`.
-//!
-//! A config file must roll back and forth between the Go and Rust servers, so
-//! [`RuntimeConfig::decode`] accepts and rejects exactly what Go
-//! `decodeConfig` does, apart from the known differences listed in the
-//! rust-authoritative-server design (serde_json input strictness and
-//! case-only duplicate keys). The shared fixtures under
-//! `packages/shared/config/testdata/parity` pin that on both sides.
+//! Read-only runtime configuration loading.
 //!
 //! - missing file => built-in defaults (never creates or writes a file)
-//! - JSON syntax, wrong version, or a wrong type in any group Go type-checks
+//! - JSON syntax, wrong version, or a wrong type in any checked group
 //!   => typed [`ConfigError`]
-//! - JSON `null` behaves like Go: absent for objects, booleans and integers,
-//!   zero (then clamped) for tunable numbers, refused for pointer fields
-//! - keys match exactly first, then case-insensitively like Go
-//!   `lookupCaseInsensitive`; two case-only variants with no exact match are
-//!   an [`ConfigError::AmbiguousKey`] because Go picks one at random
-//! - unknown keys, clamped values and unknown log levels are accepted with a
-//!   [`ConfigWarning`], like Go's `slog.Warn`; [`RuntimeConfig::load`] and
-//!   [`RuntimeConfig::resolve`] print them to stderr
+//! - JSON `null`: absent for objects, booleans and integers, zero (then
+//!   clamped) for tunable numbers, refused for pointer fields
+//! - keys match exactly first, then case-insensitively; two case-only
+//!   variants with no exact match are an [`ConfigError::AmbiguousKey`]
+//! - unknown keys (including retired tunable keys), clamped values and unknown
+//!   log levels are accepted with a [`ConfigWarning`]; [`RuntimeConfig::load`]
+//!   and [`RuntimeConfig::resolve`] print them to stderr
 //!
 //! Server-owned values (`physics`, `sim`, `fluidEnabled`), `logging` and the
 //! configured `ai` group are frozen; client-only groups are validated and
@@ -25,8 +17,6 @@
 
 mod client;
 mod json;
-#[cfg(test)]
-mod parity_tests;
 mod resolve;
 
 use crate::core::companion_runner::TaskTimeoutMinutes;
@@ -105,8 +95,6 @@ impl AiConfig {
 pub struct RuntimeConfig {
     version: i64,
     rule_tunables: RuleTunables,
-    #[cfg(test)]
-    physics_parts: PhysicsParts,
     fluid_updates_per_tick: u32,
     fluid_rescan_cells_per_tick: u32,
     spawn_radius: i32,
@@ -262,31 +250,21 @@ impl RuntimeConfig {
         };
         let rule_tunables = RuleTunables::try_new(
             tuning,
-            sim.regen_delay_ticks,
-            sim.regen_interval_ticks,
-            sim.drown_damage_interval_ticks,
-            sim.starvation_damage_interval_ticks,
-            sim.regen_hunger_threshold,
-            sim.exhaustion_threshold_milli,
             sim.eating_ticks,
             sim.furnace_burn_ticks,
             sim.furnace_smelt_ticks,
             u64::from(sim.fluid_flow_delay_ticks),
             sim.random_ticks_per_section,
-            sim.crop_growth_chance_percent,
             sim.interaction_reach,
             physics.eye_height,
             sim.drop_pickup_delay_ticks,
             sim.player_drop_pickup_delay_ticks,
             sim.drop_lifetime_ticks,
-            sim.drop_pickup_range,
         )
         .map_err(ConfigError::Tunables)?;
         Ok(Self {
             version,
             rule_tunables,
-            #[cfg(test)]
-            physics_parts: physics,
             fluid_updates_per_tick: sim.fluid_updates_per_tick,
             fluid_rescan_cells_per_tick: sim.fluid_rescan_cells_per_tick,
             spawn_radius: sim.spawn_radius,
@@ -304,11 +282,6 @@ impl RuntimeConfig {
     /// Plain rule snapshot for `core`; `core` never sees [`RuntimeConfig`].
     pub fn rule_tunables(&self) -> RuleTunables {
         self.rule_tunables
-    }
-
-    #[cfg(test)]
-    fn physics_parts(&self) -> PhysicsParts {
-        self.physics_parts
     }
 
     pub fn fluid_updates_per_tick(&self) -> u32 {
@@ -355,15 +328,8 @@ struct PhysicsParts {
     eye_height: f32,
     step_height: f32,
     walk_speed: f32,
-    ground_acceleration: f32,
-    ground_deceleration: f32,
-    air_acceleration: f32,
     jump_speed: f32,
     gravity: f32,
-    terminal_fall_speed: f32,
-    fluid_gravity: f32,
-    fluid_sink_speed: f32,
-    fluid_ascend_speed: f32,
     fluid_horizontal_drag: f32,
     sprint_speed_multiplier: f32,
     sneak_speed_multiplier: f32,
@@ -372,13 +338,9 @@ struct PhysicsParts {
 #[derive(Clone, Copy, Debug)]
 struct SimParts {
     interaction_reach: f32,
-    regen_delay_ticks: u32,
-    regen_interval_ticks: u32,
-    drown_damage_interval_ticks: u32,
     drop_pickup_delay_ticks: u8,
     player_drop_pickup_delay_ticks: u8,
     drop_lifetime_ticks: u32,
-    drop_pickup_range: f32,
     spawn_radius: i32,
     furnace_smelt_ticks: u8,
     furnace_burn_ticks: u16,
@@ -386,10 +348,6 @@ struct SimParts {
     fluid_updates_per_tick: u32,
     fluid_rescan_cells_per_tick: u32,
     random_ticks_per_section: u8,
-    crop_growth_chance_percent: u8,
-    starvation_damage_interval_ticks: u32,
-    exhaustion_threshold_milli: u16,
-    regen_hunger_threshold: u8,
     eating_ticks: u16,
 }
 

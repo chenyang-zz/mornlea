@@ -12,7 +12,7 @@
 //! rules: one packet carries at most 64 mob records of one kind, but the
 //! domain bounds semantic work with the shared `MAX_SEMANTIC_BATCH_RECORDS`
 //! cap and then requires only a nonempty batch whose identities are strictly
-//! increasing. The raw kind, grazing and despawn-reason bytes belong to the
+//! increasing. The raw kind and despawn-reason bytes belong to the
 //! evidence and protocol adapters; the domain stores the closed
 //! `HostileKind` and `PassiveDespawnReason` enums and a `bool`.
 //!
@@ -73,7 +73,7 @@ fn passive_spawn_seed() -> PassiveSpawnRecordParts {
 }
 
 /// The seed passive state record: identity 5, a finite pose and velocity, a
-/// finite yaw, health 10 and a false grazing bit.
+/// finite yaw and health 10.
 fn passive_state_seed() -> PassiveStateRecordParts {
     PassiveStateRecordParts {
         id: PassiveId::try_new(5).expect("the identity is nonzero"),
@@ -81,7 +81,6 @@ fn passive_state_seed() -> PassiveStateRecordParts {
         velocity: FiniteVec3::try_new([-0.5, 0.0, 0.75]).expect("the velocity is finite"),
         yaw: -1.25,
         health: 10,
-        grazing: false,
     }
 }
 
@@ -464,10 +463,7 @@ fn passive_spawn_health_accepts_one_and_twenty_and_rejects_zero_and_twenty_one()
 }
 
 #[test]
-fn passive_state_keeps_velocity_and_boolean_grazing_without_dimension() {
-    // The parts literal names every field, so a dimension a later node adds
-    // fails to compile here. Grazing is stored as the `bool` the domain
-    // owns; the wire's 0/1 conversion belongs to the adapters.
+fn passive_state_keeps_velocity_without_dimension() {
     let record =
         PassiveStateRecord::try_new(passive_state_seed()).expect("the seed record is admitted");
 
@@ -479,13 +475,6 @@ fn passive_state_keeps_velocity_and_boolean_grazing_without_dimension() {
     assert_eq!(record.velocity().get(), [-0.5, 0.0, 0.75]);
     assert_eq!(record.yaw(), -1.25);
     assert_eq!(record.health(), 10);
-    assert!(!record.grazing());
-
-    let mut grazing_parts = passive_state_seed();
-    grazing_parts.grazing = true;
-    let grazing = PassiveStateRecord::try_new(grazing_parts).expect("the seed record is admitted");
-
-    assert!(grazing.grazing());
 }
 
 #[test]

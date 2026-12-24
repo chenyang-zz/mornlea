@@ -48,7 +48,7 @@ fn has_adjacent_water(view: GridView<'_>, lx: u32, ly: u32, lz: u32) -> bool {
 fn walk_path_type(view: GridView<'_>, idx: usize, lx: u32, ly: u32, lz: u32) -> PathType {
     let raw = view.block_type(view.blocks[idx]);
     match raw {
-        PathType::Open => {
+        PathType::Open | PathType::DoorUpper => {
             if view.block_type(view.blocks[idx - 1]) == PathType::Blocked {
                 if view.has_water && has_adjacent_water(view, lx, ly, lz) {
                     PathType::WaterBorder

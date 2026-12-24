@@ -111,24 +111,16 @@ fn sapling_grows_on_one_in_seven_and_rejects_one_in_eight_only_roll() {
         };
         env.tunables = RuleTunables::try_new(
             env.tunables.physics(),
-            100,
-            40,
-            20,
-            80,
-            18,
-            4000,
             32,
             1600,
             200,
             5,
             1,
-            100,
             6.0,
             1.62,
             10,
             40,
             6000,
-            1.25,
         )
         .unwrap();
         ctx.stage(RuleEffect::Environment(env)).unwrap();

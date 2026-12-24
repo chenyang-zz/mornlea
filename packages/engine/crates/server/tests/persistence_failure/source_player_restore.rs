@@ -3619,10 +3619,8 @@ fn configured_tick_tunables_survive_actual_ticks() {
     );
     let mut physics = RuleTunables::source_defaults().physics();
     physics.walk_speed = 8.6;
-    let configured = RuleTunables::try_new(
-        physics, 7, 3, 5, 9, 17, 2000, 2, 600, 15, 2, 0, 25, 4.5, 1.5, 3, 9, 1234, 0.75,
-    )
-    .unwrap();
+    let configured =
+        RuleTunables::try_new(physics, 2, 600, 15, 2, 0, 4.5, 1.5, 3, 9, 1234).unwrap();
     configured_environment_stage(&mut f.state, |environment| {
         environment.tunables = configured;
         environment.world_time = 1_000;
@@ -3658,37 +3656,9 @@ fn configured_tick_tunables_survive_actual_ticks() {
     );
 }
 
-/// A committed exhaustion threshold of 2000 milli governs the real Till cost
-/// settlement: 3999 + 5 crosses twice, spending the 500 saturation and one
-/// hunger point, while the source default 4000 crosses once and keeps hunger
-/// at 20. The configured threshold is pinned on the actual publication, the
-/// Memory-decoded `PlayerState`, and across a quiet follow-up tick.
+/// Horizon's exhaustion threshold governs the real Till cost settlement.
 #[test]
-fn configured_tick_tunables_exhaustion_threshold_till() {
-    let source = RuleTunables::source_defaults();
-    let configured = RuleTunables::try_new(
-        source.physics(),
-        source.regen_delay_ticks(),
-        source.regen_interval_ticks(),
-        source.drown_interval_ticks(),
-        source.starvation_interval_ticks(),
-        source.regen_hunger_threshold(),
-        2000,
-        source.eating_ticks(),
-        source.furnace_burn_ticks(),
-        source.furnace_smelt_ticks(),
-        source.fluid_delay(),
-        source.random_attempts(),
-        source.crop_growth_percent(),
-        source.interaction_reach(),
-        source.eye_height(),
-        source.drop_pickup_delay_ticks(),
-        source.player_drop_pickup_delay_ticks(),
-        source.drop_lifetime_ticks(),
-        source.drop_pickup_range(),
-    )
-    .unwrap();
-    assert_eq!(configured.exhaustion_threshold_milli(), 2000);
+fn horizon_exhaustion_threshold_governs_till_action_cost() {
     let mut f = ActionCostFixture::new(
         0.5,
         3.999,
@@ -3699,9 +3669,7 @@ fn configured_tick_tunables_exhaustion_threshold_till() {
         },
         0,
     );
-    configured_environment_stage(&mut f.state, |environment| {
-        environment.tunables = configured;
-    });
+    configured_environment_stage(&mut f.state, |_environment| {});
     f.input(3, false);
     f.till();
     let p = f.tick();
@@ -3720,8 +3688,8 @@ fn configured_tick_tunables_exhaustion_threshold_till() {
     );
     assert_eq!(
         f.state.residents().environment.unwrap().tunables,
-        configured,
-        "quiet tick keeps the configured threshold"
+        RuleTunables::source_defaults(),
+        "quiet tick keeps the source default tunables"
     );
 }
 

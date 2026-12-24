@@ -114,10 +114,6 @@ def python_tests(project, path):
 def rust_checks(crate, targets):
     package = "godot@0.1.0" if crate == "godot" else crate
     cargo = ["cargo", "test", "--locked", "-p", package]
-    # Go helpers in these targets link the engine from this checkout's release
-    # directory. A shared Cargo cache alone does not populate that directory.
-    if crate == "server" and targets & {"", "server_contract"}:
-        yield ".", ["make", "rust"]
     if "" in targets:
         if crate != "server":
             yield ENGINE, cargo

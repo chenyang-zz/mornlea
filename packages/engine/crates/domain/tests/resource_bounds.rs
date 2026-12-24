@@ -266,7 +266,6 @@ fn passive_state_record(id: PassiveId) -> PassiveStateRecord {
         velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite seed velocity"),
         yaw: 0.25,
         health: 20,
-        grazing: true,
     })
     .expect("passive state inside the health range")
 }

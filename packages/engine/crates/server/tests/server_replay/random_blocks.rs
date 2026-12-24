@@ -54,31 +54,23 @@ fn chunk(cells: &[(BlockPos, u16)]) -> Chunk {
         chests: vec![Default::default(); 16],
     }
 }
-fn tunables(attempts: u8, growth: u8) -> RuleTunables {
+fn tunables(attempts: u8) -> RuleTunables {
     RuleTunables::try_new(
         RuleTunables::source_defaults().physics(),
-        100,
-        40,
-        20,
-        80,
-        18,
-        4000,
         32,
         1600,
         200,
         5,
         attempts,
-        growth,
         6.0,
         1.62,
         10,
         40,
         6000,
-        1.25,
     )
     .unwrap()
 }
-fn environment(tick: u64, attempts: u8, growth: u8) -> EnvironmentState {
+fn environment(tick: u64, attempts: u8) -> EnvironmentState {
     EnvironmentState {
         seed: 7,
         next_tick: tick,
@@ -88,7 +80,7 @@ fn environment(tick: u64, attempts: u8, growth: u8) -> EnvironmentState {
         weather: Weather::Clear,
         weather_remaining: 0,
         difficulty: 0,
-        tunables: tunables(attempts, growth),
+        tunables: tunables(attempts),
     }
 }
 fn authority() -> AuthorityState {
@@ -191,7 +183,7 @@ fn sampled_crop_grows_once_and_mature_stays() {
         .find_map(|tick| {
             let pos = sampled_position(tick, 8, 1);
             let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-            (run_at(&[(pos, 37), (below, 36)], environment(tick, 1, 100), pos).0 == Some(38))
+            (run_at(&[(pos, 37), (below, 36)], environment(tick, 1), pos).0 == Some(38))
                 .then_some((tick, pos))
         })
         .expect("crop growth roll must hit in bounded search");
@@ -201,7 +193,7 @@ fn sampled_crop_grows_once_and_mature_stays() {
     ctx.preload_ready_chunk(
         ReadyChunk::try_new(key(), 1, 1, chunk(&[(pos, 37), (below, 36)])).unwrap(),
     );
-    ctx.stage(RuleEffect::Environment(environment(tick, 1, 100)))
+    ctx.stage(RuleEffect::Environment(environment(tick, 1)))
         .unwrap();
     let report = random_blocks::advance(&mut ctx, &[key()]).unwrap();
     let expected_sections = if pos.y() == 64 { 2 } else { 1 };
@@ -214,7 +206,7 @@ fn sampled_crop_grows_once_and_mature_stays() {
 fn unavailable_and_extreme_keys_are_refused_without_writes() {
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    ctx.stage(RuleEffect::Environment(environment(1, 1, 100)))
+    ctx.stage(RuleEffect::Environment(environment(1, 1)))
         .unwrap();
     assert_eq!(
         random_blocks::advance(&mut ctx, &[key(), key()])
@@ -236,7 +228,7 @@ fn all_crop_families_require_sky_and_follow_horizon_speed() {
             .find_map(|tick| {
                 let pos = sampled_position(tick, 8, 1);
                 let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-                (run_at(&[(pos, start), (below, 36)], environment(tick, 1, 100), pos).0
+                (run_at(&[(pos, start), (below, 36)], environment(tick, 1), pos).0
                     == Some(start + 1))
                 .then_some((tick, pos))
             })
@@ -244,22 +236,17 @@ fn all_crop_families_require_sky_and_follow_horizon_speed() {
         let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
         let roof = BlockPos::new(pos.x(), pos.y() + 2, pos.z());
         assert_eq!(
-            run_at(&[(pos, start), (below, 36)], environment(tick, 1, 100), pos).0,
+            run_at(&[(pos, start), (below, 36)], environment(tick, 1), pos).0,
             Some(start + 1)
         );
         assert_eq!(
-            run_at(
-                &[(pos, mature), (below, 36)],
-                environment(tick, 1, 100),
-                pos
-            )
-            .0,
+            run_at(&[(pos, mature), (below, 36)], environment(tick, 1), pos).0,
             Some(mature)
         );
         assert_eq!(
             run_at(
                 &[(pos, start), (below, 36), (roof, 2)],
-                environment(tick, 1, 100),
+                environment(tick, 1),
                 pos
             )
             .0,
@@ -274,7 +261,7 @@ fn snow_grows_caps_and_melts_under_roof() {
     let ground = sampled_position(tick, 8, 1);
     let layer = BlockPos::new(ground.x(), ground.y() + 1, ground.z());
     let roof = BlockPos::new(ground.x(), ground.y() + 2, ground.z());
-    let mut cold = environment(tick, 1, 50);
+    let mut cold = environment(tick, 1);
     cold.weather = Weather::Rain;
     cold.season_offset = 216_000;
     cold.world_time = 6_000;
@@ -291,7 +278,7 @@ fn snow_grows_caps_and_melts_under_roof() {
         run_at(&[(ground, 4), (roof, 2)], cold.clone(), layer).0,
         Some(0)
     );
-    let mut hot = environment(tick, 1, 50);
+    let mut hot = environment(tick, 1);
     hot.world_time = 6_000;
     hot.season_offset = 66_000;
     assert_eq!(
@@ -305,7 +292,7 @@ fn canopy_snow_thaws_without_accumulating() {
     let tick = 2;
     let crown = sampled_position(tick, 8, 1);
     let layer = BlockPos::new(crown.x(), crown.y() + 1, crown.z());
-    let mut hot = environment(tick, 1, 50);
+    let mut hot = environment(tick, 1);
     hot.world_time = 6_000;
     hot.season_offset = 66_000;
     let mut cold = hot.clone();
@@ -329,7 +316,7 @@ fn snow_holds_inside_temperature_band() {
         })
         .expect("sample must reach the hold-band height");
     let layer = BlockPos::new(ground.x(), 69, ground.z());
-    let mut hold = environment(tick, 1, 50);
+    let mut hold = environment(tick, 1);
     hold.world_time = 6_000;
     hold.season_offset = 282_000;
     hold.weather = Weather::Rain;
@@ -356,7 +343,7 @@ fn repeated_sample_reads_new_layer_and_height() {
         })
         .expect("64 samples should repeat a cell twice");
     let layer = BlockPos::new(ground.x(), ground.y() + 1, ground.z());
-    let mut cold = environment(tick, 64, 50);
+    let mut cold = environment(tick, 64);
     cold.weather = Weather::Rain;
     cold.season_offset = 216_000;
     cold.world_time = 6_000;
@@ -369,13 +356,10 @@ fn repeated_sample_reads_new_layer_and_height() {
 fn dry_farmland_reverts_when_dry_and_clear_overhead() {
     let tick = 1;
     let pos = sampled_position(tick, 8, 1);
-    assert_eq!(
-        run_at(&[(pos, 35)], environment(tick, 1, 50), pos).0,
-        Some(3)
-    );
+    assert_eq!(run_at(&[(pos, 35)], environment(tick, 1), pos).0, Some(3));
     let above = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
     assert_eq!(
-        run_at(&[(pos, 35), (above, 37)], environment(tick, 1, 50), pos).0,
+        run_at(&[(pos, 35), (above, 37)], environment(tick, 1), pos).0,
         Some(35)
     );
 }
@@ -394,7 +378,7 @@ fn grass_spreads_to_dirt_including_slopes_and_decays_under_opaque_cover() {
             let slope_target = BlockPos::new(pos.x() + 1, pos.y() - 1, pos.z());
             (run_at(
                 &[(pos, 4), (slope_target, 3)],
-                environment(tick, 1, 50),
+                environment(tick, 1),
                 slope_target,
             )
             .0 == Some(4))
@@ -406,7 +390,7 @@ fn grass_spreads_to_dirt_including_slopes_and_decays_under_opaque_cover() {
     assert_eq!(
         run_at(
             &[(pos, 4), (target, 3), (grass_roof, 2)],
-            environment(tick, 1, 50),
+            environment(tick, 1),
             target
         )
         .0,
@@ -415,7 +399,7 @@ fn grass_spreads_to_dirt_including_slopes_and_decays_under_opaque_cover() {
     assert_eq!(
         run_at(
             &[(pos, 4), (target, 3), (target_cover, 2)],
-            environment(tick, 1, 50),
+            environment(tick, 1),
             target
         )
         .0,
@@ -423,28 +407,18 @@ fn grass_spreads_to_dirt_including_slopes_and_decays_under_opaque_cover() {
     );
     let direct_cover = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
     assert_eq!(
-        run_at(
-            &[(pos, 4), (direct_cover, 2)],
-            environment(tick, 1, 50),
-            pos
-        )
-        .0,
+        run_at(&[(pos, 4), (direct_cover, 2)], environment(tick, 1), pos).0,
         Some(3)
     );
     assert_eq!(
-        run_at(
-            &[(pos, 4), (direct_cover, 27)],
-            environment(tick, 1, 50),
-            pos
-        )
-        .0,
+        run_at(&[(pos, 4), (direct_cover, 27)], environment(tick, 1), pos).0,
         Some(3)
     );
     for transparent in [19, 20, 28, 85] {
         assert_eq!(
             run_at(
                 &[(pos, 4), (direct_cover, transparent)],
-                environment(tick, 1, 50),
+                environment(tick, 1),
                 pos
             )
             .0,
@@ -469,23 +443,20 @@ fn grass_spreads_across_ready_chunk_boundary_and_ignores_unready_neighbor() {
             ctx.preload_ready_chunk(
                 ReadyChunk::try_new(neighbor_key(), 1, 1, chunk(&[(east, 3)])).unwrap(),
             );
-            ctx.stage(RuleEffect::Environment(environment(tick, 1, 50)))
+            ctx.stage(RuleEffect::Environment(environment(tick, 1)))
                 .unwrap();
             random_blocks::advance(&mut ctx, &[key()]).unwrap();
             (ctx.read().block(Dimension::OVERWORLD, east) == Some(4)).then_some((tick, pos))
         })
         .expect("grass roll should spread across east chunk boundary");
-    assert_eq!(
-        run_at(&[(pos, 4)], environment(tick, 1, 50), pos).0,
-        Some(4)
-    );
+    assert_eq!(run_at(&[(pos, 4)], environment(tick, 1), pos).0, Some(4));
 }
 
 #[test]
 fn zero_attempts_leave_sampled_world_unchanged() {
     let pos = sampled_position(1, 8, 1);
     let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-    let (block, report) = run_at(&[(pos, 37), (below, 36)], environment(1, 0, 100), pos);
+    let (block, report) = run_at(&[(pos, 37), (below, 36)], environment(1, 0), pos);
     assert_eq!(block, Some(37));
     assert_eq!(report.examined, 0);
     assert_eq!(report.applied, 0);
@@ -497,13 +468,13 @@ fn same_fixture_seed_tick_and_active_set_repeat_full_snapshot() {
         .find_map(|tick| {
             let pos = sampled_position(tick, 8, 1);
             let support = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-            (run_at(&[(pos, 37), (support, 36)], environment(tick, 1, 100), pos).0 == Some(38))
+            (run_at(&[(pos, 37), (support, 36)], environment(tick, 1), pos).0 == Some(38))
                 .then_some((tick, pos))
         })
         .expect("crop roll must hit in bounded search");
     let support = BlockPos::new(crop.x(), crop.y() - 1, crop.z());
     let fixtures = vec![(key(), vec![(crop, 37), (support, 36)])];
-    let env = environment(tick, 1, 100);
+    let env = environment(tick, 1);
     let first = snapshot_run(&fixtures, env.clone(), &[key()]);
     let second = snapshot_run(&fixtures, env, &[key()]);
     assert_eq!(first.1.applied, 1);
@@ -523,11 +494,8 @@ fn two_ready_keys_permutation_and_duplicates_repeat_full_snapshot() {
                 (key(), vec![(first, 37), (first_support, 36)]),
                 (neighbor_key(), vec![(second, 46), (second_support, 36)]),
             ];
-            let (_, report) = snapshot_run(
-                &fixtures,
-                environment(tick, 1, 100),
-                &[key(), neighbor_key()],
-            );
+            let (_, report) =
+                snapshot_run(&fixtures, environment(tick, 1), &[key(), neighbor_key()]);
             (report.applied == 2).then_some((tick, first, second))
         })
         .expect("both crop rolls must hit in bounded search");
@@ -540,7 +508,7 @@ fn two_ready_keys_permutation_and_duplicates_repeat_full_snapshot() {
             vec![(second_crop, 46), (second_support, 36)],
         ),
     ];
-    let env = environment(tick, 1, 100);
+    let env = environment(tick, 1);
     let sorted = snapshot_run(&fixtures, env.clone(), &[key(), neighbor_key()]);
     let permuted = snapshot_run(
         &fixtures,
@@ -559,7 +527,7 @@ fn two_ready_keys_permutation_and_duplicates_repeat_full_snapshot() {
 fn malformed_batch_does_not_advance() {
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
-    ctx.stage(RuleEffect::Environment(environment(1, 64, 100)))
+    ctx.stage(RuleEffect::Environment(environment(1, 64)))
         .unwrap();
     let report = random_blocks::run(
         &mut ctx,
@@ -584,7 +552,7 @@ fn sapling_uses_native_tree_and_aborts_on_obstruction() {
                 return None;
             }
             let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-            let result = run_at(&[(pos, 89), (below, 3)], environment(tick, 1, 50), pos).0;
+            let result = run_at(&[(pos, 89), (below, 3)], environment(tick, 1), pos).0;
             (result == Some(17)).then_some((tick, pos))
         })
         .expect("source sapling roll must hit in bounded search");
@@ -593,7 +561,7 @@ fn sapling_uses_native_tree_and_aborts_on_obstruction() {
     assert_eq!(
         run_at(
             &[(pos, 89), (below, 3), (trunk, 2)],
-            environment(tick, 1, 50),
+            environment(tick, 1),
             pos
         )
         .0,
@@ -610,14 +578,14 @@ fn sapling_root_height_bound_is_exclusive() {
                 return None;
             }
             let below = BlockPos::new(pos.x(), 310, pos.z());
-            (run_at(&[(pos, 89), (below, 3)], environment(tick, 1, 50), pos).0 == Some(17))
+            (run_at(&[(pos, 89), (below, 3)], environment(tick, 1), pos).0 == Some(17))
                 .then_some((tick, pos))
         })
         .expect("root at the maximum allowed height should grow on a source roll");
     assert_eq!(
         run_at(
             &[(root, 89), (BlockPos::new(root.x(), 310, root.z()), 3)],
-            environment(tick, 1, 50),
+            environment(tick, 1),
             root
         )
         .0,
@@ -636,7 +604,7 @@ fn sapling_root_height_bound_is_exclusive() {
                 (too_high, 89),
                 (BlockPos::new(too_high.x(), 311, too_high.z()), 3)
             ],
-            environment(tick, 1, 50),
+            environment(tick, 1),
             too_high
         )
         .0,
@@ -653,9 +621,8 @@ fn tree_cross_chunk_requires_all_targets_ready() {
                 return None;
             }
             let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
-            (run_with_neighbor(&[(pos, 89), (below, 3)], environment(tick, 1, 50), pos).0
-                == Some(17))
-            .then_some((tick, pos))
+            (run_with_neighbor(&[(pos, 89), (below, 3)], environment(tick, 1), pos).0 == Some(17))
+                .then_some((tick, pos))
         })
         .expect("source roll should grow a boundary tree with both chunks ready");
     let below = BlockPos::new(root.x(), root.y() - 1, root.z());
@@ -664,7 +631,7 @@ fn tree_cross_chunk_requires_all_targets_ready() {
     ctx.preload_ready_chunk(
         ReadyChunk::try_new(key(), 1, 1, chunk(&[(root, 89), (below, 3)])).unwrap(),
     );
-    ctx.stage(RuleEffect::Environment(environment(tick, 1, 50)))
+    ctx.stage(RuleEffect::Environment(environment(tick, 1)))
         .unwrap();
     let before = ctx.snapshot_state(world());
     let report = random_blocks::advance(&mut ctx, &[key()]).unwrap();

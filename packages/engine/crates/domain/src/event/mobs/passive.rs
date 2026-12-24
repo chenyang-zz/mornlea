@@ -76,9 +76,7 @@ impl PassiveSpawnRecord {
 /// One passive mob's body at one tick inside a visibility batch.
 ///
 /// The record omits the enclosing tick and the dimension for the same
-/// reasons the hostile state record does, and it carries the grazing bit
-/// because grazing is a transient presentation observation the authority
-/// projects at publish time and never persists.
+/// reasons the hostile state record does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassiveStateRecord {
     id: PassiveId,
@@ -86,7 +84,6 @@ pub struct PassiveStateRecord {
     velocity: FiniteVec3,
     yaw: f32,
     health: u8,
-    grazing: bool,
 }
 
 /// Parts of one passive state record.
@@ -97,7 +94,6 @@ pub struct PassiveStateRecordParts {
     pub velocity: FiniteVec3,
     pub yaw: f32,
     pub health: u8,
-    pub grazing: bool,
 }
 
 impl PassiveStateRecord {
@@ -105,8 +101,7 @@ impl PassiveStateRecord {
     ///
     /// The rules and the order are the hostile state's: a finite yaw reports
     /// `NonFiniteRotation` before an out-of-range health reports
-    /// `InvalidSurvivalValue`. The grazing bit is stored as the `bool` the
-    /// domain owns; the wire's 0/1 conversion belongs to the adapters.
+    /// `InvalidSurvivalValue`.
     pub fn try_new(parts: PassiveStateRecordParts) -> Result<Self, DomainError> {
         if !parts.yaw.is_finite() {
             return Err(DomainError::NonFiniteRotation);
@@ -120,7 +115,6 @@ impl PassiveStateRecord {
             velocity: parts.velocity,
             yaw: parts.yaw,
             health: parts.health,
-            grazing: parts.grazing,
         })
     }
 
@@ -142,10 +136,6 @@ impl PassiveStateRecord {
 
     pub fn health(self) -> u8 {
         self.health
-    }
-
-    pub fn grazing(self) -> bool {
-        self.grazing
     }
 }
 

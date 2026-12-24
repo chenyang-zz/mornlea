@@ -216,61 +216,38 @@ pub struct ActorRuntime {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RuleTunables {
     physics: PhysicsTuning,
-    regen_delay: u32,
-    regen_interval: u32,
-    drown_interval: u32,
-    starvation_interval: u32,
-    regen_hunger_threshold: u8,
-    exhaustion_threshold: u16,
     eating_ticks: u16,
     furnace_burn_ticks: u16,
     furnace_smelt_ticks: u8,
     fluid_delay: u64,
     random_attempts: u8,
-    crop_growth_percent: u8,
     interaction_reach: f32,
     eye_height: f32,
     drop_pickup_delay_ticks: u8,
     player_drop_pickup_delay_ticks: u8,
     drop_lifetime_ticks: u32,
-    drop_pickup_range: f32,
 }
 
 impl RuleTunables {
-    // The tunable fields mirror the authoritative Go snapshot one-to-one; a
-    // grouped struct would fork the single checked parameter source.
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         physics: PhysicsTuning,
-        regen_delay: u32,
-        regen_interval: u32,
-        drown_interval: u32,
-        starvation_interval: u32,
-        regen_hunger_threshold: u8,
-        exhaustion_threshold: u16,
         eating_ticks: u16,
         furnace_burn_ticks: u16,
         furnace_smelt_ticks: u8,
         fluid_delay: u64,
         random_attempts: u8,
-        crop_growth_percent: u8,
         interaction_reach: f32,
         eye_height: f32,
         drop_pickup_delay_ticks: u8,
         player_drop_pickup_delay_ticks: u8,
         drop_lifetime_ticks: u32,
-        drop_pickup_range: f32,
     ) -> Result<Self, ServerError> {
-        if !physics_finite(physics)
-            || !interaction_reach.is_finite()
-            || !eye_height.is_finite()
-            || !drop_pickup_range.is_finite()
-        {
+        if !physics_finite(physics) || !interaction_reach.is_finite() || !eye_height.is_finite() {
             return Err(ServerError::InvalidInput { field: "tunables" });
         }
         if drop_lifetime_ticks > MAX_DROP_LIFETIME
             || random_attempts > MAX_RANDOM_ATTEMPTS
-            || crop_growth_percent > MAX_CROP_GROWTH_PERCENT
             || furnace_smelt_ticks > MAX_FURNACE_SMELT
             || furnace_burn_ticks > MAX_FURNACE_BURN
         {
@@ -278,72 +255,40 @@ impl RuleTunables {
         }
         Ok(Self {
             physics,
-            regen_delay,
-            regen_interval,
-            drown_interval,
-            starvation_interval,
-            regen_hunger_threshold,
-            exhaustion_threshold,
             eating_ticks,
             furnace_burn_ticks,
             furnace_smelt_ticks,
             fluid_delay,
             random_attempts,
-            crop_growth_percent,
             interaction_reach,
             eye_height,
             drop_pickup_delay_ticks,
             player_drop_pickup_delay_ticks,
             drop_lifetime_ticks,
-            drop_pickup_range,
         })
     }
 
-    /// Source defaults. Eye height is the physics snapshot `1.62`. The paired
-    /// drop delays are mining `10` and player drop `40`.
+    /// Source defaults. Eye height is `1.62`. Drop pickup delays are `10` for
+    /// mined drops and `40` for player-dropped items.
     pub fn source_defaults() -> Self {
         Self::try_new(
             source_physics(),
-            100,
-            40,
-            20,
-            80,
-            18,
-            4000,
             32,
             MAX_FURNACE_BURN,
             MAX_FURNACE_SMELT,
             5,
             3,
-            50,
             6.0,
             1.62,
             10,
             40,
             6000,
-            1.25,
         )
         .expect("source defaults are inside the checked ranges")
     }
 
     pub fn physics(self) -> PhysicsTuning {
         self.physics
-    }
-    /// Rule providers consume the stored tick snapshot, never source defaults.
-    pub fn regen_delay_ticks(self) -> u32 {
-        self.regen_delay
-    }
-    pub fn regen_interval_ticks(self) -> u32 {
-        self.regen_interval
-    }
-    pub fn drown_interval_ticks(self) -> u32 {
-        self.drown_interval
-    }
-    pub fn starvation_interval_ticks(self) -> u32 {
-        self.starvation_interval
-    }
-    pub fn regen_hunger_threshold(self) -> u8 {
-        self.regen_hunger_threshold
     }
     pub fn eating_ticks(self) -> u16 {
         self.eating_ticks
@@ -357,17 +302,11 @@ impl RuleTunables {
     pub fn random_attempts(self) -> u8 {
         self.random_attempts
     }
-    pub fn crop_growth_percent(self) -> u8 {
-        self.crop_growth_percent
-    }
     pub fn interaction_reach(self) -> f32 {
         self.interaction_reach
     }
     pub fn eye_height(self) -> f32 {
         self.eye_height
-    }
-    pub fn exhaustion_threshold_milli(self) -> u16 {
-        self.exhaustion_threshold
     }
     pub fn fluid_delay(self) -> u64 {
         self.fluid_delay
@@ -380,9 +319,6 @@ impl RuleTunables {
     }
     pub fn drop_lifetime_ticks(self) -> u32 {
         self.drop_lifetime_ticks
-    }
-    pub fn drop_pickup_range(self) -> f32 {
-        self.drop_pickup_range
     }
 }
 

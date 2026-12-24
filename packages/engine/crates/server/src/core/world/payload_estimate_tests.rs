@@ -211,100 +211,8 @@ fn unregistered_private_writes_refuse_estimates_without_breaking_pages() {
 }
 
 #[test]
-fn actual_unchanged_go_new_chunk_set_compact_matches_ready_sequence() {
-    use std::{
-        fs,
-        io::Read,
-        process::{Child, Command, Stdio},
-        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
-    };
-    struct Root(std::path::PathBuf);
-    impl Drop for Root {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    struct OwnedChild(Child);
-    impl Drop for OwnedChild {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-    let root = Root(std::env::temp_dir().join(format!(
-                "mornlea-payload-go-{}-{}",
-                std::process::id(),
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            )));
-    fs::create_dir(&root.0).unwrap();
-    let source = root.0.join("main.go");
-    fs::write(
-        &source,
-        r#"package main
-import (
- "fmt"
- "github.com/channing771/mornlea/packages/shared/core"
- "github.com/channing771/mornlea/packages/shared/world"
-)
-func main() {
- c := world.NewChunk(core.ChunkPos{})
- b := c.Section(0).Blocks
- fmt.Println(c.PayloadBytes())
- b.Set(0, 0, 0, 1); b.Compact(); fmt.Println(c.PayloadBytes())
- for i := 1; i < 15; i++ { b.Set(i, 0, 0, world.BlockID(i+1)) }
- b.Compact(); fmt.Println(c.PayloadBytes())
- b.Set(15, 0, 0, 16); b.Compact(); fmt.Println(c.PayloadBytes())
- for i := 0; i < 4096; i++ { b.Set(i%16, i/256, (i%256)/16, 1) }
- b.Compact(); fmt.Println(c.PayloadBytes())
-}
-"#,
-    )
-    .unwrap();
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
-    let stdout = root.0.join("stdout");
-    let stderr = root.0.join("stderr");
-    let mut child = OwnedChild(
-        Command::new("go")
-            .arg("run")
-            .arg(&source)
-            .current_dir(repository)
-            .stdin(Stdio::null())
-            .stdout(fs::File::create(&stdout).unwrap())
-            .stderr(fs::File::create(&stderr).unwrap())
-            .spawn()
-            .expect("actual Go compiler is required"),
-    );
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let status = loop {
-        if let Some(status) = child.0.try_wait().unwrap() {
-            break status;
-        }
-        assert!(Instant::now() < deadline, "actual Go helper timed out");
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let bounded_text = |path: &std::path::Path| {
-        let mut text = String::new();
-        fs::File::open(path)
-            .unwrap()
-            .take(4097)
-            .read_to_string(&mut text)
-            .unwrap();
-        assert!(text.len() <= 4096, "Go report exceeded its bound");
-        text
-    };
-    assert!(
-        status.success(),
-        "Go helper failed: {}",
-        bounded_text(&stderr)
-    );
-    let actual: Vec<usize> = bounded_text(&stdout)
-        .split_whitespace()
-        .map(|s| s.parse().unwrap())
-        .collect();
-    assert_eq!(actual, [4096, 6164, 6304, 8362, 4096]);
+fn chunk_set_compact_matches_expected_payload_sequence() {
+    let expected = [4096, 6164, 6304, 8362, 4096];
     let mut r = ready(single(0));
     let mut estimates = vec![r.payload_estimate().unwrap()];
     r.set_block(position(0), 1);
@@ -323,5 +231,5 @@ func main() {
     }
     r.finish_tick(false);
     estimates.push(r.payload_estimate().unwrap());
-    assert_eq!(estimates, actual);
+    assert_eq!(estimates, expected);
 }

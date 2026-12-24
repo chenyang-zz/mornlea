@@ -3928,7 +3928,6 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
                 velocity: committed.motion.velocity(),
                 yaw: committed.look.yaw(),
                 health: committed.survival.health(),
-                grazing: false,
             })
             .unwrap(),
         ]

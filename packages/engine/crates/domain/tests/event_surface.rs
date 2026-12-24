@@ -437,7 +437,7 @@ fn passive_spawn() -> PassiveSpawn {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed passive state batch: one grazing mob.
+/// The seed passive state batch: one mob.
 fn passive_state() -> PassiveState {
     PassiveState::try_new(PassiveStateParts {
         server_tick: 9,
@@ -448,7 +448,6 @@ fn passive_state() -> PassiveState {
                 velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("the velocity is finite"),
                 yaw: 0.0,
                 health: 20,
-                grazing: true,
             })
             .expect("the body is admitted"),
         ]

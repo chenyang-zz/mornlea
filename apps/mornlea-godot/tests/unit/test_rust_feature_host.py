@@ -386,7 +386,7 @@ def representative_records() -> list[list[dict[str, Any]]]:
             {"block_index": 98303, "stack": {"item": 10, "count": 1, "durability": 131}},
         ),
         ("Hostile", "1", {"archetype": 255, "health": 255}),
-        ("Passive", "2", {"health": None, "grazing": 0, "despawn_reason": "Died"}),
+        ("Passive", "2", {"health": None, "despawn_reason": "Died"}),
         ("Projectile", "3", {"archetype": None}),
         ("Companion", uuid, {"name": "Nova", "reset": None}),
     ):

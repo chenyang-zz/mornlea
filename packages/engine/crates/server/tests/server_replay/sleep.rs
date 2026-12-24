@@ -1518,24 +1518,16 @@ fn stage_edge_scene(
     } else if target.x() == i32::MAX || target.z() == i32::MAX {
         baseline.tunables = RuleTunables::try_new(
             RuleTunables::source_defaults().physics(),
-            100,
-            40,
-            20,
-            80,
-            18,
-            4000,
             32,
             1600,
             200,
             5,
             3,
-            50,
             130.0,
             1.62,
             10,
             40,
             6000,
-            1.25,
         )
         .expect("edge reach");
         let origin = i32::MAX - 127;

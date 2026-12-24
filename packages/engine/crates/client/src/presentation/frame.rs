@@ -144,7 +144,6 @@ pub enum ActorDetail {
     },
     Passive {
         health: Option<u8>,
-        grazing: Option<u8>,
         despawn_reason: Option<domain::PassiveDespawnReason>,
     },
     Projectile {

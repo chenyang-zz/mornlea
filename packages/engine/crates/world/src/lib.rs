@@ -2,6 +2,13 @@
 #![forbid(unsafe_code)]
 
 use domain::Dimension;
+use domain::blocks::{
+    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BEDROCK, CARROT_MATURE, CLAY, COAL_ORE, DIRT,
+    DOOR_LOWER_FIRST, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GRASS, GRAVEL,
+    IRON_ORE, LEAVES, OAK_LOG, POTATO_FIRST, SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
+    SNOW_LAYER_3, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7,
+    WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
+};
 use engine::native::contracts::{CollisionBox, KernelError, Materials, WorldgenParams};
 use engine::native::worldgen::seeded_params;
 
@@ -30,7 +37,7 @@ pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_water, is_water_source
 pub const THICK_SNOW_SPEED_MULTIPLIER: f32 = 0.7;
 
 pub const fn is_thick_snow(block: u16) -> bool {
-    matches!(block, 87 | 88)
+    matches!(block, SNOW_LAYER_3 | SNOW_LAYER_4)
 }
 
 pub fn worldgen_params(
@@ -44,61 +51,71 @@ pub fn worldgen_params(
         seed
     };
     let materials = Materials {
-        air: 0,
-        stone: 2,
-        dirt: 3,
-        grass: 4,
-        bedrock: 5,
-        snow: 25,
-        sand: 15,
-        clay: 24,
-        gravel: 16,
-        iron_ore: 8,
-        coal_ore: 7,
-        oak_log: 17,
-        leaves: 19,
-        water: if fluid_enabled { 27 } else { 0 },
-        short_grass: 84,
+        air: AIR,
+        stone: STONE,
+        dirt: DIRT,
+        grass: GRASS,
+        bedrock: BEDROCK,
+        snow: SNOW_BLOCK,
+        sand: SAND,
+        clay: CLAY,
+        gravel: GRAVEL,
+        iron_ore: IRON_ORE,
+        coal_ore: COAL_ORE,
+        oak_log: OAK_LOG,
+        leaves: LEAVES,
+        water: if fluid_enabled { WATER_SOURCE } else { AIR },
+        short_grass: SHORT_GRASS,
     };
     let params = seeded_params(seed, materials)?;
     if dimension == Dimension::OVERWORLD {
-        params.with_overworld(85)
+        params.with_overworld(SNOW_LAYER_1)
     } else {
         Ok(params)
     }
 }
 
 /// Returns `true` only when `block` never collides under any neighbor state.
-/// `DOOR_UPPER` (70) depends on the lower block and therefore returns `false`.
+/// `DOOR_UPPER` depends on the lower block and therefore returns `false`.
 pub const fn is_empty_collision_block(block: u16) -> bool {
     matches!(
         block,
-        0 | 27..=34 | 37..=44 | 46..=61 | 71..=75 | 84..=89
+        AIR
+            | WATER_SOURCE..=WATER_LEVEL_7
+            | WHEAT_FIRST..=WHEAT_MATURE
+            | POTATO_FIRST..=CARROT_MATURE
+            | TORCH_STANDING..=TORCH_WALL_NEG_Z
+            | SHORT_GRASS..=SAPLING
     )
 }
 
 /// Returns the authoritative collision box for a block ID.
-/// `below` is queried lazily only for `DOOR_UPPER` (70); snow layers stay empty.
+/// `below` is queried lazily only for `DOOR_UPPER`; snow layers stay empty.
 pub fn block_collision_box(
     block: u16,
     below: impl FnOnce() -> Option<u16>,
 ) -> Option<CollisionBox> {
     match block {
-        0 | 27..=34 | 37..=44 | 46..=61 | 71..=75 | 84..=89 => None,
-        35..=36 => Some(CollisionBox::new(
+        AIR
+        | WATER_SOURCE..=WATER_LEVEL_7
+        | WHEAT_FIRST..=WHEAT_MATURE
+        | POTATO_FIRST..=CARROT_MATURE
+        | TORCH_STANDING..=TORCH_WALL_NEG_Z
+        | SHORT_GRASS..=SAPLING => None,
+        FARMLAND_DRY | FARMLAND_WET => Some(CollisionBox::new(
             [0.0, 0.0, 0.0],
             [1.0, 15.0 * ray_shapes::PX, 1.0],
         )),
-        76..=83 => Some(CollisionBox::new(
+        BED_FOOT_SOUTH..=BED_HEAD_EAST => Some(CollisionBox::new(
             [0.0, 0.0, 0.0],
             [1.0, 9.0 * ray_shapes::PX, 1.0],
         )),
-        62..=69 => {
+        DOOR_LOWER_FIRST..=DOOR_LOWER_LAST => {
             let b = ray_shapes::door_lower_box(block);
             Some(CollisionBox::new(b.min, b.max))
         }
-        70 => match below() {
-            Some(lower) if (62..=69).contains(&lower) => {
+        DOOR_UPPER => match below() {
+            Some(lower) if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&lower) => {
                 let b = ray_shapes::door_lower_box(lower);
                 Some(CollisionBox::new(b.min, b.max))
             }

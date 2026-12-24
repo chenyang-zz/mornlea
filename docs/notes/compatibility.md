@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-24.2
 language: en
 counterpart: compatibility.zh.md
 ---
@@ -20,6 +20,7 @@ counterpart: compatibility.zh.md
 
 - The wire protocol uses a single unversioned current layout during development, with no protocol version number or version-negotiation handshake (`packages/engine/crates/protocol/src/registry.rs`). Connections start directly with `LoginStart` and receive `LoginSuccess` or `LoginReject`. Build and replace server and client binaries together, with no downgrade decoding.
 - `PlayerState` uses the 98-byte Horizon float progress and cooldown fields (`mining_state`, `target`, `mining_progress`, `mining_harvestable`, `mining_destroy_delay`). Earlier historical per-version semantics remain in `packages/shared/network/protocol/packet.go`.
+- `PassiveState` uses a 37-byte record layout without a grazing flag (`packages/engine/crates/protocol/src/passive/state.rs`).
 - Clients only declare input intent and the server performs all authoritative resolution. `SaturationZero` is a transient hint bit that is never saved; saturation and exhaustion values are server-only quantities with no wire field. `DayPhaseOffset` is persisted only through world metadata, never in player saves.
 
 ### Historical: protocol v26–v34 per-version notes (text as of protocol v34)

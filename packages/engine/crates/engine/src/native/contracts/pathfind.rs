@@ -35,6 +35,7 @@ pub enum PathType {
     DoorOpenNegX = 8,
     DoorOpenPosZ = 9,
     DoorOpenNegZ = 10,
+    DoorUpper = 11,
 }
 
 impl PathType {
@@ -55,7 +56,8 @@ impl PathType {
             | Self::DoorOpenPosX
             | Self::DoorOpenNegX
             | Self::DoorOpenPosZ
-            | Self::DoorOpenNegZ => 0,
+            | Self::DoorOpenNegZ
+            | Self::DoorUpper => 0,
         }
     }
 

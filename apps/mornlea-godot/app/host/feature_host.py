@@ -544,7 +544,6 @@ _actor_detail = _union(
     Hostile=_struct(archetype=_u8, health=_u8),
     Passive=_struct(
         health=_optional(_u8),
-        grazing=_optional(_u8),
         despawn_reason=_optional(_enum("Vanished", "Died")),
     ),
     Projectile=_struct(archetype=_optional(_u8)),

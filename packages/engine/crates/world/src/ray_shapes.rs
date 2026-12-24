@@ -1,5 +1,11 @@
 use crate::block_support::{SupportFace, door_lower_slab_face};
-use domain::blocks::{WATER_LEVEL_7, WATER_SOURCE};
+use domain::blocks::{
+    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE, DOOR_LOWER_FIRST,
+    DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, POTATO_FIRST, POTATO_MATURE,
+    SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING, TORCH_WALL_NEG_X,
+    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST,
+    WHEAT_MATURE,
+};
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, RayShape};
 
 pub(crate) const PX: f64 = 1.0 / 16.0;
@@ -32,44 +38,54 @@ pub fn block_ray_shape(
     below: impl FnOnce() -> Option<u16>,
 ) -> RayShape {
     match block {
-        0 | 27..=34 => RayShape::Empty,
-        35..=36 => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
-        76..=83 => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0])),
-        62..=69 => RayShape::Box(door_lower_box(block)),
-        70 => match below() {
-            Some(lower) if (62..=69).contains(&lower) => RayShape::Box(door_lower_box(lower)),
+        AIR | WATER_SOURCE..=WATER_LEVEL_7 => RayShape::Empty,
+        FARMLAND_DRY | FARMLAND_WET => {
+            RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0]))
+        }
+        BED_FOOT_SOUTH..=BED_HEAD_EAST => {
+            RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0]))
+        }
+        DOOR_LOWER_FIRST..=DOOR_LOWER_LAST => RayShape::Box(door_lower_box(block)),
+        DOOR_UPPER => match below() {
+            Some(lower) if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&lower) => {
+                RayShape::Box(door_lower_box(lower))
+            }
             _ if mode == RayBlockMode::Outline => RayShape::Box(RayBox::UNIT),
             _ => RayShape::Empty,
         },
-        71..=75 => {
+        TORCH_STANDING..=TORCH_WALL_NEG_Z => {
             if mode != RayBlockMode::Outline {
                 return RayShape::Empty;
             }
             let (min, max) = match block {
-                71 => ([6.0 * PX, 0.0, 6.0 * PX], [10.0 * PX, 10.0 * PX, 10.0 * PX]),
-                72 => ([0.0, 3.0 * PX, 5.5 * PX], [5.0 * PX, 13.0 * PX, 10.5 * PX]),
-                73 => ([11.0 * PX, 3.0 * PX, 5.5 * PX], [1.0, 13.0 * PX, 10.5 * PX]),
-                74 => ([5.5 * PX, 3.0 * PX, 0.0], [10.5 * PX, 13.0 * PX, 5.0 * PX]),
+                TORCH_STANDING => ([6.0 * PX, 0.0, 6.0 * PX], [10.0 * PX, 10.0 * PX, 10.0 * PX]),
+                TORCH_WALL_POS_X => ([0.0, 3.0 * PX, 5.5 * PX], [5.0 * PX, 13.0 * PX, 10.5 * PX]),
+                TORCH_WALL_NEG_X => ([11.0 * PX, 3.0 * PX, 5.5 * PX], [1.0, 13.0 * PX, 10.5 * PX]),
+                TORCH_WALL_POS_Z => ([5.5 * PX, 3.0 * PX, 0.0], [10.5 * PX, 13.0 * PX, 5.0 * PX]),
                 _ => ([5.5 * PX, 3.0 * PX, 11.0 * PX], [10.5 * PX, 13.0 * PX, 1.0]),
             };
             RayShape::Box(RayBox::new(min, max))
         }
-        37..=44 => {
+        WHEAT_FIRST..=WHEAT_MATURE => {
             if mode != RayBlockMode::Outline {
                 return RayShape::Empty;
             }
-            let h = f64::from((block - 37 + 1) * 2) * PX;
+            let h = f64::from((block - WHEAT_FIRST + 1) * 2) * PX;
             RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, h, 1.0]))
         }
-        46..=61 => {
+        POTATO_FIRST..=CARROT_MATURE => {
             if mode != RayBlockMode::Outline {
                 return RayShape::Empty;
             }
-            let age = if block <= 53 { block - 46 } else { block - 54 };
+            let age = if block <= POTATO_MATURE {
+                block - POTATO_FIRST
+            } else {
+                block - CARROT_FIRST
+            };
             let h = f64::from(age + 2) * PX;
             RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, h, 1.0]))
         }
-        84 => {
+        SHORT_GRASS => {
             if mode == RayBlockMode::Outline {
                 RayShape::Box(RayBox::new(
                     [2.0 * PX, 0.0, 2.0 * PX],
@@ -79,15 +95,15 @@ pub fn block_ray_shape(
                 RayShape::Empty
             }
         }
-        85..=88 => {
+        SNOW_LAYER_1..=SNOW_LAYER_4 => {
             if mode == RayBlockMode::Outline {
-                let h = f64::from(block - 85 + 2) * PX;
+                let h = f64::from(block - SNOW_LAYER_1 + 2) * PX;
                 RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, h, 1.0]))
             } else {
                 RayShape::Empty
             }
         }
-        89 => {
+        SAPLING => {
             if mode == RayBlockMode::Outline {
                 RayShape::Box(RayBox::new(
                     [2.0 * PX, 0.0, 2.0 * PX],
@@ -97,7 +113,7 @@ pub fn block_ray_shape(
                 RayShape::Empty
             }
         }
-        20 => {
+        GLASS => {
             if mode == RayBlockMode::Visual {
                 RayShape::Empty
             } else {
@@ -123,7 +139,7 @@ pub fn fluid_ray_shape(
     if !picked {
         return RayShape::Empty;
     }
-    let level = block - 27;
+    let level = block - WATER_SOURCE;
     let height = if above().is_some_and(is_water) {
         1.0
     } else {

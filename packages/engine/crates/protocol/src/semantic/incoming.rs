@@ -398,7 +398,6 @@ impl TryFrom<ServerPacket> for Event {
                             velocity: finite_vec3(record.velocity)?,
                             yaw: record.yaw,
                             health: record.health,
-                            grazing: record.grazing != 0,
                         })
                         .map_err(wire_error)?,
                     );
