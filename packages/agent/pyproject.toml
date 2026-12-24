@@ -46,5 +46,4 @@ line-length = 100
 select = ["B", "E", "F", "I", "UP"]
 
 [tool.ruff.lint.isort]
-# `app` 为工作区成员包，保持首方分类；旧 `mornlea_companion_agent` 已随布局收尾删除。
 known-first-party = ["app"]

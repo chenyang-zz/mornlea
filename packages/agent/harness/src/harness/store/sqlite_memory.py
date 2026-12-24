@@ -1,4 +1,4 @@
-"""只保存 namespace lease 与 compact MemoryState 的 SQLite adapter。"""
+"""SQLite adapter persisting namespace leases and compact MemoryState."""
 
 from __future__ import annotations
 
@@ -25,19 +25,14 @@ from harness.domain.memory import (
     NamespaceConflict,
     StorageCorruption,
 )
-from harness.persistence.sqlite_schema import (
-    _EXPECTED_COLUMNS,
-    _SCHEMA_DDL,
-    _SCHEMA_VERSION,
-    _normalize_sql,
-)
 from harness.store import memory_ops as _memory_ops
+from harness.store import sqlite_schema_ops as _schema_ops
 
 
 async def _drain_owned[T](
     awaitable: Awaitable[T],
 ) -> tuple[T, asyncio.CancelledError | None]:
-    """完成已经交给 SQLite worker 的动作，再把外层取消交还调用方。"""
+    """Finish an in-flight SQLite worker call before propagating outer cancellation."""
 
     owned = asyncio.ensure_future(awaitable)
     cancellation: asyncio.CancelledError | None = None
@@ -67,9 +62,8 @@ def _default_clock_ms() -> int:
 
 
 class SQLiteMemoryStore:
-    """单连接 adapter；所有 writer 使用一个显式 `BEGIN IMMEDIATE` 临界区。"""
+    """Single-connection SQLite store serializing writes under BEGIN IMMEDIATE."""
 
-    # 记忆操作实现见 `memory_ops`，此处挂载以保持单一对外接口。
     reconcile = _memory_ops.reconcile
     load = _memory_ops.load
     commit = _memory_ops.commit
@@ -301,112 +295,10 @@ class SQLiteMemoryStore:
             return expired
 
     async def _bootstrap_new_schema(self) -> None:
-        """只在调用前确认路径原本不存在时创建规范 schema。"""
-
-        async with self._write_transaction():
-            objects = await self._fetchall(
-                """
-                SELECT type, name, tbl_name, sql FROM sqlite_master
-                WHERE name NOT LIKE 'sqlite_%'
-                """
-            )
-            user_version = await self._pragma_uint("PRAGMA user_version")
-            if not objects and user_version == 0:
-                for statement in _SCHEMA_DDL.values():
-                    await self._execute_statement(statement)
-                await self._execute_statement(
-                    "INSERT INTO agent_schema (singleton, schema_version) VALUES (1, ?)",
-                    (_SCHEMA_VERSION,),
-                )
-                await self._execute_statement(f"PRAGMA user_version = {_SCHEMA_VERSION}")
-            await self._validate_schema()
+        await _schema_ops.bootstrap_new_schema(self)
 
     async def _validate_schema(self) -> None:
-        self._ensure_open()
-        if await self._pragma_uint("PRAGMA foreign_keys") != 1:
-            raise StorageCorruption
-        if await self._pragma_uint("PRAGMA user_version") != _SCHEMA_VERSION:
-            raise StorageCorruption
-
-        objects = await self._fetchall(
-            """
-            SELECT type, name, tbl_name, sql FROM sqlite_master
-            WHERE name NOT LIKE 'sqlite_%'
-            ORDER BY type, name
-            """
-        )
-        if len(objects) != len(_SCHEMA_DDL):
-            raise StorageCorruption
-        for row in objects:
-            name = self._decode_text(row["name"])
-            if (
-                row["type"] != "table"
-                or row["tbl_name"] != name
-                or name not in _SCHEMA_DDL
-                or not isinstance(row["sql"], str)
-                or _normalize_sql(row["sql"]) != _normalize_sql(_SCHEMA_DDL[name])
-            ):
-                raise StorageCorruption
-
-        for table, expected in _EXPECTED_COLUMNS.items():
-            columns = await self._fetchall(f"PRAGMA table_xinfo({table})")
-            if {self._decode_text(column["name"]) for column in columns} != expected or any(
-                column["hidden"] != 0 for column in columns
-            ):
-                raise StorageCorruption
-
-        table_rows = await self._fetchall("PRAGMA table_list")
-        table_shapes = {
-            self._decode_text(row["name"]): (row["type"], row["wr"], row["strict"])
-            for row in table_rows
-            if row["name"] in _EXPECTED_COLUMNS
-        }
-        if table_shapes != {table: ("table", 1, 1) for table in _EXPECTED_COLUMNS}:
-            raise StorageCorruption
-
-        version_rows = await self._fetchall("SELECT singleton, schema_version FROM agent_schema")
-        if [tuple(row) for row in version_rows] != [(1, _SCHEMA_VERSION)]:
-            raise StorageCorruption
-
-        expected_foreign_keys: dict[str, list[tuple[object, ...]]] = {
-            "agent_schema": [],
-            "namespace_lease_history": [],
-            "namespace_leases": [
-                (
-                    0,
-                    0,
-                    "namespace_lease_history",
-                    "lease_id",
-                    "lease_id",
-                    "NO ACTION",
-                    "NO ACTION",
-                    "NONE",
-                )
-            ],
-            "companion_memory": [],
-            "memory_operations": [
-                (
-                    0,
-                    0,
-                    "namespace_lease_history",
-                    "commit_lease_id",
-                    "lease_id",
-                    "NO ACTION",
-                    "NO ACTION",
-                    "NONE",
-                )
-            ],
-        }
-        for table, foreign_key_rows_expected in expected_foreign_keys.items():
-            rows = await self._fetchall(f"PRAGMA foreign_key_list({table})")
-            if [tuple(row) for row in rows] != foreign_key_rows_expected:
-                raise StorageCorruption
-        if await self._fetchall("PRAGMA foreign_key_check"):
-            raise StorageCorruption
-        check = await self._fetchall("PRAGMA quick_check")
-        if len(check) != 1 or tuple(check[0]) != ("ok",):
-            raise StorageCorruption
-        await _memory_ops._validate_current_memory_receipts(self)
+        await _schema_ops.validate_schema(self)
 
     @asynccontextmanager
     async def _write_transaction(self) -> AsyncIterator[None]:

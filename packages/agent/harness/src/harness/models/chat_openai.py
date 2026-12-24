@@ -34,7 +34,7 @@ from harness.domain.planner import (
 )
 from harness.tools.response_limit import BoundedAsyncTransport
 
-# provider envelope 会再次转义最大 64 KiB 的 canonical `Plan`；1 MiB 保留有界放大余量。
+# The provider envelope escapes a canonical Plan up to 64 KiB; 1 MiB bounds that expansion.
 PROVIDER_RESPONSE_BODY_LIMIT = 1024 * 1024
 _MODEL_TOOL_DEFINITIONS = tuple(
     {

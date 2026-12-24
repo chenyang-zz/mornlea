@@ -53,8 +53,7 @@ def _validate_env_name(value: str, *, field: str) -> str:
     return value
 
 
-# 子模块只依赖本文件上半部分共享基类与校验函数；
-# 为避免循环导入，子模块导入刻意放在共享定义之后。
+# Submodules import shared base classes from above; import after definitions to avoid cycles.
 from .http_config import HTTPConfig  # noqa: E402
 from .limits_config import LimitConfig  # noqa: E402
 from .memory_config import StorageConfig  # noqa: E402

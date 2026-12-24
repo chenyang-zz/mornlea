@@ -56,8 +56,8 @@ HEAVY_IMPORTS = {
     "starlette",
     "uvicorn",
 }
-# 动态导入面只允许出现在组合缝合层：`app` 命令行懒加载网关，
-# `harness.agents` 包根懒导出工厂，其余内层一律禁止。
+# Dynamic imports are limited to composition seams: app CLI lazy loading
+# and harness.agents root exports.
 DYNAMIC_SEAM_LAYERS = {"app", "harness.agents"}
 LOCAL_ALLOWED = {
     "harness.root": set(),

@@ -82,7 +82,7 @@ help:
 		'  make comment-language-check 验证英文源码注释迁移基线只能下降' \
 		'  make rust             构建固定版本的 Rust cdylib' \
 		'  make companion-agent-check 运行伙伴 Agent locked 安装、格式、静态检查、类型检查与 Python 单测' \
-		'  make companion-agent-integration 运行无外网 Go/Python 伙伴 Agent 真进程合同' \
+		'  make companion-agent-integration 运行无外网 Rust/Python 伙伴 Agent 真进程合同' \
 		'  make godot-build         Optional pilot gate: build the offline desktop distribution unit' \
 		'  make godot-export-linux  Optional pilot gate: export and verify the Linux production catalog' \
 		'  make godot-check         Optional pilot gate: load the Godot project headlessly' \
@@ -247,8 +247,7 @@ companion-agent-integration:
 	cd $(AGENT_DIR) && uv sync --locked
 	cd $(AGENT_DIR) && uv run ruff format --check tests/integration && uv run ruff check tests/integration
 	cd $(AGENT_DIR) && uv run mypy
-	MORNLEA_AGENT_PYTHON=$(AGENT_PYTHON) MORNLEA_COMPANION_AGENT_PYTHON=$(COMPANION_AGENT_PYTHON) $(GO) test ./packages/shared/companion ./packages/server/server \
-		-run 'CompanionAgent.*Integration|CrossLanguage|MCP.*Integration' -race -count=1 -timeout=120s
+	cd $(RUST_DIR) && MORNLEA_AGENT_PYTHON=$(AGENT_PYTHON) $(CARGO) test --locked -p server --test agent_process
 
 fmt:
 	cd $(RUST_DIR) && $(CARGO) fmt

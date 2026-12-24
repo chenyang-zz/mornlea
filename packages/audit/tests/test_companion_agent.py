@@ -242,7 +242,12 @@ def test_companion_agent_make_targets(repo_root: Path) -> None:
     ]:
         assert cmd in check_recipe, f"companion-agent-check missing command: {cmd}"
 
-    for cmd in ["uv sync --locked", "tests/integration", "-race", "CrossLanguage"]:
+    for cmd in [
+        "uv sync --locked",
+        "tests/integration",
+        "MORNLEA_AGENT_PYTHON",
+        "--test agent_process",
+    ]:
         assert cmd in integration_recipe, (
             f"companion-agent-integration missing marker: {cmd}"
         )
@@ -259,36 +264,27 @@ def test_companion_go_production_does_not_embed_python(repo_root: Path) -> None:
     )
 
 
-def test_companion_agent_quickstart_regex_selects_real_tests(repo_root: Path) -> None:
-    """Verify test-quickstart.md regex selects exactly the 3 intended integration tests."""
+def test_companion_agent_quickstart_selects_rust_process_tests(repo_root: Path) -> None:
+    """Verify test-quickstart.md points to the Rust server agent_process integration target."""
     quickstart = (repo_root / "docs" / "notes" / "test-quickstart.md").read_text(
         encoding="utf-8"
     )
-    match = re.search(r"`go test \./packages/server/server -run '([^']+)'`", quickstart)
-    assert match, "test-quickstart.md missing go test pattern for companion agent"
-    pattern = match.group(1)
-
-    server_dir = repo_root / "packages" / "server" / "server"
-    test_names: list[str] = []
-    for test_file in server_dir.glob("*_test.go"):
-        content = test_file.read_text(encoding="utf-8")
-        for fn in re.findall(
-            r"^func\s+(Test[A-Za-z0-9_]+)\s*\(", content, re.MULTILINE
-        ):
-            test_names.append(fn)
-
-    test_names = sorted(set(test_names))
-    regex = re.compile(pattern)
-    matched = [name for name in test_names if regex.search(name)]
-
-    expected = [
-        "TestCompanionAgentHTTPProcessIntegration",
-        "TestMCPAgentCrossLanguageCancellationIntegration",
-        "TestMCPAgentCrossLanguageIntegration",
-    ]
-    assert matched == expected, (
-        f"quickstart pattern {pattern!r} matched {matched}, want {expected}"
+    expected_cmd = (
+        "MORNLEA_AGENT_PYTHON=packages/agent/.venv/bin/python "
+        "cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test agent_process"
     )
+    assert expected_cmd in quickstart, (
+        "test-quickstart.md must document the Rust agent_process integration command"
+    )
+    assert (
+        repo_root
+        / "packages"
+        / "engine"
+        / "crates"
+        / "server"
+        / "tests"
+        / "agent_process.rs"
+    ).is_file()
 
 
 def test_companion_go_production_boundary_mutations() -> None:

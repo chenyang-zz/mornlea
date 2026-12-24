@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-13.6
+doc_revision: 2026-12-24.2
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -25,7 +25,7 @@ counterpart: test-quickstart.md
 | Python 规划器 | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |
 | 文档链接 | `uv run --project packages/audit --locked pytest packages/audit/tests/test_documentation.py::test_documentation_links` |
 
-全新检出时，链接原生库的 Go 包依赖 `make rust` 的产物。仅运行伙伴服务的三项跨语言测试可用 `go test ./packages/server/server -run 'CrossLanguage|CompanionAgent.*Integration'`。
+运行 Rust 与 Python 伙伴服务的真实跨进程集成测试可用 `MORNLEA_AGENT_PYTHON=packages/agent/.venv/bin/python cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test agent_process`。
 
 ## 无服务端验证 Godot HUD
 
