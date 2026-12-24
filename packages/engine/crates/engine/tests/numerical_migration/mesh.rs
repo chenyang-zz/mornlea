@@ -10,7 +10,7 @@
 use engine::native::contracts::{
     MeshModel, MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
 };
-use engine::native::mesh::{NativeMesh, try_new_registry};
+use engine::native::mesh::NativeMesh;
 
 const AIR: u16 = 0;
 const BARRIER: u16 = 1;
@@ -69,7 +69,7 @@ fn visibility(count: usize, visible: &[(usize, usize)]) -> Vec<u64> {
 }
 
 fn registry(entries: &[MeshRegistryEntry], visible: &[(usize, usize)]) -> MeshRegistry {
-    try_new_registry(entries, &visibility(entries.len(), visible), AIR, BARRIER).unwrap()
+    MeshRegistry::try_new(entries, &visibility(entries.len(), visible), AIR, BARRIER).unwrap()
 }
 
 /// Owned section fixture backing one borrowed [`MeshView`].

@@ -134,7 +134,7 @@ pub unsafe extern "C" fn mornlea_mesh_section(
         // Rebuild the registry through the shared typed constructor: the byte
         // lane already accepted this exact table, so only an invariant breach
         // can fail here, converging to the mapped status below.
-        let registry = try_new_registry(&entries, &visibility, input.air_id, input.barrier_id)
+        let registry = MeshRegistry::try_new(&entries, &visibility, input.air_id, input.barrier_id)
             .map_err(|error| match error {
                 KernelError::EmissionOutOfRange => MORNLEA_STATUS_EMISSION,
                 KernelError::InvalidRegistry => MORNLEA_STATUS_REGISTRY,

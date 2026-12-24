@@ -210,8 +210,6 @@ def commands(paths):
             elif name.startswith(("apps/mornlea-godot/", "scripts/godot/")):
                 audit.add("test_godot.py")
                 scripts.add(("make", "godot-project-check"))
-            elif name == "scripts/client-native-data.go":
-                scripts.add(("go", "run", name, "-check"))
             elif name.startswith("scripts/engine/"):
                 audit.add("test_identity_and_baseline.py")
             elif name.startswith("scripts/rust-server-"):

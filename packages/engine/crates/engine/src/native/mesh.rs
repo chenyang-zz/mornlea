@@ -1,60 +1,27 @@
 //! Typed native mesh/light provider surface.
 //!
-//! This module owns the validated registry constructor, the typed light build
-//! and the staged geometry provider for the mesh/light lane. The borrowed
-//! section view and the reusable scratch are the frozen contract types
-//! ([`MeshView`] and [`MeshScratch`]); geometry is emitted by the shared
-//! `greedy` core into the scratch's fixed quad stage and published only after
-//! the complete stream and its exact count are known.
-//!
-//! Validation order is fixed: a typed registry is fully validated before any
-//! light or geometry work, and the light entry re-validates the view's registry
-//! so an externally constructed view can never reach the solver with a table
-//! the byte lane would have rejected.
+//! `MeshRegistry::try_new` validates the registry snapshot once at
+//! construction; section calls validate only the origin sample window before
+//! building light and staging geometry into the caller's `MeshScratch`.
 
 mod incremental;
 pub use incremental::SceneLighting;
 
 use crate::native::contracts::KernelError;
-use crate::native::contracts::mesh::{
-    MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
-};
-
-/// Builds a fully validated typed registry snapshot.
-///
-/// `MeshRegistry::try_new` owns the frozen structural contract (entry count,
-/// strict id order and visibility word count). The shared semantic pass in
-/// `crate::input` then closes the remaining ranges — light attenuation, short
-/// block top height, fluid/short-block exclusivity and the sentinel rules — so
-/// callers that hand the registry to the light lane are guaranteed the same
-/// acceptance the byte parser grants.
-pub fn try_new_registry(
-    entries: &[MeshRegistryEntry],
-    visibility: &[u64],
-    air: u16,
-    barrier: u16,
-) -> Result<MeshRegistry, KernelError> {
-    let registry = MeshRegistry::try_new(entries, visibility, air, barrier)?;
-    crate::input::validate_typed_registry(&registry)?;
-    Ok(registry)
-}
+use crate::native::contracts::mesh::{MeshOp, MeshQuad, MeshScratch, MeshView};
 
 /// Builds sky and block light for one typed section view into `scratch`.
 ///
-/// The registry embedded in the view is validated first, including for an
-/// all-air section, so a semantically invalid table fails before the solver
-/// reads any block. On success the scratch owns the complete level volume and
-/// an empty queue; reusing the same scratch for another view resets both before
-/// that build. A rejected call may leave partial levels in the scratch but
-/// publishes no light result. Present height columns require a representable
-/// origin-relative sample window; absent columns never use that arithmetic.
+/// On success the scratch owns the complete level volume and an empty queue;
+/// reusing the same scratch for another view resets both before that build.
+/// Present height columns require a representable origin-relative sample
+/// window; absent columns never use that arithmetic.
 pub fn build_light(view: &MeshView<'_>, scratch: &mut MeshScratch) -> Result<(), KernelError> {
     validate_view(view)?;
     crate::light::build_light_view(view, scratch)
 }
 
 fn validate_view(view: &MeshView<'_>) -> Result<(), KernelError> {
-    crate::input::validate_typed_registry(view.registry)?;
     // Native callers receive a typed rejection before the shared solver adds
     // neighborhood offsets. The transitional ABI retains its own admission.
     if view.heights_present.contains(&true)

@@ -2,12 +2,13 @@
 //! Only sky sources can have level 15 in the high nibble. A changed column
 //! can therefore recover the old direct mask from the prior light itself.
 
-use super::{KernelError, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView};
+use super::{KernelError, MeshScratch, MeshView};
 use crate::input::MAX_REGISTRY_ENTRIES;
 use crate::light::{
     LIGHT_MIN, LIGHT_SIDE as W, LIGHT_VOLUME, LightAccess, SceneLightCell, SceneLightTable,
     build_scene_light,
 };
+use crate::native::contracts::{MeshRegistry, MeshRegistryEntry};
 
 const COLUMNS: usize = W * W;
 const MAX_EDITS: usize = 64;

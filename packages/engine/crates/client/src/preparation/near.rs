@@ -37,11 +37,9 @@ impl SectionSummary {
                 ..Self::EMPTY
             };
         }
-        let entries = registry.entries();
-        let Ok(index) = entries.binary_search_by_key(&id, |entry| entry.id) else {
+        let Some(entry) = registry.entry(id) else {
             return Self::EMPTY;
         };
-        let entry = &entries[index];
         let material = if entry.fluid_height > 0 {
             TerrainMaterial::Water
         } else if !entry.opaque {

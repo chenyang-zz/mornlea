@@ -1,14 +1,6 @@
 use super::*;
 
-/// is_plant 报告一格是不是植物，判据是它的 material 落在植物区间。
-///
-/// 取 face 0 的 material 即可：植物六个面共用同一层（交叉斜面没有"朝向"），
-/// Go 侧 `assets.Registry.Material` 对作物的全部 face 返回同一个 `LayerWheatN`。
-pub(super) fn is_plant<A: MeshAccess>(access: &A, id: u16) -> bool {
-    matches!(access.material(id, 0), Some(material) if plant_material(material))
-}
-
-/// mesh_plants emits the cross quads for every plant cell in the section.
+/// Emits cross quads for every plant cell in the section.
 ///
 /// 植物格的六个轴向面已经被上面的循环挡掉了——出面规则的唯一真值源是 Go 的
 /// `assets.Registry.FaceVisible`，它对作物一律返回 false，烘焙进可见性位图后
@@ -38,7 +30,7 @@ pub(super) fn mesh_plants<A: MeshAccess, S: QuadStage>(
             for x in 0..16 {
                 let id = access.block(x, y, z);
                 // 空气早退：绝大多数格是空气，先挡掉能省下一次 registry 二分。
-                if id == access.air_id() || !is_plant(access, id) {
+                if id == access.air_id() || !access.is_plant_block(id) {
                     continue;
                 }
                 let Some(material) = access.material(id, 0) else {

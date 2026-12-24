@@ -66,7 +66,7 @@ pub fn fixture_registry() -> Arc<MeshRegistry> {
         ..barrier
     };
     let entries = [air, barrier];
-    engine::native::mesh::try_new_registry(&entries, &[0, 0], 0, 1)
+    MeshRegistry::try_new(&entries, &[0, 0], 0, 1)
         .expect("checked registry")
         .into()
 }

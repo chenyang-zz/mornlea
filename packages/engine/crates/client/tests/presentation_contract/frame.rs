@@ -769,7 +769,7 @@ fn terrain_fixture(value: u64, limits: client::contracts::ClientLimits) -> Terra
         queue: PreparationQueue::new(limits),
         selection: LodSelection::new(epoch(value), Dimension::OVERWORLD, config, 7),
         params: fixture_params(),
-        registry: engine::native::mesh::try_new_registry(
+        registry: MeshRegistry::try_new(
             &[
                 MeshRegistryEntry {
                     id: 0,

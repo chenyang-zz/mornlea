@@ -1110,7 +1110,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
+          "sha256": "sha256:084ec46ce831a8a67c1f353158183c5353702a85a0952fd29b850a923e21fc8b"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1222,7 +1222,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
+          "sha256": "sha256:084ec46ce831a8a67c1f353158183c5353702a85a0952fd29b850a923e21fc8b"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1230,7 +1230,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/mesh.rs",
-          "sha256": "sha256:9bff7df69a3b1351905be773994a93a92889b1c21aa338ba082f4dc248d4631a"
+          "sha256": "sha256:f72146f2ec33c9f050fe4c6e52b60049d9cc689ef4d55cd58e27dc8519dc7f9d"
+        },
+        {
+          "path": "packages/engine/crates/engine/src/greedy/access.rs",
+          "sha256": "sha256:0d68f5705195c51c557a27983cd666c2e702f2868ac5b557df0857d1f0dc10dc"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/bed.rs",
@@ -1238,11 +1242,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/mod.rs",
-          "sha256": "sha256:5b230ced7b867399066079aa865f5d2e92f76ac5af7ef13bb28c0edd1fe20f93"
+          "sha256": "sha256:b5d72e4a0188d7e1b0b35ac167b0ae95891d5e24518d51a02183757e5738e61a"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/shapes.rs",
-          "sha256": "sha256:1f72cfaa7ac8aedcbc44c4ef65cd989223805c89a15dafb5385040259db696a1"
+          "sha256": "sha256:000aec54803496fde58dba77f785e16f267d6624383cc7dd4908600de2c75e56"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/torch.rs",
@@ -1250,7 +1254,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/input.rs",
-          "sha256": "sha256:55833a210bb9378b3532736a0236eb44b883155007d173ecc72ea938ed915933"
+          "sha256": "sha256:cd99efdb52f123bc38cfe2a598b475d43e96bdab3b34de994bc18c024a22f492"
         },
         {
           "path": "packages/engine/crates/engine/src/input/typed_view.rs",
@@ -1266,7 +1270,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/native/contracts/mesh.rs",
-          "sha256": "sha256:984bf5349b901af6a7132a37cd314157321737a2ef9c3d174b1a1e142d5e470d"
+          "sha256": "sha256:a1336d2d54a19b5c869c999e79ed0202304a4ac4559014b0d31d46a92e2c316b"
         },
         {
           "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
@@ -1274,7 +1278,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/native/mesh.rs",
-          "sha256": "sha256:50d75c18ebc9ce212658193a1d4fedc70531df6d817ef67053e1ead74727e5d9"
+          "sha256": "sha256:614c8743bcda3df6600ddb6afd9182268cdd0ea192e29d0793b92d1658e4ac49"
         },
         {
           "path": "packages/engine/crates/engine/src/native/mod.rs",
@@ -1290,7 +1294,7 @@
         },
         {
           "path": "packages/engine/crates/engine/tests/numerical_migration/mesh.rs",
-          "sha256": "sha256:2a2cb920eb8104dffec18ab91ba38f28a83eabaa23766876b27e61aa2c936ab3"
+          "sha256": "sha256:c9c5083be91aa2b6715410532b4e5322516e84a2b3f5af6e713597208ce2207c"
         },
         {
           "path": "packages/engine/include/mornlea_engine.h",
@@ -1345,7 +1349,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
+          "sha256": "sha256:084ec46ce831a8a67c1f353158183c5353702a85a0952fd29b850a923e21fc8b"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1452,7 +1456,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
+          "sha256": "sha256:084ec46ce831a8a67c1f353158183c5353702a85a0952fd29b850a923e21fc8b"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",
@@ -1563,7 +1567,7 @@
       "sources": [
         {
           "path": "packages/engine/crates/engine/src/ffi.rs",
-          "sha256": "sha256:62ec7e713b14d758d4048f628f18a1fda3cd34d15321200c6386f7bc7cc1c424"
+          "sha256": "sha256:084ec46ce831a8a67c1f353158183c5353702a85a0952fd29b850a923e21fc8b"
         },
         {
           "path": "packages/engine/crates/engine/src/ffi/common.rs",

@@ -9,7 +9,7 @@ use engine::native::contracts::world::{
     LodRequest, LodScratch, LodStep, Materials, WorldgenParams,
 };
 use engine::native::lod::NativeLod;
-use engine::native::mesh::{NativeMesh, try_new_registry};
+use engine::native::mesh::NativeMesh;
 
 const STAGE_QUADS: usize = 3136;
 
@@ -55,9 +55,9 @@ fn mesh_view_parts() -> MeshViewParts {
 
 #[test]
 fn mesh_short_destination_reports_needed_and_keeps_canary() {
-    use engine::native::contracts::mesh::{MeshRegistryEntry, MeshScratch, MeshView};
+    use engine::native::contracts::mesh::{MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView};
 
-    let registry = try_new_registry(
+    let registry = MeshRegistry::try_new(
         &[
             MeshRegistryEntry {
                 id: 0,

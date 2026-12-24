@@ -1,8 +1,10 @@
 use crate::input::MeshInput;
 use crate::light::LightScratch;
-use crate::native::contracts::{KernelError, MeshQuad, MeshRegistryEntry, MeshView};
-use crate::quad::{FULL_FLUID_HEIGHT, Face, Quad, plant_material};
+use crate::native::contracts::{KernelError, MeshQuad};
+use crate::quad::{FULL_FLUID_HEIGHT, Face, Quad};
 
+mod access;
+pub(crate) use access::{MeshAccess, TypedMeshAccess};
 mod bed;
 mod torch;
 
@@ -19,143 +21,6 @@ use shapes::*;
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum MeshError {
     OutputOverflow,
-}
-
-/// Read capability the shared geometry core needs from one section lane.
-///
-/// The byte ABI lane (`MeshInput` plus its borrowed `RegistryView`) and the
-/// typed lane (`MeshView` plus its validated contract registry) answer the
-/// same geometry questions, so emission runs once for both lanes and neither
-/// can drift from the other's face order, merge rules or finite-model dispatch.
-pub(crate) trait MeshAccess {
-    fn block(&self, x: i32, y: i32, z: i32) -> u16;
-    fn air_id(&self) -> u16;
-    fn face_visible(&self, id: u16, adjacent: u16) -> bool;
-    fn material(&self, id: u16, face: usize) -> Option<u16>;
-    fn model(&self, id: u16) -> u8;
-    fn fluid_height(&self, id: u16) -> Option<u8>;
-    fn block_top_raw(&self, id: u16) -> Option<u8>;
-    fn opaque(&self, id: u16) -> bool;
-}
-
-impl MeshAccess for MeshInput<'_> {
-    fn block(&self, x: i32, y: i32, z: i32) -> u16 {
-        MeshInput::block(self, x, y, z)
-    }
-
-    fn air_id(&self) -> u16 {
-        self.air_id
-    }
-
-    fn face_visible(&self, id: u16, adjacent: u16) -> bool {
-        self.registry.face_visible(id, adjacent)
-    }
-
-    fn material(&self, id: u16, face: usize) -> Option<u16> {
-        self.registry.material(id, face)
-    }
-
-    fn model(&self, id: u16) -> u8 {
-        self.registry.model(id)
-    }
-
-    fn fluid_height(&self, id: u16) -> Option<u8> {
-        self.registry.fluid_height(id)
-    }
-
-    fn block_top_raw(&self, id: u16) -> Option<u8> {
-        self.registry.block_top_raw(id)
-    }
-
-    fn opaque(&self, id: u16) -> bool {
-        self.registry.opaque(id)
-    }
-}
-
-/// Read access over one validated typed section view.
-///
-/// Mirrors the byte lane's query surface exactly: ids resolve through the
-/// strictly sorted entry table, an absent id answers the same neutral values
-/// `RegistryView` returns, a face outside `0..6` has no material, and the `0`
-/// sentinel in the fluid/top height fields means "not that geometry" just like
-/// the wire fields.
-pub(crate) struct TypedMeshAccess<'a> {
-    view: MeshView<'a>,
-    entries: &'a [MeshRegistryEntry],
-    visibility: &'a [u64],
-    words_per_row: usize,
-}
-
-impl<'a> TypedMeshAccess<'a> {
-    pub(crate) fn new(view: &MeshView<'a>) -> Self {
-        let entries = view.registry.entries();
-        Self {
-            view: *view,
-            entries,
-            visibility: view.registry.visibility(),
-            words_per_row: entries.len().div_ceil(64),
-        }
-    }
-
-    fn index(&self, id: u16) -> Option<usize> {
-        self.entries
-            .binary_search_by(|entry| entry.id.cmp(&id))
-            .ok()
-    }
-}
-
-impl MeshAccess for TypedMeshAccess<'_> {
-    fn block(&self, x: i32, y: i32, z: i32) -> u16 {
-        match crate::input::typed_cell_index(x, y, z) {
-            Some(index) => self.view.blocks[index],
-            None => self.view.registry.barrier(),
-        }
-    }
-
-    fn air_id(&self) -> u16 {
-        self.view.registry.air()
-    }
-
-    fn face_visible(&self, id: u16, adjacent: u16) -> bool {
-        let (Some(row), Some(column)) = (self.index(id), self.index(adjacent)) else {
-            return false;
-        };
-        self.visibility[row * self.words_per_row + column / 64] & (1_u64 << (column % 64)) != 0
-    }
-
-    fn material(&self, id: u16, face: usize) -> Option<u16> {
-        if face >= 6 {
-            return None;
-        }
-        self.index(id)
-            .map(|index| self.entries[index].material[face])
-    }
-
-    fn model(&self, id: u16) -> u8 {
-        self.index(id)
-            .map_or(0, |index| self.entries[index].model as u8)
-    }
-
-    fn fluid_height(&self, id: u16) -> Option<u8> {
-        let index = self.index(id)?;
-        match self.entries[index].fluid_height {
-            0 => None,
-            raw => Some(raw),
-        }
-    }
-
-    fn block_top_raw(&self, id: u16) -> Option<u8> {
-        let index = self.index(id)?;
-        match self.entries[index].block_top_raw {
-            0 => None,
-            raw => Some(raw),
-        }
-    }
-
-    fn opaque(&self, id: u16) -> bool {
-        self.index(id)
-            .is_some_and(|index| self.entries[index].opaque)
-    }
 }
 
 /// Destination the shared geometry core writes emitted records into.
@@ -307,11 +172,15 @@ pub(crate) fn mesh_geometry<A: MeshAccess, S: QuadStage>(
     light: &LightScratch<'_>,
     stage: &mut S,
 ) -> Result<(), S::Error> {
+    let air_id = access.air_id();
+    let mut saw_plant = false;
+    let mut saw_model = false;
     for face in FACES {
         let axis = (face as usize) >> 1;
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
         let step = if (face as u8) & 1 == 1 { 1 } else { -1 };
+        let scan_special = face == Face::NegX;
 
         for slice in 0..16 {
             let mut mask = [MaskCell::default(); 256];
@@ -323,37 +192,31 @@ pub(crate) fn mesh_geometry<A: MeshAccess, S: QuadStage>(
                     p[u] = ui;
                     p[v] = vi;
                     let id = access.block(p[0], p[1], p[2]);
+                    if scan_special && id != air_id {
+                        saw_plant |= access.is_plant_block(id);
+                        saw_model |= access.model(id) != 0;
+                    }
+                    if !access.may_emit_axial(id) {
+                        continue;
+                    }
                     let mut q = p;
                     q[axis] += step;
                     if !access.face_visible(id, access.block(q[0], q[1], q[2])) {
                         continue;
                     }
-                    let Some(material) = access.material(id, face as usize) else {
+                    let Some(props) = access.axial_cell(id, face as usize) else {
                         continue;
                     };
-                    // Axial faces of a finite-model block are exempt: torch
-                    // forms 1..=5 and bed 6 publish their geometry through
-                    // `mesh_models` alone. Plants reach the same exemption by
-                    // having an all-zero visibility row; torch and bed rows may
-                    // be nonzero (Go's `FaceVisible` answers true for a
-                    // non-opaque neighbor), so the skip must be explicit here.
-                    // Unknown tags from 7 up were already rejected by the
-                    // registry validation, so they never reach this point.
-                    if access.model(id) != 0 {
-                        continue;
-                    }
-                    let fluid = access.fluid_height(id).is_some();
-                    let top_raw = access.block_top_raw(id);
                     mask[(vi * 16 + ui) as usize] = MaskCell {
                         used: true,
-                        material,
+                        material: props.material,
                         ao: compute_ao(access, p, axis, u, v, step),
                         light: light.at(q[0], q[1], q[2]),
-                        fluid,
-                        short: !fluid && top_raw.is_some(),
-                        corners: if fluid {
+                        fluid: props.fluid,
+                        short: !props.fluid && props.top_raw.is_some(),
+                        corners: if props.fluid {
                             fluid_corners(access, p, face, axis, u, v)
-                        } else if let Some(raw) = top_raw {
+                        } else if let Some(raw) = props.top_raw {
                             short_block_corners(p, face, axis, u, v, raw)
                         } else {
                             [0; 4]
@@ -423,8 +286,12 @@ pub(crate) fn mesh_geometry<A: MeshAccess, S: QuadStage>(
         }
     }
 
-    mesh_plants(access, light, stage)?;
-    mesh_models(access, light, stage)?;
+    if saw_plant {
+        mesh_plants(access, light, stage)?;
+    }
+    if saw_model {
+        mesh_models(access, light, stage)?;
+    }
     Ok(())
 }
 
@@ -458,10 +325,21 @@ fn compute_ao<A: MeshAccess>(
         u8::from(access.opaque(access.block(q[0], q[1], q[2])))
     };
 
+    let u_neg = solid(-1, 0);
+    let u_pos = solid(1, 0);
+    let v_neg = solid(0, -1);
+    let v_pos = solid(0, 1);
+
     let mut ao = 0;
-    for (index, [du, dv]) in [[-1, -1], [1, -1], [1, 1], [-1, 1]].into_iter().enumerate() {
-        let side_u = solid(du, 0);
-        let side_v = solid(0, dv);
+    for (index, (side_u, side_v, du, dv)) in [
+        (u_neg, v_neg, -1, -1),
+        (u_pos, v_neg, 1, -1),
+        (u_pos, v_pos, 1, 1),
+        (u_neg, v_pos, -1, 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let level = if side_u == 1 && side_v == 1 {
             0
         } else {

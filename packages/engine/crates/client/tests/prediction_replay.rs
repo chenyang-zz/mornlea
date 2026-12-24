@@ -55,17 +55,30 @@ fn replay_harness_roundtrip() {
 
     // Delayed preparation completion: an admitted job has no result until
     // the harness advances it, and the FIFO result carries its identity.
-    let entries = [MeshRegistryEntry {
-        id: 1,
-        opaque: true,
-        emission: 0,
-        material: [1; 6],
-        fluid_height: 0,
-        light_attenuation: 0,
-        block_top_raw: 0,
-        model: MeshModel::Default,
-    }];
-    let registry = Arc::new(MeshRegistry::try_new(&entries, &[0], 0, 1).expect("checked registry"));
+    let entries = [
+        MeshRegistryEntry {
+            id: 0,
+            opaque: false,
+            emission: 0,
+            material: [0; 6],
+            fluid_height: 0,
+            light_attenuation: 0,
+            block_top_raw: 0,
+            model: MeshModel::Default,
+        },
+        MeshRegistryEntry {
+            id: 1,
+            opaque: true,
+            emission: 0,
+            material: [1; 6],
+            fluid_height: 0,
+            light_attenuation: 0,
+            block_top_raw: 0,
+            model: MeshModel::Default,
+        },
+    ];
+    let registry =
+        Arc::new(MeshRegistry::try_new(&entries, &[0, 0], 0, 1).expect("checked registry"));
     let job = PreparationJob::try_new(
         PreparedResourceKey::try_new(
             epoch,
