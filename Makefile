@@ -164,7 +164,7 @@ bench-multiplayer:
 
 archcheck:
 	uv run pytest packages/audit
-	test -z "$$($(GO) list -deps $(SERVER) | rg 'packages/client/(client|mesh|render)|gfxspike|glfw|webgpu|x/image/font')"
+	test -z "$$($(GO) list -deps $(SERVER) | grep -E 'packages/client/(client|mesh|render)|gfxspike|glfw|webgpu|x/image/font')"
 
 comment-language-check:
 	uv run pytest packages/audit/tests/test_comments.py
@@ -176,7 +176,7 @@ ci-preflight:
 	node --test scripts/agent-hooks/guard.test.mjs
 	$(MAKE) comment-language-check
 	scripts/ci/package-inventory.sh --check
-	uv run pytest packages/audit -m "not native"
+	uv run pytest packages/audit
 
 ci-rust-quality:
 	scripts/ci/doctor.sh rust

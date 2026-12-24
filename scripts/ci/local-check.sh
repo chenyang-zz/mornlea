@@ -25,8 +25,6 @@ case "$platform" in
     *) echo "Unsupported validation platform: $platform" >&2; exit 1 ;;
 esac
 
-# The asset generator links against the host libraries built above.
-uv run pytest packages/audit -m native
 scripts/ci/doctor.sh godot-static
 make godot-project-check
 scripts/godot/rollback-check.sh

@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: zh-CN
 counterpart: README.md
-doc_revision: 2026-12-23.1
+doc_revision: 2026-12-24.2
 ---
 
 # Mornlea Godot 客户端
@@ -111,14 +111,14 @@ scripts/godot/export-linux.sh --verify --output /absolute/path/mornlea-linux
 
 ## 资源同步
 
-注册 atlas 的权威来源继续是 `packages/client/assets`，注册的 Noto Sans CJK 字体继续以 `packages/client/render/assets` 为权威来源。使用以下命令物化 Godot 项目内的衍生资源：
+`apps/mornlea-godot/assets/generated` 保存受跟踪的 RGBA8 地形 atlas、注册的 Noto Sans CJK 字体、许可证与来源记录，以及确定性清单 `manifest.json`。使用以下命令校验或物化副本：
 
 ```bash
 scripts/godot/sync-assets.sh
 scripts/godot/sync-assets.sh --check
 ```
 
-生成目录包含按材质层优先、mip 层次次优先排列的 RGBA8 atlas、注册字体及其 OFL/来源文件、保留的材质许可证记录，以及确定性清单。清单记录源 Git 树、每个输入的校验和、聚合输入校验和、atlas 布局与每个输出的校验和。不得编辑 `assets/generated/` 下的文件，也不得手工添加文件；检查器会拒绝缺失、改写、符号链接及手写内容。
+检查器验证按材质层优先、mip 层次次优先排列的 RGBA8 atlas 布局、字体 `.import` 侧车、保留的材质许可证记录、每个文件的 SHA-256 摘要以及聚合输出校验和。不得在 `assets/generated/` 下手工添加文件；检查器会拒绝缺失、改写、符号链接及未声明文件。
 
 ## Python 开发检查
 

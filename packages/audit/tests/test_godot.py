@@ -138,16 +138,8 @@ def test_godot_asset_manifest(repo_root: Path) -> None:
     manifest_data = json.loads((gen_root / "manifest.json").read_text(encoding="utf-8"))
 
     assert manifest_data.get("schema_version") == 1
-    assert manifest_data.get("generator") == "packages/client/cmd/mornlea-godot-assets"
-
-    in_rev = manifest_data.get("input_revision", {})
-    assert len(in_rev.get("assets_git_tree", "")) == 40 or SHA256_PATTERN.match(
-        in_rev.get("assets_git_tree", "")
-    )
-    assert len(in_rev.get("fonts_git_tree", "")) == 40 or SHA256_PATTERN.match(
-        in_rev.get("fonts_git_tree", "")
-    )
-    assert SHA256_PATTERN.match(manifest_data.get("input_checksum", ""))
+    assert manifest_data.get("generator") == "scripts/godot/sync_assets.py"
+    assert SHA256_PATTERN.match(manifest_data.get("output_checksum", ""))
 
     atlas = manifest_data.get("atlas", {})
     assert atlas.get("path") == "atlas.rgba8"
@@ -158,18 +150,18 @@ def test_godot_asset_manifest(repo_root: Path) -> None:
     assert SHA256_PATTERN.match(atlas.get("sha256", ""))
     assert atlas.get("bytes", 0) > 0
 
-    input_paths = [inp.get("path") for inp in manifest_data.get("inputs", [])]
-    for required in [
-        "packages/client/assets/blocks.go",
-        "packages/client/assets/packs/pastelcraft/PROVENANCE.json",
-        "packages/client/render/assets/NotoSansCJKsc-Regular.otf",
-        "packages/client/render/assets/NotoSansCJKsc-Regular.provenance.json",
-        "packages/client/render/assets/OFL.txt",
-    ]:
-        assert required in input_paths
-
     output_paths = [out.get("path") for out in manifest_data.get("outputs", [])]
-    assert "fonts/NotoSansCJKsc-Regular.otf.import" in output_paths
+    for required in [
+        "atlas.rgba8",
+        "fonts/NotoSansCJKsc-Regular.otf",
+        "fonts/NotoSansCJKsc-Regular.otf.import",
+        "fonts/NotoSansCJKsc-Regular.provenance.json",
+        "fonts/OFL.txt",
+        "licenses/pastelcraft/ATTRIBUTION.md",
+        "licenses/pastelcraft/LICENSE.txt",
+        "licenses/pastelcraft/PROVENANCE.json",
+    ]:
+        assert required in output_paths
 
     font_import = (gen_root / "fonts" / "NotoSansCJKsc-Regular.otf.import").read_text(
         encoding="utf-8"
@@ -182,7 +174,6 @@ def test_godot_asset_manifest(repo_root: Path) -> None:
         assert req in font_import
 
 
-@pytest.mark.native
 def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
     repo_root: Path, tmp_path: Path
 ) -> None:
@@ -1570,11 +1561,11 @@ def test_godot_python_runtime_pin(repo_root: Path) -> None:
     assert values.get("PY4GODOT_TARGET") == "darwin-arm64"
 
 
-def test_godot_project_validator_requires_ripgrep_before_validation(
+def test_godot_project_validator_requires_python3_before_validation(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Verify validate-project.sh requires ripgrep in PATH."""
-    bin_dir = tmp_path / "bin_no_rg"
+    """Verify validate-project.sh requires python3 in PATH."""
+    bin_dir = tmp_path / "bin_no_python3"
     bin_dir.mkdir(parents=True, exist_ok=True)
     bash_path = shutil.which("bash")
     assert bash_path
@@ -1586,16 +1577,16 @@ def test_godot_project_validator_requires_ripgrep_before_validation(
         [str(validator)], cwd=repo_root, env=env, capture_output=True, text=True
     )
     assert res.returncode != 0
-    assert "missing required executable: rg" in res.stdout + res.stderr
+    assert "missing required executable: python3" in res.stdout + res.stderr
     assert "validation passed" not in res.stdout + res.stderr
 
 
-def test_godot_project_validator_rejects_ripgrep_execution_error(
+def test_godot_project_validator_rejects_scanner_execution_error(
     repo_root: Path,
 ) -> None:
-    """Verify validate-project.sh halts if ripgrep execution returns error."""
+    """Verify validate-project.sh halts if the Python pattern scanner returns error."""
     validator = repo_root / "scripts" / "godot" / "validate-project.sh"
-    cmd = 'rg() { return 2; }; export -f rg; exec "$1"'
+    cmd = 'python3() { return 2; }; export -f python3; exec "$1"'
     res = subprocess.run(
         ["bash", "-c", cmd, "bash", str(validator)],
         cwd=repo_root,
@@ -1603,52 +1594,8 @@ def test_godot_project_validator_rejects_ripgrep_execution_error(
         text=True,
     )
     assert res.returncode != 0
-    assert "ripgrep scan failed" in res.stdout + res.stderr
+    assert "pattern scan failed" in res.stdout + res.stderr
     assert "validation passed" not in res.stdout + res.stderr
-
-
-def test_godot_asset_generator_uses_portable_linux_source_set(repo_root: Path) -> None:
-    """Verify Linux package inventory for assets includes atlas.go and godot asset generator."""
-    env = dict(os.environ)
-    env["GOOS"] = "linux"
-    env["GOARCH"] = "amd64"
-    env["CGO_ENABLED"] = "1"
-
-    res = subprocess.run(
-        [
-            "go",
-            "list",
-            "-json",
-            "./packages/client/assets",
-            "./packages/client/cmd/mornlea-godot-assets",
-        ],
-        cwd=repo_root,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert res.returncode == 0, f"go list failed: {res.stderr}"
-
-    packages = {}
-    decoder = json.JSONDecoder()
-    text = res.stdout
-    idx = 0
-    while idx < len(text):
-        while idx < len(text) and text[idx].isspace():
-            idx += 1
-        if idx >= len(text):
-            break
-        obj, next_idx = decoder.raw_decode(text, idx)
-        packages[obj["ImportPath"]] = obj
-        idx = next_idx
-
-    assets_pkg = packages.get("github.com/channing771/mornlea/packages/client/assets")
-    assert assets_pkg
-    assert "atlas.go" in assets_pkg.get("GoFiles", [])
-    assert (
-        "github.com/channing771/mornlea/packages/client/cmd/mornlea-godot-assets"
-        in packages
-    )
 
 
 def test_godot_macos_cpu_launcher_checks_host_and_prerequisites(

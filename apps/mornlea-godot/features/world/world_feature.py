@@ -36,13 +36,10 @@ from py4godot.utils.smart_cast import register_cast_function
 # registration every bridge lookup would fail closed with a KeyError.
 register_cast_function("MornleaClientBridge", lambda bridge: bridge)
 
-# Structural atlas identity pinned against the generator contract
-# (packages/client/cmd/mornlea-godot-assets writing the same layout the wgpu
-# renderer consumes: 16x16 RGBA8 layers with 5 precomputed mip levels in
-# layer-major, mip-major order). The byte-level currency of the pixels is
-# enforced by the asset gate (`make godot-asset-check`) and by the Rust
-# loader that reads them; this bind-time read pins only the identity the
-# pinned shaders depend on.
+# Structural atlas identity pinned against `apps/mornlea-godot/assets/generated/manifest.json`
+# (16x16 RGBA8 layers with 5 precomputed mip levels in layer-major, mip-major order).
+# Byte-level integrity is enforced by `make godot-asset-check` and by the Rust loader;
+# this bind-time read pins only the layout metadata the shaders depend on.
 ATLAS_MANIFEST_SCHEMA_VERSION = 1
 ATLAS_FORMAT = "RGBA8"
 ATLAS_LAYER_SIZE = 16

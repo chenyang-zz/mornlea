@@ -249,8 +249,6 @@ def commands(paths):
                 AUDIT,
                 "--locked",
                 "pytest",
-                "-m",
-                "not native",
                 *files,
             ],
         )
