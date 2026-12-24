@@ -217,8 +217,6 @@ impl Batch {
                 }
                 _ => return Err(ClientError::InvalidInput),
             };
-            // Empty sections dominate initial publications. No renderer drop
-            // is needed unless this coordinate is live or awaiting upload.
             if packed.is_empty()
                 && !terrain.pipeline.stage.contains_section(coord)
                 && !terrain

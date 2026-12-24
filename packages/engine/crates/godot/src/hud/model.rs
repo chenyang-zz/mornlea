@@ -199,8 +199,6 @@ fn extras(value: &VarDictionary) -> Option<Extras> {
 }
 
 impl Hud {
-    // Omitted groups retain their values. An empty group clears that view.
-    // Parse into a local copy so a bad update never leaves a torn display.
     pub fn updated(mut self, patch: &VarDictionary) -> Option<Self> {
         if patch.len() > 5 {
             return None;

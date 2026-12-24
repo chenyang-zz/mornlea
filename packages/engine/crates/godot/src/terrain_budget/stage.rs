@@ -270,7 +270,6 @@ impl TerrainBudgetStage {
         self.renderer.section_summaries()
     }
 
-    /// The pilot-report accounting snapshot; see [`TerrainBudgetFacts`].
     pub(crate) fn facts(&self) -> TerrainBudgetFacts {
         let renderer_facts = self.renderer.facts();
         TerrainBudgetFacts {

@@ -309,8 +309,7 @@ impl CoreArena {
         Ok(())
     }
 
-    /// Teardown visits every issued owner; refused or panicking closes keep
-    /// their live tokens while remaining live slots still close.
+    /// Teardown visits every issued owner; refused or panicking closes keep their live tokens.
     pub fn close_all(&mut self) -> Result<(), ClientError> {
         let mut failure = None;
         for index in 0..self.slots.len() {

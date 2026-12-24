@@ -165,9 +165,6 @@ class world_feature(Node):
         return ""
 
     def reset_feature(self, epoch: int) -> None:
-        # A host reset advances the epoch only; terrain state reset is owned
-        # by the native renderer and rides the producer-session close, and
-        # this feature holds no observation to refresh.
         self._epoch = epoch
         if self._environment is not None:
             self._environment.call("reset_feature", epoch)

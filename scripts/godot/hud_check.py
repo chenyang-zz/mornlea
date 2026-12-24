@@ -314,7 +314,6 @@ class RustHudTests(unittest.TestCase):
         feature.apply_typed_frame(
             typed_frame(inventory=[ui_record("Inventory", inventory_value)])
         )
-        # Modal block remained active across clear_hud without redundant unblock/reblock.
         self.assertEqual([name for name, _ in calls], ["apply_hud"])
         self.assertEqual(canvas.blocked_calls[-1], True)
         feature.request_slot(1)

@@ -168,18 +168,10 @@ pub(crate) struct PreparedSection {
     pub(crate) outcome: Result<SectionGeometry, u32>,
 }
 
-/// The try-style answer of [`MeshWorker::try_submit`]. Submission never
-/// blocks and never drops work silently: the payload's ownership moves to
-/// the worker only on `Queued`, and every rejecting variant hands the
-/// bytes back untouched.
 #[derive(Debug)]
 pub(crate) enum Submit {
-    /// The job was queued; the worker now owns the payload bytes.
     Queued,
-    /// The pending queue is at its packed-byte bound; the payload is
-    /// returned so the caller can retry without re-copying.
     Full { packed: Vec<u64> },
-    /// The worker is closed.
     Closed,
 }
 
@@ -197,9 +189,6 @@ pub(crate) enum Take {
     Closed,
 }
 
-/// The decode pipeline the worker runs per job. A boxed closure (not a
-/// fn pointer) so tests can close over deterministic coordination state;
-/// production always installs [`production_decode`].
 type DecodeFn = Box<dyn Fn(&[u64]) -> Result<SectionGeometry, u32> + Send>;
 
 fn production_decode(packed: &[u64]) -> Result<SectionGeometry, u32> {

@@ -42,8 +42,6 @@ pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
             if state.closed {
                 return;
             }
-            // Re-check epoch eligibility on every wakeup so work retired while
-            // parked under backpressure never surfaces after reset drains.
             let surfaced = state
                 .current_epoch
                 .is_some_and(|current| current == job.epoch)

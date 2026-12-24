@@ -54,7 +54,6 @@ pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
 /// stays test-only until the Godot material routing consumes it.
 #[cfg(test)]
 pub(crate) const DOOR_MATERIAL: u16 = 55;
-/// Water material layer routed into the translucent water surface.
 pub(crate) const WATER_MATERIAL: u16 = 28;
 /// Dry-farmland material layer; farmland is a constant-corner short block.
 /// Consumed by the test-only routing alarm set below.
@@ -188,7 +187,6 @@ pub(crate) struct DecodedQuad {
     pub(crate) shape: Shape,
 }
 
-/// The Godot surface a quad belongs to: opaque, cutout, or water.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum QuadClass {
     Opaque,
@@ -241,9 +239,6 @@ pub(crate) struct SectionGeometry {
     pub(crate) water: SurfaceGeometry,
 }
 
-/// Decode and expand one section payload fail-closed into opaque, cutout, and
-/// water surfaces. An empty payload, an over-limit quad count, or any invalid
-/// quad rejects the whole section without producing partial geometry.
 pub(crate) fn decode_section(quads: &[u64]) -> Result<SectionGeometry, u32> {
     if quads.is_empty() || quads.len() > abi::MAX_SECTION_MESH_QUADS as usize {
         return Err(abi::STATUS_INTERNAL);

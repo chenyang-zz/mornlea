@@ -46,7 +46,6 @@ _CONFIG = json.dumps(
 
 
 def _player_id() -> str:
-    # Each client installation owns its login identity across restarts.
     path = Path(OS.instance().get_user_data_dir()) / "player.uuid"
     path.parent.mkdir(parents=True, exist_ok=True)
     try:

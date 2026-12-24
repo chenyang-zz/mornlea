@@ -79,7 +79,6 @@ pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {
     })
 }
 
-/// Classify one decoded quad into its Godot rendering surface by material.
 pub(crate) fn classify(quad: &DecodedQuad) -> QuadClass {
     if quad.material == WATER_MATERIAL {
         QuadClass::Water

@@ -924,7 +924,6 @@ def _call_rust(target: Node, method: str, *arguments: object) -> object:
         result = target.call(method, *native_arguments)
         return _rust_values((result,), False)[0]
     except TypeError, ValueError, OverflowError, RuntimeError:
-        # Representation refusal cannot replace a visible frame or retire its owner.
         return None
 
 
@@ -1011,7 +1010,6 @@ class feature_host(Node):
         self._trace = []
         self._mesh_budget = RUST_STEP_MESH_BUDGET
         self._last_rust_failure = ""
-        # An idle project owns no session until an explicit join request.
         self._rust_retiring = False
         self._rust_token = None
         self._rust_token_native = None
@@ -2034,8 +2032,6 @@ def _rust_dispatch(host: feature_host) -> None:
     try:
         _deliver_rust_frame(host, bridge, native_token, epoch, input_failure, report, plan)
     finally:
-        # A terminal step has already released the transport. Even a failed
-        # presentation cannot be retried by stepping this epoch again.
         if report["terminal"] is not None:
             host._rust_epoch = None
             host._rust_frame = None

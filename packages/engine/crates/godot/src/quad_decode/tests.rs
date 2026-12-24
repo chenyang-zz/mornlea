@@ -589,10 +589,6 @@ fn quad_decode_keeps_merged_width_and_height_semantics() {
     );
 }
 
-// ------------------------------------------------------------------
-// Classification and section decoding.
-// ------------------------------------------------------------------
-
 #[test]
 fn quad_decode_classifies_material_combinations() {
     let opaque = decoded(TestQuad {
@@ -600,7 +596,6 @@ fn quad_decode_classifies_material_combinations() {
         ..TestQuad::default()
     });
     assert_eq!(classify(&opaque), QuadClass::Opaque);
-    // The door layer is named by the mesh contract but opaque.
     let door = decoded(TestQuad {
         material: DOOR_MATERIAL,
         ..TestQuad::default()
@@ -667,20 +662,14 @@ fn quad_decode_splits_mixed_section_payload_by_material() {
     assert!(water_only.cutout.vertices.is_empty());
 }
 
-// ------------------------------------------------------------------
-// Section-limit decode.
-// ------------------------------------------------------------------
-
 #[test]
 fn quad_decode_decodes_a_maximum_section() {
-    // The mesher worst case: six faces over 4096 blocks.
     let quads = vec![TestQuad::default().pack(); abi::MAX_SECTION_MESH_QUADS as usize];
     let geometry = decode_section(&quads).expect("a section at the frozen limit must decode");
     assert_eq!(
         geometry.opaque.vertices.len(),
         abi::MAX_SECTION_MESH_QUADS as usize * 4
     );
-    // One quad past the limit is a contract violation.
     let over = vec![0u64; abi::MAX_SECTION_MESH_QUADS as usize + 1];
     assert_eq!(decode_section(&over), Err(abi::STATUS_INTERNAL));
 }
@@ -725,10 +714,6 @@ fn quad_decode_decodes_a_maximum_world_batch() {
     }
     assert_eq!(expanded, 524_288 * 4);
 }
-
-// ------------------------------------------------------------------
-// Fail-closed rejection of contract-forbidden bits.
-// ------------------------------------------------------------------
 
 #[test]
 fn quad_decode_rejects_the_reserved_bit_63() {
@@ -826,7 +811,5 @@ fn quad_decode_rejects_a_whole_section_on_one_invalid_quad() {
         decode_section(&[good, bad, good]),
         Err(abi::STATUS_INTERNAL)
     );
-    // The empty payload is not a section: the presentation contract
-    // requires a drop instead.
     assert_eq!(decode_section(&[]), Err(abi::STATUS_INTERNAL));
 }

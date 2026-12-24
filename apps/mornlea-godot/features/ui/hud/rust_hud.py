@@ -126,7 +126,6 @@ class rust_hud(Control):
                     continue
                 if patch is None:
                     patch = Dictionary.new0()
-                # An empty dictionary removes one view. Omission retains its last value.
                 value = view.get("value")
                 if record.get("header").get("operation") == "Remove":
                     value = Dictionary.new0()

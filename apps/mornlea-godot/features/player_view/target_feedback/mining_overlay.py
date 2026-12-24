@@ -24,7 +24,6 @@ class mining_overlay(Node):
         self._material = None
         self._blocked = False
         self._warmup_callable = None
-        # Draw the shared material once during scene startup, before the first mining input.
         preview = self.get_node_or_null("PrepareCrack")
         if preview is None:
             return

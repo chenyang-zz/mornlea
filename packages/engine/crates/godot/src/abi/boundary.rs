@@ -218,14 +218,9 @@ impl BoundaryValue {
     }
 }
 
-/// A struct field that must be present (nullable fields still require the key).
 fn required<'a>(value: &'a BoundaryValue, name: &str) -> Result<&'a BoundaryValue, ClientError> {
     value.field(name).ok_or(ClientError::InvalidInput)
 }
-
-// ------------------------------------------------------------------
-// Canonical text and hex codecs
-// ------------------------------------------------------------------
 
 /// Decodes one canonical decimal `u64` text: nonempty, at most twenty
 /// ASCII digits, no sign, and no leading zero unless the value is zero.

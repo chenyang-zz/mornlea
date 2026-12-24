@@ -67,8 +67,6 @@ impl Gate {
                 .expect("gate lock");
             open = guard;
             if !*open && Instant::now() >= deadline {
-                // A broken flow parked forever; proceed so the missing
-                // assertions fail with a message instead of a hang.
                 break;
             }
         }
@@ -110,8 +108,6 @@ fn panicking_worker() -> MeshWorker {
     .expect("panicking worker starts")
 }
 
-/// Fixture quads shared with the decode tests: the bit-layout
-/// knowledge lives once in `TestQuad::pack`.
 fn stone_quad() -> u64 {
     TestQuad::default().pack()
 }
