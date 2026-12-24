@@ -81,6 +81,9 @@ impl IControl for MornleaHud {
             return;
         }
         let spectating = self.view.context.mode == Mode::Spectator;
+        if spectating && self.view.extras.hide_hud {
+            return;
+        }
         let action = if let Ok(key) = event.clone().try_cast::<InputEventKey>() {
             if key.is_ctrl_pressed() || key.is_alt_pressed() || key.is_meta_pressed() {
                 return;
@@ -183,7 +186,6 @@ impl MornleaHud {
     #[func]
     fn clear_hud(&mut self) {
         self.selection = Selection::default();
-        self.blocked = false;
         self.effects = Effects::default();
         self.view = Hud::default();
         self.refresh();
@@ -206,32 +208,39 @@ impl MornleaHud {
         }
     }
 
-    #[func]
-    fn apply_hud(&mut self, patch: VarDictionary) -> bool {
-        let Some(next) = self.view.updated(&patch) else {
-            return false;
-        };
-        if next.context.mode != self.view.context.mode || next.inventory.is_none() {
-            self.selection = Selection::default();
-        } else if let Some(bar) = next.inventory
-            && patch.contains_key("inventory")
-        {
-            let changed = self
-                .view
-                .inventory
-                .is_some_and(|old| old.selected != bar.selected);
-            self.selection.confirm(bar.selected, changed);
-        }
-        if self.view != next {
-            let pop = self.effects.transition(&self.view, &next);
-            self.view = next;
-            self.refresh();
-            if let Some(sound) = pop {
-                self.base_mut().emit_signal(
-                    "bubble_popped",
-                    &[sound.volume.to_variant(), sound.pitch.to_variant()],
-                );
+    #[func(gd_self)]
+    fn apply_hud(mut this: Gd<Self>, patch: VarDictionary) -> bool {
+        let pop = {
+            let mut guard = this.bind_mut();
+            let hud = &mut *guard;
+            let Some(next) = hud.view.updated(&patch) else {
+                return false;
+            };
+            if next.context.mode != hud.view.context.mode || next.inventory.is_none() {
+                hud.selection = Selection::default();
+            } else if let Some(bar) = next.inventory
+                && patch.contains_key("inventory")
+            {
+                let changed = hud
+                    .view
+                    .inventory
+                    .is_some_and(|old| old.selected != bar.selected);
+                hud.selection.confirm(bar.selected, changed);
             }
+            if hud.view != next {
+                let pop = hud.effects.transition(&hud.view, &next);
+                hud.view = next;
+                hud.refresh();
+                pop
+            } else {
+                None
+            }
+        };
+        if let Some(sound) = pop {
+            this.upcast_mut::<Control>().emit_signal(
+                "bubble_popped",
+                &[sound.volume.to_variant(), sound.pitch.to_variant()],
+            );
         }
         true
     }

@@ -172,8 +172,13 @@ func _run() -> void:
 func _extensions(canvas: Control, inventory: Dictionary, survival: Dictionary) -> void:
 	var choices: Array[int] = []
 	var bubbles: Array[Vector2] = []
+	var reentrant_ready: Array[bool] = []
 	canvas.connect("spectator_requested", func(id): choices.append(id))
-	canvas.connect("bubble_popped", func(v, p): bubbles.append(Vector2(v, p)))
+	canvas.connect("bubble_popped", func(v, p):
+		bubbles.append(Vector2(v, p))
+		canvas.call("reject_slot", 0)
+		reentrant_ready.append(bool(canvas.call("assets_ready")))
+	)
 	for invalid in [
 		{"vitals": {"max_health": 1}}, {"vitals": {"max_air": 0}},
 		{"context": {"mode": "invalid"}}, {"context": {"spectator": {"slots": [null]}}},
@@ -197,6 +202,11 @@ func _extensions(canvas: Control, inventory: Dictionary, survival: Dictionary) -
 	_key(KEY_9)
 	_key(KEY_9)
 	_check(not canvas.is_processing(), "Closing spectator menu left an animation")
+	_check(canvas.call("apply_hud", {"extras": {"hide_hud": true}}), "Hiding spectator HUD failed")
+	_key(KEY_1)
+	_mouse(MOUSE_BUTTON_MIDDLE)
+	_check(choices == [15], "Hidden HUD still accepted spectator input")
+	_check(canvas.call("apply_hud", {"extras": {}}), "Restoring spectator HUD failed")
 	survival.oxygen = 91
 	_check(canvas.call("apply_hud", {
 		"context": {}, "survival": survival, "inventory": inventory,
@@ -206,6 +216,7 @@ func _extensions(canvas: Control, inventory: Dictionary, survival: Dictionary) -
 	survival.armor_points = 9
 	canvas.call("apply_hud", {"survival": survival})
 	_check(bubbles.size() == 1, "Burst sound was missed or duplicated")
+	_check(reentrant_ready == [true], "Re-entrant HUD call inside bubble_popped failed")
 	var image := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
 	image.fill(Color.TEAL)
 	var texture := ImageTexture.create_from_image(image)

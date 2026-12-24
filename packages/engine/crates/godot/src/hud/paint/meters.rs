@@ -205,6 +205,15 @@ impl Painter<'_> {
     }
 
     fn meter_front_half(&mut self, tile: usize, x: f32, y: f32) {
+        if let Some(texture) = self.sprites.tiles.get(&tile) {
+            let size = texture.get_size();
+            self.canvas.draw_texture_rect_region(
+                texture,
+                rect(x, y, 5., 9.),
+                rect(0., 0., size.x * (5. / 9.), size.y),
+            );
+            return;
+        }
         self.canvas.draw_texture_rect_region(
             self.sheet,
             rect(x, y, 5., 9.),

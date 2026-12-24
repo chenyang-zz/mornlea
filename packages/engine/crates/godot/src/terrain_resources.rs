@@ -247,19 +247,13 @@ struct SectionEntry {
     surfaces: usize,
 }
 
-/// The decodable accounting snapshot of the table, in the worker-facts
-/// style: how many whole sections are live and how many mesh surfaces
-/// they hold. The pilot report's RID and mesh counts derive from these
-/// (two table-owned RIDs per section, surfaces live inside the mesh).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RendererFacts {
     pub(crate) sections: usize,
     pub(crate) surfaces: usize,
 }
 
-/// The structural identity of one live section for the bridge's summary
-/// surface: the coordinate, the recorded presentation revision, and how
-/// many non-empty surface classes the section's mesh carries.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SectionSummary {
     pub(crate) coord: SectionCoord,

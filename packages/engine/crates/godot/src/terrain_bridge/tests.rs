@@ -197,7 +197,7 @@ fn forget_fences_a_decode_already_in_flight() {
     let (send, receive) = mpsc::channel();
     let worker = MeshWorker::with_decode(Box::new(move |packed| {
         receive.recv_timeout(TEST_TIMEOUT).unwrap();
-        crate::quad_decode::decode_pilot_section(packed)
+        crate::quad_decode::decode_section(packed)
     }))
     .unwrap();
     let (renderer, script) = ScriptedBackend::scripted_renderer();
@@ -210,7 +210,7 @@ fn forget_fences_a_decode_already_in_flight() {
     terrain.present(owner(), &forget, mesh).unwrap();
     send.send(()).unwrap();
     let deadline = Instant::now() + TEST_TIMEOUT;
-    while terrain.stage.worker_facts().completed_jobs == 0 {
+    while terrain.pipeline.stage.worker_facts().completed_jobs == 0 {
         assert!(Instant::now() < deadline);
         thread::sleep(POLL_STEP);
     }

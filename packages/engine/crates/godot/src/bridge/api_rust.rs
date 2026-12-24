@@ -38,7 +38,7 @@ impl MornleaClientBridge {
     }
 
     #[func]
-    fn connect(
+    fn connect_core(
         &mut self,
         token: VarDictionary,
         endpoint: VarDictionary,

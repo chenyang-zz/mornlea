@@ -46,6 +46,17 @@ impl Art {
         };
         self.reticle_state.set(Some(next));
         region.set_visible(visible);
+        let Some(mut ink) = region.try_get_node_as::<Control>("Ink") else {
+            return;
+        };
+        let mut shader = ink
+            .get_material()
+            .and_then(|v| v.try_cast::<ShaderMaterial>().ok());
+        if let Some(shader) = shader.as_mut() {
+            let mask = self.sprites.get("crosshair");
+            shader.set_shader_parameter("custom", &mask.is_some().to_variant());
+            shader.set_shader_parameter("custom_mask", &mask.cloned().to_variant());
+        }
         if !visible {
             return;
         }
@@ -56,20 +67,13 @@ impl Art {
         // when the BackBufferCopy node itself has a transform.
         let area = Rect2::new(origin * layout.scale, Vector2::new(16., 33.) * layout.scale);
         region.set_rect(area);
-        let mut ink = region.get_node_as::<Control>("Ink");
         ink.set_position(area.position);
         ink.set_size(area.size);
-        let Some(mut shader) = ink
-            .get_material()
-            .and_then(|v| v.try_cast::<ShaderMaterial>().ok())
-        else {
+        let Some(mut shader) = shader else {
             return;
         };
         shader.set_shader_parameter("center_offset", &offset.to_variant());
         shader.set_shader_parameter("progress", &width.to_variant());
         shader.set_shader_parameter("ready_mark", &full.to_variant());
-        let mask = self.sprites.get("crosshair");
-        shader.set_shader_parameter("custom", &mask.is_some().to_variant());
-        shader.set_shader_parameter("custom_mask", &mask.cloned().to_variant());
     }
 }

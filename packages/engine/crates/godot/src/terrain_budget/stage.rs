@@ -265,13 +265,11 @@ impl TerrainBudgetStage {
         self.resets += 1;
     }
 
-    /// The live section inventory in coordinate order, forwarded to the
-    /// bridge's structural summary surface.
+    #[cfg(test)]
     pub(crate) fn section_summaries(&self) -> Vec<crate::terrain_resources::SectionSummary> {
         self.renderer.section_summaries()
     }
 
-    /// The pilot-report accounting snapshot; see [`TerrainBudgetFacts`].
     pub(crate) fn facts(&self) -> TerrainBudgetFacts {
         let renderer_facts = self.renderer.facts();
         TerrainBudgetFacts {

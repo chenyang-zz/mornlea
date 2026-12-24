@@ -14,13 +14,19 @@ from py4godot.classes.RenderingServer import RenderingServer
 
 @gdclass
 class mining_overlay(Node):
-    _mesh: Node
+    _mesh: Node | None
     _material: Object | None
     _blocked: bool
+    _warmup_callable: Callable | None
 
     def _ready(self) -> None:
-        # Draw the shared material once during scene startup, before the first mining input.
-        preview = self.get_node("PrepareCrack")
+        self._mesh = self.get_node_or_null("Crack")
+        self._material = None
+        self._blocked = False
+        self._warmup_callable = None
+        preview = self.get_node_or_null("PrepareCrack")
+        if preview is None:
+            return
         if DisplayServer.instance().get_name() == "headless":
             preview.queue_free()
             return
@@ -30,13 +36,32 @@ class mining_overlay(Node):
         )
         if error != 0:
             preview.queue_free()
+            return
+        self._warmup_callable = release
+
+    def _exit_tree(self) -> None:
+        self._release_warmup()
+        self._material = None
+        self._mesh = None
+
+    def _release_warmup(self) -> None:
+        if self._warmup_callable is not None:
+            server = RenderingServer.instance()
+            if server.is_connected("frame_post_draw", self._warmup_callable):
+                server.disconnect("frame_post_draw", self._warmup_callable)
+            self._warmup_callable = None
+        preview = self.get_node_or_null("PrepareCrack")
+        if preview is not None:
+            preview.queue_free()
 
     def validate_feature(self, feature_id: str) -> str:
         return "" if feature_id == "player_view" else "unexpected player-view feature ID"
 
     def bind_host(self, services_path: str) -> str:
         bridge = self.get_node_or_null(services_path)
-        self._mesh = self.get_node("Crack")
+        self._mesh = self.get_node_or_null("Crack")
+        if self._mesh is None:
+            return "the mining overlay mesh node is missing"
         material = self._mesh.call("get_material_override")
         if bridge is None or not isinstance(material, Object):
             return "the mining overlay cannot bind its material"
@@ -51,21 +76,25 @@ class mining_overlay(Node):
 
     def reset_feature(self, _epoch: int) -> None:
         self._blocked = False
-        self._mesh.call("set_visible", False)
+        if self._mesh is not None:
+            self._mesh.call("set_visible", False)
 
     def deactivate_feature(self) -> None:
-        self._mesh.call("set_visible", False)
+        self._release_warmup()
+        if self._mesh is not None:
+            self._mesh.call("set_visible", False)
         self._material = None
 
     def set_ui_blocked(self, blocked: bool) -> None:
         self._blocked = blocked
-        if blocked:
+        if blocked and self._mesh is not None:
             self._mesh.call("set_visible", False)
 
     def apply_player_view(self, frame: Any) -> None:
         records = frame.get("player-view")
         if not frame.get("admitted"):
-            self._mesh.call("set_visible", False)
+            if self._mesh is not None:
+                self._mesh.call("set_visible", False)
         elif records.size() == 1:
             self._apply_feedback(records.get(0).get("mining_feedback"))
 
@@ -89,6 +118,8 @@ class mining_overlay(Node):
         self._apply_feedback(feedback if admitted else None)
 
     def _apply_feedback(self, feedback: Any) -> None:
+        if self._mesh is None:
+            return
         if (
             self._blocked
             or feedback is None

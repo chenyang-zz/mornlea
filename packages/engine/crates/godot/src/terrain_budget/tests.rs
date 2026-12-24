@@ -433,20 +433,16 @@ fn terrain_budget_reset_cancels_drains_clears_and_restarts_on_a_fresh_epoch() {
 
 #[test]
 fn terrain_budget_metrics_record_bytes_durations_and_peaks_honestly() {
-    // A slowed decode worker makes prepare duration decidable: every
-    // decode provably takes at least the sleep, so the recorded sum
-    // must reach the number of sections times the sleep.
     const DECODE_FLOOR: Duration = Duration::from_millis(5);
     let (renderer, script) = ScriptedBackend::scripted_renderer();
     let worker = MeshWorker::with_decode(Box::new(move |packed: &[u64]| {
         thread::sleep(DECODE_FLOOR);
-        quad_decode::decode_pilot_section(packed)
+        quad_decode::decode_section(packed)
     }))
     .expect("slowed worker starts");
     let mut stage = TerrainBudgetStage::with_worker(worker, renderer);
     let camera = camera_at(0, 0);
 
-    // One pure-opaque section and one cutout+water section.
     submit_and_prepare(
         &mut stage,
         vec![

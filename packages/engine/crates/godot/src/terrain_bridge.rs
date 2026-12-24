@@ -7,7 +7,9 @@ use crate::abi;
 use crate::mesh_worker::{SectionId, Submit};
 use crate::quad_decode::QUAD_BYTES;
 use crate::terrain_budget::{CameraSection, FrameReport, TerrainBudgetStage};
-use crate::terrain_resources::{SectionCoord, SectionSummary};
+use crate::terrain_resources::SectionCoord;
+#[cfg(test)]
+use crate::terrain_resources::SectionSummary;
 
 pub(crate) const INGEST_DROP_LIMIT: usize = crate::terrain_budget::DROP_BUDGET_SECTIONS;
 
@@ -51,86 +53,54 @@ pub(crate) struct TerrainInputs {
     pub(crate) scenario: String,
 }
 
-pub(crate) struct BridgeTerrain {
+struct TerrainPipeline {
     stage: TerrainBudgetStage,
-    pub(crate) inputs: TerrainInputs,
     camera_dimension: u32,
     deferred: VecDeque<DeferredOp>,
     deferred_quad_bytes: usize,
+}
+
+pub(crate) struct BridgeTerrain {
+    pipeline: TerrainPipeline,
+    pub(crate) inputs: TerrainInputs,
     rust: Option<rust::Publication>,
 }
 
 impl BridgeTerrain {
     pub(crate) fn assemble(stage: TerrainBudgetStage, inputs: TerrainInputs) -> Self {
         Self {
-            stage,
+            pipeline: TerrainPipeline {
+                stage,
+                camera_dimension: 0,
+                deferred: VecDeque::new(),
+                deferred_quad_bytes: 0,
+            },
             inputs,
-            camera_dimension: 0,
-            deferred: VecDeque::new(),
-            deferred_quad_bytes: 0,
             rust: None,
         }
     }
 
     pub(crate) fn reset(&mut self) {
-        self.stage.reset();
+        self.pipeline.reset();
         self.rust = None;
-        self.deferred.clear();
-        self.deferred_quad_bytes = 0;
-        self.camera_dimension = 0;
     }
 
     pub(crate) fn facts(&self) -> crate::terrain_budget::TerrainBudgetFacts {
-        self.stage.facts()
+        self.pipeline.stage.facts()
     }
 
+    #[cfg(test)]
     pub(crate) fn section_summaries(&self) -> Vec<SectionSummary> {
-        self.stage.section_summaries()
+        self.pipeline.stage.section_summaries()
     }
+}
 
-    pub(crate) fn summary_json(&self) -> String {
-        let facts = self.facts();
-        let mut json = String::from("{\"status\":0,\"sections\":[");
-        for (index, summary) in self.section_summaries().iter().enumerate() {
-            if index > 0 {
-                json.push(',');
-            }
-            json.push_str(&format!(
-                "{{\"dimension\":{},\"x\":{},\"y\":{},\"z\":{},\"revision\":{},\"surfaces\":{}}}",
-                summary.coord.dimension,
-                summary.coord.x,
-                summary.coord.y,
-                summary.coord.z,
-                summary.revision,
-                summary.surfaces
-            ));
-        }
-        json.push_str(&format!(
-            "],\"facts\":{{\"epoch\":{},\"frames\":{},\"resets\":{},\"packed_input_bytes\":{},\
-\"expanded_output_bytes\":{},\"prepare_duration_ns\":{},\"upload_duration_ns\":{},\
-\"uploads_applied\":{},\"uploads_failed\":{},\"uploads_discarded\":{},\"reclaimed_sections\":{},\
-\"producer_drops_applied\":{},\"live_sections\":{},\"live_surfaces\":{},\"live_rids\":{},\
-\"peak_sections\":{},\"peak_surfaces\":{},\"peak_rids\":{}}}}}",
-            facts.epoch,
-            facts.frames,
-            facts.resets,
-            facts.packed_input_bytes,
-            facts.expanded_output_bytes,
-            facts.prepare_duration.as_nanos(),
-            facts.upload_duration.as_nanos(),
-            facts.uploads_applied,
-            facts.uploads_failed,
-            facts.uploads_discarded,
-            facts.reclaimed_sections,
-            facts.producer_drops_applied,
-            facts.live_sections,
-            facts.live_surfaces,
-            facts.live_rids,
-            facts.peak_sections,
-            facts.peak_surfaces,
-            facts.peak_rids
-        ));
-        json
+impl TerrainPipeline {
+    fn reset(&mut self) {
+        self.stage.reset();
+        self.deferred.clear();
+        self.deferred_quad_bytes = 0;
+        self.camera_dimension = 0;
     }
 
     fn replay_deferred(&mut self, summary: &mut TerrainIngestSummary) {
@@ -143,12 +113,12 @@ impl BridgeTerrain {
                         self.deferred_quad_bytes -= cost;
                         summary.upserts_replayed += 1;
                     }
-                    refused => {
-                        let packed = match refused {
-                            Submit::Full { packed } | Submit::Closed { packed } => packed,
-                            Submit::Queued => unreachable!("matched above"),
-                        };
+                    Submit::Full { packed } => {
                         self.deferred.push_front(DeferredOp::Upsert { id, packed });
+                        break;
+                    }
+                    Submit::Closed => {
+                        self.deferred_quad_bytes -= cost;
                         break;
                     }
                 },
@@ -179,11 +149,7 @@ impl BridgeTerrain {
                 summary.upserts_submitted += 1;
                 Ok(())
             }
-            refused => {
-                let packed = match refused {
-                    Submit::Full { packed } | Submit::Closed { packed } => packed,
-                    Submit::Queued => unreachable!("matched above"),
-                };
+            Submit::Full { packed } => {
                 if self.deferred_quad_bytes + cost > DEFERRED_QUAD_BYTES {
                     return Err(abi::STATUS_INSUFFICIENT_CAPACITY);
                 }
@@ -191,6 +157,7 @@ impl BridgeTerrain {
                 self.deferred.push_back(DeferredOp::Upsert { id, packed });
                 Ok(())
             }
+            Submit::Closed => Err(abi::STATUS_INVALID_STATE),
         }
     }
 

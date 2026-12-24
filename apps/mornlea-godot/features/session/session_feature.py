@@ -74,15 +74,6 @@ class session_feature(Control):
         self._reset_display()
         self._bridge = None
 
-    def request_connect(self, address: str) -> str:
-        if self._bridge is None:
-            return "the typed bridge service is not bound"
-        root = self.get_node_or_null("../..")
-        if root is None or not root.has_method("request_connect"):
-            return "the host connection handler is unavailable"
-        reply = root.call("request_connect", address)
-        return reply if isinstance(reply, str) else "Rust connection failed"
-
     def apply_rust_frame(self, frame: Any) -> str:
         """Observe the host's session without creating or polling another connection."""
         records = frame.get("session")

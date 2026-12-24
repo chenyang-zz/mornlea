@@ -110,6 +110,7 @@ class RemotePlayerFeatureTests(unittest.TestCase):
         )
         self.assertEqual(feature.active_count(), 0)
         self.assertEqual(slots[0].meta["mornlea_player_id"], "")
+        self.assertEqual(slots[0].meta["mornlea_dimension"], -1)
         self.assertEqual(slots[0].calls[-1], ("set_visible", False))
 
     def test_capacity_overflow_rejects_atomically(self) -> None:
@@ -159,6 +160,7 @@ class RemotePlayerFeatureTests(unittest.TestCase):
         self.assertEqual(feature.apply_rust_frame(rust_frame([], admitted=False)), "")
         self.assertEqual(feature.active_count(), 0)
         self.assertEqual(feature.last_callback_units(), 0)
+        self.assertEqual(slots[0].meta["mornlea_dimension"], -1)
         self.assertEqual(slots[0].calls[-1], ("set_visible", False))
 
         self.assertEqual(feature.apply_rust_frame(rust_frame([actor_record(2)])), "")
@@ -166,6 +168,7 @@ class RemotePlayerFeatureTests(unittest.TestCase):
         feature.reset_feature(2)
         self.assertEqual(feature.active_count(), 0)
         self.assertEqual(feature.last_callback_units(), 0)
+        self.assertEqual(slots[0].meta["mornlea_dimension"], -1)
         self.assertEqual(slots[0].calls[-1], ("set_visible", False))
 
 

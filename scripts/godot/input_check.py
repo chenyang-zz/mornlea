@@ -5,6 +5,7 @@ import json
 import math
 import pathlib
 import sys
+import typing
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -162,6 +163,18 @@ class InputContractTests(unittest.TestCase):
         self.assertFalse(json.loads(feature.rust_input())["actions"]["primary"])
         self.assertEqual(self.modes, [2, 0, 2, 0])
 
+    def test_brief_escape_tap_releases_cursor_during_input_event(self) -> None:
+        feature = self.make_feature()
+        self.join(feature)
+        self.assertEqual(self.modes, [2])
+        escape_tap = SimpleNamespace(
+            is_class=lambda name: name == "InputEventKey",
+            is_action_pressed=lambda name: name == "escape",
+        )
+        feature._input(escape_tap)
+        self.assertEqual(self.modes, [2, 0])
+        self.assertEqual(feature.rust_input(), "")
+
     def test_handled_hotbar_clicks_keep_cursor_visible_after_escape(self) -> None:
         feature = self.make_feature()
         self.join(feature)
@@ -218,6 +231,12 @@ class InputContractTests(unittest.TestCase):
         self.assertNotEqual(self.bind(feature, None), "")
         self.assertNotEqual(self.bind(feature, FakeServices(set())), "")
         self.assertEqual(self.bind(feature, FakeServices()), "")
+
+    def test_class_annotations_resolve_at_runtime_for_py4godot(self) -> None:
+        hints = typing.get_type_hints(
+            module.desktop_input_feature, globalns=vars(module)
+        )
+        self.assertIn("_window", hints)
 
 
 if __name__ == "__main__":

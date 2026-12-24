@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from py4godot.classes.Node import WindowView
+else:
+    WindowView = Any
 
 try:
     from py4godot.classes import gdclass
@@ -153,6 +155,13 @@ class desktop_input_feature(Node):
         return ""
 
     def _input(self, event: Any) -> None:
+        if (
+            self._captured
+            and hasattr(event, "is_action_pressed")
+            and event.is_action_pressed("escape")
+        ):
+            self.release_cursor()
+            return
         if not self._captured or not self._focused or not event.is_class("InputEventMouseMotion"):
             return
         delta = event.get_screen_relative()

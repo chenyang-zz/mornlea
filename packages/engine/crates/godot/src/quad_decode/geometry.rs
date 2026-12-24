@@ -79,37 +79,13 @@ pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {
     })
 }
 
-/// Classify one decoded quad for surface routing. Water is decided by
-/// stream origin alone, mirroring the two-stream producer contract;
-/// terrain-stream quads split into cutout by the material set and opaque
-/// otherwise. Stream purity itself is a producer invariant that Go never
-/// re-validates on upload, so a water-layer quad handed to the terrain
-/// stream classifies as opaque rather than being rejected.
-pub(crate) fn classify(quad: &DecodedQuad, stream: QuadStream) -> QuadClass {
-    match stream {
-        QuadStream::Water => QuadClass::Water,
-        QuadStream::Terrain => {
-            if cutout_material(quad.material) {
-                QuadClass::Cutout
-            } else {
-                QuadClass::Opaque
-            }
-        }
-    }
-}
-
-/// Peek which producer stream one packed quad belongs to by material
-/// alone. The old client ABI uploads sections as two upload streams
-/// before the GPU; the pilot's world family carries one combined payload
-/// per section, so the terrain worker re-runs the Go render scheduler's
-/// exact split (`q.Mat == assets.LayerWater`) here before classifying.
-/// This is a routing peek, not validation: it performs none of
-/// `decode_quad`'s rejection work.
-pub(crate) fn stream_of(packed: u64) -> QuadStream {
-    if ((packed >> SHIFT_MAT) & 0xFFFF) as u16 == WATER_MATERIAL {
-        QuadStream::Water
+pub(crate) fn classify(quad: &DecodedQuad) -> QuadClass {
+    if quad.material == WATER_MATERIAL {
+        QuadClass::Water
+    } else if cutout_material(quad.material) {
+        QuadClass::Cutout
     } else {
-        QuadStream::Terrain
+        QuadClass::Opaque
     }
 }
 

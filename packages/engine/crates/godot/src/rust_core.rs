@@ -128,20 +128,25 @@ impl CoreArena {
             terrain_frame: None,
             expected_scene: None,
         };
-        let index = if let Some(free) = self.slots.iter().position(Option::is_none) {
-            free
+        let (index, append) = if let Some(free) = self.slots.iter().position(Option::is_none) {
+            (free, false)
         } else {
-            self.slots.push(None);
-            self.generations.push(0);
-            self.slots.len() - 1
+            (self.slots.len(), true)
         };
-        let generation = self.generations[index] + 1;
-        self.generations[index] = generation;
-        self.slots[index] = Some(slot);
-        CoreTokenValue::new(
-            u32::try_from(index + 1).map_err(|_| ClientError::Capacity)?,
-            generation,
-        )
+        let slot_id = u32::try_from(index + 1).map_err(|_| ClientError::Capacity)?;
+        let current_generation = if append { 0 } else { self.generations[index] };
+        let generation = current_generation
+            .checked_add(1)
+            .ok_or(ClientError::Capacity)?;
+        let token = CoreTokenValue::new(slot_id, generation)?;
+        if append {
+            self.slots.push(Some(slot));
+            self.generations.push(generation);
+        } else {
+            self.slots[index] = Some(slot);
+            self.generations[index] = generation;
+        }
+        Ok(token)
     }
 
     /// The last successfully rendered whole-frame copy of one slot.
@@ -304,7 +309,7 @@ impl CoreArena {
         Ok(())
     }
 
-    /// Teardown visits every issued owner; refused closes keep their live tokens.
+    /// Teardown visits every issued owner; refused or panicking closes keep their live tokens.
     pub fn close_all(&mut self) -> Result<(), ClientError> {
         let mut failure = None;
         for index in 0..self.slots.len() {
@@ -315,7 +320,7 @@ impl CoreArena {
                 u32::try_from(index + 1).map_err(|_| ClientError::Capacity)?,
                 self.generations[index],
             )?;
-            if let Err(error) = self.close(token) {
+            if let Err(error) = guarded(|| self.close(token)) {
                 failure.get_or_insert(error);
             }
         }
@@ -369,6 +374,12 @@ impl CoreArena {
                 ),
             ),
         ]))
+    }
+}
+
+impl Drop for CoreArena {
+    fn drop(&mut self) {
+        let _ = self.close_all();
     }
 }
 

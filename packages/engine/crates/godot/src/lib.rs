@@ -185,7 +185,7 @@ mod tests {
             RUST_FACADE_METHODS,
             [
                 "open_core",
-                "connect",
+                "connect_core",
                 "submit_typed_input",
                 "step",
                 "pull_typed_frame",

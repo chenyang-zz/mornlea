@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use godot::classes::image::Format as ImageFormat;
@@ -16,10 +17,6 @@ use crate::terrain_resources::{
     TerrainMaterialResources, TerrainMaterials, TerrainRenderer, production_render_backend,
 };
 
-const GODOT_API_MAJOR: i64 = 4;
-const GODOT_API_MINOR: i64 = 7;
-const GODOT_RUST_VERSION: &str = "0.5.5";
-
 const ATLAS_MANIFEST_SCHEMA_VERSION: i64 = 1;
 const ATLAS_FORMAT: &str = "RGBA8";
 const ATLAS_LAYER_SIZE: i64 = 16;
@@ -33,6 +30,21 @@ pub(crate) const ATLAS_LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1
 pub(crate) struct TerrainAtlas {
     pub(crate) texture: Rid,
     pub(crate) pixels: PackedByteArray,
+    pub(crate) bound_materials: RefCell<Vec<Gd<ShaderMaterial>>>,
+}
+
+impl TerrainAtlas {
+    pub(crate) fn bind_material(&self, material: &Gd<ShaderMaterial>) {
+        let rid = material.get_rid();
+        if rid.is_invalid() {
+            return;
+        }
+        RenderingServer::singleton().material_set_param(rid, "atlas", &Variant::from(self.texture));
+        let mut bound = self.bound_materials.borrow_mut();
+        if !bound.iter().any(|existing| existing.get_rid() == rid) {
+            bound.push(material.clone());
+        }
+    }
 }
 
 impl Drop for TerrainAtlas {
@@ -41,7 +53,14 @@ impl Drop for TerrainAtlas {
             godot_error!("[mornlea-terrain] refusing off-main-thread atlas RID free");
             return;
         }
-        RenderingServer::singleton().free_rid(self.texture);
+        let mut server = RenderingServer::singleton();
+        for material in self.bound_materials.borrow_mut().drain(..) {
+            let rid = material.get_rid();
+            if rid.is_valid() {
+                server.material_set_param(rid, "atlas", &Variant::nil());
+            }
+        }
+        server.free_rid(self.texture);
     }
 }
 
@@ -59,7 +78,7 @@ pub(crate) const IDENTITY_METHODS: [&str; 5] = [
 #[cfg(test)]
 pub(crate) const RUST_FACADE_METHODS: [&str; 8] = [
     "open_core",
-    "connect",
+    "connect_core",
     "submit_typed_input",
     "step",
     "pull_typed_frame",
@@ -151,17 +170,17 @@ impl MornleaClientBridge {
 
     #[func]
     fn godot_api_major() -> i64 {
-        GODOT_API_MAJOR
+        i64::from(crate::GODOT_API_MAJOR)
     }
 
     #[func]
     fn godot_api_minor() -> i64 {
-        GODOT_API_MINOR
+        i64::from(crate::GODOT_API_MINOR)
     }
 
     #[func]
     fn godot_rust_version() -> GString {
-        GODOT_RUST_VERSION.into()
+        crate::GODOT_RUST_VERSION.into()
     }
 
     #[func]

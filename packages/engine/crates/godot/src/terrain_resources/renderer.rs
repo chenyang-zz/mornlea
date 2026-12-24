@@ -89,25 +89,11 @@ impl TerrainRenderer {
         self.surfaces = 0;
     }
 
-    /// The held section coordinates of one dimension, in coordinate
-    /// order. Cheap by construction: a filtered walk of the ordered map.
-    /// The budget stage consumes the iterator form in production; this
-    /// snapshot form serves the tests that pin exact coordinate sets.
     #[cfg(test)]
     pub(crate) fn sections_in_dimension(&self, dimension: u32) -> Vec<SectionCoord> {
-        self.sections
-            .keys()
-            .filter(|coord| coord.dimension == dimension)
-            .copied()
-            .collect()
+        self.sections_in_dimension_iter(dimension).collect()
     }
 
-    /// The held section coordinates of one dimension, in coordinate order,
-    /// without building a snapshot. The per-frame budget stage consumes
-    /// this for out-of-view reclamation: a `BTreeMap::range` prefix over
-    /// the dimension keeps the per-frame walk allocation-free and linear in
-    /// held sections, so per-frame consumption is never quadratic and never
-    /// copies the whole table into a throwaway `Vec`.
     pub(crate) fn sections_in_dimension_iter(
         &self,
         dimension: u32,
@@ -127,9 +113,7 @@ impl TerrainRenderer {
         self.sections.range(first..=last).map(|(coord, _)| *coord)
     }
 
-    /// The structural identity of one live section for the bridge's summary
-    /// surface: the coordinate, the recorded presentation revision, and how
-    /// many non-empty surface classes the section's mesh carries.
+    #[cfg(test)]
     pub(crate) fn section_summaries(&self) -> Vec<SectionSummary> {
         self.sections
             .iter()

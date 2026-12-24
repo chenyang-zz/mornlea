@@ -168,19 +168,11 @@ pub(crate) struct PreparedSection {
     pub(crate) outcome: Result<SectionGeometry, u32>,
 }
 
-/// The try-style answer of [`MeshWorker::try_submit`]. Submission never
-/// blocks and never drops work silently: the payload's ownership moves to
-/// the worker only on `Queued`, and every rejecting variant hands the
-/// bytes back untouched.
 #[derive(Debug)]
 pub(crate) enum Submit {
-    /// The job was queued; the worker now owns the payload bytes.
     Queued,
-    /// The pending queue is at its packed-byte bound; the payload is
-    /// returned so the caller can retry without re-copying.
     Full { packed: Vec<u64> },
-    /// The worker is closed; the payload is returned untouched.
-    Closed { packed: Vec<u64> },
+    Closed,
 }
 
 /// The try-style answer of [`MeshWorker::try_take`]. The consumer side of
@@ -197,19 +189,10 @@ pub(crate) enum Take {
     Closed,
 }
 
-/// The decode pipeline the worker runs per job. A boxed closure (not a
-/// fn pointer) so tests can close over deterministic coordination state;
-/// production always installs [`production_decode`].
 type DecodeFn = Box<dyn Fn(&[u64]) -> Result<SectionGeometry, u32> + Send>;
 
-/// Production decode pipeline: the frozen batch guard first, then the
-/// combined-payload decode. One section upsert is exactly one world-batch
-/// operation, so the guard's operation count is the literal `1` and the
-/// payload length is that operation's packed-quad total; this rejects a
-/// whole-batch-sized payload before any per-section decode spends work.
 fn production_decode(packed: &[u64]) -> Result<SectionGeometry, u32> {
-    quad_decode::check_world_batch(1, packed.len())?;
-    quad_decode::decode_pilot_section(packed)
+    quad_decode::decode_section(packed)
 }
 
 /// All mutable worker state, under one mutex so every cross-thread
@@ -315,7 +298,7 @@ impl MeshWorker {
         let cost = cost_bytes(packed.len());
         let mut state = lock_shared(&self.shared);
         if state.closed {
-            return Submit::Closed { packed };
+            return Submit::Closed;
         }
         if state.current_epoch.is_none_or(|current| epoch > current) {
             state.current_epoch = Some(epoch);
@@ -363,7 +346,7 @@ impl MeshWorker {
             ..
         } = &mut *state;
         pending.retain(|job| {
-            if job.epoch == epoch {
+            if job.epoch <= epoch {
                 discarded += 1;
                 *pending_bytes -= cost_bytes(job.packed.len());
                 false

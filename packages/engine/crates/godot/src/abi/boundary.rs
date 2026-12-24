@@ -218,21 +218,9 @@ impl BoundaryValue {
     }
 }
 
-/// A required struct field.
 fn required<'a>(value: &'a BoundaryValue, name: &str) -> Result<&'a BoundaryValue, ClientError> {
     value.field(name).ok_or(ClientError::InvalidInput)
 }
-
-/// An optional field: present-and-null and absent are both `None` only
-/// when the caller says null is legal; the facade carries every optional
-/// field explicitly, so a missing key is a shape error.
-fn optional<'a>(value: &'a BoundaryValue, name: &str) -> Result<&'a BoundaryValue, ClientError> {
-    value.field(name).ok_or(ClientError::InvalidInput)
-}
-
-// ------------------------------------------------------------------
-// Canonical text and hex codecs
-// ------------------------------------------------------------------
 
 /// Decodes one canonical decimal `u64` text: nonempty, at most twenty
 /// ASCII digits, no sign, and no leading zero unless the value is zero.

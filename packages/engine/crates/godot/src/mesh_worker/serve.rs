@@ -37,23 +37,19 @@ pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
         if state.closed {
             return;
         }
-        // The epoch filter — the single place old work is dropped: a
-        // superseded epoch (a newer session epoch became current) and a
-        // retired epoch (cancel_pending) both complete their decode but
-        // never surface.
-        let surfaced = state
-            .current_epoch
-            .is_some_and(|current| current == job.epoch)
-            && state
-                .retired_through
-                .is_none_or(|retired| job.epoch > retired);
-        if !surfaced {
-            continue;
-        }
         let cost = cost_bytes(job.packed.len());
         loop {
             if state.closed {
                 return;
+            }
+            let surfaced = state
+                .current_epoch
+                .is_some_and(|current| current == job.epoch)
+                && state
+                    .retired_through
+                    .is_none_or(|retired| job.epoch > retired);
+            if !surfaced {
+                break;
             }
             if state.completed_bytes + cost <= COMPLETED_BOUND_BYTES {
                 state.completed_bytes += cost;

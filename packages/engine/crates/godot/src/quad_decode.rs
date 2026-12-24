@@ -54,9 +54,6 @@ pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
 /// stays test-only until the Godot material routing consumes it.
 #[cfg(test)]
 pub(crate) const DOOR_MATERIAL: u16 = 55;
-/// Water material layer. The one layer the producer routes into the
-/// translucent water stream; the pilot's combined per-section payload is
-/// re-split on exactly this value (see [`stream_of`]).
 pub(crate) const WATER_MATERIAL: u16 = 28;
 /// Dry-farmland material layer; farmland is a constant-corner short block.
 /// Consumed by the test-only routing alarm set below.
@@ -190,20 +187,6 @@ pub(crate) struct DecodedQuad {
     pub(crate) shape: Shape,
 }
 
-/// Which producer stream a quad arrived on. The engine-facing client ABI
-/// uploads sections as two streams (opaque+cutout and water); the pilot's
-/// world family carries one combined payload per section that this module
-/// re-splits by material (see [`stream_of`]).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum QuadStream {
-    /// The opaque-plus-cutout stream of the two-stream producer contract.
-    Terrain,
-    /// The translucent water-surface stream.
-    Water,
-}
-
-/// The Godot surface a quad belongs to, mirroring design decision 5's
-/// separate opaque/cutout/water surfaces.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum QuadClass {
     Opaque,
@@ -239,7 +222,7 @@ const CU: [f32; 4] = [0.0, 1.0, 1.0, 0.0];
 const CV: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 mod geometry;
-pub(crate) use geometry::{classify, decode_quad, expand, stream_of};
+pub(crate) use geometry::{classify, decode_quad, expand};
 
 /// The expanded geometry of one surface class of one section.
 #[derive(Default, Debug, PartialEq)]
@@ -256,42 +239,15 @@ pub(crate) struct SectionGeometry {
     pub(crate) water: SurfaceGeometry,
 }
 
-/// Decode and expand one section payload from one explicit producer
-/// stream. Fail-closed: an empty payload (the presentation contract
-/// requires at least one quad per upsert), a payload above the frozen
-/// per-section quad limit, or any single invalid quad rejects the whole
-/// section without producing partial geometry. Test-pinned entry: the
-/// pilot's combined payload goes through `decode_pilot_section`, so this
-/// two-stream entry stays test-only until a pre-split consumer arrives.
-#[cfg(test)]
-pub(crate) fn decode_section(stream: QuadStream, quads: &[u64]) -> Result<SectionGeometry, u32> {
-    decode_split(quads, |_| stream)
-}
-
-/// Decode and expand one section payload of the pilot's combined world
-/// family layout, splitting each quad to its producer stream with
-/// [`stream_of`] before classification. This is the entry point the
-/// mesh-prepare worker uses for the pulled per-section payloads.
-pub(crate) fn decode_pilot_section(quads: &[u64]) -> Result<SectionGeometry, u32> {
-    decode_split(quads, stream_of)
-}
-
-/// Shared per-section decode loop: every quad is decoded fail-closed,
-/// classified through the caller's stream router, and expanded into the
-/// matching surface. Indices restart per surface, so each surface is an
-/// independent Godot mesh; the whole section decodes or none of it does.
-fn decode_split(quads: &[u64], route: impl Fn(u64) -> QuadStream) -> Result<SectionGeometry, u32> {
-    if quads.is_empty() {
-        return Err(abi::STATUS_INTERNAL);
-    }
-    if quads.len() > abi::MAX_SECTION_MESH_QUADS as usize {
+pub(crate) fn decode_section(quads: &[u64]) -> Result<SectionGeometry, u32> {
+    if quads.is_empty() || quads.len() > abi::MAX_SECTION_MESH_QUADS as usize {
         return Err(abi::STATUS_INTERNAL);
     }
     let mut geometry = SectionGeometry::default();
     for &packed in quads {
         let quad = decode_quad(packed)?;
         let expanded = expand(&quad);
-        let surface = match classify(&quad, route(packed)) {
+        let surface = match classify(&quad) {
             QuadClass::Opaque => &mut geometry.opaque,
             QuadClass::Cutout => &mut geometry.cutout,
             QuadClass::Water => &mut geometry.water,
@@ -303,21 +259,6 @@ fn decode_split(quads: &[u64], route: impl Fn(u64) -> QuadStream) -> Result<Sect
             .extend(QUAD_INDICES.map(|index| index + base));
     }
     Ok(geometry)
-}
-
-/// Check one world batch's operation and packed-quad totals against the
-/// frozen presentation limits before any per-section decode spends work:
-/// at least one and at most [`abi::MAX_WORLD_BATCH_OPERATIONS`] operations
-/// (upserts plus drops), and at most [`abi::MAX_WORLD_BATCH_QUADS`] packed
-/// quads in total.
-pub(crate) fn check_world_batch(operations: usize, packed_quads: usize) -> Result<(), u32> {
-    if operations == 0 || operations > abi::MAX_WORLD_BATCH_OPERATIONS as usize {
-        return Err(abi::STATUS_INTERNAL);
-    }
-    if packed_quads > abi::MAX_WORLD_BATCH_QUADS as usize {
-        return Err(abi::STATUS_INTERNAL);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

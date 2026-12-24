@@ -13,11 +13,7 @@ impl MornleaClientBridge {
             let atlas = self
                 .atlas_texture()
                 .map_err(|_| ClientError::InvalidState)?;
-            RenderingServer::singleton().material_set_param(
-                rid,
-                "atlas",
-                &Variant::from(atlas.texture),
-            );
+            atlas.bind_material(&material);
             self.terrain_atlas = Some(atlas);
             Ok(())
         })
@@ -32,63 +28,52 @@ impl MornleaClientBridge {
         water: GString,
         scenario_source: GString,
     ) -> VarDictionary {
-        let fail = |status: u32, detail: &str| {
+        let reply = |status: u32, detail: &str| {
             let mut result = VarDictionary::new();
             result.set("status", i64::from(status));
             result.set("detail", &GString::from(detail));
             result
         };
         if !Self::on_main_thread() {
-            return fail(
+            return reply(
                 abi::STATUS_INTERNAL,
                 "the terrain attach ran off the main thread",
             );
         }
-        let inputs = TerrainInputs {
-            opaque: opaque.to_string(),
-            cutout: cutout.to_string(),
-            water: water.to_string(),
-            scenario: scenario_source.to_string(),
-        };
-        if let Some(existing) = self.terrain.as_ref().map(|terrain| &terrain.inputs) {
-            if *existing == inputs {
-                let mut result = VarDictionary::new();
-                result.set("status", i64::from(abi::STATUS_OK));
-                result.set("detail", &GString::from(""));
-                return result;
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let inputs = TerrainInputs {
+                opaque: opaque.to_string(),
+                cutout: cutout.to_string(),
+                water: water.to_string(),
+                scenario: scenario_source.to_string(),
+            };
+            if let Some(existing) = self.terrain.as_ref().map(|terrain| &terrain.inputs) {
+                if *existing == inputs {
+                    return Ok(());
+                }
+                return Err((
+                    abi::STATUS_INVALID_STATE,
+                    "the terrain renderer is already attached with different resources".to_string(),
+                ));
             }
-            return fail(
-                abi::STATUS_INVALID_STATE,
-                "the terrain renderer is already attached with different resources",
-            );
-        }
-        match self.attach_terrain_resources(&inputs) {
-            Ok((terrain, atlas)) => {
-                self.terrain_atlas = Some(atlas);
-                self.terrain = Some(terrain);
-                let mut result = VarDictionary::new();
-                result.set("status", i64::from(abi::STATUS_OK));
-                result.set("detail", &GString::from(""));
-                result
-            }
-            Err((status, detail)) => fail(status, &detail),
+            let (terrain, atlas) = self.attach_terrain_resources(&inputs)?;
+            self.terrain_atlas = Some(atlas);
+            self.terrain = Some(terrain);
+            Ok(())
+        })) {
+            Ok(Ok(())) => reply(abi::STATUS_OK, ""),
+            Ok(Err((status, detail))) => reply(status, &detail),
+            Err(_) => reply(abi::STATUS_PANIC, "the terrain attach panicked"),
         }
     }
 
     #[func]
-    fn terrain_sections_json(&mut self) -> GString {
-        let summary = if Self::on_main_thread() {
-            self.terrain
-                .as_ref()
-                .map(BridgeTerrain::summary_json)
-                .ok_or(abi::STATUS_INVALID_STATE)
-        } else {
-            Err(abi::STATUS_INTERNAL)
-        };
-        match summary {
-            Ok(json) => GString::from(json.as_str()),
-            Err(word) => GString::from(format!("{{\"status\":{word}}}").as_str()),
-        }
+    fn terrain_detach(&mut self) -> bool {
+        abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.terrain = None;
+            Ok(())
+        })
+        .is_ok()
     }
 }
 
@@ -144,6 +129,7 @@ impl MornleaClientBridge {
             water: water.get_rid(),
         };
 
+        let bound_handles = [opaque.clone(), cutout.clone(), water.clone()];
         let renderer = TerrainRenderer::new(
             production_render_backend(
                 TerrainMaterialResources {
@@ -160,9 +146,8 @@ impl MornleaClientBridge {
         );
         let stage = TerrainBudgetStage::new(renderer)
             .map_err(|word| (word, "the terrain mesh worker could not start".to_string()))?;
-        let mut server = RenderingServer::singleton();
-        for material in [materials.opaque, materials.cutout, materials.water] {
-            server.material_set_param(material, "atlas", &Variant::from(atlas.texture));
+        for material in &bound_handles {
+            atlas.bind_material(material);
         }
         Ok((BridgeTerrain::assemble(stage, inputs.clone()), atlas))
     }
@@ -269,6 +254,7 @@ impl MornleaClientBridge {
         Ok(Rc::new(TerrainAtlas {
             texture: atlas,
             pixels,
+            bound_materials: RefCell::new(Vec::new()),
         }))
     }
 

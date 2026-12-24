@@ -40,7 +40,7 @@ impl Selection {
     }
 
     pub fn reject(&mut self, slot: usize) {
-        if let Some(i) = self.pending.iter().position(|v| *v == slot) {
+        if let Some(i) = self.pending.iter().rposition(|v| *v == slot) {
             self.pending.remove(i);
         }
     }
@@ -93,5 +93,18 @@ mod tests {
         assert!(s.pending.is_empty());
         s.request(2, 450);
         assert_eq!(s.target(6, 1600), 6);
+    }
+    #[test]
+    fn reject_removes_newest_matching_pending_slot() {
+        let mut s = Selection::default();
+        s.request(5, 100);
+        s.request(6, 110);
+        s.request(5, 120);
+        s.reject(5);
+        assert_eq!(s.target(4, 130), 6);
+        s.confirm(5, true);
+        assert_eq!(s.target(5, 140), 6);
+        s.confirm(6, true);
+        assert!(s.pending.is_empty());
     }
 }

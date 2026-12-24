@@ -14,7 +14,6 @@ use ::client::{
 use domain::{ChunkPos, Dimension};
 
 use super::api_rust::{present_terrain, retire_terrain};
-use super::{GODOT_API_MAJOR, GODOT_API_MINOR, GODOT_RUST_VERSION};
 use crate::abi::boundary::CoreOpenSpec;
 use crate::rust_core::CoreArena;
 use crate::terrain_bridge::{BridgeTerrain, TerrainInputs};
@@ -24,16 +23,12 @@ use crate::terrain_resources::render_script::ScriptedBackend;
 const TEST_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_STEP: Duration = Duration::from_millis(1);
 
-#[test]
-fn bridge_identity_matches_pinned_dependencies() {
-    assert_eq!((GODOT_API_MAJOR, GODOT_API_MINOR), (4, 7));
-    assert_eq!(GODOT_RUST_VERSION, "0.5.5");
-}
-
 struct StubState {
     epoch: SessionEpoch,
     frame_index: Cell<u64>,
     refuse_close: Cell<bool>,
+    panic_on_close: Cell<bool>,
+    close_calls: Cell<usize>,
     pending_changes: RefCell<Vec<TerrainRecord>>,
 }
 
@@ -47,6 +42,8 @@ impl StubEndpoint {
             epoch: SessionEpoch::try_new(1).unwrap(),
             frame_index: Cell::new(1),
             refuse_close: Cell::new(false),
+            panic_on_close: Cell::new(false),
+            close_calls: Cell::new(0),
             pending_changes: RefCell::new(Vec::new()),
         });
         (
@@ -133,6 +130,10 @@ impl ClientEndpoint for StubEndpoint {
     }
 
     fn close(&mut self) -> Result<(), ClientError> {
+        self.state.close_calls.set(self.state.close_calls.get() + 1);
+        if self.state.panic_on_close.get() {
+            panic!("close panic isolation probe");
+        }
         if self.state.refuse_close.get() {
             return Err(ClientError::Io);
         }
@@ -277,4 +278,30 @@ fn bridge_terrain_retires_only_after_ownership_ends_and_frees_on_drop() {
     assert!(terrain.is_none());
     assert!(script.live_ids().is_empty());
     assert!(!script.allocated().is_empty());
+}
+
+#[test]
+fn core_arena_close_all_isolates_panic_and_drop_closes_remaining_slots() {
+    let mut arena = CoreArena::new();
+    let (panicking_endpoint, panicking_state) = StubEndpoint::new();
+    let (healthy_endpoint, healthy_state) = StubEndpoint::new();
+    panicking_state.panic_on_close.set(true);
+
+    let first = arena
+        .open_with_endpoint(&open_spec(), Box::new(panicking_endpoint))
+        .unwrap();
+    let second = arena
+        .open_with_endpoint(&open_spec(), Box::new(healthy_endpoint))
+        .unwrap();
+
+    assert_eq!(arena.close_all(), Err(ClientError::Internal));
+    assert_eq!(panicking_state.close_calls.get(), 1);
+    assert_eq!(healthy_state.close_calls.get(), 1);
+    assert_eq!(arena.releases(), 1);
+    assert_eq!(arena.visible_frame(second), Err(ClientError::InvalidState));
+    assert!(arena.family_table(first).is_ok());
+
+    panicking_state.panic_on_close.set(false);
+    drop(arena);
+    assert_eq!(panicking_state.close_calls.get(), 2);
 }
