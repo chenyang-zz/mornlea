@@ -4,7 +4,6 @@
     "server_tick": "0",
     "states": [
       {
-        "grazing": 1,
         "health": 13,
         "id": "1",
         "position": [
@@ -20,7 +19,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 7,
         "id": "2",
         "position": [
@@ -39,4 +37,3 @@
   },
   "kind": "ok"
 }
-

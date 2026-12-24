@@ -1,11 +1,10 @@
 {
   "category": "packet",
-  "encoded_payload_digest": "sha256:35513fd068a01d50134519152e7f04492db8c07b3e493cc953bca226da07118f",
+  "encoded_payload_digest": "sha256:ba81c64984f064de656bbc6a68ba93174bf305a31b38df6c332ecabf84725d67",
   "fields": {
     "server_tick": "0",
     "states": [
       {
-        "grazing": 1,
         "health": 13,
         "id": "1",
         "position": [
@@ -21,7 +20,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 7,
         "id": "2",
         "position": [
@@ -40,4 +38,3 @@
   },
   "kind": "ok"
 }
-

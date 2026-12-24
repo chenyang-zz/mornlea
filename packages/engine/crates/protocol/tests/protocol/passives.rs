@@ -1,40 +1,3 @@
-//! The three passive-mob publication families: the common fallible surface,
-//! the closed grazing and reason rules, and the exact-record batch rule.
-//!
-//! `PassiveSpawn` (S/Play/26), `PassiveState` (S/Play/27) and
-//! `PassiveDespawn` (S/Play/28) publish the passive mob bodies one subscriber
-//! can see. All three carry a `u64` server tick and a one-byte record count,
-//! and all three admit exactly `1..=MAX_PASSIVE_RECORDS` records ordered by
-//! the checked domain `PassiveId`, which is a nonzero `u64` newtype: a zero ID
-//! is the absent form, so it cannot be constructed on the outbound surface and
-//! is refused at the identity boundary where it is read. No grazing behaviour,
-//! spawning rule or death-reason derivation is on this surface — those stay
-//! authority concerns — so the wire carries the observation, not the rule.
-//!
-//! The three records differ in exactly one field each, and the difference is
-//! the Go one: a spawn record carries the dimension and omits the velocity,
-//! because a dimension change always goes through a despawn/spawn pair, while
-//! a state record carries the velocity and omits the dimension, because the
-//! mirror already holds it from the spawn. Unlike a hostile record, neither
-//! carries a kind byte, because a passive mob is the only passive kind; the
-//! fixed strides are therefore 29, 38 and 9 bytes.
-//!
-//! The 64-record wire bound is the protocol budget and is admitted on all
-//! three families. The authority converges on a smaller live capacity of
-//! passive actors, which is a separate concern that never enters this packet
-//! layer: a future tightening of the live cap is an authority change and must
-//! not narrow what the wire admits.
-//!
-//! The batch length rule is the exact-remaining-length rule on both sides: the
-//! Go decoder rejects a payload whose remaining length is not exactly `count`
-//! records before it reads one, so a short and a padded payload answer at the
-//! same truncation boundary. This differs from the item drop batch, whose Go
-//! decoder accepts a long payload and answers the remainder as trailing bytes.
-//!
-//! The corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-
 use domain::PassiveId;
 use protocol::{
     MAX_PASSIVE_RECORDS, MAX_PASSIVE_SPAWN_RECORDS, MAX_PASSIVE_STATE_RECORDS,
@@ -63,23 +26,14 @@ const PASSIVE_SPAWN_WIRE: [u8; 67] = [
     0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x20, 0xc0, 0x14,
 ];
 
-/// The reviewed 85-byte PassiveState literal: tick 0, two records strictly
-/// ordered by ID, finite velocities, the health values 13 and 7, and the
-/// grazing boundaries 1 and 0. No dimension byte is present, so the record
-/// stride is 38.
-const PASSIVE_STATE_WIRE: [u8; 85] = [
+const PASSIVE_STATE_WIRE: [u8; 83] = [
     // tick 0 and the declared count of two records
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
-    // first record: ID 1, position (-0.0, 1.0, 2.0), velocity (-0.0, 0.25,
-    // 3.0), yaw 0.5, health 13, grazing 1
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f,
-    0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x40, 0x40,
-    0x00, 0x00, 0x00, 0x3f, 0x0d, 0x01,
-    // second record: ID 2, position (3.0, 4.0, 5.0), velocity (0.5, -1.25,
-    // 0.0), yaw -2.5, health 7, grazing 0
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40,
-    0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x20, 0xc0, 0x07, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
+    0x80, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x0d, 0x02, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00,
+    0xa0, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x20, 0xc0, 0x07,
 ];
 
 /// The reviewed 27-byte PassiveDespawn literal: tick 0 and the two strictly
@@ -130,7 +84,6 @@ fn state_record_one() -> PassiveStateRecord {
         velocity: [-0.0, 0.25, 3.0],
         yaw: 0.5,
         health: 13,
-        grazing: 1,
     }
 }
 
@@ -142,7 +95,6 @@ fn state_record_two() -> PassiveStateRecord {
         velocity: [0.5, -1.25, 0.0],
         yaw: -2.5,
         health: 7,
-        grazing: 0,
     }
 }
 
@@ -236,7 +188,6 @@ fn passive_state_bytes(tick: u64, records: &[PassiveStateRecord]) -> Vec<u8> {
         }
         wire.extend_from_slice(&record.yaw.to_bits().to_le_bytes());
         wire.push(record.health);
-        wire.push(record.grazing);
     }
     wire
 }
@@ -378,9 +329,7 @@ fn passive_state_round_trips_through_the_fallible_surface() {
     assert_eq!(decoded.states[0].id.get(), 1);
     assert_eq!(decoded.states[1].id.get(), 2);
     assert_eq!(decoded.states[0].health, 13);
-    assert_eq!(decoded.states[0].grazing, 1);
     assert_eq!(decoded.states[1].health, 7);
-    assert_eq!(decoded.states[1].grazing, 0);
 }
 
 #[test]
@@ -416,12 +365,12 @@ fn passive_spawn_omits_kind_and_state_omits_dimension() {
     // spawn record never carries, and neither carries a kind byte because a
     // passive mob has no category to publish.
     assert_eq!(PASSIVE_SPAWN_WIRE_BYTES, 8 + 4 + 12 + 4 + 1);
-    assert_eq!(PASSIVE_STATE_WIRE_BYTES, 8 + 12 + 12 + 4 + 1 + 1);
+    assert_eq!(PASSIVE_STATE_WIRE_BYTES, 8 + 12 + 12 + 4 + 1);
     assert_eq!(PASSIVE_DESPAWN_WIRE_BYTES, 8 + 1);
     assert_eq!(
         PASSIVE_STATE_WIRE_BYTES - PASSIVE_SPAWN_WIRE_BYTES,
-        9,
-        "the state record is the spawn record minus the dimension word plus the velocity words and the grazing bit, with no kind byte on either"
+        8,
+        "the state record is the spawn record minus the dimension word plus the velocity words, with no kind byte on either"
     );
 
     // The spawn's dimension is the four bytes after the identity, and the
@@ -430,12 +379,9 @@ fn passive_spawn_omits_kind_and_state_omits_dimension() {
     assert_eq!(&PASSIVE_SPAWN_WIRE[17..21], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(PASSIVE_SPAWN_WIRE.len(), 9 + 2 * 29);
     assert_eq!(PASSIVE_SPAWN_WIRE[9 + 29 - 1], 0x01);
-    // The state record begins its pose immediately after the identity, so the
-    // first position word is the same negative zero the spawn carries, and the
-    // record ends with the grazing bit rather than a kind byte.
     assert_eq!(&PASSIVE_STATE_WIRE[17..21], &[0x00, 0x00, 0x00, 0x80]);
-    assert_eq!(PASSIVE_STATE_WIRE.len(), 9 + 2 * 38);
-    assert_eq!(PASSIVE_STATE_WIRE[9 + 38 - 1], 0x01);
+    assert_eq!(PASSIVE_STATE_WIRE.len(), 9 + 2 * 37);
+    assert_eq!(PASSIVE_STATE_WIRE[9 + 37 - 1], 0x0d);
     // The despawn record ends with the reason byte.
     assert_eq!(PASSIVE_DESPAWN_WIRE.len(), 9 + 2 * 9);
     assert_eq!(PASSIVE_DESPAWN_WIRE[9 + 9 - 1], 0x00);
@@ -443,35 +389,7 @@ fn passive_spawn_omits_kind_and_state_omits_dimension() {
 }
 
 #[test]
-fn passive_grazing_and_reason_are_closed_pairs() {
-    // The grazing bit and the removal reason are both 0/1 wire tags. The two
-    // published values are admitted on every entry point and any other byte is
-    // refused at the enum boundary, which is the category the Go validator
-    // publishes for the same byte.
-    for grazing in [0u8, 1] {
-        let mut state_record = state_record_one();
-        state_record.grazing = grazing;
-        assert!(PassiveState::new(0, vec![state_record]).is_ok());
-    }
-    for grazing in [2u8, 3, 0xff] {
-        let mut state_record = state_record_one();
-        state_record.grazing = grazing;
-        assert_eq!(
-            PassiveState::new(0, vec![state_record]),
-            Err(ProtocolError::InvalidEnum),
-            "grazing {grazing} is refused at the enum boundary"
-        );
-        let mut batch = canonical_state();
-        batch.states[0].grazing = grazing;
-        assert_eq!(
-            batch.validate(),
-            Err(ProtocolError::InvalidEnum),
-            "grazing {grazing} survives into the encode path"
-        );
-        assert_eq!(batch.encoded_len(), Err(ProtocolError::InvalidEnum));
-        assert_eq!(batch.encode(), Err(ProtocolError::InvalidEnum));
-    }
-
+fn passive_reason_is_a_closed_pair() {
     for reason in [PASSIVE_DESPAWN_VANISHED, PASSIVE_DESPAWN_DIED] {
         let record = PassiveDespawnRecord {
             id: passive_id(1),
@@ -496,14 +414,6 @@ fn passive_grazing_and_reason_are_closed_pairs() {
         assert_eq!(batch.encode(), Err(ProtocolError::InvalidEnum));
     }
 
-    // The decode path answers at the same boundary: the grazing byte and the
-    // reason byte are the last byte of each record.
-    let mut state_grazing_two = PASSIVE_STATE_WIRE;
-    state_grazing_two[9 + 38 - 1] = 2;
-    assert_eq!(
-        PassiveState::decode(&state_grazing_two),
-        Err(ProtocolError::InvalidEnum)
-    );
     let mut despawn_reason_two = PASSIVE_DESPAWN_WIRE;
     despawn_reason_two[9 + 9 - 1] = 2;
     assert_eq!(
@@ -539,8 +449,6 @@ fn passive_health_span_is_one_to_twenty() {
         );
     }
 
-    // The decode path answers at the same boundary: the health byte precedes
-    // the grazing byte in the state record and closes the spawn record.
     let mut spawn_health_zero = PASSIVE_SPAWN_WIRE;
     spawn_health_zero[9 + 29 - 1] = 0;
     assert_eq!(
@@ -548,7 +456,7 @@ fn passive_health_span_is_one_to_twenty() {
         Err(ProtocolError::InvalidRange)
     );
     let mut state_health_above = PASSIVE_STATE_WIRE;
-    state_health_above[9 + 38 - 2] = 21;
+    state_health_above[9 + 37 - 1] = 21;
     assert_eq!(
         PassiveState::decode(&state_health_above),
         Err(ProtocolError::InvalidRange)
@@ -698,7 +606,7 @@ fn passive_batches_admit_the_full_record_ceiling() {
         8 + 1 + MAX_PASSIVE_STATE_RECORDS as usize * PASSIVE_STATE_WIRE_BYTES
     );
     let state_wire = state.encode().expect("encode the full state batch");
-    assert_eq!(state_wire.len(), 9 + 64 * 38);
+    assert_eq!(state_wire.len(), 9 + 64 * 37);
     assert_eq!(
         PassiveState::decode(&state_wire).expect("decode the full state batch"),
         state
@@ -724,7 +632,7 @@ fn passive_batches_admit_the_full_record_ceiling() {
     assert_eq!(MAX_PASSIVE_RECORDS, 64);
     // The fixed wire ceilings are the tick, the count and the full batch.
     assert_eq!(protocol::PASSIVE_SPAWN_MAX_WIRE_BYTES, 9 + 64 * 29);
-    assert_eq!(protocol::PASSIVE_STATE_MAX_WIRE_BYTES, 9 + 64 * 38);
+    assert_eq!(protocol::PASSIVE_STATE_MAX_WIRE_BYTES, 9 + 64 * 37);
     assert_eq!(protocol::PASSIVE_DESPAWN_MAX_WIRE_BYTES, 9 + 64 * 9);
 }
 
@@ -916,8 +824,6 @@ fn passive_spawn_invalid_value_wins_over_short_capacity() {
 
 #[test]
 fn passive_state_invalid_value_wins_over_short_capacity() {
-    let mut over_grazing = state_record_one();
-    over_grazing.grazing = 2;
     let mut over_velocity = state_record_one();
     over_velocity.velocity = [f32::NAN, 0.25, 3.0];
     let mut over_health = state_record_one();
@@ -929,16 +835,6 @@ fn passive_state_invalid_value_wins_over_short_capacity() {
         usize,
         Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
     )> = vec![
-        (
-            "state grazing is outside the closed pair",
-            ProtocolError::InvalidEnum,
-            PASSIVE_STATE_WIRE.len(),
-            Box::new(move |dst: &mut [u8]| {
-                let mut batch = canonical_state();
-                batch.states[0] = over_grazing;
-                batch.encode_into(dst)
-            }),
-        ),
         (
             "state velocity is not finite",
             ProtocolError::InvalidFloat,
@@ -1051,29 +947,8 @@ fn passive_despawn_invalid_value_wins_over_short_capacity() {
     }
 }
 
-/// The silent-encode red this node closes, quoted from the previous surface.
-///
-/// A record whose fields were public and mutable with no value gate on the
-/// encode path published whatever the caller wrote: the previous infallible
-/// `encode` trusted the constructor, so a spawn record mutated into a foreign
-/// dimension, health 21 or a zero identity after construction was published
-/// byte for byte, as were a descending pair and an empty batch. The health-21
-/// record published as
-/// `[00, 00, 00, 00, 00, 00, 00, 00, 01, 07, 00, 00, 00, 00, 00, 00, 00, 00,
-/// 00, 00, 00, 00, 00, 80, 3f, 00, 00, 00, 40, 00, 00, 40, 40, 00, 00, 00,
-/// 3f, 15]` — health 21 in the trailing byte — and the grazing-2 state record
-/// published `0a, 02` in its health and grazing bytes. A non-finite pose
-/// reached the primitive's own refusal, which the previous surface turned into
-/// a panic at its `expect`. The fallible surface turns every one of them into
-/// a value error before any capacity decision.
 #[test]
 fn passive_mutated_public_fields_are_never_published() {
-    let mut over_grazing = canonical_state();
-    over_grazing.states[0].grazing = 2;
-    assert_eq!(over_grazing.validate(), Err(ProtocolError::InvalidEnum));
-    assert_eq!(over_grazing.encoded_len(), Err(ProtocolError::InvalidEnum));
-    assert_eq!(over_grazing.encode(), Err(ProtocolError::InvalidEnum));
-
     let mut over_reason = canonical_despawn();
     over_reason.despawns[1].reason = 2;
     assert_eq!(over_reason.validate(), Err(ProtocolError::InvalidEnum));
@@ -1168,7 +1043,7 @@ fn passive_decode_rejects_every_proper_truncation() {
         );
     }
     let state = full_state().encode().expect("encode the full state batch");
-    for cut in [10usize, 9 + 38, 9 + 2 * 38 - 1, 9 + 64 * 38 - 1] {
+    for cut in [10usize, 9 + 37, 9 + 2 * 37 - 1, 9 + 64 * 37 - 1] {
         let error = PassiveState::decode(&state[..cut])
             .err()
             .unwrap_or_else(|| panic!("full state: truncation at {cut} bytes decoded"));

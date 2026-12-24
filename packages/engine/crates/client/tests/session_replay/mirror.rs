@@ -1233,7 +1233,6 @@ fn passive_state(tick: u64, id: PassiveId) -> ServerPacket {
                 velocity: [0.0, 0.0, 0.0],
                 yaw: 0.0,
                 health: 9,
-                grazing: 1,
             }],
         )
         .expect("passive state"),

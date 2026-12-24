@@ -1431,7 +1431,6 @@ fn projection_passive_lifecycle_events() {
                 velocity: body.motion.velocity(),
                 yaw: body.look.yaw(),
                 health: body.survival.health(),
-                grazing: false,
             })
             .unwrap(),
         ]
@@ -3134,24 +3133,16 @@ fn projection_chat_contract_issuer_capture_and_ray() {
     let base = RuleTunables::source_defaults();
     let far_reach = RuleTunables::try_new(
         base.physics(),
-        base.regen_delay_ticks(),
-        base.regen_interval_ticks(),
-        base.drown_interval_ticks(),
-        base.starvation_interval_ticks(),
-        base.regen_hunger_threshold(),
-        base.exhaustion_threshold_milli(),
         base.eating_ticks(),
         base.furnace_burn_ticks(),
         base.furnace_smelt_ticks(),
         base.fluid_delay(),
         base.random_attempts(),
-        base.crop_growth_percent(),
         40.0,
         base.eye_height(),
         base.drop_pickup_delay_ticks(),
         base.player_drop_pickup_delay_ticks(),
         base.drop_lifetime_ticks(),
-        base.drop_pickup_range(),
     )
     .unwrap();
     stage(&mut state, |context| {

@@ -107,7 +107,9 @@ fn resolve_mine_inner(
         .map_err(MiningResolveFailure::from_preflight)?;
         if harvestable {
             stacks.push(output_stack(
-                block_drop(observed.block).expect("registered container"),
+                block_drop(observed.block)
+                    .standard_item()
+                    .expect("registered container"),
                 1,
             ));
         }
@@ -116,59 +118,56 @@ fn resolve_mine_inner(
             key: chunk_key(basis.dimension, observed.pos),
             record,
         });
-    } else if is_door(observed.block) {
-        if harvestable {
-            stacks.push(output_stack(43, 1));
-        }
-    } else if is_bed(observed.block) {
-        if harvestable {
-            stacks.push(output_stack(46, 1));
-        }
-    } else if is_wild_grass(observed.block) {
-        let seed = view
-            .environment()
-            .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
-            .seed;
-        if harvest::short_grass(seed, u32::from(basis.dimension.get()), observed.pos) {
-            stacks.push(output_stack(34, 1));
-        }
-    } else if is_snow_layer(observed.block) {
-    } else if observed.block == LEAVES {
-        let seed = view
-            .environment()
-            .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
-            .seed;
-        if harvest::leaf_sapling(seed, u32::from(basis.dimension.get()), observed.pos) {
-            stacks.push(output_stack(57, 1));
-        }
-    } else if harvestable && spec.drops_without_silk_touch {
-        let item = block_drop(observed.block)
-            .ok_or(MiningResolveFailure::Refused(RejectReason::ProtectedBlock))?;
-        let seed = view
-            .environment()
-            .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
-            .seed;
-        let dimension = u32::from(basis.dimension.get());
-        match observed.block {
-            44 => {
-                let (wheat, seeds) = harvest::wheat(seed, view.tick(), dimension, observed.pos);
-                stacks.push(output_stack(item, wheat));
-                stacks.push(output_stack(34, seeds));
-            }
-            53 => {
-                stacks.push(output_stack(
-                    item,
-                    harvest::potato(seed, view.tick(), dimension, observed.pos),
-                ));
-                if harvest::poison_potato(seed, view.tick(), dimension, observed.pos) {
-                    stacks.push(output_stack(42, 1));
+    } else {
+        match block_drop(observed.block) {
+            BlockDrop::ShortGrassSeeds => {
+                let seed = view
+                    .environment()
+                    .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+                    .seed;
+                if harvest::short_grass(seed, u32::from(basis.dimension.get()), observed.pos) {
+                    stacks.push(output_stack(ITEM_WHEAT_SEEDS, 1));
                 }
             }
-            61 => stacks.push(output_stack(
-                item,
-                harvest::carrot(seed, view.tick(), dimension, observed.pos),
-            )),
-            _ => stacks.push(output_stack(item, 1)),
+            BlockDrop::LeavesSapling => {
+                let seed = view
+                    .environment()
+                    .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+                    .seed;
+                if harvest::leaf_sapling(seed, u32::from(basis.dimension.get()), observed.pos) {
+                    stacks.push(output_stack(ITEM_SAPLING, 1));
+                }
+            }
+            BlockDrop::Standard(item) if harvestable && spec.drops_without_silk_touch => {
+                let seed = view
+                    .environment()
+                    .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+                    .seed;
+                let dimension = u32::from(basis.dimension.get());
+                match observed.block {
+                    WHEAT_MATURE => {
+                        let (wheat, seeds) =
+                            harvest::wheat(seed, view.tick(), dimension, observed.pos);
+                        stacks.push(output_stack(item, wheat));
+                        stacks.push(output_stack(ITEM_WHEAT_SEEDS, seeds));
+                    }
+                    POTATO_MATURE => {
+                        stacks.push(output_stack(
+                            item,
+                            harvest::potato(seed, view.tick(), dimension, observed.pos),
+                        ));
+                        if harvest::poison_potato(seed, view.tick(), dimension, observed.pos) {
+                            stacks.push(output_stack(ITEM_POISONOUS_POTATO, 1));
+                        }
+                    }
+                    CARROT_MATURE => stacks.push(output_stack(
+                        item,
+                        harvest::carrot(seed, view.tick(), dimension, observed.pos),
+                    )),
+                    _ => stacks.push(output_stack(item, 1)),
+                }
+            }
+            BlockDrop::Standard(_) | BlockDrop::None => {}
         }
     }
     let patch = wear_selected_tool(&inventory, observed.block)

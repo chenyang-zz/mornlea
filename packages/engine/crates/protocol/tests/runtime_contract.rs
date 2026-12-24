@@ -3446,7 +3446,6 @@ fn passive_state_round_trip_preserves_batch_bytes() {
                 velocity: [0.5, -1.25, 0.0],
                 yaw: 1.25,
                 health: 13,
-                grazing: 1,
             },
             protocol::PassiveStateRecord {
                 id: passive_id(9),
@@ -3454,14 +3453,13 @@ fn passive_state_round_trip_preserves_batch_bytes() {
                 velocity: [0.0, 0.0, 0.0],
                 yaw: -2.5,
                 health: 20,
-                grazing: 0,
             },
         ],
     )
     .expect("state");
     let payload = state.encode().expect("encode");
     assert_eq!(protocol::PassiveState::PACKET_ID, 27);
-    assert_eq!(payload.len(), 8 + 1 + 2 * 38);
+    assert_eq!(payload.len(), 8 + 1 + 2 * 37);
     assert_eq!(&payload[..8], &0x0102_0304_0506_0708u64.to_le_bytes());
     assert_eq!(payload[8], 2);
     assert_eq!(&payload[9..17], &[0x07, 0, 0, 0, 0, 0, 0, 0]);
@@ -3474,11 +3472,8 @@ fn passive_state_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[37..41], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[41..45], &[0x00, 0x00, 0xa0, 0x3f]);
     assert_eq!(payload[45], 13);
-    assert_eq!(payload[46], 1);
-    // The second record starts one fixed 38-byte stride later.
-    assert_eq!(&payload[47..55], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(payload[83], 20);
-    assert_eq!(payload[84], 0);
+    assert_eq!(&payload[46..54], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(payload[82], 20);
     assert_eq!(
         protocol::PassiveState::decode(&payload).expect("decode"),
         state
@@ -3493,7 +3488,6 @@ fn passive_state_rejects_invalid_records_and_malformed_payload() {
         velocity: [0.0, 0.0, 0.0],
         yaw: 0.5,
         health: 10,
-        grazing: 0,
     };
 
     let mut bad_velocity = record;
@@ -3502,9 +3496,7 @@ fn passive_state_rejects_invalid_records_and_malformed_payload() {
     bad_health.health = 0;
     let mut over_health = record;
     over_health.health = 21;
-    let mut bad_grazing = record;
-    bad_grazing.grazing = 2;
-    for bad in [bad_velocity, bad_health, over_health, bad_grazing] {
+    for bad in [bad_velocity, bad_health, over_health] {
         assert!(
             protocol::PassiveState::new(1, vec![bad]).is_err(),
             "accepted invalid passive state record"
@@ -3515,7 +3507,7 @@ fn passive_state_rejects_invalid_records_and_malformed_payload() {
     // A zero identity is refused where the identity is read, because the
     // checked domain `PassiveId` has no zero form to construct.
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
-    zero_id.extend_from_slice(&[0u8; 38]);
+    zero_id.extend_from_slice(&[0u8; 37]);
     assert_eq!(
         protocol::PassiveState::decode(&zero_id),
         Err(protocol::ProtocolError::InvalidIdentity)
@@ -3547,11 +3539,6 @@ fn passive_state_rejects_invalid_records_and_malformed_payload() {
     let mut over = payload.clone();
     over[8] = protocol::MAX_PASSIVE_RECORDS + 1;
     assert!(protocol::PassiveState::decode(&over).is_err());
-    // A grazing byte outside 0/1 is a range violation the Go decoder reports
-    // after the last field, not a silently accepted boolean.
-    let mut bad_grazing_payload = payload.clone();
-    bad_grazing_payload[46] = 2;
-    assert!(protocol::PassiveState::decode(&bad_grazing_payload).is_err());
 }
 
 #[test]

@@ -85,7 +85,6 @@ pub(super) fn actor_detail(detail: &::client::presentation::frame::ActorDetail) 
         ),
         ActorDetail::Passive {
             health,
-            grazing,
             despawn_reason,
         } => BoundaryValue::tagged(
             "Passive",
@@ -93,10 +92,6 @@ pub(super) fn actor_detail(detail: &::client::presentation::frame::ActorDetail) 
                 (
                     "health",
                     health.map_or(BoundaryValue::Null, |v| BoundaryValue::Int(i64::from(v))),
-                ),
-                (
-                    "grazing",
-                    grazing.map_or(BoundaryValue::Null, |v| BoundaryValue::Int(i64::from(v))),
                 ),
                 (
                     "despawn_reason",

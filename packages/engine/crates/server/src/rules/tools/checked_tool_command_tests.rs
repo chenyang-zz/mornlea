@@ -161,24 +161,16 @@ fn checked_tool_trace_capacity_contract_example() {
     let d = RuleTunables::source_defaults();
     let tunables = RuleTunables::try_new(
         d.physics(),
-        d.regen_delay_ticks(),
-        d.regen_interval_ticks(),
-        d.drown_interval_ticks(),
-        d.starvation_interval_ticks(),
-        d.regen_hunger_threshold(),
-        d.exhaustion_threshold_milli(),
         d.eating_ticks(),
         d.furnace_burn_ticks(),
         d.furnace_smelt_ticks(),
         d.fluid_delay(),
         d.random_attempts(),
-        d.crop_growth_percent(),
         600.0,
         d.eye_height(),
         d.drop_pickup_delay_ticks(),
         d.player_drop_pickup_delay_ticks(),
         d.drop_lifetime_ticks(),
-        d.drop_pickup_range(),
     )
     .unwrap();
     context

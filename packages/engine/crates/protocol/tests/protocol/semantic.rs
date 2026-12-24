@@ -663,7 +663,6 @@ fn domain_passive_state(count: usize) -> DomainPassiveState {
                 velocity: velocity(),
                 yaw: -1.5,
                 health: 7,
-                grazing: index % 2 == 0,
             })
             .expect("a passive state record")
         })

@@ -4,7 +4,6 @@
     "server_tick": "0",
     "states": [
       {
-        "grazing": 0,
         "health": 10,
         "id": "1",
         "position": [
@@ -20,7 +19,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "2",
         "position": [
@@ -36,7 +34,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "3",
         "position": [
@@ -52,7 +49,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "4",
         "position": [
@@ -68,7 +64,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "5",
         "position": [
@@ -84,7 +79,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "6",
         "position": [
@@ -100,7 +94,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "7",
         "position": [
@@ -116,7 +109,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "8",
         "position": [
@@ -132,7 +124,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "9",
         "position": [
@@ -148,7 +139,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "10",
         "position": [
@@ -164,7 +154,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "11",
         "position": [
@@ -180,7 +169,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "12",
         "position": [
@@ -196,7 +184,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "13",
         "position": [
@@ -212,7 +199,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "14",
         "position": [
@@ -228,7 +214,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "15",
         "position": [
@@ -244,7 +229,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "16",
         "position": [
@@ -260,7 +244,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "17",
         "position": [
@@ -276,7 +259,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "18",
         "position": [
@@ -292,7 +274,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "19",
         "position": [
@@ -308,7 +289,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "20",
         "position": [
@@ -324,7 +304,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "21",
         "position": [
@@ -340,7 +319,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "22",
         "position": [
@@ -356,7 +334,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "23",
         "position": [
@@ -372,7 +349,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "24",
         "position": [
@@ -388,7 +364,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "25",
         "position": [
@@ -404,7 +379,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "26",
         "position": [
@@ -420,7 +394,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "27",
         "position": [
@@ -436,7 +409,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "28",
         "position": [
@@ -452,7 +424,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "29",
         "position": [
@@ -468,7 +439,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "30",
         "position": [
@@ -484,7 +454,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "31",
         "position": [
@@ -500,7 +469,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "32",
         "position": [
@@ -516,7 +484,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "33",
         "position": [
@@ -532,7 +499,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "34",
         "position": [
@@ -548,7 +514,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "35",
         "position": [
@@ -564,7 +529,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "36",
         "position": [
@@ -580,7 +544,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "37",
         "position": [
@@ -596,7 +559,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "38",
         "position": [
@@ -612,7 +574,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "39",
         "position": [
@@ -628,7 +589,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "40",
         "position": [
@@ -644,7 +604,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "41",
         "position": [
@@ -660,7 +619,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "42",
         "position": [
@@ -676,7 +634,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "43",
         "position": [
@@ -692,7 +649,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "44",
         "position": [
@@ -708,7 +664,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "45",
         "position": [
@@ -724,7 +679,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "46",
         "position": [
@@ -740,7 +694,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "47",
         "position": [
@@ -756,7 +709,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "48",
         "position": [
@@ -772,7 +724,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "49",
         "position": [
@@ -788,7 +739,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "50",
         "position": [
@@ -804,7 +754,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "51",
         "position": [
@@ -820,7 +769,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "52",
         "position": [
@@ -836,7 +784,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "53",
         "position": [
@@ -852,7 +799,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "54",
         "position": [
@@ -868,7 +814,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "55",
         "position": [
@@ -884,7 +829,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "56",
         "position": [
@@ -900,7 +844,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "57",
         "position": [
@@ -916,7 +859,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "58",
         "position": [
@@ -932,7 +874,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "59",
         "position": [
@@ -948,7 +889,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "60",
         "position": [
@@ -964,7 +904,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "61",
         "position": [
@@ -980,7 +919,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "62",
         "position": [
@@ -996,7 +934,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "63",
         "position": [
@@ -1012,7 +949,6 @@
         "yaw": "3f000000"
       },
       {
-        "grazing": 0,
         "health": 10,
         "id": "64",
         "position": [
@@ -1031,4 +967,3 @@
   },
   "kind": "ok"
 }
-

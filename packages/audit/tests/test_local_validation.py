@@ -240,6 +240,25 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
     docs = run("macos-arm64")
     assert "make\tgodot-project-check" in docs and "make\tgodot-smoke" not in docs
 
+    (tmp_path / "scripts/ci/local-check.sh").write_text(
+        (tmp_path / "scripts/ci/local-check.sh").read_text() + "\n"
+    )
+    git("add", "scripts/ci/local-check.sh")
+    git("commit", "-m", "test: touch script")
+    (tmp_path / "README.md").write_text("dirty docs")
+    dirty_docs = run("macos-arm64")
+    assert (
+        "make\tgodot-project-check" in dirty_docs
+        and "make\tgodot-smoke" not in dirty_docs
+    )
+    (tmp_path / "README.md").write_text("docs")
+    os.environ["MORNLEA_VALIDATION_BASE"] = "HEAD^"
+    try:
+        override = run("macos-arm64")
+    finally:
+        os.environ.pop("MORNLEA_VALIDATION_BASE", None)
+    assert "make\tgodot-smoke" in override
+
 
 def test_changed_checks_select_only_affected_files(
     repo_root: Path, tmp_path: Path, monkeypatch
@@ -340,7 +359,7 @@ def test_changed_checks_select_only_affected_files(
     mixed = preview()
     assert "test_documentation.py" in mixed and "test_new case.py" in mixed
     assert "-p server --test server_contract" in mixed and "--workspace" not in mixed
-    assert mixed.index("make rust\n") < mixed.index("cargo test")
+    assert "make rust" not in mixed
     assert "--lib" not in mixed and "pnpm" not in mixed
 
 
@@ -359,7 +378,7 @@ def test_short_crate_names_in_changed_checks(repo_root: Path, monkeypatch):
         assert ("packages/engine", ["cargo", "test", "--locked", "-p", package]) in plan
 
 
-def test_server_go_helpers_prepare_native_libraries(
+def test_server_targets_run_without_legacy_make_rust(
     repo_root: Path, tmp_path: Path, monkeypatch
 ):
     import runpy
@@ -368,10 +387,13 @@ def test_server_go_helpers_prepare_native_libraries(
     checks = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))[
         "rust_checks"
     ]
-    for targets in [{""}, {"", "server_contract", "server_replay"}]:
+    for targets in [
+        {""},
+        {"", "server_contract", "server_replay"},
+        {"persistence_failure"},
+    ]:
         commands = list(checks("server", targets))
-        assert commands[0] == (".", ["make", "rust"])
-        assert commands.count(commands[0]) == 1
+        assert (".", ["make", "rust"]) not in commands
     assert list(checks("server", {"persistence_failure"})) == [
         (
             "packages/engine",
@@ -386,8 +408,6 @@ def test_server_go_helpers_prepare_native_libraries(
             ],
         )
     ]
-    replay = list(checks("server", {"server_replay"}))
-    assert (".", ["make", "rust"]) not in replay
 
 
 def test_fluid_changes_select_the_server_replay(repo_root: Path, monkeypatch):

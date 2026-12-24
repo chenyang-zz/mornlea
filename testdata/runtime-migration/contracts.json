@@ -763,7 +763,6 @@
         "domain.event/1/passive-state-non-finite-yaw",
         "domain.event/1/passive-state-reversed",
         "domain.event/1/passive-state-seed",
-        "domain.event/1/passive-state-unknown-grazing",
         "domain.event/1/passive-state-zero-id",
         "domain.event/1/passive-state-zero-tick",
         "domain.event/1/place-block-succeeded-acknowledged-sequence",
@@ -1687,7 +1686,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/native/contracts/pathfind.rs",
-          "sha256": "sha256:d57ba4aa2f49b09811697c686704465ca4a94bdbf7a7aa612dcb61f4fc53ac8d"
+          "sha256": "sha256:1dc9625b36870b455301e959c51bd887e108039a6a9d10e7fd8ed74209141c88"
         },
         {
           "path": "packages/engine/crates/engine/src/native/mod.rs",
@@ -1707,11 +1706,11 @@
         },
         {
           "path": "packages/engine/crates/engine/src/pathfind/classify.rs",
-          "sha256": "sha256:1ef039da82207418fe659790f3995d6d45881196d7c205ad84af5c0d151d4f07"
+          "sha256": "sha256:eadb8fdbaa0a09bb7b7a43d1dfdacec56b5876e7ae232d329d3ca90d5bd14ec0"
         },
         {
           "path": "packages/engine/crates/engine/src/pathfind/expand.rs",
-          "sha256": "sha256:f4cf1c66a85f389d026b8b74c889818c20f6964197dcb2af74881bf5d2f23756"
+          "sha256": "sha256:d4d5a29e9a48ece3011fe88f9899862c740aa4ae90492429e7e1e4f2b96c690e"
         },
         {
           "path": "packages/engine/crates/engine/src/pathfind/heap.rs",
@@ -3483,12 +3482,10 @@
         "protocol.server.PassiveState/current/decode-count-above",
         "protocol.server.PassiveState/current/decode-count-sixty-four",
         "protocol.server.PassiveState/current/decode-duplicate-ids",
-        "protocol.server.PassiveState/current/decode-grazing-two",
         "protocol.server.PassiveState/current/decode-id-zero",
         "protocol.server.PassiveState/current/decode-nan-velocity",
         "protocol.server.PassiveState/current/decode-trailing-byte",
         "protocol.server.PassiveState/current/decode-valid",
-        "protocol.server.PassiveState/current/encode-grazing-two",
         "protocol.server.PassiveState/current/encode-valid"
       ]
     },
@@ -12158,12 +12155,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-duplicate.input.json",
-        "sha256": "sha256:c65103db5f0fd7b05c5ccd69092f686a392385aba7fe5219df6dc3c40288bdd8"
+        "sha256": "sha256:2be8c079dd5bd916c52193b0013a5824eff973eabef513cb98bde1f04c0e6532"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-duplicate.expected.json",
-        "sha256": "sha256:71933cb54f38013e1a310270f434654f001348a3c2877c0ac55eccd9f1d20861"
+        "sha256": "sha256:ebcd6eb92ac476f63e86288bc915d45763b4ebc8c8db293c2aaeadf2cbbab5ad"
       },
       "checkpoints": [
         "0"
@@ -12196,12 +12193,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-one.input.json",
-        "sha256": "sha256:6bc2d2ef903fde1441d530e51145d17cd355d1aeea26febd5c6dc551f014e831"
+        "sha256": "sha256:561c5503277871ac541cc2a265e11a36eb3c4fccf1eaa96aabd80ad298afd8d1"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-one.expected.json",
-        "sha256": "sha256:d79a3f31cfad8071f90c2d1625f5382a396674680db72fe92cc4ae596852bdd9"
+        "sha256": "sha256:2859f339f433c994c9aa4599e53233d9cbf044a26e1f79cbfd28a9c68ad62c62"
       },
       "checkpoints": [
         "0"
@@ -12215,12 +12212,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-twenty.input.json",
-        "sha256": "sha256:fdf106be802425c516dcb72983af19412852d072bcad011f497d535c7f14dee4"
+        "sha256": "sha256:6d7dab820454002c492bf4f83a0153f8b8da55b65583fd718de2d47c84a8ff4f"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-twenty.expected.json",
-        "sha256": "sha256:0efae313f043cdec323cdd569357b75b83ec6ada0c6b748902eb600acc722eab"
+        "sha256": "sha256:31830bd427fe6a518c578b8f2cfd27a339ff9cc6576ef3701a5d4846fd723eca"
       },
       "checkpoints": [
         "0"
@@ -12234,12 +12231,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-twenty-one.input.json",
-        "sha256": "sha256:14db9fdf86d3dd3c8bdb59a20a310449db83edd1e355cb5bbe9078d149a3da20"
+        "sha256": "sha256:9b00c1b353fd0c12d609bc04903f98e2157de838d9a810eb82faaf0f7d5fa549"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-twenty-one.expected.json",
-        "sha256": "sha256:b9b6b373acaac4f0193b7a65b1d11ecd5fc698c87d76a04f153681c572c79915"
+        "sha256": "sha256:b23bc4a8fb3378e791c7792dd6ff3fad4459883befc182caff06cc42eac52b9d"
       },
       "checkpoints": [
         "0"
@@ -12253,12 +12250,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-zero.input.json",
-        "sha256": "sha256:c0b569553043dd4e9c6497c41f212db7857e9856a8ccfc2daec0ee8070d9a41d"
+        "sha256": "sha256:856c9ea0f6a3853a4abb3a417064859026ac1dd6a068579256339b6cee0ee51c"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-health-zero.expected.json",
-        "sha256": "sha256:2ae97b083d4e7ac7606269861a58064b55e3b98f27941cf13d59101e61e319ea"
+        "sha256": "sha256:54c04a36cc3bb04ab90681727bb75c4b4c32a0ce4c287ddb200d03bec75fcb78"
       },
       "checkpoints": [
         "0"
@@ -12272,12 +12269,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-non-finite-position.input.json",
-        "sha256": "sha256:d14a29695ba24068cc7e995eae695e5a26c419521ad157f8eabcc7d9d517cb8d"
+        "sha256": "sha256:c0b150cd5a7f3a6ed0523c3622db26f984a6f2d127329999b4d8b03350551c44"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-non-finite-position.expected.json",
-        "sha256": "sha256:fbf6f55f2257b34345459a1b8bd5da02f8d1221700407262405ec9cd58d151b7"
+        "sha256": "sha256:093ca5dff4d1fafeb88393bcd3c81227ebb383446644e7c49995c39ae9090566"
       },
       "checkpoints": [
         "0"
@@ -12291,12 +12288,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-non-finite-velocity.input.json",
-        "sha256": "sha256:4d7684497dcf38ee17323d62d4dafcbe1354eecbd66bcb96a5b556d327f8359c"
+        "sha256": "sha256:1731fa28fe451babeecbba7b78f983181db79ca67b075a273488b8505735eb85"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-non-finite-velocity.expected.json",
-        "sha256": "sha256:b9433569ab18f95e1de97410ec3d35c95cd181420575d651f5a584a54e75a51b"
+        "sha256": "sha256:4341190374995a5efc90050e4b0d050baa07dc31277d039dbea274bffe9decbc"
       },
       "checkpoints": [
         "0"
@@ -12310,12 +12307,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-non-finite-yaw.input.json",
-        "sha256": "sha256:280fc0d9c58f913efe573dd0974bf971c8e2023785668bfd5fd4b764132096f0"
+        "sha256": "sha256:f3d84b6d925f3a4c94ce7df98d54c272e4e40cfe06e66225d54ba400dc81644d"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-non-finite-yaw.expected.json",
-        "sha256": "sha256:d8d5e729af54bc76b5ff2ec5122ffbb01e11059409e0b5d2c8fd8bacff3c6caf"
+        "sha256": "sha256:8fd1087ef298ee1e5431c2c0b08e30771022b4ec71b5d3abe5598e6b6055e77a"
       },
       "checkpoints": [
         "0"
@@ -12329,12 +12326,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-reversed.input.json",
-        "sha256": "sha256:61265bd2bcdda08a1edbd68c1d0253b1af55479764d39b88d67461fb4acbadb5"
+        "sha256": "sha256:3fbe1b645943f9076342268b3495d123510ae83d3397953e6dee5b9bd46bf5f9"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-reversed.expected.json",
-        "sha256": "sha256:9ab822a636f3e7cb1b5c3ed4f18ea276ca028f8b6e322c11e3e911fa008169c3"
+        "sha256": "sha256:16ed9b8158d0f7345c35f8999010e8980e177aefd06f723745b4821ea33cfddd"
       },
       "checkpoints": [
         "0"
@@ -12348,31 +12345,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-seed.input.json",
-        "sha256": "sha256:06c1b730a3c60a60e94bd2d10a423d297848998ce67bd2438353256627e1b137"
+        "sha256": "sha256:1c4bfabd8273252c65ee2e1726f5e4c5dc57296db97a2ec1b4d29ea55b95db87"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-seed.expected.json",
-        "sha256": "sha256:22d2e294d5d5bec9b82dfeb58a001886a4ce289bbfa94458e22e65b1bd17a693"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_domain"
-    },
-    {
-      "id": "domain.event/1/passive-state-unknown-grazing",
-      "family": "domain.event",
-      "version": "1",
-      "operation": "admit",
-      "input": {
-        "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-unknown-grazing.input.json",
-        "sha256": "sha256:f60fd63d3aeacdeef797cb43f012d1d40cb9b7c584f27fcd034acb2ec79e665d"
-      },
-      "input_format": "json",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-unknown-grazing.expected.json",
-        "sha256": "sha256:35e0d2987b6436ee31de2d580a966d2e121cef3a07bece5604e52e5b9484d0ab"
+        "sha256": "sha256:571776e2b20bb65446b7eb1eba1bf0cae87f00fdbd1f96dd61744cce93f7e6aa"
       },
       "checkpoints": [
         "0"
@@ -12386,12 +12364,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-zero-id.input.json",
-        "sha256": "sha256:16c99c123d7ad2a31fdd086ff0af240137b1ea3048a11e1330166dc320f0cbc0"
+        "sha256": "sha256:6b075035d23ad6c43a45b695bfde070ae83625e183ed5143dd36600bab7f7e88"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-zero-id.expected.json",
-        "sha256": "sha256:269733386cd3877ca1567e824e52b06e690938120405737823a365eabbb10423"
+        "sha256": "sha256:b295141d76f3caac8281fe8ee14ecc6f73adf4e85cda6b742d850a8d493b3af6"
       },
       "checkpoints": [
         "0"
@@ -12405,12 +12383,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-zero-tick.input.json",
-        "sha256": "sha256:3c3679786d4f777d5164d4ba7cb854f7c9e892ed84ecee1504544dd5bb41bde1"
+        "sha256": "sha256:c025fb3f9d01d8c27f562ba02d0f1cac7f75ae849c8755ca1581d5849df3e987"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-state-zero-tick.expected.json",
-        "sha256": "sha256:f784538d8dfadfe4c807f9b94d50e49764f2285d6794cf25b96127cd1ffef95b"
+        "sha256": "sha256:f2aa5f4ccbe8486cf13242c14b125b8f75bdccb0908ca7aa3684b72dceb31fd4"
       },
       "checkpoints": [
         "0"
@@ -16134,7 +16112,7 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-table-062.expected.json",
-        "sha256": "sha256:ab5ebf14c5dad59266f641b6ef76e20a4df45c0c3d3196536f71cc40a22a5d8d"
+        "sha256": "sha256:2074532eaf961dc65d0edff4ec702a86a10e4b06623bb2f3cb921e7febb19097"
       },
       "checkpoints": [
         "0"
@@ -24132,7 +24110,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-count-above.input.bin",
-        "sha256": "sha256:790bb829f86d99cbeac5d3e89963c02899a5237e1ee0bddf39e6b215f1088bf5"
+        "sha256": "sha256:2a1e75f6daa33f5bbd12c37d29cbff3b3a4158c659b5b78f60ae54ed4d561f80"
       },
       "input_format": "binary",
       "expected": {
@@ -24156,12 +24134,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-count-sixty-four.input.bin",
-        "sha256": "sha256:13d6ea7d521ca5192f00f9bce01d7551dfcba0a8c957e03c55f68ced6e5b0b11"
+        "sha256": "sha256:dee696ca1b95bacc8ba1783d2ec99d1d4f3becf6c7ee9ce92dd8e929a951790d"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-count-sixty-four.expected.json",
-        "sha256": "sha256:4fd8493c15ffe98a0ab13e99b4543ef56084bf07a489cd1ce9cac86bc588809b"
+        "sha256": "sha256:41c12bd26dae2cfb14c55b35cf6305a002aff9409c4d1ffd364009b7a8ca6bf6"
       },
       "checkpoints": [
         "0"
@@ -24180,36 +24158,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-duplicate-ids.input.bin",
-        "sha256": "sha256:a552332678566dfeccaf9d9068f4b91ab7875b88c00e4b86281ebc2b9096a049"
+        "sha256": "sha256:065801d6cb21a6a6ad353ca644e4faa66e8341993c8edf9e4aaa744683c1be3a"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-duplicate-ids.expected.json",
         "sha256": "sha256:4f4dd5dba0a7a5160713835c2f6772610a1b6a65dae69246f672ea0d2242f0a2"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_protocol"
-    },
-    {
-      "id": "protocol.server.PassiveState/current/decode-grazing-two",
-      "family": "protocol.server.PassiveState",
-      "version": "current",
-      "operation": "decode",
-      "packet_key": {
-        "direction": "server-to-client",
-        "state": "play",
-        "id": 27
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-grazing-two.input.bin",
-        "sha256": "sha256:686f092a9ead171f66a3a91017bb0bad23317632960815751556dfc1b9a5cacb"
-      },
-      "input_format": "binary",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-grazing-two.expected.json",
-        "sha256": "sha256:986d015321a2eb07422b25a336ae52c8c5cb2dc5199a6fc758e8b0e0bcd32b8a"
       },
       "checkpoints": [
         "0"
@@ -24228,7 +24182,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-id-zero.input.bin",
-        "sha256": "sha256:18a9f9c85e5d0c795e6a4272c7a8530148d9fccf60fc7cbee7481672f6ac2ae9"
+        "sha256": "sha256:f3665aa58e5f6a32bac5c24be0b540d6d8bffbb937bbbc4b0f233ca2dd089a08"
       },
       "input_format": "binary",
       "expected": {
@@ -24252,7 +24206,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-nan-velocity.input.bin",
-        "sha256": "sha256:abdc718a60fb9ba57ef76847c2bb92aa07540e8e81c7396db633666aca7ceeea"
+        "sha256": "sha256:9e8ebfc435539f9c0c250ab82d5a501e188c6c9e61218010c780d5765ec0c354"
       },
       "input_format": "binary",
       "expected": {
@@ -24276,7 +24230,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-trailing-byte.input.bin",
-        "sha256": "sha256:5c49ed5ae44866231205e1a3f483a3b07cf5ac1583ce20912dff93aff8c2382e"
+        "sha256": "sha256:2e005261b1f15e305aa35addbefb5152f640625575910e48bc377ee8a415b1d2"
       },
       "input_format": "binary",
       "expected": {
@@ -24300,36 +24254,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-valid.input.bin",
-        "sha256": "sha256:35513fd068a01d50134519152e7f04492db8c07b3e493cc953bca226da07118f"
+        "sha256": "sha256:ba81c64984f064de656bbc6a68ba93174bf305a31b38df6c332ecabf84725d67"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/decode-valid.expected.json",
-        "sha256": "sha256:5929fbdc80d2f2244c0b30e3cdd1e36ec48073a46633ed63613cef06d5696a49"
-      },
-      "checkpoints": [
-        "0"
-      ],
-      "rust_consumer": "mornlea_protocol"
-    },
-    {
-      "id": "protocol.server.PassiveState/current/encode-grazing-two",
-      "family": "protocol.server.PassiveState",
-      "version": "current",
-      "operation": "encode",
-      "packet_key": {
-        "direction": "server-to-client",
-        "state": "play",
-        "id": 27
-      },
-      "input": {
-        "path": "testdata/runtime-migration/cases/protocol/PassiveState/encode-grazing-two.input.json",
-        "sha256": "sha256:cc0014f69d7f786fea093a1652167589d1cc914e268246ea314ef5c8fa3a8edc"
-      },
-      "input_format": "json",
-      "expected": {
-        "path": "testdata/runtime-migration/cases/protocol/PassiveState/encode-grazing-two.expected.json",
-        "sha256": "sha256:986d015321a2eb07422b25a336ae52c8c5cb2dc5199a6fc758e8b0e0bcd32b8a"
+        "sha256": "sha256:0413758ce44af863971ccfc185f6242f482ed371350cd84186b5f8582d85a4a4"
       },
       "checkpoints": [
         "0"
@@ -24348,12 +24278,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/encode-valid.input.json",
-        "sha256": "sha256:d3bb200f451d5faf16d8cb5071c1f7c3fbd9a80beced7329b0a1cc3e7c40a333"
+        "sha256": "sha256:91a1935e78ebae2608d66f47851c9572dfb498dc0c67ccd55f7334a8cb2e03e6"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveState/encode-valid.expected.json",
-        "sha256": "sha256:b22cff50ffc79c9075b5508e8683364d8218f092e483d96c722df31d22284add"
+        "sha256": "sha256:45426664253e17973f3a08653d88edb96ac97269ff87926ee3337ef88736da40"
       },
       "checkpoints": [
         "0"

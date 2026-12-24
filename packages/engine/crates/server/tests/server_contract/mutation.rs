@@ -515,24 +515,16 @@ fn resolved_place_rechecks_support_without_written_cell_changes() {
 fn mutation_tunables(reach: f32) -> RuleTunables {
     RuleTunables::try_new(
         RuleTunables::source_defaults().physics(),
-        100,
-        40,
-        20,
-        80,
-        18,
-        4000,
         32,
         1600,
         200,
         5,
         3,
-        50,
         reach,
         1.62,
         10,
         40,
         6000,
-        1.25,
     )
     .unwrap()
 }

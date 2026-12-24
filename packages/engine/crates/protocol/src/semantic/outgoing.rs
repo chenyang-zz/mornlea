@@ -341,7 +341,6 @@ impl TryFrom<Event> for ServerPacket {
                         velocity: record.velocity().get(),
                         yaw: record.yaw(),
                         health: record.health(),
-                        grazing: u8::from(record.grazing()),
                     })
                     .collect();
                 Ok(ServerPacket::PassiveState(PassiveState::new(

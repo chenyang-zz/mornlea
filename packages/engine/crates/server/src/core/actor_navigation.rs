@@ -66,7 +66,7 @@ static WORLD_PATH_TYPES: [PathType; BLOCK_ID_MAX as usize] = PathBlockTable::pac
         DOOR_LOWER_EAST_OPEN,
         PathType::DoorOpenNegZ,
     ),
-    (DOOR_UPPER, DOOR_UPPER, PathType::Open),
+    (DOOR_UPPER, DOOR_UPPER, PathType::DoorUpper),
     (TORCH_STANDING, TORCH_WALL_NEG_Z, PathType::Open),
     (SHORT_GRASS, SHORT_GRASS, PathType::Open),
     (SNOW_LAYER_1, SNOW_LAYER_4, PathType::Open),

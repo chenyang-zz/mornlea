@@ -1,8 +1,14 @@
+use domain::blocks::{
+    AIR as AIR_BLOCK, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, CARROT_MATURE, DOOR_LOWER_FIRST,
+    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, POTATO_FIRST, SAPLING, SHORT_GRASS, SNOW_LAYER_1,
+    TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST,
+    WHEAT_MATURE,
+};
 use engine::native::contracts::fluid::{FluidBlockInfo, RawWater, WallOcclusion, WaterState};
 
-pub const WATER_SOURCE_BLOCK: u16 = 27;
-pub const WATER_FALLING_BLOCK: u16 = 28;
-pub const WATER_LEVEL_7_BLOCK: u16 = 34;
+pub const WATER_SOURCE_BLOCK: u16 = WATER_SOURCE;
+pub const WATER_FALLING_BLOCK: u16 = WATER_FALLING;
+pub const WATER_LEVEL_7_BLOCK: u16 = WATER_LEVEL_7;
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: true,
@@ -36,47 +42,45 @@ const fn flowing(amount: u8) -> FluidBlockInfo {
     }
 }
 
-const FLUID_BLOCK_TABLE: [FluidBlockInfo; 90] = {
-    let mut table = [SOLID; 90];
-    table[0] = AIR;
-    table[27] = SOURCE;
-    table[28] = flowing(7);
-    table[29] = flowing(6);
-    table[30] = flowing(5);
-    table[31] = flowing(4);
-    table[32] = flowing(3);
-    table[33] = flowing(2);
-    table[34] = flowing(1);
-    table[35] = PARTIAL_SOLID;
-    table[36] = PARTIAL_SOLID;
-    let mut id = 37;
-    while id <= 44 {
+const FLUID_BLOCK_TABLE: [FluidBlockInfo; BLOCK_ID_MAX as usize] = {
+    let mut table = [SOLID; BLOCK_ID_MAX as usize];
+    table[AIR_BLOCK as usize] = AIR;
+    table[WATER_SOURCE as usize] = SOURCE;
+    let mut id = WATER_FALLING as usize;
+    while id <= WATER_LEVEL_7 as usize {
+        table[id] = flowing((WATER_LEVEL_7 + 1 - id as u16) as u8);
+        id += 1;
+    }
+    table[FARMLAND_DRY as usize] = PARTIAL_SOLID;
+    table[FARMLAND_WET as usize] = PARTIAL_SOLID;
+    let mut id = WHEAT_FIRST as usize;
+    while id <= WHEAT_MATURE as usize {
         table[id] = AIR;
         id += 1;
     }
-    let mut id = 46;
-    while id <= 61 {
+    let mut id = POTATO_FIRST as usize;
+    while id <= CARROT_MATURE as usize {
         table[id] = AIR;
         id += 1;
     }
-    let mut id = 62;
-    while id <= 70 {
+    let mut id = DOOR_LOWER_FIRST as usize;
+    while id <= DOOR_UPPER as usize {
         table[id] = PARTIAL_SOLID;
         id += 1;
     }
-    let mut id = 71;
-    while id <= 75 {
+    let mut id = TORCH_STANDING as usize;
+    while id <= TORCH_WALL_NEG_Z as usize {
         table[id] = AIR;
         id += 1;
     }
-    let mut id = 76;
-    while id <= 83 {
+    let mut id = BED_FOOT_SOUTH as usize;
+    while id <= BED_HEAD_EAST as usize {
         table[id] = PARTIAL_SOLID;
         id += 1;
     }
-    table[84] = AIR;
-    let mut id = 85;
-    while id <= 89 {
+    table[SHORT_GRASS as usize] = AIR;
+    let mut id = SNOW_LAYER_1 as usize;
+    while id <= SAPLING as usize {
         table[id] = AIR;
         id += 1;
     }
@@ -92,15 +96,15 @@ pub fn block_fluid_info(block: u16) -> FluidBlockInfo {
 
 pub fn water_state_to_block(state: WaterState) -> u16 {
     match state {
-        WaterState::Empty => 0,
+        WaterState::Empty => AIR_BLOCK,
         WaterState::Source => WATER_SOURCE_BLOCK,
         WaterState::Falling => WATER_FALLING_BLOCK,
-        WaterState::Flowing { amount } => 35 - u16::from(amount.clamp(1, 7)),
+        WaterState::Flowing { amount } => WATER_LEVEL_7_BLOCK + 1 - u16::from(amount.clamp(1, 7)),
     }
 }
 
 pub fn is_fluid_washable_non_water(block: u16) -> bool {
-    block != 0 && block_fluid_info(block).is_spread_target()
+    block != AIR_BLOCK && block_fluid_info(block).is_spread_target()
 }
 
 pub fn fluid_own_height(block: u16) -> f32 {

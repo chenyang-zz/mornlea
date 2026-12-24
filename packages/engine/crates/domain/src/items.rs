@@ -90,7 +90,28 @@ pub const ITEM_ID_MAX: u16 = 66;
 /// `core.ItemStackLimit` branch that returns `1`: tools and their spent forms,
 /// buckets, the four iron armor pieces, and the bow with its spent form.
 const SINGLE_COUNT_ITEMS: [u16; 22] = [
-    10, 11, 12, 13, 30, 31, 32, 33, 47, 48, 49, 50, 51, 52, 55, 56, 58, 59, 60, 61, 62, 65,
+    ITEM_STONE_PICKAXE,
+    ITEM_IRON_PICKAXE,
+    ITEM_BROKEN_STONE_PICKAXE,
+    ITEM_BROKEN_IRON_PICKAXE,
+    ITEM_STONE_HOE,
+    ITEM_IRON_HOE,
+    ITEM_BROKEN_STONE_HOE,
+    ITEM_BROKEN_IRON_HOE,
+    ITEM_WOODEN_SWORD,
+    ITEM_STONE_SWORD,
+    ITEM_IRON_SWORD,
+    ITEM_BROKEN_WOODEN_SWORD,
+    ITEM_BROKEN_STONE_SWORD,
+    ITEM_BROKEN_IRON_SWORD,
+    ITEM_EMPTY_BUCKET,
+    ITEM_WATER_BUCKET,
+    ITEM_IRON_HELMET,
+    ITEM_IRON_CHESTPLATE,
+    ITEM_IRON_LEGGINGS,
+    ITEM_IRON_BOOTS,
+    ITEM_BOW,
+    ITEM_BROKEN_BOW,
 ];
 
 /// Durability maxima by item number, from the Go `core.ItemMaxDurability`

@@ -2,7 +2,7 @@
   "kind": "ok",
   "category": "item-table",
   "fields": {
-    "durability_max": 120,
+    "durability_max": 384,
     "item": 62,
     "registered": true,
     "smelting_product": false,

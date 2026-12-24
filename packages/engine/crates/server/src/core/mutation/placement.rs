@@ -81,11 +81,7 @@ fn resolve_place_inner(
         .ok_or(Trusted(RuleReject::StaleObservation))?;
     let slot = usize::from(intent.slot().get());
     let held = inventory.slots[slot];
-    // Item eligibility and the private debit precede ray failures. Torch
-    // eligibility is independent of the face; its form is resolved below.
-    if item_placement(held.item).is_none() && held.item != ITEM_TORCH {
-        return Err(Refused(RejectReason::InvalidBlock));
-    }
+    let placement = item_placement(held.item).ok_or(Refused(RejectReason::InvalidBlock))?;
     let after = consume_hotbar_one(&inventory, slot).ok_or(Refused(RejectReason::InvalidBlock))?;
     let look = intent.look();
     let direction = look_direction(look.yaw(), look.pitch());
@@ -102,8 +98,9 @@ fn resolve_place_inner(
     if hit.inside {
         return Err(Refused(RejectReason::Occupied));
     }
-    let form =
-        placeable_block_at_face(held.item, hit.face).ok_or(Refused(RejectReason::InvalidBlock))?;
+    let form = placement
+        .block_at_face(hit.face)
+        .ok_or(Refused(RejectReason::InvalidBlock))?;
     let target = adjacent(hit.observed.pos, hit.face);
     let target_observed = view
         .observation(basis.dimension, target)

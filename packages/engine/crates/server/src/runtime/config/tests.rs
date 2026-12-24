@@ -2,77 +2,35 @@ use super::*;
 use crate::runtime::source_check::production_source;
 use std::path::PathBuf;
 
-/// Every Go-pinned server default; cite source file:line in the assert label.
 #[test]
-fn defaults_pin_every_go_server_field() {
+fn defaults_pin_every_active_server_field() {
     let cfg = RuntimeConfig::defaults();
     let t = cfg.rule_tunables();
-    let p = cfg.physics_parts();
+    let p = t.physics();
 
-    // version — packages/shared/config/config.go:33 CurrentVersion
-    assert_eq!(cfg.version(), 1, "config.go:33 CurrentVersion");
-    // fluidEnabled — packages/shared/config/config.go:236 Defaults
-    assert!(
-        cfg.fluid_enabled(),
-        "config.go:236 FluidEnabled default true"
-    );
-
-    // physics.FixedDeltaSeconds — packages/shared/physics/types.go:15
-    assert_eq!(p.fixed_delta_seconds, 0.05, "physics/types.go:15");
-    // physics defaults — packages/shared/physics/types.go:48-74 + tunables.go:43
-    assert_eq!(t.eye_height(), 1.62, "physics/types.go:48 defaultEyeHeight");
-    assert_eq!(p.step_height, 0.6, "physics/types.go:49");
-    assert_eq!(p.walk_speed, 4.3, "physics/types.go:50");
-    assert_eq!(p.ground_acceleration, 40.0, "physics/types.go:51");
-    assert_eq!(p.ground_deceleration, 50.0, "physics/types.go:52");
-    assert_eq!(p.air_acceleration, 8.0, "physics/types.go:53");
-    assert_eq!(p.jump_speed, 8.4, "physics/types.go:54");
-    assert_eq!(p.gravity, 32.0, "physics/types.go:55");
-    assert_eq!(p.terminal_fall_speed, 78.4, "physics/types.go:56");
-    assert_eq!(p.fluid_gravity, 6.4, "physics/types.go:68");
-    assert_eq!(p.fluid_sink_speed, 3.0, "physics/types.go:69");
-    assert_eq!(p.fluid_ascend_speed, 4.0, "physics/types.go:70");
-    assert_eq!(p.fluid_horizontal_drag, 0.8, "physics/types.go:71");
-    assert_eq!(p.sprint_speed_multiplier, 1.3, "physics/types.go:73");
-    assert_eq!(p.sneak_speed_multiplier, 0.3, "physics/types.go:74");
-
-    // sim defaults — packages/shared/tuning/tunables.go
-    assert_eq!(t.interaction_reach(), 6.0, "tuning/tunables.go:10");
-    assert_eq!(t.regen_delay_ticks(), 100, "tuning/tunables.go:11");
-    assert_eq!(t.regen_interval_ticks(), 40, "tuning/tunables.go:12");
-    assert_eq!(t.drown_interval_ticks(), 20, "tuning/tunables.go:13");
-    assert_eq!(t.drop_pickup_delay_ticks(), 10, "tuning/tunables.go:14");
-    assert_eq!(
-        t.player_drop_pickup_delay_ticks(),
-        40,
-        "tuning/tunables.go:15"
-    );
-    assert_eq!(t.drop_lifetime_ticks(), 6000, "tuning/tunables.go:16");
-    assert_eq!(t.drop_pickup_range(), 1.25, "tuning/tunables.go:17");
-    assert_eq!(cfg.spawn_radius(), 16, "tuning/tunables.go:18");
-    assert_eq!(t.furnace_smelt_ticks(), 200, "core/furnace.go:8");
-    assert_eq!(t.furnace_burn_ticks(), 1600, "core/furnace.go:9");
-    assert_eq!(t.fluid_delay(), 5, "tuning/tunables.go:187");
-    assert_eq!(
-        cfg.fluid_updates_per_tick(),
-        512,
-        "tuning/tunables.go:189 defaultFluidUpdatesPerTick"
-    );
-    assert_eq!(
-        cfg.fluid_rescan_cells_per_tick(),
-        65_536,
-        "tuning/tunables.go:197 defaultFluidRescanCellsPerTick"
-    );
-    assert_eq!(t.random_attempts(), 3, "tuning/tunables.go:206");
-    assert_eq!(t.crop_growth_percent(), 50, "tuning/tunables.go:218");
-    assert_eq!(t.starvation_interval_ticks(), 80, "tuning/tunables.go:21");
-    assert_eq!(
-        t.exhaustion_threshold_milli(),
-        4000,
-        "tuning/tunables.go:22"
-    );
-    assert_eq!(t.regen_hunger_threshold(), 18, "tuning/tunables.go:23");
-    assert_eq!(t.eating_ticks(), 32, "tuning/tunables.go:24");
+    assert_eq!(cfg.version(), 1);
+    assert!(cfg.fluid_enabled());
+    assert_eq!(p.fixed_delta_seconds, 0.05);
+    assert_eq!(t.eye_height(), 1.62);
+    assert_eq!(p.step_height, 0.6);
+    assert_eq!(p.walk_speed, 4.3);
+    assert_eq!(p.jump_speed, 8.4);
+    assert_eq!(p.gravity, 32.0);
+    assert_eq!(p.fluid_horizontal_drag, 0.8);
+    assert_eq!(p.sprint_speed_multiplier, 1.3);
+    assert_eq!(p.sneak_speed_multiplier, 0.3);
+    assert_eq!(t.interaction_reach(), 6.0);
+    assert_eq!(t.drop_pickup_delay_ticks(), 10);
+    assert_eq!(t.player_drop_pickup_delay_ticks(), 40);
+    assert_eq!(t.drop_lifetime_ticks(), 6000);
+    assert_eq!(cfg.spawn_radius(), 16);
+    assert_eq!(t.furnace_smelt_ticks(), 200);
+    assert_eq!(t.furnace_burn_ticks(), 1600);
+    assert_eq!(t.fluid_delay(), 5);
+    assert_eq!(cfg.fluid_updates_per_tick(), 512);
+    assert_eq!(cfg.fluid_rescan_cells_per_tick(), 65_536);
+    assert_eq!(t.random_attempts(), 3);
+    assert_eq!(t.eating_ticks(), 32);
 }
 
 #[test]
@@ -311,14 +269,35 @@ fn nulls_go_treats_as_absent_are_accepted() {
 #[test]
 fn null_tunable_is_zero_then_clamped_like_go() {
     let cfg = RuntimeConfig::decode(
-            br#"{"physics":{"walkSpeed":null,"stepHeight":null},"sim":{"spawnRadius":null,"regenDelayTicks":null}}"#,
+            br#"{"physics":{"walkSpeed":null,"stepHeight":null},"sim":{"spawnRadius":null,"fluidFlowDelayTicks":null}}"#,
         )
         .expect("null tunables");
     let t = cfg.rule_tunables();
     assert_eq!(t.physics().walk_speed, 0.5);
     assert_eq!(t.physics().step_height, 0.0);
     assert_eq!(cfg.spawn_radius(), 1);
-    assert_eq!(t.regen_delay_ticks(), 0);
+    assert_eq!(t.fluid_delay(), 0);
+}
+
+#[test]
+fn retired_tunable_fields_warn_without_failing_decode() {
+    let cfg = RuntimeConfig::decode(
+        br#"{"sim":{"regenDelayTicks":50,"dropPickupRange":2.0},"physics":{"groundAcceleration":10.0}}"#,
+    )
+    .expect("retired fields must warn, not fail decode");
+    for field in [
+        "sim.regenDelayTicks",
+        "sim.dropPickupRange",
+        "physics.groundAcceleration",
+    ] {
+        assert!(
+            cfg.warnings().contains(&ConfigWarning::UnknownField {
+                field: field.into()
+            }),
+            "missing UnknownField warning for {field}: {:?}",
+            cfg.warnings()
+        );
+    }
 }
 
 #[test]

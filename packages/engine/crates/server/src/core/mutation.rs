@@ -15,15 +15,31 @@
 //! behavior, the boundary comment names the provider that owns the rest.
 
 use domain::blocks::{
-    AIR, CHEST as CHEST_BLOCK, FURNACE as FURNACE_BLOCK, LEAVES, TORCH_STANDING, TORCH_WALL_NEG_X,
-    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z,
+    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BRICK, CARROT_FIRST, CARROT_MATURE, CHEST as CHEST_BLOCK,
+    CLAY, COAL_ORE, COBBLESTONE, DIRT, DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET,
+    FURNACE as FURNACE_BLOCK, GLASS, GRASS, GRAVEL, IRON_BLOCK, IRON_ORE, LEAVES, LIGHT_BLOCK,
+    MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, POTATO_FIRST, POTATO_MATURE, ROOF_TILE, SAND, SAPLING,
+    SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK, STONE, STONE_BRICK, TORCH_STANDING, TORCH_WALL_NEG_X,
+    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WHEAT_FIRST, WHEAT_MATURE, WHITE_WOOL,
+    WORKBENCH,
 };
-use domain::items::{INVENTORY_SLOTS, ITEM_DIRT, ITEM_NONE, ITEM_TORCH};
-use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, is_bed, is_door, is_sapling};
+use domain::items::{
+    INVENTORY_SLOTS, ITEM_BED, ITEM_BOW, ITEM_BRICK, ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE,
+    ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_STONE_HOE,
+    ITEM_BROKEN_STONE_PICKAXE, ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD, ITEM_CARROT,
+    ITEM_CHEST, ITEM_CLAY, ITEM_COAL, ITEM_COBBLESTONE, ITEM_DIRT, ITEM_DOOR, ITEM_FURNACE,
+    ITEM_GLASS, ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_IRON_PICKAXE,
+    ITEM_IRON_SWORD, ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_MOSSY_COBBLESTONE, ITEM_NONE,
+    ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_IRON,
+    ITEM_ROOF_TILE, ITEM_SAND, ITEM_SAPLING, ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK, ITEM_STONE,
+    ITEM_STONE_BRICK, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SWORD, ITEM_TORCH, ITEM_WHEAT,
+    ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
+};
 pub(crate) use domain::mining::{
     block_mining_spec, has_correct_tool_for_drops, is_crop, is_farmland, is_fluid, is_plant,
     is_snow_layer, is_torch, is_wild_grass,
 };
+use domain::mining::{is_bed, is_door, is_sapling};
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
     PlayerControl, RejectReason,
@@ -65,121 +81,133 @@ pub(crate) use companions::{
 };
 pub use companions::{resolve_companion_mine, resolve_companion_place};
 
-/// Item-to-block placement mapping, the exact `core.ItemPlacement` table
-/// (`packages/shared/core/item.go`): the block one placeable item writes.
-/// The torch is absent on purpose — its form depends on the hit face and is
-/// resolved by [`placeable_block_at_face`].
-fn item_placement(item: u16) -> Option<u16> {
+const WHEAT_IMMATURE_LAST: u16 = WHEAT_MATURE - 1;
+
+#[derive(Clone, Copy)]
+enum ItemPlacement {
+    Fixed(u16),
+    TorchByFace,
+}
+
+impl ItemPlacement {
+    fn block_at_face(self, face: RayFace) -> Option<u16> {
+        match self {
+            Self::Fixed(block) => Some(block),
+            Self::TorchByFace => match face {
+                RayFace::PosY => Some(TORCH_STANDING),
+                RayFace::PosX => Some(TORCH_WALL_POS_X),
+                RayFace::NegX => Some(TORCH_WALL_NEG_X),
+                RayFace::PosZ => Some(TORCH_WALL_POS_Z),
+                RayFace::NegZ => Some(TORCH_WALL_NEG_Z),
+                _ => None,
+            },
+        }
+    }
+}
+
+fn item_placement(item: u16) -> Option<ItemPlacement> {
     match item {
-        1 => Some(2),   // ItemStone -> StoneID
-        2 => Some(3),   // ItemDirt -> DirtID
-        3 => Some(4),   // ItemGrass -> GrassID
-        4 => Some(6),   // ItemStoneBrick -> StoneBrickID
-        8 => Some(9),   // ItemFurnace -> FurnaceID
-        9 => Some(10),  // ItemIronBlock -> IronBlockID
-        14 => Some(11), // ItemChest -> ChestID
-        15 => Some(12), // ItemLightBlock -> LightBlockID
-        16 => Some(13), // ItemCobblestone -> CobblestoneID
-        17 => Some(14), // ItemSmoothStone -> SmoothStoneID
-        18 => Some(15), // ItemSand -> SandID
-        19 => Some(16), // ItemGravel -> GravelID
-        20 => Some(17), // ItemOakLog -> OakLogID
-        21 => Some(18), // ItemOakPlanks -> OakPlanksID
-        22 => Some(19), // ItemLeaves -> LeavesID
-        23 => Some(20), // ItemGlass -> GlassID
-        24 => Some(21), // ItemBrick -> BrickID
-        25 => Some(22), // ItemWhiteWool -> WhiteWoolID
-        26 => Some(23), // ItemRoofTile -> RoofTileID
-        27 => Some(24), // ItemClay -> ClayID
-        28 => Some(25), // ItemSnowBlock -> SnowBlockID
-        29 => Some(26), // ItemMossyCobblestone -> MossyCobblestoneID
-        34 => Some(37), // ItemWheatSeeds -> WheatStage0ID
-        38 => Some(45), // ItemWorkbench -> WorkbenchID
-        40 => Some(46), // ItemPotato -> PotatoStage0ID
-        41 => Some(54), // ItemCarrot -> CarrotStage0ID
-        43 => Some(62), // ItemDoor -> DoorLowerSouthClosed
-        46 => Some(76), // ItemBed -> BedFootSouthID
-        57 => Some(89), // ItemSapling -> SaplingID
+        ITEM_STONE => Some(ItemPlacement::Fixed(STONE)),
+        ITEM_DIRT => Some(ItemPlacement::Fixed(DIRT)),
+        ITEM_GRASS => Some(ItemPlacement::Fixed(GRASS)),
+        ITEM_STONE_BRICK => Some(ItemPlacement::Fixed(STONE_BRICK)),
+        ITEM_FURNACE => Some(ItemPlacement::Fixed(FURNACE_BLOCK)),
+        ITEM_IRON_BLOCK => Some(ItemPlacement::Fixed(IRON_BLOCK)),
+        ITEM_CHEST => Some(ItemPlacement::Fixed(CHEST_BLOCK)),
+        ITEM_LIGHT_BLOCK => Some(ItemPlacement::Fixed(LIGHT_BLOCK)),
+        ITEM_COBBLESTONE => Some(ItemPlacement::Fixed(COBBLESTONE)),
+        ITEM_SMOOTH_STONE => Some(ItemPlacement::Fixed(SMOOTH_STONE)),
+        ITEM_SAND => Some(ItemPlacement::Fixed(SAND)),
+        ITEM_GRAVEL => Some(ItemPlacement::Fixed(GRAVEL)),
+        ITEM_OAK_LOG => Some(ItemPlacement::Fixed(OAK_LOG)),
+        ITEM_OAK_PLANKS => Some(ItemPlacement::Fixed(OAK_PLANKS)),
+        ITEM_LEAVES => Some(ItemPlacement::Fixed(LEAVES)),
+        ITEM_GLASS => Some(ItemPlacement::Fixed(GLASS)),
+        ITEM_BRICK => Some(ItemPlacement::Fixed(BRICK)),
+        ITEM_WHITE_WOOL => Some(ItemPlacement::Fixed(WHITE_WOOL)),
+        ITEM_ROOF_TILE => Some(ItemPlacement::Fixed(ROOF_TILE)),
+        ITEM_CLAY => Some(ItemPlacement::Fixed(CLAY)),
+        ITEM_SNOW_BLOCK => Some(ItemPlacement::Fixed(SNOW_BLOCK)),
+        ITEM_MOSSY_COBBLESTONE => Some(ItemPlacement::Fixed(MOSSY_COBBLESTONE)),
+        ITEM_WHEAT_SEEDS => Some(ItemPlacement::Fixed(WHEAT_FIRST)),
+        ITEM_WORKBENCH => Some(ItemPlacement::Fixed(WORKBENCH)),
+        ITEM_POTATO => Some(ItemPlacement::Fixed(POTATO_FIRST)),
+        ITEM_CARROT => Some(ItemPlacement::Fixed(CARROT_FIRST)),
+        ITEM_DOOR => Some(ItemPlacement::Fixed(DOOR_LOWER_FIRST)),
+        ITEM_BED => Some(ItemPlacement::Fixed(BED_FOOT_SOUTH)),
+        ITEM_SAPLING => Some(ItemPlacement::Fixed(SAPLING)),
+        ITEM_TORCH => Some(ItemPlacement::TorchByFace),
         _ => None,
     }
 }
 
-/// Block-to-item drop mapping, the exact `core.BlockDrop` table
-/// (`packages/shared/core/item.go`). The mining-rule table owns mineability;
-/// short grass and snow use special no-body output paths, while protected
-/// blocks have no progression (`packages/server/sim/entity/mining.go`).
-pub(crate) fn block_drop(block: u16) -> Option<u16> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BlockDrop {
+    Standard(u16),
+    ShortGrassSeeds,
+    LeavesSapling,
+    None,
+}
+
+impl BlockDrop {
+    pub(crate) const fn standard_item(self) -> Option<u16> {
+        match self {
+            Self::Standard(item) => Some(item),
+            Self::ShortGrassSeeds | Self::LeavesSapling | Self::None => None,
+        }
+    }
+}
+
+pub(crate) fn block_drop(block: u16) -> BlockDrop {
     match block {
-        2 => Some(domain::items::ITEM_COBBLESTONE),
-        3 => Some(2), // DirtID -> ItemDirt
-        4 => Some(ITEM_DIRT),
-        6 => Some(4),        // StoneBrickID -> ItemStoneBrick
-        7 => Some(5),        // CoalOreID -> ItemCoal
-        8 => Some(6),        // IronOreID -> ItemRawIron
-        9 => Some(8),        // FurnaceID -> ItemFurnace
-        10 => Some(9),       // IronBlockID -> ItemIronBlock
-        11 => Some(14),      // ChestID -> ItemChest
-        12 => Some(15),      // LightBlockID -> ItemLightBlock
-        13 => Some(16),      // CobblestoneID -> ItemCobblestone
-        14 => Some(17),      // SmoothStoneID -> ItemSmoothStone
-        15 => Some(18),      // SandID -> ItemSand
-        16 => Some(19),      // GravelID -> ItemGravel
-        17 => Some(20),      // OakLogID -> ItemOakLog
-        18 => Some(21),      // OakPlanksID -> ItemOakPlanks
-        21 => Some(24),      // BrickID -> ItemBrick
-        22 => Some(25),      // WhiteWoolID -> ItemWhiteWool
-        23 => Some(26),      // RoofTileID -> ItemRoofTile
-        24 => Some(27),      // ClayID -> ItemClay
-        25 => Some(28),      // SnowBlockID -> ItemSnowBlock
-        26 => Some(29),      // MossyCobblestoneID -> ItemMossyCobblestone
-        35 | 36 => Some(2),  // FarmlandDryID/FarmlandWetID -> ItemDirt
-        37..=43 => Some(34), // WheatStage0ID..WheatStage6ID -> ItemWheatSeeds
-        44 => Some(35),      // WheatStage7ID -> ItemWheat
-        45 => Some(38),      // WorkbenchID -> ItemWorkbench
-        46..=53 => Some(40), // PotatoStage0ID..PotatoStage7ID -> ItemPotato
-        54..=61 => Some(41), // CarrotStage0ID..CarrotStage7ID -> ItemCarrot
-        62..=70 => Some(43), // door forms -> ItemDoor
-        71..=75 => Some(44), // torch forms -> ItemTorch
-        76..=83 => Some(46), // bed forms -> ItemBed
-        89 => Some(57),      // SaplingID -> ItemSapling
-        _ => None,
+        STONE => BlockDrop::Standard(ITEM_COBBLESTONE),
+        DIRT | GRASS | FARMLAND_DRY | FARMLAND_WET => BlockDrop::Standard(ITEM_DIRT),
+        STONE_BRICK => BlockDrop::Standard(ITEM_STONE_BRICK),
+        COAL_ORE => BlockDrop::Standard(ITEM_COAL),
+        IRON_ORE => BlockDrop::Standard(ITEM_RAW_IRON),
+        FURNACE_BLOCK => BlockDrop::Standard(ITEM_FURNACE),
+        IRON_BLOCK => BlockDrop::Standard(ITEM_IRON_BLOCK),
+        CHEST_BLOCK => BlockDrop::Standard(ITEM_CHEST),
+        LIGHT_BLOCK => BlockDrop::Standard(ITEM_LIGHT_BLOCK),
+        COBBLESTONE => BlockDrop::Standard(ITEM_COBBLESTONE),
+        SMOOTH_STONE => BlockDrop::Standard(ITEM_SMOOTH_STONE),
+        SAND => BlockDrop::Standard(ITEM_SAND),
+        GRAVEL => BlockDrop::Standard(ITEM_GRAVEL),
+        OAK_LOG => BlockDrop::Standard(ITEM_OAK_LOG),
+        OAK_PLANKS => BlockDrop::Standard(ITEM_OAK_PLANKS),
+        BRICK => BlockDrop::Standard(ITEM_BRICK),
+        WHITE_WOOL => BlockDrop::Standard(ITEM_WHITE_WOOL),
+        ROOF_TILE => BlockDrop::Standard(ITEM_ROOF_TILE),
+        CLAY => BlockDrop::Standard(ITEM_CLAY),
+        SNOW_BLOCK => BlockDrop::Standard(ITEM_SNOW_BLOCK),
+        MOSSY_COBBLESTONE => BlockDrop::Standard(ITEM_MOSSY_COBBLESTONE),
+        WHEAT_FIRST..=WHEAT_IMMATURE_LAST => BlockDrop::Standard(ITEM_WHEAT_SEEDS),
+        WHEAT_MATURE => BlockDrop::Standard(ITEM_WHEAT),
+        WORKBENCH => BlockDrop::Standard(ITEM_WORKBENCH),
+        POTATO_FIRST..=POTATO_MATURE => BlockDrop::Standard(ITEM_POTATO),
+        CARROT_FIRST..=CARROT_MATURE => BlockDrop::Standard(ITEM_CARROT),
+        DOOR_LOWER_FIRST..=DOOR_UPPER => BlockDrop::Standard(ITEM_DOOR),
+        TORCH_STANDING..=TORCH_WALL_NEG_Z => BlockDrop::Standard(ITEM_TORCH),
+        BED_FOOT_SOUTH..=BED_HEAD_EAST => BlockDrop::Standard(ITEM_BED),
+        SAPLING => BlockDrop::Standard(ITEM_SAPLING),
+        SHORT_GRASS => BlockDrop::ShortGrassSeeds,
+        LEAVES => BlockDrop::LeavesSapling,
+        _ => BlockDrop::None,
     }
 }
 
-/// The spent form of one durable item, the exact `core.ItemBrokenForm` table
-/// (`packages/shared/core/item.go`); armor has no broken form because its
-/// durability is expressed in place.
 fn item_broken_form(item: u16) -> Option<u16> {
     match item {
-        10 => Some(12), // ItemStonePickaxe -> ItemBrokenStonePickaxe
-        11 => Some(13), // ItemIronPickaxe -> ItemBrokenIronPickaxe
-        30 => Some(32), // ItemStoneHoe -> ItemBrokenStoneHoe
-        31 => Some(33), // ItemIronHoe -> ItemBrokenIronHoe
-        47 => Some(50), // ItemWoodenSword -> ItemBrokenWoodenSword
-        48 => Some(51), // ItemStoneSword -> ItemBrokenStoneSword
-        49 => Some(52), // ItemIronSword -> ItemBrokenIronSword
-        62 => Some(65), // ItemBow -> ItemBrokenBow
+        ITEM_STONE_PICKAXE => Some(ITEM_BROKEN_STONE_PICKAXE),
+        ITEM_IRON_PICKAXE => Some(ITEM_BROKEN_IRON_PICKAXE),
+        ITEM_STONE_HOE => Some(ITEM_BROKEN_STONE_HOE),
+        ITEM_IRON_HOE => Some(ITEM_BROKEN_IRON_HOE),
+        ITEM_WOODEN_SWORD => Some(ITEM_BROKEN_WOODEN_SWORD),
+        ITEM_STONE_SWORD => Some(ITEM_BROKEN_STONE_SWORD),
+        ITEM_IRON_SWORD => Some(ITEM_BROKEN_IRON_SWORD),
+        ITEM_BOW => Some(ITEM_BROKEN_BOW),
         _ => None,
     }
-}
-
-/// Item-times-hit-face placement form, the exact
-/// `core.PlaceableBlockAtFace` window (`packages/shared/core/block_properties.go`):
-/// the torch is the only face-dependent item — top face stands, each horizontal
-/// face takes the same-named wall form, the bottom face has no form. Every
-/// other placeable item keeps its face-independent [`item_placement`] block.
-fn placeable_block_at_face(item: u16, face: RayFace) -> Option<u16> {
-    if item == ITEM_TORCH {
-        return match face {
-            RayFace::PosY => Some(TORCH_STANDING),
-            RayFace::PosX => Some(TORCH_WALL_POS_X),
-            RayFace::NegX => Some(TORCH_WALL_NEG_X),
-            RayFace::PosZ => Some(TORCH_WALL_POS_Z),
-            RayFace::NegZ => Some(TORCH_WALL_NEG_Z),
-            _ => None,
-        };
-    }
-    item_placement(item)
 }
 
 fn yaw_to_facing(yaw: f32) -> u8 {

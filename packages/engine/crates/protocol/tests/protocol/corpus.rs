@@ -2269,9 +2269,6 @@ fn passive_spawn_fields(spawn: &protocol::PassiveSpawn) -> serde_json::Value {
     })
 }
 
-/// Renders one passive state record's semantic fields, which carry the velocity
-/// the spawn record never carries, the transient grazing bit, and no dimension
-/// at all.
 fn passive_state_record_fields(record: &protocol::PassiveStateRecord) -> serde_json::Value {
     serde_json::json!({
         "id": record.id.get().to_string(),
@@ -2286,8 +2283,7 @@ fn passive_state_record_fields(record: &protocol::PassiveStateRecord) -> serde_j
             float_bits_text(record.velocity[2])
         ],
         "yaw": float_bits_text(record.yaw),
-        "health": record.health,
-        "grazing": record.grazing
+        "health": record.health
     })
 }
 
@@ -2379,15 +2375,12 @@ fn passive_state_record_request(
         record_bits_array(entry, "velocity").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
     let yaw = record_bits_text(entry, "yaw").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
     let health = record_byte(entry, "health").map_err(|_| protocol::ProtocolError::InvalidRange)?;
-    let grazing =
-        record_byte(entry, "grazing").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
     Ok(protocol::PassiveStateRecord {
         id,
         position,
         velocity,
         yaw,
         health,
-        grazing,
     })
 }
 
@@ -5152,21 +5145,7 @@ fn protocol_corpus_packet_hostiles_cases_are_executed() {
     }
 }
 
-/// The case identities the passive mob producer group registers. They mirror
-/// the Go producer's registration, so a case that only one side names is a
-/// mismatch rather than a shared name. The merged manifest sorts case IDs, so
-/// the comparison sorts this list too.
-///
-/// The count is the reviewed table's enumerated labels: each family's canonical
-/// vector pair, the spawn's identity, dimension and two health boundaries with
-/// its health-above encode twin, the spawn's nonfinite-pose and order refusals,
-/// the state's grazing pair boundary with its grazing-two encode twin, the
-/// state's nonfinite-velocity, identity, duplicate and count refusals, the
-/// despawn's reason pair boundary with its reason-two encode twin, the
-/// despawn's identity and order refusals, and one full-record admit and one
-/// trailing-byte refusal per family. Neither family carries a kind-byte case,
-/// because a passive mob has no category to publish.
-const PASSIVES_CASE_IDS: [&str; 30] = [
+const PASSIVES_CASE_IDS: [&str; 28] = [
     "protocol.server.PassiveDespawn/current/decode-valid",
     "protocol.server.PassiveDespawn/current/encode-valid",
     "protocol.server.PassiveDespawn/current/decode-reason-two",
@@ -5189,8 +5168,6 @@ const PASSIVES_CASE_IDS: [&str; 30] = [
     "protocol.server.PassiveSpawn/current/decode-trailing-byte",
     "protocol.server.PassiveState/current/decode-valid",
     "protocol.server.PassiveState/current/encode-valid",
-    "protocol.server.PassiveState/current/decode-grazing-two",
-    "protocol.server.PassiveState/current/encode-grazing-two",
     "protocol.server.PassiveState/current/decode-nan-velocity",
     "protocol.server.PassiveState/current/decode-id-zero",
     "protocol.server.PassiveState/current/decode-duplicate-ids",
@@ -5632,11 +5609,11 @@ fn protocol_corpus_protocol_family_set_is_closed() {
         .filter(|case| case.consumer == CorpusConsumer::Protocol && case.packet_key.is_some())
         .count();
     assert_eq!(
-        packet_cases, 382,
+        packet_cases, 380,
         "packet selection changed from the reviewed corpus"
     );
     assert_eq!(
-        key_bearing_packet_cases, 382,
+        key_bearing_packet_cases, 380,
         "a packet case lost its frozen key"
     );
     assert!(

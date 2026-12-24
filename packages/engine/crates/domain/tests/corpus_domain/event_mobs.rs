@@ -1,32 +1,3 @@
-//! Topic module for domain.event hostile/passive mob corpus cases.
-//!
-//! The six rules here are the mob observations an authoritative session
-//! publishes to a subscribed client: a spawn and despawn pair plus the
-//! per-tick state batch for the hostiles, and the same triple for the
-//! passive mobs with a removal reason on the despawn. Each executor parses
-//! the case input, selects the Go rejection rule from the raw values in the
-//! producer's stated precedence, and then proves the applicable Rust
-//! constructor agrees: a classified acceptance must construct, and a
-//! classified rejection must fail with exactly the mapped `DomainError`.
-//! Accepted fields are read from the constructed Rust values; a rejected
-//! value has no getters, so its projection is built from the parsed input
-//! instead.
-//!
-//! Three raw byte domains stay classifier-only because no closed Rust type
-//! can carry their unknown values: a hostile kind byte outside {0, 1}, a
-//! grazing byte outside {0, 1} and a passive despawn reason outside
-//! {0, 1}. The adapter still emits the exact Go category and rule for them,
-//! but no constructor verdict exists to check, and no `Unknown` enum variant
-//! is invented. The 64-record packet maxima are transport budgets no frozen
-//! case exercises; the semantic walk below bounds work with the shared
-//! 4,096 cap first, exactly as the batch constructors do.
-//!
-//! Submitted record order is never sorted: the classifier replays each
-//! record in input order and checks the strictly-increasing identity rule
-//! against the previous record after each otherwise valid one, and both the
-//! accepted and the rejected projection publish the batch exactly as it was
-//! submitted.
-
 use super::support::{
     DispatchError, JsonMap, assert_domain_normalized, exact_array, execute_topic, input_object,
     invalid_case, normalize_f32, normalize_u64, normalized_error, normalized_ok, parse_f32_token,
@@ -44,7 +15,7 @@ use domain::{
 };
 use serde_json::Value;
 
-pub const EXPECTED_COUNT: usize = 68;
+pub const EXPECTED_COUNT: usize = 67;
 
 const RULES: &[&str] = &[
     "hostile-spawn",
@@ -201,17 +172,6 @@ fn id_value(id: u64) -> Value {
     normalize_u64(id)
 }
 
-/// Renders the grazing byte the way the normalized vocabulary renders it: the
-/// two admitted values as Booleans, any other raw number unchanged so a
-/// rejection shows the exact byte the record carried.
-fn grazing_value(grazing: u8) -> Value {
-    match grazing {
-        0 => Value::Bool(false),
-        1 => Value::Bool(true),
-        raw => Value::from(raw),
-    }
-}
-
 /// Renders one hostile kind through its exhaustive match, so adding a variant
 /// is a compile error here rather than a silent renumbering.
 fn hostile_kind_value(kind: HostileKind) -> Value {
@@ -313,7 +273,6 @@ struct RawPassiveState {
     velocity: [f32; 3],
     yaw: f32,
     health: u8,
-    grazing: u8,
 }
 
 /// The parsed raw shape of one passive despawn record.
@@ -435,7 +394,6 @@ fn parse_passive_states(
                 velocity: parse_velocity(case, object)?,
                 yaw: parse_yaw(case, object)?,
                 health: required_u8(case, object, "health")?,
-                grazing: required_u8(case, object, "grazing")?,
             })
         })
         .collect()
@@ -1480,8 +1438,6 @@ fn passive_spawns_raw_value(spawns: &[RawPassiveSpawn]) -> Value {
     )
 }
 
-/// Executes one `passive-state` case, whose records carry the grazing byte.
-/// The grazing byte outside {0, 1} is classifier-only.
 fn execute_passive_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1534,7 +1490,6 @@ fn execute_passive_state(
                         "velocity": position_value(record.velocity().get()),
                         "yaw": normalize_f32(record.yaw()),
                         "health": record.health(),
-                        "grazing": Value::Bool(record.grazing()),
                     })
                 })
                 .collect(),
@@ -1605,12 +1560,6 @@ fn passive_state_record_rejection(
             rule: format!("{subject}.record_{index}.health"),
             error: Some(DomainError::InvalidSurvivalValue),
         });
-    }
-    if state.grazing > 1 {
-        return Some(Rejection::classifier(
-            "invalid-enum",
-            format!("{subject}.record_{index}.grazing"),
-        ));
     }
     None
 }
@@ -1697,7 +1646,6 @@ fn minimal_passive_state_records(count: usize) -> Box<[PassiveStateRecord]> {
                 velocity: vector,
                 yaw: 0.0,
                 health: 1,
-                grazing: false,
             })
             .expect("valid synthetic record")
         })
@@ -1719,7 +1667,6 @@ fn passive_state_record_parts(
             .map_err(|error| construction_conflict(case, subject, error))?,
         yaw: state.yaw,
         health: state.health,
-        grazing: state.grazing == 1,
     })
 }
 
@@ -1745,7 +1692,6 @@ fn passive_states_raw_value(states: &[RawPassiveState]) -> Value {
                     "velocity": position_value(state.velocity),
                     "yaw": normalize_f32(state.yaw),
                     "health": state.health,
-                    "grazing": grazing_value(state.grazing),
                 })
             })
             .collect(),
@@ -1969,18 +1915,13 @@ where
 }
 
 #[test]
-fn event_mobs_execute_68_cases() {
+fn event_mobs_execute_67_cases() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");
     for case in &executed {
         assert_domain_normalized(case);
     }
 }
 
-/// Pins the exact normalized content of the boundary cases: both hostile
-/// kinds, both grazing values, both despawn reasons, the inclusive health
-/// ends with the exclusive ends one step outside, the accepted zero tick,
-/// and the reversed and duplicate identity orders with the submitted order
-/// preserved.
 #[test]
 fn event_mobs_pin_seed_and_boundary_outcomes() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");
@@ -1997,20 +1938,9 @@ fn event_mobs_pin_seed_and_boundary_outcomes() {
     assert_eq!(both_kinds.actual["fields"]["spawns"][0]["kind"], 0);
     assert_eq!(both_kinds.actual["fields"]["spawns"][1]["kind"], 1);
 
-    // Both grazing values ride one admitted batch, as Booleans.
-    let grazing = by_id("domain.event/1/passive-state-seed");
-    assert_eq!(grazing.actual["kind"], "ok");
-    assert_eq!(grazing.actual["fields"]["states"][0]["grazing"], false);
-    assert_eq!(grazing.actual["fields"]["states"][1]["grazing"], true);
-    // An unknown grazing byte keeps its raw number in the rejection.
-    let unknown_grazing = by_id("domain.event/1/passive-state-unknown-grazing");
-    assert_eq!(unknown_grazing.actual["kind"], "error");
-    assert_eq!(
-        unknown_grazing.actual["fields"]["rule"],
-        "passive_state.record_0.grazing"
-    );
-    assert_eq!(unknown_grazing.actual["category"], "invalid-enum");
-    assert_eq!(unknown_grazing.actual["fields"]["states"][0]["grazing"], 2);
+    let passive_seed = by_id("domain.event/1/passive-state-seed");
+    assert_eq!(passive_seed.actual["kind"], "ok");
+    assert_eq!(passive_seed.actual["fields"]["states"][0]["health"], 10);
 
     // Both published despawn reasons ride one admitted batch.
     let reasons = by_id("domain.event/1/passive-despawn-seed");
@@ -2187,7 +2117,6 @@ fn event_mobs_raw_probe_count_overflow_and_no_sorting() {
                     "velocity": ["0", "0", "0"],
                     "yaw": "0.5",
                     "health": 3,
-                    "grazing": 1,
                 },
                 {
                     "id": "4",
@@ -2195,7 +2124,6 @@ fn event_mobs_raw_probe_count_overflow_and_no_sorting() {
                     "velocity": ["0", "0", "0"],
                     "yaw": "0.5",
                     "health": 3,
-                    "grazing": 0,
                 },
             ],
             "ids": [],

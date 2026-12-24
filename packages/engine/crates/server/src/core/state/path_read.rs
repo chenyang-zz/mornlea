@@ -224,23 +224,29 @@ mod tests {
 
     #[test]
     fn shared_world_path_table_matches_all_registered_block_ids() {
+        use domain::blocks::{
+            AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, DOOR_LOWER_FIRST, DOOR_UPPER,
+            FARMLAND_DRY, FARMLAND_WET, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7,
+            WATER_SOURCE,
+        };
         use engine::native::contracts::pathfind::PathType;
 
         let table = crate::core::actor_navigation::world_path_table();
-        for id in 0u16..90 {
-            let expected = if id == 0
-                || id == domain::mining::DOOR_UPPER
+        for id in 0u16..BLOCK_ID_MAX {
+            let expected = if id == DOOR_UPPER {
+                PathType::DoorUpper
+            } else if id == AIR
                 || domain::mining::is_crop(id)
                 || domain::mining::is_wild_grass(id)
                 || domain::mining::is_snow_layer(id)
                 || domain::mining::is_sapling(id)
-                || (71..=75).contains(&id)
+                || (TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&id)
             {
                 PathType::Open
-            } else if (27..=34).contains(&id) {
+            } else if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {
                 PathType::Water
             } else if domain::mining::is_door(id) {
-                if (id - domain::mining::DOOR_LOWER_FIRST).is_multiple_of(2) {
+                if (id - DOOR_LOWER_FIRST).is_multiple_of(2) {
                     PathType::DoorWoodClosed
                 } else {
                     let panel =
@@ -258,10 +264,10 @@ mod tests {
                     }
                 }
             } else {
-                if (35..=36).contains(&id) {
+                if (FARMLAND_DRY..=FARMLAND_WET).contains(&id) {
                     assert!(domain::mining::is_farmland(id));
                 }
-                if (76..=83).contains(&id) {
+                if (BED_FOOT_SOUTH..=BED_HEAD_EAST).contains(&id) {
                     assert!(domain::mining::is_bed(id));
                 }
                 PathType::Blocked
@@ -272,7 +278,7 @@ mod tests {
                 "block id {id} PathType mismatch"
             );
         }
-        assert_eq!(table.path_type(90), PathType::Blocked);
+        assert_eq!(table.path_type(BLOCK_ID_MAX), PathType::Blocked);
         assert_eq!(table.path_type(u16::MAX), PathType::Blocked);
     }
 }

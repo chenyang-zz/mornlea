@@ -519,28 +519,8 @@ fn nondefault_lifetime_and_range_are_used() {
     let player = session(1);
     let initial = seeded(0, 1, &[(player, [1.85, 0.5, 0.5])]);
     let base = RuleTunables::source_defaults();
-    let tunables = RuleTunables::try_new(
-        base.physics(),
-        100,
-        40,
-        20,
-        80,
-        18,
-        4000,
-        32,
-        1600,
-        200,
-        5,
-        3,
-        50,
-        6.0,
-        1.62,
-        10,
-        40,
-        2,
-        2.0,
-    )
-    .unwrap();
+    let tunables =
+        RuleTunables::try_new(base.physics(), 32, 1600, 200, 5, 3, 6.0, 1.62, 10, 40, 2).unwrap();
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = TickContext::from_fixture(&mut authority, &initial, TickBudget::full());
     ctx.stage(RuleEffect::Environment(environment(tunables)))
