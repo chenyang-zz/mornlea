@@ -1,16 +1,4 @@
 // Near-field terrain: water surface class of the three-way decode split.
-//
-// This shader shares the opaque class's full contract (ownership boundary,
-// Rust-side vertex attributes and the terrain_data varying, UV convention
-// pin, sampler pins, color-space pin, and daylight blend) as documented in
-// terrain_near_opaque.gdshader; the files duplicate the body because Godot
-// shader language has no include.
-//
-// Class-specific pins: water is translucent, not cutout. The material
-// alpha-blends and never writes depth, so submerged geometry shows through
-// and sorting follows render order rather than the depth buffer. The texel
-// alpha passes through untouched by the tone map; only rgb walks the
-// linear-light -> ACES -> sRGB chain.
 
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
@@ -33,7 +21,6 @@ void vertex() {
 
 void fragment() {
 	vec4 texel = texture(atlas, vec3(UV, terrain_data.w));
-	// Daylight blend completion (same formula as terrain_near_opaque.gdshader).
 	float level = clamp(daylight, 0.0, 1.0);
 	float gate = clamp((level - 0.15) / 0.35, 0.0, 1.0);
 	float day_t = gate * gate * (3.0 - 2.0 * gate);

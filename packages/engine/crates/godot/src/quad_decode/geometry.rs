@@ -1,8 +1,5 @@
 use super::*;
 
-/// Per-face directional shade factor: top 1.00, bottom 0.50, X sides 0.68,
-/// Z sides 0.84, and both cross diagonals 1.00 so intersecting plant planes
-/// show no seam.
 pub(crate) fn face_shade(face: Face) -> f32 {
     match face {
         Face::PosY | Face::PlantDiagA | Face::PlantDiagB => 1.00,
@@ -12,16 +9,13 @@ pub(crate) fn face_shade(face: Face) -> f32 {
     }
 }
 
-/// Hemispheric ambient factor: ground 0.38 below, sky 1.0 above, 0.69 on
-/// vertical sides, and 0.95 for orientation-less cross diagonals.
 pub(crate) fn hemi_factor(face: Face) -> f32 {
-    let ny = match face {
-        Face::PosY => 1.0,
-        Face::NegY => -1.0,
-        Face::NegX | Face::PosX | Face::NegZ | Face::PosZ => 0.0,
-        Face::PlantDiagA | Face::PlantDiagB => return 0.95,
-    };
-    0.38 + (1.0 - 0.38) * (ny * 0.5 + 0.5)
+    match face {
+        Face::PosY => 1.00,
+        Face::NegY => 0.38,
+        Face::NegX | Face::PosX | Face::NegZ | Face::PosZ => 0.69,
+        Face::PlantDiagA | Face::PlantDiagB => 0.95,
+    }
 }
 
 pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {

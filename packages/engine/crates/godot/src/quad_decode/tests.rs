@@ -231,13 +231,8 @@ fn quad_decode_decodes_the_full_ao_and_light_domain() {
     assert_eq!(expanded.vertices[0].block, 5);
 }
 
-// ------------------------------------------------------------------
-// Expansion geometry: every face.
-// ------------------------------------------------------------------
-
 #[test]
 fn quad_decode_expands_every_axial_face() {
-    // Merged quad x=2 y=3 z=5 w=4 h=6 on each axial face.
     let cases: [(u8, PositionTable, f32, UvTable); 6] = [
         // Face 0 (NegX): U along +Y scaled by w, V along +Z by h.
         (
