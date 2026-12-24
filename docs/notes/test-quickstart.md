@@ -25,7 +25,7 @@ Run these commands from the repository root. To narrow a test to one case, pass 
 | Python planner | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |
 | Documentation links | `uv run --project packages/audit --locked pytest packages/audit/tests/test_documentation.py::test_documentation_links` |
 
-Run the Rust-to-Python companion process integration suite with `MORNLEA_AGENT_PYTHON=packages/agent/.venv/bin/python cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test agent_process`.
+Run the Rust-to-Python companion process integration suite with `MORNLEA_AGENT_PYTHON="$PWD/packages/agent/.venv/bin/python" cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test agent_process`.
 
 ## Test the Godot HUD without a server
 

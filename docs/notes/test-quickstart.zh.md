@@ -25,7 +25,7 @@ counterpart: test-quickstart.md
 | Python 规划器 | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |
 | 文档链接 | `uv run --project packages/audit --locked pytest packages/audit/tests/test_documentation.py::test_documentation_links` |
 
-运行 Rust 与 Python 伙伴服务的真实跨进程集成测试可用 `MORNLEA_AGENT_PYTHON=packages/agent/.venv/bin/python cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test agent_process`。
+运行 Rust 与 Python 伙伴服务的真实跨进程集成测试可用 `MORNLEA_AGENT_PYTHON="$PWD/packages/agent/.venv/bin/python" cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test agent_process`。
 
 ## 无服务端验证 Godot HUD
 

@@ -265,17 +265,20 @@ def test_companion_go_production_does_not_embed_python(repo_root: Path) -> None:
 
 
 def test_companion_agent_quickstart_selects_rust_process_tests(repo_root: Path) -> None:
-    """Verify test-quickstart.md points to the Rust server agent_process integration target."""
-    quickstart = (repo_root / "docs" / "notes" / "test-quickstart.md").read_text(
-        encoding="utf-8"
-    )
+    """Verify bilingual test-quickstart docs point to the Rust agent_process integration target."""
     expected_cmd = (
-        "MORNLEA_AGENT_PYTHON=packages/agent/.venv/bin/python "
+        'MORNLEA_AGENT_PYTHON="$PWD/packages/agent/.venv/bin/python" '
         "cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test agent_process"
     )
-    assert expected_cmd in quickstart, (
-        "test-quickstart.md must document the Rust agent_process integration command"
-    )
+    for rel in (
+        Path("docs/notes/test-quickstart.md"),
+        Path("docs/notes/test-quickstart.zh.md"),
+    ):
+        quickstart = (repo_root / rel).read_text(encoding="utf-8")
+        assert expected_cmd in quickstart, (
+            f"{rel.as_posix()} must document the Rust agent_process integration command "
+            "with an absolute MORNLEA_AGENT_PYTHON path"
+        )
     assert (
         repo_root
         / "packages"

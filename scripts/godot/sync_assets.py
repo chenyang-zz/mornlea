@@ -160,7 +160,7 @@ def render_manifest(manifest: dict[str, Any]) -> bytes:
     return (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
 
 
-def verify_directory(root: Path) -> None:
+def verify_directory(root: Path) -> tuple[dict[str, Any], bytes]:
     actual_files = _collect_asset_files(root)
     manifest_path = root / MANIFEST_NAME
     if manifest_path.is_symlink() or not manifest_path.is_file():
@@ -244,6 +244,38 @@ def verify_directory(root: Path) -> None:
     canonical = render_manifest(manifest)
     if manifest_path.read_bytes() != canonical:
         raise AssetSyncError(f"generated asset content differs: {MANIFEST_NAME}")
+    return manifest, canonical
+
+
+def check_directory(source_root: Path, output_root: Path) -> None:
+    source_manifest, source_bytes = verify_directory(source_root)
+    if output_root.is_symlink():
+        raise AssetSyncError(f"generated asset symlink is forbidden: {output_root}")
+    if output_root.exists() and output_root.resolve() == source_root.resolve():
+        return
+
+    output_manifest, output_bytes = verify_directory(output_root)
+    if output_bytes == source_bytes:
+        return
+
+    source_entries = {
+        item["path"]: (item["sha256"], item["bytes"])
+        for item in source_manifest["outputs"]
+    }
+    output_entries = {
+        item["path"]: (item["sha256"], item["bytes"])
+        for item in output_manifest["outputs"]
+    }
+    extra = sorted(set(output_entries) - set(source_entries))
+    if extra:
+        raise AssetSyncError(f"unexpected generated asset: {extra[0]}")
+    missing = sorted(set(source_entries) - set(output_entries))
+    if missing:
+        raise AssetSyncError(f"missing generated asset: {missing[0]}")
+    for rel, expected in source_entries.items():
+        if output_entries[rel] != expected:
+            raise AssetSyncError(f"generated asset content differs: {rel}")
+    raise AssetSyncError(f"generated asset content differs: {MANIFEST_NAME}")
 
 
 def sync_directory(
@@ -252,18 +284,18 @@ def sync_directory(
     if refresh_manifest:
         manifest = build_manifest(source_root)
         (source_root / MANIFEST_NAME).write_bytes(render_manifest(manifest))
-    verify_directory(source_root)
+    source_manifest, manifest_bytes = verify_directory(source_root)
     if output_root.is_symlink():
         raise AssetSyncError(f"generated asset symlink is forbidden: {output_root}")
+    if output_root.exists() and not output_root.is_dir():
+        raise AssetSyncError(f"generated asset root must be a directory: {output_root}")
     if output_root.exists() and output_root.resolve() == source_root.resolve():
         return
 
-    manifest_bytes = (source_root / MANIFEST_NAME).read_bytes()
-    manifest = json.loads(manifest_bytes.decode("utf-8"))
     output_root.parent.mkdir(parents=True, exist_ok=True)
     stage_dir = Path(tempfile.mkdtemp(prefix=".sync-assets-", dir=output_root.parent))
     try:
-        for item in manifest["outputs"]:
+        for item in source_manifest["outputs"]:
             rel = item["path"]
             src = source_root / rel
             dst = stage_dir / rel
@@ -283,13 +315,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--check", action="store_true")
-    parser.add_argument("--refresh-manifest", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--refresh-manifest", action="store_true")
     args = parser.parse_args(argv)
 
     try:
         if args.check:
-            verify_directory(args.output)
+            check_directory(args.source, args.output)
         else:
             sync_directory(
                 args.source, args.output, refresh_manifest=args.refresh_manifest

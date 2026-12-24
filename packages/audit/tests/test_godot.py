@@ -225,6 +225,108 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
     assert res.returncode != 0
     assert "missing generated asset" in res.stdout + res.stderr
 
+    sync_py = repo_root / "scripts" / "godot" / "sync_assets.py"
+    stale_atlas = second / "atlas.rgba8"
+    stale_bytes = bytearray(stale_atlas.read_bytes())
+    stale_bytes[0] ^= 0xFF
+    stale_atlas.write_bytes(bytes(stale_bytes))
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(sync_py),
+            "--source",
+            str(second),
+            "--output",
+            str(second),
+            "--refresh-manifest",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"refreshing fixture manifest failed: {res.stderr}"
+
+    env["MORNLEA_GODOT_GENERATED_ROOT"] = str(second)
+    res = subprocess.run(
+        [str(script), "--check"], cwd=repo_root, env=env, capture_output=True, text=True
+    )
+    assert res.returncode != 0
+    assert "generated asset content differs: atlas.rgba8" in res.stdout + res.stderr
+
+    updated_src = tmp_path / "updated_src"
+    unchanged_dst = tmp_path / "unchanged_dst"
+    shutil.copytree(
+        repo_root / "apps" / "mornlea-godot" / "assets" / "generated", updated_src
+    )
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(sync_py),
+            "--source",
+            str(updated_src),
+            "--output",
+            str(unchanged_dst),
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"initial copy sync failed: {res.stderr}"
+
+    src_atlas = updated_src / "atlas.rgba8"
+    src_bytes = bytearray(src_atlas.read_bytes())
+    src_bytes[0] ^= 0xFF
+    src_atlas.write_bytes(bytes(src_bytes))
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(sync_py),
+            "--source",
+            str(updated_src),
+            "--output",
+            str(unchanged_dst),
+            "--check",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0
+    assert "generated asset content differs: atlas.rgba8" in res.stdout + res.stderr
+
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(sync_py),
+            "--source",
+            str(updated_src),
+            "--output",
+            str(updated_src),
+            "--refresh-manifest",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"source refresh failed: {res.stderr}"
+
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(sync_py),
+            "--source",
+            str(updated_src),
+            "--output",
+            str(unchanged_dst),
+            "--check",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0
+    assert "generated asset content differs: atlas.rgba8" in res.stdout + res.stderr
+
 
 def test_godot_build_extension_uses_effective_cargo_target_directory(
     repo_root: Path, tmp_path: Path
