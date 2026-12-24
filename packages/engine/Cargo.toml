@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "crates/engine",
-    "crates/client_legacy",
     "crates/godot",
     "crates/domain",
     "crates/world",
