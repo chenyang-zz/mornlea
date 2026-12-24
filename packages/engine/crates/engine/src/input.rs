@@ -1,4 +1,4 @@
-use crate::native::contracts::{KernelError, MeshRegistry};
+use crate::native::contracts::KernelError;
 
 const BLOCKS_BYTES: usize = 27 * 4096 * 2;
 const HEIGHTS_PRESENT_BYTES: usize = 9;
@@ -151,50 +151,6 @@ pub(crate) fn check_registry_entry(
         return Err(InputError::Registry);
     }
     if entry.model > 6 {
-        return Err(InputError::Registry);
-    }
-    Ok(())
-}
-
-/// Validates a typed registry snapshot fully, closing the ranges the frozen
-/// contract constructor leaves open.
-///
-/// `MeshRegistry::try_new` already checks the entry count, strict id order,
-/// visibility word count, emission, fluid height and model. This second pass
-/// applies the same shared entry check the byte lane runs, plus the sentinel
-/// rules the typed lane must not skip: air and barrier must be distinct and
-/// both present. The barrier bounds the view and the air ID identifies open space.
-pub(crate) fn validate_typed_registry(registry: &MeshRegistry) -> Result<(), InputError> {
-    let entries = registry.entries();
-    let required_words = check_registry_shape(entries.len())?;
-    if registry.visibility().len() != required_words {
-        return Err(InputError::Registry);
-    }
-    if registry.air() == registry.barrier() {
-        return Err(InputError::Registry);
-    }
-    let mut previous = None;
-    let mut has_air = false;
-    let mut has_barrier = false;
-    for entry in entries {
-        check_registry_entry(
-            previous,
-            RegistryEntrySpec {
-                id: entry.id,
-                opaque: u8::from(entry.opaque),
-                emission: entry.emission,
-                fluid_height: entry.fluid_height,
-                light_attenuation: entry.light_attenuation,
-                block_top_raw: entry.block_top_raw,
-                model: entry.model as u8,
-            },
-            true,
-        )?;
-        has_air |= entry.id == registry.air();
-        has_barrier |= entry.id == registry.barrier();
-        previous = Some(entry.id);
-    }
-    if !has_air || !has_barrier {
         return Err(InputError::Registry);
     }
     Ok(())

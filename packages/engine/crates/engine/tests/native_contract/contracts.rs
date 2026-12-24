@@ -264,19 +264,31 @@ fn contract_doubles_compile_and_dispatch() {
     let heights = Box::new([[0i16; 256]; 9]);
     let heights_ref = Box::leak(heights) as &[[i16; 256]; 9];
     let mesh_reg = MeshRegistry::try_new(
-        &[MeshRegistryEntry {
-            id: 0,
-            opaque: true,
-            emission: 0,
-            material: [0; 6],
-            fluid_height: 0,
-            light_attenuation: 0,
-            block_top_raw: 0,
-            model: MeshModel::Default,
-        }],
-        &[0],
+        &[
+            MeshRegistryEntry {
+                id: 0,
+                opaque: false,
+                emission: 0,
+                material: [0; 6],
+                fluid_height: 0,
+                light_attenuation: 0,
+                block_top_raw: 0,
+                model: MeshModel::Default,
+            },
+            MeshRegistryEntry {
+                id: 1,
+                opaque: true,
+                emission: 0,
+                material: [0; 6],
+                fluid_height: 0,
+                light_attenuation: 0,
+                block_top_raw: 0,
+                model: MeshModel::Default,
+            },
+        ],
+        &[0, 0],
         0,
-        0,
+        1,
     )
     .unwrap();
     let view = MeshView {

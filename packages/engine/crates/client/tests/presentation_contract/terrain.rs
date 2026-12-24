@@ -146,7 +146,7 @@ fn rich_registry() -> Arc<MeshRegistry> {
         block_top_raw: 0,
         model: MeshModel::Default,
     });
-    engine::native::mesh::try_new_registry(&entries, &[0; 6], 0, 5)
+    MeshRegistry::try_new(&entries, &[0; 6], 0, 5)
         .expect("checked registry")
         .into()
 }
@@ -492,8 +492,7 @@ fn empty_center_retires_geometry_but_keeps_the_neighbor_summary() {
     entries[4].id = u16::MAX;
     entries.swap(4, 5);
     let visibility = [0, 1, 0, 0, 0, 0];
-    h.registry =
-        Arc::new(engine::native::mesh::try_new_registry(&entries, &visibility, 0, 5).unwrap());
+    h.registry = Arc::new(MeshRegistry::try_new(&entries, &visibility, 0, 5).unwrap());
     let publish_center = |h: &mut Harness, revision, block| {
         set_mirror(h, &[(Dimension::OVERWORLD, 0, 0, revision)]);
         let mut blocks = vec![0; 110592];

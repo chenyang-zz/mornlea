@@ -10,7 +10,7 @@ use engine::native::contracts::{
     KernelError, MeshModel, MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch,
     MeshView,
 };
-use engine::native::mesh::{NativeMesh, build_light, try_new_registry};
+use engine::native::mesh::{NativeMesh, build_light};
 
 const AIR: u16 = 0;
 const BARRIER: u16 = 1;
@@ -71,7 +71,7 @@ fn visibility(count: usize, visible: &[(usize, usize)]) -> Vec<u64> {
 
 /// Builds a fully validated registry from entries and visible id pairs.
 fn registry(entries: &[MeshRegistryEntry], visible: &[(usize, usize)]) -> MeshRegistry {
-    try_new_registry(entries, &visibility(entries.len(), visible), AIR, BARRIER).unwrap()
+    MeshRegistry::try_new(entries, &visibility(entries.len(), visible), AIR, BARRIER).unwrap()
 }
 
 /// Owned section fixture backing one borrowed [`MeshView`].
@@ -455,34 +455,23 @@ fn a_short_destination_reports_the_exact_needed_count() {
 
 #[test]
 fn registry_validation_precedes_geometry_publication() {
-    // Structurally valid but semantically over-attenuating: the typed entry
-    // must refuse the view before any geometry reaches the destination.
+    // Structurally valid but semantically over-attenuating: construction
+    // refuses the table before any view can be built.
     let mut bad = entry(STONE, true, [10; 6], MeshModel::Default);
     bad.light_attenuation = 2;
-    let registry = MeshRegistry::try_new(
-        &[
-            entry(AIR, false, [0; 6], MeshModel::Default),
-            entry(BARRIER, true, [1; 6], MeshModel::Default),
-            bad,
-        ],
-        &visibility(3, &[]),
-        AIR,
-        BARRIER,
-    )
-    .unwrap();
-    let mut section = Section::air();
-    section.set(8, 8, 8, STONE);
-    let view = section.view(&registry);
-    let mut scratch = MeshScratch::try_new().unwrap();
-    let canary = canary_quads();
-    let mut dst = [MeshQuad::default(); 6];
-    dst.copy_from_slice(&canary);
-
     assert_eq!(
-        NativeMesh.mesh(&view, &mut scratch, &mut dst),
-        Err(KernelError::InvalidRegistry)
+        MeshRegistry::try_new(
+            &[
+                entry(AIR, false, [0; 6], MeshModel::Default),
+                entry(BARRIER, true, [1; 6], MeshModel::Default),
+                bad,
+            ],
+            &visibility(3, &[]),
+            AIR,
+            BARRIER,
+        ),
+        Err(KernelError::InvalidRegistry),
     );
-    assert_eq!(dst, canary, "a rejected registry must not publish geometry");
 }
 
 #[test]
@@ -560,28 +549,18 @@ fn unused_height_samples_do_not_restrict_section_origin() {
 }
 
 #[test]
-fn invalid_registry_precedes_origin_admission_and_the_air_shortcut() {
+fn invalid_registry_is_rejected_before_any_view_exists() {
     let mut bad = entry(BARRIER, true, [1; 6], MeshModel::Default);
     bad.light_attenuation = 2;
-    let registry = MeshRegistry::try_new(
-        &[entry(AIR, false, [0; 6], MeshModel::Default), bad],
-        &[1, 0],
-        AIR,
-        BARRIER,
-    )
-    .unwrap();
-    let mut section = Section::air();
-    section.heights_present.fill(true);
-    let mut view = section.view(&registry);
-    view.section_origin_y = i32::MAX;
-    let canary = canary_quads();
-    let mut dst = canary;
-    let mut scratch = MeshScratch::try_new().unwrap();
     assert_eq!(
-        NativeMesh.mesh(&view, &mut scratch, &mut dst),
+        MeshRegistry::try_new(
+            &[entry(AIR, false, [0; 6], MeshModel::Default), bad],
+            &[1, 0],
+            AIR,
+            BARRIER,
+        ),
         Err(KernelError::InvalidRegistry),
     );
-    assert_eq!(dst, canary);
 }
 
 #[test]

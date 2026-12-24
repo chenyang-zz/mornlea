@@ -9,7 +9,3 @@
 - Linux uses `renameat2` and Darwin uses `renamex_np`. Unsupported operations, ambiguous lock lineage or a live stage writer halt restore and retain diagnostics. Keep fault callbacks test-only.
 
 `cargo test --manifest-path packages/engine/Cargo.toml -p server --test persistence_failure --locked activation::activation_restore_lease::` exercises leases and crash recovery.
-
-## Derived data
-
-`go run scripts/client-native-data.go -check` verifies the tracked Rust mesh and collision tables. Omitting `-check` regenerates them using the pinned formatter. The client consumes the tracked constants without invoking Go.

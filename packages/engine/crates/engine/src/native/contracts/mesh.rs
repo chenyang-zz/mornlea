@@ -31,6 +31,8 @@ pub struct MeshRegistry {
     pub(crate) visibility: Vec<u64>,
     pub(crate) air: u16,
     pub(crate) barrier: u16,
+    pub(crate) words_per_row: usize,
+    pub(crate) dense_zero_based: bool,
 }
 
 impl MeshRegistry {
@@ -41,35 +43,43 @@ impl MeshRegistry {
         barrier: u16,
     ) -> Result<Self, KernelError> {
         let r = entries.len();
-        if !(1..=96).contains(&r) {
+        let words_needed = crate::input::check_registry_shape(r)?;
+        if visibility.len() != words_needed || air == barrier {
             return Err(KernelError::InvalidRegistry);
         }
-        for i in 0..(r - 1) {
-            if entries[i].id >= entries[i + 1].id {
-                return Err(KernelError::InvalidRegistry);
-            }
+        let mut previous = None;
+        let mut has_air = false;
+        let mut has_barrier = false;
+        let mut dense_zero_based = true;
+        for (idx, entry) in entries.iter().enumerate() {
+            crate::input::check_registry_entry(
+                previous,
+                crate::input::RegistryEntrySpec {
+                    id: entry.id,
+                    opaque: u8::from(entry.opaque),
+                    emission: entry.emission,
+                    fluid_height: entry.fluid_height,
+                    light_attenuation: entry.light_attenuation,
+                    block_top_raw: entry.block_top_raw,
+                    model: entry.model as u8,
+                },
+                true,
+            )?;
+            dense_zero_based &= usize::from(entry.id) == idx;
+            has_air |= entry.id == air;
+            has_barrier |= entry.id == barrier;
+            previous = Some(entry.id);
         }
-        #[allow(clippy::manual_div_ceil)]
-        let words_needed = r * ((r + 63) / 64);
-        if visibility.len() != words_needed {
+        if !has_air || !has_barrier {
             return Err(KernelError::InvalidRegistry);
-        }
-        for entry in entries {
-            if entry.emission > 15 {
-                return Err(KernelError::EmissionOutOfRange);
-            }
-            if entry.fluid_height > 14 {
-                return Err(KernelError::InvalidRegistry);
-            }
-            if (entry.model as u8) > 6 {
-                return Err(KernelError::InvalidRegistry);
-            }
         }
         Ok(Self {
             entries: entries.to_vec(),
             visibility: visibility.to_vec(),
             air,
             barrier,
+            words_per_row: r.div_ceil(64),
+            dense_zero_based,
         })
     }
 
@@ -87,6 +97,33 @@ impl MeshRegistry {
 
     pub fn barrier(&self) -> u16 {
         self.barrier
+    }
+
+    #[inline]
+    pub fn entry(&self, id: u16) -> Option<&MeshRegistryEntry> {
+        self.index(id).map(|idx| &self.entries[idx])
+    }
+
+    #[inline]
+    pub(crate) fn index(&self, id: u16) -> Option<usize> {
+        if self.dense_zero_based {
+            let idx = usize::from(id);
+            (idx < self.entries.len()).then_some(idx)
+        } else {
+            self.entries
+                .binary_search_by_key(&id, |entry| entry.id)
+                .ok()
+        }
+    }
+
+    #[inline]
+    pub(crate) fn words_per_row(&self) -> usize {
+        self.words_per_row
+    }
+
+    #[inline]
+    pub(crate) fn face_visible_rows(&self, row: usize, col: usize) -> bool {
+        self.visibility[row * self.words_per_row + (col >> 6)] & (1_u64 << (col & 63)) != 0
     }
 }
 

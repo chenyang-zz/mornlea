@@ -1,7 +1,7 @@
 use super::*;
 use crate::input::{typed_cell_index, typed_height_slot};
 use crate::native::contracts::{MeshModel, MeshQuad};
-use crate::native::mesh::{mesh_scene, try_new_registry};
+use crate::native::mesh::mesh_scene;
 
 struct World {
     blocks: Box<[u16; LIGHT_VOLUME]>,
@@ -35,7 +35,7 @@ impl World {
             blocks: vec![0; LIGHT_VOLUME].into_boxed_slice().try_into().unwrap(),
             heights: [[0; 256]; 9],
             present: [true; 9],
-            registry: try_new_registry(&entries, &[0, 0, 1, 1, 1, 1, 1, 1], 0, 1).unwrap(),
+            registry: MeshRegistry::try_new(&entries, &[0, 0, 1, 1, 1, 1, 1, 1], 0, 1).unwrap(),
         };
         for x in -16..32 {
             for z in -16..32 {
@@ -236,12 +236,17 @@ fn invalid_inputs_never_publish_or_poison_a_retained_solution() {
     let mut cache = SceneLighting::default();
     let mut scratch = MeshScratch::try_new().unwrap();
     mesh_scene(&world.view(), &mut scratch, Some(&mut cache)).unwrap();
-    world.registry.entries[1].light_attenuation = 2;
+    let mut bad_entries = world.registry.entries().to_vec();
+    bad_entries[1].light_attenuation = 2;
     assert_eq!(
-        mesh_scene(&world.view(), &mut scratch, Some(&mut cache)),
+        MeshRegistry::try_new(
+            &bad_entries,
+            world.registry.visibility(),
+            world.registry.air(),
+            world.registry.barrier(),
+        ),
         Err(KernelError::InvalidRegistry)
     );
-    world.registry.entries[1].light_attenuation = 0;
     assert_eq!(
         mesh_scene(
             &MeshView {

@@ -1,25 +1,22 @@
 use std::sync::Arc;
 
 use domain::Dimension;
+use domain::blocks::BLOCK_ID_MAX;
 use engine::native::contracts::{CollisionBox, MeshRegistry, WorldgenParams};
-use engine::native::mesh::try_new_registry;
 
 use crate::ClientError;
 
-#[path = "generated/runtime_data_generated.rs"]
-mod generated;
+mod mesh_registry;
 
 pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
-    try_new_registry(&generated::MESH_ENTRIES, &generated::MESH_VISIBILITY, 0, 1)
-        .map(Arc::new)
-        .map_err(|_| ClientError::Internal)
+    mesh_registry::build_mesh_registry()
 }
 
 pub(crate) fn block_collision_box(
     block: u16,
     below: impl FnOnce() -> Option<u16>,
 ) -> Result<Option<CollisionBox>, ClientError> {
-    if usize::from(block) >= generated::COLLISION.len() {
+    if block >= BLOCK_ID_MAX {
         return Err(ClientError::InvalidInput);
     }
     Ok(world::block_collision_box(block, below))
@@ -36,7 +33,7 @@ pub(crate) fn worldgen_params(
 }
 
 pub(crate) fn interaction_target(block: u16) -> bool {
-    usize::from(block) < generated::INTERACTION_TARGET.len()
+    block < BLOCK_ID_MAX
         && !world::block_ray_shape(
             block,
             engine::native::contracts::raycast::RayBlockMode::Outline,
@@ -46,7 +43,7 @@ pub(crate) fn interaction_target(block: u16) -> bool {
 }
 
 pub(crate) fn is_water(block: u16) -> bool {
-    (27..=34).contains(&block)
+    world::is_water(block)
 }
 
 #[cfg(test)]
@@ -59,28 +56,106 @@ mod tests {
     use engine::native::{collision::NativeCollision, mesh::NativeMesh};
 
     #[test]
-    fn all_shared_shapes_match_the_compatibility_registry() {
-        for (id, &(used, boxes)) in generated::COLLISION.iter().enumerate() {
-            let expected = (used > 0).then(|| {
-                let b = boxes[0];
-                CollisionBox::new(b.minimum.map(f64::from), b.maximum.map(f64::from))
-            });
+    fn mesh_registry_matches_world_optics_and_visibility_rules() {
+        use domain::blocks::{
+            AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE,
+            DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS, LEAVES,
+            OAK_LOG, POTATO_FIRST, POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
+            SNOW_LAYER_4, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE,
+            WHEAT_FIRST, WHEAT_MATURE, WORKBENCH,
+        };
+        use engine::native::contracts::MeshModel;
+
+        let registry = mesh_registry().unwrap();
+        assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
+        assert_eq!(registry.visibility().len(), usize::from(BLOCK_ID_MAX) * 2);
+        assert_eq!((registry.air(), registry.barrier()), (AIR, BARRIER));
+        assert_eq!(registry.entry(BLOCK_ID_MAX), None);
+        assert_eq!(registry.entry(u16::MAX), None);
+
+        for id in 0..BLOCK_ID_MAX {
+            let entry = registry.entry(id).expect("dense entry");
+            assert_eq!(entry.id, id);
+            assert_eq!(entry.opaque, world::is_block_opaque(id), "opaque {id}");
+            assert_eq!(entry.emission, world::block_emission(id), "emission {id}");
             assert_eq!(
-                block_collision_box(id as u16, || None).unwrap(),
-                expected,
-                "block {id}"
+                entry.light_attenuation,
+                world::block_light_attenuation(id),
+                "attenuation {id}"
             );
+            let expected_fluid = if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {
+                14 - (id - WATER_SOURCE) as u8
+            } else {
+                0
+            };
+            assert_eq!(entry.fluid_height, expected_fluid, "fluid {id}");
+            let expected_top = match id {
+                FARMLAND_DRY | FARMLAND_WET => 14,
+                SNOW_LAYER_1..=SNOW_LAYER_4 => (id - SNOW_LAYER_1 + 1) as u8,
+                _ => 0,
+            };
+            assert_eq!(entry.block_top_raw, expected_top, "top {id}");
         }
-        for lower in 62..=69u16 {
-            let expected = block_collision_box(lower, || None).unwrap();
-            assert_eq!(
-                block_collision_box(70, || Some(lower)).unwrap(),
-                expected,
-                "upper door over {lower}"
-            );
+
+        assert_eq!(registry.entry(GRASS).unwrap().material, [3, 3, 1, 2, 3, 3]);
+        assert_eq!(
+            registry.entry(OAK_LOG).unwrap().material,
+            [18, 18, 19, 19, 18, 18]
+        );
+        assert_eq!(
+            registry.entry(SNOW_BLOCK).unwrap().material,
+            [26, 26, 26, 25, 26, 26]
+        );
+        assert_eq!(
+            registry.entry(WORKBENCH).unwrap().material,
+            [57, 57, 58, 56, 57, 57]
+        );
+        assert_eq!(
+            registry.entry(BED_FOOT_SOUTH).unwrap().model,
+            MeshModel::Bed
+        );
+        assert_eq!(
+            registry.entry(BED_HEAD_EAST).unwrap().material,
+            [20, 20, 20, 67, 20, 20]
+        );
+        assert_eq!(
+            registry.entry(TORCH_STANDING).unwrap().model,
+            MeshModel::StandingTorch
+        );
+        assert_eq!(
+            registry.entry(TORCH_WALL_NEG_Z).unwrap().model,
+            MeshModel::WallTorchNegZ
+        );
+        assert_eq!(registry.entry(SAPLING).unwrap().material, [164; 6]);
+
+        let vis = registry.visibility();
+        let bit = |id: u16, adj: u16| -> bool {
+            let row = usize::from(id) * 2;
+            let col = usize::from(adj);
+            vis[row + (col >> 6)] & (1_u64 << (col & 63)) != 0
+        };
+        for id in 0..BLOCK_ID_MAX {
+            for adj in 0..BLOCK_ID_MAX {
+                let expected = match id {
+                    AIR
+                    | WHEAT_FIRST..=WHEAT_MATURE
+                    | POTATO_FIRST..=POTATO_MATURE
+                    | CARROT_FIRST..=CARROT_MATURE
+                    | SHORT_GRASS
+                    | SAPLING => false,
+                    LEAVES
+                    | GLASS
+                    | WATER_SOURCE..=WATER_LEVEL_7
+                    | TORCH_STANDING..=TORCH_WALL_NEG_Z
+                    | SNOW_LAYER_1..=SNOW_LAYER_4 => adj == AIR,
+                    _ => !world::is_block_opaque(adj),
+                };
+                assert_eq!(bit(id, adj), expected, "vis ({id}, {adj})");
+            }
         }
-        assert_eq!(block_collision_box(70, || Some(2)).unwrap(), None);
-        assert_eq!(block_collision_box(70, || None).unwrap(), None);
+        assert!(bit(DOOR_LOWER_FIRST, AIR));
+        assert!(bit(DOOR_UPPER, GLASS));
+        assert!(bit(DOOR_LOWER_FIRST, DOOR_UPPER));
     }
 
     #[test]

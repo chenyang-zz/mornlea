@@ -8,7 +8,7 @@
 use engine::native::contracts::{
     KernelError, MeshModel, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
 };
-use engine::native::mesh::{build_light, try_new_registry};
+use engine::native::mesh::build_light;
 
 const AIR: u16 = 0;
 const STONE: u16 = 1;
@@ -79,37 +79,37 @@ fn registry_accepts_96_entries_and_rejects_out_of_range_counts() {
     let entries: Vec<MeshRegistryEntry> = (0..96).map(entry).collect();
     let words = visibility(96);
     assert_eq!(words.len(), 192, "96 entries need R*ceil(R/64) words");
-    assert!(try_new_registry(&entries, &words, AIR, STONE).is_ok());
-    assert!(try_new_registry(&entries[..95], &visibility(95), AIR, STONE).is_ok());
+    assert!(MeshRegistry::try_new(&entries, &words, AIR, STONE).is_ok());
+    assert!(MeshRegistry::try_new(&entries[..95], &visibility(95), AIR, STONE).is_ok());
 
     let over: Vec<MeshRegistryEntry> = (0..97).map(entry).collect();
     assert_eq!(
-        try_new_registry(&over, &visibility(97), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&over, &visibility(97), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 
     assert_eq!(
-        try_new_registry(&[], &[], AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&[], &[], AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 
     // A single entry cannot carry the two distinct sentinels the neighbor
     // lookups fall back to, so even a structurally shaped one-entry table is
-    // refused by the semantic half of the constructor.
+    // refused by construction.
     assert_eq!(
-        try_new_registry(&[entry(AIR)], &visibility(1), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&[entry(AIR)], &visibility(1), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 
     // Exactly one visibility word per 64 ids, no slack in either direction.
     assert_eq!(
-        try_new_registry(&entries, &words[..191], AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&entries, &words[..191], AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     let mut extra = words.clone();
     extra.push(0);
     assert_eq!(
-        try_new_registry(&entries, &extra, AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&entries, &extra, AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 }
@@ -117,25 +117,26 @@ fn registry_accepts_96_entries_and_rejects_out_of_range_counts() {
 #[test]
 fn registry_rejects_unsorted_duplicate_and_sentinel_conflicts() {
     assert_eq!(
-        try_new_registry(&[entry(STONE), entry(AIR)], &visibility(2), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&[entry(STONE), entry(AIR)], &visibility(2), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     assert_eq!(
-        try_new_registry(&[entry(AIR), entry(AIR)], &visibility(2), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&[entry(AIR), entry(AIR)], &visibility(2), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     assert_eq!(
-        try_new_registry(&[entry(AIR), entry(STONE)], &visibility(2), AIR, AIR).unwrap_err(),
+        MeshRegistry::try_new(&[entry(AIR), entry(STONE)], &visibility(2), AIR, AIR).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     // Barrier sentinel absent.
     assert_eq!(
-        try_new_registry(&[entry(AIR), entry(LAMP)], &visibility(2), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&[entry(AIR), entry(LAMP)], &visibility(2), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     // Air sentinel absent.
     assert_eq!(
-        try_new_registry(&[entry(STONE), entry(LAMP)], &visibility(2), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&[entry(STONE), entry(LAMP)], &visibility(2), AIR, STONE)
+            .unwrap_err(),
         KernelError::InvalidRegistry,
     );
 }
@@ -143,7 +144,7 @@ fn registry_rejects_unsorted_duplicate_and_sentinel_conflicts() {
 #[test]
 fn registry_entry_ranges_match_the_byte_lane() {
     let ok = |second: MeshRegistryEntry| {
-        try_new_registry(&[entry(AIR), second], &visibility(2), AIR, STONE)
+        MeshRegistry::try_new(&[entry(AIR), second], &visibility(2), AIR, STONE)
     };
 
     let mut fluid = entry(STONE);
@@ -207,18 +208,11 @@ fn registry_entry_ranges_match_the_byte_lane() {
 }
 
 #[test]
-fn typed_light_validates_semantics_even_for_an_all_air_section() {
-    // The frozen structural constructor does not check light attenuation; the
-    // typed native entry must still refuse the view, all-air or not.
+fn registry_rejects_invalid_semantics_at_construction() {
     let mut bad = entry(STONE);
     bad.light_attenuation = 2;
-    let registry = MeshRegistry::try_new(&[entry(AIR), bad], &visibility(2), AIR, STONE).unwrap();
-    let section = Section::air();
-    let view = section.view(&registry);
-    let mut scratch = MeshScratch::try_new().unwrap();
-
     assert_eq!(
-        build_light(&view, &mut scratch).unwrap_err(),
+        MeshRegistry::try_new(&[entry(AIR), bad], &visibility(2), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 }
@@ -227,7 +221,7 @@ fn typed_light_validates_semantics_even_for_an_all_air_section() {
 fn typed_light_accepts_valid_sections_and_unknown_block_ids() {
     let mut lamp = entry(LAMP);
     lamp.emission = 15;
-    let registry = try_new_registry(
+    let registry = MeshRegistry::try_new(
         &[entry(AIR), entry(STONE), lamp],
         &visibility(3),
         AIR,

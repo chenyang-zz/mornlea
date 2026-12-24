@@ -187,15 +187,14 @@ mod tests {
 
     #[test]
     fn oversized_scene_is_rejected_before_retaining_geometry() {
-        use engine::native::contracts::MeshModel;
-        use engine::native::mesh::try_new_registry;
+        use engine::native::contracts::{MeshModel, MeshRegistry};
         let registry = crate::runtime_data::mesh_registry().unwrap();
         let mut entries = registry.entries().to_vec();
         let stone = entries.iter_mut().find(|e| e.id == 2).unwrap();
         stone.opaque = false;
         stone.model = MeshModel::StandingTorch;
         stone.material = [31; 6];
-        let registry = try_new_registry(
+        let registry = MeshRegistry::try_new(
             &entries,
             registry.visibility(),
             registry.air(),

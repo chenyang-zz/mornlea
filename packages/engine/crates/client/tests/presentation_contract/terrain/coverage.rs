@@ -4,10 +4,9 @@ use engine::native::contracts::LodFace;
 
 fn scene() -> Harness {
     let mut h = new_harness(1, 7, far_config(true, 2, 2, 8 * charge()), frozen_limits());
-    h.registry =
-        engine::native::mesh::try_new_registry(h.registry.entries(), &[0, 1, 0, 0, 0, 0], 0, 5)
-            .unwrap()
-            .into();
+    h.registry = MeshRegistry::try_new(h.registry.entries(), &[0, 1, 0, 0, 0, 0], 0, 5)
+        .unwrap()
+        .into();
     h
 }
 

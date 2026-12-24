@@ -6,10 +6,11 @@ use client::{
 };
 use domain::{ChunkPos, Dimension};
 use engine::native::contracts::{
-    LodOp, LodQuad, LodScratch, MeshModel, MeshOp, MeshQuad, MeshRegistryEntry, MeshScratch,
+    LodOp, LodQuad, LodScratch, MeshModel, MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry,
+    MeshScratch,
 };
 use engine::native::lod::NativeLod;
-use engine::native::mesh::{NativeMesh, try_new_registry};
+use engine::native::mesh::NativeMesh;
 use std::sync::Arc;
 
 #[test]
@@ -25,7 +26,7 @@ fn preparation_builds_and_retains_the_actual_near_mesh() {
         model: MeshModel::Default,
     };
     let registry = Arc::new(
-        try_new_registry(
+        MeshRegistry::try_new(
             &[entry(0, false), entry(1, true), entry(2, true)],
             &[0, 0, 1],
             0,

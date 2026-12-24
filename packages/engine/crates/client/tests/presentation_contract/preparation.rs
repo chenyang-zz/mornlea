@@ -264,35 +264,38 @@ fn geometry_charge(result: &PreparationResult) -> usize {
 // --- table rows ---
 
 #[test]
-fn air_section_still_checks_the_registry_and_peak_memory() {
+fn air_section_still_checks_origin_window_and_peak_memory() {
     let registry = fixture_registry();
-    let invalid = engine::native::contracts::MeshRegistry::try_new(
-        registry.entries(),
-        registry.visibility(),
-        0,
-        0,
-    )
-    .unwrap();
     let tight = limits_with(
         1,
         1,
         near_payload(&registry, MIN_Y).owned_bytes() + registry_charge(&registry),
     );
-    for (limits, registry, error) in [
-        (
-            frozen_limits(),
-            Arc::new(invalid),
-            ClientError::InvalidInput,
-        ),
-        (tight, registry, ClientError::Capacity),
-    ] {
-        let mut queue = PreparationQueue::new(limits);
-        let key = near_key_at(1, (0, 0), 0, 1, 1, 1);
-        queue.try_submit(near_job(&key, &registry)).unwrap();
-        assert_eq!(queue.work(ClientWorkBudget::try_new(0, 1).unwrap()), 1);
-        assert_eq!(queue.poll_ready().unwrap().into_outcome(), Err(error));
-        assert_eq!(queue.retained_resources(), 0);
-    }
+    let key = near_key_at(1, (0, 0), 0, 1, 1, 1);
+    let bad_view = client::preparation::OwnedMeshView::try_new(
+        Box::new([0u16; 110592]),
+        [true; 9],
+        Box::new([[0i16; 256]; 9]),
+        i32::MAX,
+        registry.clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        PreparationJob::try_new(key, PreparationPayload::Near(bad_view)).unwrap_err(),
+        ClientError::InvalidInput
+    );
+
+    let mut tight_queue = PreparationQueue::new(tight);
+    tight_queue.try_submit(near_job(&key, &registry)).unwrap();
+    assert_eq!(
+        tight_queue.work(ClientWorkBudget::try_new(0, 1).unwrap()),
+        1
+    );
+    assert_eq!(
+        tight_queue.poll_ready().unwrap().into_outcome(),
+        Err(ClientError::Capacity)
+    );
+    assert_eq!(tight_queue.retained_resources(), 0);
 }
 
 /// The record-count bound admits every far work item up to the frozen 4096

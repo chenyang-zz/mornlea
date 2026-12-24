@@ -8,11 +8,10 @@ use crate::native::contracts::world::{
     LodOp, LodQuad as NativeQuad, LodRequest, LodScratch, LodStep,
 };
 use crate::native::contracts::{
-    KernelError, Materials as NativeMaterials, MeshScratch, MeshView,
+    KernelError, Materials as NativeMaterials, MeshRegistry, MeshScratch, MeshView,
     WorldgenParams as NativeParams,
 };
 use crate::native::lod::NativeLod;
-use crate::native::mesh::try_new_registry;
 use crate::worldgen::{
     CHUNK_VOLUME, TREE_BLOCKS_COUNT_BYTES, TREE_BLOCKS_MAX_OUTPUT_BYTES, TREE_BLOCKS_RECORD_BYTES,
     WORLDGEN_CHUNK_OUTPUT_BYTES, WORLDGEN_PROBE_OUTPUT_RECORD_BYTES, encode_tree_blocks,
