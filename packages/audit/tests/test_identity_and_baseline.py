@@ -37,7 +37,6 @@ LEGACY_IDENTITY_PATTERN = re.compile(_tok(r"(?i)(?:minecraft[-_]", r"go|mc", r"g
 
 # File path to expected match count in legacy identity allowlist
 EXPECTED_LEGACY_IDENTITY_ALLOWANCES: dict[str, int] = {
-    "packages/engine/crates/server/src/store/recovery.rs": 1,
     "packages/engine/crates/server/src/runtime/config/resolve.rs": 1,
     "packages/shared/config/config.go": 1,
     "packages/shared/config/migration_test.go": 18,
@@ -204,8 +203,8 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
 
     # Total allowance count assertions
     total_expected_matches = sum(EXPECTED_LEGACY_IDENTITY_ALLOWANCES.values())
-    assert len(EXPECTED_LEGACY_IDENTITY_ALLOWANCES) == 10  # 10 distinct files
-    assert total_expected_matches == 47
+    assert len(EXPECTED_LEGACY_IDENTITY_ALLOWANCES) == 9
+    assert total_expected_matches == 46
 
     actual_allowance_matches: dict[str, int] = {
         k: 0 for k in EXPECTED_LEGACY_IDENTITY_ALLOWANCES

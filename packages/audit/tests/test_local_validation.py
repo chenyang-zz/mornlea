@@ -218,7 +218,7 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
     assert (
         "ci/run-integration-server.sh\t" in mac and "make\tci-integration-client" in mac
     )
-    assert "uv\trun\tpytest\tpackages/audit\t-m\tnative" in mac
+    assert "ci/doctor.sh\tgodot-static" in mac
     assert mac[-1] == "godot/python-runtime-check.sh\t--exported\t--offline"
     assert run("macos-arm64", 2) == mac[:2]
     linux = run("linux-amd64")

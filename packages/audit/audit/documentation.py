@@ -5,13 +5,48 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import re
-import subprocess
 from typing import Any
 
 import yaml
 
 from audit.common import get_repo_root, run_cmd
+from audit.doc_architecture import (
+    GODOT_PROJECT_ROOT as GODOT_PROJECT_ROOT,
+    GODOT_RUST_CRATE_ROOT as GODOT_RUST_CRATE_ROOT,
+    GRANDFATHERED_GO_REALTIME_PACKAGES as GRANDFATHERED_GO_REALTIME_PACKAGES,
+    PILOT_BOOTSTRAP_GDSCRIPT as PILOT_BOOTSTRAP_GDSCRIPT,
+    PILOT_GO_CLIENT_CORE_PACKAGE as PILOT_GO_CLIENT_CORE_PACKAGE,
+    architecture_engine_access_from_texts as architecture_engine_access_from_texts,
+    architecture_gdscript_violations as architecture_gdscript_violations,
+    architecture_go_host_boundary_from_imports as architecture_go_host_boundary_from_imports,
+    architecture_godot_engine_access_violations as architecture_godot_engine_access_violations,
+    architecture_realtime_growth_violations as architecture_realtime_growth_violations,
+    is_go_realtime_import as is_go_realtime_import,
+    package_owns_go_realtime as package_owns_go_realtime,
+)
+from audit.doc_claims import (
+    BASELINE_VERSION_MAPPINGS as BASELINE_VERSION_MAPPINGS,
+    INLINE_CODE_PATTERN as INLINE_CODE_PATTERN,
+    MARKDOWN_LINK_PATTERN as MARKDOWN_LINK_PATTERN,
+    contains_han_char as contains_han_char,
+    current_documentation_version_patterns as current_documentation_version_patterns,
+    doc_command_claims as doc_command_claims,
+    doc_local_link_claims as doc_local_link_claims,
+    doc_repo_path_claims as doc_repo_path_claims,
+    doc_version_claims as doc_version_claims,
+    documentation_link_problems as documentation_link_problems,
+    is_documentation_command as is_documentation_command,
+    is_repository_path_claim as is_repository_path_claim,
+    local_documentation_link_target as local_documentation_link_target,
+    non_english_markdown_prose_lines as non_english_markdown_prose_lines,
+    normalize_documentation_command as normalize_documentation_command,
+    normalize_localized_documentation_path as normalize_localized_documentation_path,
+    remove_explicit_localized_literals as remove_explicit_localized_literals,
+    resolve_baseline_constant as resolve_baseline_constant,
+    strip_historical_markdown_sections as strip_historical_markdown_sections,
+    validate_documentation_semantic_pair as validate_documentation_semantic_pair,
+    validate_visual_evidence_route as validate_visual_evidence_route,
+)
 
 DOCUMENTATION_MANIFEST_PATH = "docs/documentation-manifest.json"
 
@@ -24,18 +59,6 @@ DOCUMENTATION_CLASSIFICATIONS = {
     "machine",
     "plan",
 }
-
-MARKDOWN_LINK_PATTERN = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
-INLINE_CODE_PATTERN = re.compile(r"`([^`\n]+)`")
-
-BASELINE_VERSION_MAPPINGS = [
-    {
-        "name": "benchmark scenario",
-        "doc_pattern": r"benchmark scenario v(\d+)",
-        "source_path": "packages/client/cmd/mornlea/benchmark/benchmark.go",
-        "code_pattern": r"scenarioVersion\s*=\s*(\w+)",
-    },
-]
 
 
 def is_english_canonical_markdown(path: str) -> bool:
@@ -65,7 +88,6 @@ def current_governed_markdown(repo_root: Path | None = None) -> list[str]:
     if repo_root is None:
         repo_root = get_repo_root()
     current: list[str] = []
-    # Root level markdown files
     for entry in repo_root.iterdir():
         if entry.is_file() and entry.name.endswith(".md"):
             current.append(entry.name)
@@ -82,7 +104,6 @@ def current_governed_markdown(repo_root: Path | None = None) -> list[str]:
         if page.is_file()
     )
 
-    # docs/ subtree excluding docs/superpowers
     docs_root = repo_root / "docs"
     if docs_root.is_dir():
         for dirpath, dirnames, filenames in os.walk(docs_root):
@@ -93,7 +114,6 @@ def current_governed_markdown(repo_root: Path | None = None) -> list[str]:
                     rel = Path(dirpath, filename).relative_to(repo_root).as_posix()
                     current.append(rel)
 
-    # testdata/visual-golden directory markdown files
     visual_root = repo_root / "testdata" / "visual-golden"
     if visual_root.is_dir():
         for entry in visual_root.iterdir():
@@ -217,7 +237,6 @@ def changed_repository_paths(repo_root: Path | None = None) -> set[str]:
     if repo_root is None:
         repo_root = get_repo_root()
     changed: set[str] = set()
-    # A validation checkout may already have the candidate tree at HEAD.
     base = os.environ.get("MORNLEA_VALIDATION_BASE", "HEAD")
     for args in [
         ["diff", "--name-only", base, "--"],
@@ -305,7 +324,6 @@ def validate_documentation_pair(repo_root: Path, entry: dict[str, Any]) -> list[
             f"{chinese_path} must use the *.zh.md Chinese counterpart suffix"
         )
 
-    # Public repository README pair omits internal YAML front matter
     if entry.get("id") == "root-readme":
         for rel in [english_path, chinese_path]:
             if not (repo_root / rel).is_file():
@@ -385,7 +403,7 @@ def active_openspec_markdown(repo_root: Path | None = None) -> list[str]:
     archive_root = changes_root / "archive"
     paths: list[str] = []
     if changes_root.is_dir():
-        for dirpath, dirnames, filenames in os.walk(changes_root):
+        for dirpath, _dirnames, filenames in os.walk(changes_root):
             curr_dir = Path(dirpath)
             if curr_dir == archive_root or archive_root in curr_dir.parents:
                 continue
@@ -395,236 +413,6 @@ def active_openspec_markdown(repo_root: Path | None = None) -> list[str]:
                     paths.append(rel)
     paths.sort()
     return paths
-
-
-def documentation_link_scope(repo_root: Path | None = None) -> list[str]:
-    """Enumerate Markdown files whose local links must resolve."""
-    if repo_root is None:
-        repo_root = get_repo_root()
-    paths = [
-        *current_normative_documentation(repo_root),
-        *active_openspec_markdown(repo_root),
-    ]
-    return sorted(set(paths))
-
-
-def local_documentation_link_target(raw: str) -> str:
-    """Extract local documentation link target path, excluding anchors and external schemes."""
-    target = raw.split("#", 1)[0].strip()
-    if not target or "://" in target or target.startswith("mailto:"):
-        return ""
-    if target.startswith("<") and target.endswith(">"):
-        target = target[1:-1]
-    return Path(target).as_posix()
-
-
-def documentation_link_problems(repo_root: Path, relative: str, text: str) -> list[str]:
-    """Inspect Markdown text for broken relative local links."""
-    problems: list[str] = []
-    for match in MARKDOWN_LINK_PATTERN.finditer(text):
-        raw_target = match.group(1)
-        target = local_documentation_link_target(raw_target)
-        if not target:
-            continue
-        absolute = (repo_root / relative).parent / target
-        if not absolute.exists():
-            problems.append(
-                f'{relative} has broken local link "{raw_target}": {target} does not exist'
-            )
-    return problems
-
-
-def verify_markdown_links(repo_root: Path | None = None) -> list[str]:
-    """Verify that all relative markdown links in scope resolve to valid repository paths."""
-    if repo_root is None:
-        repo_root = get_repo_root()
-    scope = documentation_link_scope(repo_root)
-    problems: list[str] = []
-    for rel in scope:
-        text = (repo_root / rel).read_text(encoding="utf-8")
-        problems.extend(documentation_link_problems(repo_root, rel, text))
-    return problems
-
-
-def strip_historical_markdown_sections(text: str) -> str:
-    """Strip historical markdown sections beneath headings indicating historical context."""
-    lines = text.split("\n")
-    output: list[str] = []
-    skip_level = 0
-    for line in lines:
-        trimmed = line.lstrip(" ")
-        count = 0
-        while count < len(trimmed) and trimmed[count] == "#":
-            count += 1
-        if count > 0 and count < len(trimmed) and trimmed[count] == " ":
-            level = count
-            heading = trimmed[count + 1 :].strip()
-            if skip_level > 0 and level <= skip_level:
-                skip_level = 0
-            lower = heading.lower()
-            if "historical" in lower or "历史" in heading:
-                skip_level = level
-                continue
-        if skip_level == 0:
-            output.append(line)
-    return "\n".join(output)
-
-
-def normalize_documentation_command(text: str) -> str:
-    """Normalize command text by removing comments and placeholder arguments."""
-    if " #" in text:
-        text = text.split(" #", 1)[0]
-    fields = text.split()
-    for index in range(len(fields) - 1):
-        if fields[index] == "--name":
-            fields[index + 1] = "<localized-name>"
-    return " ".join(fields)
-
-
-def is_documentation_command(text: str) -> bool:
-    """Determine whether text represents an executable documentation command."""
-    prefixes = [
-        "$openspec-",
-        "./scripts/",
-        "GATES_",
-        "VISUAL_OUT=",
-        "corepack ",
-        "gh ",
-        "git ",
-        "go ",
-        "make ",
-        "node ",
-        "npm ",
-        "npx ",
-        "openspec ",
-        "scripts/",
-    ]
-    return any(text.startswith(p) for p in prefixes)
-
-
-def doc_command_claims(text: str) -> list[str]:
-    """Extract normalized documentation commands from code fences and inline blocks."""
-    text = strip_historical_markdown_sections(text)
-    commands: list[str] = []
-    in_fence = False
-    for line in text.split("\n"):
-        trimmed = line.strip()
-        if trimmed.startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence and is_documentation_command(trimmed):
-            commands.append(normalize_documentation_command(trimmed))
-        for match in INLINE_CODE_PATTERN.finditer(line):
-            candidate = match.group(1).strip()
-            if is_documentation_command(candidate):
-                commands.append(normalize_documentation_command(candidate))
-    return sorted(set(commands))
-
-
-def normalize_localized_documentation_path(path: str) -> str:
-    """Normalize Chinese localized documentation paths to their canonical form."""
-    if path.endswith(".zh.md"):
-        return path[:-6] + ".md"
-    return path
-
-
-def is_repository_path_claim(candidate: str) -> bool:
-    """Check if candidate string represents a known repository path."""
-    if not candidate or "://" in candidate:
-        return False
-    prefixes = [
-        "apps/",
-        "docs/",
-        "openspec/",
-        "packages/",
-        "scripts/",
-        "testdata/",
-        ".codex/",
-        ".claude/",
-        ".github/",
-    ]
-    if any(candidate.startswith(p) for p in prefixes):
-        return True
-    exact = [
-        "AGENTS.md",
-        "CLAUDE.md",
-        "Makefile",
-        "README.md",
-        "README.zh.md",
-        "go.work",
-    ]
-    return candidate in exact
-
-
-def doc_repo_path_claims(text: str) -> list[str]:
-    """Extract referenced repository paths from inline code spans."""
-    text = strip_historical_markdown_sections(text)
-    claims: list[str] = []
-    for match in INLINE_CODE_PATTERN.finditer(text):
-        for field in match.group(1).split():
-            candidate = field.strip("'\"(),:;[]")
-            if candidate.startswith("./"):
-                candidate = candidate[2:]
-            if is_repository_path_claim(candidate):
-                claims.append(normalize_localized_documentation_path(candidate))
-    return sorted(set(claims))
-
-
-def doc_local_link_claims(text: str) -> list[str]:
-    """Extract local markdown link target claims."""
-    text = strip_historical_markdown_sections(text)
-    claims: list[str] = []
-    for match in MARKDOWN_LINK_PATTERN.finditer(text):
-        target = local_documentation_link_target(match.group(1))
-        if target:
-            claims.append(normalize_localized_documentation_path(target))
-    return sorted(set(claims))
-
-
-def current_documentation_version_patterns(mapping: dict[str, Any]) -> list[str]:
-    """Return version matching regex patterns for a given baseline mapping."""
-    patterns = [mapping["doc_pattern"]]
-    if mapping["name"] == "benchmark scenario":
-        patterns.append(r"benchmark scenario 为 v(\d+)")
-    return patterns
-
-
-def doc_version_claims(text: str) -> list[str]:
-    """Extract contract version claims matching baseline patterns."""
-    text = strip_historical_markdown_sections(text)
-    claims: list[str] = []
-    for mapping in BASELINE_VERSION_MAPPINGS:
-        for pattern in current_documentation_version_patterns(mapping):
-            for match in re.finditer(pattern, text):
-                claims.append(f"{mapping['name']}=v{match.group(1)}")
-    return sorted(set(claims))
-
-
-def validate_documentation_semantic_pair(
-    doc_id: str,
-    english_path: str,
-    chinese_path: str,
-    english: str,
-    chinese: str,
-) -> list[str]:
-    """Validate that English and Chinese documentation share identical semantic claims."""
-    checks = [
-        ("command", doc_command_claims),
-        ("repository path", doc_repo_path_claims),
-        ("local link", doc_local_link_claims),
-        ("version", doc_version_claims),
-    ]
-    problems: list[str] = []
-    for name, extract in checks:
-        en_claims = extract(english)
-        zh_claims = extract(chinese)
-        if en_claims != zh_claims:
-            problems.append(
-                f"{doc_id} {name} claims differ between {english_path} and {chinese_path}:\n"
-                f"English: {en_claims}\n"
-                f"Chinese: {zh_claims}"
-            )
-    return problems
 
 
 def current_normative_documentation(repo_root: Path | None = None) -> list[str]:
@@ -646,285 +434,24 @@ def current_normative_documentation(repo_root: Path | None = None) -> list[str]:
     return sorted(set(paths))
 
 
-def resolve_baseline_constant(source_text: str, code_pattern: str) -> str:
-    """Extract constant value, resolving indirect constant definitions up to 4 hops."""
-    match = re.search(code_pattern, source_text)
-    if not match:
-        raise ValueError(f"Pattern {code_pattern!r} did not match source text")
-
-    val = match.group(1).strip()
-    max_hops = 4
-    for _ in range(max_hops):
-        if val.isdigit():
-            return val
-        indirect_pattern = (
-            rf"(?m)^\s*(?:const\s+)?{re.escape(val)}\s+(?:uint32\s*=\s*|\s*=\s*)(\w+)"
-        )
-        next_match = re.search(indirect_pattern, source_text)
-        if not next_match:
-            next_match = re.search(
-                rf"\b{re.escape(val)}\s+uint32\s*=\s*(\w+)", source_text
-            )
-            if not next_match:
-                raise ValueError(f"Indirect constant {val} not found in source text")
-        val = next_match.group(1).strip()
-
-    if not val.isdigit():
-        raise ValueError(
-            f"Constant {val} could not be resolved to digits within {max_hops} hops"
-        )
-    return val
-
-
-def contains_han_char(text: str) -> bool:
-    """Check if character sequence contains any CJK Han character."""
-    for char in text:
-        cp = ord(char)
-        if (
-            0x4E00 <= cp <= 0x9FFF
-            or 0x3400 <= cp <= 0x4DBF
-            or 0x20000 <= cp <= 0x2A6DF
-            or 0x2A700 <= cp <= 0x2B73F
-            or 0x2B740 <= cp <= 0x2B81F
-            or 0x2B820 <= cp <= 0x2CEAF
-            or 0xF900 <= cp <= 0xFAFF
-            or 0x2F800 <= cp <= 0x2FA1F
-        ):
-            return True
-    return False
-
-
-def remove_explicit_localized_literals(line: str) -> str:
-    """Strip localized(...) string wrapper literals from code prose."""
-    marker = 'localized("'
-    while True:
-        start = line.find(marker)
-        if start < 0:
-            return line
-        rest = line[start + len(marker) :]
-        end = rest.find('")')
-        if end < 0:
-            return line
-        line = line[:start] + rest[end + 2 :]
-
-
-def non_english_markdown_prose_lines(text: str) -> list[str]:
-    """Scan markdown for lines containing non-English Han prose outside code fences and literals."""
-    findings: list[str] = []
-    in_fence = False
-    for line_number, line in enumerate(text.split("\n"), 1):
-        trimmed = line.strip()
-        if trimmed.startswith("```") or trimmed.startswith("~~~"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
-        prose = INLINE_CODE_PATTERN.sub("", line)
-        prose = remove_explicit_localized_literals(prose)
-        if contains_han_char(prose):
-            findings.append(f"line {line_number}: {trimmed}")
-    return findings
-
-
-def validate_visual_evidence_route(
-    path: str,
-    pilot: bool = False,
-    update: bool = False,
-    has_handoff: bool = False,
-) -> str | None:
-    """Validate visual artifact destination path against routing and handoff policies."""
-    norm = Path(path).as_posix()
-    tracked = "testdata/visual-golden/"
-    if norm.startswith(tracked + "godot/"):
-        return "renderer-specific tracked visual classes are forbidden"
-    if pilot and norm.startswith(tracked):
-        return "pilot evidence must stay outside tracked visual baselines"
-    if pilot and not norm.startswith("build/visual/godot-pilot/"):
-        return "Godot pilot evidence must use the dedicated build output"
-    if update and norm.startswith(tracked) and not has_handoff:
-        return "tracked producer update requires an approved handoff"
-    return None
-
-
-PILOT_GO_CLIENT_CORE_PACKAGE = "packages/client/cmd/mornlea-godot-core"
-GODOT_PROJECT_ROOT = "apps/mornlea-godot"
-GODOT_RUST_CRATE_ROOT = "packages/engine/crates/godot"
-
-GRANDFATHERED_GO_REALTIME_PACKAGES = [
-    "packages/client/client",
-    "packages/client/cmd/mornlea-godot-core",
-    "packages/client/lod",
-    "packages/client/mesh",
-    "packages/client/presentation",
-    "packages/client/runtime",
-    "packages/server/cmd/mornlea-server",
-    "packages/server/fluid",
-    "packages/server/server",
-    "packages/server/server/persistence",
-    "packages/server/sim/contract",
-    "packages/server/sim/entity",
-    "packages/server/sim/realm",
-    "packages/server/sim/runtime",
-    "packages/shared/core",
-    "packages/shared/nativeabi",
-    "packages/shared/network",
-    "packages/shared/network/codec",
-    "packages/shared/network/protocol",
-    "packages/shared/network/tcp",
-    "packages/shared/physics",
-    "packages/shared/worldgen",
-]
-
-PILOT_BOOTSTRAP_GDSCRIPT = [
-    "app/bootstrap/bootstrap.gd",
-    "app/bootstrap/setup_required.gd",
-]
-
-
-def is_go_realtime_import(imported: str) -> bool:
-    """Check if imported package is part of the real-time boundary."""
-    return (
-        imported.startswith("packages/shared/network")
-        or imported.startswith("packages/server/sim")
-        or imported == "packages/client/runtime"
-        or imported == "packages/shared/nativeabi"
-    )
-
-
-def package_owns_go_realtime(pkg: str, imports: list[str] | set[str]) -> bool:
-    """Determine whether Go package owns real-time responsibilities."""
-    if (
-        pkg.startswith("packages/tools")
-        or pkg == "packages/audit"
-        or pkg.startswith("packages/contracts")
-    ):
-        return False
-    if pkg == PILOT_GO_CLIENT_CORE_PACKAGE:
-        return True
-    for imported in imports:
-        if is_go_realtime_import(imported):
-            return True
-    return (
-        pkg
-        in (
-            "packages/client/client",
-            "packages/client/runtime",
-            "packages/client/presentation",
-        )
-        or pkg.startswith("packages/server/sim/")
-        or pkg
-        in (
-            "packages/server/server",
-            "packages/server/server/persistence",
-            "packages/shared/nativeabi",
-        )
-        or pkg.startswith("packages/shared/network")
-    )
-
-
-def architecture_realtime_growth_violations(
-    packages: dict[str, list[str] | set[str]],
-    profile: str,
-) -> list[str]:
-    """Check that no new Go package assumes real-time ownership beyond grandfathered inventory."""
-    inventory = set(GRANDFATHERED_GO_REALTIME_PACKAGES)
-    violations: list[str] = []
-    for pkg in sorted(packages.keys()):
-        if not package_owns_go_realtime(pkg, packages[pkg]):
-            continue
-        if pkg in inventory:
-            if profile == "target" and pkg == PILOT_GO_CLIENT_CORE_PACKAGE:
-                continue
-            continue
-        violations.append(
-            f"new Go real-time ownership {pkg} is not in the grandfathered inventory"
-        )
-    if profile == "pilot" and PILOT_GO_CLIENT_CORE_PACKAGE not in inventory:
-        violations.append("pilot profile lost the Go client-core transition exception")
-    return violations
-
-
-def architecture_gdscript_violations(
-    repo_root: Path | None = None, profile: str = "target"
-) -> list[str]:
-    """Scan Godot project scripts for GDScript files outside approved Bootstrap allowlist."""
+def documentation_link_scope(repo_root: Path | None = None) -> list[str]:
+    """Enumerate Markdown files whose local links must resolve."""
     if repo_root is None:
         repo_root = get_repo_root()
-    allow = set(PILOT_BOOTSTRAP_GDSCRIPT)
-    violations: list[str] = []
-    project_root = repo_root / GODOT_PROJECT_ROOT
-    if project_root.is_dir():
-        for dirpath, dirnames, filenames in os.walk(project_root):
-            for skip in [".godot", ".venv", "tests", "py4godot"]:
-                if skip in dirnames:
-                    dirnames.remove(skip)
-            for f in filenames:
-                if f.endswith(".gd"):
-                    rel = Path(dirpath, f).relative_to(project_root).as_posix()
-                    if rel not in allow:
-                        violations.append(
-                            f"production GDScript outside Bootstrap: {rel}"
-                        )
-    if profile == "pilot":
-        for rel in PILOT_BOOTSTRAP_GDSCRIPT:
-            if not (project_root / rel).is_file():
-                violations.append(f"pilot Bootstrap script is missing: {rel}")
-    return violations
+    paths = [
+        *current_normative_documentation(repo_root),
+        *active_openspec_markdown(repo_root),
+    ]
+    return sorted(set(paths))
 
 
-def architecture_engine_access_from_texts(cargo: str, sources: list[str]) -> list[str]:
-    """Detect direct engine references in Godot Rust extension crate."""
-    violations: list[str] = []
-    if re.search(r'(?m)^\s*engine\s*=|\bpackage\s*=\s*["\']engine["\']', cargo):
-        violations.append("Godot Cargo.toml references engine")
-    for marker in ["mornlea_engine", "mornlea_engine.h", "nativeabi"]:
-        if marker in cargo:
-            violations.append(f"Godot Cargo.toml references {marker}")
-    for source in sources:
-        if re.search(r"\bengine\s*::|\bextern\s+crate\s+engine\b", source):
-            violations.append("Godot source references engine")
-        for marker in [
-            "mornlea_engine",
-            "mornlea_engine.h",
-            "FluidEvalBatch",
-            "nativeabi",
-        ]:
-            if marker in source:
-                violations.append(f"Godot source references {marker}")
-    return violations
-
-
-def architecture_godot_engine_access_violations(
-    repo_root: Path | None = None,
-) -> list[str]:
-    """Verify the Godot crate does not call numerical engine directly."""
+def verify_markdown_links(repo_root: Path | None = None) -> list[str]:
+    """Verify that all relative markdown links in scope resolve to valid repository paths."""
     if repo_root is None:
         repo_root = get_repo_root()
-    cargo_path = repo_root / GODOT_RUST_CRATE_ROOT / "Cargo.toml"
-    cargo = cargo_path.read_text(encoding="utf-8") if cargo_path.is_file() else ""
-    sources: list[str] = []
-    src_dir = repo_root / GODOT_RUST_CRATE_ROOT / "src"
-    if src_dir.is_dir():
-        for p in src_dir.rglob("*.rs"):
-            if p.is_file():
-                sources.append(p.read_text(encoding="utf-8"))
-    return architecture_engine_access_from_texts(cargo, sources)
-
-
-def architecture_go_host_boundary_from_imports(
-    imports: dict[str, list[str] | set[str]],
-) -> list[str]:
-    """Check that Go packages do not import Godot, Python, or GPU bindings."""
-    violations: list[str] = []
-    for pkg in sorted(imports.keys()):
-        if pkg == "packages/audit":
-            continue
-        for imported in imports[pkg]:
-            lower = imported.lower()
-            if "godot" in lower:
-                violations.append(f"{pkg} imports Godot binding {imported}")
-            elif "py4godot" in lower or "cpython" in lower:
-                violations.append(f"{pkg} imports Python runtime binding {imported}")
-            elif "webgpu" in lower or "vulkan" in lower:
-                violations.append(f"{pkg} imports GPU binding {imported}")
-    return violations
+    scope = documentation_link_scope(repo_root)
+    problems: list[str] = []
+    for rel in scope:
+        text = (repo_root / rel).read_text(encoding="utf-8")
+        problems.extend(documentation_link_problems(repo_root, rel, text))
+    return problems

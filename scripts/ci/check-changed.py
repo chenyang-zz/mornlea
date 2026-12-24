@@ -26,9 +26,14 @@ FLUID_REPLAY_INPUTS = {
 
 AUDIT_TESTS = {
     "boundaries": "unit_boundary sim_authority godot documentation",
+    "comment_js": "comments",
+    "comment_lexers": "comments",
     "comments": "comments",
     "common": "workspace dependency source_guards identity_and_baseline",
     "dependencies": "dependency documentation source_guards",
+    "dependency_rules": "dependency documentation source_guards",
+    "doc_architecture": "documentation",
+    "doc_claims": "documentation",
     "documentation": "documentation",
     "workspace": "workspace unit_boundary",
 }
