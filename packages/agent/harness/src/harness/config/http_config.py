@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field, StrictInt, StrictStr, field_validator
 
-from .app_config import _StrictFrozenModel, _validate_env_name, _validate_nonempty_text
+from .shared import _StrictFrozenModel, _validate_env_name, _validate_nonempty_text
 
 
 class HTTPConfig(_StrictFrozenModel):

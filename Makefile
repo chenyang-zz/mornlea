@@ -29,7 +29,7 @@ CI_VALIDATE_CANDIDATE_SHA = bash -c '[[ "$$CI_CANDIDATE_SHA" =~ ^([0-9a-f]{40}|[
 # Go workspace patterns do not cross module boundaries.
 GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools
 
-.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-entity-check godot-environment-check godot-hud-check godot-smoke godot-capability-check
+.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-entity-check godot-environment-check godot-hud-check godot-smoke godot-capability-check
 .PHONY: ci-rust-quality ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
 .PHONY: install-hooks check-changed vet
@@ -82,7 +82,7 @@ help:
 		'  make comment-language-check 验证英文源码注释迁移基线只能下降' \
 		'  make rust             构建固定版本的 Rust cdylib' \
 		'  make companion-agent-check 运行伙伴 Agent locked 安装、格式、静态检查、类型检查与 Python 单测' \
-		'  make companion-agent-integration 运行无外网 Go/Python 伙伴 Agent 真进程合同' \
+		'  make companion-agent-integration 运行无外网 Rust/Python 伙伴 Agent 真进程合同' \
 		'  make godot-build         Optional pilot gate: build the offline desktop distribution unit' \
 		'  make godot-export-linux  Optional pilot gate: export and verify the Linux production catalog' \
 		'  make godot-check         Optional pilot gate: load the Godot project headlessly' \
@@ -102,8 +102,6 @@ help:
 		'  make clean            删除 bin 目录' \
 		'  make agent-planner    运行规划工具 (docs/agents/planner-prompt.md)' \
 		'  make agent-gates      Alias for check-changed' \
-		'  make agent-dashboard   构建并启动本地执行状态看板' \
-		'  make agent-ui-dev      启动看板前端开发服务器(代理 /api)' \
 		'  make help             显示此帮助'
 
 run:
@@ -126,8 +124,6 @@ rust-check:
 	cd $(RUST_DIR) && $(CARGO) fmt --check
 	cd $(RUST_DIR) && $(CARGO) clippy --workspace --all-targets -- -D warnings
 	cd $(RUST_DIR) && $(CARGO) test --workspace --locked
-
-AGENT_BOARD_WEB := packages/tools/agent-board/web
 
 build:
 	@mkdir -p $(dir $(BINARY))
@@ -168,7 +164,7 @@ bench-multiplayer:
 
 archcheck:
 	uv run pytest packages/audit
-	test -z "$$($(GO) list -deps $(SERVER) | rg 'packages/client/(client|mesh|render)|gfxspike|glfw|webgpu|x/image/font')"
+	test -z "$$($(GO) list -deps $(SERVER) | grep -E 'packages/client/(client|mesh|render)|gfxspike|glfw|webgpu|x/image/font')"
 
 comment-language-check:
 	uv run pytest packages/audit/tests/test_comments.py
@@ -180,7 +176,7 @@ ci-preflight:
 	node --test scripts/agent-hooks/guard.test.mjs
 	$(MAKE) comment-language-check
 	scripts/ci/package-inventory.sh --check
-	uv run pytest packages/audit -m "not native"
+	uv run pytest packages/audit
 
 ci-rust-quality:
 	scripts/ci/doctor.sh rust
@@ -251,8 +247,7 @@ companion-agent-integration:
 	cd $(AGENT_DIR) && uv sync --locked
 	cd $(AGENT_DIR) && uv run ruff format --check tests/integration && uv run ruff check tests/integration
 	cd $(AGENT_DIR) && uv run mypy
-	MORNLEA_AGENT_PYTHON=$(AGENT_PYTHON) MORNLEA_COMPANION_AGENT_PYTHON=$(COMPANION_AGENT_PYTHON) $(GO) test ./packages/shared/companion ./packages/server/server \
-		-run 'CompanionAgent.*Integration|CrossLanguage|MCP.*Integration' -race -count=1 -timeout=120s
+	cd $(RUST_DIR) && MORNLEA_AGENT_PYTHON=$(AGENT_PYTHON) $(CARGO) test --locked -p server --test agent_process
 
 fmt:
 	cd $(RUST_DIR) && $(CARGO) fmt
@@ -279,14 +274,6 @@ agent-planner:
 
 agent-implementer:
 	./scripts/agents/run-agent.sh implementer
-
-agent-dashboard:
-	cd $(AGENT_BOARD_WEB) && corepack pnpm install --frozen-lockfile
-	cd $(AGENT_BOARD_WEB) && corepack pnpm run build
-	$(GO) run ./packages/tools/agent-board
-
-agent-ui-dev:
-	cd $(AGENT_BOARD_WEB) && corepack pnpm run dev
 
 # godot-*: optional pilot gates for the Godot client migration. They touch the
 # Godot/Python runtime ONLY when explicitly invoked; legacy targets (build,

@@ -590,15 +590,15 @@ def test_ci_linux_quality_ordered_commands_and_failures(
         assert got == want
 
 
-def test_ci_audit_entrypoints_reject_missing_ripgrep_before_work(
+def test_ci_audit_entrypoints_reject_missing_audit_tool_before_work(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Verify audit CI entrypoints verify ripgrep before doing work."""
+    """Verify audit CI entrypoints check required audit tools before doing work."""
     for name, script_name, args in [
         ("linux quality", "run-linux-quality.sh", []),
         ("rest race", "run-go-race.sh", ["rest"]),
     ]:
-        fixture_root = tmp_path / f"rg_{script_name}"
+        fixture_root = tmp_path / f"audit_{script_name}"
         fixture_root.mkdir(parents=True, exist_ok=True)
         script = fixture_root / "scripts" / "ci" / script_name
         _write_executable(
@@ -616,9 +616,7 @@ def test_ci_audit_entrypoints_reject_missing_ripgrep_before_work(
             '#!/usr/bin/env bash\nprintf called > "$CI_TEST_CALLED"\n',
         )
 
-        bin_dir = _ci_fixture_bin(
-            fixture_root, ["bash", "go", "gofmt", "python3", "uv"]
-        )
+        bin_dir = _ci_fixture_bin(fixture_root, ["bash", "go", "gofmt", "python3"])
         dirname_path = shutil.which("dirname")
         assert dirname_path
         (bin_dir / "dirname").symlink_to(dirname_path)
@@ -631,15 +629,15 @@ def test_ci_audit_entrypoints_reject_missing_ripgrep_before_work(
             text=True,
         )
         assert res.returncode != 0
-        assert "missing required executable for audit: rg" in res.stdout + res.stderr
+        assert "missing required executable for audit: uv" in res.stdout + res.stderr
         assert "passed" not in res.stdout + res.stderr
         assert not called.exists()
 
 
-def test_ci_race_server_and_client_do_not_require_ripgrep(
+def test_ci_race_server_and_client_do_not_require_audit_tools(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Verify server and client slices of run-go-race.sh do not require ripgrep."""
+    """Verify server and client slices of run-go-race.sh do not require audit tools."""
     for slice_name in ["server", "client"]:
         fixture_root = tmp_path / f"race_{slice_name}"
         fixture_root.mkdir(parents=True, exist_ok=True)
@@ -805,8 +803,8 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
     """Verify doctor.sh validation profiles, failure diagnostics, and exit codes."""
     script = repo_root / "scripts" / "ci" / "doctor.sh"
     profiles = {
-        "preflight": ["bash", "git", "go", "gofmt", "node", "python3", "rg", "uv"],
-        "audit": ["bash", "python3", "uv", "rg"],
+        "preflight": ["bash", "git", "go", "gofmt", "node", "python3", "uv"],
+        "audit": ["bash", "python3", "uv"],
         "rust": [
             "bash",
             "cargo",
@@ -847,7 +845,7 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
             "shasum",
         ],
         "agent": ["bash", "go", "python3", "uv"],
-        "godot-static": ["bash", "make", "rg"],
+        "godot-static": ["bash", "make", "python3"],
         "godot-runtime": [
             "bash",
             "uname",
@@ -865,7 +863,7 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
             "patch",
             "perl",
             "pgrep",
-            "rg",
+            "python3",
             "rustc",
             "rustup",
             "sandbox-exec",
@@ -921,7 +919,6 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
     assert res.returncode != 0
     assert (res.stdout + res.stderr) == (
         "missing required executable for preflight: python3\n"
-        "missing required executable for preflight: rg\n"
         "missing required executable for preflight: uv\n"
     )
 
@@ -1402,7 +1399,7 @@ def test_ci_preflight_recipe_order_and_boundary(repo_root: Path) -> None:
         "node --test scripts/agent-hooks/guard.test.mjs",
         "$(MAKE) comment-language-check",
         "scripts/ci/package-inventory.sh --check",
-        'uv run pytest packages/audit -m "not native"',
+        "uv run pytest packages/audit",
     ]
 
     last = -1
@@ -1438,7 +1435,7 @@ def test_ci_preflight_stops_before_next_command_when_gofmt_fails(
 ) -> None:
     """Verify ci-preflight halts immediately if gofmt discovers unformatted files."""
     bin_dir = _ci_fixture_bin(
-        tmp_path, ["bash", "git", "go", "gofmt", "node", "python3", "rg", "uv"]
+        tmp_path, ["bash", "git", "go", "gofmt", "node", "python3", "uv"]
     )
     format_marker = tmp_path / "gofmt-ran"
     next_cmd_marker = tmp_path / "next-command-ran"

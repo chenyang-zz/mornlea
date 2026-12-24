@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import idna
 from pydantic import StrictStr, field_validator
 
-from .app_config import (
+from .shared import (
     _DNS_LABEL,
     _StrictFrozenModel,
     _validate_env_name,

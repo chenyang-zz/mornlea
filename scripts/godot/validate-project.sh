@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Fail closed before repository discovery so no validation mode does partial work.
-if ! command -v rg >/dev/null 2>&1; then
-  printf 'missing required executable: rg\n' >&2
+if ! command -v python3 >/dev/null 2>&1; then
+  printf 'missing required executable: python3\n' >&2
   exit 1
 fi
 
@@ -11,7 +11,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
 project_root="${MORNLEA_GODOT_PROJECT_ROOT:-${repository_root}/apps/mornlea-godot}"
 failures=0
-rg_findings=""
+scan_findings=""
 
 usage() {
   printf 'usage: %s [--script-ownership] [--desktop-only-fixtures] [--python-isolation-fixtures]\n' "${0##*/}" >&2
@@ -22,12 +22,77 @@ reject() {
   failures=1
 }
 
-# Preserve ripgrep's distinct no-match status without masking scan failures.
-scan_rg() {
+scan_pattern() {
   local status=0
-  rg_findings="$(rg "$@")" || status=$?
+  local script
+  script=$(cat <<'PY'
+import fnmatch, os, re, sys
+
+fixed = False
+ignore_case = False
+globs = []
+args = []
+it = iter(sys.argv[1:])
+for arg in it:
+    if arg == "--fixed-strings":
+        fixed = True
+    elif arg == "-i":
+        ignore_case = True
+    elif arg == "-g":
+        globs.append(next(it))
+    else:
+        args.append(arg)
+
+pattern_text = args[0]
+targets = args[1:]
+flags = re.IGNORECASE if ignore_case else 0
+regex = None if fixed else re.compile(pattern_text, flags)
+needle = pattern_text.lower() if (fixed and ignore_case) else pattern_text
+
+def match_line(line: str) -> bool:
+    if fixed:
+        return needle in (line.lower() if ignore_case else line)
+    return regex.search(line) is not None
+
+def matches_glob(name: str) -> bool:
+    return not globs or any(fnmatch.fnmatch(name, g) for g in globs)
+
+def iter_files(items):
+    for target in items:
+        if os.path.isfile(target):
+            if matches_glob(os.path.basename(target)):
+                yield target
+            continue
+        if not os.path.isdir(target):
+            continue
+        for dirpath, dirnames, filenames in os.walk(target):
+            dirnames.sort()
+            for name in sorted(filenames):
+                if matches_glob(name):
+                    yield os.path.join(dirpath, name)
+
+hits = []
+if not targets:
+    for lineno, raw in enumerate(sys.stdin.read().splitlines(), 1):
+        if match_line(raw):
+            hits.append(f"{lineno}:{raw}")
+else:
+    for path in iter_files(targets):
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for lineno, raw in enumerate(handle, 1):
+                line = raw.rstrip("\r\n")
+                if match_line(line):
+                    hits.append(f"{path}:{lineno}:{line}")
+
+if hits:
+    sys.stdout.write("\n".join(hits) + "\n")
+    sys.exit(0)
+sys.exit(1)
+PY
+)
+  scan_findings="$(python3 -c "${script}" "$@")" || status=$?
   if ((status > 1)); then
-    reject "ripgrep scan failed (exit $status)"
+    reject "pattern scan failed (exit $status)"
   fi
   return "$status"
 }
@@ -115,16 +180,16 @@ validate_resource_closure() {
   done < <(collect_project_text_files)
 
   if ((${#text_files[@]} > 0)); then
-    if scan_rg -n --fixed-strings 'res://../' "${text_files[@]}"; then
-      printf '%s\n' "${rg_findings}" >&2
+    if scan_pattern --fixed-strings 'res://../' "${text_files[@]}"; then
+      printf '%s\n' "${scan_findings}" >&2
       reject "resource path escapes the project root"
     fi
-    if scan_rg -n --pcre2 '(?:^|[=\"'"'"'( ])(?:/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+|[A-Za-z]:[\\/])' "${text_files[@]}"; then
-      printf '%s\n' "${rg_findings}" >&2
+    if scan_pattern '(?:^|[=\"'"'"'( ])(?:/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+|[A-Za-z]:[\\/])' "${text_files[@]}"; then
+      printf '%s\n' "${scan_findings}" >&2
       reject "absolute development-machine path is forbidden"
     fi
-    if scan_rg -n --pcre2 '\b(?:PYTHONPATH|PYTHONHOME|LD_LIBRARY_PATH|DYLD_LIBRARY_PATH)\b' "${text_files[@]}"; then
-      printf '%s\n' "${rg_findings}" >&2
+    if scan_pattern '\b(?:PYTHONPATH|PYTHONHOME|LD_LIBRARY_PATH|DYLD_LIBRARY_PATH)\b' "${text_files[@]}"; then
+      printf '%s\n' "${scan_findings}" >&2
       reject "system Python or dynamic-library search is forbidden"
     fi
   fi
@@ -199,8 +264,8 @@ validate_comment_language() {
     architecture_sources+=("${source_path}")
   done < <(find "${project_root}" -type f \( -name '*.gd' -o -name '*.py' -o -name '*.pyi' \) -print0)
   if ((${#architecture_sources[@]} > 0)) && \
-    scan_rg -n --pcre2 '#[^\r\n]*\p{Han}' "${architecture_sources[@]}"; then
-    printf '%s\n' "${rg_findings}" >&2
+    scan_pattern '#[^\r\n]*[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u2e80-\u2fdf\u3005\u3190-\u319f\U00020000-\U0002ebef\U00030000-\U000323af]' "${architecture_sources[@]}"; then
+    printf '%s\n' "${scan_findings}" >&2
     reject "non-English source comment is forbidden in Godot architecture code"
   fi
 }
@@ -219,12 +284,12 @@ validate_python_boundary() {
   done < <(find "${project_root}" -type f \( -name '*.py' -o -name '*.pyi' \) -print0)
   ((${#production_python[@]} > 0)) || return
 
-  if scan_rg -n --pcre2 '^\s*(?:from|import)\s+(?:aiohttp|cffi|ctypes|ensurepip|ftplib|http|mornlea_client_core|mornlea_engine|packages\.agent|pip|requests|sitecustomize|socket|subprocess|urllib|usercustomize|uv|venv|websockets)(?:\b|\.)' "${production_python[@]}"; then
-    printf '%s\n' "${rg_findings}" >&2
+  if scan_pattern '^\s*(?:from|import)\s+(?:aiohttp|cffi|ctypes|ensurepip|ftplib|http|mornlea_client_core|mornlea_engine|packages\.agent|pip|requests|sitecustomize|socket|subprocess|urllib|usercustomize|uv|venv|websockets)(?:\b|\.)' "${production_python[@]}"; then
+    printf '%s\n' "${scan_findings}" >&2
     reject "forbidden Python runtime dependency"
   fi
-  if scan_rg -n --pcre2 "\\b(?:sys\\.path\\.(?:append|extend|insert)|site\\.(?:addsitedir|getusersitepackages)|site\\.(?:USER_SITE|ENABLE_USER_SITE)|os\\.(?:popen|system|exec\\w*|spawn\\w*)|(?:pip|ensurepip|venv)\\.|importlib\\.import_module\\s*\\(\\s*['\\\"](?:pip|ensurepip|uv)['\\\"]|(?:urlopen|urlretrieve)\\s*\\(|requests\\.(?:get|post|put|patch)\\s*\\()" "${production_python[@]}"; then
-    printf '%s\n' "${rg_findings}" >&2
+  if scan_pattern "\\b(?:sys\\.path\\.(?:append|extend|insert)|site\\.(?:addsitedir|getusersitepackages)|site\\.(?:USER_SITE|ENABLE_USER_SITE)|os\\.(?:popen|system|exec\\w*|spawn\\w*)|(?:pip|ensurepip|venv)\\.|importlib\\.import_module\\s*\\(\\s*['\\\"](?:pip|ensurepip|uv)['\\\"]|(?:urlopen|urlretrieve)\\s*\\(|requests\\.(?:get|post|put|patch)\\s*\\()" "${production_python[@]}"; then
+    printf '%s\n' "${scan_findings}" >&2
     reject "forbidden Python runtime search, installer, process, or download call"
   fi
 }
@@ -247,8 +312,8 @@ validate_desktop_only() {
     /^\[/ { active=0 }
     active { print }
   ' "${project_root}/project.godot")"
-  if scan_rg -n -i '(?:touch(?:screen)?|screen_(?:touch|drag)|accelerometer|gyroscope|magnetometer|gravity_sensor|virtual_joystick)' <<<"${input_map}"; then
-    printf '%s\n' "${rg_findings}" >&2
+  if scan_pattern -i '(?:touch(?:screen)?|screen_(?:touch|drag)|accelerometer|gyroscope|magnetometer|gravity_sensor|virtual_joystick)' <<<"${input_map}"; then
+    printf '%s\n' "${scan_findings}" >&2
     reject "unsupported touch or mobile-sensor input"
   fi
 
@@ -279,8 +344,8 @@ validate_gdscript_runtime_boundary() {
   done < <(find "${project_root}" -type f -name '*.gd' -print0)
   ((${#production_gdscript[@]} > 0)) || return
 
-  if scan_rg -n --pcre2 '\b(?:HTTPClient|HTTPRequest|WebSocketPeer|StreamPeerTCP)\b|\bOS\.(?:execute|create_process)\s*\(' "${production_gdscript[@]}"; then
-    printf '%s\n' "${rg_findings}" >&2
+  if scan_pattern '\b(?:HTTPClient|HTTPRequest|WebSocketPeer|StreamPeerTCP)\b|\bOS\.(?:execute|create_process)\s*\(' "${production_gdscript[@]}"; then
+    printf '%s\n' "${scan_findings}" >&2
     reject "forbidden Godot runtime network, download, or process call"
   fi
 }
@@ -398,8 +463,8 @@ validate_export_closure() {
     validate_export_preset "${preset_name}" "${platform}" "${exclusions}" "${include_filter}"
   fi
 
-  if scan_rg -n -i '^\s*(?:android|ios|web|wasm|console|xbox|playstation|switch)\.' "${project_root}/addons/mornlea_bridge" -g '*.gdextension'; then
-    printf '%s\n' "${rg_findings}" >&2
+  if scan_pattern -i '^\s*(?:android|ios|web|wasm|console|xbox|playstation|switch)\.' -g '*.gdextension' "${project_root}/addons/mornlea_bridge"; then
+    printf '%s\n' "${scan_findings}" >&2
     reject "unsupported platform selector in GDExtension descriptor"
   fi
 

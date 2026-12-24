@@ -218,7 +218,7 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
     assert (
         "ci/run-integration-server.sh\t" in mac and "make\tci-integration-client" in mac
     )
-    assert "uv\trun\tpytest\tpackages/audit\t-m\tnative" in mac
+    assert "ci/doctor.sh\tgodot-static" in mac
     assert mac[-1] == "godot/python-runtime-check.sh\t--exported\t--offline"
     assert run("macos-arm64", 2) == mac[:2]
     linux = run("linux-amd64")
@@ -343,12 +343,6 @@ def test_changed_checks_select_only_affected_files(
     assert mixed.index("make rust\n") < mixed.index("cargo test")
     assert "--lib" not in mixed and "pnpm" not in mixed
 
-    frontend = tmp_path / "packages/tools/agent-board/web/src/components"
-    frontend.mkdir(parents=True)
-    (frontend / "AppShell.tsx").touch()
-    web = preview()
-    assert "vitest related" in web and "src/components/AppShell.tsx" in web
-
 
 def test_short_crate_names_in_changed_checks(repo_root: Path, monkeypatch):
     import runpy
@@ -437,40 +431,6 @@ def test_dependency_metadata_selects_runtime_tests(repo_root: Path, monkeypatch)
     ):
         plan = list(commands({name}))
         assert plan.count((".", ["make", "ci-rust-quality"])) == 1
-
-
-def test_frontend_changes_select_targeted_vitest_runs(
-    repo_root: Path, tmp_path: Path, monkeypatch
-):
-    import runpy
-
-    commands = runpy.run_path(str(repo_root / "scripts/ci/check-changed.py"))[
-        "commands"
-    ]
-    monkeypatch.chdir(tmp_path)
-    board = Path("packages/tools/agent-board/web")
-    (board / "src").mkdir(parents=True)
-    for name in ("menu.tsx", "menu.test.tsx"):
-        (board / "src" / name).touch()
-    assert (str(board), ["corepack", "pnpm", "test", "src/menu.test.tsx"]) in list(
-        commands({str(board / "src/menu.test.tsx")})
-    )
-    assert (
-        str(board),
-        [
-            "corepack",
-            "pnpm",
-            "exec",
-            "vitest",
-            "related",
-            "--run",
-            "--passWithNoTests",
-            "src/menu.tsx",
-        ],
-    ) in list(commands({str(board / "src/menu.tsx")}))
-    assert (str(board), ["corepack", "pnpm", "test"]) in list(
-        commands({str(board / "vite.config.ts")})
-    )
 
 
 def test_hook_leaves_pytest_to_explicit_changed_checks(

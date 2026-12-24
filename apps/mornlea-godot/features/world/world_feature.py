@@ -36,13 +36,6 @@ from py4godot.utils.smart_cast import register_cast_function
 # registration every bridge lookup would fail closed with a KeyError.
 register_cast_function("MornleaClientBridge", lambda bridge: bridge)
 
-# Structural atlas identity pinned against the generator contract
-# (packages/client/cmd/mornlea-godot-assets writing the same layout the wgpu
-# renderer consumes: 16x16 RGBA8 layers with 5 precomputed mip levels in
-# layer-major, mip-major order). The byte-level currency of the pixels is
-# enforced by the asset gate (`make godot-asset-check`) and by the Rust
-# loader that reads them; this bind-time read pins only the identity the
-# pinned shaders depend on.
 ATLAS_MANIFEST_SCHEMA_VERSION = 1
 ATLAS_FORMAT = "RGBA8"
 ATLAS_LAYER_SIZE = 16
@@ -79,11 +72,7 @@ class _DictionaryView(Protocol):
 
 
 def _word_of(value: object) -> int:
-    # Boolean values are rejected so a marshaling drift cannot masquerade as
-    # the status word the activation branches on.
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    return -1
+    return value if type(value) is int else -1
 
 
 @gdclass

@@ -18,7 +18,7 @@ from harness.domain.http_v1 import (
 )
 from harness.domain.memory import MemoryCommit, MemoryDelete, MemoryReconcile
 
-from app.gateway.http_gate import _HTTPFailure, _request_value, _response
+from app.gateway.http_wire import _HTTPFailure, _request_value, _response
 from app.gateway.runtime import _AgentRuntime, _lease_identity
 
 

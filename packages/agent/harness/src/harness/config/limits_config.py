@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field, StrictInt
 
-from .app_config import _StrictFrozenModel
+from .shared import _StrictFrozenModel
 
 
 class LimitConfig(_StrictFrozenModel):

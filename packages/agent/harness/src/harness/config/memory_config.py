@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import ValidationInfo, field_validator
 
-from .app_config import _URI_SCHEME, _StrictFrozenModel, _validate_nonempty_text
+from .shared import _URI_SCHEME, _StrictFrozenModel, _validate_nonempty_text
 
 
 class StorageConfig(_StrictFrozenModel):

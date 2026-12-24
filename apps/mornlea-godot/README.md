@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-23.1
+doc_revision: 2026-12-24.2
 ---
 
 # Mornlea Godot Client
@@ -112,14 +112,14 @@ The exporter stages and verifies the replacement before publishing it. It reject
 
 ## Asset synchronization
 
-`packages/client/assets` remains authoritative for the registered atlas, and `packages/client/render/assets` remains authoritative for the registered Noto Sans CJK font. Materialize their Godot-local derivatives with:
+`apps/mornlea-godot/assets/generated` holds the tracked RGBA8 terrain atlas, registered Noto Sans CJK font, license and provenance records, and deterministic `manifest.json`. Verify or materialize a copy with:
 
 ```bash
 scripts/godot/sync-assets.sh
 scripts/godot/sync-assets.sh --check
 ```
 
-The generated directory contains the layer-major, mip-major RGBA8 atlas, the registered font and its OFL/provenance files, retained material license records, and a deterministic manifest. The manifest records the source Git trees, every input checksum, one aggregate input checksum, atlas layout, and every output checksum. Do not edit or add files under `assets/generated/`; the checker rejects missing, changed, symbolic-link, and hand-authored files.
+The checker validates the layer-major, mip-major RGBA8 atlas layout, the font import sidecar, retained material license records, per-file SHA-256 digests, and the aggregate output checksum. Do not add hand-authored files under `assets/generated/`; the checker rejects missing, changed, symbolic-link, and undeclared files.
 
 ## Python development checks
 

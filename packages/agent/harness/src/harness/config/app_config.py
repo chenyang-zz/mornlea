@@ -3,62 +3,24 @@
 from __future__ import annotations
 
 import os
-import re
-import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    SecretStr,
-    ValidationError,
-)
+from pydantic import SecretStr, ValidationError
 
-_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_URI_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_DNS_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+from .http_config import HTTPConfig
+from .limits_config import LimitConfig
+from .memory_config import StorageConfig
+from .model_config import ProviderConfig
+from .shared import _has_control, _StrictFrozenModel
 
 _CONFIG_ENV_VAR = "MORNLEA_AGENT_CONFIG"
 
 
 class ConfigError(ValueError):
     """表示配置无效，消息只描述字段而不包含 secret。"""
-
-
-class _StrictFrozenModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-
-def _has_control(value: str) -> bool:
-    return any(unicodedata.category(character) == "Cc" for character in value)
-
-
-def _validate_nonempty_text(value: str, *, field: str) -> str:
-    if not value or value != value.strip() or _has_control(value):
-        raise ValueError(f"{field} must be non-empty text without edge whitespace or controls")
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError as error:
-        raise ValueError(f"{field} must be valid UTF-8") from error
-    return value
-
-
-def _validate_env_name(value: str, *, field: str) -> str:
-    _validate_nonempty_text(value, field=field)
-    if _ENV_NAME.fullmatch(value) is None:
-        raise ValueError(f"{field} must be a valid environment variable name")
-    return value
-
-
-# 子模块只依赖本文件上半部分共享基类与校验函数；
-# 为避免循环导入，子模块导入刻意放在共享定义之后。
-from .http_config import HTTPConfig  # noqa: E402
-from .limits_config import LimitConfig  # noqa: E402
-from .memory_config import StorageConfig  # noqa: E402
-from .model_config import ProviderConfig  # noqa: E402
 
 
 class AgentConfig(_StrictFrozenModel):
