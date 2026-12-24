@@ -9,7 +9,6 @@ from pathlib import Path
 AUDIT = "packages/audit"
 AGENT = "packages/agent"
 ENGINE = "packages/engine"
-FRONTENDS = ("packages/tools/agent-board/web",)
 FLUID_REPLAY_INPUTS = {
     f"{ENGINE}/crates/server/src/rules/fluids.rs",
     f"{ENGINE}/crates/server/src/rules/fluids/rescan.rs",
@@ -141,13 +140,10 @@ def script_test(path):
 
 def commands(paths):
     audit, agent, scripts, go = set(), set(), set(), set()
-    crates, web = defaultdict(set), defaultdict(set)
+    crates = defaultdict(set)
     rust_workspace = False
     for name in paths:
         path = Path(name)
-        frontend = next(
-            (root for root in FRONTENDS if name.startswith(root + "/")), None
-        )
         if name.endswith(".md") or name.startswith("docs/"):
             audit.update(f"test_documentation.py::test_{node}" for node in DOC_CHECKS)
             if name.startswith("docs/architecture-target"):
@@ -215,8 +211,6 @@ def commands(paths):
                 audit.add("test_identity_and_baseline.py")
             elif name.startswith("scripts/rust-server-"):
                 crates["server"].add("persistence_failure")
-        elif frontend:
-            web[frontend].add(path.relative_to(frontend))
         elif path.is_relative_to(ENGINE) and path.name in {"Cargo.toml", "Cargo.lock"}:
             # Dependency resolution and features can affect more than the edited crate.
             rust_workspace = True
@@ -265,27 +259,6 @@ def commands(paths):
         yield AGENT, ["uv", "run", "--locked", "pytest", *files]
     for command in sorted(scripts):
         yield ".", command
-    for root, files in sorted(web.items()):
-        yield root, ["corepack", "pnpm", "install", "--frozen-lockfile"]
-        test_only = all(p.stem.endswith((".test", ".spec")) for p in files)
-        if test_only and all((Path(root) / p).is_file() for p in files):
-            yield root, ["corepack", "pnpm", "test", *sorted(map(str, files))]
-        elif all(p.parts[0] == "src" and (Path(root) / p).is_file() for p in files):
-            yield (
-                root,
-                [
-                    "corepack",
-                    "pnpm",
-                    "exec",
-                    "vitest",
-                    "related",
-                    "--run",
-                    "--passWithNoTests",
-                    *sorted(map(str, files)),
-                ],
-            )
-        else:
-            yield root, ["corepack", "pnpm", "test"]
     if rust_workspace:
         yield ".", ["make", "ci-rust-quality"]
     else:

@@ -45,7 +45,7 @@ def _extract_go_imports(content: str) -> list[str]:
             if line == ")" or line.startswith(")"):
                 in_import_block = False
                 continue
-            match = re.search(r'\"([^\"]+)\"', line)
+            match = re.search(r"\"([^\"]+)\"", line)
             if match:
                 imports.append(match.group(1).strip())
         else:
@@ -57,7 +57,7 @@ def _extract_go_imports(content: str) -> list[str]:
                 if rest == "(":
                     in_import_block = True
                     continue
-                match = re.search(r'\"([^\"]+)\"', rest)
+                match = re.search(r"\"([^\"]+)\"", rest)
                 if match:
                     imports.append(match.group(1).strip())
 
@@ -83,7 +83,9 @@ def load_companion_production_import_graph(root: Path) -> dict[str, list[str]]:
             continue
         for current, dirs, files in os.walk(top_path):
             current_path = Path(current)
-            go_files = [f for f in files if f.endswith(".go") and not f.endswith("_test.go")]
+            go_files = [
+                f for f in files if f.endswith(".go") and not f.endswith("_test.go")
+            ]
             if not go_files:
                 continue
 
@@ -119,7 +121,9 @@ def companion_go_production_boundary_violations(
 
         imports = graph.get(pkg)
         if imports is None:
-            violations.append(f"companion production dependency closure missing source package {pkg}")
+            violations.append(
+                f"companion production dependency closure missing source package {pkg}"
+            )
             continue
 
         for imported in imports:
@@ -129,7 +133,9 @@ def companion_go_production_boundary_violations(
             if imported in forbidden:
                 allowed_map = COMPANION_GO_FORBIDDEN_IMPORT_ALLOWLIST.get(pkg, {})
                 if imported not in allowed_map:
-                    violations.append(f"companion production closure package {pkg} imports forbidden {imported}")
+                    violations.append(
+                        f"companion production closure package {pkg} imports forbidden {imported}"
+                    )
                 continue
 
             if imported in graph:
@@ -146,10 +152,30 @@ def test_companion_agent_repository_boundary(repo_root: Path) -> None:
     gateway = agent / "app" / "src" / "app" / "gateway"
 
     required_files = [
-        repo_root / "packages" / "contracts" / "companion-agent" / "http-v1" / "manifest.json",
-        repo_root / "packages" / "contracts" / "companion-agent" / "http-v1" / "schema.json",
-        repo_root / "packages" / "contracts" / "companion-agent" / "mcp-v1" / "manifest.json",
-        repo_root / "packages" / "contracts" / "companion-agent" / "mcp-v1" / "schema.json",
+        repo_root
+        / "packages"
+        / "contracts"
+        / "companion-agent"
+        / "http-v1"
+        / "manifest.json",
+        repo_root
+        / "packages"
+        / "contracts"
+        / "companion-agent"
+        / "http-v1"
+        / "schema.json",
+        repo_root
+        / "packages"
+        / "contracts"
+        / "companion-agent"
+        / "mcp-v1"
+        / "manifest.json",
+        repo_root
+        / "packages"
+        / "contracts"
+        / "companion-agent"
+        / "mcp-v1"
+        / "schema.json",
         agent / "pyproject.toml",
         agent / "uv.lock",
         gateway / "app.py",
@@ -163,14 +189,20 @@ def test_companion_agent_repository_boundary(repo_root: Path) -> None:
     ]
 
     for req in required_files:
-        assert req.is_file(), f"companion agent distribution boundary missing file: {req.relative_to(repo_root)}"
+        assert req.is_file(), (
+            f"companion agent distribution boundary missing file: {req.relative_to(repo_root)}"
+        )
 
-    harness_pyproject = (agent / "harness" / "pyproject.toml").read_text(encoding="utf-8")
+    harness_pyproject = (agent / "harness" / "pyproject.toml").read_text(
+        encoding="utf-8"
+    )
     for marker in [
         '"../../../packages/contracts/companion-agent/mcp-v1/manifest.json"',
         '"../../../packages/contracts/companion-agent/mcp-v1/schema.json"',
     ]:
-        assert marker in harness_pyproject, f"Python wheel missing shared MCP contract: {marker}"
+        assert marker in harness_pyproject, (
+            f"Python wheel missing shared MCP contract: {marker}"
+        )
 
     for pub_dir in [harness, gateway]:
         for root_dir, _, files in os.walk(pub_dir):
@@ -187,7 +219,9 @@ def test_companion_agent_make_targets(repo_root: Path) -> None:
     makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
 
     for target in ["companion-agent-check", "companion-agent-integration"]:
-        assert f".PHONY: {target}" in makefile or f" {target} " in makefile, f"Makefile .PHONY missing {target}"
+        assert f".PHONY: {target}" in makefile or f" {target} " in makefile, (
+            f"Makefile .PHONY missing {target}"
+        )
         assert f"make {target}" in makefile, f"make help missing {target}"
 
     check_recipe = ""
@@ -209,19 +243,27 @@ def test_companion_agent_make_targets(repo_root: Path) -> None:
         assert cmd in check_recipe, f"companion-agent-check missing command: {cmd}"
 
     for cmd in ["uv sync --locked", "tests/integration", "-race", "CrossLanguage"]:
-        assert cmd in integration_recipe, f"companion-agent-integration missing marker: {cmd}"
+        assert cmd in integration_recipe, (
+            f"companion-agent-integration missing marker: {cmd}"
+        )
 
 
 def test_companion_go_production_does_not_embed_python(repo_root: Path) -> None:
     """Verify Go production closure does not import forbidden native or exec packages."""
     graph = load_companion_production_import_graph(repo_root)
-    violations = companion_go_production_boundary_violations(graph, COMPANION_GO_PRODUCTION_ROOTS)
-    assert not violations, f"companion Go production boundary violations:\n" + "\n".join(violations)
+    violations = companion_go_production_boundary_violations(
+        graph, COMPANION_GO_PRODUCTION_ROOTS
+    )
+    assert not violations, (
+        f"companion Go production boundary violations:\n" + "\n".join(violations)
+    )
 
 
 def test_companion_agent_quickstart_regex_selects_real_tests(repo_root: Path) -> None:
     """Verify test-quickstart.md regex selects exactly the 3 intended integration tests."""
-    quickstart = (repo_root / "docs" / "notes" / "test-quickstart.md").read_text(encoding="utf-8")
+    quickstart = (repo_root / "docs" / "notes" / "test-quickstart.md").read_text(
+        encoding="utf-8"
+    )
     match = re.search(r"`go test \./packages/server/server -run '([^']+)'`", quickstart)
     assert match, "test-quickstart.md missing go test pattern for companion agent"
     pattern = match.group(1)
@@ -230,7 +272,9 @@ def test_companion_agent_quickstart_regex_selects_real_tests(repo_root: Path) ->
     test_names: list[str] = []
     for test_file in server_dir.glob("*_test.go"):
         content = test_file.read_text(encoding="utf-8")
-        for fn in re.findall(r"^func\s+(Test[A-Za-z0-9_]+)\s*\(", content, re.MULTILINE):
+        for fn in re.findall(
+            r"^func\s+(Test[A-Za-z0-9_]+)\s*\(", content, re.MULTILINE
+        ):
             test_names.append(fn)
 
     test_names = sorted(set(test_names))
@@ -242,20 +286,25 @@ def test_companion_agent_quickstart_regex_selects_real_tests(repo_root: Path) ->
         "TestMCPAgentCrossLanguageCancellationIntegration",
         "TestMCPAgentCrossLanguageIntegration",
     ]
-    assert matched == expected, f"quickstart pattern {pattern!r} matched {matched}, want {expected}"
+    assert matched == expected, (
+        f"quickstart pattern {pattern!r} matched {matched}, want {expected}"
+    )
 
 
 def test_companion_go_production_boundary_mutations() -> None:
     """Verify synthetic mutations to Go dependency graph trigger boundary violations."""
     roots = COMPANION_GO_PRODUCTION_ROOTS
     contract: dict[str, list[str]] = {
-        "packages/client/cmd/mornlea": ["packages/client/cmd/mornlea/benchmark", "packages/client/audio", "packages/client/client"],
+        "packages/client/cmd/mornlea": [
+            "packages/client/cmd/mornlea/benchmark",
+            "packages/client/audio",
+            "packages/client/client",
+        ],
         "packages/client/cmd/mornlea/app": [],
         "packages/server/cmd/mornlea-server": [],
         "packages/server/server": [],
         "packages/shared/companion": [],
         "packages/client/cmd/mornlea/benchmark": ["os/exec"],
-        "packages/tools/agent-board": ["os/exec"],
         "packages/client/audio": ["C"],
         "packages/client/client": ["C"],
         "packages/shared/nativeabi": ["C"],
@@ -266,10 +315,12 @@ def test_companion_go_production_boundary_mutations() -> None:
 
     for forbidden in ["os/exec", "C", "runtime/cgo"]:
         mutated = {k: list(v) for k, v in contract.items()}
-        mutated["packages/shared/companion"] = mutated["packages/shared/companion"] + ["packages/shared/companion/pythonhelper"]
+        mutated["packages/shared/companion"] = mutated["packages/shared/companion"] + [
+            "packages/shared/companion/pythonhelper"
+        ]
         mutated["packages/shared/companion/pythonhelper"] = [forbidden]
 
         violations = companion_go_production_boundary_violations(mutated, roots)
-        assert any("pythonhelper" in v for v in violations) and any(forbidden in v for v in violations), (
-            f"mutated graph for {forbidden} failed to trigger violations: {violations}"
-        )
+        assert any("pythonhelper" in v for v in violations) and any(
+            forbidden in v for v in violations
+        ), f"mutated graph for {forbidden} failed to trigger violations: {violations}"

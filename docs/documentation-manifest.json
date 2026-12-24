@@ -97,7 +97,7 @@
       ],
       "english_path": "docs/agents/README.md",
       "chinese_path": "docs/agents/README.zh.md",
-      "revision": "2026-12-12.2"
+      "revision": "2026-12-24.2"
     },
     {
       "id": "confirmation-channel-guide",
@@ -192,13 +192,6 @@
       "paths": [
         "docs/notes/godot-client-pilot-report.md",
         "docs/notes/godot-client-pilot-report.zh.md"
-      ]
-    },
-    {
-      "id": "agent-dashboard-guide",
-      "classification": "legacy",
-      "paths": [
-        "docs/notes/agent-dashboard.md"
       ]
     },
     {

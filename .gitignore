@@ -56,7 +56,6 @@ mem.prof
 # Python bytecode caches written by the locked Godot Python checks
 __pycache__/
 scripts/agents/.npm-cache/
-/packages/tools/agent-board/web/dist/
 
 # 伙伴 Agent 本机运行配置（由根 config.example.yaml 复制，不入库）
 /config.yaml

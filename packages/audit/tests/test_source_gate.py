@@ -232,7 +232,7 @@ def test_source_scope_reports_all_violations_and_skips_nonproduction_lines(stage
         "apps/mornlea-godot/features/terrain/display.gd",
         "packages/agent/app/src/service.py",
         "packages/shared/world/terrain.go",
-        "packages/tools/agent-board/web/src/view.tsx",
+        "packages/tools/web/src/view.tsx",
         "packages/engine/crates/godot/src/world.wgsl",
     ]
     for name in sources:

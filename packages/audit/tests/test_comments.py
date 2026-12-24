@@ -141,7 +141,7 @@ def test_scan_comment_language_mutations() -> None:
             "clean": "package sample\nconst localized = `中文 // 不是注释`\n// English comment.\n",
             "mutations": [
                 "package sample\nconst localized = `中文 // 不是注释`\n// 中文行注释\n",
-                "package sample\nconst localized = \"中文 /* 不是注释 */\"\n/* 中文块注释 */\n",
+                'package sample\nconst localized = "中文 /* 不是注释 */"\n/* 中文块注释 */\n',
             ],
             "want_lines": [3, 3],
             "want_tokens": ["// 中文行注释", "/* 中文块注释 */"],
@@ -149,10 +149,10 @@ def test_scan_comment_language_mutations() -> None:
         {
             "name": "rust",
             "path": "sample.rs",
-            "clean": "const LOCALIZED: &str = r#\"中文 // 不是注释\"#;\n// English comment.\n",
+            "clean": 'const LOCALIZED: &str = r#"中文 // 不是注释"#;\n// English comment.\n',
             "mutations": [
-                "const LOCALIZED: &str = r#\"中文 // 不是注释\"#;\n// 中文行注释\n",
-                "const LOCALIZED: &str = \"中文 /* 不是注释 */\";\n/* outer /* 中文嵌套注释 */ block */\n",
+                'const LOCALIZED: &str = r#"中文 // 不是注释"#;\n// 中文行注释\n',
+                'const LOCALIZED: &str = "中文 /* 不是注释 */";\n/* outer /* 中文嵌套注释 */ block */\n',
             ],
             "want_lines": [2, 2],
             "want_tokens": ["// 中文行注释", "/* outer /* 中文嵌套注释 */ block */"],
@@ -160,10 +160,10 @@ def test_scan_comment_language_mutations() -> None:
         {
             "name": "c",
             "path": "sample.c",
-            "clean": "const char *localized = \"中文 // 不是注释\";\n// English comment.\n",
+            "clean": 'const char *localized = "中文 // 不是注释";\n// English comment.\n',
             "mutations": [
-                "const char *localized = \"中文 // 不是注释\";\n// 中文行注释\n",
-                "const char *localized = \"中文 /* 不是注释 */\";\n/* 中文块注释 */\n",
+                'const char *localized = "中文 // 不是注释";\n// 中文行注释\n',
+                'const char *localized = "中文 /* 不是注释 */";\n/* 中文块注释 */\n',
             ],
             "want_lines": [2, 2],
             "want_tokens": ["// 中文行注释", "/* 中文块注释 */"],
@@ -171,9 +171,9 @@ def test_scan_comment_language_mutations() -> None:
         {
             "name": "gdscript",
             "path": "sample.gd",
-            "clean": "var localized = \"中文 # 不是注释\"\nvar multiline = \"\"\"中文\n# 仍然不是注释\"\"\"\n# English comment.\n",
+            "clean": 'var localized = "中文 # 不是注释"\nvar multiline = """中文\n# 仍然不是注释"""\n# English comment.\n',
             "mutations": [
-                "var localized = \"中文 # 不是注释\"\n# 中文行注释\n",
+                'var localized = "中文 # 不是注释"\n# 中文行注释\n',
             ],
             "want_lines": [2],
             "want_tokens": ["# 中文行注释"],
@@ -181,9 +181,9 @@ def test_scan_comment_language_mutations() -> None:
         {
             "name": "javascript",
             "path": "sample.js",
-            "clean": "const localized = \"中文 // 不是注释\";\nconst template = `中文 /* 不是注释 */`;\nconst matcher = /\\/\\/中文/;\n",
+            "clean": 'const localized = "中文 // 不是注释";\nconst template = `中文 /* 不是注释 */`;\nconst matcher = /\\/\\/中文/;\n',
             "mutations": [
-                "const localized = \"中文 // 不是注释\";\n// 中文行注释\n",
+                'const localized = "中文 // 不是注释";\n// 中文行注释\n',
                 "const localized = `中文 /* 不是注释 */`;\n/* 中文块注释 */\n",
             ],
             "want_lines": [2, 2],
@@ -195,7 +195,7 @@ def test_scan_comment_language_mutations() -> None:
             "clean": "const localized: string = '中文 // 不是注释';\n// English comment.\n",
             "mutations": [
                 "const localized: string = '中文 // 不是注释';\n// 中文行注释\n",
-                "const localized: string = \"中文 /* 不是注释 */\";\n/* 中文块注释 */\n",
+                'const localized: string = "中文 /* 不是注释 */";\n/* 中文块注释 */\n',
             ],
             "want_lines": [2, 2],
             "want_tokens": ["// 中文行注释", "/* 中文块注释 */"],
@@ -215,12 +215,16 @@ def test_scan_comment_language_mutations() -> None:
     for fix in fixtures:
         clean_source = [Source(path=fix["path"], data=fix["clean"].encode("utf-8"))]
         clean_findings = scan_comment_language(clean_source)
-        assert len(clean_findings) == 0, f"False positive in {fix['name']}: {clean_findings}"
+        assert len(clean_findings) == 0, (
+            f"False positive in {fix['name']}: {clean_findings}"
+        )
 
         for idx, mutation in enumerate(fix["mutations"]):
             mut_source = [Source(path=fix["path"], data=mutation.encode("utf-8"))]
             findings = scan_comment_language(mut_source)
-            assert len(findings) == 1, f"{fix['name']} mutation {idx} findings count = {len(findings)}"
+            assert len(findings) == 1, (
+                f"{fix['name']} mutation {idx} findings count = {len(findings)}"
+            )
             assert findings[0].line == fix["want_lines"][idx]
             assert findings[0].text == fix["want_tokens"][idx]
 
@@ -228,8 +232,14 @@ def test_scan_comment_language_mutations() -> None:
 def test_scan_comment_task_ids() -> None:
     bad_prefix = chr(65) + "-01"
     bad_source = [
-        Source(path="bad.go", data=f"package sample\n// Wait for {bad_prefix} done\n".encode("utf-8")),
-        Source(path="bad.rs", data=f"// Wait for {chr(66)}-02 done\nfn main() {{}}\n".encode("utf-8")),
+        Source(
+            path="bad.go",
+            data=f"package sample\n// Wait for {bad_prefix} done\n".encode("utf-8"),
+        ),
+        Source(
+            path="bad.rs",
+            data=f"// Wait for {chr(66)}-02 done\nfn main() {{}}\n".encode("utf-8"),
+        ),
         Source(path="bad.py", data=f"# Wait for {chr(67)}-03 done\n".encode("utf-8")),
     ]
     findings = scan_comment_task_ids(bad_source)
@@ -243,18 +253,32 @@ def test_scan_comment_task_ids() -> None:
     assert by_path["bad.py"].line == 1
 
     string_literals = [
-        Source(path="strings.go", data=f"package sample\nconst task = `{'A'}-01 // {'B'}-02`\n".encode("utf-8")),
+        Source(
+            path="strings.go",
+            data=f"package sample\nconst task = `{'A'}-01 // {'B'}-02`\n".encode(
+                "utf-8"
+            ),
+        ),
         Source(
             path="strings.rs",
-            data=f'const A: &str = "{chr(67)}-03 // {chr(68)}-04";\nconst B: &str = r#"{chr(69)}-05 /* {chr(70)}-06 */"#;\n'.encode("utf-8"),
+            data=f'const A: &str = "{chr(67)}-03 // {chr(68)}-04";\nconst B: &str = r#"{chr(69)}-05 /* {chr(70)}-06 */"#;\n'.encode(
+                "utf-8"
+            ),
         ),
-        Source(path="strings.py", data=f'task = "{chr(65)}-01 # {chr(66)}-02"\n'.encode("utf-8")),
+        Source(
+            path="strings.py",
+            data=f'task = "{chr(65)}-01 # {chr(66)}-02"\n'.encode("utf-8"),
+        ),
     ]
     assert len(scan_comment_task_ids(string_literals)) == 0
 
     ordinary_comments = [
-        Source(path="ordinary.go", data=b"package sample\n// Use SHA-256 for digest.\n"),
-        Source(path="ordinary.rs", data=b"/* Use CRC-32C for checksum. */\nfn main() {}\n"),
+        Source(
+            path="ordinary.go", data=b"package sample\n// Use SHA-256 for digest.\n"
+        ),
+        Source(
+            path="ordinary.rs", data=b"/* Use CRC-32C for checksum. */\nfn main() {}\n"
+        ),
         Source(path="ordinary.py", data=b"# Verification using SHA-256 and CRC-32C.\n"),
     ]
     assert len(scan_comment_task_ids(ordinary_comments)) == 0
@@ -311,8 +335,10 @@ def test_repo_scan_first_party_sources(repo_root: Path) -> None:
         # Verify tokenization succeeds without error on all sources
         extract_comments(s.data, lang)
 
-    for req_lang in ["go", "rust", "c", "javascript", "typescript", "gdscript", "python"]:
-        assert req_lang in covered_languages, f"Missing language coverage in repo: {req_lang}"
+    for req_lang in ["go", "rust", "c", "javascript", "gdscript", "python"]:
+        assert req_lang in covered_languages, (
+            f"Missing language coverage in repo: {req_lang}"
+        )
 
     # Repository should pass task ID scan
     findings = scan_comment_task_ids(repo_root)
