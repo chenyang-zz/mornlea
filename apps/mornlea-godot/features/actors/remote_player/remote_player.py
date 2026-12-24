@@ -111,7 +111,7 @@ class remote_player(Node):
                 record.get("dimension").get("value"),
                 (position.get(0), position.get(1), position.get(2)),
                 yaw,
-                -pitch,
+                pitch,
             )
         self._apply_slots(players, list(changed.values()))
         return ""
@@ -135,10 +135,11 @@ class remote_player(Node):
                 if slot_index in retired_slots:
                     slot.call("set_visible", False)
                     slot.set_meta("mornlea_player_id", "")
+                    slot.set_meta("mornlea_dimension", -1)
                     callback_units += 1
                 continue
             slot.call("set_position", Vector3.new3(*current.position))
-            slot.call("set_rotation", Vector3.new3(-current.pitch, current.yaw, 0.0))
+            slot.call("set_rotation", Vector3.new3(current.pitch, current.yaw, 0.0))
             slot.call("set_visible", True)
             slot.set_meta("mornlea_player_id", current.player_id)
             slot.set_meta("mornlea_dimension", current.dimension)
@@ -165,6 +166,7 @@ class remote_player(Node):
         for slot in self._slots:
             slot.call("set_visible", False)
             slot.set_meta("mornlea_player_id", "")
+            slot.set_meta("mornlea_dimension", -1)
 
     def _fail(self, message: str) -> str:
         self._last_error = message

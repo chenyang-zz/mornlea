@@ -916,7 +916,11 @@ def _rust_values(values: tuple[object, ...], native: bool) -> tuple[object, ...]
 def _call_rust(target: Node, method: str, *arguments: object) -> object:
     """Only native containers cross Object.call; validators see owned plain copies."""
     try:
-        native_arguments = _rust_values(arguments, True)
+        copier = _RustValueCopy(True)
+        native_arguments = tuple(
+            argument if isinstance(argument, Dictionary) else copier.copy_value(argument, 0)
+            for argument in arguments
+        )
         result = target.call(method, *native_arguments)
         return _rust_values((result,), False)[0]
     except TypeError, ValueError, OverflowError, RuntimeError:
@@ -993,6 +997,7 @@ class feature_host(Node):
     _last_rust_failure: str
     _rust_retiring: bool
     _rust_token: dict[str, object] | None
+    _rust_token_native: Dictionary | None
     _rust_epoch: str | None
     _admitted: bool
     _terrain_stats: dict[str, int]
@@ -1009,6 +1014,7 @@ class feature_host(Node):
         # An idle project owns no session until an explicit join request.
         self._rust_retiring = False
         self._rust_token = None
+        self._rust_token_native = None
         self._rust_epoch = None
         self._admitted = False
         self._terrain_stats = {}
@@ -1559,6 +1565,7 @@ def _close_rust(host: feature_host) -> bool:
         ):
             return False
     host._rust_token = None
+    host._rust_token_native = None
     host._rust_epoch = None
     host._rust_delivery = None
     host._rust_retiring = False
@@ -1678,6 +1685,7 @@ class RustFramePlan:
             for key, node in instances.items()
             if key not in self.scene and node.has_method("apply_typed_frame")
         }
+        self.inputs = tuple(node for node in instances.values() if node.has_method("rust_input"))
         self.families = table
         self.typed_families = table
         self.required = _required_families(manifests, instances)
@@ -1962,36 +1970,48 @@ def _rust_dispatch(host: feature_host) -> None:
     """One step and one pull per tick. Validate all views before publishing any."""
     bridge = host._bridge
     token = host._rust_token
+    native_token = host._rust_token_native
     epoch = host._rust_epoch
     plan = host._rust_delivery
-    if host._rust_retiring or bridge is None or token is None or epoch is None or plan is None:
+    if (
+        host._rust_retiring
+        or bridge is None
+        or token is None
+        or native_token is None
+        or epoch is None
+        or plan is None
+    ):
         return
     input_failure = ""
     if host._admitted:
-        for node in host._instances.values():
-            if node.has_method("rust_input"):
-                text = _call_text(node, "rust_input")
-                if text:
-                    # A native template keeps the optional tokens as genuine nil.
-                    # Py4Godot can encode Python None as an integer in Dictionary.set.
-                    template = node.get_meta("player_action")
-                    if not isinstance(template, Dictionary):
-                        input_failure = "submit_typed_input:InvalidInput"
-                        break
-                    action = template.duplicate()
-                    intent = {"tag": "PlayerInput", "value": json.loads(text)}
-                    native_token, native_intent = _rust_values((token, intent), True)
-                    action.set("intent", native_intent)
-                    actions = Array.new0()
-                    actions.append(action)
-                    batch = Dictionary.new0()
-                    batch.set("epoch", epoch)
-                    batch.set("actions", actions)
-                    answer = bridge.call("submit_typed_input", native_token, epoch, batch)
-                    receipt = _rust_values((answer,), False)[0]
-                    if _rust_envelope_value(receipt) is None:
-                        input_failure = f"submit_typed_input:{_rust_error_class(receipt)}"
-                        break
+        for node in plan.inputs:
+            text = _call_text(node, "rust_input")
+            if text:
+                # A native template keeps the optional tokens as genuine nil.
+                # Py4Godot can encode Python None as an integer in Dictionary.set.
+                template = node.get_meta("player_action")
+                if not isinstance(template, Dictionary):
+                    input_failure = "submit_typed_input:InvalidInput"
+                    break
+                try:
+                    decoded = json.loads(text)
+                except ValueError:
+                    input_failure = "submit_typed_input:InvalidInput"
+                    break
+                action = template.duplicate()
+                intent = {"tag": "PlayerInput", "value": decoded}
+                native_intent = _rust_values((intent,), True)[0]
+                action.set("intent", native_intent)
+                actions = Array.new0()
+                actions.append(action)
+                batch = Dictionary.new0()
+                batch.set("epoch", epoch)
+                batch.set("actions", actions)
+                answer = bridge.call("submit_typed_input", native_token, epoch, batch)
+                receipt = _rust_values((answer,), False)[0]
+                if _rust_envelope_value(receipt) is None:
+                    input_failure = f"submit_typed_input:{_rust_error_class(receipt)}"
+                    break
     mesh_budget = 0 if plan.method == "pull_ui_frame" else host._mesh_budget
     work = {
         "messages": RUST_STEP_MESSAGE_BUDGET,
@@ -1999,7 +2019,7 @@ def _rust_dispatch(host: feature_host) -> None:
         "far_terrain": plan.method == "pull_typed_frame",
     }
     started = time.perf_counter_ns()
-    step_result = _call_rust(bridge, "step", token, epoch, work)
+    step_result = _call_rust(bridge, "step", native_token, epoch, work)
     report = _rust_step_from(step_result, epoch)
     if report is None or cast(int, report["processed_meshes"]) > mesh_budget:
         host._last_rust_failure = f"step:{_rust_publication_failure(step_result)}"
@@ -2012,7 +2032,7 @@ def _rust_dispatch(host: feature_host) -> None:
             cast(int, report["pending_preparation"]),
         )
     try:
-        _deliver_rust_frame(host, bridge, token, epoch, input_failure, report, plan)
+        _deliver_rust_frame(host, bridge, native_token, epoch, input_failure, report, plan)
     finally:
         # A terminal step has already released the transport. Even a failed
         # presentation cannot be retried by stepping this epoch again.
@@ -2026,7 +2046,7 @@ def _rust_dispatch(host: feature_host) -> None:
 def _deliver_rust_frame(
     host: feature_host,
     bridge: Node,
-    token: dict[str, object],
+    native_token: Dictionary,
     epoch: str,
     input_failure: str,
     report: dict[str, object],
@@ -2037,7 +2057,6 @@ def _deliver_rust_frame(
     admitted = False
     failure_status = f"{method}:UnknownError"
     try:
-        native_token = _rust_values((token,), True)[0]
         envelope = bridge.call(method, native_token, epoch)
         if not isinstance(envelope, Dictionary) or envelope.size() != 3:
             raise ValueError("invalid frame envelope")
@@ -2074,7 +2093,7 @@ def _deliver_rust_frame(
         host._last_rust_failure = failure_status
         return
     if plan.terrain:
-        counters = _call_rust(bridge, "present_terrain", token, epoch)
+        counters = _call_rust(bridge, "present_terrain", native_token, epoch)
         if (
             not isinstance(counters, dict)
             or type(counters.get("status")) is not int
@@ -2087,15 +2106,15 @@ def _deliver_rust_frame(
     if plan.scene:
         host._admitted = admitted
     host._rust_frame = frame
-    host._last_rust_failure = input_failure
+    apply_failure = ""
     for key, instance in host._instances.items():
         if key in plan.scene:
             failure = instance.call("apply_rust_frame", scene_frame)
-            if failure != "":
-                host._last_rust_failure = f"apply_rust_frame:{failure}"
-                break
+            if failure != "" and not apply_failure:
+                apply_failure = f"apply_rust_frame:{failure}"
         elif key in plan.typed:
             instance.call("apply_typed_frame", native_frame)
+    host._last_rust_failure = apply_failure or input_failure
 
 
 def _connect_rust(host: feature_host, endpoint: object, identity: object) -> str:
@@ -2155,6 +2174,7 @@ def _activate_rust(
             (),
         )
     host._rust_token = token
+    host._rust_token_native = cast(Dictionary, _rust_values((token,), True)[0])
     if endpoint is not None or identity is not None:
         failure = _connect_rust(host, endpoint, identity)
         if failure:

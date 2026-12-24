@@ -1458,6 +1458,39 @@ class RustFeatureHostTest(unittest.TestCase):
             self.host._process(1 / 60)
         self.assertEqual(self.host.last_rust_failure(), "frame:InvalidInput")
         self.assert_retains_last_frame_and_resources(("consumer",), previous)
+
+    def test_malformed_input_json_and_scene_apply_error_do_not_drop_other_features(self) -> None:
+        self.register_feature("first", scene=True, families=("session@1.0",))
+        self.register_feature("second", scene=True, families=("session@1.0",))
+        self.register_feature("hud", families=("session@1.0",), accepts_ui_frame=True)
+        catalog = self.register_catalog("fanout", ("first", "second", "hud"))
+        self.assertTrue(self.activate_rust(catalog)["ok"])
+        first = self.active_feature("first")
+        second = self.active_feature("second")
+        hud = self.active_feature("hud")
+        first._failures["apply_rust_frame"] = "bad scene"
+        self.host._process(1 / 60)
+        self.assertEqual(self.host.last_rust_failure(), "apply_rust_frame:bad scene")
+        self.assertEqual(len(second.frames), 1)
+        self.assertEqual(len(hud.frames), 1)
+
+        first._failures.pop("apply_rust_frame")
+
+        class BadInputNode(StubNode):
+            def get_meta(self, _name: str, _default: object = None) -> object:
+                return NativeDictionary.new0()
+
+            def call(self, method: str, *_args: object) -> object:
+                return "{not-json" if method == "rust_input" else ""
+
+        assert self.host._rust_delivery is not None
+        self.host._rust_delivery.inputs = (BadInputNode("bad_input"),)
+        cast(dict[str, Any], self.bridge.step_value)["frame_index"] = "2"
+        self.bridge.scene["frame_index"] = "2"
+        self.bridge.ui_frame["frame_index"] = "2"
+        self.host._process(1 / 60)
+        self.assertEqual(self.host.last_rust_failure(), "submit_typed_input:InvalidInput")
+        self.assertEqual(len(second.frames), 2)
         self.assertTrue(self.activate_rust(catalog)["ok"])
         self.assertEqual(self.host.last_rust_failure(), "")
 
