@@ -101,10 +101,6 @@ def test_ci_entrypoints_own_required_commands(repo_root: Path) -> None:
                 "scripts/ci/run-rust-quality.sh",
             ],
         ),
-        "ci-frontend": (
-            "",
-            ["scripts/ci/doctor.sh frontend", "$(MAKE) frontend-check"],
-        ),
         "ci-native-linux": (
             "",
             [
@@ -123,7 +119,7 @@ def test_ci_entrypoints_own_required_commands(repo_root: Path) -> None:
                 "$(MAKE) rust",
                 "scripts/ci/platform-id.sh",
                 'scripts/ci/package-native-artifact.sh --platform "$$platform" --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_MACOS_MANIFEST)" --',
-                "packages/engine/target/release/libmornlea_engine.dylib packages/engine/target/release/libmornlea_client_legacy.dylib",
+                "packages/engine/target/release/libmornlea_engine.dylib",
             ],
         ),
         "ci-verify-linux-artifact": (
@@ -811,7 +807,6 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
     profiles = {
         "preflight": ["bash", "git", "go", "gofmt", "node", "python3", "rg", "uv"],
         "audit": ["bash", "python3", "uv", "rg"],
-        "frontend": ["bash", "corepack", "git", "node"],
         "rust": [
             "bash",
             "cargo",

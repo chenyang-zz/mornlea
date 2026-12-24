@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 platform=$(scripts/ci/platform-id.sh)
 make ci-preflight
-make ci-frontend
 make ci-rust-quality
 case "$platform" in
     linux-amd64)

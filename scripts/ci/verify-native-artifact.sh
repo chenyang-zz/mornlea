@@ -56,7 +56,6 @@ linux-amd64)
 	;;
 macos-arm64|macos-x86_64)
 	expected_paths=(
-		packages/engine/target/release/libmornlea_client_legacy.dylib
 		packages/engine/target/release/libmornlea_engine.dylib
 	)
 	copy_paths=("${expected_paths[@]}")

@@ -233,7 +233,7 @@ def test_source_scope_reports_all_violations_and_skips_nonproduction_lines(stage
         "packages/agent/app/src/service.py",
         "packages/shared/world/terrain.go",
         "packages/tools/agent-board/web/src/view.tsx",
-        "packages/engine/crates/client_legacy/src/world.wgsl",
+        "packages/engine/crates/godot/src/world.wgsl",
     ]
     for name in sources:
         staged.stage(name, oversized)

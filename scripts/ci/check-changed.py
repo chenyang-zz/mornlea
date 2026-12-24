@@ -9,8 +9,7 @@ from pathlib import Path
 AUDIT = "packages/audit"
 AGENT = "packages/agent"
 ENGINE = "packages/engine"
-WEBVIEW = f"{ENGINE}/crates/client_legacy/frontend"
-FRONTENDS = (WEBVIEW, "packages/tools/agent-board/web")
+FRONTENDS = ("packages/tools/agent-board/web",)
 FLUID_REPLAY_INPUTS = {
     f"{ENGINE}/crates/server/src/rules/fluids.rs",
     f"{ENGINE}/crates/server/src/rules/fluids/rescan.rs",
@@ -176,7 +175,6 @@ def commands(paths):
         elif name in {
             "scripts/ci/pre-commit",
             "scripts/ci/check-changed.py",
-            "scripts/ci/check-webview-dist.sh",
             "scripts/ci/local-check.sh",
             "scripts/agents/gates.sh",
             "scripts/agents/race-changed.sh",
@@ -236,7 +234,7 @@ def commands(paths):
             crates[root.name].add(target)
         elif name.startswith(ENGINE + "/include/"):
             stem = path.stem.removeprefix("mornlea_")
-            crates["client_legacy" if stem == "client" else stem].add("")
+            crates[stem].add("")
         elif name.startswith((ENGINE + "/tests/", "testdata/runtime-migration/")):
             crates["domain"].add("corpus_loader")
         elif name.startswith(ENGINE + "/"):
@@ -288,9 +286,6 @@ def commands(paths):
             )
         else:
             yield root, ["corepack", "pnpm", "test"]
-        # Tailwind scans WebView tests for utility classes too.
-        if root == WEBVIEW:
-            yield ".", ["bash", "scripts/ci/check-webview-dist.sh"]
     if rust_workspace:
         yield ".", ["make", "ci-rust-quality"]
     else:

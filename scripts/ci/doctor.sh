@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf 'usage: doctor.sh <preflight|audit|frontend|rust|go|native-linux|native-macos|agent|godot-static|godot-runtime>\n' >&2
+	printf 'usage: doctor.sh <preflight|audit|rust|go|native-linux|native-macos|agent|godot-static|godot-runtime>\n' >&2
 	exit 2
 }
 
@@ -12,7 +12,6 @@ profile=${1:-}
 case "$profile" in
 preflight) required=(bash git go gofmt node python3 rg uv) ;;
 audit) required=(bash python3 uv rg) ;;
-frontend) required=(bash corepack git node) ;;
 rust) required=(bash cargo cc git go gofmt make python3 rustc rustup uv) ;;
 go) required=(bash go gofmt) ;;
 native-linux) required=(bash cargo cc go ldd make nm readelf rustc rustup shasum) ;;
