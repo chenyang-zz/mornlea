@@ -20,6 +20,7 @@ from app.gateway.http_wire import (
     _UUID_ADAPTER,
     _error_payload,
     _header_values,
+    _HTTPFailure,
     _map_exception,
     _read_body,
     _send_json,
@@ -38,20 +39,9 @@ from app.gateway.http_wire import (
 from app.gateway.http_wire import (
     RESPONSE_BODY_BYTES_LIMIT as RESPONSE_BODY_BYTES_LIMIT,
 )
-from app.gateway.http_wire import (
-    _HTTPFailure as _HTTPFailure,
-)
-from app.gateway.http_wire import (
-    _request_value as _request_value,
-)
-from app.gateway.http_wire import (
-    _response as _response,
-)
 
 
 class _StrictHTTPGate:
-    """Validate wire envelope, auth, JSON, and Pydantic payloads before FastAPI dispatch."""
-
     def __init__(
         self,
         app: ASGIApp,

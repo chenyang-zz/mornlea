@@ -22,7 +22,6 @@ reject() {
   failures=1
 }
 
-# Preserve distinct no-match exit code 1 without masking scanner failures.
 scan_pattern() {
   local status=0
   local script
@@ -55,25 +54,30 @@ def match_line(line: str) -> bool:
         return needle in (line.lower() if ignore_case else line)
     return regex.search(line) is not None
 
+def matches_glob(name: str) -> bool:
+    return not globs or any(fnmatch.fnmatch(name, g) for g in globs)
+
+def iter_files(items):
+    for target in items:
+        if os.path.isfile(target):
+            if matches_glob(os.path.basename(target)):
+                yield target
+            continue
+        if not os.path.isdir(target):
+            continue
+        for dirpath, dirnames, filenames in os.walk(target):
+            dirnames.sort()
+            for name in sorted(filenames):
+                if matches_glob(name):
+                    yield os.path.join(dirpath, name)
+
 hits = []
 if not targets:
     for lineno, raw in enumerate(sys.stdin.read().splitlines(), 1):
         if match_line(raw):
             hits.append(f"{lineno}:{raw}")
 else:
-    files = []
-    for target in targets:
-        if os.path.isdir(target):
-            for dirpath, dirnames, filenames in os.walk(target):
-                dirnames.sort()
-                for name in sorted(filenames):
-                    if globs and not any(fnmatch.fnmatch(name, g) for g in globs):
-                        continue
-                    files.append(os.path.join(dirpath, name))
-        elif os.path.isfile(target):
-            if not globs or any(fnmatch.fnmatch(os.path.basename(target), g) for g in globs):
-                files.append(target)
-    for path in files:
+    for path in iter_files(targets):
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
             for lineno, raw in enumerate(handle, 1):
                 line = raw.rstrip("\r\n")

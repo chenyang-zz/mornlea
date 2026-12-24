@@ -1,11 +1,9 @@
 """Tests for multilingual comment extraction, language validation, and task ID scanning."""
 
 from pathlib import Path
-import pytest
 
 from audit.comments import (
     CommentToken,
-    Finding,
     Source,
     collect_first_party_sources,
     comment_language_for_path,

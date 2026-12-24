@@ -11,7 +11,6 @@ import ast
 from pathlib import Path
 
 AGENT_ROOT = Path(__file__).resolve().parents[1]
-# Extension contracts follow the same no-gateway boundary as harness.
 SCAN_ROOTS = (
     AGENT_ROOT / "harness" / "src",
     AGENT_ROOT / "extension-api" / "src",

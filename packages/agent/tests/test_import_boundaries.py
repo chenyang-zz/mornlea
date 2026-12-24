@@ -56,8 +56,6 @@ HEAVY_IMPORTS = {
     "starlette",
     "uvicorn",
 }
-# Dynamic imports are limited to composition seams: app CLI lazy loading
-# and harness.agents root exports.
 DYNAMIC_SEAM_LAYERS = {"app", "harness.agents"}
 LOCAL_ALLOWED = {
     "harness.root": set(),

@@ -6,13 +6,13 @@ import json
 import math
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv6Address, ip_address
-from typing import Any, cast
+from typing import get_args
 
 from fastapi import Request, Response
 from harness.config import AgentConfig
 from harness.domain.common import UUIDv4, canonical_json_bytes
 from harness.domain.dialogue import DialogueFailure
-from harness.domain.http_v1 import ErrorDetail, ErrorResponse
+from harness.domain.http_v1 import ErrorCode, ErrorDetail, ErrorResponse
 from harness.domain.memory import AgentDomainFailure
 from harness.domain.planner import PlannerFailure
 from pydantic import BaseModel, TypeAdapter
@@ -23,7 +23,7 @@ REQUEST_BODY_BYTES_LIMIT = 262_144
 RESPONSE_BODY_BYTES_LIMIT = 65_536
 
 _UUID_ADAPTER = TypeAdapter(UUIDv4)
-_ERROR_STATUSES = {
+_ERROR_STATUSES: dict[ErrorCode, int] = {
     "invalid_request": 400,
     "unauthorized": 401,
     "unsupported_version": 426,
@@ -36,10 +36,19 @@ _ERROR_STATUSES = {
     "not_found": 404,
     "internal_error": 500,
 }
+_VALID_ERROR_CODES: frozenset[str] = frozenset(get_args(ErrorCode))
+
+
+def _coerce_error_code(code: str) -> ErrorCode:
+    if code in _VALID_ERROR_CODES:
+        for known in _ERROR_STATUSES:
+            if known == code:
+                return known
+    return "internal_error"
 
 
 class _HTTPFailure(Exception):
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: ErrorCode) -> None:
         self.code = code
         super().__init__(code)
 
@@ -199,11 +208,11 @@ async def _read_body(
     return bytes(body)
 
 
-def _error_payload(code: str, request_id: str | None) -> ErrorResponse:
+def _error_payload(code: ErrorCode, request_id: str | None) -> ErrorResponse:
     return ErrorResponse(
         contract_version="v1",
         request_id=request_id,
-        error=ErrorDetail(code=cast(Any, code)),
+        error=ErrorDetail(code=code),
     )
 
 
@@ -252,9 +261,9 @@ def _request_value(request: Request, expected: type[BaseModel]) -> BaseModel:
     return value
 
 
-def _map_exception(error: Exception) -> str:
+def _map_exception(error: Exception) -> ErrorCode:
     if isinstance(error, _HTTPFailure):
-        return error.code if error.code in _ERROR_STATUSES else "internal_error"
+        return error.code
     if isinstance(error, (PlannerFailure, DialogueFailure, AgentDomainFailure)):
-        return error.code if error.code in _ERROR_STATUSES else "internal_error"
+        return _coerce_error_code(error.code)
     return "internal_error"

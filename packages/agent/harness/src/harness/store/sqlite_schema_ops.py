@@ -11,7 +11,7 @@ from harness.persistence.sqlite_schema import (
     _SCHEMA_VERSION,
     _normalize_sql,
 )
-from harness.store import memory_ops as _memory_ops
+from harness.store.memory_receipts import _validate_current_memory_receipts
 
 if TYPE_CHECKING:
     from harness.store.sqlite_memory import SQLiteMemoryStore
@@ -127,4 +127,4 @@ async def validate_schema(store: SQLiteMemoryStore) -> None:
     check = await store._fetchall("PRAGMA quick_check")
     if len(check) != 1 or tuple(check[0]) != ("ok",):
         raise StorageCorruption
-    await _memory_ops._validate_current_memory_receipts(store)
+    await _validate_current_memory_receipts(store)

@@ -35,9 +35,6 @@ from harness.store.memory_receipts import (
     _replace_memory,
     _validate_seen_reconcile_operation,
 )
-from harness.store.memory_receipts import (
-    _validate_current_memory_receipts as _validate_current_memory_receipts,
-)
 
 if TYPE_CHECKING:
     from harness.store.sqlite_memory import SQLiteMemoryStore

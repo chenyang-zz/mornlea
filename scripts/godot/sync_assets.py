@@ -59,9 +59,11 @@ def _sha256_file(path: Path) -> tuple[str, int]:
 
 
 def _collect_asset_files(root: Path) -> list[str]:
+    if root.is_symlink():
+        raise AssetSyncError(f"generated asset symlink is forbidden: {root}")
     if not root.exists():
         raise AssetSyncError(f"generated asset directory is missing: {root}")
-    if root.is_symlink() or not root.is_dir():
+    if not root.is_dir():
         raise AssetSyncError(f"generated asset root must be a directory: {root}")
 
     files: list[str] = []
@@ -105,8 +107,7 @@ def _validate_font_import(root: Path) -> None:
             )
 
 
-def _atlas_record(atlas_path: Path) -> dict[str, Any]:
-    sha, size = _sha256_file(atlas_path)
+def _atlas_record(sha: str, size: int) -> dict[str, Any]:
     if size <= 0 or size % ATLAS_LAYER_BYTES != 0:
         raise AssetSyncError(
             f"atlas byte length {size} is not a positive multiple of {ATLAS_LAYER_BYTES}"
@@ -136,12 +137,16 @@ def build_manifest(root: Path) -> dict[str, Any]:
         raise AssetSyncError(f"missing generated asset: {missing[0]}")
 
     outputs: list[dict[str, Any]] = []
+    atlas_digest: tuple[str, int] | None = None
     for rel in files:
         sha, size = _sha256_file(root / rel)
         outputs.append({"path": rel, "sha256": sha, "bytes": size})
+        if rel == ATLAS_PATH:
+            atlas_digest = (sha, size)
 
     _validate_font_import(root)
-    atlas = _atlas_record(root / ATLAS_PATH)
+    assert atlas_digest is not None
+    atlas = _atlas_record(*atlas_digest)
     return {
         "schema_version": SCHEMA_VERSION,
         "generator": GENERATOR,
@@ -168,7 +173,10 @@ def verify_directory(root: Path) -> None:
 
     if not isinstance(manifest, dict):
         raise AssetSyncError("invalid asset manifest: expected JSON object")
-    if manifest.get("schema_version") != SCHEMA_VERSION:
+    if (
+        type(manifest.get("schema_version")) is not int
+        or manifest.get("schema_version") != SCHEMA_VERSION
+    ):
         raise AssetSyncError(
             f"unsupported manifest schema_version: {manifest.get('schema_version')!r}"
         )
@@ -227,7 +235,7 @@ def verify_directory(root: Path) -> None:
             "generated asset content differs: manifest output_checksum"
         )
 
-    expected_atlas = _atlas_record(root / ATLAS_PATH)
+    expected_atlas = _atlas_record(*declared[ATLAS_PATH])
     if manifest.get("atlas") != expected_atlas:
         raise AssetSyncError("generated asset content differs: manifest atlas metadata")
 
@@ -244,25 +252,24 @@ def sync_directory(
     if refresh_manifest:
         manifest = build_manifest(source_root)
         (source_root / MANIFEST_NAME).write_bytes(render_manifest(manifest))
-        verify_directory(source_root)
-        if output_root.resolve() == source_root.resolve():
-            return
-
     verify_directory(source_root)
+    if output_root.is_symlink():
+        raise AssetSyncError(f"generated asset symlink is forbidden: {output_root}")
     if output_root.exists() and output_root.resolve() == source_root.resolve():
         return
 
+    manifest_bytes = (source_root / MANIFEST_NAME).read_bytes()
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
     output_root.parent.mkdir(parents=True, exist_ok=True)
     stage_dir = Path(tempfile.mkdtemp(prefix=".sync-assets-", dir=output_root.parent))
     try:
-        manifest = build_manifest(source_root)
         for item in manifest["outputs"]:
             rel = item["path"]
             src = source_root / rel
             dst = stage_dir / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
-        (stage_dir / MANIFEST_NAME).write_bytes(render_manifest(manifest))
+        (stage_dir / MANIFEST_NAME).write_bytes(manifest_bytes)
         verify_directory(stage_dir)
         if output_root.exists():
             shutil.rmtree(output_root)

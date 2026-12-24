@@ -32,7 +32,7 @@ scripts/godot/rollback-check.sh
 # The temporary commit has the real HEAD as its parent.
 base=$(git rev-parse --verify -q HEAD^ || git hash-object -t tree /dev/null)
 if git diff --quiet "$base" -- Makefile go.work go.work.sum apps/mornlea-godot \
-    packages/audit/tests/test_godot.py packages/audit/audit packages/client/{assets,client,cmd/mornlea-godot-assets,cmd/mornlea-godot-core,mesh,presentation,render,runtime} \
+    packages/audit/tests/test_godot.py packages/audit/audit packages/client/{assets,client,cmd/mornlea-godot-core,mesh,presentation,render,runtime} \
     packages/{client,server,tools}/go.{mod,sum} packages/{contracts,engine,shared} scripts/{ci,engine,godot}; then
     exit 0
 else

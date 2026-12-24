@@ -26,6 +26,7 @@ from harness.domain.dialogue import (
 )
 from harness.domain.mcp_contract import mcp_tool_contracts
 from harness.domain.planner import (
+    MAX_PLAN_BYTES,
     InvalidModelOutput,
     ModelOutput,
     ModelToolCall,
@@ -34,8 +35,7 @@ from harness.domain.planner import (
 )
 from harness.tools.response_limit import BoundedAsyncTransport
 
-# The provider envelope escapes a canonical Plan up to 64 KiB; 1 MiB bounds that expansion.
-PROVIDER_RESPONSE_BODY_LIMIT = 1024 * 1024
+PROVIDER_RESPONSE_BODY_LIMIT = 16 * MAX_PLAN_BYTES
 _MODEL_TOOL_DEFINITIONS = tuple(
     {
         "type": "function",

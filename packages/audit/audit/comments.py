@@ -5,34 +5,10 @@ import os
 from pathlib import Path
 import re
 
-from audit.comment_js import (
-    JS_REGEX_KEYWORDS,
-    CommentToken,
-    block_comment_end,
-    has_odd_backslash_run,
-    hash_comment_end,
-    is_ascii_whitespace,
-    is_js_identifier_part,
-    javascript_comment_tokens,
-    javascript_comments_in_range,
-    javascript_regex_can_start,
-    javascript_regex_end,
-    javascript_template_end,
-    line_comment_end,
-    quoted_literal_end,
-    slash_comment_at,
-)
+from audit.comment_js import CommentToken as CommentToken
 from audit.comment_lexers import (
-    c_comment_tokens,
-    extract_comments,
-    gdscript_comment_tokens,
-    gdscript_string_end,
-    go_comment_tokens,
-    python_comment_tokens,
-    python_string_end,
-    rust_character_literal_end,
-    rust_comment_tokens,
-    rust_raw_literal_end,
+    extract_comments as extract_comments,
+    python_string_end as python_string_end,
 )
 from audit.common import get_repo_root
 
@@ -52,46 +28,6 @@ EXCLUDED_DIRECTORIES = {
 }
 
 TASK_ID_PATTERN = re.compile(r"(?<![A-Za-z0-9])[A-F]-[0-9]{2}(?![A-Za-z0-9])")
-
-__all__ = [
-    "CommentToken",
-    "EXCLUDED_DIRECTORIES",
-    "FIRST_PARTY_SOURCE_ROOTS",
-    "Finding",
-    "JS_REGEX_KEYWORDS",
-    "Source",
-    "TASK_ID_PATTERN",
-    "block_comment_end",
-    "c_comment_tokens",
-    "collect_first_party_sources",
-    "comment_language_for_path",
-    "contains_han",
-    "extract_comments",
-    "gdscript_comment_tokens",
-    "gdscript_string_end",
-    "go_comment_tokens",
-    "has_odd_backslash_run",
-    "hash_comment_end",
-    "is_ascii_whitespace",
-    "is_copied_license_file",
-    "is_han",
-    "is_js_identifier_part",
-    "javascript_comment_tokens",
-    "javascript_comments_in_range",
-    "javascript_regex_can_start",
-    "javascript_regex_end",
-    "javascript_template_end",
-    "line_comment_end",
-    "python_comment_tokens",
-    "python_string_end",
-    "quoted_literal_end",
-    "rust_character_literal_end",
-    "rust_comment_tokens",
-    "rust_raw_literal_end",
-    "scan_comment_language",
-    "scan_comment_task_ids",
-    "slash_comment_at",
-]
 
 
 @dataclass(frozen=True)

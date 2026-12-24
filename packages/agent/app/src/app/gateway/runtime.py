@@ -28,7 +28,8 @@ from harness.store.sqlite_memory import SQLiteMemoryStore
 from harness.tools.mcp_session import MCPToolSessionFactory
 from pydantic import BaseModel, SecretStr
 
-from app.gateway.http_gate import _drain_cleanup, _HTTPFailure
+from app.gateway.http_gate import _drain_cleanup
+from app.gateway.http_wire import _HTTPFailure
 
 
 class PlannerRunner(Protocol):
@@ -109,8 +110,9 @@ class _AgentRuntime:
         async with self._state_lock:
             components = self.components
             if not self.accepting or components is None:
-                code = "internal_error" if self.bootstrap_failed else "agent_unavailable"
-                raise _HTTPFailure(code)
+                raise _HTTPFailure(
+                    "internal_error" if self.bootstrap_failed else "agent_unavailable"
+                )
             self._business_tasks.add(task)
         try:
             yield components

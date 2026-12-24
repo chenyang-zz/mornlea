@@ -8,7 +8,7 @@ from typing import Any, cast
 from fastapi import Response
 from harness.domain.http_v1 import LiveResponse, ReadyResponse
 
-from app.gateway.http_gate import _response
+from app.gateway.http_wire import _response
 from app.gateway.runtime import _AgentRuntime
 
 

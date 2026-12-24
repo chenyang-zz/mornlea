@@ -32,8 +32,6 @@ from harness.store import sqlite_schema_ops as _schema_ops
 async def _drain_owned[T](
     awaitable: Awaitable[T],
 ) -> tuple[T, asyncio.CancelledError | None]:
-    """Finish an in-flight SQLite worker call before propagating outer cancellation."""
-
     owned = asyncio.ensure_future(awaitable)
     cancellation: asyncio.CancelledError | None = None
     while not owned.done():
@@ -109,9 +107,9 @@ class SQLiteMemoryStore:
                 await cls._execute_on_connection(connection, statement)
             store = cls(connection, clock_ms=clock_ms or _default_clock_ms)
             if existed:
-                await store._validate_schema()
+                await _schema_ops.validate_schema(store)
             else:
-                await store._bootstrap_new_schema()
+                await _schema_ops.bootstrap_new_schema(store)
             for statement in (
                 "PRAGMA journal_mode = WAL",
                 "PRAGMA synchronous = FULL",
@@ -293,12 +291,6 @@ class SQLiteMemoryStore:
                     (now,),
                 )
             return expired
-
-    async def _bootstrap_new_schema(self) -> None:
-        await _schema_ops.bootstrap_new_schema(self)
-
-    async def _validate_schema(self) -> None:
-        await _schema_ops.validate_schema(self)
 
     @asynccontextmanager
     async def _write_transaction(self) -> AsyncIterator[None]:

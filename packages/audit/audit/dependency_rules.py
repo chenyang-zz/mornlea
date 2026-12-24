@@ -1,7 +1,5 @@
 """Declarative allowed and required Go package dependency tables."""
 
-# Complete mapping of allowed direct internal dependencies for each internal Go package.
-# Keys and values are repository-relative paths without the module domain prefix.
 ALLOWED_DEPENDENCIES: dict[str, set[str]] = {
     "packages/audit": set(),
     "packages/client/audio": set(),
@@ -222,7 +220,6 @@ ALLOWED_DEPENDENCIES: dict[str, set[str]] = {
     "packages/tools/cmd/runtime-oracle": set(),
 }
 
-# Permitted dependency edges for authoritative simulation packages.
 SIM_ALLOWED_EDGES: dict[str, set[str]] = {
     "packages/server/sim/contract": {
         "packages/shared/companion",
@@ -259,7 +256,6 @@ SIM_ALLOWED_EDGES: dict[str, set[str]] = {
     },
 }
 
-# Mandatory orchestration edges that must be present in simulation runtime assembly.
 SIM_REQUIRED_EDGES: dict[str, set[str]] = {
     "packages/server/sim/runtime": {
         "packages/server/sim/contract",
@@ -269,7 +265,6 @@ SIM_REQUIRED_EDGES: dict[str, set[str]] = {
     },
 }
 
-# Permitted internal dependency edges within the client command subtree.
 CLIENT_COMMAND_ALLOWED_EDGES: dict[str, set[str]] = {
     "packages/client/cmd/mornlea": {
         "packages/client/cmd/mornlea/app",
@@ -283,7 +278,6 @@ CLIENT_COMMAND_ALLOWED_EDGES: dict[str, set[str]] = {
     "packages/client/cmd/mornlea/devcapture": {"packages/client/cmd/mornlea/app"},
 }
 
-# Mandatory assembly edges required in client command wiring.
 CLIENT_COMMAND_REQUIRED_EDGES: dict[str, set[str]] = {
     "packages/client/cmd/mornlea": {
         "packages/client/cmd/mornlea/app",
@@ -296,7 +290,6 @@ CLIENT_COMMAND_REQUIRED_EDGES: dict[str, set[str]] = {
     "packages/client/cmd/mornlea/devcapture": {"packages/client/cmd/mornlea/app"},
 }
 
-# Allowed internal package imports in runtime-oracle test files.
 ORACLE_ALLOWED_TEST_IMPORTS: set[str] = {
     "packages/shared/network/codec",
     "packages/shared/network/protocol",
@@ -307,7 +300,6 @@ ORACLE_ALLOWED_TEST_IMPORTS: set[str] = {
     "packages/shared/nativeabi",
 }
 
-# Module list pattern overrides to match architecture governance boundaries.
 WORKSPACE_LIST_PATTERNS: dict[str, list[str]] = {
     "packages/client": [
         "./client/...",

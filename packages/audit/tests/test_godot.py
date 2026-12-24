@@ -10,21 +10,7 @@ import subprocess
 import sys
 import pytest
 
-from audit.boundaries import (
-    GODOT_CODEC_IMPORT_REGEX,
-    GODOT_FEATURE_REFERENCE_REGEX,
-    GODOT_FORBIDDEN_IMPORT_ROOTS,
-    GODOT_GAMEPLAY_BRIDGE_CALL_REGEX,
-    GODOT_HOST_SCRIPT_DIRS,
-    GODOT_PROTOCOL_SCRIPT_DIRS,
-    GODOT_WIRE_BYTE_PREFIX_REGEX,
-    GODOT_WIRE_CODEC_REGEX,
-    GODOT_WIRE_MAGIC_WORDS,
-    GODOT_WIRE_MAGICS,
-    GODOT_WIRE_WORD_REGEX,
-    GodotDisciplineFinding,
-    scan_godot_script_discipline,
-)
+from audit.boundaries import scan_godot_script_discipline
 from tests.test_ci_workflows import (
     _make_target_is_phony,
     _make_target_recipe,
@@ -185,7 +171,6 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
     )
     assert res.returncode == 0, f"sync-assets --check failed: {res.stderr}"
 
-    # Generate into two dirs and compare byte trees
     first = tmp_path / "gen1" / "generated"
     second = tmp_path / "gen2" / "generated"
     for d in [first, second]:
@@ -196,7 +181,6 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
         )
         assert res.returncode == 0, f"sync-assets to {d} failed: {res.stderr}"
 
-    # Compare trees
     first_files = {
         p.relative_to(first): p.read_bytes() for p in first.rglob("*") if p.is_file()
     }
@@ -205,7 +189,6 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
     }
     assert first_files == second_files
 
-    # Reject unexpected manual file
     manual_file = first / "hand-authored-source.txt"
     manual_file.write_text("forbidden\n", encoding="utf-8")
     env = dict(os.environ)
@@ -216,7 +199,6 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
     assert res.returncode != 0
     assert "unexpected generated asset" in res.stdout + res.stderr
 
-    # Reject modified asset
     manual_file.unlink()
     atlas_p = first / "atlas.rgba8"
     raw_atlas = bytearray(atlas_p.read_bytes())
@@ -227,6 +209,21 @@ def test_godot_asset_sync_is_deterministic_and_rejects_manual_files(
     )
     assert res.returncode != 0
     assert "generated asset content differs" in res.stdout + res.stderr
+
+    atlas_p.unlink()
+    atlas_p.symlink_to(second / "atlas.rgba8")
+    res = subprocess.run(
+        [str(script), "--check"], cwd=repo_root, env=env, capture_output=True, text=True
+    )
+    assert res.returncode != 0
+    assert "symlink is forbidden" in res.stdout + res.stderr
+
+    atlas_p.unlink()
+    res = subprocess.run(
+        [str(script), "--check"], cwd=repo_root, env=env, capture_output=True, text=True
+    )
+    assert res.returncode != 0
+    assert "missing generated asset" in res.stdout + res.stderr
 
 
 def test_godot_build_extension_uses_effective_cargo_target_directory(

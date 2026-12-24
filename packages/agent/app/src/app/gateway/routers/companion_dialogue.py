@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import Request, Response
 from harness.domain.http_v1 import DialogueNonterminalRequest, DialogueTerminalRequest
 
-from app.gateway.http_gate import _HTTPFailure, _response
+from app.gateway.http_wire import _HTTPFailure, _response
 from app.gateway.runtime import _AgentRuntime
 
 

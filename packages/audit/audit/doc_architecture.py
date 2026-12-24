@@ -95,8 +95,6 @@ def architecture_realtime_growth_violations(
         if not package_owns_go_realtime(pkg, packages[pkg]):
             continue
         if pkg in inventory:
-            if profile == "target" and pkg == PILOT_GO_CLIENT_CORE_PACKAGE:
-                continue
             continue
         violations.append(
             f"new Go real-time ownership {pkg} is not in the grandfathered inventory"
