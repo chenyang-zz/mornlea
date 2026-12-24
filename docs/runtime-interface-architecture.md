@@ -1,6 +1,6 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-24.1
 language: en
 counterpart: runtime-interface-architecture.zh.md
 status: target-not-current
@@ -31,7 +31,7 @@ server (F2 library and opt-in server, sole authority and tick owner)
 Independent Python Agent ── versioned loopback HTTP/MCP ──► server candidate intake
 ```
 
-`domain`, `protocol`, and `storage` contain validated Rust value and codec surfaces. The accepted F3 `client` owns session, mirror, prediction and immutable semantic publication; `godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `client_legacy` renderer ABI is separate from the client core. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
+`domain`, `protocol`, and `storage` contain validated Rust value and codec surfaces. The accepted F3 `client` owns session, mirror, prediction and immutable semantic publication; `godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `client_legacy` renderer crate and C ABI have been retired. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
 
 The dependency graph is acyclic: domain has no runtime dependency; protocol depends on domain; storage codecs depend on validated values; kernel owns numerical algorithms; server and client core depend downward on these contracts; Godot adapter depends on client core; Python depends only on typed bridge values. The client core never imports server or storage. Neither Python runtime imports the other.
 

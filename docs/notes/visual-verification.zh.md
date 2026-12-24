@@ -1,6 +1,6 @@
 ---
 doc_id: visual-verification-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-24.1
 language: zh-CN
 counterpart: visual-verification.md
 ---
@@ -11,7 +11,6 @@ counterpart: visual-verification.md
 | 证据 | 生成方 | 比对 | 替换已确认的基线 |
 | --- | --- | --- | --- |
 | 世界 PNG | 无窗口 `captureScenes` | `make visual-check` | `make visual-update` |
-| 窗口和 WebView PNG | 本机 Chrome 与 `fixtureNames` | `make frontend-visual-check` | `make frontend-visual-update` |
 | 动作 GIF | 逐 tick 抓帧 | `make visual-check GIFS=1` 供人工查看 | `make visual-update` |
 
 世界画面同时比较通道最大差值和变化像素比例。基线缺失时比对失败。可在 `VISUAL_OUT` 指定的输出目录查看 `*-actual.png` 与 `*-diff.png`。

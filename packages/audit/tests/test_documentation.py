@@ -432,8 +432,8 @@ def test_documentation_semantic_claims(repo_root: Path) -> None:
 
 def test_documentation_semantic_pair_rejects_command_path_and_version_drift() -> None:
     """Verify semantic claims checker rejects differences in commands, paths, links, and versions."""
-    english = "Run `make dev-check`, then inspect `packages/client/runtime` and [architecture](architecture.md). Current client ABI v19.\n"
-    chinese = "Run `make test-race`, then inspect `packages/server/runtime` and [architecture](other.zh.md). Current client ABI v18.\n"
+    english = "Run `make dev-check`, then inspect `packages/client/runtime` and [architecture](architecture.md). Current benchmark scenario v23.\n"
+    chinese = "Run `make test-race`, then inspect `packages/server/runtime` and [architecture](other.zh.md). Current benchmark scenario v22.\n"
     problems_str = "\n".join(
         validate_documentation_semantic_pair(
             "sample", "docs/sample.md", "docs/sample.zh.md", english, chinese
@@ -468,12 +468,12 @@ def test_current_documentation_versions(repo_root: Path) -> None:
 
 def test_current_documentation_version_guard_ignores_explicit_history() -> None:
     """Verify that version checks ignore headings designated as historical."""
-    text = "## Current\nbenchmark scenario v23\n\n## Historical note\nbenchmark scenario v22\n\n## Next\nclient ABI v19\n"
+    text = "## Current\nbenchmark scenario v23\n\n## Historical note\nbenchmark scenario v22\n\n## Next\nbenchmark scenario 为 v23\n"
     stripped = strip_historical_markdown_sections(text)
     assert "benchmark scenario v22" not in stripped, (
         f"Historical section was not stripped:\n{stripped}"
     )
-    for want in ["benchmark scenario v23", "client ABI v19"]:
+    for want in ["benchmark scenario v23", "benchmark scenario 为 v23"]:
         assert want in stripped, f"Current claim {want!r} was incorrectly stripped"
 
 

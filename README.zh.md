@@ -14,7 +14,7 @@ Mornlea 是一个独立的体素生存游戏。客户端、权威服务端、世
 
 单机和局域网走同一条登录与模拟路径。世界和玩家的结果由服务端决定。客户端只保留镜像、预测和呈现。
 
-当前契约版本（协议、存档 schema、engine 与 client ABI、benchmark 场景）统一列在[版本矩阵](docs/notes/compatibility.zh.md#当前版本矩阵)中。
+当前契约版本（协议、存档 schema、engine ABI、benchmark 场景）统一列在[版本矩阵](docs/notes/compatibility.zh.md#当前版本矩阵)中。
 
 ## 功能
 
@@ -126,7 +126,7 @@ apps/
   mornlea-godot/   可选的 Godot 桌面试点
 ```
 
-当前由 Go 持有正在运行的服务端、默认客户端使用的协议会话，以及存储。`engine` 是数值内核（网格、光照、碰撞、射线、物理、世界生成、流体）。`client_legacy` 持有 Darwin 窗口、输入、WebView 壳和 GPU 渲染。Go 不调用 WebGPU。Rust 的 domain、protocol、storage crate 以及 Godot 应用属于迁移工作。目标终态见 [docs/architecture-target.zh.md](docs/architecture-target.zh.md)；正在运行的系统见 [docs/architecture.zh.md](docs/architecture.zh.md)。
+当前由 Go 持有正在运行的服务端、默认客户端使用的协议会话，以及存储。`engine` 是数值内核（网格、光照、碰撞、射线、物理、世界生成、流体）。过渡期 `client_legacy` crate 已退役。Go 不调用 WebGPU。Rust 的 domain、protocol、storage crate 以及 Godot 应用属于迁移工作。目标终态见 [docs/architecture-target.zh.md](docs/architecture-target.zh.md)；正在运行的系统见 [docs/architecture.zh.md](docs/architecture.zh.md)。
 
 ## 文档
 
@@ -152,7 +152,7 @@ apps/
 | --- | --- |
 | `make help` | 列出 Makefile 目标 |
 | `make run` | 构建 Rust 库并启动 macOS 客户端 |
-| `make build` | 打包两个可执行文件、两份 Rust 动态库和 Pastelcraft 许可声明 |
+| `make build` | 打包两个可执行文件、Rust 引擎动态库和 Pastelcraft 许可声明 |
 | `make install-hooks` | 每次克隆后启用[本地提交前检查](docs/continuous-integration.zh.md) |
 | `make check-changed` | 只运行与工作区改动相关的测试 |
 | `make build-linux-server` | Linux amd64 无图形服务端以及 `libmornlea_engine.so` |

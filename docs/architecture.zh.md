@@ -1,6 +1,6 @@
 ---
 doc_id: architecture
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-24.1
 language: zh-CN
 counterpart: architecture.md
 ---
@@ -14,7 +14,7 @@ counterpart: architecture.md
 
 ## 1. 系统总览
 
-Mornlea 由 Go 应用、独立 Python 伙伴 Agent 服务与两个 Rust `cdylib` 组成。Go 持有应用装配、世界与权威模拟、协议与传输、存储、客户端镜像，以及渲染的 CPU 布局和上传编排；Python 只运行 Planner、Dialogue 与 compact memory；Rust `engine` 提供无窗口数值内核，Rust `client_legacy` 提供 Darwin 窗口、事件和 GPU 后端。Go 与 Rust 只经既定 C ABI bridge 协作；Go 与 Python 只经 loopback HTTP/MCP 合同协作，不存在可切换的第二套权威实现。
+Mornlea 由 Go 应用、独立 Python 伙伴 Agent 服务与 Rust `engine` `cdylib` 组成。Go 持有应用装配、世界与权威模拟、协议与传输、存储、客户端镜像，以及渲染的 CPU 布局和上传编排；Python 只运行 Planner、Dialogue 与 compact memory；Rust `engine` 提供无窗口数值内核，过渡期 Darwin 窗口与 GPU crate `client_legacy` 已退役。Go 与 Rust 只经既定 C ABI bridge 协作；Go 与 Python 只经 loopback HTTP/MCP 合同协作，不存在可切换的第二套权威实现。
 
 ## 2. 服务端权威与客户端镜像
 
@@ -61,17 +61,13 @@ Go 与 Python 各自限制全局 4 个 Planner/Dialogue run、同一伙伴 1 个
 
 Go 侧只有 `packages/shared/nativeabi` 可以接触该 ABI；领域包构造语义输入并解码结果。header、Rust FFI、Go bridge、ABI 版本和跨语言一致性检查必须成套演进，调用结束后任一侧都不得保留对方指针。
 
-## 7. `client_legacy`
+## 7. 已退役的 `client_legacy`
 
-`client_legacy` 持有 Darwin 窗口与事件采集、进程内 WKWebView 菜单层、GPU 资源、shader、render pass、窗口 surface 和离屏渲染。窗口型 UI（主菜单/设置/暂停/F3）由内嵌的 Vite + TypeScript + React 前端经 WKWebView 呈现，资产经 `mornlea://` scheme handler 从 Rust 内嵌字节供给；常显 HUD、背包/合成、人物页、工作台、箱子、熔炉及 tooltip 同样由前端呈现，生产帧不再准备或提交面板 GPU 实例。`-connect` 是交互联机入口，首次下行即挂载同一前端；只有 capture/benchmark 保持无窗口、无 WebView。Go 不导入 WebGPU 绑定，只通过 `packages/client/client` 提供的 client ABI bridge 使用窗口和 renderer 领域接口。
+过渡期 `client_legacy` crate（Darwin 窗口、进程内 WKWebView 前端、wgpu 渲染器与 `mornlea_client.h` C ABI）已退役。桌面呈现统一面向 `apps/mornlea-godot/` 下的 Godot 宿主。
 
-客户端 ABI 与引擎 ABI 独立演进。header、Rust FFI、`packages/client/client` bridge、版本和跨语言检查必须同步更新；失败或容量不足不能发布部分输出。
+## 8. 发布单元
 
-renderer 已拥有由 MRW1 原子更新的紧凑 `RenderWorld` 派生缓存，Go Mirror 仍是客户端逻辑状态的真相来源。该缓存入口目前只由 Rust/Go 测试驱动，尚未接入 `packages/client/cmd/mornlea/app`；Go 仍持有生产 mesh 调度、connectivity/visibility、逐 section upload 与 draw 输入，迁移这些职责属于后续 change。
-
-## 8. 图形客户端与无图形专服 release unit
-
-Darwin 图形客户端 `mornlea` 同时依赖同一次构建的 `engine` 与 `client_legacy`，不能跨构建混装 ABI 组件。无图形专服 `mornlea-server` 不依赖 `client_legacy`、窗口或 GPU 栈，但权威物理和空间查询仍依赖同次构建的 `engine`。
+无图形专服 `mornlea-server` 不依赖窗口或 GPU 栈，但权威物理和空间查询仍依赖同次构建的 `engine`。
 
 Linux 专服发布单元由 `mornlea-server` 与相邻的 `libmornlea_engine.so` 组成，并通过 `$ORIGIN` 加载。二者必须作为一个不可跨版本混装的 release unit 分发。
 

@@ -1,6 +1,6 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-12.5
+doc_revision: 2026-12-24.1
 language: zh-CN
 counterpart: runtime-interface-architecture.md
 status: target-not-current
@@ -31,7 +31,7 @@ server（F2 库及可选服务端，唯一权威与 tick 所有者）
 独立 Python Agent ── 带版本的回环 HTTP/MCP ──► 服务器候选动作入口
 ```
 
-`domain`、`protocol` 和 `storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `client` 拥有会话、镜像、预测和不可变语义发布；`godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `client_legacy` 渲染器 ABI 与客户端核心不同。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
+`domain`、`protocol` 和 `storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `client` 拥有会话、镜像、预测和不可变语义发布；`godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `client_legacy` 渲染器 crate 与 C ABI 已退役。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
 
 依赖图必须无环：domain 不依赖运行时；protocol 依赖 domain；storage 编解码器使用已校验值；kernel 拥有数值算法；server 和 client core 只向下依赖；Godot 适配器依赖 client core；Python 仅使用桥接层给出的有类型数据。client core 不导入 server 或 storage；两个 Python 环境互不导入。
 

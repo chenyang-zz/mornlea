@@ -68,7 +68,7 @@
       ],
       "english_path": "README.md",
       "chinese_path": "README.zh.md",
-      "revision": "2026-12-13.2"
+      "revision": "2026-12-24.1"
     },
     {
       "id": "docs-agent-guidance",
@@ -126,7 +126,7 @@
       ],
       "english_path": "docs/architecture.md",
       "chinese_path": "docs/architecture.zh.md",
-      "revision": "2026-12-12.5"
+      "revision": "2026-12-24.1"
     },
     {
       "id": "architecture-target",
@@ -137,7 +137,7 @@
       ],
       "english_path": "docs/architecture-target.md",
       "chinese_path": "docs/architecture-target.zh.md",
-      "revision": "2026-12-13.1"
+      "revision": "2026-12-24.1"
     },
     {
       "id": "continuous-integration",
@@ -159,7 +159,7 @@
       ],
       "english_path": "docs/runtime-interface-architecture.md",
       "chinese_path": "docs/runtime-interface-architecture.zh.md",
-      "revision": "2026-12-12.5"
+      "revision": "2026-12-24.1"
     },
     {
       "id": "feature-backlog",
@@ -217,7 +217,7 @@
       ],
       "english_path": "docs/notes/compatibility.md",
       "chinese_path": "docs/notes/compatibility.zh.md",
-      "revision": "2026-12-21.1"
+      "revision": "2026-12-24.1"
     },
     {
       "id": "configuration-guide",
@@ -335,7 +335,7 @@
       ],
       "english_path": "docs/notes/progress.md",
       "chinese_path": "docs/notes/progress.zh.md",
-      "revision": "2026-12-12.5"
+      "revision": "2026-12-24.1"
     },
     {
       "id": "test-quickstart",
@@ -357,7 +357,7 @@
       ],
       "english_path": "docs/notes/visual-verification.md",
       "chinese_path": "docs/notes/visual-verification.zh.md",
-      "revision": "2026-12-12.2"
+      "revision": "2026-12-24.1"
     },
     {
       "id": "webgpu-api-reference",

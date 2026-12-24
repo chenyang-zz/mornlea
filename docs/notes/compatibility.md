@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-21.1
+doc_revision: 2026-12-24.1
 language: en
 counterpart: compatibility.zh.md
 ---
@@ -14,7 +14,6 @@ counterpart: compatibility.zh.md
 
 | Contract | Current version | Authoritative source constant |
 |---|---|---|
-| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`; Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 ## Wire protocol
@@ -38,11 +37,11 @@ counterpart: compatibility.zh.md
 - v34 appended a 1-byte `Grazing` flag after `Health` in the `PassiveState` record (u8, only 0/1 valid; stride 37 to 38); grazing is a transient presentation bit and is never saved;
 - Clients only declared intent; `SaturationZero` was transient; `DayPhaseOffset` was persisted only through world metadata v3, never in player saves.
 
-## Engine and client ABI
+## Engine ABI
 
 - The engine C ABI uses a single unversioned layout with no version number or handshake (`packages/engine/include/mornlea_engine.h`, Rust `packages/engine/crates/engine/src/ffi.rs`). The C header and Rust dynamic library must be built and replaced together, with no legacy fallback.
-- The graphical client ABI version is in the matrix above. `mornlea` and `libmornlea_client_legacy.dylib` from the same build form one release unit that must not be mixed across versions; the headless dedicated server does not link the client library and is unaffected by client ABI changes. The argument-free identity export `mornlea_client_abi_version()` reports only the actual library identity; it takes no expected version and performs no negotiation or client status return. Per-version changes are in the comment at `CLIENT_ABI_VERSION` in `packages/engine/crates/client_legacy/src/ffi.rs`.
-- The protocol, server save layout and benchmark scenario evolve independently of both ABIs.
+- The transitional `client_legacy` crate and `mornlea_client.h` C ABI have been retired. The Godot desktop host uses the Rust `godot` GDExtension directly.
+- The protocol, server save layout and benchmark scenario evolve independently of the engine ABI.
 
 ### Historical: engine ABI v10 and client ABI v12–v14 notes
 

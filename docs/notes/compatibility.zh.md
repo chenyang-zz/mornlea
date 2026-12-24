@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-21.1
+doc_revision: 2026-12-24.1
 language: zh-CN
 counterpart: compatibility.md
 ---
@@ -14,7 +14,6 @@ counterpart: compatibility.md
 
 | 契约 | 当前版本 | 权威源码常量 |
 |---|---|---|
-| client ABI | v19 | `packages/engine/include/mornlea_client.h` `MORNLEA_CLIENT_ABI_VERSION`；Rust `client_legacy/src/ffi.rs` `CLIENT_ABI_VERSION` |
 | benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
 
 ## 线上协议
@@ -38,11 +37,11 @@ counterpart: compatibility.md
 - v34 在 `PassiveState` record 尾部 `Health` 之后追加 1 字节放牧标志 `Grazing`（u8，仅 0/1 合法，越界在校验与编解码处稳定拒绝；record 步长由 37 变为 38）；放牧态是瞬态呈现位、不入任何存档；
 - 客户端只声明按键意图，权威结算全在服务端；`SaturationZero` 是瞬态提示位、不入任何存档，饱和度与疲劳数值是纯服务端量、不占 wire 字段；`DayPhaseOffset` 只经世界 metadata v3 持久化，不进玩家存档。
 
-## engine 与 client ABI
+## engine ABI
 
 - 数值引擎的 engine C ABI 只保留单一当前布局，不带版本号或版本握手（`packages/engine/include/mornlea_engine.h`，Rust `packages/engine/crates/engine/src/ffi.rs`）；C header 与 Rust 动态库必须同构建替换，不提供旧版 fallback；
-- 图形客户端的 client ABI 版本见上方矩阵：同一次构建的 `mornlea` 与 `libmornlea_client_legacy.dylib` 是不可跨版本混装的 release unit；无图形专服不链接 client 库，不受 client ABI 演进影响；无参数 identity export `mornlea_client_abi_version()` 只报告实际动态库身份，不接收期望版本，也不执行协商或返回 client status；逐版变化见 `packages/engine/crates/client_legacy/src/ffi.rs` 中 `CLIENT_ABI_VERSION` 处的注释；
-- 协议、服务端存档格式和 benchmark scenario 分别独立于两条 ABI。
+- 过渡期 `client_legacy` crate 与 `mornlea_client.h` C ABI 已退役。Godot 桌面宿主直接使用 Rust `godot` GDExtension；
+- 协议、服务端存档格式和 benchmark scenario 分别独立于 engine ABI。
 
 ### 历史：engine ABI v10 与 client ABI v12–v14 说明（原文）
 

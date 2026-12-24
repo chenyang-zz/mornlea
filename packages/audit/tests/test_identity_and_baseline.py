@@ -71,25 +71,12 @@ CLAUDE_AGENT_IMPORT = "@AGENTS.md\n"
 
 BASELINE_VERSION_MAPPINGS = [
     {
-        "name": "client_abi",
-        "doc_pattern": r"client ABI v(\d+)",
-        "source_path": "packages/engine/include/mornlea_client.h",
-        "code_pattern": r"#define\s+MORNLEA_CLIENT_ABI_VERSION\s+(\d+)u",
-    },
-    {
         "name": "benchmark_scenario",
         "doc_pattern": r"benchmark scenario v(\d+)",
         "source_path": "packages/client/cmd/mornlea/benchmark/benchmark.go",
         "code_pattern": r"scenarioVersion\s*=\s*(\w+)",
     },
 ]
-
-COMPATIBILITY_RUST_MIRRORS = {
-    "client_abi": (
-        "packages/engine/crates/client_legacy/src/ffi.rs",
-        r"pub const CLIENT_ABI_VERSION: u32 = (\d+);",
-    ),
-}
 
 HARDCODED_VERSION_CLAIM_PATTERN = re.compile(
     r"(?i)(protocol|协议|ABI|metadata|scenario)\s*(为|is)?\s*v\d+"
@@ -378,17 +365,7 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
                 f"Matrix row {label} in {doc_rel} does not cite authority {matched_mapping['source_path']}"
             )
 
-            # Check Rust mirror if registered
-            mapping_name = matched_mapping["name"]
-            matched_names.add(mapping_name)
-            if mapping_name in COMPATIBILITY_RUST_MIRRORS:
-                mirror_rel, mirror_pat = COMPATIBILITY_RUST_MIRRORS[mapping_name]
-                mirror_text = (repo_root / mirror_rel).read_text(encoding="utf-8")
-                mirror_val = resolve_baseline_constant(mirror_text, mirror_pat)
-                assert mirror_val == code_val, (
-                    f"Rust mirror {mirror_rel} has {mapping_name} v{mirror_val}, "
-                    f"want v{code_val} from {matched_mapping['source_path']}"
-                )
+            matched_names.add(matched_mapping["name"])
 
         assert matched_names == {m["name"] for m in BASELINE_VERSION_MAPPINGS}, doc_rel
         if index == 0:
