@@ -1,9 +1,8 @@
 use super::*;
 
-/// Per-face directional shade factor, mirroring `terrain.wgsl`
-/// `face_shade`: top 1.00, bottom 0.50, X sides 0.68, Z sides 0.84, and
-/// the two cross diagonals both 1.00 so the two plant planes show no seam
-/// at their intersection.
+/// Per-face directional shade factor: top 1.00, bottom 0.50, X sides 0.68,
+/// Z sides 0.84, and both cross diagonals 1.00 so intersecting plant planes
+/// show no seam.
 pub(crate) fn face_shade(face: Face) -> f32 {
     match face {
         Face::PosY | Face::PlantDiagA | Face::PlantDiagB => 1.00,
@@ -13,9 +12,8 @@ pub(crate) fn face_shade(face: Face) -> f32 {
     }
 }
 
-/// Hemispheric ambient factor, mirroring `terrain.wgsl` `hemi_factor`:
-/// ground color 0.38 below, sky 1.0 above, 0.69 at the sides, and a fixed
-/// 0.95 for the orientation-less cross diagonals.
+/// Hemispheric ambient factor: ground 0.38 below, sky 1.0 above, 0.69 on
+/// vertical sides, and 0.95 for orientation-less cross diagonals.
 pub(crate) fn hemi_factor(face: Face) -> f32 {
     let ny = match face {
         Face::PosY => 1.0,

@@ -4,17 +4,12 @@
 // Rust-side vertex attributes and the terrain_data varying, UV convention
 // pin, sampler pins, color-space pin, and daylight blend) as documented in
 // terrain_near_opaque.gdshader; the files duplicate the body because Godot
-// shader language, like WGSL, has no include, mirroring the
-// terrain.wgsl/water.wgsl precedent.
+// shader language has no include.
 //
 // Class-specific pin: binary-alpha layers (leaves, glass, torch, and the
-// plant set in the decode's cutout_material routing) discard below the
-// alpha scissor threshold 0.5, the exact cutout rule of the wgpu terrain
-// pass (terrain.wgsl fs_main: if (c.a < 0.5) { discard; }). Depth stays
-// written (the wgpu terrain pipeline enables depth write), so cutout
-// geometry occludes later surfaces exactly like the wgpu terrain pass, and
-// the material stays opaque by never writing ALPHA, reproducing the wgpu
-// REPLACE blend of the combined terrain pass.
+// plant set in quad_decode cutout_material routing) discard below alpha
+// scissor threshold 0.5. Depth stays written so cutout geometry occludes
+// later surfaces, and the material stays opaque by never writing ALPHA.
 
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_always;
@@ -40,7 +35,7 @@ void fragment() {
 	if (texel.a < 0.5) {
 		discard;
 	}
-	// Daylight blend completion, pinned against terrain.wgsl vs_main.
+	// Daylight blend completion (same formula as terrain_near_opaque.gdshader).
 	float level = clamp(daylight, 0.0, 1.0);
 	float gate = clamp((level - 0.15) / 0.35, 0.0, 1.0);
 	float day_t = gate * gate * (3.0 - 2.0 * gate);
