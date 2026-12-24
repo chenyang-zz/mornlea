@@ -14,9 +14,7 @@ release_dir=$2
 mkdir -p "$release_dir"
 for f in \
   libmornlea_engine.dylib \
-  libmornlea_engine.so \
-  libmornlea_client_legacy.dylib \
-  libmornlea_client_legacy.so; do
+  libmornlea_engine.so; do
   cargo_library=${f/libmornlea_/lib}
   if [ -f "$cargo_release_dir/$cargo_library" ]; then
     cp -f "$cargo_release_dir/$cargo_library" "$release_dir/$f"
@@ -26,10 +24,8 @@ done
 # A cached dylib can carry the original build path. Resolve it through
 # cgo's rpath and renew the signature invalidated by the install name change.
 if [ "$(uname)" = "Darwin" ]; then
-  for f in libmornlea_engine.dylib libmornlea_client_legacy.dylib; do
-    if [ -f "$release_dir/$f" ]; then
-      install_name_tool -id @rpath/"$f" "$release_dir/$f"
-      codesign --force --sign - "$release_dir/$f"
-    fi
-  done
+  if [ -f "$release_dir/libmornlea_engine.dylib" ]; then
+    install_name_tool -id @rpath/libmornlea_engine.dylib "$release_dir/libmornlea_engine.dylib"
+    codesign --force --sign - "$release_dir/libmornlea_engine.dylib"
+  fi
 fi

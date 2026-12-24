@@ -97,17 +97,6 @@ pub fn check(name: &str) {
             "objc2-core-video",
             "objc2-foundation",
         ],
-        "client_legacy" => &[
-            "block2",
-            "objc2",
-            "objc2-foundation",
-            "objc2-web-kit",
-            "pollster",
-            "raw-window-handle",
-            "serde_json",
-            "wgpu",
-            "winit",
-        ],
         _ => panic!("unclassified Rust workspace member {name}"),
     };
     let actual = &workspace()[name];

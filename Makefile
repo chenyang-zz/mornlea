@@ -29,8 +29,8 @@ CI_VALIDATE_CANDIDATE_SHA = bash -c '[[ "$$CI_CANDIDATE_SHA" =~ ^([0-9a-f]{40}|[
 # Go workspace patterns do not cross module boundaries.
 GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools
 
-.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check frontend-check frontend-visual-check frontend-visual-update dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-entity-check godot-environment-check godot-hud-check godot-smoke godot-capability-check
-.PHONY: ci-rust-quality ci-frontend ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
+.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates agent-dashboard agent-ui-dev godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-entity-check godot-environment-check godot-hud-check godot-smoke godot-capability-check
+.PHONY: ci-rust-quality ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
 .PHONY: install-hooks check-changed vet
 install-hooks:
@@ -66,7 +66,6 @@ help:
 		'  make rust-cache-stats    Show shared Rust cache hits and disk usage' \
 		'  make ci-preflight     检查本地工具、代码规范和包分区' \
 		'  make ci-rust-quality  Run pinned Rust formatting, lint, and unit gates' \
-		'  make ci-frontend      Run the frozen frontend dependency and validation gates' \
 		'  make ci-native-linux  Build, load-check, and package the Linux server artifact' \
 		'  make ci-native-macos  Build and package the macOS native artifact' \
 		'  make ci-verify-linux-artifact Verify the candidate Linux artifact before use' \
@@ -82,7 +81,6 @@ help:
 		'  make archcheck        验证依赖闭包与无图形服务端边界' \
 		'  make comment-language-check 验证英文源码注释迁移基线只能下降' \
 		'  make rust             构建固定版本的 Rust cdylib' \
-		'  make frontend-check   菜单 WebView 前端门禁(冻结安装+typecheck+vitest+构建+dist 一致)' \
 		'  make companion-agent-check 运行伙伴 Agent locked 安装、格式、静态检查、类型检查与 Python 单测' \
 		'  make companion-agent-integration 运行无外网 Go/Python 伙伴 Agent 真进程合同' \
 		'  make godot-build         Optional pilot gate: build the offline desktop distribution unit' \
@@ -101,8 +99,6 @@ help:
 		'  make fmt              格式化全部 Rust 与 Go 源码' \
 		'  make visual-check     跑视觉场景并与 golden 基线比对（SCENES= 只跑场景子集、GIFS=1 生成 GIF 供人工审查）' \
 		'  make visual-update    重新生成 golden 基线（VISUAL_OUT 覆盖输出目录，SCENES= 只更新所列场景）' \
-		'  make frontend-visual-check    UI 部件视觉基线比对（本机 Chrome）' \
-		'  make frontend-visual-update   覆盖 UI 部件视觉基线 PNG（人工确认后使用）' \
 		'  make clean            删除 bin 目录' \
 		'  make agent-planner    运行规划工具 (docs/agents/planner-prompt.md)' \
 		'  make agent-gates      Alias for check-changed' \
@@ -131,21 +127,6 @@ rust-check:
 	cd $(RUST_DIR) && $(CARGO) clippy --workspace --all-targets -- -D warnings
 	cd $(RUST_DIR) && $(CARGO) test --workspace --locked
 
-FRONTEND_DIR := packages/engine/crates/client_legacy/frontend
-
-frontend-check:
-	cd $(FRONTEND_DIR) && corepack pnpm install --frozen-lockfile
-	cd $(FRONTEND_DIR) && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build
-	git diff --exit-code -- $(FRONTEND_DIR)/dist
-
-frontend-visual-check:
-	cd $(FRONTEND_DIR) && corepack pnpm visual-check
-
-frontend-visual-update:
-	cd $(FRONTEND_DIR) && corepack pnpm visual-update
-
-# agent-board 看板前端：与菜单前端同一 corepack pnpm 钉版姿势（版本读
-# package.json 的 packageManager 字段），冻结安装保证可复现。
 AGENT_BOARD_WEB := packages/tools/agent-board/web
 
 build:
@@ -153,7 +134,6 @@ build:
 	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(BINARY) $(APP)
 	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(SERVER_BINARY) $(SERVER)
 	cp $(RUST_DYLIB) $(MORNLEA_DYLIB)
-	cp $(RUST_DIR)/target/release/libmornlea_client_legacy.dylib $(dir $(BINARY))
 	@mkdir -p $(PASTELCRAFT_NOTICE_DEST)
 	cp $(PASTELCRAFT_NOTICE_DIR)/ATTRIBUTION.md $(PASTELCRAFT_NOTICE_DEST)/ATTRIBUTION.md
 	cp $(PASTELCRAFT_NOTICE_DIR)/LICENSE.txt $(PASTELCRAFT_NOTICE_DEST)/LICENSE.txt
@@ -207,10 +187,6 @@ ci-rust-quality:
 	$(MAKE) rust
 	scripts/ci/run-rust-quality.sh
 
-ci-frontend:
-	scripts/ci/doctor.sh frontend
-	$(MAKE) frontend-check
-
 ci-native-linux:
 	@$(CI_VALIDATE_CANDIDATE_SHA)
 	scripts/ci/doctor.sh native-linux
@@ -229,7 +205,7 @@ ci-native-macos:
 	@platform=$$(scripts/ci/platform-id.sh) && \
 		case "$$platform" in macos-arm64|macos-x86_64) ;; *) printf 'macOS artifact requires a macOS host\n' >&2; exit 1 ;; esac && \
 		scripts/ci/package-native-artifact.sh --platform "$$platform" --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_MACOS_MANIFEST)" -- \
-		packages/engine/target/release/libmornlea_engine.dylib packages/engine/target/release/libmornlea_client_legacy.dylib
+		packages/engine/target/release/libmornlea_engine.dylib
 
 ci-verify-linux-artifact:
 	scripts/ci/verify-native-artifact.sh --platform linux-amd64 --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_LINUX_MANIFEST)"

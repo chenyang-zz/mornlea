@@ -10,10 +10,6 @@ use super::{
 };
 use crate::abi;
 
-const TERRAIN_WGSL: &str = include_str!("../../../client_legacy/shaders/terrain.wgsl");
-const WATER_WGSL: &str = include_str!("../../../client_legacy/shaders/water.wgsl");
-const RENDER_SETUP_RS: &str = include_str!("../../../client_legacy/src/render/setup.rs");
-
 fn approx(got: f32, want: f32) {
     assert!(
         (got - want).abs() < 1e-6,
@@ -70,19 +66,12 @@ fn quad_decode_pins_bit_layout_and_plant_sets() {
 }
 
 #[test]
-fn quad_decode_pins_the_shader_material_gates_against_terrain_wgsl() {
-    assert!(TERRAIN_WGSL.contains("return mat >= 29u && mat <= 30u;"));
-    assert!(TERRAIN_WGSL.contains("return mat == 59u;"));
-    assert!(TERRAIN_WGSL.contains("return mat >= 60u && mat <= 67u;"));
+fn quad_decode_pins_corner_height_material_gates() {
     assert_eq!(FARMLAND_MATERIAL_FIRST, 29);
     assert_eq!(FARMLAND_MATERIAL_LAST, 30);
     assert_eq!(TORCH_MATERIAL, 59);
     assert_eq!(BED_MATERIAL_FIRST, 60);
     assert_eq!(BED_MATERIAL_LAST, 67);
-    // The material routing vocabulary mirrors the shader's gates;
-    // routing correctness itself is carried by the decode-time
-    // corner-2 discriminator, so these sets exist to alarm on
-    // cross-language layer drift, exactly as in the shader.
     assert!(corner_height_material(FARMLAND_MATERIAL_FIRST));
     assert!(corner_height_material(FARMLAND_MATERIAL_LAST));
     assert!(corner_height_material(TORCH_MATERIAL));
@@ -90,30 +79,10 @@ fn quad_decode_pins_the_shader_material_gates_against_terrain_wgsl() {
     assert!(corner_height_material(BED_MATERIAL_LAST));
     assert!(!corner_height_material(0));
     assert!(!corner_height_material(DOOR_MATERIAL));
-    // The routing set is completed by the structural discriminator.
-    assert!(TERRAIN_WGSL.contains("|| corner_height(lo, hi, 2u) != 0u) {"));
-    // The expansion semantics mirrored below, pinned in place.
-    assert!(TERRAIN_WGSL.contains("local = vec3f(px, y + cv[vi], z + s);"));
-    assert!(TERRAIN_WGSL.contains("px = x + 1.0 - s;"));
-    assert!(TERRAIN_WGSL.contains("uv = vec2f(world.x, -world.y);"));
-    for shader in [TERRAIN_WGSL, WATER_WGSL] {
-        assert!(shader.contains("local.y = y + (f32(raw) + 1.0) / 16.0;"));
-        assert!(shader.contains("if (axis == 0u) { return vec2f(world.z, -world.y); }"));
-        assert!(shader.contains("let ao_factor = 0.55 + 0.45 * (ao_level / 3.0);"));
-        assert!(shader.contains("let sky = f32((light >> 4u) & 0xFu) / 15.0;"));
-        assert!(shader.contains("let block = f32(light & 0xFu) / 15.0;"));
-    }
 }
 
 #[test]
-fn quad_decode_pins_shading_factors_against_the_shaders() {
-    assert!(TERRAIN_WGSL.contains("case 3u: { return 1.00; }"));
-    assert!(TERRAIN_WGSL.contains("case 2u: { return 0.50; }"));
-    assert!(TERRAIN_WGSL.contains("case 0u, 1u: { return 0.68; }"));
-    assert!(TERRAIN_WGSL.contains("case 6u, 7u: { return 1.00; }"));
-    assert!(TERRAIN_WGSL.contains("default: { return 0.84; }"));
-    assert!(TERRAIN_WGSL.contains("if (face >= 6u) { return 0.95; }"));
-    assert!(TERRAIN_WGSL.contains("return mix(0.38, 1.0, ny * 0.5 + 0.5);"));
+fn quad_decode_pins_shading_factors() {
     for (face, shade, hemi) in [
         (Face::NegX, 0.68, 0.69),
         (Face::PosX, 0.68, 0.69),
@@ -142,7 +111,6 @@ fn quad_decode_pins_cutout_and_batch_limits() {
     assert!(!cutout_material(WATER_MATERIAL));
     assert!(!cutout_material(0));
 
-    assert!(RENDER_SETUP_RS.contains("u32s_to_bytes(&[0, 1, 2, 0, 2, 3])"));
     assert_eq!(QUAD_INDICES, [0, 1, 2, 0, 2, 3]);
     assert_eq!(abi::MAX_SECTION_MESH_QUADS, 6 * 16 * 16 * 16);
     assert_eq!(abi::MAX_WORLD_BATCH_QUADS, 4 * 1024 * 1024 / 8);
@@ -263,15 +231,8 @@ fn quad_decode_decodes_the_full_ao_and_light_domain() {
     assert_eq!(expanded.vertices[0].block, 5);
 }
 
-// ------------------------------------------------------------------
-// Expansion geometry: every face, hand-computed against the shaders.
-// ------------------------------------------------------------------
-
 #[test]
 fn quad_decode_expands_every_axial_face() {
-    // Merged quad x=2 y=3 z=5 w=4 h=6 on each axial face; the vertex
-    // tables are hand-derived from terrain.wgsl's construction
-    // (axis_vec / ua / va with the cu/cv corner table).
     let cases: [(u8, PositionTable, f32, UvTable); 6] = [
         // Face 0 (NegX): U along +Y scaled by w, V along +Z by h.
         (

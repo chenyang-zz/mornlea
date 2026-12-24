@@ -30,12 +30,6 @@ INLINE_CODE_PATTERN = re.compile(r"`([^`\n]+)`")
 
 BASELINE_VERSION_MAPPINGS = [
     {
-        "name": "client ABI",
-        "doc_pattern": r"client ABI v(\d+)",
-        "source_path": "packages/engine/include/mornlea_client.h",
-        "code_pattern": r"#define\s+MORNLEA_CLIENT_ABI_VERSION\s+(\d+)u",
-    },
-    {
         "name": "benchmark scenario",
         "doc_pattern": r"benchmark scenario v(\d+)",
         "source_path": "packages/client/cmd/mornlea/benchmark/benchmark.go",
@@ -590,10 +584,7 @@ def doc_local_link_claims(text: str) -> list[str]:
 def current_documentation_version_patterns(mapping: dict[str, Any]) -> list[str]:
     """Return version matching regex patterns for a given baseline mapping."""
     patterns = [mapping["doc_pattern"]]
-    name = mapping["name"]
-    if name == "client ABI":
-        patterns.append(r"client C ABI (?:is currently |currently |当前为 )?v(\d+)")
-    elif name == "benchmark scenario":
+    if mapping["name"] == "benchmark scenario":
         patterns.append(r"benchmark scenario 为 v(\d+)")
     return patterns
 

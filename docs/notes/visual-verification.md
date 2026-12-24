@@ -1,6 +1,6 @@
 ---
 doc_id: visual-verification-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-24.1
 language: en
 counterpart: visual-verification.zh.md
 ---
@@ -11,7 +11,6 @@ counterpart: visual-verification.zh.md
 | Evidence | Producer | Comparison | Replace reviewed baselines |
 | --- | --- | --- | --- |
 | World PNGs | Headless `captureScenes` | `make visual-check` | `make visual-update` |
-| Window and WebView PNGs | Local Chrome and `fixtureNames` | `make frontend-visual-check` | `make frontend-visual-update` |
 | Motion GIFs | Tick-by-tick captures | `make visual-check GIFS=1` for human review | `make visual-update` |
 
 World comparisons check peak channel difference and the proportion of changed pixels. Missing images fail comparison. Inspect `*-actual.png` and `*-diff.png` in the output directory selected by `VISUAL_OUT`.

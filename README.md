@@ -14,7 +14,7 @@ Mornlea is an independent voxel survival game. It has its own client, authoritat
 
 Local play and LAN play use the same login and simulation path. The server decides world and player outcomes. The client keeps mirrors, prediction, and presentation.
 
-Current contract versions (protocol, save schemas, engine and client ABI, benchmark scenario) are listed in one place: the [version matrix](docs/notes/compatibility.md#current-version-matrix).
+Current contract versions (protocol, save schemas, engine ABI, benchmark scenario) are listed in one place: the [version matrix](docs/notes/compatibility.md#current-version-matrix).
 
 ## Features
 
@@ -126,7 +126,7 @@ apps/
   mornlea-godot/   optional Godot desktop pilot
 ```
 
-Today, Go owns the live server, protocol session used by the default client, and storage. `engine` is the numerical kernel (mesh, light, collision, raycast, physics, worldgen, fluids). `client_legacy` owns the Darwin window, input, WebView shell, and GPU rendering. Go does not call WebGPU. The Rust domain, protocol, and storage crates, and the Godot app, are migration work. The intended end state is described in [docs/architecture-target.md](docs/architecture-target.md); the running system is described in [docs/architecture.md](docs/architecture.md).
+Today, Go owns the live server, protocol session used by the default client, and storage. `engine` is the numerical kernel (mesh, light, collision, raycast, physics, worldgen, fluids). The transitional `client_legacy` crate has been retired. Go does not call WebGPU. The Rust domain, protocol, and storage crates, and the Godot app, are migration work. The intended end state is described in [docs/architecture-target.md](docs/architecture-target.md); the running system is described in [docs/architecture.md](docs/architecture.md).
 
 ## Documentation
 
@@ -152,7 +152,7 @@ Several player notes are written in Chinese.
 | --- | --- |
 | `make help` | List Makefile targets |
 | `make run` | Build Rust libraries and start the macOS client |
-| `make build` | Package both executables, both Rust libraries and the Pastelcraft notices |
+| `make build` | Package both executables, the Rust engine library and the Pastelcraft notices |
 | `make install-hooks` | Enable [local pre-commit checks](docs/continuous-integration.md) once per clone |
 | `make check-changed` | Run tests for the changes in your working tree |
 | `make build-linux-server` | Linux amd64 headless server plus `libmornlea_engine.so` |

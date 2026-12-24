@@ -11,8 +11,7 @@ def test_desktop_package_ships_native_libraries_and_default_notices(
     shutil.copy(repo_root / "Makefile", tmp_path)
     release = tmp_path / "packages/engine/target/release"
     release.mkdir(parents=True)
-    for lib in ("engine", "client_legacy"):
-        (release / f"libmornlea_{lib}.dylib").write_text(lib)
+    (release / "libmornlea_engine.dylib").write_text("engine")
     pack = Path("packages/client/assets/packs/pastelcraft")
     notices = ("ATTRIBUTION.md", "LICENSE.txt", "PROVENANCE.json")
     (tmp_path / pack).mkdir(parents=True)
@@ -23,8 +22,7 @@ def test_desktop_package_ships_native_libraries_and_default_notices(
         cwd=tmp_path,
         check=True,
     )
-    for lib in ("engine", "client_legacy"):
-        assert (tmp_path / "bin" / f"libmornlea_{lib}.dylib").read_text() == lib
+    assert (tmp_path / "bin/libmornlea_engine.dylib").read_text() == "engine"
     for name in notices:
         assert (tmp_path / "bin/third-party/pastelcraft" / name).read_bytes() == (
             repo_root / pack / name
@@ -208,9 +206,8 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
         return log.read_text().splitlines()
 
     mac = run("macos-arm64")
-    assert mac[:3] == [
+    assert mac[:2] == [
         "make\tci-preflight",
-        "make\tci-frontend",
         "make\tci-rust-quality",
     ]
     assert (
@@ -225,7 +222,7 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
     assert mac[-1] == "godot/python-runtime-check.sh\t--exported\t--offline"
     assert run("macos-arm64", 2) == mac[:2]
     linux = run("linux-amd64")
-    assert linux[3:8] == [
+    assert linux[2:7] == [
         f"make\tci-{name}"
         for name in (
             "native-linux",
@@ -346,12 +343,11 @@ def test_changed_checks_select_only_affected_files(
     assert mixed.index("make rust\n") < mixed.index("cargo test")
     assert "--lib" not in mixed and "pnpm" not in mixed
 
-    frontend = tmp_path / "packages/engine/crates/client_legacy/frontend/src/bridge"
+    frontend = tmp_path / "packages/tools/agent-board/web/src/components"
     frontend.mkdir(parents=True)
-    (frontend / "client.ts").touch()
+    (frontend / "AppShell.tsx").touch()
     web = preview()
-    assert "vitest related" in web and "src/bridge/client.ts" in web
-    assert "-p client_legacy" not in web
+    assert "vitest related" in web and "src/components/AppShell.tsx" in web
 
 
 def test_short_crate_names_in_changed_checks(repo_root: Path, monkeypatch):
@@ -363,7 +359,6 @@ def test_short_crate_names_in_changed_checks(repo_root: Path, monkeypatch):
     ]
     for source, package in [
         ("include/mornlea_engine.h", "engine"),
-        ("include/mornlea_client.h", "client_legacy"),
         ("crates/godot/src/lib.rs", "godot@0.1.0"),
     ]:
         plan = list(commands({f"packages/engine/{source}"}))
@@ -444,7 +439,7 @@ def test_dependency_metadata_selects_runtime_tests(repo_root: Path, monkeypatch)
         assert plan.count((".", ["make", "ci-rust-quality"])) == 1
 
 
-def test_webview_changes_verify_the_bundle(
+def test_frontend_changes_select_targeted_vitest_runs(
     repo_root: Path, tmp_path: Path, monkeypatch
 ):
     import runpy
@@ -453,64 +448,29 @@ def test_webview_changes_verify_the_bundle(
         "commands"
     ]
     monkeypatch.chdir(tmp_path)
-    webview = Path("packages/engine/crates/client_legacy/frontend")
     board = Path("packages/tools/agent-board/web")
-    for root in (webview, board):
-        (root / "src").mkdir(parents=True)
-        for name in ("menu.tsx", "menu.test.tsx"):
-            (root / "src" / name).touch()
-    bundle_check = (".", ["bash", "scripts/ci/check-webview-dist.sh"])
-    for name in (
-        "src/menu.tsx",
-        "src/menu.test.tsx",
-        "vite.config.ts",
-        "pnpm-lock.yaml",
-        "dist/assets/index.js",
-    ):
-        plan = list(commands({str(webview / name)}))
-        assert plan[-1] == bundle_check
-    assert (str(webview), ["corepack", "pnpm", "test", "src/menu.test.tsx"]) in list(
-        commands({str(webview / "src/menu.test.tsx")})
+    (board / "src").mkdir(parents=True)
+    for name in ("menu.tsx", "menu.test.tsx"):
+        (board / "src" / name).touch()
+    assert (str(board), ["corepack", "pnpm", "test", "src/menu.test.tsx"]) in list(
+        commands({str(board / "src/menu.test.tsx")})
     )
-    for path in (board / "src/menu.test.tsx", board / "src/menu.tsx"):
-        assert bundle_check not in list(commands({str(path)}))
-
-
-def test_webview_dist_check_compares_the_complete_build(
-    repo_root: Path, tmp_path: Path, monkeypatch
-):
-    import os
-    from tests.test_ci_workflows import _write_executable
-
-    script = Path("scripts/ci/check-webview-dist.sh")
-    (tmp_path / script.parent).mkdir(parents=True)
-    shutil.copy(repo_root / script, tmp_path / script)
-    webview = tmp_path / "packages/engine/crates/client_legacy/frontend"
-    dist = webview / "dist"
-    dist.mkdir(parents=True)
-    bundle = dist / "index.js"
-    bundle.write_text("stale")
-    tools = tmp_path / "tools"
-    _write_executable(
-        tools / "corepack",
-        '#!/bin/sh\nset -eu\ntest "$1 $2 $3" = "pnpm build --outDir"\n'
-        'test -f dist/index.js\nprintf fresh > "$4/index.js"\n',
+    assert (
+        str(board),
+        [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "related",
+            "--run",
+            "--passWithNoTests",
+            "src/menu.tsx",
+        ],
+    ) in list(commands({str(board / "src/menu.tsx")}))
+    assert (str(board), ["corepack", "pnpm", "test"]) in list(
+        commands({str(board / "vite.config.ts")})
     )
-    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
-
-    def check():
-        return subprocess.run(
-            ["bash", script], cwd=tmp_path, capture_output=True, text=True
-        )
-
-    stale = check()
-    assert stale.returncode == 1 and "index.js" in stale.stdout
-    assert bundle.read_text() == "stale"
-    bundle.write_text("fresh")
-    assert check().returncode == 0
-    (dist / "obsolete.js").touch()
-    obsolete = check()
-    assert obsolete.returncode == 1 and "obsolete.js" in obsolete.stdout
 
 
 def test_hook_leaves_pytest_to_explicit_changed_checks(
