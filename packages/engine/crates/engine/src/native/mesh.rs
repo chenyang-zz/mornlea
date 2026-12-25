@@ -116,10 +116,6 @@ fn mesh_lit<'a>(
     view: &MeshView<'_>,
     scratch: &'a mut MeshScratch,
 ) -> Result<&'a [MeshQuad], KernelError> {
-    if center_is_air(view) {
-        return Ok(&[]);
-    }
-    let access = crate::greedy::TypedMeshAccess::new(view);
     let MeshScratch {
         levels,
         queue,
@@ -127,6 +123,6 @@ fn mesh_lit<'a>(
     } = scratch;
     let light = crate::light::LightScratch::new(&mut levels[..], &mut queue[..]);
     let mut staged = crate::greedy::MeshStage::new(&mut stage[..]);
-    crate::greedy::mesh_geometry(&access, &light, &mut staged)?;
+    crate::greedy::mesh_typed(view, &light, &mut staged)?;
     Ok(staged.output())
 }

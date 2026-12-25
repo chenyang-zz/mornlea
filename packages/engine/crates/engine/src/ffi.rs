@@ -1,6 +1,6 @@
 use std::mem::{align_of, size_of};
 
-use crate::greedy::{MeshStage, TypedMeshAccess, center_is_air, mesh_geometry};
+use crate::greedy::{MeshStage, center_is_air, mesh_typed};
 use crate::input::{InputError, MeshInput};
 use crate::light::{LIGHT_VOLUME, LightScratch, MeshError as LightError, build_light};
 use crate::lod::{LOD_SHELL_QUAD_BYTES, LodFace, LodQuad, encode_shell, parse_lod_input};
