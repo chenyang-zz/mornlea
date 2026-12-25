@@ -17,7 +17,7 @@ use domain::{
 use protocol::{AdmittedLogin, LoginStart, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
-    BowProgress, ChunkKey, CloseReason, ContainerRecord, ContainerSlots, DropRecord,
+    BowProgress, ChunkKey, CloseReason, CombatRuntime, ContainerRecord, ContainerSlots, DropRecord,
     EatingProgress, EnvironmentState, InventoryRecord, MiningProgress, ProjectileRecord,
     RuleEffect, RuleTunables, ServerError, ServerLimits, SessionKey, SleepState, TickBudget,
     TransportKind,
@@ -61,6 +61,14 @@ fn coal(count: u8) -> ItemStack {
     }
 }
 
+fn chestplate(durability: u16) -> ItemStack {
+    ItemStack {
+        item: domain::items::ITEM_IRON_CHESTPLATE,
+        count: 1,
+        durability,
+    }
+}
+
 /// Builds the customized save inventory: hotbar selection 5 with a stack in
 /// slot 2, backpack stacks first and last. Field assignment avoids naming
 /// the unexported hotbar type; the selection stays inside the hotbar range
@@ -80,7 +88,7 @@ fn customized_inventory() -> Inventory {
 /// feeds `install` while the save form feeds the pure mapping.
 fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
     let mut armor = [ItemStack::default(); 4];
-    armor[1] = coal(1);
+    armor[1] = chestplate(200);
     let stored = PlayerSave {
         player_id: save_id(player),
         revision: 1,
@@ -595,7 +603,8 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
     let mut authority = authority();
     authority.advance_tick(TickBudget::full()).unwrap();
     let victim_login = admitted(1, "Ada");
-    let victim_save = customized_save(victim_login.player_id()).1;
+    let mut victim_save = customized_save(victim_login.player_id()).1;
+    victim_save.armor = [ItemStack::default(); 4];
     let victim = authority
         .admit(victim_login, TransportKind::Memory)
         .unwrap();
@@ -619,7 +628,7 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
                 owner: ActorKey::Player(shooter),
                 dimension: Dimension::OVERWORLD,
                 position: FiniteVec3::try_new([10.5, 66.0, -3.25]).unwrap(),
-                velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+                velocity: FiniteVec3::try_new([1.0, 0.0, 0.0]).unwrap(),
                 kind: ProjectileKind::Arrow,
                 base_damage: 4.0,
                 critical: false,
@@ -801,6 +810,8 @@ fn drop_record(slot: u8, age: u32) -> DropRecord {
     }
 }
 
+const OVERLAY_HOSTILE_POS: [f32; 3] = [60.5, 65.0, 60.5];
+
 /// Stages one entry per resident map on a harness overlay and commits the
 /// extracted snapshot: the commit-back path every production tick uses.
 fn commit_full_overlay(authority: &mut AuthorityState) {
@@ -827,7 +838,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         revision: 3,
         slots: ContainerSlots::Chest(chest_items),
     });
-    let hostile = hostile_actor(11, [100.5, 65.0, 100.5]);
+    let hostile = hostile_actor(11, OVERLAY_HOSTILE_POS);
     ctx.stage(RuleEffect::Actor(hostile)).unwrap();
     let runtime_key = ActorKey::Hostile(HostileId::try_new(12).unwrap());
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
@@ -879,7 +890,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         before: None,
         after: Some(ProjectileRecord {
             id: ProjectileId::try_new(9).unwrap(),
-            owner: hostile_actor(11, [100.5, 65.0, 100.5]).key,
+            owner: hostile_actor(11, OVERLAY_HOSTILE_POS).key,
             dimension: Dimension::OVERWORLD,
             // Scoped aside from the login column: the same column would
             // entity-hit the falling player and despawn on impact.
@@ -901,7 +912,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         season_offset: 0,
         weather: Weather::Clear,
         weather_remaining: 100,
-        difficulty: 0,
+        difficulty: 2,
         tunables: RuleTunables::source_defaults(),
     }))
     .unwrap();
@@ -929,7 +940,7 @@ fn committed_overlay_round_trips_every_map() {
     let mut authority = authority();
     commit_full_overlay(&mut authority);
     let residents = authority.residents();
-    let hostile = hostile_actor(11, [100.5, 65.0, 100.5]);
+    let hostile = hostile_actor(11, OVERLAY_HOSTILE_POS);
     assert_eq!(residents.actors, vec![hostile.clone()]);
     let runtime_key = ActorKey::Hostile(HostileId::try_new(12).unwrap());
     assert_eq!(residents.runtimes.len(), 1);
@@ -1074,15 +1085,13 @@ fn consecutive_live_ticks_carry_residents() {
         }
         _ => panic!("committed mob actor must persist"),
     }
-    // The actor-less runtime carries untouched while the player lane stages
-    // zeroed cooldowns with no eating or bow progress.
     let runtime_key = ActorKey::Hostile(HostileId::try_new(12).unwrap());
     assert_eq!(
         after.runtimes.get(&runtime_key),
         before.runtimes.get(&runtime_key)
     );
     let player_runtime = after.runtimes.get(&player_key).unwrap();
-    assert_eq!(player_runtime.combat.attack_ticker, 0);
+    assert_eq!(player_runtime.combat.attack_ticker, 1);
     assert_eq!(player_runtime.hurt_cooldown, 0);
     assert_eq!(player_runtime.burn_cooldown, 0);
     assert!(player_runtime.eating.is_none());
@@ -1402,6 +1411,12 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         after,
         &ActorRuntime {
             reset: false,
+            combat: CombatRuntime {
+                last_hurt: 0.0,
+                attack_ticker: 1,
+                attack_item: 0,
+                primary_held: true,
+            },
             food_timer: 0,
             eating: None,
             bow: None,
