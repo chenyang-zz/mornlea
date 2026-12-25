@@ -100,9 +100,9 @@ pub unsafe extern "C" fn mornlea_mesh_section(
             LightError::QueueOverflow => MORNLEA_STATUS_QUEUE_OVERFLOW,
         })?;
         // Stage the complete quad stream in a separate owned `MeshScratch`
-        // before touching the caller output: the typed access answers the
-        // shared `mesh_geometry` core from a field-for-field decode of the
-        // validated byte input, the fixed stage bounds the whole stream, and
+        // before touching the caller output: `mesh_typed` runs on a
+        // field-for-field decode of the validated byte input, the fixed stage
+        // bounds the whole stream, and
         // the caller slice is written only after the staged count passes the
         // capacity check — so a short buffer reports status 7 with metadata
         // zero and every payload slot untouched instead of a partial prefix.
@@ -152,13 +152,12 @@ pub unsafe extern "C" fn mornlea_mesh_section(
         // boxes, so the two lanes never alias and no typed state is stuffed
         // into the legacy buffer).
         let mut typed = MeshScratch::try_new().map_err(|_| MORNLEA_STATUS_PANIC)?;
-        let access = TypedMeshAccess::new(&view);
         let mut staged = MeshStage::new(&mut typed.stage[..]);
         // `MeshStage` fails only with `OutputInvariant`: the 40960-quad stage
         // bound covers every accepted registry, so exhaustion means the
         // geometry contract itself broke and converges to status 9 with the
         // caller output untouched.
-        mesh_geometry(&access, &scratch, &mut staged).map_err(|_| MORNLEA_STATUS_PANIC)?;
+        mesh_typed(&view, &scratch, &mut staged).map_err(|_| MORNLEA_STATUS_PANIC)?;
         let staged = staged.output();
         // SAFETY: `output` is non-null, aligned, range-valid, and disjoint
         // from `input`, `scratch` and `output_len`; it is only written after

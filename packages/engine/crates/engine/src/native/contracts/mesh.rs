@@ -120,11 +120,6 @@ impl MeshRegistry {
     pub(crate) fn words_per_row(&self) -> usize {
         self.words_per_row
     }
-
-    #[inline]
-    pub(crate) fn face_visible_rows(&self, row: usize, col: usize) -> bool {
-        self.visibility[row * self.words_per_row + (col >> 6)] & (1_u64 << (col & 63)) != 0
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
