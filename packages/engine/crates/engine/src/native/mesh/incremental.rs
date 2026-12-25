@@ -5,8 +5,7 @@
 use super::{KernelError, MeshScratch, MeshView};
 use crate::input::MAX_REGISTRY_ENTRIES;
 use crate::light::{
-    LIGHT_MIN, LIGHT_SIDE as W, LIGHT_VOLUME, LightAccess, SceneLightCell, SceneLightTable,
-    build_scene_light,
+    LIGHT_MIN, LIGHT_SIDE as W, LIGHT_VOLUME, SceneLightCell, SceneLightTable, build_scene_light,
 };
 use crate::native::contracts::{MeshRegistry, MeshRegistryEntry};
 
@@ -74,8 +73,6 @@ impl SceneLighting {
         if let Some(previous) = self.previous.as_mut() {
             if local.is_none() {
                 previous.blocks.copy_from_slice(view.blocks);
-            }
-            if local != Some(0) {
                 previous.levels.copy_from_slice(&scratch.levels[..]);
             }
             previous.heights.copy_from_slice(view.heights);
@@ -96,42 +93,60 @@ impl SceneLighting {
 }
 
 impl Snapshot {
-    /// Section-major block arrays are compared in small contiguous spans.
-    /// Each changed column records edited Y positions plus a height-only flag.
     fn edits(
         &self,
         view: &MeshView<'_>,
-        columns: &mut [u64; COLUMNS],
+        dirty_cols: &mut [(u8, u8, u64); MAX_EDITS],
         changed: &mut [usize; MAX_EDITS],
-    ) -> Option<usize> {
+    ) -> Option<(usize, usize)> {
         if self.origin != Some(view.section_origin_y) {
             return None;
         }
         let mut count = 0;
-        for (span, (old, new)) in self
-            .blocks
-            .chunks_exact(64)
-            .zip(view.blocks.chunks_exact(64))
-            .enumerate()
-        {
-            if old == new {
+        let mut dirty_len = 0;
+        let mut push_dirty = |x: u8, z: u8, bit: u64| {
+            for slot in &mut dirty_cols[..dirty_len] {
+                if slot.0 == x && slot.1 == z {
+                    slot.2 |= bit;
+                    return;
+                }
+            }
+            dirty_cols[dirty_len] = (x, z, bit);
+            dirty_len += 1;
+        };
+        for section in 0..27 {
+            let base = section * 4096;
+            let old_sec = &self.blocks[base..base + 4096];
+            let new_sec = &view.blocks[base..base + 4096];
+            if old_sec == new_sec {
                 continue;
             }
-            for (offset, (&a, &b)) in old.iter().zip(new).enumerate() {
-                if a == b {
+            let sec_x = (section / 9) * 16;
+            let sec_y = (section / 3 % 3) * 16;
+            let sec_z = (section % 3) * 16;
+            for (span, (old, new)) in old_sec
+                .chunks_exact(64)
+                .zip(new_sec.chunks_exact(64))
+                .enumerate()
+            {
+                if old == new {
                     continue;
                 }
-                count += 1;
-                if count > MAX_EDITS {
-                    return None;
+                for (offset, (&a, &b)) in old.iter().zip(new).enumerate() {
+                    if a == b {
+                        continue;
+                    }
+                    count += 1;
+                    if count > MAX_EDITS {
+                        return None;
+                    }
+                    let local = span * 64 + offset;
+                    changed[count - 1] = base + local;
+                    let x = sec_x + (local & 15);
+                    let y = sec_y + ((local >> 8) & 15);
+                    let z = sec_z + ((local >> 4) & 15);
+                    push_dirty(x as u8, z as u8, 1_u64 << y);
                 }
-                let index = span * 64 + offset;
-                changed[count - 1] = index;
-                let section = index / 4096;
-                let x = section / 9 * 16 + (index & 15);
-                let y = section / 3 % 3 * 16 + ((index >> 8) & 15);
-                let z = section % 3 * 16 + ((index >> 4) & 15);
-                columns[x * W + z] |= 1 << y;
             }
         }
         let blocks = count;
@@ -141,6 +156,8 @@ impl Snapshot {
             {
                 continue;
             }
+            let col_x = (col / 3) * 16;
+            let col_z = (col % 3) * 16;
             for cell in 0..256 {
                 if present == self.present[col]
                     && self.heights[col][cell] == view.heights[col][cell]
@@ -151,12 +168,12 @@ impl Snapshot {
                 if count > MAX_EDITS {
                     return None;
                 }
-                let x = col / 3 * 16 + cell % 16;
-                let z = col % 3 * 16 + cell / 16;
-                columns[x * W + z] |= HEIGHT_CHANGED;
+                let x = col_x + (cell % 16);
+                let z = col_z + (cell / 16);
+                push_dirty(x as u8, z as u8, HEIGHT_CHANGED);
             }
         }
-        Some(blocks)
+        Some((blocks, dirty_len))
     }
 
     fn relight(
@@ -164,38 +181,49 @@ impl Snapshot {
         view: &MeshView<'_>,
         scratch: &mut MeshScratch,
     ) -> Result<Option<usize>, KernelError> {
-        let mut columns = [0; COLUMNS];
+        let mut dirty_cols = [(0_u8, 0_u8, 0_u64); MAX_EDITS];
         let mut changed = [0; MAX_EDITS];
-        let Some(count) = self.edits(view, &mut columns, &mut changed) else {
+        let Some((count, dirty_len)) = self.edits(view, &mut dirty_cols, &mut changed) else {
             return Ok(None);
         };
         scratch.levels.copy_from_slice(&self.levels);
-        if count == 0 && columns.iter().all(|&column| column == 0) {
+        if dirty_len == 0 {
             return Ok(Some(0));
         }
         let table = SceneLightTable::new(view)?;
+        let mut queued = [0_u64; LIGHT_VOLUME / 64];
         let mut visited = 0;
         for sky in [true, false] {
+            let shift = if sky { 4 } else { 0 };
             let mut wave = Wave {
-                view,
+                blocks: view.blocks,
+                heights_present: view.heights_present,
+                heights: view.heights,
+                origin_y: view.section_origin_y,
                 table: &table,
                 sky,
-                shift: if sky { 4 } else { 0 },
+                shift,
                 old: &self.levels,
                 levels: &mut scratch.levels[..],
                 queue: &mut scratch.queue[..],
-                queued: [0; LIGHT_VOLUME / 64],
+                queued: &mut queued,
                 tail: 0,
             };
-            for (col, &mask) in columns.iter().enumerate() {
-                if mask != 0 {
-                    wave.seed(col / W, col % W, mask);
-                }
+            for &(x, z, mask) in &dirty_cols[..dirty_len] {
+                wave.seed(usize::from(x), usize::from(z), mask);
             }
             if !wave.propagate_within_capacity() {
                 return Ok(None);
             }
-            visited += wave.tail;
+            let tail = wave.tail;
+            debug_assert!(wave.queued.iter().all(|&w| w == 0));
+            let keep_mask = !(0x0f_u8 << shift);
+            let write_mask = 0x0f_u8 << shift;
+            for &entry in &scratch.queue[..tail] {
+                let i = level_index_of(entry);
+                self.levels[i] = (self.levels[i] & keep_mask) | (scratch.levels[i] & write_mask);
+            }
+            visited += tail;
         }
         for &index in &changed[..count] {
             self.blocks[index] = view.blocks[index];
@@ -204,18 +232,49 @@ impl Snapshot {
     }
 }
 
+const BLOCK_MASK_48: u64 = (1_u64 << W) - 1;
+
+#[inline]
+const fn pack_xyz(x: usize, y: usize, z: usize) -> u32 {
+    ((x as u32) << 12) | ((y as u32) << 6) | (z as u32)
+}
+
+#[inline]
+const fn unpack_xyz(entry: u32) -> (usize, usize, usize) {
+    (
+        (entry >> 12) as usize,
+        ((entry >> 6) & 63) as usize,
+        (entry & 63) as usize,
+    )
+}
+
+#[inline]
+const fn level_index(x: usize, y: usize, z: usize) -> usize {
+    (x * W + y) * W + z
+}
+
+#[inline]
+const fn level_index_of(entry: u32) -> usize {
+    let (x, y, z) = unpack_xyz(entry);
+    level_index(x, y, z)
+}
+
 struct Wave<'a> {
-    view: &'a MeshView<'a>,
+    blocks: &'a [u16; LIGHT_VOLUME],
+    heights_present: &'a [bool; 9],
+    heights: &'a [[i16; 256]; 9],
+    origin_y: i32,
     table: &'a SceneLightTable,
     sky: bool,
     shift: u8,
     old: &'a [u8],
     levels: &'a mut [u8],
     queue: &'a mut [u32],
-    queued: [u64; LIGHT_VOLUME / 64],
+    queued: &'a mut [u64; LIGHT_VOLUME / 64],
     tail: usize,
 }
 
+#[cfg(test)]
 fn point(i: usize) -> (i32, i32, i32) {
     (
         (i / COLUMNS) as i32 + LIGHT_MIN,
@@ -224,103 +283,153 @@ fn point(i: usize) -> (i32, i32, i32) {
     )
 }
 
-fn neighbors(i: usize) -> impl Iterator<Item = (usize, i32)> {
-    let x = i / COLUMNS;
-    let y = i / W % W;
-    let z = i % W;
-    [
-        (x > 0, i.wrapping_sub(COLUMNS), 0),
-        (x + 1 < W, i + COLUMNS, 0),
-        (y > 0, i.wrapping_sub(W), -1),
-        (y + 1 < W, i + W, 1),
-        (z > 0, i.wrapping_sub(1), 0),
-        (z + 1 < W, i + 1, 0),
-    ]
-    .into_iter()
-    .filter_map(|(inside, j, dy)| inside.then_some((j, dy)))
-}
-
 impl Wave<'_> {
-    fn cell(&self, i: usize) -> SceneLightCell {
-        let (x, y, z) = point(i);
-        self.table.get(self.view.block(x, y, z))
+    #[inline]
+    fn cell(&self, x: usize, y: usize, z: usize) -> SceneLightCell {
+        self.table
+            .get(self.blocks[SceneLightTable::block_index(x, y, z)])
     }
 
+    #[inline]
+    fn height(&self, x: usize, z: usize) -> i32 {
+        let col = (x / 16) * 3 + (z / 16);
+        if !self.heights_present[col] {
+            return i32::MAX;
+        }
+        i32::from(self.heights[col][((z & 15) << 4) | (x & 15)]).saturating_sub(self.origin_y)
+    }
+
+    #[inline]
     fn level(&self, i: usize) -> u8 {
         self.levels[i] >> self.shift & 15
     }
+
+    #[inline]
     fn put(&mut self, i: usize, level: u8) {
         self.levels[i] = (self.levels[i] & !(15 << self.shift)) | (level << self.shift);
     }
+
+    #[inline]
     fn pending(&self, i: usize) -> bool {
         self.queued[i / 64] & (1 << (i % 64)) != 0
     }
-    fn push(&mut self, i: usize) {
+
+    #[inline]
+    fn push(&mut self, i: usize, entry: u32) {
         self.queued[i / 64] |= 1 << (i % 64);
-        self.queue[self.tail] = i as u32;
+        self.queue[self.tail] = entry;
         self.tail += 1;
     }
 
     fn seed(&mut self, x: usize, z: usize, mask: u64) {
-        let height = self.view.height(x as i32 + LIGHT_MIN, z as i32 + LIGHT_MIN);
+        if !self.sky {
+            let mut bits = mask & BLOCK_MASK_48;
+            while bits != 0 {
+                let y = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let i = level_index(x, y, z);
+                self.put(i, self.cell(x, y, z).emission());
+                self.push(i, pack_xyz(x, y, z));
+            }
+            return;
+        }
+        let height = self.height(x, z);
         let mut sun = false;
         let mut above = SceneLightCell::default();
         for y in (0..W).rev() {
-            let i = (x * W + y) * W + z;
+            let i = level_index(x, y, z);
             let changed = mask & (1 << y) != 0;
-            if self.sky {
-                let cell = self.cell(i);
-                sun = cell.sunlit(above, sun, y as i32 + LIGHT_MIN, height);
-                above = cell;
-                if !changed && (self.level(i) == 15) == sun {
-                    continue;
-                }
-                self.put(i, if sun { 15 } else { 0 });
-            } else {
-                if !changed {
-                    continue;
-                }
-                self.put(i, self.cell(i).emission);
+            let cell = self.cell(x, y, z);
+            sun = cell.sunlit(above, sun, y as i32 + LIGHT_MIN, height);
+            above = cell;
+            if !changed && (self.level(i) == 15) == sun {
+                continue;
             }
-            self.push(i);
+            self.put(i, if sun { 15 } else { 0 });
+            self.push(i, pack_xyz(x, y, z));
         }
     }
 
     fn propagate_within_capacity(&mut self) -> bool {
-        // Old paths lose exactly one level per edge. Clear every possible
-        // dependent, retaining its own emission. Direct sky changes were
-        // seeded explicitly, so a dependent can never be direct.
         let mut head = 0;
         while head < self.tail {
-            let i = self.queue[head] as usize;
+            let entry = self.queue[head];
             head += 1;
+            let (x, y, z) = unpack_xyz(entry);
+            let i = level_index(x, y, z);
             let prior = self.old[i] >> self.shift & 15;
             if prior <= 1 {
                 continue;
             }
-            for (j, _) in neighbors(i) {
-                if !self.pending(j) && self.level(j) == prior - 1 {
-                    self.put(j, if self.sky { 0 } else { self.cell(j).emission });
-                    self.push(j);
-                }
+            macro_rules! clear_neighbor {
+                ($nx:expr, $ny:expr, $nz:expr, $j:expr) => {{
+                    let j = $j;
+                    if !self.pending(j) && self.level(j) == prior - 1 {
+                        let value = if self.sky {
+                            0
+                        } else {
+                            self.cell($nx, $ny, $nz).emission()
+                        };
+                        self.put(j, value);
+                        self.push(j, pack_xyz($nx, $ny, $nz));
+                    }
+                }};
+            }
+            if x > 0 {
+                clear_neighbor!(x - 1, y, z, i - COLUMNS);
+            }
+            if x + 1 < W {
+                clear_neighbor!(x + 1, y, z, i + COLUMNS);
+            }
+            if y > 0 {
+                clear_neighbor!(x, y - 1, z, i - W);
+            }
+            if y + 1 < W {
+                clear_neighbor!(x, y + 1, z, i + W);
+            }
+            if z > 0 {
+                clear_neighbor!(x, y, z - 1, i - 1);
+            }
+            if z + 1 < W {
+                clear_neighbor!(x, y, z + 1, i + 1);
             }
         }
 
-        // Pull surviving boundary light into the cleared region. Push any
-        // resulting improvements outwards, including across newly open faces.
         let cleared = self.tail;
         head = 0;
         while head < self.tail {
-            let i = self.queue[head] as usize;
+            let entry = self.queue[head];
+            let (x, y, z) = unpack_xyz(entry);
+            let i = level_index(x, y, z);
             self.queued[i / 64] &= !(1 << (i % 64));
-            let cell = self.cell(i);
+            let cell = self.cell(x, y, z);
             let mut level = self.level(i);
             if head < cleared && level < 14 {
-                for (j, dy) in neighbors(i) {
-                    let next = self.level(j).saturating_sub(1);
-                    if next > level && self.cell(j).allows(cell, -dy, self.sky) {
-                        level = next;
-                    }
+                macro_rules! pull_neighbor {
+                    ($nx:expr, $ny:expr, $nz:expr, $j:expr, $dy:expr) => {{
+                        let next = self.level($j).saturating_sub(1);
+                        if next > level && self.cell($nx, $ny, $nz).allows(cell, -$dy, self.sky) {
+                            level = next;
+                        }
+                    }};
+                }
+                if x > 0 {
+                    pull_neighbor!(x - 1, y, z, i - COLUMNS, 0);
+                }
+                if x + 1 < W {
+                    pull_neighbor!(x + 1, y, z, i + COLUMNS, 0);
+                }
+                if y > 0 {
+                    pull_neighbor!(x, y - 1, z, i - W, -1);
+                }
+                if y + 1 < W {
+                    pull_neighbor!(x, y + 1, z, i + W, 1);
+                }
+                if z > 0 {
+                    pull_neighbor!(x, y, z - 1, i - 1, 0);
+                }
+                if z + 1 < W {
+                    pull_neighbor!(x, y, z + 1, i + 1, 0);
                 }
                 self.put(i, level);
             }
@@ -328,18 +437,39 @@ impl Wave<'_> {
             if level <= 1 {
                 continue;
             }
-            for (j, dy) in neighbors(i) {
-                if level - 1 > self.level(j) && cell.allows(self.cell(j), dy, self.sky) {
-                    self.put(j, level - 1);
-                    if !self.pending(j) {
-                        // A heavily overlapping edit may enqueue a cell more
-                        // than once. Rebuild before exceeding fixed scratch.
-                        if self.tail == self.queue.len() {
-                            return false;
+            macro_rules! push_neighbor {
+                ($nx:expr, $ny:expr, $nz:expr, $j:expr, $dy:expr) => {{
+                    let j = $j;
+                    if level - 1 > self.level(j)
+                        && cell.allows(self.cell($nx, $ny, $nz), $dy, self.sky)
+                    {
+                        self.put(j, level - 1);
+                        if !self.pending(j) {
+                            if self.tail == self.queue.len() {
+                                return false;
+                            }
+                            self.push(j, pack_xyz($nx, $ny, $nz));
                         }
-                        self.push(j);
                     }
-                }
+                }};
+            }
+            if x > 0 {
+                push_neighbor!(x - 1, y, z, i - COLUMNS, 0);
+            }
+            if x + 1 < W {
+                push_neighbor!(x + 1, y, z, i + COLUMNS, 0);
+            }
+            if y > 0 {
+                push_neighbor!(x, y - 1, z, i - W, -1);
+            }
+            if y + 1 < W {
+                push_neighbor!(x, y + 1, z, i + W, 1);
+            }
+            if z > 0 {
+                push_neighbor!(x, y, z - 1, i - 1, 0);
+            }
+            if z + 1 < W {
+                push_neighbor!(x, y, z + 1, i + 1, 0);
             }
         }
         true
