@@ -100,14 +100,12 @@ pub(crate) fn admit_bench_open(
     }
     let mut after = before;
     after.crafting_size = CraftingSize::Workbench;
-    let mut runtime = match anchor_base(&ctx.read(), actor) {
-        Some(runtime) => runtime,
-        None => {
-            return Err(ServerError::Internal {
+    let mut runtime =
+        crate::rules::player_survival::merged_runtime(&ctx.read(), &record).map_err(|_| {
+            ServerError::Internal {
                 invariant: "bench runtime owner",
-            });
-        }
-    };
+            }
+        })?;
     match &mut runtime.aux {
         ActorAux::Player { workbench, .. } => *workbench = Some(hit.observed.pos),
         _ => {
@@ -167,43 +165,6 @@ pub(super) fn stage_bench_effects(
         .map_err(|_| ServerError::Internal {
             invariant: "bench staging",
         })
-}
-/// Neutral runtime base for the anchor lane: the staged record wins, and a
-/// missing record synthesizes neutral transients from the actor itself, the
-/// same fallback the sleep entry and the survival merge use instead of
-/// refusing a normal sequencing.
-pub(crate) fn anchor_base(view: &AuthorityReadView<'_>, actor: ActorKey) -> Option<ActorRuntime> {
-    if let Some(staged) = view.runtime(actor) {
-        return Some(staged.clone());
-    }
-    let record = view.actor(actor)?;
-    let ActorBody::Player(save) = &record.body else {
-        return None;
-    };
-    Some(ActorRuntime {
-        key: record.key,
-        controls: None,
-        locomotion: domain::LocomotionState::default(),
-        has_view: false,
-        reset: false,
-        combat: Default::default(),
-        hurt_cooldown: 0,
-        burn_cooldown: 0,
-        air_supply: record.survival.oxygen() as i16,
-        fall_distance: 0.0,
-        exhaustion: save.exhaustion,
-        saturation: save.saturation,
-        food_timer: 0,
-        peaceful_tick: 0,
-        eating: None,
-        bow: None,
-        path: None,
-        drag: None,
-        aux: ActorAux::Player {
-            respawn: None,
-            workbench: None,
-        },
-    })
 }
 /// Reports whether the staged anchor still holds, the `workbenchAnchorValid`
 /// row (`packages/server/sim/entity/crafting.go`): the anchor chunk is

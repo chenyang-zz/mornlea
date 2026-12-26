@@ -9,7 +9,7 @@ use crate::core::contracts::{
     RulePhase, RuleReject, ServerError, SessionKey,
 };
 use crate::core::state::TickContext;
-use crate::rules::{crafting, drops};
+use crate::rules::{drops, player_survival};
 
 pub fn admit_click(ctx: &mut TickContext<'_>, envelope: &CommandEnvelope) -> CommandResult {
     let Command::MenuClick(click) = envelope.command() else {
@@ -172,13 +172,16 @@ fn settle_click(
             effects.push(RuleEffect::Drops(batch));
         }
         if drag_changed {
-            let runtime = ctx.read().runtime(actor).cloned();
-            let mut next_runtime = match runtime {
-                Some(existing) => existing,
-                None => crafting::anchor_base(&ctx.read(), actor).ok_or(ServerError::Internal {
-                    invariant: "menu drag requires player actor",
-                })?,
-            };
+            let view = ctx.read();
+            let record = view.actor(actor).ok_or(ServerError::Internal {
+                invariant: "menu drag requires player actor",
+            })?;
+            let mut next_runtime =
+                player_survival::merged_runtime(&view, record).map_err(|_| {
+                    ServerError::Internal {
+                        invariant: "menu drag requires player actor",
+                    }
+                })?;
             if next_runtime.drag != menu.drag {
                 next_runtime.drag = menu.drag;
                 effects.push(RuleEffect::Runtime(next_runtime));

@@ -50,9 +50,8 @@
 use domain::{BlockPos, Dimension, WorldState, WorldStateParts};
 
 use crate::core::contracts::{
-    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, AuthorityInteraction,
-    BlockObservation, InteractionKind, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
-    SessionKey, SleepState,
+    ActorAux, ActorKey, ActorLifecycle, AuthorityInteraction, BlockObservation, InteractionKind,
+    PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey, SleepState,
 };
 use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::state::{AuthorityReadView, TickContext};
@@ -145,6 +144,7 @@ pub fn enter(
     let view_record = ctx
         .read()
         .actor(actor)
+        .cloned()
         .ok_or(ServerError::InvalidInput { field: "actor" })?;
     if view_record.lifecycle != ActorLifecycle::Active {
         return Err(ServerError::InvalidInput { field: "actor" });
@@ -207,7 +207,7 @@ pub fn enter(
     // carries forward, replacing any previous anchor for the session. The
     // workbench anchor is untouched here: Go sleep never clears it, so the
     // lifecycle keeps revalidating a benched sleeper.
-    let mut runtime = entry_runtime(&ctx.read(), actor)?;
+    let mut runtime = crate::rules::player_survival::merged_runtime(&ctx.read(), &view_record)?;
     let bench = match runtime.aux {
         ActorAux::Player { workbench, .. } => workbench,
         _ => None,
@@ -355,51 +355,6 @@ pub fn settle(
         report,
         record: updated,
         sleeping: Vec::new(),
-    })
-}
-
-/// The entry's runtime lane: the staged record when one exists, else the
-/// same save-derived defaults the survival provider's merge builds, so the
-/// staged respawn anchor never resurrects dropped transients.
-fn entry_runtime(
-    view: &AuthorityReadView<'_>,
-    actor: ActorKey,
-) -> Result<ActorRuntime, ServerError> {
-    if let Some(staged) = view.runtime(actor) {
-        return Ok(staged.clone());
-    }
-    let record = view
-        .actor(actor)
-        .ok_or(ServerError::InvalidInput { field: "actor" })?;
-    let ActorBody::Player(save) = &record.body else {
-        return Err(ServerError::Internal {
-            invariant: "sleep entry body",
-        });
-    };
-    Ok(ActorRuntime {
-        key: record.key,
-        controls: None,
-        locomotion: domain::LocomotionState::default(),
-        has_view: false,
-        reset: false,
-        combat: Default::default(),
-        hurt_cooldown: 0,
-        burn_cooldown: 0,
-        air_supply: i16::try_from(record.survival.oxygen())
-            .unwrap_or(domain::survival::MAX_AIR_SUPPLY),
-        fall_distance: 0.0,
-        exhaustion: save.exhaustion,
-        saturation: save.saturation,
-        food_timer: 0,
-        peaceful_tick: 0,
-        eating: None,
-        bow: None,
-        path: None,
-        drag: None,
-        aux: ActorAux::Player {
-            respawn: None,
-            workbench: None,
-        },
     })
 }
 

@@ -9,10 +9,10 @@
 //! ticks stay empty.
 
 use domain::{
-    BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, Dimension, DropId, FiniteVec3,
-    HeldActions, HostileId, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement,
-    PlayerControl, PlayerControlParts, PlayerId, ProjectileId, ProjectileKind, SurvivalState,
-    SurvivalStateParts, Weather,
+    BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, Dimension, DragMode, DropId,
+    FiniteVec3, HeldActions, HostileId, HotbarSlot, LookAngles, MenuAction, MenuClick, MenuTarget,
+    MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerId,
+    ProjectileId, ProjectileKind, SurvivalState, SurvivalStateParts, Weather,
 };
 use protocol::{AdmittedLogin, LoginStart, admit_login};
 use server::contracts::{
@@ -1592,4 +1592,146 @@ fn retired_sleep_anchor_frees_replacement_capacity_across_ticks() {
                 .any(|actor| actor.key == ActorKey::Player(replacement))
         );
     }
+}
+
+#[test]
+fn first_tick_intake_preserves_saved_bed_respawn() {
+    let expected_bed = (Dimension::OVERWORLD, BlockPos::new(12, 65, -4));
+    let expected_pos = [12.0, 65.0, -4.0];
+    let bench_pos = BlockPos::new(0, 66, -1);
+
+    let run_case = |open_workbench: bool| {
+        let mut authority = authority();
+        let login = admitted(if open_workbench { 22 } else { 21 }, "BedOwner");
+        let mut inventory = Inventory::default();
+        inventory.hotbar.slots[0] = coal(4);
+        let stored = PlayerSave {
+            player_id: save_id(login.player_id()),
+            revision: 1,
+            display_name: "BedOwner".to_owned(),
+            current: PlayerLocation {
+                dimension: 0,
+                position: [0.5, 65.0, 0.5],
+            },
+            yaw: 0.0,
+            pitch: 0.0,
+            safe: None,
+            inventory,
+            health: 20.0,
+            hunger: 20,
+            saturation: 5.0,
+            exhaustion: 0.0,
+            respawn_present: true,
+            respawn_position: expected_pos,
+            respawn_dimension: 0,
+            armor: [ItemStack::default(); 4],
+        };
+        if open_workbench {
+            let mut front = air_chunk();
+            let index = domain::chunk_block_index(bench_pos) as usize;
+            let section = &mut front.sections[index / 4096];
+            *section = ContainerSnapshot {
+                kind: StorageKind::Direct,
+                bits: 15,
+                single: 0,
+                palette: vec![],
+                packed: vec![0; 1024],
+            };
+            section.packed[(index % 4096) / 4] |=
+                u64::from(domain::blocks::WORKBENCH) << (((index % 4096) % 4) * 15);
+            let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
+            ctx.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, -1), 1, 1, front).unwrap());
+            ctx.preload_ready_chunk(
+                ReadyChunk::try_new(chunk_key(0, 0), 1, 1, air_chunk()).unwrap(),
+            );
+            let snapshot = ctx.resident_snapshot();
+            drop(ctx);
+            authority.commit_residents(snapshot);
+        }
+        let session = login_session(&mut authority, login, stored);
+        if open_workbench {
+            authority
+                .submit(
+                    session,
+                    protocol::PlayIntent::Sequenced {
+                        sequence: 1,
+                        command: domain::Command::OpenContainer(
+                            LookAngles::try_new(0.0, 0.0).unwrap(),
+                        ),
+                    },
+                )
+                .unwrap();
+        } else {
+            for (sequence, action) in [
+                (
+                    1,
+                    MenuAction::Pickup {
+                        slot: 36,
+                        primary: true,
+                    },
+                ),
+                (
+                    2,
+                    MenuAction::QuickCraftStart {
+                        mode: DragMode::EvenSplit,
+                    },
+                ),
+            ] {
+                authority
+                    .submit(
+                        session,
+                        protocol::PlayIntent::Sequenced {
+                            sequence,
+                            command: domain::Command::MenuClick(
+                                MenuClick::try_new(MenuTarget::Inventory, action).unwrap(),
+                            ),
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+        authority.advance_tick(TickBudget::full()).unwrap();
+        let residents = authority.residents();
+        let key = ActorKey::Player(session);
+        let actor = residents.actors.iter().find(|a| a.key == key).unwrap();
+        let runtime = residents.runtimes.get(&key).unwrap();
+        let inv = residents.inventories.get(&key).unwrap();
+        if open_workbench {
+            assert_eq!(inv.crafting_size, CraftingSize::Workbench);
+        } else {
+            assert!(runtime.drag.is_some());
+        }
+        let projected =
+            server::core::actor_projection::project_player(actor, Some(inv), Some(runtime), 2)
+                .unwrap();
+        (
+            runtime.aux.clone(),
+            projected.respawn_present,
+            projected.respawn_dimension,
+            projected.respawn_position,
+        )
+    };
+
+    let actual = [run_case(false), run_case(true)];
+    let expected = [
+        (
+            ActorAux::Player {
+                respawn: Some(expected_bed),
+                workbench: None,
+            },
+            true,
+            0,
+            expected_pos,
+        ),
+        (
+            ActorAux::Player {
+                respawn: Some(expected_bed),
+                workbench: Some(bench_pos),
+            },
+            true,
+            0,
+            expected_pos,
+        ),
+    ];
+    assert_eq!(actual, expected);
 }
